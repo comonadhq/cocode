@@ -1,11 +1,13 @@
 import {
   EnvironmentId,
+  IssueTrackerKind,
   ProjectId,
   SourceControlProviderKind,
   ThreadId,
   type PullRequestCheck,
   type ScopedThreadRef,
 } from "@cocode/contracts";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { DraftId } from "~/composerDraftStore";
 import { AsyncResult } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
@@ -119,6 +121,7 @@ import { act, render as renderUi } from "../../../test/render";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { useUiStateStore } from "~/uiStateStore";
 import { ThreadDetailsPrRow } from "./ThreadDetailsPrRow";
+import { ThreadDetailsIssueRows } from "./ThreadDetailsIssueRows";
 import { ThreadDetailsThreadPrRows } from "./ThreadDetailsPrRows";
 
 const threadRef: ScopedThreadRef = {
@@ -137,11 +140,14 @@ const repositoryProject = {
   environmentId: EnvironmentId.make("environment"),
   title: "repo",
   workspaceRoot: "/work/repo",
+  createdAt: "2026-10-30T00:00:00.000Z",
+  updatedAt: "2026-10-30T00:00:00.000Z",
+  defaultModelSelection: null,
   scripts: [],
   repositoryIdentity: {
     canonicalKey: "github.com/owner/repo",
     locator: {
-      source: "git-remote",
+      source: "git-remote" as const,
       remoteName: "origin",
       remoteUrl: "https://github.com/owner/repo.git",
     },
@@ -173,7 +179,6 @@ it("merges with the last selected merge method", async () => {
         status={null}
         project={null}
         label="Test PR"
-        openAriaLabel="Open PR"
         onOpen={vi.fn()}
       />,
     );
@@ -202,7 +207,6 @@ it("requires a new merge click after passing checks become pending and pass agai
       status={null}
       project={null}
       label="Test PR"
-      openAriaLabel="Open PR"
       onOpen={vi.fn()}
     />
   );
@@ -266,7 +270,6 @@ it("adds the failing checks to a given composer instead of opening a new thread"
         status={null}
         project={null}
         label="Test PR"
-        openAriaLabel="Open PR"
         onOpen={vi.fn()}
         composerTarget={threadRef}
       />,
@@ -332,4 +335,78 @@ it.each([
   expect(document.querySelector('[role="alertdialog"]')!.textContent).toContain(
     `using ${expected}`,
   );
+});
+
+it("names a linked pull request row by its kind, number and title, not its URL", async () => {
+  await using screen = await setup();
+  state.projects = [repositoryProject];
+  state.pullRequests = [
+    {
+      host: "github.com",
+      repository: "owner/repo",
+      number: 1,
+      url: "https://github.com/owner/repo/pull/1",
+      source: "manual",
+      linkedAt: "2026-10-30T00:00:00.000Z",
+      snapshot: null,
+      stack: null,
+    },
+  ];
+  await act(async () => {
+    await screen.rerender(
+      <ThreadDetailsThreadPrRows threadRef={threadRef} project={repositoryProject} />,
+    );
+  });
+  const row = requirePresent(
+    [...screen.container.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("Test PR"),
+    ),
+  );
+  const name = row.getAttribute("aria-label") ?? row.textContent ?? "";
+  expect(name).not.toContain("https://");
+  expect(name).toMatch(/pull request/i);
+  expect(name).toContain("#1");
+  expect(name).toContain("Test PR");
+  const exposedNumbers = [...screen.container.querySelectorAll("span")].filter(
+    (span) =>
+      span.textContent?.trim() === "#1" &&
+      span.closest("button") === null &&
+      span.closest('[aria-hidden="true"]') === null,
+  );
+  expect(exposedNumbers).toHaveLength(0);
+});
+
+it("names a linked issue row by its kind, number and title, not its URL", async () => {
+  await using screen = await setup();
+  await act(async () => {
+    await screen.rerender(
+      <ThreadDetailsIssueRows
+        links={[
+          {
+            tracker: IssueTrackerKind.make("github"),
+            host: "github.com",
+            scope: "owner/repo",
+            key: "123",
+            projectId: ProjectId.make("repository"),
+            url: "https://github.com/owner/repo/issues/123",
+            source: "manual",
+            linkedAt: "2026-10-30T00:00:00.000Z",
+            displayKey: "#123",
+            title: "Sidebar flickers on resize",
+          },
+        ]}
+        onOpenLink={vi.fn()}
+      />,
+    );
+  });
+  const row = requirePresent(
+    [...screen.container.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("Sidebar flickers on resize"),
+    ),
+  );
+  const name = row.getAttribute("aria-label") ?? row.textContent ?? "";
+  expect(name).not.toContain("https://");
+  expect(name).toMatch(/issue/i);
+  expect(name).toContain("#123");
+  expect(name).toContain("Sidebar flickers on resize");
 });

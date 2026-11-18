@@ -43,6 +43,7 @@ it.effect("keeps malformed source URLs encodable for config subscribers", () =>
       "https://hub.test:8317",
       undefined,
     ]);
+    expect(snapshots[3]?.endpoint).toBe("https://hub.test:8317/team-a");
     expect(() =>
       encodeConfigEvent({
         version: 1,
@@ -83,7 +84,7 @@ it.effect("keeps malformed source URLs encodable for config subscribers", () =>
           },
           [UsageLimitSourceId.make("valid-hub")]: {
             kind: "cliproxy",
-            url: "https://hub.test:8317",
+            url: "https://hub.test:8317/team-a/management.html",
             managementKey: "",
             enabled: true,
           },
@@ -166,6 +167,109 @@ it.effect("reads a management key from its secret provider", () => {
             authorizations.push(request.headers.authorization);
             return HttpClientResponse.fromWeb(request, Response.json({ files: [] }));
           }),
+        ),
+      ),
+      NodeCrypto.layer,
+    ]),
+  );
+});
+
+it.effect("[control:compat-usage-identity] keeps quota for the same known login", () => {
+  const sourceId = UsageLimitSourceId.make("usage-cache");
+  const hubConfig = {
+    kind: "cliproxy" as const,
+    url: "http://hub.test:8317/team-a",
+    managementKey: "fixture-key",
+    enabled: true,
+  };
+  let refused = true;
+  let workspaceId: string | undefined = "account-a";
+  return Effect.gen(function* () {
+    const sources = yield* UsageLimitSources.make;
+    const settings = yield* ServerSettings.ServerSettingsService;
+    const read = Effect.gen(function* () {
+      yield* sources.refresh;
+      const [source] = yield* sources.current;
+      return source?.accounts[0]?.usageLimits;
+    });
+    const unreadable = { windows: [], unavailable: { reason: "probeFailed" } };
+    expect(yield* read).toMatchObject(unreadable);
+
+    refused = false;
+    const good = yield* read;
+    expect(good?.windows.map((window) => window.usedPercent)).toEqual([78]);
+    refused = true;
+    yield* TestClock.adjust("1 second");
+    expect(yield* read).toEqual(good);
+
+    workspaceId = "account-b";
+    expect(yield* read).toMatchObject(unreadable);
+    workspaceId = undefined;
+    refused = false;
+    expect((yield* read)?.windows.map((window) => window.usedPercent)).toEqual([78]);
+    refused = true;
+    expect(yield* read).toMatchObject(unreadable);
+
+    workspaceId = "account-b";
+    refused = false;
+    expect((yield* read)?.windows.map((window) => window.usedPercent)).toEqual([78]);
+    refused = true;
+    yield* settings.updateSettings({
+      usageLimitSources: { [sourceId]: { ...hubConfig, url: "http://hub.test:8317/team-b" } },
+    });
+    expect(yield* read).toMatchObject(unreadable);
+  }).pipe(
+    Effect.provide([
+      ServerSettings.layerTest({ usageLimitSources: { [sourceId]: hubConfig } }),
+      Layer.mock(BackgroundPolicy.BackgroundPolicy)({
+        shouldRunScopeWork: () => Effect.succeed(false),
+      }),
+      Layer.succeed(SecretResolver.SecretResolver, {
+        label: (provider) => Effect.succeed(provider),
+        read: (references) => Effect.succeed(references.map(() => undefined)),
+        invalidate: () => Effect.void,
+      }),
+      Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make((request) =>
+          Effect.sync(() =>
+            HttpClientResponse.fromWeb(
+              request,
+              Response.json(
+                new URL(request.url).pathname.endsWith("/auth-files")
+                  ? {
+                      files: [
+                        {
+                          id: "login.json",
+                          auth_index: "a",
+                          provider: "codex",
+                          ...(workspaceId === undefined
+                            ? {}
+                            : {
+                                email: "fixture@example.test",
+                                id_token: { chatgpt_account_id: workspaceId },
+                              }),
+                        },
+                      ],
+                    }
+                  : refused
+                    ? { status_code: 429, body: "{}" }
+                    : {
+                        status_code: 200,
+                        body: JSON.stringify({
+                          plan_type: "pro",
+                          rate_limit: {
+                            secondary_window: {
+                              used_percent: 78,
+                              reset_at: 4070908800,
+                              limit_window_seconds: 604800,
+                            },
+                          },
+                        }),
+                      },
+              ),
+            ),
+          ),
         ),
       ),
       NodeCrypto.layer,

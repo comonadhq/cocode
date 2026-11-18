@@ -51,6 +51,7 @@ import {
 import { loadRepoEnv } from "./lib/public-config.ts";
 import { selectDesktopRuntimeExternalDependencies } from "./lib/desktop-external-packages.ts";
 import { resolveCatalogDependencies } from "./lib/resolve-catalog.ts";
+import { resolveTaggedSourceVersion } from "./lib/tagged-source-version.ts";
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -2696,7 +2697,12 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
 ) {
   const productName = resolveDesktopProductName(version);
   const buildConfig: Record<string, unknown> = {
-    afterPack: (yield* Path.Path).join(yield* RepoRoot, "scripts/prepare-server-compile-cache.cjs"),
+    afterPack: (yield* Path.Path).join(
+      yield* RepoRoot,
+      platform === "linux"
+        ? "scripts/prepare-linux-package.cjs"
+        : "scripts/prepare-server-compile-cache.cjs",
+    ),
     appId: DESKTOP_APP_ID,
     productName,
     // Filenames stay CoCode-${version}-${arch}.${ext} so a v0.1.5 install still matches the feed.
@@ -3574,7 +3580,8 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       }),
   });
 
-  const appVersion = options.version ?? serverPackageJson.version;
+  const appVersion =
+    options.version ?? resolveTaggedSourceVersion(repoRoot, serverPackageJson.version);
   const iconAssets = resolveDesktopBuildIconAssets(appVersion);
   const commitHash = yield* resolveGitCommitHash(repoRoot);
   const mkdir = options.keepStage ? fs.makeTempDirectory : fs.makeTempDirectoryScoped;

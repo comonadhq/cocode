@@ -7,7 +7,10 @@ import {
   isReservedThemeId,
   parseThemeFile,
   readableThemeColorOn,
+  renameTheme,
   themeColorToHex,
+  themeCssForMode,
+  themeCssForPair,
   themeIdFromName,
   THEME_FILE_VERSION,
   type ThemeAppearance,
@@ -412,17 +415,20 @@ export function pairVsCodeThemes(
 
   const paired: Array<{ theme: ThemeDefinition; order: number }> = [];
   for (const [key, group] of groups) {
-    if (group.light.length === 1 && group.dark.length === 1) {
+    const [light] = group.light;
+    const [dark] = group.dark;
+    if (light && dark && group.light.length === 1 && group.dark.length === 1) {
       try {
         paired.push({
           order: group.order,
           theme: parseThemeFile({
             version: THEME_FILE_VERSION,
-            ...(options?.pairedId ? { id: options.pairedId(group.light[0]!, group.dark[0]!) } : {}),
+            ...(options?.pairedId ? { id: options.pairedId(light, dark) } : {}),
             name: key,
             appearance: "light",
-            colors: group.light[0]!.colors,
-            variants: { dark: group.dark[0]!.colors },
+            colors: light.colors,
+            variants: { dark: dark.colors },
+            ...themeCssForPair(themeCssForMode(light, "light"), themeCssForMode(dark, "dark")),
           }),
         });
         continue;
@@ -441,14 +447,7 @@ export function resolveThemeLabelCollisions(
 ): ReadonlyArray<ThemeDefinition> {
   const rename = (theme: ThemeDefinition, name: string): ThemeDefinition | null => {
     try {
-      return parseThemeFile({
-        version: THEME_FILE_VERSION,
-        name: name.slice(0, 48),
-        appearance: theme.appearance,
-        colors: theme.colors,
-        ...(theme.variants ? { variants: theme.variants } : {}),
-        ...(theme.managed ? { managed: true } : {}),
-      });
+      return renameTheme(theme, name.slice(0, 48));
     } catch {
       return null;
     }

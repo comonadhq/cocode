@@ -1,5 +1,8 @@
 import type { ChangeRequestProjectIdentity } from "@cocode/source-control-core/shared/definition";
-import { recognizeRemoteWith } from "@cocode/source-control-core/shared/definition";
+import {
+  makeSourceControlDefinitionRegistry,
+  recognizeRemoteWith,
+} from "@cocode/source-control-core/shared/definition";
 import { describe, expect, it } from "vite-plus/test";
 
 import { definition } from "./definition.ts";
@@ -19,6 +22,17 @@ const identity = (
 const onHost = (project: ChangeRequestProjectIdentity, link: ReturnType<typeof parse>) =>
   definition.isChangeRequestInRepository(project, link) ||
   definition.canReadChangeRequestOnHost(project, link);
+
+it("claims an issue on a custom Forgejo host only with a provider hint", () => {
+  const registry = makeSourceControlDefinitionRegistry([definition]);
+  const url = "http://git.example.test:3000/Team/Repo/issues/42";
+  expect(registry.parseIssueUrl(url)).toBeNull();
+  expect(registry.parseIssueUrl(url, definition.kind)?.link).toEqual({
+    host: "git.example.test",
+    scope: "team/repo",
+    key: "42",
+  });
+});
 
 describe("Forgejo change request URLs", () => {
   it("reads nested paths and keeps the server's port as the authority", () => {
@@ -169,5 +183,12 @@ describe("Forgejo change request host", () => {
     expect(
       definition.changeRequestHost?.(identity("ssh://git@forge.example:2222/git/team/repo.git")),
     ).toBe("forge.example");
+    expect(
+      definition.changeRequestHost?.(
+        identity("ssh://git@ssh.forge.example:2222/git/team/repo.git", {
+          webUrl: "http://forge.example:3000/git/team/repo",
+        }),
+      ),
+    ).toBe("forge.example:3000");
   });
 });

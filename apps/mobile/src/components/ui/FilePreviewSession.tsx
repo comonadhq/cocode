@@ -11,7 +11,12 @@ import {
 } from "../../lib/attachmentDownload";
 import { usePreviewPresentation } from "../../lib/previewPresentation";
 import { refreshAssetUrl } from "../../state/assets";
-import { filePreviewGallery, filePreviewKey, filePreviewName } from "../../lib/filePreviewGallery";
+import {
+  filePreviewGallery,
+  filePreviewGalleryIdentifier,
+  filePreviewKey,
+  filePreviewName,
+} from "../../lib/filePreviewGallery";
 import { FilePreviewGallery } from "./FilePreviewGallery";
 import type { MediaActionsSource } from "../../lib/mediaActionsSource";
 import type {
@@ -97,6 +102,7 @@ function ResolvedFilePreview(
     readonly source: FilePreviewSource;
     readonly onRequestClose: () => void;
     readonly onOpenError?: (error: unknown) => void;
+    readonly onPresent: (isFinished: () => boolean) => void;
   },
 ) {
   const { progressiveGallery, Viewer } = props;
@@ -129,7 +135,7 @@ function ResolvedFilePreview(
         },
         (error: unknown) => {
           if (controller.signal.aborted) return;
-          if (progressiveGallery && index !== selectedIndex) return settle(index, null);
+          if (progressiveGallery && items[index]?.kind === "image") return settle(index, null);
           controller.abort();
           onResolutionError(
             isPreviewResolutionError(error)
@@ -143,16 +149,18 @@ function ResolvedFilePreview(
       controller.abort();
       for (const dispose of leases) dispose();
     };
-  }, [items, selectedIndex, progressiveGallery]);
+  }, [items, progressiveGallery]);
   const selected = { ...items[selectedIndex]!, name: filePreviewName(items[selectedIndex]!) };
   if (selected.kind === "image") {
     // A viewer that resets image gestures when its sources change waits for every image.
     if (!progressiveGallery && uris.some((uri) => uri === undefined)) return null;
     const images = items.map((item, index) => {
       const uri = uris[index];
+      const sourceIdentifier = item.sourceIdentifier ?? filePreviewGalleryIdentifier(item);
       return {
         ...item,
         name: filePreviewName(item),
+        ...(sourceIdentifier ? { sourceIdentifier } : {}),
         ...(uri ? { uri } : uri === null ? { failed: true } : {}),
       };
     });
@@ -160,6 +168,7 @@ function ResolvedFilePreview(
       <Viewer
         source={{ kind: "image", images, selectedIndex }}
         onRequestClose={props.onRequestClose}
+        onPresent={props.onPresent}
         {...(props.onOpenError ? { onOpenError: props.onOpenError } : {})}
       />
     );
@@ -204,6 +213,7 @@ function ResolvedFilePreview(
       }}
       onRequestClose={props.onRequestClose}
       onOpenError={onOpenError}
+      onPresent={props.onPresent}
     />
   );
 }
@@ -219,15 +229,44 @@ export function FilePreviewSession(props: FilePreviewModalProps & FilePreviewSes
       ? null
       : { ...props.source, gallery: filePreviewGallery(props.source, group) };
   usePreviewPresentation(source && filePreviewKey(source), props.onRequestClose);
+  const [opening, setOpening] = useState<{
+    readonly source: FilePreviewModalProps["source"];
+    readonly revision: number;
+    readonly presentation:
+      | { readonly state: "resolving" }
+      | { readonly state: "presented"; readonly isFinished: () => boolean };
+  }>({ source: props.source, revision: 0, presentation: { state: "resolving" } });
+  if (opening.source !== props.source) {
+    const sameItem =
+      opening.source !== null &&
+      props.source !== null &&
+      filePreviewKey(opening.source) === filePreviewKey(props.source);
+    const nextOpening =
+      !sameItem ||
+      (opening.presentation.state === "presented" && opening.presentation.isFinished());
+    setOpening({
+      source: props.source,
+      revision: opening.revision + (nextOpening ? 1 : 0),
+      presentation: nextOpening ? { state: "resolving" } : opening.presentation,
+    });
+  }
+  const { revision } = opening;
+  const onPresent = (isFinished: () => boolean) =>
+    setOpening((current) =>
+      current.revision === revision && current.presentation.state === "resolving"
+        ? { ...current, presentation: { state: "presented", isFinished } }
+        : current,
+    );
 
   if (!source) return null;
   return (
     <ResolvedFilePreview
-      key={filePreviewKey(source)}
+      key={`${revision}:${filePreviewKey(source)}`}
       source={source}
       onRequestClose={props.onRequestClose}
       progressiveGallery={props.progressiveGallery}
       Viewer={props.Viewer}
+      onPresent={onPresent}
       {...(props.onOpenError ? { onOpenError: props.onOpenError } : {})}
     />
   );

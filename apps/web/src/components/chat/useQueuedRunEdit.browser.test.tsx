@@ -1,4 +1,5 @@
 import type { ThreadStructure } from "@cocode/client-runtime/state/shell";
+import { scopedThreadKey } from "@cocode/client-runtime/environment";
 import {
   EnvironmentId,
   ChatAttachmentId,
@@ -7,7 +8,7 @@ import {
   ThreadId,
   type ScopedThreadRef,
 } from "@cocode/contracts";
-import { useImperativeHandle, type RefObject } from "react";
+import { useImperativeHandle, useLayoutEffect, useRef, type RefObject } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
@@ -28,16 +29,21 @@ import { deriveComposerSendState } from "../ChatView.logic";
 import { ComposerPrimaryActions } from "./ComposerPrimaryActions";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../../rpc/atomRegistry";
 import { useQueuedRunEdit } from "./useQueuedRunEdit";
+import { readAttachmentUpload, useAttachmentUploadStore } from "../../lib/attachmentUploadQueue";
 
 interface RunStatus {
   readonly id: RunId;
   readonly status: string;
+  readonly activeAttemptId?: string;
+  readonly supportsSteering?: boolean;
 }
 
 const mocks = await vi.hoisted(async () => {
   const { Atom } = await import("effect/reactivity");
   return {
     editQueuedRun: vi.fn<(value: unknown) => Promise<{ readonly _tag: "Success" | "Failure" }>>(),
+    promoteQueuedRun: vi.fn<(value: unknown) => Promise<{ readonly _tag: "Success" }>>(),
+    promoteCommand: {},
     // The projection's runs per thread, written by each test to stand in for the server.
     threadRuns: Atom.family((_key: string) =>
       Atom.make<ReadonlyArray<RunStatus> | null>(null).pipe(Atom.keepAlive),
@@ -46,7 +52,8 @@ const mocks = await vi.hoisted(async () => {
 });
 
 vi.mock("../../state/use-atom-command", () => ({
-  useAtomCommand: () => mocks.editQueuedRun,
+  useAtomCommand: (command: unknown) =>
+    command === mocks.promoteCommand ? mocks.promoteQueuedRun : mocks.editQueuedRun,
 }));
 
 vi.mock("../../hooks/useSettings", () => ({
@@ -62,13 +69,35 @@ vi.mock("../../state/threads", async () => {
     threadEnvironment: {
       snapshotAtom: () => Atom.make(null),
       editQueuedRun: {},
+      promoteQueuedRun: mocks.promoteCommand,
     },
     environmentThreadDetails: {
       statusAtom: () => Atom.make("ready"),
       quietThreadAtom: (ref: ScopedThreadRef) =>
         Atom.make((get) => {
           const runs = get(mocks.threadRuns(key(ref)));
-          return runs === null ? null : { projection: { runs } };
+          if (runs === null) return null;
+          const active = runs.find(({ status }) => status === "running");
+          return {
+            projection: {
+              thread: { id: ref.threadId, activeProviderThreadId: null },
+              runs,
+              messages: [],
+              providerThreads: [],
+              providerSessions: [
+                {
+                  id: "session",
+                  status: "running",
+                  capabilities: { turns: { supportsActiveSteering: active?.supportsSteering } },
+                },
+              ],
+              providerTurns: runs.flatMap((run) =>
+                run.activeAttemptId === undefined
+                  ? []
+                  : [{ runAttemptId: run.activeAttemptId, status: "running" }],
+              ),
+            },
+          };
         }),
     },
     environmentThreadShells: {
@@ -98,9 +127,18 @@ function Harness(props: {
   readonly hookRef: RefObject<HookResult | null>;
   readonly messages: ReadonlyArray<unknown>;
 }) {
+  const routeKey = scopedThreadKey(props.threadRef);
+  const currentRouteThreadKeyRef = useRef<string | null>(routeKey);
+  useLayoutEffect(() => {
+    currentRouteThreadKeyRef.current = routeKey;
+    return () => {
+      currentRouteThreadKeyRef.current = null;
+    };
+  }, [routeKey]);
   const result = useQueuedRunEdit({
-    environmentId: ENV,
+    environmentId: props.threadRef.environmentId,
     routeThreadRef: props.threadRef,
+    currentRouteThreadKeyRef,
     threadDraftTarget: props.threadRef,
     activeThreadId: props.threadRef.threadId,
     serverProjection: projection([{ id: RUN, status: props.runStatus }], props.messages),
@@ -150,6 +188,8 @@ function view(
 
 function setup() {
   mocks.editQueuedRun.mockReset();
+  mocks.promoteQueuedRun.mockReset();
+  useAttachmentUploadStore.setState({ uploadsByImageId: {} });
   useComposerDraftStore.setState({ draftsByThreadKey: {}, draftThreadsByThreadKey: {} });
   setRuns(THREAD_A, "queued");
   setRuns(THREAD_B, "queued");
@@ -190,6 +230,60 @@ const promptOf = (ref: ScopedThreadRef) =>
   useComposerDraftStore.getState().getComposerDraft(ref)?.prompt ?? "";
 
 describe("useQueuedRunEdit", () => {
+  it.each([
+    { name: "the same run", steerIntoActiveRun: true, steers: true },
+    { name: "an ordinary update", steerIntoActiveRun: false, steers: false },
+    { name: "a replaced run", steerIntoActiveRun: true, steers: false },
+    { name: "unavailable steering", steerIntoActiveRun: true, steers: false },
+    { name: "a different environment", steerIntoActiveRun: true, steers: false },
+  ])(
+    "[control:current-queued-steer] preserves the accepted target for $name",
+    async ({ name, steerIntoActiveRun, steers }) => {
+      const { hook } = setup();
+      const activeRun = RunId.make("run-active");
+      const setActiveRun = (id: RunId, supportsSteering: boolean) =>
+        appAtomRegistry.set(mocks.threadRuns(runsKey(THREAD_A)), [
+          { id, status: "running", activeAttemptId: "active-attempt", supportsSteering },
+          { id: RUN, status: "queued" },
+        ]);
+      setActiveRun(activeRun, true);
+      const requested = Promise.withResolvers<void>();
+      const saved = Promise.withResolvers<{ readonly _tag: "Success" }>();
+      mocks.editQueuedRun.mockImplementation(() => {
+        requested.resolve();
+        return saved.promise;
+      });
+      mocks.promoteQueuedRun.mockResolvedValue({ _tag: "Success" });
+      await using screen = await render(view(THREAD_A, "queued", hook));
+      await beginChangedEdit(hook);
+      const save = requireHook(hook).saveEdit(savedContent("changed"), () => {}, {
+        steerIntoActiveRun,
+      });
+      await act(() => requested.promise);
+      expect(mocks.editQueuedRun).toHaveBeenCalledOnce();
+      expect(mocks.promoteQueuedRun).not.toHaveBeenCalled();
+
+      if (name === "a replaced run") await act(() => setActiveRun(RunId.make("replacement"), true));
+      if (name === "unavailable steering") await act(() => setActiveRun(activeRun, false));
+      if (name === "a different environment") {
+        await screen.rerender(
+          view({ ...THREAD_A, environmentId: EnvironmentId.make("peer") }, "queued", hook),
+        );
+      }
+      saved.resolve({ _tag: "Success" });
+      await act(() => save);
+
+      if (steers) {
+        expect(mocks.promoteQueuedRun).toHaveBeenCalledExactlyOnceWith({
+          environmentId: ENV,
+          input: { threadId: THREAD_A.threadId, queuedRunId: RUN, targetRunId: activeRun },
+        });
+      } else {
+        expect(mocks.promoteQueuedRun).not.toHaveBeenCalled();
+      }
+    },
+  );
+
   it.each(["", "Ultrathink:\n"])(
     "opens attachment-only edits without the placeholder and preserves effort on save (%j)",
     async (prefix) => {
@@ -404,6 +498,113 @@ describe("useQueuedRunEdit", () => {
 
     expect(requireHook(hook).isEditing).toBe(false);
     expect(promptOf(THREAD_A)).toBe("");
+  });
+
+  it.each([
+    { transition: "cancel", result: "Success" },
+    { transition: "recover", result: "Failure" },
+    { transition: "replace", result: "Success" },
+  ] as const)(
+    "settles saved attachments after $transition and $result",
+    async ({ transition, result }) => {
+      const { hook } = setup();
+      const { promise: saving, resolve: finishSave } = Promise.withResolvers<{
+        readonly _tag: "Success" | "Failure";
+      }>();
+      const { promise: requested, resolve: started } = Promise.withResolvers<void>();
+      mocks.editQueuedRun.mockImplementation(() => {
+        started();
+        return saving;
+      });
+      await using _screen = await render(view(THREAD_A, "queued", hook));
+      await beginChangedEdit(hook);
+      const image = {
+        type: "image" as const,
+        id: "saved-image",
+        name: "image.png",
+        mimeType: "image/png",
+        sizeBytes: 5,
+        file: new File(["image"], "image.png", { type: "image/png" }),
+        previewUrl: "blob:saved-image",
+      };
+      using revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+      await act(() =>
+        useComposerDraftStore.getState().addImage(requireHook(hook).draftTarget, image),
+      );
+      useAttachmentUploadStore.setState({
+        uploadsByImageId: {
+          [image.id]: { status: "ready", environmentId: ENV, attachmentId: "saved-upload" },
+        },
+      });
+      const target = requireHook(hook).draftTarget;
+      const saved = requireHook(hook).saveEdit(
+        { ...savedContent("changed"), images: [image] },
+        () => {},
+      );
+      await act(() => requested);
+      expect(requireHook(hook).isSaving).toBe(true);
+      if (transition === "cancel") await act(() => requireHook(hook).cancelEdit());
+      if (transition === "recover") await act(() => setRuns(THREAD_A, "running"));
+      if (transition === "replace") {
+        await beginChangedEdit(hook);
+        await act(() =>
+          useComposerDraftStore.getState().addImage(requireHook(hook).draftTarget, image),
+        );
+      }
+      expect(readAttachmentUpload(image.id)).toBeDefined();
+      expect(revoke).not.toHaveBeenCalled();
+      finishSave({ _tag: result });
+      await act(() => saved);
+      if (transition === "cancel") {
+        expect(readAttachmentUpload(image.id)).toBeUndefined();
+        expect(revoke).toHaveBeenCalledWith(image.previewUrl);
+        expect(useComposerDraftStore.getState().getComposerDraft(target)).toBeNull();
+      } else {
+        expect(readAttachmentUpload(image.id)).toBeDefined();
+        expect(revoke).not.toHaveBeenCalled();
+        const owner = transition === "recover" ? THREAD_A : target;
+        expect(useComposerDraftStore.getState().getComposerDraft(owner)?.images).toEqual([image]);
+      }
+    },
+  );
+
+  it("keeps a concurrent edit and avoids sending its earlier attachment snapshot", async () => {
+    const { hook } = setup();
+    mocks.editQueuedRun.mockResolvedValue({ _tag: "Success" });
+    await using _screen = await render(view(THREAD_A, "queued", hook));
+    await beginChangedEdit(hook);
+    const file = new File(["image"], "photo.png", { type: "image/png" });
+    const image = {
+      type: "image" as const,
+      id: "reading-image",
+      name: file.name,
+      mimeType: file.type,
+      sizeBytes: file.size,
+      file,
+      previewUrl: "blob:reading-image",
+    };
+    const target = requireHook(hook).draftTarget;
+    await act(() => useComposerDraftStore.getState().addImage(target, image));
+    const pendingRead = Promise.withResolvers<() => void>();
+    const originalRead = FileReader.prototype.readAsDataURL;
+    using _read = vi.spyOn(FileReader.prototype, "readAsDataURL").mockImplementation(function (
+      this: FileReader,
+      blob,
+    ) {
+      pendingRead.resolve(() => originalRead.call(this, blob));
+    });
+    const save = requireHook(hook).saveEdit(
+      { ...savedContent("changed"), images: [image] },
+      () => {},
+    );
+    const resumeRead = await pendingRead.promise;
+    await act(() => useComposerDraftStore.getState().setPrompt(target, "newer"));
+    resumeRead();
+    await act(() => save);
+
+    expect(mocks.editQueuedRun).not.toHaveBeenCalled();
+    expect(useComposerDraftStore.getState().getComposerDraft(target)?.prompt).toBe("newer");
+    expect(requireHook(hook).isEditing).toBe(true);
   });
 
   it("leaves a newer edit alone when a save from before navigation finishes", async () => {

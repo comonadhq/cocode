@@ -8,8 +8,15 @@ import * as NodeNet from "node:net";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { Argument, Command } from "effect/cli";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as HostProcess from "@cocode/shared/HostProcess";
 
+import { compareExactServiceVersions, isExactServiceVersion } from "../cloud/serviceProtocol.ts";
 import * as DesktopUpdateMarker from "../desktopUpdate/DesktopUpdateMarker.ts";
+import { legacyOwnerStartTimeCommand } from "../legacyServerOwner.ts";
+import { serviceLauncherIsServing, stateDirOwned } from "../serviceLauncher.ts";
+import { readLiveServerRuntimeState } from "../serverRuntimeState.ts";
 
 const canBind = (port: number) =>
   new Promise<boolean>((resolve) => {
@@ -142,7 +149,87 @@ const updateRemaining = Command.make("update-remaining", {
   Command.provide(DesktopUpdateMarker.layer),
 );
 
+const homeOwned = Command.make("home-owned", {
+  baseDir: Argument.String("base-dir"),
+}).pipe(
+  Command.withHandler(({ baseDir }) =>
+    Effect.promise(async () => {
+      const serving = await serviceLauncherIsServing(baseDir).catch(() => false);
+      if (!serving && !(await stateDirOwned(baseDir))) process.exitCode = 1;
+    }),
+  ),
+);
+
+const keepServer = Command.make("keep-server", {
+  runtimeFile: Argument.String("runtime-file"),
+  pid: Argument.Int("pid"),
+  port: Argument.Int("port"),
+  archiveVersion: Argument.String("archive-version"),
+}).pipe(
+  Command.withHandler(({ runtimeFile, pid, port, archiveVersion }) =>
+    Effect.gen(function* () {
+      const record = yield* readLiveServerRuntimeState(runtimeFile);
+      const runtime = Option.getOrUndefined(record);
+      const origin = runtime === undefined ? null : URL.parse(runtime.origin);
+      if (
+        runtime === undefined ||
+        runtime.pid !== pid ||
+        runtime.port !== port ||
+        origin?.protocol !== "http:" ||
+        !["127.0.0.1", "localhost"].includes(origin.hostname) ||
+        Number(origin.port || 80) !== port ||
+        port < 1 ||
+        port > 65535 ||
+        runtime.serverVersion === undefined ||
+        !isExactServiceVersion(runtime.serverVersion) ||
+        !isExactServiceVersion(archiveVersion)
+      ) {
+        process.exitCode = 1;
+        return;
+      }
+      const platform = yield* HostProcess.Platform;
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const proof = legacyOwnerStartTimeCommand(pid, platform);
+      const output = yield* spawner
+        .string(
+          ChildProcess.make(proof.command, proof.args, {
+            env: proof.env,
+            extendEnv: true,
+            stdin: "ignore",
+            stderr: "ignore",
+          }),
+        )
+        .pipe(
+          Effect.timeout("2 seconds"),
+          Effect.orElseSucceed(() => ""),
+        );
+      const started = Date.parse(platform === "win32" ? output.trim() : `${output.trim()} UTC`);
+      const recorded = Date.parse(runtime.startedAt);
+      if (!Number.isFinite(started) || !Number.isFinite(recorded)) {
+        process.exitCode = 1;
+        return;
+      }
+      if (started > recorded) {
+        process.stdout.write("stale");
+        return;
+      }
+      process.stdout.write(
+        compareExactServiceVersions(runtime.serverVersion, archiveVersion) >= 0
+          ? "keep"
+          : "replace",
+      );
+    }),
+  ),
+);
+
 export const sshHelperCommand = Command.make("__ssh-helper").pipe(
   Command.unlisted,
-  Command.withSubcommands([pickPort, waitReady, runtimePort, updateRemaining]),
+  Command.withSubcommands([
+    pickPort,
+    waitReady,
+    runtimePort,
+    updateRemaining,
+    homeOwned,
+    keepServer,
+  ]),
 );

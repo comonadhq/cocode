@@ -1,9 +1,12 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as HostProcess from "@cocode/shared/HostProcess";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as Stream from "effect/Stream";
 import { Command } from "effect/cli";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import {
   mergePlatformUpdateManifests,
@@ -192,3 +195,64 @@ releaseDate: '2026-03-07T10:36:07.540Z'
     }),
   );
 });
+
+it.effect.each([
+  { case: "the planned archive", suffix: "arm64", changeBytes: false, failure: null },
+  {
+    case: "an unpublished architecture",
+    suffix: "x64",
+    changeBytes: false,
+    failure: "must contain CoCode-0.0.4-arm64.zip",
+  },
+  {
+    case: "different packaged bytes",
+    suffix: "arm64",
+    changeBytes: true,
+    failure: "does not match the packaged bytes",
+  },
+])("[control:int-release-bytes] checks updater bytes for $case", (fixture) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const node = yield* HostProcess.ExecutablePath;
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const root = path.resolve(import.meta.dirname, "..");
+    const workflow = yield* fs.readFileString(path.join(root, ".github/workflows/release.yml"));
+    const program = workflow
+      .split("name: Validate macOS updater manifest")[1]
+      ?.split("<<'NODE'\n")[1]
+      ?.split("\n          NODE")[0];
+    assert.isDefined(program);
+
+    const assets = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-release-manifest-" });
+    const version = "0.0.4";
+    const url = "CoCode-" + version + "-" + fixture.suffix + ".zip";
+    const bytes = new TextEncoder().encode("signed package");
+    const digest = yield* Effect.promise(() => crypto.subtle.digest("SHA-512", bytes));
+    const sha512 = Buffer.from(digest).toString("base64");
+    const manifest = serializePlatformUpdateManifest("mac", {
+      version,
+      releaseDate: "2026-03-07T10:32:14.587Z",
+      files: [{ url, sha512, size: bytes.length }],
+      extras: {},
+    });
+    yield* fs.writeFile(path.join(assets, url), fixture.changeBytes ? bytes.reverse() : bytes);
+    yield* fs.writeFileString(path.join(assets, "latest-mac.yml"), manifest);
+    const child = yield* spawner.spawn(
+      ChildProcess.make(node, ["--input-type=module", "-", assets, version], {
+        cwd: root,
+        stdin: Stream.make(new TextEncoder().encode(program)),
+        stdout: "ignore",
+      }),
+    );
+    const [status, stderr] = yield* Effect.all(
+      [child.exitCode, child.stderr.pipe(Stream.decodeText(), Stream.mkString)],
+      { concurrency: "unbounded" },
+    );
+    if (fixture.failure === null) assert.equal(status, 0, stderr);
+    else {
+      assert.notEqual(status, 0);
+      assert.include(stderr, fixture.failure);
+    }
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);

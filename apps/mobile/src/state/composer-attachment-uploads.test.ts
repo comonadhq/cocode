@@ -167,7 +167,7 @@ vi.mock("./use-thread-outbox", async () => {
   const { Atom } = await import("effect/reactivity");
   return {
     editingQueuedMessageIdsAtom: Atom.make<Record<string, boolean>>({}).pipe(Atom.keepAlive),
-    dispatchingQueuedMessageIdAtom: Atom.make<Record<string, string>>({}).pipe(Atom.keepAlive),
+    dispatchingQueuedMessageIdsAtom: Atom.make<Record<string, string>>({}).pipe(Atom.keepAlive),
     useThreadOutboxMessages: () =>
       appAtomRegistry.get(threadOutboxManager.queuedMessagesByThreadKeyAtom),
     retryingQueuedMessageIdsAtom: Atom.make({}).pipe(Atom.keepAlive),
@@ -363,6 +363,41 @@ it("uploads draft attachments for threads whose ids contain colons", () => {
   expect(requests.map((request) => [request.attachment.id, request.environmentId])).toEqual(
     keys.map((key) => [key, environmentId]),
   );
+});
+
+it("keeps uploading when a message takes ownership from its draft", async () => {
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  native.transfer.mockImplementation(async (uri, url) => {
+    started.resolve();
+    await finish.promise;
+    const bytes = native.files.get(uri);
+    const id = url.split("/").at(-1);
+    if (bytes === undefined || id === undefined) throw new Error("Missing upload fixture.");
+    native.server.set(id, bytes);
+    return { status: 204 };
+  });
+  const queue = worker();
+  await started.promise;
+  const message = queuedMessage();
+  await enqueueThreadOutboxMessage(message);
+  appAtomRegistry.set(drafts.composerDraftsAtom, {});
+  finish.resolve();
+  await queue.settled();
+
+  const queued = Object.values(
+    appAtomRegistry.get(threadOutboxManager.queuedMessagesByThreadKeyAtom),
+  ).flat();
+  expect(queued).toEqual([
+    {
+      ...message,
+      attachments: [
+        { ...image, uploadedAttachmentId: "pending-1", uploadEnvironmentId: environmentId },
+      ],
+    },
+  ]);
+  expect(native.transfer).toHaveBeenCalledOnce();
+  expect(native.deleted).toEqual([]);
 });
 
 it("does not upload a disconnected colon environment's draft to its connected prefix", () => {

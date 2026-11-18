@@ -1,6 +1,7 @@
 import {
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
+  SOCKET_COMPRESSION_QUERY_PARAM,
   ServerConfig,
   type ServerConfig as ServerConfigType,
   ServerConfigStreamEvent,
@@ -30,11 +31,13 @@ import {
   ConnectionBlockedError,
   ConnectionTransientError,
   PrimaryConnectionTarget,
+  SshConnectionTarget,
   type PreparedConnection,
 } from "../connection/model.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as Persistence from "../platform/persistence.ts";
 import * as RpcSession from "./session.ts";
+import { toServerClock } from "../clock.ts";
 import { makeEnvironmentServerConfigState } from "../state/server.ts";
 import { applyServerConfigProjection } from "../state/serverConfigProjection.ts";
 
@@ -290,6 +293,51 @@ const publishConfigEvents = Effect.fn("TestRpcSessionFactory.publishConfigEvents
 });
 
 describe("RpcSessionFactory", () => {
+  const desktopTarget = new PrimaryConnectionTarget({
+    environmentId: TARGET.environmentId,
+    label: TARGET.label,
+    httpBaseUrl: "http://127.0.0.1:3773/",
+    wsBaseUrl: "ws://127.0.0.1:3773/",
+    preferUncompressedSocket: true,
+  });
+  it.effect.each([
+    {
+      path: "owned desktop listener",
+      target: desktopTarget,
+      origin: desktopTarget.wsBaseUrl,
+      preference: "off",
+    },
+    {
+      path: "redirected desktop route",
+      target: desktopTarget,
+      origin: "ws://127.0.0.1:3774/",
+      preference: null,
+    },
+    {
+      path: "forwarded SSH route",
+      target: new SshConnectionTarget({
+        environmentId: TARGET.environmentId,
+        label: TARGET.label,
+        connectionId: "ssh-fixture",
+      }),
+      origin: desktopTarget.wsBaseUrl,
+      preference: null,
+    },
+  ])("negotiates compression for an RPC session on the $path", ({ target, origin, preference }) =>
+    Effect.gen(function* () {
+      const { factory, sockets } = yield* makeFactory();
+      const url = new URL("/ws?wsTicket=test", origin);
+      if (preference === null) url.searchParams.set(SOCKET_COMPRESSION_QUERY_PARAM, "off");
+      const session = yield* factory.connect({ ...PREPARED, target, socketUrl: url.href });
+      const ready = yield* Effect.forkChild(session.ready);
+      const socket = yield* awaitSocket(sockets);
+      expect(new URL(socket.url).searchParams.get(SOCKET_COMPRESSION_QUERY_PARAM)).toBe(preference);
+      socket.open();
+      yield* completeInitialConfig(socket);
+      yield* Fiber.join(ready);
+    }),
+  );
+
   it.effect("connects while a large config snapshot downloads at 4000 bytes per second", () =>
     Effect.gen(function* () {
       const { factory, sockets } = yield* makeFactory();
@@ -662,7 +710,7 @@ describe("RpcSessionFactory", () => {
       for (const event of replay) {
         projection = applyServerConfigProjection(projection, event);
       }
-      expect(Option.getOrThrow(projection).config.environmentThemes).toBeUndefined();
+      expect(Option.getOrThrow(projection).config.environmentThemes).toEqual([]);
     }),
   );
 
@@ -788,7 +836,7 @@ describe("RpcSessionFactory", () => {
       for (const event of recovered.slice(1)) {
         projection = applyServerConfigProjection(projection, event);
       }
-      expect(Option.getOrThrow(projection).config.environmentThemes).toBeUndefined();
+      expect(Option.getOrThrow(projection).config.environmentThemes).toEqual([]);
       expect(Option.getOrThrow(projection).config.usageLimitSources).toBeUndefined();
     }),
   );
@@ -1043,6 +1091,29 @@ describe("RpcSessionFactory", () => {
         }),
       );
       yield* Fiber.join(probeFiber);
+    }),
+  );
+
+  it.effect("reads the host clock from each connection's config, dropping it when absent", () =>
+    Effect.gen(function* () {
+      const { factory, sockets } = yield* makeFactory();
+      const connectWith = (config: unknown) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const socketIndex = sockets.length;
+            const session = yield* factory.connect(PREPARED);
+            const ready = yield* Effect.forkChild(session.ready);
+            const socket = yield* awaitSocket(sockets, socketIndex);
+            socket.open();
+            yield* completeInitialConfig(socket, config);
+            yield* Fiber.join(ready);
+          }),
+        );
+
+      yield* connectWith({ ...ENCODED_SERVER_CONFIG, serverTime: "1970-01-01T01:00:00.000Z" });
+      expect(toServerClock(PREPARED.environmentId, 0)).toBe(3_600_000);
+      yield* connectWith(ENCODED_SERVER_CONFIG);
+      expect(toServerClock(PREPARED.environmentId, 0)).toBe(0);
     }),
   );
 

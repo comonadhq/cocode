@@ -28,6 +28,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
 import * as McpClients from "./McpClients.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
+import { makeDpopKey } from "./dpop.testkit.ts";
 import * as AuthHttp from "./http.ts";
 
 const DEV_TOKEN = "reusable-dev-auth-token-that-is-long-enough";
@@ -133,6 +134,18 @@ it.effect("sets the selected browser session cookies through the HTTP route", ()
           expect(devCookies).toContainEqual(
             expect.stringMatching(/^cocode_session_[^=]*=;.*Max-Age=0/),
           );
+          expect(devCookies.filter((cookie) => /;\s*Secure/i.test(cookie))).toEqual([]);
+          const httpsResponse = await environmentA.handler(
+            postJson(
+              "/api/auth/browser-session",
+              { credential: DEV_TOKEN },
+              { "x-forwarded-proto": "https" },
+            ),
+            requestContext,
+          );
+          const httpsCookies = httpsResponse.headers.getSetCookie();
+          expect(httpsCookies).toHaveLength(2);
+          for (const cookie of httpsCookies) expect(cookie).toMatch(/;\s*Secure/i);
           const devCookieHeader = devCookie?.split(";", 1)[0] ?? "";
           const environmentBSession = await environmentB.handler(
             new Request("http://127.0.0.1/api/auth/session", {
@@ -278,6 +291,70 @@ it.effect(
             ]);
           }),
         (web) => Effect.promise(() => web.dispose()),
+      );
+    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.live(
+  "[control:int-dpop-exchange] checks token-endpoint DPoP proofs without writing replay state",
+  () =>
+    Effect.gen(function* () {
+      const random = yield* SecureRandom.SecureRandom;
+      const written: Array<string> = [];
+      const recordingSecretStore = ServerSecretStore.ServerSecretStore.of({
+        get: () => Effect.succeedNone,
+        set: () => Effect.void,
+        create: (name) => Effect.sync(() => void written.push(name)),
+        getOrCreateRandom: () => Effect.die("Not used by these routes."),
+        remove: () => Effect.void,
+      });
+      const requestContext = Context.make(SecureRandom.SecureRandom, random).pipe(
+        Context.add(ServerSecretStore.ServerSecretStore, recordingSecretStore),
+      );
+      const url = "http://127.0.0.1/oauth/token";
+      const key = makeDpopKey();
+      const iat = Math.floor((yield* DateTime.now).epochMilliseconds / 1_000);
+      const tokenRequest = (subjectToken: string, proof: string) =>
+        new Request(url, {
+          method: "POST",
+          headers: { host: "127.0.0.1", dpop: proof },
+          body: new URLSearchParams({
+            grant_type: AuthTokenExchangeGrantType,
+            subject_token: subjectToken,
+            subject_token_type: AuthEnvironmentBootstrapTokenType,
+            requested_token_type: AuthAccessTokenType,
+          }),
+        });
+      return yield* Effect.acquireUseRelease(
+        Effect.sync(() => HttpRouter.toWebHandler(layerRoutes, { disableLogger: true })),
+        (environment) =>
+          Effect.promise(async () => {
+            const unknownToken = await environment.handler(
+              tokenRequest(
+                "not-a-pairing-token",
+                key.sign({ method: "POST", url, token: "", iat }),
+              ),
+              requestContext,
+            );
+            expect(unknownToken.status).toBe(401);
+            expect(await unknownToken.json()).not.toHaveProperty("dpopFailureReason");
+
+            const accepted = await environment.handler(
+              tokenRequest(DEV_TOKEN, key.sign({ method: "POST", url, token: "", iat })),
+              requestContext,
+            );
+            expect(accepted.status).toBe(200);
+            expect(await accepted.json()).toMatchObject({ token_type: "DPoP" });
+
+            const badProof = await environment.handler(
+              tokenRequest(DEV_TOKEN, "not-a-proof"),
+              requestContext,
+            );
+            expect(badProof.status).toBe(401);
+            expect(badProof.headers.get("www-authenticate")).toBe("DPoP");
+            expect(written).toEqual([]);
+          }),
+        (environment) => Effect.promise(() => environment.dispose()),
       );
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );

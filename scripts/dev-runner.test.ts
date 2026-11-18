@@ -502,6 +502,7 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
         Effect.gen(function* () {
           let captured: Record<string, string | undefined> | undefined;
           let vpArgs: ReadonlyArray<string> = [];
+          let serveRoot: { readonly port: string; readonly proxy: string } | null = null;
           const tailscaleCalls: Array<ReadonlyArray<string>> = [];
           const spawnerLayer = Layer.succeed(
             ChildProcessSpawner.ChildProcessSpawner,
@@ -517,6 +518,26 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
                 return Effect.succeed(mockProcess(0));
               }
               tailscaleCalls.push(spawned.args);
+              if (spawned.args[0] === "serve" && spawned.args[1] === "--bg") {
+                const port = spawned.args[2]?.slice("--https=".length);
+                const proxy = spawned.args[3];
+                if (port === undefined || proxy === undefined) {
+                  return Effect.die("A Serve command must name its port and proxy");
+                }
+                serveRoot = { port, proxy };
+              }
+              const status =
+                spawned.args[0] === "status"
+                  ? { Self: { DNSName: "host.example.ts.net." } }
+                  : serveRoot === null
+                    ? null
+                    : {
+                        Web: {
+                          [`host.example.ts.net:${serveRoot.port}`]: {
+                            Handlers: { "/": { Proxy: serveRoot.proxy } },
+                          },
+                        },
+                      };
               return Effect.succeed(
                 ChildProcessSpawner.makeHandle({
                   pid: ChildProcessSpawner.ProcessId(2),
@@ -526,11 +547,7 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
                   unref: Effect.succeed(Effect.void),
                   stdin: Sink.drain,
                   stdout: spawned.args.includes("status")
-                    ? Stream.make(
-                        new TextEncoder().encode(
-                          JSON.stringify({ Self: { DNSName: "host.example.ts.net." } }),
-                        ),
-                      )
+                    ? Stream.make(new TextEncoder().encode(JSON.stringify(status)))
                     : Stream.empty,
                   stderr: Stream.empty,
                   all: Stream.empty,
@@ -557,6 +574,7 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
                 ? {}
                 : { COCODE_BUNDLED_DEV: input.ambientBundledDev },
             ),
+            Effect.scoped,
           );
 
           return { env: captured, vpArgs, tailscaleCalls };
@@ -581,6 +599,10 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
             `--https=${env?.PORT}`,
             `http://127.0.0.1:${env?.COCODE_PORT}`,
           ]);
+          assert.deepEqual(
+            tailscaleCalls.filter((args) => args.includes("off")),
+            [["serve", `--https=${env?.PORT}`, "--set-path=/", "off"]],
+          );
         }),
       );
 

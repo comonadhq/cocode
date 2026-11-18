@@ -3,6 +3,7 @@ import { DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS, SPEECH_MAX_OPTIONS_BYTES } from "
 
 import {
   chooseSetupSpeechModel,
+  recommendSpeechModels,
   decodeSpeechPcmRequest,
   encodeSpeechPcmRequest,
   resolveSpeechVocabulary,
@@ -73,6 +74,32 @@ describe("resolveSpeechVocabulary", () => {
   });
 });
 
+it("recommends measured options for all selected languages at the effective tier", () => {
+  const benchmark = (id: string, errorPercent: number, wait: number, languages = ["en", "de"]) => ({
+    id,
+    languages,
+    benchmark: {
+      accuracy: Object.fromEntries(
+        languages.map((language) => [language, { grade: "A" as const, errorPercent }]),
+      ),
+      secondsPer30s: { accelerated: wait },
+    },
+  });
+  const models = [
+    benchmark("balanced", 6, 4),
+    benchmark("fast", 8, 1),
+    benchmark("accurate", 5, 8),
+    benchmark("one-language", 1, 1, ["en"]),
+  ];
+  expect([...recommendSpeechModels(models, ["en", "de"], "accelerated")]).toEqual([
+    ["balanced", "recommended"],
+    ["fast", "faster"],
+    ["accurate", "accurate"],
+  ]);
+  expect([...recommendSpeechModels(models, ["en", "de"], "cpu")]).toEqual([]);
+  expect([...recommendSpeechModels(models, [], "accelerated")]).toEqual([]);
+});
+
 describe("chooseSetupSpeechModel", () => {
   const model = (
     id: string,
@@ -86,6 +113,35 @@ describe("chooseSetupSpeechModel", () => {
     model("fixed", ["en", "de"], false, true),
     model("detecting", ["en", "de", "fr"], true, true),
   ];
+
+  it("uses the current environment's benchmark tier for an unselected model", () => {
+    const portable = {
+      ...model("portable", ["de"], false, false),
+      benchmark: {
+        accuracy: { de: { grade: "B" as const, errorPercent: 7 } },
+        secondsPer30s: { cpu: 1, accelerated: 2 },
+      },
+    };
+    const accelerated = {
+      ...model("accelerated", ["de"], false, true),
+      benchmark: {
+        accuracy: { de: { grade: "A" as const, errorPercent: 4 } },
+        secondsPer30s: { cpu: 9, accelerated: 1 },
+      },
+    };
+    const choice = {
+      selectedModelId: "unavailable",
+      intent: "de",
+      preferred: [] as const,
+    };
+    const candidates = [accelerated, portable];
+    expect(chooseSetupSpeechModel(candidates, { ...choice, benchmarkTier: "cpu" })?.model.id).toBe(
+      "portable",
+    );
+    expect(
+      chooseSetupSpeechModel(candidates, { ...choice, benchmarkTier: "accelerated" })?.model.id,
+    ).toBe("accelerated");
+  });
 
   it.each([
     [

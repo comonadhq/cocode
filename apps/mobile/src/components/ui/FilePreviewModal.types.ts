@@ -52,4 +52,5 @@ export interface FilePreviewViewerProps {
   readonly source: ResolvedFilePreviewSource;
   readonly onRequestClose: () => void;
   readonly onOpenError?: (error: unknown) => void;
+  readonly onPresent?: (isFinished: () => boolean) => void;
 }

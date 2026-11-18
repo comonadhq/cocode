@@ -1,4 +1,4 @@
-import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@cocode/contracts";
+import { EnvironmentId, RuntimeRequestId, ThreadId } from "@cocode/contracts";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -12,10 +12,13 @@ const harness = vi.hoisted(() => ({
 }));
 
 type Children = { children?: ReactNode };
+type AccessibleView = Children & { accessibilityElementsHidden?: boolean };
 
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
-  View: ({ children }: Children) => <div>{children}</div>,
+  View: ({ children, accessibilityElementsHidden }: AccessibleView) => (
+    <div hidden={accessibilityElementsHidden}>{children}</div>
+  ),
   ScrollView: ({ children }: Children) => <div>{children}</div>,
   Pressable: ({ children, onPress }: Children & { onPress?: () => void }) => (
     <div onClick={onPress}>{children}</div>
@@ -24,7 +27,11 @@ vi.mock("react-native", () => ({
 vi.mock("react-native-reanimated", () => {
   const animation = { duration: () => ({ easing: () => ({}) }) };
   return {
-    default: { View: ({ children }: Children) => <div>{children}</div> },
+    default: {
+      View: ({ children, accessibilityElementsHidden }: AccessibleView) => (
+        <div hidden={accessibilityElementsHidden}>{children}</div>
+      ),
+    },
     Easing: { out: () => () => 0, cubic: () => 0 },
     FadeInUp: animation,
     FadeOutDown: animation,
@@ -36,7 +43,20 @@ vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("../../components/ui/AppText", () => ({
   AppText: ({ children }: Children) => <span>{children}</span>,
 }));
-vi.mock("../../components/ui/ControlPill", () => ({ ControlPill: () => null }));
+vi.mock("../../components/ui/ControlPill", () => ({
+  ControlPill: (props: {
+    readonly accessibilityLabel?: string;
+    readonly disabled?: boolean;
+    readonly onPress?: () => void;
+  }) => (
+    <button
+      type="button"
+      aria-label={props.accessibilityLabel}
+      disabled={props.disabled}
+      onClick={props.onPress}
+    />
+  ),
+}));
 vi.mock("../../components/ui/Button", () => ({ Button: () => null }));
 vi.mock("./QuestionAttachments", () => ({ QuestionAttachments: () => null }));
 vi.mock("../files/FileMarkdownPreview", () => ({
@@ -68,16 +88,26 @@ vi.mock("@react-navigation/native", () => ({
   }),
 }));
 
-import { PendingUserInputCard } from "./PendingUserInputCard";
+import { PendingUserInputCard, type PendingUserInputCardProps } from "./PendingUserInputCard";
 
-function setup(questionMarkdown: string) {
+function setup(
+  questionMarkdown: string,
+  cardProps: Partial<
+    Pick<
+      PendingUserInputCardProps,
+      "collapsed" | "canOperateThread" | "onStopThread" | "onToggleCollapsed"
+    >
+  > = {},
+) {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   harness.navigate = [];
   harness.openedUrls = [];
 
-  const pendingUserInput = {
-    requestId: "request-1" as RuntimeRequestId,
-    responseCapability: "resumable",
+  const pendingUserInput: PendingUserInput = {
+    requestId: RuntimeRequestId.make("request-1"),
+    createdAt: "2026-11-17T10:00:00.000Z",
+    responseCapability: "live",
+    dismissible: true,
     questions: [
       {
         id: "question-1",
@@ -85,16 +115,17 @@ function setup(questionMarkdown: string) {
         question: questionMarkdown,
         options: [],
         allowCustomAnswer: false,
+        multiSelect: false,
       },
     ],
-  } as unknown as PendingUserInput;
+  };
   const container = document.createElement("div");
   const root = createRoot(container);
   act(() =>
     root.render(
       <PendingUserInputCard
-        environmentId={"env-1" as EnvironmentId}
-        threadId={"thread-1" as ThreadId}
+        environmentId={EnvironmentId.make("env-1")}
+        threadId={ThreadId.make("thread-1")}
         workspaceRoot="/repo"
         canOperateThread
         pendingUserInput={pendingUserInput}
@@ -110,10 +141,16 @@ function setup(questionMarkdown: string) {
         onChangeCustomAnswer={() => {}}
         onSubmit={async () => {}}
         onDismiss={async () => {}}
+        {...cardProps}
       />,
     ),
   );
   return {
+    stopButtons() {
+      return [...container.querySelectorAll<HTMLButtonElement>('button[aria-label="Stop"]')].filter(
+        (button) => button.closest("[hidden]") === null,
+      );
+    },
     async pressLink(label: string) {
       const link = [...container.querySelectorAll("button")].find(
         (button) => button.textContent === label,
@@ -139,4 +176,39 @@ it("opens a workspace file link in a question in the thread's file viewer", asyn
       { environmentId: "env-1", threadId: "thread-1", path: ["docs", "probe.md"], line: "12" },
     ],
   ]);
+});
+
+it.each([
+  { state: "collapsed", collapsed: true },
+  { state: "expanded", collapsed: false },
+])("[control:compat-stop] routes Stop in the $state question card", async ({ collapsed }) => {
+  const onStopThread = vi.fn();
+  const onToggleCollapsed = vi.fn();
+  using screen = setup("Which files should I keep?", {
+    collapsed,
+    onStopThread,
+    onToggleCollapsed,
+  });
+
+  const buttons = screen.stopButtons();
+  expect(buttons.map((button) => button.disabled)).toEqual([false]);
+  const [stop] = buttons;
+  if (stop === undefined) throw new Error("The card has no visible Stop button");
+  await act(async () => stop.click());
+
+  expect(onStopThread).toHaveBeenCalledTimes(1);
+  expect(onToggleCollapsed).toHaveBeenCalledTimes(0);
+});
+
+it("keeps Stop disabled in the expanded card without operate access", async () => {
+  const onStopThread = vi.fn();
+  using screen = setup("Which files should I keep?", { canOperateThread: false, onStopThread });
+
+  const buttons = screen.stopButtons();
+  expect(buttons.map((button) => button.disabled)).toEqual([true]);
+  const [stop] = buttons;
+  if (stop === undefined) throw new Error("The card has no visible Stop button");
+  await act(async () => stop.click());
+
+  expect(onStopThread).toHaveBeenCalledTimes(0);
 });

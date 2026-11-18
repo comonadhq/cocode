@@ -9,6 +9,7 @@ import {
   resolveThreadPullRequestChains,
   visibleThreadPullRequests,
 } from "@cocode/client-runtime/thread-pull-requests";
+import { canStartThreadPullRequestWatch } from "@cocode/client-runtime/thread-pull-request-compatibility";
 import {
   ArrowUpRightIcon,
   EyeIcon,
@@ -25,11 +26,17 @@ import {
   encodePullRequestDragPayload,
 } from "~/components/chat/composerMentionDrag";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
-import { findProjectForChangeRequest } from "@cocode/client-runtime/change-request-links";
+import {
+  findProjectForChangeRequest,
+  resolveChangeRequestLinkTarget,
+} from "@cocode/client-runtime/change-request-links";
 import { useOpenPrLink } from "~/lib/openPullRequestLink";
+import { useClientSettings } from "~/hooks/useSettings";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn } from "~/lib/utils";
 import { useShortcutModifierState } from "~/shortcutModifierState";
 import { useProjects, useServerConfigs, useThreadShell } from "~/state/entities";
+import { usePrimaryEnvironmentId } from "~/state/environments";
 import { PullRequestChangeBreakdownStat } from "./PullRequestChangeBreakdownStat";
 import { PullRequestsUnavailableState } from "./PullRequestsUnavailableState";
 import { threadEnvironment } from "~/state/threads";
@@ -56,6 +63,7 @@ import {
 import { PullRequestGlyph } from "./pullRequestIcons";
 import { pullRequestQuickActions } from "./pullRequestList.logic";
 import { PullRequestSpeedActions, PullRequestSpeedModeContext } from "./PullRequestSpeedActions";
+import { usePullRequestIntentPrefetch } from "./usePullRequestIntentPrefetch";
 
 const SOURCE_LABELS: Record<ThreadPullRequestLink["source"], string> = {
   manual: "Linked by you",
@@ -92,6 +100,8 @@ function LinkRowImpl({
   speedMode,
   onUnlink,
   onSetWatching,
+  onIntent,
+  canStartWatch,
 }: {
   line: PullRequestListLine;
   threadRef: ScopedThreadRef;
@@ -99,6 +109,8 @@ function LinkRowImpl({
   speedMode: boolean;
   onUnlink: (link: ThreadPullRequestLink) => void;
   onSetWatching: ((link: ThreadPullRequestLink, watching: boolean) => void) | null;
+  onIntent: (link: ThreadPullRequestLink | null) => void;
+  canStartWatch: boolean;
 }) {
   const openPrLink = useOpenPrLink(threadRef);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -156,6 +168,16 @@ function LinkRowImpl({
       <a
         href={link.url}
         onClick={(event) => openPrLink(event, link.url, threadRef)}
+        onPointerEnter={(event) => {
+          if (event.pointerType !== "touch") onIntent(link);
+        }}
+        onPointerLeave={(event) => {
+          if (event.currentTarget !== document.activeElement) onIntent(null);
+        }}
+        onFocus={() => onIntent(link)}
+        onBlur={(event) => {
+          if (!event.currentTarget.matches(":hover")) onIntent(null);
+        }}
         // Outside drops use the URL; the composer uses this context-chip payload.
         onDragStart={
           snapshot === null
@@ -330,7 +352,7 @@ function LinkRowImpl({
               <ArrowUpRightIcon className="size-3.5" />
               Open
             </MenuItem>
-            {onSetWatching !== null && open ? (
+            {onSetWatching !== null && open && (watching || canStartWatch) ? (
               <MenuItem onClick={() => onSetWatching(link, !watching)}>
                 {watching ? <EyeOffIcon className="size-3.5" /> : <EyeIcon className="size-3.5" />}
                 {watching ? "Stop watching" : "Watch for changes"}
@@ -361,7 +383,13 @@ function latestSyncedAt(links: ReadonlyArray<ThreadPullRequestLink>): string | n
 const lineKey = (line: PullRequestListLine) =>
   `${line.link.host}/${line.link.repository}#${line.link.number}`;
 
-export function ThreadPullRequestsPanel({ threadRef }: { threadRef: ScopedThreadRef }) {
+export function ThreadPullRequestsPanel({
+  threadRef,
+  visible,
+}: {
+  threadRef: ScopedThreadRef;
+  visible: boolean;
+}) {
   const configs = useServerConfigs();
   if (configs.get(threadRef.environmentId) === undefined) {
     return (
@@ -371,10 +399,16 @@ export function ThreadPullRequestsPanel({ threadRef }: { threadRef: ScopedThread
       />
     );
   }
-  return <EnabledThreadPullRequestsPanel threadRef={threadRef} />;
+  return <EnabledThreadPullRequestsPanel threadRef={threadRef} visible={visible} />;
 }
 
-function EnabledThreadPullRequestsPanel({ threadRef }: { threadRef: ScopedThreadRef }) {
+function EnabledThreadPullRequestsPanel({
+  threadRef,
+  visible,
+}: {
+  threadRef: ScopedThreadRef;
+  visible: boolean;
+}) {
   const thread = useThreadShell(threadRef);
   const projects = useProjects();
   const environmentProjects = projects
@@ -396,8 +430,55 @@ function EnabledThreadPullRequestsPanel({ threadRef }: { threadRef: ScopedThread
   const openLinkDialog = () => openLinkPullRequestDialog(threadRef);
   const unlink = useAtomCommand(threadEnvironment.unlinkPullRequest, { reportFailure: true });
   const watch = useAtomCommand(threadEnvironment.watchPullRequest, { reportFailure: true });
-  const capabilities = useServerConfigs().get(threadRef.environmentId)?.environment.capabilities;
+  const configs = useServerConfigs();
+  const capabilities = configs.get(threadRef.environmentId)?.environment.capabilities;
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const opensInApp = useClientSettings((settings) => settings.pullRequestLinksOpenInApp);
+  const resolveLink = (link: ThreadPullRequestLink) => {
+    if (!visible || !opensInApp) return null;
+    const target = resolveChangeRequestLinkTarget({
+      url: link.url,
+      projects,
+      configLoaded: (environmentId) => configs.has(environmentId),
+      environmentId: threadRef.environmentId,
+      primaryEnvironmentId,
+      lendHostProject: true,
+    });
+    if (target?.host === undefined) return null;
+    return {
+      environmentId: target.project.environmentId,
+      projectId: target.project.id,
+      host: target.host.toLowerCase(),
+      repository: target.repository,
+      number: target.number,
+    };
+  };
+  const prefetch = usePullRequestIntentPrefetch(
+    (target) =>
+      links.some((link) => {
+        if (
+          link.number !== target.number ||
+          link.host.toLowerCase() !== target.host ||
+          link.repository.toLowerCase() !== target.repository.toLowerCase()
+        ) {
+          return false;
+        }
+        const current = resolveLink(link);
+        return (
+          current?.environmentId === target.environmentId &&
+          current.projectId === target.projectId &&
+          current.host === target.host &&
+          current.repository.toLowerCase() === target.repository.toLowerCase() &&
+          current.number === target.number
+        );
+      }),
+    JSON.stringify([threadRef, visible, opensInApp]),
+  );
+  const intendLink = useStableCallback((link: ThreadPullRequestLink | null) => {
+    prefetch(link === null ? null : resolveLink(link));
+  });
   const supportsWatch = capabilities?.threadPullRequestWatch === true;
+  const canStartWatch = thread !== null && canStartThreadPullRequestWatch(thread);
   const handleUnlink = (link: ThreadPullRequestLink) => {
     void unlink({
       environmentId: threadRef.environmentId,
@@ -465,6 +546,8 @@ function EnabledThreadPullRequestsPanel({ threadRef }: { threadRef: ScopedThread
               speedMode={speedMode}
               onUnlink={handleUnlink}
               onSetWatching={supportsWatch ? handleSetWatching : null}
+              onIntent={intendLink}
+              canStartWatch={canStartWatch}
             />
           )}
           estimatedItemSize={44}

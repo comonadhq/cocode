@@ -1,11 +1,12 @@
 import {
   isCompactionCommandMessage,
+  type ChatAttachment,
   type MessageId,
   type RunId,
   type ThreadGuestMessage,
   type ThreadGuestShare,
 } from "@cocode/contracts";
-import type { ThreadFeedEntry } from "../../lib/threadActivity";
+import { LIVE_ACTIVITY_ROW_ID, type ThreadFeedEntry } from "../../lib/threadActivity";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { threadHasCaughtUpTo } from "@cocode/client-runtime/state/threads";
 import { resolveUserMessageGrouping } from "@cocode/client-runtime/user-message";
@@ -31,6 +32,22 @@ export type PendingThreadFeedEntry = ThreadFeedEntry & {
   readonly acknowledged?: boolean;
 };
 
+export function messageMediaPreviewKey(
+  message: Pick<QueuedThreadMessage, "environmentId" | "threadId" | "messageId">,
+  position: number,
+  attachment: Pick<ChatAttachment, "name" | "mimeType" | "sizeBytes">,
+): string {
+  return JSON.stringify([
+    message.environmentId,
+    message.threadId,
+    message.messageId,
+    position,
+    attachment.name,
+    attachment.mimeType.toLowerCase(),
+    attachment.sizeBytes,
+  ]);
+}
+
 // An acknowledged row stops being pending once the thread catches up to it,
 // even when the feed hides that message (a rolled-back or cancelled run).
 export function selectPendingAcknowledgedMessages(
@@ -53,8 +70,60 @@ export function selectPendingAcknowledgedMessages(
   );
 }
 
+interface PendingTurnFoldFeedEntry {
+  readonly type: "pending-fold";
+  readonly id: string;
+  readonly createdAt: string;
+  readonly messageId: MessageId;
+}
+
 /** A row of the thread feed's list. */
-export type ThreadFeedRow = PendingThreadFeedEntry | GuestPendingFeedEntry;
+export type ThreadFeedRow =
+  | PendingThreadFeedEntry
+  | GuestPendingFeedEntry
+  | PendingTurnFoldFeedEntry;
+
+export function appendPendingTurnRows(
+  feed: ReadonlyArray<PendingThreadFeedEntry>,
+  options: {
+    readonly dispatchingMessageId: MessageId | null;
+    readonly mayStart: boolean;
+    readonly zen: boolean;
+  },
+): ReadonlyArray<ThreadFeedRow> {
+  const last = feed.at(-1);
+  if (
+    !options.mayStart ||
+    last?.type !== "message" ||
+    last.message.role !== "user" ||
+    last.pendingMessage === undefined ||
+    (last.acknowledged !== true &&
+      last.pendingMessage.messageId !== options.dispatchingMessageId) ||
+    isCompactionCommandMessage({ ...last.message, attachments: last.pendingMessage.attachments }) ||
+    feed.some(
+      (entry) =>
+        entry.id === LIVE_ACTIVITY_ROW_ID ||
+        (entry.type === "run-fold" && entry.workingSince !== undefined),
+    )
+  ) {
+    return feed;
+  }
+  const { messageId, createdAt } = last.pendingMessage;
+  const thinking: ThreadFeedEntry = {
+    type: "thinking",
+    id: LIVE_ACTIVITY_ROW_ID,
+    createdAt,
+    runId: null,
+    label: last.acknowledged === true ? "Starting…" : "Sending…",
+  };
+  return options.zen
+    ? [...feed, thinking]
+    : [
+        ...feed,
+        { type: "pending-fold", id: `pending-fold:${messageId}`, createdAt, messageId },
+        thinking,
+      ];
+}
 
 export type GroupedThreadFeedRow = ThreadFeedRow & {
   readonly userMessageGrouping: ReturnType<typeof resolveUserMessageGrouping>;
@@ -104,7 +173,9 @@ function feedRowMayTrailAnswer(row: ThreadFeedRow, runId: RunId): boolean {
   switch (row.type) {
     case "message":
     case "thinking":
+    case "pending-fold":
     case "html-render":
+    case "sent-message":
     case "mcp-app":
       return false;
     case "guest-pending":
@@ -153,7 +224,7 @@ export function deriveQuestionRoundMessageId(
 
 /** Waiting guest messages go after the transcript, oldest first. */
 export function appendGuestPendingMessages(
-  presentedFeed: ReadonlyArray<PendingThreadFeedEntry>,
+  presentedFeed: ReadonlyArray<ThreadFeedRow>,
   share: ThreadGuestShare | null,
 ): ReadonlyArray<ThreadFeedRow> {
   const pending = share?.messages.filter((message) => message.status === "pending") ?? [];
@@ -216,5 +287,33 @@ export function isCompactionCommandFeedEntry(entry: PendingThreadFeedEntry): boo
     entry.type === "message" &&
     entry.pendingMessage === undefined &&
     isCompactionCommandMessage(entry.message)
+  );
+}
+
+export function appendAcceptedThreadMessages(
+  feed: ReadonlyArray<ThreadFeedEntry>,
+  acknowledged: ReadonlyArray<QueuedThreadMessage>,
+  creation: QueuedThreadMessage | null,
+): ReadonlyArray<PendingThreadFeedEntry> {
+  const anchoredCreation =
+    creation !== null &&
+    !feed.some(
+      (entry) =>
+        entry.type === "message" &&
+        entry.message.id === creation.messageId &&
+        entry.message.projectedItem !== undefined,
+    )
+      ? creation
+      : null;
+  const accepted =
+    anchoredCreation === null
+      ? acknowledged
+      : [
+          ...acknowledged.filter(({ messageId }) => messageId !== anchoredCreation.messageId),
+          anchoredCreation,
+        ];
+  if (accepted.length === 0) return feed;
+  return appendPendingThreadMessages(feed, feed, accepted).map((entry) =>
+    entry.pendingMessage ? { ...entry, acknowledged: true } : entry,
   );
 }

@@ -42,18 +42,24 @@ function formatElapsed(seconds: number) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-function RecordingStatus(props: { level: number; recordingLimitSeconds?: number | undefined }) {
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+function RecordingStatus(props: {
+  level: number;
+  recordingLimitSeconds?: number | undefined;
+  recordingStartedAt?: number | null | undefined;
+}) {
+  const [elapsedSeconds, setElapsedSeconds] = useState(() =>
+    Math.max(0, Math.floor((Date.now() - (props.recordingStartedAt ?? Date.now())) / 1_000)),
+  );
 
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- owns the timer displaying the native recording duration
   useEffect(() => {
-    const startedAt = Date.now();
+    const startedAt = props.recordingStartedAt ?? Date.now();
     const timer = window.setInterval(
-      () => setElapsedSeconds(Math.floor((Date.now() - startedAt) / 1_000)),
+      () => setElapsedSeconds(Math.max(0, Math.floor((Date.now() - startedAt) / 1_000))),
       250,
     );
     return () => window.clearInterval(timer);
-  }, []);
+  }, [props.recordingStartedAt]);
 
   return (
     <>
@@ -124,6 +130,7 @@ export function ComposerSpeechRecordingPill(props: {
   cancelShortcutLabel?: string | null;
   level: number;
   recordingLimitSeconds?: number | undefined;
+  recordingStartedAt?: number | null | undefined;
   size?: "default" | "compact";
   onStart(): void;
   disabled?: boolean;
@@ -179,6 +186,7 @@ export function ComposerSpeechRecordingPill(props: {
           <RecordingStatus
             level={props.level}
             recordingLimitSeconds={props.recordingLimitSeconds}
+            recordingStartedAt={props.recordingStartedAt}
           />
         ) : (
           <>

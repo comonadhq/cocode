@@ -3,6 +3,7 @@ import {
   sourceControlClients,
 } from "@cocode/client-runtime/source-control-clients";
 import {
+  COMPOSER_CONTEXT_PREVIEW_COMMENT_MAX_CHARS,
   COMPOSER_CONTEXT_REVIEW_DIFF_MAX_CHARS,
   COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS,
   COMPOSER_CONTEXT_TERMINAL_TEXT_MAX_CHARS,
@@ -48,6 +49,7 @@ import {
 import type { ReviewCommentContext } from "~/reviewCommentContext";
 
 const PREVIEW_LABEL_MAX_CHARS = 48;
+const RESPONSE_LABEL_MAX_CHARS = 64;
 
 // Truncate selections to wire bounds before persistence to avoid send-time encoding failures.
 const TRUNCATION_MARKER = "\n… truncated …";
@@ -187,11 +189,14 @@ export function responseContextRecord(
     }>;
   },
 ): ResponseContextRecord {
+  const text = input.citation.text;
+  const last = RESPONSE_LABEL_MAX_CHARS - 1;
+  const limit = (text.codePointAt(last) ?? 0) > 0xffff ? last : RESPONSE_LABEL_MAX_CHARS;
   return {
     version: 1,
     kind: "response",
     contextId: toKindScopedComposerContextId("response", input.citation.messageId),
-    label: sanitizeComposerContextLabel(input.citation.text.slice(0, 64), "response"),
+    label: sanitizeComposerContextLabel(text.slice(0, limit), "response"),
     citation: input.citation,
     itemId: input.itemId,
     ...(input.subagents.length > 0
@@ -292,7 +297,10 @@ export function previewAnnotationContextRecord(
     annotationId: annotation.id,
     pageUrl: annotation.pageUrl,
     pageTitle: annotation.pageTitle,
-    comment: annotation.comment.trim(),
+    comment: clampContextText(
+      annotation.comment.trim(),
+      COMPOSER_CONTEXT_PREVIEW_COMMENT_MAX_CHARS,
+    ),
     targetSummary: previewAnnotationTargetSummary(annotation),
     styleChanges: annotation.styleChanges.map(
       (change) => `${change.property}: ${change.previousValue || "(unset)"} → ${change.value}`,

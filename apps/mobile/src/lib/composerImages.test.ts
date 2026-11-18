@@ -185,10 +185,13 @@ describe("native pasted image cleanup", () => {
   it("converts owned files to data-backed previews and deletes the source", async () => {
     const uri =
       "file:///private/var/mobile/Containers/Data/Application/app/tmp/cocode-composer-paste/id.png";
+    const gif =
+      "file:///private/var/mobile/Containers/Data/Application/app/tmp/cocode-composer-paste/anim.gif";
     files.set(uri, { base64: "aGVsbG8=", deleted: false });
+    files.set(gif, { base64: "R0lGODlh", deleted: false });
 
     const { attachments } = await convertPastedImagesToAttachments({
-      uris: [uri],
+      uris: [uri, gif],
       existingCount: 0,
     });
 
@@ -197,8 +200,10 @@ describe("native pasted image cleanup", () => {
         dataUrl: "data:image/png;base64,aGVsbG8=",
         previewUri: "data:image/png;base64,aGVsbG8=",
       }),
+      expect.objectContaining({ mimeType: "image/gif", dataUrl: "data:image/gif;base64,R0lGODlh" }),
     ]);
     expect(files.get(uri)?.deleted).toBe(true);
+    expect(files.get(gif)?.deleted).toBe(true);
   });
 
   it("deletes rejected and overflow owned files without deleting user-owned files", async () => {
@@ -274,9 +279,9 @@ describe("composerStripAttachments", () => {
     id: "img-1",
     type: "image" as const,
     name: "shot.jpg",
-    mimeType: "image/jpeg",
+    mimeType: "image/jpeg" as const,
     sizeBytes: 10,
-    dataUrl: "",
+    previewUri: "file:///shot.jpg",
   };
   const video = {
     id: "vid-1",
@@ -297,9 +302,15 @@ describe("composerStripAttachments", () => {
 
   it("keeps media beside a document rather than dropping the whole strip", async () => {
     const { composerStripAttachments } = await import("./composerImages");
-    expect(composerStripAttachments([doc, image, video] as never).map((a) => a.id)).toEqual([
-      "img-1",
-      "vid-1",
+    expect(composerStripAttachments([doc, image, video], () => false)).toEqual([image, video]);
+  });
+
+  it("[control:document-upload-retry] shows a failed document alongside media", async () => {
+    const { composerStripAttachments } = await import("./composerImages");
+    const waiting = { ...doc, id: "waiting-document" };
+    expect(composerStripAttachments([doc, waiting, image], (id) => id === doc.id)).toEqual([
+      doc,
+      image,
     ]);
   });
 
@@ -315,7 +326,7 @@ describe("composerStripAttachments", () => {
       sizeBytes: PROVIDER_SEND_TURN_MAX_IMAGE_BYTES + 1,
     };
 
-    expect(composerStripAttachments([oversizedImage])).toEqual([oversizedImage]);
+    expect(composerStripAttachments([oversizedImage], () => false)).toEqual([oversizedImage]);
     expect(isComposerImageAttachment(oversizedImage)).toBe(false);
   });
 });

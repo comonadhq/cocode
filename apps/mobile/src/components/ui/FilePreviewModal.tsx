@@ -31,6 +31,7 @@ const NativeControls = requireNativeModule<{
   ): Promise<void>;
   updateFile(identifier: string, index: number, uri: string | null): Promise<void>;
   dismissFile(identifier: string): Promise<void>;
+  isFilePreviewFinished(identifier: string): boolean;
 }>("CoCodeNativeControls");
 
 // Null tells the viewer an image failed; undefined means its URL has not arrived yet.
@@ -41,6 +42,7 @@ function NativeFilePreview(props: FilePreviewViewerProps) {
   const [presented] = useState(props.source);
   const delivered = useRef<(string | null | undefined)[]>([]);
   const onRequestClose = useEffectEvent(props.onRequestClose);
+  const onPresent = useEffectEvent((isFinished: () => boolean) => props.onPresent?.(isFinished));
   const onOpenError = useEffectEvent((error: unknown) => {
     if (props.onOpenError) props.onOpenError(error);
     else Dialog.alert("Could not open preview", "The file could not be loaded. Please try again.");
@@ -50,7 +52,6 @@ function NativeFilePreview(props: FilePreviewViewerProps) {
   useEffect(() => {
     let canceled = false;
     let presentation: Promise<void>;
-    // Images open while still loading; other files must download first so Quick Look can refuse them.
     if (presented.kind === "image") {
       const { images, selectedIndex } = presented;
       delivered.current = images.map((image) => image.uri);
@@ -70,6 +71,7 @@ function NativeFilePreview(props: FilePreviewViewerProps) {
         identifier,
       );
     }
+    onPresent(() => NativeControls.isFilePreviewFinished(identifier));
     void presentation
       .catch((error: unknown) => {
         if (!canceled) onOpenError(error);

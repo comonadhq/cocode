@@ -2,13 +2,14 @@ import { type ProjectMutation } from "@cocode/contracts";
 import * as Effect from "effect/Effect";
 
 import { type ProjectCloneTracker } from "./ProjectCloneTracker.ts";
-import { type ProjectService } from "./ProjectService.ts";
+import { type ProjectDeleteInput, type ProjectService } from "./ProjectService.ts";
 
 type ProjectMutations = Pick<ProjectService["Service"], "create" | "delete" | "update">;
 
 export const projectMutationOperation = Effect.fn("projectMutationOperation")(function* (
   projects: ProjectMutations,
   mutation: ProjectMutation,
+  source?: ProjectDeleteInput["source"],
 ) {
   switch (mutation.type) {
     case "project.create":
@@ -51,6 +52,7 @@ export const projectMutationOperation = Effect.fn("projectMutationOperation")(fu
         commandId: mutation.commandId,
         projectId: mutation.projectId,
         ...(mutation.force === undefined ? {} : { force: mutation.force }),
+        ...(source === undefined ? {} : { source }),
       });
   }
 });
@@ -60,10 +62,11 @@ export const mutateProjectWithClone = Effect.fn("mutateProjectWithClone")(functi
   projects: ProjectMutations,
   clones: Pick<ProjectCloneTracker["Service"], "discard">,
   mutation: ProjectMutation,
+  source?: ProjectDeleteInput["source"],
 ) {
   if (mutation.type !== "project.delete")
     return yield* projectMutationOperation(projects, mutation);
-  return yield* projectMutationOperation(projects, mutation).pipe(
+  return yield* projectMutationOperation(projects, mutation, source).pipe(
     Effect.tap(() => clones.discard(mutation.projectId)),
     Effect.uninterruptible,
   );

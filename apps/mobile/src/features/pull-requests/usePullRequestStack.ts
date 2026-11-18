@@ -1,12 +1,16 @@
 import { threadPullRequestLinkMode } from "@cocode/client-runtime/thread-pull-request-compatibility";
 import type { PullRequestDetail } from "@cocode/contracts";
 import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
+import { useAtomValue } from "@effect/atom-react";
+import { Atom } from "effect/reactivity";
 import { useMemo } from "react";
 import { useEnvironmentServerConfig, useNavigationThreadShells } from "../../state/entities";
 import { pullRequestStackAtom } from "../../state/pull-requests";
 import { useEnvironmentQuery } from "../../state/query";
 import { savedPullRequestStack } from "./pullRequestStack";
 import { pullRequestTarget, type PullRequestParams } from "./usePullRequestDiff";
+
+const NO_HOST_ANSWER = Atom.make(false);
 
 export function usePullRequestStack(params: PullRequestParams, pr: PullRequestDetail | null) {
   const target = pullRequestTarget(params);
@@ -34,14 +38,16 @@ export function usePullRequestStack(params: PullRequestParams, pr: PullRequestDe
       ),
     [threads, target.environmentId, reference],
   );
-  const query = useEnvironmentQuery(
-    supported ? pullRequestStackAtom({ ...target, input: reference }) : null,
+  const scope = { ...target, input: reference };
+  const query = useEnvironmentQuery(supported ? pullRequestStackAtom(scope) : null);
+  const hostAnswered = useAtomValue(
+    supported ? pullRequestStackAtom.answered(scope) : NO_HOST_ANSWER,
   );
-  const stack = query.isSuccess ? query.data : (query.data ?? saved);
+  const stack = query.isSuccess && hostAnswered ? query.data : (query.data ?? saved);
   return {
     ...query,
     stack,
-    isFresh: supported && query.isSuccess && !query.isPending,
+    isFresh: supported && query.isSuccess && !query.isPending && hostAnswered,
     supportsStackActions: supported && pr?.capabilities.stackActions === true,
   };
 }

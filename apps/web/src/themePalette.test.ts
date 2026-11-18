@@ -1,12 +1,16 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { converter } from "culori/fn";
 import { BUILT_IN_THEMES } from "@cocode/shared/themePalettes";
+import { EnvironmentId } from "@cocode/contracts";
 
 import { CONTEXT_CHIP_ACCENTS, contextChipColorVariable } from "./lib/contextChipAccents";
+import { appAtomRegistry } from "./rpc/atomRegistry";
 
 import {
   applyThemePalette,
+  canonicalThemePreference,
   contextChipVariables,
+  getThemeDefinition,
   getThemeColorsForMode,
   getThemeModes,
   getCustomThemes,
@@ -15,6 +19,8 @@ import {
   invalidateCustomThemes,
   installCustomTheme,
   parseThemeFile,
+  parseThemeHalves,
+  publishedThemeDefinitions,
   removeCustomTheme,
   replaceCustomThemeCollection,
   resolveDesktopTheme,
@@ -61,6 +67,37 @@ function contrastRatio(first: string, second: string): number {
 }
 
 describe("theme files", () => {
+  it("[control:int-theme-seed-overlays] imports seed colors and overlays the roles and opposite appearance supplied in the file", () => {
+    const theme = parseThemeFile({
+      version: THEME_FILE_VERSION,
+      name: "Teal",
+      appearance: "dark",
+      canvas: "#0b1a1e",
+      accent: "#f08a2c",
+      colors: { sidebar: "#0f2126" },
+      variants: { light: { canvas: "#f4f9f2" } },
+    });
+    expect(theme.colors).toEqual({
+      ...createVividThemeColors("dark", "#0b1a1e", "#f08a2c"),
+      sidebar: canonical("#0f2126"),
+    });
+    expect(theme.variants?.light).toEqual({
+      ...getDefaultThemeColors("light"),
+      canvas: canonical("#f4f9f2"),
+    });
+  });
+
+  it("imports a published palette with only seed colors", () => {
+    const theme = parseThemeFile({
+      version: THEME_FILE_VERSION,
+      name: "Teal",
+      appearance: "light",
+      canvas: "#f4f9f2",
+      accent: "#1d8a4e",
+    });
+    expect(theme.colors).toEqual(createVividThemeColors("light", "#f4f9f2", "#1d8a4e"));
+  });
+
   it("gives non-Latin theme names distinct stable ids", () => {
     const file = {
       version: THEME_FILE_VERSION,
@@ -702,7 +739,57 @@ describe("context chip colors", () => {
 });
 
 describe("stored theme preferences", () => {
-  it("lets a configured half unlock an appearance the base theme lacks", () => {
+  it("[control:int-wallpaper-saved-theme] keeps a published wallpaper out of the custom theme that uses the same id", () => {
+    const css = "main { border-width: 1px; }";
+    const [published] = publishedThemeDefinitions(
+      [
+        {
+          id: "aurora",
+          name: "Aurora",
+          appearance: "dark",
+          canvas: "#1a1b26",
+          accent: "#7aa2f7",
+          css,
+          wallpaperRevision: "1-2-3",
+        },
+      ],
+      EnvironmentId.make("env-wallpaper"),
+    );
+    using _published = vi.spyOn(appAtomRegistry, "get").mockReturnValue([published]);
+    const local = parseThemeFile({
+      version: THEME_FILE_VERSION,
+      id: "aurora",
+      name: "Local Aurora",
+      appearance: "dark",
+      colors: { canvas: "#101820" },
+    });
+    const getItem = vi.fn((key: string) =>
+      key === CUSTOM_THEMES_STORAGE_KEY ? JSON.stringify([local]) : null,
+    );
+    vi.stubGlobal("window", { localStorage: { getItem } });
+    invalidateCustomThemes();
+    try {
+      expect(getThemeDefinition("aurora")).toEqual(local);
+      expect(getThemeDefinition("aurora")?.wallpaper).toBeUndefined();
+      getItem.mockReturnValue(null);
+      invalidateCustomThemes();
+      expect(getThemeDefinition("aurora")).toMatchObject({
+        css,
+        cssEnvironmentId: "env-wallpaper",
+      });
+      expect(getThemeDefinition("aurora")?.wallpaper).toEqual({
+        kind: "published",
+        environmentId: "env-wallpaper",
+        themeId: "aurora",
+        revision: "1-2-3",
+      });
+    } finally {
+      vi.unstubAllGlobals();
+      invalidateCustomThemes();
+    }
+  });
+
+  it("lets built-in and published halves unlock an appearance the base theme lacks", () => {
     const lightOnly = parseThemeFile({
       version: THEME_FILE_VERSION,
       id: "paper",
@@ -710,6 +797,17 @@ describe("stored theme preferences", () => {
       appearance: "light",
       colors: { canvas: "#f8fbff" },
     });
+    const [publishedTheme] = publishedThemeDefinitions([
+      {
+        id: "constructor",
+        name: "Constructor",
+        appearance: "dark",
+        canvas: "#1a1b26",
+        accent: "#7aa2f7",
+      },
+    ]);
+    expect(publishedTheme).toBeDefined();
+    using _environmentThemes = vi.spyOn(appAtomRegistry, "get").mockReturnValue([publishedTheme]);
     vi.stubGlobal("window", {
       localStorage: {
         getItem: (key: string) =>
@@ -723,6 +821,12 @@ describe("stored theme preferences", () => {
       expect(resolveThemeAppearance("paper", true, true, undefined, halves)).toBe("dark");
       expect(resolveThemeAppearance("paper", false, false, "dark", halves)).toBe("dark");
       expect(resolveDesktopTheme("paper", true, undefined, halves)).toBe("system");
+
+      expect(getThemeDefinition("constructor")).toEqual(publishedTheme);
+      expect(canonicalThemePreference("constructor")).toBe("constructor");
+      const publishedHalves = parseThemeHalves(JSON.stringify({ dark: "constructor" }));
+      expect(publishedHalves).toEqual({ dark: "constructor" });
+      expect(resolveThemeAppearance("paper", true, true, undefined, publishedHalves)).toBe("dark");
     } finally {
       vi.unstubAllGlobals();
       invalidateCustomThemes();

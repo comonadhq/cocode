@@ -8,7 +8,7 @@ import { formatAssistantCitationForComposer } from "../../composer-logic";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { SidebarDraftBlock } from "./SidebarDraftBlock";
 
-it("keeps draft previews current through edits, promotion and removal", async () => {
+it("[control:sidebar-title] uses the drawn preview as the draft changes", async () => {
   const initial = useComposerDraftStore.getState();
   using _store = {
     [Symbol.dispose]: () => useComposerDraftStore.setState(initial, true),
@@ -45,6 +45,9 @@ it("keeps draft previews current through edits, promotion and removal", async ()
     initial.setPrompt(draftId, "First draft preview");
   });
   await expect.element(row).toHaveAccessibleName("First draft preview, Unsent draft");
+  const visiblePreview = screen.getByText("First draft preview", { exact: true });
+  await expect.element(visiblePreview).toBeVisible();
+  expect(visiblePreview.element().closest('[aria-hidden="true"]')).toBeNull();
 
   const rendersBeforeOtherComposer = onRender.mock.calls.length;
   await act(() =>

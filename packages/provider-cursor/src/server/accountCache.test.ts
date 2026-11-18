@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 
-import { cursorFetchRange, mergeCursorFetch } from "./accountCache.ts";
+import { cursorFetchRange, isCursorCacheFresh, mergeCursorFetch } from "./accountCache.ts";
 import type { UsageRecord } from "@cocode/provider-core/server/usage";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -51,6 +51,12 @@ describe("cursorAccountCache", () => {
       sinceMs: nowMs - 60 * 60 * 1000,
       untilMs: nowMs + DAY_MS,
     });
+    assert.isFalse(isCursorCacheFresh(merged, nowMs, 0));
+    const widerRange = cursorFetchRange(merged, 0, nowMs);
+    const wider = mergeCursorFetch(merged, "a", widerRange, merged.records, nowMs, 0);
+    assert.deepStrictEqual(widerRange, { sinceMs: 0, untilMs: nowMs });
+    assert.isTrue(wider.changed);
+    assert.isTrue(isCursorCacheFresh(wider.cache, nowMs, 0));
   });
 
   it("reports an edge that only confirms the cache as unchanged", () => {

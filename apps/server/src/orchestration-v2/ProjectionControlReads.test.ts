@@ -260,6 +260,17 @@ it.effect.each(storageCases)(
       assert.equal(context.providerThread?.id, providerThreadId);
       assert.equal(context.providerTurn?.id, providerTurnId);
       assert.equal(context.attempt?.id, attemptId);
+      const exact = yield* store.getThreadRecords(threadId, ["attempts"], {
+        attemptIds: [attemptId],
+      });
+      assert.deepEqual(
+        exact.attempts.map((attempt) => attempt.id),
+        [attemptId],
+      );
+      const missingAttempts = yield* store.getThreadRecords(threadId, ["attempts"], {
+        attemptIds: [RunAttemptId.make("attempt:missing")],
+      });
+      assert.deepEqual(missingAttempts.attempts, []);
       assert.equal(context.message?.text, "Use the smaller fix.");
       assert.equal(context.run?.id, runId);
       assert.equal((yield* store.getRuntimeRequest(threadId, requestId))?.status, "resolved");

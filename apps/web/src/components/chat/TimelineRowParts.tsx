@@ -41,14 +41,30 @@ export function TimelineRowTimestamp({
   );
 }
 
-export function ActivityShimmerOverlay({ children }: { children: ReactNode }) {
+export function ActivityShimmerOverlay({
+  children,
+  singlePass = false,
+}: {
+  children: ReactNode;
+  singlePass?: boolean;
+}) {
   return (
     <span
       aria-hidden
-      className="live-activity-focus pointer-events-none absolute inset-y-0 select-none"
+      className={cn(
+        "live-activity-focus pointer-events-none absolute inset-y-0 select-none",
+        singlePass && "sidebar-title-shimmer",
+      )}
     >
       <span className="live-activity-focus-counter block">
-        <span className="live-activity-focus-aligned block text-foreground">{children}</span>
+        <span
+          className={cn(
+            "live-activity-focus-aligned block text-foreground",
+            singlePass && "truncate",
+          )}
+        >
+          {children}
+        </span>
       </span>
     </span>
   );

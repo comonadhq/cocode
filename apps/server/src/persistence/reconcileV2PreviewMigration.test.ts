@@ -73,6 +73,13 @@ describe("V2 preview upgrade", () => {
         [91, "ProjectionProjectsCustomTitle"],
         [92, "TurnItemTypeStatusIndex"],
         [93, "ShellThreadReadIndexes"],
+        [94, "RepairStaleTitleRegeneration"],
+        [95, "IssueTrackerBindings"],
+        [96, "QueuedTurnInputIndexJsonValid"],
+        [97, "TurnItemMessageOrdinalIndex"],
+        [98, "TurnItemInlineWorkOutput"],
+        [99, "ActiveShellIndexIndexes"],
+        [100, "RepairLegacyModelSelectionOptions"],
       ]);
       assert.deepStrictEqual(yield* runMigrations(), []);
       assert.deepStrictEqual(yield* sql`SELECT * FROM orchestration_v2_legacy_imports`, imports);
@@ -189,6 +196,13 @@ describe("V2 preview upgrade", () => {
         [91, "ProjectionProjectsCustomTitle"],
         [92, "TurnItemTypeStatusIndex"],
         [93, "ShellThreadReadIndexes"],
+        [94, "RepairStaleTitleRegeneration"],
+        [95, "IssueTrackerBindings"],
+        [96, "QueuedTurnInputIndexJsonValid"],
+        [97, "TurnItemMessageOrdinalIndex"],
+        [98, "TurnItemInlineWorkOutput"],
+        [99, "ActiveShellIndexIndexes"],
+        [100, "RepairLegacyModelSelectionOptions"],
       ]);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );

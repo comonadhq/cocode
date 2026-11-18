@@ -69,7 +69,13 @@ describe("saved stack navigation", () => {
   });
   it("shows saved data during loading and marks a failed refresh stale", () => {
     const saved = savedPullRequestStack([link], reference);
-    const query = { data: null, isSuccess: false, isPending: true, error: null };
+    const query = {
+      data: null,
+      isSuccess: false,
+      isPending: true,
+      error: null,
+      hostAnswered: false,
+    };
     expect(pullRequestStackView(query, saved)).toMatchObject({
       data: saved,
       isFresh: false,
@@ -81,17 +87,29 @@ describe("saved stack navigation", () => {
   });
   it("prefers refreshed data and honors a successful absence", () => {
     const saved = savedPullRequestStack([link], reference);
-    const query = { data: saved, isSuccess: true, isPending: false, error: null };
+    const query = {
+      data: saved,
+      isSuccess: true,
+      isPending: false,
+      error: null,
+      hostAnswered: true,
+    };
     expect(pullRequestStackView(query, null)).toEqual({ data: saved, isFresh: true, notice: null });
     expect(pullRequestStackView({ ...query, data: null }, saved)).toEqual({
       data: null,
       isFresh: true,
       notice: null,
     });
-    expect(pullRequestStackView({ ...query, isPending: true }, saved).isFresh).toBe(true);
+    expect(pullRequestStackView({ ...query, isPending: true }, saved).isFresh).toBe(false);
     expect(pullRequestStackView({ ...query, data: null, isPending: true }, saved)).toMatchObject({
       data: null,
-      isFresh: true,
+      isFresh: false,
+    });
+    expect(
+      pullRequestStackView({ ...query, data: null, hostAnswered: false }, saved),
+    ).toMatchObject({
+      data: saved,
+      isFresh: false,
     });
   });
 });

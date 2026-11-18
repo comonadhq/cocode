@@ -2,6 +2,7 @@ import type {
   NodeId,
   OrchestrationV2ConversationMessage,
   OrchestrationV2PendingBackgroundTask,
+  OrchestrationV2ProviderThread,
   OrchestrationV2ProviderTurn,
   OrchestrationV2RestartCancelledBackgroundWork,
   OrchestrationV2Run,
@@ -10,6 +11,7 @@ import type {
   OrchestrationV2TurnItem,
 } from "@cocode/contracts";
 import { subagentHoldsCompletion } from "@cocode/provider-core/server/subagentProjection";
+import { backgroundWorkHoldsCompletion } from "@cocode/shared/orchestrationV2PendingBackgroundWork";
 import { latestRootProviderFailure, runRanAfter } from "@cocode/shared/orchestrationV2ThreadError";
 
 type Work = OrchestrationV2RestartCancelledBackgroundWork;
@@ -223,14 +225,28 @@ export function delegatedTaskRuns(
   return projection.runs.filter((run) => owned.has(run.id));
 }
 
-export function delegatedTaskAwaitsSubagents(
+export function delegatedTaskAwaitsWork(
   runs: ReadonlyArray<OrchestrationV2Run>,
-  subagents: ReadonlyArray<
-    Pick<OrchestrationV2Subagent, "runId" | "status" | "completionDelivery">
-  >,
+  child: {
+    readonly subagents: ReadonlyArray<
+      Pick<OrchestrationV2Subagent, "runId" | "status" | "completionDelivery">
+    >;
+    readonly providerThreads: ReadonlyArray<
+      Pick<OrchestrationV2ProviderThread, "pendingBackgroundTasks">
+    >;
+  },
 ): boolean {
   const runIds = new Set<string | null>(runs.map((run) => run.id));
-  return subagents.some((task) => runIds.has(task.runId) && subagentHoldsCompletion(task));
+  return (
+    child.subagents.some((task) => runIds.has(task.runId) && subagentHoldsCompletion(task)) ||
+    child.providerThreads.some((thread) =>
+      backgroundWorkHoldsCompletion(
+        (thread.pendingBackgroundTasks ?? []).filter(
+          (task) => task.runId !== undefined && runIds.has(task.runId),
+        ),
+      ),
+    )
+  );
 }
 
 export function delegatedTaskResultRun(

@@ -1,7 +1,9 @@
 import {
   CommandId,
   MessageId,
+  type OrchestrationV2AppThread,
   type OrchestrationV2DomainEvent,
+  type OrchestrationV2Run,
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2Subagent,
   type RuntimeRequestId,
@@ -14,6 +16,7 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
 import { reportLabel } from "@cocode/provider-core/server/notification";
+import * as KeyedLock from "@cocode/shared/KeyedLock";
 
 import { forkParked } from "../serverActivation.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -30,6 +33,10 @@ export class DelegatedTaskQuestionReactor extends Context.Service<
 const make = Effect.gen(function* () {
   const engine = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const canCatchUpQuestions = (run: OrchestrationV2Run) =>
+    ["completed", "failed", "waiting"].includes(run.status);
+  const questionTaskEnded = (task: OrchestrationV2Subagent) =>
+    ["completed", "failed", "cancelled", "interrupted"].includes(task.status);
 
   const wakeParent = Effect.fnUntraced(function* (
     task: OrchestrationV2Subagent,
@@ -92,10 +99,16 @@ const make = Effect.gen(function* () {
   });
 
   // Runs for every domain event; most events return before any work is needed.
-  const handle: DelegatedTaskQuestionReactor["Service"]["handle"] = Effect.fnUntraced(
-    function* (event) {
+  const react = Effect.fnUntraced(
+    function* ({
+      event,
+      childHint,
+    }: {
+      readonly event: OrchestrationV2DomainEvent;
+      readonly childHint?: OrchestrationV2AppThread;
+    }) {
       if (event.type === "run.updated") {
-        if (!["completed", "failed", "waiting"].includes(event.payload.status)) return;
+        if (!canCatchUpQuestions(event.payload)) return;
         const parent = yield* projections.getThreadRecords(event.threadId, ["subagents"]);
         if (parent.thread.archivedAt !== null || parent.thread.deletedAt !== null) return;
         for (const task of parent.subagents) {
@@ -105,7 +118,7 @@ const make = Effect.gen(function* () {
             task.completionWake !== "settled_only" ||
             task.completionDelivery?.state === "disposed" ||
             task.childThreadId === null ||
-            ["completed", "failed", "cancelled", "interrupted"].includes(task.status)
+            questionTaskEnded(task)
           ) {
             continue;
           }
@@ -138,7 +151,7 @@ const make = Effect.gen(function* () {
         if (
           task.origin !== "app_owned" ||
           task.childThreadId === null ||
-          !["completed", "failed", "cancelled", "interrupted"].includes(task.status)
+          !questionTaskEnded(task)
         ) {
           return;
         }
@@ -175,7 +188,7 @@ const make = Effect.gen(function* () {
       if (event.type !== "runtime-request.updated" || event.payload.kind !== "user_input") {
         return;
       }
-      const child = yield* projections.getThread(event.threadId);
+      const child = childHint ?? (yield* projections.getThread(event.threadId));
       const parentThreadId = child.lineage.parentThreadId;
       if (parentThreadId === null) return;
       const request = yield* projections.getRuntimeRequest(event.threadId, event.payload.id);
@@ -215,7 +228,7 @@ const make = Effect.gen(function* () {
       }
       yield* wakeParent(task, request);
     },
-    (effect, event) =>
+    (effect, { event }) =>
       effect.pipe(
         Effect.catchCause((cause) =>
           Effect.logWarning("waking the parent of a delegated task question failed", {
@@ -226,16 +239,54 @@ const make = Effect.gen(function* () {
       ),
   );
 
-  const start: DelegatedTaskQuestionReactor["Service"]["start"] = () =>
-    forkParked(
-      Stream.runForEach(engine.streamDomainEvents, handle).pipe(
+  const start: DelegatedTaskQuestionReactor["Service"]["start"] = Effect.fn(
+    "DelegatedTaskQuestionReactor.start",
+  )(function* () {
+    const parents = yield* KeyedLock.makeRunner<ThreadId>();
+    const schedule = Effect.fnUntraced(
+      function* (event: OrchestrationV2DomainEvent) {
+        if (event.type === "run.updated" && canCatchUpQuestions(event.payload)) {
+          yield* parents.run(event.threadId, react({ event }));
+        } else if (
+          event.type === "subagent.updated" &&
+          event.payload.origin === "app_owned" &&
+          event.payload.childThreadId !== null &&
+          questionTaskEnded(event.payload)
+        ) {
+          yield* parents.run(event.payload.threadId, react({ event }));
+        } else if (
+          event.type === "runtime-request.updated" &&
+          event.payload.kind === "user_input"
+        ) {
+          const child = yield* projections.getThread(event.threadId);
+          if (child.lineage.parentThreadId !== null) {
+            yield* parents.run(child.lineage.parentThreadId, react({ event, childHint: child }));
+          }
+        }
+      },
+      (effect, event) =>
+        effect.pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("resolving the parent of a delegated task question failed", {
+              threadId: event.threadId,
+              cause,
+            }),
+          ),
+        ),
+    );
+    yield* forkParked(
+      Stream.runForEach(engine.streamDomainEvents, schedule).pipe(
         Effect.catchCause((cause) =>
           Effect.logWarning("delegated task question event stream failed", { cause }),
         ),
       ),
     );
+  });
 
-  return { start, handle } satisfies DelegatedTaskQuestionReactor["Service"];
+  return {
+    start,
+    handle: (event) => react({ event }),
+  } satisfies DelegatedTaskQuestionReactor["Service"];
 });
 
 export const layer = Layer.effect(DelegatedTaskQuestionReactor, make);

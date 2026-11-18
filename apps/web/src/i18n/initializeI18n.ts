@@ -1,19 +1,12 @@
 import { initializeGTSPA } from "gt-react";
 
-import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from "./locales";
+import { DEFAULT_LOCALE } from "./locales";
 
-async function loadTranslations(locale: string): Promise<unknown> {
-  if (locale === DEFAULT_LOCALE) return {};
-  const module: { default: unknown } = await import(`./translations/${locale}.json`);
-  return module.default;
-}
-
-export function initializeI18n(onLocaleRequest: (locale: string) => void): void {
+export function initializeI18n(): void {
   void initializeGTSPA({
     defaultLocale: DEFAULT_LOCALE,
-    locales: [...SUPPORTED_LOCALES],
+    locales: [DEFAULT_LOCALE],
     locale: DEFAULT_LOCALE,
-    loadTranslations,
-    _reload: (state) => onLocaleRequest(state.locale),
+    loadTranslations: async () => ({}),
   });
 }

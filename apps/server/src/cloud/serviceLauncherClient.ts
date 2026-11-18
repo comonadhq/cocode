@@ -5,12 +5,17 @@ import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import packageJson from "../../package.json" with { type: "json" };
-import { pinnedRuntimePaths, pinnedRuntimeVersionsDir } from "./pinnedRuntime.ts";
+import {
+  isVersionExecutable,
+  pinnedRuntimePaths,
+  pinnedRuntimeVersionsDir,
+  readPosixLauncher,
+  writePosixLauncher,
+} from "./pinnedRuntime.ts";
 import {
   decodeServiceLauncherContext,
   decodeServiceLauncherParentMessage,
@@ -173,40 +178,23 @@ export const repointLaunchers = Effect.fn("cloud.service_launcher_client.repoint
       }
     }
     const versionsDir = pinnedRuntimeVersionsDir(path, input.baseDir);
+    const realVersionsDir = yield* fs
+      .realPath(versionsDir)
+      .pipe(Effect.orElseSucceed(() => versionsDir));
     const target = pinnedRuntimePaths(path, input.baseDir, input.targetVersion, platform);
     for (const launchedAs of candidates) {
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          const linkTarget = yield* fs.readLink(launchedAs).pipe(
-            Effect.asSome,
-            Effect.catchIf(
-              (error) =>
-                error.reason._tag === "NotFound" ||
-                (error.reason.cause as NodeJS.ErrnoException | undefined)?.code === "EINVAL",
-              () => Effect.succeedNone,
-            ),
-          );
-          if (Option.isNone(linkTarget)) return;
-          const relative = path.relative(
-            versionsDir,
-            path.resolve(path.dirname(launchedAs), linkTarget.value),
-          );
-          if (
-            relative.length === 0 ||
-            relative === ".." ||
-            relative.startsWith(`..${path.sep}`) ||
-            path.isAbsolute(relative)
+      yield* Effect.gen(function* () {
+        const command = yield* readPosixLauncher(launchedAs);
+        if (
+          command === undefined ||
+          !(
+            isVersionExecutable(path, versionsDir, command.executable) ||
+            isVersionExecutable(path, realVersionsDir, command.executable)
           )
-            return;
-          const temporary = yield* fs.makeTempDirectoryScoped({
-            directory: path.dirname(launchedAs),
-            prefix: ".cocode-launcher-",
-          });
-          const link = path.join(temporary, "cocode");
-          yield* fs.symlink(target.entryPath, link);
-          yield* fs.rename(link, launchedAs);
-        }),
-      ).pipe(
+        )
+          return;
+        yield* writePosixLauncher({ launcher: launchedAs, executable: target.entryPath });
+      }).pipe(
         Effect.catchCause((cause) =>
           Cause.hasInterrupts(cause)
             ? Effect.interrupt

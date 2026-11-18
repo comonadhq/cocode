@@ -1,13 +1,4 @@
-import type {
-  ReviewCommentContextRecord,
-  ThreadContextRecord,
-  UserInputQuestion,
-} from "@cocode/contracts";
-import {
-  projectComposerContextForProvider,
-  replaceComposerContextReferences,
-} from "@cocode/shared/composerContextReferences";
-import { formatThreadLink } from "@cocode/shared/threadLinks";
+import type { ThreadContextRecord, UserInputQuestion } from "@cocode/contracts";
 import {
   buildPendingUserInputAnswers,
   normalizeSelectedOptionValues,
@@ -17,20 +8,37 @@ import {
 } from "@cocode/client-runtime/state/pending-user-input";
 
 import { collectInlineContextIds } from "./lib/composerContextReferences";
+import { buildMessageContext, type BoundComposerAttachment } from "./lib/composerContextRecords";
 
-export function projectPendingUserInputAnswer(
-  answer: unknown,
-  records: ReadonlyArray<ThreadContextRecord | ReviewCommentContextRecord>,
+type AnswerDraftContext = Partial<
+  Pick<
+    Parameters<typeof buildMessageContext>[0],
+    | "reviewComments"
+    | "previewAnnotations"
+    | "threadContexts"
+    | "terminalContexts"
+    | "environmentContexts"
+  >
+>;
+
+export function answerContextRecords(
+  question: AnswerDraftContext | null | undefined,
+  thread: Pick<AnswerDraftContext, "reviewComments" | "previewAnnotations"> | null | undefined,
+  attachments: ReadonlyArray<BoundComposerAttachment>,
 ) {
-  if (typeof answer !== "string" || records.length === 0) return answer;
-  const recordsById = new Map(records.map((record) => [record.contextId, record]));
-  return replaceComposerContextReferences(answer, (reference) => {
-    const record = recordsById.get(reference.contextId);
-    if (record?.kind !== reference.kind) return reference.source;
-    return record.kind === "thread"
-      ? formatThreadLink(record, reference.label)
-      : projectComposerContextForProvider({ text: reference.source, records: [record] });
-  });
+  return (
+    buildMessageContext({
+      reviewComments: [...(thread?.reviewComments ?? []), ...(question?.reviewComments ?? [])],
+      previewAnnotations: [
+        ...(thread?.previewAnnotations ?? []),
+        ...(question?.previewAnnotations ?? []),
+      ],
+      terminalContexts: question?.terminalContexts ?? [],
+      threadContexts: question?.threadContexts ?? [],
+      environmentContexts: question?.environmentContexts ?? [],
+      attachments,
+    })?.records ?? []
+  );
 }
 
 // Question drafts retain deleted chip records for undo; only transfer referenced records.

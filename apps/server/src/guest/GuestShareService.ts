@@ -55,6 +55,7 @@ import {
   projectTurnItemForWire,
   threadStreamEventItem,
 } from "../orchestration-v2/WireProjection.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { guestShareView, guestThreadModel } from "./guestView.ts";
@@ -225,6 +226,7 @@ const make = Effect.gen(function* () {
   const { attachmentsDir } = yield* ServerConfig.ServerConfig;
   const fileSystem = yield* FileSystem.FileSystem;
   const random = yield* SecureRandom.SecureRandom;
+  const documents = yield* DocumentText.DocumentText;
   const signer = yield* PayloadSigner.make(SIGNING_SECRET_NAME);
   /** A truncated HMAC keeps invite links short. 128 bits is still far beyond guessing range. */
   const inviteSignature = (shareId: string) =>
@@ -389,7 +391,14 @@ const make = Effect.gen(function* () {
         const path = resolveAttachmentPath({ attachmentsDir, attachment });
         return path === null
           ? Effect.void
-          : fileSystem.remove(path, { force: true }).pipe(Effect.ignore);
+          : fileSystem
+              .remove(path, { force: true })
+              .pipe(
+                Effect.ignore,
+                Effect.andThen(
+                  fileSystem.remove(`${path}.txt`, { force: true }).pipe(Effect.ignore),
+                ),
+              );
       },
       { discard: true },
     );
@@ -402,6 +411,7 @@ const make = Effect.gen(function* () {
   const storeUploads = Effect.fn("GuestShareService.storeUploads")(function* (
     threadId: ThreadId,
     uploads: ReadonlyArray<GuestUpload>,
+    stored: Array<ChatAttachment>,
   ) {
     const inspected = yield* Effect.forEach(uploads, (upload) =>
       Effect.gen(function* () {
@@ -419,7 +429,6 @@ const make = Effect.gen(function* () {
     );
     const classified = classifyGuestUploads(inspected);
     if (!classified.ok) return yield* new GuestShareAccessError({ reason: classified.reason });
-    const stored: Array<ChatAttachment> = [];
     yield* Effect.forEach(
       classified.attachments,
       (draft, index) =>
@@ -431,14 +440,15 @@ const make = Effect.gen(function* () {
           if (id === null) return yield* uploadFailed;
           const attachment: ChatAttachment = { ...draft, id: ChatAttachmentId.make(id) };
           const path = resolveAttachmentPath({ attachmentsDir, attachment });
-          if (path === null) return yield* uploadFailed;
+          const upload = uploads[index];
+          if (path === null || upload === undefined) return yield* uploadFailed;
           yield* fileSystem.makeDirectory(attachmentsDir, { recursive: true });
-          yield* fileSystem.copyFile(uploads[index]!.path, path);
           stored.push(attachment);
+          yield* fileSystem.copyFile(upload.path, path).pipe(Effect.uninterruptible);
+          yield* documents.ensure(path);
         }).pipe(Effect.mapError(() => uploadFailed)),
       { discard: true },
-    ).pipe(Effect.onError(() => removeStored(stored)));
-    return stored;
+    );
   });
 
   const submit = Effect.fn("GuestShareService.submit")(function* (
@@ -453,16 +463,21 @@ const make = Effect.gen(function* () {
     if (request.text === "" && uploads.length === 0) {
       return yield* new GuestShareAccessError({ reason: "empty" });
     }
-    const attachments = yield* storeUploads(thread.id, uploads);
-    yield* dispatchGuestCommand({
-      type: "thread.guest-message.submit",
-      commandId: yield* commandId("submit"),
-      threadId: thread.id,
-      shareId: share.id,
-      guestMessageId: GuestMessageId.make(yield* random.uuidV4()),
-      text: request.text,
-      ...(attachments.length === 0 ? {} : { attachments }),
-    }).pipe(Effect.onError(() => removeStored(attachments)));
+    const attachments: Array<ChatAttachment> = [];
+    yield* Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        yield* restore(storeUploads(thread.id, uploads, attachments));
+        yield* dispatchGuestCommand({
+          type: "thread.guest-message.submit",
+          commandId: yield* commandId("submit"),
+          threadId: thread.id,
+          shareId: share.id,
+          guestMessageId: GuestMessageId.make(yield* random.uuidV4()),
+          text: request.text,
+          ...(attachments.length === 0 ? {} : { attachments }),
+        });
+      }).pipe(Effect.onError(() => removeStored(attachments))),
+    );
   });
 
   /** Completes once the session no longer opens its share, so open reads end with it. */
@@ -623,17 +638,26 @@ const make = Effect.gen(function* () {
     itemId: string,
   ) {
     const { thread } = yield* authorize(session, "session");
-    const item = yield* orchestrator
-      .getTurnItem({ threadId: thread.id, itemId: TurnItemId.make(itemId) })
-      .pipe(Effect.mapError(() => unavailable));
+    const id = TurnItemId.make(itemId);
+    const item =
+      (yield* orchestrator
+        .getTurnItem({ threadId: thread.id, itemId: id })
+        .pipe(Effect.mapError(() => unavailable))) ??
+      // A fork shows its source's earlier items, which stay in the source thread.
+      (thread.forkedFrom === null
+        ? null
+        : yield* orchestrator.getTimelinePage(thread.id, { itemId: id, limit: 1 }).pipe(
+            Effect.map((page) => page.items[0]?.item ?? null),
+            Effect.mapError(() => unavailable),
+          ));
     return item === null ? yield* unavailable : { thread, item };
   });
 
   const render = Effect.fn("GuestShareService.render")(function* (session: string, itemId: string) {
-    const { thread, item } = yield* threadItem(session, itemId);
+    const { item } = yield* threadItem(session, itemId);
     if (item.type !== "dynamic_tool") return yield* unavailable;
     const reference = htmlRenderFromToolItem(item);
-    const [attachmentId] = threadHtmlRenderAttachmentIds(thread.id, [item]);
+    const [attachmentId] = threadHtmlRenderAttachmentIds(item.threadId, [item]);
     const path =
       attachmentId === undefined
         ? null
@@ -669,9 +693,9 @@ const make = Effect.gen(function* () {
     session: string,
     itemId: string,
   ) {
-    const { thread, item } = yield* threadItem(session, itemId);
+    const { item } = yield* threadItem(session, itemId);
     if (item.type !== "command_execution") return yield* unavailable;
-    return commandOutputs.subscribe({ threadId: thread.id, itemId: item.id }).pipe(
+    return commandOutputs.subscribe({ threadId: item.threadId, itemId: item.id }).pipe(
       // A lost hub stream ends the output; the row reloads it when reopened.
       Stream.catchCause(() => Stream.empty),
       Stream.interruptWhen(untilRevoked(session)),

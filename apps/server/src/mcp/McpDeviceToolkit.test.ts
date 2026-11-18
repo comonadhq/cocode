@@ -1,4 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
+import { fixturePng } from "@cocode/shared/testing/pngFixture";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   DeviceHostUnavailableError,
@@ -10,9 +12,12 @@ import {
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
 import { McpSchema, McpServer } from "effect/ai";
 
 import * as ServerConfig from "../config.ts";
+import * as DeviceHost from "../device/DeviceHost.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
@@ -237,11 +242,124 @@ it.effect("registers the device tools and returns the screenshot as image conten
       expect(denied.content).toEqual([
         {
           type: "text",
-          text: "Agent device access is turned off for this environment. Ask the user to turn on Agent device access in Settings > Integrations > Devices; it applies when the agent session next starts, such as in a new thread.",
+          text: "Agent device access is turned off for this environment. Ask the user to turn on the Device hub and Agent device access in Settings > Integrations > Devices; it applies when the agent session next starts, such as in a new thread.",
         },
       ]);
     }),
   ).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "[control:int-device-complete-capture] returns only a complete screenshot from the thread's remote device session",
+  () =>
+    Effect.gen(function* () {
+      const image = fixturePng();
+      const warning = Buffer.from("[Warning] Multiple displays were found\n");
+      const capture = yield* Ref.make<Uint8Array>(
+        Buffer.concat([warning, image, Buffer.from("\n")]),
+      );
+      const capturedDevices: string[] = [];
+      const deviceId = DeviceId.make("remote-pixel");
+      const hostId = "fixture-ssh-device";
+      const remoteDevice = {
+        id: deviceId,
+        platform: "android" as const,
+        name: "Remote Pixel",
+        version: "Android 16",
+        booted: true,
+        physical: false,
+      };
+      const ready: DeviceHost.DeviceHostReady = {
+        nodePath: readiness.nodePath,
+        helpers: readiness.helpers,
+        hub: { origin: "http://device-fixture.test" },
+        devices: {
+          ...readiness.devices,
+          list: Effect.succeed({ devices: [remoteDevice], detail: undefined }),
+          attach: () => Effect.void,
+          screenshot: (device) =>
+            Effect.sync(() => capturedDevices.push(device.id)).pipe(
+              Effect.andThen(Ref.get(capture)),
+            ),
+        },
+        run: () => Effect.succeed({ code: 0, stdout: " V....D libx264", stderr: "" }),
+      };
+      const host: DeviceHost.DeviceHost["Service"] = {
+        id: hostId,
+        label: "Remote device fixture",
+        summary: Effect.succeed({
+          id: hostId,
+          label: "Remote device fixture",
+          kind: "ssh",
+          platforms: [{ platform: "android", available: true }],
+          hubInstalled: true,
+          agentDeviceInstalled: false,
+        }),
+        platformAvailability: (platform) => Effect.succeed({ platform, available: true }),
+        ensureReady: () => Effect.succeed(ready),
+        ensureAgentReady: () => unused,
+        current: Effect.succeed(ready),
+        stopAgent: Effect.void,
+        stop: Effect.void,
+      };
+      const service = yield* DeviceService.makeWithHosts(new Map([[hostId, host]])).pipe(
+        Effect.provide(
+          Layer.merge(
+            NodeCrypto.layer,
+            ServerSettings.layerTest({ enableDeviceSupport: true, enableAgentDeviceAccess: true }),
+          ),
+        ),
+      );
+      yield* service.open({ hostId, threadId, deviceId, platform: "android" });
+
+      yield* Effect.gen(function* () {
+        const server = yield* McpServer.McpServer;
+        const shot = (capabilities: ReadonlyArray<McpInvocationContext.McpCapability>) =>
+          server
+            .callTool({ name: "device_screenshot", arguments: { hostId, deviceId } })
+            .pipe(
+              Effect.provideService(
+                McpInvocationContext.McpInvocationContext,
+                invocation(capabilities),
+              ),
+              Effect.provideService(McpSchema.McpServerClient, client),
+            );
+
+        expect((yield* shot(["preview"])).isError).toBe(true);
+        expect(capturedDevices).toEqual([]);
+        const complete = yield* shot(["device"]);
+        expect(complete.isError).toBe(false);
+        expect(complete.structuredContent).toMatchObject({
+          device: { id: deviceId, hostId },
+          screenshot: { mimeType: "image/png", width: 2, height: 2 },
+        });
+        expect(complete.content.find((entry) => entry.type === "image")).toMatchObject({
+          type: "image",
+          data: image,
+        });
+
+        yield* Ref.set(capture, image.subarray(0, image.length - 1));
+        const truncated = yield* shot(["device"]);
+        expect(truncated.isError).toBe(true);
+        expect(truncated.content.map((entry) => entry.type)).toEqual(["text"]);
+        expect(capturedDevices).toEqual([deviceId, deviceId]);
+      }).pipe(
+        Effect.provide(
+          McpHttpServer.layerDeviceToolkit.pipe(
+            Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+            Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+            Layer.provide(Layer.succeed(DeviceService.DeviceService, service)),
+            Layer.provide(layerProjectsMock),
+            Layer.provide(
+              ServerConfig.layerTest(process.cwd(), {
+                prefix: "cocode-mcp-remote-device-fixture-",
+              }),
+            ),
+            Layer.provide(NodeServices.layer),
+          ),
+        ),
+      );
+    }).pipe(Effect.scoped),
 );
 
 it.effect("rejects unavailable agent access before booting or opening a device", () => {

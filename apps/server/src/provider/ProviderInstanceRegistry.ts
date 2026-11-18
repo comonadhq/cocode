@@ -600,6 +600,22 @@ export const makeProviderInstanceRegistry = Effect.fn(
         (rawInstanceId) => instanceId === undefined || rawInstanceId === instanceId,
         undefined,
       ).pipe(Effect.asVoid);
+  const rebuildMissingCli = Effect.fn("ProviderInstanceRegistry.rebuildMissingCli")(
+    function* (instanceIds: ReadonlyArray<ProviderInstanceId>) {
+      const currentEntries = yield* Ref.get(entries);
+      const missing = new Map<ProviderInstanceId, InstanceSecrets>();
+      for (const instanceId of instanceIds) {
+        const live = currentEntries.get(instanceId);
+        if (live === undefined || !live.instance.enabled) continue;
+        const snapshot = yield* live.instance.snapshot.getSnapshot;
+        if (!snapshot.installed) missing.set(instanceId, live.secrets);
+      }
+      if (missing.size === 0) return;
+      yield* reconcileWithR(yield* Ref.get(configMapRef), new Set(missing.keys()), false, missing);
+    },
+    semaphore.withPermits(1),
+    Effect.provideContext(driverContext),
+  );
   const applySecret: ProviderInstanceRegistryMutator.ProviderInstanceRegistryMutatorShape["applySecret"] =
     (reference, value) =>
       reloadWhere(
@@ -660,6 +676,7 @@ export const makeProviderInstanceRegistry = Effect.fn(
   const mutator: ProviderInstanceRegistryMutator.ProviderInstanceRegistryMutatorShape = {
     reconcile,
     reloadSecrets,
+    rebuildMissingCli,
     applySecret,
   };
 

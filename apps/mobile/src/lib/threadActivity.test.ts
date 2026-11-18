@@ -39,6 +39,23 @@ const threadId = ThreadId.make("thread-1");
 const sourceThreadId = ThreadId.make("thread-source");
 const runId = RunId.make("run-1");
 
+it.each(["info", "warning", "error", undefined] as const)(
+  "renders %s system notice severity",
+  (level) => {
+    const item = {
+      ...base("notice", "2026-08-29T00:00:00.000Z", 1),
+      type: "system_notice" as const,
+      message: "Extension notice",
+      ...(level === undefined ? {} : { level }),
+    };
+    const activity = buildThreadFeed([projected(item, 0)]).flatMap((entry) =>
+      entry.type === "activity-group" ? entry.activities : [],
+    )[0];
+    expect(activity?.icon).toBe(level === "info" ? "zap" : "warning");
+    expect(activity?.summary).toBe(item.message);
+  },
+);
+
 it("shows a captured MCP app for a failed deferred write", () => {
   const mcpApp = {
     attachmentId: "deferred-app-html",
@@ -1019,6 +1036,31 @@ describe("buildThreadFeed", () => {
     ]);
   });
 
+  it("retains a full mid-turn message in the collapsed feed", () => {
+    const sentMessage = "Draft:\n\n> Thanks, Thursday works.";
+    const sent: OrchestrationV2TurnItem = {
+      ...base("item-sent", "2026-06-20T00:00:02.500Z", 3),
+      type: "dynamic_tool",
+      toolName: "mcp__cocode__send_to_user",
+      input: { message: sentMessage },
+      output: { sentMessage },
+    };
+    const feed = buildThreadFeed([
+      projected(userMessage(), 0),
+      projected(command(), 1),
+      projected(sent, 2),
+      projected(assistantMessage(), 3),
+    ]);
+    const presented = deriveThreadFeedPresentation(feed, null, new Set());
+    expect(presented.map((entry) => entry.type)).toEqual([
+      "message",
+      "run-fold",
+      "sent-message",
+      "message",
+    ]);
+    expect(presented[2]).toMatchObject({ runId, text: sentMessage });
+  });
+
   // regression: #21393 show plans and fold settled progress notes
   it("folds progress even when a response has no tool calls", () => {
     const feed = buildThreadFeed([
@@ -1310,24 +1352,26 @@ describe("buildThreadFeed", () => {
       "assistant:resume-answer",
     ]);
 
-    expect(
-      shape(
-        deriveThreadFeedPresentation(
-          feed(true),
-          null,
-          new Set(),
-          new Set(),
-          "2026-06-20T00:01:12.000Z",
-          true,
-        ),
-      ),
-    ).toEqual([
+    const working = deriveThreadFeedPresentation(
+      feed(true),
+      null,
+      new Set(),
+      new Set(),
+      "2026-06-20T00:01:12.000Z",
+      true,
+    );
+    expect(shape(working)).toEqual([
       "user:launch",
       "fold:Worked for 8s",
       "assistant:launch-answer",
       "user:resume",
+      "fold:Working",
       "activity-group",
     ]);
+    expect(working[4]).toMatchObject({
+      id: settled[4]?.id,
+      workingSince: "2026-06-20T00:01:12.000Z",
+    });
   });
 
   it("keeps imported V1 turns folded once the thread's first V2 run starts", () => {
@@ -1776,8 +1820,43 @@ describe("subagent continued by a later turn", () => {
   ];
 
   it("keeps each turn's fold between its own prompt and answer", () => {
+    const feed = buildThreadFeed(items.map((entry, index) => projected(entry, index)));
+    const running = {
+      runId: run2,
+      status: "running" as const,
+      startedAt: at(30),
+      completedAt: null,
+    };
+    const cache = createThreadFeedCache();
+    const live = deriveThreadFeedPresentation(
+      feed,
+      running,
+      new Set(),
+      new Set(),
+      at(30),
+      false,
+      cache,
+    );
+    expect(live[3]?.id).toBe("prompt-2");
+    expect(live[4]).toMatchObject({ id: `run-fold:${run2}`, workingSince: at(30) });
+    expect(live.filter((entry) => entry.type === "run-fold")).toHaveLength(2);
+    expect(
+      deriveThreadFeedPresentation(feed, running, new Set(), new Set(), at(30), false, cache),
+    ).toEqual(live);
+    const ended = deriveThreadFeedPresentation(
+      feed,
+      { ...running, turnEnded: true },
+      new Set(),
+      new Set(),
+      at(30),
+      false,
+      cache,
+    );
+    expect(
+      ended.some((entry) => entry.type === "run-fold" && entry.workingSince !== undefined),
+    ).toBe(false);
     const presented = deriveThreadFeedPresentation(
-      buildThreadFeed(items.map((entry, index) => projected(entry, index))),
+      feed,
       { runId: run2, status: "completed", startedAt: at(30), completedAt: at(41) },
       new Set(),
     );

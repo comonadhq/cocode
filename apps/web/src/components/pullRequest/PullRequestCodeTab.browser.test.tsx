@@ -6,14 +6,17 @@ import {
   SourceControlProviderKind,
   type PullRequestDetailView,
   type PullRequestDiffResult,
+  type PullRequestFileViewedState,
 } from "@cocode/contracts";
 import { expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
+import { setAppearanceMode } from "../../hooks/useTheme";
 import { DEFAULT_CLIENT_SETTINGS } from "@cocode/contracts/settings";
 
-const { diffAtom, pagedDiffAtom } = await vi.hoisted(async () => {
+const diffFixtures = await vi.hoisted(async () => {
   const { AsyncResult, Atom } = await import("effect/reactivity");
   const filePatch = (path: string) =>
     [
@@ -46,6 +49,20 @@ const { diffAtom, pagedDiffAtom } = await vi.hoisted(async () => {
     },
     "page-2": { patch: filePatch("late.test.ts"), truncated: false, nextCursor: null },
   };
+  const withheldPage: PullRequestDiffResult = {
+    patch: "diff --git a/large.ts b/large.ts\n--- a/large.ts\n+++ b/large.ts\n",
+    truncated: true,
+    nextCursor: null,
+    withheldFilePaths: ["large.ts"],
+    withheldFilesReadable: true,
+  };
+  const fileAtom = Atom.make(() =>
+    AsyncResult.success<PullRequestDiffResult>({
+      patch: filePatch("large.ts"),
+      truncated: false,
+      nextCursor: null,
+    }),
+  );
   return {
     // An environment query whose refetch returns equal content hands back the previous value
     // itself, so a refresh publishes a new result around the very same page.
@@ -53,18 +70,27 @@ const { diffAtom, pagedDiffAtom } = await vi.hoisted(async () => {
     pagedDiffAtom: Atom.family((cursor: string) =>
       Atom.make(() => AsyncResult.success(pages[cursor]!)),
     ),
+    withheldPageAtom: Atom.make(() => AsyncResult.success(withheldPage)),
+    fileAtom,
+    fileResultsAtom: Atom.make((get) => [get(fileAtom)]),
+    noFileResultsAtom: Atom.make(() => []),
   };
 });
 
-const mocks = vi.hoisted(() => ({
-  paged: false,
-  diffCommits: [] as Array<string | undefined>,
-  viewedPaths: null as ReadonlySet<string> | null,
-  viewedListeners: new Set<() => void>(),
-}));
+const mocks = vi.hoisted(() => {
+  const requestedFiles: Array<{ readonly path: string; readonly expectedHeadSha?: string }> = [];
+  return {
+    paged: false,
+    withheld: false,
+    requestedFiles,
+    diffCommits: [] as Array<string | undefined>,
+    viewedStates: null as ReadonlyMap<string, PullRequestFileViewedState> | null,
+    viewedListeners: new Set<() => void>(),
+  };
+});
 
-function deliverViewedPaths(paths: ReadonlySet<string> | null) {
-  mocks.viewedPaths = paths;
+function deliverViewedStates(states: ReadonlyMap<string, PullRequestFileViewedState>) {
+  mocks.viewedStates = states;
   for (const listener of mocks.viewedListeners) listener();
 }
 
@@ -80,12 +106,15 @@ vi.mock(import("./usePullRequestFilesViewed"), async () => {
   };
   return {
     usePullRequestFilesViewed: () => {
-      const viewedPaths = useSyncExternalStore(subscribe, () => mocks.viewedPaths);
+      const states = useSyncExternalStore(subscribe, () => mocks.viewedStates);
       return {
-        enabled: viewedPaths !== null,
-        isViewed: (path: string) => viewedPaths?.has(path) === true,
-        isStale: () => false,
-        setViewed: () => {},
+        enabled: states !== null,
+        isViewed: (path: string) => states?.get(path) === "viewed",
+        isStale: (path: string) => states?.get(path) === "dismissed",
+        setViewed: (path: string, viewed: boolean) =>
+          deliverViewedStates(
+            new Map(mocks.viewedStates).set(path, viewed ? "viewed" : "unviewed"),
+          ),
         truncated: false,
         error: null,
         refresh: () => {},
@@ -99,10 +128,28 @@ vi.mock(import("~/state/pullRequests"), async (original) => {
     ...actual,
     pullRequestEnvironment: {
       ...actual.pullRequestEnvironment,
-      diff: (({ input }: { input: { cursor?: string; commit?: string } }) => {
+      diff: (({
+        input,
+      }: {
+        input: { cursor?: string; commit?: string; path?: string; expectedHeadSha?: string };
+      }) => {
+        if (input.path !== undefined) {
+          mocks.requestedFiles.push({
+            path: input.path,
+            ...(input.expectedHeadSha === undefined
+              ? {}
+              : { expectedHeadSha: input.expectedHeadSha }),
+          });
+          return diffFixtures.fileAtom;
+        }
         mocks.diffCommits.push(input.commit);
-        return mocks.paged ? pagedDiffAtom(input.cursor ?? "first") : diffAtom;
+        if (mocks.withheld) return diffFixtures.withheldPageAtom;
+        return mocks.paged
+          ? diffFixtures.pagedDiffAtom(input.cursor ?? "first")
+          : diffFixtures.diffAtom;
       }) as never,
+      diffFiles: (_target, paths) =>
+        paths.length === 0 ? diffFixtures.noFileResultsAtom : diffFixtures.fileResultsAtom,
     },
   };
 });
@@ -162,12 +209,14 @@ const detail: PullRequestDetailView = {
   },
 };
 
-function setup({ paged }: { paged: boolean }) {
+function setup({ paged, withheld = false }: { paged: boolean; withheld?: boolean }) {
   window.localStorage.removeItem("cocode.diffHideTestFiles");
   __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
   mocks.paged = paged;
+  mocks.withheld = withheld;
+  mocks.requestedFiles.length = 0;
   mocks.diffCommits = [];
-  mocks.viewedPaths = null;
+  mocks.viewedStates = null;
   mocks.viewedListeners.clear();
 }
 
@@ -176,12 +225,13 @@ const tab = (
   revealRequest: { readonly path: string; readonly nonce: number } | null = null,
   revealUrl?: string,
   onRevealSettled?: (url: string) => void,
+  headSha?: string,
 ) => (
   <PullRequestCodeTab
     scrollerRef={() => {}}
     environmentId={EnvironmentId.make("environment")}
     reference={detail}
-    detail={detail}
+    detail={headSha === undefined ? detail : { ...detail, headSha }}
     selectedCommitOid={null}
     onSelectedCommitChange={() => {}}
     onRefresh={() => {}}
@@ -191,6 +241,25 @@ const tab = (
     onRevealSettled={onRevealSettled}
   />
 );
+
+it("loads the selected withheld patch for the displayed review head", async () => {
+  setup({ paged: false, withheld: true });
+  const headSha = "a".repeat(40);
+  const container = pagedContainer();
+  await using screen = await render(tab(0), { container });
+  await screen.getByRole("button", { name: "Expand diff" }).click();
+  const load = screen.getByRole("button", { name: "Load diff" });
+  await expect
+    .element(screen.getByText("Diff too large to display.", { exact: true }))
+    .toBeVisible();
+  await expect.element(load).not.toBeInTheDocument();
+  await screen.rerender(tab(0, null, undefined, undefined, headSha));
+  await expect.element(load).toBeVisible();
+  expect(mocks.requestedFiles).toEqual([]);
+  await load.click();
+  await expect.element(screen.getByText("after()", { exact: true })).toBeVisible();
+  expect(mocks.requestedFiles).toEqual([{ path: "large.ts", expectedHeadSha: headSha }]);
+});
 
 it("keeps the diff after a refresh that brings back the same page", async () => {
   setup({ paged: false });
@@ -207,6 +276,37 @@ it("keeps the diff after a refresh that brings back the same page", async () => 
   await expect.element(screen.getByText("1 file", { exact: true })).toBeVisible();
 });
 
+it("[control:reader-viewed-fold] follows a dismissed Viewed mark and the reader choice", async () => {
+  setup({ paged: false });
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, diffFilesCollapsed: false });
+  using _preferences = {
+    [Symbol.dispose]() {
+      __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    },
+  };
+  mocks.viewedStates = new Map();
+  await using screen = await render(tab(0), { container: pagedContainer() });
+  const toggle = screen.getByRole("checkbox", { name: "Viewed" });
+  await expect.element(screen.getByText("three()", { exact: true })).toBeVisible();
+  toggle.element().focus();
+  await userEvent.keyboard(" ");
+  await expect.element(toggle).toBeChecked();
+  await expect
+    .element(screen.getByRole("button", { name: "Expand diff", exact: true }))
+    .toBeVisible();
+
+  deliverViewedStates(new Map([["a.ts", "dismissed"]]));
+  await expect.element(screen.getByRole("checkbox", { name: "Changed" })).not.toBeChecked();
+  await expect.element(screen.getByText("three()", { exact: true })).toBeVisible();
+
+  deliverViewedStates(new Map([["a.ts", "viewed"]]));
+  await expect
+    .element(screen.getByRole("button", { name: "Expand diff", exact: true }))
+    .toBeVisible();
+  await screen.getByRole("button", { name: "Expand all files", exact: true }).click();
+  await expect.element(screen.getByText("three()", { exact: true })).toBeVisible();
+});
+
 it("keeps a revealed file open when its Viewed mark loads afterwards", async () => {
   setup({ paged: false });
   __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, diffFilesCollapsed: false });
@@ -215,13 +315,13 @@ it("keeps a revealed file open when its Viewed mark loads afterwards", async () 
       __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
     },
   };
-  mocks.viewedPaths = new Set();
+  mocks.viewedStates = new Map();
   const container = document.createElement("div");
   container.className = "flex h-[700px] w-[900px]";
   await using screen = await render(tab(0, { path: "a.ts", nonce: 1 }), { container });
   await expect.element(screen.getByText("three()", { exact: true })).toBeVisible();
 
-  deliverViewedPaths(new Set(["a.ts"]));
+  deliverViewedStates(new Map([["a.ts", "viewed"]]));
   await expect.element(screen.getByRole("checkbox", { name: "Viewed" })).toBeChecked();
 
   await expect
@@ -440,4 +540,63 @@ it("hides a resolved conversation behind avatars on its line until they are clic
   await expect
     .element(screen.getByRole("button", { name: "2 resolved conversations" }))
     .toBeVisible();
+});
+
+it("keeps an unsent reply when the appearance switches between light and dark", async () => {
+  setup({ paged: false });
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, diffFilesCollapsed: false });
+  setAppearanceMode("dark");
+  using _preferences = {
+    [Symbol.dispose]() {
+      __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+      setAppearanceMode("system");
+    },
+  };
+  const container = document.createElement("div");
+  container.className = "flex h-[700px] w-[900px]";
+  await using screen = await render(
+    <PullRequestCodeTab
+      scrollerRef={() => {}}
+      environmentId={EnvironmentId.make("environment")}
+      reference={detail}
+      detail={{
+        ...detail,
+        capabilities: {
+          ...detail.capabilities,
+          review: { ...detail.capabilities.review, reply: true },
+        },
+        viewerPermissions: { ...detail.viewerPermissions, comment: true },
+        reviewThreads: [
+          {
+            id: "thread",
+            path: "a.ts",
+            line: 3,
+            side: "right",
+            isResolved: false,
+            isOutdated: false,
+            comments: [
+              {
+                id: "comment",
+                author: { login: "reviewer", name: null, avatarUrl: null },
+                body: "Rename this.",
+                createdAt: "2026-09-01T00:00:00Z",
+                url: null,
+              },
+            ],
+          },
+        ],
+      }}
+      selectedCommitOid={null}
+      onSelectedCommitChange={() => {}}
+      onRefresh={() => {}}
+    />,
+    { container },
+  );
+  const reply = () => screen.getByRole("textbox", { name: "Reply to this conversation" });
+  await screen.getByRole("button", { name: "Reply", exact: true }).click();
+  await reply().fill("Unsent");
+
+  setAppearanceMode("light");
+
+  await expect.element(reply()).toHaveValue("Unsent");
 });

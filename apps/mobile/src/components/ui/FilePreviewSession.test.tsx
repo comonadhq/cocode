@@ -1,4 +1,4 @@
-import { act, useState } from "react";
+import { act, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import {
@@ -14,6 +14,7 @@ const harness = vi.hoisted(() => ({
   alert: vi.fn(),
   previews: [] as unknown[],
   mounts: 0,
+  presentationFinished: false,
 }));
 
 vi.mock("../../state/assets", () => ({ refreshAssetUrl: harness.refreshAssetUrl }));
@@ -28,10 +29,13 @@ vi.mock("./Dialog", () => ({ alert: harness.alert }));
 
 import type { FilePreviewItem, FilePreviewViewerProps } from "./FilePreviewModal.types";
 import { FilePreviewSession } from "./FilePreviewSession";
+import { filePreviewGalleryIdentifier } from "../../lib/filePreviewGallery";
 
 function Viewer(props: FilePreviewViewerProps) {
   useState(() => harness.mounts++);
   harness.previews.push(props.source);
+  const { onPresent } = props;
+  useEffect(() => onPresent?.(() => harness.presentationFinished), [onPresent]);
   return null;
 }
 
@@ -135,20 +139,24 @@ it.each([true, false])(
   },
 );
 
-it("closes the preview when the selected image cannot be resolved", async () => {
+it("[control:native-image-pages] keeps a failed page open with its sibling available", async () => {
   harness.refreshAssetUrl.mockImplementation(async (_environmentId, resource) => {
     if (resource.url.endsWith("missing.png")) throw new Error("not found");
     return `https://signed.test/${resource.url.split("/").pop()}`;
   });
-  const selected = image("https://github.com/missing.png");
-  await using preview = await openGallery(
-    selected,
-    [image("https://github.com/a.png"), selected],
-    true,
-  );
+  const selected = { ...image("https://github.com/missing.png"), sourceIdentifier: "tapped" };
+  const sibling = image("https://github.com/a.png");
+  await using preview = await openGallery(selected, [sibling, selected], true);
 
-  expect(preview.onRequestClose).toHaveBeenCalledOnce();
-  expect(harness.alert).toHaveBeenCalledOnce();
+  expect(preview.onRequestClose).not.toHaveBeenCalled();
+  expect(harness.alert).not.toHaveBeenCalled();
+  expect(harness.previews.at(-1)).toMatchObject({
+    selectedIndex: 1,
+    images: [
+      { uri: "https://signed.test/a.png", sourceIdentifier: filePreviewGalleryIdentifier(sibling) },
+      { failed: true, sourceIdentifier: "tapped" },
+    ],
+  });
 });
 
 it("names the checked path when the server cannot find the file", async () => {
@@ -170,4 +178,80 @@ it("names the checked path when the server cannot find the file", async () => {
     expect.stringContaining(checkedPath),
   );
   expect(harness.alert.mock.calls[0]?.[1]).not.toMatch(/reconnect/i);
+});
+
+it.each([
+  ["image", false, 1],
+  ["image", true, 2],
+  ["pdf", true, 1],
+] as const)(
+  "a re-tap of the open %s restarts the preview only once its native viewer closed (closed: %s)",
+  async (kind, finished, starts) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    harness.presentationFinished = finished;
+    harness.mounts = 0;
+    harness.refreshAssetUrl.mockReset();
+    if (kind === "image") harness.refreshAssetUrl.mockResolvedValue("https://signed.test/a.png");
+    else harness.refreshAssetUrl.mockReturnValue(new Promise(() => {}));
+    const selected: FilePreviewItem = { ...image("https://github.com/a.png"), kind };
+    const root = createRoot(document.createElement("div"));
+    await using _root = { [Symbol.asyncDispose]: () => act(async () => root.unmount()) };
+    const render = () =>
+      act(async () =>
+        root.render(
+          <FilePreviewSession
+            source={{ ...selected, gallery: [selected] }}
+            onRequestClose={() => {}}
+            progressiveGallery
+            Viewer={Viewer}
+          />,
+        ),
+      );
+    await render();
+    await render();
+    expect(harness.refreshAssetUrl).toHaveBeenCalledTimes(starts);
+  },
+);
+
+it("[control:int-native-late-presentation] keeps a new viewer resolving when the previous item reports presentation late", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  harness.presentationFinished = true;
+  harness.refreshAssetUrl.mockReset();
+  harness.refreshAssetUrl.mockImplementation((_environmentId, resource) =>
+    resource.url.endsWith("a.png")
+      ? Promise.resolve("https://signed.test/a.png")
+      : new Promise(() => {}),
+  );
+  const shown = image("https://github.com/a.png");
+  const resolving: FilePreviewItem = { ...image("https://github.com/b.pdf"), kind: "pdf" };
+  let onImagePresented: FilePreviewViewerProps["onPresent"];
+  function ViewerWithLatePresentation(props: FilePreviewViewerProps) {
+    useEffect(() => {
+      if (props.source.kind === "image") onImagePresented = props.onPresent;
+    }, [props.onPresent, props.source.kind]);
+    return <Viewer {...props} />;
+  }
+  const root = createRoot(document.createElement("div"));
+  await using _root = { [Symbol.asyncDispose]: () => act(async () => root.unmount()) };
+  const render = (item: FilePreviewItem) =>
+    act(async () =>
+      root.render(
+        <FilePreviewSession
+          source={{ ...item, gallery: [item] }}
+          onRequestClose={() => {}}
+          progressiveGallery
+          Viewer={ViewerWithLatePresentation}
+        />,
+      ),
+    );
+  await render(shown);
+  await render(resolving);
+  await act(async () => {
+    if (onImagePresented === undefined) throw new Error("Missing image presentation callback");
+    onImagePresented(() => true);
+  });
+  await render(resolving);
+  expect(
+    harness.refreshAssetUrl.mock.calls.filter(([, r]) => r.url.endsWith("b.pdf")),
+  ).toHaveLength(1);
 });

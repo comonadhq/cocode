@@ -576,6 +576,22 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }),
   );
 
+  it.effect("validates the packaged Linux binaries before building installers", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const config = yield* createBuildConfig(
+        "linux",
+        "AppImage",
+        "0.1.0",
+        false,
+        false,
+        undefined,
+        undefined,
+      );
+      assert.equal(config.afterPack, path.join(import.meta.dirname, "prepare-linux-package.cjs"));
+    }),
+  );
+
   it.effect("declares Calendar access for hosted commands in macOS builds", () =>
     Effect.gen(function* () {
       for (const version of ["0.1.0", "0.1.1-nightly.20261019.1"]) {

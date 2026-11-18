@@ -29,6 +29,10 @@ import {
   secondaryRegistrationsToRetainAfterTopologyRead,
 } from "./platform.ts";
 import { APP_VERSION } from "../branding.ts";
+import {
+  prefersUncompressedDesktopSocket,
+  type PrimaryEnvironmentTarget,
+} from "../environments/primary/target.ts";
 
 const TARGET: DesktopSshEnvironmentTarget = {
   alias: "devbox",
@@ -436,7 +440,7 @@ describe("desktop-local bearer cache across token changes", () => {
 describe("primary topology cache", () => {
   const registration = {} as never;
   const cached = {
-    signature: "primary|http://127.0.0.1:3773/|ws://127.0.0.1:3773/",
+    signature: "primary|desktop-managed|http://127.0.0.1:3773/|ws://127.0.0.1:3773/",
     registration,
   };
   const previous = new Map([[PRIMARY_LOCAL_ENVIRONMENT_ID, cached]]);
@@ -449,4 +453,31 @@ describe("primary topology cache", () => {
       }),
     ).toBe(cached);
   });
+});
+
+describe("primary socket compression", () => {
+  const local = {
+    httpBaseUrl: "http://127.0.0.1:3773/",
+    wsBaseUrl: "ws://127.0.0.1:3773/",
+  };
+  it.each([
+    { source: "desktop-managed", target: local, expected: true },
+    { source: "configured", target: local, expected: false },
+    { source: "window-origin", target: local, expected: false },
+    {
+      source: "desktop-managed",
+      target: { ...local, wsBaseUrl: "ws://127.0.0.1:3774/" },
+      expected: false,
+    },
+    {
+      source: "desktop-managed",
+      target: { httpBaseUrl: "http://192.0.2.5:3773/", wsBaseUrl: "ws://192.0.2.5:3773/" },
+      expected: false,
+    },
+  ] satisfies ReadonlyArray<PrimaryEnvironmentTarget & { readonly expected: boolean }>)(
+    "requests plain frames for $source at $target.wsBaseUrl only when it owns the listener",
+    ({ source, target, expected }) => {
+      expect(prefersUncompressedDesktopSocket({ source, target })).toBe(expected);
+    },
+  );
 });

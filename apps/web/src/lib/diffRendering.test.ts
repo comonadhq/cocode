@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { resolveDiffReviewPosition } from "../reviewCommentContext";
 import {
   buildFileDiffContentVersion,
+  buildFileDiffEntries,
   buildFileDiffIdentityKey,
   buildFileDiffRenderKey,
   getDiffLineStat,
@@ -330,6 +331,12 @@ describe("diff file reconciliation", () => {
         "@@ -1 +1 @@",
         "-old",
         `+${secondLine}`,
+        "diff --git a/changed.ts b/changed.ts",
+        "--- a/changed.ts",
+        "+++ b/changed.ts",
+        "@@ -1 +1 @@",
+        "-old",
+        "+repeat",
       ].join("\n");
     const before = getRenderablePatch(patch("new"), "before");
     const after = getRenderablePatch(patch("newer"), "after");
@@ -355,6 +362,12 @@ describe("diff file reconciliation", () => {
     expect(buildFileDiffContentVersion(afterChanged)).not.toBe(
       buildFileDiffContentVersion(beforeChanged),
     );
+    const beforeEntries = buildFileDiffEntries(before.files);
+    const afterEntries = buildFileDiffEntries(after.files);
+    const beforeKeys = beforeEntries.map(({ fileKey }) => fileKey);
+    expect(new Set(beforeKeys).size).toBe(3);
+    expect(afterEntries.map(({ fileKey }) => fileKey)).toEqual(beforeKeys);
+    expect(afterEntries[2]?.fileVersion).toBe(beforeEntries[2]?.fileVersion);
   });
 });
 

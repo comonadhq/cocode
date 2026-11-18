@@ -2,13 +2,14 @@ import { RegistryContext } from "@effect/atom-react";
 import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
 import { PullRequestOperationError, type PullRequestDiffResult } from "@cocode/contracts";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import { act, useLayoutEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
-const mocks = vi.hoisted(() => ({ diff: vi.fn() }));
-vi.mock("../../state/pull-requests", () => ({ composerPullRequests: { diff: mocks.diff } }));
+const mocks = vi.hoisted(() => ({ diff: vi.fn(), diffFiles: vi.fn() }));
+vi.mock("../../state/pull-requests", () => ({ composerPullRequests: mocks }));
 
 import { usePullRequestDiff, usePullRequestDiffEntry } from "./usePullRequestDiff";
 import * as reviewModel from "../review/reviewModel";
@@ -22,32 +23,60 @@ function patch(path: string, nextCursor: string | null = null): PullRequestDiffR
   };
 }
 
-function setup() {
+const DiffInput = Schema.Struct({
+  cursor: Schema.optional(Schema.String),
+  path: Schema.optional(Schema.String),
+  expectedHeadSha: Schema.optional(Schema.String),
+});
+const selectDiffInput = Schema.decodeUnknownSync(DiffInput);
+const decodeDiffRequest = Schema.decodeSync(Schema.fromJsonString(DiffInput));
+const decodeDiffBatch = Schema.decodeSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      input: DiffInput,
+      paths: Schema.Array(Schema.String),
+    }),
+  ),
+);
+
+function setup(initialHeadSha?: string) {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const registry = AtomRegistry.make();
   const requests: {
     cursor: string | null;
+    path: string | undefined;
+    expectedHeadSha: string | undefined;
     resolve: (value: PullRequestDiffResult) => void;
     reject: (error: Error) => void;
   }[] = [];
-  const queries = Atom.family((cursor: string | null) =>
-    Atom.make(
+  const queries = Atom.family((key: string) => {
+    const { cursor, path, expectedHeadSha } = decodeDiffRequest(key);
+    return Atom.make(
       Effect.tryPromise({
         try: () =>
           new Promise<PullRequestDiffResult>((resolve, reject) => {
-            requests.push({ cursor, resolve, reject });
+            requests.push({ cursor: cursor ?? null, path, expectedHeadSha, resolve, reject });
           }),
         catch: (cause) =>
           new PullRequestOperationError({ operation: "diff", detail: "Connection lost", cause }),
       }),
-    ).pipe(Atom.keepAlive),
+    ).pipe(Atom.keepAlive);
+  });
+  const batches = Atom.family((key: string) => {
+    const { input, paths } = decodeDiffBatch(key);
+    return Atom.make((get) =>
+      paths.map((path) => get(queries(JSON.stringify({ ...input, path })))),
+    );
+  });
+  mocks.diff.mockImplementation((target: { input: unknown }) =>
+    queries(JSON.stringify(selectDiffInput(target.input))),
   );
-  mocks.diff.mockImplementation((target: { input: { cursor?: string } }) =>
-    queries(target.input.cursor ?? null),
+  mocks.diffFiles.mockImplementation((target: { input: unknown }, paths: ReadonlyArray<string>) =>
+    batches(JSON.stringify({ input: target.input, paths })),
   );
   const root = createRoot(document.createElement("div"));
   let current: ReturnType<typeof usePullRequestDiff>;
-  function Probe() {
+  function Probe({ headSha }: { readonly headSha: string | undefined }) {
     const result = usePullRequestDiff(
       {
         environmentId: "environment",
@@ -56,6 +85,7 @@ function setup() {
         number: 1,
       },
       sourceControlClients.get("github").changeRequest,
+      headSha,
     );
     useLayoutEffect(() => {
       current = result;
@@ -65,17 +95,26 @@ function setup() {
   act(() =>
     root.render(
       <RegistryContext.Provider value={registry}>
-        <Probe />
+        <Probe headSha={initialHeadSha} />
       </RegistryContext.Provider>,
     ),
   );
   return {
     requests,
-    remount() {
+    remount(headSha = initialHeadSha) {
       act(() =>
         root.render(
           <RegistryContext.Provider value={registry}>
-            <Probe key="new-route" />
+            <Probe key="new-route" headSha={headSha} />
+          </RegistryContext.Provider>,
+        ),
+      );
+    },
+    setHead(headSha: string) {
+      act(() =>
+        root.render(
+          <RegistryContext.Provider value={registry}>
+            <Probe headSha={headSha} />
           </RegistryContext.Provider>,
         ),
       );
@@ -110,6 +149,34 @@ it("reuses the parsed snapshot when a new route reads the same query result", as
   expect(screen.current.parsed).toBe(parsed);
   expect(parse).toHaveBeenCalledTimes(parses);
   expect(screen.requests).toHaveLength(1);
+});
+
+it("loads a withheld file on demand and drops its result when the review head changes", async () => {
+  const originalHead = "a".repeat(40);
+  const updatedHead = "b".repeat(40);
+  using screen = setup(originalHead);
+  await screen.succeed(0, {
+    patch: "diff --git a/large.ts b/large.ts\n--- a/large.ts\n+++ b/large.ts\n",
+    truncated: true,
+    nextCursor: null,
+    withheldFilesReadable: true,
+    withheldFilePaths: ["large.ts"],
+  });
+  expect(screen.requests).toHaveLength(1);
+  act(() => screen.current.loadWithheldFile("large.ts"));
+  expect(screen.requests[1]).toMatchObject({ path: "large.ts", expectedHeadSha: originalHead });
+  screen.setHead(updatedHead);
+  await screen.succeed(1, patch("large.ts"));
+  const oldResult = screen.current.parsed;
+  if (oldResult.kind !== "files") throw new Error("Expected files");
+  expect(oldResult.files[0]?.notice).toBe("Diff too large to display. Tap to load it.");
+  act(() => screen.current.loadWithheldFile("large.ts"));
+  expect(screen.requests[2]).toMatchObject({ path: "large.ts", expectedHeadSha: updatedHead });
+  await screen.succeed(2, patch("large.ts"));
+  const newResult = screen.current.parsed;
+  if (newResult.kind !== "files") throw new Error("Expected files");
+  expect(newResult.files[0]?.notice).toBeUndefined();
+  expect(newResult.files[0]?.rows.length).toBeGreaterThan(0);
 });
 
 function setupEntry() {

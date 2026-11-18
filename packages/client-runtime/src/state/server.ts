@@ -485,11 +485,13 @@ export const makeEnvironmentServerConfigState = Effect.fn("EnvironmentServerConf
     const persist = Effect.fn("EnvironmentServerConfigState.persist")(function* (
       config: ServerConfig,
     ) {
-      // A cached stall would read as a fresh freeze on the next launch.
+      // A cached stall would read as a fresh freeze on the next launch, and
+      // serverTime changes every connect, which would rewrite the cache each time.
       const {
         environmentThemes: _themes,
         usageLimitSources: _sources,
         lastEventLoopStall: _stall,
+        serverTime: _serverTime,
         ...cacheable
       } = config;
       if (lastPersisted !== undefined && sameCacheValue(lastPersisted, cacheable)) {
@@ -746,6 +748,7 @@ const snapshotBasis = (provider: ServerProviderEntry | undefined) =>
   provider && {
     enabled: provider.enabled,
     models: provider.models,
+    workspaceSnapshotRevision: provider.workspaceSnapshotRevision,
     ...(provider.catalogDigest === undefined
       ? { slashCommands: provider.slashCommands, skills: provider.skills }
       : { catalogDigest: provider.catalogDigest }),
@@ -796,10 +799,14 @@ export function recordFetchedWorkspaceSnapshot(
   providers: ServerConfig["providers"],
   configProvider: ServerProviderEntry | undefined,
 ): ReadonlyArray<FetchedWorkspaceSnapshot> {
-  const basis = snapshotBasis(configProvider);
-  const snapshot = providers
-    .find((provider) => provider.instanceId === input.instanceId)
-    ?.workspaceSnapshots?.find((candidate) => candidate.cwd === input.cwd);
+  const refreshed = providers.find((provider) => provider.instanceId === input.instanceId);
+  const replyRevision = refreshed?.workspaceSnapshotRevision;
+  if (refreshed && (replyRevision ?? 0) < (configProvider?.workspaceSnapshotRevision ?? 0)) {
+    return current;
+  }
+  const configBasis = snapshotBasis(configProvider);
+  const basis = configBasis && { ...configBasis, workspaceSnapshotRevision: replyRevision };
+  const snapshot = refreshed?.workspaceSnapshots?.find((candidate) => candidate.cwd === input.cwd);
   const stored = current.find(
     (entry) => entry.instanceId === input.instanceId && entry.snapshot.cwd === input.cwd,
   );
@@ -1609,6 +1616,10 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.serverUpdateProvider,
     }),
     updateServer,
+    stageServerUpdate: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:stage-update",
+      tag: WS_METHODS.serverStageUpdate,
+    }),
     upsertKeybinding: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:upsert-keybinding",
       tag: WS_METHODS.serverUpsertKeybinding,

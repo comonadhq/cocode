@@ -50,8 +50,6 @@ const EXEMPT_PATHS = new Set([
   "scripts/tracking-check.mjs",
   "scripts/tracking-check.test.mjs",
   "pnpm-lock.yaml",
-  // Minified SDK patch context includes unchanged vendor telemetry.
-  "patches/@cursor__sdk@1.2.0.patch",
   "apps/server/schema/expo.graphql",
 ]);
 const EXEMPT_PREFIXES = [".repos/"];
@@ -59,11 +57,73 @@ const EXEMPT_PREFIXES = [".repos/"];
 const isExempt = (path) =>
   EXEMPT_PATHS.has(path) || EXEMPT_PREFIXES.some((prefix) => path.startsWith(prefix));
 
+const cursorSdkPatchPath = /^patches\/@cursor__sdk@\d+\.\d+\.\d+\.patch$/;
+const trackingOccurrences = TRACKING_PATTERNS.map(({ id, regex }) => ({
+  id,
+  regex: new RegExp(regex.source, `${regex.flags}g`),
+}));
+
+function trackingInVendorLine(line) {
+  return trackingOccurrences.flatMap(({ id, regex }) =>
+    Array.from(line.matchAll(regex), (match) => ({
+      id,
+      text: match[0],
+      context: `${id}: ${line.slice(Math.max(0, match.index - 32), match.index + match[0].length + 32)}`,
+    })),
+  );
+}
+
+function findCursorSdkPatchViolations(path, lines) {
+  const violations = [];
+  let hunk;
+  let sawHunk = false;
+
+  const finishHunk = () => {
+    if (!hunk) return;
+    for (const { context, line, id, text } of hunk.added) {
+      const unchanged = hunk.removed.get(context) ?? 0;
+      if (unchanged > 0) hunk.removed.set(context, unchanged - 1);
+      else violations.push({ path, line, id, text });
+    }
+    hunk = undefined;
+  };
+
+  lines.forEach((line, index) => {
+    if (line.startsWith("diff --git ")) finishHunk();
+    if (/^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/.test(line)) {
+      finishHunk();
+      sawHunk = true;
+      hunk = { removed: new Map(), added: [] };
+      return;
+    }
+    if (!hunk) return;
+    if (line.startsWith("-")) {
+      for (const { context } of trackingInVendorLine(line.slice(1))) {
+        hunk.removed.set(context, (hunk.removed.get(context) ?? 0) + 1);
+      }
+    } else if (line.startsWith("+")) {
+      for (const match of trackingInVendorLine(line.slice(1))) {
+        hunk.added.push({ ...match, line: index + 1 });
+      }
+    }
+  });
+  finishHunk();
+  return sawHunk ? violations : undefined;
+}
+
 export function findTrackingViolations(files) {
   const violations = [];
   for (const { path, text } of files) {
     if (isExempt(path)) continue;
-    text.split("\n").forEach((line, index) => {
+    const lines = text.split("\n");
+    if (cursorSdkPatchPath.test(path)) {
+      const changed = findCursorSdkPatchViolations(path, lines);
+      if (changed) {
+        violations.push(...changed);
+        continue;
+      }
+    }
+    lines.forEach((line, index) => {
       for (const { id, regex } of TRACKING_PATTERNS) {
         const match = regex.exec(line);
         if (match) violations.push({ path, line: index + 1, id, text: match[0] });

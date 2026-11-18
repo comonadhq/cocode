@@ -9,6 +9,11 @@ import type * as SecretResolver from "@cocode/secret-provider-core/server/Secret
 import * as Effect from "effect/Effect";
 import type * as Schema from "effect/Schema";
 
+export function sameCredentialOrigin(left: string, right: string): boolean {
+  const origin = URL.parse(left)?.origin;
+  return origin !== undefined && origin !== "null" && origin === URL.parse(right)?.origin;
+}
+
 export const resolveSettingsSecrets = Effect.fn("SettingsSecrets.resolve")(function* <
   Settings extends Readonly<Record<string, unknown>>,
 >(resolver: SecretResolver.SecretResolver["Service"], schema: Schema.Top, settings: Settings) {

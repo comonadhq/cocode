@@ -29,6 +29,7 @@ import * as References from "effect/References";
 import * as Schema from "effect/Schema";
 import { Command, Flag, GlobalFlag } from "effect/cli";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import * as NodeOS from "node:os";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
@@ -141,6 +142,15 @@ export class TailscaleServeFailedError extends Schema.TaggedError<TailscaleServe
   }
 }
 
+export class TailscaleOperatorRequiredError extends Schema.TaggedError<TailscaleOperatorRequiredError>()(
+  "TailscaleOperatorRequiredError",
+  { cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return "Tailscale refused the Serve config because this user is not its operator. Run `sudo tailscale set --operator=$USER` once, then run this command again.";
+  }
+}
+
 export class TailscaleServeTargetRefusedError extends Schema.TaggedError<TailscaleServeTargetRefusedError>()(
   "TailscaleServeTargetRefusedError",
   { localHost: Schema.String },
@@ -158,12 +168,6 @@ export class ServePortOccupiedError extends Schema.TaggedError<ServePortOccupied
     return `HTTPS port ${String(this.servePort)} on the tailnet already serves something that is not a CoCode server. Pass --tailscale-serve-port to publish this one on another port.`;
   }
 }
-
-const resolveDirectPairingBaseUrl = (state: PersistedServerRuntimeState): string =>
-  state.devUrl ??
-  resolveHeadlessConnectionString(state.host, state.port, {
-    privateNetworkOnly: state.privateNetworkOnly,
-  });
 
 export class DevServerNotProxiableError extends Schema.TaggedError<DevServerNotProxiableError>()(
   "DevServerNotProxiableError",
@@ -417,6 +421,9 @@ const resolveTailscalePairingBase = Effect.fn("pair.resolveTailscalePairingBase"
     if (isDevServerNotProxiableError(localTarget)) {
       return yield* localTarget;
     }
+    // The probe above fails whenever this host cannot reach its own MagicDNS name, so the Serve
+    // config, not the probe, decides whether the port is free.
+    const platform = yield* HostProcess.Platform;
     const holder = yield* readTailscaleServeRootHolder(input.servePort, {
       host: (localTarget.localHost ?? "127.0.0.1").replace(/^\[|\]$/gu, ""),
       port: localTarget.localPort,
@@ -429,13 +436,18 @@ const resolveTailscalePairingBase = Effect.fn("pair.resolveTailscalePairingBase"
       servePort: input.servePort,
       ...(localTarget.localHost !== undefined ? { localHost: localTarget.localHost } : {}),
     }).pipe(
-      Effect.mapError((cause) =>
-        cause._tag === "TailscaleCommandExitError" &&
-        cause.stderrDiagnostic === "unsupported-target" &&
-        localTarget.localHost !== undefined
-          ? new TailscaleServeTargetRefusedError({ localHost: localTarget.localHost })
-          : new TailscaleServeFailedError({ servePort: input.servePort, cause }),
-      ),
+      Effect.mapError((cause) => {
+        const diagnostic =
+          cause._tag === "TailscaleCommandExitError" ? cause.stderrDiagnostic : undefined;
+        if (diagnostic === "unsupported-target" && localTarget.localHost !== undefined) {
+          return new TailscaleServeTargetRefusedError({ localHost: localTarget.localHost });
+        }
+        // Only Linux tailscaled has an operator; elsewhere a denial needs another fix.
+        if (diagnostic === "permission-denied" && platform === "linux") {
+          return new TailscaleOperatorRequiredError({ cause });
+        }
+        return new TailscaleServeFailedError({ servePort: input.servePort, cause });
+      }),
     );
     notes.push(
       `Tailscale Serve now maps ${baseUrl} to this server and persists across restarts. Remove it with \`tailscale serve --https=${String(input.servePort)} off\`.`,
@@ -519,6 +531,7 @@ export const pairCommand = Command.make("pair", {
   Command.withHandler((flags) =>
     Effect.gen(function* () {
       const cliLogLevel = yield* GlobalFlag.LogLevel;
+      const platform = yield* HostProcess.Platform;
       const logLevel = Option.getOrElse(cliLogLevel, () => "Warn" as const);
 
       const explicitBaseDir = Option.getOrUndefined(flags.baseDir);
@@ -528,7 +541,6 @@ export const pairCommand = Command.make("pair", {
       // before any local layer opens (and migrates) that database.
       const serverProtocolVersion = target.descriptor.orchestrationProtocolVersion ?? 1;
       if (serverProtocolVersion !== ORCHESTRATION_PROTOCOL_VERSION) {
-        const platform = yield* HostProcess.Platform;
         const baseDirArgs =
           explicitBaseDir !== undefined && explicitBaseDir.trim().length > 0
             ? ` --base-dir ${hostShellWord(platform, explicitBaseDir)}`
@@ -550,7 +562,14 @@ export const pairCommand = Command.make("pair", {
         pairingBaseUrl = resolved.baseUrl;
         notes.push(...resolved.notes);
       } else {
-        pairingBaseUrl = resolveDirectPairingBaseUrl(target.state);
+        const { devUrl, host, port, privateNetworkOnly } = target.state;
+        pairingBaseUrl =
+          devUrl ??
+          resolveHeadlessConnectionString(host, port, {
+            interfaces: NodeOS.networkInterfaces(),
+            platform,
+            privateNetworkOnly,
+          });
         if (isLoopbackHost(new URL(pairingBaseUrl).hostname)) {
           notes.push(
             "This URL is only reachable from this machine. To reach it from your other devices, run `cocode up`, or re-run with --tailscale.",

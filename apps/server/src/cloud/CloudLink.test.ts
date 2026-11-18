@@ -112,6 +112,7 @@ const withService = <A, E>(
                 readyConnections: 1,
                 hostname: options.connectorHostname,
                 protocol: "http2",
+                origin: null,
               },
         ),
       }),

@@ -32,29 +32,24 @@ export type PromptStashEntry = typeof StashEntrySchema.Type;
 const PersistedPromptStashState = Schema.Struct({
   entries: Schema.Array(StashEntrySchema),
 });
-type PersistedPromptStashState = typeof PersistedPromptStashState.Type;
-
-const decodePersistedPromptStashState = Schema.decodeUnknownSync(PersistedPromptStashState);
+const decodeStoredStash = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ state: PersistedPromptStashState })),
+);
 
 // Encoders cannot survive reload; clear orphaned counts so entries remain restorable.
-function clearOrphanedPendingImages(
-  entries: ReadonlyArray<PromptStashEntry>,
-): ReadonlyArray<PromptStashEntry> {
-  return entries.map((entry) => {
-    if (!entry.pendingImageCount) return entry;
-    const lostCount = entry.pendingImageCount;
-    return {
-      ...entry,
-      pendingImageCount: 0,
-      unreadableImageNames: [
-        ...(entry.unreadableImageNames ?? []),
-        ...Array.from(
-          { length: lostCount },
-          (_, index) => `image ${index + 1} (not saved before reload)`,
-        ),
-      ],
-    };
-  });
+function clearOrphanedPendingImages(entry: PromptStashEntry): PromptStashEntry {
+  if (!entry.pendingImageCount || localEncodes.has(entry.id)) return entry;
+  return {
+    ...entry,
+    pendingImageCount: 0,
+    unreadableImageNames: [
+      ...(entry.unreadableImageNames ?? []),
+      ...Array.from(
+        { length: entry.pendingImageCount },
+        (_, index) => `image ${index + 1} (not saved before reload)`,
+      ),
+    ],
+  };
 }
 
 export function partitionStashAttachments(
@@ -88,6 +83,8 @@ function resolveBaseStorage(): { storage: StateStorage; durable: boolean } {
 }
 
 const { storage: baseStashStorage, durable: storageIsDurable } = resolveBaseStorage();
+const localEncodes = new Set<string>();
+const unwrittenFinalizations = new Map<string, PromptStashEntry>();
 
 // Clear the composer only after a durable write; debounce cannot confirm durability.
 function persistEntries(entries: ReadonlyArray<PromptStashEntry>): {
@@ -102,6 +99,7 @@ function persistEntries(entries: ReadonlyArray<PromptStashEntry>): {
         state: { entries },
       }),
     );
+    unwrittenFinalizations.clear();
     return { written: true, durable: storageIsDurable };
   } catch (error) {
     console.error("[PROMPT-STASH] Could not persist stash (storage quota?).", error);
@@ -109,24 +107,30 @@ function persistEntries(entries: ReadonlyArray<PromptStashEntry>): {
   }
 }
 
-function readPersistedEntries(): ReadonlyArray<PromptStashEntry> | null {
+function readStoredEntries(): ReadonlyArray<PromptStashEntry> | null {
   try {
     const raw = baseStashStorage.getItem(PROMPT_STASH_STORAGE_KEY);
-    if (typeof raw !== "string" || raw.length === 0) return null;
-    const parsed: unknown = JSON.parse(raw);
-    const state = (parsed as { state?: unknown } | null)?.state;
-    if (!state) return null;
-    return clearOrphanedPendingImages(decodePersistedPromptStashState(state).entries);
+    return raw === null ? [] : decodeStoredStash(raw).state.entries;
   } catch {
     return null;
   }
 }
 
 function latestEntries(memory: ReadonlyArray<PromptStashEntry>): ReadonlyArray<PromptStashEntry> {
-  const stored = readPersistedEntries();
+  const stored = readStoredEntries();
   if (!stored) return memory;
-  const memoryById = new Map(memory.map((entry) => [entry.id, entry]));
-  return stored.map((entry) => memoryById.get(entry.id) ?? entry);
+  const storedIds = new Set(stored.map((entry) => entry.id));
+  for (const id of localEncodes) {
+    if (!storedIds.has(id)) localEncodes.delete(id);
+  }
+  for (const id of unwrittenFinalizations.keys()) {
+    if (!storedIds.has(id)) unwrittenFinalizations.delete(id);
+  }
+  return stored.map((entry) => {
+    if (entry.pendingImageCount) return unwrittenFinalizations.get(entry.id) ?? entry;
+    unwrittenFinalizations.delete(entry.id);
+    return entry;
+  });
 }
 
 interface PromptStashStoreState {
@@ -161,17 +165,22 @@ export const usePromptStashStore = create<PromptStashStoreState>()((set, get) =>
     if (!written) {
       return { evicted: null, written: false, durable: false };
     }
-    set(() => ({ entries: nextEntries }));
+    if (entry.pendingImageCount) localEncodes.add(entry.id);
+    if (evicted) localEncodes.delete(evicted.id);
+    set(() => ({ entries: nextEntries.map(clearOrphanedPendingImages) }));
     return { evicted, written: true, durable };
   },
   takeEntry: (entryId) => {
     const entries = latestEntries(get().entries);
-    const entry = entries.find((candidate) => candidate.id === entryId) ?? null;
+    const entry = entries.find((candidate) => candidate.id === entryId);
     if (!entry) return { entry: null, durable: true };
     const nextEntries = entries.filter((candidate) => candidate.id !== entryId);
     const { durable } = persistEntries(nextEntries);
-    set(() => ({ entries: nextEntries }));
-    return { entry, durable };
+    const restorable = clearOrphanedPendingImages(entry);
+    localEncodes.delete(entryId);
+    unwrittenFinalizations.delete(entryId);
+    set(() => ({ entries: nextEntries.map(clearOrphanedPendingImages) }));
+    return { entry: restorable, durable };
   },
   finalizeEntryImages: (entryId, images) => {
     const entries = latestEntries(get().entries);
@@ -179,15 +188,18 @@ export const usePromptStashStore = create<PromptStashStoreState>()((set, get) =>
     const existing = index === -1 ? undefined : entries[index];
     if (!existing) return { attached: false, durable: true };
     const nextEntries = [...entries];
-    nextEntries[index] = {
+    const finalized = {
       ...existing,
       attachments: images.attachments,
       droppedImageNames: images.droppedImageNames,
       unreadableImageNames: images.unreadableImageNames,
       pendingImageCount: 0,
     };
-    const { durable } = persistEntries(nextEntries);
-    set(() => ({ entries: nextEntries }));
+    nextEntries[index] = finalized;
+    const { written, durable } = persistEntries(nextEntries);
+    localEncodes.delete(entryId);
+    if (!written) unwrittenFinalizations.set(entryId, finalized);
+    set(() => ({ entries: nextEntries.map(clearOrphanedPendingImages) }));
     return { attached: true, durable };
   },
 }));
@@ -196,13 +208,17 @@ export const usePromptStashStore = create<PromptStashStoreState>()((set, get) =>
   try {
     baseStashStorage.removeItem(LEGACY_PROMPT_STASH_STORAGE_KEY);
   } catch {}
-  const persisted = readPersistedEntries();
+  const persisted = readStoredEntries()?.map(clearOrphanedPendingImages);
   if (persisted) {
     usePromptStashStore.setState({ entries: persisted });
   }
 }
 
 export function writePromptStashStorageForTest(raw: string): void {
+  localEncodes.clear();
+  unwrittenFinalizations.clear();
   baseStashStorage.setItem(PROMPT_STASH_STORAGE_KEY, raw);
-  usePromptStashStore.setState({ entries: readPersistedEntries() ?? [] });
+  usePromptStashStore.setState({
+    entries: readStoredEntries()?.map(clearOrphanedPendingImages) ?? [],
+  });
 }

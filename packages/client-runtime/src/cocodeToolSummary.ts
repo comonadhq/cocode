@@ -458,6 +458,34 @@ export function summarizeCoCodeToolCalls(
     case "read-pr-guide":
       label = phrase("Read", "read", quantity(selected.length, "review guide"));
       break;
+    case "list-issues":
+      label = phrase("Listed", "list", `issues ${times}`);
+      break;
+    case "read-issue":
+      label = phrase("Read", "read", quantity(selected.length, "issue"));
+      break;
+    case "create-issue":
+      label = phrase("Filed", "file", quantity(selected.length, "issue"));
+      break;
+    case "comment-issue":
+      label = phrase("Commented on", "comment on", quantity(selected.length, "issue"));
+      break;
+    case "set-issue-state":
+      label = phrase("Changed", "change", `the state of ${quantity(selected.length, "issue")}`);
+      break;
+    case "link-issue":
+      label = phrase("Linked", "link", quantity(selected.length, "issue"));
+      break;
+    case "unlink-issue":
+      label = phrase("Unlinked", "unlink", quantity(selected.length, "issue"));
+      break;
+    case "list-thread-issues":
+      label = phrase(
+        "Checked",
+        "check",
+        `linked issues${selected.length === 1 ? "" : ` ${times}`}`,
+      );
+      break;
     case "browser":
       label = phrase("Used", "use", `browser ${times}`);
       break;
@@ -469,6 +497,9 @@ export function summarizeCoCodeToolCalls(
       break;
     case "html-render":
       label = phrase("Rendered", "render", quantity(selected.length, "HTML page"));
+      break;
+    case "send-to-user":
+      label = phrase("Sent", "send", quantity(selected.length, "message"));
       break;
     case "capabilities":
       label = phrase("Checked", "check", `orchestration capabilities ${times}`);

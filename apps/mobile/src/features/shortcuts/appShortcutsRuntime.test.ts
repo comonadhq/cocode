@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 vi.mock("expo-quick-actions", () => ({}));
 vi.mock("react-native", () => ({ Platform: { OS: "android" } }));
+vi.mock("../../connection/catalog", () => ({}));
 vi.mock("../../persistence/imperative", () => ({}));
 vi.mock("../../state/atom-registry", () => ({}));
 vi.mock("../../state/threads", () => ({ environmentThreadShells: {} }));
@@ -66,5 +67,21 @@ describe("createRecentThreadShortcuts", () => {
       [thread("a", "")],
       [thread("a", "Named")],
     ]);
+  });
+
+  it("[control:native-shortcut-scope] clears shortcut data when its environment leaves", async () => {
+    const removed = { ...thread("removed"), environmentId: "gone" };
+    const kept = { ...thread("remaining"), environmentId: "kept" };
+    const { save, publish, recents } = setup(() => Promise.resolve([thread("old"), removed, kept]));
+    recents.retainEnvironments(new Set(["env", "kept"]));
+    recents.recordActiveThread(removed);
+    await recents.loaded;
+    expect(publish).toHaveBeenLastCalledWith([thread("old"), kept]);
+
+    recents.retainEnvironments(new Set(["kept"]));
+    recents.recordActiveThread(thread("old", "Late title update"));
+    await recents.saved();
+    expect(publish).toHaveBeenLastCalledWith([kept]);
+    expect(save).toHaveBeenLastCalledWith([kept]);
   });
 });

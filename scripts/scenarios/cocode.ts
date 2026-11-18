@@ -9,6 +9,7 @@ import * as Schema from "effect/Schema";
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 
 import { APP_DIR, COCODE_HOME } from "../e2e.config.ts";
+import { makeScenarioProjects } from "./projectState.ts";
 import { run } from "./shell.ts";
 
 export interface CoCodeState {
@@ -53,7 +54,7 @@ export function makeState(home: string, env: NodeJS.ProcessEnv = {}) {
       },
     );
   });
-  const projects: Array<string> = [];
+  const projects = makeScenarioProjects(home, cli);
 
   const project = Effect.fn("scenario.project")(function* (
     title: string,
@@ -76,8 +77,7 @@ export function makeState(home: string, env: NodeJS.ProcessEnv = {}) {
     yield* git(["init", "--quiet", "--initial-branch=main"]);
     yield* git(["add", "--all"]);
     yield* git([...author, "commit", "--quiet", "--message", "Initial commit"]);
-    yield* cli(["project", "add", workspace, "--title", title]);
-    projects.push(workspace);
+    yield* projects.add(workspace, title);
     return workspace;
   });
 
@@ -103,11 +103,7 @@ export function makeState(home: string, env: NodeJS.ProcessEnv = {}) {
       project: (title, files = {}) => runPromise(project(title, files)),
       thread: (input) => runPromise(thread(input)),
     } satisfies CoCodeState,
-    cleanup: Effect.forEach(
-      projects,
-      (workspace) => cli(["project", "remove", workspace, "--force"]),
-      { discard: true },
-    ),
+    cleanup: projects.cleanup,
   };
 }
 
@@ -142,8 +138,7 @@ export const test = base.extend<{ cocode: CoCode }>({
           await app.open(`/${environment}/${target.threadId}`);
         } else if (target !== "/") await app.open(target);
       },
-    });
-    await runPromise(cleanup);
+    }).finally(() => runPromise(cleanup));
   },
 });
 

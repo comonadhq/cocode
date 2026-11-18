@@ -1,4 +1,6 @@
 import * as DocumentText from "../provider/DocumentText.ts";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
+import { formatThreadLink } from "@cocode/shared/threadLinks";
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -14,10 +16,12 @@ import {
 } from "@cocode/contracts";
 import { expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
+import * as TestClock from "effect/testing/TestClock";
 import { McpSchema, McpServer } from "effect/ai";
 
 import * as ServerConfig from "../config.ts";
@@ -38,7 +42,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as RemoteDelegation from "./RemoteDelegation.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
-import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
+import { idleThreadProjection, liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import * as PeerForwarding from "./PeerForwarding.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerLinkRequests from "./PeerLinkRequests.ts";
@@ -78,7 +82,11 @@ const usersThread = ThreadId.make("thread:box-users-own");
  * Every send and wait is recorded.
  */
 const boxThreads = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>) => {
-  const base = { ...liveThreadShell(boxThread, { runtimeMode: "auto" }), projectId: boxProject };
+  const base = {
+    ...liveThreadShell(boxThread, { runtimeMode: "auto" }),
+    projectId: boxProject,
+    title: "Stored peer title",
+  };
   const linked = Ref.get(linkSession).pipe(
     Effect.map((sessionId) => ({ ...base, linkOrigin: { sessionId, label: "CoCode · Laptop" } })),
   );
@@ -94,8 +102,25 @@ const boxThreads = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>) => {
   return Layer.mock(ThreadManagement.ThreadManagementService)({
     getThreadShell: shellOf,
     getProjectThreadRecords: (input) => projectionOf(input.threadId),
+    getProjectThreadRunSummary: (input) =>
+      input.projectId === boxProject && input.threadId === boxThread
+        ? linked.pipe(Effect.map((shell) => ({ ...idleThreadProjection(shell), runCount: 0 })))
+        : Effect.die(`unexpected peer thread ${input.threadId}`),
+    getTimelinePage: (threadId) =>
+      threadId === boxThread
+        ? Effect.succeed({ items: [], totalItems: 0, hasMore: false, hasEarlier: false })
+        : Effect.die(`unexpected peer thread ${threadId}`),
     getThreadRecords: (threadId) => projectionOf(threadId),
     listProjectThreads: () => linked.pipe(Effect.map((shell) => [shell] as never)),
+    getShellSnapshot: () =>
+      linked.pipe(
+        Effect.map((shell) => ({
+          schemaVersion: 1,
+          snapshotSequence: 0,
+          threads: [shell],
+          archivedThreads: [],
+        })),
+      ),
     sendToThread: (input) =>
       Ref.update(seen, (current) => ({ ...current, sends: [...current.sends, input] })).pipe(
         Effect.as({ run: run("running"), delivery: "started" } as never),
@@ -475,17 +500,42 @@ it.effect("keeps a forwarded wait short and its retries scoped to the caller", (
       expect(waited.structuredContent).toEqual({
         threadId: boxThread,
         runId: boxRun,
+        status: "running",
+        timedOut: true,
+      });
+      expect(
+        (yield* Ref.get(seen)).waits.map(({ timeoutMs, runId }) => [timeoutMs, runId]),
+      ).toEqual([[45_000, undefined]]);
+
+      const retry = yield* a.call("thread:laptop-full", "cocode_thread_wait", {
+        environmentId: box.environmentId,
+        threadId: boxThread,
+        runId: boxRun,
+        timeoutMs: 500,
+        untilDelegatedWorkSettled: true,
+      });
+      expect(retry.structuredContent).toEqual(waited.structuredContent);
+      const completed = yield* a.call("thread:laptop-full", "cocode_thread_wait", {
+        environmentId: box.environmentId,
+        threadId: boxThread,
+        runId: boxRun,
+      });
+      expect(completed.structuredContent).toEqual({
+        threadId: boxThread,
+        runId: boxRun,
         status: "completed",
         timedOut: false,
       });
-      // Three pieces of at most 50 s each, the later ones pinned to the run
-      // the first one found.
       expect(
-        (yield* Ref.get(seen)).waits.map(({ timeoutMs, runId }) => [timeoutMs, runId]),
+        (yield* Ref.get(seen)).waits.map(({ timeoutMs, runId, untilDelegatedWorkSettled }) => [
+          timeoutMs,
+          runId,
+          untilDelegatedWorkSettled,
+        ]),
       ).toEqual([
-        [PeerForwarding.FORWARDED_WAIT_CHUNK_MS, undefined],
-        [PeerForwarding.FORWARDED_WAIT_CHUNK_MS, boxRun],
-        [PeerForwarding.FORWARDED_WAIT_CHUNK_MS, boxRun],
+        [45_000, undefined, undefined],
+        [500, boxRun, true],
+        [30_000, boxRun, undefined],
       ]);
 
       const send = (caller: string, clientRequestId: string) =>
@@ -627,6 +677,16 @@ it.effect("runs any tool that takes a linked environment there", () =>
         threadId: boxThread,
       });
       expect(there.structuredContent).toMatchObject({ threadId: boxThread, runtimeMode: "auto" });
+      const read = yield* a.call("thread:laptop-full", "cocode_thread_read", {
+        environmentId: box.environmentId,
+        threadId: formatThreadLink(
+          { environmentId: box.environmentId, threadId: boxThread },
+          "Old peer label",
+        ),
+      });
+      expect(read.structuredContent).toMatchObject({
+        thread: { threadId: boxThread, title: "Stored peer title" },
+      });
       const archived = yield* a.call("thread:laptop-full", "cocode_thread_organize", {
         environmentId: box.environmentId,
         threadId: boxThread,
@@ -663,16 +723,27 @@ it.effect("refuses what a linked environment cannot take before anything leaves"
         threadId: boxThread,
       });
       expect(failureOf(unknown)).toMatchObject({ code: "invalid_request" });
+      const mismatched = yield* a
+        .call("thread:laptop-full", "cocode_thread_read", {
+          environmentId: box.environmentId,
+          threadId: formatThreadLink({ environmentId: laptop.environmentId, threadId: boxThread }),
+        })
+        .pipe(Effect.flip);
+      expect(mismatched).toMatchObject({ _tag: "InvalidParams" });
       expect(yield* Ref.get(b.bearers)).toEqual([]);
 
       // The box sees only the link's credential, so one that may not control
       // threads here may not reach them there either.
       const previewOnly = new Set<McpInvocationContext.McpCapability>(["preview"]);
+      const linkedRead = {
+        environmentId: box.environmentId,
+        threadId: formatThreadLink({ environmentId: box.environmentId, threadId: boxThread }),
+      };
       for (const [name, args] of [
         ["cocode_environment_links", {}],
         ["cocode_project_list", { environmentId: box.environmentId }],
         ["cocode_thread_list", { environmentId: box.environmentId, projectId: boxProject }],
-        ["cocode_thread_read", { environmentId: box.environmentId, threadId: boxThread }],
+        ["cocode_thread_read", linkedRead],
         ["cocode_thread_wait", { environmentId: box.environmentId, threadId: boxThread }],
         [
           "cocode_thread_send",
@@ -701,7 +772,7 @@ it.effect("refuses what a linked environment cannot take before anything leaves"
       // Work a desk's link started here never uses this laptop's links: the
       // box would see the laptop, not the desk, so its fence could not hold.
       for (const [name, args] of [
-        ["cocode_thread_read", { environmentId: box.environmentId, threadId: boxThread }],
+        ["cocode_thread_read", linkedRead],
         [
           "cocode_thread_send",
           { environmentId: box.environmentId, threadId: boxThread, message: "From the desk." },
@@ -715,6 +786,39 @@ it.effect("refuses what a linked environment cannot take before anything leaves"
         expect(failureOf(relayed), name).toMatchObject({ code: "capability_denied" });
       }
       expect(yield* Ref.get(b.bearers)).toEqual([]);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("refuses a launch there above the link's access, naming the link", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const seen = yield* Ref.make<Seen>(nothingSeen);
+      const linkSession = yield* Ref.make("");
+      const b = yield* serveBox(seen, linkSession);
+      const a = yield* makeLaptop;
+      yield* linkTo(a.links, b, "auto");
+      yield* Ref.set(linkSession, requirePresent((yield* b.linkedSessions)[0]).sessionId);
+
+      // A full-access agent here asks for more than the link allows there.
+      const launchAboveLink = a.call("thread:laptop-full", "cocode_thread_launch", {
+        environmentId: box.environmentId,
+        projectId: boxProject,
+        title: "Run the suite there",
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+        message: "Run the suite.",
+        runtimeMode: "full-access",
+      });
+      const { message } = failureOf(yield* launchAboveLink);
+      expect(message).toContain('"Box"');
+      expect(message).toContain("auto");
+      expect(message).toContain("full-access");
+      expect(message).not.toContain("parent mode");
+      expect((yield* Ref.get(seen)).launches).toEqual([]);
+
+      // Once the link has expired, that is what the agent needs to hear.
+      yield* TestClock.adjust(Duration.days(31));
+      expect(failureOf(yield* launchAboveLink).message).toContain("expired");
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

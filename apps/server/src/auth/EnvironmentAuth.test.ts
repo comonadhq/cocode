@@ -3,7 +3,11 @@ import * as NodeCrypto from "node:crypto";
 
 import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { authScopeResponse, AuthStandardClientScopes } from "@cocode/contracts";
+import {
+  authScopeResponse,
+  AuthStandardClientScopes,
+  SOCKET_COMPRESSION_QUERY_PARAM,
+} from "@cocode/contracts";
 import {
   computeDpopAccessTokenHash,
   computeDpopJwkThumbprint,
@@ -407,6 +411,51 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
     );
 
     it.effect(
+      "[control:int-peer-code-purpose] spends an automatic link code only for peer linking at the selected access",
+      () =>
+        Effect.gen(function* () {
+          const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+          const pairing = yield* serverAuth.issuePairingCredential({
+            purpose: "peer-link",
+            access: "auto",
+          });
+          const { credential } = pairing;
+          expect((yield* serverAuth.listPairingLinks()).some(({ id }) => id === pairing.id)).toBe(
+            false,
+          );
+
+          const ordinaryExchange = yield* Effect.result(
+            serverAuth.exchangeBootstrapCredentialForAccessToken(
+              credential,
+              undefined,
+              requestMetadata,
+            ),
+          );
+          expect(ordinaryExchange._tag === "Failure" && ordinaryExchange.failure._tag).toBe(
+            "ServerAuthInvalidCredentialError",
+          );
+          for (const input of [
+            { access: "auto", peerLink: false },
+            { access: "approval-required", peerLink: true },
+          ] satisfies ReadonlyArray<{ access: "auto" | "approval-required"; peerLink: boolean }>) {
+            expect(
+              yield* Effect.flip(
+                serverAuth.consumeMcpApprovalCode(credential, input.access, input.peerLink),
+              ),
+            ).toMatchObject({ _tag: "ServerAuthMcpApprovalCodeError", reason: "unknown_or_used" });
+          }
+          const consume = Effect.result(
+            serverAuth.consumeMcpApprovalCode(credential.toLowerCase(), "auto", true),
+          );
+          const results = yield* Effect.all([consume, consume], { concurrency: "unbounded" });
+          expect(results.filter((result) => result._tag === "Success")).toHaveLength(1);
+          expect(results.filter((result) => result._tag === "Failure")).toMatchObject([
+            { failure: { _tag: "ServerAuthMcpApprovalCodeError", reason: "unknown_or_used" } },
+          ]);
+        }).pipe(Effect.provide(layerEnvironmentAuth())),
+    );
+
+    it.effect(
       "preserves a rejected MCP pairing code for exactly one concurrent lower-access retry",
       () =>
         Effect.gen(function* () {
@@ -734,7 +783,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           serverAuth.authenticateWebSocketUpgrade(
             {
               method: "GET",
-              url: `/ws?orchestrationProtocol=2&wsTicket=${ticket}${proof ? `&dpop=${proof}` : ""}`,
+              url: `/ws?orchestrationProtocol=2&${SOCKET_COMPRESSION_QUERY_PARAM}=off&wsTicket=${ticket}${proof ? `&dpop=${proof}` : ""}`,
               cookies: {},
               headers: { host },
             } as never,

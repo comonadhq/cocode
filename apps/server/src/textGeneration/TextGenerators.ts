@@ -20,7 +20,7 @@ import { FetchHttpClient, HttpClient } from "effect/http";
 import * as SecretResolverLayer from "../secrets/SecretResolver.ts";
 import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { SECRET_REDACTED } from "../settingsSecrets.ts";
+import { isKeptSettingsSecret, isSameTextGeneratorEndpoint } from "../settingsSecrets.ts";
 import {
   TEXT_GENERATOR_DRIVERS,
   type TextGeneratorConnection,
@@ -125,8 +125,14 @@ export const make = Effect.gen(function* () {
       const config =
         input.config === undefined
           ? saved
-          : input.config.apiKey === SECRET_REDACTED
-            ? { ...input.config, apiKey: saved?.apiKey ?? "" }
+          : isKeptSettingsSecret(input.config.apiKey, saved?.apiKey)
+            ? {
+                ...input.config,
+                apiKey:
+                  saved !== undefined && isSameTextGeneratorEndpoint(saved, input.config)
+                    ? saved.apiKey
+                    : "",
+              }
             : input.config;
       if (config === undefined) {
         return yield* new TextGeneratorRequestError({

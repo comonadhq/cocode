@@ -13,6 +13,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Metric from "effect/Metric";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import { TestClock } from "effect/testing";
@@ -31,6 +32,7 @@ import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as RuntimeLayer from "../orchestration-v2/runtimeLayer.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as ProjectEnrichmentService from "./ProjectEnrichmentService.ts";
@@ -105,8 +107,8 @@ const layerTestFor = (
     Layer.provideMerge(projectMetadataLayer),
     Layer.provideMerge(SqlitePersistence.layerMemory),
     Layer.provideMerge(ServerSettings.layerTest()),
-    Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "project-service-test-" })),
-    Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "project-service-test-" })),
+    Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
     Layer.provideMerge(layerEnrichmentCompletions),
   );
 
@@ -539,6 +541,60 @@ it.layer(layerTest)("ProjectService", (it) => {
     }),
   );
 
+  it.effect(
+    "[control:int-mcp-scratch-workspace] keeps the scratch project when MCP requests a forced deletion",
+    () =>
+      Effect.gen(function* () {
+        const service = yield* ProjectService.ProjectService;
+        const config = yield* ServerConfig.ServerConfig;
+        const path = yield* Path.Path;
+        const projectId = ProjectId.make("project:protected-scratch");
+        yield* service.create({
+          commandId: CommandId.make("command:protected-scratch:create"),
+          projectId,
+          title: "No project",
+          workspaceRoot: path.resolve(config.baseDir, "scratch"),
+        });
+        const source: "mcp" = "mcp";
+        const request = {
+          commandId: CommandId.make("command:protected-scratch:mcp"),
+          projectId,
+          force: true,
+          source,
+        };
+        const refused = yield* service.delete(request).pipe(Effect.flip);
+        assert.instanceOf(refused, ProjectService.ProjectInvalidError);
+        assert.match(refused.message, /built-in scratch project/);
+        assert.isTrue(Option.isSome(yield* service.getById(projectId)));
+
+        const regularId = ProjectId.make("project:unprotected");
+        yield* service.create({
+          commandId: CommandId.make("command:unprotected:create"),
+          projectId: regularId,
+          title: "No project",
+          workspaceRoot: path.resolve(config.baseDir, "regular"),
+        });
+        const deleted = yield* service.delete({
+          ...request,
+          commandId: CommandId.make("command:unprotected:mcp"),
+          projectId: regularId,
+        });
+        assert.isNotNull(deleted.deletedAt);
+
+        const missing = { ...request, projectId: ProjectId.make("project:missing") };
+        assert.instanceOf(
+          yield* service.delete(missing).pipe(Effect.flip),
+          ProjectService.ProjectNotFoundError,
+        );
+
+        const removedByUser = yield* service.delete({
+          commandId: CommandId.make("command:protected-scratch:user"),
+          projectId,
+        });
+        assert.isNotNull(removedByUser.deletedAt);
+      }),
+  );
+
   it.effect("returns the deleted project when a completed delete is retried", () =>
     Effect.gen(function* () {
       const service = yield* ProjectService.ProjectService;
@@ -778,6 +834,69 @@ it.effect("resolves a restored icon immediately after reselecting its saved path
       assert.equal(yield* resolver.resolvePath(cwd, "icon.svg"), iconPath);
     }).pipe(Effect.provide(layerTestFor(metadata)));
   }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("refuses a worktree container as a new project and as a new workspace root", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const processRunner = yield* ProcessRunner.ProcessRunner;
+    const fixture = yield* fileSystem.makeTempDirectoryScoped({ prefix: "project-container-" });
+    const git = (cwd: string, ...args: ReadonlyArray<string>) =>
+      processRunner.run({
+        command: "git",
+        args: ["-C", cwd, "-c", "user.email=t@t", "-c", "user.name=t", ...args],
+      });
+    const source = `${fixture}/source`;
+    const container = `${fixture}/container`;
+    yield* fileSystem.makeDirectory(source);
+    yield* fileSystem.makeDirectory(container);
+    yield* git(source, "init", "-b", "develop");
+    yield* fileSystem.writeFileString(`${source}/README.md`, "readme\n");
+    yield* git(source, "add", "README.md");
+    yield* git(source, "commit", "-m", "init");
+    yield* git(fixture, "clone", "--bare", source, `${container}/.bare`);
+    yield* fileSystem.writeFileString(`${container}/.git`, "gitdir: ./.bare\n");
+    yield* git(container, "worktree", "add", "develop", "develop");
+
+    yield* Effect.gen(function* () {
+      const service = yield* ProjectService.ProjectService;
+      // As cloned the container is bare; Initialize Git or a config edit clears core.bare.
+      for (const coreBare of ["true", "false"]) {
+        yield* git(container, "config", "core.bare", coreBare);
+        const rejected = yield* service
+          .create({
+            commandId: CommandId.make(`command:container:create:${coreBare}`),
+            projectId: ProjectId.make(`project:container:${coreBare}`),
+            title: "Container",
+            workspaceRoot: container,
+          })
+          .pipe(Effect.flip);
+        assert.equal(rejected._tag, "ProjectInvalidError", `core.bare=${coreBare}`);
+        assert.include(rejected.message, "Add one of its worktrees");
+        assert.isTrue(Option.isNone(yield* service.getByWorkspaceRoot(container)));
+      }
+
+      const projectId = ProjectId.make("project:container:worktree");
+      const worktree = yield* service.create({
+        commandId: CommandId.make("command:container:worktree"),
+        projectId,
+        title: "Worktree",
+        workspaceRoot: `${container}/develop`,
+      });
+      const moved = yield* service
+        .update({
+          commandId: CommandId.make("command:container:move"),
+          projectId,
+          workspaceRoot: container,
+        })
+        .pipe(Effect.flip);
+      assert.equal(moved._tag, "ProjectInvalidError");
+      assert.equal(
+        Option.getOrThrow(yield* service.getById(projectId)).workspaceRoot,
+        worktree.workspaceRoot,
+      );
+    }).pipe(Effect.provide(layerTest));
+  }).pipe(Effect.provide(ProcessRunner.layer.pipe(Layer.provideMerge(NodeServices.layer)))),
 );
 
 it.effect("serializes two projects claiming the same workspace root", () =>

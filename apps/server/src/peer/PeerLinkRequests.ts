@@ -118,6 +118,7 @@ const make = Effect.gen(function* () {
     outcome: LinkRequestOutcome,
     commandId: CommandId,
     wake?: LinkRequestWake,
+    answeringTurnItemIds?: ReadonlyArray<TurnItemId>,
   ) =>
     threadManagement.dispatch({
       type: "link_request.record",
@@ -133,6 +134,7 @@ const make = Effect.gen(function* () {
       ...(card.requestedAccess === undefined ? {} : { requestedAccess: card.requestedAccess }),
       ...outcome,
       ...(wake === undefined ? {} : { wake }),
+      ...(answeringTurnItemIds === undefined ? {} : { answeringTurnItemIds }),
     });
 
   const linkedOutcome = (linked: PeerLink): LinkRequestOutcome => ({
@@ -143,26 +145,32 @@ const make = Effect.gen(function* () {
   });
 
   const answerLocks = yield* KeyedLock.make<TurnItemId>();
+  const cardStateLocks = yield* KeyedLock.make<ThreadId>();
 
   const closeAsLinked = (threadId: ThreadId, turnItemId: TurnItemId, linked: PeerLink) =>
     answerLocks.withLock(
       turnItemId,
-      Effect.gen(function* () {
-        const card = yield* readCard(threadId, turnItemId);
-        if (
-          card === undefined ||
-          card.linkStatus !== "pending" ||
-          card.runId === null ||
-          card.nodeId === null
-        ) {
-          return;
-        }
-        yield* record(
-          { ...card, runId: card.runId, nodeId: card.nodeId },
-          linkedOutcome(linked),
-          CommandId.make(`link-request:${card.id}:linked-on-retry`),
-        );
-      }),
+      cardStateLocks.withLock(
+        threadId,
+        Effect.gen(function* () {
+          const card = yield* readCard(threadId, turnItemId);
+          if (
+            card === undefined ||
+            card.linkStatus !== "pending" ||
+            card.runId === null ||
+            card.nodeId === null
+          ) {
+            return;
+          }
+          yield* record(
+            { ...card, runId: card.runId, nodeId: card.nodeId },
+            linkedOutcome(linked),
+            CommandId.make(`link-request:${card.id}:linked-on-retry`),
+            undefined,
+            yield* answerLocks.activeKeys,
+          );
+        }),
+      ),
     );
 
   const request: PeerLinkRequests["Service"]["request"] = Effect.fn("PeerLinkRequests.request")(
@@ -331,17 +339,23 @@ const make = Effect.gen(function* () {
         "orchestration_v2.thread_id": input.threadId,
         "link_request.answer": input.answer.type,
       });
-      const card = yield* readCard(input.threadId, input.turnItemId).pipe(
-        Effect.mapError((cause) => new PeerLinkRequestError({ reason: "load_failed", cause })),
+      const card = yield* cardStateLocks.withLock(
+        input.threadId,
+        Effect.gen(function* () {
+          const card = yield* readCard(input.threadId, input.turnItemId).pipe(
+            Effect.mapError((cause) => new PeerLinkRequestError({ reason: "load_failed", cause })),
+          );
+          if (card === undefined || card.runId === null || card.nodeId === null) {
+            return yield* new PeerLinkRequestError({ reason: "not_found" });
+          }
+          // Any time while the card is open: the agent hears the answer as a
+          // notification, whether or not its run is still going.
+          if (card.linkStatus !== "pending") {
+            return yield* new PeerLinkRequestError({ reason: "already_answered" });
+          }
+          return { ...card, runId: card.runId, nodeId: card.nodeId };
+        }),
       );
-      if (card === undefined || card.runId === null || card.nodeId === null) {
-        return yield* new PeerLinkRequestError({ reason: "not_found" });
-      }
-      // Any time while the card is open: the agent hears the answer as a
-      // notification, whether or not its run is still going.
-      if (card.linkStatus !== "pending") {
-        return yield* new PeerLinkRequestError({ reason: "already_answered" });
-      }
       const outcome: LinkRequestOutcome =
         card.url !== undefined &&
         card.environmentId !== undefined &&
@@ -354,16 +368,22 @@ const make = Effect.gen(function* () {
           : yield* answerOutcome(input.answer);
       // If Stop closed the card while linking, the card keeps that; the link
       // itself stands and Settings lists it.
-      yield* record(
-        { ...card, runId: card.runId, nodeId: card.nodeId },
-        outcome,
-        CommandId.make(`link-request:${card.id}:${outcome.linkStatus}`),
-        {
-          messageId: MessageId.make(`message:link-request:${card.id}`),
-          ...outcomeNotice(card, outcome),
-        },
-      ).pipe(
-        Effect.mapError((cause) => new PeerLinkRequestError({ reason: "record_failed", cause })),
+      yield* cardStateLocks.withLock(
+        input.threadId,
+        Effect.flatMap(answerLocks.activeKeys, (answering) =>
+          record(
+            card,
+            outcome,
+            CommandId.make(`link-request:${card.id}:${outcome.linkStatus}`),
+            {
+              messageId: MessageId.make(`message:link-request:${card.id}`),
+              ...outcomeNotice(card, outcome),
+            },
+            answering,
+          ),
+        ).pipe(
+          Effect.mapError((cause) => new PeerLinkRequestError({ reason: "record_failed", cause })),
+        ),
       );
     },
     (effect, input) =>

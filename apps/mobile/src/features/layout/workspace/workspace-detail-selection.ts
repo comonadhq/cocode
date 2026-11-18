@@ -15,7 +15,8 @@ type RootParams = ReactNavigation.RootParamList;
 
 export type WorkspaceDetail =
   | { readonly name: "Thread"; readonly params: RootParams["Thread"] }
-  | { readonly name: "PullRequest"; readonly params: RootParams["PullRequest"] };
+  | { readonly name: "PullRequest"; readonly params: RootParams["PullRequest"] }
+  | { readonly name: "Issue"; readonly params: RootParams["Issue"] };
 
 export type WorkspaceDetailSheet = {
   readonly name: "PullRequestReviewers";
@@ -39,6 +40,7 @@ export function selectWorkspaceDetail(
 const IDENTITY = {
   Thread: ["environmentId", "threadId"],
   PullRequest: ["environmentId", "projectId", "repository", "number", "host"],
+  Issue: ["environmentId", "projectId", "tracker", "host", "scope", "issueKey"],
 } as const;
 
 type RouteLike = { readonly name: string; readonly key?: string; readonly params?: object };

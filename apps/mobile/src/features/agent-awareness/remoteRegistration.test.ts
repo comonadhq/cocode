@@ -30,6 +30,7 @@ import type { Preferences } from "../../persistence/mobile-preferences";
 import { makeRelayDeviceRegistrationRequest } from "./registrationPayload";
 import {
   __resetAgentAwarenessRemoteRegistrationForTest,
+  agentAwarenessNotificationsReady,
   getAgentAwarenessRegistrationStatus,
   refreshActiveLiveActivityRemoteRegistration,
   refreshAgentAwarenessRegistration,
@@ -509,7 +510,7 @@ describe("makeRelayDeviceRegistrationRequest", () => {
     expect(appStateMock.listeners).toHaveLength(0);
   });
 
-  it.effect("registers the APNs device when cloud auth becomes available", () => {
+  it.effect("retains the registered APNs token after a temporary native lookup failure", () => {
     const fetchMock = vi.fn((request: RequestInfo | URL) => {
       const url = request instanceof Request ? request.url : String(request);
       return Promise.resolve(
@@ -566,7 +567,74 @@ describe("makeRelayDeviceRegistrationRequest", () => {
         }),
       ).toMatchObject({ ok: true });
       expect(getAgentAwarenessRegistrationStatus()).toBe("registered");
+      expect(agentAwarenessNotificationsReady()).toBe(true);
+
+      vi.mocked(Notifications.getDevicePushTokenAsync).mockRejectedValueOnce(
+        new Error("Native push token temporarily unavailable"),
+      );
+      yield* refreshAgentAwarenessRegistration();
+      expect(
+        fetchMock.mock.calls.filter(([request]) =>
+          requestUrl(request).endsWith("/v1/mobile/devices"),
+        ),
+      ).toHaveLength(1);
+      expect(agentAwarenessNotificationsReady()).toBe(true);
     }).pipe(Effect.provide(layerRelayTest));
+  });
+
+  it.effect("[control:int-device-ready] uses a rotated token over a stale reply", () => {
+    const registrations: unknown[] = [];
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      if (request.url.endsWith("/v1/client/dpop-token")) {
+        return Response.json({
+          access_token: "dpop",
+          issued_token_type: "urn:ietf:params:oauth:token-type:access_token",
+          token_type: "DPoP",
+          expires_in: 300,
+          scope: "mobile:registration",
+        });
+      }
+      if (request.url.endsWith("/v1/mobile/devices")) {
+        registrations.push(await request.json());
+      }
+      return Response.json({ ok: true });
+    });
+    Constants.expoConfig!.extra = { relay: { url: "https://relay.example.test" } };
+    vi.mocked(Notifications.getDevicePushTokenAsync).mockRejectedValueOnce(
+      new Error("No native push token yet"),
+    );
+    setAgentAwarenessRelayTokenProvider(() => Promise.resolve("test-relay-token"));
+
+    return Effect.gen(function* () {
+      yield* runBackgroundOperations();
+      expect(registrations).toHaveLength(1);
+      expect(registrations[0]).not.toHaveProperty("pushToken");
+      expect(getAgentAwarenessRegistrationStatus()).toBe("registered");
+      expect(agentAwarenessNotificationsReady()).toBe(false);
+
+      const started = Promise.withResolvers<void>();
+      const result = Promise.withResolvers<Notifications.DevicePushToken>();
+      vi.mocked(Notifications.getDevicePushTokenAsync).mockImplementationOnce(() => {
+        started.resolve();
+        return result.promise;
+      });
+      const refreshing = yield* Effect.forkChild(refreshAgentAwarenessRegistration());
+      yield* Effect.promise(() => started.promise);
+      const listener = vi.mocked(Notifications.addPushTokenListener).mock.calls.at(-1)?.[0];
+      if (listener === undefined) throw new Error("Missing push token listener");
+      listener({ type: "ios", data: "rotated-token" });
+      result.resolve({ type: "ios", data: "stale-token" });
+      yield* Fiber.join(refreshing);
+      yield* runBackgroundOperations();
+
+      expect(registrations).toHaveLength(2);
+      expect(registrations[1]).toMatchObject({ pushToken: "rotated-token" });
+      expect(agentAwarenessNotificationsReady()).toBe(true);
+    }).pipe(
+      Effect.provideService(FetchHttpClient.Fetch, globalThis.fetch),
+      Effect.provide(layerRelayTest),
+    );
   });
 
   it.effect("keeps a registered status when a later refresh fails", () => {

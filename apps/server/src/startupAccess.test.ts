@@ -21,6 +21,7 @@ const ipv4 = (address: string, internal = false): NodeOS.NetworkInterfaceInfo =>
 it("resolves wildcard hosts to a concrete external interface when one is available", () => {
   const connectionString = resolveHeadlessConnectionString("0.0.0.0", 3773, {
     interfaces: { en0: [ipv4("192.168.1.42")], lo0: [ipv4("127.0.0.1", true)] },
+    platform: "darwin",
   });
 
   expect(connectionString).toBe("http://192.168.1.42:3773");
@@ -34,15 +35,20 @@ it("skips public and container addresses for a private-network listener", () => 
     eth1: [ipv4("10.0.0.5")],
   };
 
-  expect(resolveHeadlessConnectionString("0.0.0.0", 3773, { interfaces })).toBe(
+  expect(resolveHeadlessConnectionString("0.0.0.0", 3773, { interfaces, platform: "linux" })).toBe(
     "http://203.0.113.7:3773",
   );
   expect(
-    resolveHeadlessConnectionString("0.0.0.0", 3773, { interfaces, privateNetworkOnly: true }),
+    resolveHeadlessConnectionString("0.0.0.0", 3773, {
+      interfaces,
+      platform: "linux",
+      privateNetworkOnly: true,
+    }),
   ).toBe("http://10.0.0.5:3773");
   expect(
     resolveHeadlessConnectionString("0.0.0.0", 3773, {
       interfaces: { eth0: [ipv4("203.0.113.7")] },
+      platform: "linux",
       privateNetworkOnly: true,
     }),
   ).toBe("http://localhost:3773");
@@ -52,6 +58,7 @@ it("prefers a LAN address over a tailnet one for a private-network pairing URL",
   expect(
     resolveHeadlessConnectionString("0.0.0.0", 3773, {
       interfaces: { tailscale0: [ipv4("100.101.102.103")], en0: [ipv4("192.168.1.42")] },
+      platform: "linux",
       privateNetworkOnly: true,
     }),
   ).toBe("http://192.168.1.42:3773");

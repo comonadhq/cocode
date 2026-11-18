@@ -11,7 +11,6 @@ import { AppRoot } from "./AppRoot";
 import { initErrorReporting, reactRootErrorHandlers } from "./errorReporting";
 import { reloadOnceForChunkLoadError } from "./lib/chunkReloadGuard";
 import { requiresSignInGate } from "./auth/signInGate";
-import { whenLocaleReady } from "./i18n/runtime";
 
 initErrorReporting();
 const router = startAppServices();
@@ -35,7 +34,7 @@ const managedAuthShellModule = hasCloudPublicConfig()
 
 export const startup = Promise.all([
   managedAuthShellModule?.then((module) => module.default) ?? null,
-  router.load().then(whenLocaleReady),
+  router.load(),
 ])
   .then(([ManagedAuthShell]) => {
     // Route chunk failures resolve router.load() and surface later through the error boundary.

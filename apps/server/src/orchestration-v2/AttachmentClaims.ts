@@ -5,6 +5,8 @@ import {
   type ChatAttachment,
 } from "@cocode/contracts";
 import * as Effect from "effect/Effect";
+import * as Context from "effect/Context";
+import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { isSvgAttachment } from "@cocode/shared/image";
 
@@ -24,6 +26,47 @@ export class AttachmentClaimError extends Schema.TaggedError<AttachmentClaimErro
     cause: Schema.optional(Schema.Defect()),
   },
 ) {}
+
+export class AttachmentAdmission extends Context.Reference<{
+  readonly requireStored: (
+    attachments: ReadonlyArray<ChatAttachment>,
+  ) => Effect.Effect<void, AttachmentClaimError>;
+}>("cocode/orchestration-v2/AttachmentAdmission", {
+  defaultValue: () => ({ requireStored: () => Effect.void }),
+}) {}
+
+export const layerAdmission = Layer.effect(
+  AttachmentAdmission,
+  Effect.gen(function* () {
+    const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+    const fileSystem = yield* FileSystem.FileSystem;
+    return {
+      requireStored: Effect.fn("AttachmentAdmission.requireStored")(function* (
+        attachments: ReadonlyArray<ChatAttachment>,
+      ) {
+        for (const attachment of attachments) {
+          const path = resolveAttachmentPath({ attachmentsDir, attachment });
+          const exists =
+            path !== null &&
+            (yield* fileSystem.exists(path).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new AttachmentClaimError({
+                    message: `Failed to check attachment '${attachment.name}'.`,
+                    cause,
+                  }),
+              ),
+            ));
+          if (!exists) {
+            return yield* new AttachmentClaimError({
+              message: `Attachment '${attachment.name}' cannot be sent: attachment not found.`,
+            });
+          }
+        }
+      }),
+    };
+  }),
+);
 
 export const validateAttachmentLimits = Effect.fn("AttachmentClaims.validateAttachmentLimits")(
   function* (attachments: ReadonlyArray<ChatAttachment>) {

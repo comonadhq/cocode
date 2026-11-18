@@ -1,6 +1,7 @@
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 
+import * as HostProcess from "@cocode/shared/HostProcess";
 import {
   formatHostForUrl,
   isPrivateNetworkHost,
@@ -44,7 +45,7 @@ export const isLoopbackHost = (host: string | undefined): boolean => {
  * host bridge such as `br0` or Proxmox's `vmbr0` carries the LAN address, so
  * it stays listed.
  */
-export const VIRTUAL_INTERFACE =
+const VIRTUAL_INTERFACE =
   /^(docker|br-|veth|virbr|vmnet|vboxnet|vEthernet|podman|cni|flannel|cali|lxcbr|lxdbr|bridge[1-9]\d\d)/;
 
 /**
@@ -82,10 +83,14 @@ const isIpv4Family = (family: string | number): boolean => family === "IPv4" || 
 
 const isIpv6Family = (family: string | number): boolean => family === "IPv6" || family === 6;
 
+export const isVirtualInterface = (name: string, platform: NodeJS.Platform): boolean =>
+  VIRTUAL_INTERFACE.test(name) || (platform === "linux" && /^(ve-|vb-|vz-)/.test(name));
+
 const resolveHeadlessConnectionHost = (
   host: string | undefined,
   interfaces: NetworkInterfacesMap,
   privateNetworkOnly: boolean,
+  platform: NodeJS.Platform,
 ): string => {
   if (!host) {
     return "localhost";
@@ -96,7 +101,7 @@ const resolveHeadlessConnectionHost = (
   }
 
   const interfaceEntries = Object.entries(interfaces).flatMap(([name, entries]) =>
-    privateNetworkOnly && VIRTUAL_INTERFACE.test(name) ? [] : (entries ?? []),
+    privateNetworkOnly && isVirtualInterface(name, platform) ? [] : (entries ?? []),
   );
   const externalIpv4Entries = interfaceEntries.filter(
     (entry) =>
@@ -126,14 +131,16 @@ export const resolveHeadlessConnectionString = (
   host: string | undefined,
   port: number,
   options: {
-    readonly interfaces?: NetworkInterfacesMap;
+    readonly interfaces: NetworkInterfacesMap;
     readonly privateNetworkOnly?: boolean | undefined;
-  } = {},
+    readonly platform: NodeJS.Platform;
+  },
 ): string => {
   const connectionHost = resolveHeadlessConnectionHost(
     host,
-    options.interfaces ?? NodeOS.networkInterfaces(),
+    options.interfaces,
     options.privateNetworkOnly === true,
+    options.platform,
   );
   return `http://${formatHostForUrl(connectionHost)}:${port}`;
 };
@@ -193,13 +200,18 @@ export const formatHeadlessServeOutput = (accessInfo: HeadlessServeAccessInfo): 
   ].join("\n");
 
 export const issueHeadlessServeAccessInfo = Effect.fn("issueHeadlessServeAccessInfo")(function* () {
+  const platform = yield* HostProcess.Platform;
   const serverConfig = yield* ServerConfig.ServerConfig;
   const httpServer = yield* HttpServer.HttpServer;
   const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
   const connectionString = resolveHeadlessConnectionString(
     serverConfig.host,
     resolveListeningPort(httpServer.address, serverConfig.port),
-    { privateNetworkOnly: serverConfig.privateNetworkOnly },
+    {
+      interfaces: NodeOS.networkInterfaces(),
+      platform,
+      privateNetworkOnly: serverConfig.privateNetworkOnly,
+    },
   );
   const issued = yield* serverAuth.issueStartupPairingCredential();
 

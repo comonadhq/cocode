@@ -537,6 +537,7 @@ export class EnvironmentAuth extends Context.Service<
     readonly consumeMcpApprovalCode: (
       code: string,
       access: AuthMcpClientAccess,
+      peerLink?: boolean,
     ) => Effect.Effect<void, ServerAuthMcpApprovalCodeError | ServerAuthInternalError>;
   }
 >()("cocode/auth/EnvironmentAuth") {}
@@ -888,6 +889,7 @@ export const make = Effect.gen(function* () {
       readonly proofKeyThumbprint?: string;
       readonly requestedScopes?: ReadonlyArray<AuthEnvironmentScope>;
       readonly requiredScopes?: ReadonlyArray<AuthEnvironmentScope>;
+      readonly peerLinkAccess?: AuthMcpClientAccess;
     },
   ): Effect.Effect<
     ResolvedBootstrapGrant,
@@ -1106,12 +1108,31 @@ export const make = Effect.gen(function* () {
       Effect.withSpan("EnvironmentAuth.revokeOtherSessionsExcept"),
     );
 
-  const issuePairingCredential: EnvironmentAuth["Service"]["issuePairingCredential"] = (input) =>
-    issuePairingCredentialForSubject({
+  const issuePairingCredential: EnvironmentAuth["Service"]["issuePairingCredential"] = Effect.fn(
+    "EnvironmentAuth.issuePairingCredential",
+  )(function* (input) {
+    if (input?.purpose === "peer-link") {
+      const issued = yield* bootstrapCredentials
+        .issueOneTimeToken({
+          scopes: mcpClientScopes(input.access),
+          subject: "peer-link",
+          peerLinkAccess: input.access,
+          ...(input.label === undefined ? {} : { label: input.label }),
+        })
+        .pipe(Effect.mapError((cause) => new ServerAuthPairingLinkCreationError({ cause })));
+      return {
+        ...issued,
+        expiresAt: DateTime.toUtc(issued.expiresAt),
+        purpose: input.purpose,
+        access: input.access,
+      };
+    }
+    return yield* issuePairingCredentialForSubject({
       scopes: input?.scopes ?? AuthStandardClientScopes,
       subject: "one-time-token",
       ...(input?.label ? { label: input.label } : {}),
-    }).pipe(Effect.withSpan("EnvironmentAuth.issuePairingCredential"));
+    });
+  });
 
   const issueStartupPairingCredential: EnvironmentAuth["Service"]["issueStartupPairingCredential"] =
     () => {
@@ -1270,8 +1291,12 @@ export const make = Effect.gen(function* () {
   const consumeMcpApprovalCode: EnvironmentAuth["Service"]["consumeMcpApprovalCode"] = (
     code,
     access,
+    peerLink = false,
   ) =>
-    resolveBootstrapGrant(code.trim(), { requiredScopes: mcpClientScopes(access) }).pipe(
+    resolveBootstrapGrant(code.trim(), {
+      requiredScopes: mcpClientScopes(access),
+      ...(peerLink ? { peerLinkAccess: access } : {}),
+    }).pipe(
       Effect.catchTags({
         ServerAuthInvalidCredentialError: () =>
           Effect.fail(new ServerAuthMcpApprovalCodeError({ reason: "unknown_or_used" })),

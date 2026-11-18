@@ -1,5 +1,10 @@
 import type { SpeechCustomWords } from "@cocode/contracts";
 
+const UNSPACED_SCRIPTS = "\\p{scx=Han}\\p{scx=Hiragana}\\p{scx=Katakana}";
+const LETTER = `[[\\p{L}\\p{M}\\p{N}]--[${UNSPACED_SCRIPTS}]]`;
+const WORD_CHARACTER = `[[\\p{L}\\p{M}\\p{N}\\p{Pc}]--[${UNSPACED_SCRIPTS}]]`;
+const TOKEN = new RegExp(`${LETTER}(?:[^\\s${UNSPACED_SCRIPTS}]*${LETTER})?`, "gv");
+
 export function makeSpeechTextCorrector(
   words: readonly string[],
   dictionary: SpeechCustomWords = [],
@@ -109,7 +114,7 @@ export function makeSpeechTextCorrector(
 
   const apply = (text: string): string => {
     if (keys.length === 0) return text;
-    const tokens = [...text.matchAll(/[\p{L}\p{M}\p{N}](?:\S*[\p{L}\p{M}\p{N}])?/gu)]
+    const tokens = [...text.matchAll(TOKEN)]
       .filter(([word]) => /^[\p{L}\p{M}\p{N}'’-]+$/u.test(word))
       .map((match) => ({
         value: match[0],
@@ -165,10 +170,9 @@ export function makeSpeechTextCorrector(
   const lookup = new Map(
     spellings.map(({ spelling, term }) => [spelling.toLocaleLowerCase(), term]),
   );
-  const word = "[\\p{L}\\p{M}\\p{N}\\p{Pc}]";
   const pattern = new RegExp(
-    `(?<!${word})(?:${spellings.map(({ spelling }) => escapePattern(spelling)).join("|")})(?!${word})`,
-    "giu",
+    `(?<!${WORD_CHARACTER})(?:${spellings.map(({ spelling }) => escapePattern(spelling)).join("|")})(?!${WORD_CHARACTER})`,
+    "giv",
   );
   return (text: string) => {
     let output = "";

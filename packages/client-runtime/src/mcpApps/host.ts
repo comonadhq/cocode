@@ -131,13 +131,30 @@ function isId(value: unknown): value is JsonRpcId {
   return typeof value === "string" || (typeof value === "number" && Number.isFinite(value));
 }
 
-/**
- * Providers can report absent fields as null (Codex sends `_meta: null`), which
- * the MCP Apps SDK rejects, dropping the whole notification or response.
- */
+const MCP_CONTENT_BLOCK_STRING_FIELDS: ReadonlyMap<string, ReadonlyArray<string>> = new Map([
+  ["text", ["text"]],
+  ["image", ["data", "mimeType"]],
+  ["audio", ["data", "mimeType"]],
+  ["resource_link", ["uri", "name"]],
+]);
+
+function isMcpContentBlock(block: unknown): boolean {
+  if (!Predicate.isObject(block) || typeof block.type !== "string") return false;
+  if (block.type === "resource") {
+    const resource = block.resource;
+    return (
+      Predicate.isObject(resource) &&
+      typeof resource.uri === "string" &&
+      (typeof resource.text === "string" || typeof resource.blob === "string")
+    );
+  }
+  const fields = MCP_CONTENT_BLOCK_STRING_FIELDS.get(block.type);
+  return fields !== undefined && fields.every((field) => typeof block[field] === "string");
+}
+
 function normalizeMcpAppToolResult(result: McpAppCallToolResult): McpAppCallToolResult {
   return {
-    content: Array.isArray(result.content) ? result.content : [],
+    content: Array.isArray(result.content) ? result.content.filter(isMcpContentBlock) : [],
     ...(Predicate.isObject(result.structuredContent)
       ? { structuredContent: result.structuredContent }
       : {}),
@@ -480,7 +497,7 @@ function downloadName(uri: unknown, name: unknown): string {
     typeof name === "string" && name.trim() !== ""
       ? name
       : typeof uri === "string"
-        ? (uri.split(/[/?#]/).findLast(Boolean) ?? "download")
+        ? (uri.split(/[?#]/, 1)[0]?.split("/").findLast(Boolean) ?? "download")
         : "download";
   let safe = "";
   for (const char of raw) {

@@ -149,6 +149,13 @@ export function classifyReachability(
       restart,
     );
   }
+  if (status === 530 && cloudflareError === "1016") {
+    return fail(
+      "dns_failed",
+      "The CoCode Connect address no longer points to this machine's tunnel (Cloudflare error 1016). CoCode Connect may have removed this environment.",
+      "Link this environment again. Turn CoCode Connect off and on in Settings > Sharing & access, or run `cocode connect link` and then restart CoCode.",
+    );
+  }
   if (status !== null) {
     const code = cloudflareError === undefined ? "" : ` (Cloudflare error ${cloudflareError})`;
     return fail(

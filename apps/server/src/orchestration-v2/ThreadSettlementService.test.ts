@@ -47,6 +47,7 @@ import * as ProjectStore from "./ProjectStore.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ThreadSettlementService from "./ThreadSettlementService.ts";
+import { makeNoPullRequestRechecks } from "./noPullRequestRechecks.ts";
 
 const NOW_MS = Date.parse("2026-06-10T12:00:00.000Z");
 const DAY_MS = 24 * 60 * 60 * 1_000;
@@ -477,6 +478,18 @@ describe("autoSettlementSettingsKey", () => {
     });
     assert.notStrictEqual(inherits, never);
   });
+});
+
+it("a late idle branch read cannot replace a newer result", () => {
+  const rechecks = makeNoPullRequestRechecks();
+  const nowMs = Date.parse(NOW);
+  const lookup = { key: "feature", activityAtMs: nowMs };
+  const finishIdleRead = rechecks.begin(nowMs, lookup);
+  const finishThreadRead = rechecks.begin(nowMs, lookup);
+  finishThreadRead(true);
+  finishIdleRead(false);
+
+  assert.deepStrictEqual([...rechecks.select(nowMs + 60_000, [lookup])], [lookup.key]);
 });
 
 type AutoSettleCommand = Extract<OrchestrationV2Command, { readonly type: "thread.auto-settle" }>;
@@ -1720,6 +1733,119 @@ describe("ThreadSettlementServiceV2 worker", () => {
       }),
   );
 
+  it.effect("rereads a branch without a pull request less often the longer its thread idles", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(NOW));
+      const recent = makeThread("recent-branch", {
+        branch: "recent-feature",
+        latestUserMessageAt: DateTime.makeUnsafe(Date.parse(NOW) - 30 * 60 * 1_000),
+      });
+      const old = makeThread("old-branch", {
+        branch: "old-feature",
+        latestUserMessageAt: DateTime.makeUnsafe(Date.parse(NOW) - 2 * DAY_MS),
+      });
+      const fixture = yield* makeHarness({ snapshot: makeSnapshot([recent, old]) });
+      const branches = Ref.get(fixture.branchCalls).pipe(
+        Effect.map((calls) => calls.map((call) => call.branch).sort()),
+      );
+
+      yield* Effect.gen(function* () {
+        const reactor = yield* ThreadSettlementService.ThreadSettlementServiceV2;
+        yield* startHarness(reactor, fixture.activation, fixture.snapshotReads);
+        for (let minute = 1; minute <= 29; minute += 1) {
+          yield* TestClock.adjust("1 minute");
+          yield* Queue.take(fixture.snapshotReads);
+          yield* reactor.drain;
+        }
+        assert.deepStrictEqual(yield* branches, ["old-feature", "recent-feature"]);
+
+        yield* TestClock.adjust("1 minute");
+        yield* Queue.take(fixture.snapshotReads);
+        yield* reactor.drain;
+        assert.deepStrictEqual(yield* branches, [
+          "old-feature",
+          "recent-feature",
+          "recent-feature",
+        ]);
+
+        yield* fixture.publishEvent({
+          type: "run.background-work-cancelled",
+          id: EventId.make("event:old-branch:run-ended"),
+          threadId: old.id,
+          occurredAt: DateTime.makeUnsafe(NOW),
+          payload: { runId: RunId.make("run:old-branch"), restartCancelledBackgroundWork: [] },
+        });
+        yield* Queue.take(fixture.snapshotReads);
+        yield* reactor.drain;
+        assert.deepStrictEqual(yield* branches, [
+          "old-feature",
+          "old-feature",
+          "recent-feature",
+          "recent-feature",
+        ]);
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
+
+  it.effect("[control:int-idle-sweep] checks due idle branches up to the sweep budget", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(NOW));
+      const threads = Array.from({ length: 10 }, (_, index) =>
+        makeThread(`idle-${index}`, {
+          branch: `idle-${index}`,
+          latestUserMessageAt: DateTime.makeUnsafe(Date.parse(NOW) - (index + 10) * 60 * 1_000),
+        }),
+      );
+      const fixture = yield* makeHarness({ snapshot: makeSnapshot(threads) });
+      const branches = Ref.get(fixture.branchCalls).pipe(
+        Effect.map((calls) => calls.map((call) => call.branch).sort()),
+      );
+
+      yield* Effect.gen(function* () {
+        const reactor = yield* ThreadSettlementService.ThreadSettlementServiceV2;
+        yield* startHarness(reactor, fixture.activation, fixture.snapshotReads);
+        assert.deepStrictEqual(yield* branches, ["idle-0", "idle-1", "idle-2", "idle-3"]);
+        for (let minute = 1; minute <= 5; minute += 1) {
+          yield* TestClock.adjust("1 minute");
+          yield* Queue.take(fixture.snapshotReads);
+          yield* reactor.drain;
+        }
+        assert.deepStrictEqual(
+          yield* branches,
+          threads.map((thread) => thread.branch),
+        );
+
+        const activityAt = yield* DateTime.now;
+        yield* Ref.set(
+          fixture.snapshots,
+          makeSnapshot(
+            threads.map((thread) => {
+              if (thread.branch === "idle-0") {
+                return {
+                  ...thread,
+                  latestRunId: RunId.make("run:idle-0"),
+                  latestRunCompletedAt: activityAt,
+                };
+              }
+              return thread.branch === "idle-1" ? { ...thread, branch: "moved-feature" } : thread;
+            }),
+          ),
+        );
+        yield* TestClock.adjust("1 minute");
+        yield* Queue.take(fixture.snapshotReads);
+        yield* reactor.drain;
+        const calls = yield* Ref.get(fixture.branchCalls);
+        assert.deepStrictEqual(
+          calls
+            .slice(threads.length)
+            .map((call) => call.branch)
+            .sort(),
+          ["idle-0", "moved-feature"],
+        );
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
+
   it.effect("a merged branch PR that cannot settle its thread rereads no git state", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(Date.parse(NOW));
@@ -1855,24 +1981,31 @@ describe("ThreadSettlementServiceV2 worker", () => {
 });
 
 describe("ThreadSettlementServiceV2 terminals", () => {
-  it.effect("keeps the terminals of a thread re-engaged before the event ran", () =>
-    Effect.gen(function* () {
-      const settled = appThread("reengaged-thread", "settled");
-      const reengaged = appThread("reengaged-thread", "active");
-      const marker = appThread("marker-thread", "settled");
-      const fixture = yield* makeHarness({
-        snapshot: makeSnapshot([]),
-        currentThreads: [reengaged, marker],
-      });
+  it.effect.each(["re-engaged", "deleted"] as const)(
+    "skips settlement actions for a thread %s before the event ran",
+    (state) =>
+      Effect.gen(function* () {
+        const settled = appThread("stale-thread", "settled", "/worktrees/stale");
+        const current =
+          state === "re-engaged"
+            ? { ...settled, settledOverride: "active" as const }
+            : { ...settled, deletedAt: DateTime.makeUnsafe(NOW) };
+        const marker = appThread("marker-thread", "settled", "/worktrees/marker");
+        const fixture = yield* makeHarness({
+          snapshot: makeSnapshot([]),
+          currentThreads: [current, marker],
+          existingWorktreePaths: ["/worktrees/stale", "/worktrees/marker"],
+        });
 
-      yield* Effect.gen(function* () {
-        const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;
-        yield* startHarness(service, fixture.activation, fixture.snapshotReads);
-        yield* fixture.publishEvent(settledEvent(settled));
-        yield* fixture.publishEvent(settledEvent(marker));
-        assert.deepStrictEqual(yield* Queue.take(fixture.closedIdle), { threadId: marker.id });
-      }).pipe(Effect.provide(fixture.layer));
-    }),
+        yield* Effect.gen(function* () {
+          const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;
+          yield* startHarness(service, fixture.activation, fixture.snapshotReads);
+          yield* fixture.publishEvent(settledEvent(settled));
+          yield* fixture.publishEvent(settledEvent(marker));
+          assert.deepStrictEqual(yield* Queue.take(fixture.closedIdle), { threadId: marker.id });
+          assert.strictEqual((yield* Queue.take(fixture.scriptRuns)).threadId, marker.id);
+        }).pipe(Effect.provide(fixture.layer));
+      }),
   );
 
   it.effect("runs the settle script in the thread's own worktree", () =>
@@ -1900,29 +2033,34 @@ describe("ThreadSettlementServiceV2 terminals", () => {
     }),
   );
 
-  it.effect("skips the settle script for a thread re-engaged while its shells close", () =>
-    Effect.gen(function* () {
-      const settled = appThread("reengaging-thread", "settled", "/worktrees/reengaging");
-      const marker = appThread("marker-thread", "settled", "/worktrees/marker");
-      const currentThreads = [settled, marker];
-      const fixture = yield* makeHarness({
-        snapshot: makeSnapshot([]),
-        currentThreads,
-        existingWorktreePaths: ["/worktrees/reengaging", "/worktrees/marker"],
-        onCloseIdle: () =>
-          Effect.sync(() => {
-            currentThreads[0] = { ...settled, settledOverride: "active" };
-          }),
-      });
+  it.effect.each(["re-engaged", "deleted"] as const)(
+    "skips the settle script for a thread %s while its shells close",
+    (state) =>
+      Effect.gen(function* () {
+        const settled = appThread("stale-thread", "settled", "/worktrees/stale");
+        const marker = appThread("marker-thread", "settled", "/worktrees/marker");
+        const currentThreads = [settled, marker];
+        const fixture = yield* makeHarness({
+          snapshot: makeSnapshot([]),
+          currentThreads,
+          existingWorktreePaths: ["/worktrees/stale", "/worktrees/marker"],
+          onCloseIdle: () =>
+            Effect.sync(() => {
+              currentThreads[0] =
+                state === "re-engaged"
+                  ? { ...settled, settledOverride: "active" }
+                  : { ...settled, deletedAt: DateTime.makeUnsafe(NOW) };
+            }),
+        });
 
-      yield* Effect.gen(function* () {
-        const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;
-        yield* startHarness(service, fixture.activation, fixture.snapshotReads);
-        yield* fixture.publishEvent(settledEvent(settled));
-        yield* fixture.publishEvent(settledEvent(marker));
-        assert.strictEqual((yield* Queue.take(fixture.scriptRuns)).threadId, marker.id);
-      }).pipe(Effect.provide(fixture.layer));
-    }),
+        yield* Effect.gen(function* () {
+          const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;
+          yield* startHarness(service, fixture.activation, fixture.snapshotReads);
+          yield* fixture.publishEvent(settledEvent(settled));
+          yield* fixture.publishEvent(settledEvent(marker));
+          assert.strictEqual((yield* Queue.take(fixture.scriptRuns)).threadId, marker.id);
+        }).pipe(Effect.provide(fixture.layer));
+      }),
   );
 
   it.effect("skips the settle script for a subagent in its parent's worktree", () =>

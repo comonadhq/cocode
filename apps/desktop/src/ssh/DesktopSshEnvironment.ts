@@ -4,6 +4,8 @@ import type {
   DesktopSshEnvironmentTarget,
 } from "@cocode/contracts";
 import * as NetService from "@cocode/shared/Net";
+import { CLI_RELEASE_BASE_URL_ENV } from "@cocode/shared/cliRelease";
+import { parseUrl } from "@cocode/shared/url";
 import * as SshAuth from "@cocode/ssh/auth";
 import { resolveSshTarget } from "@cocode/ssh/command";
 import { discoverSshHosts } from "@cocode/ssh/config";
@@ -19,14 +21,18 @@ import {
 import * as SshTunnel from "@cocode/ssh/tunnel";
 import * as Context from "effect/Context";
 import type * as Digest from "effect/crypto/Digest";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as HttpClient from "effect/http/HttpClient";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import serverPackageJson from "../../../server/package.json" with { type: "json" };
 
+import type * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopSshPasswordPrompts from "./DesktopSshPasswordPrompts.ts";
 
 export type DesktopSshEnvironmentRuntimeServices =
@@ -70,7 +76,58 @@ export class DesktopSshEnvironment extends Context.Service<
 
 export interface DesktopSshEnvironmentLayerOptions {
   readonly resolveCliRunner?: Effect.Effect<SshTunnel.RemoteCoCodeRunnerOptions>;
+  readonly resolveLauncherId?: Effect.Effect<string | null>;
 }
+
+export function resolveDesktopSshCliRunner(
+  environment: Pick<
+    DesktopEnvironment.DesktopEnvironment["Service"],
+    "isDevelopment" | "devRemoteCoCodeServerEntryPath" | "appVersion"
+  >,
+  env: Readonly<NodeJS.ProcessEnv>,
+): SshTunnel.RemoteCoCodeRunnerOptions {
+  const devRemoteEntryPath = Option.getOrUndefined(environment.devRemoteCoCodeServerEntryPath);
+  if (environment.isDevelopment && devRemoteEntryPath !== undefined) {
+    return {
+      nodeScriptPath: devRemoteEntryPath,
+      nodeEngineRange: serverPackageJson.engines.node,
+    };
+  }
+  const archiveVersion = environment.appVersion;
+  const mirror = parseUrl(env[CLI_RELEASE_BASE_URL_ENV]?.trim() ?? "");
+  if (
+    mirror === null ||
+    (mirror.protocol !== "http:" && mirror.protocol !== "https:") ||
+    mirror.username ||
+    mirror.password ||
+    mirror.search ||
+    mirror.hash
+  ) {
+    return { archiveVersion };
+  }
+  return { archiveVersion, releaseBaseUrl: mirror.href };
+}
+
+// Remote servers record this ID as their owner, so it has to outlive restarts,
+// updates and edits to a saved connection. Without a stored one there is none.
+export const readOrCreateLauncherId = Effect.fn("desktop.ssh.readOrCreateLauncherId")(
+  function* (filePath: string) {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const random = yield* SecureRandom.SecureRandom;
+    // Any other read failure may hide a stored ID, which a new one would overwrite.
+    const stored = yield* fileSystem.readFileString(filePath).pipe(
+      Effect.catchIf(
+        (cause) => cause.reason._tag === "NotFound",
+        () => Effect.succeed(""),
+      ),
+    );
+    if (/^[0-9a-f]{32}$/u.test(stored.trim())) return stored.trim();
+    const launcherId = (yield* random.uuidV4()).replace(/-/g, "");
+    yield* fileSystem.writeFileString(filePath, `${launcherId}\n`);
+    return launcherId;
+  },
+  Effect.orElseSucceed(() => null),
+);
 
 function discoverDesktopSshHostsEffect(input?: { readonly homeDir?: string }) {
   return discoverSshHosts(input ?? {});
@@ -164,10 +221,13 @@ export const make = Effect.gen(function* () {
 export const layer = (options: DesktopSshEnvironmentLayerOptions = {}) =>
   Layer.effect(DesktopSshEnvironment, make).pipe(
     Layer.provide(
-      SshTunnel.SshEnvironmentManager.layer(
-        options.resolveCliRunner === undefined
+      SshTunnel.SshEnvironmentManager.layer({
+        ...(options.resolveCliRunner === undefined
           ? {}
-          : { resolveCliRunner: options.resolveCliRunner },
-      ),
+          : { resolveCliRunner: options.resolveCliRunner }),
+        ...(options.resolveLauncherId === undefined
+          ? {}
+          : { resolveLauncherId: options.resolveLauncherId }),
+      }),
     ),
   );

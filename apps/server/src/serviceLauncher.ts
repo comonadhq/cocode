@@ -8,6 +8,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 import { acquireServiceSelectionLock } from "./cloud/serviceSelectionLock.ts";
+import { isNoCopyOnWrite, markNoCopyOnWrite } from "./noCopyOnWrite.ts";
 
 import type {
   PendingServiceUpdate,
@@ -30,6 +31,7 @@ import {
   SERVICE_LAUNCHER_PROTOCOL,
   SERVICE_STATE_FILE,
   SERVICE_RESTART_PENDING_FILE,
+  SERVICE_SERVING_LOCK_FILE,
   SERVICE_STOP_MARKER_FILE,
   SERVICE_UNIT_ENV,
   systemdUnitDirectoryOf,
@@ -49,6 +51,8 @@ const TERMINATE_GRACE_MS = 5_000;
 // Match contracts' SERVER_EXIT_CODE_STATE_DIR_OWNED without depending on Effect.
 const STATE_DIR_OWNED_EXIT_CODE = 78;
 const STATE_DIR_OWNER_POLL_MS = 30_000;
+const MIN_SERVICE_START_FREE_BYTES = 64 * 1024 ** 2;
+const DISK_SPACE_RETRY_MS = 30_000;
 
 type TerminalStatus = "committed" | "rolled-back" | "failed";
 type ChildRole = "active" | "trial";
@@ -368,6 +372,7 @@ export async function databaseBackupBlocker(
   const { readFreeBytes, canClone } = { ...filesystemBackupSpaceProbe, ...probe };
   const backupRoot = NodePath.join(baseDir, "runtime", "db-backup");
   await NodeFSP.mkdir(backupRoot, { recursive: true, mode: 0o700 });
+  if (await isNoCopyOnWrite(dbPath)) await markNoCopyOnWrite(backupRoot);
   await removeAbandonedBackupCopies(backupRoot);
   const [files, free] = await Promise.all([statDatabaseFiles(dbPath), readFreeBytes(backupRoot)]);
   const size = files.reduce((total, file) => total + file.size, 0);
@@ -528,21 +533,14 @@ async function restoreTarget(path: string): Promise<string> {
   throw new Error(`Too many symbolic links resolving ${path}.`);
 }
 
-async function restoreDatabaseBackup(
-  baseDir: string,
-  pending: PendingServiceUpdate,
-): Promise<void> {
-  const backupDir = databaseBackupDir(baseDir, pending.id);
-  if (!(await pathExists(backupDir))) return;
-
-  await markDatabaseRestorePending(backupDir);
-  const directories = new Set([NodePath.dirname(pending.dbPath)]);
+async function restoreDatabaseBackup(backupDir: string, dbPath: string): Promise<void> {
+  const directories = new Set([NodePath.dirname(dbPath)]);
   // SQLite keeps -wal and -shm beside the resolved database file, not beside a symlink to it.
-  const mainTarget = await restoreTarget(pending.dbPath);
+  const mainTarget = await restoreTarget(dbPath);
   for (const suffix of DB_FILE_SUFFIXES) {
-    const livePath = suffix === "" ? pending.dbPath : `${mainTarget}${suffix}`;
-    if (livePath !== `${pending.dbPath}${suffix}`) {
-      await NodeFSP.rm(`${pending.dbPath}${suffix}`, { force: true });
+    const livePath = suffix === "" ? dbPath : `${mainTarget}${suffix}`;
+    if (livePath !== `${dbPath}${suffix}`) {
+      await NodeFSP.rm(`${dbPath}${suffix}`, { force: true });
     }
     const source = databaseBackupFile(backupDir, suffix);
     if (await pathExists(source)) {
@@ -665,17 +663,34 @@ async function terminateChild(
 // An exclusive SQLite transaction, like the server's owner lock: the OS drops it when the holder dies.
 async function tryAcquireSqliteLock(
   lockPath: string,
+  waitForProbe = false,
 ): Promise<{ readonly close: () => void } | undefined> {
   const { DatabaseSync } = await import("node:sqlite");
   const db = new DatabaseSync(lockPath);
   try {
-    db.exec("PRAGMA busy_timeout = 0; BEGIN EXCLUSIVE;");
+    db.exec(
+      waitForProbe
+        ? "PRAGMA busy_timeout = 250; BEGIN EXCLUSIVE;"
+        : "PRAGMA busy_timeout = 0; BEGIN EXCLUSIVE;",
+    );
     return db;
   } catch (cause) {
     db.close();
     if (cause instanceof Error && "errcode" in cause && cause.errcode === 5) return undefined;
     throw cause;
   }
+}
+
+const serviceServingLockPath = (baseDir: string) =>
+  NodePath.join(baseDir, "runtime", SERVICE_SERVING_LOCK_FILE);
+
+export async function serviceLauncherIsServing(baseDir: string): Promise<boolean> {
+  const lockPath = serviceServingLockPath(baseDir);
+  if (!NodeFS.existsSync(lockPath)) return false;
+  const lock = await tryAcquireSqliteLock(lockPath);
+  if (lock === undefined) return true;
+  lock.close();
+  return false;
 }
 
 export async function stateDirOwned(baseDir: string): Promise<boolean> {
@@ -742,6 +757,7 @@ export class Launcher {
   readonly #environment: Readonly<NodeJS.ProcessEnv>;
   readonly #stateDirOwnerPollMs: number;
   #stateDirFreeProbes = 0;
+  #servingLock: { readonly close: () => void } | undefined;
 
   constructor(
     baseDir: string,
@@ -765,15 +781,33 @@ export class Launcher {
   async run(): Promise<void> {
     const onSigterm = () => void this.stop("SIGTERM");
     const onSigint = () => void this.stop("SIGINT");
+    const onLogError = () => undefined;
     process.once("SIGTERM", onSigterm);
     process.once("SIGINT", onSigint);
+    process.stderr.on("error", onLogError);
     try {
       if (!this.#stopRequested) this.#enqueue(() => this.#recover());
       await this.#completion.promise;
     } finally {
+      this.#releaseServing();
       process.off("SIGTERM", onSigterm);
       process.off("SIGINT", onSigint);
+      process.stderr.off("error", onLogError);
     }
+  }
+
+  async #claimServing(): Promise<void> {
+    try {
+      this.#servingLock ??= await tryAcquireSqliteLock(serviceServingLockPath(this.#baseDir), true);
+    } catch {
+      process.stderr.write("[service-launcher] Could not publish the server launch lock.\n");
+    }
+  }
+
+  #releaseServing(): void {
+    const lock = this.#servingLock;
+    this.#servingLock = undefined;
+    lock?.close();
   }
 
   #enqueue(transition: () => Promise<void>): void {
@@ -825,6 +859,59 @@ export class Launcher {
     this.#timer = undefined;
   }
 
+  #log(message: string): void {
+    try {
+      process.stderr.write(message);
+    } catch {}
+  }
+
+  async #serviceStartDiskSpaceBlocker(): Promise<string | undefined> {
+    const databasePath =
+      this.#state.update?.status === "pending"
+        ? this.#state.update.dbPath
+        : NodePath.join(this.#baseDir, "userdata", "statev2.sqlite");
+    const database = await restoreTarget(databasePath).catch(() => databasePath);
+    const freeBytes = async (directory: string): Promise<number> => {
+      try {
+        return await filesystemBackupSpaceProbe.readFreeBytes(directory);
+      } catch (error) {
+        const parent = NodePath.dirname(directory);
+        return error instanceof Error &&
+          "code" in error &&
+          error.code === "ENOENT" &&
+          parent !== directory
+          ? freeBytes(parent)
+          : Number.POSITIVE_INFINITY;
+      }
+    };
+    const free = Math.min(
+      ...(await Promise.all([freeBytes(this.#baseDir), freeBytes(NodePath.dirname(database))])),
+    );
+    return free < MIN_SERVICE_START_FREE_BYTES
+      ? `CoCode needs at least ${MIN_SERVICE_START_FREE_BYTES} bytes free and has ${free} bytes available.`
+      : undefined;
+  }
+
+  async #deferForDiskSpace(retry: () => Promise<void>, report = true): Promise<boolean> {
+    if (this.#stopRequested || this.#stopping) return true;
+    const blocker = await this.#serviceStartDiskSpaceBlocker();
+    if (this.#stopRequested || this.#stopping) return true;
+    if (blocker === undefined) return false;
+    this.#clearTimer();
+    if (report)
+      this.#log(`[service-launcher] ${blocker} Waiting for free space before retrying.\n`);
+    const child = this.#child;
+    const timer = setTimeout(() => {
+      this.#enqueue(async () => {
+        if (this.#timer !== timer || this.#child !== child || this.#stopRequested) return;
+        this.#timer = undefined;
+        if (!(await this.#deferForDiskSpace(retry, false))) await retry();
+      });
+    }, DISK_SPACE_RETRY_MS);
+    this.#timer = timer;
+    return true;
+  }
+
   async #selectState(next: ServiceState): Promise<void> {
     const release = await acquireServiceSelectionLock(this.#statePath);
     try {
@@ -844,6 +931,7 @@ export class Launcher {
   }
 
   async #recover(): Promise<void> {
+    await this.#claimServing();
     // Clear old stop markers to preserve future tunnels; clear restart-pending only for the awaited version to avoid CLI races.
     await NodeFSP.rm(stopMarkerPath(this.#baseDir), { force: true }).catch(() => undefined);
     const restartPending = restartPendingPath(this.#baseDir);
@@ -869,7 +957,7 @@ export class Launcher {
         release();
       }
     } catch (error) {
-      process.stderr.write(
+      this.#log(
         `[service-launcher] Could not clear ${restartPending}: ${error instanceof Error ? error.message : String(error)}\n`,
       );
     }
@@ -898,6 +986,7 @@ export class Launcher {
   }
 
   async #startTrial(pending: PendingServiceUpdate): Promise<void> {
+    if (await this.#deferForDiskSpace(() => this.#startTrial(pending))) return;
     try {
       await backupDatabaseOnce(this.#baseDir, pending, this.#stopSignal.signal);
     } catch {
@@ -914,7 +1003,7 @@ export class Launcher {
   }
 
   async #startChild(version: string, role: ChildRole, update?: ServiceUpdateRecord): Promise<void> {
-    if (this.#stopRequested) return;
+    if (await this.#deferForDiskSpace(() => this.#startChild(version, role, update))) return;
     if (!(await runtimeExists(this.#baseDir, version))) {
       throw new Error(`Selected cocode@${version} runtime is missing or incomplete.`);
     }
@@ -1048,6 +1137,7 @@ export class Launcher {
       return;
     }
     this.#timer = undefined;
+    if (await this.#deferForDiskSpace(() => this.#beginTrial(child))) return;
     const finishOnlineBackup = await startOnlineDatabaseBackup(
       this.#baseDir,
       pending,
@@ -1119,7 +1209,7 @@ export class Launcher {
         release();
       }
     } catch (error) {
-      process.stderr.write(
+      this.#log(
         `[service-launcher] Could not point ${unit.path} at cocode@${version}: ${error instanceof Error ? error.message : String(error)}\n`,
       );
     }
@@ -1165,11 +1255,14 @@ export class Launcher {
       await this.#startTrial(pending);
       return;
     }
+    if (await this.#deferForDiskSpace(() => this.#startChild(child.version, "active", pending)))
+      return;
     throw new Error(`Active child exited unexpectedly (${String(code ?? signal ?? "unknown")}).`);
   }
 
   async #idleWhileStateDirOwned(): Promise<void> {
     this.#clearTimer();
+    this.#releaseServing();
     const pending = this.#state.update;
     if (pending?.status === "pending") {
       const discarded = await discardDatabaseBackup(this.#baseDir, pending.id).then(
@@ -1186,7 +1279,7 @@ export class Launcher {
         await this.#repointServiceUnit(next.activeVersion);
       }
     }
-    process.stderr.write(
+    this.#log(
       "[service-launcher] Another CoCode server owns this CoCode home. This service starts again once it stops.\n",
     );
     this.#stateDirFreeProbes = 0;
@@ -1208,9 +1301,8 @@ export class Launcher {
     this.#stateDirFreeProbes = owned ? 0 : this.#stateDirFreeProbes + 1;
     if (this.#stateDirFreeProbes < 2) return;
     this.#clearTimer();
-    process.stderr.write(
-      "[service-launcher] The CoCode home is free again. Starting the server.\n",
-    );
+    await this.#claimServing();
+    this.#log("[service-launcher] The CoCode home is free again. Starting the server.\n");
     const update = this.#state.update;
     if (update?.status === "pending") await this.#startTrial(update);
     else await this.#startChild(this.#state.activeVersion, "active", update);
@@ -1226,7 +1318,18 @@ export class Launcher {
       this.#child = null;
       await terminateChild(child.process);
     }
-    await restoreDatabaseBackup(this.#baseDir, pending);
+    const backupDir = databaseBackupDir(this.#baseDir, pending.id);
+    const hasBackup = await pathExists(backupDir);
+    const markError = hasBackup
+      ? await markDatabaseRestorePending(backupDir).catch((cause: unknown) => {
+          if (cause instanceof Error && "code" in cause && cause.code === "ENOSPC") return cause;
+          throw cause;
+        })
+      : undefined;
+    if (await this.#deferForDiskSpace(() => this.#returnToPrevious(pending, status, reason)))
+      return;
+    if (markError !== undefined) throw markError;
+    if (hasBackup) await restoreDatabaseBackup(backupDir, pending.dbPath);
     const outcome = terminalUpdate({ pending, status, reason });
     const next: ServiceState = {
       ...this.#state,

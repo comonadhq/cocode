@@ -10,6 +10,7 @@ import * as Schema from "effect/Schema";
 
 import type { OtlpEndpointSource } from "@cocode/contracts";
 import { sweepStalePendingAttachments } from "./attachmentStore.ts";
+import { markNoCopyOnWrite } from "./noCopyOnWrite.ts";
 import {
   DEFAULT_SIGNAL_EXPORT,
   nodeProcessRuntimeAttributes,
@@ -33,6 +34,7 @@ export type RuntimeMode = typeof RuntimeMode.Type;
 
 export const StartupPresentation = Schema.Literals(["browser", "headless"]);
 export type StartupPresentation = typeof StartupPresentation.Type;
+export const THEME_WALLPAPERS_DIRNAME = "theme-wallpapers";
 
 export interface ServerDerivedPaths {
   readonly stateDir: string;
@@ -177,9 +179,14 @@ export const ensureServerDirectories = Effect.fn(function* (derivedPaths: Server
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
 
+  yield* fs.makeDirectory(derivedPaths.stateDir, { recursive: true });
+  // Only before the database exists: a No_COW WAL beside an existing copy-on-write database
+  // could not be reflinked into one backup folder with it. When unsure, leave the folder as is.
+  if (!(yield* fs.exists(derivedPaths.dbPath).pipe(Effect.orElseSucceed(() => true)))) {
+    yield* Effect.promise(() => markNoCopyOnWrite(derivedPaths.stateDir));
+  }
   yield* Effect.all(
     [
-      fs.makeDirectory(derivedPaths.stateDir, { recursive: true }),
       fs.makeDirectory(derivedPaths.logsDir, { recursive: true }),
       fs.makeDirectory(derivedPaths.providerLogsDir, { recursive: true }),
       fs.makeDirectory(derivedPaths.terminalLogsDir, { recursive: true }),

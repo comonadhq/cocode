@@ -1,4 +1,5 @@
 import {
+  DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
   ServerSelfUpdateError,
   type ServerSelfUpdateCapability,
   type ServerSelfUpdateInput,
@@ -9,8 +10,8 @@ import {
 import * as HostProcess from "@cocode/shared/HostProcess";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
-import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as FileSystem from "effect/FileSystem";
@@ -25,22 +26,18 @@ import { CLI_RELEASE_BASE_URL_ENV } from "@cocode/shared/cliRelease";
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
 import * as DesktopAppUpdate from "../desktopUpdate/DesktopAppUpdate.ts";
+import * as DesktopUpdateMarker from "../desktopUpdate/DesktopUpdateMarker.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import {
   ensurePinnedRuntimeInstalled,
-  pinnedRuntimeCommand,
-  PinnedRuntimeInstallError,
   pinnedRuntimePaths,
-  PinnedRuntimePreflightBlockedError,
   prunePinnedRuntimes,
 } from "./pinnedRuntime.ts";
 import { bootServiceProgramOf, bootServiceUnitPath } from "./bootService.ts";
-import { decodeServicePreflightResult } from "./servicePreflight.ts";
+import { runStagedServicePreflight } from "./servicePreflight.ts";
 import * as ServiceLauncherClient from "./serviceLauncherClient.ts";
-import { isExactServiceVersion, SERVICE_LAUNCHER_PROTOCOL } from "./serviceProtocol.ts";
+import { isExactServiceVersion } from "./serviceProtocol.ts";
 import { withReleaseFeedAuth } from "./releaseFeedAuth.ts";
-
-const PREFLIGHT_TIMEOUT = Duration.seconds(30);
 
 export function resolveServerSelfUpdateCapability(input: {
   readonly desktopManaged: boolean;
@@ -53,6 +50,9 @@ export function resolveServerSelfUpdateCapability(input: {
 export class ServerSelfUpdate extends Context.Service<
   ServerSelfUpdate,
   {
+    readonly stage: (
+      input: ServerSelfUpdateInput,
+    ) => Effect.Effect<ServerSelfUpdateResult, ServerSelfUpdateError>;
     readonly update: (
       input: ServerSelfUpdateInput,
       reportProgress?: (
@@ -134,11 +134,16 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
       ? new ServerSelfUpdateError({ reason })
       : new ServerSelfUpdateError({ reason, cause });
 
-  const update: ServerSelfUpdate["Service"]["update"] = Effect.fn(
-    "cloud.server_self_update.update",
-  )(function* (input, reportProgress = () => Effect.void, onHandoffAccepted = () => Effect.void) {
+  const runUpdate = Effect.fn("cloud.server_self_update.update")(function* (
+    input: ServerSelfUpdateInput,
+    action: "stage" | "activate",
+    reportProgress: (
+      stage: ServerSelfUpdateProgressStage,
+    ) => Effect.Effect<void, ServerSelfUpdateError> = () => Effect.void,
+    onHandoffAccepted: () => Effect.Effect<void> = () => Effect.void,
+  ) {
     if (capability === "desktop-managed") {
-      if (desktopAppUpdate.available) {
+      if (action === "activate" && desktopAppUpdate.available) {
         return yield* desktopAppUpdate.run(reportProgress);
       }
       return yield* failWith(
@@ -156,11 +161,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     if (!isExactServiceVersion(targetVersion)) {
       return yield* failWith(`'${targetVersion}' is not an exact cocode version.`);
     }
-    if (yield* Ref.getAndSet(inFlight, true)) {
-      return yield* failWith("A server update is already in progress.");
-    }
-
-    return yield* Effect.gen(function* () {
+    const prepareAndActivate = Effect.gen(function* () {
       yield* reportProgress("downloading");
       const paths = yield* ensurePinnedRuntimeInstalled({
         baseDir: serverConfig.baseDir,
@@ -173,74 +174,13 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         arch,
         releaseBaseUrl,
         validate: (runtime) =>
-          runner
-            .run({
-              command: pinnedRuntimeCommand(runtime).command,
-              args: [
-                ...pinnedRuntimeCommand(runtime).args,
-                "__service-preflight",
-                "--database-path",
-                serverConfig.dbPath,
-                "--launcher-protocol",
-                String(launcherProtocol),
-              ],
-              timeout: PREFLIGHT_TIMEOUT,
-            })
-            .pipe(
-              Effect.mapError(
-                (cause) =>
-                  new PinnedRuntimeInstallError({
-                    step: "running the staged service preflight",
-                    cause,
-                  }),
-              ),
-              Effect.flatMap(
-                (
-                  result,
-                ): Effect.Effect<
-                  void,
-                  PinnedRuntimeInstallError | PinnedRuntimePreflightBlockedError
-                > => {
-                  if (result.code !== 0) {
-                    return Effect.fail(
-                      new PinnedRuntimeInstallError({
-                        step: "running the staged service preflight",
-                        exitCode: Number(result.code),
-                        stdoutLength: result.stdout.length,
-                        stderrLength: result.stderr.length,
-                      }),
-                    );
-                  }
-                  let parsed: unknown;
-                  try {
-                    parsed = JSON.parse(result.stdout.trim());
-                  } catch (cause) {
-                    return Effect.fail(
-                      new PinnedRuntimeInstallError({
-                        step: "decoding the staged service preflight",
-                        cause,
-                      }),
-                    );
-                  }
-                  const preflight = decodeServicePreflightResult(parsed, launcherProtocol);
-                  if (preflight === undefined || preflight.version !== targetVersion) {
-                    return Effect.fail(
-                      new PinnedRuntimeInstallError({
-                        step: "verifying the staged service preflight",
-                      }),
-                    );
-                  }
-                  return preflight.status === "ready"
-                    ? Effect.void
-                    : Effect.fail(
-                        new PinnedRuntimePreflightBlockedError({
-                          version: targetVersion,
-                          reason: preflight.reason,
-                        }),
-                      );
-                },
-              ),
-            ),
+          runStagedServicePreflight({
+            runner,
+            runtime,
+            targetVersion,
+            databasePath: serverConfig.dbPath,
+            launcherProtocol,
+          }),
       }).pipe(
         Effect.mapError((error) => {
           if (error._tag === "PinnedRuntimePreflightBlockedError") {
@@ -259,19 +199,38 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         }),
       );
 
+      if (action === "stage") {
+        return { targetVersion, method: "boot-service" as const };
+      }
       yield* reportProgress("installing");
       const updateId = yield* Effect.uninterruptible(
-        launcher.requestUpdate({ targetVersion, dbPath: serverConfig.dbPath }).pipe(
-          Effect.mapError((error) =>
-            failWith(
-              error._tag === "ServiceLauncherRejectedError"
-                ? error.reason
-                : "Could not ask the service launcher to activate the prepared update.",
-              error,
+        Effect.gen(function* () {
+          const clearWaitMarker = yield* DesktopUpdateMarker.publish(
+            path.join(serverConfig.baseDir, "runtime", DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE),
+          ).pipe(
+            Effect.provideService(FileSystem.FileSystem, fs),
+            Effect.provideService(Path.Path, path),
+            Effect.catch(() =>
+              Effect.logWarning("Could not publish the server update wait marker").pipe(
+                Effect.as(Effect.void),
+              ),
             ),
-          ),
-          Effect.tap(() => onHandoffAccepted()),
-        ),
+          );
+          return yield* launcher.requestUpdate({ targetVersion, dbPath: serverConfig.dbPath }).pipe(
+            Effect.tapError((error) =>
+              error._tag === "ServiceLauncherRejectedError" ? clearWaitMarker : Effect.void,
+            ),
+            Effect.mapError((error) =>
+              failWith(
+                error._tag === "ServiceLauncherRejectedError"
+                  ? error.reason
+                  : "Could not ask the service launcher to activate the prepared update.",
+                error,
+              ),
+            ),
+            Effect.tap(() => onHandoffAccepted()),
+          );
+        }),
       );
 
       yield* Effect.logInfo("Server update prepared; handing off to the service launcher.", {
@@ -280,11 +239,33 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         runtimePath: paths.entryPath,
       });
       return { targetVersion, method: "boot-service" as const, updateId };
-    }).pipe(Effect.onError(() => Ref.set(inFlight, false)));
+    });
+    return yield* Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        if (yield* Ref.getAndSet(inFlight, true)) {
+          return yield* failWith("A server update is already in progress.");
+        }
+        return yield* restore(prepareAndActivate).pipe(
+          Effect.onExit((exit) =>
+            action === "stage" || Exit.isFailure(exit) ? Ref.set(inFlight, false) : Effect.void,
+          ),
+        );
+      }),
+    );
   });
 
   return ServerSelfUpdate.of({
-    update,
+    // The shared operation owns the span.
+    stage: Effect.fnUntraced(function* (input: ServerSelfUpdateInput) {
+      return yield* runUpdate(input, "stage");
+    }),
+    update: Effect.fnUntraced(function* (
+      ...[input, reportProgress, onHandoffAccepted]: Parameters<
+        ServerSelfUpdate["Service"]["update"]
+      >
+    ) {
+      return yield* runUpdate(input, "activate", reportProgress, onHandoffAccepted);
+    }),
     commitDesktopUpdate: Effect.fn("ServerSelfUpdate.commitDesktopUpdate")(
       function (requestId, onHandoffAccepted) {
         return desktopAppUpdate.commit(requestId, onHandoffAccepted);

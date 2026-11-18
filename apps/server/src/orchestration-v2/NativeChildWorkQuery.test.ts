@@ -25,7 +25,7 @@ const instanceId = ProviderInstanceId.make("antigravity");
 const childThreadId = ThreadId.make("thread-child");
 const launch = describeAntigravitySubagentLaunches([LAUNCH]);
 
-const records = (olderRun: string) => ({
+const records = (olderRun: string, rootThreadSession: string) => ({
   thread: {
     id: childThreadId,
     creationSource: "provider",
@@ -56,12 +56,36 @@ const records = (olderRun: string) => ({
     },
   ],
   runs: [
-    { id: "run-root", providerThreadId: "provider-root" },
-    { id: "run-root-earlier", providerThreadId: "provider-root" },
-    { id: "run-other", providerThreadId: "provider-other" },
+    { id: "run-root", providerThreadId: "provider-root", activeAttemptId: "attempt-root" },
+    {
+      id: "run-root-earlier",
+      providerThreadId: "provider-root",
+      activeAttemptId: "attempt-root-earlier",
+    },
+    { id: "run-other", providerThreadId: "provider-other", activeAttemptId: null },
+  ],
+  attempts: [
+    {
+      id: "attempt-root",
+      runId: "run-root",
+      nativeThreadId: ROOT,
+      providerThreadId: "provider-root",
+      providerInstanceId: instanceId,
+    },
+    {
+      id: "attempt-root-earlier",
+      runId: "run-root-earlier",
+      nativeThreadId: ROOT,
+      providerThreadId: "provider-root",
+      providerInstanceId: instanceId,
+    },
   ],
   providerThreads: [
-    { id: "provider-root", providerInstanceId: instanceId, nativeThreadRef: { nativeId: ROOT } },
+    {
+      id: "provider-root",
+      providerInstanceId: instanceId,
+      nativeThreadRef: { nativeId: rootThreadSession },
+    },
     {
       id: "provider-other",
       providerInstanceId: instanceId,
@@ -70,7 +94,7 @@ const records = (olderRun: string) => ({
   ],
 });
 
-const readChildren = (olderRun: string) =>
+const readChildren = (olderRun: string, rootThreadSession = ROOT) =>
   Effect.gen(function* () {
     const query = yield* NativeChildWorkQuery.NativeChildWorkQuery;
     return (yield* query.getNativeChildWork({ threadId: childThreadId })).children;
@@ -79,7 +103,7 @@ const readChildren = (olderRun: string) =>
       NativeChildWorkQuery.layer.pipe(
         Layer.provide(
           Layer.mock(ThreadManagement.ThreadManagementService)({
-            getThreadRecords: () => Effect.succeed(records(olderRun) as never),
+            getThreadRecords: () => Effect.succeed(records(olderRun, rootThreadSession) as never),
           }),
         ),
       ),
@@ -112,6 +136,10 @@ it.layer(
       const fromOtherSession = yield* readChildren("run-other");
       expect(fromOtherSession.map((child) => child.conversationId)).toEqual([CHILD]);
       expect(yield* readChildren("run-root-earlier")).toEqual([]);
+      const replacementSession = "1a7f8b0c-3c55-4c1e-9a43-5d0e2b6f9c11";
+      const afterRollback = yield* readChildren("run-other", replacementSession);
+      expect(afterRollback.map((child) => child.conversationId)).toEqual([CHILD]);
+      expect(yield* readChildren("run-root-earlier", replacementSession)).toEqual([]);
     }),
   );
 });

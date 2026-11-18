@@ -3,6 +3,7 @@ import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts";
 
 import { resolveProviderCatalog, type ModelManifestData } from "./ModelManifest.ts";
 import {
+  BUNDLED_CLAUDE_MODEL_CATALOG,
   capClaudeCatalogEffort,
   type ClaudeModelCatalog,
   formatClaudeVersionUpgradeMessage,
@@ -16,6 +17,7 @@ import {
   resolveClaudeModelSlug,
   resolveClaudeUpdateRequiredModels,
   scopeClaudeModelCatalog,
+  withClaudeCodeModelRoutes,
 } from "./ClaudeModelCatalog.ts";
 
 const manifest = (): ModelManifestData => ({
@@ -72,6 +74,28 @@ const catalogFromManifest = (data: ModelManifestData) =>
   resolveClaudeModelCatalog(resolveProviderCatalog(data, CLAUDE) ?? undefined);
 
 describe("Claude model catalog", () => {
+  it("keeps a provider-reported regional ID and a Bedrock alias for a dated model", () => {
+    const regional = "us.anthropic.claude-opus-4-6-v1:0";
+    const catalog = withClaudeCodeModelRoutes(BUNDLED_CLAUDE_MODEL_CATALOG, [
+      { value: "default", resolvedModel: "global.anthropic.claude-opus-4-6" },
+      { value: regional, resolvedModel: regional },
+      { value: "haiku", resolvedModel: "us.anthropic.claude-haiku-4-5-20251001-v1:0" },
+    ]);
+    const instanceId = ProviderInstanceId.make("claude-bedrock-test");
+    assert.equal(
+      resolveClaudeCatalogApiModelId(catalog, { instanceId, model: "claude-haiku-4-5" }),
+      "haiku",
+    );
+    assert.equal(
+      resolveClaudeCatalogApiModelId(catalog, {
+        instanceId,
+        model: "claude-opus-4-6",
+        options: [{ id: "contextWindow", value: "1m" }],
+      }),
+      `${regional}[1m]`,
+    );
+  });
+
   it("resolves capacity from selected options and fixed catalog windows without guessing custom models", () => {
     const source = manifest();
     const profile = source.providers!.claudeAgent!.profiles.synthetic!;
@@ -134,6 +158,13 @@ describe("Claude model catalog", () => {
     assert.strictEqual(
       formatClaudeVersionUpgradeMessage(catalog, "3.1.9"),
       "Claude Code v3.1.9 is too old for Claude Synthetic Next. Upgrade to v3.2.0 or newer to access it.",
+    );
+    // Claude Code before 2.1.321 does not know claude-fable-5-2 and runs it with a 200K window.
+    assert.notInclude(
+      resolveClaudeModelsForVersion(BUNDLED_CLAUDE_MODEL_CATALOG, "2.1.320").map(
+        (model) => model.slug,
+      ),
+      "claude-fable-5-2",
     );
   });
 

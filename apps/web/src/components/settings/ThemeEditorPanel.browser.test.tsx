@@ -1,7 +1,24 @@
 import { describe, expect, it, vi } from "vite-plus/test";
+import { EnvironmentId } from "@cocode/contracts";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { page, userEvent } from "vite-plus/test/browser";
+import { useState } from "react";
 
 import { act, render } from "../../../test/render";
+import {
+  applyThemePalette,
+  CUSTOM_THEMES_STORAGE_KEY,
+  getCustomThemes,
+  getDefaultThemeColors,
+  installCustomTheme,
+  invalidateCustomThemes,
+} from "../../themePalette";
+import {
+  forgetWallpaperRemoval,
+  readWallpaperRemovals,
+  type UploadedThemeWallpaper,
+} from "../../themeWallpaperStorage";
+import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
 import { ThemeEditorPanel } from "./ThemeEditorPanel";
 
 function dragHeader(panel: HTMLElement, toX: number, toY: number) {
@@ -74,7 +91,135 @@ async function renderPanel() {
   };
 }
 
+// The editor floats beside the Settings dialog, whose Esc handler sits on the document.
+async function renderBesideSettings() {
+  const onSettingsOpenChange = vi.fn();
+  const onEditorOpenChange = vi.fn();
+  await using stack = new AsyncDisposableStack();
+  stack.use(
+    await render(
+      <>
+        <Dialog onOpenChange={onSettingsOpenChange} open>
+          <DialogPopup>
+            <DialogTitle>Settings</DialogTitle>
+          </DialogPopup>
+        </Dialog>
+        <ThemeEditorPanel
+          open
+          onOpenChange={onEditorOpenChange}
+          onSaved={() => true}
+          editingTheme={null}
+          initialAppearance="light"
+          restoreTheme={() => {}}
+        />
+      </>,
+    ),
+  );
+  // Settings moves focus in on a later frame; landing after the test focuses the editor, it steals it.
+  await expect.element(page.getByRole("button", { name: "Close" })).toHaveFocus();
+  const screen = stack.move();
+  return {
+    onSettingsOpenChange,
+    onEditorOpenChange,
+    [Symbol.asyncDispose]: () => screen.disposeAsync(),
+  };
+}
+
+// The modal Settings dialog marks the editor inert, hiding it from role queries and pointer input.
+async function editorElement(selector: string) {
+  const query = () => document.querySelector<HTMLElement>(`[data-theme-editor-panel] ${selector}`);
+  await expect.poll(query).toBeTruthy();
+  return requirePresent(query());
+}
+
 describe("ThemeEditorPanel", () => {
+  it("previews supported CSS and clears the preview when closed", async () => {
+    const restoreTheme = () => applyThemePalette("light");
+    function Fixture() {
+      const [open, setOpen] = useState(true);
+      return (
+        <>
+          <div data-theme-css-fixture>Style preview</div>
+          <ThemeEditorPanel
+            open={open}
+            onOpenChange={setOpen}
+            onSaved={() => true}
+            editingTheme={null}
+            initialAppearance="light"
+            restoreTheme={restoreTheme}
+          />
+        </>
+      );
+    }
+    await using screen = await render(<Fixture />);
+    await screen.getByText("Custom CSS", { exact: true }).click();
+    const editor = screen.getByRole("textbox", { name: "Shared CSS" });
+    const probe = screen.getByText("Style preview").element();
+    const readStyle = () => getComputedStyle(probe).getPropertyValue("--preview-changed").trim();
+    const css = "[data-theme-css-fixture] { --preview-changed: active; }";
+    await editor.fill(css);
+    await expect.poll(readStyle).toBe("active");
+
+    await editor.fill(css + '\n@import "fixture.css";');
+    await expect.element(screen.getByRole("alert")).toBeVisible();
+    await expect.poll(readStyle).toBe("");
+
+    await editor.fill(css);
+    await expect.poll(readStyle).toBe("active");
+    await screen.getByRole("button", { name: "Cancel" }).click();
+    await expect.poll(readStyle).toBe("");
+  });
+
+  it("clears the saved wallpaper and records its environment for removal while offline", async () => {
+    const wallpaper: UploadedThemeWallpaper = {
+      kind: "uploaded",
+      environmentId: EnvironmentId.make("wallpaper-env"),
+      id: "3d20ff99-cdc9-4d0a-8612-79c990ad42fd",
+    };
+    const previous = window.localStorage.getItem(CUSTOM_THEMES_STORAGE_KEY);
+    using _storage = {
+      [Symbol.dispose]() {
+        if (previous === null) window.localStorage.removeItem(CUSTOM_THEMES_STORAGE_KEY);
+        else window.localStorage.setItem(CUSTOM_THEMES_STORAGE_KEY, previous);
+        invalidateCustomThemes();
+        forgetWallpaperRemoval(wallpaper);
+      },
+    };
+    const theme = installCustomTheme({
+      id: "wallpaper-fixture",
+      label: "Wallpaper fixture",
+      appearance: "dark",
+      colors: getDefaultThemeColors("dark"),
+      wallpaper,
+      managed: true,
+    });
+    await using screen = await render(
+      <ThemeEditorPanel
+        open
+        onOpenChange={() => {}}
+        onSaved={() => true}
+        editingTheme={theme}
+        initialAppearance="dark"
+        restoreTheme={() => {}}
+      />,
+    );
+
+    await screen.getByRole("button", { name: "Remove wallpaper" }).click();
+    expect(getCustomThemes().find(({ id }) => id === theme.id)?.wallpaper).toEqual(wallpaper);
+    await screen.getByRole("button", { name: "Save changes" }).click();
+    expect(getCustomThemes().find(({ id }) => id === theme.id)).toEqual({
+      id: theme.id,
+      appearance: theme.appearance,
+      label: theme.label,
+      colors: theme.colors,
+      managed: true,
+    });
+    expect(readWallpaperRemovals()).toContainEqual({
+      asset: { environmentId: wallpaper.environmentId, id: wallpaper.id },
+      after: 0,
+    });
+  });
+
   it("keeps its left edge when resized after the window shrank", async () => {
     await using view = await renderPanel();
     dragHeader(view.panel, 700, 40);
@@ -146,5 +291,25 @@ describe("ThemeEditorPanel", () => {
       pointerAt(hueSlider, "pointerup", 0.75);
     });
     expect((hex.element() as HTMLInputElement).value).toBe(original);
+  });
+
+  it("closes on Escape without closing Settings", async () => {
+    await using view = await renderBesideSettings();
+    (await editorElement("input")).focus();
+    await userEvent.keyboard("{Escape}");
+
+    expect(view.onEditorOpenChange).toHaveBeenCalledWith(false);
+    expect(view.onSettingsOpenChange).not.toHaveBeenCalled();
+  });
+
+  it("leaves inspection on Escape without closing the editor or Settings", async () => {
+    await using view = await renderBesideSettings();
+    (await editorElement('[aria-label="Inspect app colors"]')).click();
+    await editorElement('[aria-label="Cancel inspecting app colors"]');
+    await userEvent.keyboard("{Escape}");
+
+    await editorElement('[aria-label="Inspect app colors"]');
+    expect(view.onEditorOpenChange).not.toHaveBeenCalled();
+    expect(view.onSettingsOpenChange).not.toHaveBeenCalled();
   });
 });

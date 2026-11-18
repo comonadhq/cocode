@@ -750,54 +750,64 @@ describe("thread outbox", () => {
     registry.dispose();
   });
 
-  it("does not publish a stale attachment update after a replacement appears during its write", async () => {
-    const registry = AtomRegistry.make();
-    const writes: string[] = [];
-    let resumeWrite: () => void = () => {};
-    let signalWriteStarted: () => void = () => {};
-    const writeStarted = new Promise<void>((resolve) => {
-      signalWriteStarted = resolve;
-    });
-    const writeBarrier = new Promise<void>((resolve) => {
-      resumeWrite = resolve;
-    });
-    const manager = createThreadOutboxManager({
-      registry,
-      storage: {
-        load: async () => ({ messages: [], errors: [] }),
-        write: async (message) => {
-          writes.push(message.text);
-          if (message.text === "stale upload") {
-            signalWriteStarted();
-            await writeBarrier;
-          }
+  it.each(["replacement", "editing"] as const)(
+    "keeps the queued payload when %s takes ownership during an upload write",
+    async (winner) => {
+      const registry = AtomRegistry.make();
+      const writes: string[] = [];
+      let resumeWrite: () => void = () => {};
+      let signalWriteStarted: () => void = () => {};
+      const writeStarted = new Promise<void>((resolve) => {
+        signalWriteStarted = resolve;
+      });
+      const writeBarrier = new Promise<void>((resolve) => {
+        resumeWrite = resolve;
+      });
+      const manager = createThreadOutboxManager({
+        registry,
+        storage: {
+          load: async () => ({ messages: [], errors: [] }),
+          write: async (message) => {
+            writes.push(message.text);
+            if (message.text === "stale upload") {
+              signalWriteStarted();
+              await writeBarrier;
+            }
+          },
+          remove: async () => undefined,
         },
-        remove: async () => undefined,
-      },
-    });
-    const original = queuedMessage({
-      messageId: "message-write-race",
-      createdAt: "2026-06-08T10:00:01.000Z",
-    });
-    const replacement = { ...original, text: "newer edit" };
+      });
+      const original = queuedMessage({
+        messageId: "message-write-race",
+        createdAt: "2026-06-08T10:00:01.000Z",
+      });
+      const replacement = { ...original, text: "newer edit" };
+      let ownsUpload = true;
 
-    await manager.enqueue(original);
-    const update = manager.update(
-      { ...original, text: "stale upload" },
-      manager.revisionOf(original.messageId),
-    );
-    await writeStarted;
-    const enqueue = manager.enqueue(replacement);
-    resumeWrite();
+      await manager.enqueue(original);
+      const update = manager.update(
+        { ...original, text: "stale upload" },
+        manager.revisionOf(original.messageId),
+        () => ownsUpload,
+      );
+      await writeStarted;
+      const enqueue = winner === "replacement" ? manager.enqueue(replacement) : null;
+      if (winner === "editing") ownsUpload = false;
+      resumeWrite();
 
-    await expect(update).resolves.toBe(false);
-    expect(writes).toEqual([original.text, "stale upload", "newer edit", "newer edit"]);
-    await enqueue;
-    expect(registry.get(manager.queuedMessagesByThreadKeyAtom)).toEqual({
-      "environment-1:thread-1": [replacement],
-    });
-    registry.dispose();
-  });
+      await expect(update).resolves.toBe(false);
+      expect(writes).toEqual(
+        winner === "replacement"
+          ? [original.text, "stale upload", replacement.text, replacement.text]
+          : [original.text, "stale upload", original.text],
+      );
+      await enqueue;
+      expect(registry.get(manager.queuedMessagesByThreadKeyAtom)).toEqual({
+        "environment-1:thread-1": [winner === "replacement" ? replacement : original],
+      });
+      registry.dispose();
+    },
+  );
 
   it("refuses to remove a message that was rewritten after the removal decision", async () => {
     const registry = AtomRegistry.make();

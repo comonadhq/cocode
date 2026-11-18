@@ -1,5 +1,6 @@
 import { assert, describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -18,7 +19,8 @@ it.effect.each(["merge", "disable-auto-merge"] as const)(
       const readHosts: string[] = [];
       const mergedHosts: string[] = [];
       const native = yield* GitLabCli.make.pipe(
-        Effect.provide(
+        Effect.provide([
+          FileSystem.layerNoop({}),
           TestSourceControlHost.layer({
             process: {
               run: (input) => {
@@ -76,7 +78,7 @@ it.effect.each(["merge", "disable-auto-merge"] as const)(
               },
             },
           }),
-        ),
+        ]),
       );
       const cli = yield* GitLabPullRequestCli.make.pipe(
         Effect.provideService(GitLabCli.GitLabCli, native),

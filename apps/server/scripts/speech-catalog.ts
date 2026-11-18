@@ -82,7 +82,7 @@ export function generateSpeechCatalog(
     const languages = [...new Set(model.languages.map(canonicalLanguage))];
     const performance = data.results[model.id]?.performance;
     const secondsPer30s = (realtimeFactor: number | undefined) =>
-      realtimeFactor ? Number((BENCHMARK_DICTATION_SECONDS / realtimeFactor).toFixed(2)) : null;
+      realtimeFactor ? BENCHMARK_DICTATION_SECONDS / realtimeFactor : null;
     const accuracy = Object.fromEntries(
       languages.flatMap((language) => {
         const cell = data.results[model.id]?.accuracy[languageIdentity(language)];

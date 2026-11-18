@@ -70,6 +70,9 @@ have their own synchronization state. A failed shell subscription can coexist
 with a healthy connection; labeling that state "reconnecting" promises a
 transport retry that will never happen.
 
+The first configuration snapshot of a subscription has a fresh host clock reading.
+Later snapshots can repeat that reading. Anchor live elapsed time to the first snapshot.
+
 Cached projections remain readable offline. They must neither imply a live
 connection nor overwrite newer live data during a reconnect. Loading and
 resuming snapshots belongs to the shared state services, so every view agrees

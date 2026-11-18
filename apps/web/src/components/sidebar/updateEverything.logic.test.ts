@@ -121,6 +121,40 @@ describe("collectRestartingMachines", () => {
 });
 
 describe("runUpdateEverything", () => {
+  it("stages while providers install and waits only for each server's own stage", async () => {
+    const calls: string[] = [];
+    const providers = Promise.withResolvers<void>();
+    const stage = Promise.withResolvers<void>();
+    const fast = EnvironmentId.make("fast");
+    const slow = EnvironmentId.make("slow");
+    const steps = {
+      stageServers: () => {
+        calls.push("stage");
+        return new Map([
+          [fast, Promise.resolve()],
+          [slow, stage.promise],
+        ]);
+      },
+      updateProviders: async () => {
+        calls.push("providers");
+        await providers.promise;
+        calls.push("providers done");
+      },
+      updateServers: (staged: ReadonlyMap<EnvironmentId, Promise<unknown>> = new Map()) =>
+        Promise.all(
+          [fast, slow].map(async (environmentId) => {
+            await staged.get(environmentId);
+            calls.push(`update ${environmentId}`);
+            if (environmentId === fast && staged.has(slow)) stage.reject(new Error("offline"));
+          }),
+        ),
+    };
+    const run = runUpdateEverything(steps);
+    providers.resolve();
+    await run;
+    expect(calls).toEqual(["stage", "providers", "providers done", "update fast", "update slow"]);
+  });
+
   it("still updates remote machines when the local download fails", async () => {
     const calls: string[] = [];
     const result = await runUpdateEverything({

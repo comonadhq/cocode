@@ -16,7 +16,7 @@ export type WorkspaceSearchTab = WorkspaceTab | "settings";
 export type WorkspaceSearchMode = "resting" | "active" | "expanded";
 
 export function workspaceUsesColumns(tab: WorkspaceTab, settingsOpen = false) {
-  return settingsOpen || tab === "threads" || tab === "pullRequests";
+  return settingsOpen || tab !== "usage";
 }
 
 export interface WorkspaceTabState {
@@ -37,6 +37,7 @@ function emptyTab(): WorkspaceTabState {
 }
 
 export function workspaceTabOf(routeName: string | undefined): WorkspaceTab {
+  if (routeName === "Issue") return "issues";
   return routeName === "PullRequest" ? "pullRequests" : "threads";
 }
 
@@ -49,6 +50,7 @@ export function initialWorkspaceTabsState(
     tabs: {
       threads: emptyTab(),
       pullRequests: emptyTab(),
+      issues: emptyTab(),
       usage: emptyTab(),
       settings: emptyTab(),
     },
@@ -60,7 +62,7 @@ export type WorkspaceTabsAction =
   | { readonly type: "search"; readonly tab?: WorkspaceSearchTab }
   | { readonly type: "query"; readonly query: string; readonly tab?: WorkspaceSearchTab }
   | { readonly type: "expand"; readonly tab?: WorkspaceSearchTab }
-  | { readonly type: "cancel"; readonly tab?: WorkspaceSearchTab }
+  | { readonly type: "cancel"; readonly tab?: WorkspaceSearchTab; readonly scrollToTop?: boolean }
   | { readonly type: "scroll"; readonly tab: WorkspaceSearchTab; readonly offset: number };
 
 export function workspaceTabsReducer(
@@ -76,7 +78,7 @@ export function workspaceTabsReducer(
           selectionRevision: state.selectionRevision + 1,
         };
   const tab = action.tab ?? state.selectedTab;
-  if (tab !== "threads" && tab !== "pullRequests" && tab !== "settings") return state;
+  if (tab === "usage") return state;
   const current = state.tabs[tab];
   let next: WorkspaceTabState;
   switch (action.type) {
@@ -100,7 +102,8 @@ export function workspaceTabsReducer(
         ...current,
         query: "",
         searchMode: "resting",
-        scrollOffset: current.searchEntryOffset,
+        scrollOffset: action.scrollToTop ? 0 : current.searchEntryOffset,
+        searchEntryOffset: action.scrollToTop ? 0 : current.searchEntryOffset,
       };
       break;
     case "scroll":
@@ -128,6 +131,15 @@ export function workspaceDockBottomClearance(input: {
   readonly keyboardHeight: number;
 }) {
   return 64 + Math.max(input.bottomInset, input.keyboardHeight) + 16;
+}
+
+export function duoSidebarBottomClearance(input: {
+  readonly bottomInset: number;
+  readonly keyboardHeight: number;
+  readonly sidebarPicker: boolean;
+}) {
+  const pickerHeight = input.sidebarPicker ? 64 : 0;
+  return Math.max(input.bottomInset + pickerHeight, input.keyboardHeight) + 16;
 }
 
 export function workspaceSearchBottomClearance(input: {

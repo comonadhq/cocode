@@ -7,7 +7,7 @@ import {
   TextGeneratorConfig,
   type TextGeneratorModel,
 } from "@cocode/contracts";
-import { createModelSelection } from "@cocode/shared/model";
+import { pickModelSelection } from "@cocode/shared/model";
 import { AsyncResult } from "effect/reactivity";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -571,7 +571,7 @@ function TextGenerationTaskPicker({
           )}
           triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
           onInstanceModelChange={(instanceId, model) =>
-            updateSettings({ [settingKey]: createModelSelection(instanceId, model) })
+            updateSettings({ [settingKey]: pickModelSelection(selection, instanceId, model) })
           }
         />
       </div>

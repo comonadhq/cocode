@@ -1,3 +1,6 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- the Claude SDK requires a native process callback.
+import * as NodeChildProcess from "node:child_process";
+
 import { resolveProviderProbeTimeoutMs } from "@cocode/provider-core/server/snapshotProbe";
 import {
   type ClaudeSettings,
@@ -18,6 +21,8 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { createModelCapabilities } from "@cocode/shared/model";
+import { envTrampoline, supportsEnvChdir } from "@cocode/shared/envTrampoline";
+import * as HostProcess from "@cocode/shared/HostProcess";
 import { resolveSpawnCommand } from "@cocode/shared/shell";
 import {
   query as claudeQuery,
@@ -27,8 +32,10 @@ import {
   type SDKControlGetUsageResponse,
   type SDKUserMessage,
   type SettingSource,
+  type SpawnOptions as ClaudeSpawnOptions,
 } from "@anthropic-ai/claude-agent-sdk";
 
+import { spawnPiped } from "../process/SpawnWorker.ts";
 import {
   buildServerProvider,
   COMPACT_SLASH_COMMAND,
@@ -171,11 +178,16 @@ function formatClaudeSubscriptionAuthLabel(subscriptionType: string): string {
   return `Claude ${subscriptionLabel} Subscription`;
 }
 
+function hasApiKey(apiKeySource: string | undefined): boolean {
+  return Boolean(apiKeySource) && apiKeySource !== "none";
+}
+
 function claudeAuthMetadata(input: {
   readonly subscriptionType: string | undefined;
   readonly authMethod: string | undefined;
+  readonly apiKeySource: string | undefined;
 }): { readonly type: string; readonly label: string } | undefined {
-  if (normalizeClaudeAuthMethod(input.authMethod) === "apiKey") {
+  if (normalizeClaudeAuthMethod(input.authMethod) === "apiKey" || hasApiKey(input.apiKeySource)) {
     return {
       type: "apiKey",
       label: "Claude API Key",
@@ -210,8 +222,7 @@ function claudeAuthStatus(
   }
   if (capabilities.tokenSource !== "none") return "authenticated";
   // API keys can authenticate with tokenSource: none; also check key and account fields.
-  const hasApiKey = Boolean(capabilities.apiKeySource) && capabilities.apiKeySource !== "none";
-  return hasApiKey || capabilities.email || capabilities.subscriptionType
+  return hasApiKey(capabilities.apiKeySource) || capabilities.email || capabilities.subscriptionType
     ? "authenticated"
     : "unauthenticated";
 }
@@ -227,14 +238,32 @@ const CLAUDE_CAPABILITIES_PROBE_SETTING_SOURCES = [
   "local",
 ] as const satisfies ReadonlyArray<SettingSource>;
 
+function spawnClaudeProbe({ command, args, cwd, env, signal }: ClaudeSpawnOptions) {
+  const launch = envTrampoline(command, args, cwd);
+  return NodeChildProcess.spawn(launch?.command ?? command, launch?.args ?? args, {
+    ...(launch === undefined ? { cwd } : {}),
+    env,
+    signal,
+    stdio: ["pipe", "pipe", "ignore"],
+  });
+}
+
+function spawnWindowsClaudeProbe({ command, args, cwd, env, signal }: ClaudeSpawnOptions) {
+  const child = spawnPiped(command, args, { cwd, env, signal, windowsHide: true });
+  child.stderr.resume();
+  return child;
+}
+
 export function buildClaudeCapabilitiesProbeQueryOptions(input: {
   readonly executablePath: string;
   readonly abortController: AbortController;
   readonly environment: NodeJS.ProcessEnv;
   readonly cwd: string | undefined;
   readonly managedMcpConfig: boolean;
+  readonly spawnProcess?: ClaudeQueryOptions["spawnClaudeCodeProcess"];
 }): ClaudeQueryOptions {
   return {
+    ...(input.spawnProcess ? { spawnClaudeCodeProcess: input.spawnProcess } : {}),
     persistSession: false,
     pathToClaudeCodeExecutable: input.executablePath,
     abortController: input.abortController,
@@ -463,6 +492,13 @@ const probeClaudeCapabilities = (
           ...(yield* readClaudeSettingsEnv(claudeSettings, cwd, claudeEnvironment)),
         })
       : 0;
+    const platform = yield* HostProcess.Platform;
+    const spawnProcess =
+      platform === "win32"
+        ? spawnWindowsClaudeProbe
+        : platform === "linux" && (yield* Effect.promise(supportsEnvChdir))
+          ? spawnClaudeProbe
+          : undefined;
     return yield* Effect.tryPromise({
       try: async () => {
         const q = claudeQuery({
@@ -476,6 +512,7 @@ const probeClaudeCapabilities = (
             environment: claudeEnvironment,
             cwd,
             managedMcpConfig,
+            spawnProcess,
           }),
         });
         const init = await q.initializationResult();
@@ -806,6 +843,7 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
     claudeAuthMetadata({
       subscriptionType: capabilities.subscriptionType,
       authMethod: capabilities.tokenSource,
+      apiKeySource: capabilities.apiKeySource,
     });
   const usageCheckedAt = capabilities.usageCheckedAt ?? checkedAt;
   const usageLimits = !capabilities.usage

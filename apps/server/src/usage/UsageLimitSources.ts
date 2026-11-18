@@ -52,6 +52,38 @@ function sourceLabel(id: string, config: UsageLimitSourceConfig): string {
   }
 }
 
+function keepLastGoodReadings(
+  previous: ReadonlyArray<UsageLimitSourceSnapshot>,
+  next: ReadonlyArray<UsageLimitSourceSnapshot>,
+): ReadonlyArray<UsageLimitSourceSnapshot> {
+  const previousById = new Map(previous.map((source) => [source.id, source]));
+  return next.map((source) => {
+    const before = previousById.get(source.id);
+    if (source.endpoint === undefined || before?.endpoint !== source.endpoint) return source;
+    const accountsById = new Map(before.accounts.map((account) => [account.id, account]));
+    return {
+      ...source,
+      accounts: source.accounts.map((account) => {
+        if (
+          account.usageLimits.unavailable?.reason !== "probeFailed" ||
+          (account.email === undefined && account.workspaceId === undefined)
+        ) {
+          return account;
+        }
+        const last = accountsById.get(account.id);
+        return last &&
+          last.driver === account.driver &&
+          last.usageLimits.credentialFingerprint === undefined &&
+          last.usageLimits.unavailable === undefined &&
+          last.email === account.email &&
+          last.workspaceId === account.workspaceId
+          ? last
+          : account;
+      }),
+    };
+  });
+}
+
 function missingManagementKey(config: UsageLimitSourceConfig): string {
   return typeof config.managementKey === "string"
     ? "No management key configured."
@@ -86,7 +118,12 @@ export const make = Effect.gen(function* () {
       id,
       kind: config.kind,
       label: sourceLabel(id, config),
-      ...(url && /^https?:$/.test(url.protocol) ? { origin: url.origin } : {}),
+      ...(url && /^https?:$/.test(url.protocol)
+        ? {
+            origin: url.origin,
+            endpoint: `${url.origin}${url.pathname.replace(/(\/management\.html)?\/*$/i, "")}`,
+          }
+        : {}),
       checkedAt,
     } as const;
     const managementKey = yield* readManagementKey(config);
@@ -126,7 +163,7 @@ export const make = Effect.gen(function* () {
       ([id, config]) => readSource(id as UsageLimitSourceId, config),
       { concurrency: 4 },
     );
-    yield* publish(snapshots);
+    yield* publish(keepLastGoodReadings(yield* Ref.get(stateRef), snapshots));
   }).pipe(refreshLock.withPermits(1), Effect.ignoreCause({ log: true }));
 
   // Shares the refresh lock so a stale in-flight read cannot overwrite a redemption.

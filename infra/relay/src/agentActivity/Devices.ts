@@ -222,6 +222,7 @@ const make = Effect.gen(function* () {
           iosMajorVersion: relayMobileDevices.iosMajorVersion,
           androidApiLevel: relayMobileDevices.androidApiLevel,
           appVersion: relayMobileDevices.appVersion,
+          hasPushToken: sql<boolean>`${relayMobileDevices.pushToken} is not null`,
           preferences: relayMobileDevices.preferencesJson,
           updatedAt: relayMobileDevices.updatedAt,
         })
@@ -240,7 +241,7 @@ const make = Effect.gen(function* () {
         androidApiLevel: row.androidApiLevel,
         appVersion: row.appVersion,
         notifications: {
-          enabled: row.preferences.notificationsEnabled,
+          enabled: row.preferences.notificationsEnabled && row.hasPushToken,
           notifyOnApproval: row.preferences.notifyOnApproval,
           notifyOnInput: row.preferences.notifyOnInput,
           notifyOnCompletion: row.preferences.notifyOnCompletion,

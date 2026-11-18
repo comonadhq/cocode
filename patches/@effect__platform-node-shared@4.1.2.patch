@@ -1,0 +1,176 @@
+diff --git a/dist/NodeChildProcessSpawner.d.ts b/dist/NodeChildProcessSpawner.d.ts
+--- a/dist/NodeChildProcessSpawner.d.ts
++++ b/dist/NodeChildProcessSpawner.d.ts
+@@ -31,7 +31,11 @@
+  * @stability unstable
+  * @since 4.0.0
+  */
++import type * as NodeChildProcess from "node:child_process";
++import type { Readable, Writable } from "node:stream";
+ import type * as Arr from "effect/Array";
++import type * as Effect from "effect/Effect";
++import type * as PlatformError from "effect/PlatformError";
+ import * as FileSystem from "effect/FileSystem";
+ import * as Layer from "effect/Layer";
+ import * as Path from "effect/Path";
+@@ -45,6 +49,27 @@
+  * @since 4.0.0
+  */
+ export declare const layer: Layer.Layer<ChildProcessSpawner, never, FileSystem.FileSystem | Path.Path>;
++export interface SpawnedChildProcess extends NodeJS.EventEmitter {
++    readonly pid?: number | undefined;
++    readonly exitCode: number | null;
++    readonly signalCode: NodeJS.Signals | null;
++    readonly stdin: Writable | null;
++    readonly stdout: Readable | null;
++    readonly stderr: Readable | null;
++    readonly stdio: ReadonlyArray<Readable | Writable | null | undefined>;
++    kill(signal?: NodeJS.Signals | number): boolean;
++    ref(): void;
++    unref(): void;
++}
++export interface ChildProcessLaunch {
++    readonly start: () => SpawnedChildProcess;
++    readonly interruptible: boolean;
++}
++export declare const layerWithLaunch: (hooks: {
++    readonly killWindowsTree?: (pid: number, done: (error: Error | null) => void) => void;
++    readonly accessCwd: (cwd: string) => Effect.Effect<void, PlatformError.PlatformError>;
++    readonly prepare: (command: ChildProcess.StandardCommand, options: NodeChildProcess.SpawnOptions) => Effect.Effect<ChildProcessLaunch, PlatformError.PlatformError>;
++}) => Layer.Layer<ChildProcessSpawner, never, FileSystem.FileSystem | Path.Path>;
+ /**
+  * Result of flattening a pipeline of commands.
+  *
+diff --git a/dist/NodeChildProcessSpawner.js b/dist/NodeChildProcessSpawner.js
+--- a/dist/NodeChildProcessSpawner.js
++++ b/dist/NodeChildProcessSpawner.js
+@@ -81,22 +81,26 @@
+     return isUnsignallableProcessGroup(error);
+   }
+ };
+-const taskkill = (childProcess, onExit = () => {}) => {
++const taskkill = (childProcess, onExit = () => {}, killWindowsTree) => {
+   if (hasExited(childProcess)) {
+     onExit(null);
++    return;
++  }
++  if (killWindowsTree) {
++    killWindowsTree(childProcess.pid, onExit);
+     return;
+   }
+   NodeChildProcess.execFile("taskkill", ["/pid", String(childProcess.pid), "/T", "/F"], {
+     windowsHide: true
+   }, onExit);
+ };
+-const make = /*#__PURE__*/Effect.gen(function* () {
++const make = hooks => Effect.gen(function* () {
+   const fs = yield* FileSystem.FileSystem;
+   const path = yield* Path.Path;
+   const resolveWorkingDirectory = Effect.fnUntraced(function* (options) {
+     if (Predicate.isUndefined(options.cwd)) return undefined;
+     // Validate that the specified directory is accessible
+-    yield* fs.access(options.cwd);
++    yield* (hooks ? hooks.accessCwd(options.cwd) : fs.access(options.cwd));
+     return path.resolve(options.cwd);
+   });
+   const resolveEnvironment = options => {
+@@ -333,28 +337,31 @@
+       all
+     };
+   };
+-  const spawn = (command, spawnOptions) => Effect.callback(resume => {
+-    const deferred = Deferred.makeUnsafe();
+-    const handle = NodeChildProcess.spawn(command.command, command.args.map(unwrap), spawnOptions);
+-    handle.on("error", error => {
+-      // Node copies the arguments into `spawnargs`.
+-      if (command.args.some(Redacted.isRedacted)) {
+-        Object.assign(error, {
+-          spawnargs: [command.command, ...command.args.map(arg => Redacted.isRedacted(arg) ? "<redacted>" : arg)]
+-        });
+-      }
+-      resume(Effect.fail(toPlatformError("spawn", error, command)));
++  const spawn = (command, launch) => {
++    const effect = Effect.callback(resume => {
++      const deferred = Deferred.makeUnsafe();
++      const handle = launch.start();
++      handle.on("error", error => {
++        // Node copies the arguments into `spawnargs`.
++        if (command.args.some(Redacted.isRedacted)) {
++          Object.assign(error, {
++            spawnargs: [command.command, ...command.args.map(arg => Redacted.isRedacted(arg) ? "<redacted>" : arg)]
++          });
++        }
++        resume(Effect.fail(toPlatformError("spawn", error, command)));
++      });
++      handle.on("exit", (...args) => {
++        Deferred.doneUnsafe(deferred, Exit.succeed(args));
++      });
++      handle.on("spawn", () => {
++        resume(Effect.succeed([handle, deferred]));
++      });
++      return Effect.sync(() => {
++        handle.kill("SIGTERM");
++      });
+     });
+-    handle.on("exit", (...args) => {
+-      Deferred.doneUnsafe(deferred, Exit.succeed(args));
+-    });
+-    handle.on("spawn", () => {
+-      resume(Effect.succeed([handle, deferred]));
+-    });
+-    return Effect.sync(() => {
+-      handle.kill("SIGTERM");
+-    });
+-  });
++    return launch.interruptible ? Effect.interruptible(effect) : effect;
++  };
+   const killProcessGroup = (command, childProcess, signal) => {
+     if (globalThis.process.platform === "win32") {
+       return Effect.callback(resume => {
+@@ -364,7 +371,7 @@
+           } else {
+             resume(Effect.void);
+           }
+-        });
++        }, hooks?.killWindowsTree);
+       });
+     }
+     return Effect.try({
+@@ -377,7 +384,7 @@
+   const killProcessGroupOnExit = (childProcess, signal) => {
+     if (globalThis.process.platform === "win32") {
+       // ignore errors during best-effort cleanup
+-      taskkill(childProcess);
++      taskkill(childProcess, undefined, hooks?.killWindowsTree);
+       return;
+     }
+     try {
+@@ -484,11 +491,16 @@
+           const cwd = yield* resolveWorkingDirectory(cmd.options);
+           const env = resolveEnvironment(cmd.options);
+           const stdio = buildStdioArray(stdinConfig, stdoutConfig, stderrConfig, resolvedAdditionalFds);
+-          const [childProcess, exitSignal] = yield* Effect.acquireRelease(spawn(cmd, buildSpawnOptions(cmd.options, {
++          const spawnOptions = buildSpawnOptions(cmd.options, {
+             cwd,
+             env,
+             stdio
+-          }, process.platform)), Effect.fnUntraced(function* ([childProcess, exitSignal]) {
++          }, process.platform);
++          const launch = hooks ? yield* hooks.prepare(cmd, spawnOptions) : {
++            start: () => NodeChildProcess.spawn(cmd.command, cmd.args.map(unwrap), spawnOptions),
++            interruptible: false
++          };
++          const [childProcess, exitSignal] = yield* Effect.acquireRelease(spawn(cmd, launch), Effect.fnUntraced(function* ([childProcess, exitSignal]) {
+             const exited = yield* Deferred.isDone(exitSignal);
+             if (exited) {
+               const [code] = yield* Deferred.await(exitSignal);
+@@ -665,7 +677,8 @@
+  * @category layers
+  * @since 4.0.0
+  */
+-export const layer = /*#__PURE__*/Layer.effect(ChildProcessSpawner, make);
++export const layer = /*#__PURE__*/Layer.effect(ChildProcessSpawner, /*#__PURE__*/make());
++export const layerWithLaunch = hooks => Layer.effect(ChildProcessSpawner, make(hooks));
+ /**
+  * Flattens a `Command` into an array of `StandardCommand`s along with pipe
+  * options for each connection.

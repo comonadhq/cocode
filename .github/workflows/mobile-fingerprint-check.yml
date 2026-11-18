@@ -18,13 +18,13 @@ on:
     types: [opened, synchronize, reopened, edited]
 
 concurrency:
-  group: mobile-fingerprint-check-${{ github.event.pull_request.number }}
+  group: mobile-fingerprint-check-${{ github.event.action == 'edited' && !github.event.changes.base && format('edit-{0}', github.run_id) || github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
   fingerprint:
     name: Native fingerprint diff
-    if: github.repository == 'vahaah/cocode'
+    if: github.repository == 'vahaah/cocode' && (github.event.action != 'edited' || github.event.changes.base)
     runs-on: ubuntu-latest
     permissions:
       contents: read

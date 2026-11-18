@@ -76,7 +76,20 @@ export class LegacyDatabaseRemoveError extends Schema.TaggedError<LegacyDatabase
   { path: Schema.String, cause: Schema.Defect() },
 ) {
   override get message() {
-    return "Could not delete the database from before 0.1.0. Check that this user can write to the data directory.";
+    return "Could not delete the database from before 0.1.0. Check that both database files are readable and the data directory is writable.";
+  }
+}
+
+const LegacyOnlyRecords = Schema.Struct({ projects: Schema.Int, threads: Schema.Int });
+type LegacyOnlyRecords = typeof LegacyOnlyRecords.Type;
+const decodeLegacyOnlyRecords = Schema.decodeUnknownEffect(LegacyOnlyRecords);
+
+export class LegacyDatabaseHasUnmigratedRecordsError extends Schema.TaggedError<LegacyDatabaseHasUnmigratedRecordsError>()(
+  "LegacyDatabaseHasUnmigratedRecordsError",
+  LegacyOnlyRecords.fields,
+) {
+  override get message() {
+    return `The current database is missing legacy records. Projects missing: ${this.projects}. Threads missing: ${this.threads}. Keep the old database for recovery.`;
   }
 }
 
@@ -101,6 +114,7 @@ export class DatabaseMaintenance extends Context.Service<
         readonly incrementalVacuumEnabled: boolean;
         /** Size of the database from before 0.1.0 still kept beside it, or null. */
         readonly legacyDatabaseBytes: number | null;
+        readonly legacyOnlyRecords: LegacyOnlyRecords | null;
       },
       DatabaseMissingError | DatabaseInspectError
     >;
@@ -122,7 +136,10 @@ export class DatabaseMaintenance extends Context.Service<
     /** Deletes only the pre-0.1.0 database; earlier versions still use it. */
     readonly removeLegacyDatabase: (
       databasePath: string,
-    ) => Effect.Effect<void, DatabaseInUseError | LegacyDatabaseRemoveError>;
+    ) => Effect.Effect<
+      void,
+      DatabaseInUseError | LegacyDatabaseRemoveError | LegacyDatabaseHasUnmigratedRecordsError
+    >;
   }
 >()("cocode/persistence/DatabaseMaintenance") {}
 
@@ -154,7 +171,7 @@ const lockExclusively = Effect.fn("DatabaseMaintenance.lockExclusively")(functio
 ) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`PRAGMA busy_timeout = 0`;
-  yield* sql`PRAGMA locking_mode = EXCLUSIVE`;
+  yield* sql`PRAGMA main.locking_mode = EXCLUSIVE`;
   yield* sql`BEGIN EXCLUSIVE`.pipe(
     Effect.mapError((cause) =>
       isSqlError(cause) && cause.reason._tag === "LockTimeoutError"
@@ -177,6 +194,38 @@ const make = Effect.gen(function* () {
     }
   });
 
+  const readLegacyOnlyRecords = Effect.fn("DatabaseMaintenance.readLegacyOnlyRecords")(function* (
+    legacyDatabasePath: string,
+    currentDatabasePath: string,
+  ) {
+    const legacy = yield* fs.realPath(legacyDatabasePath);
+    const current = yield* fs.realPath(currentDatabasePath);
+    if (legacy === current) {
+      return yield* new LegacyDatabaseRemoveError({
+        path: legacy,
+        cause: "Both paths refer to the same database.",
+      });
+    }
+    const sql = yield* SqlClient.SqlClient;
+    const uri = yield* path.toFileUrl(current);
+    uri.searchParams.set("mode", "ro");
+    yield* sql`ATTACH DATABASE ${uri.href} AS current_v2`;
+    const [counts] = yield* sql`
+      SELECT
+        (SELECT COUNT(*) FROM main.projection_projects legacy
+          WHERE legacy.deleted_at IS NULL AND NOT EXISTS (
+            SELECT 1 FROM current_v2.projection_projects current
+            WHERE current.project_id = legacy.project_id
+          )) AS projects,
+        (SELECT COUNT(*) FROM main.projection_threads legacy
+          WHERE legacy.deleted_at IS NULL AND NOT EXISTS (
+            SELECT 1 FROM current_v2.orchestration_v2_projection_threads current
+            WHERE current.thread_id = legacy.thread_id
+          )) AS threads
+    `;
+    return yield* decodeLegacyOnlyRecords(counts);
+  });
+
   const inspect = Effect.fn("DatabaseMaintenance.inspect")(
     function* (databasePath: string) {
       yield* locate(databasePath);
@@ -187,7 +236,14 @@ const make = Effect.gen(function* () {
       const legacyDatabaseBytes = (yield* fs.exists(legacy))
         ? Number((yield* fs.stat(legacy)).size)
         : null;
-      return { ...storage, legacyDatabaseBytes };
+      const legacyOnlyRecords =
+        legacyDatabaseBytes === null
+          ? null
+          : yield* readLegacyOnlyRecords(legacy, databasePath).pipe(
+              Effect.provide(NodeSqliteClient.layer({ filename: legacy, readonly: true })),
+              Effect.orElseSucceed(() => null),
+            );
+      return { ...storage, legacyDatabaseBytes, legacyOnlyRecords };
     },
     (effect, databasePath) =>
       effect.pipe(
@@ -253,18 +309,34 @@ const make = Effect.gen(function* () {
     function* (databasePath: string) {
       const legacy = legacyPath(databasePath);
       if (!(yield* fs.exists(legacy))) return;
-      // Older servers may use this file; hold its lock and delete the database before WAL to preserve commits on failure.
-      yield* Effect.gen(function* () {
+      const removeFiles = Effect.forEach(
+        ["", "-wal", "-shm"],
+        (suffix) => fs.remove(legacy + suffix, { force: true }),
+        { discard: true },
+      );
+      const verify = Effect.gen(function* () {
         yield* lockExclusively(legacy);
-        for (const suffix of ["", "-wal", "-shm"]) {
-          yield* fs.remove(legacy + suffix, { force: true });
+        const counts = yield* readLegacyOnlyRecords(legacy, databasePath);
+        if (counts.projects > 0 || counts.threads > 0) {
+          return yield* new LegacyDatabaseHasUnmigratedRecordsError(counts);
         }
-      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: legacy })));
+      });
+      const connection = NodeSqliteClient.layer({ filename: legacy });
+      if ((yield* HostProcess.Platform) === "win32") {
+        // Windows cannot unlink the database while the check keeps it open.
+        yield* verify.pipe(Effect.provide(connection));
+        yield* removeFiles;
+      } else {
+        // Older servers using WAL must remain excluded through deletion.
+        yield* verify.pipe(Effect.andThen(removeFiles), Effect.provide(connection));
+      }
     },
     (effect, databasePath) =>
       effect.pipe(
         Effect.mapError((cause) =>
-          cause._tag === "DatabaseInUseError"
+          cause._tag === "DatabaseInUseError" ||
+          cause._tag === "LegacyDatabaseHasUnmigratedRecordsError" ||
+          cause._tag === "LegacyDatabaseRemoveError"
             ? cause
             : new LegacyDatabaseRemoveError({ path: legacyPath(databasePath), cause }),
         ),

@@ -48,6 +48,51 @@ const INSTALLED = [
     name: "ScheduledTaskThreadMode",
     sha256: "6f6fe4a40d3fe470a479c398ae88ad9c0f1d587bc75ae31f65f0d606368a6d3b",
   },
+  {
+    id: 85,
+    name: "ProjectionMessageSearchText",
+    sha256: "945a6b2ef11dd3064a7c85e64da68c8d19bbcbd99e53ce27bd474bc9e7957cf0",
+  },
+  {
+    id: 86,
+    name: "TurnItemConversationIndex",
+    sha256: "63691e3e46b398cb6e493f4f5299d951c21fd562c91c03807a55df02f44e5236",
+  },
+  {
+    id: 87,
+    name: "CommandReadIndexes",
+    sha256: "44048a04590d3abf5b9ab4c523ab7dc3ea11ea83ba907c86c81090ce2ef71a95",
+  },
+  {
+    id: 88,
+    name: "LastExecutedRunIndex",
+    sha256: "fd445b7bf252761de1625a204efbca8b320bbdf20aab8ffc0a63caf18e3152ac",
+  },
+  {
+    id: 89,
+    name: "TurnItemCounts",
+    sha256: "1db8336f165aa340f10f5f8e75ca113e415f51ddc5ba4d661213ed177045c6cc",
+  },
+  {
+    id: 90,
+    name: "QueuedTurnInputIndex",
+    sha256: "267d48778f31742be4c0cdebef8b73f9062c02bf638a254ef36c4b899f25cfec",
+  },
+  {
+    id: 91,
+    name: "ProjectionProjectsCustomTitle",
+    sha256: "ec6cd081d855cad74086a95f33fae43414ff2026320a5bc97d4937a11be78afd",
+  },
+  {
+    id: 92,
+    name: "TurnItemTypeStatusIndex",
+    sha256: "7697a1515d16c4e5ffa8c14676e32cdbba46fa57ad851100afb7772409711627",
+  },
+  {
+    id: 93,
+    name: "ShellThreadReadIndexes",
+    sha256: "b44a9d6580c5f1da59ef65e7936dba496583069e36e4bff864fa028be5f9fa27",
+  },
 ] as const;
 
 const ENTRY = /^\s*\[(?<id>\d+), "(?<name>\w+)", Migration\d+\],$/gm;
@@ -84,9 +129,9 @@ function registryProblems(source: string) {
 const registrySource = NodeFS.readFileSync(NodePath.join(persistence, "Migrations.ts"), "utf8");
 
 describe("installed migration identities", () => {
-  it("[control:int-migrations-installed-identities] keeps ids 77 to 84 and rejects an overwrite", () => {
-    expect(readRegistry(registrySource).slice(0, 84)).toEqual(
-      Array.from({ length: 84 }, (_, index) => ({
+  it("[control:int-migrations-installed-identities] keeps ids 77 to 93 and rejects an overwrite", () => {
+    expect(readRegistry(registrySource).slice(0, 93)).toEqual(
+      Array.from({ length: 93 }, (_, index) => ({
         id: index + 1,
         name: expect.stringMatching(/^\w+$/),
       })),

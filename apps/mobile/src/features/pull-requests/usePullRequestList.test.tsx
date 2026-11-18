@@ -55,12 +55,13 @@ vi.mock("../../state/pull-requests", async () => {
   const pages = Atom.family((_key: string) =>
     Atom.make<ReturnType<typeof pullRequestListHead> | null>(null),
   );
+  const readList = (target: unknown) => list(JSON.stringify(target));
   return {
     pullRequestListPagesKey: (target: unknown) => JSON.stringify(target),
     pullRequestListPagesFamily: pages,
     pullRequestListStatsFamily: Atom.family((_key: string) => Atom.make(new Map())),
     composerPullRequests: {
-      list: (target: unknown) => list(JSON.stringify(target)),
+      list: Object.assign(readList, { hostAnswer: readList }),
       listStats: Atom.family(() => Atom.make(AsyncResult.success({ stats: [] }))),
       invalidate: {
         run: async () => AsyncResult.success({}),

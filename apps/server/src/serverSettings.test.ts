@@ -1632,7 +1632,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
   );
 
   it.effect(
-    "keeps source control host secrets in the secret store and tells clients only that one is set",
+    "[control:int-saved-credential-destination] keeps saved credentials private and bound to their destination",
     () =>
       Effect.gen(function* () {
         const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
@@ -1846,6 +1846,34 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         assert.deepEqual(configOf(echoed, antigravity)?.apiKey, antigravityReference);
         assert.deepEqual(configOf(echoed, openCode)?.serverPassword, openCodeReference);
         assert.isTrue(Option.isSome(yield* stored("github", "tokens", "ghe.acme.test")));
+
+        const [savedHost] = echoed.simlockDeviceHosts;
+        const savedGenerator = echoed.textGenerators[router];
+        if (savedHost === undefined || savedGenerator === undefined) {
+          return assert.fail("Expected the saved device host and text generator.");
+        }
+        const moved = yield* serverSettings.updateSettings({
+          simlockDeviceHosts: [{ ...savedHost, gatewayUrl: "https://other-gateway.test" }],
+          textGenerators: {
+            [router]: { ...savedGenerator, baseUrl: "https://other-api.test/v1" },
+          },
+        });
+        assert.equal(moved.simlockDeviceHosts[0]?.agentToken, "");
+        assert.equal(moved.textGenerators[router]?.apiKey, "");
+        const replaced = yield* serverSettings.updateSettings({
+          simlockDeviceHosts: [
+            { ...savedHost, gatewayUrl: "https://other-gateway.test", agentToken: "fresh-token" },
+          ],
+          textGenerators: {
+            [router]: {
+              ...savedGenerator,
+              baseUrl: "https://other-api.test/v1",
+              apiKey: "fresh-key",
+            },
+          },
+        });
+        assert.equal(replaced.simlockDeviceHosts[0]?.agentToken, "fresh-token");
+        assert.equal(replaced.textGenerators[router]?.apiKey, "fresh-key");
       }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
   );
 
@@ -2370,6 +2398,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       const settings = yield* serverSettings.getSettings;
       assert.isFalse(settings.projectSettingsFolded);
       assert.isFalse(settings.continueThreadsAfterServerUpdate);
+      assert.equal(settings.usageHistoryRetentionDays, "unlimited");
       assert.deepEqual(settings.projectSettingsOverrides, {});
 
       assert.equal(yield* fileSystem.readFileString(serverConfig.settingsPath), broken);

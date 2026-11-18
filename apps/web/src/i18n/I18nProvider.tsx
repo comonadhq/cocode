@@ -1,14 +1,13 @@
 import { GTProvider } from "gt-react";
-import { useSyncExternalStore, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
-import { getI18nSnapshot, persistGTLocale, subscribeI18n } from "./runtime";
+import { DEFAULT_LOCALE } from "./locales";
 
-const reloadToSetting = (state: { readonly locale: string }) => persistGTLocale(state.locale);
+const sourceTranslations = { [DEFAULT_LOCALE]: {} };
 
 export function I18nProvider({ children }: { readonly children: ReactNode }) {
-  const { locale, translations } = useSyncExternalStore(subscribeI18n, getI18nSnapshot);
   return (
-    <GTProvider locale={locale} translations={translations} _reload={reloadToSetting}>
+    <GTProvider locale={DEFAULT_LOCALE} translations={sourceTranslations}>
       {children}
     </GTProvider>
   );

@@ -1,6 +1,7 @@
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import { expect, it } from "@effect/vitest";
 import {
+  COCODE_PROJECT_FILE_NAME,
   EnvironmentId,
   GitCommandError,
   ProjectId,
@@ -10,6 +11,7 @@ import {
   type Project as ProjectRecord,
   type ModelSelection,
   type RuntimeMode,
+  type ThreadEnvMode,
   type OrchestrationV2ThreadShell,
 } from "@cocode/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -33,6 +35,7 @@ import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementSer
 import * as ServerConfig from "../../../config.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as Project from "../../../project/ProjectService.ts";
+import * as CoCodeProjectFileLoader from "../../../project/CoCodeProjectFileLoader.ts";
 import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
@@ -48,6 +51,10 @@ import { ProjectToolkit } from "./tools.ts";
 const clientLaunchHarness = (input: {
   readonly runtimeModeCeiling: RuntimeMode;
   readonly defaultRuntimeMode?: RuntimeMode;
+  readonly defaultThreadEnvMode?: ThreadEnvMode;
+  readonly projectThreadEnvMode?: ThreadEnvMode;
+  readonly newWorktreesStartFromOrigin?: boolean;
+  readonly projectNewWorktreesStartFromOrigin?: boolean;
   readonly fallbackModel?: ModelSelection;
   readonly providers?: readonly ServerProvider[];
   /** Where Settings saves a project's model; the legacy project field stays null. */
@@ -75,12 +82,30 @@ const clientLaunchHarness = (input: {
       ...(input.defaultRuntimeMode === undefined
         ? {}
         : { defaultRuntimeMode: input.defaultRuntimeMode }),
-      ...(input.overrideModel === undefined
+      ...(input.defaultThreadEnvMode === undefined
+        ? {}
+        : { defaultThreadEnvMode: input.defaultThreadEnvMode }),
+      ...(input.newWorktreesStartFromOrigin === undefined
+        ? {}
+        : { newWorktreesStartFromOrigin: input.newWorktreesStartFromOrigin }),
+      ...(input.overrideModel === undefined &&
+      input.projectNewWorktreesStartFromOrigin === undefined &&
+      input.projectThreadEnvMode === undefined
         ? {}
         : {
             projectSettingsFolded: true,
             projectSettingsOverrides: {
-              [projectId]: { defaultModelSelection: input.overrideModel },
+              [projectId]: {
+                ...(input.overrideModel === undefined
+                  ? {}
+                  : { defaultModelSelection: input.overrideModel }),
+                ...(input.projectNewWorktreesStartFromOrigin === undefined
+                  ? {}
+                  : { newWorktreesStartFromOrigin: input.projectNewWorktreesStartFromOrigin }),
+                ...(input.projectThreadEnvMode === undefined
+                  ? {}
+                  : { defaultThreadEnvMode: input.projectThreadEnvMode }),
+              },
             },
           }),
     }),
@@ -108,6 +133,10 @@ const clientLaunchHarness = (input: {
                 id: launch.threadId,
                 projectId: launch.projectId,
                 modelSelection: launch.modelSelection,
+                worktreePath:
+                  launch.workspaceStrategy.type === "existing_worktree"
+                    ? launch.workspaceStrategy.worktreePath
+                    : null,
                 deletedAt: null,
               } as unknown as OrchestrationV2ThreadShell),
         );
@@ -148,6 +177,7 @@ const clientLaunchHarness = (input: {
     Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/projects" }),
     DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer)),
   ).pipe(
+    Layer.provideMerge(CoCodeProjectFileLoader.layer),
     Layer.provideMerge(GitVcsDriver.layer),
     Layer.provideMerge(VcsProcess.layer),
     Layer.provideMerge(
@@ -362,7 +392,9 @@ it.effect("a launch with a model its provider does not advertise creates no thre
     ] as const) {
       expect(yield* launchWith(instanceId, model)).toMatchObject({
         code: "model_unavailable",
-        message: `Model ${model} is not advertised by provider ${instanceId}.`,
+        message: expect.stringContaining(
+          `Model ${model} is not advertised by provider ${instanceId}. Advertised models: `,
+        ),
       });
     }
     expect(launched).toHaveLength(0);
@@ -498,16 +530,28 @@ it.effect("a launch binds only an existing checkout that is one of the project's
         McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
       ),
     );
-    const launchInto = (worktreePath: string) =>
+    const launchInto = (worktreePath: string, clientRequestId?: string, target = projectId) =>
       toolkit
         .handle("cocode_thread_launch", {
           title: "Fix",
-          projectId,
+          projectId: target,
+          ...(clientRequestId === undefined ? {} : { clientRequestId }),
           workspaceStrategy: { type: "existing_worktree", worktreePath },
         })
         .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
 
-    expect((yield* launchInto(worktree)).at(-1)?.result).toMatchObject({ projectId });
+    expect((yield* launchInto(worktree, "existing-checkout")).at(-1)?.result).toMatchObject({
+      projectId,
+    });
+    for (const changed of [outside, repo]) {
+      expect((yield* launchInto(changed, "existing-checkout")).at(-1)?.result).toMatchObject({
+        code: "invalid_request",
+      });
+    }
+    expect(
+      (yield* launchInto(worktree, "existing-checkout", ProjectId.make("other-project"))).at(-1)
+        ?.result,
+    ).toMatchObject({ code: "invalid_request" });
     expect((yield* launchInto(repo)).at(-1)?.result).toMatchObject({ projectId });
     for (const elsewhere of [outside, path.join(worktree, "..", "outside"), "/"]) {
       expect((yield* launchInto(elsewhere)).at(-1)?.result).toMatchObject({
@@ -569,6 +613,159 @@ it.effect("a launch into a new worktree creates nothing when its base ref has no
     expect((yield* launchFrom("main")).at(-1)?.result).toMatchObject({ projectId });
     expect(launched).toHaveLength(1);
   }),
+);
+
+it.effect.each([
+  { precedence: "environment default", project: undefined, given: undefined, expected: true },
+  { precedence: "project override", project: false, given: undefined, expected: false },
+  { precedence: "explicit request", project: undefined, given: false, expected: false },
+])("a worktree launch uses the $precedence for its base", ({ project, given, expected }) =>
+  Effect.gen(function* () {
+    const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+    const checked: Array<ThreadLaunch.ThreadLaunchWorkspaceStrategy> = [];
+    const { projectId, modelSelection, dependencies } = clientLaunchHarness({
+      runtimeModeCeiling: "auto",
+      newWorktreesStartFromOrigin: true,
+      ...(project === undefined ? {} : { projectNewWorktreesStartFromOrigin: project }),
+      launched,
+      checkWorktreeBase: ({ workspaceStrategy }) =>
+        Effect.sync(() => {
+          checked.push(workspaceStrategy);
+        }),
+    });
+    const toolkit = yield* ProjectToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
+      ),
+    );
+    const result = yield* toolkit
+      .handle("cocode_thread_launch", {
+        title: "Fix",
+        projectId,
+        modelSelection,
+        workspaceStrategy: {
+          type: "worktree",
+          baseRef: "main",
+          ...(given === undefined ? {} : { startFromOrigin: given }),
+        },
+      })
+      .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+    const strategy = { type: "worktree", baseRef: "main", startFromOrigin: expected };
+    expect(result.at(-1)?.result).toMatchObject({ projectId });
+    expect(checked).toEqual([strategy]);
+    expect(launched.map((launch) => launch.workspaceStrategy)).toEqual([strategy]);
+  }),
+);
+
+it.effect(
+  "[control:nightly-worktree-placement] uses the selected project's workspace default",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-launch-default-placement-" });
+      const git = yield* GitVcsDriver.GitVcsDriver;
+      const command = (args: string[]) => git.execute({ operation: "test.setupRepo", cwd, args });
+      yield* command(["init", "-b", "feature/base", "--template="]);
+      const launch = Effect.fn("test.launchFromProject")(function* (options: {
+        readonly defaultThreadEnvMode?: ThreadEnvMode;
+        readonly projectThreadEnvMode?: ThreadEnvMode;
+        readonly workspaceStrategy?: { readonly type: "root" };
+        readonly expectUnusableBranch?: true;
+      }) {
+        const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+        const { projectId, modelSelection, dependencies } = clientLaunchHarness({
+          ...options,
+          runtimeModeCeiling: "auto",
+          newWorktreesStartFromOrigin: true,
+          workspaceRoot: cwd,
+          launched,
+        });
+        const toolkit = yield* ProjectToolkit.pipe(
+          Effect.provide(
+            McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
+              Layer.provide(dependencies),
+            ),
+          ),
+        );
+        const result = yield* toolkit
+          .handle("cocode_thread_launch", {
+            title: "Fix",
+            projectId,
+            modelSelection,
+            ...(options.workspaceStrategy === undefined
+              ? {}
+              : { workspaceStrategy: options.workspaceStrategy }),
+          })
+          .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+        if (options.expectUnusableBranch === true) {
+          expect(result.at(-1)?.result).toMatchObject({ code: "orchestration_error" });
+          expect(launched).toHaveLength(0);
+          return;
+        }
+        expect(result.at(-1)?.result).toMatchObject({ projectId });
+        expect(launched).toHaveLength(1);
+        return launched[0]?.workspaceStrategy;
+      });
+      const expectedRoot = { type: "root" };
+      const expectedWorktree = {
+        type: "worktree",
+        baseRef: "refs/heads/feature/base",
+        startFromOrigin: true,
+      };
+      const empty = yield* launch({ defaultThreadEnvMode: "worktree" });
+      yield* command(["config", "user.email", "test@example.test"]);
+      yield* command(["config", "user.name", "Test"]);
+      yield* command(["commit", "--allow-empty", "-m", "init"]);
+      yield* command(["tag", "feature/base"]);
+      yield* command(["commit", "--allow-empty", "-m", "advance branch"]);
+      yield* fs.writeFileString(
+        path.join(cwd, COCODE_PROJECT_FILE_NAME),
+        '{"defaultThreadEnvMode":"worktree"}',
+      );
+      const projectFile = yield* launch({});
+      const environment = yield* launch({ defaultThreadEnvMode: "worktree" });
+      const selectedProject = yield* launch({
+        defaultThreadEnvMode: "local",
+        projectThreadEnvMode: "worktree",
+      });
+      const localEnvironment = yield* launch({ defaultThreadEnvMode: "local" });
+      const explicit = yield* launch({
+        defaultThreadEnvMode: "worktree",
+        workspaceStrategy: { type: "root" },
+      });
+      yield* command(["switch", "--detach", "HEAD"]);
+      const detached = yield* launch({ defaultThreadEnvMode: "worktree" });
+      expect({
+        empty,
+        projectFile,
+        environment,
+        selectedProject,
+        localEnvironment,
+        explicit,
+        detached,
+      }).toEqual({
+        empty: expectedRoot,
+        projectFile: expectedWorktree,
+        environment: expectedWorktree,
+        selectedProject: expectedWorktree,
+        localEnvironment: expectedRoot,
+        explicit: expectedRoot,
+        detached: expectedRoot,
+      });
+      yield* command(["switch", "-c", "feature/base\u00a0"]);
+      yield* command(["commit", "--allow-empty", "-m", "advance branch with a Unicode space"]);
+      yield* launch({ defaultThreadEnvMode: "worktree", expectUnusableBranch: true });
+    }).pipe(
+      Effect.provide(
+        GitVcsDriver.layer.pipe(
+          Layer.provide(
+            ServerConfig.layerTest(process.cwd(), { prefix: "cocode-placement-repo-" }),
+          ),
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+    ),
 );
 
 it.effect("a launch into a new worktree creates nothing when its branch collides", () =>
@@ -743,6 +940,7 @@ it.effect("an agent's clone is not cut off while git is still transferring", () 
     const destinationPath = path.join(parent, "repo");
     const started = yield* Deferred.make<void>();
     const transferred = yield* Deferred.make<void>();
+    const invalidated = yield* Deferred.make<string>();
     const { dependencies } = clientLaunchHarness({
       runtimeModeCeiling: "full-access",
       launched: [],
@@ -755,6 +953,7 @@ it.effect("an agent's clone is not cut off while git is still transferring", () 
       ),
       Layer.provide(
         Layer.mock(GitVcsDriver.GitVcsDriver)({
+          invalidateRefs: (cwd) => Deferred.succeed(invalidated, cwd).pipe(Effect.asVoid),
           execute: (input) =>
             Deferred.succeed(started, undefined).pipe(
               Effect.andThen(Deferred.await(transferred)),
@@ -799,6 +998,7 @@ it.effect("an agent's clone is not cut off while git is still transferring", () 
     yield* Deferred.succeed(transferred, undefined);
 
     expect((yield* Fiber.join(clone)).at(-1)?.result).toMatchObject({ cwd: destinationPath });
+    expect(yield* Deferred.await(invalidated)).toBe(destinationPath);
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 

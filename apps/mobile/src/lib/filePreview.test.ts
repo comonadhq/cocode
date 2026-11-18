@@ -7,16 +7,25 @@ import {
   useMemo,
   type ReactNode,
 } from "react";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { inlineFilePreviewKind, isPdfFile } from "./filePreview";
 import { ThreadInlineFilePreview } from "../features/threads/ThreadInlineFilePreview";
+import {
+  ThreadMediaRetainContext,
+  ThreadMediaVisibleContext,
+} from "../features/threads/ThreadMarkdownVideo";
 import { AudioFilePreview } from "../features/files/AudioFilePreview";
 import { MediaVideoPlayer } from "../components/MediaVideoPlayer";
 import { EnvironmentId, MessageId, ThreadId } from "@cocode/contracts";
 import { acquireAudioSession, activateAudioSession, releaseAudioSession } from "./audioSession";
 import { ThreadFeed } from "../features/threads/ThreadFeed";
+import {
+  createWorkspaceFeedViewportCache,
+  WorkspaceFeedViewportContext,
+} from "../features/layout/workspace-content-width";
 import type { ThreadFeedEntry } from "./threadActivity";
 import type { MarkdownImageRenderer } from "../native/SelectableMarkdownText";
 
@@ -60,6 +69,17 @@ const audio = vi.hoisted(() => ({
   navigate: vi.fn(),
   query: vi.fn(),
 }));
+type TestViewportSize = { readonly width: number; readonly height: number };
+type TestViewportHandler = (event: { nativeEvent: { layout: TestViewportSize } }) => void;
+
+const feedViewport = vi.hoisted(() => ({
+  probe: null as {
+    window: TestViewportSize;
+    onLayout: TestViewportHandler | null;
+    commits: Array<readonly [number, TestViewportSize | null]>;
+  } | null,
+}));
+
 vi.mock("expo-audio", () => ({
   AudioModule: { setAudioSessionOwner: audio.setSessionOwner },
   useAudioPlayer: () => audio.player,
@@ -77,14 +97,25 @@ vi.mock("@react-navigation/native", () => ({
 vi.mock("react-native", () => ({
   Platform: { OS: "android", select: (values: { android?: unknown }) => values.android },
   StyleSheet: { create: (styles: unknown) => styles },
-  useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }),
+  useWindowDimensions: () => ({
+    ...(feedViewport.probe?.window ?? { width: 390, height: 844 }),
+    fontScale: 1,
+  }),
   Text: ({ children }: { children?: ReactNode }) => createElement("span", null, children),
   AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) },
   AccessibilityInfo: {
     isReduceMotionEnabled: async () => true,
     addEventListener: () => ({ remove() {} }),
   },
-  View: ({ children }: { children?: ReactNode }) => createElement("div", null, children),
+  View: (props: { children?: ReactNode; className?: string; onLayout?: TestViewportHandler }) => {
+    useLayoutEffect(() => {
+      const probe = feedViewport.probe;
+      if (probe && props.className === "flex-1" && props.onLayout) {
+        probe.onLayout = props.onLayout;
+      }
+    });
+    return createElement("div", null, props.children);
+  },
   Pressable: (props: {
     children?: ReactNode;
     onPress: () => void;
@@ -206,11 +237,28 @@ vi.mock("../native/SelectableMarkdownText", () => ({
 vi.mock("@legendapp/list/keyboard", () => ({
   KeyboardAwareLegendList: (props: {
     data: ThreadFeedEntry[];
+    extraData: { viewportWidth: number };
+    estimatedListSize?: TestViewportSize;
     renderItem(info: { item: ThreadFeedEntry; index: number }): ReactNode;
-  }) =>
-    props.data.map((item, index) =>
+  }) => {
+    useLayoutEffect(() => {
+      const probe = feedViewport.probe;
+      if (!probe) return;
+      const width = props.extraData.viewportWidth;
+      const size = props.estimatedListSize ?? null;
+      const previous = probe.commits.at(-1);
+      if (
+        previous?.[0] !== width ||
+        previous[1]?.width !== size?.width ||
+        previous[1]?.height !== size?.height
+      ) {
+        probe.commits.push([width, size]);
+      }
+    });
+    return props.data.map((item, index) =>
       createElement("div", { key: item.id }, props.renderItem({ item, index })),
-    ),
+    );
+  },
 }));
 vi.mock("@legendapp/list/react-native", () => ({
   useViewabilityAmount: (callback: (token: { sizeVisible: number }) => void) =>
@@ -240,6 +288,7 @@ vi.mock("../components/ui/Menu", () => ({
 }));
 vi.mock("../components/ui/FilePreviewGallery", () => ({
   FilePreviewGallery: ({ children }: { children?: ReactNode }) => children,
+  useFilePreviewGallery: () => (source: unknown) => source,
 }));
 vi.mock("../components/ui/FilePreviewModal", () => ({
   FilePreviewModal: (props: { source: { name: string } | null }) =>
@@ -263,9 +312,6 @@ vi.mock("../native/NativeWorkspaceColumns", () => ({
 vi.mock("../native/native-layout-metrics", () => ({
   useDeviceType: () => "phone",
   useNativeColumnLayoutMetrics: () => null,
-}));
-vi.mock("../features/layout/workspace-content-width", () => ({
-  useWorkspaceSettledContentWidth: () => null,
 }));
 vi.mock("../features/settings/appearance/AppearancePreferencesProvider", () => ({
   useAppearancePreferences: () => ({ appearance: { baseFontSize: 14 }, themeAppearance: "dark" }),
@@ -406,7 +452,7 @@ describe("ThreadInlineFilePreview playback", () => {
   )(
     "$outcome a pending file lookup on $role $origin $kind $playback",
     async ({ role, origin, kind, playback }) => {
-      (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+      vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
       const environmentId = EnvironmentId.make("environment-1");
       const threadId = ThreadId.make("thread-1");
       const messageId = MessageId.make("message-1");
@@ -555,7 +601,7 @@ describe("ThreadInlineFilePreview playback", () => {
   )(
     "keeps the shared session active when %s audio yields to %s after %s",
     async (source, successor, release) => {
-      (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+      vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
       audio.status = { ...audio.status, isLoaded: true };
       const container = document.createElement("div");
       root = createRoot(container);
@@ -674,7 +720,7 @@ describe("ThreadInlineFilePreview playback", () => {
   );
 
   it.each(["inline", "viewer"])("stops video before starting %s audio", async (source) => {
-    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     audio.status = { ...audio.status, isLoaded: true };
     const container = document.createElement("div");
     root = createRoot(container);
@@ -725,7 +771,7 @@ describe("ThreadInlineFilePreview playback", () => {
   });
 
   it("plays inline, opens the file viewer, and yields viewer playback to recording", async () => {
-    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     audio.status = { ...audio.status, isLoaded: true };
     const container = document.createElement("div");
     root = createRoot(container);
@@ -772,7 +818,7 @@ describe("ThreadInlineFilePreview playback", () => {
   it.each(["pause", "unmount", "recording"])(
     "does not restart the file viewer after %s during replay seeking",
     async (action) => {
-      (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+      vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
       audio.status = { ...audio.status, isLoaded: true, didJustFinish: true, currentTime: 10 };
       const seek = Promise.withResolvers<void>();
       audio.player.seekTo.mockReturnValueOnce(seek.promise);
@@ -809,7 +855,7 @@ describe("ThreadInlineFilePreview playback", () => {
   it.each(["buffering", "seek"])(
     "keeps file viewer ownership through %s and native resume",
     async (transition) => {
-      (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+      vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
       audio.status = { ...audio.status, isLoaded: true };
       const container = document.createElement("div");
       root = createRoot(container);
@@ -858,7 +904,7 @@ describe("ThreadInlineFilePreview playback", () => {
   it.each(["pause", "pause while buffering", "pause while loading", "end", "error"])(
     "releases file viewer ownership on %s",
     async (action) => {
-      (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+      vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
       audio.status = { ...audio.status, isLoaded: true };
       const container = document.createElement("div");
       root = createRoot(container);
@@ -914,7 +960,7 @@ describe("ThreadInlineFilePreview playback", () => {
   it.each(["buffering", "seek"])(
     "keeps video ownership through %s and resume, including recording takeover during the next wait",
     async (transition) => {
-      (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+      vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
       root = createRoot(document.createElement("div"));
       await act(async () =>
         root!.render(
@@ -958,7 +1004,7 @@ describe("ThreadInlineFilePreview playback", () => {
   it.each(["pause", "pause while buffering", "end", "error"])(
     "releases video ownership on %s",
     async (action) => {
-      (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+      vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
       root = createRoot(document.createElement("div"));
       await act(async () =>
         root!.render(
@@ -994,7 +1040,7 @@ describe("ThreadInlineFilePreview playback", () => {
   );
 
   it("keeps thread video playback and native controls working after audio releases", async () => {
-    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const recording = acquireAudioSession("recording");
     await activateAudioSession(recording);
     await releaseAudioSession(recording);
@@ -1035,7 +1081,7 @@ describe("ThreadInlineFilePreview playback", () => {
   it.each(["play", "cancel", "unmount", "mode failure", "activation failure"])(
     "reactivates audio after voice release and honors %s during activation",
     async (intent) => {
-      (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+      vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
       const recording = acquireAudioSession("recording");
       await activateAudioSession(recording);
       await releaseAudioSession(recording);
@@ -1108,7 +1154,7 @@ describe("ThreadInlineFilePreview playback", () => {
   it.each(["playing", "URL pending", "mode pending", "activation pending"])(
     "yields to recording while %s and plays again after recording stops",
     async (phase) => {
-      (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+      vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
       const url = Promise.withResolvers<string>();
       const native = Promise.withResolvers<void>();
       audio.refresh.mockReturnValueOnce(url.promise);
@@ -1187,7 +1233,7 @@ describe("ThreadInlineFilePreview playback", () => {
   it.each(["cancel", "unmount", "replay, stale first", "replay, latest first"])(
     "honors the latest audio intent after %s during URL resolution",
     async (intent) => {
-      (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+      vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
       const container = document.createElement("div");
       root = createRoot(container);
       const resolutions: Array<(uri: string) => void> = [];
@@ -1246,7 +1292,7 @@ describe("ThreadInlineFilePreview playback", () => {
   it.each([false, true])(
     "cancels a second tap while buffering with isLoaded=%s",
     async (isLoaded) => {
-      (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+      vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
       const container = document.createElement("div");
       root = createRoot(container);
       audio.status = { ...audio.status, isLoaded, isBuffering: isLoaded };
@@ -1299,6 +1345,59 @@ describe("ThreadInlineFilePreview playback", () => {
       expect(audio.player.play).toHaveBeenCalledTimes(isLoaded ? 3 : 2);
     },
   );
+
+  it("keeps a started inline audio player mounted when its row scrolls out of view", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    audio.status = { ...audio.status, isLoaded: true };
+    const container = document.createElement("div");
+    root = createRoot(container);
+    const retainRow = vi.fn();
+    const render = (visible: boolean) =>
+      requirePresent(root).render(
+        createElement(
+          ThreadMediaRetainContext,
+          { value: retainRow },
+          createElement(
+            ThreadMediaVisibleContext,
+            { value: visible },
+            createElement(ThreadInlineFilePreview, {
+              source: { kind: "document", name: "sound.mp3", uri: "https://example.com/sound.mp3" },
+              onOpen() {},
+            }),
+          ),
+        ),
+      );
+    await act(async () => render(true));
+    const playButton = () =>
+      container.querySelector<HTMLButtonElement>('button[aria-label="Play audio"]');
+    const pauseButton = () =>
+      container.querySelector<HTMLButtonElement>('button[aria-label="Pause audio"]');
+    expect(playButton()).not.toBeNull();
+    // An idle preview still unmounts off-screen, so off-screen rows stay cheap.
+    await act(async () => render(false));
+    expect(playButton()).toBeNull();
+    await act(async () => render(true));
+    await act(async () => requirePresent(playButton()).click());
+    expect(audio.player.play).toHaveBeenCalledOnce();
+    expect(pauseButton()).not.toBeNull();
+    // The feed list recycles rows beyond its draw distance, so the row itself is pinned too.
+    expect(retainRow).toHaveBeenLastCalledWith(true);
+    audio.player.release.mockClear();
+    audio.player.pause.mockClear();
+    // Scrolling the playing chip out of view (or a new reply pushing it out)
+    // must not unmount it: unmounting disposes the native player mid-playback.
+    await act(async () => render(false));
+    expect(pauseButton()).not.toBeNull();
+    expect(audio.player.release).not.toHaveBeenCalled();
+    expect(audio.player.pause).not.toHaveBeenCalled();
+    // Once playback finishes, the off-screen preview can unmount again.
+    audio.status = { ...audio.status, didJustFinish: true, currentTime: 10 };
+    await act(async () => render(false));
+    expect(pauseButton()).toBeNull();
+    expect(playButton()).toBeNull();
+    expect(audio.player.release).toHaveBeenCalledOnce();
+    expect(retainRow).toHaveBeenLastCalledWith(false);
+  });
 });
 
 describe("PDF preview detection", () => {
@@ -1336,7 +1435,7 @@ describe("inline file previews", () => {
 
 describe("ThreadFeed previews", () => {
   it("does not commit an open preview over a different thread", async () => {
-    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const environmentId = EnvironmentId.make("environment-1");
     const messageId = MessageId.make("message-1");
     const timestamp = "2026-10-20T00:00:00.000Z";
@@ -1433,4 +1532,107 @@ describe("ThreadFeed previews", () => {
       await act(async () => root.unmount());
     }
   });
+});
+
+it("[control:native-feed-geometry] commits retained split geometry once", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const probe = {
+    window: { width: 1_180, height: 820 },
+    commits: [] as Array<readonly [number, TestViewportSize | null]>,
+    onLayout: null as TestViewportHandler | null,
+  };
+  feedViewport.probe = probe;
+  const environmentId = EnvironmentId.make("local");
+  const viewport = { width: 725, height: 562 };
+  const cache = createWorkspaceFeedViewportCache();
+  const scope = { cache, paneLayoutKey: "expanded" };
+  const renderThread = (thread: string, environment = environmentId, viewportScope = scope) => {
+    const threadId = ThreadId.make(thread);
+    return act(async () =>
+      root.render(
+        createElement(
+          WorkspaceFeedViewportContext,
+          { value: viewportScope },
+          createElement(ThreadFeed, {
+            key: `${environment}:${threadId}`,
+            environmentId: environment,
+            threadId,
+            detailRef: null,
+            threadTitle: thread,
+            workspaceRoot: "/repo",
+            feed: [],
+            queuedMessages: [],
+            dispatchingMessageId: null,
+            onEditPendingMessage: null,
+            contentPresentation: { kind: "ready" },
+            latestRun: null,
+            activeWorkStartedAt: null,
+            listRef: { current: null },
+            freeze: { value: false } as Parameters<typeof ThreadFeed>[0]["freeze"],
+            contentInsetEndAdjustment: { value: 0 } as Parameters<
+              typeof ThreadFeed
+            >[0]["contentInsetEndAdjustment"],
+            anchorMessageId: null,
+            keyboardOffset: 0,
+            layoutVariant: "expanded",
+          }),
+        ),
+      ),
+    );
+  };
+  const measure = (size: TestViewportSize) =>
+    act(async () => requirePresent(probe.onLayout)({ nativeEvent: { layout: size } }));
+
+  try {
+    await renderThread("first");
+    await measure(viewport);
+    expect(probe.commits).toEqual([
+      [0, null],
+      [viewport.width, viewport],
+    ]);
+    probe.commits.length = 0;
+
+    await renderThread("second");
+    await measure(viewport);
+    expect(probe.commits).toEqual([[viewport.width, viewport]]);
+    probe.commits.length = 0;
+
+    await renderThread("first");
+    await measure(viewport);
+    expect(probe.commits).toEqual([[viewport.width, viewport]]);
+
+    probe.commits.length = 0;
+    const remote = EnvironmentId.make("remote");
+    await renderThread("remote-thread", remote);
+    await measure(viewport);
+    expect(probe.commits).toEqual([
+      [0, null],
+      [viewport.width, viewport],
+    ]);
+
+    probe.commits.length = 0;
+    probe.window = { ...probe.window, height: 910 };
+    await renderThread("another-remote-thread", remote);
+    const resized = { ...viewport, height: 652 };
+    await measure(resized);
+    expect(probe.commits).toEqual([
+      [0, null],
+      [resized.width, resized],
+    ]);
+
+    probe.commits.length = 0;
+    await renderThread("remote-thread", remote, { cache, paneLayoutKey: "sidebar hidden" });
+    const wider = { ...resized, width: 970 };
+    await measure(wider);
+    expect(probe.commits).toEqual([
+      [0, null],
+      [wider.width, wider],
+    ]);
+  } finally {
+    await act(async () => root.unmount());
+    feedViewport.probe = null;
+    vi.unstubAllGlobals();
+  }
 });

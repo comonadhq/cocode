@@ -213,10 +213,14 @@ function setup() {
   mocks.writeSettings.mockImplementation(write);
   mocks.writeText.mockImplementation((key, text) => write(key, { text }));
   let current: ReturnType<typeof useNewTaskFlow>;
+  let projectToPick: EnvironmentProject | undefined;
   function Probe() {
     const value = useNewTaskFlow();
     useLayoutEffect(() => {
       current = value;
+      const project = projectToPick;
+      projectToPick = undefined;
+      if (project !== undefined) value.setProject(project);
     });
     return null;
   }
@@ -245,7 +249,8 @@ function setup() {
     get current() {
       return current;
     },
-    async render(active: boolean) {
+    async render(active: boolean, pickOnMount?: EnvironmentProject) {
+      projectToPick = pickOnMount;
       await act(async () =>
         root.render(
           <RegistryContext.Provider value={registry}>
@@ -269,6 +274,19 @@ function setup() {
     },
   };
 }
+
+it("[control:int-mobile-outbox-project] keeps the project selected as the draft screen mounts", async () => {
+  using screen = setup();
+  const pairedProject = screen.projects.find((project) => project.environmentId === "two");
+  expect(pairedProject).toBeDefined();
+  await screen.render(true, pairedProject);
+  expect(screen.current.selectedProject).toEqual(pairedProject);
+  expect(screen.snapshot(screen.current.draftKey).project).toEqual({
+    environmentId: "two",
+    projectId: "b",
+  });
+  expect(mocks.createDraft).toHaveBeenCalledOnce();
+});
 
 it("owns a status stream only while the draft is active, retaining draft choices on reopen", async () => {
   using screen = setup();

@@ -47,12 +47,15 @@ Vocabulary hints are not sent to OpenRouter; dictionary spellings are applied
 after transcription. If OpenRouter stops listing your model, dictation stops
 until you choose another.
 
+On web and desktop, you can switch threads or open Settings while dictating into a thread draft.
+The recording controls show the original thread. Finish to add the transcript to that draft.
+
 ## Set up a model
 
 In **Settings → Voice → Transcription**, download a model and choose **Use model** if it
 isn’t already selected. **Test model** lets you try it without sending a message.
 If you use the composer microphone before a model is installed, it offers to download one.
-The recommendation uses your Voice language, or your system’s preferred languages with **Auto-detect**.
+CoCode recommends a model based on your Voice language and the environment's CPU or GPU benchmark. With **Auto-detect**, CoCode checks your system's preferred languages.
 
 If another app already downloaded one of these models, you don’t need a second copy.
 **Download** first looks in Handy’s model folder and the Hugging Face cache on that
@@ -73,7 +76,10 @@ language; speed is the time to transcribe 30 seconds on a reference GPU. Choose
 **Auto**, a recording that fails on the GPU is retried once on that same
 environment's CPU; a GPU you picked yourself reports the error instead. Nothing
 is ever retried on another environment. Models marked **Live preview** show
-text while you speak. Other models can process long recordings in chunks at pauses
+text while you speak. On web and desktop, turn off **Advanced → Streaming transcription**
+to transcribe with the same model after stopping instead. This may help when live
+transcription falls behind. The preference is saved on this device and only applies
+to models that support native streaming. Other models can process long recordings in chunks at pauses
 while you record; models with built-in long-form support transcribe when you stop.
 
 ## Dictate

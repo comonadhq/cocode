@@ -34,6 +34,7 @@ import {
 } from "@cocode/shared/paletteSearch";
 import { threadSearchPullRequests } from "@cocode/shared/threadPullRequests";
 import {
+  foldedMessageSearchText,
   indexedMessageCondition,
   messageSearchText,
   nonPlaceholderMessageCondition,
@@ -69,8 +70,9 @@ const TokenList = Schema.fromJsonString(Schema.Array(Schema.String));
 const SearchRequest = Schema.Struct({
   /** The FTS5 query, or null to scan messages instead. */
   match: Schema.NullOr(Schema.String),
-  /** Tokens every hit must contain, checked on the text. */
-  substrings: TokenList,
+  substrings: Schema.fromJsonString(
+    Schema.Array(Schema.Struct({ token: Schema.String, accentInsensitive: Schema.String })),
+  ),
   shortSpellings: Schema.fromJsonString(Schema.Array(Schema.Array(Schema.String))),
   projectId: Schema.NullOr(ProjectId),
   /** Threads the caller already lists, left out before the hit limit. */
@@ -119,6 +121,34 @@ function shortTokenSpellings(token: string): ReadonlyArray<string> {
   return [...new Set(spellings)];
 }
 
+// Latin-1 Supplement and Extended-A/B/Additional letters that fold to ASCII,
+// including Romanian and Vietnamese letters SQLite's lower() leaves alone.
+const accentedForms = Map.groupBy(
+  [
+    ...Array.from({ length: 0x250 - 0xc0 }, (_, offset) => String.fromCharCode(0xc0 + offset)),
+    ...Array.from({ length: 0x1f00 - 0x1e00 }, (_, offset) => String.fromCharCode(0x1e00 + offset)),
+  ].filter((char) => /^[a-z]$/.test(foldSearchQuery(char))),
+  (char) => foldSearchQuery(char),
+);
+const MESSAGE_HOLDS_ACCENTED_LATIN = [
+  ...new Set(
+    [...accentedForms.values()].flat().map((char) => Buffer.from(char).toString("hex", 0, 1)),
+  ),
+]
+  .map((lead) => `instr(CAST(message.text AS BLOB), x'${lead}') > 0`)
+  .join(" OR ");
+
+function accentInsensitiveGlob(token: string): string {
+  const pattern = Array.from(token, (char) => {
+    const letter = foldSearchQuery(char);
+    if (/^[a-z]$/.test(letter)) {
+      return `[${letter}${letter.toUpperCase()}${accentedForms.get(letter)?.join("") ?? ""}]`;
+    }
+    return /[*?[]/.test(char) ? `[${char}]` : char;
+  });
+  return `*${pattern.join("")}*`;
+}
+
 /**
  * The SQL inputs for a message search, or null when the query has no token
  * long enough to search. Tokens of three or more characters go to the
@@ -136,7 +166,10 @@ function buildMessageSearch(
   const narrowing = short.filter((token) => !NON_ASCII.test(token));
   return {
     match: indexed ? long.map((token) => `"${token.replaceAll('"', '""')}"`).join(" ") : null,
-    substrings: indexed ? narrowing : [...long, ...narrowing],
+    substrings: (indexed ? narrowing : [...long, ...narrowing]).map((token) => ({
+      token,
+      accentInsensitive: accentInsensitiveGlob(token),
+    })),
     shortSpellings: short.filter((token) => NON_ASCII.test(token)).map(shortTokenSpellings),
   };
 }
@@ -175,10 +208,6 @@ export function buildSearchSnippet(text: string, matchStart: number): string {
   return `${start > 0 ? "…" : ""}${shown.slice(0, end)}${cut ? "…" : ""}`;
 }
 
-// Filter hidden subagents and side chats before the hit limit so visible matches aren't lost.
-// Word starts and ranking follow the title rules in JS.
-// Without FTS5 trigrams, or for two-character CJK words, scan the same eligible messages.
-// The scan folds ASCII case only, so accent variants and non-ASCII case variants may not match.
 export const messageHitsQuery = (
   sql: SqlClient.SqlClient,
   { match, substrings, shortSpellings, projectId, excludedThreadIds }: typeof SearchRequest.Encoded,
@@ -242,15 +271,38 @@ export const messageHitsQuery = (
       -- Answers to an agent's question show inside its question card, where
       -- neither find nor a jump can reach them.
       AND messages.message_id NOT LIKE 'async-answer:%'
+      -- Nor can they reach a rolled-back turn, or a message of a stopped turn
+      -- that no shown item carries, such as a queued prompt that never ran.
       AND NOT EXISTS (
-        SELECT 1 FROM json_each(${substrings}) AS token
-        WHERE instr(lower(${messageSearchText(sql)}), token.value) = 0
+        SELECT 1 FROM orchestration_v2_projection_runs AS runs
+        WHERE runs.run_id = messages.run_id
+          AND (
+            runs.status = 'rolled_back'
+            OR (
+              runs.status = 'cancelled'
+              AND NOT EXISTS (
+                SELECT 1 FROM orchestration_v2_projection_turn_items AS items
+                WHERE items.run_id = runs.run_id
+                  AND json_extract(items.payload_json, '$.messageId') = messages.message_id
+                  AND json_extract(items.payload_json, '$.inputIntent') IS NOT 'queued_turn'
+              )
+            )
+          )
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM (SELECT ${foldedMessageSearchText(sql)} AS text) AS message,
+          json_each(${substrings}) AS substring
+        WHERE instr(lower(message.text), json_extract(substring.value, '$.token')) = 0
+          AND NOT (
+            (${sql.literal(MESSAGE_HOLDS_ACCENTED_LATIN)})
+            AND message.text GLOB json_extract(substring.value, '$.accentInsensitive')
+          )
       )
       AND NOT EXISTS (
         SELECT 1 FROM json_each(${shortSpellings}) AS token
         WHERE NOT EXISTS (
           SELECT 1 FROM json_each(token.value) AS spelling
-          WHERE instr(${messageSearchText(sql)}, spelling.value) > 0
+          WHERE instr(${foldedMessageSearchText(sql)}, spelling.value) > 0
         )
       )
     -- The index's own rowid, so FTS5 returns hits newest first and stops at
@@ -388,7 +440,7 @@ export const make = Effect.gen(function* () {
       INNER JOIN projection_projects AS projects
         ON projects.project_id = threads.project_id
       WHERE threads.deleted_at IS NULL
-        AND json_extract(threads.payload_json, '$.archivedAt') IS NULL
+        AND threads.archived_at IS NULL
         AND projects.deleted_at IS NULL
         AND json_extract(threads.payload_json, '$.lineage.relationshipToParent')
           IS NOT 'subagent'
@@ -412,7 +464,7 @@ export const make = Effect.gen(function* () {
       FROM orchestration_v2_projection_threads AS threads
       WHERE threads.thread_id IN (SELECT value FROM json_each(${threadIds}))
         AND threads.deleted_at IS NULL
-        AND json_extract(threads.payload_json, '$.archivedAt') IS NULL
+        AND threads.archived_at IS NULL
         AND json_extract(threads.payload_json, '$.lineage.relationshipToParent')
           IS NOT 'subagent'
         AND json_extract(threads.payload_json, '$.lineage.sideChat') IS NOT 1

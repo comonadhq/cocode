@@ -101,6 +101,15 @@ import Migration0090 from "./Migrations/090_QueuedTurnInputIndex.ts";
 import Migration0091 from "./Migrations/091_ProjectionProjectsCustomTitle.ts";
 import Migration0092 from "./Migrations/092_TurnItemTypeStatusIndex.ts";
 import Migration0093 from "./Migrations/093_ShellThreadReadIndexes.ts";
+import Migration0094 from "./Migrations/094_RepairStaleTitleRegeneration.ts";
+import Migration0095 from "./Migrations/095_IssueTrackerBindings.ts";
+import Migration0096 from "./Migrations/096_QueuedTurnInputIndexJsonValid.ts";
+import Migration0097 from "./Migrations/097_TurnItemMessageOrdinalIndex.ts";
+import Migration0098 from "./Migrations/098_TurnItemInlineWorkOutput.ts";
+import Migration0099 from "./Migrations/099_ActiveShellIndexIndexes.ts";
+import Migration0100, {
+  repairUnversionedModelSelectionOptions,
+} from "./Migrations/100_RepairLegacyModelSelectionOptions.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -128,7 +137,11 @@ const migrationEntries = [
   [23, "ProjectionThreadShellSummary", Migration0023],
   [24, "BackfillProjectionThreadShellSummary", Migration0024],
   [25, "CleanupInvalidProjectionPendingApprovals", Migration0025],
-  [26, "CanonicalizeModelSelectionOptions", Migration0026],
+  [
+    26,
+    "CanonicalizeModelSelectionOptions",
+    Effect.andThen(Migration0026, repairUnversionedModelSelectionOptions),
+  ],
   [27, "ProviderSessionRuntimeInstanceId", Migration0027],
   [28, "ProjectionThreadSessionInstanceId", Migration0028],
   [29, "ProjectionThreadDetailOrderingIndexes", Migration0029],
@@ -197,6 +210,13 @@ const migrationEntries = [
   [91, "ProjectionProjectsCustomTitle", Migration0091],
   [92, "TurnItemTypeStatusIndex", Migration0092],
   [93, "ShellThreadReadIndexes", Migration0093],
+  [94, "RepairStaleTitleRegeneration", Migration0094],
+  [95, "IssueTrackerBindings", Migration0095],
+  [96, "QueuedTurnInputIndexJsonValid", Migration0096],
+  [97, "TurnItemMessageOrdinalIndex", Migration0097],
+  [98, "TurnItemInlineWorkOutput", Migration0098],
+  [99, "ActiveShellIndexIndexes", Migration0099],
+  [100, "RepairLegacyModelSelectionOptions", Migration0100],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -206,7 +226,7 @@ const makeMigrationLoader = (throughId?: number) =>
     Object.fromEntries(
       migrationEntries
         .filter(([id]) => throughId === undefined || id <= throughId)
-        .map(([id, name, migration]) => [`${id}_${name}`, migration]),
+        .map(([id, name, migration]) => [`${id}_${name}`, id === 90 ? Migration0096 : migration]),
     ),
   );
 
@@ -282,10 +302,11 @@ export interface RunMigrationsOptions {
 export const runMigrations = Effect.fn("runMigrations")(function* ({
   toMigrationInclusive,
 }: RunMigrationsOptions = {}) {
-  if (yield* hasPendingMigrations()) yield* Effect.log(DATABASE_MIGRATIONS_STARTED_MESSAGE);
+  const hasPending = yield* hasPendingMigrations();
+  if (hasPending) yield* Effect.log(DATABASE_MIGRATIONS_STARTED_MESSAGE);
   const includesV2 =
     toMigrationInclusive === undefined || toMigrationInclusive >= FIRST_V2_MIGRATION_ID;
-  const previewMigrations = includesV2 ? yield* reconcileV2PreviewMigration() : [];
+  const previewMigrations = includesV2 && hasPending ? yield* reconcileV2PreviewMigration() : [];
   if (includesV2) {
     yield* assertV2MigrationsCanRun(toMigrationInclusive);
   }

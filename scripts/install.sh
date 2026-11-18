@@ -10,7 +10,6 @@
 #                            command shown there; it includes a short-lived token.
 #   COCODE_VERSION           exact version to install (default: newest release)
 #   COCODE_HOME              CoCode home directory (default: ~/.cocode)
-#   COCODE_INSTALL_BIN_DIR   where the `cocode` symlink goes (default: ~/.local/bin)
 #   COCODE_RELEASES_URL      release feed (default: https://code.comonad.co.uk/releases)
 #
 # This script is a public bootstrap only. Releases come from the private
@@ -190,6 +189,7 @@ if [ -z "$version" ]; then
   rm -f "$tmp_latest"
 fi
 case "$version" in
+  */*) fail "not a CoCode release version: ${version}" ;;
   [0-9]*.[0-9]*.[0-9]*) ;;
   *) fail "not a CoCode release version: ${version}" ;;
 esac
@@ -199,13 +199,40 @@ archive="${stem}.tar.gz"
 versions_dir="${cocode_home}/runtime/versions"
 target_dir="${versions_dir}/${version}"
 
-if [ -f "${target_dir}/.install-complete" ] && [ "$(cat "${target_dir}/.install-complete")" = "$version" ]; then
+runtime_complete() {
+  [ -f "${target_dir}/.install-complete" ] && [ "$(cat "${target_dir}/.install-complete")" = "$version" ]
+}
+
+publish_runtime() {
+  # Passing the parent makes mv compute a single destination with the staged version's basename.
+  if mv "$staged_version" "$versions_dir" 2>/dev/null || runtime_complete; then return; fi
+
+  lock="${target_dir}.lock"
+  if ! mkdir "$lock" 2>/dev/null; then
+    if runtime_complete; then return; fi
+    fail "another cocode is installing ${version}. If none is running, delete ${lock} and try again."
+  fi
+  publish_lock="$lock"
+  if ! runtime_complete; then
+    if [ -e "$target_dir" ] || [ -L "$target_dir" ]; then
+      mv "$target_dir" "${staging}/incomplete" || fail "could not move the incomplete CoCode runtime"
+    fi
+    mv "$staged_version" "$versions_dir" 2>/dev/null ||
+      runtime_complete || fail "could not publish CoCode ${version}"
+  fi
+  rmdir "$publish_lock"
+  publish_lock=
+}
+
+if runtime_complete; then
   step "Version ${version} is already downloaded."
 else
   mkdir -p "$versions_dir"
   staging="$(mktemp -d "${versions_dir}/.staging-XXXXXX")"
+  staged_version="${staging}/${version}"
   download_pid=
-  trap '[ -z "$download_pid" ] || { kill "$download_pid" 2>/dev/null || true; wait "$download_pid" 2>/dev/null || true; }; rm -rf "$staging" "$auth_header_file"' EXIT
+  publish_lock=
+  trap '[ -z "$download_pid" ] || { kill "$download_pid" 2>/dev/null || true; wait "$download_pid" 2>/dev/null || true; }; [ -z "$publish_lock" ] || rmdir "$publish_lock" || true; rm -rf "$staging" "$auth_header_file"' EXIT
   trap 'printf "\n" >&2; exit 130' INT
   trap 'printf "\n" >&2; exit 143' TERM
 
@@ -228,22 +255,39 @@ else
   [ "$actual" = "$expected" ] || fail "checksum mismatch for ${archive}"
 
   step "Extracting CoCode..."
-  tar -xzf "${staging}/${archive}" -C "$staging" --strip-components=1
-  rm -f "${staging}/${archive}" "${staging}/SHA256SUMS"
-  "${staging}/cocode" --version >/dev/null || fail "the downloaded executable does not run"
-  printf '%s\n' "$version" > "${staging}/.install-complete"
-
-  rm -rf "$target_dir"
-  mv "$staging" "$target_dir"
+  mkdir "$staged_version"
+  tar -xzf "${staging}/${archive}" -C "$staged_version" --strip-components=1
+  "${staged_version}/cocode" --version >/dev/null || fail "the downloaded executable does not run"
+  printf '%s\n' "$version" > "${staged_version}/.install-complete"
+  publish_runtime
+  rm -rf "$staging"
   trap 'rm -f "$auth_header_file"' EXIT
 fi
 
 step "Setting up the cocode command..."
 mkdir -p "$bin_dir"
-# Replace only this home's own cocode links: into its versions, or the desktop app's launcher.
-# Anything that is not a symlink (a script, a copied binary) belongs to someone else.
+nl='
+'
+launcher_head="#!/bin/sh${nl}exec '"
+launcher_tail="' \"\$@\"${nl}"
+launcher_script() {
+  quoted="$(printf '%sx' "$1" | sed "s/'/'\\\\''/g")"
+  printf '%s%s%s' "$launcher_head" "${quoted%x}" "$launcher_tail"
+}
+read_launcher_script() {
+  [ -f "$1" ] && [ ! -L "$1" ] && [ "$(wc -c < "$1")" -le 4096 ] || return 0
+  contents="$(cat "$1"; printf x)"
+  contents="${contents%x}"
+  case "$contents" in "$launcher_head"*"$launcher_tail") ;; *) return 0 ;; esac
+  quoted="${contents#"$launcher_head"}"
+  target="$(printf '%sx' "${quoted%"$launcher_tail"}" | sed "s/'\\\\''/'/g")"
+  target="${target%x}"
+  case "$target" in /*) ;; *) return 0 ;; esac
+  [ "$(launcher_script "$target"; printf x)" = "${contents}x" ] && printf '%s' "$target"
+  return 0
+}
 # Exactly <versions>/<version>/cocode ($1 under $2), never another program inside a version.
-version_t3() {
+is_version_launcher() {
   case "$1" in "$2"/*) ;; *) return 1 ;; esac
   case "${1#"$2"/}" in */*/*) return 1 ;; */cocode) return 0 ;; *) return 1 ;; esac
 }
@@ -254,30 +298,43 @@ if [ -e "${bin_dir}/cocode" ] || [ -L "${bin_dir}/cocode" ]; then
   if [ -L "${bin_dir}/cocode" ]; then
     existing="$(readlink "${bin_dir}/cocode" 2>/dev/null || true)"
     case "$existing" in /*) ;; *) existing="${bin_dir}/${existing}" ;; esac
+  else
+    existing="$(read_launcher_script "${bin_dir}/cocode")"
+  fi
+  if [ -n "$existing" ]; then
     real_versions_dir="$(CDPATH='' cd -P -- "$versions_dir" && pwd)"
-    # Through a symlinked CoCode home the link text names the alias; resolve its folder to compare.
     existing_dir="$(CDPATH='' cd -P -- "$(dirname -- "$existing")" 2>/dev/null && pwd || true)"
-    # The text alone counts only without . or .. segments (a pruned version leaves a dangling link).
     case "$existing" in
       */./* | */../* | */. | */..) ;;
       *)
-        if version_t3 "$existing" "$versions_dir" || version_t3 "$existing" "$real_versions_dir" ||
+        if is_version_launcher "$existing" "$versions_dir" || is_version_launcher "$existing" "$real_versions_dir" ||
           [ "$existing" = "${cocode_home}/bin/cocode" ]; then owned=true; fi
         ;;
     esac
-    if [ -n "$existing_dir" ] && version_t3 "${existing_dir}/${existing##*/}" "$real_versions_dir"; then
+    if [ -n "$existing_dir" ] && is_version_launcher "${existing_dir}/${existing##*/}" "$real_versions_dir"; then
       owned=true
     fi
   fi
   "$owned" || fail "another cocode is already at ${bin_dir}/cocode. Remove it and run this again, or run ${target_dir}/cocode directly."
 fi
-# An empty spot is linked without -f, so a file that appears after the check above is kept.
+launcher_tmp="$(mktemp "${bin_dir}/.cocode.XXXXXX")"
+trap 'rm -f "$auth_header_file" "$launcher_tmp"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+launcher_script "${target_dir}/cocode" > "$launcher_tmp"
+chmod 755 "$launcher_tmp"
 if "$slot_empty"; then
-  ln -s "${target_dir}/cocode" "${bin_dir}/cocode" || fail "could not link ${bin_dir}/cocode; something else was created there."
+  if [ "$platform" = linux ]; then link_option=-T; else link_option=-h; fi
+  if ! ln "$link_option" "$launcher_tmp" "${bin_dir}/cocode" 2>/dev/null; then
+    [ "$(read_launcher_script "${bin_dir}/cocode")" = "${target_dir}/cocode" ] ||
+      fail "could not write ${bin_dir}/cocode; something else was created there."
+  fi
 else
-  # Known race, accepted: a file written here after the ownership check above is overwritten.
-  ln -sfn "${target_dir}/cocode" "${bin_dir}/cocode"
+  if [ "$platform" = linux ]; then move_option=-T; else move_option=-h; fi
+  mv -f "$move_option" "$launcher_tmp" "${bin_dir}/cocode"
 fi
+rm -f "$launcher_tmp"
+trap 'rm -f "$auth_header_file"' EXIT
 # Pruning keeps what this launcher points at; a background service cannot see bin_dir otherwise.
 launcher="$(CDPATH='' cd -P -- "$bin_dir" && pwd)/cocode"
 launchers="${cocode_home}/runtime/launchers"

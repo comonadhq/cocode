@@ -52,7 +52,7 @@ import {
   readPersistedServerRuntimeState,
 } from "../serverRuntimeState.ts";
 import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
-import { resolveCliCommand } from "./invocation.ts";
+import { resolveHostCliHint } from "./invocation.ts";
 import * as CliService from "./service.ts";
 
 const jsonFlag = Flag.Boolean("json").pipe(
@@ -182,11 +182,13 @@ function formatRelayClientStatus(executable: RelayClient.RelayClientStatus): Rea
   }
 }
 
-function formatCloudStatus(status: CloudCliStatus, options?: { readonly json?: boolean }): string {
-  if (options?.json) {
-    return JSON.stringify(status, null, 2);
-  }
-
+function formatCloudStatus(
+  status: CloudCliStatus,
+  commands:
+    | { readonly format: "json" }
+    | { readonly format: "table"; readonly link: string; readonly serviceStatus: string },
+): string {
+  if (commands.format === "json") return JSON.stringify(status, null, 2);
   const provisioned = status.revoked
     ? "removed from CoCode Connect"
     : status.linked
@@ -194,37 +196,45 @@ function formatCloudStatus(status: CloudCliStatus, options?: { readonly json?: b
       : status.desired && status.authenticated
         ? "pending server startup"
         : "not provisioned";
+  const publishOnly = status.desired && status.linkMode === "publish_only";
   const nextStep = !status.authenticated
-    ? "Run `cocode connect link` to authorize and enable CoCode Connect."
+    ? `Run \`${commands.link}\` to authorize and enable CoCode Connect.`
     : status.revoked
-      ? "Run `cocode connect link` to link this environment again."
+      ? `Run \`${commands.link}\` to link this environment again.`
       : !status.desired
-        ? "Run `cocode connect link` to enable CoCode Connect."
+        ? `Run \`${commands.link}\` to enable CoCode Connect.`
         : !status.linked
-          ? "Start CoCode to provision the environment link and launch its managed tunnel."
+          ? publishOnly
+            ? "Start CoCode to provision the environment link."
+            : "Start CoCode to provision the environment link and launch its managed tunnel."
           : undefined;
 
   return [
     "CoCode Connect",
-    `  Exposure: ${status.desired ? "enabled" : "disabled"}`,
+    `  Exposure: ${publishOnly ? "publish-only" : status.desired ? "enabled" : "disabled"}`,
     `  Authorization: ${status.authenticated ? "stored credential" : "missing"}`,
     `  Environment link: ${provisioned}`,
     `  Relay: ${status.relayUrl ?? "not provisioned"}`,
     `  Publish agent activity: ${status.publishAgentActivity ? "enabled" : "disabled"}`,
     ...formatRelayClientStatus(status.relayClient),
-    ...(!status.desired || status.linkMode !== "managed"
+    ...(!status.desired
       ? []
-      : status.reachability === null
+      : publishOnly
         ? [
             "",
-            "No running server answered, so reachability was not checked. Check the background service with `cocode service status`.",
+            "This link only publishes agent activity. Remote access through CoCode Connect is off, so other devices need their own route to this machine, such as LAN or Tailscale.",
           ]
-        : status.reachability.status === "reachable"
+        : status.reachability === null
           ? [
               "",
-              `✓ Other devices can reach this machine · ${formatConnectReachable(status.reachability)}`,
+              `No running server answered, so reachability was not checked. Check the background service with \`${commands.serviceStatus}\`.`,
             ]
-          : ["", formatReachabilityFailure(status.reachability)]),
+          : status.reachability.status === "reachable"
+            ? [
+                "",
+                `✓ Other devices can reach this machine · ${formatConnectReachable(status.reachability)}`,
+              ]
+            : ["", formatReachabilityFailure(status.reachability)]),
     ...(nextStep ? ["", `Next: ${nextStep}`] : []),
   ].join("\n");
 }
@@ -642,7 +652,7 @@ const connectLinkCommand = Command.make("link", {
         yield* Console.log("CoCode Connect\n");
         const linked = yield* linkEnvironmentForConnect(flags);
         if (linked) {
-          const serveCommand = yield* resolveCliCommand("serve");
+          const serveCommand = yield* resolveHostCliHint("serve", flags.baseDir);
           yield* Console.log(
             flags.publishOnly
               ? `✓ Authorized${connectedAs(linked.identity)}\n\nNext\n  Start CoCode to publish agent activity (no managed tunnel).`
@@ -707,7 +717,13 @@ const connectStatusCommand = Command.make("status", {
           linkMode,
           reachability,
         };
-        yield* Console.log(formatCloudStatus(status, { json: flags.json }));
+        if (flags.json) {
+          yield* Console.log(formatCloudStatus(status, { format: "json" }));
+          return;
+        }
+        const link = yield* resolveHostCliHint("connect link", flags.baseDir);
+        const serviceStatus = yield* resolveHostCliHint("service status", flags.baseDir);
+        yield* Console.log(formatCloudStatus(status, { format: "table", link, serviceStatus }));
       }),
       {
         quietLogs: flags.json,
@@ -756,8 +772,9 @@ const connectPublishCommand = Command.make("publish", {
         }
 
         if (!(yield* tokens.hasCredential)) {
+          const login = yield* resolveHostCliHint("connect login", flags.baseDir);
           yield* Console.log(
-            "Run `cocode connect login` first so this environment can be authorized to publish.",
+            `Run \`${login}\` first so this environment can be authorized to publish.`,
           );
           return;
         }

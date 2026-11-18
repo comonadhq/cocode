@@ -3,11 +3,13 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as NodeHttp from "node:http";
+import * as NodeCrypto from "node:crypto";
 
 const collect = <E>(stream: Stream.Stream<Uint8Array, E>) =>
   stream.pipe(Stream.decodeText(), Stream.mkString);
@@ -73,19 +75,20 @@ it.effect("still sends the token to a plain-http release feed on localhost", () 
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-it.effect("keeps a relative home literal when the current directory ends with a newline", () =>
+it.effect("[control:compat-posix] keeps literal executable paths and arguments", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const temporaryRoot = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
     const cwd = path.join(temporaryRoot, "cwd\n");
-    const homeName = "-custom home\\home\n";
+    const homeName = "-custom home's path\\data\n";
     const target = path.join(cwd, homeName, "runtime/versions/1.2.3");
     const launcher = path.join(temporaryRoot, "bin/cocode");
     yield* fs.makeDirectory(target, { recursive: true });
     yield* fs.writeFileString(path.join(target, ".install-complete"), "1.2.3\n");
-    yield* fs.writeFileString(path.join(target, "cocode"), "#!/bin/sh\necho 'cocode v1.2.3'\n");
+    const executable = path.join(target, "cocode");
+    yield* fs.writeFileString(executable, '#!/bin/sh\nprintf \'%s\\n\' "$0" "$@"\n');
     yield* fs.chmod(path.join(target, "cocode"), 0o755);
     const installer = yield* spawner.spawn(
       ChildProcess.make("sh", [path.join(import.meta.dirname, "install.sh")], {
@@ -107,15 +110,14 @@ it.effect("keeps a relative home literal when the current directory ends with a 
       { concurrency: "unbounded" },
     );
     assert.equal(exitCode, 0, stderr);
-    assert.equal(yield* fs.readLink(launcher), path.join(target, "cocode"));
     const installed = yield* spawner.spawn(
-      ChildProcess.make(launcher, ["--version"], { cwd: temporaryRoot }),
+      ChildProcess.make(launcher, ["--version", "two words"], { cwd: temporaryRoot }),
     );
     const [stdout, installedExit] = yield* Effect.all(
       [collect(installed.stdout), installed.exitCode.pipe(Effect.map(Number))],
       { concurrency: "unbounded" },
     );
-    assert.equal(stdout.trim(), "cocode v1.2.3");
+    assert.equal(stdout, `${executable}\n--version\ntwo words\n`);
     assert.equal(installedExit, 0);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
@@ -207,8 +209,8 @@ it.effect.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
       });
       assert.equal(upgrade.exitCode, 0, upgrade.output);
       assert.equal(
-        yield* fs.readLink(link),
-        path.join(root, "alias/runtime/versions/1.2.3/cocode"),
+        yield* fs.readFileString(link),
+        `#!/bin/sh\nexec '${path.join(upgrade.target, "cocode")}' "$@"\n`,
       );
       assert.include(
         upgrade.output,
@@ -245,6 +247,109 @@ it.effect.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
       yield* fs.symlink(path.join(home, "bin/cocode"), link);
       const overDesktop = yield* installOver({ root, home: `${home}//`, binDir: `${binDir}/` });
       assert.equal(overDesktop.exitCode, 0, overDesktop.output);
-      assert.equal(yield* fs.readLink(link), path.join(home, "runtime/versions/1.2.3/cocode"));
+      assert.equal(
+        yield* fs.readFileString(link),
+        `#!/bin/sh\nexec '${path.join(home, "runtime/versions/1.2.3/cocode")}' "$@"\n`,
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live(
+  "[control:int-install-keeps-publisher] keeps the first complete runtime when two installers publish the same version",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+      const version = "1.2.3";
+      const platform = HostProcess.Platform.defaultValue();
+      const arch = HostProcess.Architecture.defaultValue();
+      const basename = `cocode-${version}-${platform}-${arch}`;
+      const archiveName = `${basename}.tar.gz`;
+      const archivePath = path.join(root, archiveName);
+      const bundled = path.join(root, basename);
+      const target = path.join(root, "runtime", "versions", version);
+      const bin = path.join(root, "bin");
+      yield* fs.makeDirectory(bundled);
+      yield* fs.writeFileString(
+        path.join(bundled, "cocode"),
+        [
+          "#!/bin/sh",
+          'printf "%s\\n" "$INSTALL_FIXTURE_ID" > "$(dirname "$0")/publisher"',
+          'curl -fsS "$INSTALL_FIXTURE_ORIGIN/ready/$INSTALL_FIXTURE_ID"',
+        ].join("\n") + "\n",
+      );
+      yield* fs.chmod(path.join(bundled, "cocode"), 0o755);
+      const tar = yield* spawner.spawn(
+        ChildProcess.make("tar", ["-czf", archivePath, "-C", root, basename]),
+      );
+      assert.equal(Number(yield* tar.exitCode), 0);
+      const archive = yield* fs.readFile(archivePath);
+      const checksum = NodeCrypto.createHash("sha256").update(archive).digest("hex");
+      const ready = new Map<string, NodeHttp.ServerResponse>();
+      const server = NodeHttp.createServer((request, response) => {
+        if (request.url === `/download/v${version}/SHA256SUMS`) {
+          response.end(`${checksum}  ${archiveName}\n`);
+        } else if (request.url === `/download/v${version}/${archiveName}`) {
+          response.end(archive);
+        } else if (request.url === "/ready/first" || request.url === "/ready/second") {
+          ready.set(request.url, response);
+          if (ready.size === 2) ready.get("/ready/first")?.end("publish");
+        } else {
+          response.writeHead(404).end();
+        }
+      });
+      yield* Effect.acquireRelease(
+        Effect.callback<void>((resume) => {
+          server.listen(0, "127.0.0.1", () => resume(Effect.void));
+        }),
+        () =>
+          Effect.callback<void>((resume) => {
+            server.closeAllConnections();
+            server.close(() => resume(Effect.void));
+          }),
+      );
+      const address = server.address();
+      if (address === null || typeof address === "string")
+        return yield* Effect.die("No TCP address");
+      const origin = `http://127.0.0.1:${address.port}`;
+      const install = Effect.fn("test.concurrentInstall")(function* (id: string) {
+        const child = yield* spawner.spawn(
+          ChildProcess.make("sh", [path.join(import.meta.dirname, "install.sh")], {
+            env: {
+              PATH: "/usr/bin:/bin:/usr/sbin:/sbin",
+              HOME: root,
+              COCODE_HOME: root,
+              COCODE_VERSION: version,
+              COCODE_RELEASES_URL: origin,
+              COCODE_ACCESS_TOKEN: "fixture-token",
+              COCODE_INSTALL_BIN_DIR: bin,
+              INSTALL_FIXTURE_ID: id,
+              INSTALL_FIXTURE_ORIGIN: origin,
+            },
+            extendEnv: false,
+          }),
+        );
+        return yield* Effect.all([child.exitCode, collect(child.stderr)], {
+          concurrency: "unbounded",
+        });
+      });
+      const second = yield* install("second").pipe(Effect.forkScoped);
+      const [firstCode, firstError] = yield* install("first");
+      ready.get("/ready/second")?.end("publish");
+      assert.equal(Number(firstCode), 0, firstError);
+      const [secondCode, secondError] = yield* Fiber.join(second);
+      assert.equal(Number(secondCode), 0, secondError);
+      assert.equal(yield* fs.readFileString(path.join(target, "publisher")), "first\n");
+      assert.sameMembers(yield* fs.readDirectory(target), [
+        "publisher",
+        "cocode",
+        ".install-complete",
+      ]);
+      assert.equal(
+        yield* fs.readFileString(path.join(bin, "cocode")),
+        `#!/bin/sh\nexec '${path.join(target, "cocode")}' "$@"\n`,
+      );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

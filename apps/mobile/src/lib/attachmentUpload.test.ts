@@ -742,6 +742,35 @@ describe("prepareTurnAttachments", () => {
     expect(result.status).toBe("abandoned");
     expect(removeCallsFor(MINTED_ID)).toBe(1);
   });
+
+  it("shares a draft transfer with a queued send that keeps the attachment", async () => {
+    const started = Promise.withResolvers<void>();
+    const transfer = Promise.withResolvers<{ status: number; body: string; headers: object }>();
+    mocks.upload.mockImplementation(() => {
+      started.resolve();
+      return transfer.promise;
+    });
+    const draft = prepareTurnAttachments({
+      environmentId,
+      attachments: [file],
+      persistUploadedReferences: async () => "abandon",
+    });
+    await started.promise;
+    const outbox = prepareTurnAttachments({
+      environmentId,
+      attachments: [file],
+      persistUploadedReferences: async () => "persisted",
+    });
+    transfer.resolve({ status: 200, body: "", headers: {} });
+
+    await expect(draft).resolves.toEqual({ status: "abandoned" });
+    await expect(outbox).resolves.toMatchObject({
+      status: "ready",
+      pendingAttachmentIds: [MINTED_ID],
+    });
+    expect(mocks.upload).toHaveBeenCalledOnce();
+    expect(removeCallsFor(MINTED_ID)).toBe(0);
+  });
 });
 
 describe("releasePendingAttachmentUploads", () => {

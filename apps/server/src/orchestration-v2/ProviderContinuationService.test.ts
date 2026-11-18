@@ -95,10 +95,18 @@ const makeGuard = Effect.fnUntraced(function* (completed?: Deferred.Deferred<voi
 function layerTest(input: {
   readonly dispatched: Queue.Queue<unknown>;
   readonly getThreadRecords: () => Effect.Effect<OrchestrationV2ThreadProjection>;
+  readonly beforeDispatch?: (threadId: ThreadId) => Effect.Effect<void>;
 }) {
   const layerThreads = Layer.mock(ThreadManagementService.ThreadManagementService)({
     getThreadRecords: input.getThreadRecords,
-    dispatch: (command) => Queue.offer(input.dispatched, command).pipe(Effect.as({} as never)),
+    dispatch: (command) =>
+      (
+        ("threadId" in command ? input.beforeDispatch?.(command.threadId) : undefined) ??
+        Effect.void
+      ).pipe(
+        Effect.andThen(Queue.offer(input.dispatched, command)),
+        Effect.as({ sequence: 0, storedEvents: [] }),
+      ),
   });
   const layerWorker = ProviderContinuationService.layer.pipe(
     Layer.provide(
@@ -109,6 +117,40 @@ function layerTest(input: {
 }
 
 describe("ProviderContinuationService", () => {
+  it.effect("dispatches another thread's wake while a wake waits on its parent", () =>
+    Effect.gen(function* () {
+      const dispatched = yield* Queue.unbounded<unknown>();
+      const blockedThread = ThreadId.make("thread-provider-continuation-blocked");
+      const blocked = yield* Deferred.make<void>();
+      yield* Effect.gen(function* () {
+        const requests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
+        yield* requests.offer({ ...request(), threadId: blockedThread });
+        yield* Deferred.await(blocked);
+        yield* requests.offer(request());
+        yield* TestClock.adjust("1 second");
+        const first = yield* Queue.take(dispatched);
+        const second = yield* Queue.take(dispatched);
+        assert.isObject(first);
+        assert.isObject(second);
+        assert.propertyVal(first, "threadId", threadId);
+        assert.propertyVal(second, "threadId", blockedThread);
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            dispatched,
+            getThreadRecords: () => Effect.succeed(projection),
+            beforeDispatch: (candidate) =>
+              candidate === blockedThread
+                ? Deferred.succeed(blocked, undefined).pipe(
+                    Effect.andThen(Effect.sleep("1 second")),
+                  )
+                : Effect.void,
+          }),
+        ),
+      );
+    }),
+  );
+
   it.effect("recovers an unaccepted persisted steer using the same delivery identity", () =>
     Effect.gen(function* () {
       const dispatched = yield* Queue.unbounded<unknown>();

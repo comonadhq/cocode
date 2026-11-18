@@ -1,9 +1,12 @@
 import { RegistryProvider } from "@effect/atom-react";
+import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent, type Locator } from "vite-plus/test/browser";
 import "~/index.css";
 
 import { render } from "../../../test/render";
+import { compileResolvedKeybindingsConfig } from "@cocode/shared/keybindings";
+import { serverEnvironment } from "../../state/server";
 
 vi.mock(import("../../state/session"), async (original) => ({
   ...(await original()),
@@ -12,17 +15,19 @@ vi.mock(import("../../state/session"), async (original) => ({
     new Set(environments.map(({ environmentId }) => environmentId))) as never,
   readEnvironmentScope: () => true,
 }));
-vi.mock(import("../../state/use-atom-command"), async (original) => ({
-  ...(await original()),
-  useAtomCommand: (() => vi.fn()) as never,
-}));
 vi.mock(import("./SettingsScopeContext"), async (original) => ({
   ...(await original()),
   useSettingsScope: (() => {
     const environment = {
       environmentId: "env",
       label: "Build workstation",
-      serverConfig: { keybindings: [], keybindingsConfigPath: null, availableEditors: [] },
+      serverConfig: {
+        keybindings: compileResolvedKeybindingsConfig([
+          { command: "composer.sendBackground", key: "mod+alt+enter", when: "false" },
+        ]),
+        keybindingsConfigPath: null,
+        availableEditors: [],
+      },
     };
     return {
       scope: { kind: "environment" },
@@ -102,6 +107,47 @@ describe("Esc in a shortcut recorder", () => {
 
     await userEvent.keyboard("{Escape}");
     expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything());
+  });
+});
+
+it("unassigns a default shortcut and restores its condition when one is assigned again", async () => {
+  await using screen = await render(<KeybindingsSettingsPanel />);
+  using upsert = vi
+    .spyOn(serverEnvironment.upsertKeybinding, "run")
+    .mockImplementation(async () => AsyncResult.success({ keybindings: [], issues: [] }));
+
+  await screen.getByRole("button", { name: "Actions for Sidebar: Toggle" }).click();
+  await screen.getByRole("menuitem", { name: "Unassign" }).click();
+  expect(upsert).toHaveBeenLastCalledWith(expect.anything(), {
+    environmentId: "env",
+    input: {
+      command: "sidebar.toggle",
+      key: "mod+b",
+      when: "false",
+      replace: { command: "sidebar.toggle", key: "mod+b" },
+    },
+  });
+
+  const unassigned = screen.getByRole("button", {
+    name: "Edit shortcut for Composer: Start in Background: Unassigned",
+  });
+  const save = screen.getByRole("button", { name: "Save" });
+  await unassigned.click();
+  await userEvent.keyboard("{Control>}{Alt>}j{/Alt}{/Control}");
+  await expect.element(save).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(save).not.toBeInTheDocument();
+
+  await unassigned.click();
+  await userEvent.keyboard("{Control>}{Alt>}j{/Alt}{/Control}");
+  await save.click();
+  expect(upsert).toHaveBeenLastCalledWith(expect.anything(), {
+    environmentId: "env",
+    input: expect.objectContaining({
+      command: "composer.sendBackground",
+      when: "composerFocus && draftThreadRoute",
+      replace: { command: "composer.sendBackground", key: "mod+alt+enter", when: "false" },
+    }),
   });
 });
 

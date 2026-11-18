@@ -427,17 +427,18 @@ export function NewTaskDraftScreen(props: {
         if (appliedInitialProjectKeyRef.current === directProjectKey) {
           return;
         }
+        const directDraftKey =
+          selectedProject?.environmentId === directProject.environmentId &&
+          selectedProject.id === directProject.id
+            ? flow.draftKey
+            : null;
         if (props.initialProjectRef?.branch) {
-          if (
-            selectedProject?.environmentId !== directProject.environmentId ||
-            selectedProject.id !== directProject.id
-          ) {
+          if (directDraftKey === null) {
             setProject(directProject);
             return;
           }
-          if (!flow.draftKey) return;
           // Checkout completed before mount; local mode reuses it while worktree mode would create another.
-          updateComposerDraftSettings(flow.draftKey, {
+          updateComposerDraftSettings(directDraftKey, {
             workspaceSelection: {
               mode: "local",
               branch: props.initialProjectRef.branch,
@@ -447,13 +448,7 @@ export function NewTaskDraftScreen(props: {
           });
         }
         appliedInitialProjectKeyRef.current = directProjectKey;
-        if (
-          selectedProject?.environmentId === directProject.environmentId &&
-          selectedProject.id === directProject.id
-        ) {
-          return;
-        }
-        setProject(directProject);
+        if (directDraftKey === null) setProject(directProject);
         return;
       }
 

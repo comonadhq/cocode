@@ -1,0 +1,489 @@
+import {
+  EnvironmentId,
+  IssueUnavailableError,
+  IssueTrackerKind,
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
+  type IssueDetail,
+  type OrchestrationProjectShell,
+  type OrchestrationV2ServerCommand,
+  type ThreadIssueLink,
+  SourceControlProviderKind,
+} from "@cocode/contracts";
+import {
+  IssueTrackerError,
+  type StandaloneIssueTrackerApi,
+} from "@cocode/source-control-core/server/IssueTracker";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
+import { describe, expect, it } from "@effect/vitest";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
+import * as Stream from "effect/Stream";
+
+import * as IssueService from "../../../issue/IssueService.ts";
+import * as IssueTrackerRegistry from "../../../issue/IssueTrackerRegistry.ts";
+import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
+import * as ThreadIssueService from "../../../orchestration-v2/ThreadIssueService.ts";
+import { v2PullRequestThread } from "../../../orchestration-v2/testkit/pullRequestFixtures.ts";
+import * as IssueTrackerBindings from "../../../persistence/IssueTrackerBindings.ts";
+import * as ProjectService from "../../../project/ProjectService.ts";
+import * as RepositoryIdentityResolver from "../../../project/RepositoryIdentityResolver.ts";
+import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as McpToolAccess from "../../McpToolAccess.ts";
+import * as McpToolAccessTestkit from "../../McpToolAccess.testkit.ts";
+import * as IssuesHandlers from "./handlers.ts";
+import { IssuesToolkit } from "./tools.ts";
+
+const PROJECT_ID = ProjectId.make("project-1");
+const THREAD_ID = ThreadId.make("thread-1");
+const GITHUB = IssueTrackerKind.make("github");
+
+const invocation = (
+  capabilities: ReadonlyArray<McpInvocationContext.McpCapability>,
+): McpInvocationContext.McpInvocationScope => ({
+  environmentId: EnvironmentId.make("environment-1"),
+  requestNamespace: "provider-session-1",
+  thread: {
+    threadId: THREAD_ID,
+    providerSessionId: "provider-session-1",
+    providerInstanceId: ProviderInstanceId.make("codex"),
+  },
+  client: undefined,
+  capabilities: new Set(capabilities),
+  issuedAt: 1,
+});
+
+const project: OrchestrationProjectShell = {
+  id: PROJECT_ID,
+  title: "Project",
+  workspaceRoot: "/workspace/project",
+  defaultModelSelection: null,
+  scripts: [],
+  repositoryIdentity: {
+    canonicalKey: "github.com/cocode/cocode",
+    locator: {
+      source: "git-remote",
+      remoteName: "origin",
+      remoteUrl: "git@github.com:CoCodeTools/CoCode.git",
+    },
+    provider: SourceControlProviderKind.make("github"),
+    displayName: "CoCodeTools/CoCode",
+    owner: "CoCodeTools",
+    name: "CoCode",
+  },
+  createdAt: "2026-08-01T00:00:00.000Z",
+  updatedAt: "2026-08-01T00:00:00.000Z",
+};
+
+function makeThread(issues: ReadonlyArray<ThreadIssueLink>) {
+  return {
+    ...v2PullRequestThread({
+      id: THREAD_ID,
+      projectId: PROJECT_ID,
+      title: "Thread",
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      pullRequests: [],
+      createdAt: "2026-08-01T00:00:00.000Z",
+      updatedAt: "2026-08-20T00:00:00.000Z",
+      archivedAt: null,
+      settledOverride: null,
+      settledAt: null,
+      latestUserMessageAt: "2026-08-20T00:00:00.000Z",
+    }),
+    issues,
+  };
+}
+
+const detail: IssueDetail = {
+  tracker: GITHUB,
+  host: "github.com",
+  scope: "cocode/cocode",
+  key: "7",
+  displayKey: "#7",
+  title: "Seven",
+  url: "https://github.com/CoCodeTools/CoCode/issues/7",
+  author: null,
+  state: { category: "open", name: "open" },
+  createdAt: "2026-08-01T00:00:00.000Z",
+  updatedAt: "2026-08-02T00:00:00.000Z",
+  closedAt: null,
+  assignees: [],
+  labels: [],
+  commentCount: 0,
+  projectId: PROJECT_ID,
+  projectTitle: "Project",
+  writable: true,
+  capabilities: {
+    create: true,
+    edit: true,
+    comment: true,
+    labels: true,
+    assignees: true,
+    reactions: false,
+    templates: false,
+    linkedPullRequests: true,
+    events: true,
+    search: true,
+  },
+  states: [],
+  viewerPermissions: { setState: true, comment: true, edit: true, labels: true, assignees: true },
+  viewer: null,
+  body: "",
+  comments: [],
+  commentsCursor: null,
+  events: [],
+  linkedPullRequests: [],
+};
+
+function linkedIssue(overrides: Partial<ThreadIssueLink> = {}): ThreadIssueLink {
+  return {
+    tracker: detail.tracker,
+    host: detail.host,
+    scope: detail.scope,
+    key: detail.key,
+    projectId: detail.projectId,
+    url: detail.url,
+    source: "manual",
+    linkedAt: "2026-08-10T00:00:00.000Z",
+    displayKey: detail.displayKey,
+    title: detail.title,
+    ...overrides,
+  };
+}
+
+const disconnectedTracker = Layer.mock(IssueService.IssueService)({
+  resolveUrl: () => Effect.fail(new IssueUnavailableError({ reason: "tracker-unsupported" })),
+  projectScope: () => Effect.fail(new IssueUnavailableError({ reason: "tracker-unsupported" })),
+});
+
+const projectLayer = Layer.mock(ProjectService.ProjectService)({
+  getShell: (id) => Effect.succeed(id === PROJECT_ID ? Option.some(project) : Option.none()),
+  listShells: () => Effect.succeed([project]),
+});
+
+const makeHarness = Effect.fn("makeIssuesToolkitHarness")(function* (
+  issues: ReadonlyArray<ThreadIssueLink> = [],
+  issueLayer?: Layer.Layer<IssueService.IssueService>,
+) {
+  const commands = yield* Ref.make<ReadonlyArray<OrchestrationV2ServerCommand>>([]);
+  const services = Layer.mergeAll(
+    projectLayer,
+    Layer.mock(Orchestrator.OrchestratorV2)({
+      getThreadShell: (id) => Effect.succeed(id === THREAD_ID ? makeThread(issues) : null),
+      dispatch: (command) =>
+        Ref.update(commands, (recorded) => [...recorded, command]).pipe(
+          Effect.as({ sequence: 1, storedEvents: [] }),
+        ),
+    }),
+    issueLayer ??
+      Layer.mock(IssueService.IssueService)({
+        detail: () => Effect.succeed(detail),
+        projectScope: (projectId) =>
+          Effect.succeed({
+            projectId,
+            tracker: GITHUB,
+            host: "github.com",
+            scope: "cocode/cocode",
+          }),
+        resolveUrl: (url) =>
+          Effect.succeed({
+            projectId: PROJECT_ID,
+            tracker: GITHUB,
+            host: "github.com",
+            scope: "cocode/cocode",
+            key: requirePresent(url.split("/").at(-1)),
+            writable: true,
+          }),
+      }),
+    Layer.succeed(
+      SecureRandom.SecureRandom,
+      SecureRandom.make((size) => new Uint8Array(size).fill(7)),
+    ),
+    McpToolAccessTestkit.liveThreadsLayer,
+  );
+  const layerDependencies = ThreadIssueService.layer.pipe(Layer.provideMerge(services));
+  const toolkit = yield* IssuesToolkit.pipe(
+    Effect.provide(
+      McpToolAccess.HandlersLayer.layer(IssuesHandlers.layer).pipe(
+        Layer.provide(layerDependencies),
+      ),
+    ),
+  );
+  const call = <Name extends keyof typeof IssuesToolkit.tools>(
+    name: Name,
+    params: Parameters<typeof toolkit.handle<Name>>[1],
+    capabilities: ReadonlyArray<McpInvocationContext.McpCapability> = ["issues"],
+  ) =>
+    toolkit.handle(name, params).pipe(
+      Stream.unwrap,
+      Stream.runCollect,
+      Effect.map((chunk) => requirePresent(chunk.at(-1)).result),
+      Effect.provideService(McpInvocationContext.McpInvocationContext, invocation(capabilities)),
+      Effect.provide(layerDependencies),
+    );
+  return { commands, call };
+});
+
+describe("issue toolkit handlers", () => {
+  it.effect("[control:compat-linear-read] reads a verified Linear link once", () =>
+    Effect.gen(function* () {
+      const tracker = IssueTrackerKind.make("linear");
+      const host = "linear.app";
+      const url = "https://linear.app/acme/issue/ENG-7/seven";
+      const reads = yield* Ref.make(0);
+      const linear: StandaloneIssueTrackerApi = {
+        kind: tracker,
+        capabilities: detail.capabilities,
+        standalone: {
+          tracker,
+          displayName: "Linear",
+          host,
+          scopeNoun: "team",
+          credential: { label: "Personal API key", helpUrl: null },
+        },
+        parseIssueUrl: (link) =>
+          link.href === url ? { host, workspace: "acme", scope: "ENG", key: "ENG-7" } : null,
+        probeCredential: () => Effect.succeed({ account: "fixture", scopes: [] }),
+        getViewer: () => Effect.succeed("fixture"),
+        listIssues: () => Effect.succeed({ items: [], nextCursor: null }),
+        getComments: () => Effect.succeed({ comments: [], nextCursor: null }),
+        getIssue: ({ key }) =>
+          Ref.getAndUpdate(reads, (count) => count + 1).pipe(
+            Effect.flatMap((count) =>
+              count === 0
+                ? Effect.succeed({
+                    ...detail,
+                    reactions: [],
+                    key,
+                    url,
+                    displayKey: key,
+                    body: "Repro steps",
+                  })
+                : Effect.fail(
+                    new IssueTrackerError({
+                      tracker,
+                      operation: "getIssue",
+                      reason: "rate-limited",
+                      detail: "No issue reads remain.",
+                    }),
+                  ),
+            ),
+          ),
+      };
+      const issueLayer = IssueService.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            projectLayer,
+            Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
+            Layer.mock(IssueTrackerBindings.IssueTrackerBindingsRepository)({
+              list: Effect.succeed(new Map([[PROJECT_ID, { tracker, scope: "ENG" }]])),
+            }),
+            Layer.succeed(
+              IssueTrackerRegistry.IssueTrackerRegistry,
+              IssueTrackerRegistry.fromTrackers([linear]),
+            ),
+          ),
+        ),
+      );
+      const harness = yield* makeHarness([], issueLayer);
+      const result = yield* harness.call("read_issue", { url }).pipe(Effect.result);
+      expect(result).toMatchObject({
+        _tag: "Success",
+        success: {
+          projectId: PROJECT_ID,
+          scope: "ENG",
+          url,
+          displayKey: "ENG-7",
+          title: "Seven",
+          body: "Repro steps",
+          writable: true,
+        },
+      });
+      expect(yield* Ref.get(reads)).toBe(1);
+    }),
+  );
+
+  it.effect("refuses a credential without the issues capability", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness();
+      const error = yield* harness
+        .call("list_thread_issues", {}, ["pull-requests"])
+        .pipe(Effect.flip);
+      expect(error).toMatchObject({ _tag: "McpCapabilityUnavailableError", capability: "issues" });
+      // Naming the project or the issue outright must not skip the check.
+      const refused = { _tag: "McpCapabilityUnavailableError", capability: "issues" };
+      expect(
+        yield* harness
+          .call("list_issues", { projectId: PROJECT_ID }, ["pull-requests"])
+          .pipe(Effect.flip),
+      ).toMatchObject(refused);
+      expect(
+        yield* harness
+          .call("read_issue", { projectId: PROJECT_ID, key: "7" }, ["pull-requests"])
+          .pipe(Effect.flip),
+      ).toMatchObject(refused);
+      expect(
+        yield* harness
+          .call("read_issue", { projectId: PROJECT_ID, url: detail.url }, ["pull-requests"])
+          .pipe(Effect.flip),
+      ).toMatchObject(refused);
+      expect(
+        yield* harness
+          .call("unlink_issue", { url: detail.url }, ["pull-requests"])
+          .pipe(Effect.flip),
+      ).toMatchObject(refused);
+    }),
+  );
+
+  it.effect("links by URL with source agent on the token's thread", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness();
+      const result = yield* harness.call("link_issue", {
+        url: "https://github.com/CoCodeTools/CoCode/issues/7",
+      });
+      expect(result).toEqual({
+        projectId: PROJECT_ID,
+        tracker: "github",
+        host: "github.com",
+        scope: "cocode/cocode",
+        key: "7",
+        url: "https://github.com/CoCodeTools/CoCode/issues/7",
+        alreadyLinked: false,
+      });
+      expect(yield* Ref.get(harness.commands)).toMatchObject([
+        {
+          type: "thread.issue.link",
+          threadId: THREAD_ID,
+          projectId: PROJECT_ID,
+          tracker: "github",
+          host: "github.com",
+          scope: "cocode/cocode",
+          key: "7",
+          url: "https://github.com/CoCodeTools/CoCode/issues/7",
+          displayKey: detail.displayKey,
+          title: detail.title,
+          source: "agent",
+        },
+      ]);
+    }),
+  );
+
+  it.effect("links by key through the thread's project and reads the URL from the tracker", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness();
+      const result = yield* harness.call("link_issue", { key: "7" });
+      expect(result).toMatchObject({ url: detail.url });
+      expect(yield* Ref.get(harness.commands)).toMatchObject([
+        { type: "thread.issue.link", url: detail.url },
+      ]);
+      // Named by key and never read: the identity has no URL rather than an empty one, so it can
+      // be handed to another issue tool as it is.
+      const unlinked = yield* harness.call("unlink_issue", { key: "8" });
+      expect(unlinked).toMatchObject({ key: "8", wasLinked: false });
+      expect(unlinked).not.toHaveProperty("url");
+    }),
+  );
+
+  it.effect("lists linked issues from the thread shell as they were named when linked", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness([linkedIssue()]);
+      const result = yield* harness.call("list_thread_issues", {});
+      expect(result).toMatchObject({ issues: [{ key: "7", title: "Seven", displayKey: "#7" }] });
+      const unlinked = yield* harness.call("unlink_issue", { url: detail.url });
+      expect(unlinked).toMatchObject({ wasLinked: true });
+    }),
+  );
+
+  it.effect.each(["url", "key"] as const)(
+    "unlinks a stored issue by %s after its tracker disconnects",
+    (field) =>
+      Effect.gen(function* () {
+        const tracker = IssueTrackerKind.make("linear");
+        const key = "ENG-7";
+        const url = "https://linear.app/acme/issue/ENG-7/seven";
+        const saved = linkedIssue({
+          tracker,
+          host: "linear.app",
+          scope: "ENG",
+          key,
+          url,
+          displayKey: key,
+        });
+        const harness = yield* makeHarness([saved], disconnectedTracker);
+        const result = yield* harness.call("unlink_issue", { [field]: saved[field] });
+        expect(result).toEqual({
+          projectId: PROJECT_ID,
+          tracker,
+          host: "linear.app",
+          scope: "ENG",
+          key,
+          url,
+          wasLinked: true,
+        });
+        expect(yield* Ref.get(harness.commands)).toMatchObject([
+          {
+            type: "thread.issue.unlink",
+            threadId: THREAD_ID,
+            tracker,
+            host: "linear.app",
+            scope: "ENG",
+            key,
+          },
+        ]);
+      }),
+  );
+
+  it.effect("rejects an ambiguous issue key and honors an explicit project", () =>
+    Effect.gen(function* () {
+      const otherProject = ProjectId.make("other-project");
+      const other = linkedIssue({
+        projectId: otherProject,
+        scope: "cocode/other",
+        url: "https://github.com/cocode/other/issues/7",
+      });
+      const harness = yield* makeHarness(
+        [
+          linkedIssue(),
+          linkedIssue({ scope: "cocode/legacy", url: "https://github.com/cocode/legacy/issues/7" }),
+          other,
+        ],
+        disconnectedTracker,
+      );
+      const error = yield* harness.call("unlink_issue", { key: other.key }).pipe(Effect.flip);
+      expect(error).toMatchObject({ _tag: "IssueOperationError", operation: "unlinkIssue" });
+      const wrongProject = yield* harness
+        .call("unlink_issue", { url: other.url, projectId: PROJECT_ID })
+        .pipe(Effect.flip);
+      expect(wrongProject).toMatchObject({ _tag: "IssueUnavailableError" });
+      expect(yield* Ref.get(harness.commands)).toEqual([]);
+
+      const unlinked = yield* harness.call("unlink_issue", {
+        key: other.key,
+        projectId: otherProject,
+      });
+      expect(unlinked).toMatchObject({
+        projectId: otherProject,
+        scope: other.scope,
+        url: other.url,
+        wasLinked: true,
+      });
+      expect(yield* Ref.get(harness.commands)).toMatchObject([
+        {
+          type: "thread.issue.unlink",
+          threadId: THREAD_ID,
+          tracker: GITHUB,
+          scope: other.scope,
+          key: other.key,
+        },
+      ]);
+    }),
+  );
+});

@@ -3,11 +3,15 @@
   "specs": [
     "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
     "docs/adr/0001-questionnaire-identities-and-wording.md",
-    ".astack/shared-context-contract.md"
+    ".astack/shared-context-contract.md",
+    "docs/adr/0007-the-shared-context-page-keeps-no-state-in-the-url.md",
+    "docs/adr/0013-shared-context-relay-calls-read-and-write-bounded-rows.md"
   ],
   "tests": [
     ".astack/integration-migrations.test.ts",
     ".astack/integration-selection.test.ts",
+    "apps/server/src/auth/http.test.ts",
+    "apps/server/src/persistence/Migrations/094_RepairStaleTitleRegeneration.test.ts",
     ".github/scripts/pr-size.test.cjs",
     "apps/mobile/src/features/home/useThreadListActions.test.ts",
     "apps/server/src/device/DeviceService.test.ts",
@@ -64,12 +68,167 @@
     "apps/web/src/components/auth/ApproveAgentSurface.browser.test.tsx",
     "apps/web/src/components/settings/mcp/OutsideAgentsSettings.browser.test.tsx",
     "scripts/release-smoke.ts",
-    "apps/mobile/src/features/settings/sharedContext/screenState.test.ts"
+    "apps/mobile/src/features/settings/sharedContext/screenState.test.ts",
+    "apps/server/src/issue/IssueService.test.ts",
+    "apps/server/src/persistence/IssueTrackerBindings.test.ts",
+    "apps/server/src/textGeneration/TextGenerators.test.ts",
+    "apps/server/src/serverSettings.test.ts",
+    "apps/server/src/auth/RpcAuthorization.test.ts",
+    "apps/server/src/persistence/Migrations.test.ts",
+    "apps/server/src/cli/update.test.ts",
+    "apps/server/src/cli/uninstall.test.ts",
+    "apps/server/src/mcp/McpHttpServer.test.ts",
+    "apps/server/src/orchestration-v2/ThreadLaunchService.test.ts",
+    "apps/server/src/orchestration-v2/Adapters/AcpRegistryAdapterV2.test.ts",
+    "packages/provider-cursor/src/server/adapter.test.ts",
+    "packages/shared/src/mcpResponsePayloads.test.ts",
+    "apps/server/src/orchestration-v2/EffectWorker.test.ts",
+    "apps/server/src/orchestration-v2/testkit/ProviderSwitch.integration.test.ts",
+    "apps/web/src/questionAttachments.test.ts",
+    "apps/mobile/src/state/thread-task-permissions.test.ts",
+    "packages/shared/src/KeyedLock.test.ts",
+    "apps/server/src/pullRequest/PullRequestService.test.ts",
+    "apps/web/src/hooks/useDefaultTheme.test.ts",
+    "apps/web/src/themePalette.test.ts",
+    "apps/server/src/assets/themeWallpaperHttp.test.ts",
+    "apps/web/src/themeWallpaperDisplay.test.ts",
+    "apps/server/src/textGeneration/ClaudeTextGeneration.test.ts",
+    "scripts/install.test.ts",
+    "apps/server/src/project/AgentSessionImporter.test.ts",
+    "apps/server/src/preview/ServerBrowser.test.ts",
+    "apps/server/src/orchestration-v2/ProjectionStore.test.ts",
+    "apps/server/src/persistence/Migrations/097_TurnItemMessageOrdinalIndex.test.ts",
+    "apps/server/src/persistence/Migrations/098_TurnItemInlineWorkOutput.test.ts",
+    "apps/server/src/vcs/GitVcsDriverCore.test.ts",
+    "apps/server/src/provider/ClaudeCodeModelRoutes.test.ts",
+    "apps/server/src/auth/EnvironmentAuth.test.ts",
+    "packages/client-runtime/src/state/attachmentUploads.test.ts",
+    "apps/mobile/src/state/threadOutboxDelivery.permissions.test.ts",
+    "apps/mobile/src/features/threads/new-task-flow-provider.test.tsx",
+    "apps/server/src/persistence/Migrations/100_RepairLegacyModelSelectionOptions.test.ts",
+    "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.test.ts",
+    "apps/server/src/orchestration-v2/Adapters/ClaudeAgentSdkQueryRunner.test.ts",
+    "apps/web/src/components/composerAttachmentInsertion.test.ts",
+    "apps/web/src/lib/composerContextRecords.test.ts",
+    "apps/web/src/composer-rich-text-doc.test.ts",
+    "apps/web/src/components/chat/markdownStreamBlocks.test.tsx",
+    "apps/server/src/project/ProjectService.test.ts",
+    "apps/server/src/mcp/OrchestratorMcpService.test.ts",
+    "apps/server/src/mcp/McpDeviceToolkit.test.ts",
+    "scripts/mobile-native-client.test.ts",
+    "apps/server/src/provider/ProviderRegistry.test.ts",
+    "apps/server/src/orchestration-v2/ClaudeAutomaticDelivery.integration.test.ts",
+    "apps/server/src/orchestration-v2/SelectionRestart.integration.test.ts",
+    "apps/server/src/orchestration-v2/DelegatedCompletionDelivery.test.ts",
+    "apps/server/src/vcs/GitVcsDriver.test.ts",
+    "packages/client-runtime/src/state/pullRequests.test.ts",
+    "apps/server/src/peer/PeerLinks.test.ts",
+    "apps/mobile/src/components/ui/FilePreviewSession.test.tsx",
+    "packages/shared/src/usageMerge.test.ts",
+    "apps/web/src/components/chat/useDraftEnvironmentRouting.browser.test.tsx",
+    "apps/web/src/terminal-links.test.ts",
+    "apps/server/src/scheduledTasks/ScheduledTaskService.test.ts",
+    "packages/provider-pi/src/server/adapter.test.ts",
+    "scripts/linux-glibc.test.ts",
+    "apps/server/src/process/NonBlockingSpawner.test.ts",
+    "apps/server/src/process/SpawnWorker.test.ts",
+    "scripts/merge-update-manifests.test.ts",
+    "apps/server/src/provider/CodexMcpElicitation.test.ts",
+    "apps/server/src/orchestration-v2/SteeringCompletion.integration.test.ts",
+    "apps/server/src/orchestration-v2/Adapters/OpenCode2AdapterV2.test.ts",
+    "apps/server/src/orchestration-v2/CommandOutputHub.test.ts",
+    "packages/shared/src/terminalOutput.test.ts",
+    "apps/mobile/src/features/agent-awareness/remoteRegistration.test.ts",
+    "apps/server/src/orchestration-v2/ThreadSettlementService.test.ts",
+    "apps/server/src/cloud/RelayClientLedger.test.ts",
+    "packages/ssh/src/tunnel.test.ts",
+    "apps/server/src/vcs/VcsStatusBroadcaster.test.ts",
+    "apps/server/src/auth/PairingGrantStore.test.ts",
+    "scripts/build-npm-launcher.test.ts",
+    "apps/server/src/persistence/DatabaseMaintenance.test.ts",
+    "apps/server/src/cli/connect.test.ts",
+    "scripts/scenarios/issues-shortcut-toggles-right-panel.e2e.ts",
+    "apps/server/src/device/LocalDeviceHost.test.ts",
+    "apps/desktop/src/preview/PickPreload.test.ts",
+    "apps/web/src/state/desktopWslState.test.ts",
+    "apps/server/src/orchestration-v2/WireProjection.test.ts",
+    "apps/server/src/peer/PeerLinkRequests.test.ts",
+    "apps/web/src/components/chat/threadFindHighlights.browser.test.tsx",
+    "apps/server/src/workspace/WorkspaceSearchIndex.test.ts",
+    "apps/server/src/serviceLauncher.test.ts",
+    "apps/web/src/components/settings/ConnectionsSettings.logic.test.ts",
+    "scripts/lib/dev-share.test.ts",
+    "apps/server/src/guest/GuestShareService.test.ts",
+    "apps/mobile/src/features/threads/pending-thread-feed.test.ts",
+    "apps/web/src/components/files/ReadOnlySourcePreview.browser.test.tsx",
+    "apps/web/src/components/DiffPanel.browser.test.tsx",
+    "apps/desktop/src/shell/DesktopShellEnvironment.test.ts",
+    "apps/web/src/components/DiffFilePathCopyButton.browser.test.tsx",
+    "apps/mobile/src/features/threads/PendingUserInputCard.test.tsx",
+    "apps/mobile/src/features/threads/threadContentPresentation.test.ts",
+    "apps/mobile/src/features/threads/threadListV2.test.ts",
+    "packages/shared/src/model.test.ts",
+    "apps/web/src/composerDraftStore.test.ts",
+    "apps/web/src/lib/attachmentUploadQueue.test.ts",
+    "apps/server/src/mcp/toolkits/issues/handlers.test.ts",
+    "apps/mobile/src/features/home/thread-swipe-actions.test.tsx",
+    "apps/server/src/usage/UsageLimitSources.test.ts",
+    "apps/server/src/project/ManagedProjectFolders.test.ts",
+    "apps/web/src/components/pullRequest/PullRequestTimelineTab.browser.test.tsx",
+    "apps/server/src/usage/UsageService.test.ts",
+    "apps/mobile/src/features/layout/workspace/workspace-tabs-state.test.ts",
+    "apps/mobile/src/lib/sentImageHandoff.test.ts",
+    "apps/desktop/src/window/DesktopApplicationMenu.test.ts",
+    "apps/web/src/components/AppRouteModal.browser.test.tsx",
+    "scripts/scenarios/start-app.test.ts",
+    "apps/desktop/src/app/DesktopApp.test.ts",
+    "apps/web/src/components/diffs/codeViewSearch.browser.test.ts",
+    "apps/web/src/components/files/FilePreviewPanel.browser.test.tsx",
+    "apps/web/src/components/files/fileEditorDismissal.browser.test.tsx",
+    "infra/relay/src/agentActivity/AgentActivityPublisher.test.ts",
+    "packages/client-runtime/src/state/issues.test.ts",
+    "apps/web/src/components/sidebar/SidebarDraftBlock.browser.test.tsx",
+    "apps/server/src/ws.test.ts",
+    "apps/mobile/src/features/threads/worktree-setup-state.test.ts",
+    "apps/mobile/src/features/shortcuts/appShortcutsRuntime.test.ts",
+    "apps/mobile/src/features/threads/messageTimestamp.test.ts",
+    "apps/mobile/src/widgets/subscriptionUsageSnapshot.test.ts",
+    "apps/mobile/src/lib/filePreview.test.ts",
+    "apps/mobile/src/components/ui/AndroidAnchoredMenu.android.test.tsx",
+    "apps/server/src/environmentTheme.test.ts",
+    "apps/web/src/components/chat/useComposerStash.browser.test.tsx",
+    "apps/web/src/components/settings/IntegrationsSettings.browser.test.tsx",
+    "apps/web/src/components/chat/useQueuedRunEdit.browser.test.tsx",
+    "apps/web/src/components/pullRequest/PullRequestCodeTab.browser.test.tsx",
+    "apps/web/src/speech/useEnvironmentSpeechInput.browser.test.tsx",
+    "apps/web/src/lib/sidebarTree.browser.test.ts",
+    "packages/source-control-gitlab/src/server/GitLabCli.test.ts",
+    "apps/web/src/components/chat/HtmlRenderFrame.browser.test.tsx",
+    "apps/server/src/preview/ServerBrowserContexts.test.ts",
+    "apps/web/src/components/ChatView.imageOnlyRecovery.browser.test.tsx",
+    "apps/desktop/src/ipc/methods/fileDrag.test.ts",
+    "apps/server/src/observability/RpcInstrumentation.test.ts",
+    "scripts/scenarios/projectState.test.ts",
+    "apps/desktop/src/ssh/DesktopSshEnvironment.test.ts",
+    "apps/desktop/src/ipc/methods/window.test.ts",
+    "apps/desktop/src/backend/DesktopBackendManager.test.ts",
+    "apps/web/src/components/chat/ComposerPendingUserInputPanel.navigation.browser.test.tsx",
+    "apps/web/src/components/pullRequest/PullRequestDetailPanel.permissions.browser.test.tsx",
+    "apps/mobile/src/lib/composerImages.test.ts",
+    "apps/server/src/textGeneration/CodexTextGeneration.test.ts"
   ],
   "links": [
     {
+      "criterion": "INT-DPOP-REPLAY",
+      "controls": ["int-dpop-exchange"]
+    },
+    {
       "criterion": "INT-MIGRATION-IDENTITY",
-      "controls": ["int-migrations-installed-identities", "int-migrations-installed-files"]
+      "controls": [
+        "int-migrations-installed-identities",
+        "int-migrations-installed-files",
+        "int-migrations-stale-title"
+      ]
     },
     {
       "criterion": "INT-EVENT-SOURCE",
@@ -93,7 +252,8 @@
         "int-selection-forbidden-vendors",
         "int-selection-android-drag",
         "int-selection-android-voice",
-        "int-project-schema-sync"
+        "int-project-schema-sync",
+        "int-cursor-sdk-tracking"
       ]
     },
     {
@@ -980,6 +1140,861 @@
     {
       "criterion": "SCP-ROW-LOCK",
       "controls": ["sc-ios-row-lock"]
+    },
+    {
+      "criterion": "SCP-URL",
+      "controls": [
+        "sc-entry-sidebar-clickable",
+        "sc-entry-old-links",
+        "sc-flow-no-backdrop",
+        "sc-flow-failed-preview"
+      ]
+    },
+    {
+      "criterion": "SC-PULL-READS-BOUNDED",
+      "controls": ["sc-pull-reads-bounded"]
+    },
+    {
+      "criterion": "SC-CLAIM-WRITES-BOUNDED",
+      "controls": ["sc-claim-writes-bounded"]
+    },
+    {
+      "criterion": "SC-ROUTINE-CLAIM-RETRY",
+      "controls": ["sc-routine-claim-retry", "sc-routine-claim-gating"]
+    },
+    {
+      "criterion": "SCP-PAGE-OPEN-INSTANT",
+      "controls": [
+        "sc-page-open-instant",
+        "sc-settings-open-overview-only",
+        "sc-page-open-ready-from-overview"
+      ]
+    },
+    {
+      "criterion": "SCP-PASS-ROW",
+      "controls": ["sc-pass-page-row"]
+    },
+    {
+      "criterion": "SC-ROLLOUT-PASS-OLDCLIENT",
+      "controls": [
+        "sc-pass-wire-expand",
+        "sc-overview-hides-waiting-batch",
+        "sc-overview-due-paced"
+      ]
+    },
+    {
+      "criterion": "SC-BUDGET-SHARED",
+      "controls": ["sc-budget-shared"]
+    },
+    {
+      "criterion": "SC-WORKSCOPE-IDENTITY",
+      "controls": ["sc-workscope-rename", "sc-workscope-rename-relay"]
+    },
+    {
+      "criterion": "SC-PASS-WINDOW",
+      "controls": ["sc-pass-window"]
+    },
+    {
+      "criterion": "SC-PASS-TOOLARGE",
+      "controls": [
+        "sc-pass-too-large-terminal",
+        "sc-pass-too-large-only",
+        "sc-pass-page-row",
+        "sc-pass-too-large-wire"
+      ]
+    },
+    {
+      "criterion": "SC-PASS-ORDER",
+      "controls": ["sc-pass-newest-first"]
+    },
+    {
+      "criterion": "SC-PASS-RETRY",
+      "controls": ["sc-pass-failed-once-per-night", "sc-pass-cancelled-not-attempt"]
+    },
+    {
+      "criterion": "SC-PASS-CADENCE",
+      "controls": ["sc-pass-cadence", "sc-pass-daily-cap", "sc-pass-pace-race"]
+    },
+    {
+      "criterion": "SC-PASS-STOP",
+      "controls": [
+        "sc-pass-stop-no-progress",
+        "sc-pass-replaced",
+        "sc-pass-turnoff",
+        "sc-pass-done-past-skip-page",
+        "sc-pass-one-running",
+        "sc-pass-second-running-refused"
+      ]
+    },
+    {
+      "criterion": "SC-PASS-END-SETTLES",
+      "controls": ["sc-pass-claim-writes-nothing", "sc-pass-runnow-empty"]
+    },
+    {
+      "criterion": "SC-PASS-RECLAIM-SCOPE",
+      "controls": ["sc-pass-reclaim-scoped"]
+    },
+    {
+      "criterion": "SC-PASS-NOCOPY",
+      "controls": ["sc-pass-no-backlog-copy"]
+    },
+    {
+      "criterion": "SC-CLAIM-READS-BOUNDED",
+      "controls": [
+        "sc-pass-claim-reads-bounded",
+        "sc-runnow-reads-bounded",
+        "sc-pass-runs-work-bounded"
+      ]
+    },
+    {
+      "criterion": "SC-PUBLISH-READS-BOUNDED",
+      "controls": ["sc-pass-publish-reads-bounded"]
+    },
+    {
+      "criterion": "SC-RENEW-READS-BOUNDED",
+      "controls": ["sc-renew-reads-bounded"]
+    },
+    {
+      "criterion": "SC-PASS-RUNNOW-JOIN",
+      "controls": ["sc-pass-runnow-join"]
+    },
+    {
+      "criterion": "SC-PASS-QUERY-BOUNDED",
+      "controls": ["sc-pass-query-bounded"]
+    },
+    {
+      "criterion": "SC-TURNON-NEXT-SLOT",
+      "controls": [
+        "sc-pass-turn-on-witness",
+        "sc-pass-schedule-change",
+        "sc-pass-turn-on-stale-runnow"
+      ]
+    },
+    {
+      "criterion": "INT-ISSUE-BINDING",
+      "controls": ["int-issue-write-scope", "int-issue-binding-upgrade"]
+    },
+    {
+      "criterion": "INT-CREDENTIAL-DESTINATION",
+      "controls": [
+        "int-text-generator-destination",
+        "int-saved-credential-destination",
+        "int-device-secret-authority"
+      ]
+    },
+    {
+      "criterion": "INT-QUEUED-INDEX-REPAIR",
+      "controls": ["int-queued-index-repair"]
+    },
+    {
+      "criterion": "INT-CLI-UPDATE-PREFLIGHT",
+      "controls": ["int-cli-update-preflight"]
+    },
+    {
+      "criterion": "INT-UNINSTALL-SPAWN",
+      "controls": ["int-uninstall-spawn"]
+    },
+    {
+      "criterion": "INT-MCP-ORIGIN",
+      "controls": ["int-mcp-origin"]
+    },
+    {
+      "criterion": "INT-MCP-LAUNCH-RETRY",
+      "controls": ["int-mcp-retry-project"]
+    },
+    {
+      "criterion": "INT-PROVIDER-APPROVAL",
+      "controls": ["int-devin-approval", "int-cursor-settings"]
+    },
+    {
+      "criterion": "INT-MCP-STOP",
+      "controls": ["int-acp-stop-response", "int-mcp-response-reader"]
+    },
+    {
+      "criterion": "INT-EFFECT-SETTLEMENT",
+      "controls": ["int-effect-settlement"]
+    },
+    {
+      "criterion": "INT-START-ATTEMPT",
+      "controls": ["int-start-attempt"]
+    },
+    {
+      "criterion": "INT-RETAINED-HISTORY",
+      "controls": ["int-retained-history"]
+    },
+    {
+      "criterion": "INT-QUESTION-ATTACHMENTS",
+      "controls": ["int-question-web-files", "int-question-mobile-files"]
+    },
+    {
+      "criterion": "INT-KEYED-REACTIONS",
+      "controls": ["int-keyed-runner"]
+    },
+    {
+      "criterion": "INT-PULL-REQUEST-FILE",
+      "controls": ["int-withheld-file-head"]
+    },
+    {
+      "criterion": "INT-NATIVE-RESUME",
+      "controls": ["int-native-stopped-resume", "int-refused-prompt-files"]
+    },
+    {
+      "criterion": "INT-THEME-SELECTION",
+      "controls": ["int-theme-stock-choice", "int-theme-seed-overlays"]
+    },
+    {
+      "criterion": "INT-ATTACHMENT-LIFETIME",
+      "controls": ["int-attachment-last-owner", "int-attachment-admission-race"]
+    },
+    {
+      "criterion": "INT-CURSOR-CHECKPOINT",
+      "controls": ["int-cursor-checkpoint"]
+    },
+    {
+      "criterion": "INT-WALLPAPER-IDENTITY",
+      "controls": ["int-wallpaper-owner", "int-wallpaper-current", "int-wallpaper-saved-theme"]
+    },
+    {
+      "criterion": "INT-CLAUDE-TEXT-ROUTING",
+      "controls": ["int-claude-text-routing"]
+    },
+    {
+      "criterion": "INT-INSTALL-PUBLICATION",
+      "controls": ["int-install-keeps-publisher"]
+    },
+    {
+      "criterion": "INT-TRANSCRIPT-CERTIFICATION",
+      "controls": ["int-transcript-partial", "int-transcript-budget"]
+    },
+    {
+      "criterion": "INT-CURRENT-BROWSER-TITLE",
+      "controls": ["int-browser-title"]
+    },
+    {
+      "criterion": "INT-BOUNDED-PROJECTION-READS",
+      "controls": [
+        "int-cold-timeline",
+        "int-message-ordinal-index",
+        "int-inline-output-index",
+        "int-active-shell-upgrade",
+        "int-compact-earlier-conversation"
+      ]
+    },
+    {
+      "criterion": "INT-GIT-ROOT-EVIDENCE",
+      "controls": ["int-git-clean-status"]
+    },
+    {
+      "criterion": "INT-CLAUDE-REPORTED-ROUTE",
+      "controls": ["int-claude-route"]
+    },
+    {
+      "criterion": "INT-PEER-LINK-CODE",
+      "controls": ["int-peer-code-purpose"]
+    },
+    {
+      "criterion": "INT-ATTACHMENT-UPLOADS",
+      "controls": ["int-attachment-upload-owners"]
+    },
+    {
+      "criterion": "INT-MOBILE-OUTBOX-CLAIMS",
+      "controls": [
+        "int-mobile-outbox-independent",
+        "int-mobile-outbox-replace",
+        "int-mobile-outbox-project"
+      ]
+    },
+    {
+      "criterion": "INT-LEGACY-MODEL-OPTIONS",
+      "controls": ["int-legacy-options-array"]
+    },
+    {
+      "criterion": "INT-PROVIDER-RETRY-RESULT",
+      "controls": ["int-provider-retry-stop", "int-provider-fresh-retry"]
+    },
+    {
+      "criterion": "INT-SCOPED-ANSWER-CONTEXT",
+      "controls": ["int-answer-annotation-file", "int-paste-file-order"]
+    },
+    {
+      "criterion": "INT-MARKUP-BOUNDARIES",
+      "controls": [
+        "int-reply-utf16-boundary",
+        "int-rule-blank-line",
+        "int-streamed-heading-anchors"
+      ]
+    },
+    {
+      "criterion": "INT-MCP-THREAD-DISCOVERY",
+      "controls": ["int-caller-tool-discovery"]
+    },
+    {
+      "criterion": "INT-MCP-SCHEMA-PROFILES",
+      "controls": ["int-gemini-schema-selection"]
+    },
+    {
+      "criterion": "INT-MCP-RESERVED-PROJECT",
+      "controls": ["int-mcp-scratch-workspace"]
+    },
+    {
+      "criterion": "INT-MCP-TASK-VIEWS",
+      "controls": ["int-task-update-credentials"]
+    },
+    {
+      "criterion": "INT-MCP-REGISTERED-CALLBACKS",
+      "controls": ["int-mcp-callback-registry"]
+    },
+    {
+      "criterion": "INT-REMOTE-DEVICE-SCREENSHOT",
+      "controls": ["int-device-complete-capture"]
+    },
+    {
+      "criterion": "INT-ANDROID-SDK-SELECTION",
+      "controls": ["int-device-installed-sdk"]
+    },
+    {
+      "criterion": "INT-MCP-LIST-LIMITS",
+      "controls": ["int-mcp-list-clamps"]
+    },
+    {
+      "criterion": "INT-PROVIDER-WORKSPACE-SKILLS",
+      "controls": ["int-claude-skills-revision"]
+    },
+    {
+      "criterion": "INT-PROVIDER-CURRENT-TITLE",
+      "controls": ["int-claude-current-title"]
+    },
+    {
+      "criterion": "INT-GIT-OWNED-SUBMODULES",
+      "controls": ["int-git-submodule-siblings"]
+    },
+    {
+      "criterion": "INT-RUN-PROCESS-OWNERSHIP",
+      "controls": ["int-provider-worktree-handoff"]
+    },
+    {
+      "criterion": "INT-DELEGATED-RUN-WAIT",
+      "controls": ["int-own-delegated-background"]
+    },
+    {
+      "criterion": "INT-CHILD-CHECKPOINT-OWNERSHIP",
+      "controls": ["int-uncaptured-submodule-preserved"]
+    },
+    {
+      "criterion": "INT-PR-EDIT-SETTLEMENT",
+      "controls": ["int-pull-request-rejected-overlay"]
+    },
+    {
+      "criterion": "INT-REMOTE-ENVIRONMENT-BINDING",
+      "controls": ["int-verified-peer-address"]
+    },
+    {
+      "criterion": "INT-DESKTOP-PREVIEW-CLOSE",
+      "controls": ["int-desktop-tab-unload"]
+    },
+    {
+      "criterion": "INT-NATIVE-VIEWER-REVISION",
+      "controls": ["int-native-late-presentation"]
+    },
+    {
+      "criterion": "INT-LOCAL-USAGE-IDENTITY",
+      "controls": ["int-local-usage-physical-source"]
+    },
+    {
+      "criterion": "INT-CLIENT-DRAFT-SELECTION",
+      "controls": ["int-draft-selected-models"]
+    },
+    {
+      "criterion": "INT-CLIENT-FILE-IDENTITY",
+      "controls": ["int-compiler-path-range"]
+    },
+    {
+      "criterion": "INT-SCHEDULED-COMPLETION",
+      "controls": ["int-one-time-run-completion"]
+    },
+    {
+      "criterion": "INT-PI-CONFIRMED-SESSION",
+      "controls": ["int-pi-confirmed-stop-session"]
+    },
+    {
+      "criterion": "INT-SPARSE-GITLINK-IDENTITY",
+      "controls": ["int-sparse-hidden-submodule-manifest"]
+    },
+    {
+      "criterion": "INT-LINUX-GLIBC-COMPATIBILITY",
+      "controls": ["int-linux-weak-glibc"]
+    },
+    {
+      "criterion": "INT-NATIVE-CWD-ISOLATION",
+      "controls": ["int-native-cwd-isolation"]
+    },
+    {
+      "criterion": "INT-WINDOWS-NATIVE-PIPE-OWNERSHIP",
+      "controls": ["int-native-pipe-ownership"]
+    },
+    {
+      "criterion": "INT-UPDATE-MANIFEST-ARCHIVE",
+      "controls": ["int-release-bytes"]
+    },
+    {
+      "criterion": "INT-CODEX-ELICITATION-OWNER",
+      "controls": ["int-codex-elicitation-owner"]
+    },
+    {
+      "criterion": "INT-NATIVE-STEERING-ACK",
+      "controls": ["int-unknown-steer"]
+    },
+    {
+      "criterion": "INT-GROK-FOREGROUND-BOUNDARY",
+      "controls": ["int-grok-foreground-boundary"]
+    },
+    {
+      "criterion": "INT-OPENCODE-SCOPED-WAIT",
+      "controls": ["int-opencode-scoped-wait"]
+    },
+    {
+      "criterion": "INT-CLAUDE-MONITOR-BOUNDARY",
+      "controls": ["int-claude-monitor-wake"]
+    },
+    {
+      "criterion": "INT-CHECKPOINT-BLOB-EVIDENCE",
+      "controls": ["int-checkpoint-blob-evidence"]
+    },
+    {
+      "criterion": "INT-OUTPUT-LEGACY-SOURCE",
+      "controls": ["int-literal-output"]
+    },
+    {
+      "criterion": "INT-OUTPUT-UNICODE-CELL",
+      "controls": ["int-terminal-unicode-cell"]
+    },
+    {
+      "criterion": "INT-DEVICE-PUSH-READINESS",
+      "controls": ["int-device-ready"]
+    },
+    {
+      "criterion": "INT-IDLE-PULL-REQUEST-SWEEP",
+      "controls": ["int-idle-sweep"]
+    },
+    {
+      "criterion": "INT-RELAY-ORPHAN-BIRTH",
+      "controls": ["nightly-relay-owner"]
+    },
+    {
+      "criterion": "INT-SSH-RUNNING-OWNER",
+      "controls": ["nightly-ssh-owner"]
+    },
+    {
+      "criterion": "INT-BOUND-NIGHTLY-ISSUE-READ",
+      "controls": ["nightly-issue-authority"]
+    },
+    {
+      "criterion": "INT-WORKTREE-PLACEMENT-OWNER",
+      "controls": ["nightly-worktree-placement"]
+    },
+    {
+      "criterion": "INT-GIT-DETAILED-STATUS",
+      "controls": ["nightly-git-detail"]
+    },
+    {
+      "criterion": "INT-DELEGATE-BOUNDED-HANDLE",
+      "controls": ["nightly-bounded-delegation"]
+    },
+    {
+      "criterion": "INT-ONE-TIME-PAIRING-FORMAT",
+      "controls": ["nightly-pairing-groups"]
+    },
+    {
+      "criterion": "INT-CLI-OWNED-SHUTDOWN",
+      "controls": ["nightly-cli-shutdown"]
+    },
+    {
+      "criterion": "INT-VERIFIED-LEGACY-BACKUP",
+      "controls": ["nightly-backup-records"]
+    },
+    {
+      "criterion": "INT-CLI-HINT-ENVIRONMENT",
+      "controls": ["nightly-cli-home"]
+    },
+    {
+      "criterion": "INT-ISSUES-PANEL-SHORTCUT",
+      "controls": ["nightly-issue-shortcut"]
+    },
+    {
+      "criterion": "INT-ANDROID-SDK-ROOT",
+      "controls": ["nightly-sdk-root"]
+    },
+    {
+      "criterion": "INT-NATIVE-PREVIEW-RECT",
+      "controls": ["nightly-preview-rect"]
+    },
+    {
+      "criterion": "INT-WSL-ACCESS-FRESHNESS",
+      "controls": ["nightly-wsl-access"]
+    },
+    {
+      "criterion": "INT-DELIVERED-MIDTURN-MESSAGE",
+      "controls": ["nightly-delivered-message"]
+    },
+    {
+      "criterion": "INT-CHUNKED-MCP-READER",
+      "controls": ["nightly-mcp-chunk-reader"]
+    },
+    {
+      "criterion": "INT-NATIVE-ADMITTED-CONTENT",
+      "controls": ["nightly-native-content"]
+    },
+    {
+      "criterion": "INT-DECLINED-LINK-OWNER",
+      "controls": ["nightly-link-card"]
+    },
+    {
+      "criterion": "INT-THREAD-FIND-WINDOW",
+      "controls": ["quality-window"]
+    },
+    {
+      "criterion": "INT-PI-NATIVE-HISTORY",
+      "controls": ["quality-pi-history"]
+    },
+    {
+      "criterion": "INT-CURSOR-NATIVE-HISTORY",
+      "controls": ["quality-cursor-history"]
+    },
+    {
+      "criterion": "INT-SEARCH-WATCH-INDEPENDENCE",
+      "controls": ["quality-search-watch"]
+    },
+    {
+      "criterion": "INT-SERVICE-DISK-ADMISSION",
+      "controls": ["quality-service-disk"]
+    },
+    {
+      "criterion": "INT-WSL-BACKEND-CHOICE",
+      "controls": ["quality-wsl-choice"]
+    },
+    {
+      "criterion": "INT-DEV-SERVE-OWNER",
+      "controls": ["quality-serve-owner"]
+    },
+    {
+      "criterion": "INT-GUEST-DOCUMENT-OWNERSHIP",
+      "controls": ["quality-guest-document"]
+    },
+    {
+      "criterion": "INT-MOBILE-OSC-COMPACT",
+      "controls": ["quality-mobile-compact"]
+    },
+    {
+      "criterion": "INT-PREVIEW-SELECTION-OFFSETS",
+      "controls": ["quality-preview-selection"]
+    },
+    {
+      "criterion": "INT-DIFF-BLOCK-IDENTITY",
+      "controls": ["quality-diff-block"]
+    },
+    {
+      "criterion": "INT-COMPAT-POSIX-LAUNCHER",
+      "controls": ["compat-posix"]
+    },
+    {
+      "criterion": "INT-COMPAT-SHELL-PUBLICATION",
+      "controls": ["compat-path"]
+    },
+    {
+      "criterion": "INT-COMPAT-FEEDBACK",
+      "controls": ["compat-feedback"]
+    },
+    {
+      "criterion": "INT-COMPAT-QUESTION-STOP",
+      "controls": ["compat-stop"]
+    },
+    {
+      "criterion": "INT-COMPAT-THREAD-SYNC",
+      "controls": ["compat-sync-header"]
+    },
+    {
+      "criterion": "INT-COMPAT-UNDO-CLAIM",
+      "controls": ["compat-undo"]
+    },
+    {
+      "criterion": "INT-COMPAT-ROW-LABEL",
+      "controls": ["compat-spoken-status"]
+    },
+    {
+      "criterion": "INT-COMPAT-DRAFT-DESTINATION",
+      "controls": ["compat-draft-model"]
+    },
+    {
+      "criterion": "INT-COMPAT-SETTINGS-TRAITS",
+      "controls": ["compat-settings-traits"]
+    },
+    {
+      "criterion": "INT-COMPAT-COMPOSER-TRAITS",
+      "controls": ["compat-started-model"]
+    },
+    {
+      "criterion": "INT-COMPAT-UPLOAD-OWNERSHIP",
+      "controls": ["compat-upload-expiry"]
+    },
+    {
+      "criterion": "INT-COMPAT-MEDIA-PROJECTION",
+      "controls": ["compat-media-projection"]
+    },
+    {
+      "criterion": "INT-COMPAT-COMPOSER-LIST",
+      "controls": ["compat-composer-list"]
+    },
+    {
+      "criterion": "INT-COMPAT-LINEAR-READ",
+      "controls": ["compat-linear-read"]
+    },
+    {
+      "criterion": "INT-COMPAT-LIST-TRANSITION",
+      "controls": ["compat-recycled-row"]
+    },
+    {
+      "criterion": "INT-COMPAT-STORED-USAGE",
+      "controls": ["compat-usage-identity"]
+    },
+    {
+      "criterion": "INT-SELECTED-LATIN-NAMES",
+      "controls": ["selected-latin-names"]
+    },
+    {
+      "criterion": "INT-SELECTED-REVIEW-REACTIONS",
+      "controls": ["review-kind"]
+    },
+    {
+      "criterion": "INT-SELECTED-RETENTION",
+      "controls": ["selected-retention"]
+    },
+    {
+      "criterion": "INT-SELECTED-COMPOSER-PLACEMENT",
+      "controls": ["selected-composer-placement"]
+    },
+    {
+      "criterion": "INT-SELECTED-IMAGE-SIZE",
+      "controls": ["selected-image-size"]
+    },
+    {
+      "criterion": "INT-SELECTED-LOCALE",
+      "controls": ["selected-locale"]
+    },
+    {
+      "criterion": "INT-SELECTED-DIFF-PATH",
+      "controls": ["selected-diff-path"]
+    },
+    {
+      "criterion": "INT-SELECTED-ACCOUNT-MODAL",
+      "controls": ["selected-account-modal"]
+    },
+    {
+      "criterion": "INT-SELECTED-STARTUP-EXIT",
+      "controls": ["selected-startup-exit"]
+    },
+    {
+      "criterion": "INT-SELECTED-PROVIDER-READY",
+      "controls": ["selected-desktop-ready"]
+    },
+    {
+      "criterion": "INT-SELECTED-ISSUE-LIST",
+      "controls": ["issue-all"]
+    },
+    {
+      "criterion": "INT-SELECTED-PENDING-FEED",
+      "controls": ["selected-pending-feed"]
+    },
+    {
+      "criterion": "INT-SELECTED-CONNECTION-STATUS",
+      "controls": ["selected-connection-status"]
+    },
+    {
+      "criterion": "INT-SELECTED-LAUNCH-SETUP",
+      "controls": ["selected-launch-setup"]
+    },
+    {
+      "criterion": "INT-VIEWER-FOLD",
+      "controls": ["viewer-fold"]
+    },
+    {
+      "criterion": "INT-VIEWER-TYPING",
+      "controls": ["viewer-typing"]
+    },
+    {
+      "criterion": "INT-VIEWER-HIT",
+      "controls": ["viewer-hit"]
+    },
+    {
+      "criterion": "INT-VIEWER-CATALOG-PARSE",
+      "controls": ["selected-locale"]
+    },
+    {
+      "criterion": "INT-VIEWER-DELEGATE",
+      "controls": ["delegate-object"]
+    },
+    {
+      "criterion": "INT-VIEWER-ACTIVITY",
+      "controls": ["relay-live"]
+    },
+    {
+      "criterion": "INT-ROUTE-PAIRING",
+      "controls": ["route-pairing"]
+    },
+    {
+      "criterion": "INT-ROUTE-ISSUE-RETRY",
+      "controls": ["issue-retry"]
+    },
+    {
+      "criterion": "INT-ROUTE-SIDEBAR-TITLE",
+      "controls": ["sidebar-title"]
+    },
+    {
+      "criterion": "INT-ROUTE-LOCAL-SOCKET",
+      "controls": ["route-socket"]
+    },
+    {
+      "criterion": "INT-ROUTE-ICON-BROWSE",
+      "controls": ["icon-browse"]
+    },
+    {
+      "criterion": "INT-ROUTE-ENGLISH",
+      "controls": ["selected-locale"]
+    },
+    {
+      "criterion": "INT-NATIVE-SETUP",
+      "controls": ["native-setup-placement"]
+    },
+    {
+      "criterion": "INT-NATIVE-GALLERY",
+      "controls": ["native-image-pages"]
+    },
+    {
+      "criterion": "INT-NATIVE-ANDROID-CONTROLS",
+      "controls": ["native-shortcut-scope"]
+    },
+    {
+      "criterion": "INT-NATIVE-TIME",
+      "controls": ["native-display-clock"]
+    },
+    {
+      "criterion": "INT-NATIVE-WIDGET",
+      "controls": ["native-widget-identity"]
+    },
+    {
+      "criterion": "INT-NATIVE-VIEWPORT",
+      "controls": ["native-feed-geometry"]
+    },
+    {
+      "criterion": "INT-NATIVE-KEYBOARD",
+      "controls": ["native-keyboard-menu"]
+    },
+    {
+      "criterion": "INT-CONTROL-THEME",
+      "controls": ["bounded-theme-css"]
+    },
+    {
+      "criterion": "INT-CONTROL-STASH",
+      "controls": ["stash-machine-owner"]
+    },
+    {
+      "criterion": "INT-CONTROL-VISIT",
+      "controls": ["seen-failure-badge"]
+    },
+    {
+      "criterion": "INT-CONTROL-DEVICE",
+      "controls": ["browser-device-preferences"]
+    },
+    {
+      "criterion": "INT-CONTROL-PIN",
+      "controls": ["concurrent-top-pins"]
+    },
+    {
+      "criterion": "INT-CONTROL-STEER",
+      "controls": ["current-queued-steer"]
+    },
+    {
+      "criterion": "INT-CONTROL-VIEWED",
+      "controls": ["reader-viewed-fold"]
+    },
+    {
+      "criterion": "INT-CONTROL-DICTATE",
+      "controls": ["voice-draft-owner"]
+    },
+    {
+      "criterion": "INT-OWNED-LAUNCH",
+      "controls": ["mcp-atomic-first-run"]
+    },
+    {
+      "criterion": "INT-OWNED-MENU",
+      "controls": ["sidebar-keyboard-source"]
+    },
+    {
+      "criterion": "INT-OWNED-MR",
+      "controls": ["gitlab-description-stdin"]
+    },
+    {
+      "criterion": "INT-OWNED-FRAME",
+      "controls": ["retained-html-height"]
+    },
+    {
+      "criterion": "INT-OWNED-WORKER",
+      "controls": ["preview-worker-identity"]
+    },
+    {
+      "criterion": "INT-OWNED-RECOVER",
+      "controls": ["image-recovery-draft"]
+    },
+    {
+      "criterion": "INT-OWNED-DRAG",
+      "controls": ["desktop-file-drag"]
+    },
+    {
+      "criterion": "INT-PLAT-UPDATE",
+      "controls": ["stage-keeps-grants"]
+    },
+    {
+      "criterion": "INT-PLAT-SCENARIO",
+      "controls": ["scenario-mutation-session"]
+    },
+    {
+      "criterion": "INT-PLAT-SSH",
+      "controls": ["ssh-release-mirror"]
+    },
+    {
+      "criterion": "INT-PLAT-PATH",
+      "controls": ["windows-editor-path-order"]
+    },
+    {
+      "criterion": "INT-PLAT-WSL",
+      "controls": ["wsl-scoped-readiness"]
+    },
+    {
+      "criterion": "INT-PLAT-LAUNCHER",
+      "controls": ["selected-desktop-ready"]
+    },
+    {
+      "criterion": "INT-PLAT-RENDER",
+      "controls": ["answer-draft-owner"]
+    },
+    {
+      "criterion": "INT-PLAT-REVIEW",
+      "controls": ["review-revision-intent"]
+    },
+    {
+      "criterion": "INT-PLAT-RETRY",
+      "controls": ["document-upload-retry"]
+    },
+    {
+      "criterion": "INT-PLAT-TASK",
+      "controls": ["int-one-time-run-completion"]
+    },
+    {
+      "criterion": "INT-PLAT-TEXT",
+      "controls": ["text-generation-client-id"]
+    },
+    {
+      "criterion": "INT-PLAT-LAYOUT",
+      "controls": ["current-review-root"]
     }
   ],
   "exemptions": [
@@ -987,21 +2002,6 @@
       "control": "sc-legacy-credential-backfill",
       "kind": "regression",
       "reason": "ADR 0008 governs it through the credential backfill controls matrix."
-    },
-    {
-      "control": "sc-pull-reads-bounded",
-      "kind": "shared",
-      "reason": "Belongs to the shared context matrix that ADR 0013 governs."
-    },
-    {
-      "control": "sc-claim-writes-bounded",
-      "kind": "shared",
-      "reason": "Belongs to the shared context matrix that ADR 0013 governs."
-    },
-    {
-      "control": "sc-routine-claim-retry",
-      "kind": "shared",
-      "reason": "Belongs to the shared context matrix that ADR 0013 governs."
     }
   ]
 }

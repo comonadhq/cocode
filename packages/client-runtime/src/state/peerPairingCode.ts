@@ -20,6 +20,7 @@ export const PEER_LINK_PAIRING_CODE_LABEL = "CoCode link";
 interface PairingCodeRequest {
   readonly access: AuthMcpClientAccess;
   readonly label: string;
+  readonly purpose: "peer-link" | "agent";
 }
 
 /** Minting failed; the user can still paste a code from the other environment. */
@@ -39,8 +40,14 @@ export class PeerPairingCodeError extends Schema.TaggedError<PeerPairingCodeErro
 
 const mintPeerPairingCode = Effect.fn("clientRuntime.state.mintPeerPairingCode")(function* (
   prepared: PreparedConnection,
-  { access, label }: PairingCodeRequest,
+  { access, label, purpose }: PairingCodeRequest,
 ): Effect.fn.Return<string, PeerPairingCodeError, HttpClient.HttpClient> {
+  if (purpose === "peer-link" && prepared.descriptor?.capabilities.peerLinkPairingCodes !== true) {
+    return yield* new PeerPairingCodeError({
+      reason: "unavailable",
+      cause: "The environment does not issue peer-link pairing codes.",
+    });
+  }
   const signer = yield* Effect.serviceOption(ManagedRelay.ManagedRelayDpopSigner);
   const remoteAuthorization = yield* Effect.serviceOption(
     RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization,
@@ -56,7 +63,10 @@ const mintPeerPairingCode = Effect.fn("clientRuntime.state.mintPeerPairingCode")
     request: ({ client, headers }) =>
       client.pairingCredential({
         headers,
-        payload: { label, scopes: mcpClientScopes(access) },
+        payload:
+          purpose === "peer-link"
+            ? { label, purpose, access }
+            : { label, scopes: mcpClientScopes(access) },
       }),
   }).pipe(
     Effect.mapError(
@@ -71,6 +81,12 @@ const mintPeerPairingCode = Effect.fn("clientRuntime.state.mintPeerPairingCode")
         }),
     ),
   );
+  if (purpose === "peer-link" && (minted.purpose !== purpose || minted.access !== access)) {
+    return yield* new PeerPairingCodeError({
+      reason: "unavailable",
+      cause: "The environment did not return a scoped link code.",
+    });
+  }
   return minted.credential;
 });
 

@@ -28,9 +28,13 @@ import {
   type SpeechModelUnloadTimeout,
   type VoiceShortcutMode,
 } from "@cocode/contracts";
-import { createModelSelection } from "@cocode/shared/model";
+import { createModelSelection, pickModelSelection } from "@cocode/shared/model";
 import { resolveSpeechPostProcessingModelSelection } from "@cocode/shared/serverSettings";
-import { cloudSpeechLanguages } from "@cocode/shared/speech";
+import {
+  cloudSpeechLanguages,
+  recommendSpeechModels,
+  type SpeechRecommendationRole,
+} from "@cocode/shared/speech";
 import {
   ArrowDownUpIcon,
   AudioLinesIcon,
@@ -177,6 +181,7 @@ type ModelCardProps = {
   readonly model: EnvironmentSpeechModel;
   readonly comparisonLanguages: readonly string[];
   readonly benchmarkTier: SpeechBenchmarkTier;
+  readonly recommendation?: SpeechRecommendationRole | undefined;
   readonly busy: boolean;
   readonly canCancel: boolean;
   readonly onDownload: () => void;
@@ -200,8 +205,24 @@ function ModelBadge(props: { icon: ReactNode; label: string; tooltip: string }) 
   );
 }
 
+const recommendationCopy = {
+  recommended: {
+    label: "Recommended",
+    tooltip: "Balances speed and accuracy for the selected languages on this environment.",
+  },
+  faster: {
+    label: "Faster",
+    tooltip: "Processes the selected languages faster than the recommended model.",
+  },
+  accurate: {
+    label: "More accurate",
+    tooltip: "Has a lower error rate for the selected languages than the recommended model.",
+  },
+} satisfies Record<SpeechRecommendationRole, { readonly label: string; readonly tooltip: string }>;
+
 function ModelCard(props: ModelCardProps) {
   const { model } = props;
+  const recommendation = props.recommendation ? recommendationCopy[props.recommendation] : null;
   const downloading = model.state === "downloading" || model.state === "verifying";
   const progress = model.downloaded === undefined ? 0 : (model.downloaded / model.size) * 100;
   return (
@@ -216,12 +237,8 @@ function ModelCard(props: ModelCardProps) {
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-sm font-medium leading-5">{model.name}</span>
-            {model.recommended ? (
-              <ModelBadge
-                icon={<StarIcon className="mr-1 size-3" />}
-                label="Recommended"
-                tooltip="A good default pick for the languages it covers."
-              />
+            {recommendation ? (
+              <ModelBadge icon={<StarIcon className="mr-1 size-3" />} {...recommendation} />
             ) : null}
             {model.supportsStreaming ? (
               <ModelBadge
@@ -572,7 +589,7 @@ function CleanupModelRow() {
                   triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
                   getModelDisabledReason={modelDisabledReason}
                   onInstanceModelChange={(instanceId, model) =>
-                    setModel(createModelSelection(instanceId, model))
+                    setModel(pickModelSelection(selection, instanceId, model))
                   }
                 />
                 <TraitsPicker
@@ -724,11 +741,34 @@ function AdvancedSpeechSettings({
   prepared: PreparedConnection;
   catalog: VoiceModels;
 }) {
+  const settings = useClientSettings();
   const { run, controlsDisabled, status } = catalog;
   if (!status?.supported) return null;
   const supported = status;
   return (
-    <AdvancedSettings targetIds={[searchableSetting("speech-hardware").id]}>
+    <AdvancedSettings
+      targetIds={[
+        searchableSetting("speech-streaming").id,
+        searchableSetting("speech-hardware").id,
+      ]}
+    >
+      <SettingsRow
+        {...searchableSetting("speech-streaming")}
+        title="Streaming transcription"
+        description={
+          supported.supportsStreaming
+            ? "Transcribe while recording. Turn off to transcribe after stopping, which may help when live transcription falls behind."
+            : "This model doesn’t support native streaming."
+        }
+        control={
+          <Switch
+            aria-label="Streaming transcription"
+            disabled={!supported.supportsStreaming}
+            checked={settings.speechStreaming}
+            onCheckedChange={(checked) => void updateClientSettings({ speechStreaming: checked })}
+          />
+        }
+      />
       <SettingsRow
         {...searchableSetting("speech-hardware")}
         title="Hardware"
@@ -844,14 +884,20 @@ function SpeechModelBrowser(props: {
     selectedLanguages.length === 0
       ? "All languages"
       : selectedLanguages.map(languageLabel).join(", ");
-  const sortedModels = filterSpeechModels(models, {
-    search,
-    languages: selectedLanguages,
-    downloadedOnly,
-    sort,
-    accuracyLanguage,
-    benchmarkTier: status?.supported ? status.benchmarkTier : "accelerated",
-  });
+  const benchmarkTier = status?.supported ? status.benchmarkTier : undefined;
+  const recommendations = recommendSpeechModels(models, selectedLanguages, benchmarkTier);
+  const sortedModels = filterSpeechModels(
+    models,
+    {
+      search,
+      languages: selectedLanguages,
+      downloadedOnly,
+      sort,
+      accuracyLanguage,
+      benchmarkTier,
+    },
+    recommendations,
+  );
   const activeModel = models.find((model) => model.active);
   const renderedModels =
     activeModel && !sortedModels.includes(activeModel)
@@ -992,6 +1038,7 @@ function SpeechModelBrowser(props: {
             canCancel,
             comparisonLanguages: selectedLanguages,
             benchmarkTier: status.benchmarkTier,
+            recommendation: recommendations.get(model.id),
             onDownload: () =>
               void run(
                 "Could not download the model",
@@ -1172,6 +1219,7 @@ function TranscriptionTest(props: {
         status={speech.status}
         model={speech.setup.model}
         language={speech.setup.language}
+        recommended={speech.setup.recommended}
         downloading={speech.setup.downloading}
         error={speech.setup.error}
         onOpenChange={speech.setup.setOpen}
@@ -1272,6 +1320,7 @@ export function VoiceSettingsPanel() {
           model || destination.cloudProvider ? undefined : "voice-transcription-destination",
         "speech-models": prepared ? undefined : "voice-transcription-destination",
         "speech-hardware": prepared && model ? undefined : "voice-transcription-destination",
+        "speech-streaming": prepared && model ? undefined : "voice-transcription-destination",
         "transcription-test": !prepared
           ? "voice-transcription-destination"
           : !model || model.state === "missing-model"

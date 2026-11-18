@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
-import { ThreadId, TurnItemId, type OrchestrationV2TurnItem } from "@cocode/contracts";
+import {
+  ProviderDriverKind,
+  ThreadId,
+  TurnItemId,
+  type OrchestrationV2TurnItem,
+} from "@cocode/contracts";
 import * as DateTime from "effect/DateTime";
 
 import { isJsonToolText, turnItemOutputImages, turnItemOutputText } from "./itemDetail.ts";
@@ -45,6 +50,49 @@ function toolItem(output: unknown): OrchestrationV2TurnItem {
     output,
   };
 }
+
+describe("command output details", () => {
+  const output = JSON.stringify({ stdout: "built\n", stderr: "1 warning", interrupted: false });
+  const details = (driver: string | null, at: string, text = output) =>
+    turnItemOutputText({
+      id: TurnItemId.make("command"),
+      threadId: ThreadId.make("thread"),
+      runId: null,
+      nodeId: null,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef:
+        driver === null
+          ? null
+          : { driver: ProviderDriverKind.make(driver), nativeId: "tool-1", strength: "strong" },
+      parentItemId: null,
+      ordinal: 1,
+      status: "completed",
+      title: null,
+      startedAt: null,
+      completedAt: null,
+      updatedAt: DateTime.makeUnsafe(at),
+      type: "command_execution",
+      input: "node print-json.js",
+      output: text,
+    });
+
+  it.each([
+    ["codex", "2026-10-03T12:00:00Z"],
+    [null, "2026-10-03T12:00:00Z"],
+    ["claudeAgent", "2026-10-01T12:00:00Z"],
+    ["claudeAgent", "2026-10-04T10:58:54Z"],
+  ])("keeps literal JSON from %s at %s", (driver, at) => {
+    expect(details(driver, at)).toBe(output);
+  });
+
+  it("reads a compact legacy Claude result and leaves a printed line intact", () => {
+    const at = "2026-10-03T12:00:00Z";
+    expect(details("claudeAgent", at)).toBe("built\n1 warning");
+    const line = output + "\n";
+    expect(details("claudeAgent", at, line)).toBe(line);
+  });
+});
 
 describe("tool image output parsing", () => {
   it.each(["image-only", "summary", "json"] as const)(
@@ -109,6 +157,26 @@ describe("tool image output parsing", () => {
       expect(turnItemOutputText(overflow)).toBe(
         (shape === "structured" ? '{\n  "temp": 21\n}' : "Two additional screenshots:") +
           "\n[image]\n[image]",
+      );
+    },
+  );
+});
+
+describe("tool text output formatting", () => {
+  it.each([
+    '{"id":1234567890123456789,"name":"x"}',
+    '{"id":1}\n{"id":-9007199254740993}',
+    '{"id":9.007199254740993e15}',
+    '{"id":1e309}',
+  ])("keeps %j as returned when parsing would change a number", (text) => {
+    expect(turnItemOutputText(toolItem({ content: [{ type: "text", text }] }))).toBe(text);
+  });
+
+  it.each(['{"id":42,"note":"12345678901234567890"}', '{"ratio":0.1234567890123456789}'])(
+    "still pretty-prints %j",
+    (text) => {
+      expect(turnItemOutputText(toolItem({ content: [{ type: "text", text }] }))).toBe(
+        JSON.stringify(JSON.parse(text), null, 2),
       );
     },
   );

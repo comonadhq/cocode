@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
+import { contextMenuSourceOf } from "../contextMenuSource";
 import { installSidebarTree } from "./sidebarTree";
 
 function setup() {
@@ -79,7 +80,7 @@ describe("sidebar keyboard navigation", () => {
     expect(group.getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("opens the row menu on Shift+F10 release without moving focus", () => {
+  it("[control:sidebar-keyboard-source] reports keyboard source on Shift+F10", () => {
     using tree = setup();
     tree.row("first");
     const selected = tree.row("selected");
@@ -93,6 +94,11 @@ describe("sidebar keyboard navigation", () => {
       new KeyboardEvent("keyup", { key: "F10", shiftKey: true, bubbles: true, cancelable: true }),
     );
     expect(contextMenu).toHaveBeenCalledOnce();
+    const [keyboardEvent] = contextMenu.mock.lastCall ?? [];
+    expect(keyboardEvent && contextMenuSourceOf(keyboardEvent)).toBe("keyboard");
+    selected.dispatchEvent(new PointerEvent("contextmenu", { bubbles: true, button: 2 }));
+    const [pointerEvent] = contextMenu.mock.lastCall ?? [];
+    expect(pointerEvent && contextMenuSourceOf(pointerEvent)).toBe("mouse");
     expect(document.activeElement).toBe(selected);
   });
 

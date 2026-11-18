@@ -21,6 +21,7 @@ export function handlePullRequestDiffDebugEvent(
   event: Parameters<NonNullable<NativeReviewDiffViewProps["onDebug"]>>[0],
   input: {
     readonly rowCount: number;
+    readonly lastShownRowIndex: number;
     readonly targetFileId: string | undefined;
     readonly focusIndex: number;
     readonly isIos: boolean;
@@ -60,5 +61,5 @@ export function handlePullRequestDiffDebugEvent(
   }
   if (!drawn) return;
   const lastRow = event.nativeEvent.lastRowIndex;
-  if (typeof lastRow === "number" && lastRow >= input.rowCount - 40) input.loadMore();
+  if (typeof lastRow === "number" && lastRow >= input.lastShownRowIndex - 39) input.loadMore();
 }

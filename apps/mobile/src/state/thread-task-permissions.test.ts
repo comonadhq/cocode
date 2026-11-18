@@ -1,15 +1,19 @@
 import {
   AuthOrchestrationOperateScope,
+  ComposerContextId,
   DEFAULT_SERVER_SETTINGS,
+  EnvironmentId,
   MessageId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   RunId,
   RuntimeRequestId,
+  ThreadId,
   TurnItemId,
   type ModelSelection,
   type OrchestrationV2ThreadProjection,
+  type PreviewAnnotationContextRecord,
   type RuntimeMode,
   type ServerConfig,
 } from "@cocode/contracts";
@@ -17,9 +21,16 @@ import {
   v2Now,
   v2Projection,
 } from "../../../../packages/client-runtime/src/state/orchestrationV2TestFixtures";
-import type { DraftComposerImageAttachment } from "../lib/composerImages";
+import type {
+  DraftComposerFileAttachment,
+  DraftComposerImageAttachment,
+} from "../lib/composerImages";
 import type { PendingThreadRequests } from "@cocode/client-runtime/state/thread-requests";
-import { sendApprovalFeedback } from "@cocode/client-runtime/state/thread-requests";
+import {
+  makeThreadRequestsResolvedAnnouncer,
+  sendApprovalFeedback,
+} from "@cocode/client-runtime/state/thread-requests";
+import { formatComposerContextReference } from "@cocode/shared/composerContextReferences";
 import { DateTime } from "effect";
 import { AsyncResult, type Atom } from "effect/reactivity";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -42,6 +53,8 @@ const state = vi.hoisted(() => ({
   compactDueAt: "",
   setFreshPending: vi.fn(),
   clearDraft: vi.fn(),
+  appendAttachments: vi.fn(),
+  questionDrafts: new Map<string, { attachments: DraftComposerFileAttachment[] }>(),
   approve: vi.fn(),
   answer: vi.fn(),
   feedback: vi.fn(),
@@ -141,7 +154,7 @@ vi.mock("./threads", async () => {
 });
 vi.mock("./use-thread-outbox", async () => {
   const { Atom } = await import("effect/reactivity");
-  return { dispatchingQueuedMessageIdAtom: Atom.make(null), useThreadOutboxMessages: () => ({}) };
+  return { dispatchingQueuedMessageIdsAtom: Atom.make({}), useThreadOutboxMessages: () => ({}) };
 });
 vi.mock("./thread-outbox", () => ({ enqueueThreadOutboxMessage: state.enqueue }));
 vi.mock("./composer-attachment-uploads", async () => {
@@ -168,13 +181,13 @@ vi.mock("./use-composer-drafts", async () => {
     updateComposerDraftSettings: state.updateSettings,
     ensureComposerDraftsLoaded: () => {},
     scheduleUnusedComposerAttachmentCleanup: () => {},
-    appendComposerDraftAttachments: vi.fn(),
+    appendComposerDraftAttachments: state.appendAttachments,
     appendComposerDraftText: vi.fn(),
     mergeComposerDraftContent: vi.fn(),
     removeComposerDraftAttachment: vi.fn(),
     useComposerDraft: () => state.draft,
     useComposerDraftSettings: () => state.draft,
-    questionAttachmentDraftsAtom: () => Atom.make({}),
+    questionAttachmentDraftsAtom: () => Atom.make(Object.fromEntries(state.questionDrafts)),
   };
 });
 vi.mock("../lib/composerImages", () => ({
@@ -195,6 +208,9 @@ vi.mock("./use-remote-environment-registry", () => ({ setPendingConnectionError:
 import { Alert } from "react-native";
 import { useThreadComposerState } from "./use-thread-composer-state";
 import { useSelectedThreadRequests } from "./use-selected-thread-requests";
+import { appAtomRegistry } from "./atom-registry";
+import { questionAttachmentDraftKey } from "./question-attachments";
+import { composerDraftsAtom } from "./use-composer-drafts";
 
 const NO_SIDE_CHATS = { startSideChat: async () => false };
 
@@ -208,10 +224,12 @@ beforeEach(() => {
     runtimeMode: undefined,
   };
   state.freshPending = false;
+  state.questionDrafts.clear();
   state.compactModel = null;
   state.compactDueAt = "";
   state.thread.latestRun = null;
   state.projection = null;
+  appAtomRegistry.set(composerDraftsAtom, {});
   state.serverConfig = {
     providers: [{ instanceId: "codex", driver: "codex", enabled: true }],
     environment: { capabilities: {} },
@@ -295,7 +313,7 @@ describe("mobile task permissions", () => {
     expect(state.setFreshPending).toHaveBeenCalledWith("secondary:thread", false);
   });
 
-  it("compacts a stale thread before sending unless kept or a fresh session is armed", async () => {
+  it("[control:quality-mobile-compact] keeps or compacts stale thread history", async () => {
     state.grantedEnvironments.add("secondary");
     state.projection = {
       thread: {
@@ -503,6 +521,104 @@ describe("mobile task permissions", () => {
     });
   });
 
+  it("[control:int-answer-annotation-file] sends scoped annotation text and the paired file ID in the same answer", async () => {
+    const environmentId = EnvironmentId.make("secondary");
+    const threadId = ThreadId.make("thread");
+    const requestId = RuntimeRequestId.make("annotation-question");
+    const annotation: PreviewAnnotationContextRecord = {
+      version: 1,
+      kind: "preview-annotation",
+      contextId: ComposerContextId.make("annotation-home"),
+      annotationId: "annotation-home",
+      label: "Home annotation",
+      pageUrl: "http://localhost:4120/",
+      pageTitle: "Home",
+      targetSummary: "Heading",
+      comment: "Move the heading above the chart.",
+      styleChanges: [],
+    };
+    const file = {
+      id: "local-question-file",
+      type: "file",
+      name: "reference.txt",
+      mimeType: "text/plain",
+      sizeBytes: 7,
+      fileUri: "file:///documents/reference.txt",
+      uploadedAttachmentId: "pending-paired-file",
+      uploadEnvironmentId: environmentId,
+    } as const;
+    const questionKey = questionAttachmentDraftKey(
+      environmentId,
+      threadId,
+      requestId,
+      state.question.id,
+    );
+    state.pendingRequests = {
+      approvals: [],
+      questionnaires: [],
+      userInputs: [
+        {
+          requestId,
+          responseCapability: "live",
+          dismissible: false,
+          createdAt: "2026-11-18T00:00:00.000Z",
+          questions: [state.question],
+        },
+      ],
+    };
+    const setFileEnvironment = (uploadEnvironmentId: EnvironmentId) =>
+      appAtomRegistry.set(composerDraftsAtom, {
+        [questionKey]: { text: "", attachments: [{ ...file, uploadEnvironmentId }] },
+        "secondary:thread": {
+          text: "",
+          attachments: [],
+          context: { version: 1, records: [annotation] },
+        },
+        "primary:thread": {
+          text: "",
+          attachments: [],
+          context: {
+            version: 1,
+            records: [{ ...annotation, comment: "Annotation from the other environment" }],
+          },
+        },
+      });
+    useSelectedThreadRequests().onChangeUserInputCustomAnswer(
+      requestId,
+      state.question.id,
+      `See ${formatComposerContextReference(annotation)}`,
+    );
+    state.grantedEnvironments.add(environmentId);
+    setFileEnvironment(EnvironmentId.make("primary"));
+    await useSelectedThreadRequests().onSubmitUserInput();
+    expect(state.answer).not.toHaveBeenCalled();
+
+    setFileEnvironment(environmentId);
+    await useSelectedThreadRequests().onSubmitUserInput();
+    expect(state.answer).toHaveBeenCalledExactlyOnceWith({
+      environmentId,
+      input: {
+        threadId,
+        requestId,
+        answers: { language: expect.stringContaining(annotation.comment) },
+        attachmentsByQuestionId: {
+          language: [
+            {
+              type: file.type,
+              id: file.uploadedAttachmentId,
+              name: file.name,
+              mimeType: file.mimeType,
+              sizeBytes: file.sizeBytes,
+            },
+          ],
+        },
+      },
+    });
+    expect(JSON.stringify(state.answer.mock.calls[0])).not.toContain(
+      "Annotation from the other environment",
+    );
+  });
+
   it("submits a questionnaire once to its permitted environment and preserves the composer", async () => {
     const requestId = RuntimeRequestId.make("questionnaire");
     state.pendingRequests = {
@@ -559,6 +675,36 @@ describe("mobile task permissions", () => {
     expect(state.enqueue).not.toHaveBeenCalled();
   });
 });
+
+it.each(["cancelled", "expired"] as const)(
+  "[control:int-question-mobile-files] returns unsent files when a question is %s",
+  (status) => {
+    const environmentId = EnvironmentId.make("secondary");
+    const threadId = ThreadId.make("thread");
+    const notes = {
+      id: "notes",
+      type: "file",
+      name: "notes.txt",
+      mimeType: "text/plain",
+      sizeBytes: 5,
+      fileUri: "file:///test/notes.txt",
+    } satisfies DraftComposerFileAttachment;
+    const questionDraft = questionAttachmentDraftKey(environmentId, threadId, "input", "language");
+    state.questionDrafts.set(questionDraft, { attachments: [notes] });
+    makeThreadRequestsResolvedAnnouncer(
+      environmentId,
+      threadId,
+    )([{ id: RuntimeRequestId.make("input"), status }]);
+    const end = state.draft.text.length;
+    expect(state.appendAttachments).toHaveBeenCalledWith("secondary:thread", [notes], {
+      restore: true,
+      appendReference: true,
+      insertion: { text: state.draft.text, start: end, end },
+    });
+    expect(state.appendAttachments).toHaveBeenCalledBefore(state.clearDraft);
+    expect(state.clearDraft).toHaveBeenCalledWith(questionDraft);
+  },
+);
 
 describe("mobile handoff preview and submission", () => {
   it("follows project enablement and provider availability for the selected destination", async () => {

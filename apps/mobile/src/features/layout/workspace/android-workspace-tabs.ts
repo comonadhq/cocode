@@ -9,7 +9,7 @@ import type { WorkspaceTab } from "./workspace-tabs-state";
 
 export type AndroidWorkspaceNavigationTab = WorkspaceTab | "settings";
 
-const WORKSPACE_ROUTES = new Set(["Home", "Thread", "PullRequest"]);
+const WORKSPACE_ROUTES = new Set(["Home", "Thread", "PullRequest", "Issue"]);
 
 export function androidWorkspaceTabNavigationState(
   state: NavigationState,

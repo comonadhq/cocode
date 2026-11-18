@@ -88,7 +88,9 @@ import { WorkspaceInspectorPane } from "./workspace-inspector-pane";
 import { WorkspaceInspectorSheet } from "./workspace-inspector-sheet";
 import type { InspectorContent } from "./inspector-panes";
 import {
+  createWorkspaceFeedViewportCache,
   WorkspaceContentWidthContext,
+  WorkspaceFeedViewportContext,
   WorkspaceSettledContentWidthContext,
 } from "./workspace-content-width";
 import {
@@ -899,6 +901,13 @@ function AdaptiveWorkspaceLayoutContent(
     [panes, fileInspector, primarySidebarSearchQuery, sidebarToggleable, sidebarByOrientation],
   );
 
+  const [feedViewportCache] = useState(createWorkspaceFeedViewportCache);
+  const paneLayoutKey = `${contentTargetWidth}:${panes.primarySidebarVisible}`;
+  const feedViewportScope = useMemo(
+    () => ({ cache: feedViewportCache, paneLayoutKey }),
+    [feedViewportCache, paneLayoutKey],
+  );
+
   const inspectorSheet = (
     <WorkspaceInspectorSheet
       open={inspectorSheetOpen}
@@ -920,7 +929,9 @@ function AdaptiveWorkspaceLayoutContent(
                 visible: inspectorColumnTargetWidth > 0,
               }}
             >
-              {props.children}
+              <WorkspaceFeedViewportContext value={feedViewportScope}>
+                {props.children}
+              </WorkspaceFeedViewportContext>
               {inspectorSheet}
             </NativeWorkspaceInspectorContext>
           </WorkspacePaneStateContext>
@@ -1085,7 +1096,9 @@ function AdaptiveWorkspaceLayoutContent(
       <AdaptiveWorkspaceContext.Provider value={contextValue}>
         <WorkspacePaneStateContext value={paneState}>
           <WindowHingeContext value={windowHinge}>
-            {renderColumns(props.children)}
+            <WorkspaceFeedViewportContext value={feedViewportScope}>
+              {renderColumns(props.children)}
+            </WorkspaceFeedViewportContext>
           </WindowHingeContext>
         </WorkspacePaneStateContext>
       </AdaptiveWorkspaceContext.Provider>

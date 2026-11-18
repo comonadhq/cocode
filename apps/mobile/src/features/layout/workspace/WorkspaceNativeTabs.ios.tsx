@@ -3,21 +3,32 @@ import {
   NAVIGATION_TAB_ICONS,
   useEnabledNavigationTabs,
 } from "./navigation-tabs";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+} from "react";
 import { View, useWindowDimensions, type NativeSyntheticEvent } from "react-native";
 import { Tabs, type TabSelectedEvent, type TabSelectionRejectedEvent } from "react-native-screens";
 
 import { WorkspaceTabsContext, useWorkspaceTabs } from "./WorkspaceTabsContext";
+import type { NavigationTab } from "./navigation-tab-order";
 import {
   NATIVE_WORKSPACE_TAB_SLOTS,
   workspaceTabForNativeSlot,
   workspaceUsesColumns,
-  type WorkspaceTab,
 } from "./workspace-tabs-state";
 import {
   NativeWorkspaceTabActivityContext,
+  WorkspaceColumnMetricsContext,
   WorkspaceSlotOptionsContext,
 } from "../../../native/v5-workspace-context";
+import type { NativeLayoutMetrics } from "../../../lib/reserved-regions";
 import {
   useCompactWorkspaceTabs,
   useFloatingWorkspaceTabs,
@@ -28,14 +39,20 @@ import { useDeviceType } from "../../../native/native-layout-metrics";
 import { WorkspaceSidebarTabs } from "./WorkspaceSidebarTabs";
 import { useAdaptiveWorkspaceLayout, useWorkspacePaneState } from "../AdaptiveWorkspaceLayout";
 import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
+import { useWorkspaceCompose } from "./useWorkspaceCompose";
 
 const PULL_REQUEST_ICON = require("../../../../assets/icons/pull-request.png");
+const ISSUE_ICON = require("../../../../assets/icons/issue.png");
 
 /** Retain each native controller tree; removing its root can leave RNS's stack empty. */
 function RetainedWorkspaceTab(props: {
-  readonly tab: WorkspaceTab;
+  readonly slot: string;
+  readonly tab: NavigationTab;
   readonly active: boolean;
-  readonly children: ReactNode;
+  readonly prewarm: boolean;
+  readonly setMountedSlots: Dispatch<SetStateAction<ReadonlySet<string>>>;
+  readonly setPrewarmRequests: Dispatch<SetStateAction<ReadonlyMap<string, number>>>;
+  readonly children: (workspace: SlotWorkspace, headerOnly: boolean) => ReactNode;
 }) {
   const workspace = useWorkspaceTabs()!;
   const activeRef = useRef(props.active);
@@ -44,9 +61,29 @@ function RetainedWorkspaceTab(props: {
     activeRef.current = props.active;
   }, [props.active]);
   const isActive = () => activeRef.current;
+  const [content, setContent] = useState(
+    props.active
+      ? { source: workspace, workspace, children: props.children, headerOnly: false }
+      : null,
+  );
+  const stale = content?.source !== workspace || content?.children !== props.children;
+  if (props.active && (content?.headerOnly !== false || stale))
+    setContent({ source: workspace, workspace, children: props.children, headerOnly: false });
+  else if (!props.active && props.prewarm && (content === null || (content.headerOnly && stale)))
+    setContent({
+      source: workspace,
+      workspace: {
+        ...workspace,
+        settingsOpen: props.slot === "settings",
+        state: { ...workspace.state, selectedTab: props.tab },
+      },
+      children: props.children,
+      headerOnly: true,
+    });
   const activity = {
     active: props.active,
     isActive,
+    headerOnly: content?.headerOnly === true,
   };
   const [optionsByRoute, setOptionsByRoute] = useState<ReadonlyMap<string, object>>(new Map());
   const setRouteOptions = (routeKey: string, options: object) =>
@@ -54,22 +91,54 @@ function RetainedWorkspaceTab(props: {
       new Map(current).set(routeKey, { ...current.get(routeKey), ...options }),
     );
   const slotOptions = { byRoute: optionsByRoute, set: setRouteOptions };
-  const [content, setContent] = useState(
-    props.active ? { workspace, children: props.children } : null,
+  const mounted = content !== null && !content.headerOnly;
+  const headerOnly = content?.headerOnly === true;
+  const { slot, setMountedSlots, setPrewarmRequests } = props;
+  const markMounted = useEffectEvent((committedOptions: ReadonlyMap<string, object>) => {
+    if (committedOptions !== optionsByRoute) return;
+    setMountedSlots((current) => (current.has(slot) ? current : new Set(current).add(slot)));
+  });
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- reports committed header options to UIKit before revealing the tab
+  useEffect(() => {
+    if (!mounted) return;
+    const frame = requestAnimationFrame(() => markMounted(optionsByRoute));
+    return () => cancelAnimationFrame(frame);
+  }, [mounted, optionsByRoute]);
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- a replacement slot (e.g. a re-enabled fourth tab) must report its own mount
+  useEffect(
+    () => () =>
+      setMountedSlots((current) => {
+        if (!current.has(slot)) return current;
+        const next = new Set(current);
+        next.delete(slot);
+        return next;
+      }),
+    [slot, setMountedSlots],
   );
-  if (props.active && (content?.workspace !== workspace || content?.children !== props.children))
-    setContent({ workspace, children: props.children });
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- asks UIKit to prewarm a hidden header after each write, since bar items it rebuilds fade in on their own first entry
+  useEffect(() => {
+    if (!headerOnly || optionsByRoute.size === 0) return;
+    const frame = requestAnimationFrame(() =>
+      setPrewarmRequests((current) => new Map(current).set(slot, (current.get(slot) ?? 0) + 1)),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [headerOnly, optionsByRoute, slot, setPrewarmRequests]);
   return content ? (
     <NativeWorkspaceTabActivityContext value={activity}>
       <WorkspaceSlotOptionsContext value={slotOptions}>
-        <WorkspaceTabsContext value={content.workspace}>{content.children}</WorkspaceTabsContext>
+        <WorkspaceTabsContext value={content.workspace}>
+          {content.children(content.workspace, content.headerOnly)}
+        </WorkspaceTabsContext>
       </WorkspaceSlotOptionsContext>
     </NativeWorkspaceTabActivityContext>
   ) : null;
 }
 
+type SlotWorkspace = NonNullable<ReturnType<typeof useWorkspaceTabs>>;
+
 export function WorkspaceNativeTabs(props: {
-  readonly children: ReactNode;
+  /** Renders a slot's tree for its own tab, which can lay out differently from the shown one. */
+  readonly children: (workspace: SlotWorkspace, headerOnly: boolean) => ReactNode;
   readonly hidden: boolean;
   readonly tabsInSidebarColumn?: boolean;
 }) {
@@ -94,66 +163,103 @@ export function WorkspaceNativeTabs(props: {
   const { colors } = useControlTheme();
   const selectedTab = workspace.state.selectedTab;
   const selectedSlot = workspace.settingsOpen ? -1 : primaryTabs.indexOf(selectedTab);
-  const request = {
-    selectedScreenKey: selectedSlot === -1 ? "settings" : NATIVE_WORKSPACE_TAB_SLOTS[selectedSlot]!,
-    baseProvenance: provenance,
+  const selectedScreenKey =
+    selectedSlot === -1 ? "settings" : NATIVE_WORKSPACE_TAB_SLOTS[selectedSlot]!;
+  // A slot renders its body the first time it's selected. Until it has, UIKit keeps the last
+  // tab's snapshot over it, so the switch never shows a half-built tab.
+  const [mountedSlots, setMountedSlots] = useState<ReadonlySet<string>>(() => new Set());
+  // Once the first tab is up, the others mount their headers for UIKit to put in the window
+  // once: iOS 26 fades bar items in the first time they enter it, which a first visit would show.
+  const [prewarm, setPrewarm] = useState(false);
+  const [columnMetrics, setColumnMetrics] = useState<ReadonlyMap<string, NativeLayoutMetrics>>(
+    () => new Map(),
+  );
+  const sharedColumnMetrics = {
+    byColumn: columnMetrics,
+    publish: (column: string, metrics: NativeLayoutMetrics) =>
+      setColumnMetrics((current) =>
+        JSON.stringify(current.get(column)) === JSON.stringify(metrics)
+          ? current
+          : new Map(current).set(column, metrics),
+      ),
   };
+  const [prewarmRequests, setPrewarmRequests] = useState<ReadonlyMap<string, number>>(
+    () => new Map(),
+  );
+  const prewarmReady = mountedSlots.size > 0;
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- waits for the JS thread to go idle after the first tab mounts
+  useEffect(() => {
+    if (!prewarmReady || prewarm) return;
+    const handle = requestIdleCallback(() => setPrewarm(true), { timeout: 2_000 });
+    return () => cancelIdleCallback(handle);
+  }, [prewarmReady, prewarm]);
+  const request = { selectedScreenKey, baseProvenance: provenance };
   return (
     <View style={{ flex: 1 }}>
-      <Tabs.Host
-        navStateRequest={request}
-        tabBarHidden={props.hidden || !systemTabBar}
-        ios={{
-          tabBarControllerMode: "tabBar",
-          tabBarMinimizeBehavior: "never",
-          tabBarTintColor: colors["--color-primary"],
-        }}
-        onTabSelectionRejected={({
-          nativeEvent,
-        }: NativeSyntheticEvent<TabSelectionRejectedEvent>) =>
-          setProvenance(nativeEvent.provenance)
-        }
-        onTabSelected={({ nativeEvent }: NativeSyntheticEvent<TabSelectedEvent>) => {
-          setProvenance(nativeEvent.provenance);
-          if (nativeEvent.actionOrigin === "programmatic-js") return;
-          const tab = workspaceTabForNativeSlot(primaryTabs, nativeEvent.selectedScreenKey);
-          if (tab) selectTab(tab);
-        }}
-      >
-        {NATIVE_WORKSPACE_TAB_SLOTS.map((slot, index) => {
-          const settings = slot === "settings";
-          const tab = settings ? (overflow ?? selectedTab) : primaryTabs[index];
-          if (!tab) return null;
-          return (
-            <Tabs.Screen
-              // Stable slot controllers keep UIKit's stacks attached when a section moves into Settings.
-              key={slot}
-              screenKey={slot}
-              title=""
-              tabBarItemAccessibilityLabel={settings ? "Settings" : WORKSPACE_TAB_LABELS[tab]}
-              ios={{
-                icon: settings
-                  ? { type: "sfSymbol", name: "gearshape" }
-                  : tab === "pullRequests"
-                    ? { type: "templateSource", templateSource: PULL_REQUEST_ICON }
-                    : { type: "sfSymbol", name: NAVIGATION_TAB_ICONS[tab] },
-                selectedIcon:
-                  !settings && tab === "threads"
-                    ? { type: "sfSymbol", name: "text.bubble.fill" }
-                    : undefined,
-                overrideScrollViewContentInsetAdjustmentBehavior: false,
-              }}
-            >
-              <RetainedWorkspaceTab
-                tab={tab}
-                active={settings ? selectedSlot === -1 : selectedSlot === index}
+      <WorkspaceColumnMetricsContext value={sharedColumnMetrics}>
+        <Tabs.Host
+          navStateRequest={request}
+          tabBarHidden={props.hidden || !systemTabBar}
+          ios={{
+            tabBarControllerMode: "tabBar",
+            tabBarMinimizeBehavior: "never",
+            tabBarTintColor: colors["--color-primary"],
+          }}
+          onTabSelectionRejected={({
+            nativeEvent,
+          }: NativeSyntheticEvent<TabSelectionRejectedEvent>) =>
+            setProvenance(nativeEvent.provenance)
+          }
+          onTabSelected={({ nativeEvent }: NativeSyntheticEvent<TabSelectedEvent>) => {
+            setProvenance(nativeEvent.provenance);
+            if (nativeEvent.actionOrigin === "programmatic-js") return;
+            const tab = workspaceTabForNativeSlot(primaryTabs, nativeEvent.selectedScreenKey);
+            if (tab) selectTab(tab);
+          }}
+        >
+          {NATIVE_WORKSPACE_TAB_SLOTS.map((slot, index) => {
+            const settings = slot === "settings";
+            const tab = settings ? (overflow ?? selectedTab) : primaryTabs[index];
+            if (!tab) return null;
+            return (
+              <Tabs.Screen
+                // Stable slot controllers keep UIKit's stacks attached when a section moves into Settings.
+                key={slot}
+                screenKey={slot}
+                title=""
+                tabBarItemAccessibilityLabel={settings ? "Settings" : WORKSPACE_TAB_LABELS[tab]}
+                ios={{
+                  prewarmRequest: prewarmRequests.get(slot) ?? 0,
+                  contentReady: mountedSlots.has(slot),
+                  icon: settings
+                    ? { type: "sfSymbol", name: "gearshape" }
+                    : tab === "pullRequests"
+                      ? { type: "templateSource", templateSource: PULL_REQUEST_ICON }
+                      : tab === "issues"
+                        ? { type: "templateSource", templateSource: ISSUE_ICON }
+                        : { type: "sfSymbol", name: NAVIGATION_TAB_ICONS[tab] },
+                  selectedIcon:
+                    !settings && tab === "threads"
+                      ? { type: "sfSymbol", name: "text.bubble.fill" }
+                      : undefined,
+                  overrideScrollViewContentInsetAdjustmentBehavior: false,
+                }}
               >
-                {props.children}
-              </RetainedWorkspaceTab>
-            </Tabs.Screen>
-          );
-        })}
-      </Tabs.Host>
+                <RetainedWorkspaceTab
+                  slot={slot}
+                  tab={tab}
+                  prewarm={prewarm}
+                  setMountedSlots={setMountedSlots}
+                  setPrewarmRequests={setPrewarmRequests}
+                  active={settings ? selectedSlot === -1 : selectedSlot === index}
+                >
+                  {props.children}
+                </RetainedWorkspaceTab>
+              </Tabs.Screen>
+            );
+          })}
+        </Tabs.Host>
+      </WorkspaceColumnMetricsContext>
       {(deviceType === "pad" ||
         compactTabs ||
         (layout.variant === "medium" &&
@@ -183,18 +289,13 @@ export function WorkspaceNativeTabs(props: {
 }
 
 export function WorkspaceSidebarTabsFooter() {
-  const workspace = useWorkspaceTabs()!;
-  const { startNewTask } = useAdaptiveWorkspaceLayout();
+  const compose = useWorkspaceCompose();
   const compact = useFloatingWorkspaceTabs();
   return (
     <WorkspaceSidebarTabs
       compact={compact}
       reserveComposeSpace={compact}
-      onNewTask={
-        compact && !workspace.settingsOpen && workspace.state.selectedTab === "threads"
-          ? startNewTask
-          : undefined
-      }
+      onNewTask={compact ? compose?.onPress : undefined}
     />
   );
 }

@@ -1,10 +1,18 @@
+// @effect-diagnostics nodeBuiltinImport:off - Hands a real file on disk to a real desktop browser.
 import * as NodeEvents from "node:events";
+import * as NodeFS from "node:fs";
+import * as NodeHttp from "node:http";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 
 import { INCOGNITO_BROWSER_PROFILE_ID } from "@cocode/contracts";
+import * as HostProcess from "@cocode/shared/HostProcess";
+import { it as effectIt } from "@effect/vitest";
+import * as Effect from "effect/Effect";
 import { chromium, type Browser, type BrowserContext, type BrowserType } from "playwright-core";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { ServerBrowserContexts } from "./ServerBrowserContexts.ts";
+import { presentAsChrome, ServerBrowserContexts } from "./ServerBrowserContexts.ts";
 
 const launches = vi.hoisted(() => ({
   launch: vi.fn<BrowserType["launch"]>(),
@@ -12,6 +20,8 @@ const launches = vi.hoisted(() => ({
   mkdir: vi.fn().mockResolvedValue(undefined),
   rm: vi.fn().mockResolvedValue(undefined),
 }));
+const launchChromium = chromium.launch.bind(chromium);
+const launchPersistentChromium = chromium.launchPersistentContext.bind(chromium);
 vi.spyOn(chromium, "launch").mockImplementation(launches.launch);
 vi.spyOn(chromium, "launchPersistentContext").mockImplementation(launches.persistent);
 vi.mock("node:fs/promises", () => ({ mkdir: launches.mkdir, rm: launches.rm }));
@@ -52,11 +62,13 @@ const makeBrowser = () => {
   };
 };
 
-const options = () => ({
-  profilesDir: "/test/profiles",
-  executable: vi.fn(async () => "/test/chromium"),
-  env: {},
-});
+const options = () =>
+  ({
+    profilesDir: "/test/profiles",
+    executable: vi.fn(async () => "/test/chromium"),
+    env: {},
+    chrome: { version: "157.0.8103.78", platform: "linux" },
+  }) satisfies ConstructorParameters<typeof ServerBrowserContexts>[0];
 
 const withLauncher = () => {
   const release = vi.fn(async () => {});
@@ -347,4 +359,133 @@ describe("ServerBrowserContexts", () => {
     expect(browser.close).toHaveBeenCalledTimes(1);
     expect(browser.created[0]?.close).toHaveBeenCalled();
   });
+
+  it("uploads a file over 50 MB to a desktop tab, which shares the server's filesystem", async () => {
+    const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cocode-desktop-upload-"));
+    const userDataDir = NodePath.join(directory, "profile");
+    const pool = new ServerBrowserContexts(options());
+    try {
+      const desktop = await launchPersistentChromium(userDataDir, {
+        headless: true,
+        args: ["--remote-debugging-port=0"],
+      });
+      try {
+        const [port] = NodeFS.readFileSync(
+          NodePath.join(userDataDir, "DevToolsActivePort"),
+          "utf8",
+        ).split("\n");
+        const { browser, page } = await pool.connectDesktopPage(`http://127.0.0.1:${port}`);
+        try {
+          const file = NodePath.join(directory, "large.bin");
+          NodeFS.writeFileSync(file, "");
+          NodeFS.truncateSync(file, 51 * 1024 * 1024);
+          await page.setContent(`<input type="file">`);
+          await page.locator("input").setInputFiles(file);
+          expect(
+            await page.$eval("input", (input) => {
+              const files = "files" in input ? input.files : null;
+              if (
+                typeof files !== "object" ||
+                files === null ||
+                !("length" in files) ||
+                typeof files.length !== "number"
+              ) {
+                throw new Error("Expected uploaded files in an input.");
+              }
+              return Array.from(files, (file: unknown) => {
+                if (
+                  typeof file !== "object" ||
+                  file === null ||
+                  !("name" in file) ||
+                  !("size" in file)
+                ) {
+                  throw new Error("Expected a browser file.");
+                }
+                return { name: file.name, size: file.size };
+              });
+            }),
+          ).toEqual([{ name: "large.bin", size: 51 * 1024 * 1024 }]);
+        } finally {
+          await browser.close();
+        }
+      } finally {
+        await pool.close();
+        await desktop.close();
+      }
+    } finally {
+      NodeFS.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  effectIt.live(
+    "[control:preview-worker-identity] uses one preview browser identity through its service worker",
+    () =>
+      Effect.gen(function* () {
+        const host = {
+          platform: yield* HostProcess.Platform,
+          arch: yield* HostProcess.Architecture,
+        };
+        yield* Effect.promise(async () => {
+          const probe = await launchChromium();
+          const version = probe.version();
+          await probe.close();
+          launches.launch.mockImplementation(
+            (fixture: Parameters<BrowserType["launch"]>[0] = {}) => {
+              const { executablePath: _fixturePath, ...options } = fixture;
+              return launchChromium(options);
+            },
+          );
+          const server = NodeHttp.createServer((request, response) => {
+            if (request.url === "/worker.js") {
+              response.writeHead(200, { "content-type": "text/javascript" }).end(
+                `addEventListener("activate", (event) => event.waitUntil(clients.claim()));
+               addEventListener("fetch", (event) => event.respondWith(fetch(event.request)));`,
+              );
+            } else if (request.url === "/identity") {
+              response.end(request.headers["user-agent"] ?? "");
+            } else {
+              response.writeHead(200, { "content-type": "text/html" }).end("<!doctype html>");
+            }
+          });
+          await new Promise<void>((resolve, reject) => {
+            server.once("error", reject);
+            server.listen(0, "127.0.0.1", resolve);
+          });
+          const pool = new ServerBrowserContexts({
+            ...options(),
+            env: { ...process.env, COCODE_SERVER_BROWSER_SANDBOX: "0" },
+            chrome: { version, platform: host.platform },
+          });
+          try {
+            const address = server.address();
+            if (!address || typeof address === "string") throw new Error("No fixture port.");
+            const context = await pool.contextFor(INCOGNITO_BROWSER_PROFILE_ID);
+            const page = await context.newPage();
+            const cdp = await context.newCDPSession(page);
+            await presentAsChrome(cdp, host);
+            await page.goto(`http://127.0.0.1:${address.port}/`);
+            const identities: unknown = await page.evaluate(`(async () => {
+            const read = () => fetch("/identity").then((response) => response.text());
+            const fromPage = await read();
+            const controlled = new Promise((resolve) =>
+              navigator.serviceWorker.addEventListener("controllerchange", resolve, { once: true }),
+            );
+            await navigator.serviceWorker.register("/worker.js");
+            await controlled;
+            return [fromPage, await read()];
+          })()`);
+            const token = `Chrome/${version.split(".")[0]}.0.0.0`;
+            expect(identities).toEqual([
+              expect.stringContaining(token),
+              expect.stringContaining(token),
+            ]);
+            if (Array.isArray(identities)) expect(identities[1]).toBe(identities[0]);
+          } finally {
+            await pool.close();
+            server.closeAllConnections();
+            await new Promise<void>((resolve) => server.close(() => resolve()));
+          }
+        });
+      }),
+  );
 });

@@ -63,4 +63,55 @@ describe("installFileEditorDismissal", () => {
 
     expect(window.getSelection()?.toString()).toBe("Assistant reply");
   });
+
+  it("[control:viewer-hit] clicks beside Find reach the file", async () => {
+    let editor: Editor<"file" | "file-diff", undefined, undefined> | undefined;
+    const createEditor: EditorFactory<undefined, undefined> = (...args) =>
+      (editor = new Editor(...args));
+    await preloadHighlighter({ themes: Object.values(DEFAULT_THEMES), langs: ["typescript"] });
+    const contents = Array.from(
+      { length: 12 },
+      (_, index) => "const server" + index + ' = "a long line under the find bar";\n',
+    ).join("");
+    await using screen = await render(
+      <div style={{ width: 600 }}>
+        <EditProvider createEditor={createEditor}>
+          <File file={{ name: "server.ts", contents }} edit />
+        </EditProvider>
+      </div>,
+    );
+    const shadowRoot = screen.container.querySelector("diffs-container")?.shadowRoot;
+    const content = shadowRoot?.querySelector("[data-content]");
+    const mountedEditor = await vi.waitFor(() => {
+      if (!editor) throw new Error("Expected the mounted editor");
+      return editor;
+    });
+    if (!shadowRoot || !content) throw new Error("Expected copyable source code");
+    const caret = { line: 0, character: 8 };
+    mountedEditor.setSelections([{ start: caret, end: caret, direction: "none" }]);
+
+    const isMac = isMacPlatform(navigator.platform);
+    content.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "f",
+        code: "KeyF",
+        metaKey: isMac,
+        ctrlKey: !isMac,
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+      }),
+    );
+    const widget = await vi.waitFor(() => {
+      for (const element of shadowRoot.querySelectorAll("*")) {
+        const candidate = element.shadowRoot?.querySelector("[data-editor-widget]");
+        if (candidate) return candidate;
+      }
+      throw new Error("Expected the open Find widget");
+    });
+    const box = widget.getBoundingClientRect();
+    const beside = shadowRoot.elementFromPoint(box.left - 100, box.top + box.height / 2);
+
+    expect(content.contains(beside)).toBe(true);
+  });
 });

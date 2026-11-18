@@ -13,8 +13,11 @@ if (permissionIndex === -1 || argv[permissionIndex + 1] !== "dontAsk") {
   fail("text generation must deny permission prompts", 12);
 }
 const toolsIndex = argv.indexOf("--tools");
-if (toolsIndex === -1 || argv[toolsIndex + 1] !== "") {
-  fail("text generation must receive an explicit empty tool set", 6);
+if (
+  toolsIndex === -1 ||
+  argv[toolsIndex + 1] !== (process.env.COCODE_FAKE_CLAUDE_EXPECTED_TOOLS ?? "")
+) {
+  fail("text generation did not receive the expected tool set", 6);
 }
 if (argv.includes("--dangerously-skip-permissions")) {
   fail("text generation must not bypass permissions", 7);
@@ -33,8 +36,19 @@ if (process.env.COCODE_FAKE_CLAUDE_REJECTS_NO_SESSION_PERSISTENCE === "1") {
   fail("text generation must not save a resumable session", 16);
 }
 const settingsIndex = argv.indexOf("--settings");
-if (settingsIndex === -1 || JSON.parse(argv[settingsIndex + 1]).disableAllHooks !== true) {
+const settingsArgument = argv[settingsIndex + 1] ?? "";
+const settings =
+  settingsIndex < 0
+    ? ""
+    : settingsArgument.startsWith("{")
+      ? settingsArgument
+      : NodeFS.readFileSync(settingsArgument, "utf8");
+if (settingsIndex === -1 || JSON.parse(settings).disableAllHooks !== true) {
   fail("text generation must disable hooks", 10);
+}
+const expectedSettings = process.env.COCODE_FAKE_CLAUDE_SETTINGS_MUST_EQUAL;
+if (expectedSettings && settings !== expectedSettings) {
+  fail("text generation settings did not match", 17);
 }
 const cwdMustNotBe = process.env.COCODE_FAKE_CLAUDE_CWD_MUST_NOT_BE;
 if (cwdMustNotBe && NodeFS.realpathSync(process.cwd()) === NodeFS.realpathSync(cwdMustNotBe)) {

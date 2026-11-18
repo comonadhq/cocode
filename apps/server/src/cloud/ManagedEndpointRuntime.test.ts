@@ -22,13 +22,14 @@ import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { HttpClient } from "effect/http";
+import { HttpClient, HttpClientResponse } from "effect/http";
 import type { RelayManagedEndpointRuntimeConfig } from "@cocode/contracts/relay";
 import * as RelayClient from "@cocode/shared/relayClient";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ManagedEndpointRuntime from "./ManagedEndpointRuntime.ts";
+import * as RelayClientLedger from "./RelayClientLedger.ts";
 
 const layerRelayClientAvailable = Layer.succeed(
   RelayClient.RelayClient,
@@ -66,12 +67,14 @@ const runtimeDependencies = (
   relayClientLayer = layerRelayClientAvailable,
   httpClient = unusedHttpClient,
   secretStoreLayer = emptySecretStoreLayer,
+  ledgerLayer = RelayClientLedger.layerTest,
 ) =>
   Layer.mergeAll(
     Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
     Layer.succeed(HttpClient.HttpClient, httpClient),
     relayClientLayer,
     secretStoreLayer,
+    ledgerLayer,
     ServerConfig.layerTest(process.cwd(), { prefix: "cocode-managed-endpoint-" }),
   ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
@@ -122,6 +125,41 @@ function makeHandle(input: {
 }
 
 describe("CloudManagedEndpointRuntime", () => {
+  it.effect("records the relay child and forgets it after the connector stops", () =>
+    Effect.gen(function* () {
+      const events: string[] = [];
+      const pid = 711;
+      const spawner = ChildProcessSpawner.make(() =>
+        Effect.acquireRelease(
+          Effect.succeed(makeHandle({ pid, onKill: () => events.push(`stop ${pid}`) })),
+          (child) => child.kill().pipe(Effect.ignore),
+        ),
+      );
+      const ledger = Layer.succeed(RelayClientLedger.RelayClientLedger, {
+        track: (childPid) =>
+          Effect.sync(() => {
+            events.push(`track ${childPid}`);
+            return Effect.sync(() => {
+              events.push(`forget ${childPid}`);
+            });
+          }),
+      });
+      const runtime = ManagedEndpointRuntime.layer.pipe(
+        Layer.provide(runtimeDependencies(spawner, undefined, undefined, undefined, ledger)),
+      );
+      yield* Effect.gen(function* () {
+        const runtime = yield* ManagedEndpointRuntime.CloudManagedEndpointRuntime;
+        expect(
+          yield* runtime.applyConfig({
+            providerKind: "cloudflare_tunnel",
+            connectorToken: "fixture",
+          }),
+        ).toMatchObject({ status: "running", pid });
+        expect(yield* runtime.applyConfig(null)).toEqual({ status: "disabled" });
+        expect(events).toEqual([`track ${pid}`, `stop ${pid}`, `forget ${pid}`]);
+      }).pipe(Effect.provide(runtime));
+    }),
+  );
   it.effect("serializes updates to persisted cloud link state", () =>
     Effect.gen(function* () {
       const firstEntered = yield* Deferred.make<void>();
@@ -176,6 +214,21 @@ describe("CloudManagedEndpointRuntime", () => {
     expect(
       ManagedEndpointRuntime.classifyRelayClientOutput("2026-06-17T02:00:00Z PNC runtime panic"),
     ).toBe("warning");
+    for (const prefix of ["", "Request failed "]) {
+      expect(
+        ManagedEndpointRuntime.classifyRelayClientOutput(
+          `2026-06-17T02:00:00Z ERR ${prefix}error="Incoming request ended abruptly: context canceled" connIndex=0`,
+        ),
+      ).toBe("debug");
+    }
+    for (const line of [
+      '2026-06-17T02:00:00Z ERR error="Incoming request ended abruptly: context deadline exceeded" connIndex=0',
+      '2026-06-17T02:00:00Z ERR Failed to serve tunnel connection error="context canceled"',
+      '2026-06-17T02:00:00Z FTL error="Incoming request ended abruptly: context canceled"',
+      '2026-06-17T02:00:00Z PNC error="Incoming request ended abruptly: context canceled"',
+    ]) {
+      expect(ManagedEndpointRuntime.classifyRelayClientOutput(line)).toBe("warning");
+    }
   });
 
   it("classifies connection unregistration apart from registration and routine output", () => {
@@ -252,6 +305,67 @@ describe("CloudManagedEndpointRuntime", () => {
       yield* runtime.requestRecovery(config);
 
       expect(Option.getOrNull(yield* Stream.runHead(runtime.recoveryRequests))).toEqual(config);
+    }),
+  );
+
+  it.effect("reads the public hostname and its origin from cloudflared's remote config", () =>
+    Effect.gen(function* () {
+      let ingress: unknown = [
+        { hostname: "env.example.code.comonad.co.uk", service: "http://127.0.0.1:3773" },
+        { service: "http_status:404" },
+      ];
+      const httpClient = HttpClient.make((request) =>
+        Effect.succeed(
+          HttpClientResponse.fromWeb(
+            request,
+            Response.json(
+              request.url.endsWith("/config")
+                ? { config: ingress === undefined ? {} : { ingress } }
+                : { readyConnections: 4 },
+            ),
+          ),
+        ),
+      );
+      const output = yield* Queue.unbounded<Uint8Array>();
+      const spawner = ChildProcessSpawner.make(() =>
+        Effect.gen(function* () {
+          const handle = makeHandle({
+            pid: 702,
+            onKill: () => {},
+            output: Stream.fromQueue(output),
+          });
+          yield* Effect.addFinalizer(() => handle.kill().pipe(Effect.ignore));
+          return handle;
+        }),
+      );
+      const runtime = yield* buildCloudManagedEndpointRuntime(
+        spawner,
+        layerRelayClientAvailable,
+        httpClient,
+      );
+      yield* runtime.applyConfig({
+        providerKind: "cloudflare_tunnel",
+        connectorToken: "connector-token",
+        tunnelId: "tunnel-1",
+      });
+      yield* Queue.offer(
+        output,
+        new TextEncoder().encode(
+          "2026-10-06T00:00:01Z INF Starting metrics server on 127.0.0.1:20241/metrics\n" +
+            "2026-10-06T00:00:01Z INF Registered tunnel connection connIndex=0\n",
+        ),
+      );
+      yield* Stream.runHead(runtime.tunnelConnected);
+
+      expect(yield* runtime.inspectConnector).toMatchObject({
+        readyConnections: 4,
+        hostname: "env.example.code.comonad.co.uk",
+        origin: "http://127.0.0.1:3773",
+      });
+      for (const missing of [null, undefined]) {
+        ingress = missing;
+        expect(yield* runtime.inspectConnector).toMatchObject({ hostname: null, origin: null });
+      }
     }),
   );
 

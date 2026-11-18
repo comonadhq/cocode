@@ -90,7 +90,7 @@ export const GROK_DEFAULT_INSTANCE_ID = defaultInstanceIdForDriver(GROK_DRIVER_K
 const DEFAULT_GROK_SETTINGS = Schema.decodeSync(GrokSettings)({});
 const isAcpRequestError = Schema.is(EffectAcpErrors.AcpRequestError);
 
-const GrokProviderCapabilitiesV2 = {
+export const GrokProviderCapabilitiesV2 = {
   ...AcpProviderCapabilitiesV2,
   sessions: {
     ...AcpProviderCapabilitiesV2.sessions,
@@ -117,7 +117,18 @@ const GrokProviderCapabilitiesV2 = {
     ...AcpProviderCapabilitiesV2.checkpointing,
     providerCanReadConversationSnapshot: true,
   },
+  turns: {
+    ...AcpProviderCapabilitiesV2.turns,
+    supportsActiveSteering: true,
+    activeSteeringAcceptsAttachments: true,
+    activeSteeringInterruptsTools: false,
+    supportsSteeringByInterruptRestart: false,
+  },
 } satisfies OrchestrationV2ProviderCapabilities;
+
+const isQueuedInterjection = Schema.is(
+  Schema.Struct({ result: Schema.Struct({ status: Schema.Literal("queued") }) }),
+);
 
 export interface GrokAdapterV2Options {
   readonly instanceId: Parameters<typeof makeAcpAdapterV2>[0]["instanceId"];
@@ -313,8 +324,16 @@ export function makeGrokAcpAdapterFlavor(
     driver: GROK_PROVIDER,
     runtimeHarness: "Grok",
     capabilities: GrokProviderCapabilitiesV2,
+    steering: {
+      method: "_x.ai/interject",
+      makeParams: (sessionId, text, images) => ({
+        sessionId,
+        text,
+        ...(images.length === 0 ? {} : { content: images }),
+      }),
+      acceptsResponse: isQueuedInterjection,
+    },
     interruptPromptOnCancel: false,
-    // User Stop restarts the process group; steering cancels softly to preserve background work.
     restartRuntimeAfterInterrupt: true,
     terminateRuntimeProcessGroupOnInterrupt: true,
     // Settled Grok sessions accept concurrent prompts; skip cancel to preserve background subagents.

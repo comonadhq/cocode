@@ -1,3 +1,10 @@
+import type { ComposerContextRecord } from "@cocode/contracts";
+import {
+  projectComposerContextForProvider,
+  replaceComposerContextReferences,
+} from "@cocode/shared/composerContextReferences";
+import { formatThreadLink } from "@cocode/shared/threadLinks";
+
 /** The question fields answer handling reads. Web and mobile question types both fit it. */
 export interface PendingUserInputQuestion {
   readonly id: string;
@@ -5,6 +12,7 @@ export interface PendingUserInputQuestion {
   readonly multiSelect?: boolean | undefined;
   readonly allowCustomAnswer?: boolean | undefined;
   readonly initialAnswer?: string | undefined;
+  readonly required?: boolean | undefined;
 }
 
 export interface PendingUserInputDraftAnswer {
@@ -15,6 +23,21 @@ export interface PendingUserInputDraftAnswer {
 }
 
 export type PendingUserInputAnswer = string | ReadonlyArray<string>;
+
+export function projectPendingUserInputAnswer(
+  answer: unknown,
+  records: ReadonlyArray<ComposerContextRecord>,
+): unknown {
+  if (typeof answer !== "string" || records.length === 0) return answer;
+  const recordsById = new Map(records.map((record) => [record.contextId, record]));
+  return replaceComposerContextReferences(answer, (reference) => {
+    const record = recordsById.get(reference.contextId);
+    if (record?.kind !== reference.kind || "payload" in record) return reference.source;
+    return record.kind === "thread"
+      ? formatThreadLink(record, reference.label)
+      : projectComposerContextForProvider({ text: reference.source, records: [record] });
+  });
+}
 
 function normalizeDraftAnswer(value: string | undefined): string | null {
   if (typeof value !== "string") return null;
@@ -70,6 +93,9 @@ export function resolvePendingUserInputAnswer(
         : normalizeDraftAnswer(draft?.customAnswer);
   if (customAnswer !== null && customAnswer.length > 0) {
     return customAnswer;
+  }
+  if (question.required === false && question.options.length === 0) {
+    return "";
   }
 
   const selectedOptionValues = normalizeSelectedOptionValues(question, draft?.selectedOptionValues);

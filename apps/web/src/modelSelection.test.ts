@@ -394,6 +394,16 @@ describe("instance-scoped model selection", () => {
 
   describe.each([
     {
+      driverName: "pi",
+      availableModel: "default",
+      missingModel: "anthropic/claude-sonnet-4",
+    },
+    {
+      driverName: "acpRegistry",
+      availableModel: "default",
+      missingModel: "gateway/chosen-model",
+    },
+    {
       driverName: "opencode",
       availableModel: "opencode/big-pickle",
       missingModel: "opencode/kimi-k3",
@@ -488,6 +498,7 @@ describe("instance-scoped model selection", () => {
     const driver = ProviderDriverKind.make("codex");
     const providers = [provider({ provider: driver, instanceId, models: ["gpt-5.6-sol"] })];
     const state = deriveEffectiveComposerModelState({
+      threadStarted: false,
       draft: {
         activeProvider: instanceId,
         modelSelectionByProvider: {
@@ -522,6 +533,7 @@ describe("instance-scoped model selection", () => {
     ]);
     const providers = [provider({ provider: driver, instanceId, models: ["auto-smart"] })];
     const state = deriveEffectiveComposerModelState({
+      threadStarted: false,
       draft: null,
       providers,
       selectedProvider: driver,
@@ -551,6 +563,7 @@ describe("instance-scoped model selection", () => {
     ]);
     const providers = [provider({ provider: driver, instanceId, models: [] })];
     const state = deriveEffectiveComposerModelState({
+      threadStarted: false,
       draft: {
         activeProvider: instanceId,
         modelSelectionByProvider: { [instanceId]: draftSelection },
@@ -583,6 +596,7 @@ describe("instance-scoped model selection", () => {
       { activeProvider: instanceId, modelSelectionByProvider: { [instanceId]: saved } },
     ]) {
       const state = deriveEffectiveComposerModelState({
+        threadStarted: false,
         draft,
         providers,
         selectedProvider: driver,
@@ -615,6 +629,7 @@ describe("instance-scoped model selection", () => {
       },
     ]) {
       const state = deriveEffectiveComposerModelState({
+        threadStarted: false,
         draft,
         providers,
         selectedProvider: driver,
@@ -656,66 +671,61 @@ describe("instance-scoped model selection", () => {
     }
   });
 
-  it("resolves the Antigravity default marker without creating an unavailable model", () => {
-    const instanceId = ProviderInstanceId.make("antigravity_work");
-    const nativeModel = "gemini-3.1-pro";
-    const base = provider({
-      provider: ProviderDriverKind.make("antigravity"),
-      instanceId,
-      models: [nativeModel],
-    });
-    const liveProvider = {
-      ...base,
-      models: base.models.map((model) => ({
-        ...model,
-        isDefault: true,
-        aliases: [ANTIGRAVITY_DEFAULT_MODEL],
-      })),
-    };
-    const settings = settingsWithProviderInstances();
-
-    expect(
-      getAppModelOptionsForInstance(
-        settings,
-        deriveProviderInstanceEntries([liveProvider])[0]!,
-        ANTIGRAVITY_DEFAULT_MODEL,
-      ).map((model) => model.slug),
-    ).toEqual([nativeModel]);
-    expect(
-      resolveAppModelSelectionForInstance(
+  it.each([
+    { driver: "antigravity", marker: ANTIGRAVITY_DEFAULT_MODEL, nativeModel: "gemini-3.1-pro" },
+    { driver: "acpRegistry", marker: "default", nativeModel: "agent-model" },
+  ])(
+    "resolves the $driver default marker without creating an unavailable model",
+    ({ driver, marker, nativeModel }) => {
+      const instanceId = ProviderInstanceId.make(`${driver}_work`);
+      const base = provider({
+        provider: ProviderDriverKind.make(driver),
         instanceId,
-        settings,
-        [liveProvider],
-        ANTIGRAVITY_DEFAULT_MODEL,
-        {
+        models: [nativeModel],
+      });
+      const liveProvider = {
+        ...base,
+        models: base.models.map((model) => ({
+          ...model,
+          isDefault: true,
+          ...(driver === "antigravity" ? { aliases: [marker] } : {}),
+        })),
+      };
+      const settings = settingsWithProviderInstances();
+
+      expect(
+        getAppModelOptionsForInstance(
+          settings,
+          deriveProviderInstanceEntries([liveProvider])[0]!,
+          marker,
+        ).map((model) => model.slug),
+      ).toEqual([nativeModel]);
+      expect(
+        resolveAppModelSelectionForInstance(instanceId, settings, [liveProvider], marker, {
           preserveUnavailableSelection: true,
-        },
-      ),
-    ).toBe(nativeModel);
+        }),
+      ).toBe(nativeModel);
 
-    const hiddenSettings: UnifiedSettings = {
-      ...settings,
-      providerModelPreferences: {
-        [instanceId]: { hiddenModels: [nativeModel], modelOrder: [] },
-      },
-    };
-    expect(
-      resolveAppModelSelectionForInstance(
-        instanceId,
-        hiddenSettings,
-        [liveProvider],
-        ANTIGRAVITY_DEFAULT_MODEL,
-        { preserveUnavailableSelection: true },
-      ),
-    ).toBeNull();
-    expect(
-      getAppModelOptionsForInstance(
-        settings,
-        deriveProviderInstanceEntries([{ ...base, models: [] }])[0]!,
-        ANTIGRAVITY_DEFAULT_MODEL,
-      ),
-    ).toEqual([]);
-  });
+      const hiddenSettings: UnifiedSettings = {
+        ...settings,
+        providerModelPreferences: {
+          [instanceId]: { hiddenModels: [nativeModel], modelOrder: [] },
+        },
+      };
+      expect(
+        resolveAppModelSelectionForInstance(instanceId, hiddenSettings, [liveProvider], marker, {
+          preserveUnavailableSelection: true,
+        }),
+      ).toBeNull();
+      expect(
+        getAppModelOptionsForInstance(
+          settings,
+          deriveProviderInstanceEntries([{ ...base, models: [] }])[0]!,
+          marker,
+        ),
+      ).toEqual([]);
+    },
+  );
 
   it("preserves saved options through dispatch when the model is absent from the catalog", () => {
     const instanceId = ProviderInstanceId.make("opencode");
@@ -726,6 +736,7 @@ describe("instance-scoped model selection", () => {
       { id: "agent", value: "build" },
     ]);
     const state = deriveEffectiveComposerModelState({
+      threadStarted: false,
       draft: null,
       providers,
       selectedProvider: driver,
@@ -779,6 +790,7 @@ describe("instance-scoped model selection", () => {
       threadModelSelection: ReturnType<typeof createModelSelection> | null,
     ) => {
       const state = deriveEffectiveComposerModelState({
+        threadStarted: false,
         draft: null,
         providers,
         selectedProvider: driver,
@@ -831,6 +843,7 @@ describe("instance-scoped model selection", () => {
       { id: "effort", value: "max" },
     ]);
     const state = deriveEffectiveComposerModelState({
+      threadStarted: false,
       draft: {
         activeProvider: instanceId,
         modelSelectionByProvider: { [instanceId]: draftSelection },
@@ -868,6 +881,7 @@ describe("instance-scoped model selection", () => {
       provider({ provider: driver, instanceId: kimiInstanceId, models: [kimiModel] }),
     ];
     const state = deriveEffectiveComposerModelState({
+      threadStarted: false,
       draft: {
         activeProvider: kimiInstanceId,
         modelSelectionByProvider: {
@@ -1088,6 +1102,7 @@ describe("default model settings and new-thread composer parity", () => {
       };
       // ChatView builds the local draft with the project default as its thread selection.
       const composer = deriveEffectiveComposerModelState({
+        threadStarted: false,
         draft: null,
         providers,
         selectedProvider: driver,
@@ -1187,6 +1202,7 @@ describe("composer fallback to another instance of the same driver", () => {
     const selectedInstanceId = selection.selectedProviderEntry!.instanceId;
     const selectedProvider = selection.selectedProviderEntry!.driverKind;
     const state = deriveEffectiveComposerModelState({
+      threadStarted: false,
       draft: input.draft ?? null,
       providers: input.providers,
       selectedProvider,

@@ -81,6 +81,17 @@ export function parseThreadLinkHref(href: string): ThreadLink | null {
   return environmentId === null || threadId === null ? null : { environmentId, threadId };
 }
 
+export function parsePastedThreadLink(value: string): ThreadLink | null {
+  if (!hasThreadLinks(value)) return null;
+  const text = value.trim();
+  const direct = /\s/u.test(text) ? null : parseThreadLinkHref(text);
+  if (direct !== null) return direct;
+  const match = new RegExp(THREAD_LINK_OUTSIDE_CODE).exec(text);
+  if (match?.[0] !== text) return null;
+  const href = match.groups?.angleHref ?? match.groups?.href ?? match.groups?.autolink;
+  return href === undefined ? null : parseThreadLinkHref(href);
+}
+
 function percentDecodedThreadLinkId(threadId: ThreadId): ThreadId | null {
   try {
     const decoded = decodeURIComponent(threadId);

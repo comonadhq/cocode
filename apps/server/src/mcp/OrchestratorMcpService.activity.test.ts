@@ -13,6 +13,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@cocode/contracts";
+import { formatThreadLink, hostedThreadLink } from "@cocode/shared/threadLinks";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -105,7 +106,7 @@ function baseThread(input: {
 function makeRun(input: {
   readonly id: RunId;
   readonly ordinal: number;
-  readonly status: "running" | "waiting" | "cancelled" | "queued" | "completed";
+  readonly status: "running" | "waiting" | "cancelled" | "queued" | "completed" | "failed";
   readonly instanceId?: ProviderInstanceId;
 }) {
   return {
@@ -125,6 +126,15 @@ function makeRun(input: {
 
 it("readThread preserves caller access errors and prefers activity-run status over a newer cancelled queued run", async () => {
   let callerUnavailable = false;
+  let pendingBackgroundTasks: OrchestrationV2ThreadShell["pendingBackgroundTasks"] = [
+    {
+      taskId: "task-subagent",
+      kind: "subagent",
+      parentTaskId: "task-parent",
+      providerInstanceId: parentInstanceId,
+      childThreadId,
+    },
+  ];
   const pullRequestLink = (number: number, state: "open" | "merged", watched: boolean) => ({
     host: "github.com",
     repository: "acme/web",
@@ -181,8 +191,10 @@ it("readThread preserves caller access errors and prefers activity-run status ov
     Layer.provide(
       Layer.mergeAll(
         Layer.mock(ThreadManagementService.ThreadManagementService)({
-          getTimelinePage: () =>
-            Effect.succeed({ items: [], totalItems: 0, hasMore: false, hasEarlier: false }),
+          getTimelinePage: (threadId) =>
+            threadId === parentThreadId
+              ? Effect.succeed({ items: [], totalItems: 0, hasMore: false, hasEarlier: false })
+              : Effect.die(`unexpected thread ${threadId}`),
           getThreadRecords: (threadId) =>
             callerUnavailable
               ? Effect.fail(
@@ -201,22 +213,15 @@ it("readThread preserves caller access errors and prefers activity-run status ov
                   threadId === parentThreadId
                     ? ({
                         ...projection.thread,
+                        pinnedAt: now,
                         blockedOnThreadWait: true,
-                        pendingBackgroundTasks: [
-                          {
-                            taskId: "task-subagent",
-                            kind: "subagent",
-                            parentTaskId: "task-parent",
-                            providerInstanceId: parentInstanceId,
-                            childThreadId,
-                          },
-                        ],
+                        pendingBackgroundTasks,
                       } as unknown as OrchestrationV2ThreadShell)
                     : null,
                 ),
-          getProjectThreadRecords: (input) =>
+          getProjectThreadRunSummary: (input) =>
             input.threadId === parentThreadId
-              ? Effect.succeed(projection)
+              ? Effect.succeed({ ...projection, runCount: projection.runs.length })
               : Effect.die(`unexpected thread ${input.threadId}`),
         } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
         ServerSettings.layerTest(),
@@ -243,10 +248,29 @@ it("readThread preserves caller access errors and prefers activity-run status ov
     expect(result.thread.status).toBe("running");
     expect(result.thread.latestRunId).toBe(cancelledRunId);
     expect(result.thread.activeRunId).toBe(activeRunId);
+    expect(result.thread.pinned).toBe(true);
     expect(result.thread.blockedOnThreadWait).toBe(true);
     expect(result.thread.pendingBackgroundTasks).toEqual([
       { taskId: "task-subagent", kind: "subagent", childThreadId },
     ]);
+    const ref = { environmentId, threadId: parentThreadId };
+    const pasted = ThreadId.make(formatThreadLink(ref, "Old title"));
+    for (const value of [
+      pasted,
+      ThreadId.make(`cocode-thread://v2/${environmentId}/${parentThreadId.replace("-", "%2D")}`),
+      ThreadId.make(hostedThreadLink(ref)),
+    ]) {
+      const linked = yield* service.readThread(makeScope(), { threadId: value });
+      expect(linked.thread).toMatchObject({ threadId: parentThreadId, title: "Parent" });
+    }
+    const otherEnvironment = EnvironmentId.make("environment-elsewhere");
+    const elsewhere = yield* service
+      .readThread(makeScope(), {
+        threadId: ThreadId.make(hostedThreadLink({ ...ref, environmentId: otherEnvironment })),
+      })
+      .pipe(Effect.flip);
+    expect(elsewhere).toMatchObject({ code: "invalid_request" });
+    expect(elsewhere.message).toContain("environmentId");
     const listed = result.thread.pullRequests ?? [];
     expect(listed.map((link) => link.number)).toEqual([2, 8, 7, 6, 5]);
     expect(result.thread.openPullRequestCount).toBe(7);
@@ -261,9 +285,28 @@ it("readThread preserves caller access errors and prefers activity-run status ov
     expect(laterPage.thread.pullRequests).toBeUndefined();
     expect(laterPage.thread.pullRequestCount).toBe(8);
 
+    Object.assign(projection, {
+      runs: [makeRun({ id: activeRunId, ordinal: 1, status: "completed" })],
+    });
+    const awaiting = yield* service.readThread(makeScope(), { threadId: parentThreadId });
+    expect(awaiting.thread.status).toBe("waiting");
+
+    Object.assign(projection, {
+      runs: [makeRun({ id: activeRunId, ordinal: 1, status: "failed" })],
+    });
+    const failed = yield* service.readThread(makeScope(), { threadId: parentThreadId });
+    expect(failed.thread.status).toBe("failed");
+
+    Object.assign(projection, {
+      runs: [makeRun({ id: activeRunId, ordinal: 1, status: "completed" })],
+    });
+    pendingBackgroundTasks = [{ taskId: "dev-server", kind: "command" }];
+    const released = yield* service.readThread(makeScope(), { threadId: parentThreadId });
+    expect(released.thread.status).toBe("completed");
+
     callerUnavailable = true;
     const denied = yield* service
-      .readThread({ ...makeScope(), capabilities: new Set() }, { threadId: parentThreadId })
+      .readThread({ ...makeScope(), capabilities: new Set() }, { threadId: pasted })
       .pipe(Effect.flip);
     expect(denied.code).toBe("capability_denied");
     const missingCaller = yield* service
@@ -338,7 +381,8 @@ it("readThread pages cut-off text without splitting an emoji across pages", asyn
             });
           },
           getThreadRecords: () => Effect.succeed(projection),
-          getProjectThreadRecords: () => Effect.succeed(projection),
+          getProjectThreadRunSummary: () =>
+            Effect.succeed({ ...projection, runCount: projection.runs.length }),
           getThreadShell: () =>
             Effect.succeed(projection.thread as unknown as OrchestrationV2ThreadShell),
         } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
@@ -444,7 +488,8 @@ it("readThread returns the newest items that fit the response budget", async () 
             });
           },
           getThreadRecords: () => Effect.succeed(projection),
-          getProjectThreadRecords: () => Effect.succeed(projection),
+          getProjectThreadRunSummary: () =>
+            Effect.succeed({ ...projection, runCount: projection.runs.length }),
           getThreadShell: () =>
             Effect.succeed(projection.thread as unknown as OrchestrationV2ThreadShell),
         } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
@@ -548,7 +593,8 @@ it("readThread keeps an activity page within an MCP client's output limit and pa
             });
           },
           getThreadRecords: () => Effect.succeed(projection),
-          getProjectThreadRecords: () => Effect.succeed(projection),
+          getProjectThreadRunSummary: () =>
+            Effect.succeed({ ...projection, runCount: projection.runs.length }),
           getThreadShell: () =>
             Effect.succeed(projection.thread as unknown as OrchestrationV2ThreadShell),
         } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
@@ -839,6 +885,12 @@ it("readThread and sendToThread reach threads in other projects", async () => {
                     threadId: input.threadId,
                   }),
                 ),
+          getProjectThreadRunSummary: (input) => {
+            const projection = foreignProjection(input.threadId);
+            return input.threadId === foreignThreadId && input.projectId === foreignProjectId
+              ? Effect.succeed({ ...projection, runCount: projection.runs.length })
+              : Effect.fail(new ThreadManagementService.ThreadManagementThreadNotFoundError(input));
+          },
           sendToThread: () =>
             Effect.succeed({
               run: { id: "run-foreign", status: "queued" },

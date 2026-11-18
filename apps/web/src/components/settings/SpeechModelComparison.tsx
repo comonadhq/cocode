@@ -89,7 +89,8 @@ export function ModelBenchmarks({
           "not benchmarked"
         ) : (
           <>
-            <strong className="font-medium text-foreground">{seconds} s</strong> / 30 s
+            <strong className="font-medium text-foreground">{Number(seconds.toFixed(2))} s</strong>{" "}
+            / 30 s
           </>
         )}
       </span>

@@ -1,5 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import { createEnvironmentSessionAtoms } from "@cocode/client-runtime/state/session";
+import {
+  createEnvironmentSessionAtoms,
+  sessionDeniesScope,
+} from "@cocode/client-runtime/state/session";
 import {
   type AuthEnvironmentScope,
   type AuthSessionState,
@@ -25,15 +28,27 @@ export function sessionHasScope(
   return result._tag !== "Failure" && session !== null && sessionGrantsScope(session, scope);
 }
 
+function sessionStateAtomFor(environmentId: EnvironmentId | null) {
+  return environmentId === null
+    ? EMPTY_SESSION_STATE_ATOM
+    : environmentSession.sessionStateAtom(environmentId);
+}
+
 export function useEnvironmentScope(
   environmentId: EnvironmentId | null,
   scope: AuthEnvironmentScope,
 ): boolean {
-  return useAtomValue(
-    environmentId === null
-      ? EMPTY_SESSION_STATE_ATOM
-      : environmentSession.sessionStateAtom(environmentId),
-    (result) => sessionHasScope(result, scope),
+  return useAtomValue(sessionStateAtomFor(environmentId), (result) =>
+    sessionHasScope(result, scope),
+  );
+}
+
+export function useEnvironmentScopeDenied(
+  environmentId: EnvironmentId | null,
+  scope: AuthEnvironmentScope,
+): boolean {
+  return useAtomValue(sessionStateAtomFor(environmentId), (result) =>
+    sessionDeniesScope(result, scope),
   );
 }
 

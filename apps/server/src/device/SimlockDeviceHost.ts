@@ -33,7 +33,7 @@ import type { NodeRuntimeUnavailableError } from "@cocode/shared/nodeRuntime";
 import * as SecretResolver from "@cocode/secret-provider-core/server/SecretResolver";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
-import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
+import { requireSettingsSecret, sameCredentialOrigin } from "../secrets/settingsSecretValue.ts";
 import { writeAgentDeviceConfig } from "./AgentDeviceTarget.ts";
 import * as DeviceHost from "./DeviceHost.ts";
 
@@ -112,13 +112,6 @@ const platformVersion = (platform: DevicePlatform, runtime: string | undefined) 
   `${platform === "ios" ? "iOS" : "Android"}${runtime ? ` ${runtime}` : ""}`;
 
 const AGENT_DEVICE_PATH = "/v1/agent-device";
-const sameOrigin = (left: string, right: string) => {
-  try {
-    return new URL(left).origin === new URL(right).origin;
-  } catch {
-    return false;
-  }
-};
 
 /**
  * The gateway and token this machine's agent-device uses, from agent-device's own remote-daemon
@@ -138,13 +131,13 @@ export const resolveSimlockToken = Effect.fn("SimlockDeviceHost.resolveToken")(f
   saved: { readonly gatewayUrl: string; readonly agentToken: SettingsSecretValue } | undefined,
   environment: NodeJS.ProcessEnv,
 ) {
-  if (saved?.agentToken && sameOrigin(saved.gatewayUrl, gatewayUrl))
+  if (saved?.agentToken && sameCredentialOrigin(saved.gatewayUrl, gatewayUrl))
     return {
       agentToken: yield* requireSettingsSecret(secrets, saved.agentToken),
       source: "settings" as const,
     };
   const machine = machineSimlockToken(environment);
-  return machine && sameOrigin(machine.gatewayUrl, gatewayUrl)
+  return machine && sameCredentialOrigin(machine.gatewayUrl, gatewayUrl)
     ? { agentToken: machine.agentToken, source: "env" as const }
     : null;
 });

@@ -23,7 +23,8 @@
     "@cocode/shared": "workspace:*",
     "@cocode/source-control-core": "workspace:*",
     "@effect/platform-node": "catalog:",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "yaml": "catalog:"
   },
   "devDependencies": {
     "@cocode/source-control-testing": "workspace:*",

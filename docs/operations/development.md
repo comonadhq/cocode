@@ -270,22 +270,23 @@ Missing or rejected entries compile from the shipped JavaScript. Prepared backen
 explicit startup flush; Node can persist missing entries on normal exit. The writable fallback
 keeps the explicit flush needed when Windows force-kills the backend.
 
-### Linux AppImage prerequisites
+### Linux desktop package prerequisites
 
 Build on Linux because the browser-secret helper links against the host's libsecret. Install
-Rust, C/C++ build tools, libsecret development headers, pkg-config, and ImageMagick.
+Rust, C/C++ build tools, libsecret development headers, pkg-config, ImageMagick, and binutils.
+The package check uses `readelf` on the packaged binaries. The Debian package records the required glibc version.
 
 Ubuntu and Debian:
 
 ```sh
 sudo apt-get update
-sudo apt-get install cargo rustc build-essential libsecret-1-dev pkg-config imagemagick
+sudo apt-get install cargo rustc build-essential libsecret-1-dev pkg-config imagemagick binutils
 ```
 
 Fedora:
 
 ```sh
-sudo dnf install rust cargo gcc gcc-c++ make libsecret-devel pkgconf-pkg-config ImageMagick
+sudo dnf install rust cargo gcc gcc-c++ make libsecret-devel pkgconf-pkg-config ImageMagick binutils
 ```
 
 Arch Linux:

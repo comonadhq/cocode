@@ -1,4 +1,6 @@
 import type { OrchestrationV2TurnItem } from "@cocode/contracts";
+import * as Predicate from "effect/Predicate";
+import { HTML_RENDER_TOOL_NAME } from "@cocode/shared/htmlRender";
 import { resolveCoCodeMcpToolId } from "@cocode/shared/cocodeMcpToolPresentation";
 import { formatReadToolLabel, formatSearchToolLabel } from "@cocode/shared/toolActivity";
 import {
@@ -121,6 +123,25 @@ export function openCodeCommandFailed(toolName: string, completedMetadata: unkno
     exitCode !== undefined &&
     exitCode !== 0
   );
+}
+
+/** Code Mode reports nested calls with their input but no result, so pages are found by input. */
+export function openCodeCodeModeHtmlRenders(
+  completedMetadata: unknown,
+  mcpServerName: string,
+): ReadonlyArray<{ readonly index: number; readonly input: Record<string, unknown> }> {
+  if (!Predicate.isObject(completedMetadata)) return [];
+  const toolCalls = completedMetadata["toolCalls"];
+  if (!Array.isArray(toolCalls)) return [];
+  return toolCalls.flatMap((call: unknown, index) => {
+    if (!Predicate.isObject(call)) return [];
+    const { tool, status, input } = call;
+    return tool === `${mcpServerName}.${HTML_RENDER_TOOL_NAME}` &&
+      status === "completed" &&
+      Predicate.isObject(input)
+      ? [{ index, input }]
+      : [];
+  });
 }
 
 export function openCodeToolTurnItem(

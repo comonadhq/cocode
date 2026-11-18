@@ -3,6 +3,7 @@ import type { PendingUserInputDraftAnswer } from "@cocode/client-runtime/state/p
 import {
   onThreadRequestsResolved,
   pruneResolvedUserInputDrafts,
+  questionDraftKeysForRequests,
   resolvedQuestionDraftKeys,
   userInputDraftKey,
 } from "@cocode/client-runtime/state/thread-requests";
@@ -98,13 +99,20 @@ export function changeQuestionAttachmentPreparation(key: DraftId, delta: number)
   );
 }
 
-export function clearQuestionAttachmentDraft(key: DraftId): void {
+export function clearQuestionAttachmentDraft(
+  key: DraftId,
+  transferredIds?: ReadonlySet<string>,
+): void {
   const store = useComposerDraftStore.getState();
   const draft = store.getComposerDraft(key);
   if (draft) {
-    releaseDraftAttachments([...draft.images, ...draft.files]);
+    releaseDraftAttachments(
+      [...draft.images, ...draft.files].filter(({ id }) => !transferredIds?.has(id)),
+    );
     for (const image of draft.images) {
-      if (image.previewUrl.startsWith("blob:")) URL.revokeObjectURL(image.previewUrl);
+      if (!transferredIds?.has(image.id) && image.previewUrl.startsWith("blob:")) {
+        URL.revokeObjectURL(image.previewUrl);
+      }
     }
   }
   store.clearComposerContent(key);
@@ -136,6 +144,7 @@ function returnUnsentAnswersToThreadDraft(
   threadId: ThreadId,
   unansweredRequestIds: ReadonlyArray<RuntimeRequestId>,
 ): void {
+  if (unansweredRequestIds.length === 0) return;
   const answers = usePendingUserInputAnswers.getState();
   const store = useComposerDraftStore.getState();
   const target = scopeThreadRef(environmentId, threadId);
@@ -159,9 +168,49 @@ function returnUnsentAnswersToThreadDraft(
       );
     }
   }
-  if (prompt === currentPrompt) return;
-  store.setPrompt(target, prompt);
-  store.addThreadContexts(target, threadContexts, { appendReference: false });
+  if (prompt !== currentPrompt) {
+    store.setPrompt(target, prompt);
+    store.addThreadContexts(target, threadContexts, { appendReference: false });
+  }
+
+  const sourceKeys = questionDraftKeysForRequests(
+    Object.keys(store.draftsByThreadKey),
+    questionAttachmentDraftPrefix(environmentId, threadId),
+    unansweredRequestIds,
+  ).map((key) => DraftId.make(key));
+  const sources = sourceKeys.flatMap((key) => {
+    const draft = store.getComposerDraft(key);
+    return draft === null ? [] : [draft];
+  });
+  if (sources.length === 0) return;
+  const restore = { restore: true, allowDuplicates: true };
+  store.addImages(
+    target,
+    sources.flatMap(({ images }) => images),
+    restore,
+  );
+  store.addFiles(
+    target,
+    sources.flatMap(({ files }) => files),
+    restore,
+  );
+  const restored = store.getComposerDraft(target);
+  if (restored === null) return;
+  const transferred = new Set([...restored.images, ...restored.files].map(({ id }) => id));
+  const persisted = new Map(
+    restored.persistedAttachments.map((attachment) => [attachment.id, attachment]),
+  );
+  for (const draft of sources) {
+    for (const attachment of draft.persistedAttachments) {
+      if (transferred.has(attachment.id) && !persisted.has(attachment.id)) {
+        persisted.set(attachment.id, attachment);
+      }
+    }
+  }
+  if (persisted.size > restored.persistedAttachments.length) {
+    void store.syncPersistedAttachments(target, Array.from(persisted.values()));
+  }
+  for (const key of sourceKeys) clearQuestionAttachmentDraft(key, transferred);
 }
 
 onThreadRequestsResolved(({ environmentId, threadId, pendingRequestIds, unansweredRequestIds }) => {

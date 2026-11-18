@@ -134,8 +134,10 @@ it("switches back to the thread's stored model while the session runs on another
       .getState()
       .getComposerDraft(scopeThreadRef(environmentId, thread.id));
     expect(draft?.activeProvider).toBe(cursor);
+    expect(draft?.modelSelectionByProvider[cursor]).toEqual(stored);
     expect(
       deriveEffectiveComposerModelState({
+        threadStarted: true,
         draft,
         providers,
         selectedProvider: ProviderDriverKind.make("cursor"),
@@ -172,4 +174,28 @@ it("saves a re-picked model again when its first save failed", async () => {
     },
   });
   await vi.waitFor(() => expect(setModelSelection.mock.calls).toEqual([[autoSave], [autoSave]]));
+});
+
+it("saves an explicit pick of a seeded model after the thread has started", async () => {
+  const { setModelSelection } = setup();
+  setModelSelection.mockResolvedValue(AsyncResult.success(undefined));
+  const thread = { ...cursorThread("thread-cursor-seeded"), itemCount: 1 };
+  const threadRef = scopeThreadRef(environmentId, thread.id);
+  const seed = createModelSelection(cursor, "auto-smart");
+  appAtomRegistry.set(shellAtom(thread.id), thread);
+  useComposerDraftStore.getState().setModelSelection(threadRef, seed);
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <Picker thread={thread} runtime={null} model={seed.model} />
+    </AppAtomRegistryProvider>,
+  );
+  await page.getByRole("button", { name: "Pick the model" }).click();
+
+  await vi.waitFor(() =>
+    expect(setModelSelection).toHaveBeenCalledWith(
+      expect.objectContaining({
+        input: { threadId: thread.id, modelSelection: seed },
+      }),
+    ),
+  );
 });

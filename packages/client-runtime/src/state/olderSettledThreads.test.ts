@@ -9,6 +9,7 @@ import {
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ThreadShell,
 } from "@cocode/contracts";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { describe, expect, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -93,6 +94,13 @@ describe("olderSettledCountKey", () => {
     expect(key([...base, row("woken", { createdDay: 5 })])).not.toBe(start);
     // A local row that turns older (a backdated auto-settle).
     expect(key([base[0]!, row("open", { createdDay: 60, settledDay: 20 })])).not.toBe(start);
+    // An older row that moves to another project.
+    expect(
+      key([
+        { ...requirePresent(base[0]), projectId: ProjectId.make("project-b") },
+        requirePresent(base[1]),
+      ]),
+    ).not.toBe(start);
   });
 
   it("stays put for new threads and subagents", () => {

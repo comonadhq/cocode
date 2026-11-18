@@ -8,6 +8,7 @@ import * as HostProcess from "@cocode/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 
+import { posixLauncherScript } from "./pinnedRuntime.ts";
 import {
   SERVICE_LAUNCHER_CONTEXT_ENV,
   SERVICE_LAUNCHER_PROTOCOL,
@@ -97,7 +98,7 @@ it.effect.each([3, SERVICE_LAUNCHER_PROTOCOL])(
       };
       host.emit({ type: "committed", updateId: committed.id });
       expect(yield* Fiber.join(prepared)).toEqual(committed);
-      assert.equal(yield* fs.readLink(installed), exe("1.1.0"));
+      assert.equal(yield* fs.readFileString(installed), posixLauncherScript(exe("1.1.0")));
 
       yield* fs.remove(installed);
       yield* fs.symlink(exe("1.0.0"), installed);
@@ -206,7 +207,7 @@ it.layer(NodeServices.layer)("self-update launchers", (it) => {
         yield* fs.makeDirectory(path.dirname(installed), { recursive: true });
         yield* fs.symlink(exe("1.5.0"), installed);
         yield* fs.makeDirectory(path.dirname(onPath), { recursive: true });
-        yield* fs.symlink(exe("1.0.0"), onPath);
+        yield* fs.writeFileString(onPath, posixLauncherScript(exe("1.0.0")), { mode: 0o755 });
 
         yield* ServiceLauncherClient.repointLaunchers({ baseDir, targetVersion: "2.0.0" }).pipe(
           Effect.provideService(HostProcess.Environment, {
@@ -216,8 +217,8 @@ it.layer(NodeServices.layer)("self-update launchers", (it) => {
           }),
         );
 
-        assert.equal(yield* fs.readLink(installed), exe("2.0.0"));
-        assert.equal(yield* fs.readLink(onPath), exe("2.0.0"));
+        assert.equal(yield* fs.readFileString(installed), posixLauncherScript(exe("2.0.0")));
+        assert.equal(yield* fs.readFileString(onPath), posixLauncherScript(exe("2.0.0")));
       }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
   );
 
@@ -271,7 +272,7 @@ it.layer(NodeServices.layer)("self-update launchers", (it) => {
       assert.lengthOf(warnings, 1);
       assert.include(JSON.stringify(warnings), installed);
       assert.equal(yield* fs.readLink(installed), exe("1.0.0"));
-      assert.equal(yield* fs.readLink(onPath), exe("2.0.0"));
+      assert.equal(yield* fs.readFileString(onPath), posixLauncherScript(exe("2.0.0")));
     }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
   );
 

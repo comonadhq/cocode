@@ -23,6 +23,12 @@
       "enum": ["recursive", "top-level", "none"],
       "description": "How new worktrees populate git submodules: \"recursive\" (the default) initializes nested submodules too, \"top-level\" initializes only those declared by this repository, and \"none\" leaves every submodule empty for a setup script to handle. A project or environment setting in CoCode overrides this."
     },
+    "worktreeSparsePatternsPath": {
+      "type": "string",
+      "description": "Repository-relative file with Git sparse-checkout patterns in non-cone syntax. CoCode reads it from the selected commit before it creates a worktree.",
+      "minLength": 1,
+      "maxLength": 512
+    },
     "scripts": {
       "type": "array",
       "items": {

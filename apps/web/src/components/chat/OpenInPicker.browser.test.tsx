@@ -149,7 +149,7 @@ async function setup() {
   }
 
   async function spoken() {
-    await act(async () => vi.runAllTimers());
+    await act(async () => vi.runOnlyPendingTimers());
     return regions()
       .map((region) => region.textContent)
       .join("");

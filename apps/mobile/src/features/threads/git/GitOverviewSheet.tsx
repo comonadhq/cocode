@@ -15,6 +15,7 @@ import {
   type StaticScreenProps,
 } from "@react-navigation/native";
 import { use, useEffect, useState } from "react";
+import { Platform } from "react-native";
 import { RefreshControl } from "../../../components/ui/RefreshControl";
 import { NativeScrollView } from "../../../native/NativeScrollViewMarker";
 
@@ -63,6 +64,7 @@ export function GitOverviewSheet(props: GitOverviewSheetProps) {
 function GitOverviewSheetContent(props: GitOverviewSheetProps) {
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
+  const bottomClearance = Math.max(insets.bottom, 18) + 18;
   const presentation = props.presentation ?? "sheet";
   const isInspector = presentation === "inspector";
   const closeInspectorSheet = use(InspectorSheetContext);
@@ -234,8 +236,12 @@ function GitOverviewSheetContent(props: GitOverviewSheetProps) {
       className="flex-1 bg-screen"
       contentInsetAdjustmentBehavior="automatic"
       showsVerticalScrollIndicator={false}
-      contentInset={{ bottom: Math.max(insets.bottom, 18) + 18 }}
-      contentContainerStyle={{ ...groupedListInsets(isInspector), paddingTop: 8 }}
+      contentInset={Platform.OS === "android" ? undefined : { bottom: bottomClearance }}
+      contentContainerStyle={{
+        ...groupedListInsets(isInspector),
+        paddingTop: 8,
+        paddingBottom: Platform.OS === "android" ? bottomClearance : undefined,
+      }}
       refreshControl={
         <RefreshControl refreshing={isRefreshing} onRefresh={() => void handleRefresh()} />
       }

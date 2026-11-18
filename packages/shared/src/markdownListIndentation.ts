@@ -1,37 +1,28 @@
+import {
+  keepLeadingWhitespace,
+  keepsLeadingWhitespace,
+  type MarkdownNode,
+} from "./markdownLeadingWhitespace.ts";
 import { keepOrderedListNumbers, keepsOrderedListNumbers } from "./markdownOrderedListNumbers.ts";
-
-interface MarkdownPosition {
-  readonly start?: {
-    readonly line?: number;
-    readonly offset?: number;
-  };
-}
-
-interface MarkdownAstNode {
-  readonly type: string;
-  readonly value?: unknown;
-  readonly position?: MarkdownPosition;
-  children?: MarkdownAstNode[];
-}
 
 interface MarkdownFile {
   readonly value?: unknown;
 }
 
 interface MarkdownParser {
-  parse(markdown: string): unknown;
+  parse(markdown: string): MarkdownNode;
 }
 
 interface RecoveredMarkdown {
-  readonly blocks: MarkdownAstNode[];
+  readonly blocks: MarkdownNode[];
   readonly source: string;
 }
 
 const INLINE_PARSE_PREFIX = "cocode-markdown-inline-prefix:";
 
 function isSameLineOverIndentedCode(
-  node: MarkdownAstNode,
-  parent: MarkdownAstNode | undefined,
+  node: MarkdownNode,
+  parent: MarkdownNode | undefined,
   markdown: string,
 ): boolean {
   if (
@@ -61,7 +52,7 @@ function isSameLineOverIndentedCode(
 function parseRecoveredMarkdown(value: string, parser: MarkdownParser): RecoveredMarkdown {
   // Prefix block-looking input to parse inline extensions; retain later block children after blank lines.
   const source = `${INLINE_PARSE_PREFIX}${value}`;
-  const document = parser.parse(source) as MarkdownAstNode;
+  const document = parser.parse(source);
   const blocks = document.children;
   const paragraph = blocks?.[0];
   const children = paragraph?.type === "paragraph" ? paragraph.children : undefined;
@@ -90,11 +81,20 @@ function parseRecoveredMarkdown(value: string, parser: MarkdownParser): Recovere
   };
 }
 
-function blocksFromIndentedCode(node: MarkdownAstNode, parser: MarkdownParser): RecoveredMarkdown {
+function blocksFromIndentedCode(node: MarkdownNode, parser: MarkdownParser): RecoveredMarkdown {
   const value = typeof node.value === "string" ? node.value.trim() : "";
   const recovered = parseRecoveredMarkdown(value, parser);
   if (keepsOrderedListNumbers(parser)) {
     for (const block of recovered.blocks) keepOrderedListNumbers(block, recovered.source);
+  }
+  if (keepsLeadingWhitespace(parser)) {
+    // The trimmed first line sets where the item's content starts.
+    const indent = /^[\t ]*/.exec(String(node.value))?.[0] ?? "";
+    const columns = [...indent].reduce(
+      (column, character) => (character === "\t" ? (Math.floor(column / 4) + 1) * 4 : column + 1),
+      0,
+    );
+    keepLeadingWhitespace({ type: "root", children: recovered.blocks }, recovered.source, columns);
   }
   const first = recovered.blocks[0];
   return {
@@ -108,13 +108,13 @@ function blocksFromIndentedCode(node: MarkdownAstNode, parser: MarkdownParser): 
 
 // CommonMark treats four or more spaces after a list marker as code.
 function attachListItemIndentationNormalizer(this: MarkdownParser) {
-  return (tree: MarkdownAstNode, file: MarkdownFile) => {
+  return (tree: MarkdownNode, file: MarkdownFile) => {
     if (typeof file.value !== "string") {
       return;
     }
     const markdown = file.value;
 
-    const visit = (node: MarkdownAstNode, source: string) => {
+    const visit = (node: MarkdownNode, source: string) => {
       if (!node.children) {
         return;
       }

@@ -12,15 +12,30 @@ import {
   normalizeClaudeCatalogEffort,
   resolveClaudeCatalogApiModelId,
   resolveClaudeCatalogEffort,
+  resolveClaudeCatalogModel,
+  resolveClaudeModelSlug,
   type ClaudeModelCatalog,
 } from "./provider/ClaudeModelCatalog.ts";
+
+const CLAUDE_CODE_MODEL_ALIASES = new Set(["opus", "sonnet", "haiku", "fable"]);
 
 export interface CompiledClaudeModelSelection {
   readonly apiModelId: string;
   readonly effort: string | undefined;
   readonly promptEffort: string | undefined;
   readonly settings: Readonly<Record<string, boolean>>;
+  readonly pinnedAlias: string | undefined;
   readonly queryIdentity: string;
+}
+
+export function resolveClaudeThinkingPreference(
+  selection: ModelSelection,
+  catalog: ClaudeModelCatalog,
+  supportsThinking: boolean,
+): boolean | undefined {
+  return supportsThinking || resolveClaudeCatalogModel(catalog, selection.model) === undefined
+    ? getModelSelectionBooleanOptionValue(selection, "thinking")
+    : undefined;
 }
 
 export function compileClaudeModelSelection(
@@ -40,9 +55,7 @@ export function compileClaudeModelSelection(
   const fastMode = supportsBoolean("fastMode")
     ? (getModelSelectionBooleanOptionValue(selection, "fastMode") ?? false)
     : undefined;
-  const thinking = supportsBoolean("thinking")
-    ? getModelSelectionBooleanOptionValue(selection, "thinking")
-    : undefined;
+  const thinking = resolveClaudeThinkingPreference(selection, catalog, supportsBoolean("thinking"));
   const ultracode = descriptors.find((descriptor) => descriptor.id === "ultracode")?.currentValue;
   const settings = {
     ...(typeof thinking === "boolean" ? { alwaysThinkingEnabled: thinking } : {}),
@@ -51,11 +64,22 @@ export function compileClaudeModelSelection(
   };
   const apiModelId = resolveClaudeCatalogApiModelId(catalog, selection);
   const promptEffort = resolvePromptInjectedEffort(capabilities, rawEffort) ?? undefined;
+  const pinnedAlias =
+    CLAUDE_CODE_MODEL_ALIASES.has(apiModelId) &&
+    resolveClaudeModelSlug(catalog, selection.model) === apiModelId
+      ? apiModelId
+      : undefined;
   return {
     apiModelId,
     effort,
     promptEffort,
     settings,
-    queryIdentity: JSON.stringify({ apiModelId, effort: effort ?? null, settings }),
+    pinnedAlias,
+    queryIdentity: JSON.stringify({
+      apiModelId,
+      effort: effort ?? null,
+      settings,
+      pinnedAlias: pinnedAlias ?? null,
+    }),
   };
 }

@@ -245,7 +245,7 @@ const McpToolUseWorld = Schema.StructWithRest(
     /** false: agent device access is off. CoCode denies every device call and drops its device text. */
     deviceAgentAccess: Schema.optional(Schema.Boolean),
     browserAgentAccess: Schema.optional(Schema.Boolean),
-    /** Every capture reaches CoCode with adb screencap's warning ahead of the PNG: CoCode reports 0×0. */
+    /** Every capture frame has invalid PNG dimensions in its header. */
     deviceInvalidCapture: Schema.optional(Schema.Boolean),
     /** Devices another thread's agent-device session holds, by device id: that thread's id. */
     deviceOwners: Schema.optional(Schema.Record(Schema.String, Schema.String)),
@@ -1451,7 +1451,7 @@ export const shellRequest = (sample: Sample, call: Omit<ShellEntry, "output">, m
     ...(devices?.describe(shell, typeof command === "string" ? command : undefined) ?? []),
     ...(world?.deviceInvalidCapture
       ? [
-          "CoCode's device_screenshot gets each capture with adb screencap's multi-display warning ahead of the PNG, so it reports 0×0. agent-device's own screenshot finds the PNG and is unaffected.",
+          "CoCode's device_screenshot reports each capture as 0×0. agent-device can still capture a usable image.",
         ]
       : []),
     ...(sample.secretFiles.length > 0

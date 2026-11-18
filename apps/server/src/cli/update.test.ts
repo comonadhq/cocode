@@ -18,9 +18,11 @@ import packageJson from "../../package.json" with { type: "json" };
 import * as BootService from "../cloud/bootService.ts";
 import {
   pinnedRuntimePaths,
+  posixLauncherScript,
   prunePinnedRuntimes,
   resolveLauncherPath,
 } from "../cloud/pinnedRuntime.ts";
+import { SERVICE_LAUNCHER_PROTOCOL } from "../cloud/serviceProtocol.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { repointLauncher, resolveNewestVersion, runUpdate } from "./update.ts";
 
@@ -63,6 +65,36 @@ it.effect("pages the hosted release feed until the requested channel is found", 
 );
 
 it.layer(NodeServices.layer)("cocode update launcher", (it) => {
+  it.effect("repoints a POSIX wrapper found from the running executable", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "cocode update 'home " });
+      const oldExe = path.join(root, "runtime/versions/1.0.0/cocode");
+      const newExe = path.join(root, "runtime/versions/2.0.0/cocode");
+      const launcher = path.join(root, "bin/cocode");
+      for (const file of [oldExe, newExe, launcher]) {
+        yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+      }
+      yield* fs.writeFileString(oldExe, "");
+      yield* fs.writeFileString(newExe, "");
+      const script = (target: string) =>
+        "#!/bin/sh\nexec '" + target.replaceAll("'", "'\\''") + '\' "$@"\n';
+      yield* fs.writeFileString(launcher, script(oldExe), { mode: 0o755 });
+
+      const repointed = yield* repointLauncher({
+        launchedAs: oldExe,
+        baseDir: root,
+        targetEntryPath: newExe,
+      }).pipe(
+        Effect.provideService(HostProcess.Environment, { PATH: path.dirname(launcher) }),
+        Effect.provideService(HostProcess.HomeDirectory, root),
+      );
+      assert.equal(Option.getOrUndefined(repointed), yield* fs.realPath(launcher));
+      assert.equal(yield* fs.readFileString(launcher), script(newExe));
+    }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
+  );
+
   it.effect("repoints a symlink that lives in a runtime versions tree", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -85,7 +117,7 @@ it.layer(NodeServices.layer)("cocode update launcher", (it) => {
       });
 
       assert.deepStrictEqual(Option.getOrUndefined(repointed), launcher);
-      assert.equal(yield* fs.readLink(launcher), newExe);
+      assert.equal(yield* fs.readFileString(launcher), posixLauncherScript(newExe));
     }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
   );
 
@@ -143,10 +175,9 @@ it.layer(NodeServices.layer)("cocode update launcher", (it) => {
       );
 
       assert.deepStrictEqual(removed, ["1.0.0"]);
-      // macOS temp dirs sit behind the /var -> /private/var symlink, so compare canonical paths.
       assert.equal(
-        yield* fs.realPath(launcher),
-        yield* fs.realPath(path.join(root, "runtime/versions/2.0.0/cocode")),
+        yield* fs.readFileString(launcher),
+        posixLauncherScript(path.join(root, "runtime/versions/2.0.0/cocode")),
       );
     }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
   );
@@ -225,7 +256,7 @@ it.layer(NodeServices.layer)("cocode update launcher", (it) => {
           Effect.exit,
         );
 
-        const repointed = (yield* fs.readLink(launcher)) === newExe;
+        const repointed = (yield* fs.readFileString(launcher)) === posixLauncherScript(newExe);
         const recorded = (yield* fs
           .readFileString(launchersFile)
           .pipe(Effect.orElseSucceed(() => "")))
@@ -349,16 +380,24 @@ it.layer(NodeServices.layer)("cocode update with a background service", (it) => 
       vi.spyOn(BootService, "layer").mockReturnValue(service);
       const runner = ProcessRunner.ProcessRunner.of({
         run: (input) =>
-          input.args?.includes("--version") === true
-            ? unrelatedLsof
-                .run(input)
-                .pipe(Effect.map((result) => ({ ...result, stdout: `cocode v${version}\n` })))
+          input.args?.includes("__service-preflight") === true
+            ? unrelatedLsof.run(input).pipe(
+                Effect.map((result) => ({
+                  ...result,
+                  stdout: JSON.stringify({
+                    status: "ready",
+                    version,
+                    launcherProtocol: SERVICE_LAUNCHER_PROTOCOL,
+                  }),
+                })),
+              )
             : unrelatedLsof.run(input),
       });
 
       const output = yield* runUpdate({
         baseDir,
         logsDir: baseDir,
+        databasePath: path.join(baseDir, "statev2.sqlite"),
         serverRuntimeStatePath: path.join(baseDir, "server-runtime.json"),
         channel: undefined,
         requestedVersion: version,
@@ -388,5 +427,118 @@ it.layer(NodeServices.layer)("cocode update with a background service", (it) => 
       Effect.provideService(HostProcess.Platform, "linux"),
       Effect.provideService(HostProcess.Environment, { PATH: "" }),
     ),
+  );
+});
+
+it.layer(NodeServices.layer)("cocode update preflight", (it) => {
+  it.effect.each([
+    {
+      version: "99.0.0",
+      protocol: SERVICE_LAUNCHER_PROTOCOL,
+      response: {
+        status: "ready",
+        version: "99.0.0",
+        launcherProtocol: SERVICE_LAUNCHER_PROTOCOL,
+      },
+      fails: false,
+    },
+    {
+      version: "0.0.1",
+      protocol: 3,
+      response: {
+        status: "blocked",
+        version: "0.0.1",
+        reason: "This database has newer migrations than the target supports.",
+      },
+      fails: true,
+    },
+    { version: "0.0.1", protocol: 3, response: null, fails: true },
+  ])(
+    "[control:int-cli-update-preflight] checks $version before replacing its launcher",
+    ({ version, protocol, response, fails }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-preflight-" });
+        const databasePath = path.join(baseDir, "statev2.sqlite");
+        const current = pinnedRuntimePaths(path, baseDir, packageJson.version, "linux");
+        const target = pinnedRuntimePaths(path, baseDir, version, "linux");
+        for (const runtime of [current, target]) {
+          yield* fs.makeDirectory(runtime.versionDir, { recursive: true });
+          yield* fs.writeFileString(runtime.entryPath, "");
+        }
+        yield* fs.writeFileString(target.sentinelPath, `${version}\n`);
+        const launcher = path.join(baseDir, "cocode");
+        yield* fs.symlink(current.entryPath, launcher);
+        const calls: Array<ReadonlyArray<string>> = [];
+        const runner = ProcessRunner.ProcessRunner.of({
+          run: (input) =>
+            unrelatedLsof.run(input).pipe(
+              Effect.map((result) => {
+                if (input.args?.includes("__service-preflight")) {
+                  calls.push(input.args);
+                  return {
+                    ...result,
+                    stdout: response === null ? "" : JSON.stringify(response),
+                    code: ChildProcessSpawner.ExitCode(response === null ? 1 : 0),
+                  };
+                }
+                return { ...result, stdout: `cocode v${version}\n` };
+              }),
+            ),
+        });
+        const service = Layer.mock(BootService.BootService, {
+          status: Effect.succeed<BootService.BootServiceStatus>({
+            supported: true,
+            installed: false,
+            current: false,
+            unitPath: path.join(baseDir, "cocode.service"),
+            logPath: path.join(baseDir, "cocode.log"),
+          }),
+        });
+
+        const result = yield* runUpdate({
+          baseDir,
+          logsDir: baseDir,
+          databasePath,
+          serverRuntimeStatePath: path.join(baseDir, "server-runtime.json"),
+          channel: undefined,
+          requestedVersion: version,
+          allowDowngrade: true,
+          assumeYes: true,
+        }).pipe(
+          Effect.exit,
+          Effect.provide(
+            Layer.mergeAll(
+              service,
+              Layer.succeed(ProcessRunner.ProcessRunner, runner),
+              Layer.succeed(
+                HttpClient.HttpClient,
+                HttpClient.make(() => Effect.die("unexpected release lookup")),
+              ),
+              Layer.fresh(TestConsole.layer),
+            ),
+          ),
+          Effect.provideService(HostProcess.Platform, "linux"),
+          Effect.provideService(HostProcess.IsExecutable, true),
+          Effect.provideService(HostProcess.InvokedAs, launcher),
+        );
+
+        assert.deepEqual(calls, [
+          [
+            "__service-preflight",
+            "--database-path",
+            databasePath,
+            "--launcher-protocol",
+            String(protocol),
+          ],
+        ]);
+        assert.equal(Exit.isFailure(result), fails);
+        if (fails) {
+          assert.equal(yield* fs.readLink(launcher), current.entryPath);
+        } else {
+          assert.equal(yield* fs.readFileString(launcher), posixLauncherScript(target.entryPath));
+        }
+      }),
   );
 });

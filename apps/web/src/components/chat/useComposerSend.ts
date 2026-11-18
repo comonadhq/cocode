@@ -19,6 +19,8 @@ import { isUsageLimitsCommand } from "@cocode/shared/usageLimits";
 import {
   AuthOrchestrationOperateScope,
   DEFAULT_MODEL,
+  EnvironmentAuthorizationError,
+  OrchestrationV2ThreadLaunchError,
   type EnvironmentId,
   type ModelSelection,
   type PreviewAnnotationPayload,
@@ -45,8 +47,8 @@ import {
 } from "@cocode/client-runtime/environment";
 import { createModelSelection } from "@cocode/shared/model";
 import { type SetStateAction, useLayoutEffect, useRef } from "react";
-import { flushSync } from "react-dom";
 import { useNavigate } from "@tanstack/react-router";
+import * as Schema from "effect/Schema";
 import {
   isAtomCommandInterrupted,
   settlePromise,
@@ -60,9 +62,9 @@ import {
 import { type ChatMessage, DEFAULT_INTERACTION_MODE } from "../../types";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
-import { newMessageId, newThreadId } from "~/lib/utils";
+import { newDraftId, newMessageId, newThreadId } from "~/lib/utils";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
-import { buildThreadRouteParams } from "../../threadRoutes";
+import { buildDraftThreadRouteParams, buildThreadRouteParams } from "../../threadRoutes";
 import {
   beginBackgroundDraftSubmissionByRef,
   clearBackgroundDraftSubmissionByRef,
@@ -99,6 +101,7 @@ import { useStableCallback } from "../../hooks/useStableCallback";
 import { environmentPresentations } from "../../state/presentation";
 import {
   approvalRedirectNotice,
+  composerDraftContentChanged,
   loadBalancingSendWarning,
   multipleModelSendBlock,
   referencedThreadContexts,
@@ -106,8 +109,6 @@ import {
 import { useMultipleModelSend } from "./useMultipleModelSend";
 import { type ComposerDispatchMode } from "@cocode/client-runtime/state/composer-dispatch";
 import {
-  awaitAttachmentUploads,
-  getUploadedAttachments,
   readAttachmentUpload,
   releaseDraftAttachments,
   retryAttachmentUpload,
@@ -149,6 +150,8 @@ import type { useUsageLimitsPanel } from "./useUsageLimitsPanel";
 import type { useWorktreeSetup } from "./useWorktreeSetup";
 
 const ENVIRONMENT_UNAVAILABLE_SEND_TOAST_TRAIL_SIZE = 3;
+const isThreadLaunchError = Schema.is(OrchestrationV2ThreadLaunchError);
+const isEnvironmentAuthorizationError = Schema.is(EnvironmentAuthorizationError);
 
 function readEnvironmentPresentation(environmentId: EnvironmentId) {
   return appAtomRegistry.get(environmentPresentations.presentationsAtom).get(environmentId);
@@ -175,6 +178,7 @@ interface ComposerSendInput {
   readonly activeThreadKey: string | null;
   readonly activeThreadBranch: string | null;
   readonly activeProject: EnvironmentProject | null;
+  readonly activeProjectIsScratch: boolean;
   readonly activeProjectDefaultModelSelection: ModelSelection | null;
   readonly activeMessageCount: number;
   readonly isServerThread: boolean;
@@ -219,7 +223,7 @@ interface ComposerSendInput {
   readonly readPendingEnvironmentChange: DraftEnvironmentRouting["readPendingEnvironmentChange"];
   readonly pendingApprovals: PendingThreadRequests["pendingApprovals"];
   readonly respondingRequestIds: PendingThreadRequests["respondingRequestIds"];
-  readonly activePendingProgress: PendingThreadRequests["activePendingProgress"];
+  readonly activePendingUserInput: PendingThreadRequests["activePendingUserInput"];
   readonly onAdvanceActivePendingUserInput: PendingThreadRequests["onAdvanceActivePendingUserInput"];
   readonly onRespondToApproval: PendingThreadRequests["onRespondToApproval"];
   readonly beginLocalDispatch: LocalDispatchState["beginLocalDispatch"];
@@ -273,6 +277,7 @@ export function useComposerSend(input: ComposerSendInput) {
     activeThreadKey,
     activeThreadBranch,
     activeProject,
+    activeProjectIsScratch,
     activeProjectDefaultModelSelection,
     activeMessageCount,
     isServerThread,
@@ -314,7 +319,7 @@ export function useComposerSend(input: ComposerSendInput) {
     readPendingEnvironmentChange,
     pendingApprovals,
     respondingRequestIds,
-    activePendingProgress,
+    activePendingUserInput,
     onAdvanceActivePendingUserInput,
     onRespondToApproval: onRespondToApprovalStable,
     beginLocalDispatch,
@@ -408,7 +413,7 @@ export function useComposerSend(input: ComposerSendInput) {
         ? parseSideChatCommand(promptAtSend)
         : null;
     const answeringQuestion =
-      Boolean(activePendingProgress) && sendCtx?.answeringPendingUserInput !== false;
+      Boolean(activePendingUserInput) && sendCtx?.answeringPendingUserInput !== false;
     const startsSideChat =
       onSideChat !== undefined && sideChatCommand !== null && sideChatDisabledReason === null;
     if (answeringQuestion && !startsSideChat && !directAnnotation) {
@@ -624,6 +629,18 @@ export function useComposerSend(input: ComposerSendInput) {
       return;
     }
     if (queuedRunEdit.isEditing) {
+      // A queued message stays in its thread, so saving `/side` would send it to main.
+      if (!directAnnotation && parseSideChatCommand(promptAtSend)) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "warning",
+            title: "Queued message not updated",
+            description:
+              "A queued message can't move to a side chat. Remove /side or /btw to save it.",
+          }),
+        );
+        return;
+      }
       // Edit mode repurposes the composer: sending saves the queued message
       // in place instead of dispatching a new turn.
       await queuedRunEdit.saveEdit(
@@ -639,6 +656,7 @@ export function useComposerSend(input: ComposerSendInput) {
           replyTo,
         },
         setThreadError,
+        { steerIntoActiveRun: submissionIntent === "alternate" && dispatchMode === "steer" },
       );
       return;
     }
@@ -794,6 +812,7 @@ export function useComposerSend(input: ComposerSendInput) {
       sendEnvMode,
       worktreePath: activeThread.worktreePath,
       activeThreadBranch,
+      isScratchProject: activeProjectIsScratch,
       resumeCompactionTokens,
       keepFullHistory,
       phase,
@@ -865,6 +884,27 @@ export function useComposerSend(input: ComposerSendInput) {
       multipleTargets.push(resolved);
     }
 
+    const draftBeforePreparation = useComposerDraftStore
+      .getState()
+      .getComposerDraft(composerDraftTarget);
+    const sessionBeforePreparation =
+      draftId === null ? null : useComposerDraftStore.getState().getDraftSession(draftId);
+    const draftChangedDuringPreparation = () =>
+      (currentRouteThreadKeyRef.current === routeThreadKey &&
+        composerRef.current?.hasPendingAttachments() === true) ||
+      composerDraftContentChanged(
+        draftBeforePreparation,
+        useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
+      ) ||
+      (draftId !== null &&
+        sessionBeforePreparation !== useComposerDraftStore.getState().getDraftSession(draftId));
+    const rejectPreparation = (reason: string) => {
+      sendInFlightRef.current = false;
+      setThreadError(threadIdForSend, reason);
+      setDockedDraftHeroThreadKey((currentThreadKey) =>
+        currentThreadKey === activeThreadKey ? null : currentThreadKey,
+      );
+    };
     sendInFlightRef.current = true;
     const sendGeneration = ++composerSendGenerationRef.current;
     const attachmentCapabilitiesBeforeUpload = readLiveAttachmentCapabilities();
@@ -896,62 +936,49 @@ export function useComposerSend(input: ComposerSendInput) {
       shouldDockDraftHeroForSubmission({ isDraftHeroState, activeThreadKey, submissionIntent }) &&
       activeThreadKey
     ) {
-      let resolveDockStarted: (() => void) | undefined;
-      const dockStarted = new Promise<void>((resolve) => {
-        resolveDockStarted = resolve;
-      });
-      const dockTransition = runMobileComposerTransition(
+      const docking = runMobileComposerTransition(
         () => {
-          flushSync(() => {
-            captureDraftHeroComposerRect();
-            setDockedDraftHeroThreadKey(activeThreadKey);
-          });
-          resolveDockStarted?.();
+          captureDraftHeroComposerRect();
+          setDockedDraftHeroThreadKey(activeThreadKey);
         },
         {
           active: panelAnimationsActive,
           durationMs: panelAnimationDurationMs,
         },
       );
-      void dockTransition.catch(() => resolveDockStarted?.());
-      await dockStarted;
+      // Awaiting only a real transition keeps an inline dock in the same render as the send.
+      if (docking) await docking;
     }
 
+    const attachmentPreparation = {
+      environmentId,
+      attachments: composerAttachmentsSnapshot,
+      usesAttachmentUploads: turnUsesAttachmentUploads,
+      draftTarget: composerDraftTarget,
+    };
+    const preparedUploads =
+      turnUsesAttachmentUploads && composerAttachmentsSnapshot.length > 0
+        ? await settlePromise(() => prepareTurnAttachments(attachmentPreparation))
+        : null;
+    if (draftChangedDuringPreparation()) {
+      rejectPreparation("Draft changed while preparing this message. Review it and send again.");
+      return;
+    }
+    if (preparedUploads?._tag === "Failure") {
+      const error = squashAtomCommandFailure(preparedUploads);
+      rejectPreparation(error instanceof Error ? error.message : "Failed to prepare attachments.");
+      return;
+    }
     const attachmentCapabilitiesBeforeDispatch = readLiveAttachmentCapabilities();
     if (
       !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
       attachmentCapabilitiesBeforeDispatch.fileBlockReason !== null
     ) {
-      sendInFlightRef.current = false;
-      setThreadError(
-        threadIdForSend,
+      rejectPreparation(
         attachmentCapabilitiesBeforeDispatch.fileBlockReason ??
           "This connection cannot change threads.",
       );
-      setDockedDraftHeroThreadKey((currentThreadKey) =>
-        currentThreadKey === activeThreadKey ? null : currentThreadKey,
-      );
       return;
-    }
-    if (
-      turnUsesAttachmentUploads &&
-      composerAttachmentsSnapshot.length > 0 &&
-      (sendCtx?.shownPendingApprovalIds.length ?? 0) > 0
-    ) {
-      await awaitAttachmentUploads(composerAttachmentsSnapshot.map((attachment) => attachment.id));
-      const uploadBlockReason =
-        readLiveAttachmentCapabilities().fileBlockReason ??
-        (getUploadedAttachments({ environmentId, images: composerAttachmentsSnapshot }) === null
-          ? "Retry or remove failed uploads before sending."
-          : null);
-      if (uploadBlockReason !== null) {
-        sendInFlightRef.current = false;
-        setThreadError(threadIdForSend, uploadBlockReason);
-        setDockedDraftHeroThreadKey((currentThreadKey) =>
-          currentThreadKey === activeThreadKey ? null : currentThreadKey,
-        );
-        return;
-      }
     }
     // A message sent while approvals are pending redirects the agent. They are declined only
     // here, after everything above has accepted the send, so local commands and rejected
@@ -1028,8 +1055,10 @@ export function useComposerSend(input: ComposerSendInput) {
           sent &&
           !draftChangedSinceSend() &&
           currentRouteThreadKeyRef.current === routeThreadKey &&
-          useComposerDraftStore.getState().getComposerDraft(composerDraftTarget) ===
-            draftBeforeDecline
+          !composerDraftContentChanged(
+            draftBeforeDecline,
+            useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
+          )
         ) {
           promptRef.current = "";
           clearComposerDraftContent(composerDraftTarget);
@@ -1046,8 +1075,10 @@ export function useComposerSend(input: ComposerSendInput) {
       const draftChanged =
         changedBeforeDecline ||
         draftChangedSinceSend() ||
-        useComposerDraftStore.getState().getComposerDraft(composerDraftTarget) !==
-          draftBeforeDecline;
+        composerDraftContentChanged(
+          draftBeforeDecline,
+          useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
+        );
       // An approval that arrived during the decline would block the redirect; keep the draft so
       // the next send declines it too.
       const approvalArrived = pendingApprovalsRef.current.some(
@@ -1096,11 +1127,10 @@ export function useComposerSend(input: ComposerSendInput) {
       );
     }
 
-    const turnAttachmentsPromise = prepareTurnAttachments({
-      environmentId,
-      attachments: composerAttachmentsSnapshot,
-      usesAttachmentUploads: turnUsesAttachmentUploads,
-    });
+    const turnAttachmentsPromise =
+      preparedUploads === null
+        ? prepareTurnAttachments(attachmentPreparation)
+        : Promise.resolve(preparedUploads.value);
     if (multipleModelSelections !== null) {
       await sendToMultipleModels({
         threadId: threadIdForSend,
@@ -1115,6 +1145,7 @@ export function useComposerSend(input: ComposerSendInput) {
         readFileBlockReason: () => readLiveAttachmentCapabilities().fileBlockReason,
         buildOutgoingMessageContext,
         isCurrentSend: () => composerSendGenerationRef.current === sendGeneration,
+        draftChangedDuringPreparation,
       });
       return;
     }
@@ -1168,9 +1199,12 @@ export function useComposerSend(input: ComposerSendInput) {
       : null;
     // Keep new-thread flows from reusing this draft while attachments and worktree setup settle.
     if (sentDraftThreadRef) markPromotedDraftThreadByRef(sentDraftThreadRef);
-    promptRef.current = "";
     clearComposerDraftContent(composerDraftTarget);
-    composerRef.current?.resetCursorState();
+    // The prompt ref and cursor belong to the thread on screen, which may no longer be this one.
+    if (currentRouteThreadKeyRef.current === routeThreadKey) {
+      promptRef.current = "";
+      composerRef.current?.resetCursorState();
+    }
 
     const title = deriveThreadTitleSeed({
       text: messageTextForSend,
@@ -1236,6 +1270,7 @@ export function useComposerSend(input: ComposerSendInput) {
 
     let backgroundDraftOpened = false;
     let turnStartSucceeded = false;
+    let attemptedInitialSend = false;
     if (failure === null && turnAttachmentsResult._tag === "Success") {
       const bootstrap =
         isLocalDraftThread || baseBranchForWorktree
@@ -1276,6 +1311,7 @@ export function useComposerSend(input: ComposerSendInput) {
           )
         : null;
       if (backgroundThreadRef) beginBackgroundDraftSubmissionByRef(backgroundThreadRef);
+      attemptedInitialSend = isLocalDraftThread;
       const startPromise = startThreadTurn({
         environmentId,
         input: {
@@ -1377,13 +1413,22 @@ export function useComposerSend(input: ComposerSendInput) {
     }
 
     if (failure !== null) {
+      const error = squashAtomCommandFailure(failure);
+      const failedText = sendSnapshot.draftText;
+      const hasText = failedText.trim().length > 0;
+      const imageOnly = !hasText && sendSnapshot.images.length > 0;
+      const deliveryUnknown =
+        isAtomCommandInterrupted(failure) ||
+        (imageOnly &&
+          attemptedInitialSend &&
+          !isThreadLaunchError(error) &&
+          !isEnvironmentAuthorizationError(error));
+      let recoveryDraftId: DraftId | null = null;
       if (isLocalDraftThread && draftId && draftThread) {
         restoreFailedDraftThread(
           draftId,
           draftThread,
-          wasBootstrapThreadDeleted(squashAtomCommandFailure(failure))
-            ? newThreadId()
-            : threadIdForSend,
+          wasBootstrapThreadDeleted(error) ? newThreadId() : threadIdForSend,
         );
         clearBackgroundDraftSubmissionByRef(scopeThreadRef(environmentId, threadIdForSend));
       }
@@ -1397,28 +1442,57 @@ export function useComposerSend(input: ComposerSendInput) {
           useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
         )
       ) {
-        const failedText = sendSnapshot.draftText;
-        if (failedText.trim().length > 0) {
+        let recoveryAction: { children: string; onClick: () => void } | undefined;
+        if (hasText) {
+          recoveryAction = {
+            children: "Copy message",
+            onClick: () => {
+              void writeTextToClipboard(failedText, "failed message").catch(() => undefined);
+            },
+          };
+        } else if (imageOnly && isLocalDraftThread && draftThread && !deliveryUnknown) {
+          const recovery = newDraftId();
+          restoreFailedDraftThread(recovery, draftThread, newThreadId());
+          restoreComposerDraft(recovery, sendSnapshot);
+          recoveryDraftId = recovery;
+          recoveryAction = {
+            children: "Open draft",
+            onClick: () => {
+              void navigate({
+                to: "/draft/$draftId",
+                params: buildDraftThreadRouteParams(recovery),
+              });
+            },
+          };
+        }
+        if (hasText || imageOnly) {
           toastManager.add(
             stackedThreadToast({
               type: "error",
-              title: isAtomCommandInterrupted(failure)
-                ? "Message may not have been sent"
-                : "Message not sent",
-              description: "Your new draft was kept. Copy the failed message to send it again.",
+              title: deliveryUnknown ? "Message may not have been sent" : "Message not sent",
+              description: hasText
+                ? "Your new draft was kept. Copy the failed message to send it again."
+                : recoveryDraftId
+                  ? "Your new draft was kept. Open the failed draft to recover the image."
+                  : "Your new draft was kept.",
               timeout: 0,
               data: { hideCopyButton: true },
-              actionProps: {
-                children: "Copy message",
-                onClick: () => {
-                  void writeTextToClipboard(failedText, "failed message").catch(() => undefined);
-                },
-              },
+              ...(recoveryAction ? { actionProps: recoveryAction } : {}),
             }),
           );
         }
       } else {
         const retryComposerImages = restoreComposerDraft(composerDraftTarget, sendSnapshot);
+        if (imageOnly && deliveryUnknown) {
+          toastManager.add(
+            stackedThreadToast({
+              type: "error",
+              title: "Message may not have been sent",
+              description: "Check the thread before you send the image again.",
+              timeout: 0,
+            }),
+          );
+        }
         if (currentRouteThreadKeyRef.current === routeThreadKey) {
           promptRef.current = sendSnapshot.draftText;
           composerImagesRef.current = retryComposerImages;
@@ -1434,14 +1508,14 @@ export function useComposerSend(input: ComposerSendInput) {
           });
         }
       }
-      if (!isAtomCommandInterrupted(failure)) {
-        const error = squashAtomCommandFailure(failure);
+      if (!deliveryUnknown) {
         setThreadError(
           threadIdForSend,
           error instanceof Error ? error.message : "Failed to send message.",
         );
         if (
           draftId &&
+          recoveryDraftId === null &&
           (backgroundDraftOpened || currentRouteThreadKeyRef.current !== routeThreadKey)
         ) {
           toastManager.add(

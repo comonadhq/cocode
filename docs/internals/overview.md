@@ -88,6 +88,10 @@ blocked work. It records the activity timestamp for stable
 sorting and detaches idle provider sessions. Clients render the persisted result; they do not
 derive settlement from their own clocks or PR caches.
 
+Issue trackers authorize issue writes. Azure DevOps and GitLab do not expose
+per-issue permissions cheaply. Their adapters present action hints and report
+the tracker’s response when a user requests a change.
+
 ## Waiting for asynchronous work
 
 Tests use [drainable workers](../../packages/shared/src/DrainableWorker.ts) to wait until both the
@@ -107,6 +111,9 @@ makes the old entry invalid even though its filename is correct. The later URL h
 rewriting an identical entry while the portal may be reading it. On Wayland, Electron's synchronous
 shortcut-registration result only confirms submission; it does not confirm desktop consent or
 an active binding.
+
+Headless Chromium lacks BadgeService for service workers and can terminate a renderer
+that calls the badge API. Install the stub before Playwright resumes a worker.
 
 Native modules never load in the Electron main process on the startup path, and the two the
 snapshot feature keeps are isolated: `@crowecawcaw/xa11y` runs only in forked Node-mode children

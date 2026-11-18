@@ -784,30 +784,29 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
       // process (and reboots), so the cleanup has to be registered atomically
       // with creating it. An interrupt landing in between would otherwise
       // leave a mapping pointing at a port nothing is listening on.
-      const shared = yield* Effect.acquireRelease(
-        shareDevServer({
-          webPort: sharedWebPort,
-          ...(input.built
-            ? {
-                localTarget: {
-                  port: Number(env.COCODE_PORT),
-                  host: sharedBackendTargetHost(input.host),
-                },
-              }
-            : {}),
-        }),
-        () =>
-          unshareDevServer(sharedWebPort).pipe(
-            Effect.flatMap((result) =>
-              result.cleared
-                ? Effect.void
-                : Effect.logWarning(
-                    `[dev-runner] could not remove the tailnet mapping for port ${String(sharedWebPort)}${
-                      result.explanation ? `: ${result.explanation}` : ""
-                    }. Remove it with \`tailscale serve --https=${String(sharedWebPort)} off\`.`,
-                  ),
-            ),
+      const sharing = {
+        webPort: sharedWebPort,
+        ...(input.built
+          ? {
+              localTarget: {
+                port: Number(env.COCODE_PORT),
+                host: sharedBackendTargetHost(input.host),
+              },
+            }
+          : {}),
+      };
+      const shared = yield* Effect.acquireRelease(shareDevServer(sharing), () =>
+        unshareDevServer(sharing).pipe(
+          Effect.flatMap((result) =>
+            result.cleared
+              ? Effect.void
+              : Effect.logWarning(
+                  `[dev-runner] could not remove the tailnet mapping for port ${String(sharedWebPort)}${
+                    result.explanation ? `: ${result.explanation}` : ""
+                  }.`,
+                ),
           ),
+        ),
       ).pipe(
         Effect.tapError((error: DevShareError) =>
           Effect.logWarning(

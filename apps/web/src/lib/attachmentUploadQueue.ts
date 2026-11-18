@@ -1,10 +1,13 @@
 import {
   AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
   PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES,
-  type ChatAttachment,
+  type ChatFileAttachment,
+  type ChatImageAttachment,
   type EnvironmentId,
 } from "@cocode/contracts";
 import { parseScopedThreadKey } from "@cocode/client-runtime/environment";
+import { createAttachmentUploadRegistry } from "@cocode/client-runtime/state/attachment-uploads";
 import { resolveAssetUrl } from "@cocode/client-runtime/state/assets";
 import {
   deletePendingAttachmentUpload,
@@ -54,14 +57,19 @@ interface UploadJob {
   attachmentId: string | null;
   cancelled: boolean;
   abort: (() => void) | null;
+  releaseTransfer: () => void;
   stopWatchingConnection: () => void;
 }
 
 type DraftFileOwner = Pick<UploadJob, "image" | "environmentId" | "draftTarget">;
 
 const jobsByImageId = new Map<string, UploadJob>();
-const queue: UploadJob[] = [];
-const activeUploadsByEnvironment = new Map<EnvironmentId, number>();
+const attachmentUploads = createAttachmentUploadRegistry({
+  environmentId: (job: UploadJob) => job.environmentId,
+  identity: (job) => job.image.id,
+  concurrencyPerEnvironment: MAX_UPLOADS_PER_ENVIRONMENT,
+  transfer: runUpload,
+});
 
 function setUploadState(imageId: string, upload: AttachmentUploadState): void {
   useAttachmentUploadStore.setState((state) => ({
@@ -346,55 +354,11 @@ async function runUpload(job: UploadJob): Promise<void> {
   });
 }
 
-function pumpUploads(): void {
-  for (let index = 0; index < queue.length;) {
-    const job = queue[index]!;
-    const active = activeUploadsByEnvironment.get(job.environmentId) ?? 0;
-    if (active >= MAX_UPLOADS_PER_ENVIRONMENT) {
-      index += 1;
-      continue;
-    }
-
-    queue.splice(index, 1);
-    if (job.cancelled) {
-      continue;
-    }
-    activeUploadsByEnvironment.set(job.environmentId, active + 1);
-    void runUpload(job)
-      .catch(() => {
-        if (!job.cancelled) {
-          setUploadState(job.image.id, {
-            status: "failed",
-            environmentId: job.environmentId,
-            reason: "Upload failed",
-            ...(job.previous ? { previous: job.previous } : {}),
-          });
-        }
-      })
-      .finally(() => {
-        if (
-          jobsByImageId.get(job.image.id) === job &&
-          readAttachmentUpload(job.image.id)?.status !== "failed"
-        ) {
-          job.stopWatchingConnection();
-          jobsByImageId.delete(job.image.id);
-        }
-        const remaining = (activeUploadsByEnvironment.get(job.environmentId) ?? 1) - 1;
-        if (remaining > 0) {
-          activeUploadsByEnvironment.set(job.environmentId, remaining);
-        } else {
-          activeUploadsByEnvironment.delete(job.environmentId);
-        }
-        job.resolveSettled();
-        pumpUploads();
-      });
-  }
-}
-
 export function startAttachmentUpload(input: {
   readonly environmentId: EnvironmentId;
   readonly image: ComposerImageAttachment | ComposerFileAttachment;
   readonly draftTarget?: ComposerThreadTarget;
+  readonly force?: true;
 }): void {
   if (!readEnvironmentScope(input.environmentId, AuthOrchestrationOperateScope)) return;
   const existingJob = jobsByImageId.get(input.image.id);
@@ -403,7 +367,11 @@ export function startAttachmentUpload(input: {
   }
 
   const existing = readAttachmentUpload(input.image.id);
-  if (existing?.status === "ready" && existing.environmentId === input.environmentId) {
+  if (
+    !input.force &&
+    existing?.status === "ready" &&
+    existing.environmentId === input.environmentId
+  ) {
     // A file restored into a draft after its upload finished (stash, failed send) missed the
     // completion stamp; stamping here keeps it from re-uploading after a reload.
     stampDraftFileUpload(input, existing.attachmentId);
@@ -413,6 +381,7 @@ export function startAttachmentUpload(input: {
     return;
   }
   if (
+    !input.force &&
     existing &&
     "previous" in existing &&
     existing.previous?.environmentId === input.environmentId
@@ -422,6 +391,8 @@ export function startAttachmentUpload(input: {
       deletePendingUpload(existing.environmentId, existing.attachmentId);
     }
     setUploadState(input.image.id, existing.previous);
+    // Retargeting a scratch draft cleared the file's upload stamp; restore it for reloads.
+    stampDraftFileUpload(input, existing.previous.attachmentId);
     return;
   }
 
@@ -438,7 +409,8 @@ export function startAttachmentUpload(input: {
     environmentId: input.environmentId,
     ...(input.draftTarget !== undefined ? { draftTarget: input.draftTarget } : {}),
     ...(previous ? { previous } : {}),
-    ...(input.image.type === "file" &&
+    ...(!input.force &&
+    input.image.type === "file" &&
     input.image.uploadEnvironmentId === input.environmentId &&
     input.image.uploadedAttachmentId
       ? { persistedAttachmentId: input.image.uploadedAttachmentId }
@@ -448,6 +420,7 @@ export function startAttachmentUpload(input: {
     attachmentId: null,
     cancelled: false,
     abort: null,
+    releaseTransfer: () => {},
     stopWatchingConnection: () => {},
   };
 
@@ -475,14 +448,39 @@ export function startAttachmentUpload(input: {
       }
     });
   });
-  queue.push(job);
   setUploadState(input.image.id, {
     status: "uploading",
     environmentId: input.environmentId,
     progress: 0,
     ...(previous ? { previous } : {}),
   });
-  pumpUploads();
+  if (job.cancelled) return;
+  const lease = attachmentUploads.hold(job);
+  job.releaseTransfer = () => {
+    void lease.release();
+  };
+  if (job.cancelled) job.releaseTransfer();
+  void lease.result
+    .catch(() => {
+      if (job.cancelled) return;
+      setUploadState(job.image.id, {
+        status: "failed",
+        environmentId: job.environmentId,
+        reason: "Upload failed",
+        ...(job.previous ? { previous: job.previous } : {}),
+      });
+    })
+    .finally(() => {
+      void lease.release();
+      if (
+        jobsByImageId.get(job.image.id) === job &&
+        readAttachmentUpload(job.image.id)?.status !== "failed"
+      ) {
+        job.stopWatchingConnection();
+        jobsByImageId.delete(job.image.id);
+      }
+      job.resolveSettled();
+    });
 }
 
 function cancelAttachmentUpload(imageId: string): void {
@@ -493,10 +491,7 @@ function cancelAttachmentUpload(imageId: string): void {
   job.cancelled = true;
   job.stopWatchingConnection();
   jobsByImageId.delete(imageId);
-  const queuedIndex = queue.indexOf(job);
-  if (queuedIndex !== -1) {
-    queue.splice(queuedIndex, 1);
-  }
+  job.releaseTransfer();
   job.abort?.();
   if (job.attachmentId) {
     deletePendingUpload(job.environmentId, job.attachmentId);
@@ -580,24 +575,86 @@ export async function awaitAttachmentUploads(imageIds: ReadonlyArray<string>): P
   await Promise.all(imageIds.map((imageId) => jobsByImageId.get(imageId)?.settled));
 }
 
+export async function refreshExpiredAttachmentUploads(input: {
+  readonly environmentId: EnvironmentId;
+  readonly images: ReadonlyArray<ComposerImageAttachment | ComposerFileAttachment>;
+  readonly draftTarget?: ComposerThreadTarget;
+}): Promise<void> {
+  const { environmentId } = input;
+  const canVerify = readEnvironmentScope(environmentId, AuthOrchestrationReadScope);
+  await Promise.all(
+    input.images.map(async (image) => {
+      const upload = readAttachmentUpload(image.id);
+      if (upload?.status !== "ready" || upload.environmentId !== environmentId) return;
+      const verification = canVerify
+        ? await verifyStashedAttachmentUpload({
+            environmentId,
+            attachmentId: upload.attachmentId,
+          }).catch((error: unknown): PersistedAttachmentVerification => ({
+            status: "failed",
+            error,
+          }))
+        : null;
+      await jobsByImageId.get(image.id)?.settled;
+      if (readAttachmentUpload(image.id) !== upload || verification?.status === "verified") return;
+      if (verification?.status === "failed") {
+        throw new Error(
+          "Uploaded attachment could not be verified. Retry when the server reconnects.",
+          {
+            cause: verification.error,
+          },
+        );
+      }
+      if (image.file === null) {
+        if (verification === null) return;
+        const owner = resolveCurrentFileDraftTarget({ ...input, image });
+        if (
+          owner !== undefined &&
+          useComposerDraftStore
+            .getState()
+            .markFileUploadMissing(owner, image.id, environmentId, upload.attachmentId)
+        ) {
+          clearUploadState(image.id);
+        }
+        throw new Error("Uploaded file expired. Remove it and attach it again.");
+      }
+      if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return;
+      if (verification?.status === "missing") clearUploadState(image.id);
+      startAttachmentUpload({ ...input, image, force: true });
+    }),
+  );
+  await awaitAttachmentUploads(input.images.map(({ id }) => id));
+}
+
 export function getUploadedAttachments(input: {
   readonly environmentId: EnvironmentId;
   readonly images: ReadonlyArray<ComposerImageAttachment | ComposerFileAttachment>;
-}): ChatAttachment[] | null {
-  const attachments: ChatAttachment[] = [];
-  for (const image of input.images) {
-    const upload = readAttachmentUpload(image.id);
+}): Array<ChatFileAttachment | ChatImageAttachment> | null {
+  const attachments: Array<ChatFileAttachment | ChatImageAttachment> = [];
+  for (const attachment of input.images) {
+    const upload = readAttachmentUpload(attachment.id);
     if (upload?.status !== "ready" || upload.environmentId !== input.environmentId) {
       return null;
     }
-    attachments.push({
-      type: image.type,
+    const metadata = {
       id: upload.attachmentId,
-      name: image.name,
-      mimeType: image.mimeType,
-      sizeBytes: image.sizeBytes,
-      ...(image.source ? { source: image.source } : {}),
-    });
+      name: attachment.name,
+      mimeType: attachment.mimeType,
+      sizeBytes: attachment.sizeBytes,
+    };
+    attachments.push(
+      attachment.type === "image"
+        ? {
+            type: "image",
+            ...metadata,
+            ...(attachment.source ? { source: attachment.source } : {}),
+          }
+        : {
+            type: "file",
+            ...metadata,
+            ...(attachment.source ? { source: attachment.source } : {}),
+          },
+    );
   }
   return attachments;
 }

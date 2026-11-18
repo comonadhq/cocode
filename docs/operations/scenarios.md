@@ -46,9 +46,9 @@ adds one fixture for what e2e cannot know about CoCode:
 - `cocode.open(path)` opens the app, already signed in, at a path. `cocode.open(thread)` opens it on a
   thread.
 
-State is created through the app's own CLI, so it is real events and works on a base commit
-whose schema differs. New threads default to the replay agent's `showcase` recording: type a
-message and send it. To play something else, add a recording to the
+Project fixtures use the local server's authenticated API when it is available. Older servers
+without that route use the CLI. Threads use the CLI. Both fixtures record real events.
+New threads default to the replay agent's `showcase` recording. To play something else, add a recording to the
 [replay agent](development.md#replay-provider).
 
 Write one test per file: a proof runs the file and needs exactly one test in it.
@@ -178,8 +178,9 @@ test(
 );
 ```
 
-`cocode.project` and `cocode.thread` are the same. `cocode.open()` installs the dev client for the checkout's
-native fingerprint, loads it from Metro, and pairs it with the scenario's server. `device` is
+`cocode.project` and `cocode.thread` are the same. The run fetches or builds the dev client for the
+checkout's native fingerprint before it leases a device; `cocode.open()` installs it, loads it from
+Metro, and pairs it with the scenario's server. `device` is
 e2e's [device fixture](https://e2e.com/docs/mobile#the-device-fixture) for system actions.
 
 The run leases an iPhone 18 Pro from the Simlock pool, so it needs `SIMLOCK_AGENT_DEVICE_URL`

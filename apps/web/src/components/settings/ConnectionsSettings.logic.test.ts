@@ -1,13 +1,29 @@
 import { type DesktopWslState, EnvironmentId } from "@cocode/contracts";
+import { BearerConnectionTarget } from "@cocode/client-runtime/connection";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { desktopLocalConnectionId } from "../../connection/desktopLocal";
 import {
   applyWslEnableSelection,
   isServerNetworkAccessible,
-  resolveAccessEnvironmentId,
+  parseManualDesktopSshTarget,
+  resolveAccessEnvironment,
+  resolveCurrentOriginPairingUrl,
   resolveTailscaleServeBaseUrl,
   selectQrEndpointOption,
   togglePairingScopeSelection,
 } from "./ConnectionsSettings.logic";
+
+describe("resolveCurrentOriginPairingUrl", () => {
+  it.each([
+    ["cocode://app/settings/connections", null],
+    ["http://127.0.0.1:5173/settings", null],
+    ["http://[::1]:5173/settings", null],
+    ["https://demo.example/settings", "https://demo.example/pair#token=abc"],
+    ["http://192.168.1.20:3773/", "http://192.168.1.20:3773/pair#token=abc"],
+  ])("[control:route-pairing] shares reachable links from %s", (href, expected) => {
+    expect(resolveCurrentOriginPairingUrl("abc", href)).toBe(expected);
+  });
+});
 
 describe("togglePairingScopeSelection", () => {
   it.each([
@@ -41,6 +57,14 @@ describe("togglePairingScopeSelection", () => {
     },
   ] as const)("$label", ({ current, scope, checked, expected }) => {
     expect(togglePairingScopeSelection(current, scope, checked)).toEqual(expected);
+  });
+});
+
+describe("parseManualDesktopSshTarget", () => {
+  it.each(["22.5", "1e3", "2222garbage"])("rejects explicit port %j", (port) => {
+    expect(() => parseManualDesktopSshTarget({ host: "devbox", username: "", port })).toThrow(
+      "SSH port must be between 1 and 65535.",
+    );
   });
 });
 
@@ -147,45 +171,48 @@ describe("selectQrEndpointOption", () => {
   });
 });
 
-describe("resolveAccessEnvironmentId", () => {
+describe("resolveAccessEnvironment", () => {
   const primary = EnvironmentId.make("primary");
   const service = EnvironmentId.make("service");
   const laptop = EnvironmentId.make("laptop");
+  const candidate = (
+    environmentId: EnvironmentId,
+    connected: boolean,
+    connectionId: string = environmentId,
+  ) => ({
+    environmentId,
+    entry: {
+      enabled: true,
+      target: BearerConnectionTarget.make({ environmentId, label: environmentId, connectionId }),
+    },
+    connection: { phase: connected ? ("connected" as const) : ("connecting" as const) },
+  });
   it.each([
     {
       label: "defaults to the primary environment",
       primaryEnvironmentId: primary,
-      environments: [
-        { environmentId: primary, connected: true },
-        { environmentId: service, connected: true },
-      ],
+      environments: [candidate(primary, true), candidate(service, true)],
       selected: null,
       expected: primary,
     },
     {
       label: "falls back to a connected saved environment without a primary",
       primaryEnvironmentId: null,
-      environments: [
-        { environmentId: laptop, connected: false },
-        { environmentId: service, connected: true },
-      ],
+      environments: [candidate(laptop, false), candidate(service, true)],
       selected: null,
       expected: service,
     },
     {
       label: "keeps an explicit choice",
       primaryEnvironmentId: primary,
-      environments: [
-        { environmentId: primary, connected: true },
-        { environmentId: laptop, connected: false },
-      ],
+      environments: [candidate(primary, true), candidate(laptop, false)],
       selected: laptop,
       expected: laptop,
     },
     {
       label: "drops a choice that is no longer listed",
       primaryEnvironmentId: null,
-      environments: [{ environmentId: service, connected: true }],
+      environments: [candidate(service, true)],
       selected: laptop,
       expected: service,
     },
@@ -197,9 +224,29 @@ describe("resolveAccessEnvironmentId", () => {
       expected: null,
     },
   ])("$label", ({ primaryEnvironmentId, environments, selected, expected }) => {
-    expect(resolveAccessEnvironmentId({ primaryEnvironmentId, environments, selected })).toBe(
-      expected,
-    );
+    expect(
+      resolveAccessEnvironment({ primaryEnvironmentId, environments, selected }).environmentId,
+    ).toBe(expected);
+  });
+
+  it("[control:quality-wsl-choice] selects WSL while enabled and falls back when disabled", () => {
+    const windows = candidate(primary, true);
+    const wsl = candidate(EnvironmentId.make("wsl"), true, desktopLocalConnectionId("wsl:Debian"));
+    const pick = (entry: typeof wsl, selected: EnvironmentId | null) =>
+      resolveAccessEnvironment({
+        primaryEnvironmentId: primary,
+        environments: [windows, entry],
+        selected,
+      });
+
+    const enabled = pick(wsl, wsl.environmentId);
+    expect(enabled.candidates).toEqual([windows, wsl]);
+    expect(enabled.environmentId).toBe(wsl.environmentId);
+    expect(pick(wsl, primary).environmentId).toBe(primary);
+
+    const disabled = pick({ ...wsl, entry: { ...wsl.entry, enabled: false } }, wsl.environmentId);
+    expect(disabled.candidates).toEqual([windows]);
+    expect(disabled.environmentId).toBe(primary);
   });
 });
 

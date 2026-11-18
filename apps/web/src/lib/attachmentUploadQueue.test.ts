@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@cocode/contracts";
+import { EnvironmentId, ProjectId } from "@cocode/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { Atom, AsyncResult } from "effect/reactivity";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -57,6 +57,7 @@ import {
   awaitAttachmentUploads,
   getUploadedAttachments,
   readAttachmentUpload,
+  refreshExpiredAttachmentUploads,
   releaseAttachmentUpload,
   releaseDraftAttachment,
   releaseDraftAttachments,
@@ -208,6 +209,84 @@ describe("attachmentUploadQueue", () => {
       releaseAttachmentUpload(imageId);
     }
     vi.unstubAllGlobals();
+  });
+
+  it("[control:compat-upload-expiry] refreshes one expired upload across sends", async () => {
+    const images = [makeImage("expired-ready"), makeImage("valid-ready")];
+    useAttachmentUploadStore.setState({
+      uploadsByImageId: Object.fromEntries(
+        images.map(({ id }) => [
+          id,
+          { status: "ready", environmentId: firstEnvironment, attachmentId: id },
+        ]),
+      ),
+    });
+    mocks.executeAtomQuery.mockImplementation(
+      async (_registry, target: { input: { resource: { attachmentId: string } } }) =>
+        target.input.resource.attachmentId === "expired-ready"
+          ? { _tag: "Failure", error: { _tag: "AssetAttachmentNotFoundError" } }
+          : { _tag: "Success", value: {} },
+    );
+    using transfer = vi.spyOn(TestXmlHttpRequest.prototype, "send").mockImplementation(function (
+      this: TestXmlHttpRequest,
+    ) {
+      this.complete();
+    });
+    await Promise.all(
+      [1, 2].map(() =>
+        refreshExpiredAttachmentUploads({ environmentId: firstEnvironment, images }),
+      ),
+    );
+    expect(
+      getUploadedAttachments({ environmentId: firstEnvironment, images })?.map(({ id }) => id),
+    ).toEqual(["pending-environment-1-expired-ready.png", "valid-ready"]);
+    expect(transfer).toHaveBeenCalledOnce();
+  });
+
+  it("retains a ready upload when the environment cannot confirm its existence", async () => {
+    const image = makeImage("read-failure");
+    const uploadsByImageId = {
+      [image.id]: {
+        status: "ready" as const,
+        environmentId: firstEnvironment,
+        attachmentId: "pending-kept",
+      },
+    };
+    useAttachmentUploadStore.setState({ uploadsByImageId });
+    mocks.executeAtomQuery.mockRejectedValueOnce(new Error("Connection interrupted"));
+    await expect(
+      refreshExpiredAttachmentUploads({ environmentId: firstEnvironment, images: [image] }),
+    ).rejects.toThrow("Uploaded attachment could not be verified.");
+    expect(readAttachmentUpload(image.id)).toBe(uploadsByImageId[image.id]);
+    expect(mocks.runAtomCommand).not.toHaveBeenCalled();
+    expect(TestXmlHttpRequest.requests).toHaveLength(0);
+  });
+
+  it("does not restart a removed attachment when verification finishes", async () => {
+    const image = makeImage("removed-while-checking");
+    useAttachmentUploadStore.setState({
+      uploadsByImageId: {
+        [image.id]: {
+          status: "ready",
+          environmentId: firstEnvironment,
+          attachmentId: "pending-old",
+        },
+      },
+    });
+    const verification = Promise.withResolvers<{
+      readonly _tag: "Failure";
+      readonly error: { readonly _tag: "AssetAttachmentNotFoundError" };
+    }>();
+    mocks.executeAtomQuery.mockReturnValueOnce(verification.promise);
+    const refresh = refreshExpiredAttachmentUploads({
+      environmentId: firstEnvironment,
+      images: [image],
+    });
+    releaseAttachmentUpload(image.id);
+    verification.resolve({ _tag: "Failure", error: { _tag: "AssetAttachmentNotFoundError" } });
+    await refresh;
+    expect(readAttachmentUpload(image.id)).toBeUndefined();
+    expect(TestXmlHttpRequest.requests).toHaveLength(0);
   });
 
   it("keeps an attachment local until its own environment grants write access", async () => {
@@ -640,27 +719,54 @@ describe("attachmentUploadQueue", () => {
     );
   });
 
-  it("restores the previous environment after a replacement upload fails", async () => {
-    const image = makeImage("image-move");
-    startAttachmentUpload({ environmentId: firstEnvironment, image });
-    await Promise.resolve();
-    let settled = awaitAttachmentUploads([image.id]);
-    TestXmlHttpRequest.requests[0]!.complete();
-    await settled;
+  it.each(["image", "file"] as const)(
+    "restores the previous environment after a replacement upload fails: %s",
+    async (kind) => {
+      const draftId = DraftId.make("draft-environment-roundtrip");
+      const store = useComposerDraftStore.getState();
+      const image = kind === "image" ? makeImage("image-move") : makeFile("file-move");
+      const moveDraftTo = (environmentId: EnvironmentId) => {
+        store.setProjectDraftThreadId(
+          { environmentId, projectId: ProjectId.make("project") },
+          draftId,
+        );
+        startAttachmentUpload({ environmentId, image, draftTarget: draftId });
+      };
+      try {
+        if (image.type === "file") store.addFiles(draftId, [image]);
+        moveDraftTo(firstEnvironment);
+        await Promise.resolve();
+        let settled = awaitAttachmentUploads([image.id]);
+        TestXmlHttpRequest.requests[0]!.complete();
+        await settled;
 
-    startAttachmentUpload({ environmentId: secondEnvironment, image });
-    await Promise.resolve();
-    settled = awaitAttachmentUploads([image.id]);
-    TestXmlHttpRequest.requests[1]!.complete(500);
-    await settled;
+        moveDraftTo(secondEnvironment);
+        await Promise.resolve();
+        settled = awaitAttachmentUploads([image.id]);
+        TestXmlHttpRequest.requests[1]!.complete(500);
+        await settled;
 
-    startAttachmentUpload({ environmentId: firstEnvironment, image });
-    expect(readAttachmentUpload(image.id)).toMatchObject({
-      status: "ready",
-      environmentId: firstEnvironment,
-      attachmentId: "pending-environment-1-image-move.png",
-    });
-  });
+        moveDraftTo(firstEnvironment);
+        const attachmentId = `pending-environment-1-${image.name}`;
+        expect(readAttachmentUpload(image.id)).toMatchObject({
+          status: "ready",
+          environmentId: firstEnvironment,
+          attachmentId,
+        });
+        if (image.type === "file") {
+          expect(store.getComposerDraft(draftId)?.files).toMatchObject([
+            {
+              id: image.id,
+              uploadedAttachmentId: attachmentId,
+              uploadEnvironmentId: firstEnvironment,
+            },
+          ]);
+        }
+      } finally {
+        store.clearDraftThread(draftId);
+      }
+    },
+  );
 
   it("does not let stalled uploads block another environment", async () => {
     const images = ["image-a", "image-b", "image-c", "image-d"].map(makeImage);

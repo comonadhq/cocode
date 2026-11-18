@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -13,6 +14,7 @@ import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import { vi } from "vite-plus/test";
 
 vi.mock("electron", () => ({}));
@@ -26,6 +28,7 @@ import * as DesktopApp from "./DesktopApp.ts";
 import * as DesktopAppActivation from "./DesktopAppActivation.ts";
 import * as DesktopAppIdentity from "./DesktopAppIdentity.ts";
 import * as DesktopClerk from "./DesktopClerk.ts";
+import * as DesktopCliShim from "./DesktopCliShim.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopLegacyLocalStorage from "./DesktopLegacyLocalStorage.ts";
 import * as DesktopLifecycle from "./DesktopLifecycle.ts";
@@ -70,11 +73,46 @@ import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as MacPermissions from "../permissions/MacPermissions.ts";
 import * as PreviewManager from "../preview/Manager.ts";
 
-it.effect.each([false, true])(
-  "stops backends together before flushing history, stop defect=%s",
-  (stopDefect) =>
+it.effect.each([
+  { stopDefect: false, launcher: null },
+  { stopDefect: true, launcher: null },
+  { stopDefect: false, launcher: "managed" },
+  { stopDefect: false, launcher: "external" },
+] as const)(
+  "[control:selected-desktop-ready] joins startup and stop with launcher=$launcher and defect=$stopDefect",
+  ({ stopDefect, launcher }) =>
     Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-desktop-launcher-" });
+      const stateDir = path.join(baseDir, "userdata");
+      const appImage = path.join(baseDir, "CoCode-1.2.4.AppImage");
+      const shimPath = path.join(baseDir, "bin", "cocode");
+      const localEnvironmentEnabled = launcher === null;
+      const externalLauncher = "#!/bin/sh\nexit 19\n";
+      if (!localEnvironmentEnabled) {
+        yield* fs.makeDirectory(path.dirname(shimPath), { recursive: true });
+        yield* fs.writeFileString(
+          shimPath,
+          launcher === "managed"
+            ? DesktopCliShim.renderCliShim({
+                target: {
+                  kind: "appimage",
+                  appImage: path.join(baseDir, "CoCode-1.2.3.AppImage"),
+                  executableName: "cocode",
+                },
+                shimPath,
+                cocodeHome: baseDir,
+              })
+            : externalLauncher,
+        );
+        yield* fs.writeFileString(appImage, "", { mode: 0o755 });
+      }
+
       const windowStarted = yield* Deferred.make<void>();
+      const urlRegistrationStarted = yield* Deferred.make<void>();
+      const releaseUrlRegistration = yield* Deferred.make<void>();
+      const releaseSnapshot = yield* Deferred.make<void>();
       const firstStopStarted = yield* Deferred.make<void>();
       const secondStopStarted = yield* Deferred.make<void>();
       const releaseStops = yield* Deferred.make<void>();
@@ -90,7 +128,7 @@ it.effect.each([false, true])(
         .pipe(
           Effect.provide(NodeCrypto.layer),
           Effect.provideService(DesktopAppIdentity.DesktopAppIdentity, {
-            resolveUserDataPath: Effect.succeed("/isolated/userdata"),
+            resolveUserDataPath: Effect.succeed(stateDir),
             configure: record("identity"),
           } as DesktopAppIdentity.DesktopAppIdentity["Service"]),
           Effect.provideService(ElectronApp.ElectronApp, {
@@ -101,10 +139,14 @@ it.effect.each([false, true])(
             showErrorBox: () => Effect.die("unexpected fatal startup error"),
           } as unknown as ElectronDialog.ElectronDialog["Service"]),
           Effect.provideService(DesktopEnvironment.DesktopEnvironment, {
-            platform: "darwin",
+            platform: "linux",
             isDevelopment: false,
             isPackaged: true,
-            stateDir: "/isolated/userdata",
+            stateDir,
+            baseDir,
+            path,
+            serverRoot: path.join(baseDir, "resources", "app.asar"),
+            appImagePath: Option.some(appImage),
             configuredBackendPort: Option.some(3773),
             defaultDesktopSettings: { serverExposureMode: "local-only" },
           } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]),
@@ -121,7 +163,7 @@ it.effect.each([false, true])(
           Effect.provideService(DesktopAppSettings.DesktopAppSettings, {
             load: Effect.void,
             get: Effect.succeed({
-              localEnvironmentEnabled: true,
+              localEnvironmentEnabled,
               serverExposureMode: "local-only",
             }),
           } as unknown as DesktopAppSettings.DesktopAppSettings["Service"]),
@@ -145,7 +187,9 @@ it.effect.each([false, true])(
             configure: Effect.void,
           } as unknown as DesktopUpdates.DesktopUpdates["Service"]),
           Effect.provideService(DesktopLinuxUrlHandler.DesktopLinuxUrlHandler, {
-            register: Effect.void,
+            register: Deferred.succeed(urlRegistrationStarted, undefined).pipe(
+              Effect.andThen(Deferred.await(releaseUrlRegistration)),
+            ),
           }),
         )
         .pipe(
@@ -156,13 +200,19 @@ it.effect.each([false, true])(
             load: () => Effect.void,
           } as unknown as DesktopLegacyLocalStorage.DesktopLegacyLocalStorage["Service"]),
           Effect.provideService(DesktopSnapShot.DesktopSnapShot, {
-            initialize: Effect.void,
+            initialize: record("snapshot start").pipe(
+              Effect.andThen(Deferred.await(releaseSnapshot)),
+              Effect.andThen(record("snapshot ready")),
+            ),
           } as DesktopSnapShot.DesktopSnapShot["Service"]),
           Effect.provideService(DesktopState.DesktopState, {
             quitting,
           } as DesktopState.DesktopState["Service"]),
           Effect.provideService(DesktopWindow.DesktopWindow, {
             ensureMain: record("window").pipe(
+              Effect.andThen(Deferred.succeed(windowStarted, undefined)),
+            ),
+            createMainIfBackendReady: record("window").pipe(
               Effect.andThen(Deferred.succeed(windowStarted, undefined)),
             ),
           } as unknown as DesktopWindow.DesktopWindow["Service"]),
@@ -188,7 +238,7 @@ it.effect.each([false, true])(
             ]),
           } as unknown as DesktopBackendPool.DesktopBackendPool["Service"]),
           Effect.provideService(DesktopServerExposure.DesktopServerExposure, {
-            configureFromSettings: () => Effect.succeed({ mode: "local-only" }),
+            configureFromSettings: () => record("exposure").pipe(Effect.as({ mode: "local-only" })),
             backendConfig: Effect.succeed({ httpBaseUrl: new URL("http://127.0.0.1:3773") }),
           } as unknown as DesktopServerExposure.DesktopServerExposure["Service"]),
           Effect.provideService(DesktopWslBackend.DesktopWslBackend, {
@@ -210,7 +260,9 @@ it.effect.each([false, true])(
             Layer.mock(BrowserImport.BrowserImport, {}),
             Layer.mock(ChildProcessSpawner.ChildProcessSpawner, {}),
             Layer.mock(DesktopBackendConfiguration.DesktopBackendConfiguration, {}),
-            Layer.mock(DesktopCliCommand.DesktopCliCommand, {}),
+            Layer.mock(DesktopCliCommand.DesktopCliCommand, {
+              installOnFirstLaunch: Effect.void,
+            }),
             Layer.mock(DesktopClientSettings.DesktopClientSettings, {}),
             Layer.mock(DesktopConnectionCatalogStore.DesktopConnectionCatalogStore, {}),
             Layer.mock(DesktopIpc.DesktopIpc, {}),
@@ -232,7 +284,7 @@ it.effect.each([false, true])(
                 throw new Error("unexpected browser partition lookup");
               },
             }),
-            FileSystem.layerNoop({}),
+            Layer.succeed(FileSystem.FileSystem, fs),
             Layer.mock(NetService.NetService, {}),
             Path.layer,
             Layer.succeed(
@@ -243,8 +295,15 @@ it.effect.each([false, true])(
         ),
         Effect.forkScoped,
       );
+      yield* Deferred.await(urlRegistrationStarted);
+      yield* TestClock.adjust("1 millis");
+      const beforeSnapshot = [...events];
+      yield* Deferred.succeed(releaseSnapshot, undefined);
+      yield* TestClock.adjust("1 millis");
+      if (!localEnvironmentEnabled) yield* Deferred.await(windowStarted);
+      const openedDuringUrlRegistration = yield* Deferred.isDone(windowStarted);
+      yield* Deferred.succeed(releaseUrlRegistration, undefined);
       yield* Deferred.await(windowStarted);
-      assert.deepEqual(events, ["identity", "ready", "identity", "backend", "window"]);
       const shutdown = yield* DesktopShutdown.DesktopShutdown;
       yield* shutdown.request;
       yield* Deferred.await(firstStopStarted);
@@ -257,6 +316,29 @@ it.effect.each([false, true])(
       yield* Deferred.succeed(releaseHistory, undefined);
       const result = yield* Fiber.await(app);
       assert.equal(Exit.isFailure(result), stopDefect);
+      assert.deepEqual(beforeSnapshot, [
+        "identity",
+        "ready",
+        "identity",
+        "snapshot start",
+        ...(localEnvironmentEnabled ? ["exposure"] : []),
+      ]);
+      assert.isTrue(openedDuringUrlRegistration);
+      assert.deepEqual(events, [
+        ...beforeSnapshot,
+        "snapshot ready",
+        ...(localEnvironmentEnabled ? ["backend"] : []),
+        "window",
+      ]);
       assert.isTrue(yield* shutdown.isComplete);
-    }).pipe(Effect.provide(DesktopShutdown.layer)),
+      if (!localEnvironmentEnabled) {
+        const contents = yield* fs.readFileString(shimPath);
+        if (launcher === "managed") {
+          assert.include(contents, `app='${appImage}'`);
+          assert.include(contents, DesktopCliShim.MARKER);
+        } else {
+          assert.equal(contents, externalLauncher);
+        }
+      }
+    }).pipe(Effect.provide(Layer.mergeAll(DesktopShutdown.layer, NodeServices.layer))),
 );

@@ -18,12 +18,15 @@ Questionnaire and shared-context code exists only in CoCode, so a textual merge 
 
 ### D1. Installed migration identities never change
 
-Installed databases hold migrations 77 to 84.
-These include the fork migrations and four earlier upstream operations.
+Installed databases hold migrations 77 to 93.
+These include the fork migrations and previously imported operations.
 Each upstream operation that collides takes a later unique number.
 Installed names, numbers, and files stay as they are.
 
-[criterion:INT-MIGRATION-IDENTITY] Migration IDs 77 to 84 keep their installed names and files, and every upstream operation takes a later unique ID.
+[criterion:INT-MIGRATION-IDENTITY] Migration IDs 77 to 93 keep their installed names and files, and every upstream operation takes a later unique ID.
+
+[criterion:INT-ISSUE-BINDING] The schema allows at most one tracker binding per project. An issue write requires a granted scope and a matching project binding.
+Removing a thread's issue link requires thread authority and a unique match to its stored identity. The current tracker binding can differ or be absent.
 
 ### D2. One event transaction owns events, headers, and receipts
 
@@ -81,10 +84,10 @@ The workspace pins the existing compatible pair at that runtime consumer and kee
 
 The root model selects one finite branch, as the shared-context model does.
 Six branches keep the shared-context models and invariant names unchanged.
-Twelve branches state integration contracts.
+Thirteen branches state integration contracts.
 
-- Migrations: ids 77 to 93, eight installed identities, and nine upstream operations.
-  Each new upstream ID maps to its unique fork ID with an offset of four.
+- The model fixes 17 installed identities in slots 77 to 93.
+  It assigns upstream operation 96 to CoCode slot 94.
 - Commit: two command IDs, two threads, one receipt-free append transaction, one open transaction, and counts to two.
 - Capture: two events, three wire forms, and one durable cursor.
 - Questionnaire: two requests with two owners and two options, where labels can collide.
@@ -154,6 +157,13 @@ The existing typed witness covers the persistence arrows.
 The notebook browser control exercises the existing component seam.
 Notebook equality compares rendered content, reserved mount height, measured natural height, and mounted iframe count.
 The finite model covers only the two height observations.
+
+`checkRequestDpopProof` maps a request and proof expectations to a thumbprint and an Effect that consumes the proof.
+The check reads the clock and verifies request binding.
+`verifyRequestDpopProof` runs the check and then consumes the proof before it returns the thumbprint.
+Consumption writes to the secret store. The token endpoint uses the check result.
+Observable equality compares the authorization result and replay writes.
+The artifact relation uses no custom composition laws.
 
 #### Implementation correspondence
 
@@ -344,6 +354,971 @@ The model does not establish HTTP failure detection or eventual user approval.
 `Begin`, `Copy`, and `Open` represent app setup. `SwitchEnvironment` cannot retarget a pending handoff.
 The implementation controls exercise real OAuth HTTP routes, signed relay request fixtures, and browser interactions.
 The model abstracts cryptographic proof validation and third-party app behavior.
+
+### D9. Token exchange leaves replay state untouched
+
+The token endpoint checks the DPoP proof and uses its key thumbprint for the issued credential.
+The bootstrap credential has its own consumption and expiry rules.
+Protected requests require a fresh proof and record its replay marker before they proceed.
+
+[criterion:INT-DPOP-REPLAY] Token exchanges leave replay state untouched. Protected requests consume a valid proof before they proceed.
+
+#### Formal claim
+
+The model has two routes and one proof.
+The proof can be valid or invalid, and a replay marker can already exist.
+The exchange action preserves the marker count.
+The protected action adds one marker only when the proof passes and has no marker.
+
+#### Implementation correspondence
+
+`checkRequestDpopProof` corresponds to `CheckProof`.
+The token handler corresponds to `Exchange`.
+`verifyRequestDpopProof` consumes the proof on the protected route.
+The model abstracts signature validation and bootstrap credential availability.
+
+#### Verification
+
+[IntegrationDpop](../../.astack/models/IntegrationDpop.tla) runs in [UpstreamIntegration.cfg](../../.astack/models/UpstreamIntegration.cfg).
+The [control matrix](../../.astack/integration-controls.json) links an HTTP exchange test.
+The test checks acceptance, refusal, and the replay store writes.
+
+### D10. Saved credentials keep their destination
+
+The settings service clears a kept Simlock token when its gateway origin changes.
+It also clears a kept text generator key when the endpoint or API kind changes.
+Model discovery uses the same text generator rule for unsaved settings.
+A newly entered credential can replace the cleared value.
+An explicit secret reference in a device credential check requires settings and provider permission.
+
+[criterion:INT-CREDENTIAL-DESTINATION] A changed endpoint cannot inherit a saved credential. An explicit device credential reference requires both grants.
+
+#### Formal claim
+
+The model has two endpoints and separate save, list, and probe operations.
+It distinguishes a redaction marker, a saved reference, a new reference, an entered credential, and no credential.
+The model hides reference resolution and HTTP status codes.
+
+#### Category composition
+
+`withoutRedirectedSettingsCredentials` maps saved and proposed settings to adjusted settings without effects.
+The settings service persists that result inside its existing write lock.
+`clientRpcRequiredScopes` maps a method and payload to the required scopes without effects.
+The RPC service makes sure the scopes permit access before it resolves a reference or sends a request.
+Equality compares the credential sent or stored, its destination, and refusal.
+The contract adds no composition operator, functor, or monad.
+
+#### Implementation correspondence
+
+The saved settings check and model discovery map to `ResolveDestination`.
+An explicitly named reference in a device identity check maps to the probe action.
+Credential authority maps to `Authorize`.
+The entered credential grant does not infer authority to resolve a named secret.
+
+#### Verification
+
+[IntegrationCredentialDestination](../../.astack/models/IntegrationCredentialDestination.tla) models the destination and scope rules.
+The [control matrix](../../.astack/integration-controls.json) links model discovery, saved settings, and RPC tests.
+
+### D11. Recover queued-input indexing and admit updates before switching
+
+The migration loader uses a guarded index build if migration 90 is pending.
+Migration 96 replaces the original index on an installed database.
+The read predicate matches the guarded index and legacy rows remain stored.
+The installed migration source and ledger entry keep their identity.
+
+[criterion:INT-QUEUED-INDEX-REPAIR] The index repair preserves existing rows and returns only valid queued input.
+
+Ordinary CLI updates use the same staged database preflight as the background service update.
+Only a ready reply for the target version and launcher protocol permits a switch.
+An older runtime can use its own pre-upgrade database backup if it rejects the current database.
+
+[criterion:INT-CLI-UPDATE-PREFLIGHT] The installed launcher keeps its target until the staged runtime confirms database compatibility.
+
+The Windows uninstaller reports scheduled cleanup after the detached shell starts.
+
+[criterion:INT-UNINSTALL-SPAWN] Failure to start the cleanup shell becomes an uninstall error.
+
+#### Formal claim
+
+Two index states can require repair. One lacks an index and the other has the original index.
+The model admits five bounded payload identities and an exact queued input read.
+The update branch has one staged runtime and three preflight replies.
+The model treats loss of the preflight process as an unavailable reply.
+The uninstall branch has one detached shell and a spawn or error result.
+
+#### Category composition
+
+`runMigrations` maps the recorded migration history to an extended history inside the migration transaction.
+`runStagedServicePreflight` maps a staged runtime and database path to readiness or a typed failure.
+The update pipeline sequences that process and read-only database check before `repointLauncher`.
+Equality compares the retained history, rows, query result, and launcher target.
+The contract adds no composition operator, functor, or monad.
+
+#### Implementation correspondence
+
+`runMigrations` and the migration 96 effect map to `RepairIndex`.
+The indexed read maps to `ReadQueuedInput`.
+`runStagedServicePreflight` maps to `CheckStagedRuntime`.
+`repointLauncher` maps to `PublishLauncher`.
+`awaitDetachedSpawn` allows `ReportUninstallScheduled` when the shell starts.
+The model abstracts SQLite transactions and subprocess execution.
+
+#### Verification
+
+[IntegrationRuntimeRecovery](../../.astack/models/IntegrationRuntimeRecovery.tla) models both paths.
+The [control matrix](../../.astack/integration-controls.json) links migration and CLI tests.
+
+### D12. Enforce authority at each execution boundary
+
+MCP HTTP admits the request origin before authentication and CORS.
+An originless client still needs authentication.
+An admitted browser preflight receives headers without running authentication.
+An unsettled launch retry retains its project and workspace and uses the current mode ceiling.
+A settled receipt can return the accepted result without dispatching again.
+
+[criterion:INT-MCP-ORIGIN] A refused browser origin receives no CORS headers and does not reach authentication.
+
+[criterion:INT-MCP-LAUNCH-RETRY] A launch retry keeps its accepted workspace identity and obeys the current mode ceiling.
+
+Devin plan approval uses the answerable permission options.
+Cursor only loads project settings in unrestricted full access.
+Fx applies the native mode required by the runtime policy.
+Claude investigation reads user settings.
+OpenCode native slash commands preserve arguments and file parts.
+
+[criterion:INT-PROVIDER-APPROVAL] An approval can select only an available allowed option. Project settings require the applicable runtime policy.
+
+Stopping an ACP runtime cancels the active MCP response readers that it owns.
+Both SSE and JSON release the reader when its consumer stops.
+
+[criterion:INT-MCP-STOP] An interrupted response releases its body. Only its runtime can stop it.
+
+When SQLite locks a settlement write, the worker parks the settlement under the existing claim.
+The worker can admit other work between scheduled attempts.
+Recovering a settlement does not repeat the provider start.
+
+[criterion:INT-EFFECT-SETTLEMENT] Recovering a locked settlement retains the claim and the outcome of the executed work.
+
+#### Formal claim
+
+The branches model five origins, two response owners, and two transport formats.
+Retry inputs carry three identity or policy facts and one receipt flag.
+Provider approval uses four bounded native options and one setting-source flag.
+The settlement branch uses one claim, one execution result, and one lock flag.
+
+#### Category composition
+
+The transport checks origin before the authentication effect.
+Launch retry reads the accepted identity and current policy before the command dispatch effect.
+The provider adapter maps an advertised permission request to an allowed option or cancellation.
+The MCP response stream scopes the reader to the call.
+The effect worker retains the settlement decision across database writes.
+Equality compares admission, selected option, reader ownership, and the persisted result.
+The contract adds no composition operator, functor, or monad.
+
+#### Implementation correspondence
+
+`layerMcpOrigin` maps to `AdmitOrigin`.
+`launch` maps to `RetryLaunch`.
+`selectPermissionOption` maps to `SelectApproval`.
+`cursorAllowsProjectSettings` maps to `LoadWorkspaceSettings`.
+`responsePayloads` scopes the reader for `StopResponse`.
+`settleClaim` maps to `WriteSettlement`.
+
+#### Verification
+
+[IntegrationDeferredBoundaries](../../.astack/models/IntegrationDeferredBoundaries.tla) models the owner and admission rules.
+The [control matrix](../../.astack/integration-controls.json) links runtime and transport regression tests.
+The model does not establish CORS parsing, readiness timing, or provider protocol translation.
+
+### D13. Recover the work that still belongs to a user
+
+Exhausted provider starts settle only the current starting attempt that the request owns.
+A start with an unknown or accepted result allows only a settlement retry.
+Each effect worker admits at most 64 active or parked claims.
+
+[criterion:INT-START-ATTEMPT] A failed start cannot settle a replacement attempt or resubmit a started turn.
+
+ACP edit recovery prepares the new native session with conversation text retained by CoCode.
+The fresh-context boundary excludes earlier history.
+Antigravity child work uses the native session recorded for its attempt when that identity is available.
+
+[criterion:INT-RETAINED-HISTORY] A replaced provider session receives eligible retained context without replaying removed or fresh-excluded history.
+
+Web and mobile restore files from unanswered cancelled or expired questions before they prune the old question draft.
+Web also restores locally saved image data.
+An answered question keeps its normal cleanup path.
+
+[criterion:INT-QUESTION-ATTACHMENTS] Cancelling or expiring a question transfers its files before it removes their former draft.
+
+Threads and coordinators process their own reactions in order.
+Another key can proceed while a locked key waits.
+Each reactive scope admits bounded work and waits when it has no free slot.
+
+[criterion:INT-KEYED-REACTIONS] Thread and coordinator reactions retain per-key order and bounded admission.
+
+#### Formal claim
+
+The model uses two attempt identities, two native sessions, and one example question attachment.
+Attempt and session states represent recorded ownership.
+The question state compares transfer and pruning order.
+The reaction state uses three jobs across two keys and a capacity of two.
+
+#### Category composition
+
+The effect worker passes the target attempt to the existing start service.
+The start service applies its ownership guard before it writes terminal state.
+The turn start service builds a retained handoff before it invokes the replacement session.
+Question resolution transfers draft ownership before it releases unused attachments.
+Equality compares attempt identity, retained history membership, and attachment ownership.
+The contract adds no composition operator, functor, or monad.
+
+#### Implementation correspondence
+
+Provider start settlement maps to `SettleStartFailure`.
+Provider handoff maps to `ReplayRetainedHistory`.
+Returning an unanswered question draft maps to `RestoreQuestionAttachment`.
+Pruning the source draft maps to `PruneQuestionAttachment`.
+The bounded keyed runner maps to `AdmitKeyedJob` and `FinishKeyedJob`.
+
+#### Verification
+
+[IntegrationRetainedWork](../../.astack/models/IntegrationRetainedWork.tla) models ownership at those transitions.
+The [control matrix](../../.astack/integration-controls.json) links provider replay, attempt, and both client tests.
+
+### D14. Each product action retains its approved identity
+
+A per-file pull request read keeps its environment, host, review revision, and file.
+The paired host head checks reject a source change during the read.
+The result has a two MiB limit and goes to its own file cache.
+
+[criterion:INT-PULL-REQUEST-FILE] An on-demand file patch comes from its expected review revision and fits the response limit.
+
+Resume uses recorded provider acceptance and native session identity.
+The provider start service can resubmit an unsent prompt.
+An unknown send result permits only the matching native session to resume.
+A missing Claude conversation invalidates the failed session load.
+The next ordinary prompt can carry files from a refused prompt on the same provider.
+A file reserved by an accepted or uncertain attempt stays with that attempt.
+
+[criterion:INT-NATIVE-RESUME] An unknown start does not resubmit a prompt. It resumes only the matching native session.
+
+Stock theme adoption records an explicit choice.
+Clearing the environment preference restores theme inheritance.
+Imported seeds initialize the palette and preserve explicit roles and variants.
+
+[criterion:INT-THEME-SELECTION] Choosing the stock palette keeps an explicit setting distinct from inheritance.
+
+#### Formal claim
+
+The model uses two review heads, three acceptance outcomes, two session-match states, and three theme preferences.
+It abstracts the network, the provider protocol, and palette generation.
+
+#### Category composition
+
+The file diff service compares the review head before and after the host read.
+The provider start service maps acceptance evidence to a native resume, prompt replay, handoff, or refusal.
+The theme service maps the explicit stock or inherited choice to the saved preference.
+Equality compares the file cache identity, provider start disposition, and theme preference.
+The contract adds no composition operator, functor, or monad.
+
+#### Implementation correspondence
+
+The pull request file read maps to `ServeFilePatch`.
+The manual continuation decision maps to `ResumeStoppedTurn`.
+The refused attachment selection maps to `CarryRefusedAttachment`.
+The explicit stock setting and clear command map to `SetThemePreference`.
+
+#### Verification
+
+[IntegrationDeferredProducts](../../.astack/models/IntegrationDeferredProducts.tla) models the identity rules.
+The [control matrix](../../.astack/integration-controls.json) links the provider, review, and palette tests.
+
+### D15. Retain files until the last reference ends
+
+A queued edit records file cleanup with its committed edit.
+A live descendant keeps ownership of inherited files even after deletion of earlier owners.
+An attachment lock protects both admission of a new reference and cleanup of the same file.
+A receipt replay adds no reference.
+
+[criterion:INT-ATTACHMENT-LIFETIME] Cleanup preserves files in live projections and files reserved for an accepted command.
+
+Cursor resumes a saved checkpoint through the provider SDK.
+It resends the original prompt only when the SDK proves the stopped prompt was dropped.
+
+[criterion:INT-CURSOR-CHECKPOINT] A native Cursor resume requires a checkpoint. Replay requires evidence of a dropped prompt.
+
+#### Formal claim
+
+The model has one file, an original thread, two descendant threads, one concurrent sender, and three checkpoint outcomes.
+One reservation models exclusive access during verification and publication.
+
+#### Category composition
+
+A command acquires its attachment locks before verifying storage and publishing the reference.
+The cleanup effect acquires the same locks before reading live owners and removing files.
+The provider adapter maps checkpoint evidence to SDK resume, original prompt replay, or refusal.
+These operations use the existing Effect composition. Equality compares file IDs and provider conversation IDs.
+
+#### Implementation correspondence
+
+The locked admission maps to `ReserveAttachment` and `CommitAttachment`.
+The projection owner lookup and cleanup map to `RemoveAttachment`.
+The Cursor adapter start maps to `RunCursorResume`.
+
+#### Verification
+
+[IntegrationDeferredProducts](../../.astack/models/IntegrationDeferredProducts.tla) states both invariants.
+The [control matrix](../../.astack/integration-controls.json) links the concurrent command, descendant, and provider tests.
+
+### D16. Keep appearance assets and Claude routing within their scope
+
+An uploaded wallpaper uses its authenticated owner and asset ID.
+A published wallpaper uses its selected theme revision.
+The client applies a response only when it still matches the selected environment and theme.
+A saved custom theme takes precedence over a published theme with the same ID.
+
+[criterion:INT-WALLPAPER-IDENTITY] An image can display only for its selected owner or revision and current client selection.
+
+Claude text generation accepts routing and limit settings from the selected provider instance.
+The request keeps CoCode's tool and hook policy.
+Routing environment values use a scoped private file.
+
+[criterion:INT-CLAUDE-TEXT-ROUTING] A provider instance supplies routing settings without granting text generation extra tools.
+
+#### Formal claim
+
+The model uses one selected wallpaper, three identity comparisons, and the presence of routing and tool settings.
+It abstracts credential values, image decoding, storage quotas, and retry delay.
+
+#### Category composition
+
+The HTTP handler checks the environment grant before it reads the identified file.
+The client checks the same selection before it displays the response.
+The Claude request projects eligible instance fields into the existing settings type.
+Equality compares the asset identity and instance selection.
+The contract uses existing Effect sequencing.
+
+#### Implementation correspondence
+
+The wallpaper store and published theme service map to `ReadWallpaper`.
+The client display maps to `ShowWallpaper`.
+The Claude subprocess settings map to `ApplyRouting`.
+
+#### Verification
+
+[IntegrationDeferredProducts](../../.astack/models/IntegrationDeferredProducts.tla) models the two checks.
+The [control matrix](../../.astack/integration-controls.json) links the authenticated HTTP, browser, and provider tests.
+
+### D17. Keep the first complete version during concurrent installs
+
+An installer validates its extracted runtime before publication.
+Each installer stages the runtime beside its final version directory.
+The first completed move wins.
+The other installer can use that validated runtime.
+A lock protects replacement of an incomplete prior installation.
+
+[criterion:INT-INSTALL-PUBLICATION] Concurrent publication retains the first complete version.
+
+#### Formal claim
+
+Two installers can stage one version.
+The model treats filesystem publication as one operation.
+It abstracts downloads and recovery of incomplete versions.
+
+#### Category composition
+
+Archive validation supplies a staged runtime to publication.
+Publication supplies the final version path to link setup.
+Equality compares versions and the publisher of the complete runtime.
+The contract uses shell sequencing with no new composition operator.
+
+#### Implementation correspondence
+
+Staging maps to `StageRuntime`.
+Moving the staged runtime to the versions directory maps to `PublishRuntime`.
+
+#### Verification
+
+[IntegrationDeferredProducts](../../.astack/models/IntegrationDeferredProducts.tla) retains the first publisher.
+The [control matrix](../../.astack/integration-controls.json) links the two-installer test.
+
+### D18. Bound reads without discarding their evidence
+
+A transcript certificate uses the stored messages and owning project.
+A recovered import can repair runtime metadata.
+The count reports only newly created threads.
+
+[criterion:INT-TRANSCRIPT-CERTIFICATION] The source transcript is marked complete only when its owning thread retains its messages.
+
+Browser watches belong to a Chromium document.
+A title update uses the current navigation and load result.
+
+[criterion:INT-CURRENT-BROWSER-TITLE] An earlier load cannot publish a stale success title over the current page state.
+
+Bounded timeline and summary reads keep live work and requested history.
+Message ordinal lookups use the decoded message IDs.
+The work output classification is derived from its existing payload and maintained by SQLite.
+The bounded thread snapshot also reports stored conversation eligibility for compaction.
+
+[criterion:INT-BOUNDED-PROJECTION-READS] The selected read preserves matching items, counts, and live work.
+
+Branch totals reuse a complete set of untracked roots from Git status.
+A partial status retains the separate scan.
+
+[criterion:INT-GIT-ROOT-EVIDENCE] An empty complete status is sufficient to skip the separate scan.
+
+Claude uses reported native model routes only for a matching provider instance and launch configuration.
+
+[criterion:INT-CLAUDE-REPORTED-ROUTE] A reported route stays bound to the effective settings that produced it.
+
+#### Formal claim
+
+The model checks one candidate for each read through finite presence and identity states.
+SQL plans and measured performance belong to the linked execution controls.
+
+#### Category composition
+
+The importer compares retained history before it records the input source.
+The browser compares navigation identity before publication.
+The projection service reads the requested window and retained live items.
+The Git and provider adapters apply current evidence before selecting a shortcut or route.
+These operations use existing Effect sequencing.
+Equality compares message content, revisions, root sets, and provider settings.
+
+#### Implementation correspondence
+
+The importer maps to `CertifyImport`.
+The browser load report maps to `PublishTitle`.
+Timeline pages map to `ReadProjection`.
+Branch totals map to `SkipUntrackedScan`.
+The Claude route selection maps to `UseReportedRoute`.
+
+#### Verification
+
+[IntegrationDeferredReads](../../.astack/models/IntegrationDeferredReads.tla) records the evidence invariants.
+The [control matrix](../../.astack/integration-controls.json) links the importer, Chromium, projection, Git, and provider tests.
+
+### D19. Scope delivery to its current owner
+
+An automatic pairing code binds the peer-link purpose and selected access.
+It is usable once and lives in the issuing environment's process.
+Users can still paste an ordinary pairing code.
+
+[criterion:INT-PEER-LINK-CODE] A request spends an automatic code only for peer linking at its chosen access.
+
+A draft and queued message can hold the same environment attachment transfer.
+The remaining holder keeps an in-flight upload when another holder leaves.
+
+[criterion:INT-ATTACHMENT-UPLOADS] Removing one holder leaves the shared transfer active for other holders.
+
+Mobile claim ownership uses the environment and thread.
+A blocked thread leaves independent threads free to send.
+A replacement worker waits for the old claim's cancellation.
+
+[criterion:INT-MOBILE-OUTBOX-CLAIMS] A thread holds at most one send claim across worker replacement.
+
+The Cursor SDK keeps its Resume action with its analytics dispatcher disabled.
+The tracking test calls the installed SDK against a loopback backend.
+
+#### Formal claim
+
+The delivery model covers one pairing code, two holders of an upload, and two independently scoped claims.
+
+#### Category composition
+
+The pairing store checks identity before consuming the code.
+The transfer registry applies holder changes to one upload state.
+The outbox acquires each thread's claim before it prepares the send.
+Equality compares the purpose and access level, upload key, and scoped thread.
+The contract uses existing sequencing and declares no new operator.
+
+#### Implementation correspondence
+
+Pairing grant consumption maps to `ConsumePeerCode`.
+The upload registry release maps to `ReleaseTransfer`.
+The outbox worker's claim maps to `ClaimThread`.
+
+#### Verification
+
+[IntegrationDeferredDelivery](../../.astack/models/IntegrationDeferredDelivery.tla) models those transitions.
+The [control matrix](../../.astack/integration-controls.json) links the platform, provider, and scope tests.
+
+### D20. Apply recovery to the intended record
+
+Migration 100 restores legacy model option arrays affected by the SQLite engine.
+It keeps migration 026's file and installed identity.
+Fresh upgrades repair the output of 026 within its transaction.
+Imported transcripts count retained records against their parser budget.
+
+[criterion:INT-LEGACY-MODEL-OPTIONS] Repair recognizes the encoded array and preserves unrelated values.
+
+A provider retry keeps its original time limit.
+A user Stop retains its outcome.
+A fresh startup retry uses a new native identity after it closes the failed startup.
+
+[criterion:INT-PROVIDER-RETRY-RESULT] An expired retry cannot overwrite an earlier user Stop.
+
+A question answer keeps the selected annotation and environment file identity.
+Paste order follows the captured input order.
+A stale editor keeps a finalized stash image.
+
+[criterion:INT-SCOPED-ANSWER-CONTEXT] An accepted answer retains the chosen environment and annotation text.
+
+Reply labels keep complete Unicode characters.
+A horizontal rule keeps its blank line.
+A streamed reply keeps one Markdown document when its heading anchors depend on that document.
+
+[criterion:INT-MARKUP-BOUNDARIES] Serialization preserves character, rule, and heading boundaries.
+
+#### Formal claim
+
+The model uses one option value, retry outcome, answer and markup boundary.
+It abstracts selected syntax and provider timing.
+
+#### Category composition
+
+Migration repair maps valid encoded option arrays to their canonical type.
+Retry settlement combines elapsed time and the recorded Stop.
+The composer maps scoped input to the serialized answer.
+The editor preserves source offsets and document-scope headings.
+Equality compares options, outcomes, attachment destinations, and source boundaries.
+
+#### Implementation correspondence
+
+Option repair maps to `RepairLegacyOptions`.
+Retry deadline settlement maps to `SettleRetryDeadline`.
+Question serialization maps to `SendScopedAnswer`.
+Streamed Markdown splitting and editor serialization map to `RenderMarkup`.
+
+#### Verification
+
+[IntegrationPromptAndRecovery](../../.astack/models/IntegrationPromptAndRecovery.tla) records those invariants.
+The [control matrix](../../.astack/integration-controls.json) links migration, provider, and client tests.
+
+### D21. Keep the owner of each service operation
+
+MCP tool discovery uses the invocation's thread identity and grants.
+The schema sent to Gemini changes enum advertising.
+The checked handler decodes the original contract.
+The built-in scratch workspace has a reserved path.
+
+[criterion:INT-MCP-THREAD-DISCOVERY] Discovery requires the same caller identity as the tool.
+[criterion:INT-MCP-SCHEMA-PROFILES] The client profile preserves the original wire validation.
+[criterion:INT-MCP-RESERVED-PROJECT] The service protects the reserved project before deletion.
+
+Task views redact webhook credentials and keep exact project and task filters.
+Registrations sign the admitted callback set.
+List tools clamp positive limits to their page caps.
+
+[criterion:INT-MCP-TASK-VIEWS] A view stays within scope and never exposes a webhook URL.
+[criterion:INT-MCP-REGISTERED-CALLBACKS] Authorization uses a registered redirect.
+[criterion:INT-MCP-LIST-LIMITS] List sizes never exceed their positive request or the tool's cap.
+
+Device captures use the existing thread capability and exact session.
+The capture includes a complete framed image.
+Android native builds select an existing SDK root.
+
+[criterion:INT-REMOTE-DEVICE-SCREENSHOT] Only a complete frame from an authorized device session is published.
+[criterion:INT-ANDROID-SDK-SELECTION] A selected SDK provides executable platform tools.
+
+Claude workspace updates use the requested directory and its latest provider revision.
+A committed rename checks the current title, provider instance, and native session before it runs.
+The next turn reconciles a title when the live process was lost.
+
+[criterion:INT-PROVIDER-WORKSPACE-SKILLS] A skill reply belongs to its current workspace revision.
+[criterion:INT-PROVIDER-CURRENT-TITLE] A rename applies to the matching live native thread.
+
+Worktree recovery completes initialized blank submodules after another clone fails.
+An existing owned checkout keeps its index and files.
+The caller still receives the original clone failure.
+
+[criterion:INT-GIT-OWNED-SUBMODULES] Recovery may complete a blank clone and preserves an owned checkout.
+
+#### Formal claim
+
+The model checks scope, callback and page bounds, provider revision and native session identity, and ownership of Git checkouts.
+It covers one operation in one environment.
+
+#### Category composition
+
+An authenticated caller and scoped resource determine whether a checked effect may run.
+List arguments compose with their cap after decoding.
+Provider results compose with the current workspace revision or live session.
+Git recovery applies to the blank ownership state.
+Equality observes scope, file identity, page size, workspace revision, and destination session.
+
+#### Implementation correspondence
+
+The [service integration model](../../.astack/models/IntegrationDeferredServices.tla) names the operations.
+The [control matrix](../../.astack/integration-controls.json) links the code's checked examples.
+
+### D22. Apply deferred operations to the current owner
+
+Run effects and delegated waits keep their attempt, provider process, and thread ownership.
+Git restores apply to child checkpoints explicitly. Sparse setup can read a tracked manifest outside the checkout.
+Pull request edits separate the visible pending state from the saved host answer.
+Remote access still uses the issued environment and its authenticated address.
+The native viewer accepts presentation callbacks only for its current revision.
+A one-time scheduled task retires after its own provider run completes.
+A Pi handoff keeps the last confirmed native file.
+Linux builds use strong ELF requirements to select the Debian glibc floor.
+
+[criterion:INT-RUN-PROCESS-OWNERSHIP] A provider process may settle its own attempt. A handoff preserves the run and Stop authority.
+[criterion:INT-DELEGATED-RUN-WAIT] A delegated follow-up waits for its own actionable background work.
+[criterion:INT-CHILD-CHECKPOINT-OWNERSHIP] A submodule restore requires its own checkpoint. Ordinary Git status and review reads preserve that scope.
+[criterion:INT-PR-EDIT-SETTLEMENT] An optimistic pull request edit holds server state separately and hides a refused edit after settlement.
+[criterion:INT-REMOTE-ENVIRONMENT-BINDING] A fallback address can forward a request only through the same granted environment.
+[criterion:INT-DESKTOP-PREVIEW-CLOSE] Closing a browser preview waits for its unload signal or its bounded fallback.
+[criterion:INT-NATIVE-VIEWER-REVISION] Only the current native viewer accepts its callback. A finished viewer can reopen.
+[criterion:INT-LOCAL-USAGE-IDENTITY] Local transcript usage deduplicates repeated records and reads of one physical directory.
+[criterion:INT-CLIENT-DRAFT-SELECTION] A draft retains its supported user choice when the environment changes.
+[criterion:INT-CLIENT-FILE-IDENTITY] A valid worktree file wins over a project fallback for the same link.
+[criterion:INT-SCHEDULED-COMPLETION] A spent one-time schedule retires only when the matching run completes.
+[criterion:INT-PI-CONFIRMED-SESSION] A Pi continuation records a replacement session file only after confirmation from its current process.
+[criterion:INT-SPARSE-GITLINK-IDENTITY] A requested sparse submodule uses a matching tracked Git link and the committed manifest when needed.
+[criterion:INT-LINUX-GLIBC-COMPATIBILITY] Linux package validation uses strong glibc requirements. Weak requirements do not raise the floor.
+
+#### Formal claim
+
+The model checks identity, selected state, and terminal conditions before each effect.
+It models one operation at a time.
+Interrupted operations can preserve their last confirmed state.
+
+#### Category composition
+
+A persisted identity and its current owner determine an effect's destination.
+An optimistic view composes with the saved host result until its write settles.
+Git restore composes an installed checkpoint with the exact child repository.
+Package metadata uses the maximum strong requirement.
+Equality observes the environment, session, checkpoint, host result, and package floor.
+
+#### Implementation correspondence
+
+The [client and worktree model](../../.astack/models/IntegrationDeferredClientWork.tla) names the actions.
+The [control matrix](../../.astack/integration-controls.json) links the checked examples.
+
+### D23. Match runtime effects to the current input
+
+Linux process launch enters the working directory in the child or a launch worker.
+Windows workers serialize native starts across pools.
+The release workflow checks the signed archive for the architecture in the publication plan.
+
+[criterion:INT-NATIVE-CWD-ISOLATION] Working directory checks can proceed off the caller thread.
+[criterion:INT-WINDOWS-NATIVE-PIPE-OWNERSHIP] Concurrent worker pools cannot share one start's native pipes.
+[criterion:INT-UPDATE-MANIFEST-ARCHIVE] Updater metadata describes the published signed archive.
+
+Codex MCP forms keep the thread owner and the current user decision.
+Grok steering records whether native delivery failed or its outcome is unknown.
+Grok finishes the foreground turn while the owned shell continues.
+OpenCode records and releases explicit waits for owned background shells.
+Claude sends Monitor lines to the child and routes later completion and schedule events separately.
+
+[criterion:INT-CODEX-ELICITATION-OWNER] The accepted form uses the current thread's explicit choice.
+[criterion:INT-NATIVE-STEERING-ACK] Unknown delivery cannot start a duplicate send.
+[criterion:INT-GROK-FOREGROUND-BOUNDARY] Background work can continue after the foreground ends.
+[criterion:INT-OPENCODE-SCOPED-WAIT] An explicit wait covers owned running work.
+[criterion:INT-CLAUDE-MONITOR-BOUNDARY] A Monitor line cannot trigger delivery to the parent.
+
+Checkpoints reuse Git blobs only if the file and its conversion rules still match after staging.
+The command output reader checks the legacy writer and record shape before decoding it.
+Terminal redraw tracks display columns and UTF-16 storage separately.
+
+[criterion:INT-CHECKPOINT-BLOB-EVIDENCE] A checkpoint describes the latest recorded file state.
+[criterion:INT-OUTPUT-LEGACY-SOURCE] Literal command output survives live delivery and replay.
+[criterion:INT-OUTPUT-UNICODE-CELL] An overwrite covers both columns of a wide character.
+
+The mobile client separates notification readiness from background activity registration.
+The native token and current permission feed device registration.
+The relay reports the resulting delivery state without reading the token into the response.
+Idle branch discovery bounds each sweep. Direct refresh remains immediate.
+
+[criterion:INT-DEVICE-PUSH-READINESS] Notifications require permission and an accepted push token.
+[criterion:INT-IDLE-PULL-REQUEST-SWEEP] A sweep checks up to four due branches and keeps the latest ownership.
+
+The [runtime model](../../.astack/models/IntegrationDeferredRuntime.tla) describes these transitions.
+The [controls](../../.astack/integration-controls.json) link them to implementation fixtures.
+
+### D24. Bind supplemental nightly effects to their source
+
+An environment identifies its owned relay process by birth record.
+SSH uses the current boot owner and preserves a validated newer archive.
+Issue reads keep the bound host, port, repository and environment.
+Thread reads use the selected environment's existing permission.
+
+[criterion:INT-RELAY-ORPHAN-BIRTH] Recovery can stop only the recorded relay child.
+[criterion:INT-SSH-RUNNING-OWNER] A lower version cannot replace a newer live archive.
+[criterion:INT-BOUND-NIGHTLY-ISSUE-READ] A read uses the bound environment and source authority.
+An update-ordered page selects the newest eligible issues. The candidate read includes each issue at the cutoff. The issue number breaks ties between equal update times.
+
+Thread launch applies the selected project's workspace default to omitted input.
+Explicit branch ownership is checked before admission and by Git while creating the branch.
+Git status keeps the detailed subscriber's current totals.
+The delegation service returns the admitted child handle when its wait ends.
+
+[criterion:INT-WORKTREE-PLACEMENT-OWNER] The requested strategy and branch determine placement.
+[criterion:INT-GIT-DETAILED-STATUS] A detailed reply contains current totals.
+[criterion:INT-DELEGATE-BOUNDED-HANDLE] A completed or expired wait keeps one accepted child.
+
+One-time codes accept display separators before matching the issued value.
+The launcher's child owns its shutdown deadline.
+CLI hints preserve the selected home.
+Doctor compares the current records before removing an older database.
+
+[criterion:INT-ONE-TIME-PAIRING-FORMAT] Grouped codes retain the same grant and scope.
+[criterion:INT-CLI-OWNED-SHUTDOWN] Forced shutdown only follows a signal to the owned child.
+[criterion:INT-CLI-HINT-ENVIRONMENT] A suggested command uses the requested home.
+[criterion:INT-VERIFIED-LEGACY-BACKUP] Every active record survives an offered deletion.
+
+The Issues route listens for its own keyboard command.
+A retained element rectangle requires the same viewport.
+Access settings refresh WSL when mounted, while Search uses its freshness window.
+Android detection selects a directory that contains the SDK tools.
+
+[criterion:INT-ISSUES-PANEL-SHORTCUT] The active Issues route owns its shortcut.
+[criterion:INT-ANDROID-SDK-ROOT] The selected root contains the SDK tools.
+[criterion:INT-NATIVE-PREVIEW-RECT] A fallback rectangle belongs to the retained viewport.
+[criterion:INT-WSL-ACCESS-FRESHNESS] Access visits revalidate the available distributions.
+
+A successful mid-turn delivery appears in the thread and uses a durable citation identity.
+The MCP reader keeps its cancellation lifecycle and parses each chunk with a bounded overlap.
+Document, provider and suspended link effects retain their exact content and owner.
+
+[criterion:INT-DELIVERED-MIDTURN-MESSAGE] Only completed valid results appear as delivered Markdown.
+[criterion:INT-CHUNKED-MCP-READER] Only new input and the separator overlap are scanned.
+[criterion:INT-NATIVE-ADMITTED-CONTENT] Extracted and delivered content uses the admitted source.
+[criterion:INT-DECLINED-LINK-OWNER] Closing a thread dismisses its waiting card without a wake.
+
+The [supplemental model](../../.astack/models/IntegrationNightlySupplement.tla) checks these boundaries.
+The [test controls](../../.astack/integration-controls.json) bind selected concrete cases.
+
+### D25. Preserve ownership at native and viewport boundaries
+
+Thread find paints the current and nearby matches. The counter retains all matches.
+Pi uses the stored session with the matching historical boundary.
+Cursor uses its current stored agent and the matching checkpoint.
+
+[criterion:INT-THREAD-FIND-WINDOW] Render work follows the viewport and current match.
+[criterion:INT-PI-NATIVE-HISTORY] A fork uses the proven historical store.
+[criterion:INT-CURSOR-NATIVE-HISTORY] Rewind uses the exact native checkpoint.
+
+The workspace watcher starts away from the JavaScript thread.
+A full disk pauses the claimed service before a new start.
+Sharing settings select an enabled WSL backend.
+Dev Serve clears a root only when the current target still belongs to the acquired route.
+
+[criterion:INT-SEARCH-WATCH-INDEPENDENCE] Other workspaces can search during watcher startup.
+[criterion:INT-SERVICE-DISK-ADMISSION] The owner resumes after storage recovery.
+[criterion:INT-WSL-BACKEND-CHOICE] The backend follows current availability.
+[criterion:INT-DEV-SERVE-OWNER] Cleanup uses the acquired route's exact target.
+
+Guest uploads keep their own copy and may derive text before the message is admitted.
+The mobile composer exposes the next-send compaction choice for eligible ordinary sends.
+A file preview keeps absolute selection offsets through virtualization.
+A diff occurrence has one fold identity and retains its original file path.
+
+[criterion:INT-GUEST-DOCUMENT-OWNERSHIP] Pre-admission cancellation cleans both files.
+[criterion:INT-MOBILE-OSC-COMPACT] Queued and ordinary composer states keep their existing actions.
+[criterion:INT-PREVIEW-SELECTION-OFFSETS] Copy preserves source offsets and line endings.
+[criterion:INT-DIFF-BLOCK-IDENTITY] Folding one occurrence leaves the others open.
+
+The [quality model](../../.astack/models/IntegrationDeferredQuality.tla) checks these boundaries.
+The [test controls](../../.astack/integration-controls.json) bind the concrete cases.
+
+### D26. Preserve the current destination and the result of admitted work
+
+The POSIX installer publishes an absolute command and can recognize a legacy owned symlink.
+Routine copies keep their completion icon and error path.
+The mobile composer and list derive status, permissions and Undo from the same scoped thread.
+
+An explicit model selection takes precedence over a seed.
+Matching traits belong to the provider instance and model that supplied them.
+Composer uploads use a current snapshot. The message retains its media during projection.
+
+Prose after a list gets the Markdown separator.
+A Linear reference retains the one issue read that verified its workspace.
+A failed usage read can keep the earlier same-login value and timestamp.
+
+[criterion:INT-COMPAT-POSIX-LAUNCHER] An owned or empty command slot can launch the exact absolute executable.
+[criterion:INT-COMPAT-SHELL-PUBLICATION] The shell test observes publication before asserting the new PATH.
+[criterion:INT-COMPAT-FEEDBACK] A copy retains its completion signal and a failure retains its explanation.
+[criterion:INT-COMPAT-QUESTION-STOP] An interruptible scoped run keeps its permitted Stop action while the card expands.
+[criterion:INT-COMPAT-THREAD-SYNC] The header and inspector derive the status from the same scoped thread snapshot.
+[criterion:INT-COMPAT-UNDO-CLAIM] A denied operation preserves the exact previous Undo claim.
+[criterion:INT-COMPAT-ROW-LABEL] A spoken row label uses the thread's own status and time display.
+[criterion:INT-COMPAT-DRAFT-DESTINATION] A moved draft without an explicit pick uses the destination default.
+[criterion:INT-COMPAT-SETTINGS-TRAITS] A settings pick keeps options only with their exact model and provider instance.
+[criterion:INT-COMPAT-COMPOSER-TRAITS] A started thread uses the saved model unless a current explicit choice supersedes it.
+[criterion:INT-COMPAT-UPLOAD-OWNERSHIP] A stale upload can refresh without submitting against a replaced draft.
+[criterion:INT-COMPAT-MEDIA-PROJECTION] The stored message replaces the pending anchor without dropping its local preview.
+[criterion:INT-COMPAT-COMPOSER-LIST] The Markdown separator keeps prose outside the list and preserves explicit empty paragraphs.
+[criterion:INT-COMPAT-LINEAR-READ] A verified Linear link returns its admitted read under the same invocation.
+[criterion:INT-COMPAT-LIST-TRANSITION] An old slide completion cannot change a recycled list row.
+[criterion:INT-COMPAT-STORED-USAGE] A refused usage read reuses an earlier value only after exact identity matches.
+
+The [compatibility model](../../.astack/models/IntegrationCompatibility.tla) checks these boundaries.
+The [test controls](../../.astack/integration-controls.json) bind the concrete cases.
+
+### D27. Preserve local identities and operate on admitted work
+
+Issue listing uses the account only for personal filters.
+Provider startup waits for server readiness. Worktree preparation uses one command reservation and its stored run.
+Local usage retention applies the current policy to cached history.
+
+The mobile composer keeps its editor and shell controls when revealing the model toolbar.
+The feed displays admitted work. The header reports reconnect attempts and the offline action stays accessible.
+The editor and image projection keep the dimensions for their scoped content.
+
+Catalog checks regenerate source keys offline and compare every installed language.
+Platform paths keep their native identities, and nested dialogs return control to their parent.
+
+[criterion:INT-SELECTED-LATIN-NAMES] Generated names keep supported Latin letters together after folding.
+[criterion:INT-SELECTED-REVIEW-REACTIONS] A review summary offers reactions only when the provider supports them.
+[criterion:INT-SELECTED-RETENTION] A scan can discard old local usage only under its current finite policy.
+[criterion:INT-SELECTED-COMPOSER-PLACEMENT] Composer controls retain their tab and keyboard clearance as the editor changes form.
+[criterion:INT-SELECTED-IMAGE-SIZE] An image can keep its known dimensions across the same scoped handoff.
+[criterion:INT-SELECTED-LOCALE] A language installation uses its current catalog and complete source keys.
+[criterion:INT-SELECTED-DIFF-PATH] The diff action targets a path in its workspace and preserves literal POSIX filename characters.
+[criterion:INT-SELECTED-ACCOUNT-MODAL] Escape closes the active account dialog and leaves its parent Settings dialog open.
+[criterion:INT-SELECTED-STARTUP-EXIT] The mobile fixture reports the observed server exit before it starts Metro.
+[criterion:INT-SELECTED-PROVIDER-READY] Startup can overlap independent work and waits for prerequisites before publishing readiness.
+[criterion:INT-SELECTED-ISSUE-LIST] All Issues uses no account read. A personal listing uses its admitted viewer.
+[criterion:INT-SELECTED-PENDING-FEED] Only a dispatched or accepted turn can reserve pending feed rows.
+[criterion:INT-SELECTED-CONNECTION-STATUS] The header reports reconnection while the offline pill keeps its recovery action.
+[criterion:INT-SELECTED-LAUNCH-SETUP] An admitted owner schedules the stored workspace once before assembling the full reply.
+
+The [follow-up model](../../.astack/models/IntegrationSelectedFollowup.tla) checks these boundaries.
+The [test controls](../../.astack/integration-controls.json) bind the concrete cases.
+
+### D28. Preserve the destination of input and the scope of reads
+
+The code view uses the vendor's controlled fold event for Find.
+The editor keeps focus after it receives a click or keyboard action.
+The vendor patch retains the parser exports and literal filename handling that CoCode uses.
+
+The catalog checker requires a successful parse as well as the current keys.
+MCP accepts one encoded object and keeps the compact object schema.
+The relay reads aggregate activity for an available live card.
+
+[criterion:INT-VIEWER-FOLD] A managed code view finds folded rows and reveals their matching range.
+[criterion:INT-VIEWER-TYPING] Typing returns to the file after the user focuses its editor.
+[criterion:INT-VIEWER-HIT] A click beside the open Find control reaches the underlying code.
+[criterion:INT-VIEWER-CATALOG-PARSE] Source parse errors deny a generated catalog even when its keys and exit code match.
+[criterion:INT-VIEWER-DELEGATE] The MCP decoder recovers one valid quoted target while advertising the object contract.
+[criterion:INT-VIEWER-ACTIVITY] A delivery bundle reads aggregate activity only when a live iOS card needs it.
+
+The [viewer and transport model](../../.astack/models/IntegrationViewerBoundaries.tla) checks these boundaries.
+The [test controls](../../.astack/integration-controls.json) bind the concrete cases.
+
+### D29. Use English source messages and preserve scoped paths
+
+Web, desktop and mobile resolve their interface copy in English.
+The English catalog check rejects extra interface catalogs.
+The previous mobile language link opens General.
+
+Pairing links use a reachable HTTP origin for the serving environment.
+Issue filter retries keep completed and active reads.
+The sidebar gives its visible title to assistive tools.
+
+The owned desktop route can request plain frames.
+Icon browsing filters image candidates before the result limit.
+
+[criterion:INT-ROUTE-PAIRING] A browser shares the serving environment's reachable HTTP origin.
+[criterion:INT-ROUTE-ISSUE-RETRY] A filter retry starts read work only for a failed repository.
+[criterion:INT-ROUTE-SIDEBAR-TITLE] The sidebar exposes the drawn title to assistive technology.
+[criterion:INT-ROUTE-LOCAL-SOCKET] Plain frames require the owned and authenticated local desktop connection.
+[criterion:INT-ROUTE-ICON-BROWSE] Browse filters images before the cap. A typed query keeps its ranking and fallback.
+[criterion:INT-ROUTE-ENGLISH] The interface resolves English source text when preferences contain a previous language.
+
+The [scoped routes model](../../.astack/models/IntegrationScopedRoutes.tla) checks these boundaries.
+The [test controls](../../.astack/integration-controls.json) bind the concrete cases.
+
+### D30. Keep native presentation scoped to its owner
+
+Worktree setup follows its launch. The image preview keeps a sibling accessible when one page fails.
+Android follows its keyboard, navigation area and environment state.
+The clock uses the current device settings. The Android widget keeps anonymous account positions.
+A thread feed reuses live pane measurements when its layout and environment match.
+
+[criterion:INT-NATIVE-SETUP] Worktree setup follows its recorded launch and retains one recovery action.
+[criterion:INT-NATIVE-GALLERY] A gallery page failure leaves the other pages available.
+[criterion:INT-NATIVE-ANDROID-CONTROLS] Android controls follow their owning environment and input surface.
+[criterion:INT-NATIVE-TIME] Message time uses the current zone and supported device hour cycle.
+[criterion:INT-NATIVE-WIDGET] The Android widget keeps anonymous account positions.
+[criterion:INT-NATIVE-VIEWPORT] A reopened thread reuses measured geometry only within the same split layout and environment.
+[criterion:INT-NATIVE-KEYBOARD] Android closes a menu when its keyboard hides.
+
+The [native use model](../../.astack/models/IntegrationNativeUse.tla) checks the bounded states.
+The [test controls](../../.astack/integration-controls.json) bind the concrete cases.
+
+### D31. Keep thread controls and styles with their owners
+
+Theme CSS uses the existing environment theme permission and style limits.
+Draft stashes keep captured records until a destination accepts them.
+A visit can clear a badge. The underlying run retains its result.
+
+Project settings show device preferences as read-only.
+Thread pins allocate implicit order when the owning server commits them.
+The queue and diff controls preserve the accepted target and the reader choice.
+Dictation belongs to the original draft until the user finishes or discards it.
+
+[criterion:INT-CONTROL-THEME] Theme styles keep local resources bounded and light and dark palettes distinct.
+[criterion:INT-CONTROL-STASH] A blocked draft restore keeps its machine records in the stash.
+[criterion:INT-CONTROL-VISIT] A synced visit clears the sidebar badge and keeps the failed run.
+[criterion:INT-CONTROL-DEVICE] Device scope owns device preferences. Project headers protect active thread controls.
+[criterion:INT-CONTROL-PIN] Concurrent implicit pins receive distinct committed keys ahead of the older pin.
+[criterion:INT-CONTROL-STEER] The alternate queue edit action requires the accepted live target and capability.
+[criterion:INT-CONTROL-VIEWED] A link reveal or manual choice can open a file marked Viewed.
+[criterion:INT-CONTROL-DICTATE] A dictation recording keeps its original draft and becomes unusable when that draft is discarded.
+
+The [thread controls model](../../.astack/models/IntegrationThreadControls.tla) checks these states.
+The [test controls](../../.astack/integration-controls.json) bind the concrete cases.
+
+### D32. Keep launches, documents and file operations in scope
+
+A new prompted MCP thread commits with its first run.
+Sidebar menus preserve their input source. Regenerating titles get one visible pass when motion is allowed.
+GitLab merge requests accept a description from standard input.
+HTML measurements stay with their environment and width. A service worker uses the preview identity.
+An image refusal retains a recovery draft. Native drag requires a readable file on the desktop host.
+
+[criterion:INT-OWNED-LAUNCH] A prompted MCP thread and its first run share one commit.
+[criterion:INT-OWNED-MENU] Sidebar menus follow their input source. The title indicator glimmers once.
+[criterion:INT-OWNED-MR] The GitLab CLI gets the exact readable description through its input pipe.
+[criterion:INT-OWNED-FRAME] An HTML frame retains height for the same environment, attachment and pane width.
+[criterion:INT-OWNED-WORKER] The preview page and its service worker use the same browser identity.
+[criterion:INT-OWNED-RECOVER] An image-only send failure keeps newer text. Definite refusal and uncertain delivery keep their distinct outcomes.
+[criterion:INT-OWNED-DRAG] A host file drag requires the current app frame, local ownership and read permission.
+
+The [owned operations model](../../.astack/models/IntegrationOwnedOperations.tla) checks these states.
+The [test controls](../../.astack/integration-controls.json) bind the concrete cases.
+
+### D33. Keep platform operations with the current owner
+
+A download acts on the current feed offer. Activation keeps the downloaded version.
+SSH, WSL and Windows discovery validate the selected runtime and preserve the launcher owner.
+Scenario project mutations use the current server session.
+Client read-ahead warms the current review. Saved display data requires current authorization before actions.
+Answer edits update the composer, and a failed document uses its original upload scope.
+A successful one-time task is spent at its scheduled instant. Codex text generation uses the existing client identity.
+Git review reads share current discovery and follow the current checkout.
+
+[criterion:INT-PLAT-UPDATE] Update staging requires Maintain and records no telemetry. Install uses the downloaded revision.
+[criterion:INT-PLAT-SCENARIO] Scenario project mutations share the owning server session and preserve authorization.
+[criterion:INT-PLAT-SSH] SSH accepts a valid release mirror and checks the runtime identity.
+[criterion:INT-PLAT-PATH] Windows discovery keeps editor order and reads provider installations from the current PATH.
+[criterion:INT-PLAT-WSL] WSL reuses the runtime version check and hands off its current listener.
+[criterion:INT-PLAT-LAUNCHER] Packaged startup refreshes the managed launcher and preserves an external launcher.
+[criterion:INT-PLAT-RENDER] Sidebar changes update affected rows. Answer draft subscriptions stay in the composer.
+[criterion:INT-PLAT-REVIEW] Review read-ahead is scoped by host, environment and revision. Saved display data cannot authorize a mutation.
+[criterion:INT-PLAT-RETRY] A failed document shows the existing Retry action in the owning composer.
+[criterion:INT-PLAT-TASK] A successful manual run before its scheduled instant keeps the one-time task.
+[criterion:INT-PLAT-TEXT] Codex text generation uses CoCode's existing identity and respects the provider override.
+[criterion:INT-PLAT-LAYOUT] Review discovery shares live work and follows the current checkout root and branch.
+
+The [platform operations model](../../.astack/models/IntegrationPlatformOperations.tla) checks these states.
+The [test controls](../../.astack/integration-controls.json) bind the concrete cases.
 
 ## Alternatives considered
 

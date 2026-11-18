@@ -34,6 +34,7 @@ import {
   type PreviewAnnotationPayload,
   type ProviderOptionSelection,
   type ScopedThreadRef,
+  type ServerProvider,
 } from "@cocode/contracts";
 import { createModelSelection } from "@cocode/shared/model";
 
@@ -86,11 +87,13 @@ import {
   finalizePromotedDraftThreadByRef,
   markPromotedDraftThreadByRef,
   resolveDraftPromotionNavigationTarget,
+  resolveLiveComposerDraftTarget,
   restoreFailedDraftThread,
   subscribeDraftThreadPromotion,
   type ComposerFileAttachment,
   type ComposerImageAttachment,
   composerFileNeedsReattach,
+  hydrateImagesFromPersisted,
   partializeComposerDraftStoreState,
   useComposerDraftStore,
   DraftId,
@@ -260,29 +263,28 @@ describe("composerDraftStore addImages", () => {
     expect(revokeSpy).not.toHaveBeenCalled();
   });
 
-  it("deduplicates against existing images across calls by file signature", () => {
-    const first = makeImage({
-      id: "img-a",
-      previewUrl: "blob:a",
+  it("deduplicates byte-identical images across calls and keeps distinct bytes", () => {
+    const persisted = (id: string, fill: number) => ({
+      id,
       name: "same.png",
       mimeType: "image/png",
       sizeBytes: 9,
-      lastModified: 777,
+      dataUrl: `data:image/png;base64,${btoa(String.fromCharCode(...new Uint8Array(9).fill(fill)))}`,
     });
-    const duplicateLater = makeImage({
-      id: "img-b",
-      previewUrl: "blob:b",
-      name: "same.png",
-      mimeType: "image/png",
-      sizeBytes: 9,
-      lastModified: 999,
-    });
+    const [first, repeat, different] = hydrateImagesFromPersisted([
+      persisted("img-a", 1),
+      persisted("img-b", 1),
+      persisted("img-c", 2),
+    ]);
+    const store = useComposerDraftStore.getState();
 
-    expect(useComposerDraftStore.getState().addImage(threadRef, first)).toBe(true);
-    expect(useComposerDraftStore.getState().addImage(threadRef, duplicateLater)).toBe(false);
+    if (!first || !repeat || !different) throw new Error("Invalid persisted image fixture");
+    expect(store.addImage(threadRef, first)).toBe(true);
+    expect(store.addImage(threadRef, { ...repeat, previewUrl: "blob:b" })).toBe(false);
+    expect(store.addImage(threadRef, different)).toBe(true);
 
     const draft = draftFor(threadId, TEST_ENVIRONMENT_ID);
-    expect(draft?.images.map((image) => image.id)).toEqual(["img-a"]);
+    expect(draft?.images.map((image) => image.id)).toEqual(["img-a", "img-c"]);
     expect(revokeSpy).toHaveBeenCalledWith("blob:b");
   });
 });
@@ -1151,6 +1153,16 @@ describe("composerDraftStore project draft thread mapping", () => {
     expect(draftByKey(draftId)?.prompt).toBe("retry work");
   });
 
+  it("releases the stored destination when a draft is discarded", () => {
+    const store = useComposerDraftStore.getState();
+    store.setProjectDraftThreadId(projectRef, draftId, { threadId });
+    expect(resolveLiveComposerDraftTarget(draftId)).toBe(draftId);
+
+    store.clearDraftThread(draftId);
+
+    expect(resolveLiveComposerDraftTarget(draftId)).toBeNull();
+  });
+
   it("moves composer edits made during promotion to the canonical thread", () => {
     const store = useComposerDraftStore.getState();
     store.setProjectDraftThreadId(projectRef, draftId, { threadId });
@@ -1163,6 +1175,9 @@ describe("composerDraftStore project draft thread mapping", () => {
     expect(useComposerDraftStore.getState().getDraftThread(draftId)).toBeNull();
     expect(draftByKey(draftId)).toBeUndefined();
     expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.prompt).toBe("typed during setup");
+    expect(resolveLiveComposerDraftTarget(draftId)).toEqual(
+      scopeThreadRef(TEST_ENVIRONMENT_ID, threadId),
+    );
   });
 
   it("finalizes a matching materialized draft even when promotion was not pre-marked", () => {
@@ -1704,6 +1719,7 @@ describe("composerDraftStore modelSelection", () => {
     h.update({ modelSelection: modelSelection(CLAUDE_AGENT_DRIVER, remoteModel) });
     const effective = deriveEffectiveComposerModelState({
       draft: draftFor(threadId, TEST_ENVIRONMENT_ID),
+      threadStarted: true,
       providers: [
         {
           instanceId: CLAUDE_AGENT_INSTANCE,
@@ -1744,6 +1760,7 @@ describe("composerDraftStore modelSelection", () => {
     h.update({ modelSelection: primary });
     const fallback = deriveEffectiveComposerModelState({
       draft: before,
+      threadStarted: true,
       providers: [],
       selectedProvider: CODEX_DRIVER,
       selectedInstanceId: CODEX_INSTANCE,
@@ -1847,6 +1864,114 @@ describe("composerDraftStore modelSelection", () => {
     expect(
       draftFor(threadId, TEST_ENVIRONMENT_ID)?.modelSelectionByProvider[CODEX_INSTANCE],
     ).toEqual(modelSelection(CODEX_DRIVER, "gpt-5.4", { reasoningEffort: "xhigh" }));
+  });
+
+  describe("model and traits for an existing thread", () => {
+    const providers: ReadonlyArray<ServerProvider> = [
+      {
+        instanceId: CODEX_INSTANCE,
+        driver: CODEX_DRIVER,
+        enabled: true,
+        installed: true,
+        version: null,
+        status: "ready",
+        auth: { status: "authenticated" },
+        checkedAt: "2026-01-01T00:00:00.000Z",
+        models: ["gpt-5.4", "gpt-5.3-codex"].map((slug) => ({
+          slug,
+          name: slug,
+          isCustom: false,
+          capabilities: {},
+        })),
+        slashCommands: [],
+        skills: [],
+      },
+    ];
+    const saved = modelSelection(CODEX_DRIVER, "gpt-5.3-codex", { reasoningEffort: "low" });
+    const effective = (threadStarted: boolean, threadModelSelection = saved) => {
+      const input = {
+        draft: useComposerDraftStore.getState().getComposerDraft(threadRef),
+        threadStarted,
+        providers,
+        selectedProvider: CODEX_DRIVER,
+        selectedInstanceId: CODEX_INSTANCE,
+        threadModelSelection,
+        projectModelSelection: null,
+        settings: DEFAULT_UNIFIED_SETTINGS,
+      };
+      const state = deriveEffectiveComposerModelState(input);
+      return { model: state.selectedModel, options: state.modelOptions?.[CODEX_INSTANCE] ?? [] };
+    };
+
+    it("[control:compat-started-model] uses the seed until the thread starts", () => {
+      const store = useComposerDraftStore.getState();
+      const seed = modelSelection(CODEX_DRIVER, "gpt-5.4", { reasoningEffort: "high" });
+      store.setModelSelection(threadRef, seed);
+      expect(effective(false)).toEqual({ model: seed.model, options: seed.options });
+      expect(effective(true)).toEqual({ model: saved.model, options: saved.options });
+      store.setModelSelection(threadRef, seed, { explicit: true });
+      expect(effective(true)).toEqual({ model: seed.model, options: seed.options });
+    });
+
+    it("edits traits on the shown model without changing a different sticky model", () => {
+      const store = useComposerDraftStore.getState();
+      const seed = modelSelection(CODEX_DRIVER, "gpt-5.4", { reasoningEffort: "xhigh" });
+      store.setStickyModelSelection(seed);
+      store.setModelSelection(threadRef, seed);
+      const options = toSelections({ reasoningEffort: "high" });
+      store.setProviderModelOptions(threadRef, CODEX_DRIVER, options, {
+        instanceId: CODEX_INSTANCE,
+        model: saved.model,
+        persistSticky: true,
+      });
+      expect(effective(true)).toEqual({ model: saved.model, options });
+      expect(
+        useComposerDraftStore.getState().stickyModelSelectionByProvider[CODEX_INSTANCE],
+      ).toEqual(seed);
+      expect(
+        useComposerDraftStore.getState().stickyOptionsByModelByProvider[CODEX_INSTANCE]?.[
+          saved.model
+        ],
+      ).toEqual(options);
+      store.setProviderModelOptions(threadRef, CODEX_DRIVER, null, {
+        instanceId: CODEX_INSTANCE,
+        model: saved.model,
+        persistSticky: true,
+      });
+      expect(
+        draftFor(threadId, TEST_ENVIRONMENT_ID)?.modelSelectionByProvider[CODEX_INSTANCE],
+      ).toEqual(modelSelection(CODEX_DRIVER, saved.model));
+      expect(
+        useComposerDraftStore.getState().stickyModelSelectionByProvider[CODEX_INSTANCE],
+      ).toEqual(seed);
+      expect(
+        useComposerDraftStore.getState().stickyOptionsByModelByProvider[CODEX_INSTANCE]?.[
+          saved.model
+        ],
+      ).toBeUndefined();
+    });
+
+    it("inherits base traits only for the model they belong to", () => {
+      const next = modelSelection(CODEX_DRIVER, "gpt-5.4");
+      useComposerDraftStore.getState().setModelSelection(threadRef, next, {
+        explicit: true,
+        replaceOptions: true,
+      });
+      expect(effective(true)).toEqual({ model: next.model, options: [] });
+      const alias = modelSelection(CODEX_DRIVER, "5.4", { reasoningEffort: "low" });
+      expect(effective(true, alias)).toEqual({ model: next.model, options: alias.options });
+    });
+
+    it("keeps the saved model's options when the draft has traits for another instance", () => {
+      useComposerDraftStore
+        .getState()
+        .setModelSelection(
+          threadRef,
+          modelSelection(CLAUDE_AGENT_DRIVER, "claude-opus-4-6", { effort: "high" }),
+          { explicit: true },
+        );
+      expect(effective(true)).toEqual({ model: saved.model, options: saved.options });
+    });
   });
 
   it("stores provider option changes on a selected custom instance", () => {
@@ -2529,9 +2654,7 @@ describe("composerDraftStore attachment references", () => {
     const image = makeImage({ id: "img-1", previewUrl: "blob:img-1", name: "shot.png" });
     expect(store.addImages(threadRef, [image])).toEqual(["img-1"]);
     expect(
-      store.addImages(threadRef, [
-        makeImage({ id: "img-2", previewUrl: "blob:img-2", name: "shot.png" }),
-      ]),
+      store.addImages(threadRef, [{ ...image, id: "img-2", previewUrl: "blob:img-2" }]),
     ).toEqual([]);
   });
 

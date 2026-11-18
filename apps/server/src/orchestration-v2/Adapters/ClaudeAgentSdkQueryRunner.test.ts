@@ -22,6 +22,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { vi } from "vite-plus/test";
 
 import * as HostProcess from "@cocode/shared/HostProcess";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { AgentScope } from "@cocode/shared/AgentScope";
 import { ProviderEventLoggers } from "@cocode/provider-core/server/ProviderEventLoggers";
 import { makeProviderFailure } from "@cocode/provider-core/server/failure";
@@ -464,38 +465,52 @@ it.effect("cancels a stalled registration without retrying or retaining its prom
   }).pipe(Effect.provide(realQueryRunner)),
 );
 
-it.effect("does not reuse a fresh session ID after MCP registration times out", () =>
-  Effect.gen(function* () {
-    const registrationStarted = Promise.withResolvers<void>();
-    const disposed = vi.fn(async () => {});
-    const querySpy = vi.spyOn(ClaudeSdk, "query").mockImplementation(
-      () =>
-        ({
+it.effect(
+  "[control:int-provider-fresh-retry] retries a fresh session once after MCP registration times out",
+  () =>
+    Effect.gen(function* () {
+      const registrationStarted = Promise.withResolvers<void>();
+      const disposed = vi.fn(async () => {});
+      const querySpy = vi.spyOn(ClaudeSdk, "query").mockImplementation(() => {
+        const first = querySpy.mock.calls.length === 1;
+        return {
           initializationResult: async () => ({}),
           setMcpServers: () => {
             registrationStarted.resolve();
-            return new Promise<ClaudeSdk.McpSetServersResult>(() => {});
+            return first
+              ? new Promise<ClaudeSdk.McpSetServersResult>(() => {})
+              : Promise.resolve({ added: ["cocode"], removed: [], errors: {} });
           },
+          close: vi.fn(),
           [Symbol.asyncDispose]: disposed,
-        }) as unknown as ClaudeSdk.Query,
-    );
-    yield* Effect.addFinalizer(() => Effect.sync(() => querySpy.mockRestore()));
-    const runner = yield* ClaudeAgentSdkQueryRunner;
-    const { resume, ...options } = resumedMcpQueryInput.options;
-    const opening = yield* runner
-      .open({
-        ...resumedMcpQueryInput,
-        options: { ...options, sessionId: resume },
-      })
-      .pipe(Effect.result, Effect.forkChild);
-    yield* Effect.promise(() => registrationStarted.promise);
-    yield* TestClock.adjust("90 seconds");
-    const result = yield* Fiber.join(opening);
+        } as unknown as ClaudeSdk.Query;
+      });
+      yield* Effect.addFinalizer(() => Effect.sync(() => querySpy.mockRestore()));
+      const runner = yield* ClaudeAgentSdkQueryRunner;
+      const { resume, ...options } = resumedMcpQueryInput.options;
+      const opening = yield* runner
+        .open({
+          ...resumedMcpQueryInput,
+          options: { ...options, sessionId: resume },
+        })
+        .pipe(Effect.result, Effect.forkChild);
+      yield* Effect.promise(() => registrationStarted.promise);
+      yield* TestClock.adjust("90 seconds");
+      const result = yield* Fiber.join(opening);
 
-    assert.equal(result._tag, "Failure");
-    assert.equal(querySpy.mock.calls.length, 1);
-    assert.equal(disposed.mock.calls.length, 1);
-  }).pipe(Effect.provide(realQueryRunner)),
+      assert.equal(result._tag, "Success");
+      if (result._tag === "Success") yield* result.success.close;
+      assert.equal(querySpy.mock.calls.length, 2);
+      assert.equal(disposed.mock.calls.length, 1);
+      const initial = requirePresent(querySpy.mock.calls[0])[0];
+      const retry = requirePresent(querySpy.mock.calls[1])[0].options;
+      assert.isString(retry?.sessionId);
+      assert.notEqual(retry?.sessionId, initial.options?.sessionId);
+      assert.isUndefined(retry?.resume);
+      const prompt = initial.prompt;
+      assert(typeof prompt !== "string");
+      assert.isTrue((yield* Effect.promise(() => prompt[Symbol.asyncIterator]().next())).done);
+    }).pipe(Effect.provide(realQueryRunner)),
 );
 
 it.effect.each([
@@ -503,37 +518,43 @@ it.effect.each([
   ["times out a CLI that never boots", "5 minutes", false],
 ] as const)("%s", ([, bootWait, boots]) =>
   Effect.gen(function* () {
-    const waiting = Promise.withResolvers<void>();
+    const attempts = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
     const booted = Promise.withResolvers<void>();
-    const querySpy = vi.spyOn(ClaudeSdk, "query").mockImplementation(
-      () =>
-        ({
-          initializationResult: () => {
-            waiting.resolve();
-            return booted.promise;
-          },
-          // The CLI answers control requests only after it has booted.
-          setMcpServers: async () => {
-            waiting.resolve();
-            await booted.promise;
-            return { added: ["cocode"], removed: [], errors: {} };
-          },
-          close: vi.fn(),
-          [Symbol.asyncDispose]: async () => {},
-        }) as unknown as ClaudeSdk.Query,
-    );
+    const querySpy = vi.spyOn(ClaudeSdk, "query").mockImplementation(() => {
+      const waiting = requirePresent(attempts[querySpy.mock.calls.length - 1]);
+      return {
+        initializationResult: () => {
+          waiting.resolve();
+          return booted.promise;
+        },
+        // The CLI answers control requests only after it has booted.
+        setMcpServers: async () => {
+          waiting.resolve();
+          await booted.promise;
+          return { added: ["cocode"], removed: [], errors: {} };
+        },
+        close: vi.fn(),
+        [Symbol.asyncDispose]: async () => {},
+      } as unknown as ClaudeSdk.Query;
+    });
     yield* Effect.addFinalizer(() => Effect.sync(() => querySpy.mockRestore()));
     const runner = yield* ClaudeAgentSdkQueryRunner;
     const { resume, ...options } = resumedMcpQueryInput.options;
     const opening = yield* runner
       .open({ ...resumedMcpQueryInput, options: { ...options, sessionId: resume } })
       .pipe(Effect.result, Effect.forkChild);
-    yield* Effect.promise(() => waiting.promise);
+    yield* Effect.promise(() => requirePresent(attempts[0]).promise);
     yield* TestClock.adjust(bootWait);
     if (boots) booted.resolve();
+    else {
+      assert.equal(querySpy.mock.calls.length, 2);
+      yield* Effect.promise(() => requirePresent(attempts[1]).promise);
+      yield* TestClock.adjust(bootWait);
+    }
     const result = yield* Fiber.join(opening);
 
     assert.equal(result._tag, boots ? "Success" : "Failure");
+    assert.equal(querySpy.mock.calls.length, boots ? 1 : 2);
     if (result._tag === "Success") yield* result.success.close;
     else
       assert.equal(
@@ -552,14 +573,14 @@ function fakeClaudeCli(script: string): string {
   return cli;
 }
 
-const openFakeCli = (cli: string) =>
+const openFakeCli = (cli: string, resume?: string) =>
   Effect.gen(function* () {
     const runner = yield* ClaudeAgentSdkQueryRunner;
     return yield* runner.open({
       threadId: ThreadId.make("thread-fake-cli"),
       providerSessionId: ProviderSessionId.make("session-fake-cli"),
       options: {
-        sessionId: "native-session-fake-cli",
+        ...(resume === undefined ? { sessionId: "native-session-fake-cli" } : { resume }),
         model: "claude-sonnet-4-6",
         tools: [],
         permissionMode: "default",
@@ -681,13 +702,13 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
   const rootRefusal =
     "--dangerously-skip-permissions cannot be used with root/sudo privileges for security reasons";
 
-  const startupFailureMessage = (stderr: string) =>
+  const startupFailureMessage = (stderr: string, resume?: string) =>
     Effect.gen(function* () {
       const cli = fakeClaudeCli(`printf '%s\\n' '${stderr}' >&2\nexit 1`);
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => NodeFS.rmSync(NodePath.dirname(cli), { recursive: true, force: true })),
       );
-      const session = yield* openFakeCli(cli);
+      const session = yield* openFakeCli(cli, resume);
       const exit = yield* Stream.runDrain(session.messages).pipe(Effect.exit);
       assert.isTrue(Exit.isFailure(exit));
       return Exit.isFailure(exit)
@@ -708,6 +729,50 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
 
       const unknown = yield* startupFailureMessage("token=sk-private-123");
       assert.notInclude(unknown, "sk-private-123");
+
+      const nativeSession = "native-session-fake-cli";
+      const missingSession = `No conversation found with session ID: ${nativeSession}`;
+      const missingConversation = yield* startupFailureMessage(missingSession, nativeSession);
+      assert.include(missingConversation, "could not find this conversation");
+      assert.notInclude(missingConversation, nativeSession);
+      const otherSession = yield* startupFailureMessage(missingSession, "another-session");
+      assert.notInclude(otherSession, "could not find this conversation");
+    }).pipe(Effect.provide(realQueryRunner)),
+  );
+
+  it.effect("names a resumed conversation Claude Code cannot find", () =>
+    Effect.gen(function* () {
+      const missing = "No conversation found with session ID: native-session-fake-cli";
+      const result = JSON.stringify({
+        type: "result",
+        subtype: "error_during_execution",
+        is_error: true,
+        num_turns: 0,
+        duration_ms: 0,
+        duration_api_ms: 0,
+        total_cost_usd: 0,
+        usage: {},
+        modelUsage: {},
+        permission_denials: [],
+        errors: [missing],
+        session_id: "native-session-fake-cli",
+        uuid: "00000000-0000-4000-8000-000000000000",
+      });
+      const cli = fakeClaudeCli(
+        `printf '%s\\n' '${result}'\nprintf '%s\\n' '${missing}' >&2\nexit 1`,
+      );
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => NodeFS.rmSync(NodePath.dirname(cli), { recursive: true, force: true })),
+      );
+      const session = yield* openFakeCli(cli, "native-session-fake-cli");
+      const exit = yield* Stream.runDrain(session.messages).pipe(Effect.exit);
+      assert.isTrue(Exit.isFailure(exit));
+      if (Exit.isFailure(exit)) {
+        assert.include(
+          makeProviderFailure({ cause: exit.cause, class: "transport_error" }).message,
+          "could not find this conversation",
+        );
+      }
     }).pipe(Effect.provide(realQueryRunner)),
   );
 
@@ -749,9 +814,10 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
   it.effect("records the CLI before it runs and forgets it once it exits", () =>
     Effect.gen(function* () {
       const cli = fakeClaudeCli(
-        ['dir=$(dirname "$0")', 'printf \'%s %s\' "$$" "$(cat "$dir/record")" > "$dir/seen"'].join(
-          "\n",
-        ),
+        [
+          'dir=$(dirname "$0")',
+          'printf \'%s %s %s\' "$$" "$(cat "$dir/record")" "$(pwd -P)" > "$dir/seen"',
+        ].join("\n"),
       );
       const dir = NodePath.dirname(cli);
       NodeChildProcess.execFileSync("mkfifo", [NodePath.join(dir, "seen")]);
@@ -781,9 +847,31 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
       const seen = yield* Effect.promise(() =>
         NodeFS.promises.readFile(NodePath.join(dir, "seen"), "utf8"),
       );
-      assert.equal(seen, `${registered} ${registered}`);
+      assert.equal(seen, `${registered} ${registered} ${NodeFS.realpathSync(dir)}`);
       yield* Deferred.await(forgotten);
     }),
+  );
+
+  it.live("lets the owned child handle a missing working directory", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const cwd = yield* fs.makeTempDirectoryScoped();
+      const stopped = yield* Effect.promise(
+        (signal) =>
+          new Promise((resolve) => {
+            const child = spawnClaudeProcessGroup({
+              command: "/bin/true",
+              args: [],
+              cwd: NodePath.join(cwd, "missing"),
+              env: {},
+              signal,
+            });
+            child.once("exit", (code) => resolve(code));
+            child.once("error", (error) => resolve(error));
+          }),
+      );
+      assert.equal(stopped, 125);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.effect("marks the CLI's jobs with its thread and counts it as an agent until it exits", () => {

@@ -79,8 +79,7 @@ export const test = base.extend<{ cocode: MobileT3 }>({
         await openLink(`${SCHEME}://connections/new?${query.toString()}`);
         paired = true;
       },
-    });
-    await runPromise(cleanup);
+    }).finally(() => runPromise(cleanup));
   },
 });
 

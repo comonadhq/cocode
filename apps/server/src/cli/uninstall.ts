@@ -13,12 +13,15 @@ import { Command, Flag, GlobalFlag, Prompt } from "effect/cli";
 
 import * as BootService from "../cloud/bootService.ts";
 import {
+  findPosixLauncher,
   generatedWindowsShimTarget,
   isVersionExecutable,
   pinnedRuntimeVersionsDir,
+  readPosixLauncher,
   resolveLauncherPath,
 } from "../cloud/pinnedRuntime.ts";
 import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
+import { awaitDetachedSpawn } from "../process/windowsVerbatimSpawn.ts";
 import * as CliService from "./service.ts";
 import { findWindowsShim } from "./update.ts";
 
@@ -58,13 +61,12 @@ export const findOwnedLauncher = Effect.fn("cli.uninstall.find_launcher")(functi
       ? shimPath
       : undefined;
   }
-  const linkTarget = yield* fs.readLink(input.launchedAs).pipe(Effect.option);
-  if (Option.isNone(linkTarget)) return undefined;
-  const resolved = path.resolve(path.dirname(input.launchedAs), linkTarget.value);
-  return isVersionExecutable(path, input.versionsDir, resolved) ? input.launchedAs : undefined;
+  return yield* findPosixLauncher({
+    launchedAs: input.launchedAs,
+    versionsDir: input.versionsDir,
+  });
 });
 
-/** Whether `launcher` is a link or unedited `cocode.cmd` into this home's runtime/versions. */
 const ownsLauncher = Effect.fn("cli.uninstall.owns_launcher")(function* (
   launcher: string,
   versionsDir: string,
@@ -75,29 +77,18 @@ const ownsLauncher = Effect.fn("cli.uninstall.owns_launcher")(function* (
   const realVersionsDir = yield* fs
     .realPath(versionsDir)
     .pipe(Effect.orElseSucceed(() => versionsDir));
-  // The link's own text keeps a pruned (dangling) target; the real path sees through a
-  // symlinked CoCode home.
-  const targets =
-    platform === "win32"
-      ? [
-          yield* fs.readFileString(launcher).pipe(
-            Effect.map(generatedWindowsShimTarget),
-            Effect.orElseSucceed(() => undefined),
-          ),
-        ]
-      : [
-          yield* fs.readLink(launcher).pipe(
-            Effect.map((link) => path.resolve(path.dirname(launcher), link)),
-            Effect.orElseSucceed(() => undefined),
-          ),
-          yield* fs.realPath(launcher).pipe(Effect.orElseSucceed(() => undefined)),
-        ];
-  return targets.some(
-    (target) =>
-      target !== undefined &&
-      (isVersionExecutable(path, versionsDir, target) ||
-        isVersionExecutable(path, realVersionsDir, target)),
-  );
+  const belongsToRuntime = (target: string) =>
+    isVersionExecutable(path, versionsDir, target) ||
+    isVersionExecutable(path, realVersionsDir, target);
+  if (platform === "win32") {
+    const target = yield* fs.readFileString(launcher).pipe(
+      Effect.map(generatedWindowsShimTarget),
+      Effect.orElseSucceed(() => undefined),
+    );
+    return target !== undefined && belongsToRuntime(target);
+  }
+  const command = yield* readPosixLauncher(launcher);
+  return command !== undefined && belongsToRuntime(command.executable);
 });
 
 /**
@@ -256,20 +247,20 @@ const runUninstall = Effect.fn("cli.uninstall.run")(function* (input: {
     if (platform === "win32") {
       const runtimeDir = plan.runtimeDir;
       const comspec = environment["ComSpec"] ?? environment["COMSPEC"] ?? "cmd.exe";
-      yield* Effect.try({
-        try: () => {
-          const child = NodeChildProcess.spawn(
-            comspec,
-            ["/d", "/c", `ping -n 3 127.0.0.1 >nul & rmdir /s /q "${runtimeDir}"`],
-            { detached: true, stdio: "ignore", windowsHide: true },
-          );
-          child.unref();
-        },
-        catch: () =>
-          new CliUninstallError({
-            reason: `Could not schedule removal of ${runtimeDir}. Delete it yourself once this window is closed.`,
-          }),
-      });
+      yield* awaitDetachedSpawn(() =>
+        NodeChildProcess.spawn(
+          comspec,
+          ["/d", "/c", `ping -n 3 127.0.0.1 >nul & rmdir /s /q "${runtimeDir}"`],
+          { detached: true, stdio: "ignore", windowsHide: true },
+        ),
+      ).pipe(
+        Effect.mapError(
+          () =>
+            new CliUninstallError({
+              reason: `Could not schedule removal of ${runtimeDir}. Delete it yourself once this window is closed.`,
+            }),
+        ),
+      );
       yield* Console.log(`${runtimeDir} will be removed once cocode exits.`);
     } else {
       yield* fs

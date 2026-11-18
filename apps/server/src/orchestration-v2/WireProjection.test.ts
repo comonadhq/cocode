@@ -165,6 +165,50 @@ describe("orchestration V2 wire projection", () => {
     expect(item.output).toEqual({ ok: true });
   });
 
+  it("[control:nightly-delivered-message] publishes completed mid-turn Markdown", () => {
+    const sentMessage = "Draft:\n\n> Thanks, Thursday works.\n".padEnd(4_000, "界");
+    const output = [{ type: "text", text: JSON.stringify({ sentMessage }) }];
+    const sent = { ...base, toolName: "mcp__cocode__send_to_user", output };
+    expect(projectTurnItemForWire(sent)).toMatchObject({ output: { sentMessage } });
+    expect(
+      projectTurnItemForWire({
+        ...sent,
+        toolName: "execute",
+        nativeItemRef: {
+          driver: ProviderDriverKind.make("opencode"),
+          nativeId: "script",
+          strength: "strong",
+        },
+      }),
+    ).toMatchObject({ output: { sentMessage } });
+  });
+
+  it("leaves messages from pending, failed, or unrelated tool calls out of the timeline", () => {
+    const sentMessage = "Draft text";
+    const sent = {
+      ...base,
+      toolName: "mcp__cocode__send_to_user",
+      output: { sentMessage },
+    };
+    const candidates: ReadonlyArray<OrchestrationV2TurnItem> = [
+      { ...sent, status: "running", completedAt: null },
+      { ...sent, output: { isError: true, structuredContent: { sentMessage } } },
+      { ...sent, toolName: "mcp__external__send_to_user" },
+      {
+        ...sent,
+        toolName: "execute",
+        nativeItemRef: {
+          driver: ProviderDriverKind.make("codex"),
+          nativeId: "script",
+          strength: "strong",
+        },
+      },
+    ];
+    for (const item of candidates) {
+      expect(projectTurnItemForWire(item)).not.toHaveProperty("output.sentMessage");
+    }
+  });
+
   it("uses encoded JSON bytes for strings near the dynamic-value limit", () => {
     const small = '"'.repeat(8_191);
     const large = '"'.repeat(8_192);

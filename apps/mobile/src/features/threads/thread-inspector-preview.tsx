@@ -8,6 +8,7 @@ import { SheetHeader } from "../../components/ui/SheetHeader";
 import { DevicePreviewScreen } from "../devices/DevicePreviewRouteScreen";
 import {
   WorkspaceContentWidthContext,
+  WorkspaceFeedViewportContext,
   WorkspaceSettledContentWidthContext,
 } from "../layout/workspace-content-width";
 import {
@@ -21,12 +22,13 @@ export type ThreadInspectorPresentation =
   | { readonly onClose: () => void };
 
 export function ThreadInspectorHeader(
-  props: ThreadInspectorPresentation & { readonly title: string },
+  props: ThreadInspectorPresentation & { readonly title: string; readonly subtitle?: string },
 ) {
   if ("onMaximize" in props) {
     return (
       <AppBar
         title={props.title}
+        subtitle={props.subtitle}
         actions={[
           {
             accessibilityLabel: "Maximize thread",
@@ -38,7 +40,12 @@ export function ThreadInspectorHeader(
     );
   }
   return (
-    <SheetHeader title={props.title} onClose={props.onClose} accessibilityLabel="Close thread" />
+    <SheetHeader
+      title={props.title}
+      subtitle={props.subtitle}
+      onClose={props.onClose}
+      accessibilityLabel="Close thread"
+    />
   );
 }
 
@@ -46,7 +53,7 @@ export function InspectorContentScope({ children }: { readonly children: ReactNo
   return (
     <WorkspaceContentWidthContext value={null}>
       <WorkspaceSettledContentWidthContext value={null}>
-        {children}
+        <WorkspaceFeedViewportContext value={null}>{children}</WorkspaceFeedViewportContext>
       </WorkspaceSettledContentWidthContext>
     </WorkspaceContentWidthContext>
   );

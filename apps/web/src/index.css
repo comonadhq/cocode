@@ -143,8 +143,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(cocode-m
 
   @variant dark {
     --appearance-contrast-target: white;
-    --app-scrollbar-thumb: rgb(255 255 255 / 8%);
-    --app-scrollbar-thumb-hover: rgb(255 255 255 / 12%);
+    /* Keeps the idle thumb above 3:1 (WCAG 1.4.11) on #000; 35% renders as gray 89, just under. */
+    --app-scrollbar-thumb: rgb(255 255 255 / 36%);
+    --app-scrollbar-thumb-hover: rgb(255 255 255 / 45%);
     --glass-blur: 16px;
     --glass-saturation: 1.08;
   }
@@ -215,7 +216,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(cocode-m
     linear-gradient(
       to top,
       transparent 0 var(--chat-composer-attachment-overlap),
-      rgb(0 0 0 / 18%) var(--chat-composer-attachment-overlap),
+      var(--chat-composer-attached-seam, rgb(0 0 0 / 18%)) var(--chat-composer-attachment-overlap),
       transparent calc(var(--chat-composer-attachment-overlap) + 10px)
     );
   --color-zinc-25: oklch(99.2% 0 0);
@@ -656,6 +657,12 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(cocode-m
 @utility live-activity-focus-aligned {
   width: calc(100% - var(--live-activity-focus-width) - var(--live-activity-focus-width));
   margin-left: var(--live-activity-focus-width);
+}
+
+.sidebar-title-shimmer,
+.sidebar-title-shimmer > .live-activity-focus-counter {
+  animation-iteration-count: 1;
+  will-change: auto;
 }
 
 @property --assistant-citation-highlight-opacity {
@@ -1515,6 +1522,15 @@ html[data-theme-id] [data-chat-header] [data-slot="separator"] {
   background-color: var(--contrast-toolbar-border);
 }
 
+html[data-theme-wallpaper] [data-chat-wallpaper] {
+  --wallpaper-tint: color-mix(in srgb, var(--background) 84%, transparent);
+  background-image:
+    linear-gradient(var(--wallpaper-tint), var(--wallpaper-tint)), var(--theme-wallpaper-image);
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: cover;
+}
+
 /* Chat code blocks join the other code surfaces on the code tokens. The
    default look keeps its secondary/input tints; themed palettes tint those
    surfaces with the accent, which fights syntax highlighting. */
@@ -2010,6 +2026,11 @@ code {
 
 .chat-markdown.user-message-markdown ol {
   list-style-type: decimal;
+}
+
+.chat-markdown.user-message-markdown [data-leading-whitespace] {
+  white-space: pre-wrap;
+  user-select: none;
 }
 
 .chat-markdown li + li {

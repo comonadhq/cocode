@@ -152,6 +152,15 @@ it.effect.each([
     }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
 );
 
+interface UntrackedBlobChange {
+  readonly git: Effect.Success<ReturnType<typeof makeCheckpointFixture>>["git"];
+  readonly write: (
+    relativePath: string,
+    contents: string,
+  ) => Effect.Effect<void, PlatformError.PlatformError>;
+  readonly checkpointRef: CheckpointRef;
+}
+
 const makeCheckpointFixture = Effect.fn("makeCheckpointFixture")(function* (
   driver: Effect.Success<ReturnType<typeof GitVcsDriver.makeVcsDriverShape>>,
   cwd: string,
@@ -172,6 +181,49 @@ const makeCheckpointFixture = Effect.fn("makeCheckpointFixture")(function* (
   yield* fileSystem.writeFileString(path.join(cwd, "file.txt"), "unstaged\n");
   return { git, checkpointRef };
 });
+
+it.effect.each([
+  { stop: "before git restore spawns", gate: "restore", index: "staged", file: "later\n" },
+  { stop: "after git restore ran", gate: "clean", index: "head", file: "unstaged\n" },
+] as const)(
+  "checkpoint restore interrupted $stop leaves the $index index",
+  ({ gate, index, file }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const driver = yield* GitVcsDriver.makeVcsDriverShape();
+      const liveProcess = yield* VcsProcess.VcsProcess;
+      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-restore-interrupt-" });
+      const { git, checkpointRef } = yield* makeCheckpointFixture(driver, cwd);
+      yield* driver.checkpoints.captureCheckpoint({ cwd, checkpointRef });
+      yield* fs.writeFileString(path.join(cwd, "file.txt"), "later\n");
+      yield* git(["add", "file.txt"]);
+      const stagedTree = (yield* git(["write-tree"])).stdout;
+      const entered = yield* Deferred.make<void>();
+      const gatedDriver = yield* GitVcsDriver.makeVcsDriverShape().pipe(
+        Effect.provideService(VcsProcess.VcsProcess, {
+          run: (input) =>
+            input.operation === "GitVcsDriver.checkpoints.restoreCheckpoint" &&
+            input.args.includes(gate)
+              ? Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never))
+              : liveProcess.run(input),
+        }),
+      );
+      const fiber = yield* gatedDriver.checkpoints
+        .restoreCheckpoint({ cwd, checkpointRef })
+        .pipe(Effect.exit, Effect.forkScoped);
+      yield* Deferred.await(entered);
+      yield* Fiber.interrupt(fiber);
+      const result = yield* Fiber.await(fiber);
+      assert.isTrue(Exit.isFailure(result) && Cause.hasInterruptsOnly(result.cause));
+
+      assert.strictEqual(
+        (yield* git(["write-tree"])).stdout,
+        index === "head" ? (yield* git(["rev-parse", "HEAD^{tree}"])).stdout : stagedTree,
+      );
+      assert.strictEqual(yield* fs.readFileString(path.join(cwd, "file.txt")), file);
+    }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
+);
 
 it.effect("checkpoint capture skips untracked nested repositories without a commit", () =>
   Effect.gen(function* () {
@@ -508,6 +560,230 @@ it.effect.each([
           `${file} working\n`,
         );
       }
+    }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
+);
+
+it.effect.each([
+  { name: "nothing changed", reuses: true, change: () => Effect.void },
+  {
+    name: "a file changes before Git stages it",
+    reuses: true,
+    change: () => Effect.void,
+    beforeStaging: ({ write }: UntrackedBlobChange) =>
+      Effect.orDie(write("nested/large.txt", "LINE\r\n".repeat(3 * 1024 * 1024))),
+  },
+  {
+    name: "cache index preparation fails after writing",
+    reuses: true,
+    change: () => Effect.void,
+    failCacheInstall: true,
+    beforeStaging: ({ write }: UntrackedBlobChange) =>
+      Effect.orDie(write("nested/large.txt", "LINE\r\n".repeat(3 * 1024 * 1024))),
+  },
+  {
+    name: "an ignore rule changes before Git stages it",
+    reuses: true,
+    change: () => Effect.void,
+    beforeStaging: ({ write }: UntrackedBlobChange) =>
+      Effect.orDie(write(".gitignore", "nested/\n")),
+  },
+  {
+    name: "conversion rules change before Git stages it",
+    reuses: true,
+    change: () => Effect.void,
+    beforeStaging: ({ write }: UntrackedBlobChange) =>
+      Effect.orDie(write(".gitattributes", "*.txt text eol=lf\n")),
+  },
+  {
+    name: "its conversion attributes changed while it was being captured",
+    reuses: false,
+    change: () => Effect.void,
+    during: ({ write }: UntrackedBlobChange) =>
+      Effect.orDie(write(".gitattributes", "*.txt text eol=lf\n")),
+  },
+  {
+    name: "its conversion config changed while it was being captured",
+    reuses: false,
+    change: () => Effect.void,
+    during: ({ git }: UntrackedBlobChange) =>
+      Effect.orDie(Effect.asVoid(git(["config", "core.autocrlf", "true"]))),
+  },
+  {
+    name: "its conversion attributes changed",
+    reuses: false,
+    change: ({ write }: UntrackedBlobChange) => write(".gitattributes", "*.txt text eol=lf\n"),
+  },
+  {
+    name: "a clean filter named like an unset attribute now applies to it",
+    reuses: false,
+    change: ({ git, write }: UntrackedBlobChange) =>
+      write(".git/info/attributes", "*.txt filter=unspecified\n").pipe(
+        Effect.andThen(git(["config", "filter.unspecified.clean", "tr a-z A-Z"])),
+      ),
+  },
+  {
+    name: "its conversion config changed",
+    reuses: false,
+    change: ({ git }: UntrackedBlobChange) => git(["config", "core.autocrlf", "true"]),
+  },
+  {
+    name: "it was rewritten at the same size",
+    reuses: false,
+    change: ({ write }: UntrackedBlobChange) =>
+      write("nested/large.txt", "LINE\r\n".repeat(3 * 1024 * 1024)),
+  },
+  {
+    name: "it became ignored",
+    reuses: false,
+    change: ({ write }: UntrackedBlobChange) => write(".gitignore", "nested/\n"),
+  },
+  {
+    name: "HEAD now tracks it",
+    reuses: false,
+    change: ({ git }: UntrackedBlobChange) =>
+      git(["add", "nested/large.txt"]).pipe(Effect.andThen(git(["commit", "-m", "track"]))),
+  },
+  {
+    name: "its directory became a repository",
+    reuses: false,
+    change: ({ git }: UntrackedBlobChange) =>
+      git(["init", "nested"]).pipe(
+        Effect.andThen(
+          git(
+            ["-C", "nested", "-c", "user.name=Test", "-c", "user.email=test@test.com"].concat([
+              "commit",
+              "--allow-empty",
+              "-m",
+              "nested",
+            ]),
+          ),
+        ),
+      ),
+  },
+  {
+    name: "its blob was pruned",
+    reuses: false,
+    change: ({ git, checkpointRef }: UntrackedBlobChange) =>
+      git(["update-ref", "-d", checkpointRef]).pipe(Effect.andThen(git(["prune", "--expire=now"]))),
+  },
+])(
+  "[control:int-checkpoint-blob-evidence] checkpoint capture skips hashing an untracked file only while a fresh hash would match: $name",
+  ({ reuses, change, during, beforeStaging, failCacheInstall }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const liveProcess = yield* VcsProcess.VcsProcess;
+      let reused = 0;
+      let afterPublish: Effect.Effect<void> = Effect.void;
+      let beforeAdd: Effect.Effect<void> = Effect.void;
+      const driver = yield* GitVcsDriver.makeVcsDriverShape().pipe(
+        Effect.provideService(VcsProcess.VcsProcess, {
+          run: (input) => {
+            if (input.args.includes("core.ignorestat=true")) reused++;
+            if (input.args.includes("core.ignorestat=true") && failCacheInstall) {
+              return liveProcess.run(input).pipe(
+                Effect.andThen(
+                  new VcsProcessExitError({
+                    operation: input.operation,
+                    command: "git update-index",
+                    cwd: input.cwd,
+                    exitCode: 1,
+                    detail: "fixture failed after writing the modified index",
+                  }),
+                ),
+              );
+            }
+            if (input.args.includes("add")) {
+              const before = beforeAdd;
+              beforeAdd = Effect.void;
+              return before.pipe(
+                Effect.andThen(liveProcess.run(input)),
+                Effect.tap(() => TestClock.adjust("1 second")),
+              );
+            }
+            return input.args.includes("update-ref")
+              ? liveProcess.run(input).pipe(Effect.tap(() => afterPublish))
+              : liveProcess.run(input);
+          },
+        }),
+      );
+      const fresh = yield* GitVcsDriver.makeVcsDriverShape();
+      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-untracked-blobs-" });
+      const { git, checkpointRef } = yield* makeCheckpointFixture(driver, cwd);
+      const write = (relativePath: string, contents: string) =>
+        fs.writeFileString(path.join(cwd, relativePath), contents);
+      yield* fs.makeDirectory(path.join(cwd, "nested"));
+      yield* write("nested/large.txt", "line\r\n".repeat(3 * 1024 * 1024));
+      yield* TestClock.adjust("36500 days");
+      yield* driver.checkpoints.captureCheckpoint({ cwd, checkpointRef });
+      if (during !== undefined) afterPublish = during({ git, write, checkpointRef });
+      yield* driver.checkpoints.captureCheckpoint({ cwd, checkpointRef });
+      afterPublish = Effect.void;
+
+      yield* change({ git, write, checkpointRef });
+      if (beforeStaging !== undefined) beforeAdd = beforeStaging({ git, write, checkpointRef });
+      yield* driver.checkpoints.captureCheckpoint({ cwd, checkpointRef });
+      const freshRef = CheckpointRef.make("refs/cocode/checkpoints/fresh");
+      yield* fresh.checkpoints.captureCheckpoint({ cwd, checkpointRef: freshRef });
+
+      assert.strictEqual(reused, reuses ? 1 : 0);
+      assert.strictEqual(
+        (yield* git(["rev-parse", `${checkpointRef}^{tree}`])).stdout,
+        (yield* git(["rev-parse", `${freshRef}^{tree}`])).stdout,
+      );
+      yield* git(["fsck", "--connectivity-only"]);
+    }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
+);
+
+it.effect(
+  "interrupted cached capture preserves the last checkpoint and removes its private state",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const live = yield* VcsProcess.VcsProcess;
+      const indexInstalled = yield* Deferred.make<void>();
+      let interruptAfterCacheInstall = false;
+      const driver = yield* GitVcsDriver.makeVcsDriverShape().pipe(
+        Effect.provideService(VcsProcess.VcsProcess, {
+          run: (input) => {
+            const spawned = live.run(input);
+            if (input.args.includes("core.ignorestat=true") && interruptAfterCacheInstall) {
+              return spawned.pipe(
+                Effect.andThen(Deferred.succeed(indexInstalled, undefined)),
+                Effect.andThen(Effect.never),
+              );
+            }
+            return input.args.includes("add")
+              ? spawned.pipe(Effect.tap(() => TestClock.adjust("1 second")))
+              : spawned;
+          },
+        }),
+      );
+      const cwd = yield* fs.makeTempDirectoryScoped({
+        prefix: "cocode-checkpoint-cache-interrupt-",
+      });
+      const { git, checkpointRef } = yield* makeCheckpointFixture(driver, cwd);
+      yield* fs.writeFileString(path.join(cwd, "large.txt"), "line\r\n".repeat(3 * 1024 * 1024));
+      yield* TestClock.adjust("36500 days");
+      const capture = driver.checkpoints.captureCheckpoint({ cwd, checkpointRef });
+      yield* capture;
+      yield* capture;
+      const priorRef = (yield* git(["rev-parse", checkpointRef])).stdout;
+
+      interruptAfterCacheInstall = true;
+      const fiber = yield* Effect.forkScoped(capture);
+      yield* Deferred.await(indexInstalled);
+      yield* Fiber.interrupt(fiber);
+
+      assert.equal((yield* git(["rev-parse", checkpointRef])).stdout, priorRef);
+      const gitDirectory = yield* fs.readDirectory(path.join(cwd, ".git"));
+      assert.deepEqual(
+        gitDirectory.filter((entry) => entry.startsWith("cocode-checkpoint-")),
+        [],
+      );
+      interruptAfterCacheInstall = false;
+      yield* capture;
     }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
 );
 
@@ -869,6 +1145,83 @@ it.effect.each([1_700_000_000, 1_700_000_000.9999])(
     }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
 );
 
+it.effect.each(["local", "mixed", "exit"] as const)(
+  "checkpoint authorship uses local evidence or full fallback ($0)",
+  (mode) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const driver = yield* GitVcsDriver.makeVcsDriverShape();
+      const liveProcess = yield* VcsProcess.VcsProcess;
+      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-checkpoint-authorship-" });
+      const { git } = yield* makeCheckpointFixture(driver, cwd);
+      yield* git(["commit", "-am", "baseline"]);
+      const fromCheckpointRef = CheckpointRef.make("refs/cocode/checkpoints/authorship/from");
+      const toCheckpointRef = CheckpointRef.make("refs/cocode/checkpoints/authorship/to");
+      yield* driver.checkpoints.captureCheckpoint({ cwd, checkpointRef: fromCheckpointRef });
+      if (mode === "mixed") {
+        yield* fs.writeFileString(path.join(cwd, "imported.txt"), "upstream\n");
+        yield* git(["add", "."]);
+        const tree = (yield* git(["write-tree"])).stdout.trim();
+        const imported = (yield* git([
+          "commit-tree",
+          tree,
+          "-p",
+          "HEAD",
+          "-m",
+          "upstream",
+        ])).stdout.trim();
+        yield* git([
+          "update-ref",
+          "--create-reflog",
+          "-m",
+          "fetch origin: fast-forward",
+          "refs/remotes/origin/main",
+          imported,
+        ]);
+        yield* git(["reset", "--hard", imported]);
+      }
+      yield* fs.writeFileString(path.join(cwd, "local.txt"), "local\n");
+      yield* git(["add", "."]);
+      yield* git(["commit", "-m", "local"]);
+      yield* driver.checkpoints.captureCheckpoint({
+        cwd,
+        checkpointRef: toCheckpointRef,
+        previousCheckpointRef: fromCheckpointRef,
+      });
+
+      const reflogScopes: string[] = [];
+      const queryDriver = yield* GitVcsDriver.makeVcsDriverShape().pipe(
+        Effect.provideService(VcsProcess.VcsProcess, {
+          run: (input) => {
+            if (!input.args.includes("--walk-reflogs")) return liveProcess.run(input);
+            const scope = input.args.includes("--all") ? "--all" : "HEAD";
+            reflogScopes.push(scope);
+            if (scope === "--all" || mode !== "exit") return liveProcess.run(input);
+            return Effect.fail(
+              new VcsProcessExitError({
+                operation: input.operation,
+                command: input.command,
+                cwd: input.cwd,
+                exitCode: 1,
+                detail: "HEAD reflog unavailable.",
+              }),
+            );
+          },
+        }),
+      );
+      assert.deepEqual(
+        yield* queryDriver.checkpoints.listAuthoredPaths({
+          cwd,
+          fromCheckpointRef,
+          toCheckpointRef,
+        }),
+        new Set(["local.txt"]),
+      );
+      assert.deepEqual(reflogScopes, mode === "local" ? ["HEAD"] : ["HEAD", "--all"]);
+    }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
+);
+
 it.effect("a branch switch landing after the snapshot belongs to the next checkpoint", () =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
@@ -1190,6 +1543,7 @@ it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
         "write-tree",
         "commit-tree",
         "update-ref",
+        "submodule",
       ]);
       assert.strictEqual((yield* git(["show", `${checkpointRef}:file.txt`])).stdout, "unstaged\n");
       assert.deepEqual(yield* fileSystem.readFile(path.join(cwd, ".git", "index")), originalIndex);
@@ -1429,6 +1783,143 @@ it.effect("sparse restore rewrites manual skip-worktree files and keeps exclusio
       assert.isFalse(yield* fs.exists(path.join(cwd, "out")));
     }
   }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
+);
+
+const makeSubmoduleTestRepository = Effect.fn("makeSubmoduleTestRepository")(function* (
+  directoryName: string,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const parent = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cocode-submodule-" });
+  const cwd = path.join(parent, directoryName);
+  yield* fileSystem.makeDirectory(cwd);
+  yield* runGit(cwd, ["init"]);
+  yield* runGit(cwd, ["config", "user.email", "test@test.com"]);
+  yield* runGit(cwd, ["config", "user.name", "Test"]);
+  yield* fileSystem.writeFileString(path.join(cwd, "file.txt"), "original\n");
+  yield* runGit(cwd, ["add", "."]);
+  yield* runGit(cwd, ["commit", "-m", "initial"]);
+  return cwd;
+});
+
+const addTestSubmodule = (cwd: string, url: string, name: string) =>
+  runGit(cwd, ["-c", "protocol.file.allow=always", "submodule", "add", url, name]).pipe(
+    Effect.andThen(runGit(cwd, ["commit", "-m", `add ${name}`])),
+  );
+
+it.effect.each(["full", "sparse"] as const)(
+  "restores and deletes nested submodule checkpoints with whitespace in the root path (%s)",
+  (checkout) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const driver = yield* GitVcsDriver.makeVcsDriverShape();
+      const git = (cwd: string, args: ReadonlyArray<string>) =>
+        driver.execute({ operation: "test", cwd, args });
+      const nested = yield* makeSubmoduleTestRepository("nested");
+      const library = yield* makeSubmoduleTestRepository("library");
+      yield* addTestSubmodule(library, nested, "nested");
+      const root = yield* makeSubmoduleTestRepository(
+        HostProcess.Platform.defaultValue() === "win32" ? "root with space" : "root with space ",
+      );
+      yield* addTestSubmodule(root, library, "library");
+      yield* git(root, [
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "update",
+        "--init",
+        "--recursive",
+      ]);
+      if (checkout === "sparse") {
+        yield* git(root, ["sparse-checkout", "set", "--no-cone", "/*", "!/.gitmodules"]);
+        assert.isFalse(yield* fileSystem.exists(path.join(root, ".gitmodules")));
+      }
+      const libraryCwd = path.join(root, "library");
+      const nestedCwd = path.join(libraryCwd, "nested");
+      const files = [
+        path.join(root, "file.txt"),
+        path.join(libraryCwd, "file.txt"),
+        path.join(nestedCwd, "file.txt"),
+      ] as const;
+      const checkpointRef = CheckpointRef.make("refs/cocode/checkpoints/submodules");
+      yield* fileSystem.writeFileString(files[1], "captured\n");
+      yield* driver.checkpoints.captureCheckpoint({ cwd: root, checkpointRef });
+      assert.isTrue(yield* driver.checkpoints.hasCheckpointRef({ cwd: libraryCwd, checkpointRef }));
+
+      for (const file of files) {
+        yield* fileSystem.writeFileString(file, "changed\n");
+        yield* fileSystem.writeFileString(`${file}.added`, "new\n");
+      }
+      assert.isTrue(
+        yield* driver.checkpoints.restoreCheckpoint({
+          cwd: root,
+          checkpointRef,
+          fallbackToHead: false,
+        }),
+      );
+
+      assert.deepStrictEqual(
+        yield* Effect.forEach(files, (file) => fileSystem.readFileString(file)),
+        ["original\n", "captured\n", "original\n"],
+      );
+      for (const file of files) assert.isFalse(yield* fileSystem.exists(`${file}.added`));
+
+      yield* driver.checkpoints.deleteCheckpointRefs({
+        cwd: root,
+        checkpointRefs: [checkpointRef],
+      });
+      for (const cwd of [root, libraryCwd, nestedCwd]) {
+        const ref = yield* git(cwd, ["for-each-ref", "refs/cocode"]);
+        assert.strictEqual(ref.stdout, "");
+      }
+    }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
+);
+
+it.effect(
+  "[control:int-uncaptured-submodule-preserved] keeps an uncaptured submodule when Git recursion is enabled",
+  () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const driver = yield* GitVcsDriver.makeVcsDriverShape();
+      const root = yield* makeSubmoduleTestRepository("root");
+      const library = yield* makeSubmoduleTestRepository("library");
+      yield* addTestSubmodule(root, library, "library");
+      yield* runGit(root, ["submodule", "deinit", "--", "library"]);
+      const checkpointRef = CheckpointRef.make("refs/cocode/checkpoints/uncaptured-submodule");
+      yield* driver.checkpoints.captureCheckpoint({ cwd: root, checkpointRef });
+      yield* runGit(root, [
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "update",
+        "--init",
+        "--",
+        "library",
+      ]);
+      yield* runGit(root, ["config", "submodule.recurse", "true"]);
+      const cwd = path.join(root, "library");
+      const file = path.join(cwd, "file.txt");
+      assert.isFalse(yield* driver.checkpoints.hasCheckpointRef({ cwd, checkpointRef }));
+      yield* runGit(cwd, ["switch", "-c", "private-branch"]);
+      yield* fileSystem.writeFileString(file, "staged\n");
+      yield* runGit(cwd, ["add", "file.txt"]);
+      yield* fileSystem.writeFileString(file, "unstaged\n");
+
+      assert.isTrue(
+        yield* driver.checkpoints.restoreCheckpoint({
+          cwd: root,
+          checkpointRef,
+          fallbackToHead: false,
+        }),
+      );
+      assert.strictEqual(yield* fileSystem.readFileString(file), "unstaged\n");
+      const git = (args: ReadonlyArray<string>) =>
+        driver.execute({ operation: "checkpoint-test", cwd, args });
+      assert.strictEqual((yield* git(["show", ":file.txt"])).stdout, "staged\n");
+      assert.strictEqual((yield* git(["branch", "--show-current"])).stdout, "private-branch\n");
+    }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
 );
 
 // The real VCS process, spawning `command` wherever the driver runs git.

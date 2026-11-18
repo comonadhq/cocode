@@ -2,6 +2,8 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as HostProcess from "@cocode/shared/HostProcess";
+import { CLI_RELEASE_BASE_URL_ENV } from "@cocode/shared/cliRelease";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Deferred from "effect/Deferred";
@@ -55,6 +57,26 @@ function makeProcess(output: string, exitCode = 0): ChildProcessSpawner.ChildPro
     all: stdout,
     exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
     isRunning: Effect.succeed(false),
+    kill: () => Effect.void,
+    stdin: Sink.drain,
+    getInputFd: () => Sink.drain,
+    getOutputFd: () => Stream.empty,
+    unref: Effect.succeed(Effect.void),
+  });
+}
+
+function makeSlowProcess(
+  output: string,
+  delay: Duration.Input,
+): ChildProcessSpawner.ChildProcessHandle {
+  const stdout = Stream.fromEffect(Effect.as(Effect.sleep(delay), textEncoder.encode(output)));
+  return ChildProcessSpawner.makeHandle({
+    pid: ChildProcessSpawner.ProcessId(125),
+    stdout,
+    stderr: Stream.empty,
+    all: stdout,
+    exitCode: Effect.as(Effect.sleep(delay), ChildProcessSpawner.ExitCode(0)),
+    isRunning: Effect.succeed(true),
     kill: () => Effect.void,
     stdin: Sink.drain,
     getInputFd: () => Sink.drain,
@@ -487,7 +509,7 @@ describe("DesktopShellEnvironment", () => {
     Effect.gen(function* () {
       const env: NodeJS.ProcessEnv = {
         SHELL: "/bin/zsh",
-        PATH: "/Users/test/.local/bin:/usr/bin",
+        PATH: " /Users/test/.local/bin:/usr/bin",
       };
       const commands: ChildProcess.Command[] = [];
 
@@ -497,18 +519,20 @@ describe("DesktopShellEnvironment", () => {
         handler: (command) => {
           commands.push(command);
           return envOutput({
-            PATH: "/opt/homebrew/bin:/usr/bin",
+            PATH: "/opt/homebrew/bin:/usr/bin:/opt/bin ",
             SSH_AUTH_SOCK: "/tmp/secretive.sock",
             HOMEBREW_PREFIX: "/opt/homebrew",
+            [CLI_RELEASE_BASE_URL_ENV]: "https://mirror.example.invalid/cocode",
           });
         },
       });
 
       assert.equal(commands.length, 1);
       assert.equal(commands[0]?._tag === "StandardCommand" ? commands[0].command : "", "/bin/zsh");
-      assert.equal(env.PATH, "/opt/homebrew/bin:/usr/bin:/Users/test/.local/bin");
+      assert.equal(env.PATH, "/opt/homebrew/bin:/usr/bin:/opt/bin : /Users/test/.local/bin");
       assert.equal(env.SSH_AUTH_SOCK, "/tmp/secretive.sock");
       assert.equal(env.HOMEBREW_PREFIX, "/opt/homebrew");
+      assert.equal(env[CLI_RELEASE_BASE_URL_ENV], "https://mirror.example.invalid/cocode");
       assert.isTrue(prepared);
     }),
   );
@@ -581,6 +605,39 @@ describe("DesktopShellEnvironment", () => {
     }),
   );
 
+  it.effect.each([
+    {
+      name: "hydrates both Android SDK names when neither is inherited",
+      inherited: {},
+      expected: { ANDROID_HOME: "/shell/android-home", ANDROID_SDK_ROOT: "/shell/android-root" },
+    },
+    {
+      // The device host reads ANDROID_HOME before ANDROID_SDK_ROOT, so a shell
+      // ANDROID_HOME next to an inherited ANDROID_SDK_ROOT would change the SDK.
+      name: "keeps an inherited ANDROID_SDK_ROOT selected over a login-shell ANDROID_HOME",
+      inherited: { ANDROID_SDK_ROOT: "/inherited/android-sdk" },
+      expected: { ANDROID_HOME: undefined, ANDROID_SDK_ROOT: "/inherited/android-sdk" },
+    },
+  ])("$name", ({ inherited, expected }) =>
+    Effect.gen(function* () {
+      const env: NodeJS.ProcessEnv = { SHELL: "/bin/zsh", PATH: "/usr/bin", ...inherited };
+
+      yield* runShellEnvironment({
+        env,
+        platform: "darwin",
+        handler: () =>
+          envOutput({
+            PATH: "/usr/bin",
+            ANDROID_HOME: "/shell/android-home",
+            ANDROID_SDK_ROOT: "/shell/android-root",
+          }),
+      });
+
+      assert.equal(env.ANDROID_HOME, expected.ANDROID_HOME);
+      assert.equal(env.ANDROID_SDK_ROOT, expected.ANDROID_SDK_ROOT);
+    }),
+  );
+
   it.effect("keeps mise's PATH record with the login shell PATH", () =>
     Effect.gen(function* () {
       const env: NodeJS.ProcessEnv = {
@@ -635,6 +692,130 @@ describe("DesktopShellEnvironment", () => {
       });
 
       assert.isFalse(prepared);
+    }),
+  );
+
+  it.effect("[control:compat-path] waits for the retried shell's PATH", () =>
+    Effect.gen(function* () {
+      const env: NodeJS.ProcessEnv = { SHELL: "/usr/bin/fish", PATH: "/usr/bin" };
+      const commands: string[] = [];
+      let fishReady = false;
+      yield* runShellEnvironment({
+        env,
+        platform: "linux",
+        handler: (command) => {
+          if (command._tag !== "StandardCommand") return "";
+          commands.push(command.command);
+          if (command.command !== "/usr/bin/fish") return envOutput({ PATH: "/usr/bin" });
+          return fishReady
+            ? envOutput({ PATH: "/fish/bin:/usr/bin" })
+            : { output: "", exitCode: 7 };
+        },
+        use: (service) =>
+          Effect.gen(function* () {
+            assert.isTrue(yield* service.awaitDiscovery);
+            assert.equal(env.PATH, "/usr/bin");
+            const published = yield* service.updates.pipe(
+              Stream.filter((snapshot) => snapshot.environment.PATH === "/fish/bin:/usr/bin"),
+              Stream.runHead,
+              Effect.forkChild({ startImmediately: true }),
+            );
+
+            fishReady = true;
+            yield* TestClock.adjust("30 seconds");
+            assert.isTrue(Option.isSome(yield* Fiber.join(published)));
+            assert.equal(env.PATH, "/fish/bin:/usr/bin");
+            return true;
+          }),
+      }).pipe(Effect.provide(Logger.layer([])));
+      assert.deepEqual(commands, ["/usr/bin/fish", "/bin/bash", "/usr/bin/fish"]);
+
+      commands.length = 0;
+      yield* runShellEnvironment({
+        env: { PATH: "/usr/bin" },
+        platform: "linux",
+        handler: (command) => {
+          if (command._tag === "StandardCommand") commands.push(command.command);
+          return envOutput({ PATH: "/usr/bin" });
+        },
+        use: (service) =>
+          Effect.gen(function* () {
+            assert.isTrue(yield* service.awaitDiscovery);
+            yield* TestClock.adjust("5 minutes");
+            return true;
+          }),
+      }).pipe(Effect.provide(Logger.layer([])));
+      assert.deepEqual(commands, ["/bin/bash"]);
+    }),
+  );
+
+  it.effect("gives background retries time for a locked or slow shell, then publishes", () =>
+    Effect.gen(function* () {
+      const env: NodeJS.ProcessEnv = { SHELL: "/bin/zsh", PATH: "/usr/bin" };
+      const spawned = yield* Effect.all([
+        Deferred.make<void>(),
+        Deferred.make<void>(),
+        Deferred.make<void>(),
+      ]);
+      const stopped = yield* Deferred.make<ChildProcess.KillOptions>();
+      let attempts = 0;
+      yield* runShellEnvironment({
+        env,
+        platform: "darwin",
+        handler: () => "",
+        processSpawner: ChildProcessSpawner.make((command) => {
+          if (command._tag !== "StandardCommand" || command.command !== "/bin/zsh") {
+            return Effect.succeed(makeProcess(""));
+          }
+          const attempt = attempts++;
+          const signal = spawned[attempt];
+          if (signal === undefined) return Effect.die("Unexpected shell retry");
+          const spawn = Deferred.succeed(signal, undefined);
+          if (attempt === 0) return spawn.pipe(Effect.as(makeProcess("")));
+          if (attempt === 1) {
+            return spawn.pipe(
+              Effect.andThen(
+                Effect.acquireRelease(Effect.succeed(makeHungProcess()), () =>
+                  Deferred.succeed(stopped, command.options),
+                ),
+              ),
+            );
+          }
+          return spawn.pipe(
+            Effect.as(makeSlowProcess(envOutput({ PATH: "/fresh/bin" }), "20 seconds")),
+          );
+        }),
+        use: (service) =>
+          Effect.gen(function* () {
+            assert.isFalse(yield* service.awaitDiscovery);
+            const published = yield* service.updates.pipe(
+              Stream.drop(1),
+              Stream.runHead,
+              Effect.forkChild({ startImmediately: true }),
+            );
+
+            yield* TestClock.adjust("30 seconds");
+            yield* Deferred.await(spawned[1]);
+            yield* TestClock.adjust("1 minute");
+            assert.isFalse(yield* Deferred.isDone(stopped));
+            yield* TestClock.adjust("1 minute");
+            const stop = yield* Deferred.await(stopped);
+            assert.equal(stop.killSignal, "SIGTERM");
+            assert.isAtLeast(Duration.toMillis(stop.forceKillAfter ?? 0), 5_000);
+
+            yield* TestClock.adjust("30 seconds");
+            yield* Deferred.await(spawned[2]);
+            yield* TestClock.adjust("20 seconds");
+            const snapshot = yield* Fiber.join(published);
+            assert.equal(env.PATH, "/fresh/bin:/usr/bin");
+            assert.isTrue(Option.isSome(snapshot) && snapshot.value.discovered);
+            assert.equal(
+              Option.isSome(snapshot) ? snapshot.value.environment.PATH : undefined,
+              "/fresh/bin:/usr/bin",
+            );
+            return true;
+          }),
+      });
     }),
   );
 
@@ -698,6 +879,7 @@ describe("DesktopShellEnvironment", () => {
         handler: (command) => {
           if (command._tag !== "StandardCommand") return "";
           const loadProfile = !command.args.includes("-NoProfile");
+          assert.include(command.args.at(-1) ?? "", "GetEnvironmentVariable('PATH','User')");
           return loadProfile
             ? envOutput({
                 PATH: "C:\\Profile\\Node;C:\\Windows\\System32",

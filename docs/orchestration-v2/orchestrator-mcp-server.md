@@ -60,15 +60,15 @@ check the `orchestration` capability before reading or mutating state.
 ### Codex V2
 
 Codex gets CoCode's MCP server in each thread's `thread/start`, `thread/resume`,
-and `thread/fork` config, with the provider-session token in an
-`Authorization` header. The same server is registered twice:
+and `thread/fork` config. Both server entries share the provider-session token
+in their `Authorization` header.
 
-- `cocode`: every tool except `cocode_thread_wait`.
-- `cocode-direct`: only `cocode_thread_wait`, with `omit_tools_from = ["code_mode", "deferred"]`.
+The `cocode-direct` entry exposes `cocode_thread_wait` and `delegate_task` as
+direct calls. It uses `omit_tools_from = ["code_mode", "deferred"]`. The
+`cocode` entry exposes the remaining tools.
 
-Code Mode runs a nested call as part of a script, so the model keeps working
-while a blocking wait runs. The second entry makes the wait a direct tool call,
-like Codex's own wait tools. Codex reports calls as `<server>.<tool>`, so
+Code Mode can yield a script while a nested wait is still pending. Codex
+reports direct calls as `<server>.<tool>`, so
 `packages/shared/src/cocodeMcpToolPresentation.ts` must resolve both server names.
 Tool display and pending-work detection depend on it.
 
@@ -230,30 +230,30 @@ any catalog model.
 Creates a CoCode-owned child thread and immediately dispatches the supplied task
 prompt.
 
+The [shared contract](../../packages/contracts/src/orchestratorMcp.ts) is authoritative for
+inputs and results, including target options and linked-environment fields.
+
 ```ts
-type DelegateTaskInput = {
-  task: string;
-  target?: {
-    providerInstanceId?: string;
-    driverKind?: string;
-    model?: string;
-  };
-  title?: string;
-  role?: "implementation" | "research" | "review" | "design" | "test" | "general";
-  mode?: "async" | "wait";
-  timeoutMs?: number;
-  clientRequestId?: string;
-  runtimeMode?: "inherit" | "approval-required" | "auto-accept-edits" | "full-access";
-  interactionMode?: "inherit" | "plan" | "default";
-};
+import type {
+  OrchestratorMcpDelegateTaskInput as DelegateTaskInput,
+  OrchestratorMcpDelegateTaskResult as DelegateTaskResult,
+} from "@cocode/contracts";
 ```
 
-Provider, model, runtime mode, and interaction mode inherit from the parent
-when omitted. A driver-only target inherits the parent's provider instance
+For local delegation, provider, model, runtime mode, and interaction mode inherit
+from the parent when omitted. A driver-only target inherits the parent's provider instance
 when it can run child tasks, and otherwise selects an available instance of
 that driver; an explicit `providerInstanceId` is honored exactly and fails
 when unavailable. Selecting a different provider without a model uses that
 provider's first advertised model.
+
+Set `target.options` using the options returned by `orchestrator_capabilities`, such as
+`{effort: "max"}`. Supplied values override inherited selections; `{}` or `[]` clears them.
+For local delegation, use `isolation: "worktree"` for a separate prepared checkout from
+the parent's commit; the default `"shared"` uses the parent's checkout. Uncommitted parent
+edits are not copied. A linked-environment target (`target.environmentId`) runs in the remote
+project's checkout and rejects worktree isolation. To launch an isolated thread there, use
+`cocode_thread_launch` with `environmentId` and a worktree `workspaceStrategy`.
 
 A provider runs a runtime mode it does not offer as `approval-required`, so a
 child would ask for approval on every command. `orchestrator_capabilities`
@@ -278,8 +278,10 @@ provider session. The request becomes the V2 command
 `mode: "async"` returns the current durable state immediately.
 `mode: "wait"` waits for the task result, including nested work and completion follow-ups, or until
 the timeout expires. A wait timeout does not cancel the child; the result sets
-`waitTimedOut: true`, and the caller can continue with `task_status`. A pending blocking
-question also ends the wait with `hasPendingQuestion: true` and `waitTimedOut: false`.
+`waitTimedOut: true`. When the result includes `next`, completion wakes the parent:
+do not wait on the task or poll it; continue other work, and end the turn when none is
+left. A pending blocking question also ends the wait with `hasPendingQuestion: true` and
+`waitTimedOut: false`.
 If `hasPendingQuestion`, pass `threadId=childThreadId` to `cocode_pending_request` with
 action `list`, `read` (with `requestId`), or `respond`, or ask the user; the task's completion still wakes this thread. A pending live approval for the
 task's own unfinished work also ends the wait. Its identity appears in `pendingApproval`;
@@ -287,43 +289,19 @@ it grants no approval authority. Read the fresh full request in the child thread
 responding, since the durable record can outlive its provider callback. Async questions
 do not end the wait.
 
-```ts
-type DelegateTaskResult = {
-  taskId: string;
-  childThreadId: string;
-  childRunId: string | null;
-  childNodeId: string;
-  status: "queued" | "running" | "waiting" | "completed" | "failed" | "cancelled" | "interrupted";
-  workState: "working" | "waiting_for_children" | "result_available";
-  hasPendingChildRuns: boolean;
-  providerInstanceId: string;
-  model: string | null;
-  summary: string | null;
-  resultContextTransferId: string | null;
-  latestTerminalRunId: string | null;
-  latestTerminalStatus: "completed" | "failed" | "cancelled" | "interrupted" | null;
-  latestTerminalSummary: string | null;
-  latestTerminalResultContextTransferId: string | null;
-  hasPendingQuestion: boolean;
-  pendingApproval: {
-    requestId: string;
-    kind: "command" | "file-read" | "file-change" | "mcp-elicitation" | "permission";
-    runId: string;
-  } | null;
-  waitTimedOut: boolean;
-};
-```
-
 ### `task_status`
 
 Reads a delegated task from the parent thread's durable projection. A task ID
 from another parent thread is rejected. `childRunId` identifies the original
-run. `workState` distinguishes active work, a finished turn waiting for children,
-and an available result. The task remains nonterminal until its known work
-finishes. Its published `summary` and result transfer then remain stable across
-later follow-ups. `hasPendingChildRuns` reports later queued or executing turns;
-`latestTerminal*` exposes later executed, non-monitor results without replacing
-the published task result.
+run. `status: "starting"` means the child's provider has not started its turn
+yet, so a task that stays there has not begun work. A task in a linked
+environment reads its run's status there for this. `workState` distinguishes
+active work, a finished turn waiting for children, and an available result. The
+task remains nonterminal until its known work finishes. Its published `summary`
+and result transfer then remain stable across later follow-ups.
+`hasPendingChildRuns` reports later queued or executing turns; `latestTerminal*`
+exposes later executed, non-monitor results without replacing the published task
+result.
 
 ### `task_cancel`
 
@@ -347,44 +325,35 @@ optional cancellation reason.
 Creates between one and twenty ordinary top-level CoCode threads:
 
 ```ts
-type CreateThreadsInput = {
-  threads: Array<{
-    prompt?: string;
-    title?: string;
-    target?: {
-      providerInstanceId?: string;
-      driverKind?: string;
-      model?: string;
-    };
-    runtimeMode?: "inherit" | "approval-required" | "auto-accept-edits" | "full-access";
-    interactionMode?: "inherit" | "plan" | "default";
-  }>;
-  clientRequestId?: string;
-};
+import type { OrchestratorMcpCreateThreadsInput as CreateThreadsInput } from "@cocode/contracts";
 ```
 
 Each entry independently resolves provider, model, and modes. The new threads
 inherit the parent's project, branch, and worktree path, but they have no
 sub-agent lineage. Entries with a prompt immediately dispatch a run; entries
-without a prompt remain idle.
+without a prompt remain idle. `create_threads` is local-only: `target.environmentId` and
+`target.projectId` are ignored even though the shared target contract accepts them. Use
+`cocode_thread_launch` with `environmentId` and `projectId` to select another environment or project.
 
 ### `cocode_thread_launch`
 
-Launches one ordinary top-level thread through the app's launch service. Use an
-explicit `workspaceStrategy` to create a new worktree (`worktree` with `baseRef`),
-attach an existing checkout (`existing_worktree` with `worktreePath`), or use the
-project root (`root`, also the default). The thread is bound to that workspace
-before the agent starts. Creating a worktree in the task prompt does not update
-this binding.
+Launches one top-level thread and binds its workspace before the agent starts.
+Use `worktree` with `baseRef` to create a worktree. Use `existing_worktree` with
+`worktreePath` to attach an existing checkout. Use `root` for the project checkout.
 
-Pass the task in `message`. Project, model, and modes inherit when omitted;
-workspace does not. `scratch: true` launches without a project, in a folder of
-its own under the environment's Scratch project. For stacked PRs, use the parent branch as `baseRef` with
-`startFromOrigin: false`. The new thread may not run with broader runtime or
-interaction modes than the caller. As for `delegate_task`, a runtime mode the
-provider does not offer is refused, and an inherited or default one steps down
-to the broadest mode it offers. Launch has no retry key, so inspect existing threads after a failed or lost response before
-launching again. `create_threads` remains the batch option for a shared checkout.
+Outside a thread, an omitted strategy follows the selected project's workspace
+setting. The worktree default uses the project's current branch. Empty
+repositories and detached checkouts use the project checkout. Inside a thread,
+an omitted strategy uses the project checkout.
+
+Pass the task in `message`. Omitted project, model, and modes inherit from the
+calling thread. `scratch: true` launches in its own folder under the
+environment's Scratch project. When you omit `startFromOrigin`, a new worktree
+uses the selected project's new-worktree setting. For stacked PRs, use the
+parent branch as `baseRef` with `startFromOrigin: false`. The new thread stays
+within the caller's runtime and interaction limits. Use the same
+`clientRequestId` after a lost response to replay the accepted launch.
+`create_threads` remains the batch option for a shared checkout.
 
 ### `cocode_thread_list`
 
@@ -431,7 +400,7 @@ gets the link Copy thread copies, `https://code.comonad.co.uk/threads/<environme
 on the server's `COCODE_HOSTED_APP_URL`, for threads in this environment. The
 hosted app offers the desktop app, the mobile app, or itself.
 
-List and read results report `snoozed` and `snoozedUntil`, and
+List and read results report `snoozed`, `snoozedUntil`, and `pinned`, and
 `cocode_thread_list` filters on `snoozed`. The server's `isSnoozed` follows the
 client's `effectiveSnoozed`, so agents and the sidebar agree: a snoozed thread
 wakes early only when it has a pending request or fails after snoozing. Completed

@@ -46,6 +46,7 @@ describe("resumeThread", () => {
     expect(calls[0]?.input).toMatchObject({
       manualContinuationOfRunId: runId,
       dispatchMode: "start",
+      message: { text: "", attachments: [] },
     });
   });
 

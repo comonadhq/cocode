@@ -1,13 +1,16 @@
 import { ClaudeSettings, ProviderDriverKind } from "@cocode/contracts";
 import * as Cache from "effect/Cache";
+import type * as Cause from "effect/Cause";
 import * as Duration from "effect/Duration";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import { HttpClient } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 
@@ -36,6 +39,10 @@ import {
 import { makeManagedServerProvider } from "@cocode/provider-core/server/managedProvider";
 import * as ModelCatalog from "@cocode/provider-core/server/ModelCatalog";
 import { resolveClaudeModelCatalog } from "../ClaudeModelCatalog.ts";
+import {
+  makeClaudeCodeModelRoutes,
+  resolveClaudeModelSettingsKey,
+} from "../ClaudeCodeModelRoutes.ts";
 import {
   defaultProviderContinuationIdentity,
   type ProviderDriver,
@@ -146,6 +153,28 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     });
 
     const scopedLimitNames = yield* makeClaudeScopedLimitNames;
+    const customHome =
+      effectiveConfig.homePath.trim().length > 0 ||
+      processEnv.CLAUDE_CONFIG_DIR !== (yield* HostProcess.Environment).CLAUDE_CONFIG_DIR;
+    const inheritedConfigDir = processEnv.CLAUDE_CONFIG_DIR?.trim();
+    const relativeConfigDir =
+      effectiveConfig.homePath.trim().length === 0 &&
+      Boolean(inheritedConfigDir && !path.isAbsolute(inheritedConfigDir));
+    const readModelScope = (cwd: string | null) =>
+      relativeConfigDir
+        ? Effect.undefined
+        : resolveClaudeModelSettingsKey({
+            settingSources: customHome ? ["project", "local"] : ["user", "project", "local"],
+            cwd,
+            ...(customHome ? { customConfigDir: configDir } : {}),
+          }).pipe(
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.provideService(Path.Path, path),
+          );
+    const modelRoutes = yield* makeClaudeCodeModelRoutes(readModelScope);
+    const rescans = yield* Queue.unbounded<string, Cause.Done>();
+    const queuedCwds = new Set<string>();
+    yield* Effect.addFinalizer(() => Queue.end(rescans));
     const orchestrationAdapter = yield* createClaudeAdapterV2(
       {
         instanceId,
@@ -158,7 +187,12 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       {
         scopedLimitNames,
         onUsageLimits: (update) => snapshot.applyUsageLimits(update),
+        onSessionInit: (cwd) =>
+          Effect.sync(() => {
+            if (!queuedCwds.has(cwd) && Queue.offerUnsafe(rescans, cwd)) queuedCwds.add(cwd);
+          }),
         modelCatalog,
+        routeModelCatalog: modelRoutes.route,
       },
     ).pipe(
       Effect.mapError(
@@ -175,6 +209,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       effectiveConfig,
       processEnv,
       modelCatalog,
+      modelRoutes.route,
     );
 
     // Per-instance capabilities cache: keyed on binary + resolved HOME so
@@ -183,7 +218,20 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     const lastGoodCapabilities = yield* Ref.make<ClaudeCapabilitiesProbe | undefined>(undefined);
     const capabilitiesProbeCache = yield* Cache.makeWith(
       () =>
-        probeClaudeCapabilities(effectiveConfig, processEnv, stateDir).pipe(
+        Effect.gen(function* () {
+          const scope = yield* readModelScope(stateDir);
+          const capabilities = yield* probeClaudeCapabilities(
+            effectiveConfig,
+            processEnv,
+            stateDir,
+          );
+          const currentScope = yield* readModelScope(stateDir);
+          yield* modelRoutes.record(
+            capabilities.models ?? [],
+            scope === currentScope ? scope : undefined,
+          );
+          return capabilities;
+        }).pipe(
           Effect.flatMap((capabilities) =>
             ClaudeResetCredits.readClaudeOrganizationId(accountConfigPath).pipe(
               Effect.map((workspaceId) => ({
@@ -279,7 +327,9 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
           Effect.map(stampIdentity),
         ),
       checkProvider,
-      invalidateUsageCache: Cache.invalidateAll(capabilitiesProbeCache),
+      invalidateUsageCache: Cache.invalidateAll(capabilitiesProbeCache).pipe(
+        Effect.andThen(modelRoutes.record([], undefined)),
+      ),
       enrichSnapshot: ({ settings, snapshot, publishSnapshot }) =>
         resolveMaintenance().pipe(
           Effect.flatMap((maintenanceCapabilities) =>
@@ -382,6 +432,9 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       enabled,
       snapshot,
       invalidateCaches: Cache.invalidateAll(capabilitiesProbeCache),
+      workspaceRescans: Stream.fromQueue(rescans).pipe(
+        Stream.tap((cwd) => Effect.sync(() => queuedCwds.delete(cwd))),
+      ),
       snapshotForCwd: (cwd: string) =>
         snapshot.getSnapshot.pipe(
           Effect.flatMap((machineSnapshot) =>

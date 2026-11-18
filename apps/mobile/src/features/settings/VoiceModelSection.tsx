@@ -9,6 +9,7 @@ import {
   AuthSettingsWriteScope,
   type EnvironmentId,
   type EnvironmentSpeechModel,
+  type SpeechBenchmarkTier,
 } from "@cocode/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { type ReactNode, useEffect, useState } from "react";
@@ -120,9 +121,14 @@ const languageNames =
     : null;
 const languageLabel = (code: string) => languageNames?.of(code) ?? code.toUpperCase();
 
-function ModelStats(props: { readonly model: EnvironmentSpeechModel; readonly language: string }) {
+function ModelStats(props: {
+  readonly model: EnvironmentSpeechModel;
+  readonly language: string;
+  readonly tier: SpeechBenchmarkTier | undefined;
+}) {
   const { model, language } = props;
   const data = model.benchmark;
+  const speed = props.tier ? data?.secondsPer30s[props.tier] : undefined;
   const code = !data
     ? undefined
     : data.accuracy[language]
@@ -142,13 +148,13 @@ function ModelStats(props: { readonly model: EnvironmentSpeechModel; readonly la
           ],
         ] as const)
       : []),
-    ...(data && data.secondsPer30s.accelerated !== null
+    ...(speed != null
       ? ([
           [
             "speed",
             <>
               <Text className="font-cocode-medium text-foreground">
-                {data.secondsPer30s.accelerated} s
+                {Number(speed.toFixed(2))} s
               </Text>{" "}
               / 30 s
             </>,
@@ -218,7 +224,8 @@ export function VoiceModelRow(props: {
   readonly language: string;
 }) {
   const { model, voice, separated } = props;
-  const meta = <ModelStats model={model} language={props.language} />;
+  const tier = voice.status?.supported ? voice.status.benchmarkTier : undefined;
+  const meta = <ModelStats model={model} language={props.language} tier={tier} />;
   if (model.state === "installed")
     return (
       <ListChoiceRow

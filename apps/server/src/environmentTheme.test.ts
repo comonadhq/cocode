@@ -67,6 +67,64 @@ const currentThemes = Effect.gen(function* () {
 });
 
 it.layer(NodeServices.layer)("environment theme", (it) => {
+  it.effect(
+    "[control:bounded-theme-css] publishes bounded CSS and refuses resource requests",
+    () => {
+      const rule = '[data-chat-header]::after { content: "@import"; }';
+      const before = `/* ${"é".repeat(49_950)} */${rule}`;
+      const css = before + " ".repeat(100_000 - Buffer.byteLength(before));
+      return withEnvironmentThemes(
+        {
+          "nightfall.json": JSON.stringify({ ...NIGHTFALL_THEME, css }),
+          "unsafe.json": JSON.stringify({ ...NIGHTFALL_THEME, css: '@import "fixture.css";' }),
+          "oversize.json": JSON.stringify({ ...NIGHTFALL_THEME, css: css + " " }),
+        },
+        Effect.gen(function* () {
+          const themes = yield* currentThemes;
+          assert.deepEqual(
+            themes.map((theme) => theme.id),
+            ["nightfall"],
+          );
+          assert.isTrue(themes[0]?.css === css);
+        }),
+      );
+    },
+  );
+
+  it.effect("keeps each published wallpaper tied to its theme and file revision", () =>
+    withEnvironmentThemes(
+      { "nightfall.json": encodeThemeFile(NIGHTFALL_THEME) },
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { environmentThemesDir } = yield* ServerConfig.ServerConfig;
+        const store = yield* EnvironmentTheme.EnvironmentThemeService;
+        const image = Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jY9kAAAAASUVORK5CYII=",
+          "base64",
+        );
+        const imagePath = path.join(environmentThemesDir, "nightfall.png");
+        yield* fs.writeFile(imagePath, image);
+        const first = (yield* store.current).find((theme) => theme.id === "nightfall");
+        assert.isDefined(first?.wallpaperRevision);
+        if (first?.wallpaperRevision === undefined) return;
+        assert.deepEqual(
+          yield* store.readWallpaper(first.id, first.wallpaperRevision),
+          new Uint8Array(image),
+        );
+
+        yield* fs.remove(imagePath);
+        yield* fs.writeFile(imagePath, image);
+        assert.isNull(yield* store.readWallpaper(first.id, first.wallpaperRevision));
+        const next = (yield* store.current).find((theme) => theme.id === "nightfall");
+        assert.isDefined(next?.wallpaperRevision);
+        if (next?.wallpaperRevision === undefined) return;
+        yield* fs.remove(path.join(environmentThemesDir, "nightfall.json"));
+        assert.isNull(yield* store.readWallpaper(next.id, next.wallpaperRevision));
+      }),
+    ),
+  );
+
   it.effect("follows the directory rather than the set read at start", () =>
     withEnvironmentThemes(
       { "nightfall.json": encodeThemeFile(NIGHTFALL_THEME) },

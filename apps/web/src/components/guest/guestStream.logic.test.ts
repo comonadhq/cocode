@@ -11,6 +11,7 @@ import {
   type OrchestrationV2TurnItem,
   type ThreadGuestMessage,
 } from "@cocode/contracts";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -184,6 +185,53 @@ describe("applyGuestStreamEvent", () => {
     // Once placed, a later snapshot whose window no longer holds the row must not resurrect it.
     const placed = apply([itemEvent(2, guestMessageRow("u1", waiting.id)), snapshot(3)], queued);
     expect(placed.awaitingRowIds.size).toBe(0);
+
+    const windowed = apply(
+      [
+        {
+          type: "thread",
+          item: {
+            kind: "snapshot",
+            snapshotSequence: 3,
+            projection,
+            historyCursor: "cursor-1",
+            hasMoreHistory: true,
+          },
+        },
+      ],
+      queued,
+    );
+    const historyPlaced = applyGuestStreamEvent(windowed, {
+      type: "history-page",
+      cursor: "cursor-1",
+      page: {
+        snapshotSequence: 3,
+        items: [
+          {
+            position: 0,
+            visibility: "local",
+            sourceThreadId: projection.thread.id,
+            sourceItemId: TurnItemId.make("u1"),
+            item: guestMessageRow("u1", waiting.id),
+          },
+        ],
+        nextCursor: null,
+        hasMoreHistory: false,
+      },
+    });
+    expect(historyPlaced.awaitingRowIds.size).toBe(0);
+    // The row is outside the reconnect's window again; the Sent bubble must not come back.
+    const reconnected = apply(
+      [{ type: "view", view: { ...view, messages: [sent] } }, snapshot(4)],
+      historyPlaced,
+    );
+    expect(
+      unplacedGuestMessages(
+        requirePresent(reconnected.view).messages,
+        requirePresent(reconnected.projection).visibleTurnItems,
+        reconnected.awaitingRowIds,
+      ),
+    ).toEqual([]);
   });
 });
 

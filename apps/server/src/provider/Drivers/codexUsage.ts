@@ -54,10 +54,14 @@ function readCodexTokenUsage(value: unknown): CodexTokenUsage | null {
   return isCodexTokenUsage(usage) ? usage : null;
 }
 
+function dateCodexBaseline(state: CodexScanState, timestampMs: number) {
+  state.latestCumulativeAtMs = Math.max(state.latestCumulativeAtMs ?? timestampMs, timestampMs);
+}
+
 // A zeroed baseline rebases the counters, so the sequence start measured against it is forgotten.
 function rebaseCodexUsage(state: CodexScanState, cumulative: CodexTokenUsage, timestampMs: number) {
   state.lastCumulativeUsage = cumulative;
-  state.latestCumulativeAtMs = Math.max(state.latestCumulativeAtMs ?? timestampMs, timestampMs);
+  dateCodexBaseline(state, timestampMs);
   delete state.unreportedRequests;
   if (cumulative.input_tokens + cumulative.output_tokens === 0) delete state.sequenceStartSignature;
 }
@@ -109,6 +113,16 @@ function unreportedRequests(
   return [...pending.slice(0, -1), { ...final, usage: remainder }].filter(
     (request) => request.usage.input_tokens + request.usage.output_tokens > 0,
   );
+}
+
+function discardedRequests(
+  pending: readonly CodexUnreportedRequest[] | undefined,
+  last: CodexTokenUsage,
+) {
+  const final = pending?.at(-1);
+  if (pending === undefined || final === undefined) return 0;
+  const reported = CODEX_USAGE_FIELDS.every((key) => final.usage[key] === last[key]);
+  return pending.length - (reported ? 1 : 0);
 }
 
 /**
@@ -244,6 +258,7 @@ function parseCodexRecord(parsed: unknown, state: CodexScanState): readonly Usag
         state.lastCumulativeUsage = advanceCodexUsage(state.lastCumulativeUsage, request.usage);
       }
       state.lastCumulativeUsage = advanceCodexUsage(state.lastCumulativeUsage, usage);
+      dateCodexBaseline(state, timestampMs);
       delete state.unreportedRequests;
       return [
         ...pending.map((request) => codexRequestRecord(state, request.usage, request)),
@@ -288,6 +303,7 @@ function parseCodexRecord(parsed: unknown, state: CodexScanState): readonly Usag
     if (cumulative !== null) rebaseCodexUsage(state, cumulative, timestampMs);
     else if (!hasCumulative && last !== null && signature !== state.lastUsageSignature) {
       state.lastCumulativeUsage = advanceCodexUsage(state.lastCumulativeUsage, last);
+      dateCodexBaseline(state, timestampMs);
     }
     state.lastUsageSignature = signature;
     return [];
@@ -338,12 +354,13 @@ function parseCodexRecord(parsed: unknown, state: CodexScanState): readonly Usag
     // Only the same event is a replay; a later request can restart with identical counters.
     if (restarted && sequenceStart === state.sequenceStartSignature) {
       state.lastCumulativeUsage = previous;
+      if (latestCumulativeAtMs === undefined) delete state.latestCumulativeAtMs;
       return [];
     }
+    const lowered =
+      previous !== null && CODEX_USAGE_FIELDS.some((key) => cumulative[key] < previous[key]);
     const rewound =
-      previous !== null &&
-      (latestCumulativeAtMs === undefined || timestampMs > latestCumulativeAtMs) &&
-      CODEX_USAGE_FIELDS.some((key) => cumulative[key] < previous[key]);
+      lowered && latestCumulativeAtMs !== undefined && timestampMs > latestCumulativeAtMs;
     const reconciled =
       previous === null || rewound
         ? readCodexTokenUsage(
@@ -353,10 +370,22 @@ function parseCodexRecord(parsed: unknown, state: CodexScanState): readonly Usag
     if (!restarted && !reconciled) {
       const bridged = unreportedRequests(previous, cumulative, last, pending);
       if (bridged === null) {
+        const replayed =
+          latestCumulativeAtMs !== undefined &&
+          (timestampMs < latestCumulativeAtMs ||
+            (timestampMs === latestCumulativeAtMs &&
+              lowered &&
+              cumulative.input_tokens + cumulative.output_tokens > 0));
+        if (replayed) {
+          state.lastCumulativeUsage = previous;
+          if (pending !== undefined) state.unreportedRequests = pending;
+        }
         state.malformedRecords += 1;
         return [];
       }
       unreported = bridged;
+    } else if (!restarted && rewound) {
+      state.malformedRecords += discardedRequests(pending, last);
     }
     if (restarted) state.sequenceStartSignature = sequenceStart;
   } else {
@@ -368,6 +397,7 @@ function parseCodexRecord(parsed: unknown, state: CodexScanState): readonly Usag
       return [];
     }
     state.lastCumulativeUsage = advanced;
+    dateCodexBaseline(state, timestampMs);
   }
   state.lastUsageSignature = signature;
 

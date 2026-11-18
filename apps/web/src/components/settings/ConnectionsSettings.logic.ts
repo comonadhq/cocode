@@ -4,6 +4,7 @@ import { resolveDesktopPairingUrl, resolveHostedPairingUrl } from "./pairingUrls
 import { getPairingTokenFromUrl, setPairingTokenOnUrl } from "@cocode/shared/remote";
 import { readHostedPairingRequest } from "../../hostedPairing";
 import {
+  isLoopbackHostname,
   type ServerClientSessionRecord,
   type ServerPairingLinkRecord,
 } from "~/environments/primary";
@@ -27,6 +28,7 @@ import {
   getDesktopUpdateDownloadedVersion,
   resolveDesktopUpdateButtonAction,
 } from "../desktopUpdate.logic";
+import type { EnvironmentPresentation } from "../../state/environments";
 
 /** Keep terminal:read with terminal:operate to avoid creating unseen shells on every script run. */
 export function togglePairingScopeSelection(
@@ -213,7 +215,7 @@ export function parseManualDesktopSshTarget(input: {
 
   const rawPort = input.port.trim();
   if (rawPort.length > 0) {
-    port = Number.parseInt(rawPort, 10);
+    port = /^\d+$/u.test(rawPort) ? Number.parseInt(rawPort, 10) : Number.NaN;
   }
 
   if (hostname.length === 0) {
@@ -418,8 +420,18 @@ export function resolveAdvertisedEndpointPairingUrl(
   return resolveDesktopPairingUrl(endpoint.httpBaseUrl, credential);
 }
 
-export function resolveCurrentOriginPairingUrl(credential: string): string {
-  const url = new URL("/pair", window.location.href);
+export function resolveCurrentOriginPairingUrl(
+  credential: string,
+  currentHref: string = window.location.href,
+): string | null {
+  const url = URL.parse("/pair", currentHref);
+  if (
+    !url ||
+    (url.protocol !== "https:" && url.protocol !== "http:") ||
+    isLoopbackHostname(url.hostname)
+  ) {
+    return null;
+  }
   return setPairingTokenOnUrl(url, credential).toString();
 }
 
@@ -448,20 +460,25 @@ export function endpointShareHint(endpoint: AdvertisedEndpoint, url: string): st
   }
 }
 
-export function resolveAccessEnvironmentId(input: {
+interface AccessEnvironmentCandidate {
+  readonly environmentId: EnvironmentId;
+  readonly entry: Pick<EnvironmentPresentation["entry"], "enabled">;
+  readonly connection: Pick<EnvironmentPresentation["connection"], "phase">;
+}
+
+export function resolveAccessEnvironment<Candidate extends AccessEnvironmentCandidate>(input: {
   readonly primaryEnvironmentId: EnvironmentId | null;
-  readonly environments: ReadonlyArray<{
-    readonly environmentId: EnvironmentId;
-    readonly connected: boolean;
-  }>;
+  readonly environments: ReadonlyArray<Candidate>;
   readonly selected: EnvironmentId | null;
-}): EnvironmentId | null {
-  const isListed = (environmentId: EnvironmentId | null) =>
-    input.environments.some((environment) => environment.environmentId === environmentId);
-  if (isListed(input.selected)) return input.selected;
-  if (isListed(input.primaryEnvironmentId)) return input.primaryEnvironmentId;
-  return (
-    (input.environments.find((environment) => environment.connected) ?? input.environments[0])
-      ?.environmentId ?? null
+}) {
+  const candidates = input.environments.filter(
+    (environment) =>
+      environment.environmentId === input.primaryEnvironmentId || environment.entry.enabled,
   );
+  const selected =
+    candidates.find((environment) => environment.environmentId === input.selected) ??
+    candidates.find((environment) => environment.environmentId === input.primaryEnvironmentId) ??
+    candidates.find((environment) => environment.connection.phase === "connected") ??
+    candidates[0];
+  return { candidates, environmentId: selected?.environmentId ?? null };
 }

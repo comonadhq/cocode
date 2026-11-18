@@ -80,7 +80,7 @@ it.effect.each([
       ),
     );
     const listed = yield* toolkit
-      .handle("cocode_preview_list", {})
+      .handle("cocode_preview_list", { limit: 200 })
       .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(layerDependencies));
     const closed = yield* toolkit
       .handle("cocode_preview_close", { tabId: tab.tabId })

@@ -53,19 +53,21 @@ export function pullRequestStackView(
     isSuccess: boolean;
     isPending: boolean;
     error: string | null;
+    hostAnswered: boolean;
   },
   saved: PullRequestStack | null,
 ) {
-  const data = query.isSuccess ? query.data : (query.data ?? saved);
+  const data = query.isSuccess && query.hostAnswered ? query.data : (query.data ?? saved);
+  const isFresh = query.isSuccess && !query.isPending && query.hostAnswered;
   return {
     data,
-    isFresh: query.isSuccess,
+    isFresh,
     notice:
       data === null
         ? null
         : query.error
           ? "Stack data may be stale. We couldn’t refresh it."
-          : !query.isSuccess || query.isPending
+          : !isFresh
             ? "Refreshing stack… Showing saved data."
             : null,
   };

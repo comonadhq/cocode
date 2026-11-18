@@ -14,6 +14,7 @@ import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts"
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
 import * as Claims from "../../../orchestration-v2/AttachmentClaims.ts";
 import * as Project from "../../../project/ProjectService.ts";
+import * as CoCodeProjectFileLoader from "../../../project/CoCodeProjectFileLoader.ts";
 import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
 import { mutateProjectWithClone } from "../../../project/ProjectMutation.ts";
 import { localSharedHistoryOutcome } from "../localSharedHistory.ts";
@@ -24,7 +25,10 @@ import * as ServerSettings from "../../../serverSettings.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as DateTime from "effect/DateTime";
 import { resolveNewThreadModelSelection } from "@cocode/shared/usageLimits";
-import { resolveProjectSettings } from "@cocode/shared/projectSettings";
+import {
+  resolveProjectFileBackedSetting,
+  resolveProjectSettings,
+} from "@cocode/shared/projectSettings";
 import { resolveRuntimeMode } from "../../delegatedTaskModes.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -48,12 +52,15 @@ function projectFailure(error: Project.ProjectServiceError) {
 function worktreeCheckHint(
   error:
     | ThreadLaunch.ThreadLaunchBaseRefError
+    | ThreadLaunch.ThreadLaunchBranchExistsError
     | ThreadLaunch.ThreadLaunchBranchConflictError
     | ThreadLaunch.ThreadLaunchNotRepositoryError,
   strategy: { readonly startFromOrigin?: boolean | undefined },
 ) {
   if (error._tag === "ThreadLaunchNotRepositoryError")
     return `Use workspaceStrategy: {type: "root"}, or pass the projectId of a Git repository.`;
+  if (error._tag === "ThreadLaunchBranchExistsError")
+    return "Pass an unused branch name or omit branch to generate one.";
   if (error._tag === "ThreadLaunchBranchConflictError") {
     const sibling = error.branch.replaceAll("/", "-");
     return `Use a name that does not nest under or contain an existing branch${
@@ -62,7 +69,7 @@ function worktreeCheckHint(
   }
   return `Pass a branch, tag, or commit that exists there${
     strategy.startFromOrigin === true
-      ? "; the project has no usable remote to fetch it from."
+      ? "; no remote of the project has it either."
       : ", or set startFromOrigin:true if it exists only on a remote."
   }`;
 }
@@ -71,6 +78,7 @@ function worktreeCheckHint(
 const assertProjectWorktree = Effect.fn("mcp.assertProjectWorktree")(function* (
   workspaceRoot: string,
   worktreePath: string,
+  originalWorktreePath?: string | null,
 ) {
   const git = yield* GitVcsDriver.GitVcsDriver;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -79,12 +87,58 @@ const assertProjectWorktree = Effect.fn("mcp.assertProjectWorktree")(function* (
     Effect.flatMap((paths) => Effect.forEach(paths, real)),
     Effect.orElseSucceed((): ReadonlyArray<string> => []),
   );
-  if (!worktrees.includes(yield* real(worktreePath)))
+  const requested = yield* real(worktreePath);
+  if (!worktrees.includes(requested))
     return yield* new OrchestratorMcpFailure({
       code: "invalid_request",
       message:
         "worktreePath must be one of the project's git worktrees. cocode_worktree_list shows them.",
     });
+  if (
+    originalWorktreePath !== undefined &&
+    (originalWorktreePath === null || (yield* real(originalWorktreePath)) !== requested)
+  ) {
+    return yield* new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message: "A launch retry must use the original workspace.",
+    });
+  }
+});
+
+const defaultWorktreeStrategy = Effect.fn("mcp.defaultWorktreeStrategy")(function* (cwd: string) {
+  const git = yield* GitVcsDriver.GitVcsDriver;
+  const cannotReadBranch = new OrchestratorMcpFailure({
+    code: "orchestration_error",
+    message: "Could not use the project's current branch. Retry or pass workspaceStrategy.",
+  });
+  const hasCommit = yield* git.resolveCommit({ cwd, revision: "HEAD" }).pipe(
+    Effect.as(true),
+    Effect.catchIf(
+      (error) => error.reason === "ref_not_found" || error.reason === "not_a_repository",
+      () => Effect.succeed(false),
+    ),
+    Effect.mapError(() => cannotReadBranch),
+  );
+  if (!hasCommit) return undefined;
+  const head = yield* git
+    .execute({
+      operation: "mcp.defaultWorktreeStrategy",
+      cwd,
+      args: ["symbolic-ref", "--quiet", "HEAD"],
+      allowNonZeroExit: true,
+      timeoutMs: 5_000,
+    })
+    .pipe(Effect.mapError(() => cannotReadBranch));
+  if (head.exitCode === 1) return undefined;
+  const baseRef = head.stdout.replace(/\r?\n$/, "");
+  if (
+    head.exitCode !== 0 ||
+    !baseRef.startsWith("refs/heads/") ||
+    baseRef === "refs/heads/" ||
+    baseRef.trim() !== baseRef
+  )
+    return yield* cannotReadBranch;
+  return { type: "worktree", baseRef } satisfies ThreadLaunch.ThreadLaunchWorkspaceStrategy;
 });
 
 /** A fixed-length id, so a long key fits in the scratch folder name derived from it. */
@@ -158,26 +212,36 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         const launchedModel =
           launched === null || launched.deletedAt !== null ? undefined : launched.modelSelection;
         const replaying = launchedModel !== undefined;
-        const project = replaying
-          ? undefined
-          : yield* Project.ProjectService.pipe(
-              Effect.flatMap((projects) => projects.getById(projectId)),
-              Effect.mapError(unavailable),
-              Effect.flatMap(
-                Option.match({
-                  onNone: () =>
-                    Effect.fail(
-                      new OrchestratorMcpFailure({
-                        code: "invalid_request",
-                        message: "The project was not found.",
-                      }),
-                    ),
-                  onSome: Effect.succeed,
-                }),
-              ),
-            );
+        if (launched !== null && replaying && launched.projectId !== projectId)
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "A launch retry must use the original project.",
+          });
+        const project =
+          replaying && input.workspaceStrategy?.type !== "existing_worktree"
+            ? undefined
+            : yield* Project.ProjectService.pipe(
+                Effect.flatMap((projects) => projects.getById(projectId)),
+                Effect.mapError(unavailable),
+                Effect.flatMap(
+                  Option.match({
+                    onNone: () =>
+                      Effect.fail(
+                        new OrchestratorMcpFailure({
+                          code: "invalid_request",
+                          message: "The project was not found.",
+                        }),
+                      ),
+                    onSome: Effect.succeed,
+                  }),
+                ),
+              );
         if (project !== undefined && input.workspaceStrategy?.type === "existing_worktree")
-          yield* assertProjectWorktree(project.workspaceRoot, input.workspaceStrategy.worktreePath);
+          yield* assertProjectWorktree(
+            project.workspaceRoot,
+            input.workspaceStrategy.worktreePath,
+            replaying ? launched?.worktreePath : undefined,
+          );
         if (!replaying && input.modelSelection !== undefined) {
           const { instanceId, model } = input.modelSelection;
           const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
@@ -185,7 +249,48 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           if (provider !== undefined)
             yield* OrchestrationMcp.requireAdvertisedModel(provider, model);
         }
-        const strategy = input.workspaceStrategy;
+        let requestedStrategy = input.workspaceStrategy;
+        const inheritsWorktreeBase =
+          requestedStrategy?.type === "worktree" && requestedStrategy.startFromOrigin === undefined;
+        const projectSettings =
+          !replaying && project !== undefined && (caller === undefined || inheritsWorktreeBase)
+            ? yield* ServerSettings.ServerSettingsService.pipe(
+                Effect.flatMap((settings) => settings.getSettings),
+                Effect.mapError(unavailable),
+                Effect.map(
+                  (settings) => resolveProjectSettings(settings, projectId, project).settings,
+                ),
+              )
+            : undefined;
+        if (
+          requestedStrategy === undefined &&
+          caller === undefined &&
+          input.scratch !== true &&
+          project !== undefined &&
+          projectSettings !== undefined
+        ) {
+          const mode =
+            projectSettings.defaultThreadEnvMode ??
+            (yield* CoCodeProjectFileLoader.CoCodeProjectFileLoader.pipe(
+              Effect.flatMap((loader) => loader.load(project.workspaceRoot)),
+              Effect.map(
+                (file) =>
+                  resolveProjectFileBackedSetting(
+                    "defaultThreadEnvMode",
+                    null,
+                    Option.getOrNull(file),
+                  ).value,
+              ),
+            ));
+          if (mode === "worktree")
+            requestedStrategy = yield* defaultWorktreeStrategy(project.workspaceRoot);
+        }
+        const strategy =
+          requestedStrategy?.type === "worktree" &&
+          requestedStrategy.startFromOrigin === undefined &&
+          projectSettings !== undefined
+            ? { ...requestedStrategy, startFromOrigin: projectSettings.newWorktreesStartFromOrigin }
+            : requestedStrategy;
         if (!replaying && strategy?.type === "worktree")
           yield* ThreadLaunch.ThreadLaunchService.pipe(
             Effect.flatMap((launches) =>
@@ -202,19 +307,10 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         // A caller outside a thread has nothing to inherit, so it starts with the
         // project's effective defaults, as the composer does. Its mode stays
         // within the ceiling it was approved with.
-        const projectDefaults =
-          caller === undefined && project !== undefined
-            ? yield* ServerSettings.ServerSettingsService.pipe(
-                Effect.flatMap((settings) => settings.getSettings),
-                Effect.mapError(unavailable),
-                Effect.map(
-                  (settings) => resolveProjectSettings(settings, projectId, project).settings,
-                ),
-              )
-            : undefined;
+        const projectDefaults = caller === undefined ? projectSettings : undefined;
         const modelSelection =
-          input.modelSelection ??
           launchedModel ??
+          input.modelSelection ??
           caller?.modelSelection ??
           (projectDefaults
             ? resolveNewThreadModelSelection({
@@ -258,7 +354,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           modelSelection,
           runtimeMode: startedRuntimeMode,
           interactionMode,
-          workspaceStrategy: input.workspaceStrategy ?? { type: "root" },
+          workspaceStrategy: strategy ?? { type: "root" },
           ...(input.message === undefined && attachments.length === 0
             ? {}
             : {
@@ -386,11 +482,16 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
     Effect.gen(function* () {
       const projects = yield* Project.ProjectService;
       const clones = yield* ProjectCloneTracker.ProjectCloneTracker;
-      const project = yield* mutateProjectWithClone(projects, clones, {
-        ...input,
-        type: "project.delete",
-        commandId: yield* newCommandId(),
-      }).pipe(Effect.mapError(projectFailure));
+      const project = yield* mutateProjectWithClone(
+        projects,
+        clones,
+        {
+          ...input,
+          type: "project.delete",
+          commandId: yield* newCommandId(),
+        },
+        "mcp",
+      ).pipe(Effect.mapError(projectFailure));
       return { ...project, sharedHistory: localSharedHistoryOutcome };
     }),
   ),

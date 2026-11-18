@@ -1284,6 +1284,32 @@ describe("server state projection", () => {
       ({ ...provider(claude, undefined, slashCommands), catalogDigest }) as ReturnType<
         typeof provider
       >;
+    const claudeRescanned = { ...provider(claude), workspaceSnapshotRevision: 1 };
+    const rescanned = withFetchedWorkspaceSnapshots(
+      configWith(true, [claudeRescanned, provider(codex)]),
+      fetched,
+    );
+    expect(rescanned.providers[0]?.workspaceSnapshots).toBeUndefined();
+    expect(rescanned.providers[1]?.workspaceSnapshots).toEqual([snapshot("/a", "codex")]);
+    const workspaceRequest = { instanceId: claude, cwd: "/a", fresh: false };
+    const claudeUpdatedSnapshot = snapshot("/a", "hook-added");
+    const updated = recordFetchedWorkspaceSnapshot(
+      fetched,
+      workspaceRequest,
+      [{ ...claudeRescanned, workspaceSnapshots: [claudeUpdatedSnapshot] }],
+      provider(claude),
+    );
+    expect(
+      withFetchedWorkspaceSnapshots(rescanned, updated).providers[0]?.workspaceSnapshots,
+    ).toEqual([claudeUpdatedSnapshot]);
+    expect(
+      recordFetchedWorkspaceSnapshot(
+        updated,
+        workspaceRequest,
+        [provider(claude, [claudeA])],
+        claudeRescanned,
+      ),
+    ).toBe(updated);
     const fetchedByDigest = recordFetchedWorkspaceSnapshot(
       [],
       { instanceId: claude, cwd: "/a", fresh: false },

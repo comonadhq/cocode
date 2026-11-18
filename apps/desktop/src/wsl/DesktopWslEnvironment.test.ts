@@ -7,7 +7,7 @@ import {
   buildWslRuntimeInstallScript,
   buildWslRuntimeInvalidateScript,
   buildWslRuntimePruneScript,
-  buildWslRuntimeProbeScript,
+  buildWslProviderPathScript,
   parseResolvedPath,
   parseWslRuntimeRoot,
 } from "./DesktopWslEnvironment.ts";
@@ -154,7 +154,7 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
         "  }",
         '  eval "$2"',
         "); }",
-        buildWslRuntimeProbeScript(fixture.runtimeRoot),
+        buildWslProviderPathScript(),
       ].join("\n"),
     );
 
@@ -183,18 +183,20 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
   });
 
   it("keeps the inherited PATH when bash is unavailable", () => {
-    const fixture = createFixture();
+    const fixture = createFixture('#!/bin/sh\nprintf "started\\n" >> "$HOME/versions.log"\n');
     expect(fixture.install().status).toBe(0);
     const probe = runShell(
       [
+        `export HOME=${sh(`${fixture.work}/home`)}`,
         "bash() { return 127; }",
         'export PATH="/fixture/bin:/usr/bin:/bin"',
-        buildWslRuntimeProbeScript(fixture.runtimeRoot),
+        buildWslProviderPathScript(),
       ].join("\n"),
     );
 
     expect(probe.status, probe.stderr).toBe(0);
     expect(parseResolvedPath(probe.stdout)).toBe("/fixture/bin:/usr/bin:/bin");
+    expect(runShell(`cat ${sh(`${fixture.work}/home/versions.log`)}`).stdout).toBe("started\n");
   });
 
   it("reuses a warm cache without touching the archive", () => {

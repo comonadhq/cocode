@@ -1,4 +1,5 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   AuthMcpApprovalDetails,
@@ -234,6 +235,19 @@ it.live("registers loopback and https clients and never redirects for an unverif
         expect(yield* json<unknown>(response)).toMatchObject({ error: "invalid_redirect_uri" });
       }
 
+      for (const malformed of [
+        { client_name: 42, redirect_uris: [REDIRECT] },
+        { redirect_uris: REDIRECT },
+      ]) {
+        const response = yield* handler(postJson("/oauth/mcp/register", malformed));
+        expect(response.status).toBe(400);
+        expect(response.headers.get("content-type")).toMatch(/^application\/json/);
+        expect(yield* json<{ error: string }>(response)).toMatchObject({
+          error: "invalid_client_metadata",
+          error_description: "The client registration metadata is invalid.",
+        });
+      }
+
       const registered = yield* register(handler);
       expect(registered.status).toBe(201);
       const { client_id: clientId } = (yield* json<unknown>(registered)) as { client_id: string };
@@ -255,6 +269,17 @@ it.live("registers loopback and https clients and never redirects for an unverif
       );
       expect(unregistered.status).toBe(400);
       expect(unregistered.headers.get("location")).toBeNull();
+
+      for (const resource of [`${ORIGIN}/mcp#section`, `${ORIGIN}/mcp#`]) {
+        const wrongTarget = yield* handler(
+          at(
+            `/oauth/mcp/authorize?${new URLSearchParams({ ...authorizeParams(clientId), resource })}`,
+          ),
+        );
+        expect(wrongTarget.status).toBe(302);
+        const location = new URL(requirePresent(wrongTarget.headers.get("location")), ORIGIN);
+        expect(location.searchParams.get("error"), resource).toBe("invalid_target");
+      }
 
       const query = new URLSearchParams(authorizeParams(clientId)).toString();
       const handoff = yield* handler(at(`/oauth/mcp/authorize?${query}`));
@@ -411,6 +436,72 @@ it.live("signs in with a pairing code and issues a token only /mcp accepts", () 
       expect(ticket.status).toBe(401);
     }),
   ),
+);
+
+it.live("accepts six redirect URIs in a signed OAuth registration", () =>
+  withRoutes((handler, auth) =>
+    Effect.gen(function* () {
+      const callback = "https://oauth.example.test/callback";
+      const redirectUris = Array.from({ length: 6 }, (_, index) => `${callback}/${index + 1}`);
+      const registered = yield* handler(
+        postJson("/oauth/mcp/register", {
+          client_name: "Gemini Spark",
+          redirect_uris: redirectUris,
+        }),
+      );
+      expect(registered.status).toBe(201);
+      const { client_id: clientId, redirect_uris: registeredUris } = yield* json<{
+        client_id: string;
+        redirect_uris: string[];
+      }>(registered);
+      expect(registeredUris).toEqual(redirectUris);
+
+      const params = authorizeParams(clientId, `${callback}/6`);
+      const refused = yield* handler(
+        at(
+          `/oauth/mcp/authorize?${new URLSearchParams({ ...params, redirect_uri: `${callback}/7` })}`,
+        ),
+      );
+      expect(refused.status).toBe(400);
+      expect(refused.headers.get("location")).toBeNull();
+
+      const pairing = yield* auth.issuePairingCredential();
+      const approved = yield* decide(handler, params, {
+        _tag: "pairing-code",
+        access: "read-only",
+        code: pairing.credential,
+      });
+      expect(approved.status).toBe(200);
+      const redirect = new URL(requirePresent(approved.redirectTo));
+      expect(`${redirect.origin}${redirect.pathname}`).toBe(params.redirect_uri);
+      expect(redirect.searchParams.get("state")).toBe(params.state);
+      expect(redirect.searchParams.get("code")).toEqual(expect.any(String));
+    }),
+  ),
+);
+
+it.live(
+  "[control:int-mcp-callback-registry] bounds additional registered redirect URIs by count and signed size",
+  () =>
+    withRoutes((handler) =>
+      Effect.gen(function* () {
+        const responses = yield* Effect.forEach(
+          [
+            Array.from(
+              { length: 11 },
+              (_, index) => `https://oauth.example.test/callback/${index}`,
+            ),
+            Array.from({ length: 6 }, (_, index) => `https://a.test/${index}/${"界".repeat(490)}`),
+          ],
+          (redirectUris) =>
+            handler(postJson("/oauth/mcp/register", { redirect_uris: redirectUris })),
+        );
+        for (const response of responses) {
+          expect(response.status).toBe(400);
+          expect(yield* json<unknown>(response)).toMatchObject({ error: "invalid_redirect_uri" });
+        }
+      }),
+    ),
 );
 
 it.live("refreshes a grant only for the client and resource it was issued to", () =>

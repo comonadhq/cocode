@@ -127,9 +127,9 @@ remain agent-specific.
 
 ## Checkpoints
 
-Checkpoint rollback restores your files as usual. ACP agents cannot rewind their
-conversation. CoCode starts a new agent session on the next turn. Enabled shared
-context stays available.
+Checkpoint rollback restores your files. CoCode sends the kept conversation text
+to a new agent session on the next turn. You can open attachments from kept
+messages in the conversation. Enabled shared context stays available.
 
 Registry instances are not used for CoCode's app-owned text generation, such as thread titles, commit
 messages, branch names, or pull request descriptions. Configure a text-generation-capable provider

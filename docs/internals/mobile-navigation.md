@@ -66,17 +66,19 @@ See the [fork build instructions](../operations/mobile-screens-fork.md).
 
 ## Native media presentations
 
-iOS delegates full-screen video to [AVKit](../../apps/mobile/modules/cocode-native-controls/ios/CoCodeNativeVideoPresentation.swift)
-and images and documents to [Quick Look](../../apps/mobile/modules/cocode-native-controls/ios/CoCodeNativeFilePresentation.swift).
-Each framework owns its controls and transition. A separate UIKit zoom transition
-prevents AVKit's native Close action from exiting full screen and interferes with
-Quick Look's interactive return to its thumbnail. The AVKit entry selector is
-guarded, with standard modal presentation as the fallback.
+iOS delegates video to AVKit and documents to Quick Look. Each framework owns
+its controls and transition. The AVKit entry selector has a standard modal
+fallback. [Video presentation](../../apps/mobile/modules/cocode-native-controls/ios/CoCodeNativeVideoPresentation.swift)
+[Document presentation](../../apps/mobile/modules/cocode-native-controls/ios/CoCodeNativeFilePresentation.swift)
+
+The CoCode image viewer opens while the original loads. It keeps the current
+image and its neighbors in memory. Failed pages stay in the gallery so the user
+can reach the other images. [Image viewer](../../apps/mobile/modules/cocode-native-controls/ios/CoCodeNativeImageViewer.swift)
 
 [Thumbnail registration](../../apps/mobile/modules/cocode-native-controls/ios/CoCodeNativePresentation.swift)
 holds weak view references for transition and share-sheet anchors. It does not own
 the preview; a source row can disappear while a native presentation is open.
-Identifiers must distinguish attachments that are visible at the same time.
+The tapped view has its own identifier. Other pages use their gallery identity.
 Native promises complete after dismissal so callers keep local file leases until
 the preview or share flow has finished.
 
@@ -87,6 +89,6 @@ configuration only if it still matches the preview's configuration. It must not
 deactivate the shared audio session, which may belong to another player or recorder.
 
 Video playback holds the first signed asset URL for the lifetime of the preview.
-Following credential refreshes reactively would restart playback. Quick Look copies
-original bytes into its own temporary directory so preview and sharing cannot
-mutate a draft or workspace file.
+Following credential refreshes reactively restarts playback. Image and document
+previews copy original bytes into temporary storage to protect drafts and
+workspace files.

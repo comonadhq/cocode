@@ -1,7 +1,7 @@
 # Building the mobile Screens dependency
 
 The mobile v5 stack uses a committed tarball from the
-[CoCode Screens fork](https://github.com/pingdotgg/react-native-screens/tree/t3-v5.0.0-t3.50).
+[CoCode Screens fork](https://github.com/pingdotgg/react-native-screens/tree/t3-v5.0.0-t3.57).
 The fork owns the integration changes; the app does not patch this package.
 Each archive includes compiled JavaScript, declarations, native source and
 `cocode-fork.json` recording its version, source commit and upstream base.

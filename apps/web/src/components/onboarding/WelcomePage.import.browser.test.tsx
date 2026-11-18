@@ -1,9 +1,11 @@
 import { RegistryContext } from "@effect/atom-react";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthRelayReadScope,
   AuthRelayWriteScope,
+  AuthTerminalOperateScope,
   EnvironmentId,
   ProjectId,
   ProviderDriverKind,
@@ -26,28 +28,38 @@ type CreateProjectInput = {
   environmentId: EnvironmentId;
   input: { projectId: ProjectId; workspaceRoot: string };
 };
-const state = vi.hoisted(() => ({
-  sessions: new Map<string, unknown>(),
-  projects: null as unknown,
-  providers: null as unknown,
-  config: null as unknown,
-  candidates: null as unknown,
-  createProject: vi.fn(),
-  importThreads: vi.fn(),
-  refreshProviders: vi.fn(),
-  completeOnboarding: vi.fn(),
-  onDone: vi.fn(),
-  scan: vi.fn(),
-  refreshScan: vi.fn(),
-  waitForProject: vi.fn(),
-  cloud: false,
-  auth: { isLoaded: true, isSignedIn: false, userId: null as string | null },
-  linkState: null as unknown,
-  linkError: null as string | null,
-  refreshLinkState: vi.fn(),
-  scanError: null as string | null,
-  scanPending: false,
-}));
+const state = vi.hoisted(() => {
+  const atoms: {
+    providers: Atom.Writable<ReadonlyArray<ServerProvider>> | null;
+    config: Atom.Writable<unknown> | null;
+    runningTerminalIds: Atom.Writable<ReadonlyArray<string>> | null;
+  } = { providers: null, config: null, runningTerminalIds: null };
+  return {
+    sessions: new Map<string, unknown>(),
+    projects: null as unknown,
+    ...atoms,
+    candidates: null as unknown,
+    createProject: vi.fn(),
+    importThreads: vi.fn(),
+    refreshProviders: vi.fn(),
+    completeOnboarding: vi.fn(),
+    onDone: vi.fn(),
+    scan: vi.fn(),
+    refreshScan: vi.fn(),
+    waitForProject: vi.fn(),
+    cloud: false,
+    auth: { isLoaded: true, isSignedIn: false, userId: null as string | null },
+    linkState: null as unknown,
+    linkError: null as string | null,
+    refreshLinkState: vi.fn(),
+    scanError: null as string | null,
+    scanPending: false,
+    useAtomCommand: vi.fn(),
+    openTerminal: vi.fn(),
+    writeTerminal: vi.fn(),
+    closeTerminal: vi.fn(),
+  };
+});
 
 vi.mock(import("@cocode/client-runtime/state/session"), async (original) => {
   const actual = await original();
@@ -141,14 +153,25 @@ vi.mock(import("../../onboarding/useProjectScans"), async (original) => {
     },
   };
 });
+vi.mock(import("../../state/terminalSessions"), async (original) => {
+  const { useAtomValue } = await import("@effect/atom-react");
+  return {
+    ...(await original()),
+    useThreadRunningTerminalIds: () => useAtomValue(requirePresent(state.runningTerminalIds)),
+  };
+});
+vi.mock(import("../ThreadTerminalDrawer"), async (original) => ({
+  ...(await original()),
+  TerminalViewport: () => <div />,
+}));
 vi.mock(import("../../state/use-atom-command"), async (original) => ({
   ...(await original()),
-  useAtomCommand: ((command: "createProject" | "importThreads" | "refreshProviders") =>
-    state[command]) as never,
+  useAtomCommand: state.useAtomCommand,
 }));
 
 import { welcomeImportSelectionKey } from "../../onboarding/welcomeState";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { terminalEnvironment } from "../../state/terminal";
 import { toastManager } from "../ui/toast";
 import { WelcomePage } from "./WelcomePage";
 
@@ -296,7 +319,7 @@ function setup() {
   }
   state.projects = Atom.make<ReadonlyArray<Project>>([]).pipe(Atom.keepAlive);
   state.providers = Atom.make<ReadonlyArray<ServerProvider>>([readyClaude]).pipe(Atom.keepAlive);
-  state.config = Atom.make(null).pipe(Atom.keepAlive);
+  state.config = Atom.make<unknown>(null).pipe(Atom.keepAlive);
   state.candidates = Atom.make<ReadonlyArray<AgentSessionProjectCandidate>>([
     candidate("/projects/first"),
     candidate("/projects/second"),
@@ -320,6 +343,30 @@ function setup() {
   state.refreshLinkState.mockReset();
   state.scanError = null;
   state.scanPending = false;
+  state.runningTerminalIds = Atom.make<ReadonlyArray<string>>([]).pipe(Atom.keepAlive);
+  state.useAtomCommand.mockImplementation((command: unknown) => {
+    switch (command) {
+      case "createProject":
+        return state.createProject;
+      case "importThreads":
+        return state.importThreads;
+      case "refreshProviders":
+        return state.refreshProviders;
+      case terminalEnvironment.open:
+        return state.openTerminal;
+      case terminalEnvironment.write:
+        return state.writeTerminal;
+      case terminalEnvironment.close:
+        return state.closeTerminal;
+      default:
+        return () => {
+          throw new Error("The welcome test did not provide an answer for this command.");
+        };
+    }
+  });
+  for (const command of [state.openTerminal, state.writeTerminal, state.closeTerminal]) {
+    command.mockReset().mockResolvedValue(AsyncResult.success(undefined));
+  }
   localStorage.removeItem(welcomeImportSelectionKey(primaryId));
   return now;
 }
@@ -401,7 +448,7 @@ it("finishes setup without landing when the imported project never reaches the c
 
 it("waits for a ready agent to start, and Start without an agent still finishes setup", async () => {
   using _now = setup();
-  appAtomRegistry.set(state.providers as Atom.Writable<ReadonlyArray<ServerProvider>>, []);
+  appAtomRegistry.set(requirePresent(state.providers), []);
   await using _screen = await mountWelcome();
   expect(button("Import 2 projects and start").disabled).toBe(true);
 
@@ -598,7 +645,7 @@ it("keeps saved picks when Start comes before the project list loads", async () 
 
 it("offers Update for a signed-in agent whose version is broken, and keeps Start off", async () => {
   using _now = setup();
-  appAtomRegistry.set(state.providers as Atom.Writable<ReadonlyArray<ServerProvider>>, [
+  appAtomRegistry.set(requirePresent(state.providers), [
     {
       ...readyClaude,
       compatibilityAdvisory: {
@@ -616,6 +663,37 @@ it("offers Update for a signed-in agent whose version is broken, and keeps Start
   );
   expect(update?.getAttribute("href")).toContain("/settings/providers");
   expect(button("Import 2 projects and start").disabled).toBe(true);
+});
+
+it("checks an agent again once its install command finishes in the setup terminal", async () => {
+  using _now = setup();
+  appAtomRegistry.set(
+    sessionAtom(primaryId),
+    AsyncResult.success(session([AuthOrchestrationOperateScope, AuthTerminalOperateScope])),
+  );
+  appAtomRegistry.set(requirePresent(state.config), {
+    cwd: "/Users/dev",
+    environment: { platform: { os: "darwin" } },
+    keybindings: [],
+    settings: { providerInstances: {}, projectSettingsOverrides: {} },
+  });
+  appAtomRegistry.set(requirePresent(state.providers), [
+    { ...readyClaude, installed: false, status: "error", auth: { status: "unknown" } },
+  ]);
+  await using _screen = await mountWelcome();
+  await vi.waitFor(() => button("Install"));
+  await click("Install");
+  await vi.waitFor(() => expect(state.writeTerminal).toHaveBeenCalledOnce());
+  const { terminalId } = requirePresent(state.openTerminal.mock.calls[0])[0].input;
+  const runningTerminalIds = requirePresent(state.runningTerminalIds);
+  const recheck = { environmentId: primaryId, input: { instanceId: readyClaude.instanceId } };
+
+  await act(async () => appAtomRegistry.set(runningTerminalIds, [terminalId]));
+  expect(state.refreshProviders).not.toHaveBeenCalledWith(recheck);
+  // The shell stays open at its prompt after the install, so only the command exits.
+  await act(async () => appAtomRegistry.set(runningTerminalIds, []));
+  expect(state.refreshProviders).toHaveBeenCalledWith(recheck);
+  expect(state.closeTerminal).not.toHaveBeenCalled();
 });
 
 it("keeps an import opt-out on the page when storage cannot save it", async () => {
@@ -640,12 +718,12 @@ it("opens the list of agents to add once the checks find none, even after a wron
     driver: ProviderDriverKind.make("pi"),
   };
   // Pi's first status says installed before its check runs.
-  appAtomRegistry.set(state.providers as Atom.Writable<ReadonlyArray<ServerProvider>>, [
+  appAtomRegistry.set(requirePresent(state.providers), [
     { ...pi, status: "warning", auth: { status: "unknown" } },
   ]);
   await using _screen = await mountWelcome();
   await act(async () =>
-    appAtomRegistry.set(state.providers as Atom.Writable<ReadonlyArray<ServerProvider>>, [
+    appAtomRegistry.set(requirePresent(state.providers), [
       { ...pi, installed: false, status: "error", auth: { status: "unknown" } },
     ]),
   );
@@ -657,7 +735,7 @@ it("opens the list of agents to add once the checks find none, even after a wron
 
   // Turning an agent on starts a new check; the open list stays where the user is working.
   await act(async () =>
-    appAtomRegistry.set(state.providers as Atom.Writable<ReadonlyArray<ServerProvider>>, [
+    appAtomRegistry.set(requirePresent(state.providers), [
       { ...pi, installed: false, status: "warning", auth: { status: "unknown" } },
     ]),
   );

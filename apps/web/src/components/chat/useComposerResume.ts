@@ -48,10 +48,6 @@ interface ComposerResumeInput {
   readonly setThreadError: ReturnType<typeof makeThreadErrorSetter>;
 }
 
-/**
- * Resumes an interrupted run ("Continue where you left off.") and/or releases the turns held
- * in its queue. Shares the per-route send lock with the composer's send paths.
- */
 export function useComposerResume(input: ComposerResumeInput) {
   const {
     environmentId,
@@ -130,7 +126,7 @@ export function useComposerResume(input: ComposerResumeInput) {
           message: {
             messageId: newMessageId(),
             role: "user",
-            text: "Continue where you left off.",
+            text: "",
             attachments: [],
           },
           runtimeMode,

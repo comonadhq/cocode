@@ -48,6 +48,7 @@ const modelSelection = {
   model: "gpt-5.4",
 } satisfies ModelSelection;
 const CODEX_DRIVER = ProviderDriverKind.make("codex");
+const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
 const ITEM_ID = TurnItemId.make("turn-item:command");
 
 function applyFrame(
@@ -109,13 +110,14 @@ const writeCommandItem = (
   fields: Pick<
     Extract<OrchestrationV2TurnItem, { type: "command_execution" }>,
     "status" | "output" | "exitCode"
-  >,
+  > & { readonly driver?: ProviderDriverKind; readonly at?: DateTime.Utc },
 ) =>
   Effect.gen(function* () {
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
     const eventSink = yield* EventSink.EventSinkV2;
-    const now = yield* DateTime.now;
-    const settled = fields.status !== "running";
+    const { driver = CODEX_DRIVER, at, ...itemFields } = fields;
+    const now = at ?? (yield* DateTime.now);
+    const settled = itemFields.status !== "running";
     const item: OrchestrationV2TurnItem = {
       id: ITEM_ID,
       threadId,
@@ -123,7 +125,7 @@ const writeCommandItem = (
       nodeId: null,
       providerThreadId: null,
       providerTurnId: null,
-      nativeItemRef: null,
+      nativeItemRef: { driver, nativeId: "tool-1", strength: "strong" },
       parentItemId: null,
       ordinal: 1,
       title: null,
@@ -132,7 +134,7 @@ const writeCommandItem = (
       updatedAt: now,
       type: "command_execution",
       input: "yes | head -n 1000000",
-      ...fields,
+      ...itemFields,
     };
     yield* eventSink.write({
       events: [
@@ -140,7 +142,7 @@ const writeCommandItem = (
           id: yield* idAllocator.allocate.event({ threadId }),
           type: "turn-item.updated",
           threadId,
-          driver: CODEX_DRIVER,
+          driver,
           providerInstanceId: modelSelection.instanceId,
           occurredAt: now,
           payload: item,
@@ -294,12 +296,47 @@ layer("CommandOutputHub", (it) => {
     }),
   );
 
+  it.effect("[control:int-literal-output] keeps literal JSON on capture and replay", () =>
+    Effect.gen(function* () {
+      const threadId = yield* seedThread;
+      const hub = yield* CommandOutputHub.CommandOutputHub;
+      const command = {
+        driver: CLAUDE_DRIVER,
+        at: DateTime.makeUnsafe("2026-11-01T12:00:00Z"),
+      };
+      const output =
+        '{"stdout":"line 1\\n行 2 🚀","stderr":"é warning","interrupted":false,"requestId":"keep-me"}\n';
+      yield* writeCommandItem(threadId, { ...command, status: "running" });
+      yield* hub.append({ threadId, itemId: ITEM_ID, chunk: output });
+      const live = yield* subscribeFrames(threadId);
+      assert.deepEqual(yield* takeFrame(live), {
+        kind: "replace",
+        text: output,
+        truncated: false,
+        running: true,
+      });
+      yield* TestClock.adjust("1 second");
+      yield* writeCommandItem(threadId, { ...command, status: "completed", output });
+      const settled = {
+        kind: "replace",
+        text: output,
+        truncated: false,
+        running: false,
+      };
+      assert.deepEqual(yield* takeFrame(live), settled);
+      const reopened = yield* subscribeFrames(threadId);
+      assert.deepEqual(yield* takeFrame(reopened), settled);
+    }),
+  );
+
   it.effect("an old Claude row's raw Bash result shows as its stdout and stderr", () =>
     Effect.gen(function* () {
       const threadId = yield* seedThread;
       yield* writeCommandItem(threadId, {
         status: "completed",
         exitCode: 0,
+        driver: CLAUDE_DRIVER,
+        at: DateTime.makeUnsafe("2026-10-03T12:00:00Z"),
         output: '{"stdout":"built","stderr":"1 warning","interrupted":false}',
       });
       const frames = yield* subscribeFrames(threadId);

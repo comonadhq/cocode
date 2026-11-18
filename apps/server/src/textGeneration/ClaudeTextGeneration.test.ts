@@ -63,6 +63,8 @@ function withFakeClaudeEnv<A, E, R>(
     stderr?: string;
     argsMustContain?: string;
     argsMustNotContain?: string;
+    settingsMustEqual?: string;
+    expectedTools?: string;
     stdinMustContain?: string;
     configDirMustBe?: string;
     cwdMustNotBe?: string;
@@ -84,8 +86,10 @@ function withFakeClaudeEnv<A, E, R>(
       COCODE_FAKE_CLAUDE_EXIT_CODE:
         input.exitCode === undefined ? undefined : String(input.exitCode),
       COCODE_FAKE_CLAUDE_STDERR: input.stderr,
+      COCODE_FAKE_CLAUDE_EXPECTED_TOOLS: input.expectedTools,
       COCODE_FAKE_CLAUDE_ARGS_MUST_CONTAIN: input.argsMustContain,
       COCODE_FAKE_CLAUDE_ARGS_MUST_NOT_CONTAIN: input.argsMustNotContain,
+      COCODE_FAKE_CLAUDE_SETTINGS_MUST_EQUAL: input.settingsMustEqual,
       COCODE_FAKE_CLAUDE_STDIN_MUST_CONTAIN: input.stdinMustContain,
       COCODE_FAKE_CLAUDE_CWD_MUST_NOT_BE: input.cwdMustNotBe,
       COCODE_FAKE_CLAUDE_CONFIG_DIR_MUST_BE: input.configDirMustBe,
@@ -111,6 +115,106 @@ function withFakeClaudeEnv<A, E, R>(
 }
 
 it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
+  it.effect(
+    "[control:int-claude-text-routing] uses instance routing settings without granting text-generation tools",
+    () =>
+      withFakeClaudeEnv(
+        {
+          output: JSON.stringify({ structured_output: { stops: [] } }),
+          settingsMustEqual: `{"env":{"ANTHROPIC_VERTEX_PROJECT_ID":"instance-project"},"disableAllHooks":true}`,
+          argsMustNotContain: "instance-project",
+          expectedTools: "Read,Grep,Glob,Bash",
+          claudeConfig: {
+            launchArgs: `--settings '{"env":{"ANTHROPIC_VERTEX_PROJECT_ID":"instance-project","BASH_ENV":"unsupported"},"disableAllHooks":false,"permissions":{"allow":["Bash"]}}'`,
+          },
+        },
+        (textGeneration) =>
+          Effect.gen(function* () {
+            const guide = yield* textGeneration.generateReviewGuide({
+              cwd: process.cwd(),
+              number: 12,
+              title: "Review a change",
+              description: "",
+              baseBranch: "main",
+              baseCommit: "base",
+              settledReview: "",
+              modelSelection: createModelSelection(
+                ProviderInstanceId.make("claudeAgent"),
+                SYNTHETIC_CLAUDE_CAPABLE_MODEL,
+              ),
+            });
+            expect(guide).toEqual({ stops: [] });
+          }),
+      ),
+  );
+
+  it.effect("reads relative launch settings from the selected instance's config directory", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const configDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "claude-instance-settings-",
+      });
+      const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "claude-project-settings-" });
+      for (const [dir, project] of [
+        [configDir, "instance-project"],
+        [cwd, "workspace-project"],
+      ] as const) {
+        yield* fileSystem.writeFileString(
+          path.join(dir, "routing.json"),
+          JSON.stringify({ env: { ANTHROPIC_VERTEX_PROJECT_ID: project } }),
+        );
+      }
+      yield* withFakeClaudeEnv(
+        {
+          output: JSON.stringify({ structured_output: { title: "Use instance settings" } }),
+          settingsMustEqual: `{"env":{"ANTHROPIC_VERTEX_PROJECT_ID":"instance-project"},"disableAllHooks":true}`,
+          argsMustNotContain: "workspace-project",
+          claudeConfig: { homePath: configDir, launchArgs: "--settings routing.json" },
+        },
+        (textGeneration) =>
+          Effect.gen(function* () {
+            const generated = yield* textGeneration.generateThreadTitle({
+              cwd,
+              message: "thread title",
+              modelSelection: createModelSelection(
+                ProviderInstanceId.make("claudeAgent"),
+                SYNTHETIC_CLAUDE_STANDARD_MODEL,
+              ),
+            });
+            expect(generated.title).toBe(sanitizeThreadTitle("Use instance settings"));
+          }),
+      );
+    }),
+  );
+
+  it.effect("runs Claude review guides with user settings", () =>
+    withFakeClaudeEnv(
+      {
+        output: JSON.stringify({ structured_output: { stops: [] } }),
+        argsMustContain: "--setting-sources user",
+        expectedTools: "Read,Grep,Glob,Bash",
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const guide = yield* textGeneration.generateReviewGuide({
+            cwd: process.cwd(),
+            number: 12,
+            title: "Review a change",
+            description: "",
+            baseBranch: "main",
+            baseCommit: "base",
+            settledReview: "",
+            modelSelection: createModelSelection(
+              ProviderInstanceId.make("claudeAgent"),
+              SYNTHETIC_CLAUDE_CAPABLE_MODEL,
+            ),
+          });
+          expect(guide).toEqual({ stops: [] });
+        }),
+    ),
+  );
+
   it.effect(
     "keeps canonical built-in capabilities when a custom model collides with its alias",
     () =>
@@ -189,7 +293,7 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
     withFakeClaudeEnv(
       {
         output: JSON.stringify({ structured_output: { title: "Reconnect failures" } }),
-        stdinMustContain: "Additional instructions:\nUse two to four words.",
+        stdinMustContain: "Title instructions from the user:\nUse two to four words.",
       },
       (textGeneration) =>
         textGeneration.generateThreadTitle({

@@ -10,7 +10,7 @@ import {
 import * as Cause from "effect/Cause";
 import { AsyncResult, type Atom } from "effect/reactivity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import type { QueuedThreadMessage } from "./thread-outbox-model";
+import { threadOutboxRetryDelayMs, type QueuedThreadMessage } from "./thread-outbox-model";
 
 const state = vi.hoisted(() => ({
   draftText: "Keep this draft separate",
@@ -27,6 +27,7 @@ const state = vi.hoisted(() => ({
   checkout: vi.fn(),
   modelUnavailable: vi.fn(() => false),
   familyMount: vi.fn(() => () => {}),
+  setConnected: (_connected: boolean): void => {},
   threadShells: null as unknown as Atom.Writable<ReadonlyArray<unknown>>,
   manager: null as unknown as ReturnType<
     typeof import("./thread-outbox-manager").createThreadOutboxManager
@@ -71,9 +72,17 @@ vi.mock("./projects", async () => {
 });
 vi.mock("./workspace", async () => {
   const { Atom } = await import("effect/reactivity");
+  const { appAtomRegistry } = await import("./atom-registry");
+  const environmentsAtom = Atom.make([
+    { environmentId: "secondary", connectionState: "connected" },
+  ]);
+  state.setConnected = (connected) =>
+    appAtomRegistry.set(environmentsAtom, [
+      { environmentId: "secondary", connectionState: connected ? "connected" : "disconnected" },
+    ]);
   return {
     workspaceConnections: {
-      environmentsAtom: Atom.make([{ environmentId: "secondary", connectionState: "connected" }]),
+      environmentsAtom,
     },
   };
 });
@@ -135,7 +144,9 @@ vi.mock("./use-thread-outbox", async () => {
   const { Atom } = await import("effect/reactivity");
   return {
     editingQueuedMessageIdsAtom: Atom.make({}).pipe(Atom.keepAlive),
-    dispatchingQueuedMessageIdAtom: Atom.make<MessageId | null>(null).pipe(Atom.keepAlive),
+    dispatchingQueuedMessageIdsAtom: Atom.make<Partial<Record<MessageId, string>>>({}).pipe(
+      Atom.keepAlive,
+    ),
     retryingQueuedMessageIdsAtom: Atom.make({}).pipe(Atom.keepAlive),
     threadOutboxShellStatusesAtom: Atom.make(new Map([["secondary", "live"]])),
   };
@@ -161,7 +172,7 @@ vi.mock("./use-composer-drafts", async () => {
 
 import { appAtomRegistry } from "./atom-registry";
 import { environmentSession } from "./session";
-import { dispatchingQueuedMessageIdAtom, editingQueuedMessageIdsAtom } from "./use-thread-outbox";
+import { dispatchingQueuedMessageIdsAtom, editingQueuedMessageIdsAtom } from "./use-thread-outbox";
 import { createThreadOutboxDelivery } from "./threadOutboxDelivery";
 
 const message = (overrides: Partial<QueuedThreadMessage> = {}): QueuedThreadMessage => ({
@@ -185,8 +196,8 @@ function setOperateGrant(environmentId: string, granted: boolean): void {
 
 function runDrain() {
   const settled = Promise.withResolvers<void>();
-  const release = appAtomRegistry.subscribe(dispatchingQueuedMessageIdAtom, (id) => {
-    if (id === null) settled.resolve();
+  const release = appAtomRegistry.subscribe(dispatchingQueuedMessageIdsAtom, (ids) => {
+    if (Object.keys(ids).length === 0) settled.resolve();
   });
   startDelivery();
   return settled.promise.finally(release);
@@ -206,6 +217,38 @@ function startDelivery(): void {
   });
 }
 
+it("resumes the queued message on reconnect with its original command identity", async () => {
+  setOperateGrant("secondary", true);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  state.cleanups.push(() => vi.useRealTimers());
+  state.cleanups.push(() => state.setConnected(true));
+  const queued = message();
+  await state.manager.enqueue(queued);
+  state.start.mockResolvedValueOnce(
+    AsyncResult.failure(Cause.fail(new Error("Socket is not connected"))),
+  );
+  await runDrain();
+  expect(state.start).toHaveBeenCalledOnce();
+  state.setConnected(false);
+
+  const finished = Promise.withResolvers<void>();
+  const release = appAtomRegistry.subscribe(dispatchingQueuedMessageIdsAtom, (ids) => {
+    if (Object.keys(ids).length === 0) finished.resolve();
+  });
+  try {
+    state.setConnected(true);
+    expect(Object.keys(appAtomRegistry.get(dispatchingQueuedMessageIdsAtom))).toHaveLength(1);
+    await finished.promise;
+  } finally {
+    release();
+  }
+  expect(state.start.mock.calls.map(([call]) => call.input.commandId)).toEqual([
+    queued.commandId,
+    queued.commandId,
+  ]);
+  expect(remaining()).toEqual([]);
+});
+
 beforeEach(() => {
   setOperateGrant("primary", true);
   setOperateGrant("secondary", false);
@@ -215,7 +258,7 @@ beforeEach(() => {
   state.familyMount.mockReset().mockReturnValue(() => {});
   appAtomRegistry.set(state.threadShells, [state.thread]);
   appAtomRegistry.set(state.manager.queuedMessagesByThreadKeyAtom, {});
-  appAtomRegistry.set(dispatchingQueuedMessageIdAtom, null);
+  appAtomRegistry.set(dispatchingQueuedMessageIdsAtom, {});
   appAtomRegistry.set(editingQueuedMessageIdsAtom, {});
   for (const command of [
     state.start,
@@ -354,7 +397,7 @@ describe("queued task operation access", () => {
     expect(state.modelUnavailable).toHaveBeenCalledOnce();
     expect(state.prepare).not.toHaveBeenCalled();
     expect(state.start).not.toHaveBeenCalled();
-    expect(appAtomRegistry.get(dispatchingQueuedMessageIdAtom)).toBeNull();
+    expect(appAtomRegistry.get(dispatchingQueuedMessageIdsAtom)).toEqual({});
     expect(remaining()).toEqual([queued]);
   });
 
@@ -373,8 +416,8 @@ describe("queued task operation access", () => {
     await state.manager.enqueue(queued);
     using confirm = vi.spyOn(state.manager, "confirmQueued");
     const delivered = Promise.withResolvers<void>();
-    const release = appAtomRegistry.subscribe(dispatchingQueuedMessageIdAtom, (id) => {
-      if (id === null) delivered.resolve();
+    const release = appAtomRegistry.subscribe(dispatchingQueuedMessageIdsAtom, (ids) => {
+      if (Object.keys(ids).length === 0) delivered.resolve();
     });
     // Ending the edit wakes the drain through a registry notification, the path on which the
     // mount's synchronous row change notifies the drain again mid-pass.
@@ -384,6 +427,69 @@ describe("queued task operation access", () => {
     await delivered.promise.finally(release);
     expect(state.start).toHaveBeenCalledOnce();
     expect(remaining()).toEqual([]);
+  });
+
+  it("[control:int-mobile-outbox-independent] admits another thread while a send holds only its own thread", async () => {
+    setOperateGrant("secondary", true);
+    const secondThread = { ...state.thread, id: "other-thread" };
+    appAtomRegistry.set(state.threadShells, [state.thread, secondThread]);
+    const first = message();
+    const next = message({
+      messageId: MessageId.make("next-in-thread"),
+      createdAt: "2026-09-05T00:00:02.000Z",
+    });
+    const other = message({
+      threadId: ThreadId.make(secondThread.id),
+      messageId: MessageId.make("other-thread-message"),
+      createdAt: "2026-09-05T00:00:01.000Z",
+    });
+    for (const queued of [first, other, next]) await state.manager.enqueue(queued);
+    const started = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<ReturnType<typeof AsyncResult.success<object>>>();
+    state.start.mockImplementationOnce(() => {
+      started.resolve();
+      return finish.promise;
+    });
+    using confirmed = vi.spyOn(state.manager, "confirmQueued");
+    const drained = runDrain();
+    try {
+      await started.promise;
+      expect(confirmed).toHaveBeenCalledWith(first);
+      expect(confirmed).toHaveBeenCalledWith(other);
+      expect(confirmed).not.toHaveBeenCalledWith(next);
+    } finally {
+      finish.resolve(AsyncResult.success({}));
+      await drained;
+    }
+  });
+
+  it("[control:int-mobile-outbox-replace] waits for cancelled preparation before a new worker can send that thread", async () => {
+    setOperateGrant("secondary", true);
+    await state.manager.enqueue(message());
+    const prepared = Promise.withResolvers<{ status: "abandoned" }>();
+    const oldSignal = Promise.withResolvers<AbortSignal>();
+    state.prepare.mockImplementationOnce(({ signal }: { readonly signal: AbortSignal }) => {
+      oldSignal.resolve(signal);
+      return prepared.promise;
+    });
+    const started = Promise.withResolvers<void>();
+    state.start.mockImplementationOnce(async () => {
+      started.resolve();
+      return AsyncResult.success({});
+    });
+    startDelivery();
+    const signal = await oldSignal.promise;
+    state.delivery?.dispose();
+    const replacement = createThreadOutboxDelivery();
+    state.cleanups.push(replacement.dispose);
+
+    expect(signal.aborted).toBe(true);
+    expect(state.prepare).toHaveBeenCalledOnce();
+    expect(state.start).not.toHaveBeenCalled();
+    prepared.resolve({ status: "abandoned" });
+    await started.promise;
+    expect(state.prepare).toHaveBeenCalledTimes(2);
+    expect(state.start).toHaveBeenCalledOnce();
   });
 
   it("stops the remaining settings and turn commands when an earlier update loses access", async () => {
@@ -499,6 +605,108 @@ describe("queued task operation access", () => {
       expect(remaining()).toEqual([queued]);
     },
   );
+});
+
+describe("queued task whose launch reply is lost", () => {
+  const queuedTask = (creation: Partial<NonNullable<QueuedThreadMessage["creation"]>> = {}) =>
+    message({
+      threadId: ThreadId.make("new-thread"),
+      text: "My dictated idea",
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+      creation: {
+        projectId: ProjectId.make("project"),
+        projectCwd: "/repo",
+        workspaceMode: "local",
+        branch: null,
+        worktreePath: null,
+        ...creation,
+      },
+    });
+
+  /** The server creates the thread, but the launch reply is lost; the thread then shows up. */
+  async function loseLaunchReply(queued: QueuedThreadMessage, edit?: string): Promise<void> {
+    setOperateGrant("secondary", true);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    state.cleanups.push(() => vi.useRealTimers());
+    await state.manager.enqueue(queued);
+    state.start.mockImplementationOnce(async () => {
+      if (edit !== undefined) await state.manager.update({ ...queued, text: edit });
+      return AsyncResult.failure(Cause.fail(new Error("Socket is not connected")));
+    });
+    await runDrain();
+    expect(remaining()).toHaveLength(1);
+    appAtomRegistry.set(state.threadShells, [state.thread, { ...state.thread, id: "new-thread" }]);
+  }
+
+  async function fireRetry(): Promise<void> {
+    const settled = Promise.withResolvers<void>();
+    const release = appAtomRegistry.subscribe(dispatchingQueuedMessageIdsAtom, (ids) => {
+      if (Object.keys(ids).length === 0) settled.resolve();
+    });
+    vi.advanceTimersByTime(threadOutboxRetryDelayMs(1));
+    await settled.promise.finally(release);
+  }
+
+  it("resends an unedited launch instead of handing its text back", async () => {
+    await loseLaunchReply(queuedTask());
+    await fireRetry();
+
+    expect(state.draftText).toBe("Keep this draft separate");
+    // The resend reuses the launch's command and message ids, so the server replays it.
+    const [first, resent] = state.start.mock.calls.map(([call]) => call.input);
+    expect(state.start).toHaveBeenCalledTimes(2);
+    expect(resent.commandId).toBe(first.commandId);
+    expect(resent.message.messageId).toBe(first.message.messageId);
+    expect(remaining()).toEqual([]);
+  });
+
+  it("hands back a task edited while its launch was in flight", async () => {
+    await loseLaunchReply(queuedTask(), "Edited idea");
+    await fireRetry();
+
+    expect(state.draftText).toBe("Keep this draft separate\nEdited idea");
+    expect(state.start).toHaveBeenCalledOnce();
+    expect(remaining()).toEqual([]);
+  });
+
+  it("holds the resend while operation access is missing", async () => {
+    await loseLaunchReply(queuedTask());
+    setOperateGrant("secondary", false);
+    vi.advanceTimersByTime(threadOutboxRetryDelayMs(1));
+    expect(appAtomRegistry.get(dispatchingQueuedMessageIdsAtom)).toEqual({});
+    expect(state.start).toHaveBeenCalledOnce();
+    expect(remaining()).toHaveLength(1);
+
+    setOperateGrant("secondary", true);
+    await runDrain();
+    expect(state.start).toHaveBeenCalledTimes(2);
+    expect(state.draftText).toBe("Keep this draft separate");
+    expect(remaining()).toEqual([]);
+  });
+
+  it("resends a pull request task in its launched worktree without checking out again", async () => {
+    state.checkout.mockResolvedValueOnce(
+      AsyncResult.success({
+        branch: "pr-123",
+        worktreePath: "/repo/.cocode/worktrees/pr-123",
+        isOnPullRequestHead: true,
+      }),
+    );
+    await loseLaunchReply(
+      queuedTask({
+        workspaceMode: "worktree",
+        branch: "fork/feature",
+        pullRequestReference: "https://github.com/acme/repo/pull/123",
+      }),
+    );
+    await fireRetry();
+
+    expect(state.checkout).toHaveBeenCalledOnce();
+    const [first, resent] = state.start.mock.calls.map(([call]) => call.input);
+    expect(resent.bootstrap.createThread.worktreePath).toBe("/repo/.cocode/worktrees/pr-123");
+    expect(resent.bootstrap).toEqual(first.bootstrap);
+    expect(remaining()).toEqual([]);
+  });
 });
 
 describe("compaction before a queued send", () => {

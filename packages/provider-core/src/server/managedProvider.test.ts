@@ -100,6 +100,7 @@ const refreshedSnapshotSecond: ServerProvider = {
 function layerProviderHost(input: {
   readonly runBackgroundWork: boolean;
   readonly settings?: Pick<ProviderHost.ProviderHost["Service"], "settings">["settings"];
+  readonly awaitServerReady?: Effect.Effect<void>;
 }) {
   return Layer.succeed(
     ProviderHost.ProviderHost,
@@ -118,6 +119,7 @@ function layerProviderHost(input: {
         subscribe: Effect.succeed(Stream.empty),
       },
       shouldRunBackgroundWork: () => Effect.succeed(input.runBackgroundWork),
+      ...(input.awaitServerReady === undefined ? {} : { awaitServerReady: input.awaitServerReady }),
       resolveAttachmentPath: () => null,
       credentials: () => Effect.die("unused"),
     }),
@@ -250,12 +252,14 @@ describe("makeManagedServerProvider", () => {
       }),
     ).pipe(Effect.provide(layerAlwaysRunTest)),
   );
-  it.effect(
-    "runs the initial provider check in the background and streams the refreshed snapshot",
-    () =>
+  it.effect.each([false, true])(
+    "streams the initial provider snapshot with a startup gate of %s",
+    (waitForServer) =>
       Effect.scoped(
         Effect.gen(function* () {
+          const serverReady = yield* Deferred.make<void>();
           const checkCalls = yield* Ref.make(0);
+          const checkStarted = yield* Deferred.make<void>();
           const releaseCheck = yield* Deferred.make<void>();
           const provider = yield* makeManagedServerProvider<TestSettings>({
             resolveMaintenance: () => Effect.succeed(maintenanceCapabilities),
@@ -264,23 +268,37 @@ describe("makeManagedServerProvider", () => {
             haveSettingsChanged: (previous, next) => previous.enabled !== next.enabled,
             initialSnapshot: () => Effect.succeed(initialSnapshot),
             checkProvider: Ref.update(checkCalls, (count) => count + 1).pipe(
-              Effect.flatMap(() => Deferred.await(releaseCheck)),
+              Effect.andThen(Deferred.succeed(checkStarted, undefined)),
+              Effect.andThen(Deferred.await(releaseCheck)),
               Effect.as(refreshedSnapshot),
             ),
-            refreshInterval: "1 hour",
-          });
+            refreshInterval: "1 second",
+          }).pipe(
+            Effect.provide(
+              layerProviderHost({
+                runBackgroundWork: true,
+                ...(waitForServer ? { awaitServerReady: Deferred.await(serverReady) } : {}),
+              }),
+            ),
+          );
 
           const initial = yield* provider.getSnapshot;
+          const isAwaitingFirstCheck =
+            provider.isAwaitingFirstCheck ?? Effect.die("Expected an initial provider check");
           assert.deepStrictEqual(initial, initialSnapshot);
-          assert.strictEqual(yield* provider.isAwaitingFirstCheck!, true);
+          assert.strictEqual(yield* isAwaitingFirstCheck, true);
 
           const updatesFiber = yield* Stream.take(provider.streamChanges, 1).pipe(
             Stream.runCollect,
-            Effect.forkChild,
+            Effect.forkChild({ startImmediately: true }),
           );
-          yield* Effect.yieldNow;
-          assert.strictEqual(yield* Ref.get(checkCalls), 1);
+          if (waitForServer) {
+            yield* TestClock.adjust("2 seconds");
+            assert.isFalse(yield* Deferred.isDone(checkStarted));
+            yield* Deferred.succeed(serverReady, undefined);
+          }
 
+          yield* Deferred.await(checkStarted);
           yield* Deferred.succeed(releaseCheck, undefined);
 
           const updates = Array.from(yield* Fiber.join(updatesFiber));
@@ -288,10 +306,10 @@ describe("makeManagedServerProvider", () => {
 
           assert.deepStrictEqual(updates, [refreshedSnapshot]);
           assert.deepStrictEqual(latest, refreshedSnapshot);
-          assert.strictEqual(yield* provider.isAwaitingFirstCheck!, false);
+          assert.strictEqual(yield* isAwaitingFirstCheck, false);
           assert.strictEqual(yield* Ref.get(checkCalls), 1);
         }),
-      ).pipe(Effect.provide(layerAlwaysRunTest)),
+      ),
   );
 
   it.effect("skips periodic provider refreshes without foreground provider-status demand", () =>

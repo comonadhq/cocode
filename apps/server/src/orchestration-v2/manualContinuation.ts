@@ -1,0 +1,82 @@
+import type {
+  OrchestrationV2Run,
+  OrchestrationV2RunAttempt,
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2ProviderTurn,
+} from "@cocode/contracts";
+
+type StartedPrompt = {
+  readonly kind: "accepted" | "unknown";
+  readonly attempt?: OrchestrationV2RunAttempt;
+};
+
+export function attemptPromptDelivery(
+  attempt: OrchestrationV2RunAttempt,
+  acceptedAttemptIds: ReadonlySet<OrchestrationV2ProviderTurn["runAttemptId"]>,
+): "accepted" | "unknown" | "unsent" {
+  if (attempt.providerTurnId !== null || acceptedAttemptIds.has(attempt.id)) return "accepted";
+  return attempt.startedAt === null || attempt.promptRefused === true ? "unsent" : "unknown";
+}
+
+export function currentPromptDelivery(
+  source: OrchestrationV2Run,
+  attempts: ReadonlyArray<OrchestrationV2RunAttempt>,
+  acceptedAttemptIds: ReadonlySet<OrchestrationV2ProviderTurn["runAttemptId"]>,
+): StartedPrompt | { readonly kind: "unsent"; readonly steeringReplacement: boolean } {
+  const newestFirst = attempts.toSorted(
+    (left, right) => right.attemptOrdinal - left.attemptOrdinal,
+  );
+  const replacement = newestFirst.find((attempt) => attempt.reason === "steering_restart");
+  const currentAttempts = newestFirst.filter(
+    (attempt) => attempt.attemptOrdinal >= (replacement?.attemptOrdinal ?? 0),
+  );
+  const accepted = currentAttempts.find(
+    (attempt) => attemptPromptDelivery(attempt, acceptedAttemptIds) === "accepted",
+  );
+  if (accepted !== undefined) return { kind: "accepted", attempt: accepted };
+  const unknown = currentAttempts.find(
+    (attempt) => attemptPromptDelivery(attempt, acceptedAttemptIds) === "unknown",
+  );
+  if (unknown !== undefined) return { kind: "unknown", attempt: unknown };
+  if (
+    attempts.length === 0 &&
+    source.activeAttemptId !== null &&
+    acceptedAttemptIds.has(source.activeAttemptId)
+  ) {
+    return { kind: "accepted" };
+  }
+  if (attempts.length === 0 && source.startedAt !== null) return { kind: "unknown" };
+  return { kind: "unsent", steeringReplacement: replacement !== undefined };
+}
+
+export type ManualContinuationSource =
+  | { readonly kind: "unsent"; readonly run: OrchestrationV2Run }
+  | (StartedPrompt & { readonly run: OrchestrationV2Run });
+
+export function manualContinuationSource(
+  run: OrchestrationV2Run | undefined,
+  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "attempts" | "providerTurns">,
+): ManualContinuationSource | undefined {
+  let sourceId = run?.manualContinuationOfRunId;
+  if (sourceId === undefined) return undefined;
+  const runs = new Map(projection.runs.map((source) => [source.id, source]));
+  const acceptedAttempts = new Set(projection.providerTurns.map((turn) => turn.runAttemptId));
+  const attemptsByRun = Map.groupBy(projection.attempts, (attempt) => attempt.runId);
+  const visited = new Set<OrchestrationV2Run["id"]>();
+  while (sourceId !== undefined && !visited.has(sourceId)) {
+    visited.add(sourceId);
+    const source = runs.get(sourceId);
+    if (source === undefined) return undefined;
+    const delivery = currentPromptDelivery(
+      source,
+      attemptsByRun.get(sourceId) ?? [],
+      acceptedAttempts,
+    );
+    if (delivery.kind !== "unsent") return { ...delivery, run: source };
+    if (source.manualContinuationOfRunId === undefined || delivery.steeringReplacement) {
+      return { kind: "unsent", run: source };
+    }
+    sourceId = source.manualContinuationOfRunId;
+  }
+  return undefined;
+}

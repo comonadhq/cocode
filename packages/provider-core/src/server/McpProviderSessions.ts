@@ -96,7 +96,13 @@ const matchingPageIndex = (kept: ReadonlyArray<KeptHtmlRender>, input: PageInput
       ? [index]
       : [],
   );
-  return matches.length === 1 ? matches[0]! : -1;
+  // Identical pages are interchangeable, so repeats are taken in publish order.
+  const [first] = matches;
+  if (first === undefined) return -1;
+  if (matches.length === 1 || matches.every((index) => kept[index]?.htmlHash === htmlHash)) {
+    return first;
+  }
+  return -1;
 };
 
 const make = Effect.gen(function* () {

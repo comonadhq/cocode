@@ -15,10 +15,13 @@ import * as DateTime from "effect/DateTime";
 import { buildThreadFeed } from "../../lib/threadActivity";
 import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
 import {
+  appendAcceptedThreadMessages,
+  appendPendingTurnRows,
   appendPendingThreadMessages,
   createThreadFeedGrouping,
   deriveQuestionRoundMessageId,
   isCompactionCommandFeedEntry,
+  messageMediaPreviewKey,
   selectPendingAcknowledgedMessages,
   type PendingThreadFeedEntry,
 } from "./pending-thread-feed";
@@ -54,6 +57,101 @@ const delivered = (
     createdAt: "2026-09-06T10:00:00.000Z",
     updatedAt: "2026-09-06T10:00:00.000Z",
   },
+});
+
+it("[control:selected-pending-feed] reserves feed rows when the pending turn starts", () => {
+  const message = pending("queued");
+  const feed = appendPendingThreadMessages([], [], [message]);
+  const options = { dispatchingMessageId: null, mayStart: true, zen: false };
+  const sending = { ...options, dispatchingMessageId: message.messageId };
+  expect(appendPendingTurnRows(feed, options)).toBe(feed);
+  expect(appendPendingTurnRows(feed, sending).slice(1)).toEqual([
+    expect.objectContaining({ type: "pending-fold", messageId: message.messageId }),
+    expect.objectContaining({ id: "live-activity-row", label: "Sending…" }),
+  ]);
+  const accepted = appendAcceptedThreadMessages([], [message], null);
+  expect(appendPendingTurnRows(accepted, options).slice(1)).toEqual([
+    expect.objectContaining({ type: "pending-fold", messageId: message.messageId }),
+    expect.objectContaining({ id: "live-activity-row", label: "Starting…" }),
+  ]);
+  expect(appendPendingTurnRows(accepted, { ...options, mayStart: false })).toBe(accepted);
+  expect(appendPendingTurnRows(accepted, { ...options, zen: true }).slice(1)).toEqual([
+    expect.objectContaining({ id: "live-activity-row", label: "Starting…" }),
+  ]);
+  const live = [
+    ...accepted,
+    {
+      type: "thinking" as const,
+      id: "live-activity-row",
+      createdAt: message.createdAt,
+      runId: RunId.make("active-run"),
+    },
+    ...feed,
+  ];
+  expect(appendPendingTurnRows(live, sending)).toBe(live);
+  const compacting = appendAcceptedThreadMessages([], [{ ...message, text: "/compact" }], null);
+  expect(appendPendingTurnRows(compacting, options)).toBe(compacting);
+});
+
+it("[control:compat-media-projection] keeps accepted media through projection", () => {
+  const attachments = [
+    {
+      id: "video",
+      type: "file" as const,
+      name: "clip.mp4",
+      mimeType: "video/mp4",
+      sizeBytes: 4,
+      fileUri: "file:///documents/clip.mp4",
+    },
+    {
+      id: "photo",
+      type: "image" as const,
+      name: "photo.png",
+      mimeType: "image/png",
+      sizeBytes: 3,
+      fileUri: "file:///documents/photo.png",
+      previewUri: "file:///documents/photo.png",
+    },
+  ];
+  const creation = {
+    ...pending("first"),
+    attachments,
+    creation: {
+      projectId: ProjectId.make("project"),
+      workspaceMode: "worktree" as const,
+      branch: "main",
+      worktreePath: null,
+    },
+  };
+  const anchored = delivered("first", "user");
+  const awaitingProjection = appendAcceptedThreadMessages([anchored], [], creation);
+  expect(awaitingProjection).toHaveLength(1);
+  expect(awaitingProjection[0]).toMatchObject({
+    pendingMessage: { attachments },
+    acknowledged: true,
+  });
+  expect(appendAcceptedThreadMessages([anchored], [], null)).toEqual([anchored]);
+  for (const [position, attachment] of attachments.entries()) {
+    const stored = {
+      ...attachment,
+      id: `stored-${position}`,
+      mimeType: attachment.mimeType.toUpperCase(),
+    };
+    const key = messageMediaPreviewKey(creation, position, attachment);
+    expect(messageMediaPreviewKey(creation, position, stored)).toBe(key);
+    expect(messageMediaPreviewKey(creation, position + 1, stored)).not.toBe(key);
+  }
+});
+
+it("keeps the same message's image separate across environments and threads", () => {
+  const message = pending("repeated-message");
+  const attachment = { name: "photo.png", mimeType: "image/png", sizeBytes: 3 };
+  const key = messageMediaPreviewKey(message, 0, attachment);
+  const otherEnvironment = { ...message, environmentId: EnvironmentId.make("another-env") };
+  const otherThread = { ...message, threadId: ThreadId.make("another-thread") };
+
+  expect(messageMediaPreviewKey(otherEnvironment, 0, attachment)).not.toBe(key);
+  expect(messageMediaPreviewKey(otherThread, 0, attachment)).not.toBe(key);
 });
 
 describe("question round gate", () => {

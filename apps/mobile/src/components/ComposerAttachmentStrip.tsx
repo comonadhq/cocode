@@ -18,6 +18,7 @@ import {
   type DraftComposerImageAttachment,
 } from "../lib/composerImages";
 import { resolveOwnedComposerAttachmentFileUri } from "../lib/composerAttachmentFiles";
+import { rememberDraftImageSize } from "../lib/sentImageHandoff";
 import { VideoAttachmentTile } from "./VideoAttachmentTile";
 import { type MediaActionsSource } from "../lib/mediaActionsSource";
 import { PresentationSource } from "./ui/NativePresentation";
@@ -60,10 +61,11 @@ type ComposerAttachmentThumbnailProps = {
 
 export function ComposerAttachmentThumbnail(props: ComposerAttachmentThumbnailProps) {
   const upload = useComposerAttachmentUploadState(props.environmentId, props.attachment.id);
+  const showsUploadBadge = upload !== undefined && upload.status !== "ready";
   return (
     <View style={{ width: props.size, height: props.size }}>
-      <ComposerAttachmentContent {...props} />
-      {upload && upload.status !== "ready" ? (
+      <ComposerAttachmentContent {...props} showsUploadBadge={showsUploadBadge} />
+      {showsUploadBadge ? (
         <Pressable
           accessibilityRole={upload.status === "failed" ? "button" : "text"}
           accessibilityLabel={
@@ -161,20 +163,27 @@ function ComposerImageAttachment(
           style={style}
           className="bg-subtle"
           resizeMode="cover"
+          onLoad={({ nativeEvent: { source } }) => {
+            if (props.environmentId !== undefined) {
+              rememberDraftImageSize(props.environmentId, attachment.id, source);
+            }
+          }}
         />
       </Pressable>
     </PresentationSource>
   );
 }
 
-function ComposerAttachmentContent(props: ComposerAttachmentThumbnailProps) {
-  const { attachment } = props;
+function ComposerAttachmentContent(
+  props: ComposerAttachmentThumbnailProps & { readonly showsUploadBadge: boolean },
+) {
+  const { attachment, showsUploadBadge, ...thumbnail } = props;
   // The document picker types every pick as a plain file, so a picture arrives here as one.
   if (attachment.type === "image" || imageMimeType(attachment) !== null) {
     const { source: _droppedSource, ...rest } = attachment;
     return (
       <ComposerImageAttachment
-        {...props}
+        {...thumbnail}
         attachment={
           attachment.type === "image"
             ? attachment
@@ -186,14 +195,23 @@ function ComposerAttachmentContent(props: ComposerAttachmentThumbnailProps) {
   const onPressVideo = props.onPressVideo;
   if (onPressVideo && videoMimeType(attachment) !== null) {
     return (
-      <ComposerVideoAttachment {...props} attachment={attachment} onPressVideo={onPressVideo} />
+      <ComposerVideoAttachment {...thumbnail} attachment={attachment} onPressVideo={onPressVideo} />
     );
   }
-  return <ComposerFileAttachment {...props} attachment={attachment} />;
+  return (
+    <ComposerFileAttachment
+      {...thumbnail}
+      attachment={attachment}
+      showsUploadBadge={showsUploadBadge}
+    />
+  );
 }
 
 function ComposerFileAttachment(
-  props: ComposerAttachmentThumbnailProps & { readonly attachment: DraftComposerFileAttachment },
+  props: ComposerAttachmentThumbnailProps & {
+    readonly attachment: DraftComposerFileAttachment;
+    readonly showsUploadBadge: boolean;
+  },
 ) {
   const { attachment } = props;
   const style = { width: props.size, height: props.size, borderRadius: props.borderRadius };
@@ -220,7 +238,7 @@ function ComposerFileAttachment(
           className={
             props.compact
               ? "items-center justify-center bg-subtle"
-              : "items-center justify-center gap-1 bg-subtle px-2"
+              : `items-center justify-center gap-1 bg-subtle px-2${props.showsUploadBadge ? " pb-4" : ""}`
           }
           style={style}
         >

@@ -56,6 +56,9 @@ export interface ReviewRenderableFile {
   readonly id: string;
   readonly cacheKey: string;
   readonly notice?: string;
+  readonly noticeTone?: "warning";
+  readonly noticeActionable?: boolean;
+  readonly withheld?: boolean;
   readonly path: string;
   readonly previousPath: string | null;
   readonly changeType: ChangeTypes;
