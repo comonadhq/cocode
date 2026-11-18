@@ -4,6 +4,7 @@ import { refineUnknownRemoteProvider } from "@cocode/source-control-core/server/
 import { processOutput } from "@cocode/source-control-testing/TestSourceControlHost";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import { ChildProcessSpawner } from "effect/process";
@@ -312,6 +313,7 @@ it.effect.each([
 ])("creates a fork MR from $sourceProject into the current project", (testCase) =>
   Effect.gen(function* () {
     const requests: ReadonlyArray<string>[] = [];
+    const description = "Describe the fork change.\n";
     const host = TestSourceControlHost.layer({
       process: {
         run: (input) => {
@@ -333,14 +335,25 @@ it.effect.each([
             "--raw-field",
             "title=Fix remote flow",
             "--field",
-            "description=@/tmp/body.md",
+            "description=@-",
           ]);
+          assert.strictEqual(input.stdin, description);
           return Effect.succeed(processOutput("{}"));
         },
       },
     });
     const provider = yield* GitLabSourceControlProvider.make.pipe(
-      Effect.provide(Layer.merge(host, GitLabCli.layer.pipe(Layer.provide(host)))),
+      Effect.provide(
+        Layer.merge(
+          host,
+          GitLabCli.layer.pipe(
+            Layer.provide(host),
+            Layer.provide(
+              FileSystem.layerNoop({ readFileString: () => Effect.succeed(description) }),
+            ),
+          ),
+        ),
+      ),
     );
     yield* provider.createChangeRequest({
       cwd: "/repo",

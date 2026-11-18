@@ -1,5 +1,6 @@
 import { assert, it, afterEach, expect, vi } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import { ChildProcessSpawner } from "effect/process";
 
@@ -10,8 +11,20 @@ import * as TestSourceControlHost from "@cocode/source-control-testing/TestSourc
 import * as GitLabCli from "./GitLabCli.ts";
 
 const mockedRun = vi.fn<SourceControlHost.SourceControlHost["Service"]["process"]["run"]>();
+const description = "## Summary\n\nKeep the Markdown and trailing newline.\n";
+const bodyFile = "/tmp/body.md";
 const layer = it.layer(
-  GitLabCli.layer.pipe(Layer.provide(TestSourceControlHost.layer({ process: { run: mockedRun } }))),
+  GitLabCli.layer.pipe(
+    Layer.provide(TestSourceControlHost.layer({ process: { run: mockedRun } })),
+    Layer.provide(
+      FileSystem.layerNoop({
+        readFileString: (path) =>
+          path === bodyFile
+            ? Effect.succeed(description)
+            : FileSystem.makeNoop({}).readFileString(path),
+      }),
+    ),
+  ),
 );
 
 function processOutput(stdout: string): SourceControlHost.SourceControlProcessOutput {
@@ -207,7 +220,7 @@ layer("GitLabCli.layer", (it) => {
       }),
   );
 
-  it.effect("creates same-project MRs without a repository lookup", () =>
+  it.effect("creates a merge request with the exact description on standard input", () =>
     Effect.gen(function* () {
       mockedRun.mockReturnValueOnce(Effect.succeed(processOutput("{}")));
       const glab = yield* GitLabCli.GitLabCli;
@@ -216,10 +229,11 @@ layer("GitLabCli.layer", (it) => {
         baseBranch: "main",
         headSelector: "feature/fix",
         title: "Fix remote flow",
-        bodyFile: "/tmp/body.md",
+        bodyFile,
       });
       expect(mockedRun).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({
+          stdin: description,
           args: [
             "api",
             "--method",
@@ -232,10 +246,27 @@ layer("GitLabCli.layer", (it) => {
             "--raw-field",
             "title=Fix remote flow",
             "--field",
-            "description=@/tmp/body.md",
+            "description=@-",
           ],
         }),
       );
+    }),
+  );
+
+  it.effect("keeps an unreadable description from creating a merge request", () =>
+    Effect.gen(function* () {
+      const glab = yield* GitLabCli.GitLabCli;
+      const error = yield* glab
+        .createMergeRequest({
+          cwd: "/repo",
+          baseBranch: "main",
+          headSelector: "feature/fix",
+          title: "Fix remote flow",
+          bodyFile: "/tmp/missing.md",
+        })
+        .pipe(Effect.flip);
+      assert.strictEqual(error._tag, "GitLabMergeRequestBodyReadError");
+      expect(mockedRun).not.toHaveBeenCalled();
     }),
   );
 
