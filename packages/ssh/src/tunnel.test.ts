@@ -1539,3 +1539,53 @@ describe("SSH launch during desktop update", () => {
     }),
   );
 });
+
+describe("SSH archive version recovery", () => {
+  it.effect("keeps the newer archive process and its runner for older clients", () =>
+    Effect.gen(function* () {
+      const runner = { archiveVersion: "1.2.3" };
+      const result = runLauncher(yield* captureLauncherFor(runner), {
+        archive: true,
+        recordedKind: "managed",
+        runningArchiveVersion: "1.2.4",
+        pairingScript: yield* captureLauncherFor(runner, "pairing"),
+      });
+      assert.deepEqual(result.output, { remotePort: 5999, serverKind: "managed" });
+      assert.isFalse(result.events.some((event) => /^(kill|start) /.test(event)));
+      assert.include(result.runnerSource, "COCODE_ARCHIVE_VERSION='1.2.4'");
+      assert.include(result.events, "pair 1.2.4");
+      assert.equal(result.pairingOutput, '{"credential":"fixture"}');
+    }),
+  );
+
+  it.effect("replaces an older archive when the running identity matches", () =>
+    Effect.gen(function* () {
+      const result = runLauncher(yield* captureLauncherFor({ archiveVersion: "1.2.3" }), {
+        archive: true,
+        recordedKind: "managed",
+        allowReplacement: true,
+        runningArchiveVersion: "1.2.2",
+      });
+      assert.deepEqual(result.output, { remotePort: 5999, serverKind: "managed" });
+      assert.isTrue(result.events.some((event) => event.startsWith("kill ")));
+      assert.isTrue(result.events.some((event) => event.startsWith("start ")));
+      assert.include(result.runnerSource, "COCODE_ARCHIVE_VERSION='1.2.3'");
+    }),
+  );
+
+  it.effect("rejects a stale record before replacing a process with a reused PID", () =>
+    Effect.gen(function* () {
+      const script = yield* captureLauncherFor({ archiveVersion: "1.2.3" });
+      assert.throws(
+        () =>
+          runLauncher(script, {
+            archive: true,
+            recordedKind: "managed",
+            runningArchiveVersion: "1.2.4",
+            staleRuntimeStart: true,
+          }),
+        /runtime record is stale(?![\s\S]*kill )/,
+      );
+    }),
+  );
+});

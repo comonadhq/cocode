@@ -664,13 +664,15 @@ RUNNER_CHANGED=0
 if [ ! -f "$RUNNER_FILE" ] || ! cmp -s "$RUNNER_NEXT" "$RUNNER_FILE"; then
   RUNNER_CHANGED=1
 fi
-mv "$RUNNER_NEXT" "$RUNNER_FILE"
+PROBE_RUNNER="$RUNNER_NEXT"
+RUNNING_RUNNER="$RUNNER_FILE"
+MANAGED_SIBLING=""
 if [ -n "$LAUNCHER_ID" ]; then
   printf '%s\\n' "$LAUNCHER_ID" >"$STATE_DIR/launcher"
 fi
 pick_port() {
   if [ "$COCODE_ARCHIVE_MODE" = "1" ]; then
-    "$RUNNER_FILE" __ssh-helper pick-port "$PORT_FILE" "@@COCODE_DEFAULT_REMOTE_PORT@@" "@@COCODE_REMOTE_PORT_SCAN_WINDOW@@"
+    "$PROBE_RUNNER" __ssh-helper pick-port "$PORT_FILE" "@@COCODE_DEFAULT_REMOTE_PORT@@" "@@COCODE_REMOTE_PORT_SCAN_WINDOW@@"
     return
   fi
   node - "$PORT_FILE" "@@COCODE_DEFAULT_REMOTE_PORT@@" "@@COCODE_REMOTE_PORT_SCAN_WINDOW@@" <<'NODE'
@@ -679,7 +681,7 @@ NODE
 }
 wait_ready() {
   if [ "$COCODE_ARCHIVE_MODE" = "1" ]; then
-    "$RUNNER_FILE" __ssh-helper wait-ready "$REMOTE_PORT" "$1" "@@COCODE_READY_PROBE_TIMEOUT_MS@@"
+    "$PROBE_RUNNER" __ssh-helper wait-ready "$REMOTE_PORT" "$1" "@@COCODE_READY_PROBE_TIMEOUT_MS@@"
     return
   fi
   node - "$REMOTE_PORT" "$1" "@@COCODE_READY_PROBE_TIMEOUT_MS@@" <<'NODE'
@@ -703,9 +705,18 @@ server_running() {
   esac
 }
 @@COCODE_MANAGED_SERVER_RUNNING_SCRIPT@@
+archive_policy() {
+  [ "$COCODE_ARCHIVE_MODE" = "1" ] && [ -x "$RUNNING_RUNNER" ] || return 0
+  POLICY="$("$RUNNING_RUNNER" __ssh-helper keep-server "$DEFAULT_RUNTIME_FILE" "$REMOTE_PID" "$REMOTE_PORT" @@COCODE_REQUESTED_ARCHIVE_VERSION@@ 2>/dev/null || true)"
+  case "$POLICY" in
+    keep|replace|stale) ;;
+    *) POLICY="$("$PROBE_RUNNER" __ssh-helper keep-server "$DEFAULT_RUNTIME_FILE" "$REMOTE_PID" "$REMOTE_PORT" @@COCODE_REQUESTED_ARCHIVE_VERSION@@ 2>/dev/null || true)" ;;
+  esac
+  case "$POLICY" in keep|replace|stale) printf '%s' "$POLICY" ;; esac
+}
 home_owned() {
   if [ "$COCODE_ARCHIVE_MODE" = "1" ]; then
-    "$RUNNER_FILE" __ssh-helper home-owned "$DEFAULT_SERVER_HOME" 2>/dev/null
+    "$PROBE_RUNNER" __ssh-helper home-owned "$DEFAULT_SERVER_HOME" 2>/dev/null
     return
   fi
   node - "$DEFAULT_SERVER_HOME" 2>/dev/null <<'NODE'
@@ -731,7 +742,7 @@ NODE
 }
 resolve_default_runtime_port() {
   if [ "$COCODE_ARCHIVE_MODE" = "1" ]; then
-    "$RUNNER_FILE" __ssh-helper runtime-port "$DEFAULT_RUNTIME_FILE"
+    "$PROBE_RUNNER" __ssh-helper runtime-port "$DEFAULT_RUNTIME_FILE"
     return
   fi
   node - "$DEFAULT_RUNTIME_FILE" <<'NODE'
@@ -758,7 +769,7 @@ NODE
 # This script ships with the SSH client; older clients do not honor this marker.
 update_remaining() {
   if [ "$COCODE_ARCHIVE_MODE" = "1" ]; then
-    "$RUNNER_FILE" __ssh-helper update-remaining "$DEFAULT_SERVER_HOME/runtime/@@COCODE_UPDATE_MARKER_FILE@@"
+    "$PROBE_RUNNER" __ssh-helper update-remaining "$DEFAULT_SERVER_HOME/runtime/@@COCODE_UPDATE_MARKER_FILE@@"
     return
   fi
   node - "$DEFAULT_SERVER_HOME/runtime/@@COCODE_UPDATE_MARKER_FILE@@" <<'NODE'
@@ -835,12 +846,10 @@ if adopt_default_server && [ -n "$ADOPTED_PID" ] && [ -n "$LAUNCHER_ID" ]; then
     [ "$(cat "$SIBLING_DIR/launcher" 2>/dev/null || true)" = "$LAUNCHER_ID" ] || break
     REMOTE_PID="$ADOPTED_PID"
     REMOTE_MANAGED="managed"
-    printf '%s\\n' "$REMOTE_PID" >"$PID_FILE"
-    printf 'managed\\n' >"$MANAGED_FILE"
-    printf 'external\\n' >"$SIBLING_DIR/managed"
-    rm -f "$SIBLING_DIR/pid"
+    MANAGED_SIBLING="$SIBLING_DIR"
+    RUNNING_RUNNER="$SIBLING_DIR/run-cocode.sh"
     RUNNER_CHANGED=1
-    if cmp -s "$RUNNER_FILE" "$SIBLING_DIR/run-cocode.sh"; then
+    if cmp -s "$RUNNER_NEXT" "$RUNNING_RUNNER"; then
       RUNNER_CHANGED=0
     fi
     break
@@ -857,10 +866,18 @@ if [ "$REMOTE_MANAGED" = "external" ]; then
     REMOTE_MANAGED=""
   fi
 elif [ -n "$REMOTE_PORT" ] && managed_server_running "$REMOTE_PID"; then
-  # Reconnect owns the local tunnel, not the lifetime of an already running
-  # server. A changed runner is the update path and still replaces it.
   if [ "$RUNNER_CHANGED" -eq 1 ]; then
-    kill "$REMOTE_PID" 2>/dev/null || true
+    ARCHIVE_POLICY="$(archive_policy)"
+    if [ "$ARCHIVE_POLICY" = "keep" ]; then
+      cp "$RUNNING_RUNNER" "$RUNNER_NEXT"
+      RUNNER_CHANGED=0
+    elif [ "$ARCHIVE_POLICY" = "stale" ]; then
+      printf 'The managed CoCode runtime record is stale. Retry once the current server publishes its record.\\n' >&2
+      exit 1
+    fi
+  fi
+  if [ "$RUNNER_CHANGED" -eq 1 ]; then
+    if managed_server_running "$REMOTE_PID"; then kill "$REMOTE_PID" 2>/dev/null || true; fi
     wait_for_pid_exit "$REMOTE_PID"
     if managed_server_running "$REMOTE_PID"; then
       printf 'Remote CoCode is still stopping. Retry the connection once it has stopped.\\n' >&2
@@ -950,6 +967,8 @@ if [ -z "$REMOTE_PORT" ]; then
   # Start this launch's log empty. Unlink rather than truncate: a process from an
   # earlier launch can still hold the old log open and keep writing to it.
   rm -f "$LOG_FILE"
+  mv "$RUNNER_NEXT" "$RUNNER_FILE"
+  PROBE_RUNNER="$RUNNER_FILE"
   nohup env COCODE_NO_BROWSER=1 "$RUNNER_FILE" serve --host 127.0.0.1 --port "$REMOTE_PORT" --base-dir "$DEFAULT_SERVER_HOME" >>"$LOG_FILE" 2>&1 < /dev/null &
   REMOTE_PID="$!"
   printf '%s\\n' "$REMOTE_PID" >"$PID_FILE"
@@ -980,6 +999,13 @@ if [ -z "$REMOTE_PORT" ]; then
     sleep 0.1
   done
 fi
+[ ! -f "$RUNNER_NEXT" ] || mv "$RUNNER_NEXT" "$RUNNER_FILE"
+if [ -n "$MANAGED_SIBLING" ] && [ "$REMOTE_MANAGED" = "managed" ]; then
+  printf '%s\\n' "$REMOTE_PID" >"$PID_FILE"
+  printf 'managed\\n' >"$MANAGED_FILE"
+  printf 'external\\n' >"$MANAGED_SIBLING/managed"
+  rm -f "$MANAGED_SIBLING/pid"
+fi
 printf '{"remotePort":%s,"serverKind":"%s"}\\n' "$REMOTE_PORT" "\${REMOTE_MANAGED:-managed}"
 `;
 
@@ -988,12 +1014,18 @@ STATE_DIR="$HOME/.cocode/ssh-launch/@@COCODE_STATE_KEY@@"
 DEFAULT_SERVER_HOME="$HOME/.cocode"
 RUNNER_FILE="$STATE_DIR/run-cocode.sh"
 mkdir -p "$STATE_DIR"
-cat >"$RUNNER_FILE" <<'SH'
+@@COCODE_MANAGED_SERVER_RUNNING_SCRIPT@@
+if [ -x "$RUNNER_FILE" ] && [ "$(cat "$STATE_DIR/managed" 2>/dev/null || true)" = "managed" ] &&
+    managed_server_running "$(cat "$STATE_DIR/pid" 2>/dev/null || true)"; then
+  exec "$RUNNER_FILE" auth pairing create --base-dir "$DEFAULT_SERVER_HOME" --json
+fi
+PAIRING_RUNNER="$STATE_DIR/pair-cocode.$$"
+trap 'rm -f "$PAIRING_RUNNER"' EXIT
+cat >"$PAIRING_RUNNER" <<'SH'
 @@COCODE_RUNNER_SCRIPT@@
 SH
-chmod 700 "$RUNNER_FILE"
-PAIRING_BASE_DIR="$DEFAULT_SERVER_HOME"
-"$RUNNER_FILE" auth pairing create --base-dir "$PAIRING_BASE_DIR" --json
+chmod 700 "$PAIRING_RUNNER"
+"$PAIRING_RUNNER" auth pairing create --base-dir "$DEFAULT_SERVER_HOME" --json
 `;
 
 const REMOTE_STOP_SCRIPT = `set -eu
@@ -1093,6 +1125,7 @@ function buildRemoteLaunchScript(input?: RemoteCoCodeRunnerOptions): string {
     COCODE_UPDATE_TTL_MS: String(DESKTOP_UPDATE_IN_PROGRESS_TTL_MS),
     COCODE_UPDATE_TTL_SECONDS: String(DESKTOP_UPDATE_IN_PROGRESS_TTL_MS / 1000),
     COCODE_ARCHIVE_MODE: isNodeScriptRunner(input) ? "0" : "1",
+    COCODE_REQUESTED_ARCHIVE_VERSION: shellSingleQuote(input?.archiveVersion?.trim() || ""),
     COCODE_NODE_ENV_SCRIPT: buildRemoteNodeEnvScript(input),
     COCODE_RUNNER_SCRIPT: stripTrailingNewlines(buildRemoteCoCodeRunnerScript(input)),
     COCODE_PICK_PORT_SCRIPT: stripTrailingNewlines(REMOTE_PICK_PORT_SCRIPT),
@@ -1113,6 +1146,7 @@ function buildRemoteLaunchScript(input?: RemoteCoCodeRunnerOptions): string {
 function buildRemotePairingScript(stateKey: string, input?: RemoteCoCodeRunnerOptions): string {
   return applyScriptPlaceholders(REMOTE_PAIRING_SCRIPT, {
     COCODE_STATE_KEY: stateKey,
+    COCODE_MANAGED_SERVER_RUNNING_SCRIPT: REMOTE_MANAGED_SERVER_RUNNING_SCRIPT,
     COCODE_RUNNER_SCRIPT: stripTrailingNewlines(buildRemoteCoCodeRunnerScript(input)),
   });
 }
