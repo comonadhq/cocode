@@ -42,6 +42,7 @@ import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 import { AskQuestionsInput, QuestionnaireResult } from "@cocode/contracts/questionnaireMcp";
+import { parsePastedThreadLink } from "@cocode/shared/threadLinks";
 import * as QuestionnaireService from "../../../orchestration-v2/QuestionnaireService.ts";
 
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -271,8 +272,18 @@ const ThreadListTool = Tool.make("cocode_thread_list", {
 
 const ThreadReadTool = Tool.make("cocode_thread_read", {
   description:
-    "Read any thread by id. View `messages` (default) or `activity` (all items). Newest first; older: `beforePosition=earlierPosition`; from the start: `afterPosition=-1`, then `nextPosition`. Cut-off text: `itemId`, `textOffset=nextTextOffset`. Reading a child's final result marks it delivered. In your reply, name it as its `link` verbatim.",
-  parameters: OrchestratorMcpThreadReadInput,
+    "Read a thread by id or pasted CoCode thread link in `threadId`. For a linked environment, pass the link's `environmentId`. View `messages` (default) or `activity` (all items). Newest first; older: `beforePosition=earlierPosition`; from the start: `afterPosition=-1`, then `nextPosition`. Cut-off text: `itemId`, `textOffset=nextTextOffset`. Reading a child's final result marks it delivered. In your reply, name it as its `link` verbatim.",
+  parameters: OrchestratorMcpThreadReadInput.check(
+    Schema.makeFilter(({ environmentId, threadId }) => {
+      if (environmentId === undefined) return true;
+      const linked = parsePastedThreadLink(threadId)?.environmentId;
+      return (
+        linked == null ||
+        linked === environmentId ||
+        "Pass the environmentId named in the thread link."
+      );
+    }),
+  ),
   success: OrchestratorMcpThreadReadResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",

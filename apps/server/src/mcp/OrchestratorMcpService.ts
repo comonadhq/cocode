@@ -71,7 +71,11 @@ import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@cocod
 import { backgroundWorkHoldsCompletion } from "@cocode/shared/orchestrationV2PendingBackgroundWork";
 import { runRanAfter } from "@cocode/shared/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@cocode/shared/projectSettings";
-import { formatThreadLink } from "@cocode/shared/threadLinks";
+import {
+  formatThreadLink,
+  parsePastedThreadLink,
+  threadLinkCandidates,
+} from "@cocode/shared/threadLinks";
 import { threadPullRequestUpdatedAtMs } from "@cocode/shared/threadPullRequests";
 import {
   normalizeThreadPullRequestKey,
@@ -1448,10 +1452,31 @@ const make = Effect.gen(function* () {
     runLimit: number,
   ) {
     const { parent } = yield* loadCaller(scope, []);
-    const shell = yield* threadManagement
-      .getThreadShell(threadId)
-      .pipe(Effect.mapError(threadManagementFailure));
-    if (shell === null || shell.deletedAt !== null) {
+    const link = parsePastedThreadLink(threadId);
+    if (link?.environmentId != null && link.environmentId !== scope.environmentId) {
+      return yield* failure(
+        "invalid_request",
+        "This thread link names another environment. Pass its environmentId to read it there.",
+      );
+    }
+    const candidates =
+      link === null
+        ? [threadId]
+        : threadLinkCandidates(link, scope.environmentId).map((candidate) => candidate.threadId);
+    let shell: OrchestrationV2ThreadShell | null = null;
+    for (const candidate of candidates) {
+      const found = yield* threadManagement
+        .getThreadShell(candidate)
+        .pipe(Effect.mapError(threadManagementFailure));
+      if (found?.deletedAt === null) {
+        shell = found;
+        break;
+      }
+    }
+    if (shell === null) {
+      if (link !== null) {
+        return yield* failure("thread_not_found", "The linked thread is no longer available.");
+      }
       return yield* threadNotFound(
         threadManagement,
         scope,
@@ -1459,7 +1484,7 @@ const make = Effect.gen(function* () {
         `Thread ${threadId} is no longer available.`,
       );
     }
-    const input = { projectId: shell.projectId, threadId };
+    const input = { projectId: shell.projectId, threadId: shell.id };
     if (
       parent !== undefined &&
       shell.lineage.parentThreadId === parent.thread.id &&
@@ -3276,7 +3301,7 @@ const make = Effect.gen(function* () {
         input.beforePosition !== undefined ||
         (input.afterPosition === undefined && scope.thread !== undefined);
       const timeline = yield* threadManagement
-        .getTimelinePage(input.threadId, {
+        .getTimelinePage(shell.id, {
           ...(input.afterPosition === undefined ? {} : { afterPosition: input.afterPosition }),
           ...(newestFirst
             ? { beforePosition: input.beforePosition ?? Number.POSITIVE_INFINITY }

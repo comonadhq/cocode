@@ -13,6 +13,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@cocode/contracts";
+import { formatThreadLink, hostedThreadLink } from "@cocode/shared/threadLinks";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -190,8 +191,10 @@ it("readThread preserves caller access errors and prefers activity-run status ov
     Layer.provide(
       Layer.mergeAll(
         Layer.mock(ThreadManagementService.ThreadManagementService)({
-          getTimelinePage: () =>
-            Effect.succeed({ items: [], totalItems: 0, hasMore: false, hasEarlier: false }),
+          getTimelinePage: (threadId) =>
+            threadId === parentThreadId
+              ? Effect.succeed({ items: [], totalItems: 0, hasMore: false, hasEarlier: false })
+              : Effect.die(`unexpected thread ${threadId}`),
           getThreadRecords: (threadId) =>
             callerUnavailable
               ? Effect.fail(
@@ -250,6 +253,24 @@ it("readThread preserves caller access errors and prefers activity-run status ov
     expect(result.thread.pendingBackgroundTasks).toEqual([
       { taskId: "task-subagent", kind: "subagent", childThreadId },
     ]);
+    const ref = { environmentId, threadId: parentThreadId };
+    const pasted = ThreadId.make(formatThreadLink(ref, "Old title"));
+    for (const value of [
+      pasted,
+      ThreadId.make(`cocode-thread://v2/${environmentId}/${parentThreadId.replace("-", "%2D")}`),
+      ThreadId.make(hostedThreadLink(ref)),
+    ]) {
+      const linked = yield* service.readThread(makeScope(), { threadId: value });
+      expect(linked.thread).toMatchObject({ threadId: parentThreadId, title: "Parent" });
+    }
+    const otherEnvironment = EnvironmentId.make("environment-elsewhere");
+    const elsewhere = yield* service
+      .readThread(makeScope(), {
+        threadId: ThreadId.make(hostedThreadLink({ ...ref, environmentId: otherEnvironment })),
+      })
+      .pipe(Effect.flip);
+    expect(elsewhere).toMatchObject({ code: "invalid_request" });
+    expect(elsewhere.message).toContain("environmentId");
     const listed = result.thread.pullRequests ?? [];
     expect(listed.map((link) => link.number)).toEqual([2, 8, 7, 6, 5]);
     expect(result.thread.openPullRequestCount).toBe(7);
@@ -285,7 +306,7 @@ it("readThread preserves caller access errors and prefers activity-run status ov
 
     callerUnavailable = true;
     const denied = yield* service
-      .readThread({ ...makeScope(), capabilities: new Set() }, { threadId: parentThreadId })
+      .readThread({ ...makeScope(), capabilities: new Set() }, { threadId: pasted })
       .pipe(Effect.flip);
     expect(denied.code).toBe("capability_denied");
     const missingCaller = yield* service

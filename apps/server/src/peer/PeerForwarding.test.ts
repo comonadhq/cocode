@@ -1,5 +1,6 @@
 import * as DocumentText from "../provider/DocumentText.ts";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
+import { formatThreadLink } from "@cocode/shared/threadLinks";
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -41,7 +42,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as RemoteDelegation from "./RemoteDelegation.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
-import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
+import { idleThreadProjection, liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import * as PeerForwarding from "./PeerForwarding.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerLinkRequests from "./PeerLinkRequests.ts";
@@ -81,7 +82,11 @@ const usersThread = ThreadId.make("thread:box-users-own");
  * Every send and wait is recorded.
  */
 const boxThreads = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>) => {
-  const base = { ...liveThreadShell(boxThread, { runtimeMode: "auto" }), projectId: boxProject };
+  const base = {
+    ...liveThreadShell(boxThread, { runtimeMode: "auto" }),
+    projectId: boxProject,
+    title: "Stored peer title",
+  };
   const linked = Ref.get(linkSession).pipe(
     Effect.map((sessionId) => ({ ...base, linkOrigin: { sessionId, label: "CoCode · Laptop" } })),
   );
@@ -97,6 +102,14 @@ const boxThreads = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>) => {
   return Layer.mock(ThreadManagement.ThreadManagementService)({
     getThreadShell: shellOf,
     getProjectThreadRecords: (input) => projectionOf(input.threadId),
+    getProjectThreadRunSummary: (input) =>
+      input.projectId === boxProject && input.threadId === boxThread
+        ? linked.pipe(Effect.map((shell) => ({ ...idleThreadProjection(shell), runCount: 0 })))
+        : Effect.die(`unexpected peer thread ${input.threadId}`),
+    getTimelinePage: (threadId) =>
+      threadId === boxThread
+        ? Effect.succeed({ items: [], totalItems: 0, hasMore: false, hasEarlier: false })
+        : Effect.die(`unexpected peer thread ${threadId}`),
     getThreadRecords: (threadId) => projectionOf(threadId),
     listProjectThreads: () => linked.pipe(Effect.map((shell) => [shell] as never)),
     getShellSnapshot: () =>
@@ -664,6 +677,16 @@ it.effect("runs any tool that takes a linked environment there", () =>
         threadId: boxThread,
       });
       expect(there.structuredContent).toMatchObject({ threadId: boxThread, runtimeMode: "auto" });
+      const read = yield* a.call("thread:laptop-full", "cocode_thread_read", {
+        environmentId: box.environmentId,
+        threadId: formatThreadLink(
+          { environmentId: box.environmentId, threadId: boxThread },
+          "Old peer label",
+        ),
+      });
+      expect(read.structuredContent).toMatchObject({
+        thread: { threadId: boxThread, title: "Stored peer title" },
+      });
       const archived = yield* a.call("thread:laptop-full", "cocode_thread_organize", {
         environmentId: box.environmentId,
         threadId: boxThread,
@@ -700,16 +723,27 @@ it.effect("refuses what a linked environment cannot take before anything leaves"
         threadId: boxThread,
       });
       expect(failureOf(unknown)).toMatchObject({ code: "invalid_request" });
+      const mismatched = yield* a
+        .call("thread:laptop-full", "cocode_thread_read", {
+          environmentId: box.environmentId,
+          threadId: formatThreadLink({ environmentId: laptop.environmentId, threadId: boxThread }),
+        })
+        .pipe(Effect.flip);
+      expect(mismatched).toMatchObject({ _tag: "InvalidParams" });
       expect(yield* Ref.get(b.bearers)).toEqual([]);
 
       // The box sees only the link's credential, so one that may not control
       // threads here may not reach them there either.
       const previewOnly = new Set<McpInvocationContext.McpCapability>(["preview"]);
+      const linkedRead = {
+        environmentId: box.environmentId,
+        threadId: formatThreadLink({ environmentId: box.environmentId, threadId: boxThread }),
+      };
       for (const [name, args] of [
         ["cocode_environment_links", {}],
         ["cocode_project_list", { environmentId: box.environmentId }],
         ["cocode_thread_list", { environmentId: box.environmentId, projectId: boxProject }],
-        ["cocode_thread_read", { environmentId: box.environmentId, threadId: boxThread }],
+        ["cocode_thread_read", linkedRead],
         ["cocode_thread_wait", { environmentId: box.environmentId, threadId: boxThread }],
         [
           "cocode_thread_send",
@@ -738,7 +772,7 @@ it.effect("refuses what a linked environment cannot take before anything leaves"
       // Work a desk's link started here never uses this laptop's links: the
       // box would see the laptop, not the desk, so its fence could not hold.
       for (const [name, args] of [
-        ["cocode_thread_read", { environmentId: box.environmentId, threadId: boxThread }],
+        ["cocode_thread_read", linkedRead],
         [
           "cocode_thread_send",
           { environmentId: box.environmentId, threadId: boxThread, message: "From the desk." },
