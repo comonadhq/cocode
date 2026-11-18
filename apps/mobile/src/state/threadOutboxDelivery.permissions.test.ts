@@ -388,7 +388,7 @@ describe("queued task operation access", () => {
     expect(remaining()).toEqual([]);
   });
 
-  it("admits another thread while a send holds only its own thread", async () => {
+  it("[control:int-mobile-outbox-independent] admits another thread while a send holds only its own thread", async () => {
     setOperateGrant("secondary", true);
     const secondThread = { ...state.thread, id: "other-thread" };
     appAtomRegistry.set(state.threadShells, [state.thread, secondThread]);
@@ -422,7 +422,7 @@ describe("queued task operation access", () => {
     }
   });
 
-  it("waits for cancelled preparation before a new worker can send that thread", async () => {
+  it("[control:int-mobile-outbox-replace] waits for cancelled preparation before a new worker can send that thread", async () => {
     setOperateGrant("secondary", true);
     await state.manager.enqueue(message());
     const prepared = Promise.withResolvers<{ status: "abandoned" }>();

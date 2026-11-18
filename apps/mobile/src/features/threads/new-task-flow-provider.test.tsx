@@ -275,7 +275,7 @@ function setup() {
   };
 }
 
-it("keeps the project selected as the draft screen mounts", async () => {
+it("[control:int-mobile-outbox-project] keeps the project selected as the draft screen mounts", async () => {
   using screen = setup();
   const pairedProject = screen.projects.find((project) => project.environmentId === "two");
   expect(pairedProject).toBeDefined();

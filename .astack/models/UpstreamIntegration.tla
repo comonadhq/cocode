@@ -28,8 +28,9 @@ Boundaries == INSTANCE IntegrationDeferredBoundaries WITH state <- state
 Retained == INSTANCE IntegrationRetainedWork WITH state <- state
 Products == INSTANCE IntegrationDeferredProducts WITH state <- state
 DeferredReads == INSTANCE IntegrationDeferredReads WITH state <- state
+DeferredDelivery == INSTANCE IntegrationDeferredDelivery WITH state <- state
 Branches == {"authority", "sync", "retention", "import", "routine", "plan",
-             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery", "boundaries", "retained", "products", "deferredReads"}
+             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery", "boundaries", "retained", "products", "deferredReads", "deferredDelivery"}
 vars == <<branch, state>>
 Init == branch \in Branches
         /\ CASE branch = "authority" -> Authority!Init
@@ -57,6 +58,7 @@ Init == branch \in Branches
              [] branch = "retained" -> Retained!Init
              [] branch = "products" -> Products!Init
              [] branch = "deferredReads" -> DeferredReads!Init
+             [] branch = "deferredDelivery" -> DeferredDelivery!Init
              [] OTHER -> Routine!Init
 Next == UNCHANGED branch
         /\ CASE branch = "authority" -> Authority!Next
@@ -84,6 +86,7 @@ Next == UNCHANGED branch
              [] branch = "retained" -> Retained!Next
              [] branch = "products" -> Products!Next
              [] branch = "deferredReads" -> DeferredReads!Next
+             [] branch = "deferredDelivery" -> DeferredDelivery!Next
              [] OTHER -> Routine!Next
 Spec == Init /\ [][Next]_vars
 TypeOK == branch \in Branches
@@ -112,6 +115,7 @@ TypeOK == branch \in Branches
                [] branch = "retained" -> Retained!TypeOK
                [] branch = "products" -> Products!TypeOK
                [] branch = "deferredReads" -> DeferredReads!TypeOK
+               [] branch = "deferredDelivery" -> DeferredDelivery!TypeOK
                [] OTHER -> Routine!TypeOK
 BindingAuthority == IF branch = "authority" THEN Authority!BindingAuthority ELSE TRUE
 IndependentEvidence == IF branch = "authority" THEN Authority!IndependentEvidence ELSE TRUE
@@ -229,4 +233,7 @@ PublishedTitleFollowsNavigation == IF branch = "deferredReads" THEN DeferredRead
 BoundedReadKeepsMatchingItems == IF branch = "deferredReads" THEN DeferredReads!BoundedReadKeepsMatchingItems ELSE TRUE
 SkippedUntrackedScanHasEvidence == IF branch = "deferredReads" THEN DeferredReads!SkippedUntrackedScanHasEvidence ELSE TRUE
 ProviderRouteMatchesSettings == IF branch = "deferredReads" THEN DeferredReads!ProviderRouteMatchesSettings ELSE TRUE
+PeerCodeMatchesPurpose == IF branch = "deferredDelivery" THEN DeferredDelivery!PeerCodeMatchesPurpose ELSE TRUE
+TransferKeepsLiveHolder == IF branch = "deferredDelivery" THEN DeferredDelivery!TransferKeepsLiveHolder ELSE TRUE
+OneSendClaimPerThread == IF branch = "deferredDelivery" THEN DeferredDelivery!OneSendClaimPerThread ELSE TRUE
 =============================================================================

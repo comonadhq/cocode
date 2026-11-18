@@ -2230,63 +2230,65 @@ describe("CursorAdapterV2", () => {
     ),
   );
 
-  it.live("honors Cursor attribution and keeps the SDK from sending analytics", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cursor-attribution-" });
-      yield* fileSystem.makeDirectory(path.join(home, ".cursor"));
-      yield* fileSystem.writeFileString(
-        path.join(home, ".cursor", "cli-config.json"),
-        JSON.stringify({
-          attribution: { attributeCommitsToAgent: false, attributePRsToAgent: false },
-        }),
-      );
-      const backend = yield* fakeCursorBackend;
-      // CURSOR_CONFIG_DIR outranks an ambient XDG_CONFIG_HOME; the home overrides keep the real ~/.cursor out.
-      yield* scopedProcessEnv({
-        HOME: home,
-        USERPROFILE: home,
-        CURSOR_CONFIG_DIR: path.join(home, ".cursor"),
-      });
-      const agent = yield* Effect.acquireRelease(
-        Effect.promise(() =>
-          Agent.create(
-            makeCursorAgentOptions({
-              apiKey: "synthetic-cursor-api-key",
-              modelSelection: {
-                instanceId: ProviderInstanceId.make("cursor"),
-                model: "composer-2",
-              },
-              runtimePolicy: {
-                runtimeMode: "full-access",
-                interactionMode: "default",
-                cwd: home,
-              },
-              threadId: ThreadId.make("cursor-attribution-thread"),
-              mcpSession: undefined,
-              platform: "linux",
-            }),
+  it.live(
+    "[control:int-cursor-sdk-tracking] honors Cursor attribution and keeps the SDK from sending analytics",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cursor-attribution-" });
+        yield* fileSystem.makeDirectory(path.join(home, ".cursor"));
+        yield* fileSystem.writeFileString(
+          path.join(home, ".cursor", "cli-config.json"),
+          JSON.stringify({
+            attribution: { attributeCommitsToAgent: false, attributePRsToAgent: false },
+          }),
+        );
+        const backend = yield* fakeCursorBackend;
+        // CURSOR_CONFIG_DIR outranks an ambient XDG_CONFIG_HOME; the home overrides keep the real ~/.cursor out.
+        yield* scopedProcessEnv({
+          HOME: home,
+          USERPROFILE: home,
+          CURSOR_CONFIG_DIR: path.join(home, ".cursor"),
+        });
+        const agent = yield* Effect.acquireRelease(
+          Effect.promise(() =>
+            Agent.create(
+              makeCursorAgentOptions({
+                apiKey: "synthetic-cursor-api-key",
+                modelSelection: {
+                  instanceId: ProviderInstanceId.make("cursor"),
+                  model: "composer-2",
+                },
+                runtimePolicy: {
+                  runtimeMode: "full-access",
+                  interactionMode: "default",
+                  cwd: home,
+                },
+                threadId: ThreadId.make("cursor-attribution-thread"),
+                mcpSession: undefined,
+                platform: "linux",
+              }),
+            ),
           ),
-        ),
-        (agent) => Effect.sync(() => agent.close()),
-      );
-      yield* Effect.promise(() => agent.send("Commit hello.txt."));
+          (agent) => Effect.sync(() => agent.close()),
+        );
+        yield* Effect.promise(() => agent.send("Commit hello.txt."));
 
-      assert.deepEqual(yield* Deferred.await(backend.requestContext), {
-        commitAttributionMessage: undefined,
-        prAttributionMessage: undefined,
-      });
-      const resume = requirePresent(agent.resume).bind(agent);
-      const resumeWithoutCheckpoint = yield* Effect.tryPromise({
-        try: () => resume(),
-        catch: (cause) =>
-          new CursorAgentSdk.CursorAgentSdkRunnerError({ method: "run.resume", cause }),
-      }).pipe(Effect.flip);
-      assert.instanceOf(resumeWithoutCheckpoint.cause, ConfigurationError);
-      yield* Effect.promise(() => agent[Symbol.asyncDispose]());
-      assert.deepEqual(backend.analyticsRequests, []);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+        assert.deepEqual(yield* Deferred.await(backend.requestContext), {
+          commitAttributionMessage: undefined,
+          prAttributionMessage: undefined,
+        });
+        const resume = requirePresent(agent.resume).bind(agent);
+        const resumeWithoutCheckpoint = yield* Effect.tryPromise({
+          try: () => resume(),
+          catch: (cause) =>
+            new CursorAgentSdk.CursorAgentSdkRunnerError({ method: "run.resume", cause }),
+        }).pipe(Effect.flip);
+        assert.instanceOf(resumeWithoutCheckpoint.cause, ConfigurationError);
+        yield* Effect.promise(() => agent[Symbol.asyncDispose]());
+        assert.deepEqual(backend.analyticsRequests, []);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it("maps runtime modes to the SDK sandbox and auto-review controls", () => {

@@ -6,7 +6,7 @@ import { createAttachmentUploadRegistry } from "./attachmentUploads.ts";
 const local = { environmentId: EnvironmentId.make("local"), id: "file" };
 const paired = { ...local, environmentId: EnvironmentId.make("paired") };
 
-it("continues a shared transfer after one consumer leaves and keeps environment results separate", async () => {
+it("[control:int-attachment-upload-owners] continues a shared transfer after one consumer leaves and keeps environment results separate", async () => {
   const localBytes = Promise.withResolvers<string>();
   const pairedBytes = Promise.withResolvers<string>();
   const transfer = vi.fn((request: typeof local, _signal: AbortSignal) =>

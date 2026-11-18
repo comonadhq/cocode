@@ -798,6 +798,51 @@ The Claude route selection maps to `UseReportedRoute`.
 [IntegrationDeferredReads](../../.astack/models/IntegrationDeferredReads.tla) records the evidence invariants.
 The [control matrix](../../.astack/integration-controls.json) links the importer, Chromium, projection, Git, and provider tests.
 
+### D19. Scope delivery to its current owner
+
+An automatic pairing code binds the peer-link purpose and selected access.
+It is usable once and lives in the issuing environment's process.
+Users can still paste an ordinary pairing code.
+
+[criterion:INT-PEER-LINK-CODE] A request spends an automatic code only for peer linking at its chosen access.
+
+A draft and queued message can hold the same environment attachment transfer.
+The remaining holder keeps an in-flight upload when another holder leaves.
+
+[criterion:INT-ATTACHMENT-UPLOADS] Removing one holder leaves the shared transfer active for other holders.
+
+Mobile claim ownership uses the environment and thread.
+A blocked thread leaves independent threads free to send.
+A replacement worker waits for the old claim's cancellation.
+
+[criterion:INT-MOBILE-OUTBOX-CLAIMS] A thread holds at most one send claim across worker replacement.
+
+The Cursor SDK keeps its Resume action with its analytics dispatcher disabled.
+The tracking test calls the installed SDK against a loopback backend.
+
+#### Formal claim
+
+The delivery model covers one pairing code, two holders of an upload, and two independently scoped claims.
+
+#### Category composition
+
+The pairing store checks identity before consuming the code.
+The transfer registry applies holder changes to one upload state.
+The outbox acquires each thread's claim before it prepares the send.
+Equality compares the purpose and access level, upload key, and scoped thread.
+The contract uses existing sequencing and declares no new operator.
+
+#### Implementation correspondence
+
+Pairing grant consumption maps to `ConsumePeerCode`.
+The upload registry release maps to `ReleaseTransfer`.
+The outbox worker's claim maps to `ClaimThread`.
+
+#### Verification
+
+[IntegrationDeferredDelivery](../../.astack/models/IntegrationDeferredDelivery.tla) models those transitions.
+The [control matrix](../../.astack/integration-controls.json) links the platform, provider, and scope tests.
+
 ## Alternatives considered
 
 - Merge upstream history directly. Renamed identifiers and earlier exclusions return.

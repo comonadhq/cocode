@@ -100,7 +100,11 @@
     "apps/server/src/persistence/Migrations/097_TurnItemMessageOrdinalIndex.test.ts",
     "apps/server/src/persistence/Migrations/098_TurnItemInlineWorkOutput.test.ts",
     "apps/server/src/vcs/GitVcsDriverCore.test.ts",
-    "apps/server/src/provider/ClaudeCodeModelRoutes.test.ts"
+    "apps/server/src/provider/ClaudeCodeModelRoutes.test.ts",
+    "apps/server/src/auth/EnvironmentAuth.test.ts",
+    "packages/client-runtime/src/state/attachmentUploads.test.ts",
+    "apps/mobile/src/state/threadOutboxDelivery.permissions.test.ts",
+    "apps/mobile/src/features/threads/new-task-flow-provider.test.tsx"
   ],
   "links": [
     {
@@ -137,7 +141,8 @@
         "int-selection-forbidden-vendors",
         "int-selection-android-drag",
         "int-selection-android-voice",
-        "int-project-schema-sync"
+        "int-project-schema-sync",
+        "int-cursor-sdk-tracking"
       ]
     },
     {
@@ -1256,7 +1261,12 @@
     },
     {
       "criterion": "INT-BOUNDED-PROJECTION-READS",
-      "controls": ["int-cold-timeline", "int-message-ordinal-index", "int-inline-output-index"]
+      "controls": [
+        "int-cold-timeline",
+        "int-message-ordinal-index",
+        "int-inline-output-index",
+        "int-active-shell-upgrade"
+      ]
     },
     {
       "criterion": "INT-GIT-ROOT-EVIDENCE",
@@ -1265,6 +1275,22 @@
     {
       "criterion": "INT-CLAUDE-REPORTED-ROUTE",
       "controls": ["int-claude-route"]
+    },
+    {
+      "criterion": "INT-PEER-LINK-CODE",
+      "controls": ["int-peer-code-purpose"]
+    },
+    {
+      "criterion": "INT-ATTACHMENT-UPLOADS",
+      "controls": ["int-attachment-upload-owners"]
+    },
+    {
+      "criterion": "INT-MOBILE-OUTBOX-CLAIMS",
+      "controls": [
+        "int-mobile-outbox-independent",
+        "int-mobile-outbox-replace",
+        "int-mobile-outbox-project"
+      ]
     }
   ],
   "exemptions": [
