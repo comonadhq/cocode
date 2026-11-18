@@ -450,6 +450,10 @@ export class ProviderAdapterEventStreamError extends Schema.TaggedError<Provider
   {
     driver: ProviderDriverKind,
     providerSessionId: ProviderSessionId,
+    /** Set when CoCode closed the session because this thread detached from it, not the provider. */
+    detachedThreadId: Schema.optional(ThreadId),
+    /** Set for closures from CoCode's subscription lifecycle. */
+    closedByServer: Schema.optional(Schema.Boolean),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {

@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off
 // Cold windows span ~1.4 GB/1,500 files; node:fs buffer streaming is ~10x cheaper than materializing files.
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -145,6 +146,117 @@ export async function readDirectoryVolumeId(path: string): Promise<string> {
     return `${stats.dev}:${stats.ino}`;
   } catch {
     return "";
+  }
+}
+
+export const DESKTOP_HOST_SCOPE_ENV = "COCODE_DESKTOP_HOST_SCOPE";
+
+const MOUNT_FIELD_ESCAPE = /\\([0-7]{3})/g;
+const WINDOWS_ROOT = /^(?:[A-Za-z]:|\\\\[^\\]+\\[^\\]+)\\?$/;
+
+const unescapeMountField = (field: string) =>
+  field.replace(MOUNT_FIELD_ESCAPE, (_, octal: string) =>
+    String.fromCharCode(Number.parseInt(octal, 8)),
+  );
+
+const normalizeWindowsPath = (path: string) =>
+  path.replace(/^[a-z](?=:)/, (drive) => drive.toUpperCase()).replace(/\\$/, "");
+
+function windowsMountFor(
+  mountInfo: string,
+  dir: string,
+): { readonly mountPoint: string; readonly windowsRoot: string } | undefined {
+  let deepest: { mountPoint: string; windowsRoot: string | undefined } | undefined;
+  for (const line of mountInfo.split("\n")) {
+    const fields = line.split(" ");
+    const separator = fields.indexOf("-", 6);
+    if (separator === -1) continue;
+    const mountPoint = unescapeMountField(fields[4] ?? "");
+    const contains =
+      mountPoint === "/" ||
+      dir === mountPoint ||
+      dir.startsWith(mountPoint.endsWith("/") ? mountPoint : `${mountPoint}/`);
+    if (!contains || (deepest !== undefined && deepest.mountPoint.length > mountPoint.length)) {
+      continue;
+    }
+    // WSL2 mounts drives over 9p with `aname=drvfs;path=C:\`; WSL1 as `drvfs`.
+    const options = (fields[separator + 3] ?? "").split(/[,;]/);
+    const source = options.includes("aname=drvfs")
+      ? options.find((option) => option.startsWith("path="))?.slice("path=".length)
+      : fields[separator + 1] === "drvfs"
+        ? unescapeMountField(fields[separator + 2] ?? "")
+        : undefined;
+    const root = unescapeMountField(fields[3] ?? "/")
+      .split("/")
+      .filter(Boolean);
+    deepest = {
+      mountPoint,
+      windowsRoot:
+        source !== undefined && WINDOWS_ROOT.test(source)
+          ? [normalizeWindowsPath(source), ...root].join("\\")
+          : undefined,
+    };
+  }
+  return deepest?.windowsRoot === undefined
+    ? undefined
+    : { mountPoint: deepest.mountPoint, windowsRoot: deepest.windowsRoot };
+}
+
+async function onDiskNames(
+  mountPoint: string,
+  parts: readonly string[],
+): Promise<string[] | undefined> {
+  const names: string[] = [];
+  let current = mountPoint;
+  for (const part of parts) {
+    let entries: string[];
+    try {
+      entries = await NodeFSP.readdir(current);
+    } catch {
+      return undefined;
+    }
+    const folded = part.toUpperCase();
+    const [name, ...others] = entries.includes(part)
+      ? [part]
+      : entries.filter((entry) => entry.toUpperCase() === folded);
+    if (name === undefined || others.length > 0) return undefined;
+    names.push(name);
+    current = NodePath.posix.join(current, name);
+  }
+  return names;
+}
+
+export function physicalSourceIdOf(scope: string, windowsPath: string): string {
+  return NodeCrypto.createHash("sha256")
+    .update(`${scope}\0${windowsPath}`)
+    .digest("hex")
+    .slice(0, 32);
+}
+
+export async function readPhysicalSourceId(
+  dir: string,
+  scope: string | undefined,
+  platform: NodeJS.Platform,
+  mountInfoPath = "/proc/self/mountinfo",
+): Promise<string | undefined> {
+  if (scope === undefined || scope.length === 0) return undefined;
+  try {
+    if (platform === "win32") {
+      // The native realpath reports on-disk casing; the JS one keeps the input's.
+      return physicalSourceIdOf(scope, normalizeWindowsPath(await NodeFSP.realpath(dir)));
+    }
+    if (platform !== "linux") return undefined;
+    const mount = windowsMountFor(await NodeFSP.readFile(mountInfoPath, "utf8"), dir);
+    if (mount === undefined) return undefined;
+    const names = await onDiskNames(
+      mount.mountPoint,
+      dir.slice(mount.mountPoint.length).split("/").filter(Boolean),
+    );
+    return names === undefined
+      ? undefined
+      : physicalSourceIdOf(scope, [mount.windowsRoot, ...names].join("\\"));
+  } catch {
+    return undefined;
   }
 }
 

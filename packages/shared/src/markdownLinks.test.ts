@@ -32,6 +32,7 @@ describe("inlineCodeFilePathCandidate", () => {
     ["origin/main", null],
     ["z-ai/glm-5.3", null],
     ["share/man/ls.1", "share/man/ls.1"],
+    ["docker/Dockerfile", "docker/Dockerfile"],
     ["src/main.ts/", null],
     ["./patches/", "./patches/"],
     ["/tmp/claude-1000/...", null],

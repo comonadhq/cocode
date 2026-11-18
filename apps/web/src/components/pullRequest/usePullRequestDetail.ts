@@ -1,4 +1,6 @@
+import { useAtomValue } from "@effect/atom-react";
 import { resolvePullRequestDetailChecks } from "@cocode/client-runtime/pull-request-checks";
+import { pullRequestPendingEditsFor } from "@cocode/client-runtime/state/pull-requests";
 import {
   AuthSourceControlWriteScope,
   type EnvironmentId,
@@ -13,6 +15,7 @@ import { useServerConfigs } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentScope } from "~/state/session";
 import {
+  newestDisplayedPullRequestSummary,
   newestPullRequestSummary,
   pullRequestEnvironment,
   pullRequestListEntryToSummary,
@@ -104,6 +107,7 @@ export function usePullRequestDetail(
     setCachedDetail(detailQuery.data);
   }
   const observedSummary = useSharedPullRequestSummary(environmentId, reference);
+  const pendingEdits = useAtomValue(pullRequestPendingEditsFor(environmentId, reference));
   const activity = activityQuery.data;
   const resolvedCoreDetail = resolveDisplayedPullRequestDetail({
     live: liveDetail,
@@ -114,9 +118,12 @@ export function usePullRequestDetail(
   // `detail` would cost it its cache scope.
   const listSummary = listEntry === null ? null : pullRequestListEntryToSummary(listEntry);
   // The row can come from the page's stored snapshot, which no answer has published yet.
-  const sharedSummary = newestPullRequestSummary(
+  const sharedSummary = newestDisplayedPullRequestSummary(
     resolvedCoreDetail,
-    newestPullRequestSummary(observedSummary, listSummary),
+    liveDetail === null,
+    newestPullRequestSummary(listSummary, observedSummary),
+    reference,
+    pendingEdits,
   );
   const coreDetail =
     resolvedCoreDetail === null || sharedSummary === null || sharedSummary === resolvedCoreDetail

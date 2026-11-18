@@ -198,18 +198,19 @@ const shouldRetainMissingProviderModels = (provider: ServerProvider): boolean =>
     );
   }
 
-  if (
-    provider.driver === ProviderDriverKind.make("grok") ||
-    provider.driver === ProviderDriverKind.make("cursor")
-  ) {
-    return !(provider.installed && provider.status === "ready");
+  if (provider.driver === ProviderDriverKind.make("kiro")) {
+    return true;
+  }
+
+  if (provider.driver === ProviderDriverKind.make("claudeAgent")) {
+    return true;
   }
 
   const isAntigravity = provider.driver === ProviderDriverKind.make("antigravity");
   const isCodex = provider.driver === ProviderDriverKind.make("codex");
   const isOpenCode = provider.driver === ProviderDriverKind.make("opencode");
   if (!isAntigravity && !isCodex && !isOpenCode) {
-    return true;
+    return !(provider.installed && provider.status === "ready");
   }
 
   if (

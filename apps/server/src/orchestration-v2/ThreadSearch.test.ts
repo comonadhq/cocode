@@ -733,31 +733,6 @@ it.layer(layerTest)("ThreadSearch filters before it ranks", (it) => {
     }),
   );
 
-  it.effect("finds a curly apostrophe for a straight one and back", () =>
-    Effect.gen(function* () {
-      const projections = yield* ProjectionStore.ProjectionStoreV2;
-      const search = yield* ThreadSearch.ThreadSearch;
-      const project = ProjectId.make("project:apostrophes");
-      const curly = ThreadId.make("thread:apostrophe-curly");
-      const straight = ThreadId.make("thread:apostrophe-straight");
-      yield* createProject(project);
-      yield* Effect.forEach(
-        [
-          thread(curly, project),
-          message(curly, "apostrophe-curly", "user", "the gannet\u2019s nest"),
-          thread(straight, project),
-          message(straight, "apostrophe-straight", "user", "a kittiwake's nest"),
-        ],
-        projections.apply,
-        { discard: true },
-      );
-      const threadIds = (query: string) =>
-        search.search({ query }).pipe(Effect.map(({ matches }) => matches.map((m) => m.threadId)));
-      assert.deepEqual(yield* threadIds("gannet's"), [curly]);
-      assert.deepEqual(yield* threadIds("kittiwake\u2019s"), [straight]);
-    }),
-  );
-
   it.effect("leaves out answers in their question card and turns the thread hides", () =>
     Effect.gen(function* () {
       const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -882,6 +857,7 @@ it.layer(layerTest)("ThreadSearch filters before it ranks", (it) => {
       const project = ProjectId.make("project:heron");
       const labeled = ThreadId.make("thread:heron-label");
       const addressOnly = ThreadId.make("thread:heron-address");
+      const mention = ThreadId.make("thread:heron-mention");
       yield* createProject(project);
       yield* Effect.forEach(
         [
@@ -889,6 +865,13 @@ it.layer(layerTest)("ThreadSearch filters before it ranks", (it) => {
           message(labeled, "heron-label", "assistant", "See [the heron plan](https://x.dev/a) now"),
           thread(addressOnly, project),
           message(addressOnly, "heron-address", "user", "Read [this](https://heron.dev/b)"),
+          thread(mention, project),
+          message(
+            mention,
+            "heron-mention",
+            "user",
+            String.raw`Fix [\_\_init\_\_.py](pkg/__init__.py) and [\_café\_.py](pkg/_caf%C3%A9_.py)`,
+          ),
         ],
         projections.apply,
         { discard: true },
@@ -898,6 +881,13 @@ it.layer(layerTest)("ThreadSearch filters before it ranks", (it) => {
         matches.map((match) => [match.threadId, match.snippet]),
         [[labeled, "See the heron plan now"]],
       );
+      for (const query of ["__init__.py", "_café_.py"]) {
+        const mentions = yield* search.search({ query });
+        assert.deepEqual(
+          mentions.matches.map((match) => [match.threadId, match.snippet]),
+          [[mention, "Fix __init__.py and _café_.py"]],
+        );
+      }
     }),
   );
 
@@ -939,7 +929,7 @@ it.layer(layerTest)("ThreadSearch filters before it ranks", (it) => {
 });
 
 it.effect.each([true, false])(
-  "ThreadSearch narrows short words outside ASCII before the hit limit (indexed: %s)",
+  "ThreadSearch narrows Cyrillic and accent-folded Latin short words before the hit limit (indexed: %s)",
   (indexed) =>
     Effect.gen(function* () {
       const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -947,12 +937,15 @@ it.effect.each([true, false])(
       const sql = yield* SqlClient.SqlClient;
       const project = ProjectId.make("project:short-limit");
       const older = ThreadId.make("thread:short-older");
+      const olderFrench = ThreadId.make("thread:short-older-french");
       const newer = ThreadId.make("thread:short-newer");
       yield* createProject(project);
       yield* Effect.forEach(
         [
           thread(older, project),
           message(older, "older", "user", "В логах ошибка"),
+          thread(olderFrench, project),
+          message(olderFrench, "older-french", "user", "École fermée à Lyon"),
           thread(newer, project),
         ],
         projections.apply,
@@ -968,15 +961,52 @@ it.effect.each([true, false])(
         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000)
         INSERT INTO orchestration_v2_projection_messages
           (message_id, thread_id, role, streaming, created_at, updated_at, payload_json)
-        SELECT 'short-newer-' || i, ${newer}, 'assistant', 0, ${DateTime.formatIso(at(5))},
-          ${DateTime.formatIso(at(5))}, json_object('text', 'ошибка здесь')
-        FROM n
+        SELECT 'short-newer-' || i || '-' || word, ${newer}, 'assistant', 0,
+          ${DateTime.formatIso(at(5))}, ${DateTime.formatIso(at(5))}, json_object('text', text)
+        FROM n, (SELECT 'ru' AS word, 'ошибка здесь' AS text UNION ALL SELECT 'fr', 'fermée ici')
       `;
-      const { matches } = yield* search.search({ query: "ошибка в" });
-      assert.deepEqual(
-        matches.map((match) => match.threadId),
-        [older],
+      const threadIds = (query: string) =>
+        search.search({ query }).pipe(Effect.map(({ matches }) => matches.map((m) => m.threadId)));
+      assert.deepEqual(yield* threadIds("ошибка в"), [older]);
+      assert.deepEqual(yield* threadIds("fermée ec"), [olderFrench]);
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each([true, false])(
+  "ThreadSearch finds a curly apostrophe for a straight one and back (indexed: %s)",
+  (indexed) =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const search = yield* ThreadSearch.ThreadSearch;
+      const sql = yield* SqlClient.SqlClient;
+      const project = ProjectId.make("project:apostrophes");
+      const curly = ThreadId.make("thread:apostrophe-curly");
+      const straight = ThreadId.make("thread:apostrophe-straight");
+      yield* createProject(project);
+      yield* Effect.forEach(
+        [
+          thread(curly, project),
+          message(curly, "apostrophe-curly", "user", "部署 the gannet\u2019s nest"),
+          thread(straight, project),
+          message(straight, "apostrophe-straight", "user", "部署 a kittiwake's nest"),
+        ],
+        projections.apply,
+        { discard: true },
       );
+      if (!indexed) {
+        yield* sql`DROP TRIGGER orchestration_v2_message_search_insert`;
+        yield* sql`DROP TRIGGER orchestration_v2_message_search_update`;
+        yield* sql`DROP TRIGGER orchestration_v2_message_search_delete`;
+        yield* sql`DROP TABLE orchestration_v2_message_search`;
+      }
+      const threadIds = (query: string) =>
+        search.search({ query }).pipe(Effect.map(({ matches }) => matches.map((m) => m.threadId)));
+      for (const query of ["gannet's", "部署 gannet's"]) {
+        assert.deepEqual(yield* threadIds(query), [curly], query);
+      }
+      for (const query of ["kittiwake\u2019s", "部署 kittiwake\u2019s"]) {
+        assert.deepEqual(yield* threadIds(query), [straight], query);
+      }
     }).pipe(Effect.provide(layerTest)),
 );
 
@@ -996,6 +1026,9 @@ it.layer(layerTest)("ThreadSearch short words outside ASCII", (it) => {
           message(russian, "russian", "user", "В логах ошибка"),
           thread(french, project),
           message(french, "french", "user", "École fermée à Lyon"),
+          message(french, "french-shout", "user", "Météo école"),
+          message(french, "romanian", "user", "Școala închisă"),
+          message(french, "vietnamese", "user", "Hồ Chí Minh"),
         ],
         projections.apply,
         { discard: true },
@@ -1006,7 +1039,12 @@ it.layer(layerTest)("ThreadSearch short words outside ASCII", (it) => {
       const assertMatches = Effect.gen(function* () {
         assert.deepEqual(yield* threadIds("ошибка в"), [russian]);
         assert.deepEqual(yield* threadIds("fermée éc"), [french]);
+        assert.deepEqual(yield* threadIds("ecole fermée"), [french]);
+        assert.deepEqual(yield* threadIds("école me"), [french]);
+        assert.deepEqual(yield* threadIds("închisă sc"), [french]);
+        assert.deepEqual(yield* threadIds("chí ho"), [french]);
         assert.deepEqual(yield* threadIds("ошибка я"), []);
+        assert.deepEqual(yield* threadIds("fermée ce"), []);
       });
       yield* assertMatches;
       yield* sql`DROP TABLE orchestration_v2_message_search`;

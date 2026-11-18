@@ -1,3 +1,5 @@
+import { useAtomValue } from "@effect/atom-react";
+import type { EnvironmentProject } from "@cocode/client-runtime/state/shell";
 import { PrimaryConnectionTarget } from "@cocode/client-runtime/connection";
 import * as Option from "effect/Option";
 import type { EnvironmentPresentation } from "../../state/environments";
@@ -20,26 +22,34 @@ import { expect, it, vi } from "vite-plus/test";
 import { act, render } from "../../../test/render";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { useDraftEnvironmentRouting } from "./useDraftEnvironmentRouting";
-import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { appAtomRegistry, AppAtomRegistryProvider } from "../../rpc/atomRegistry";
 import { draftFanoutSelectionsAtom } from "./chatViewSend";
 
-const resources = vi.hoisted(() => ({
-  refreshSelection: vi.fn<(ids: readonly EnvironmentId[]) => Promise<EnvironmentId | null>>(),
-}));
+const resources = vi.hoisted(() => {
+  const state: { projects: EnvironmentProject[]; pickedEnvironmentId: EnvironmentId | null } = {
+    projects: [],
+    pickedEnvironmentId: null,
+  };
+  return Object.assign(state, {
+    refreshSelection: vi.fn<(ids: readonly EnvironmentId[]) => Promise<EnvironmentId | null>>(),
+  });
+});
 vi.mock("../../hooks/useLoadBalancedEnvironment", () => ({
   useLoadBalancedEnvironment: () => ({
     pending: false,
     failed: false,
-    environmentId: null,
+    environmentId: resources.pickedEnvironmentId,
     refresh: () => {},
     refreshSelection: resources.refreshSelection,
   }),
 }));
-vi.mock("../../state/entities", () => ({ useProjects: () => [] }));
+vi.mock("../../state/entities", () => ({ useProjects: () => resources.projects }));
 vi.mock("../../hooks/useScratchProject", () => ({ useScratchProject: () => ({}) }));
 
 function setup() {
   resources.refreshSelection.mockReset();
+  resources.projects = [];
+  resources.pickedEnvironmentId = null;
   const a = EnvironmentId.make("machine-a");
   const b = EnvironmentId.make("machine-b");
   const draftId = DraftId.make("fresh-routing-draft");
@@ -115,17 +125,41 @@ function setup() {
   return { a, b, draftId, input, store };
 }
 
-function Harness({
-  input,
-  onPrepared,
-}: {
+interface HarnessProps {
   input: Parameters<typeof useDraftEnvironmentRouting>[0];
   onPrepared?: (ready: boolean | null) => void;
-}) {
+}
+
+function Harness(props: HarnessProps) {
+  return (
+    <AppAtomRegistryProvider>
+      <RoutingProbe {...props} />
+    </AppAtomRegistryProvider>
+  );
+}
+
+function RoutingProbe({ input, onPrepared }: HarnessProps) {
   const routing = useDraftEnvironmentRouting(input);
-  const draft = useComposerDraftStore((state) => state.getDraftSession(input.draftId!));
+  const draftId = Option.getOrThrow(Option.fromNullishOr(input.draftId));
+  const draft = Option.getOrThrow(
+    Option.fromNullishOr(useComposerDraftStore((state) => state.getDraftSession(draftId))),
+  );
+  const selections = useAtomValue(
+    draftFanoutSelectionsAtom(scopedThreadKey(scopeThreadRef(draft.environmentId, draft.threadId))),
+  );
   return (
     <>
+      <output>
+        {selections?.map((selection) => selection.model).join(", ") ?? "single model"}
+      </output>
+      {input.logicalProjectEnvironments.map(({ environmentId }) => (
+        <button
+          key={environmentId}
+          onClick={() => routing.onEnvironmentChangeStable(environmentId)}
+        >
+          Switch to {environmentId}
+        </button>
+      ))}
       <span>{draft?.environmentId}</span>
       <button
         onClick={async () => {
@@ -224,4 +258,63 @@ it("abandons a refresh when the draft changes while resources are in flight", as
   });
   await expect.element(screen.getByText(a)).toBeInTheDocument();
   expect(store.getComposerDraft(draftId)?.prompt).toBe("Edited while checking");
+});
+
+function fanoutSetup() {
+  const routing = setup();
+  const { a, b, draftId, input, store } = routing;
+  const { projectId, threadId } = Option.getOrThrow(Option.fromNullishOr(input.draftThread));
+  resources.projects = [a, b].map((environmentId) => ({
+    environmentId,
+    id: projectId,
+    title: "Project",
+    workspaceRoot: "/workspace/project",
+    defaultModelSelection: null,
+    scripts: [],
+    createdAt: "2026-11-10T01:00:00.000Z",
+    updatedAt: "2026-11-10T01:00:00.000Z",
+  }));
+  const selectionsOn = (environmentId: EnvironmentId) =>
+    draftFanoutSelectionsAtom(scopedThreadKey(scopeThreadRef(environmentId, threadId)));
+  const models = (...names: string[]) =>
+    names.map((model) => createModelSelection(ProviderInstanceId.make("codex"), model));
+  appAtomRegistry.set(selectionsOn(b), null);
+  appAtomRegistry.set(selectionsOn(a), models("gpt-6.1-sol", "gpt-6.1-luna"));
+  store.setDraftThreadContext(draftId, {
+    environmentSelection: "manual",
+    loadBalancedEnvironmentId: null,
+    branch: "main",
+    envMode: "worktree",
+  });
+  return { ...routing, selectionsOn, models };
+}
+
+it("keeps the selected models when the draft switches machine by hand", async () => {
+  const { a, b, draftId, input, store, selectionsOn, models } = fanoutSetup();
+  await using screen = await render(
+    <Harness
+      input={{ ...input, automaticEnvironment: false, draftThread: store.getDraftSession(draftId) }}
+    />,
+  );
+  await expect.element(screen.getByText("gpt-6.1-sol, gpt-6.1-luna")).toBeInTheDocument();
+  await screen.getByRole("button", { name: `Switch to ${b}` }).click();
+  await expect.element(screen.getByText(b)).toBeInTheDocument();
+  await expect.element(screen.getByText("gpt-6.1-sol, gpt-6.1-luna")).toBeInTheDocument();
+  expect(store.getComposerDraft(draftId)?.prompt).toBe("Keep this prompt");
+
+  await act(async () => appAtomRegistry.set(selectionsOn(b), models("gpt-6.1-sol")));
+  await screen.getByRole("button", { name: `Switch to ${a}` }).click();
+  await expect.element(screen.getByText(a)).toBeInTheDocument();
+  await expect.element(screen.getByText("gpt-6.1-sol", { exact: true })).toBeInTheDocument();
+});
+
+it("keeps the selected models when automatic routing picks another machine", async () => {
+  const { b, draftId, input, store } = fanoutSetup();
+  store.setDraftThreadContext(draftId, { environmentSelection: "auto" });
+  resources.pickedEnvironmentId = b;
+  await using screen = await render(
+    <Harness input={{ ...input, draftThread: store.getDraftSession(draftId) }} />,
+  );
+  await expect.element(screen.getByText(b)).toBeInTheDocument();
+  await expect.element(screen.getByText("gpt-6.1-sol, gpt-6.1-luna")).toBeInTheDocument();
 });

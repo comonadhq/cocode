@@ -34,6 +34,7 @@ import { OrchestratorDispatchError } from "../orchestration-v2/Orchestrator.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { ServerActivation } from "../serverActivation.ts";
 import * as ScheduledTaskService from "./ScheduledTaskService.ts";
 
 const isScheduledTaskError = Schema.is(ScheduledTaskError);
@@ -421,8 +422,11 @@ it.effect.each([
   { status: "failed", error: "Weekly usage limit reached" },
   { status: "interrupted", error: "The run was stopped." },
   { status: "cancelled", error: "The run was cancelled." },
-] as const)("a run that ends $status after its message was accepted records it", (outcome) =>
+  { status: "completed" },
+] as const)("records a scheduled run that ends $status after dispatch", (outcome) =>
   Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse("2026-11-01T07:00:00.000Z"));
+    const oneTime = outcome.status === "completed";
     const projectId = ProjectId.make("project:test");
     const ended = yield* Deferred.make<void>();
     const sent = yield* Ref.make("");
@@ -481,7 +485,9 @@ it.effect.each([
         title: "Quota bookkeeping",
         prompt: "Update the notes",
         enabled: true,
-        schedule: { type: "interval", everyMs: 60_000 },
+        schedule: oneTime
+          ? { type: "once", runAt: "2026-11-01T07:01:00.000Z" }
+          : { type: "interval", everyMs: 60_000 },
         projectId,
         threadId: ThreadId.make("thread:quota"),
         workspaceStrategy: { type: "root" },
@@ -489,7 +495,23 @@ it.effect.each([
         runtimeMode: "full-access",
         interactionMode: "default",
       });
-      yield* service.runNow({ id: task.id });
+      if (oneTime) yield* TestClock.adjust("1 minute");
+      const dispatched = yield* service.runNow({ id: task.id });
+      if (oneTime) {
+        assert.isNull(dispatched.task.nextRunAt);
+        assert.deepEqual(
+          (yield* service.list()).tasks.map(({ id }) => id),
+          [task.id],
+        );
+        const removed = yield* service.subscribeList().pipe(
+          Stream.filter(({ tasks }) => tasks.every(({ id }) => id !== task.id)),
+          Stream.runHead,
+          Effect.forkChild,
+        );
+        yield* Deferred.succeed(ended, undefined);
+        assert.deepEqual(Option.getOrThrow(yield* Fiber.join(removed)).tasks, []);
+        return;
+      }
       const failed = yield* service.subscribeList().pipe(
         Stream.map(({ tasks }) => tasks.find((candidate) => candidate.id === task.id)),
         Stream.filter((current) => current?.lastRunStatus === "failed"),
@@ -501,7 +523,10 @@ it.effect.each([
       assert.equal(recorded?.lastRunError, outcome.error);
       assert.equal(recorded?.runCount, 1);
     }).pipe(Effect.provide(layer));
-  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+  }).pipe(
+    Effect.provideService(ServerActivation, Effect.never),
+    Effect.provide(SqlitePersistence.layerMemory),
+  ),
 );
 
 it.effect("a bound run follows its thread when promotion moves it mid-send", () =>

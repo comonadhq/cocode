@@ -10,6 +10,8 @@ public final class CoCodeNativeControlsModule: Module {
   private let presentationSources = CoCodePresentationSources()
   private var videoPresentation: CoCodeNativeVideoPresentation?
   private var filePresentation: CoCodeNativeFilePresentation?
+  private let filePreviewActivity = NSLock()
+  private var finishedFilePreview: String?
 
   public func definition() -> ModuleDefinition {
     Events("videoPlaybackChange")
@@ -92,6 +94,12 @@ public final class CoCodeNativeControlsModule: Module {
       }
       file.present(urls: urls, titles: titles, selectedIndex: selectedIndex, from: presenter)
     }.runOnQueue(.main)
+
+    // A tap can reach JS before the old viewer's close does; this tells it whether that viewer is gone.
+    // A presentation main has not started yet reads as still open.
+    Function("isFilePreviewFinished") { (identifier: String) -> Bool in
+      self.filePreviewActivity.withLock { self.finishedFilePreview == identifier }
+    }
 
     AsyncFunction("updateFile") { (identifier: String, index: Int, url: URL?) in
       if self.filePresentation?.identifier == identifier { self.filePresentation?.update(index: index, url: url) }
@@ -292,13 +300,20 @@ public final class CoCodeNativeControlsModule: Module {
     guard filePresentation == nil, videoPresentation == nil,
       appContext?.utilities?.currentViewController() != nil
     else { throw URLError(.cannotLoadFromNetwork) }
-    let file = CoCodeNativeFilePresentation(identifier: identifier, sources: presentationSources,
-                                            sourceIdentifiers: sourceIdentifiers) { [weak self] error in
-      self?.filePresentation = nil
-      if let error { promise.reject(error) } else { promise.resolve(nil) }
-    }
+    let file = CoCodeNativeFilePresentation(
+      identifier: identifier, sources: presentationSources, sourceIdentifiers: sourceIdentifiers,
+      onFinish: { [weak self] in self?.setFinishedFilePreview(identifier) },
+      completion: { [weak self] error in
+        self?.filePresentation = nil
+        if let error { promise.reject(error) } else { promise.resolve(nil) }
+      }
+    )
     filePresentation = file
     return file
+  }
+
+  private func setFinishedFilePreview(_ identifier: String) {
+    filePreviewActivity.withLock { finishedFilePreview = identifier }
   }
 
   private func presentFile(url: URL, title: String, sourceIdentifier: String,

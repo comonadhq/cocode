@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+  EventId,
   type ThreadPullRequestLink,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2Run,
+  type OrchestrationV2ProviderThread,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
   MessageId,
   ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
   NodeId,
   ProviderThreadId,
@@ -812,4 +815,72 @@ it("restores deduped bodies from the records it already holds, also in a partial
     event("subagent.updated", { ...subagent, prompt: "", promptOmitted: true, progress: "step 2" }),
   );
   expect(progressed?.subagents).toEqual([{ ...subagent, progress: "step 2" }]);
+});
+
+describe("provider-thread.updated", () => {
+  const providerThread = (
+    id: string,
+    overrides: Partial<OrchestrationV2ProviderThread> = {},
+  ): OrchestrationV2ProviderThread => ({
+    id: ProviderThreadId.make(id),
+    driver: ProviderDriverKind.make("codex"),
+    providerInstanceId: ProviderInstanceId.make("codex"),
+    providerSessionId: null,
+    appThreadId: threadId,
+    ownerNodeId: null,
+    nativeThreadRef: null,
+    nativeConversationHeadRef: null,
+    status: "active",
+    firstRunOrdinal: 1,
+    lastRunOrdinal: 1,
+    handoffIds: [],
+    forkedFrom: null,
+    pendingBackgroundTasks: [],
+    contextUsage: null,
+    nativeMetadata: null,
+    goal: null,
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  });
+  const apply = (
+    payload: OrchestrationV2ProviderThread,
+    projection: OrchestrationV2ThreadProjection | null = emptyProjection,
+  ) =>
+    applyOrchestrationV2ProjectionEvent(projection, {
+      id: EventId.make(`event:${payload.id}`),
+      type: "provider-thread.updated",
+      threadId,
+      occurredAt: now,
+      payload,
+    });
+
+  it("moves the thread's active provider thread to the new one", () => {
+    const projection = apply(providerThread("provider-thread-previous"));
+    expect(projection?.thread.activeProviderThreadId).toBe(
+      ProviderThreadId.make("provider-thread-previous"),
+    );
+
+    const next = apply(providerThread("provider-thread-next"), projection);
+    expect(next?.thread.activeProviderThreadId).toBe(ProviderThreadId.make("provider-thread-next"));
+  });
+
+  it("keeps the active provider thread for queued placeholders and other threads", () => {
+    const queued = apply(
+      providerThread("provider-thread-queued", {
+        status: "not_loaded",
+        firstRunOrdinal: null,
+        providerSessionId: null,
+      }),
+    );
+    expect(queued?.thread.activeProviderThreadId).toBeNull();
+
+    const foreign = apply(
+      providerThread("provider-thread-foreign", { appThreadId: ThreadId.make("other-thread") }),
+    );
+    expect(foreign?.thread.activeProviderThreadId).toBeNull();
+    expect(foreign?.providerThreads.map((thread) => thread.id)).toEqual([
+      ProviderThreadId.make("provider-thread-foreign"),
+    ]);
+  });
 });

@@ -928,6 +928,7 @@ const make = Effect.gen(function* () {
             "rev-list",
             "--max-count=1",
             "HEAD",
+            "--exclude=refs/cocode/*",
             "--all",
             "--reflog",
             "--not",

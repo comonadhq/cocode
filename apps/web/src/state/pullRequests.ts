@@ -1,9 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
 import {
+  applyPullRequestSummaryEdits,
   createLinkedPullRequestSummaryAtomFamily,
   createPullRequestEnvironmentAtoms,
   createPullRequestStackAtomFamily,
+  pullRequestPendingEditsFor,
+  type PullRequestPendingEdit,
 } from "@cocode/client-runtime/state/pull-requests";
 import {
   PullRequestListResult,
@@ -67,6 +70,22 @@ export function newestPullRequestSummary(
   if (current === null) return observed;
   if (observed === null) return current;
   return compareSummaries(current, observed) >= 0 ? observed : current;
+}
+
+export function newestDisplayedPullRequestSummary(
+  detail: PullRequestSummary | null,
+  fromSnapshot: boolean,
+  shared: PullRequestSummary | null,
+  reference: PullRequestRef,
+  edits: ReadonlyArray<PullRequestPendingEdit>,
+): PullRequestSummary | null {
+  return applyPullRequestSummaryEdits(
+    reference,
+    fromSnapshot
+      ? newestPullRequestSummary(detail, shared)
+      : newestPullRequestSummary(shared, detail),
+    edits,
+  );
 }
 
 export function pullRequestListEntryToSummary(entry: PullRequestListEntry): PullRequestSummary {
@@ -403,6 +422,20 @@ export function subscribePullRequestFilesViewedAnswers(
 
 // Answers are stamped on arrival: older servers leave no other ordering for same-dated reads.
 export const pullRequestEnvironment = createPullRequestEnvironmentAtoms(connectionAtomRuntime, {
+  acceptedEdit: ({ environmentId, input }, edit, registry) =>
+    Effect.map(Clock.currentTimeMillis, (observedAt) => {
+      const saved = registry.get(
+        savedPullRequestSummaryAtom(savedPullRequestKey(environmentId, input)),
+      );
+      recordObservation(registry, pullRequestSummaryKey(environmentId, input), (current) => {
+        const summary = applyPullRequestSummaryEdits(
+          input,
+          newestPullRequestSummary(saved, observedPullRequestSummary(current)),
+          [edit],
+        );
+        return summary === null ? current : { ...current, metadata: { summary, observedAt } };
+      });
+    }),
   filesViewed: (target, answer) =>
     Effect.sync(() => {
       for (const listener of filesViewedAnswerListeners.get(filesViewedAnswerKey(target)) ?? [])
@@ -543,6 +576,7 @@ export function useSharedPullRequestSummary(
       ? "none"
       : pullRequestSummaryKey(environmentId, reference);
   const observations = useAtomValue(pullRequestObservationsAtom(key));
+  const edits = useAtomValue(pullRequestPendingEditsFor(environmentId, reference));
   const saved = useAtomValue(
     savedPullRequestSummaryAtom(
       environmentId === null || reference === null
@@ -550,7 +584,11 @@ export function useSharedPullRequestSummary(
         : savedPullRequestKey(environmentId, reference),
     ),
   );
-  return newestPullRequestSummary(observedPullRequestSummary(observations), saved);
+  return applyPullRequestSummaryEdits(
+    reference,
+    newestPullRequestSummary(saved, observedPullRequestSummary(observations)),
+    edits,
+  );
 }
 export const pullRequestStackAtom = createPullRequestStackAtomFamily(
   connectionAtomRuntime,
@@ -663,6 +701,12 @@ function createMergedEnvironmentQuery<Input, A>(
   };
 }
 
+const usePullRequestHostListsQuery = createMergedEnvironmentQuery(
+  "web-pull-requests:host-list",
+  pullRequestEnvironment.list.hostAnswer,
+  observeFailedPullRequestList,
+);
+
 const usePullRequestListsQuery = createMergedEnvironmentQuery(
   "web-pull-requests:list",
   pullRequestEnvironment.list,
@@ -710,6 +754,20 @@ export function usePullRequestList(
   targets: ReadonlyArray<EnvironmentQueryTarget<PullRequestListInput>>,
 ): MergedPullRequestListView {
   const query = usePullRequestListsQuery(targets);
+  const data = mergePullRequestLists(query.values);
+  return {
+    data,
+    error: query.error,
+    isPending: query.isPending,
+    observations: query.observations,
+    refresh: query.refresh,
+  };
+}
+
+export function usePullRequestHostList(
+  targets: ReadonlyArray<EnvironmentQueryTarget<PullRequestListInput>>,
+): MergedPullRequestListView {
+  const query = usePullRequestHostListsQuery(targets);
   const data = mergePullRequestLists(query.values);
   return {
     data,

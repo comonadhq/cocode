@@ -5,7 +5,7 @@ import {
 } from "@cocode/client-runtime/state/models";
 import { isShownUnderParent } from "@cocode/client-runtime/state/threads";
 import type { AnyRouter } from "@tanstack/react-router";
-import { threadKey } from "@cocode/client-runtime/state/entities";
+import { parseThreadKey, threadKey } from "@cocode/client-runtime/state/entities";
 import type { EnvironmentId, OrchestrationV2ThreadShell, ThreadId } from "@cocode/contracts";
 import { monitorHoldsWakeCompletion } from "@cocode/shared/orchestrationV2PendingBackgroundWork";
 import type { ClientSettings } from "@cocode/contracts/settings";
@@ -371,6 +371,7 @@ export function startThreadNotifications(
 
   const pruneRemovedEnvironments = () => {
     const activeIds = new Set(registry.get(environmentSummaries.environmentIdsAtom));
+    closeToasts((key) => !activeIds.has(parseThreadKey(key).environmentId));
     const count = pending.size;
     for (const [tag, entry] of pending) {
       if (activeIds.has(entry.environmentId)) continue;

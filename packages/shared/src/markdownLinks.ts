@@ -83,7 +83,7 @@ const POSIX_FILE_ROOT_PREFIXES = [
   "/workspaces/",
 ] as const;
 
-const EXTENSIONLESS_FILE_NAMES = new Set([
+export const EXTENSIONLESS_FILE_NAMES: ReadonlySet<string> = new Set([
   "Makefile",
   "makefile",
   "GNUmakefile",
@@ -220,7 +220,7 @@ export function inlineCodeFilePathCandidate(codeText: string): string | null {
         .at(-1) ?? "";
     if (VERSION_SUFFIX_PATTERN.test(basename)) return null;
     if (!FILE_EXTENSION_PATTERN.test(basename)) {
-      if (!hasPosition) return null;
+      if (!hasPosition) return EXTENSIONLESS_FILE_NAMES.has(basename) ? candidate : null;
       if (
         withoutPosition.includes("/") &&
         !ANY_FILE_EXTENSION_PATTERN.test(basename) &&

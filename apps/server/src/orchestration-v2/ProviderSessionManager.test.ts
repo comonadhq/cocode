@@ -33,6 +33,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
 import { HttpServer } from "effect/http";
@@ -3544,10 +3545,17 @@ it.effect.each(["detach", "stream failure", "provider stop", "early close"] as c
           );
         yield* interrupts(1);
         yield* Deferred.succeed(resume, undefined);
+        const consumed = yield* Fiber.join(consumer);
         assert.equal(
-          Exit.isFailure(yield* Fiber.join(consumer)),
+          Exit.isFailure(consumed),
           release !== "provider stop" && release !== "early close",
         );
+        const failure = Exit.isFailure(consumed) ? Cause.squash(consumed.cause) : undefined;
+        const streamError = Schema.is(ProviderAdapter.ProviderAdapterEventStreamError)(failure)
+          ? failure
+          : undefined;
+        assert.equal(streamError?.detachedThreadId, release === "detach" ? threadId : undefined);
+        assert.equal(streamError?.closedByServer, Exit.isFailure(consumed) ? true : undefined);
         yield* interrupts(2);
 
         assert.isTrue(Option.isNone(yield* manager.get(providerSessionId)));

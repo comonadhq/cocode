@@ -97,6 +97,7 @@ function ResolvedFilePreview(
     readonly source: FilePreviewSource;
     readonly onRequestClose: () => void;
     readonly onOpenError?: (error: unknown) => void;
+    readonly onPresent: (isFinished: () => boolean) => void;
   },
 ) {
   const { progressiveGallery, Viewer } = props;
@@ -160,6 +161,7 @@ function ResolvedFilePreview(
       <Viewer
         source={{ kind: "image", images, selectedIndex }}
         onRequestClose={props.onRequestClose}
+        onPresent={props.onPresent}
         {...(props.onOpenError ? { onOpenError: props.onOpenError } : {})}
       />
     );
@@ -204,6 +206,7 @@ function ResolvedFilePreview(
       }}
       onRequestClose={props.onRequestClose}
       onOpenError={onOpenError}
+      onPresent={props.onPresent}
     />
   );
 }
@@ -219,15 +222,44 @@ export function FilePreviewSession(props: FilePreviewModalProps & FilePreviewSes
       ? null
       : { ...props.source, gallery: filePreviewGallery(props.source, group) };
   usePreviewPresentation(source && filePreviewKey(source), props.onRequestClose);
+  const [opening, setOpening] = useState<{
+    readonly source: FilePreviewModalProps["source"];
+    readonly revision: number;
+    readonly presentation:
+      | { readonly state: "resolving" }
+      | { readonly state: "presented"; readonly isFinished: () => boolean };
+  }>({ source: props.source, revision: 0, presentation: { state: "resolving" } });
+  if (opening.source !== props.source) {
+    const sameItem =
+      opening.source !== null &&
+      props.source !== null &&
+      filePreviewKey(opening.source) === filePreviewKey(props.source);
+    const nextOpening =
+      !sameItem ||
+      (opening.presentation.state === "presented" && opening.presentation.isFinished());
+    setOpening({
+      source: props.source,
+      revision: opening.revision + (nextOpening ? 1 : 0),
+      presentation: nextOpening ? { state: "resolving" } : opening.presentation,
+    });
+  }
+  const { revision } = opening;
+  const onPresent = (isFinished: () => boolean) =>
+    setOpening((current) =>
+      current.revision === revision && current.presentation.state === "resolving"
+        ? { ...current, presentation: { state: "presented", isFinished } }
+        : current,
+    );
 
   if (!source) return null;
   return (
     <ResolvedFilePreview
-      key={filePreviewKey(source)}
+      key={`${revision}:${filePreviewKey(source)}`}
       source={source}
       onRequestClose={props.onRequestClose}
       progressiveGallery={props.progressiveGallery}
       Viewer={props.Viewer}
+      onPresent={onPresent}
       {...(props.onOpenError ? { onOpenError: props.onOpenError } : {})}
     />
   );

@@ -48,13 +48,22 @@ const foldApostrophes = (text: string) => `replace(replace(${text}, '’', '''')
 const readableText = (row: string) =>
   `COALESCE(${row}.search_text, json_extract(${row}.payload_json, '$.text'))`;
 
+const LINK_LABEL = /(!?\[)([^\]\n]*)(\]\([^)\s]*\))/g;
+
 export const readableSearchText = (text: string) => {
-  const readable = assistantCitationsToPlainText(text);
+  const readable = assistantCitationsToPlainText(text).replace(
+    LINK_LABEL,
+    (_link, open: string, label: string, close: string) =>
+      open + label.replace(/\\([*_])/g, "$1") + close,
+  );
   return readable === text ? null : readable;
 };
 
 export const messageSearchText = (sql: SqlClient.SqlClient) =>
   sql.literal(readableText("messages"));
+
+export const foldedMessageSearchText = (sql: SqlClient.SqlClient, row = "messages") =>
+  sql.literal(foldApostrophes(readableText(row)));
 
 export const indexedMessageText = (sql: SqlClient.SqlClient, payload: string) =>
   sql.literal(foldApostrophes(`json_extract(${payload}, '$.text')`));
@@ -67,7 +76,7 @@ const indexedText = Effect.fn("MessageSearchIndex.indexedText")(function* (
     WHERE name = 'search_text'
   `;
   return column.length > 0
-    ? (row: string) => sql.literal(foldApostrophes(readableText(row)))
+    ? (row: string) => foldedMessageSearchText(sql, row)
     : (row: string) => indexedMessageText(sql, `${row}.payload_json`);
 });
 

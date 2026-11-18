@@ -29,7 +29,7 @@ vi.mock("~/state/review", () => ({
 
 import { useReviewFilePatches } from "./useReviewFilePatches";
 
-function source(paths: string[], hash: string): ReviewDiffPreviewSource {
+function source(paths: string[], hash: string) {
   return {
     id: "working-tree",
     kind: "working-tree",
@@ -41,7 +41,7 @@ function source(paths: string[], hash: string): ReviewDiffPreviewSource {
     truncated: false,
     patchesDeferred: true,
     files: paths.map((path) => ({ path, previousPath: null, additions: 1, deletions: 1 })),
-  };
+  } satisfies ReviewDiffPreviewSource;
 }
 
 function Probe({ source }: { source: ReviewDiffPreviewSource }) {
@@ -87,7 +87,7 @@ it("retains automatic and explicitly opened files through metadata insertion, re
   const loaded = AsyncResult.success({
     ...tracked,
     diff: "diff --git a/f.txt b/f.txt\n--- a/f.txt\n+++ b/f.txt\n@@ -1 +1 @@\n-old\n+new\n",
-    files: tracked.files!.filter((f) => f.path === "f.txt"),
+    files: tracked.files.filter((f) => f.path === "f.txt"),
   });
   await act(() => registry.set(atom, loaded));
   await expect.element(screen.getByText("f.txt:loaded")).toBeVisible();
@@ -98,14 +98,22 @@ it("retains automatic and explicitly opened files through metadata insertion, re
       AsyncResult.success({
         ...loaded.value,
         diff: loaded.value.diff.replaceAll("f.txt", "e.txt"),
-        files: tracked.files!.filter((file) => file.path === "e.txt"),
+        files: tracked.files.filter((file) => file.path === "e.txt"),
       }),
     ),
   );
   await expect.element(screen.getByText("e.txt:loaded")).toBeVisible();
+  const complete = source(["a-new.txt", ...tracked.files.map((f) => f.path)], "complete");
   await screen.rerender(
-    view(source(["a-new.txt", ...tracked.files!.map((f) => f.path)], "complete")),
+    view({
+      ...complete,
+      files: complete.files.map((file) =>
+        file.path === "a-new.txt" ? { ...file, changeType: "new" } : file,
+      ),
+    }),
   );
+  await expect.element(screen.getByText("a-new.txt:pending")).toBeVisible();
+  await expect.element(screen.getByText("new", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("e.txt:loaded")).toBeVisible();
   await expect.element(screen.getByText("f.txt:loaded")).toBeVisible();
   await act(() =>

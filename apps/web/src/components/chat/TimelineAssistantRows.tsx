@@ -2,6 +2,7 @@ import { shouldPreserveAssistantLineBreaks } from "@cocode/shared/markdownPipeli
 import { parseQuestionRound, withQuestionRoundLineBreaks } from "@cocode/shared/questionRound";
 import { type RunId, type TurnItemId } from "@cocode/contracts";
 import { canForkProjectedAssistantItem } from "@cocode/client-runtime/state/thread-workflows";
+import { agentWorkingDirectories } from "@cocode/client-runtime/workspace-basename-lookup";
 import { memo, use, useState } from "react";
 import { type ChatMessage, type TurnDiffSummary } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
@@ -28,6 +29,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { cn } from "~/lib/utils";
 import { useUiStateStore } from "~/uiStateStore";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
+import { readThreadTurnItems } from "../../state/entities";
 import { useV2ItemSupport } from "../../state/v2ItemSupport";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
 import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts";
@@ -60,6 +62,11 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
               text={withQuestionRoundLineBreaks(messageText)}
               renderInsights
               cwd={ctx.markdownCwd}
+              agentDirectories={() =>
+                ctx.threadRef && row.projectedItem
+                  ? agentWorkingDirectories(readThreadTurnItems(ctx.threadRef), row.projectedItem)
+                  : []
+              }
               threadRef={ctx.threadRef ?? undefined}
               isStreaming={Boolean(row.message.streaming)}
               lineBreaks={shouldPreserveAssistantLineBreaks(messageText)}
