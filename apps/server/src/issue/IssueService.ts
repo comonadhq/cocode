@@ -2,6 +2,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import {
   IssueOperationError,
   IssueTrackerKind,
@@ -136,6 +137,15 @@ const readOnly = (operation: string) =>
 
 const unsupported = (operation: string, what: string) =>
   new IssueOperationError({ operation, detail: `This tracker does not support ${what}.` });
+
+export class IssueProjectNotFoundError extends Schema.TaggedError<IssueProjectNotFoundError>()(
+  "IssueProjectNotFoundError",
+  { projectId: Schema.String },
+) {
+  override get message(): string {
+    return `Project ${this.projectId} was not found or has no issue tracker.`;
+  }
+}
 
 export class IssueService extends Context.Service<
   IssueService,

@@ -1,14 +1,11 @@
-import {
-  threadIssueKeysEqual,
-  type IssueDetail,
-  type IssueRef,
-  type OrchestrationV2ThreadShell,
-  type ProjectId,
-  type ThreadId,
+import type {
+  IssueDetail,
+  IssueRef,
+  ProjectId,
+  ThreadId,
+  ThreadIssueLink,
 } from "@cocode/contracts";
-import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 
 import * as IssueService from "../../../issue/IssueService.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
@@ -16,13 +13,10 @@ import * as ThreadIssueService from "../../../orchestration-v2/ThreadIssueServic
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
-  IssueLinkFailedError,
-  IssueProjectNotFoundError,
   IssueProjectRequiredError,
   IssuesToolkit,
   IssueTargetIncompleteError,
   type IssueTargetInput,
-  IssueThreadNotFoundError,
   IssueThreadRequiredError,
   type ListThreadIssuesResult,
 } from "./tools.ts";
@@ -35,12 +29,9 @@ interface ResolvedTarget extends IssueRef {
   readonly issue?: IssueDetail;
 }
 
-/** What the tools report from a thread shell; exported so the shape is testable without a layer. */
-function listThreadIssues(
-  thread: Pick<OrchestrationV2ThreadShell, "issues">,
-): ListThreadIssuesResult {
+function listThreadIssues(issues: ReadonlyArray<ThreadIssueLink>): ListThreadIssuesResult {
   return {
-    issues: (thread.issues ?? []).map((link) => ({
+    issues: issues.map((link) => ({
       projectId: link.projectId,
       tracker: link.tracker,
       host: link.host,
@@ -70,20 +61,31 @@ const make = Effect.gen(function* () {
         );
   });
 
-  const requireThread = Effect.fn("IssuesToolkit.requireThread")(function* (
+  const threadIdFor = Effect.fn("IssuesToolkit.threadIdFor")(function* (
     requested: ThreadId | undefined,
   ) {
     const scope = yield* McpInvocationContext.requireMcpCapability("issues");
     const threadId = requested ?? scope.thread?.threadId;
     if (threadId === undefined) return yield* new IssueThreadRequiredError();
-    const thread = yield* engine.getThreadShell(threadId).pipe(
-      Effect.map(Option.fromNullishOr),
-      Effect.mapError((cause) => new IssueLinkFailedError({ cause })),
-    );
-    if (Option.isNone(thread) || thread.value.deletedAt !== null) {
-      return yield* new IssueThreadNotFoundError({ threadId });
+    return threadId;
+  });
+
+  const threadIssueTarget = Effect.fn("IssuesToolkit.threadIssueTarget")(function* (
+    input: IssueTargetInput & { readonly threadId?: ThreadId | undefined },
+  ) {
+    const threadId = yield* threadIdFor(input.threadId);
+    const target = { threadId, projectId: input.projectId };
+    if (input.url !== undefined) {
+      return {
+        ...target,
+        issue: { kind: "url", url: input.url },
+      } satisfies ThreadIssueService.ThreadIssueTarget;
     }
-    return thread.value;
+    if (input.key === undefined) return yield* new IssueTargetIncompleteError();
+    return {
+      ...target,
+      issue: { kind: "key", key: input.key },
+    } satisfies ThreadIssueService.ThreadIssueTarget;
   });
 
   /** Where a key-only reference is read: the named project's tracker, or the caller's thread's. */
@@ -96,7 +98,7 @@ const make = Effect.gen(function* () {
     if (projectId === undefined) return yield* new IssueProjectRequiredError();
     return yield* issues
       .projectScope(projectId)
-      .pipe(Effect.mapError(() => new IssueProjectNotFoundError({ projectId })));
+      .pipe(Effect.mapError(() => new IssueService.IssueProjectNotFoundError({ projectId })));
   });
 
   const resolveTarget = Effect.fn("IssuesToolkit.resolveTarget")(function* (
@@ -138,14 +140,6 @@ const make = Effect.gen(function* () {
 
   const readIssue = (target: ResolvedTarget) =>
     target.issue === undefined ? issues.detail(refOf(target)) : Effect.succeed(target.issue);
-
-  /** A link needs the issue's URL, which a key-only reference does not carry; one read fills it. */
-  const linkFailure = <E>(cause: Cause.Cause<E>) =>
-    Cause.hasInterruptsOnly(cause)
-      ? Effect.failCause(
-          Cause.fromReasons<IssueLinkFailedError>(cause.reasons.filter(Cause.isInterruptReason)),
-        )
-      : Effect.fail(new IssueLinkFailedError({ cause }));
 
   /** A tool that changes `threadId`, or the caller's own thread when it is omitted. */
   const writesThread = <P extends { readonly threadId?: ThreadId | undefined }, A, E, R>(
@@ -260,45 +254,18 @@ const make = Effect.gen(function* () {
       }),
     ),
     link_issue: writesThread((input) =>
-      Effect.gen(function* () {
-        const thread = yield* requireThread(input.threadId);
-        const target = yield* resolveTarget({
-          ...input,
-          projectId: input.projectId ?? thread.projectId,
-        });
-        // Reading the issue proves it exists and names it for the thread's row.
-        const detail = yield* readIssue(target);
-        const url = target.url ?? detail.url;
-        const { alreadyLinked } = yield* threadIssues
-          .link({
-            threadId: thread.id,
-            ref: refOf(target),
-            url,
-            displayKey: detail.displayKey,
-            title: detail.title,
-            source: "agent",
-          })
-          .pipe(Effect.catchCause(linkFailure));
-        return { ...identityOf(target), url, alreadyLinked };
-      }),
+      threadIssueTarget(input).pipe(
+        Effect.flatMap((target) => threadIssues.link({ ...target, source: "agent" })),
+      ),
     ),
     unlink_issue: writesThread((input) =>
-      Effect.gen(function* () {
-        const thread = yield* requireThread(input.threadId);
-        const target = yield* resolveTarget({
-          ...input,
-          projectId: input.projectId ?? thread.projectId,
-        });
-        const existing = (thread.issues ?? []).find((link) => threadIssueKeysEqual(link, target));
-        if (existing === undefined) return { ...identityOf(target), wasLinked: false };
-        const { wasLinked } = yield* threadIssues
-          .unlink({ threadId: thread.id, key: target })
-          .pipe(Effect.catchCause(linkFailure));
-        return { ...identityOf(target), url: existing.url, wasLinked };
-      }),
+      threadIssueTarget(input).pipe(Effect.flatMap(threadIssues.unlink)),
     ),
     list_thread_issues: McpToolAccess.reads((input) =>
-      requireThread(input.threadId).pipe(Effect.map(listThreadIssues)),
+      threadIdFor(input.threadId).pipe(
+        Effect.flatMap(threadIssues.list),
+        Effect.map(listThreadIssues),
+      ),
     ),
   } satisfies McpToolAccess.Handlers<typeof IssuesToolkit.tools>;
 });

@@ -6,6 +6,7 @@ import {
   ThreadId,
   type IssueDetail,
   type OrchestrationProjectShell,
+  type OrchestrationV2ServerCommand,
   type ThreadIssueLink,
   SourceControlProviderKind,
 } from "@cocode/contracts";
@@ -15,12 +16,12 @@ import {
 } from "@cocode/source-control-core/server/IssueTracker";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { describe, expect, it } from "@effect/vitest";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
-import type { Tool } from "effect/ai";
 
 import * as IssueService from "../../../issue/IssueService.ts";
 import * as IssueTrackerRegistry from "../../../issue/IssueTrackerRegistry.ts";
@@ -150,11 +151,15 @@ const makeHarness = Effect.fn("makeIssuesToolkitHarness")(function* (
   issues: ReadonlyArray<ThreadIssueLink> = [],
   issueLayer?: Layer.Layer<IssueService.IssueService>,
 ) {
-  const links = yield* Ref.make<ReadonlyArray<ThreadIssueService.LinkThreadIssueInput>>([]);
-  const layerDependencies = Layer.mergeAll(
+  const commands = yield* Ref.make<ReadonlyArray<OrchestrationV2ServerCommand>>([]);
+  const services = Layer.mergeAll(
     projectLayer,
     Layer.mock(Orchestrator.OrchestratorV2)({
       getThreadShell: (id) => Effect.succeed(id === THREAD_ID ? makeThread(issues) : null),
+      dispatch: (command) =>
+        Ref.update(commands, (recorded) => [...recorded, command]).pipe(
+          Effect.as({ sequence: 1, storedEvents: [] }),
+        ),
     }),
     issueLayer ??
       Layer.mock(IssueService.IssueService)({
@@ -176,15 +181,13 @@ const makeHarness = Effect.fn("makeIssuesToolkitHarness")(function* (
             writable: true,
           }),
       }),
-    Layer.mock(ThreadIssueService.ThreadIssueService)({
-      link: (input) =>
-        Ref.update(links, (recorded) => [...recorded, input]).pipe(
-          Effect.as({ alreadyLinked: false }),
-        ),
-      unlink: () => Effect.succeed({ wasLinked: true }),
-    }),
+    Layer.succeed(
+      SecureRandom.SecureRandom,
+      SecureRandom.make((size) => new Uint8Array(size).fill(7)),
+    ),
     McpToolAccessTestkit.liveThreadsLayer,
   );
+  const layerDependencies = ThreadIssueService.layer.pipe(Layer.provideMerge(services));
   const toolkit = yield* IssuesToolkit.pipe(
     Effect.provide(
       McpToolAccess.HandlersLayer.layer(IssuesHandlers.layer).pipe(
@@ -204,7 +207,7 @@ const makeHarness = Effect.fn("makeIssuesToolkitHarness")(function* (
       Effect.provideService(McpInvocationContext.McpInvocationContext, invocation(capabilities)),
       Effect.provide(layerDependencies),
     );
-  return { links, call };
+  return { commands, call };
 });
 
 describe("issue toolkit handlers", () => {
@@ -310,6 +313,11 @@ describe("issue toolkit handlers", () => {
           .call("read_issue", { projectId: PROJECT_ID, url: detail.url }, ["pull-requests"])
           .pipe(Effect.flip),
       ).toMatchObject(refused);
+      expect(
+        yield* harness
+          .call("unlink_issue", { url: detail.url }, ["pull-requests"])
+          .pipe(Effect.flip),
+      ).toMatchObject(refused);
     }),
   );
 
@@ -328,16 +336,15 @@ describe("issue toolkit handlers", () => {
         url: "https://github.com/CoCodeTools/CoCode/issues/7",
         alreadyLinked: false,
       });
-      expect(yield* Ref.get(harness.links)).toEqual([
+      expect(yield* Ref.get(harness.commands)).toMatchObject([
         {
+          type: "thread.issue.link",
           threadId: THREAD_ID,
-          ref: {
-            projectId: PROJECT_ID,
-            tracker: "github",
-            host: "github.com",
-            scope: "cocode/cocode",
-            key: "7",
-          },
+          projectId: PROJECT_ID,
+          tracker: "github",
+          host: "github.com",
+          scope: "cocode/cocode",
+          key: "7",
           url: "https://github.com/CoCodeTools/CoCode/issues/7",
           displayKey: detail.displayKey,
           title: detail.title,
@@ -352,11 +359,13 @@ describe("issue toolkit handlers", () => {
       const harness = yield* makeHarness();
       const result = yield* harness.call("link_issue", { key: "7" });
       expect(result).toMatchObject({ url: detail.url });
-      expect((yield* Ref.get(harness.links))[0]?.url).toBe(detail.url);
+      expect(yield* Ref.get(harness.commands)).toMatchObject([
+        { type: "thread.issue.link", url: detail.url },
+      ]);
       // Named by key and never read: the identity has no URL rather than an empty one, so it can
       // be handed to another issue tool as it is.
-      const unlinked = yield* harness.call("unlink_issue", { key: "7" });
-      expect(unlinked).toMatchObject({ key: "7", wasLinked: false });
+      const unlinked = yield* harness.call("unlink_issue", { key: "8" });
+      expect(unlinked).toMatchObject({ key: "8", wasLinked: false });
       expect(unlinked).not.toHaveProperty("url");
     }),
   );

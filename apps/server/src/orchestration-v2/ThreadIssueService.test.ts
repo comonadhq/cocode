@@ -1,9 +1,10 @@
-import { IssueTrackerKind, ThreadId } from "@cocode/contracts";
+import { ThreadId } from "@cocode/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import * as IssueService from "../issue/IssueService.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ThreadIssueService from "./ThreadIssueService.ts";
 
@@ -16,15 +17,13 @@ describe("ThreadIssueService", () => {
       const error = yield* service
         .unlink({
           threadId: THREAD_ID,
-          key: {
-            tracker: IssueTrackerKind.make("github"),
-            host: "github.com",
-            scope: "cocode/cocode",
-            key: "7",
-          },
+          issue: { kind: "key", key: "7" },
         })
         .pipe(Effect.flip);
-      expect(error).toMatchObject({ _tag: "OrchestratorProjectionError", threadId: THREAD_ID });
+      expect(error).toMatchObject({
+        _tag: "IssueLinkFailedError",
+        cause: { _tag: "OrchestratorProjectionError", threadId: THREAD_ID },
+      });
     }).pipe(
       Effect.provide(
         ThreadIssueService.layer.pipe(
@@ -34,6 +33,7 @@ describe("ThreadIssueService", () => {
                 getThreadShell: (threadId) =>
                   Effect.fail(new Orchestrator.OrchestratorProjectionError({ threadId })),
               }),
+              Layer.mock(IssueService.IssueService)({}),
               Layer.succeed(
                 SecureRandom.SecureRandom,
                 SecureRandom.make((size) => new Uint8Array(size).fill(7)),
