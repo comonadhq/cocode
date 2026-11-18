@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { cdp, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 
 import { render } from "../../../test/render";
@@ -23,6 +24,48 @@ function copiedText(target: Element) {
     new ClipboardEvent("copy", { clipboardData, bubbles: true, cancelable: true, composed: true }),
   );
   return handled ? clipboardData.getData("text/plain") : null;
+}
+
+async function renderPreview(contents: string) {
+  await getSyntaxHighlighterPromise("text");
+  await using resources = new AsyncDisposableStack();
+  const screen = resources.use(
+    await render(
+      <div className="flex h-[400px] flex-col">
+        <ReadOnlySourcePreview name="notes.txt" text={contents} wordWrap={false} />
+      </div>,
+    ),
+  );
+  const root = requirePresent(screen.container.querySelector("diffs-container")?.shadowRoot);
+  const scroller = requirePresent(
+    screen.container.querySelector<HTMLElement>(".file-preview-virtualizer"),
+  );
+  const rows = () => Array.from(root.querySelectorAll<HTMLElement>("[data-line]"));
+  await vi.waitFor(() => expect(rows()[0]?.textContent).toBe("line 1"));
+  const firstRow = () => requirePresent(rows()[0]);
+  const rowText = (line: number) =>
+    requirePresent(
+      rows()
+        .find((row) => row.dataset.line === String(line))
+        ?.querySelector("span")?.firstChild,
+    );
+  const setScroll = async (position: number) => {
+    scroller.scrollTop = position;
+    await vi.waitFor(() => {
+      if (position === 0) expect(firstRow().textContent).toBe("line 1");
+      else expect(firstRow().textContent).not.toBe("line 1");
+    });
+  };
+  const mounted = resources.move();
+  return {
+    root,
+    scroller,
+    rows,
+    firstRow,
+    rowText,
+    setScroll,
+    [Symbol.asyncDispose]: () => mounted.disposeAsync(),
+  };
 }
 
 describe("ReadOnlySourcePreview", () => {
@@ -60,5 +103,85 @@ describe("ReadOnlySourcePreview", () => {
     expect(copiedText(rows()[0]!)).toBeNull();
     document.getSelection()!.setBaseAndExtent(firstText, 4, pre, pre.childNodes.length);
     expect(copiedText(rows()[0]!)).toBeNull();
+  });
+
+  it.each(["\r", "\r\n"])(
+    "copies partial selections after unmount with line ending %j",
+    async (ending) => {
+      const contents = text.replaceAll("\n", ending);
+      await using preview = await renderPreview(contents);
+      const selection = requirePresent(document.getSelection());
+      selection.setBaseAndExtent(preview.rowText(20), 4, preview.rowText(5), 2);
+      const expected = contents.slice(
+        contents.indexOf(`line 5${ending}`) + 2,
+        contents.indexOf(`line 20${ending}`) + 4,
+      );
+
+      await preview.setScroll(preview.scroller.scrollHeight);
+      expect(copiedText(preview.firstRow())).toBe(expected);
+
+      await preview.setScroll(0);
+      const restored = requirePresent(
+        selection.getComposedRanges({ shadowRoots: [preview.root] })[0],
+      );
+      expect(restored.startContainer).toBe(preview.rowText(5));
+      expect(restored.startOffset).toBe(2);
+      expect(restored.endContainer).toBe(preview.rowText(20));
+      expect(restored.endOffset).toBe(4);
+      expect(selection.direction).toBe("backward");
+
+      await preview.setScroll(preview.scroller.scrollHeight);
+      const newAnchor = preview.firstRow();
+      newAnchor.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, composed: true }));
+      selection.collapse(requirePresent(newAnchor.querySelector("span")?.firstChild), 0);
+      expect(copiedText(newAnchor)).toBeNull();
+    },
+  );
+
+  it("extends a selection with Shift+click after its anchor unmounts", async () => {
+    await using preview = await renderPreview(text);
+    const selection = requirePresent(document.getSelection());
+    selection.collapse(preview.rowText(3), 0);
+    await preview.setScroll(preview.scroller.scrollHeight);
+
+    const lastRow = requirePresent(preview.rows().at(-1));
+    await userEvent.click(requirePresent(lastRow.querySelector("span")), {
+      position: { x: 1, y: 5 },
+      modifiers: ["Shift"],
+    });
+    expect(copiedText(preview.firstRow())).toBe(
+      text.slice(text.indexOf("line 3\n"), text.indexOf(`line ${lastRow.dataset.line}\n`)),
+    );
+  });
+
+  it("extends a native drag as the preview autoscrolls", async () => {
+    await using preview = await renderPreview(text);
+    const start = requirePresent(preview.rows()[4]?.querySelector("span")).getBoundingClientRect();
+    const edge = preview.scroller.getBoundingClientRect().bottom;
+    const frame = window.frameElement?.getBoundingClientRect();
+    const mouse = (type: "mousePressed" | "mouseMoved" | "mouseReleased", x: number, y: number) =>
+      cdp().send("Input.dispatchMouseEvent", {
+        type,
+        x: x + (frame?.left ?? 0),
+        y: y + (frame?.top ?? 0),
+        button: "left",
+        buttons: type === "mouseReleased" ? 0 : 1,
+        clickCount: 1,
+      });
+    await mouse("mousePressed", start.left + 1, start.top + 5);
+    try {
+      await mouse("mouseMoved", start.left + 30, edge - 5);
+      await mouse("mouseMoved", start.left + 30, edge + 60);
+      await vi.waitFor(() => expect(preview.firstRow().textContent).not.toBe("line 1"));
+    } finally {
+      await mouse("mouseReleased", start.left + 30, edge + 60);
+    }
+
+    const copied = requirePresent(copiedText(preview.firstRow()));
+    const from = text.indexOf("line 5\n");
+    expect(copied).toBe(text.slice(from, from + copied.length));
+    const lastSelectedLine = 4 + copied.split("\n").length;
+    expect(lastSelectedLine).toBeGreaterThan(50);
+    expect(lastSelectedLine).toBeLessThan(Number(preview.rows().at(-1)?.dataset.line));
   });
 });
