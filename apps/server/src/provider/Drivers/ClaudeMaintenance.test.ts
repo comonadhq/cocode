@@ -417,6 +417,7 @@ it.layer(NodeServices.layer)("ClaudeMaintenance", (it) => {
               subscribe: Effect.succeed(Stream.empty),
             },
             shouldRunBackgroundWork: () => Effect.succeed(true),
+            awaitServerReady: Effect.void,
             resolveAttachmentPath: () => null,
           }),
         ),
