@@ -355,7 +355,7 @@ export function usePendingThreadRequests(input: {
     setRespondingUserInputRequestIds((existing) =>
       existing.includes(requestId) ? existing : [...existing, requestId],
     );
-    try {
+    const submit = async () => {
       const waiting = questionDrafts.filter(({ attachments }) => attachments.length > 0);
       if (waiting.length > 0) {
         await Promise.all(
@@ -378,7 +378,10 @@ export function usePendingThreadRequests(input: {
             composerDraftContentChanged(draft, current.getComposerDraft(target)),
         )
       ) {
-        throw new Error("Answer changed while preparing attachments. Review it and send again.");
+        return setThreadError(
+          activeThreadId,
+          "Answer changed while preparing attachments. Review it and send again.",
+        );
       }
       if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return;
       const attachmentsByQuestionId = new Map<string, UserInputAttachments[string]>();
@@ -386,7 +389,10 @@ export function usePendingThreadRequests(input: {
       for (const { question, draft, attachments } of questionDrafts) {
         const uploaded = getUploadedAttachments({ environmentId, images: attachments });
         if (uploaded === null) {
-          throw new Error("Wait for attachments to finish uploading, or remove failed uploads.");
+          return setThreadError(
+            activeThreadId,
+            "Wait for attachments to finish uploading, or remove failed uploads.",
+          );
         }
         const bound = attachments.flatMap((attachment, index) => {
           const attachmentId = uploaded[index]?.id;
@@ -417,15 +423,18 @@ export function usePendingThreadRequests(input: {
         );
       }
       return result;
-    } catch (error) {
-      setThreadError(
-        activeThreadId,
-        error instanceof Error ? error.message : "Failed to submit user input.",
-      );
-    } finally {
-      userInputResponsesInFlight.current.delete(responseKey);
-      setRespondingUserInputRequestIds((existing) => existing.filter((id) => id !== requestId));
-    }
+    };
+    return submit()
+      .catch((error: unknown) => {
+        setThreadError(
+          activeThreadId,
+          error instanceof Error ? error.message : "Failed to submit user input.",
+        );
+      })
+      .finally(() => {
+        userInputResponsesInFlight.current.delete(responseKey);
+        setRespondingUserInputRequestIds((existing) => existing.filter((id) => id !== requestId));
+      });
   };
 
   const onDismissUserInput = async (requestId: RuntimeRequestId) => {
