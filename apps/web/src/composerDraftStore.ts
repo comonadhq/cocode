@@ -4,6 +4,7 @@ import {
   rememberComposerImageBytes,
 } from "./components/chat/composerAttachmentFiles";
 import { elementContextToPreviewAnnotation } from "./lib/elementContext";
+import { draftModelSelectionApplies } from "./lib/chatThreadActions";
 import {
   ResponseContextRecord,
   ElementContextDetails,
@@ -759,6 +760,7 @@ export interface EffectiveComposerModelState {
 interface ComposerDraftModelState {
   activeProvider: ProviderInstanceId | null;
   modelSelectionByProvider: Partial<Record<ProviderInstanceId, ModelSelection>>;
+  modelSelectionExplicit: boolean;
 }
 
 function selectionsByInstance(
@@ -861,6 +863,7 @@ const EMPTY_MODEL_SELECTION_BY_PROVIDER: Partial<Record<ProviderDriverKind, Mode
 const EMPTY_COMPOSER_DRAFT_MODEL_STATE = Object.freeze<ComposerDraftModelState>({
   activeProvider: null,
   modelSelectionByProvider: EMPTY_MODEL_SELECTION_BY_PROVIDER,
+  modelSelectionExplicit: false,
 });
 
 const EMPTY_THREAD_DRAFT = Object.freeze<ComposerThreadDraftState>({
@@ -1222,22 +1225,63 @@ function legacyToModelSelectionByProvider(
   return result;
 }
 
-export function deriveEffectiveComposerModelState(input: {
-  draft:
-    | Pick<ComposerThreadDraftState, "modelSelectionByProvider" | "activeProvider">
-    | null
-    | undefined;
-  providers: ReadonlyArray<ServerProvider>;
-  selectedProvider: ProviderDriverKind;
-  selectedInstanceId?: ProviderInstanceId | null | undefined;
-  /** The instance the draft, thread or project asked for; differs from the selection on fallback. */
-  requestedInstanceId?: ProviderInstanceId | null | undefined;
-  threadModelSelection: ModelSelection | null | undefined;
-  projectModelSelection: ModelSelection | null | undefined;
-  settings: UnifiedSettings;
-}): EffectiveComposerModelState {
-  const baseModelCandidate =
-    input.threadModelSelection?.model ?? input.projectModelSelection?.model ?? null;
+interface ComposerModelCatalog {
+  readonly providers: ReadonlyArray<ServerProvider>;
+  readonly selectedProvider: ProviderDriverKind;
+  readonly settings: UnifiedSettings;
+}
+
+interface InstanceModel {
+  readonly instanceId: ProviderInstanceId;
+  readonly model: string;
+}
+
+function composerModelIdentity(
+  catalog: ComposerModelCatalog,
+  selection: InstanceModel,
+): string | null {
+  const { instanceId, model } = selection;
+  const isCustom =
+    catalog.providers
+      .find((provider) => provider.instanceId === instanceId)
+      ?.models.some((entry) => entry.slug === model && entry.isCustom) ||
+    readInstanceCustomModels(catalog.settings, instanceId, catalog.selectedProvider).some(
+      (entry) => entry.slug === model,
+    );
+  return isCustom ? model : normalizeModelSlug(model, catalog.selectedProvider);
+}
+
+export function isSameComposerModel(
+  catalog: ComposerModelCatalog,
+  first: InstanceModel,
+  second: InstanceModel,
+): boolean {
+  return (
+    first.model === second.model ||
+    composerModelIdentity(catalog, first) === composerModelIdentity(catalog, second)
+  );
+}
+
+export function deriveEffectiveComposerModelState(
+  input: ComposerModelCatalog & {
+    draft:
+      | Pick<
+          ComposerThreadDraftState,
+          "activeProvider" | "modelSelectionByProvider" | "modelSelectionExplicit"
+        >
+      | null
+      | undefined;
+    threadStarted: boolean;
+    selectedInstanceId?: ProviderInstanceId | null | undefined;
+    /** The instance the draft, thread or project asked for; differs from the selection on fallback. */
+    requestedInstanceId?: ProviderInstanceId | null | undefined;
+    threadModelSelection: ModelSelection | null | undefined;
+    projectModelSelection: ModelSelection | null | undefined;
+  },
+): EffectiveComposerModelState {
+  const draft = draftModelSelectionApplies(input.draft, input.threadStarted) ? input.draft : null;
+  const baseSelection = input.threadModelSelection ?? input.projectModelSelection;
+  const baseModelCandidate = baseSelection?.model ?? null;
   const preserveThreadModel =
     input.selectedInstanceId !== null &&
     input.selectedInstanceId !== undefined &&
@@ -1263,13 +1307,13 @@ export function deriveEffectiveComposerModelState(input: {
     normalizeModelSlug(baseModelCandidate, input.selectedProvider) ??
     getDefaultServerModel(input.providers, input.selectedProvider);
   const instanceSelection = input.selectedInstanceId
-    ? input.draft?.modelSelectionByProvider?.[input.selectedInstanceId]
+    ? draft?.modelSelectionByProvider[input.selectedInstanceId]
     : undefined;
   const legacySelection =
     input.selectedInstanceId &&
     input.selectedInstanceId !== defaultInstanceIdForDriver(input.selectedProvider)
       ? undefined
-      : input.draft?.modelSelectionByProvider?.[ProviderInstanceId.make(input.selectedProvider)];
+      : draft?.modelSelectionByProvider[ProviderInstanceId.make(input.selectedProvider)];
   const activeSelection = instanceSelection ?? legacySelection;
   const activeSelectionInstanceId = instanceSelection
     ? (input.selectedInstanceId ?? ProviderInstanceId.make(input.selectedProvider))
@@ -1290,21 +1334,33 @@ export function deriveEffectiveComposerModelState(input: {
         activeSelection.model,
       ))
     : baseModel;
-  const optionSelections =
-    [
-      input.draft?.modelSelectionByProvider,
-      selectionsByInstance(input.threadModelSelection ?? input.projectModelSelection),
-    ].find((selections) => modelSelectionByProviderToOptions(selections) !== null) ?? null;
-  const modelOptions = modelSelectionByProviderToOptions(optionSelections);
+  const optionsFrom = (optionSelections: Partial<Record<string, ModelSelection>> | null) =>
+    withFallbackInstanceOptions({
+      ...input,
+      modelOptions: modelSelectionByProviderToOptions(optionSelections),
+      optionSelections,
+      selectedModel,
+    });
+  const draftOptions = optionsFrom(draft?.modelSelectionByProvider ?? null);
+  const draftPicksOtherModel =
+    activeSelection != null &&
+    baseSelection != null &&
+    !isSameComposerModel(input, activeSelection, baseSelection);
+  const storedIsShownModel =
+    baseSelection != null &&
+    isSameComposerModel(input, baseSelection, {
+      instanceId: input.selectedInstanceId ?? baseSelection.instanceId,
+      model: selectedModel,
+    });
+  const storedOptions = optionsFrom(
+    !draftPicksOtherModel && (draftOptions === null || storedIsShownModel)
+      ? selectionsByInstance(baseSelection)
+      : null,
+  );
 
   return {
     selectedModel,
-    modelOptions: withFallbackInstanceOptions({
-      ...input,
-      modelOptions,
-      optionSelections,
-      selectedModel,
-    }),
+    modelOptions: draftOptions || storedOptions ? { ...storedOptions, ...draftOptions } : null,
   };
 }
 
@@ -1313,16 +1369,15 @@ export function deriveEffectiveComposerModelState(input: {
  * the same driver. When that instance has no options of its own and shows the model the requested
  * instance's options were picked with, it takes those options instead of the model's defaults.
  */
-function withFallbackInstanceOptions(input: {
-  readonly modelOptions: ProviderOptionSelectionsByProvider | null;
-  readonly optionSelections: Partial<Record<string, ModelSelection>> | null;
-  readonly selectedModel: string;
-  readonly providers: ReadonlyArray<ServerProvider>;
-  readonly selectedProvider: ProviderDriverKind;
-  readonly selectedInstanceId?: ProviderInstanceId | null | undefined;
-  readonly requestedInstanceId?: ProviderInstanceId | null | undefined;
-  readonly settings: UnifiedSettings;
-}): ProviderOptionSelectionsByProvider | null {
+function withFallbackInstanceOptions(
+  input: ComposerModelCatalog & {
+    readonly modelOptions: ProviderOptionSelectionsByProvider | null;
+    readonly optionSelections: Partial<Record<string, ModelSelection>> | null;
+    readonly selectedModel: string;
+    readonly selectedInstanceId?: ProviderInstanceId | null | undefined;
+    readonly requestedInstanceId?: ProviderInstanceId | null | undefined;
+  },
+): ProviderOptionSelectionsByProvider | null {
   const { modelOptions, selectedInstanceId, requestedInstanceId } = input;
   if (
     !modelOptions ||
@@ -1337,22 +1392,16 @@ function withFallbackInstanceOptions(input: {
   const requestedProvider = input.providers.find(
     (provider) => provider.instanceId === requestedInstanceId,
   );
-  const requestedModel = input.optionSelections?.[requestedInstanceId]?.model;
-  const modelIdentity = (instanceId: ProviderInstanceId, model: string | undefined) => {
-    const isCustom =
-      input.providers
-        .find((provider) => provider.instanceId === instanceId)
-        ?.models.some((entry) => entry.slug === model && entry.isCustom) ||
-      readInstanceCustomModels(input.settings, instanceId, input.selectedProvider).some(
-        (entry) => entry.slug === model,
-      );
-    return isCustom ? model : normalizeModelSlug(model, input.selectedProvider);
-  };
-  const sameModel =
-    requestedModel === input.selectedModel ||
-    modelIdentity(requestedInstanceId, requestedModel) ===
-      modelIdentity(selectedInstanceId, input.selectedModel);
-  if (!requestedOptions || requestedProvider?.driver !== input.selectedProvider || !sameModel) {
+  const requestedSelection = input.optionSelections?.[requestedInstanceId];
+  if (
+    !requestedOptions ||
+    requestedProvider?.driver !== input.selectedProvider ||
+    !requestedSelection ||
+    !isSameComposerModel(input, requestedSelection, {
+      instanceId: selectedInstanceId,
+      model: input.selectedModel,
+    })
+  ) {
     return modelOptions;
   }
   return { ...modelOptions, [selectedInstanceId]: requestedOptions };
@@ -3296,10 +3345,8 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             return;
           }
           const instanceKey = options?.instanceId ?? defaultInstanceIdForDriver(normalizedProvider);
-          const fallbackModel =
-            normalizeCustomModelSlug(options?.model) ??
-            DEFAULT_MODEL_BY_PROVIDER[normalizedProvider] ??
-            DEFAULT_MODEL;
+          const requestedModel = normalizeCustomModelSlug(options?.model);
+          const fallbackModel = DEFAULT_MODEL_BY_PROVIDER[normalizedProvider] ?? DEFAULT_MODEL;
           const providerOpts =
             nextProviderOptions && nextProviderOptions.length > 0 ? nextProviderOptions : undefined;
 
@@ -3311,7 +3358,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             const currentForProvider = nextMap[instanceKey];
             nextMap[instanceKey] = createModelSelection(
               instanceKey,
-              currentForProvider?.model ?? fallbackModel,
+              requestedModel ?? currentForProvider?.model ?? fallbackModel,
               providerOpts,
             );
 
@@ -3323,33 +3370,27 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               const stickyBase =
                 nextStickyMap[instanceKey] ??
                 base.modelSelectionByProvider[instanceKey] ??
-                createModelSelection(instanceKey, fallbackModel);
-              const rememberedModel = normalizeCustomModelSlug(options?.model) ?? stickyBase.model;
-              if (providerOpts) {
+                createModelSelection(instanceKey, requestedModel ?? fallbackModel);
+              const rememberedModel = requestedModel ?? stickyBase.model;
+              const rememberedByModel = {
+                ...state.stickyOptionsByModelByProvider[instanceKey],
+              };
+              if (rememberedModel === stickyBase.model) {
                 nextStickyMap[instanceKey] = createModelSelection(
                   instanceKey,
                   stickyBase.model,
                   providerOpts,
                 );
-                nextOptionsByModel = {
-                  ...state.stickyOptionsByModelByProvider,
-                  [instanceKey]: {
-                    ...state.stickyOptionsByModelByProvider[instanceKey],
-                    [rememberedModel]: providerOpts,
-                  },
-                };
-              } else if ((stickyBase.options?.length ?? 0) > 0) {
-                const { options: _, ...rest } = stickyBase;
-                nextStickyMap[instanceKey] = rest as ModelSelection;
-                const rememberedByModel = {
-                  ...state.stickyOptionsByModelByProvider[instanceKey],
-                };
-                delete rememberedByModel[rememberedModel];
-                nextOptionsByModel = {
-                  ...state.stickyOptionsByModelByProvider,
-                  [instanceKey]: rememberedByModel,
-                };
               }
+              if (providerOpts) {
+                rememberedByModel[rememberedModel] = providerOpts;
+              } else {
+                delete rememberedByModel[rememberedModel];
+              }
+              nextOptionsByModel = {
+                ...state.stickyOptionsByModelByProvider,
+                [instanceKey]: rememberedByModel,
+              };
               nextStickyActiveProvider = options.instanceId
                 ? instanceKey
                 : (base.activeProvider ?? instanceKey);
@@ -4584,6 +4625,7 @@ export function useComposerDraftModelState(
         ? {
             activeProvider: draft.activeProvider,
             modelSelectionByProvider: draft.modelSelectionByProvider,
+            modelSelectionExplicit: draft.modelSelectionExplicit === true,
           }
         : EMPTY_COMPOSER_DRAFT_MODEL_STATE;
     }),

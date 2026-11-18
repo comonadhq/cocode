@@ -245,6 +245,21 @@ export function resolveNewTaskModelSelection(input: {
   );
 }
 
+export function withStoredThreadModelOptions(
+  selection: ModelSelection,
+  stored: ModelSelection,
+): ModelSelection {
+  if (
+    (selection.options?.length ?? 0) > 0 ||
+    !stored.options?.length ||
+    selection.instanceId !== stored.instanceId ||
+    selection.model !== stored.model
+  ) {
+    return selection;
+  }
+  return { ...selection, options: stored.options };
+}
+
 export function buildModelOptions(
   config: CoCodeServerConfig | null | undefined,
   fallbackModelSelection: ModelSelection | null,

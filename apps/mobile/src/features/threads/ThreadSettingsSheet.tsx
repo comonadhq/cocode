@@ -66,6 +66,7 @@ import {
   serverConfigForCwd,
   type ModelOption,
   type ProviderGroup,
+  withStoredThreadModelOptions,
 } from "../../lib/modelOptions";
 import { applyProviderOptionSelection } from "../../lib/providerOptions";
 import { resolveProviderOptionDescriptors } from "../../lib/providerOptions";
@@ -1399,8 +1400,13 @@ export function ExistingThreadSettingsRouteScreen({
       prompt={prompt}
       onPromptChange={(text) => setComposerDraftText(draftKey, text)}
       reportedModelSelection={reportedModelSelection}
-      onSelectModel={(option) => updateModelSelection(withRememberedModelOptions(option.selection))}
-      restoreSelection={withRememberedModelOptions}
+      onSelectModel={(option) => updateModelSelection(option.selection)}
+      restoreSelection={(selection) =>
+        withStoredThreadModelOptions(
+          withRememberedModelOptions(selection),
+          selectedThread.modelSelection,
+        )
+      }
       optionDescriptors={resolveProviderOptionDescriptors({
         capabilities: currentModelOption?.capabilities,
         selections: modelSelection.options,

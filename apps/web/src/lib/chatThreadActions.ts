@@ -1,4 +1,5 @@
 import { scopeProjectRef } from "@cocode/client-runtime/environment";
+import type { EnvironmentThreadShell } from "@cocode/client-runtime/state/shell";
 import type { EnvironmentId, ModelSelection, ProjectId, ScopedProjectRef } from "@cocode/contracts";
 import type { ComposerThreadDraftState, DraftThreadEnvMode } from "../composerDraftStore";
 
@@ -60,6 +61,21 @@ export function hasExplicitComposerModelSelection(
     activeProvider !== undefined &&
     draft.modelSelectionByProvider[activeProvider] !== undefined
   );
+}
+
+export function threadHasStarted(
+  thread: Pick<EnvironmentThreadShell, "latestRun" | "itemCount" | "runtime"> | null | undefined,
+): boolean {
+  return (
+    thread != null && (thread.latestRun != null || thread.itemCount > 0 || thread.runtime != null)
+  );
+}
+
+export function draftModelSelectionApplies(
+  draft: { readonly modelSelectionExplicit?: boolean | undefined } | null | undefined,
+  threadStarted: boolean,
+): boolean {
+  return !threadStarted || draft?.modelSelectionExplicit === true;
 }
 
 export function resolveThreadActionProjectRef(
