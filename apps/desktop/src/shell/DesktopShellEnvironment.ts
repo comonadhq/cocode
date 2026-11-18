@@ -1,4 +1,5 @@
 import { DesktopShellEnvironmentSnapshot, ShellEnvironmentPatch } from "@cocode/contracts";
+import { CLI_RELEASE_BASE_URL_ENV } from "@cocode/shared/cliRelease";
 import {
   applyShellEnvironment,
   buildEnvironmentCaptureCommand,
@@ -119,6 +120,7 @@ const LOGIN_SHELL_ENV_NAMES = [
   "NODE_EXTRA_CA_CERTS",
   "__MISE_DIFF",
   "JAVA_HOME",
+  CLI_RELEASE_BASE_URL_ENV,
 ] as const;
 const WINDOWS_PROFILE_ENV_NAMES = ["PATH", "FNM_DIR", "FNM_MULTISHELL_PATH"] as const;
 const LOCALE_ENV_NAMES = ["LANG", "LC_ALL", "LC_CTYPE"] as const;
@@ -539,6 +541,7 @@ const installPosixEnvironment = Effect.fn("desktop.shellEnvironment.installPosix
       "SSL_CERT_DIR",
       "NODE_EXTRA_CA_CERTS",
       "JAVA_HOME",
+      CLI_RELEASE_BASE_URL_ENV,
     ] as const) {
       if (!config.env[name] && shellEnvironment[name]) {
         config.env[name] = shellEnvironment[name];
@@ -690,7 +693,11 @@ export const make = Effect.gen(function* () {
       const patch = Object.fromEntries(
         Object.keys(ShellEnvironmentPatch.fields).map((name) => [name, fresh[name] ?? null]),
       );
-      if (prepared || Option.isNone(yield* Ref.get(latest))) yield* publish(patch, prepared);
+      if (prepared || Option.isNone(yield* Ref.get(latest))) {
+        const releaseBaseUrl = fresh[CLI_RELEASE_BASE_URL_ENV];
+        if (releaseBaseUrl !== undefined) env[CLI_RELEASE_BASE_URL_ENV] = releaseBaseUrl;
+        yield* publish(patch, prepared);
+      }
       if (prepared) {
         const cached = Object.fromEntries(
           CACHED_ENV_NAMES.flatMap((name) => (fresh[name] ? [[name, fresh[name]]] : [])),
