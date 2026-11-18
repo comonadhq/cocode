@@ -265,6 +265,68 @@ describe("promptStashStore", () => {
   });
 });
 
+describe("prompt stash image ownership", () => {
+  it("keeps finalized images when a tab with older data writes and restores the stash", async () => {
+    vi.stubGlobal("localStorage", createMemoryStorage());
+    vi.resetModules();
+    try {
+      const { usePromptStashStore: source } = await import("./promptStashStore");
+      source.getState().stashEntry({ ...makeEntry({ id: "encoding" }), pendingImageCount: 1 });
+      vi.resetModules();
+      const { usePromptStashStore: staleTab } = await import("./promptStashStore");
+      staleTab.getState().stashEntry(makeEntry({ id: "stashed-during-encode" }));
+      const { attachments } = makeEntry({ id: "completed-image", attachmentChars: 12 });
+      expect(
+        source.getState().finalizeEntryImages("encoding", {
+          attachments,
+          droppedImageNames: [],
+          unreadableImageNames: [],
+        }),
+      ).toEqual({ attached: true, durable: true });
+
+      staleTab.getState().stashEntry(makeEntry({ id: "stashed-after-encode" }));
+      expect(staleTab.getState().takeEntry("encoding").entry?.attachments).toEqual(attachments);
+      expect(source.getState().takeEntry("encoding").entry).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
+  });
+
+  it("keeps an unpersisted finalization for its own tab while the durable entry exists", async () => {
+    const storage = createMemoryStorage();
+    vi.stubGlobal("localStorage", {
+      ...storage,
+      setItem(key: string, value: string) {
+        if (value.includes("unpersisted-image")) throw new Error("QuotaExceededError");
+        storage.setItem(key, value);
+      },
+    });
+    vi.resetModules();
+    try {
+      const { usePromptStashStore: source } = await import("./promptStashStore");
+      source.getState().stashEntry({ ...makeEntry({ id: "encoding" }), pendingImageCount: 1 });
+      vi.resetModules();
+      const { usePromptStashStore: otherTab } = await import("./promptStashStore");
+      const { attachments } = makeEntry({ id: "unpersisted-image", attachmentChars: 12 });
+      expect(
+        source.getState().finalizeEntryImages("encoding", {
+          attachments,
+          droppedImageNames: [],
+          unreadableImageNames: [],
+        }),
+      ).toEqual({ attached: true, durable: false });
+
+      otherTab.getState().stashEntry(makeEntry({ id: "other-entry" }));
+      expect(source.getState().takeEntry("encoding").entry?.attachments).toEqual(attachments);
+      expect(otherTab.getState().takeEntry("encoding").entry).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
+  });
+});
+
 describe("prompt stash context records", () => {
   it("restores the records behind a persisted prompt's chips", () => {
     const records = [
