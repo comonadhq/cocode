@@ -16,8 +16,10 @@ import * as Effect from "effect/Effect";
 import { ChildProcessSpawner } from "effect/process";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Scope from "effect/Scope";
 import * as TestClock from "effect/testing/TestClock";
 import { vi } from "vite-plus/test";
 
@@ -82,7 +84,7 @@ it.effect("filters image searches before applying the result limit", () =>
           ok: true as const,
           value: { isScanning: false },
         }),
-        watch: () => ({ ok: true as const, value: () => undefined }),
+        watchAsync: async () => ({ ok: true as const, value: () => undefined }),
         fileSearchAsync: fileSearch,
       } as unknown as FileFinder;
       vi.spyOn(FileFinder, "create").mockReturnValueOnce({ ok: true, value: finder });
@@ -133,7 +135,7 @@ it.effect("fetches past a first page of Git-ignored results", () =>
           ok: true as const,
           value: { isScanning: false },
         }),
-        watch: () => ({ ok: true as const, value: () => undefined }),
+        watchAsync: async () => ({ ok: true as const, value: () => undefined }),
         fileSearchAsync: fileSearch,
       } as unknown as FileFinder;
       vi.spyOn(FileFinder, "create").mockReturnValueOnce({ ok: true, value: finder });
@@ -160,7 +162,7 @@ it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
             ok: true as const,
             value: { isScanning: false },
           }),
-          watch: () => ({ ok: true as const, value: () => undefined }),
+          watchAsync: async () => ({ ok: true as const, value: () => undefined }),
           fileSearchAsync: vi.fn(async () => ({
             ok: true as const,
             value: { items, scores: [], totalMatched: 1, totalFiles: 1 },
@@ -227,7 +229,7 @@ it.effect("continues whole-word searches after a filtered grep page", () =>
           ok: true as const,
           value: { isScanning: false },
         }),
-        watch: () => ({ ok: true as const, value: () => undefined }),
+        watchAsync: async () => ({ ok: true as const, value: () => undefined }),
         grepAsync: grep,
       } as unknown as FileFinder;
       vi.spyOn(FileFinder, "create").mockReturnValueOnce({ ok: true, value: finder });
@@ -303,7 +305,7 @@ it.live("answers content searches with git grep while a slow content index build
         ok: true,
         value: { isScanning: false, isWatcherReady: true, scannedFilesCount: 0, isWarmupComplete },
       }));
-      vi.spyOn(testFinder, "watch").mockReturnValue({ ok: true, value: () => {} });
+      vi.spyOn(testFinder, "watchAsync").mockResolvedValue({ ok: true, value: () => {} });
       vi.spyOn(testFinder, "grepAsync").mockImplementation(grep);
     }
     vi.spyOn(finder, "waitForIndexReady").mockResolvedValue({ ok: true, value: false });
@@ -443,6 +445,7 @@ const fakeSymlinkFinder = Effect.fn("WorkspaceSearchIndex.test.fakeSymlinkFinder
   cwd: string,
   directories: ReadonlyArray<string>,
   options: {
+    readonly beforeWatch?: () => Promise<void>;
     readonly indexed?: ReadonlyArray<{
       readonly path: string;
       readonly kind: "file" | "directory";
@@ -488,17 +491,17 @@ const fakeSymlinkFinder = Effect.fn("WorkspaceSearchIndex.test.fakeSymlinkFinder
       isWarmupComplete: true,
     },
   });
-  const watch = (callbackOrPattern: string | WatchBatchCallback, callback?: WatchBatchCallback) => {
+  const watchAsync = vi.spyOn(finder, "watchAsync").mockImplementation(async (callback) => {
+    await options.beforeWatch?.();
+    if (finder.isDestroyed) return { ok: false, error: "The finder is closed." };
     if (watchFailures > 0) {
       watchFailures -= 1;
-      throw new Error("File system watcher is not ready");
+      return { ok: false, error: "The watcher is not ready." };
     }
-    const listener = typeof callbackOrPattern === "function" ? callbackOrPattern : callback;
-    if (listener === undefined) throw new Error("The watcher needs a callback.");
-    watchers.push(listener);
-    return { ok: true as const, value: () => {} };
-  };
-  vi.spyOn(finder, "watch").mockImplementation(watch);
+    watchers.push(callback);
+    return { ok: true, value: () => {} };
+  });
+  const destroy = vi.spyOn(finder, "destroy");
   vi.spyOn(finder, "directorySearchAsync").mockImplementation(directorySearch);
   vi.spyOn(finder, "fileSearchAsync").mockResolvedValue({
     ok: true,
@@ -522,6 +525,8 @@ const fakeSymlinkFinder = Effect.fn("WorkspaceSearchIndex.test.fakeSymlinkFinder
   vi.spyOn(FileFinder, "create").mockReturnValueOnce({ ok: true, value: finder });
   return {
     directorySearch,
+    watchAsync,
+    destroy,
     notifyWatchers: (events: WatchEvent[]) => watchers.forEach((watcher) => watcher(events)),
   };
 });
@@ -536,6 +541,47 @@ function directoryItem(relativePath: string) {
 
 const listedPaths = (searchIndex: WorkspaceSearchIndex.WorkspaceSearchIndex["Service"]) =>
   searchIndex.list().pipe(Effect.map((result) => result.entries.map((entry) => entry.path)));
+
+it.effect("searches another checkout while a watcher is starting", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const starting = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-watch-starting-" });
+      const available = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-watch-available-" });
+      const watchStarted = Promise.withResolvers<void>();
+      const releaseWatch = Promise.withResolvers<void>();
+      yield* Effect.addFinalizer(() => Effect.sync(() => releaseWatch.resolve()));
+      const { watchAsync, destroy } = yield* fakeSymlinkFinder(starting, [], {
+        beforeWatch: async () => {
+          watchStarted.resolve();
+          await releaseWatch.promise;
+        },
+      });
+      const startingScope = yield* Scope.make();
+      yield* Effect.addFinalizer(() => Scope.close(startingScope, Exit.void));
+      const startingIndex = yield* WorkspaceSearchIndex.make(starting).pipe(
+        Scope.provide(startingScope),
+      );
+      yield* fakeSymlinkFinder(available, [], {
+        indexed: [{ path: "available.ts", kind: "file" }],
+      });
+      const availableIndex = yield* WorkspaceSearchIndex.make(available);
+      const blocked = yield* Effect.forkChild(listedPaths(startingIndex));
+      const waitsForWatcher = yield* Effect.raceFirst(
+        Effect.promise(() => watchStarted.promise).pipe(Effect.as(true)),
+        Fiber.await(blocked).pipe(Effect.as(false)),
+      );
+      expect(waitsForWatcher).toBe(true);
+      expect(yield* listedPaths(availableIndex)).toEqual(["available.ts"]);
+
+      yield* Scope.close(startingScope, Exit.void);
+      releaseWatch.resolve();
+      expect(Exit.hasInterrupts(yield* Fiber.await(blocked))).toBe(true);
+      expect(watchAsync).toHaveBeenCalledTimes(1);
+      expect(destroy).toHaveBeenCalledTimes(1);
+    }),
+  ).pipe(Effect.provide(testLayer)),
+);
 
 it.effect("reads symlinks again after the watcher reports a change", () =>
   Effect.scoped(

@@ -10,7 +10,6 @@ import type {
   MixedItem,
   Result,
   WatchEvent,
-  WatchUnsubscribe,
 } from "@ff-labs/fff-node";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -1022,35 +1021,28 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
     );
     if (!editsOnly) invalidateSymlinkScan();
   };
-  // fff refuses subscriptions until its watcher is up, which can trail the initial scan, so
-  // each read retries until one is in place.
-  let unwatch: WatchUnsubscribe | undefined;
-  yield* Effect.addFinalizer(() => Effect.sync(() => unwatch?.()));
-  const ensureWatching = () => {
-    if (unwatch) return true;
-    try {
-      const result = finder.watch(onWatchBatch);
-      if (result.ok) unwatch = result.value;
-    } catch {}
-    return unwatch !== undefined;
-  };
+  let watching = false;
   const indexScope = yield* Effect.scope;
   const startSymlinkScan = Effect.fn("WorkspaceSearchIndex.startSymlinkScan")(function* () {
     symlinkScanStale = false;
-    const watched = ensureWatching();
     const done = yield* Deferred.make<SymlinkScan>();
     pendingSymlinkScan = done;
-    yield* scanSymlinkEntries().pipe(
-      Effect.tap((result) =>
-        Effect.gen(function* () {
-          lastSymlinkScan = result;
-          knownLinkPaths = result.linkPaths;
-          lastSymlinkScanExpiresAt =
-            watched && result.indexComplete
-              ? undefined
-              : (yield* Clock.currentTimeMillis) + UNWATCHED_SYMLINK_SCAN_TTL_MS;
-        }),
-      ),
+    yield* Effect.gen(function* () {
+      if (!watching) {
+        const result = yield* Effect.promise(() =>
+          finder.watchAsync(onWatchBatch).catch(() => undefined),
+        );
+        watching = result?.ok === true;
+      }
+      const result = yield* scanSymlinkEntries();
+      lastSymlinkScan = result;
+      knownLinkPaths = result.linkPaths;
+      lastSymlinkScanExpiresAt =
+        watching && result.indexComplete
+          ? undefined
+          : (yield* Clock.currentTimeMillis) + UNWATCHED_SYMLINK_SCAN_TTL_MS;
+      return result;
+    }).pipe(
       Effect.onExit((exit) =>
         Effect.sync(() => {
           pendingSymlinkScan = undefined;
