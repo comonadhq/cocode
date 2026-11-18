@@ -3111,6 +3111,34 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
 ]);
 export type OrchestrationV2DomainEventJson = typeof OrchestrationV2DomainEventJson.Type;
 
+const ThreadCreateCommand = Schema.Struct({
+  type: Schema.Literal("thread.create"),
+  ...OrchestrationV2CreationFields,
+  commandId: CommandId,
+  threadId: ThreadId,
+  projectId: ProjectId,
+  title: TrimmedNonEmptyString,
+  modelSelection: ModelSelection,
+  runtimeMode: RuntimeMode,
+  interactionMode: ProviderInteractionMode,
+  branch: Schema.NullOr(TrimmedNonEmptyString),
+  worktreePath: Schema.NullOr(TrimmedNonEmptyString),
+  /** Only the server sets this; a client's thread.create never carries one. */
+  linkOrigin: Schema.optional(OrchestrationV2LinkOrigin),
+  /** Only the server sets this, with `linkOrigin`, for a linked environment's delegated task. */
+  delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
+  importedNativeThread: Schema.optional(
+    Schema.Struct({
+      ref: Schema.Struct({
+        driver: ProviderDriverKind,
+        nativeId: TrimmedNonEmptyString,
+        strength: Schema.Literal("strong"),
+      }),
+      metadata: Schema.optional(OrchestrationV2ProviderThreadNativeMetadata),
+    }),
+  ),
+});
+
 export const OrchestrationV2Command = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("thread.stop"),
@@ -3123,33 +3151,7 @@ export const OrchestrationV2Command = Schema.Union([
      */
     stopDelegatedTasks: Schema.optional(Schema.Boolean),
   }),
-  Schema.Struct({
-    type: Schema.Literal("thread.create"),
-    ...OrchestrationV2CreationFields,
-    commandId: CommandId,
-    threadId: ThreadId,
-    projectId: ProjectId,
-    title: TrimmedNonEmptyString,
-    modelSelection: ModelSelection,
-    runtimeMode: RuntimeMode,
-    interactionMode: ProviderInteractionMode,
-    branch: Schema.NullOr(TrimmedNonEmptyString),
-    worktreePath: Schema.NullOr(TrimmedNonEmptyString),
-    /** Only the server sets this; a client's thread.create never carries one. */
-    linkOrigin: Schema.optional(OrchestrationV2LinkOrigin),
-    /** Only the server sets this, with `linkOrigin`, for a linked environment's delegated task. */
-    delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
-    importedNativeThread: Schema.optional(
-      Schema.Struct({
-        ref: Schema.Struct({
-          driver: ProviderDriverKind,
-          nativeId: TrimmedNonEmptyString,
-          strength: Schema.Literal("strong"),
-        }),
-        metadata: Schema.optional(OrchestrationV2ProviderThreadNativeMetadata),
-      }),
-    ),
-  }),
+  ThreadCreateCommand,
   Schema.Struct({
     type: Schema.Literal("thread.archive"),
     commandId: CommandId,
@@ -3622,6 +3624,14 @@ export type OrchestrationV2Command = typeof OrchestrationV2Command.Type;
 
 // Excluded from dispatchCommand so only the server can send these.
 const OrchestrationV2InternalCommand = Schema.Union([
+  Schema.Struct({
+    ...ThreadCreateCommand.fields,
+    initialMessage: Schema.Struct({
+      senderThreadId: ThreadId,
+      messageId: MessageId,
+      text: Schema.String,
+    }),
+  }),
   Schema.Struct({
     type: Schema.Literal("questionnaire.open"),
     commandId: CommandId,

@@ -2944,6 +2944,20 @@ describe("OrchestratorMcpService provider resolution", () => {
           });
           const titled = yield* orchestrator.getThreadProjection(emojiAtLimit.threads[0]!.threadId);
           assert.equal(titled.thread.title, `${"a".repeat(76)}...`);
+          const committed = yield* orchestrator
+            .streamStoredEventsFrom({ threadId: titled.thread.id })
+            .pipe(
+              Stream.filter(
+                ({ event }) => event.type === "thread.created" || event.type === "run.created",
+              ),
+              Stream.take(2),
+              Stream.runCollect,
+            );
+          assert.deepEqual(
+            committed.map(({ event }) => event.type),
+            ["thread.created", "run.created"],
+          );
+          assert.strictEqual(committed[0]?.commandId, committed[1]?.commandId);
 
           yield* settings.updateSettings({
             projectSettingsOverrides: {

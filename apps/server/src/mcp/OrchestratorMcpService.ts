@@ -3076,14 +3076,44 @@ const make = Effect.gen(function* () {
                 parent.thread.interactionMode,
                 request.interactionMode,
               );
-              yield* assertTargetEnabledForProject(parent, commandId, target);
               const title = threadTitle({
                 parentTitle: parent.thread.title,
                 prompt: request.prompt,
                 title: request.title,
                 index,
               });
-              yield* threadManagement
+              const initialMessage =
+                request.prompt === undefined
+                  ? undefined
+                  : {
+                      senderThreadId: scope.thread.threadId,
+                      messageId: stableMessageId({ scope, requestKey: key, index }),
+                      text: request.prompt,
+                    };
+              const startOnCreate = initialMessage !== undefined && !isRetryOfAcceptedCreation;
+              const currentParent = startOnCreate
+                ? yield* loadCallerRecords(scope.thread.threadId, ["runs"])
+                : parent;
+              if (startOnCreate) yield* assertLiveCaller(scope, currentParent);
+              yield* assertTargetEnabledForProject(currentParent, commandId, target);
+              const dispatchFailure = (
+                error: Effect.Error<ReturnType<typeof threadManagement.dispatch>>,
+                operation: "create" | "start",
+              ) =>
+                error._tag === "OrchestratorThreadAboveModeLimitError"
+                  ? failure(
+                      error.mode === "runtime"
+                        ? "runtime_mode_escalation_denied"
+                        : "interaction_mode_escalation_denied",
+                      error.message,
+                    )
+                  : error._tag === "ThreadManagementProviderInstanceDisabledError"
+                    ? threadManagementFailure(error)
+                    : failure(
+                        "orchestration_error",
+                        `Unable to ${operation} thread ${index + 1}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
+                      );
+              const creation = yield* threadManagement
                 .dispatch({
                   type: "thread.create",
                   createdBy: "agent",
@@ -3100,20 +3130,19 @@ const make = Effect.gen(function* () {
                   ...(parent.thread.linkOrigin === undefined
                     ? {}
                     : { linkOrigin: parent.thread.linkOrigin }),
+                  ...(startOnCreate ? { initialMessage } : {}),
                 })
                 .pipe(
-                  Effect.mapError((error) =>
-                    failure(
-                      "orchestration_error",
-                      `Unable to create thread ${index + 1}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
-                    ),
-                  ),
+                  Effect.provideService(DispatchModeLimit, {
+                    runtimeMode: currentParent.thread.runtimeMode,
+                    interactionMode: currentParent.thread.interactionMode,
+                  }),
+                  Effect.mapError((error) => dispatchFailure(error, "create")),
                 );
-              // A receipt can appear after target resolution; use the committed thread's selection.
-              const resolvedModelSelection = (yield* threadManagement
-                .getThreadRecords(threadId, [])
-                .pipe(Effect.mapError(threadManagementFailure))).thread.modelSelection;
-              if (request.prompt !== undefined) {
+              if (
+                initialMessage !== undefined &&
+                !creation.storedEvents.some(({ event }) => event.type === "run.created")
+              ) {
                 const currentParent = yield* loadCallerRecords(scope.thread.threadId, ["runs"]);
                 yield* assertLiveCaller(scope, currentParent);
                 yield* threadManagement
@@ -3128,15 +3157,8 @@ const make = Effect.gen(function* () {
                       index,
                     }),
                     threadId,
-                    senderThreadId: scope.thread.threadId,
-                    messageId: stableMessageId({
-                      scope,
-                      requestKey: key,
-                      index,
-                    }),
-                    text: request.prompt,
+                    ...initialMessage,
                     attachments: [],
-                    modelSelection: resolvedModelSelection,
                     dispatchMode: { type: "start_immediately" },
                   })
                   .pipe(
@@ -3144,21 +3166,7 @@ const make = Effect.gen(function* () {
                       runtimeMode: currentParent.thread.runtimeMode,
                       interactionMode: currentParent.thread.interactionMode,
                     }),
-                    Effect.mapError((error) =>
-                      error._tag === "OrchestratorThreadAboveModeLimitError"
-                        ? failure(
-                            error.mode === "runtime"
-                              ? "runtime_mode_escalation_denied"
-                              : "interaction_mode_escalation_denied",
-                            error.message,
-                          )
-                        : error._tag === "ThreadManagementProviderInstanceDisabledError"
-                          ? threadManagementFailure(error)
-                          : failure(
-                              "orchestration_error",
-                              `Unable to start thread ${index + 1}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
-                            ),
-                    ),
+                    Effect.mapError((error) => dispatchFailure(error, "start")),
                   );
               }
               const projection = yield* loadThreadRecords(threadId, ["runs"]);
@@ -3197,8 +3205,8 @@ const make = Effect.gen(function* () {
                 title: projection.thread.title,
                 createdBy: projection.thread.createdBy,
                 creationSource: projection.thread.creationSource,
-                providerInstanceId: resolvedModelSelection.instanceId,
-                model: resolvedModelSelection.model,
+                providerInstanceId: projection.thread.modelSelection.instanceId,
+                model: projection.thread.modelSelection.model,
               } satisfies OrchestratorMcpCreatedThread;
             }),
           { concurrency: 1 },

@@ -15162,6 +15162,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     switch (command.type) {
       case "thread.create":
         yield* dispatchThreadCreate(command, events);
+        if ("initialMessage" in command) {
+          yield* refuseAboveDispatchModeLimit(command, command.threadId, command);
+          yield* dispatchMessage(
+            {
+              type: "message.dispatch",
+              commandId: command.commandId,
+              threadId: command.threadId,
+              createdBy: command.createdBy,
+              creationSource: command.creationSource,
+              ...command.initialMessage,
+              attachments: [],
+              dispatchMode: { type: "start_immediately" },
+            },
+            events,
+            effects,
+          );
+        }
         break;
       case "thread.visit":
         yield* dispatchThreadVisit(command, events);
