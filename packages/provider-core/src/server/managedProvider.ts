@@ -403,7 +403,8 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     Effect.asVoid(applySnapshot(nextSettings)).pipe(Effect.ignoreCause({ log: true })),
   ).pipe(Effect.forkScoped);
 
-  yield* Effect.forever(
+  const awaitServerReady = host.awaitServerReady ?? Effect.void;
+  const periodicRefresh = Effect.forever(
     Effect.all([getRefreshInterval, Ref.getAndSet(recheckPendingRef, false)]).pipe(
       Effect.flatMap(([configuredInterval, recheckPending]) => {
         const refreshInterval = recheckPending ? FAILED_CHECK_RECHECK_DELAY : configuredInterval;
@@ -431,9 +432,17 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
       }),
       Effect.ignoreCause({ log: true }),
     ),
-  ).pipe(Effect.forkScoped);
+  );
+  yield* awaitServerReady.pipe(Effect.andThen(periodicRefresh), Effect.forkScoped);
 
-  yield* applySnapshot(initialSettings, { forceRefresh: true }).pipe(
+  yield* awaitServerReady.pipe(
+    Effect.andThen(
+      refreshSemaphore.withPermits(1)(
+        Ref.get(settingsRef).pipe(
+          Effect.flatMap((settings) => applySnapshotBase(settings, { forceRefresh: true })),
+        ),
+      ),
+    ),
     Effect.ignoreCause({ log: true }),
     Effect.forkScoped,
   );

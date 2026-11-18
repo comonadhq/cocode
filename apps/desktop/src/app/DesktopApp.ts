@@ -1,6 +1,7 @@
 import * as Cause from "effect/Cause";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -194,7 +195,7 @@ const bootstrap = Effect.gen(function* () {
     yield* (yield* DesktopAppIdentity.DesktopAppIdentity).resolveUserDataPath,
   );
 
-  yield* snapShot.initialize;
+  const snapShotSetup = yield* Effect.forkScoped(snapShot.initialize, { startImmediately: true });
   // Only the user's own login shell PATH shows every cocode a new terminal runs; a fresh install has
   // no cached one. Without it, the command is left to Settings.
   const installCli = (yield* DesktopCliCommand.DesktopCliCommand).installOnFirstLaunch;
@@ -209,6 +210,7 @@ const bootstrap = Effect.gen(function* () {
   );
 
   if (!settings.localEnvironmentEnabled) {
+    yield* Fiber.join(snapShotSetup);
     yield* logBootstrapInfo("bootstrap skipping local environment (disabled in settings)");
     if (!(yield* Ref.get(state.quitting))) {
       yield* desktopWindow.createMainIfBackendReady;
@@ -275,6 +277,7 @@ const bootstrap = Effect.gen(function* () {
     );
   }
 
+  yield* Fiber.join(snapShotSetup);
   if (!(yield* Ref.get(state.quitting))) {
     if (settings.wslOnly === true && settings.wslBackendEnabled === true) {
       yield* desktopWindow.showConnectingSplash;
@@ -373,8 +376,13 @@ const startup = Effect.gen(function* () {
   yield* updates.configure;
   yield* DesktopRemoteUpdates.listen;
   yield* DesktopStartupRecovery.listen;
-  yield* linuxUrlHandler.register;
-  yield* bootstrap.pipe(Effect.catchCause((cause) => fatalStartupCause("bootstrap", cause)));
+  yield* Effect.all(
+    [
+      linuxUrlHandler.register,
+      bootstrap.pipe(Effect.catchCause((cause) => fatalStartupCause("bootstrap", cause))),
+    ],
+    { concurrency: 2, discard: true },
+  );
 }).pipe(Effect.withSpan("desktop.startup"));
 
 const scopedProgram = Effect.scoped(

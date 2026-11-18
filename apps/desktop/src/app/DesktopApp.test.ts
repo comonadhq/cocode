@@ -13,6 +13,7 @@ import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import { vi } from "vite-plus/test";
 
 vi.mock("electron", () => ({}));
@@ -71,10 +72,13 @@ import * as MacPermissions from "../permissions/MacPermissions.ts";
 import * as PreviewManager from "../preview/Manager.ts";
 
 it.effect.each([false, true])(
-  "stops backends together before flushing history, stop defect=%s",
+  "overlaps local startup tasks and stops backends before flushing history, stop defect=%s",
   (stopDefect) =>
     Effect.gen(function* () {
       const windowStarted = yield* Deferred.make<void>();
+      const urlRegistrationStarted = yield* Deferred.make<void>();
+      const releaseUrlRegistration = yield* Deferred.make<void>();
+      const releaseSnapshot = yield* Deferred.make<void>();
       const firstStopStarted = yield* Deferred.make<void>();
       const secondStopStarted = yield* Deferred.make<void>();
       const releaseStops = yield* Deferred.make<void>();
@@ -101,7 +105,7 @@ it.effect.each([false, true])(
             showErrorBox: () => Effect.die("unexpected fatal startup error"),
           } as unknown as ElectronDialog.ElectronDialog["Service"]),
           Effect.provideService(DesktopEnvironment.DesktopEnvironment, {
-            platform: "darwin",
+            platform: "linux",
             isDevelopment: false,
             isPackaged: true,
             stateDir: "/isolated/userdata",
@@ -145,7 +149,9 @@ it.effect.each([false, true])(
             configure: Effect.void,
           } as unknown as DesktopUpdates.DesktopUpdates["Service"]),
           Effect.provideService(DesktopLinuxUrlHandler.DesktopLinuxUrlHandler, {
-            register: Effect.void,
+            register: Deferred.succeed(urlRegistrationStarted, undefined).pipe(
+              Effect.andThen(Deferred.await(releaseUrlRegistration)),
+            ),
           }),
         )
         .pipe(
@@ -156,7 +162,10 @@ it.effect.each([false, true])(
             load: () => Effect.void,
           } as unknown as DesktopLegacyLocalStorage.DesktopLegacyLocalStorage["Service"]),
           Effect.provideService(DesktopSnapShot.DesktopSnapShot, {
-            initialize: Effect.void,
+            initialize: record("snapshot start").pipe(
+              Effect.andThen(Deferred.await(releaseSnapshot)),
+              Effect.andThen(record("snapshot ready")),
+            ),
           } as DesktopSnapShot.DesktopSnapShot["Service"]),
           Effect.provideService(DesktopState.DesktopState, {
             quitting,
@@ -188,7 +197,7 @@ it.effect.each([false, true])(
             ]),
           } as unknown as DesktopBackendPool.DesktopBackendPool["Service"]),
           Effect.provideService(DesktopServerExposure.DesktopServerExposure, {
-            configureFromSettings: () => Effect.succeed({ mode: "local-only" }),
+            configureFromSettings: () => record("exposure").pipe(Effect.as({ mode: "local-only" })),
             backendConfig: Effect.succeed({ httpBaseUrl: new URL("http://127.0.0.1:3773") }),
           } as unknown as DesktopServerExposure.DesktopServerExposure["Service"]),
           Effect.provideService(DesktopWslBackend.DesktopWslBackend, {
@@ -243,8 +252,14 @@ it.effect.each([false, true])(
         ),
         Effect.forkScoped,
       );
+      yield* Deferred.await(urlRegistrationStarted);
+      yield* TestClock.adjust("1 millis");
+      const beforeSnapshot = [...events];
+      yield* Deferred.succeed(releaseSnapshot, undefined);
+      yield* TestClock.adjust("1 millis");
+      const openedDuringUrlRegistration = yield* Deferred.isDone(windowStarted);
+      yield* Deferred.succeed(releaseUrlRegistration, undefined);
       yield* Deferred.await(windowStarted);
-      assert.deepEqual(events, ["identity", "ready", "identity", "backend", "window"]);
       const shutdown = yield* DesktopShutdown.DesktopShutdown;
       yield* shutdown.request;
       yield* Deferred.await(firstStopStarted);
@@ -257,6 +272,15 @@ it.effect.each([false, true])(
       yield* Deferred.succeed(releaseHistory, undefined);
       const result = yield* Fiber.await(app);
       assert.equal(Exit.isFailure(result), stopDefect);
+      assert.deepEqual(beforeSnapshot, [
+        "identity",
+        "ready",
+        "identity",
+        "snapshot start",
+        "exposure",
+      ]);
+      assert.isTrue(openedDuringUrlRegistration);
+      assert.deepEqual(events, [...beforeSnapshot, "snapshot ready", "backend", "window"]);
       assert.isTrue(yield* shutdown.isComplete);
     }).pipe(Effect.provide(DesktopShutdown.layer)),
 );
