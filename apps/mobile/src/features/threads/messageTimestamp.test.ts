@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { formatMessageTimestamp } from "./messageTimestamp";
+import { createMessageTimeFormatter, formatMessageTimestamp } from "./messageTimestamp";
 
 describe("formatMessageTimestamp", () => {
   const now = new Date(2026, 10, 8, 20, 0).getTime();
@@ -18,5 +18,15 @@ describe("formatMessageTimestamp", () => {
     expect(formatMessageTimestamp(lastYear.toISOString(), now)).toBe(
       `${lastYear.toLocaleDateString(undefined, { month: "numeric", day: "numeric", year: "numeric" })} ${time(lastYear)}`,
     );
+  });
+
+  it("uses device clock format when it differs from the locale", () => {
+    const midnight = new Date(2026, 10, 8, 0, 7).toISOString();
+    const afternoon = new Date(2026, 10, 8, 15, 7).toISOString();
+    const format24 = createMessageTimeFormatter(true, "en-US");
+    expect(format24(midnight, now)).toBe("00:07");
+    expect(format24(afternoon, now)).toBe("15:07");
+    const format12 = createMessageTimeFormatter(false, "en-GB");
+    expect(format12(afternoon, now)).toMatch(/^3:07\s*pm$/i);
   });
 });
