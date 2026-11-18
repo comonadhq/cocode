@@ -397,6 +397,7 @@ interface ActivePiTurn {
 interface PiTurnTreeRefs {
   /** Omitted keeps the synthetic ref; null means the turn left nothing on the active branch. */
   readonly nativeTurnRef: OrchestrationV2ProviderRef | null | undefined;
+  readonly nativeThreadRef: OrchestrationV2ProviderRef | null;
   readonly leafId: string | null;
   readonly retainedNativeTurnIds: ReadonlyArray<string> | undefined;
 }
@@ -517,7 +518,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           Effect.orElseSucceed(() => undefined),
         );
         if (header === undefined) return true;
-        const sessionCwd = recordString(Option.getOrUndefined(decodeSessionHeader(header)), "cwd");
+        const sessionCwd = recordString(Option.getOrUndefined(decodeSessionLine(header)), "cwd");
         if (sessionCwd === undefined || sessionCwd === cwd) return true;
         const realCwd = yield* fileSystem.realPath(cwd).pipe(Effect.orElseSucceed(() => cwd));
         return sessionCwd === realCwd;
@@ -2013,8 +2014,10 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
 
       // get_entries includes abandoned branches in append order; follow leaf parentId ancestry instead.
       const captureTurnTreeRefs = Effect.fnUntraced(function* (
+        state: PiThreadState,
         timeoutMs = PI_REQUEST_TIMEOUT_MS,
       ): Effect.fn.Return<PiTurnTreeRefs | null> {
+        const nativeThreadRef = state.providerThread.nativeThreadRef;
         const cursorWasStale = leafCursorStale;
         const previousLeaf = lastKnownLeaf;
         const fullListing = cursorWasStale || previousLeaf === null;
@@ -2024,7 +2027,12 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         const rewound = turnWalk !== null && previousLeaf !== null && !turnWalk.reachedStop;
         // since ends at the previous leaf; rewound ancestry requires the whole tree.
         const tree = rewound && !fullListing ? yield* listSessionEntries(null, timeoutMs) : listing;
-        if (listing === null || turnWalk === null || tree === null) {
+        if (
+          listing === null ||
+          turnWalk === null ||
+          tree === null ||
+          state.providerThread.nativeThreadRef?.nativeId !== nativeThreadRef?.nativeId
+        ) {
           leafCursorStale = true;
           return null;
         }
@@ -2046,6 +2054,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               : turnWalk.entryCount === 0
                 ? null
                 : undefined,
+          nativeThreadRef,
           leafId: listing.leafId,
           retainedNativeTurnIds: branch?.reachedStop === true ? branch.userEntryIds : undefined,
         };
@@ -2121,7 +2130,8 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           yield* emitSteerStatus(turn, messageId, interrupted ? "cancelled" : "completed");
         }
         const treeRefs =
-          turn.stopTreeRefs !== undefined ? turn.stopTreeRefs : yield* captureTurnTreeRefs();
+          turn.stopTreeRefs !== undefined ? turn.stopTreeRefs : yield* captureTurnTreeRefs(state);
+        const nativeThreadRef = treeRefs?.nativeThreadRef ?? state.providerThread.nativeThreadRef;
         const tokenUsage = readUsage
           ? yield* readTokenUsage(turn.latestCompactionAfterTokens, completedAt)
           : undefined;
@@ -2135,6 +2145,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             ...(treeRefs === null || treeRefs.nativeTurnRef === undefined
               ? {}
               : { nativeTurnRef: treeRefs.nativeTurnRef }),
+            ...(nativeThreadRef === null ? {} : { nativeThreadRef }),
             status: interrupted ? "interrupted" : failure !== null ? "failed" : "completed",
             completedAt,
             ...(tokenUsage === undefined ? {} : { tokenUsage }),
@@ -2987,6 +2998,77 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
       });
 
+      const findHistoricalForkSession = Effect.fn("PiAdapterV2.findHistoricalForkSession")(
+        function* (
+          currentFile: string,
+          boundary: Extract<PiForkBoundary, { type: "entry" }>,
+          recordedFile?: string,
+        ) {
+          const targetRef = boundary.target?.nativeTurnRef;
+          const startedAt = boundary.target?.startedAt;
+          const completedAt = boundary.target?.completedAt;
+          const boundaryEnd = boundary.turn.completedAt;
+          if (
+            targetRef?.driver !== PI_PROVIDER ||
+            targetRef.strength !== "strong" ||
+            targetRef.nativeId === null ||
+            startedAt == null ||
+            completedAt == null ||
+            boundaryEnd === null
+          ) {
+            return undefined;
+          }
+          const targetId = targetRef.nativeId;
+          const from = DateTime.toEpochMillis(startedAt);
+          const between = DateTime.toEpochMillis(completedAt);
+          const to = DateTime.toEpochMillis(boundaryEnd);
+          const directory = path.dirname(currentFile);
+          const candidateFiles =
+            recordedFile === undefined
+              ? (yield* fileSystem
+                  .readDirectoryEntries(directory)
+                  .pipe(Effect.orElseSucceed(() => [])))
+                  .filter((entry) => entry.type === "File" && entry.name.endsWith(".jsonl"))
+                  .map((entry) => path.join(directory, entry.name))
+                  .filter((file) => file !== currentFile)
+              : [recordedFile];
+          let matchedFile: string | undefined;
+          for (const file of candidateFiles) {
+            const entries = new Map<string, PiSessionEntry>();
+            let leafId: string | null = null;
+            let duplicateEntry = false;
+            const readable = yield* fileSystem.stream(file).pipe(
+              Stream.decodeText(),
+              Stream.splitLines,
+              Stream.runForEach((line) =>
+                Effect.sync(() => {
+                  const entry = readPiSessionEntry(Option.getOrUndefined(decodeSessionLine(line)));
+                  if (entry === null) return;
+                  const [id, value] = entry;
+                  duplicateEntry ||= entries.has(id);
+                  entries.set(id, value);
+                  leafId = id;
+                }),
+              ),
+              Effect.as(true),
+              Effect.orElseSucceed(() => false),
+            );
+            if (
+              readable &&
+              !duplicateEntry &&
+              piUserEntryInWindow(entries.get(targetId), from, between) &&
+              piUserEntryInWindow(entries.get(boundary.entryId), between, to) &&
+              walkPiBranch(entries, leafId, boundary.entryId)?.reachedStop === true &&
+              walkPiBranch(entries, boundary.entryId, targetId)?.reachedStop === true
+            ) {
+              if (matchedFile !== undefined) return undefined;
+              matchedFile = file;
+            }
+          }
+          return matchedFile;
+        },
+      );
+
       const sessionFileInCwd = Effect.fnUntraced(function* (
         sessionFile: string,
         providerThreadCreatedAt: DateTime.Utc,
@@ -3411,6 +3493,9 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               nodeId: turnInput.rootNodeId,
               runAttemptId: turnInput.attemptId,
               nativeTurnRef: providerRef(syntheticNativeTurnId, "weak"),
+              ...(state.providerThread.nativeThreadRef === null
+                ? {}
+                : { nativeThreadRef: state.providerThread.nativeThreadRef }),
               ordinal: turnInput.providerTurnOrdinal,
               status: "running",
               startedAt,
@@ -3642,7 +3727,10 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                   if (state?.activeTurn === turn && turn.stopTreeRefs === undefined) {
                     yield* captureStoppingSessionFile(state, turn);
                     if (turn.stopTreeRefs === undefined) {
-                      turn.stopTreeRefs = yield* captureTurnTreeRefs(PI_STOP_METADATA_TIMEOUT_MS);
+                      turn.stopTreeRefs = yield* captureTurnTreeRefs(
+                        state,
+                        PI_STOP_METADATA_TIMEOUT_MS,
+                      );
                     }
                   }
                   yield* connection.terminate;
@@ -3968,8 +4056,8 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               return yield* protocolError("Cannot fork while a Pi turn is active");
             }
             const source = forkInput.sourceProviderThread;
-            const sourceFile = source.nativeThreadRef?.nativeId;
-            if (sourceFile == null)
+            const currentFile = source.nativeThreadRef?.nativeId;
+            if (currentFile == null)
               return yield* protocolError("Pi fork source has no session file");
             const sourceTurns = (forkInput.sourceProviderTurns ?? []).filter(
               (turn) => turn.providerThreadId === source.id,
@@ -3978,14 +4066,50 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             if (forkInput.providerTurnId !== undefined && target === undefined) {
               return yield* protocolError("Pi fork target turn is missing");
             }
+            const targetFile = piTurnSessionFile(target);
             const boundary: PiForkBoundary =
               target === undefined
                 ? { type: "nothing" }
                 : piForkBoundary({
                     target: { type: "provider_turn", providerTurn: target },
                     providerThreadTurns: sourceTurns,
+                    sessionFile: targetFile,
                   });
-            const nativeId = yield* forkSessionIntoCwd(sourceFile, boundary, source.createdAt);
+            const boundaryFile =
+              boundary.type === "nothing" ? undefined : piTurnSessionFile(boundary.turn);
+            if (
+              boundary.type === "entry" &&
+              targetFile === undefined &&
+              boundaryFile !== undefined &&
+              (yield* findHistoricalForkSession(currentFile, boundary, boundaryFile)) === undefined
+            ) {
+              return yield* protocolError(
+                "The recorded Pi session could not verify the selected turn.",
+              );
+            }
+            const sourceFile = targetFile ?? boundaryFile ?? currentFile;
+            const nativeId = yield* forkSessionIntoCwd(sourceFile, boundary, source.createdAt).pipe(
+              Effect.catchTags({
+                PiRpcError: (error) => {
+                  if (
+                    boundary.type !== "entry" ||
+                    targetFile !== undefined ||
+                    boundaryFile !== undefined ||
+                    error.operation !== "fork" ||
+                    error.detail !== "Invalid entry ID for forking"
+                  ) {
+                    return Effect.fail(error);
+                  }
+                  return findHistoricalForkSession(currentFile, boundary).pipe(
+                    Effect.flatMap((file) =>
+                      file === undefined
+                        ? Effect.fail(error)
+                        : forkSessionIntoCwd(file, boundary, source.createdAt),
+                    ),
+                  );
+                },
+              }),
+            );
             const now = yield* DateTime.now;
             return yield* registerThread(
               {
@@ -4039,7 +4163,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
   });
 });
 
-const decodeSessionHeader = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
+const decodeSessionLine = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 
 interface PiSessionEntry {
   readonly parentId: string | null;
@@ -4064,24 +4188,48 @@ function piSessionListing(data: unknown): PiSessionListing | null {
 function piSessionEntries(entries: unknown): ReadonlyMap<string, PiSessionEntry> | null {
   const byId = new Map<string, PiSessionEntry>();
   if (!Array.isArray(entries)) return null;
-  for (const entry of entries) {
-    const id = recordString(entry, "id");
-    const parentId = recordField(entry, "parentId");
-    if (id === undefined || byId.has(id) || (parentId !== null && typeof parentId !== "string"))
-      return null;
-    const timestamp = recordString(entry, "timestamp");
-    byId.set(id, {
+  for (const value of entries) {
+    const entry = readPiSessionEntry(value);
+    if (entry === null || byId.has(entry[0])) return null;
+    byId.set(...entry);
+  }
+  return byId;
+}
+
+function readPiSessionEntry(value: unknown): readonly [string, PiSessionEntry] | null {
+  const id = recordString(value, "id");
+  const parentId = recordField(value, "parentId");
+  if (id === undefined || (parentId !== null && typeof parentId !== "string")) return null;
+  const timestamp = recordString(value, "timestamp");
+  return [
+    id,
+    {
       parentId,
       isUserMessage:
-        recordField(entry, "type") === "message" &&
-        recordString(recordField(entry, "message"), "role") === "user",
+        recordField(value, "type") === "message" &&
+        recordString(recordField(value, "message"), "role") === "user",
       timestamp:
         timestamp === undefined
           ? null
           : Option.getOrNull(Option.map(DateTime.make(timestamp), DateTime.toEpochMillis)),
-    });
-  }
-  return byId;
+    },
+  ];
+}
+
+function piUserEntryInWindow(entry: PiSessionEntry | undefined, from: number, to: number): boolean {
+  return (
+    entry?.isUserMessage === true &&
+    entry.timestamp !== null &&
+    entry.timestamp >= from &&
+    entry.timestamp <= to
+  );
+}
+
+function piTurnSessionFile(turn: OrchestrationV2ProviderTurn | undefined): string | undefined {
+  const ref = turn?.nativeThreadRef;
+  return ref?.driver === PI_PROVIDER && ref.strength === "strong"
+    ? (ref.nativeId ?? undefined)
+    : undefined;
 }
 
 function walkPiBranch(
@@ -4108,7 +4256,12 @@ function walkPiBranch(
 }
 
 type PiForkBoundary =
-  | { readonly type: "entry"; readonly entryId: string }
+  | {
+      readonly type: "entry";
+      readonly entryId: string;
+      readonly turn: OrchestrationV2ProviderTurn;
+      readonly target: OrchestrationV2ProviderTurn | null;
+    }
   | { readonly type: "nothing" }
   | {
       readonly type: "uncaptured";
@@ -4126,15 +4279,21 @@ function piForkBoundary(input: {
     | { readonly type: "thread_start" }
     | { readonly type: "provider_turn"; readonly providerTurn: OrchestrationV2ProviderTurn };
   readonly providerThreadTurns: ReadonlyArray<OrchestrationV2ProviderTurn>;
+  readonly sessionFile?: string | undefined;
 }): PiForkBoundary {
   const target = input.target.type === "thread_start" ? null : input.target.providerTurn;
   const boundary = input.providerThreadTurns
-    .filter((turn) => turn.ordinal > (target?.ordinal ?? 0) && turn.nativeTurnRef !== null)
+    .filter(
+      (turn) =>
+        turn.ordinal > (target?.ordinal ?? 0) &&
+        turn.nativeTurnRef !== null &&
+        (input.sessionFile === undefined || piTurnSessionFile(turn) === input.sessionFile),
+    )
     .sort((a, b) => a.ordinal - b.ordinal)[0];
   const ref = boundary?.nativeTurnRef;
   if (boundary === undefined || ref == null) return { type: "nothing" };
   return ref.strength === "strong" && ref.nativeId !== null
-    ? { type: "entry", entryId: ref.nativeId }
+    ? { type: "entry", entryId: ref.nativeId, turn: boundary, target }
     : { type: "uncaptured", turn: boundary, target };
 }
 

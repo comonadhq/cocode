@@ -165,6 +165,7 @@ interface FakePi {
   readonly queueEntries: (data: unknown) => void;
   readonly queueMessages: (data: unknown) => void;
   readonly vetoNextSwitch: () => void;
+  readonly refuseNextFork: () => void;
   readonly queueState: (data: Record<string, unknown>) => void;
   readonly setStreaming: (streaming: boolean) => void;
   readonly setCompacting: (compacting: boolean) => void;
@@ -238,6 +239,7 @@ const makeFakePi: Effect.Effect<FakePi> = Effect.gen(function* () {
   let failStateAfter: number | null = null;
   let failThinking = false;
   let vetoSwitch = false;
+  let refuseFork = false;
   let vetoNewSession = false;
   let deferredLifecycle: string | undefined;
   let sessionFile = FAKE_SESSION_FILE;
@@ -355,6 +357,10 @@ const makeFakePi: Effect.Effect<FakePi> = Effect.gen(function* () {
       case "get_session_stats":
         return { ...base, data: statsQueue.shift() ?? {} };
       case "fork":
+        if (refuseFork) {
+          refuseFork = false;
+          return { ...base, success: false, error: "Invalid entry ID for forking" };
+        }
         serviceTier = null;
         return { ...base, data: { text: "Hello pi", cancelled: false } };
       case "clear_queue":
@@ -500,6 +506,9 @@ const makeFakePi: Effect.Effect<FakePi> = Effect.gen(function* () {
     allRequests: () => allRequests,
     vetoNextSwitch: () => {
       vetoSwitch = true;
+    },
+    refuseNextFork: () => {
+      refuseFork = true;
     },
     queueState: (data) => stateQueue.push(data),
     setStreaming: (streaming) => {
@@ -2819,6 +2828,14 @@ describe("PiAdapterV2", () => {
       yield* fake.emit({ type: "agent_end", messages: [], willRetry: false });
       yield* fake.emit({ type: "agent_settled" });
       yield* takeEvent(activeTurn);
+      const completed = yield* takeEvent(
+        (event) =>
+          event.type === "provider_turn.updated" && event.providerTurn.status === "completed",
+      );
+      if (completed.type !== "provider_turn.updated") {
+        return yield* Effect.die("Expected a completed Pi provider turn.");
+      }
+      assert.equal(completed.providerTurn.nativeThreadRef?.nativeId, childFile);
       const settled = yield* takeEvent(idleThread);
       yield* takeEvent((event) => event.type === "turn.terminal");
       if (settled.type !== "provider_thread.updated") {
@@ -3021,9 +3038,21 @@ describe("PiAdapterV2", () => {
   );
 
   it.effect.each([
-    { historical: false, label: "the latest turn" },
-    { historical: true, label: "a historical turn" },
-  ])("natively forks $label into an independent session", ({ historical }) =>
+    { historical: false, switched: false, split: false, label: "the latest turn" },
+    { historical: true, switched: false, split: false, label: "a historical turn" },
+    {
+      historical: true,
+      switched: true,
+      split: false,
+      label: "an earlier turn in the original session",
+    },
+    {
+      historical: true,
+      switched: true,
+      split: true,
+      label: "the last turn before a switch to a fresh session",
+    },
+  ])("natively forks $label into an independent session", ({ historical, switched, split }) =>
     Effect.gen(function* () {
       const fake = yield* makeFakePi;
       const forkFake = yield* makeFakePi;
@@ -3040,12 +3069,23 @@ describe("PiAdapterV2", () => {
         modelSelection: modelSelection("default"),
         runtimePolicy,
       });
+      const freshSession = {
+        driver: PI_PROVIDER,
+        nativeId: "/fake/new-session.jsonl",
+        strength: "strong",
+      } satisfies OrchestrationV2ProviderThread["nativeThreadRef"];
       const turn = (ordinal: number): OrchestrationV2ProviderTurn => ({
         id: ProviderTurnId.make(`turn-${ordinal}`),
         providerThreadId: source.id,
         nodeId: NodeId.make(`node-${ordinal}`),
         runAttemptId: null,
         nativeTurnRef: { driver: PI_PROVIDER, nativeId: `u${ordinal}`, strength: "strong" },
+        ...(switched
+          ? {
+              nativeThreadRef:
+                split && ordinal === 2 ? freshSession : requirePresent(source.nativeThreadRef),
+            }
+          : {}),
         ordinal,
         status: "completed",
         startedAt: null,
@@ -3061,13 +3101,17 @@ describe("PiAdapterV2", () => {
       fake.queueState({ sessionFile: forkFile });
       const target = ThreadId.make("fork-target");
       const forked = yield* runtime.forkThread({
-        sourceProviderThread: source,
+        sourceProviderThread: switched ? { ...source, nativeThreadRef: freshSession } : source,
         sourceProviderTurns: historical ? [turn(1), turn(2)] : [turn(1)],
         providerTurnId: turn(1).id,
         targetThreadId: target,
       });
       assert.equal(forked.appThreadId, target);
       assert.equal(forked.nativeThreadRef?.nativeId, forkFile);
+      assert.deepEqual(forked.forkedFrom, {
+        providerThreadId: source.id,
+        providerTurnId: turn(1).id,
+      });
       assert.notEqual(forked.id, source.id);
       assert.equal(source.nativeThreadRef?.nativeId, FAKE_SESSION_FILE);
       const args = forkFake.lastSpawn().args;
@@ -3081,7 +3125,7 @@ describe("PiAdapterV2", () => {
           .allRequests()
           .filter((request) => request.type === "fork")
           .map((request) => request.entryId),
-        historical ? ["u2"] : [],
+        historical && !split ? ["u2"] : [],
       );
       assert.isFalse(
         fake.allRequests().some((request) => request.type === "fork" || request.type === "clone"),
@@ -3115,6 +3159,95 @@ describe("PiAdapterV2", () => {
         forkFile,
       );
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect.each([
+    { label: "one session proves the ancestral entries", ambiguous: false },
+    { label: "two sessions carry the same ancestral entries", ambiguous: true },
+    { label: "the recorded boundary session proves the ancestry", boundaryFile: "original" },
+    { label: "the recorded boundary session belongs to another tree", boundaryFile: "other" },
+  ])(
+    "uses stored branch evidence for an older Pi fork when $label",
+    ({ ambiguous, boundaryFile }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const dir = yield* fs.makeTempDirectoryScoped();
+        const originalFile = `${dir}/original.jsonl`;
+        const otherFile = `${dir}/other.jsonl`;
+        const currentFile = `${dir}/current.jsonl`;
+        const writeSession = (file: string, entries: ReadonlyArray<unknown>) =>
+          fs.writeFileString(
+            file,
+            [{ type: "session", version: 3 }, ...entries]
+              .map((entry) => encodeJsonLine(entry))
+              .join("\n") + "\n",
+          );
+        yield* writeSession(originalFile, UNCAPTURED_TURN_TREE.entries);
+        yield* writeSession(
+          otherFile,
+          ambiguous
+            ? UNCAPTURED_TURN_TREE.entries
+            : [sessionMessage("u1", null, "user", 10), sessionMessage("u2", null, "user", 110)],
+        );
+        yield* writeSession(currentFile, [sessionMessage("new", null, "user", 120)]);
+
+        const fake = yield* makeFakePi;
+        const forkFake = yield* makeFakePi;
+        const { runtime } = yield* openRuntime(fake, "default", THREAD_ID, SESSION_ID, forkFake);
+        const source = yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        });
+        const forkFile = `${dir}/forked.jsonl`;
+        if (boundaryFile === undefined) forkFake.refuseNextFork();
+        forkFake.queueState({ sessionFile: forkFile });
+        fake.queueState({ sessionFile: forkFile });
+        const turns = uncapturedTurns(source.id, { startedAt: 100, completedAt: 145 });
+        const target = requirePresent(turns[0]);
+        const boundary = requirePresent(turns[1]);
+        const forked = yield* runtime
+          .forkThread({
+            sourceProviderThread: {
+              ...source,
+              nativeThreadRef: { driver: PI_PROVIDER, nativeId: currentFile, strength: "strong" },
+            },
+            sourceProviderTurns: [
+              target,
+              {
+                ...boundary,
+                nativeTurnRef: { driver: PI_PROVIDER, nativeId: "u2", strength: "strong" },
+                ...(boundaryFile === undefined
+                  ? {}
+                  : {
+                      nativeThreadRef: {
+                        driver: PI_PROVIDER,
+                        nativeId: boundaryFile === "original" ? originalFile : otherFile,
+                        strength: "strong",
+                      },
+                    }),
+              },
+            ],
+            providerTurnId: target.id,
+            targetThreadId: ThreadId.make("fork-target"),
+          })
+          .pipe(Effect.result);
+        if (ambiguous || boundaryFile === "other") {
+          assert.equal(forked._tag, "Failure");
+          assert.deepEqual(
+            forkFake
+              .allRequests()
+              .filter((request) => request.type === "fork")
+              .map((request) => request.entryId),
+            ambiguous ? ["u2"] : [],
+          );
+        } else {
+          if (forked._tag === "Failure") return yield* forked.failure;
+          const args = forkFake.lastSpawn().args;
+          assert.equal(args[args.indexOf("--fork") + 1], originalFile);
+          assert.equal(forked.success.nativeThreadRef?.nativeId, forkFile);
+        }
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
   it.effect("natively forks before a turn whose start entry was never captured", () =>
