@@ -279,9 +279,9 @@ describe("composerStripAttachments", () => {
     id: "img-1",
     type: "image" as const,
     name: "shot.jpg",
-    mimeType: "image/jpeg",
+    mimeType: "image/jpeg" as const,
     sizeBytes: 10,
-    dataUrl: "",
+    previewUri: "file:///shot.jpg",
   };
   const video = {
     id: "vid-1",
@@ -302,9 +302,15 @@ describe("composerStripAttachments", () => {
 
   it("keeps media beside a document rather than dropping the whole strip", async () => {
     const { composerStripAttachments } = await import("./composerImages");
-    expect(composerStripAttachments([doc, image, video] as never).map((a) => a.id)).toEqual([
-      "img-1",
-      "vid-1",
+    expect(composerStripAttachments([doc, image, video], () => false)).toEqual([image, video]);
+  });
+
+  it("puts a failed document in the attachment strip alongside media", async () => {
+    const { composerStripAttachments } = await import("./composerImages");
+    const waiting = { ...doc, id: "waiting-document" };
+    expect(composerStripAttachments([doc, waiting, image], (id) => id === doc.id)).toEqual([
+      doc,
+      image,
     ]);
   });
 
@@ -320,7 +326,7 @@ describe("composerStripAttachments", () => {
       sizeBytes: PROVIDER_SEND_TURN_MAX_IMAGE_BYTES + 1,
     };
 
-    expect(composerStripAttachments([oversizedImage])).toEqual([oversizedImage]);
+    expect(composerStripAttachments([oversizedImage], () => false)).toEqual([oversizedImage]);
     expect(isComposerImageAttachment(oversizedImage)).toBe(false);
   });
 });
