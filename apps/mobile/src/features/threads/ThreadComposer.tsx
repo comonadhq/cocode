@@ -24,6 +24,7 @@ import {
   hasProviderUsageLimits,
   isUsageLimitsCommand,
 } from "@cocode/shared/usageLimits";
+import { formatTokens } from "@cocode/shared/usageFormat";
 import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/native";
 import type { ReactNode } from "react";
 import {
@@ -80,7 +81,11 @@ import {
   useCompactComposerEditor,
 } from "../../components/ComposerSurface";
 import { fileRoutePathSegments } from "../files/filePath";
-import { ComposerActionButton, ComposerToolbarRow } from "../../components/ComposerToolbar";
+import {
+  ComposerActionButton,
+  ComposerInlineControl,
+  ComposerToolbarRow,
+} from "../../components/ComposerToolbar";
 import { ComposerModelControl } from "../../components/ComposerModelControl";
 import {
   composerStripAttachments,
@@ -130,6 +135,7 @@ import {
 export const COMPOSER_COLLAPSED_CHROME = 60;
 export const THREAD_COMPOSER_BOTTOM_GUTTER = COMPOSER_BOTTOM_GUTTER;
 
+const COMPACTION_LABEL_MIN_ROW_WIDTH = 360;
 const NO_MACHINES: ReadonlyArray<ComposerEnvironmentCandidate> = [];
 export interface ThreadComposerHandle {
   readonly replyToQuestionRound: (reply: string) => void;
@@ -147,6 +153,11 @@ export interface ThreadComposerProps {
   readonly selectedThread: EnvironmentThreadShell;
   readonly reportedModelSelection?: ModelSelection | null;
   readonly hasCompactableConversation: boolean;
+  readonly compactBeforeSend?: {
+    readonly tokens: number;
+    readonly keepFullHistory: boolean;
+    readonly toggleKeepFullHistory: () => void;
+  } | null;
   readonly onFreshSession?: () => void;
   readonly offersSideChat?: boolean;
   readonly serverConfig: CoCodeServerConfig | null;
@@ -322,6 +333,8 @@ export const ThreadComposer = function ThreadComposer({
   const [resumingQueue, setResumingQueue] = useState(false);
   const showResumeAction =
     !hasContent && !showStopAction && queuedEdit === null && onResumeQueue !== null;
+  const compactBeforeSend =
+    showResumeAction || queuedEdit !== null ? null : (props.compactBeforeSend ?? null);
   const handleResumeQueue = async () => {
     if (resumingQueue || onResumeQueue === null) return;
     setResumingQueue(true);
@@ -701,6 +714,32 @@ export const ThreadComposer = function ThreadComposer({
     </View>
   );
 
+  const compactTokens = compactBeforeSend === null ? null : formatTokens(compactBeforeSend.tokens);
+  const compactControl =
+    compactBeforeSend === null || compactTokens === null ? null : (
+      <ComposerInlineControl
+        size={usesLargeControls ? "large" : "regular"}
+        icon="arrow.down.right.and.arrow.up.left"
+        label={compactTokens}
+        iconOnly={
+          !compactEditor.isExpanded &&
+          (compactRowWidth < COMPACTION_LABEL_MIN_ROW_WIDTH || stripAttachments.length > 0)
+        }
+        selected={!compactBeforeSend.keepFullHistory}
+        showChevron={false}
+        disabled={!props.canOperateThread || isSubmissionLocked}
+        accessibilityLabel={
+          compactBeforeSend.keepFullHistory
+            ? `Next send keeps all ${compactTokens} tokens of history`
+            : `Next send compacts ${compactTokens} tokens of history first`
+        }
+        accessibilityHint={
+          compactBeforeSend.keepFullHistory ? "Compacts first" : "Keeps the full history"
+        }
+        onPress={compactBeforeSend.toggleKeepFullHistory}
+      />
+    );
+
   return (
     <Animated.View
       onLayout={(event) => props.onHeightChange?.(event.nativeEvent.layout.height)}
@@ -807,7 +846,9 @@ export const ThreadComposer = function ThreadComposer({
                 style={[
                   {
                     minWidth:
-                      compactEditor.isExpanded || stripAttachments.length > 0
+                      compactEditor.isExpanded ||
+                      stripAttachments.length > 0 ||
+                      compactBeforeSend !== null
                         ? 0
                         : INLINE_EDITOR_MIN_WIDTH,
                   },
@@ -844,6 +885,7 @@ export const ThreadComposer = function ThreadComposer({
                   compactEditor.isExpanded ? { flex: 1, justifyContent: "flex-end" } : undefined
                 }
               >
+                {compactControl}
                 {modelControl}
                 <ComposerDictationStartAction
                   size={usesLargeControls ? "large" : "regular"}
