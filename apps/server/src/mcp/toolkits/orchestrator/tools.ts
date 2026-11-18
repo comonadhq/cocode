@@ -146,7 +146,7 @@ const WorkflowStopTool = Tool.make("cocode_workflow_stop", {
 
 const BackgroundWaitTool = Tool.make("cocode_background_wait", {
   description:
-    "Keep this thread in Working while background work runs. Pass its task ID after starting it. Not for work left running (dev server, watcher). `waiting=false` clears. Does not stop the task. Claude only.",
+    "Keep this thread Working while a background task runs. Pass its task ID after launch. Mark only tasks whose results you need. `waiting=false` clears the wait and keeps the task running. Supports Claude and OpenCode 2.",
   parameters: Schema.Struct({
     taskIds: Schema.Array(TrimmedNonEmptyString).check(
       Schema.isMinLength(1),

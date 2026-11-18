@@ -329,6 +329,7 @@ const resumed = (
     readonly version?: "2.2.1" | "2.2.5" | "2.2.6";
     readonly shellRecovery?: ReadonlyArray<ProviderReplayEntry>;
     readonly lastRunOrdinal?: number;
+    readonly pendingBackgroundTasks?: OrchestrationV2ProviderThread["pendingBackgroundTasks"];
     readonly goal?: OrchestrationV2ProviderThread["goal"];
     readonly external?: boolean;
     readonly supervised?: boolean;
@@ -397,6 +398,9 @@ const resumed = (
         ...(options?.lastRunOrdinal === undefined
           ? {}
           : { lastRunOrdinal: options.lastRunOrdinal }),
+        ...(options?.pendingBackgroundTasks === undefined
+          ? {}
+          : { pendingBackgroundTasks: options.pendingBackgroundTasks }),
         ...(options?.goal === undefined ? {} : { goal: options.goal }),
       },
       threadId,
@@ -1065,10 +1069,16 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         }
         yield* Fiber.join(terminal);
         assert.isTrue(yield* runtime.hasPendingBackgroundWorkForThread!(thread));
+        const rosterWaitStates = yield* Queue.unbounded<boolean>();
         const settled = yield* runtime.events.pipe(
           Stream.tap((e) =>
-            Effect.sync(() => {
+            Effect.gen(function* () {
               if (e.type === "turn_item.updated") items.push(e.turnItem);
+              if (e.type !== "provider_thread.updated") return;
+              const shell = e.providerThread.pendingBackgroundTasks?.find(
+                (task) => task.taskId === shellID,
+              );
+              if (shell !== undefined) yield* Queue.offer(rosterWaitStates, shell.awaited === true);
             }),
           ),
           Stream.filter(
@@ -1079,6 +1089,21 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
           Stream.runHead,
           Effect.forkScoped,
         );
+        if (stop === false) {
+          const mark = requirePresent(runtime.awaitBackgroundTasks);
+          for (const awaited of [true, false]) {
+            assert.deepEqual(
+              yield* mark({
+                providerThread: thread,
+                taskIds: [shellID, "sh_other", shellID],
+                awaited,
+              }),
+              { matched: [shellID] },
+            );
+            assert.equal(yield* Queue.take(rosterWaitStates), awaited);
+          }
+          assert.isTrue(yield* requirePresent(runtime.hasPendingBackgroundWorkForThread)(thread));
+        }
         if (stop === "thread")
           yield* runtime.interruptTurn({
             providerThread: thread,
@@ -1089,6 +1114,16 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         else gate.release("shell-exit");
         yield* Fiber.join(settled);
         assert.isFalse(yield* runtime.hasPendingBackgroundWorkForThread!(thread));
+        if (stop === false) {
+          assert.deepEqual(
+            yield* requirePresent(runtime.awaitBackgroundTasks)({
+              providerThread: thread,
+              taskIds: [shellID],
+              awaited: true,
+            }),
+            { matched: [] },
+          );
+        }
         assert.deepInclude(items.filter((i) => i.type === "command_execution").at(-1), {
           type: "command_execution",
           status: stopped ? "interrupted" : stop === "failed" ? "failed" : "completed",
@@ -1111,6 +1146,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
     Effect.gen(function* () {
       const idAllocator = yield* IdAllocator.IdAllocatorV2.pipe(Effect.provide(IdAllocator.layer));
       const id = "sh_recovered";
+      const awaited = discovery === "anchored";
       const info = {
         id,
         command: "sleep 600",
@@ -1188,7 +1224,19 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
           version: discovery === "shell" ? "2.2.1" : "2.2.6",
           shellRecovery: inventory,
           external: true,
-          ...(discovery === "anchored" ? { lastRunOrdinal: 7 } : {}),
+          ...(awaited
+            ? {
+                lastRunOrdinal: 7,
+                pendingBackgroundTasks: [
+                  {
+                    taskId: id,
+                    kind: "command",
+                    description: info.command,
+                    awaited: true,
+                  },
+                ],
+              }
+            : {}),
           replayGate: gate,
         },
       );
@@ -1214,7 +1262,16 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
       );
       assert.deepEqual(
         thread.pendingBackgroundTasks ?? [],
-        discovery === "settled" ? [] : [{ taskId: id, kind: "command", description: info.command }],
+        discovery === "settled"
+          ? []
+          : [
+              {
+                taskId: id,
+                kind: "command",
+                description: info.command,
+                ...(awaited ? { awaited: true } : {}),
+              },
+            ],
       );
       assert.equal(
         yield* runtime.hasPendingBackgroundWorkForThread!(thread),
