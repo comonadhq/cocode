@@ -1,4 +1,9 @@
 import {
+  isFileDiffCollapsed,
+  withFileDiffFold,
+  type FileDiffFoldChoices,
+} from "@cocode/client-runtime/pull-request-diff-fold";
+import {
   parsePullRequestAnchor,
   pullRequestAnchorMatchesUrl,
   pullRequestDiffPathMatches,
@@ -128,8 +133,6 @@ import {
   capitalizeTerm,
   sourceControlClients,
 } from "@cocode/client-runtime/source-control-clients";
-
-const EMPTY_IDS: readonly string[] = [];
 
 function usePullRequestActivityRows(params: PullRequestParams, filter: ActivityFilter) {
   const navigation = useNavigation();
@@ -932,7 +935,11 @@ export function PullRequestFileRouteScreen(props: PullRequestFileRouteProps) {
   const navigation =
     useNavigation<NativeStackNavigationProp<ReactNavigation.RootParamList, "PullRequestFile">>();
   const ready = usePullRequestDiffEntry(navigation);
-  if (ready) return <PullRequestFileRouteContent {...props} />;
+  if (ready) {
+    const { params } = props.route;
+    const readerKey = `pull-request:${JSON.stringify([pullRequestReviewKey(params), params.commit ?? null])}`;
+    return <PullRequestFileRouteContent key={readerKey} {...props} readerKey={readerKey} />;
+  }
   const title = props.route.params.commit ? "Commit changes" : "Changes";
   return (
     <View className="flex-1 bg-screen">
@@ -944,7 +951,10 @@ export function PullRequestFileRouteScreen(props: PullRequestFileRouteProps) {
   );
 }
 
-function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
+function PullRequestFileRouteContent({
+  route,
+  readerKey,
+}: PullRequestFileRouteProps & { readonly readerKey: string }) {
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const contentTopInset = useContentTopInset();
@@ -1076,7 +1086,18 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
   const focusIndex = focusedRows.length
     ? data.rows.findIndex((row) => row.id === focusedRows[0]?.id)
     : -1;
-  const [collapsedIds, setCollapsedIds] = useState<readonly string[]>(EMPTY_IDS);
+  const [foldChoices, setFoldChoices] = useState<FileDiffFoldChoices>(() => new Map());
+  const [revealedFileId, setRevealedFileId] = useState<string | null>(null);
+  const requestedFileId = jumpPath && targetFile?.path === jumpPath ? targetFile.id : null;
+  if (requestedFileId !== revealedFileId) {
+    setRevealedFileId(requestedFileId);
+    if (requestedFileId !== null)
+      setFoldChoices((current) => withFileDiffFold(current, requestedFileId, false));
+  }
+  const viewedFileIds = new Set(viewedIds);
+  const collapsedIds = data.files
+    .filter((file) => isFileDiffCollapsed(file.id, null, foldChoices, viewedFileIds.has(file.id)))
+    .map((file) => file.id);
   const [visibleFileId, setVisibleFileId] = useState<string | null>(null);
   const nativeView = useRef<NativeReviewDiffViewHandle>(null);
   // The filter the current jump was made under. Hiding or showing test files replaces the rows,
@@ -1102,7 +1123,7 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
     jumpedUnder.current = null;
     const file = data.files.find((entry) => entry.path === path);
     if (!file) return;
-    setCollapsedIds((ids) => ids.filter((id) => id !== file.id));
+    setFoldChoices((current) => withFileDiffFold(current, file.id, false));
     scrollToFile(file.id);
   });
   // Subscribed for the whole screen, so a pick made while the diff is still loading is kept for
@@ -1113,7 +1134,7 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
   const { themeAppearance, appearance, setCodeWordBreak } = useAppearancePreferences();
   const bridge = useNativeReviewDiffBridge({
     threadKey: null,
-    sectionId: `pull-request:${route.params.repository}:${route.params.number}:${commit ?? "all"}`,
+    sectionId: readerKey,
     diff: result.patch,
     data,
     collapsedFileIds: collapsedIds,
@@ -1126,9 +1147,17 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
   useEffect(() => {
     if (!targetFile) loadMore();
   }, [targetFile, loadMore]);
+  const lastFileHeaderIndex = useMemo(
+    () => data.rows.findLastIndex((row) => row.kind === "file"),
+    [data.rows],
+  );
+  const lastFileId = data.rows[lastFileHeaderIndex]?.fileId;
+  const lastShownRowIndex =
+    lastFileId && collapsedIds.includes(lastFileId) ? lastFileHeaderIndex : data.rows.length - 1;
   const onDebug: NonNullable<NativeReviewDiffViewProps["onDebug"]> = (event) =>
     handlePullRequestDiffDebugEvent(event, {
       rowCount: data.rows.length,
+      lastShownRowIndex,
       targetFileId: targetFile?.id,
       focusIndex,
       isIos: Platform.OS === "ios",
@@ -1143,8 +1172,8 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
   const onToggleFile: NonNullable<NativeReviewDiffViewProps["onToggleFile"]> = (event) => {
     const id = event.nativeEvent.fileId;
     if (!id) return;
-    setCollapsedIds((ids) =>
-      ids.includes(id) ? ids.filter((value) => value !== id) : [...ids, id],
+    setFoldChoices((current) =>
+      withFileDiffFold(current, id, !isFileDiffCollapsed(id, null, current, viewedFileIds.has(id))),
     );
   };
   const visibleFile = data.files.find((file) => file.id === visibleFileId) ?? targetFile;
@@ -1258,7 +1287,8 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
               setDiffHead({ scopeKey, sha: detail.data?.headSha ?? null });
               jumpedUnder.current = null;
               setSelectedRowId(null);
-              setCollapsedIds(EMPTY_IDS);
+              setFoldChoices(new Map());
+              setRevealedFileId(null);
             }}
           />
         </View>
@@ -1299,16 +1329,7 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
                 onToggleViewedFile={(event) => {
                   const file = data.files.find((file) => file.id === event.nativeEvent.fileId);
                   if (!file || (!commit && !viewed.canToggle)) return;
-                  const wasViewed = commit
-                    ? commitViewedPaths.has(file.path)
-                    : viewed.isViewed(file.path);
-                  setCollapsedIds((ids) =>
-                    wasViewed
-                      ? ids.filter((id) => id !== file.id)
-                      : ids.includes(file.id)
-                        ? ids
-                        : [...ids, file.id],
-                  );
+                  setFoldChoices((current) => withFileDiffFold(current, file.id, undefined));
                   if (commit)
                     setCommitViewedPaths((current) => {
                       const next = new Set(current);
@@ -1348,7 +1369,7 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
                 contentWidth={NATIVE_REVIEW_DIFF_CONTENT_WIDTH}
                 contentInsetTop={staleDiff ? 0 : contentTopInset}
                 contentInsetBottom={Platform.OS === "android" ? toolbarHeight : insets.bottom}
-                contentResetKey={`pull-request:${route.params.environmentId}:${route.params.repository}:${route.params.number}:${commit ?? "all"}`}
+                contentResetKey={readerKey}
               />
             </View>
           ) : filter.hiddenCount > 0 &&

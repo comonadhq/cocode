@@ -6,8 +6,10 @@ import {
   SourceControlProviderKind,
   type PullRequestDetailView,
   type PullRequestDiffResult,
+  type PullRequestFileViewedState,
 } from "@cocode/contracts";
 import { expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
@@ -82,13 +84,13 @@ const mocks = vi.hoisted(() => {
     withheld: false,
     requestedFiles,
     diffCommits: [] as Array<string | undefined>,
-    viewedPaths: null as ReadonlySet<string> | null,
+    viewedStates: null as ReadonlyMap<string, PullRequestFileViewedState> | null,
     viewedListeners: new Set<() => void>(),
   };
 });
 
-function deliverViewedPaths(paths: ReadonlySet<string> | null) {
-  mocks.viewedPaths = paths;
+function deliverViewedStates(states: ReadonlyMap<string, PullRequestFileViewedState>) {
+  mocks.viewedStates = states;
   for (const listener of mocks.viewedListeners) listener();
 }
 
@@ -104,12 +106,15 @@ vi.mock(import("./usePullRequestFilesViewed"), async () => {
   };
   return {
     usePullRequestFilesViewed: () => {
-      const viewedPaths = useSyncExternalStore(subscribe, () => mocks.viewedPaths);
+      const states = useSyncExternalStore(subscribe, () => mocks.viewedStates);
       return {
-        enabled: viewedPaths !== null,
-        isViewed: (path: string) => viewedPaths?.has(path) === true,
-        isStale: () => false,
-        setViewed: () => {},
+        enabled: states !== null,
+        isViewed: (path: string) => states?.get(path) === "viewed",
+        isStale: (path: string) => states?.get(path) === "dismissed",
+        setViewed: (path: string, viewed: boolean) =>
+          deliverViewedStates(
+            new Map(mocks.viewedStates).set(path, viewed ? "viewed" : "unviewed"),
+          ),
         truncated: false,
         error: null,
         refresh: () => {},
@@ -211,7 +216,7 @@ function setup({ paged, withheld = false }: { paged: boolean; withheld?: boolean
   mocks.withheld = withheld;
   mocks.requestedFiles.length = 0;
   mocks.diffCommits = [];
-  mocks.viewedPaths = null;
+  mocks.viewedStates = null;
   mocks.viewedListeners.clear();
 }
 
@@ -271,6 +276,37 @@ it("keeps the diff after a refresh that brings back the same page", async () => 
   await expect.element(screen.getByText("1 file", { exact: true })).toBeVisible();
 });
 
+it("follows a dismissed Viewed mark and allows expanding a saved view", async () => {
+  setup({ paged: false });
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, diffFilesCollapsed: false });
+  using _preferences = {
+    [Symbol.dispose]() {
+      __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    },
+  };
+  mocks.viewedStates = new Map();
+  await using screen = await render(tab(0), { container: pagedContainer() });
+  const toggle = screen.getByRole("checkbox", { name: "Viewed" });
+  await expect.element(screen.getByText("three()", { exact: true })).toBeVisible();
+  toggle.element().focus();
+  await userEvent.keyboard(" ");
+  await expect.element(toggle).toBeChecked();
+  await expect
+    .element(screen.getByRole("button", { name: "Expand diff", exact: true }))
+    .toBeVisible();
+
+  deliverViewedStates(new Map([["a.ts", "dismissed"]]));
+  await expect.element(screen.getByRole("checkbox", { name: "Changed" })).not.toBeChecked();
+  await expect.element(screen.getByText("three()", { exact: true })).toBeVisible();
+
+  deliverViewedStates(new Map([["a.ts", "viewed"]]));
+  await expect
+    .element(screen.getByRole("button", { name: "Expand diff", exact: true }))
+    .toBeVisible();
+  await screen.getByRole("button", { name: "Expand all files", exact: true }).click();
+  await expect.element(screen.getByText("three()", { exact: true })).toBeVisible();
+});
+
 it("keeps a revealed file open when its Viewed mark loads afterwards", async () => {
   setup({ paged: false });
   __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, diffFilesCollapsed: false });
@@ -279,13 +315,13 @@ it("keeps a revealed file open when its Viewed mark loads afterwards", async () 
       __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
     },
   };
-  mocks.viewedPaths = new Set();
+  mocks.viewedStates = new Map();
   const container = document.createElement("div");
   container.className = "flex h-[700px] w-[900px]";
   await using screen = await render(tab(0, { path: "a.ts", nonce: 1 }), { container });
   await expect.element(screen.getByText("three()", { exact: true })).toBeVisible();
 
-  deliverViewedPaths(new Set(["a.ts"]));
+  deliverViewedStates(new Map([["a.ts", "viewed"]]));
   await expect.element(screen.getByRole("checkbox", { name: "Viewed" })).toBeChecked();
 
   await expect

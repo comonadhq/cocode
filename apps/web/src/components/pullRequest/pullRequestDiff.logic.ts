@@ -14,28 +14,6 @@ export function isLineInFileDiff(
   );
 }
 
-export type DiffFoldOverride = "expanded" | "folded" | null;
-
-export type FileDiffFoldChoices = ReadonlyMap<string, boolean>;
-
-export function isFileDiffCollapsed(
-  fileKey: string,
-  foldOverride: DiffFoldOverride,
-  choices: FileDiffFoldChoices,
-  viewed = false,
-): boolean {
-  return choices.get(fileKey) ?? (foldOverride === "folded" || viewed);
-}
-
-export function withFileDiffFold(
-  choices: FileDiffFoldChoices,
-  fileKey: string,
-  collapsed: boolean,
-): FileDiffFoldChoices {
-  if (choices.get(fileKey) === collapsed) return choices;
-  return new Map(choices).set(fileKey, collapsed);
-}
-
 export function getFileViewedRange<T extends { readonly fileKey: string }>(
   files: ReadonlyArray<T>,
   fileKey: string,

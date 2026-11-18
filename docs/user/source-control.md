@@ -295,8 +295,8 @@ in either direction. Forgejo, GitLab, Bitbucket, Azure DevOps, and Cursor Origin
 CoCode can read, so the server you are connected to keeps them instead: they follow you across the
 apps connected to that server, but the host's own site will not show them, and the count reads **viewed in CoCode**.
 
-On mobile, open a changed file and mark it viewed from its header. Viewed files collapse,
-and their marks follow the same rules as on web and desktop.
+On mobile, open a changed file and mark it viewed from its header.
+Viewed files collapse when you reopen the diff. Open a file header to see its changes again.
 
 ## Troubleshooting
 

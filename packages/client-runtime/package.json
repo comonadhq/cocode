@@ -543,6 +543,10 @@
       "types": "./src/pullRequestEditing.ts",
       "default": "./src/pullRequestEditing.ts"
     },
+    "./pull-request-diff-fold": {
+      "types": "./src/pullRequestDiffFold.ts",
+      "default": "./src/pullRequestDiffFold.ts"
+    },
     "./pull-request-reactions": {
       "types": "./src/pullRequestReactions.ts",
       "default": "./src/pullRequestReactions.ts"
