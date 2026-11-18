@@ -11,6 +11,7 @@ import * as HostProcess from "@cocode/shared/HostProcess";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as FileSystem from "effect/FileSystem";
@@ -49,6 +50,9 @@ export function resolveServerSelfUpdateCapability(input: {
 export class ServerSelfUpdate extends Context.Service<
   ServerSelfUpdate,
   {
+    readonly stage: (
+      input: ServerSelfUpdateInput,
+    ) => Effect.Effect<ServerSelfUpdateResult, ServerSelfUpdateError>;
     readonly update: (
       input: ServerSelfUpdateInput,
       reportProgress?: (
@@ -130,11 +134,16 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
       ? new ServerSelfUpdateError({ reason })
       : new ServerSelfUpdateError({ reason, cause });
 
-  const update: ServerSelfUpdate["Service"]["update"] = Effect.fn(
-    "cloud.server_self_update.update",
-  )(function* (input, reportProgress = () => Effect.void, onHandoffAccepted = () => Effect.void) {
+  const runUpdate = Effect.fn("cloud.server_self_update.update")(function* (
+    input: ServerSelfUpdateInput,
+    action: "stage" | "activate",
+    reportProgress: (
+      stage: ServerSelfUpdateProgressStage,
+    ) => Effect.Effect<void, ServerSelfUpdateError> = () => Effect.void,
+    onHandoffAccepted: () => Effect.Effect<void> = () => Effect.void,
+  ) {
     if (capability === "desktop-managed") {
-      if (desktopAppUpdate.available) {
+      if (action === "activate" && desktopAppUpdate.available) {
         return yield* desktopAppUpdate.run(reportProgress);
       }
       return yield* failWith(
@@ -152,11 +161,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     if (!isExactServiceVersion(targetVersion)) {
       return yield* failWith(`'${targetVersion}' is not an exact cocode version.`);
     }
-    if (yield* Ref.getAndSet(inFlight, true)) {
-      return yield* failWith("A server update is already in progress.");
-    }
-
-    return yield* Effect.gen(function* () {
+    const prepareAndActivate = Effect.gen(function* () {
       yield* reportProgress("downloading");
       const paths = yield* ensurePinnedRuntimeInstalled({
         baseDir: serverConfig.baseDir,
@@ -194,6 +199,9 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         }),
       );
 
+      if (action === "stage") {
+        return { targetVersion, method: "boot-service" as const };
+      }
       yield* reportProgress("installing");
       const updateId = yield* Effect.uninterruptible(
         Effect.gen(function* () {
@@ -231,11 +239,33 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         runtimePath: paths.entryPath,
       });
       return { targetVersion, method: "boot-service" as const, updateId };
-    }).pipe(Effect.onError(() => Ref.set(inFlight, false)));
+    });
+    return yield* Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        if (yield* Ref.getAndSet(inFlight, true)) {
+          return yield* failWith("A server update is already in progress.");
+        }
+        return yield* restore(prepareAndActivate).pipe(
+          Effect.onExit((exit) =>
+            action === "stage" || Exit.isFailure(exit) ? Ref.set(inFlight, false) : Effect.void,
+          ),
+        );
+      }),
+    );
   });
 
   return ServerSelfUpdate.of({
-    update,
+    // The shared operation owns the span.
+    stage: Effect.fnUntraced(function* (input: ServerSelfUpdateInput) {
+      return yield* runUpdate(input, "stage");
+    }),
+    update: Effect.fnUntraced(function* (
+      ...[input, reportProgress, onHandoffAccepted]: Parameters<
+        ServerSelfUpdate["Service"]["update"]
+      >
+    ) {
+      return yield* runUpdate(input, "activate", reportProgress, onHandoffAccepted);
+    }),
     commitDesktopUpdate: Effect.fn("ServerSelfUpdate.commitDesktopUpdate")(
       function (requestId, onHandoffAccepted) {
         return desktopAppUpdate.commit(requestId, onHandoffAccepted);

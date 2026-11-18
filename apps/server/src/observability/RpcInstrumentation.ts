@@ -7,8 +7,11 @@ import * as RpcMiddleware from "effect/rpc/RpcMiddleware";
 
 import { rpcRequestDuration, rpcRequestsTotal, withMetrics } from "./Metrics.ts";
 
-type IssueRpcMethod = `issues.${string}` | `issueTrackers.${string}`;
-type WsRpcMethod = Exclude<RpcGroup.Rpcs<typeof WsRpcGroup>["_tag"], IssueRpcMethod>;
+type UninstrumentedRpcMethod =
+  | `issues.${string}`
+  | `issueTrackers.${string}`
+  | typeof WS_METHODS.serverStageUpdate;
+type WsRpcMethod = Exclude<RpcGroup.Rpcs<typeof WsRpcGroup>["_tag"], UninstrumentedRpcMethod>;
 
 // Trace queries and dashboards depend on these labels, including deviations from method prefixes.
 const RPC_AGGREGATES = {
@@ -253,7 +256,11 @@ export class RpcInstrumentation extends RpcMiddleware.Service<RpcInstrumentation
 
 export const rpcInstrumentationLayer = Layer.succeed(RpcInstrumentation)((effect, { rpc }) => {
   const method = rpc._tag;
-  if (method.startsWith("issues.") || method.startsWith("issueTrackers.")) {
+  if (
+    method === WS_METHODS.serverStageUpdate ||
+    method.startsWith("issues.") ||
+    method.startsWith("issueTrackers.")
+  ) {
     return effect.pipe(Effect.provideService(References.TracerEnabled, false));
   }
   const measured = effect.pipe(

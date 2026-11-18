@@ -156,6 +156,26 @@ const makeHarness = Effect.fn("test.make_self_update_harness")(function* (
 });
 
 it.layer(NodeServices.layer)("server self update", (it) => {
+  it.effect(
+    "stages without a restart marker or launcher request and reuses the staged runtime",
+    () =>
+      Effect.gen(function* () {
+        const { selfUpdate, order, baseDir } = yield* makeHarness();
+        expect(yield* selfUpdate.stage({ targetVersion: "1.1.0" })).toEqual({
+          targetVersion: "1.1.0",
+          method: "boot-service",
+        });
+        expect(order).toEqual(["download", "extract", "preflight"]);
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        expect(yield* fs.exists(path.join(baseDir, "runtime", "desktop-update-in-progress"))).toBe(
+          false,
+        );
+        expect((yield* selfUpdate.update({ targetVersion: "1.1.0" })).updateId).toBe("launcher-id");
+        expect(order).toEqual(["download", "extract", "preflight", "preflight", "accept"]);
+      }),
+  );
+
   it.effect.each([
     { asset: "checksums", status: 504 },
     { asset: "archive", status: 503 },
@@ -244,6 +264,9 @@ it.layer(NodeServices.layer)("server self update", (it) => {
           commit: () => Effect.never,
         },
       });
+      expect(
+        (yield* selfUpdate.stage({ targetVersion: "1.1.0" }).pipe(Effect.flip)).reason,
+      ).toContain("desktop app");
       const result = yield* selfUpdate.update({ targetVersion: "1.1.0" }, (stage) =>
         Effect.sync(() => void stages.push(stage)),
       );
@@ -266,6 +289,9 @@ it.layer(NodeServices.layer)("server self update", (it) => {
       });
       yield* Deferred.await(requested);
       expect((yield* selfUpdate.update({ targetVersion: "1.1.1" }).pipe(Effect.flip)).reason).toBe(
+        "A server update is already in progress.",
+      );
+      expect((yield* selfUpdate.stage({ targetVersion: "1.1.1" }).pipe(Effect.flip)).reason).toBe(
         "A server update is already in progress.",
       );
       yield* Deferred.succeed(accepted, "launcher-id");
