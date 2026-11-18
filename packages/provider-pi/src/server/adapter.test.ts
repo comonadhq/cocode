@@ -189,7 +189,7 @@ interface FakePi {
   /** CoCode extension's service tier as each prompt was sent; Pi resets it with each session. */
   readonly promptServiceTiers: ReadonlyArray<string | null>;
   /** Pi reloads extensions without the adapter seeing it, e.g. a user extension's ctx.newSession(). */
-  readonly reloadExtensions: () => void;
+  readonly reloadExtensions: (newSessionFile?: string) => void;
   /** Pi before 0.99 acknowledges prompts without a disposition. */
   readonly omitPromptDisposition: () => void;
   readonly queueStats: (data: unknown) => void;
@@ -415,6 +415,8 @@ const makeFakePi: Effect.Effect<FakePi> = Effect.gen(function* () {
           args: command.args.map(String),
           env: command.options.env ?? {},
         };
+        const sessionIndex = lastSpawn.args.indexOf("--session");
+        if (sessionIndex !== -1) sessionFile = lastSpawn.args[sessionIndex + 1] ?? sessionFile;
       }
       return ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(FAKE_PID),
@@ -452,8 +454,9 @@ const makeFakePi: Effect.Effect<FakePi> = Effect.gen(function* () {
       thinkingLevel = change.thinking ?? thinkingLevel;
     },
     promptServiceTiers,
-    reloadExtensions: () => {
+    reloadExtensions: (newSessionFile) => {
       serviceTier = null;
+      if (newSessionFile !== undefined) sessionFile = newSessionFile;
     },
     omitPromptDisposition: () => {
       promptDisposition = false;
@@ -2773,6 +2776,77 @@ describe("PiAdapterV2", () => {
           `/${PI_COCODE_SERVICE_TIER_COMMAND}`,
         ],
       );
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("preserves an extension handoff through a queued turn and a cold resume", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime, takeEvent } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      assert.equal(providerThread.nativeThreadRef?.nativeId, FAKE_SESSION_FILE);
+      const childFile = "/fake/extension-child.jsonl";
+      const activeTurn = (event: ProviderAdapter.ProviderAdapterV2Event) =>
+        event.type === "provider_thread.updated" && event.providerThread.status === "active";
+      const idleThread = (event: ProviderAdapter.ProviderAdapterV2Event) =>
+        event.type === "provider_thread.updated" && event.providerThread.status === "idle";
+
+      yield* startTurn(runtime, providerThread, "default", [], "/handoff");
+      yield* takeEvent(activeTurn);
+      yield* fake.takeRequest("prompt");
+      fake.reloadExtensions(childFile);
+      yield* fake.emit({ type: "response", command: "prompt", success: true });
+      const handedOff = yield* takeEvent(idleThread);
+      yield* takeEvent((event) => event.type === "turn.terminal");
+      if (handedOff.type !== "provider_thread.updated") {
+        return yield* Effect.die("Expected a provider thread update from Pi.");
+      }
+      assert.equal(handedOff.providerThread.nativeThreadRef?.nativeId, childFile);
+
+      const unrelated = { ...providerThread, id: ProviderThreadId.make("pi-unrelated-binding") };
+      assert.equal((yield* startTurn(runtime, unrelated).pipe(Effect.result))._tag, "Failure");
+      const reused = yield* runtime.resumeThread({ providerThread });
+      assert.equal(reused.nativeThreadRef?.nativeId, childFile);
+      assert.isFalse(fake.allRequests().some((request) => request.type === "switch_session"));
+
+      yield* startTurn(runtime, providerThread, "default", [], "prompt B", undefined, 2);
+      assert.equal((yield* fake.takeRequest("prompt")).message, "prompt B");
+      yield* fake.emit({ type: "agent_start" });
+      yield* fake.emit({ type: "agent_end", messages: [], willRetry: false });
+      yield* fake.emit({ type: "agent_settled" });
+      yield* takeEvent(activeTurn);
+      const settled = yield* takeEvent(idleThread);
+      yield* takeEvent((event) => event.type === "turn.terminal");
+      if (settled.type !== "provider_thread.updated") {
+        return yield* Effect.die("Expected a provider thread update from Pi.");
+      }
+      assert.equal(settled.providerThread.nativeThreadRef?.nativeId, childFile);
+      assert.deepEqual(
+        fake
+          .allRequests()
+          .filter((request) => request.type === "prompt")
+          .map((request) => request.message),
+        ["/handoff", "prompt B"],
+      );
+
+      const cold = yield* makeFakePi;
+      const { runtime: reopened } = yield* openRuntime(
+        cold,
+        "default",
+        THREAD_ID,
+        ProviderSessionId.make("pi-after-extension-handoff"),
+        undefined,
+        undefined,
+        settled.providerThread.nativeThreadRef?.nativeId ?? undefined,
+      );
+      const resumed = yield* reopened.resumeThread({ providerThread: settled.providerThread });
+      assert.equal(resumed.nativeThreadRef?.nativeId, childFile);
+      assert.deepEqual(cold.lastSpawn().args.slice(2, 4), ["--session", childFile]);
+      assert.isFalse(cold.allRequests().some((request) => request.type === "switch_session"));
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 

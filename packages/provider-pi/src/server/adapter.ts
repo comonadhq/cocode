@@ -23,6 +23,7 @@ import {
   type OrchestrationV2UserInputQuestion,
   type ProviderApprovalDecision,
   type ProviderInstanceId,
+  type ThreadId,
   type MessageId,
   type OrchestrationV2ProviderTurnTokenUsage,
 } from "@cocode/contracts";
@@ -442,6 +443,7 @@ interface PiPromptSend {
 interface PiThreadState {
   providerThread: OrchestrationV2ProviderThread;
   activeTurn: ActivePiTurn | null;
+  readonly supersededSessionFiles: Set<string>;
 }
 
 interface PiWake {
@@ -621,6 +623,31 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
       // Pi can settle immediately after dialog response; serialize so terminal cannot overtake request resolution.
       const sessionEventPermit = yield* Semaphore.make(1);
       let threadState: PiThreadState | null = null;
+      const sessionFileKey = (file: string | null | undefined) =>
+        file == null ? undefined : path.resolve(cwd, file);
+      const isSupersededSessionOf = (
+        state: PiThreadState,
+        thread: OrchestrationV2ProviderThread,
+        threadId: ThreadId,
+      ) => {
+        const file = sessionFileKey(thread.nativeThreadRef?.nativeId);
+        return (
+          file !== undefined &&
+          state.supersededSessionFiles.has(file) &&
+          thread.id === state.providerThread.id &&
+          thread.providerInstanceId === options.instanceId &&
+          (thread.appThreadId ?? input.threadId) === threadId &&
+          (state.providerThread.appThreadId ?? input.threadId) === threadId
+        );
+      };
+      const isAttachedToSession = (
+        state: PiThreadState,
+        thread: OrchestrationV2ProviderThread,
+        threadId: ThreadId,
+      ) =>
+        sessionFileKey(state.providerThread.nativeThreadRef?.nativeId) ===
+          sessionFileKey(thread.nativeThreadRef?.nativeId) ||
+        isSupersededSessionOf(state, thread, threadId);
       let registrationAttempted = initialSessionPath !== undefined;
       let registrationInProgress = false;
       let lastNativeThreadId: string | null = initialSessionPath ?? null;
@@ -2015,6 +2042,32 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         };
       });
 
+      const adoptLiveSessionFile = (state: PiThreadState, liveState: unknown) => {
+        const sessionFile = recordString(liveState, "sessionFile");
+        if (
+          sessionFile === undefined ||
+          sessionFile.trim() === "" ||
+          threadState !== state ||
+          state.providerThread.providerSessionId !== input.providerSessionId ||
+          state.providerThread.providerInstanceId !== options.instanceId
+        ) {
+          return;
+        }
+        const previousKey = sessionFileKey(state.providerThread.nativeThreadRef?.nativeId);
+        const currentKey = path.resolve(cwd, sessionFile);
+        if (previousKey === currentKey) return;
+        if (previousKey !== undefined) state.supersededSessionFiles.add(previousKey);
+        state.supersededSessionFiles.delete(currentKey);
+        state.providerThread = {
+          ...state.providerThread,
+          nativeThreadRef: providerRef(sessionFile),
+          nativeConversationHeadRef: null,
+        };
+        lastNativeThreadId = sessionFile;
+        lastKnownLeaf = null;
+        leafCursorStale = true;
+      };
+
       const finalizeTurn = Effect.fnUntraced(function* (state: PiThreadState, readUsage = true) {
         const turn = state.activeTurn;
         if (turn === null) return;
@@ -2723,7 +2776,10 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               (recordNumber(data, "pendingMessageCount") ?? 0) === 0
             ) {
               turn.settleWhenIdle = false;
-              if (state !== null) yield* finalizeTurn(state);
+              if (state !== null) {
+                adoptLiveSessionFile(state, data);
+                yield* finalizeTurn(state);
+              }
             }
             return;
           }
@@ -2917,23 +2973,29 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           if (threadState !== null && threadState.activeTurn !== null) {
             return yield* protocolError("Cannot register a Pi thread while a turn is active");
           }
+          const requested = threadInput.existingProviderThread;
+          const existing =
+            threadState !== null &&
+            requested !== undefined &&
+            isSupersededSessionOf(threadState, requested, threadInput.threadId)
+              ? threadState.providerThread
+              : requested;
+          const resumeId = existing?.nativeThreadRef?.nativeId;
           if (pendingWake !== null) {
             const state = threadState;
             if (
               state !== null &&
               state === pendingWake.state &&
               state.providerThread.appThreadId === threadInput.threadId &&
-              (threadInput.existingProviderThread === undefined ||
-                threadInput.existingProviderThread.nativeThreadRef?.nativeId ===
-                  state.providerThread.nativeThreadRef?.nativeId)
+              (existing === undefined ||
+                sessionFileKey(resumeId) ===
+                  sessionFileKey(state.providerThread.nativeThreadRef?.nativeId))
             )
               return state.providerThread;
             return yield* protocolError(
               "Cannot switch Pi threads while native work is awaiting a turn",
             );
           }
-          const existing = threadInput.existingProviderThread;
-          const resumeId = existing?.nativeThreadRef?.nativeId;
           const needsNewSession = resumeId == null && registrationAttempted;
           registrationAttempted = true;
           // Pi startup extensions can delay the first state reply.
@@ -2946,7 +3008,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           const alreadyOnResumeFile =
             resumeId != null &&
             liveSessionFile !== undefined &&
-            path.resolve(cwd, liveSessionFile) === path.resolve(cwd, resumeId) &&
+            sessionFileKey(liveSessionFile) === sessionFileKey(resumeId) &&
             (initialSessionPath === resumeId || (yield* sessionHeaderNamesCwd(resumeId)));
           if (!alreadyOnResumeFile && (resumeId != null || needsNewSession)) {
             if (pendingWake !== null) {
@@ -3039,7 +3101,8 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             threadState !== null &&
             threadState.providerThread.id === providerThread.id &&
             threadState.providerThread.appThreadId === threadInput.threadId &&
-            threadState.providerThread.nativeThreadRef?.nativeId === resumeId
+            sessionFileKey(threadState.providerThread.nativeThreadRef?.nativeId) ===
+              sessionFileKey(resumeId)
           ) {
             threadState.providerThread = providerThread;
           } else {
@@ -3048,7 +3111,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                 "Cannot switch Pi threads while native work is awaiting a turn",
               );
             }
-            threadState = { providerThread, activeTurn: null };
+            threadState = { providerThread, activeTurn: null, supersededSessionFiles: new Set() };
           }
           const baselineEntries = yield* request({ type: "get_entries" }).pipe(
             Effect.orElseSucceed(() => undefined),
@@ -3277,10 +3340,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               if (pendingPromptResponsesDrained === null) break;
               yield* Deferred.await(pendingPromptResponsesDrained);
             }
-            if (
-              state.providerThread.nativeThreadRef?.nativeId !==
-              turnInput.providerThread.nativeThreadRef?.nativeId
-            ) {
+            if (!isAttachedToSession(state, turnInput.providerThread, turnInput.threadId)) {
               return yield* protocolError("Pi turn requested for a different native session");
             }
             // Fork adoption uses the orchestrator-allocated row; preserve that identity in later updates.
@@ -3363,8 +3423,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                   closed ||
                   stopRequested ||
                   rollbackBarrier !== null ||
-                  state.providerThread.nativeThreadRef?.nativeId !==
-                    turnInput.providerThread.nativeThreadRef?.nativeId
+                  !isAttachedToSession(state, turnInput.providerThread, turnInput.threadId)
                 ) {
                   return yield* protocolError("Pi turn ownership changed before it could start");
                 }
@@ -3374,7 +3433,18 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                   return yield* protocolError("Pi native wake belongs to a different app thread");
                 }
                 pendingWake = null;
-                state.providerThread = turnInput.providerThread;
+                const superseded = isSupersededSessionOf(
+                  state,
+                  turnInput.providerThread,
+                  turnInput.threadId,
+                );
+                state.providerThread = {
+                  ...turnInput.providerThread,
+                  nativeThreadRef: state.providerThread.nativeThreadRef,
+                  ...(superseded
+                    ? { nativeConversationHeadRef: state.providerThread.nativeConversationHeadRef }
+                    : {}),
+                };
                 state.activeTurn = activeTurn;
                 activeTurn.adoptedWake = wake !== null && !continuation;
                 if (compactCommand !== null) {
@@ -3826,6 +3896,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                       appliedSessionName = null;
                       lastKnownLeaf = leafId;
                       leafCursorStale = entriesData === undefined;
+                      state.supersededSessionFiles.clear();
                       yield* updateProviderThread(state, {
                         nativeThreadRef: providerRef(forkSessionFile),
                         nativeConversationHeadRef: leafId === null ? null : providerRef(leafId),
