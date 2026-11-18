@@ -659,6 +659,12 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(cocode-m
   margin-left: var(--live-activity-focus-width);
 }
 
+.sidebar-title-shimmer,
+.sidebar-title-shimmer > .live-activity-focus-counter {
+  animation-iteration-count: 1;
+  will-change: auto;
+}
+
 @property --assistant-citation-highlight-opacity {
   syntax: "<number>";
   inherits: true;
