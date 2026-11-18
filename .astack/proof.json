@@ -4,6 +4,111 @@
   "base": "d4dd2d7626cd90307a0c872fe27cd20904f85716",
   "scope": [
     {
+      "path": "apps/web/src/lib/composerContextRecords.ts",
+      "obligation": "INT-MARKUP-BOUNDARIES",
+      "modelRefs": ["MarkupKeepsItsBoundaries"]
+    },
+    {
+      "path": "apps/web/src/lib/composerContextRecords.test.ts",
+      "obligation": "INT-MARKUP-BOUNDARIES",
+      "modelRefs": ["MarkupKeepsItsBoundaries"]
+    },
+    {
+      "path": "apps/web/src/composer-rich-text-doc.ts",
+      "obligation": "INT-MARKUP-BOUNDARIES",
+      "modelRefs": ["MarkupKeepsItsBoundaries"]
+    },
+    {
+      "path": "apps/web/src/composer-rich-text-doc.test.ts",
+      "obligation": "INT-MARKUP-BOUNDARIES",
+      "modelRefs": ["MarkupKeepsItsBoundaries"]
+    },
+    {
+      "path": "apps/web/src/components/chat/markdownStreamBlocks.ts",
+      "obligation": "INT-MARKUP-BOUNDARIES",
+      "modelRefs": ["MarkupKeepsItsBoundaries"]
+    },
+    {
+      "path": "apps/web/src/components/chat/markdownStreamBlocks.test.tsx",
+      "obligation": "INT-MARKUP-BOUNDARIES",
+      "modelRefs": ["MarkupKeepsItsBoundaries"]
+    },
+    {
+      "path": "apps/web/src/components/chat/markdownFragments.ts",
+      "obligation": "INT-MARKUP-BOUNDARIES",
+      "modelRefs": ["MarkupKeepsItsBoundaries"]
+    },
+    {
+      "path": "apps/web/src/components/ComposerPromptEditorTiptap.tsx",
+      "obligation": "INT-MARKUP-BOUNDARIES",
+      "modelRefs": ["MarkupKeepsItsBoundaries"]
+    },
+    {
+      "path": "packages/client-runtime/src/state/pendingUserInput.ts",
+      "obligation": "INT-SCOPED-ANSWER-CONTEXT",
+      "modelRefs": ["AnswerRetainsScopeAndAnnotation"]
+    },
+    {
+      "path": "apps/web/src/promptStashStore.ts",
+      "obligation": "INT-SCOPED-ANSWER-CONTEXT",
+      "modelRefs": ["AnswerRetainsScopeAndAnnotation"]
+    },
+    {
+      "path": "apps/web/src/promptStashStore.test.ts",
+      "obligation": "INT-SCOPED-ANSWER-CONTEXT",
+      "modelRefs": ["AnswerRetainsScopeAndAnnotation"]
+    },
+    {
+      "path": "apps/web/src/pendingUserInput.ts",
+      "obligation": "INT-SCOPED-ANSWER-CONTEXT",
+      "modelRefs": ["AnswerRetainsScopeAndAnnotation"]
+    },
+    {
+      "path": "apps/web/src/pendingUserInput.test.ts",
+      "obligation": "INT-SCOPED-ANSWER-CONTEXT",
+      "modelRefs": ["AnswerRetainsScopeAndAnnotation"]
+    },
+    {
+      "path": "apps/web/src/components/composerAttachmentInsertion.ts",
+      "obligation": "INT-SCOPED-ANSWER-CONTEXT",
+      "modelRefs": ["AnswerRetainsScopeAndAnnotation"]
+    },
+    {
+      "path": "apps/web/src/components/composerAttachmentInsertion.test.ts",
+      "obligation": "INT-SCOPED-ANSWER-CONTEXT",
+      "modelRefs": ["AnswerRetainsScopeAndAnnotation"]
+    },
+    {
+      "path": "apps/web/src/components/chat/usePendingThreadRequests.ts",
+      "obligation": "INT-SCOPED-ANSWER-CONTEXT",
+      "modelRefs": ["AnswerRetainsScopeAndAnnotation"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/EventSink.ts",
+      "obligation": "INT-PROVIDER-RETRY-RESULT",
+      "modelRefs": ["RetryDeadlineRespectsStop"]
+    },
+    {
+      "path": "package.json",
+      "obligation": "INT-LEGACY-MODEL-OPTIONS",
+      "modelRefs": ["RepairKeepsOtherOptions"]
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations/100_RepairLegacyModelSelectionOptions.ts",
+      "obligation": "INT-LEGACY-MODEL-OPTIONS",
+      "modelRefs": ["RepairKeepsOtherOptions"]
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations/100_RepairLegacyModelSelectionOptions.test.ts",
+      "obligation": "INT-LEGACY-MODEL-OPTIONS",
+      "modelRefs": ["RepairKeepsOtherOptions"]
+    },
+    {
+      "path": ".astack/models/IntegrationPromptAndRecovery.tla",
+      "obligation": "INT-LEGACY-MODEL-OPTIONS",
+      "modelRefs": ["RepairKeepsOtherOptions"]
+    },
+    {
       "path": "scripts/tracking-check.test.mjs",
       "obligation": "INT-SELECTION",
       "modelRefs": ["ExclusionsStayOut"]
@@ -126,7 +231,7 @@
     {
       "path": "apps/web/src/lib/attachmentUploadQueue.ts",
       "obligation": "INT-ATTACHMENT-UPLOADS",
-      "modelRefs": ["TransferKeepsLiveHolder"]
+      "modelRefs": ["AnswerRetainsScopeAndAnnotation", "TransferKeepsLiveHolder"]
     },
     {
       "path": "apps/mobile/src/state/thread-outbox.test.ts",
@@ -596,9 +701,10 @@
       "path": "packages/provider-core/src/server/failure.ts",
       "obligation": "INT-NATIVE-RESUME",
       "modelRefs": [
+        "CarriedFileHasRefusedOwner",
+        "RetryDeadlineRespectsStop",
         "StoppedPromptReplayNeedsRefusal",
-        "UnknownResumeStaysNative",
-        "CarriedFileHasRefusedOwner"
+        "UnknownResumeStaysNative"
       ]
     },
     {
@@ -677,18 +783,20 @@
       "path": "apps/server/src/orchestration-v2/ProviderSessionManager.ts",
       "obligation": "INT-NATIVE-RESUME",
       "modelRefs": [
+        "CarriedFileHasRefusedOwner",
+        "RetryDeadlineRespectsStop",
         "StoppedPromptReplayNeedsRefusal",
-        "UnknownResumeStaysNative",
-        "CarriedFileHasRefusedOwner"
+        "UnknownResumeStaysNative"
       ]
     },
     {
       "path": "apps/server/src/orchestration-v2/ProviderSessionManager.test.ts",
       "obligation": "INT-NATIVE-RESUME",
       "modelRefs": [
+        "CarriedFileHasRefusedOwner",
+        "RetryDeadlineRespectsStop",
         "StoppedPromptReplayNeedsRefusal",
-        "UnknownResumeStaysNative",
-        "CarriedFileHasRefusedOwner"
+        "UnknownResumeStaysNative"
       ]
     },
     {
@@ -704,9 +812,10 @@
       "path": "apps/server/src/orchestration-v2/Adapters/ClaudeAgentSdkQueryRunner.test.ts",
       "obligation": "INT-NATIVE-RESUME",
       "modelRefs": [
+        "CarriedFileHasRefusedOwner",
+        "RetryDeadlineRespectsStop",
         "StoppedPromptReplayNeedsRefusal",
-        "UnknownResumeStaysNative",
-        "CarriedFileHasRefusedOwner"
+        "UnknownResumeStaysNative"
       ]
     },
     {
@@ -715,6 +824,7 @@
       "modelRefs": [
         "CarriedFileHasRefusedOwner",
         "ProviderRouteMatchesSettings",
+        "RetryDeadlineRespectsStop",
         "StoppedPromptReplayNeedsRefusal",
         "TextRoutingKeepsToolPolicy",
         "UnknownResumeStaysNative"
@@ -726,6 +836,7 @@
       "modelRefs": [
         "CarriedFileHasRefusedOwner",
         "ProviderRouteMatchesSettings",
+        "RetryDeadlineRespectsStop",
         "StoppedPromptReplayNeedsRefusal",
         "UnknownResumeStaysNative"
       ]
@@ -976,12 +1087,16 @@
     {
       "path": "apps/mobile/src/state/thread-task-permissions.test.ts",
       "obligation": "INT-QUESTION-ATTACHMENTS",
-      "modelRefs": ["OneSendClaimPerThread", "UnansweredAttachmentRetained"]
+      "modelRefs": [
+        "AnswerRetainsScopeAndAnnotation",
+        "OneSendClaimPerThread",
+        "UnansweredAttachmentRetained"
+      ]
     },
     {
       "path": "apps/mobile/src/state/use-selected-thread-requests.ts",
       "obligation": "INT-QUESTION-ATTACHMENTS",
-      "modelRefs": ["UnansweredAttachmentRetained"]
+      "modelRefs": ["AnswerRetainsScopeAndAnnotation", "UnansweredAttachmentRetained"]
     },
     {
       "path": "apps/web/src/questionAttachments.test.ts",
@@ -1373,7 +1488,8 @@
       "modelRefs": [
         "BoundedReadKeepsMatchingItems",
         "ProjectionRowsRetained",
-        "QueuedInputReadsExact"
+        "QueuedInputReadsExact",
+        "RepairKeepsOtherOptions"
       ]
     },
     {
@@ -1386,6 +1502,7 @@
         "ProjectionRowsRetained",
         "QueuedInputReadsExact",
         "ReplayFillsMissingKeptHistory",
+        "RetryDeadlineRespectsStop",
         "StoppedPromptReplayNeedsRefusal",
         "UnknownResumeStaysNative"
       ]
@@ -1576,6 +1693,7 @@
       "modelRefs": [
         "BoundedReadKeepsMatchingItems",
         "InstalledIdentitiesStable",
+        "RepairKeepsOtherOptions",
         "UpstreamAfterInstalled"
       ]
     },
@@ -1622,6 +1740,7 @@
         "CarriedFileHasRefusedOwner",
         "IndependentEvidence",
         "PastSelection",
+        "RetryDeadlineRespectsStop",
         "StoppedPromptReplayNeedsRefusal",
         "UnknownResumeStaysNative"
       ]
@@ -1634,6 +1753,7 @@
         "CarriedFileHasRefusedOwner",
         "IndependentEvidence",
         "PastSelection",
+        "RetryDeadlineRespectsStop",
         "StoppedPromptReplayNeedsRefusal",
         "UnknownResumeStaysNative"
       ]
@@ -2182,6 +2302,22 @@
       {
         "name": "Each scoped thread holds at most one mobile delivery claim.",
         "modelRef": "OneSendClaimPerThread"
+      },
+      {
+        "name": "The legacy array repair preserves options without the engine-induced encoding.",
+        "modelRef": "RepairKeepsOtherOptions"
+      },
+      {
+        "name": "An expired retry cannot overwrite a user Stop with a provider failure.",
+        "modelRef": "RetryDeadlineRespectsStop"
+      },
+      {
+        "name": "Question answers retain the scoped file identity and the full selected annotation.",
+        "modelRef": "AnswerRetainsScopeAndAnnotation"
+      },
+      {
+        "name": "Text serialization preserves complete characters, rule syntax, and document-scope anchors.",
+        "modelRef": "MarkupKeepsItsBoundaries"
       }
     ],
     "adrs": [
@@ -2260,6 +2396,10 @@
       {
         "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
         "decision": "D19"
+      },
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D20"
       }
     ],
     "controls": {
@@ -2365,7 +2505,11 @@
         "INT-CLAUDE-REPORTED-ROUTE",
         "INT-PEER-LINK-CODE",
         "INT-ATTACHMENT-UPLOADS",
-        "INT-MOBILE-OUTBOX-CLAIMS"
+        "INT-MOBILE-OUTBOX-CLAIMS",
+        "INT-LEGACY-MODEL-OPTIONS",
+        "INT-PROVIDER-RETRY-RESULT",
+        "INT-SCOPED-ANSWER-CONTEXT",
+        "INT-MARKUP-BOUNDARIES"
       ]
     }
   },
@@ -3148,6 +3292,27 @@
           "symbol": "claim"
         },
         "modelAction": "ClaimThread"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/persistence/Migrations/100_RepairLegacyModelSelectionOptions.ts",
+          "symbol": "repairModelSelectionOptions"
+        },
+        "modelAction": "RepairLegacyOptions"
+      },
+      {
+        "concrete": {
+          "path": "packages/client-runtime/src/state/pendingUserInput.ts",
+          "symbol": "projectPendingUserInputAnswer"
+        },
+        "modelAction": "SendScopedAnswer"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/components/chat/markdownStreamBlocks.ts",
+          "symbol": "splitMarkdownBlocks"
+        },
+        "modelAction": "RenderMarkup"
       }
     ],
     "omitted": [
@@ -3197,10 +3362,11 @@
       ".astack/models/IntegrationRetainedWork.tla",
       ".astack/models/IntegrationDeferredProducts.tla",
       ".astack/models/IntegrationDeferredReads.tla",
-      ".astack/models/IntegrationDeferredDelivery.tla"
+      ".astack/models/IntegrationDeferredDelivery.tla",
+      ".astack/models/IntegrationPromptAndRecovery.tla"
     ],
     "bounds": [
-      "The root selects one of twenty-seven independent branches.",
+      "The root selects one of twenty-eight independent branches.",
       "The six shared-context branches keep their earlier bounds unchanged.",
       "The migration branch fixes installed slots 77 to 93 and assigns upstream operation 96 to slot 94.",
       "Capture uses two events, three wire forms and one durable cursor.",
@@ -3227,7 +3393,8 @@
       "Wallpaper identity has one candidate asset and a Boolean for each comparison. Claude routing has one instance and two permissions.",
       "One version and two installers represent concurrent publication.",
       "The deferred read branch abstracts one candidate each for transcript, navigation, projection, branch status and reported model routing.",
-      "The delivery branch uses a single code, two transfer holders and two scoped thread claims."
+      "The delivery branch uses a single code, two transfer holders and two scoped thread claims.",
+      "The prompt and recovery branch models one option, one retry, one answer and one serialized boundary."
     ],
     "fairness": [],
     "invariants": [
@@ -3345,19 +3512,23 @@
       "ProviderRouteMatchesSettings",
       "PeerCodeMatchesPurpose",
       "TransferKeepsLiveHolder",
-      "OneSendClaimPerThread"
+      "OneSendClaimPerThread",
+      "RepairKeepsOtherOptions",
+      "RetryDeadlineRespectsStop",
+      "AnswerRetainsScopeAndAnnotation",
+      "MarkupKeepsItsBoundaries"
     ],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/IntegrationDeferredDelivery.tla",
-    "action": "ConsumePeerCode",
-    "original": "/\\ state.mode = \"code\" /\\ state.times = 0 /\\ state.peer /\\ state.requested = state.intended",
-    "replacement": "/\\ state.mode = \"code\" /\\ state.times = 0 /\\ state.requested = state.intended",
-    "defect": "The same access can spend an automatic link code outside peer linking.",
+    "file": ".astack/models/IntegrationPromptAndRecovery.tla",
+    "action": "SettleRetryDeadline",
+    "original": "IF state.stopped THEN \"interrupted\" ELSE \"failed\"",
+    "replacement": "\"failed\"",
+    "defect": "A provider failure overwrites an earlier user Stop.",
     "expect": {
       "kind": "invariant",
-      "name": "PeerCodeMatchesPurpose"
+      "name": "RetryDeadlineRespectsStop"
     }
   },
   "limits": [
@@ -3393,6 +3564,7 @@
     "The wallpaper model does not prove image decoding, auth cryptography, asset transfer limits or retry progress. The routing model abstracts the provider CLI.",
     "The install model assumes a same-filesystem rename and abstracts shell differences, download validation, process interruption and incomplete-version lock recovery.",
     "The deferred read model abstracts SQLite planning and cost, Git path decoding, Chromium event delivery and provider probe freshness.",
-    "Delivery abstracts transfer retry progress, pairing code expiry, and thread scheduling fairness."
+    "Delivery abstracts transfer retry progress, pairing code expiry, and thread scheduling fairness.",
+    "The prompt model abstracts text parsing, upload timing, and provider subprocess progress. The legacy branch abstracts SQL field selection and verifies row effects with upgrade controls."
   ]
 }

@@ -63,17 +63,20 @@ describe("splitMarkdownBlocks", () => {
     "- a\n\n  ```\n  x\n\ny\n\n  ```\n\nb",
     "```a``` is inline.\n\nprose\n\n```\none\n\ntwo\n```\n\nafter",
     "intro\n\n★ Insight ─────\nfirst\n\n```\n─────\n```\n\n- point\n─────\n\nafter\n\n`★ Insight ─────`\nsecond\n`─────`\n\nend",
-  ])("renders each block as the whole text renders it, at every streamed prefix: %j", (text) => {
-    for (let end = 0; end <= text.length; end++) {
-      const source = text.slice(0, end);
-      const blocks = splitMarkdownBlocks(source) ?? [source];
-      expect(blocks.join("")).toBe(source);
-      expect(blocks.map(html).join("")).toBe(html(source));
-      expect(blocks.map((block) => renderMarkdown(block, true)).join("")).toBe(
-        renderMarkdown(source, true),
-      );
-    }
-  });
+  ])(
+    "[control:int-streamed-heading-anchors] renders each block as the whole text renders it, at every streamed prefix: %j",
+    (text) => {
+      for (let end = 0; end <= text.length; end++) {
+        const source = text.slice(0, end);
+        const blocks = splitMarkdownBlocks(source) ?? [source];
+        expect(blocks.join("")).toBe(source);
+        expect(blocks.map(html).join("")).toBe(html(source));
+        expect(blocks.map((block) => renderMarkdown(block, true)).join("")).toBe(
+          renderMarkdown(source, true),
+        );
+      }
+    },
+  );
 
   it.each(punctuatedHeadings)("keeps splitting headings with prose punctuation: %s", (heading) => {
     expect(splitMarkdownBlocks(`## ${heading}\n\nNext paragraph.`)).toEqual([

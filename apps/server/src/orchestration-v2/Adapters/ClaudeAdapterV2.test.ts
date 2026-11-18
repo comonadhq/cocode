@@ -11500,47 +11500,49 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       ),
   );
 
-  it.effect("keeps a user Stop interrupted when the retry budget passes before it settles", () =>
-    Effect.gen(function* () {
-      const harness = yield* makeWakeHarness;
-      yield* harness.runtime.startTurn(
-        makeClaudeTestTurnInput({
-          threadId: harness.threadId,
-          providerThread: harness.providerThread,
-          now: yield* DateTime.now,
-          attemptId: RunAttemptId.make("attempt-claude-retry-budget-user-stop"),
-          text: "Summarize the repo.",
-          attachments: [],
-        }),
-      );
-      yield* offerApiRetry(harness, "00000000-0000-4000-8000-000000000212");
-      const active = harness.events.find(
-        (event) =>
-          event.type === "provider_turn.updated" && event.providerTurn.status === "running",
-      );
-      if (active?.type !== "provider_turn.updated")
-        return yield* Effect.die("Missing running native turn");
-      yield* harness.runtime
-        .interruptTurn({
-          providerThread: harness.providerThread,
-          providerTurnId: active.providerTurn.id,
-        })
-        .pipe(Effect.ignore, Effect.forkScoped);
-      yield* TestClock.adjust("10 minutes");
-      yield* Queue.shutdown(harness.sdkMessages);
-      assert.equal((yield* Queue.take(harness.terminalReceipts)).status, "interrupted");
-      assert.lengthOf(harness.terminalEvents(), 1);
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(
-          IdAllocator.layer,
-          McpProviderSessions.layer,
-          NodeServices.layer,
-          NodeCrypto.layer,
+  it.effect(
+    "[control:int-provider-retry-stop] keeps a user Stop interrupted when the retry budget passes before it settles",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeWakeHarness;
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make("attempt-claude-retry-budget-user-stop"),
+            text: "Summarize the repo.",
+            attachments: [],
+          }),
+        );
+        yield* offerApiRetry(harness, "00000000-0000-4000-8000-000000000212");
+        const active = harness.events.find(
+          (event) =>
+            event.type === "provider_turn.updated" && event.providerTurn.status === "running",
+        );
+        if (active?.type !== "provider_turn.updated")
+          return yield* Effect.die("Missing running native turn");
+        yield* harness.runtime
+          .interruptTurn({
+            providerThread: harness.providerThread,
+            providerTurnId: active.providerTurn.id,
+          })
+          .pipe(Effect.ignore, Effect.forkScoped);
+        yield* TestClock.adjust("10 minutes");
+        yield* Queue.shutdown(harness.sdkMessages);
+        assert.equal((yield* Queue.take(harness.terminalReceipts)).status, "interrupted");
+        assert.lengthOf(harness.terminalEvents(), 1);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
         ),
       ),
-    ),
   );
 
   it.effect.each(["api_error", "overloaded_status"] as const)(

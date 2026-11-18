@@ -617,7 +617,7 @@ describe("composer rich text document model", () => {
       return { doc, map: serializeEditorDoc(doc) };
     };
 
-    it("is written after a blank line, or Markdown reads the paragraph as a heading", () => {
+    it("[control:int-rule-blank-line] is written after a blank line, or Markdown reads the paragraph as a heading", () => {
       const settled = "text\n\n---\nmore";
       expect(roundTrip("text\n---\nmore").value).toBe(settled);
       expect(roundTrip(settled).value).toBe(settled);

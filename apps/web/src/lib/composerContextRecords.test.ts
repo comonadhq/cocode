@@ -229,7 +229,7 @@ describe("composerContextRecords", () => {
     expect(record.label).toBe(`${"a".repeat(46)}…`);
   });
 
-  it("shortens a long reply label without splitting an emoji", () => {
+  it("[control:int-reply-utf16-boundary] shortens a long reply label without splitting an emoji", () => {
     const text = `${"a".repeat(63)}😀 trailing`;
     const record = responseContextRecord({
       citation: {

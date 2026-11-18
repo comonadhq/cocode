@@ -29,8 +29,9 @@ Retained == INSTANCE IntegrationRetainedWork WITH state <- state
 Products == INSTANCE IntegrationDeferredProducts WITH state <- state
 DeferredReads == INSTANCE IntegrationDeferredReads WITH state <- state
 DeferredDelivery == INSTANCE IntegrationDeferredDelivery WITH state <- state
+PromptAndRecovery == INSTANCE IntegrationPromptAndRecovery WITH state <- state
 Branches == {"authority", "sync", "retention", "import", "routine", "plan",
-             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery", "boundaries", "retained", "products", "deferredReads", "deferredDelivery"}
+             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery", "boundaries", "retained", "products", "deferredReads", "deferredDelivery", "promptAndRecovery"}
 vars == <<branch, state>>
 Init == branch \in Branches
         /\ CASE branch = "authority" -> Authority!Init
@@ -59,6 +60,7 @@ Init == branch \in Branches
              [] branch = "products" -> Products!Init
              [] branch = "deferredReads" -> DeferredReads!Init
              [] branch = "deferredDelivery" -> DeferredDelivery!Init
+             [] branch = "promptAndRecovery" -> PromptAndRecovery!Init
              [] OTHER -> Routine!Init
 Next == UNCHANGED branch
         /\ CASE branch = "authority" -> Authority!Next
@@ -87,6 +89,7 @@ Next == UNCHANGED branch
              [] branch = "products" -> Products!Next
              [] branch = "deferredReads" -> DeferredReads!Next
              [] branch = "deferredDelivery" -> DeferredDelivery!Next
+             [] branch = "promptAndRecovery" -> PromptAndRecovery!Next
              [] OTHER -> Routine!Next
 Spec == Init /\ [][Next]_vars
 TypeOK == branch \in Branches
@@ -116,6 +119,7 @@ TypeOK == branch \in Branches
                [] branch = "products" -> Products!TypeOK
                [] branch = "deferredReads" -> DeferredReads!TypeOK
                [] branch = "deferredDelivery" -> DeferredDelivery!TypeOK
+               [] branch = "promptAndRecovery" -> PromptAndRecovery!TypeOK
                [] OTHER -> Routine!TypeOK
 BindingAuthority == IF branch = "authority" THEN Authority!BindingAuthority ELSE TRUE
 IndependentEvidence == IF branch = "authority" THEN Authority!IndependentEvidence ELSE TRUE
@@ -236,4 +240,8 @@ ProviderRouteMatchesSettings == IF branch = "deferredReads" THEN DeferredReads!P
 PeerCodeMatchesPurpose == IF branch = "deferredDelivery" THEN DeferredDelivery!PeerCodeMatchesPurpose ELSE TRUE
 TransferKeepsLiveHolder == IF branch = "deferredDelivery" THEN DeferredDelivery!TransferKeepsLiveHolder ELSE TRUE
 OneSendClaimPerThread == IF branch = "deferredDelivery" THEN DeferredDelivery!OneSendClaimPerThread ELSE TRUE
+RepairKeepsOtherOptions == IF branch = "promptAndRecovery" THEN PromptAndRecovery!RepairKeepsOtherOptions ELSE TRUE
+RetryDeadlineRespectsStop == IF branch = "promptAndRecovery" THEN PromptAndRecovery!RetryDeadlineRespectsStop ELSE TRUE
+AnswerRetainsScopeAndAnnotation == IF branch = "promptAndRecovery" THEN PromptAndRecovery!AnswerRetainsScopeAndAnnotation ELSE TRUE
+MarkupKeepsItsBoundaries == IF branch = "promptAndRecovery" THEN PromptAndRecovery!MarkupKeepsItsBoundaries ELSE TRUE
 =============================================================================

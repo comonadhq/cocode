@@ -843,6 +843,58 @@ The outbox worker's claim maps to `ClaimThread`.
 [IntegrationDeferredDelivery](../../.astack/models/IntegrationDeferredDelivery.tla) models those transitions.
 The [control matrix](../../.astack/integration-controls.json) links the platform, provider, and scope tests.
 
+### D20. Apply recovery to the intended record
+
+Migration 100 restores legacy model option arrays affected by the SQLite engine.
+It keeps migration 026's file and installed identity.
+Fresh upgrades repair the output of 026 within its transaction.
+Imported transcripts count retained records against their parser budget.
+
+[criterion:INT-LEGACY-MODEL-OPTIONS] Repair recognizes the encoded array and preserves unrelated values.
+
+A provider retry keeps its original time limit.
+A user Stop retains its outcome.
+A fresh startup retry uses a new native identity after it closes the failed startup.
+
+[criterion:INT-PROVIDER-RETRY-RESULT] An expired retry cannot overwrite an earlier user Stop.
+
+A question answer keeps the selected annotation and environment file identity.
+Paste order follows the captured input order.
+A stale editor keeps a finalized stash image.
+
+[criterion:INT-SCOPED-ANSWER-CONTEXT] An accepted answer retains the chosen environment and annotation text.
+
+Reply labels keep complete Unicode characters.
+A horizontal rule keeps its blank line.
+A streamed reply keeps one Markdown document when its heading anchors depend on that document.
+
+[criterion:INT-MARKUP-BOUNDARIES] Serialization preserves character, rule, and heading boundaries.
+
+#### Formal claim
+
+The model uses one option value, retry outcome, answer and markup boundary.
+It abstracts selected syntax and provider timing.
+
+#### Category composition
+
+Migration repair maps valid encoded option arrays to their canonical type.
+Retry settlement combines elapsed time and the recorded Stop.
+The composer maps scoped input to the serialized answer.
+The editor preserves source offsets and document-scope headings.
+Equality compares options, outcomes, attachment destinations, and source boundaries.
+
+#### Implementation correspondence
+
+Option repair maps to `RepairLegacyOptions`.
+Retry deadline settlement maps to `SettleRetryDeadline`.
+Question serialization maps to `SendScopedAnswer`.
+Streamed Markdown splitting and editor serialization map to `RenderMarkup`.
+
+#### Verification
+
+[IntegrationPromptAndRecovery](../../.astack/models/IntegrationPromptAndRecovery.tla) records those invariants.
+The [control matrix](../../.astack/integration-controls.json) links migration, provider, and client tests.
+
 ## Alternatives considered
 
 - Merge upstream history directly. Renamed identifiers and earlier exclusions return.

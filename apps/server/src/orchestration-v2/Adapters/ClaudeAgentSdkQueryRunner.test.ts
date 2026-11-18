@@ -465,50 +465,52 @@ it.effect("cancels a stalled registration without retrying or retaining its prom
   }).pipe(Effect.provide(realQueryRunner)),
 );
 
-it.effect("retries a fresh session once after MCP registration times out", () =>
-  Effect.gen(function* () {
-    const registrationStarted = Promise.withResolvers<void>();
-    const disposed = vi.fn(async () => {});
-    const querySpy = vi.spyOn(ClaudeSdk, "query").mockImplementation(() => {
-      const first = querySpy.mock.calls.length === 1;
-      return {
-        initializationResult: async () => ({}),
-        setMcpServers: () => {
-          registrationStarted.resolve();
-          return first
-            ? new Promise<ClaudeSdk.McpSetServersResult>(() => {})
-            : Promise.resolve({ added: ["cocode"], removed: [], errors: {} });
-        },
-        close: vi.fn(),
-        [Symbol.asyncDispose]: disposed,
-      } as unknown as ClaudeSdk.Query;
-    });
-    yield* Effect.addFinalizer(() => Effect.sync(() => querySpy.mockRestore()));
-    const runner = yield* ClaudeAgentSdkQueryRunner;
-    const { resume, ...options } = resumedMcpQueryInput.options;
-    const opening = yield* runner
-      .open({
-        ...resumedMcpQueryInput,
-        options: { ...options, sessionId: resume },
-      })
-      .pipe(Effect.result, Effect.forkChild);
-    yield* Effect.promise(() => registrationStarted.promise);
-    yield* TestClock.adjust("90 seconds");
-    const result = yield* Fiber.join(opening);
+it.effect(
+  "[control:int-provider-fresh-retry] retries a fresh session once after MCP registration times out",
+  () =>
+    Effect.gen(function* () {
+      const registrationStarted = Promise.withResolvers<void>();
+      const disposed = vi.fn(async () => {});
+      const querySpy = vi.spyOn(ClaudeSdk, "query").mockImplementation(() => {
+        const first = querySpy.mock.calls.length === 1;
+        return {
+          initializationResult: async () => ({}),
+          setMcpServers: () => {
+            registrationStarted.resolve();
+            return first
+              ? new Promise<ClaudeSdk.McpSetServersResult>(() => {})
+              : Promise.resolve({ added: ["cocode"], removed: [], errors: {} });
+          },
+          close: vi.fn(),
+          [Symbol.asyncDispose]: disposed,
+        } as unknown as ClaudeSdk.Query;
+      });
+      yield* Effect.addFinalizer(() => Effect.sync(() => querySpy.mockRestore()));
+      const runner = yield* ClaudeAgentSdkQueryRunner;
+      const { resume, ...options } = resumedMcpQueryInput.options;
+      const opening = yield* runner
+        .open({
+          ...resumedMcpQueryInput,
+          options: { ...options, sessionId: resume },
+        })
+        .pipe(Effect.result, Effect.forkChild);
+      yield* Effect.promise(() => registrationStarted.promise);
+      yield* TestClock.adjust("90 seconds");
+      const result = yield* Fiber.join(opening);
 
-    assert.equal(result._tag, "Success");
-    if (result._tag === "Success") yield* result.success.close;
-    assert.equal(querySpy.mock.calls.length, 2);
-    assert.equal(disposed.mock.calls.length, 1);
-    const initial = requirePresent(querySpy.mock.calls[0])[0];
-    const retry = requirePresent(querySpy.mock.calls[1])[0].options;
-    assert.isString(retry?.sessionId);
-    assert.notEqual(retry?.sessionId, initial.options?.sessionId);
-    assert.isUndefined(retry?.resume);
-    const prompt = initial.prompt;
-    assert(typeof prompt !== "string");
-    assert.isTrue((yield* Effect.promise(() => prompt[Symbol.asyncIterator]().next())).done);
-  }).pipe(Effect.provide(realQueryRunner)),
+      assert.equal(result._tag, "Success");
+      if (result._tag === "Success") yield* result.success.close;
+      assert.equal(querySpy.mock.calls.length, 2);
+      assert.equal(disposed.mock.calls.length, 1);
+      const initial = requirePresent(querySpy.mock.calls[0])[0];
+      const retry = requirePresent(querySpy.mock.calls[1])[0].options;
+      assert.isString(retry?.sessionId);
+      assert.notEqual(retry?.sessionId, initial.options?.sessionId);
+      assert.isUndefined(retry?.resume);
+      const prompt = initial.prompt;
+      assert(typeof prompt !== "string");
+      assert.isTrue((yield* Effect.promise(() => prompt[Symbol.asyncIterator]().next())).done);
+    }).pipe(Effect.provide(realQueryRunner)),
 );
 
 it.effect.each([

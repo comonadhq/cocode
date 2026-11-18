@@ -521,7 +521,7 @@ describe("mobile task permissions", () => {
     });
   });
 
-  it("sends scoped annotation text and the paired file ID in the same answer", async () => {
+  it("[control:int-answer-annotation-file] sends scoped annotation text and the paired file ID in the same answer", async () => {
     const environmentId = EnvironmentId.make("secondary");
     const threadId = ThreadId.make("thread");
     const requestId = RuntimeRequestId.make("annotation-question");

@@ -146,7 +146,7 @@ it("keeps a pending image reference as text inside a code block", () => {
 });
 
 it.each(["first", "second"] as const)(
-  "keeps same-name image identities in paste order when the %s upload finishes first",
+  "[control:int-paste-file-order] keeps same-name image identities in paste order when the %s upload finishes first",
   (finishesFirst) => {
     const editor = createEditor({
       type: "doc",
