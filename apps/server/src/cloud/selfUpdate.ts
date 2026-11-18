@@ -1,4 +1,5 @@
 import {
+  DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
   ServerSelfUpdateError,
   type ServerSelfUpdateCapability,
   type ServerSelfUpdateInput,
@@ -24,6 +25,7 @@ import { CLI_RELEASE_BASE_URL_ENV } from "@cocode/shared/cliRelease";
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
 import * as DesktopAppUpdate from "../desktopUpdate/DesktopAppUpdate.ts";
+import * as DesktopUpdateMarker from "../desktopUpdate/DesktopUpdateMarker.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import {
   ensurePinnedRuntimeInstalled,
@@ -33,7 +35,7 @@ import {
 import { bootServiceProgramOf, bootServiceUnitPath } from "./bootService.ts";
 import { runStagedServicePreflight } from "./servicePreflight.ts";
 import * as ServiceLauncherClient from "./serviceLauncherClient.ts";
-import { isExactServiceVersion, SERVICE_LAUNCHER_PROTOCOL } from "./serviceProtocol.ts";
+import { isExactServiceVersion } from "./serviceProtocol.ts";
 import { withReleaseFeedAuth } from "./releaseFeedAuth.ts";
 
 export function resolveServerSelfUpdateCapability(input: {
@@ -194,17 +196,33 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
 
       yield* reportProgress("installing");
       const updateId = yield* Effect.uninterruptible(
-        launcher.requestUpdate({ targetVersion, dbPath: serverConfig.dbPath }).pipe(
-          Effect.mapError((error) =>
-            failWith(
-              error._tag === "ServiceLauncherRejectedError"
-                ? error.reason
-                : "Could not ask the service launcher to activate the prepared update.",
-              error,
+        Effect.gen(function* () {
+          const clearWaitMarker = yield* DesktopUpdateMarker.publish(
+            path.join(serverConfig.baseDir, "runtime", DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE),
+          ).pipe(
+            Effect.provideService(FileSystem.FileSystem, fs),
+            Effect.provideService(Path.Path, path),
+            Effect.catch(() =>
+              Effect.logWarning("Could not publish the server update wait marker").pipe(
+                Effect.as(Effect.void),
+              ),
             ),
-          ),
-          Effect.tap(() => onHandoffAccepted()),
-        ),
+          );
+          return yield* launcher.requestUpdate({ targetVersion, dbPath: serverConfig.dbPath }).pipe(
+            Effect.tapError((error) =>
+              error._tag === "ServiceLauncherRejectedError" ? clearWaitMarker : Effect.void,
+            ),
+            Effect.mapError((error) =>
+              failWith(
+                error._tag === "ServiceLauncherRejectedError"
+                  ? error.reason
+                  : "Could not ask the service launcher to activate the prepared update.",
+                error,
+              ),
+            ),
+            Effect.tap(() => onHandoffAccepted()),
+          );
+        }),
       );
 
       yield* Effect.logInfo("Server update prepared; handing off to the service launcher.", {

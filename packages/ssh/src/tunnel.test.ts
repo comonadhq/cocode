@@ -1386,6 +1386,29 @@ server.listen(Number(flag("--port") ?? 0), "127.0.0.1", () => {
 // the picker's probe and the holder sets it too.
 
 describe("SSH launch during desktop update", () => {
+  it.effect.each([false, true])(
+    "waits for a boot-service owner before attaching in archive mode=%s",
+    (archive) =>
+      Effect.gen(function* () {
+        const script = yield* archive
+          ? captureLauncherFor({ archiveVersion: "1.2.3" })
+          : captureLauncher;
+        const result = runLauncher(script, { archive, ownerUntil: 10_000, readyAt: 3_000 });
+        assert.deepEqual(result.output, { remotePort: 4888, serverKind: "external" });
+        assert.equal(result.now, 3_000);
+        assert.isFalse(result.events.some((event) => event.startsWith("start ")));
+      }),
+  );
+
+  it.effect("ends a launch while the same CoCode home stays owned and never answers", () =>
+    Effect.gen(function* () {
+      const script = yield* captureLauncher;
+      assert.throws(
+        () => runLauncher(script, { ownerUntil: 1_000_000 }),
+        /holds .* but did not become ready/,
+      );
+    }),
+  );
   it.effect("archive launcher reuses the replacement without host Node", () =>
     Effect.gen(function* () {
       const script = yield* captureLauncherFor({ archiveVersion: "1.2.3" });

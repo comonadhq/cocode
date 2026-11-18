@@ -68,6 +68,7 @@ export function runLauncher(
     readonly readyAt?: number;
     readonly initialPort?: number;
     readonly publishAfterFirstRuntimeRead?: boolean;
+    readonly ownerUntil?: number;
   },
 ) {
   const root = NodeURL.fileURLToPath(new URL("../../../", import.meta.url));
@@ -100,6 +101,9 @@ Date.now = () => Number(fs.readFileSync(process.env.HOME + '/clock', 'utf8'));
       options.archive ? "test-node" : "node",
       `
 case "\${2:-}" in
+  */.cocode)
+    NOW="$(cat "$HOME/clock")"
+    [ -n "$TEST_OWNER_UNTIL" ] && [ "$NOW" -lt "$TEST_OWNER_UNTIL" ] ;;
   */server-runtime.json)
     # A started server publishes its runtime record, which the launch waits for.
     # The fake nohup runs in the background, so wait for it instead of racing it.
@@ -189,7 +193,7 @@ if [ "$1" = --version ]; then printf 1.2.3; exit; fi
 [ "$1" = __ssh-helper ]
 case "$2" in
   update-remaining) printf 'marker %s\\n' "$(cat "$HOME/clock")" >> "$HOME/events"; exec "$TEST_REAL_NODE" --require "$HOME/clock.cjs" "$HOME/helper.ts" "$2" "$3" ;;
-  runtime-port | pick-port | wait-ready) exec "$HOME/bin/test-node" - "$3" ;;
+  runtime-port | pick-port | wait-ready | home-owned) exec "$HOME/bin/test-node" - "$3" ;;
   *) exit 1 ;;
 esac
 `,
@@ -216,6 +220,7 @@ ${script}`,
         TEST_SERVER_PID: String(process.pid),
         TEST_READY_AT: String(options.readyAt ?? 1_000_000),
         TEST_INITIAL_PORT: options.initialPort === undefined ? "" : String(options.initialPort),
+        TEST_OWNER_UNTIL: options.ownerUntil === undefined ? "" : String(options.ownerUntil),
         TEST_PUBLISH_AFTER_FIRST_READ: options.publishAfterFirstRuntimeRead ? "1" : "0",
       },
     });

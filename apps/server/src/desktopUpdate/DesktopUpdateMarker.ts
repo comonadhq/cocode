@@ -1,4 +1,5 @@
 import { DESKTOP_UPDATE_IN_PROGRESS_TTL_MS } from "@cocode/contracts";
+import { writeFileStringAtomically } from "@cocode/shared/atomicWrite";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -10,6 +11,23 @@ import * as Schema from "effect/Schema";
 const UpdateMarker = Schema.fromJsonString(
   Schema.Struct({ startedAt: Schema.Number, expiresAt: Schema.Number }),
 );
+const encodeUpdateMarker = Schema.encodeEffect(UpdateMarker);
+
+export const publish = Effect.fn("DesktopUpdateMarker.publish")(function* (markerFile: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const startedAt = yield* Clock.currentTimeMillis;
+  const contents = yield* encodeUpdateMarker({
+    startedAt,
+    expiresAt: startedAt + DESKTOP_UPDATE_IN_PROGRESS_TTL_MS,
+  });
+  yield* writeFileStringAtomically({ filePath: markerFile, contents });
+  return fs.readFileString(markerFile).pipe(
+    Effect.flatMap((current) =>
+      current === contents ? fs.remove(markerFile, { force: true }) : Effect.void,
+    ),
+    Effect.ignore({ log: true }),
+  );
+});
 
 export class DesktopUpdateMarker extends Context.Service<
   DesktopUpdateMarker,

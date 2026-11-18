@@ -31,6 +31,7 @@ import {
   SERVICE_LAUNCHER_PROTOCOL,
   SERVICE_STATE_FILE,
   SERVICE_RESTART_PENDING_FILE,
+  SERVICE_SERVING_LOCK_FILE,
   SERVICE_STOP_MARKER_FILE,
   SERVICE_UNIT_ENV,
   systemdUnitDirectoryOf,
@@ -667,17 +668,34 @@ async function terminateChild(
 // An exclusive SQLite transaction, like the server's owner lock: the OS drops it when the holder dies.
 async function tryAcquireSqliteLock(
   lockPath: string,
+  waitForProbe = false,
 ): Promise<{ readonly close: () => void } | undefined> {
   const { DatabaseSync } = await import("node:sqlite");
   const db = new DatabaseSync(lockPath);
   try {
-    db.exec("PRAGMA busy_timeout = 0; BEGIN EXCLUSIVE;");
+    db.exec(
+      waitForProbe
+        ? "PRAGMA busy_timeout = 250; BEGIN EXCLUSIVE;"
+        : "PRAGMA busy_timeout = 0; BEGIN EXCLUSIVE;",
+    );
     return db;
   } catch (cause) {
     db.close();
     if (cause instanceof Error && "errcode" in cause && cause.errcode === 5) return undefined;
     throw cause;
   }
+}
+
+const serviceServingLockPath = (baseDir: string) =>
+  NodePath.join(baseDir, "runtime", SERVICE_SERVING_LOCK_FILE);
+
+export async function serviceLauncherIsServing(baseDir: string): Promise<boolean> {
+  const lockPath = serviceServingLockPath(baseDir);
+  if (!NodeFS.existsSync(lockPath)) return false;
+  const lock = await tryAcquireSqliteLock(lockPath);
+  if (lock === undefined) return true;
+  lock.close();
+  return false;
 }
 
 export async function stateDirOwned(baseDir: string): Promise<boolean> {
@@ -744,6 +762,7 @@ export class Launcher {
   readonly #environment: Readonly<NodeJS.ProcessEnv>;
   readonly #stateDirOwnerPollMs: number;
   #stateDirFreeProbes = 0;
+  #servingLock: { readonly close: () => void } | undefined;
 
   constructor(
     baseDir: string,
@@ -773,9 +792,24 @@ export class Launcher {
       if (!this.#stopRequested) this.#enqueue(() => this.#recover());
       await this.#completion.promise;
     } finally {
+      this.#releaseServing();
       process.off("SIGTERM", onSigterm);
       process.off("SIGINT", onSigint);
     }
+  }
+
+  async #claimServing(): Promise<void> {
+    try {
+      this.#servingLock ??= await tryAcquireSqliteLock(serviceServingLockPath(this.#baseDir), true);
+    } catch {
+      process.stderr.write("[service-launcher] Could not publish the server launch lock.\n");
+    }
+  }
+
+  #releaseServing(): void {
+    const lock = this.#servingLock;
+    this.#servingLock = undefined;
+    lock?.close();
   }
 
   #enqueue(transition: () => Promise<void>): void {
@@ -846,6 +880,7 @@ export class Launcher {
   }
 
   async #recover(): Promise<void> {
+    await this.#claimServing();
     // Clear old stop markers to preserve future tunnels; clear restart-pending only for the awaited version to avoid CLI races.
     await NodeFSP.rm(stopMarkerPath(this.#baseDir), { force: true }).catch(() => undefined);
     const restartPending = restartPendingPath(this.#baseDir);
@@ -1172,6 +1207,7 @@ export class Launcher {
 
   async #idleWhileStateDirOwned(): Promise<void> {
     this.#clearTimer();
+    this.#releaseServing();
     const pending = this.#state.update;
     if (pending?.status === "pending") {
       const discarded = await discardDatabaseBackup(this.#baseDir, pending.id).then(
@@ -1210,6 +1246,7 @@ export class Launcher {
     this.#stateDirFreeProbes = owned ? 0 : this.#stateDirFreeProbes + 1;
     if (this.#stateDirFreeProbes < 2) return;
     this.#clearTimer();
+    await this.#claimServing();
     process.stderr.write(
       "[service-launcher] The CoCode home is free again. Starting the server.\n",
     );

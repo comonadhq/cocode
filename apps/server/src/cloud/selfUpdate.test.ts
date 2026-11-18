@@ -200,9 +200,17 @@ it.layer(NodeServices.layer)("server self update", (it) => {
 
   it.effect("names its launcher's protocol to the staged preflight, not its own", () =>
     Effect.gen(function* () {
-      const { selfUpdate, preflightProtocols } = yield* makeHarness({ launcherProtocol: 3 });
+      const { selfUpdate, preflightProtocols, baseDir } = yield* makeHarness({
+        launcherProtocol: 3,
+      });
+      yield* TestClock.setTime(5_000);
       expect((yield* selfUpdate.update({ targetVersion: "1.1.0" })).updateId).toBe("launcher-id");
       expect(preflightProtocols).toEqual(["3"]);
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      expect(
+        yield* fs.readFileString(path.join(baseDir, "runtime", "desktop-update-in-progress")),
+      ).toBe('{"startedAt":5000,"expiresAt":65000}');
     }),
   );
 

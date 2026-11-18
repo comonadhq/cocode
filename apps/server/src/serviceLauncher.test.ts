@@ -23,6 +23,7 @@ import {
   readServiceEnvironment,
   type BackupSpaceProbe,
   readServiceState,
+  serviceLauncherIsServing,
   stateDirOwned,
   writeServiceState,
 } from "./serviceLauncher.ts";
@@ -33,6 +34,7 @@ import {
   SERVICE_ENV_FILE,
   SERVICE_LAUNCHER_PROTOCOL,
   SERVICE_RESTART_PENDING_FILE,
+  SERVICE_SERVING_LOCK_FILE,
 } from "./cloud/serviceProtocol.ts";
 
 const spawnedChildren = vi.hoisted((): Array<NodeChildProcess.ChildProcess> => []);
@@ -889,8 +891,16 @@ process.exit(0);
       const path = yield* Path.Path;
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-service-owned-" });
       const stateDir = path.join(root, "userdata");
+      const runtimeDir = path.join(root, "runtime");
       const recordPath = path.join(stateDir, "server-runtime.json");
       yield* fs.makeDirectory(stateDir, { recursive: true });
+      yield* fs.makeDirectory(runtimeDir);
+      assert.isFalse(yield* Effect.promise(() => serviceLauncherIsServing(root)));
+      using serving = new NodeSqlite.DatabaseSync(path.join(runtimeDir, SERVICE_SERVING_LOCK_FILE));
+      serving.exec("BEGIN EXCLUSIVE;");
+      assert.isTrue(yield* Effect.promise(() => serviceLauncherIsServing(root)));
+      serving.close();
+      assert.isFalse(yield* Effect.promise(() => serviceLauncherIsServing(root)));
       assert.isFalse(yield* Effect.promise(() => stateDirOwned(root)));
 
       using owner = new NodeSqlite.DatabaseSync(path.join(stateDir, "server-owner.sqlite"));
@@ -933,6 +943,13 @@ process.exit(0);
       const childSource = `
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+const serving = new DatabaseSync(${JSON.stringify(path.join(root, "runtime", SERVICE_SERVING_LOCK_FILE))});
+try {
+  assert.throws(() => serving.exec("BEGIN EXCLUSIVE;"), { errcode: 5 });
+} finally {
+  serving.close();
+}
 const context = JSON.parse(process.env.COCODE_SERVICE_LAUNCHER_CONTEXT);
 assert.equal(context.protocol, ${SERVICE_LAUNCHER_PROTOCOL});
 if (context.update?.status === "pending") {
