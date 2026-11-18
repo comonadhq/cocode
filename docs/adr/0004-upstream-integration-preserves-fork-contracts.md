@@ -1189,6 +1189,26 @@ Platform paths keep their native identities, and nested dialogs return control t
 The [follow-up model](../../.astack/models/IntegrationSelectedFollowup.tla) checks these boundaries.
 The [test controls](../../.astack/integration-controls.json) bind the concrete cases.
 
+### D28. Preserve the destination of input and the scope of reads
+
+The code view uses the vendor's controlled fold event for Find.
+The editor keeps focus after it receives a click or keyboard action.
+The vendor patch retains the parser exports and literal filename handling that CoCode uses.
+
+The catalog checker requires a successful parse as well as the current keys.
+MCP accepts one encoded object and keeps the compact object schema.
+The relay reads aggregate activity for an available live card.
+
+[criterion:INT-VIEWER-FOLD] A managed code view finds folded rows and reveals their matching range.
+[criterion:INT-VIEWER-TYPING] Typing returns to the file after the user focuses its editor.
+[criterion:INT-VIEWER-HIT] A click beside the open Find control reaches the underlying code.
+[criterion:INT-VIEWER-CATALOG-PARSE] Source parse errors deny a generated catalog even when its keys and exit code match.
+[criterion:INT-VIEWER-DELEGATE] The MCP decoder recovers one valid quoted target while advertising the object contract.
+[criterion:INT-VIEWER-ACTIVITY] A delivery bundle reads aggregate activity only when a live iOS card needs it.
+
+The [viewer and transport model](../../.astack/models/IntegrationViewerBoundaries.tla) checks these boundaries.
+The [test controls](../../.astack/integration-controls.json) bind the concrete cases.
+
 ## Alternatives considered
 
 - Merge upstream history directly. Renamed identifiers and earlier exclusions return.

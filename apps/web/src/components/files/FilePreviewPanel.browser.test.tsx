@@ -188,7 +188,7 @@ function deepActiveElement() {
 }
 
 describe("source file focus", () => {
-  it("returns typing to the editor after finding a match", async () => {
+  it("[control:viewer-typing] types in the file after Find", async () => {
     using _settings = setup();
     const style = document.createElement("style");
     style.textContent = appCss;

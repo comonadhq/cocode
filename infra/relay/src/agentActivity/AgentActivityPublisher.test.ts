@@ -158,7 +158,7 @@ describe("AgentActivityPublisher", () => {
       ios: { ...target("ios"), activity_push_token: "activity-token" },
       activityReads: 1,
     },
-  ])("routes deliveries and reads activity for $name", ({ ios, activityReads }) => {
+  ])("[control:relay-live] reads activity for $name", ({ ios, activityReads }) => {
     const android = { ...target("android"), platform: "android" as const, ios_major_version: null };
     const fcmCalls: Array<Parameters<FcmDeliveries.FcmDeliveries["Service"]["enqueue"]>[0]> = [];
     const appleDeliveries: Array<{

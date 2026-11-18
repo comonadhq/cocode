@@ -4,6 +4,56 @@
   "base": "d4dd2d7626cd90307a0c872fe27cd20904f85716",
   "scope": [
     {
+      "path": "infra/relay/src/agentActivity/AgentActivityPublisher.ts",
+      "obligation": "INT-VIEWER-ACTIVITY",
+      "modelRefs": ["ActivityReadsOnlyForLiveDevice"]
+    },
+    {
+      "path": "infra/relay/src/agentActivity/AgentActivityPublisher.test.ts",
+      "obligation": "INT-VIEWER-ACTIVITY",
+      "modelRefs": ["ActivityReadsOnlyForLiveDevice"]
+    },
+    {
+      "path": "apps/web/src/components/files/fileEditorDismissal.browser.test.tsx",
+      "obligation": "INT-VIEWER-HIT",
+      "modelRefs": ["EditorInputKeepsItsReceiver"]
+    },
+    {
+      "path": "apps/web/src/components/files/FilePreviewPanel.browser.test.tsx",
+      "obligation": "INT-VIEWER-TYPING",
+      "modelRefs": ["EditorInputKeepsItsReceiver"]
+    },
+    {
+      "path": "patches/@pierre__diffs@1.7.0-beta.4.patch",
+      "obligation": "INT-VIEWER-FOLD",
+      "modelRefs": ["EditorInputKeepsItsReceiver", "ManagedFindRevealsMatches"]
+    },
+    {
+      "path": "patches/@pierre__diffs@1.7.0-beta.3.patch",
+      "obligation": "INT-VIEWER-FOLD",
+      "modelRefs": ["ManagedFindRevealsMatches"]
+    },
+    {
+      "path": "apps/web/src/components/diffs/codeViewSearch.browser.test.ts",
+      "obligation": "INT-VIEWER-FOLD",
+      "modelRefs": ["ManagedFindRevealsMatches"]
+    },
+    {
+      "path": "apps/web/src/components/diffs/AnnotatableCodeView.tsx",
+      "obligation": "INT-VIEWER-FOLD",
+      "modelRefs": ["ManagedFindRevealsMatches"]
+    },
+    {
+      "path": "apps/web/src/components/diffs/AnnotatableCodeView.browser.test.tsx",
+      "obligation": "INT-VIEWER-FOLD",
+      "modelRefs": ["ManagedFindRevealsMatches"]
+    },
+    {
+      "path": ".astack/models/IntegrationViewerBoundaries.tla",
+      "obligation": "INT-VIEWER-FOLD",
+      "modelRefs": ["ManagedFindRevealsMatches"]
+    },
+    {
       "path": "packages/client-runtime/src/userMessage.ts",
       "obligation": "INT-SELECTED-PENDING-FEED",
       "modelRefs": ["ThreadStatusFollowsDispatchAndConnection"]
@@ -121,7 +171,7 @@
     {
       "path": "scripts/i18n-check.ts",
       "obligation": "INT-SELECTED-LOCALE",
-      "modelRefs": ["LocaleRequiresExactCatalog"]
+      "modelRefs": ["CatalogRequiresParsedSource", "LocaleRequiresExactCatalog"]
     },
     {
       "path": "apps/web/src/i18n/translations/zh.json",
@@ -925,7 +975,11 @@
     {
       "path": "apps/web/src/components/DiffPanel.tsx",
       "obligation": "INT-DIFF-BLOCK-IDENTITY",
-      "modelRefs": ["DiffFoldUsesBlockIdentity", "DiffPathKeepsPlatformIdentity"]
+      "modelRefs": [
+        "DiffFoldUsesBlockIdentity",
+        "DiffPathKeepsPlatformIdentity",
+        "ManagedFindRevealsMatches"
+      ]
     },
     {
       "path": "apps/web/src/components/DiffPanel.browser.test.tsx",
@@ -2798,6 +2852,7 @@
       "path": "packages/contracts/src/orchestratorMcp.ts",
       "obligation": "INT-MCP-TASK-VIEWS",
       "modelRefs": [
+        "DelegateKeepsObjectContract",
         "DelegateReturnsAcceptedHandle",
         "ListPagesKeepPositiveBounds",
         "TaskViewsProtectWebhook",
@@ -3941,7 +3996,11 @@
     {
       "path": "apps/web/src/components/pullRequest/PullRequestCodeTab.tsx",
       "obligation": "INT-PULL-REQUEST-FILE",
-      "modelRefs": ["FailedPrEditKeepsHostAnswer", "PatchMatchesBoundedRevision"]
+      "modelRefs": [
+        "FailedPrEditKeepsHostAnswer",
+        "ManagedFindRevealsMatches",
+        "PatchMatchesBoundedRevision"
+      ]
     },
     {
       "path": "apps/web/src/components/pullRequest/PullRequestCodeTab.browser.test.tsx",
@@ -4461,6 +4520,7 @@
       "path": "apps/server/src/mcp/McpHttpServer.test.ts",
       "obligation": "INT-MCP-ORIGIN",
       "modelRefs": [
+        "DelegateKeepsObjectContract",
         "DiscoveryRetainsCallerScope",
         "LaunchKeepsRequestedPlacement",
         "ListPagesKeepPositiveBounds",
@@ -5042,9 +5102,11 @@
       "obligation": "INT-RELEASE-PEERS",
       "modelRefs": [
         "CursorResumeHasEvidence",
+        "EditorInputKeepsItsReceiver",
         "ExclusionsStayOut",
         "LaunchChecksStayOffCaller",
         "LocaleRequiresExactCatalog",
+        "ManagedFindRevealsMatches",
         "OtherWorkspaceSearchCanFinish",
         "OverwriteCoversWholeWideCell",
         "ReleasePeersCompatible",
@@ -5058,6 +5120,7 @@
         "CursorResumeHasEvidence",
         "ExclusionsStayOut",
         "LaunchChecksStayOffCaller",
+        "ManagedFindRevealsMatches",
         "ReleasePeersCompatible"
       ]
     },
@@ -5818,6 +5881,30 @@
       {
         "name": "An admitted owner schedules the stored workspace once before assembling the full reply.",
         "modelRef": "WorktreeUsesAdmittedRunBeforeReply"
+      },
+      {
+        "name": "A managed code view finds folded rows and reveals their matching range.",
+        "modelRef": "ManagedFindRevealsMatches"
+      },
+      {
+        "name": "Typing returns to the file after the user focuses its editor.",
+        "modelRef": "EditorInputKeepsItsReceiver"
+      },
+      {
+        "name": "A click beside the open Find control reaches the underlying code.",
+        "modelRef": "EditorInputKeepsItsReceiver"
+      },
+      {
+        "name": "Source parse errors deny a generated catalog even when its keys and exit code match.",
+        "modelRef": "CatalogRequiresParsedSource"
+      },
+      {
+        "name": "The MCP decoder recovers one valid quoted target while advertising the object contract.",
+        "modelRef": "DelegateKeepsObjectContract"
+      },
+      {
+        "name": "A delivery bundle reads aggregate activity only when a live iOS card needs it.",
+        "modelRef": "ActivityReadsOnlyForLiveDevice"
       }
     ],
     "adrs": [
@@ -5928,6 +6015,10 @@
       {
         "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
         "decision": "D27"
+      },
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D28"
       }
     ],
     "controls": {
@@ -6134,7 +6225,13 @@
         "INT-SELECTED-ISSUE-LIST",
         "INT-SELECTED-PENDING-FEED",
         "INT-SELECTED-CONNECTION-STATUS",
-        "INT-SELECTED-LAUNCH-SETUP"
+        "INT-SELECTED-LAUNCH-SETUP",
+        "INT-VIEWER-FOLD",
+        "INT-VIEWER-TYPING",
+        "INT-VIEWER-HIT",
+        "INT-VIEWER-CATALOG-PARSE",
+        "INT-VIEWER-DELEGATE",
+        "INT-VIEWER-ACTIVITY"
       ]
     }
   },
@@ -6237,7 +6334,7 @@
       }
     ],
     "composites": [],
-    "equality": "Observable equality of the event log, capture headers, command receipts, outbox rows, delivered questionnaire answers and cancellation outcomes. Tool-schema equality also compares explicit nullable values and required-property membership. PR-size equality compares complete counts and the resulting label, including test-only changes and process failure. The project-schema control compares the full generated and served JSON objects. MCP equality compares the selected environment, copied text, approval scopes, session binding, grant metadata, and the final authorized destination. Release equality compares the selected runtime preset and unenv versions. Notebook equality compares rendered content, reserved mount height, the most recent natural body height, and mounted iframe count. The finite notebook model covers only the two height observations. DPoP equality compares authorization results, key thumbprints, and replay marker writes. Credential equality compares admitted scope, credential source, and destination. Runtime equality also compares launch ownership, native acknowledgments, checkpoint tree identities, and rendered command text. Mobile equality compares accepted notification readiness separately from device registration. The supplemental integration also compares owner identity, selected workspace and branch, exact accepted handle, target authority, live viewport, and preserved database records. These ports compare visible search ranges, historical provider boundaries, admitted files, chosen backends and repeated diff occurrences. These ports compare command slots, published shell data, model choices, scoped thread state, draft attachments, canonical issue reads, and known usage identities. Follow-up equality compares folded names, workspace paths, scoped media dimensions, installed locale, readiness, issue viewer reads and the admitted worktree preparation.",
+    "equality": "Observable equality of the event log, capture headers, command receipts, outbox rows, delivered questionnaire answers and cancellation outcomes. Tool-schema equality also compares explicit nullable values and required-property membership. PR-size equality compares complete counts and the resulting label, including test-only changes and process failure. The project-schema control compares the full generated and served JSON objects. MCP equality compares the selected environment, copied text, approval scopes, session binding, grant metadata, and the final authorized destination. Release equality compares the selected runtime preset and unenv versions. Notebook equality compares rendered content, reserved mount height, the most recent natural body height, and mounted iframe count. The finite notebook model covers only the two height observations. DPoP equality compares authorization results, key thumbprints, and replay marker writes. Credential equality compares admitted scope, credential source, and destination. Runtime equality also compares launch ownership, native acknowledgments, checkpoint tree identities, and rendered command text. Mobile equality compares accepted notification readiness separately from device registration. The supplemental integration also compares owner identity, selected workspace and branch, exact accepted handle, target authority, live viewport, and preserved database records. These ports compare visible search ranges, historical provider boundaries, admitted files, chosen backends and repeated diff occurrences. These ports compare command slots, published shell data, model choices, scoped thread state, draft attachments, canonical issue reads, and known usage identities. Follow-up equality compares folded names, workspace paths, scoped media dimensions, installed locale, readiness, issue viewer reads and the admitted worktree preparation. These paths compare selected Find ranges, the target of editor input, catalog acceptance, the canonical delegate target and the presence of live-device reads.",
     "laws": [
       {
         "law": "id-left",
@@ -6326,7 +6423,10 @@
       "An already validated Linear issue is available for the rest of this invocation.",
       "An All Issues read can list results without resolving the viewer.",
       "The pending run occupies its feed only after dispatch or acceptance.",
-      "An admitted worktree uses the selected persisted run and one reservation."
+      "An admitted worktree uses the selected persisted run and one reservation.",
+      "Find can ask a managed viewer to expose a collapsed match.",
+      "The observable delegate target is an object regardless of the tolerated input form.",
+      "An Android-only or idle iOS delivery can omit its activity aggregate."
     ],
     "deletionTest": "Deleting EventSinkV2 copies event normalization, eligible capture-header stamping, outbox atomicity, and post-commit publication into provider and command paths. The notebook change adds no layer. Removing the height parameter would restore a gap between placeholder height and initial iframe height.",
     "alternatives": [
@@ -7639,6 +7739,48 @@
           "symbol": "schedulePreparation"
         },
         "modelAction": "ScheduleSetup"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/components/diffs/AnnotatableCodeView.tsx",
+          "symbol": "AnnotatableCodeView"
+        },
+        "modelAction": "RevealDiffMatch"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/components/files/FilePreviewPanel.tsx",
+          "symbol": "FilePreviewPanel"
+        },
+        "modelAction": "ReceiveEditorInput"
+      },
+      {
+        "concrete": {
+          "path": "patches/@pierre__diffs@1.7.0-beta.4.patch",
+          "symbol": "searchPanelOverlay"
+        },
+        "modelAction": "ReceiveEditorInput"
+      },
+      {
+        "concrete": {
+          "path": "scripts/i18n-check.ts",
+          "symbol": "checkCatalogs"
+        },
+        "modelAction": "ValidateCatalogSource"
+      },
+      {
+        "concrete": {
+          "path": "packages/contracts/src/orchestratorMcp.ts",
+          "symbol": "OrchestratorMcpDelegateTaskInput"
+        },
+        "modelAction": "DecodeDelegateTarget"
+      },
+      {
+        "concrete": {
+          "path": "infra/relay/src/agentActivity/AgentActivityPublisher.ts",
+          "symbol": "AgentActivityPublisher"
+        },
+        "modelAction": "DeliverDevice"
       }
     ],
     "omitted": [
@@ -7696,10 +7838,11 @@
       ".astack/models/IntegrationNightlySupplement.tla",
       ".astack/models/IntegrationDeferredQuality.tla",
       ".astack/models/IntegrationCompatibility.tla",
-      ".astack/models/IntegrationSelectedFollowup.tla"
+      ".astack/models/IntegrationSelectedFollowup.tla",
+      ".astack/models/IntegrationViewerBoundaries.tla"
     ],
     "bounds": [
-      "The root selects one of thirty-five independent branches.",
+      "The root selects one of thirty-six independent branches.",
       "The six shared-context branches keep their earlier bounds unchanged.",
       "The migration branch fixes installed slots 77 to 93 and assigns upstream operation 96 to slot 94.",
       "Capture uses two events, three wire forms and one durable cursor.",
@@ -7734,7 +7877,8 @@
       "The supplemental model handles one target and at most five new reader chunks.",
       "The deferred quality model uses two scopes and up to three source offsets.",
       "The compatibility model uses two identities, two source rows, and at most two issue reads.",
-      "The follow-up model uses two locales, one selected run, one viewer read, and one setup reservation."
+      "The follow-up model uses two locales, one selected run, one viewer read, and one setup reservation.",
+      "The viewer model uses four input destinations, two delegate targets, and at most one aggregate read."
     ],
     "fairness": [],
     "invariants": [
@@ -7945,19 +8089,24 @@
       "StartupRespectsReadinessAndExit",
       "AllUsesNoViewer",
       "ThreadStatusFollowsDispatchAndConnection",
-      "WorktreeUsesAdmittedRunBeforeReply"
+      "WorktreeUsesAdmittedRunBeforeReply",
+      "ManagedFindRevealsMatches",
+      "EditorInputKeepsItsReceiver",
+      "CatalogRequiresParsedSource",
+      "DelegateKeepsObjectContract",
+      "ActivityReadsOnlyForLiveDevice"
     ],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/IntegrationSelectedFollowup.tla",
-    "action": "ListIssues",
-    "original": "!.calls = IF state.all THEN 0 ELSE 1",
-    "replacement": "!.calls = 1",
-    "defect": "An unfiltered issue list reads the signed-in account.",
+    "file": ".astack/models/IntegrationViewerBoundaries.tla",
+    "action": "ValidateCatalogSource",
+    "original": "!.accepted = state.exitOkay /\\ ~state.parseError /\\ state.keysEqual",
+    "replacement": "!.accepted = state.exitOkay /\\ state.keysEqual",
+    "defect": "An incomplete generator run with a source parse error accepts the catalog.",
     "expect": {
       "kind": "invariant",
-      "name": "AllUsesNoViewer"
+      "name": "CatalogRequiresParsedSource"
     }
   },
   "limits": [
@@ -8001,6 +8150,7 @@
     "The supplemental model abstracts database page locks, native process birth readings, SDK adapters, and browser geometry. Focused fixtures cover selected concrete races and the keyboard path. GitHub Actions configuration is checked as an artifact.",
     "The deferred quality model abstracts browser geometry, the native watcher and the provider filesystem. Focused fixtures cover exact source strings, checkpoint handles, attachment ownership and disk backup outcomes. Mobile selection and queued delivery have a unit control. Device interaction verifies the chip location and its label.",
     "The compatibility model abstracts POSIX filename encoding, operating system animation, clock formatting, and upload bytes. Runtime fixtures exercise existing symlinks, literal arguments, exact clipboard contents, scoped row claims, and provider usage.",
-    "The follow-up model abstracts Latin folding tables, animation timing, filesystem bytes, translations, Git preflight and provider process behavior. Concrete fixtures exercise representative behavior at these boundaries."
+    "The follow-up model abstracts Latin folding tables, animation timing, filesystem bytes, translations, Git preflight and provider process behavior. Concrete fixtures exercise representative behavior at these boundaries.",
+    "The viewer model abstracts browser positions, vendor rendering, catalog diagnostics, and PostgreSQL reads. The concrete controls test hit layout, visible matches, stringified JSON, offline generation and a real relay row set."
   ]
 }

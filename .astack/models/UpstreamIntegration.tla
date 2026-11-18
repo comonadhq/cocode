@@ -37,8 +37,9 @@ NightlySupplement == INSTANCE IntegrationNightlySupplement WITH state <- state
 DeferredQuality == INSTANCE IntegrationDeferredQuality WITH state <- state
 Compatibility == INSTANCE IntegrationCompatibility WITH state <- state
 SelectedFollowup == INSTANCE IntegrationSelectedFollowup WITH state <- state
+ViewerBoundaries == INSTANCE IntegrationViewerBoundaries WITH state <- state
 Branches == {"authority", "sync", "retention", "import", "routine", "plan",
-             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery", "boundaries", "retained", "products", "deferredReads", "deferredDelivery", "promptAndRecovery", "deferredServices", "deferredClientWork", "deferredRuntime", "nightlySupplement", "deferredQuality", "compatibility", "selectedFollowup"}
+             "migrations", "commit", "capture", "questionnaire", "selection", "context", "devices", "toolSchema", "prSize", "mcpApproval", "mcpHandoff", "notebook", "dpop", "issueBinding", "credentials", "recovery", "boundaries", "retained", "products", "deferredReads", "deferredDelivery", "promptAndRecovery", "deferredServices", "deferredClientWork", "deferredRuntime", "nightlySupplement", "deferredQuality", "compatibility", "selectedFollowup", "viewerBoundaries"}
 vars == <<branch, state>>
 Init == branch \in Branches
         /\ CASE branch = "authority" -> Authority!Init
@@ -75,6 +76,7 @@ Init == branch \in Branches
              [] branch = "deferredQuality" -> DeferredQuality!Init
              [] branch = "compatibility" -> Compatibility!Init
              [] branch = "selectedFollowup" -> SelectedFollowup!Init
+             [] branch = "viewerBoundaries" -> ViewerBoundaries!Init
              [] OTHER -> Routine!Init
 Next == UNCHANGED branch
         /\ CASE branch = "authority" -> Authority!Next
@@ -111,6 +113,7 @@ Next == UNCHANGED branch
              [] branch = "deferredQuality" -> DeferredQuality!Next
              [] branch = "compatibility" -> Compatibility!Next
              [] branch = "selectedFollowup" -> SelectedFollowup!Next
+             [] branch = "viewerBoundaries" -> ViewerBoundaries!Next
              [] OTHER -> Routine!Next
 Spec == Init /\ [][Next]_vars
 TypeOK == branch \in Branches
@@ -148,6 +151,7 @@ TypeOK == branch \in Branches
                [] branch = "deferredQuality" -> DeferredQuality!TypeOK
                [] branch = "compatibility" -> Compatibility!TypeOK
                [] branch = "selectedFollowup" -> SelectedFollowup!TypeOK
+               [] branch = "viewerBoundaries" -> ViewerBoundaries!TypeOK
                [] OTHER -> Routine!TypeOK
 BindingAuthority == IF branch = "authority" THEN Authority!BindingAuthority ELSE TRUE
 IndependentEvidence == IF branch = "authority" THEN Authority!IndependentEvidence ELSE TRUE
@@ -361,4 +365,9 @@ StartupRespectsReadinessAndExit == IF branch = "selectedFollowup" THEN SelectedF
 AllUsesNoViewer == IF branch = "selectedFollowup" THEN SelectedFollowup!AllUsesNoViewer ELSE TRUE
 ThreadStatusFollowsDispatchAndConnection == IF branch = "selectedFollowup" THEN SelectedFollowup!ThreadStatusFollowsDispatchAndConnection ELSE TRUE
 WorktreeUsesAdmittedRunBeforeReply == IF branch = "selectedFollowup" THEN SelectedFollowup!WorktreeUsesAdmittedRunBeforeReply ELSE TRUE
+ManagedFindRevealsMatches == IF branch = "viewerBoundaries" THEN ViewerBoundaries!ManagedFindRevealsMatches ELSE TRUE
+EditorInputKeepsItsReceiver == IF branch = "viewerBoundaries" THEN ViewerBoundaries!EditorInputKeepsItsReceiver ELSE TRUE
+CatalogRequiresParsedSource == IF branch = "viewerBoundaries" THEN ViewerBoundaries!CatalogRequiresParsedSource ELSE TRUE
+DelegateKeepsObjectContract == IF branch = "viewerBoundaries" THEN ViewerBoundaries!DelegateKeepsObjectContract ELSE TRUE
+ActivityReadsOnlyForLiveDevice == IF branch = "viewerBoundaries" THEN ViewerBoundaries!ActivityReadsOnlyForLiveDevice ELSE TRUE
 =============================================================================

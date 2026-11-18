@@ -181,7 +181,11 @@
     "apps/desktop/src/window/DesktopApplicationMenu.test.ts",
     "apps/web/src/components/AppRouteModal.browser.test.tsx",
     "scripts/scenarios/start-app.test.ts",
-    "apps/desktop/src/app/DesktopApp.test.ts"
+    "apps/desktop/src/app/DesktopApp.test.ts",
+    "apps/web/src/components/diffs/codeViewSearch.browser.test.ts",
+    "apps/web/src/components/files/FilePreviewPanel.browser.test.tsx",
+    "apps/web/src/components/files/fileEditorDismissal.browser.test.tsx",
+    "infra/relay/src/agentActivity/AgentActivityPublisher.test.ts"
   ],
   "links": [
     {
@@ -1777,6 +1781,30 @@
     {
       "criterion": "INT-SELECTED-LAUNCH-SETUP",
       "controls": ["selected-launch-setup"]
+    },
+    {
+      "criterion": "INT-VIEWER-FOLD",
+      "controls": ["viewer-fold"]
+    },
+    {
+      "criterion": "INT-VIEWER-TYPING",
+      "controls": ["viewer-typing"]
+    },
+    {
+      "criterion": "INT-VIEWER-HIT",
+      "controls": ["viewer-hit"]
+    },
+    {
+      "criterion": "INT-VIEWER-CATALOG-PARSE",
+      "controls": ["selected-locale"]
+    },
+    {
+      "criterion": "INT-VIEWER-DELEGATE",
+      "controls": ["delegate-object"]
+    },
+    {
+      "criterion": "INT-VIEWER-ACTIVITY",
+      "controls": ["relay-live"]
     }
   ],
   "exemptions": [

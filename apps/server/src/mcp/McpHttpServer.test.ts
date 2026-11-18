@@ -687,7 +687,7 @@ it.effect("decodes null optional arguments the way it decodes omitted ones", () 
   }).pipe(Effect.provide(layerRecordingTools(calls)));
 });
 
-it.effect("decodes a quoted JSON delegate target and advertises the object", () => {
+it.effect("[control:delegate-object] decodes quoted targets and advertises the object", () => {
   const calls: Array<unknown> = [];
   return Effect.gen(function* () {
     const task = "Inspect";

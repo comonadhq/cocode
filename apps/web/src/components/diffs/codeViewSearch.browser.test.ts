@@ -17,7 +17,7 @@ function currentMatchText() {
   return Array.from(CSS.highlights.get("diffs-search-current") ?? [], String);
 }
 
-it("finds and reveals matches in folded files and collapsed context, then hands focus back", async () => {
+it("[control:viewer-fold] finds folded matches and returns focus", async () => {
   await preloadHighlighter({ themes: Object.values(DEFAULT_THEMES), langs: ["text"] });
   let items: CodeViewItem<undefined>[] = [
     {

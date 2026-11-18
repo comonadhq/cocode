@@ -64,7 +64,7 @@ describe("installFileEditorDismissal", () => {
     expect(window.getSelection()?.toString()).toBe("Assistant reply");
   });
 
-  it("lets clicks beside the find bar reach the file's code", async () => {
+  it("[control:viewer-hit] clicks beside Find reach the file", async () => {
     let editor: Editor<"file" | "file-diff", undefined, undefined> | undefined;
     const createEditor: EditorFactory<undefined, undefined> = (...args) =>
       (editor = new Editor(...args));
