@@ -259,12 +259,22 @@ describe("Azure DevOps repository selector", () => {
 describe("Azure DevOps issue scope", () => {
   it("places work items in the project rather than the repository", () => {
     const kind = SourceControlProviderKind.make("azure-devops");
+    const registry = makeSourceControlDefinitionRegistry([definition]);
     expect(
       definition.issueScope?.({ provider: kind, displayName: "acme/Web%20App/_git/web" }),
     ).toBe("acme/Web App");
     expect(definition.issueScope?.({ provider: kind, displayName: "web" })).toBeNull();
     // One segment before `_git` is a different thing on each kind of host, so it is not placed.
     expect(definition.issueScope?.({ provider: kind, displayName: "acme/_git/web" })).toBeNull();
+    const legacy = {
+      provider: kind,
+      canonicalKey: "acme.visualstudio.com/web%20app/_git/web",
+      displayName: "Web%20App/_git/web",
+    };
+    expect(registry.issueScope(legacy)).toBe("Web App");
+    expect(
+      registry.issueScope({ ...legacy, canonicalKey: "dev.azure.com/web%20app/_git/web" }),
+    ).toBeNull();
     // A legacy host keeps the organization in its name, and so does its work item URL.
     expect(
       definition.parseIssueUrl?.(

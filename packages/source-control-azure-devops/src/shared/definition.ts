@@ -8,6 +8,7 @@ import {
   parseChangeRequestPath,
   parseIssuePath,
   parseCommitPath,
+  projectChangeRequestHost,
   remoteWebOrigin,
 } from "@cocode/source-control-core/shared/definition";
 import { icon } from "./icon.ts";
@@ -173,7 +174,11 @@ export const definition = defineSourceControl({
   issueScope: (identity) => {
     const segments = (identity.displayName ?? "").split("/").filter((part) => part !== "");
     const at = segments.indexOf("_git");
-    return at === 2 ? segments.slice(0, at).map(decodeUrlPathSegment).join("/") : null;
+    const legacyProject =
+      at === 1 && projectChangeRequestHost(identity, KIND).endsWith(".visualstudio.com");
+    return at === 2 || legacyProject
+      ? segments.slice(0, at).map(decodeUrlPathSegment).join("/")
+      : null;
   },
   repositoryKeyFromRemote,
   canonicalRepositoryKey,

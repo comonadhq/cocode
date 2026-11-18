@@ -91,7 +91,8 @@ export type ChangeRequestHostIdentity =
 export type RepositorySelectorIdentity = Pick<
   RepositoryIdentity,
   "provider" | "displayName" | "owner" | "name"
->;
+> &
+  Partial<Pick<RepositoryIdentity, "canonicalKey">>;
 
 /** A git remote's host, as `recognizeRemote` reads it. */
 export interface GitRemoteHost {
