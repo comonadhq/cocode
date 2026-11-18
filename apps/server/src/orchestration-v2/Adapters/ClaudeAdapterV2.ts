@@ -650,6 +650,10 @@ export interface ClaudeAgentSdkQuerySession {
   readonly setPermissionMode: (
     mode: PermissionMode,
   ) => Effect.Effect<void, ClaudeAgentSdkQueryRunnerError>;
+  readonly renameSession?: (input: {
+    readonly title: string;
+    readonly nativeSessionId: string;
+  }) => Effect.Effect<void, ClaudeAgentSdkQueryRunnerError>;
   readonly stopTask: (taskId: string) => Effect.Effect<void, ClaudeAgentSdkQueryRunnerError>;
   readonly backgroundTasks: (
     toolUseId: string,
@@ -852,7 +856,7 @@ function closeClaudeQuery(queryRuntime: ClaudeQuery) {
 async function sendClaudeControlRequest(
   queryRuntime: ClaudeQuery,
   request: {
-    readonly subtype: "mcp_call" | "list_permission_rules";
+    readonly subtype: "mcp_call" | "list_permission_rules" | "rename_session";
     readonly [key: string]: unknown;
   },
 ): Promise<unknown> {
@@ -1777,6 +1781,17 @@ export const layerQueryRunner: Layer.Layer<
                 }),
               ),
             ),
+          renameSession: ({ title, nativeSessionId }) =>
+            Effect.tryPromise({
+              try: () =>
+                sendClaudeControlRequest(queryRuntime, {
+                  subtype: "rename_session",
+                  title,
+                  source: "host",
+                  session_id: nativeSessionId,
+                }),
+              catch: (cause) => queryRunnerError(cause, "renameSession"),
+            }).pipe(Effect.asVoid),
           stopTask: (taskId) =>
             Effect.tryPromise({
               try: () => queryRuntime.stopTask(taskId),
@@ -5767,6 +5782,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         const openedNativeThreads = yield* Ref.make(new Set<string>());
         const missingNativeThreads = new Map<string, ClaudeConversationNotFoundError>();
         const pdfBudgets = new Map<string, ReturnType<typeof makeClaudeAttachmentBudget>>();
+        const appliedSessionTitles = new Map<string, string | null>();
         const latestPlanByKind = yield* Ref.make(new Map<string, OrchestrationV2PlanArtifact>());
         // Claude 5 task tools edit one list per native session, across turns.
         const taskListsByNativeThread = yield* Ref.make(
@@ -6057,31 +6073,63 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         const heldProposedPlansByToolUseId = new Map<string, string>();
         // /clear moves a live process to a new native session; persist that one so a reopen resumes it.
         const clearedNativeSessions = new Map<string, string>();
+        const currentNativeSessionId = (nativeThreadId: string) =>
+          clearedNativeSessions.get(nativeThreadId) ?? nativeThreadId;
         const runtimeContext = yield* Effect.context<never>();
         const runPromise = Effect.runPromiseWith(runtimeContext);
 
+        const applySessionTitle = Effect.fn("ClaudeAdapterV2.applySessionTitle")(function* (
+          live: ClaudeLiveQueryContext,
+          title: string,
+        ) {
+          const nativeSessionId = currentNativeSessionId(live.nativeThreadId);
+          const desiredTitle = title.trim();
+          if (
+            live.stopping ||
+            desiredTitle === "" ||
+            appliedSessionTitles.get(nativeSessionId) === desiredTitle ||
+            live.query.renameSession === undefined
+          ) {
+            return;
+          }
+          const applied = yield* live.query
+            .renameSession({ title: desiredTitle, nativeSessionId })
+            .pipe(Effect.timeout("10 seconds"), Effect.isSuccess);
+          if (
+            (yield* Ref.get(queryContext)) === live &&
+            currentNativeSessionId(live.nativeThreadId) === nativeSessionId
+          ) {
+            appliedSessionTitles.set(nativeSessionId, applied ? desiredTitle : null);
+          }
+        });
+
         const emitProviderEvent = (event: ProviderAdapter.ProviderAdapterV2Event) => {
           if (event.type === "provider_thread.updated") {
-            const budget = pdfBudgets.get(event.providerThread.nativeThreadRef?.nativeId ?? "");
-            if (budget !== undefined) {
+            const nativeThreadId = event.providerThread.nativeThreadRef?.nativeId ?? "";
+            const budget = pdfBudgets.get(nativeThreadId);
+            const nativeSessionId = currentNativeSessionId(nativeThreadId);
+            const title = appliedSessionTitles.get(nativeSessionId);
+            if (budget !== undefined || title !== undefined) {
               event = {
                 ...event,
                 providerThread: {
                   ...event.providerThread,
                   nativeMetadata: {
                     ...event.providerThread.nativeMetadata,
-                    claudeAttachmentBudget: {
-                      bytesUsed: budget.committed.bytes,
-                      pagesUsed: budget.committed.pages,
-                    },
+                    ...(budget === undefined
+                      ? {}
+                      : {
+                          claudeAttachmentBudget: {
+                            bytesUsed: budget.committed.bytes,
+                            pagesUsed: budget.committed.pages,
+                          },
+                        }),
+                    ...(title === undefined ? {} : { title }),
                   },
                 },
               };
             }
-            const nativeSessionId = clearedNativeSessions.get(
-              event.providerThread.nativeThreadRef?.nativeId ?? "",
-            );
-            if (nativeSessionId !== undefined) {
+            if (nativeSessionId !== nativeThreadId) {
               event = {
                 ...event,
                 providerThread: {
@@ -6092,6 +6140,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                     strength: "strong",
                   },
                   nativeConversationHeadRef: null,
+                  ...(title === undefined &&
+                  event.providerThread.nativeMetadata?.title !== undefined
+                    ? { nativeMetadata: { ...event.providerThread.nativeMetadata, title: null } }
+                    : {}),
                 },
               };
             }
@@ -11064,6 +11116,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           if (
             message.type === "system" &&
             String(message.subtype) === "session_title_changed" &&
+            message.session_id === currentNativeSessionId(liveQuery.nativeThreadId) &&
             "title" in message &&
             typeof message.title === "string"
           ) {
@@ -11079,6 +11132,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           ) {
             const title = context.nativeSessionTitle;
             context.nativeSessionTitle = null;
+            appliedSessionTitles.set(currentNativeSessionId(liveQuery.nativeThreadId), title);
             if (title !== context.input.appThread.title) {
               yield* emitProviderEvent({
                 type: "app_thread.created",
@@ -12622,6 +12676,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             ),
           );
           // Mark only successful opens; retries must not resume sessions that failed to create.
+          if (!shouldResume) {
+            appliedSessionTitles.set(nativeThreadId, turnInput.appThread.title.trim() || null);
+          }
           yield* Ref.update(openedNativeThreads, (current) => {
             if (current.has(nativeThreadId)) {
               return current;
@@ -12698,6 +12755,12 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                     message.session_id !== context.nativeThreadId
                   ) {
                     clearedNativeSessions.set(context.nativeThreadId, message.session_id);
+                    if (firstInit && !shouldResume) {
+                      appliedSessionTitles.set(
+                        message.session_id,
+                        appliedSessionTitles.get(context.nativeThreadId) ?? null,
+                      );
+                    }
                   }
                   if (
                     message.type === "system" &&
@@ -12835,6 +12898,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             if (!goalsByNativeThread.has(nativeThreadId)) {
               goalsByNativeThread.set(nativeThreadId, turnInput.providerThread.goal ?? null);
             }
+            const recordedTitle = turnInput.providerThread.nativeMetadata?.title;
+            if (!appliedSessionTitles.has(nativeThreadId) && recordedTitle !== undefined) {
+              appliedSessionTitles.set(nativeThreadId, recordedTitle);
+            }
             if (!pdfBudgets.has(nativeThreadId)) {
               // Older sessions did not record retained attachments. Keep their
               // existing native-image allowance rather than disabling images.
@@ -12880,6 +12947,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                       Effect.provideService(Path.Path, path),
                     );
             const querySession = yield* openQuery(turnInput, nativeThreadId);
+            yield* applySessionTitle(querySession, turnInput.appThread.title);
             const autoCompactWindow = yield* resolveAutoCompactWindow(
               querySession.settingsCwd,
               turnInput.modelSelection,

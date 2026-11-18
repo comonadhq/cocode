@@ -201,13 +201,14 @@ function makeClaudeTestAppThread(input: {
   readonly threadId: ThreadId;
   readonly providerThread: OrchestrationV2ProviderThread;
   readonly now: DateTime.Utc;
+  readonly title?: string;
 }): OrchestrationV2AppThread {
   return {
     createdBy: "user",
     creationSource: "web",
     id: input.threadId,
     projectId: ProjectId.make(`project-${input.threadId}`),
-    title: "Claude attachment test",
+    title: input.title ?? "Claude attachment test",
     providerInstanceId: ProviderInstanceId.make(ClaudeAdapterV2.CLAUDE_PROVIDER),
     modelSelection: CLAUDE_TEST_MODEL_SELECTION,
     runtimeMode: "full-access",
@@ -240,6 +241,7 @@ function makeClaudeTestTurnInput(input: {
   readonly attachments: ProviderAdapter.ProviderAdapterV2TurnInput["message"]["attachments"];
   readonly providerTurnOrdinal?: number;
   readonly nativeThreadHasTurns?: boolean;
+  readonly title?: string;
   readonly messageCreatedBy?: ProviderAdapter.ProviderAdapterV2TurnInput["message"]["createdBy"];
   readonly messageCreationSource?: ProviderAdapter.ProviderAdapterV2TurnInput["message"]["creationSource"];
   readonly modelSelection?: ModelSelection;
@@ -3032,7 +3034,8 @@ function makeFakeClaudeCli(answerSetServers = true) {
   return { spawn, spawns, controlRequests, closed };
 }
 
-describe("ClaudeAdapterV2 MCP credential channel", () => {
+describe("ClaudeAdapterV2 SDK control channel", () => {
+  const nativeSessionId = "native-thread-claude-mcp-channel";
   const cocodeMcpServer = {
     type: "http" as const,
     url: "http://127.0.0.1:43123/mcp",
@@ -3050,7 +3053,7 @@ describe("ClaudeAdapterV2 MCP credential channel", () => {
         options: {
           ...ClaudeAdapterV2.makeClaudeQueryOptions({
             modelSelection: CLAUDE_TEST_MODEL_SELECTION,
-            nativeThreadId: "native-thread-claude-mcp-channel",
+            nativeThreadId: nativeSessionId,
             title: "Existing CoCode title",
             resume: false,
             cwd: null,
@@ -3114,6 +3117,25 @@ describe("ClaudeAdapterV2 MCP credential channel", () => {
       assert.notInclude(spawned, "--title");
       assert.notInclude(spawned, "--mcp-config");
       assert.notInclude(spawned, "dummy-mcp-credential");
+    }),
+  );
+
+  it.effect("addresses a host title change to the expected native session on stdin", () =>
+    Effect.gen(function* () {
+      const cli = makeFakeClaudeCli();
+      const session = yield* openWith(cli);
+      if (session.renameSession === undefined) {
+        return yield* Effect.die("The SDK query runner must support native rename.");
+      }
+      yield* session.renameSession({ nativeSessionId, title: "Updated CoCode title" });
+      yield* session.close;
+
+      assert.deepInclude(cli.controlRequests, {
+        subtype: "rename_session",
+        title: "Updated CoCode title",
+        source: "host",
+        session_id: nativeSessionId,
+      });
     }),
   );
 });
@@ -3495,6 +3517,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     readonly close?: (sdkMessages: Queue.Queue<SDKMessage>) => Effect.Effect<void>;
     readonly interrupt?: Effect.Effect<void, ClaudeAdapterV2.ClaudeAgentSdkQueryRunnerError>;
     readonly setPermissionMode?: ClaudeAdapterV2.ClaudeAgentSdkQuerySession["setPermissionMode"];
+    readonly renameSession?: ClaudeAdapterV2.ClaudeAgentSdkQuerySession["renameSession"];
     readonly applyFlagSettings?: ClaudeAdapterV2.ClaudeAgentSdkQuerySession["applyFlagSettings"];
     readonly stopTask?: (
       taskId: string,
@@ -3639,6 +3662,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
                     }).pipe(
                       Effect.andThen(() => options?.setPermissionMode?.(mode) ?? Effect.void),
                     ),
+                  ...(options?.renameSession ? { renameSession: options.renameSession } : {}),
                   backgroundTasks: options?.backgroundTasks ?? (() => Effect.succeed(false)),
                   mcpServerStatus: Effect.succeed([]),
                   readMcpResource: () => Effect.die("unexpected MCP resource read"),
@@ -3673,6 +3697,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
                   Effect.sync(() => {
                     permissionModeChanges.push(mode);
                   }).pipe(Effect.andThen(() => options?.setPermissionMode?.(mode) ?? Effect.void)),
+                ...(options?.renameSession ? { renameSession: options.renameSession } : {}),
                 backgroundTasks: options?.backgroundTasks ?? (() => Effect.succeed(false)),
                 mcpServerStatus: options?.mcp?.mcpServerStatus ?? Effect.succeed([]),
                 readMcpResource:
@@ -3887,6 +3912,208 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           ),
         ),
       ),
+  );
+
+  it.effect("applies titles only after a successful native rename result", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeWakeHarnessWithOptions();
+      const providerThread = harness.providerThread;
+      const start = (ordinal: number, text: string) =>
+        harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread,
+            now: DateTime.makeUnsafe(0),
+            attemptId: RunAttemptId.make(`native-rename-${ordinal}`),
+            text,
+            attachments: [],
+            providerTurnOrdinal: ordinal,
+          }),
+        );
+      const titles = () =>
+        harness.events.flatMap((event) =>
+          event.type === "app_thread.created" ? [event.appThread.title] : [],
+        );
+      const reportTitle = (uuid: string, title: string) =>
+        harness.offerAndWait(
+          claudeSdkFrame({
+            type: "system",
+            subtype: "session_title_changed",
+            title,
+            uuid,
+            session_id: WAKE_NATIVE_SESSION,
+          }),
+        );
+
+      yield* start(1, "First turn");
+      yield* reportTitle("00000000-0000-4000-8000-000000000705", "Control title");
+      yield* harness.offerAndWait(turnOneResult);
+      yield* Queue.take(harness.terminalReceipts);
+      assert.deepEqual(titles(), []);
+
+      yield* start(2, "/rename Native title");
+      yield* reportTitle("00000000-0000-4000-8000-000000000706", "  Native title  ");
+      yield* harness.offerAndWait(
+        claudeSdkFrame({
+          ...makeResultFrame({
+            uuid: "00000000-0000-4000-8000-000000000707",
+            result: "Session renamed to: Native title",
+            numTurns: 0,
+          }),
+          local_command: "rename",
+        }),
+      );
+      yield* Queue.take(harness.terminalReceipts);
+      assert.deepEqual(titles(), ["Native title"]);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  it.effect("sets changed CoCode titles once and retains a native rename on the next turn", () =>
+    Effect.gen(function* () {
+      const renames: Array<{ readonly title: string; readonly nativeSessionId: string }> = [];
+      const harness = yield* makeWakeHarnessWithOptions({
+        renameSession: (rename) =>
+          Effect.sync(() => {
+            renames.push(rename);
+          }),
+      });
+      const start = (ordinal: number, title: string, text: string) =>
+        harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: DateTime.makeUnsafe(0),
+            attemptId: RunAttemptId.make(`title-sync-${ordinal}`),
+            text,
+            title,
+            attachments: [],
+            providerTurnOrdinal: ordinal,
+          }),
+        );
+      const finish = Effect.fnUntraced(function* (ordinal: number, command?: "rename") {
+        const result = makeResultFrame({
+          uuid: `00000000-0000-4000-8000-00000000071${ordinal}`,
+          result: "Done",
+        });
+        yield* harness.offerAndWait(
+          command === undefined ? result : claudeSdkFrame({ ...result, local_command: command }),
+        );
+        yield* Queue.take(harness.terminalReceipts);
+      });
+      yield* start(1, "First title", "First request");
+      assert.equal(harness.getOpenedOptions()?.title, "First title");
+      assert.deepEqual(renames, []);
+      yield* finish(1);
+      yield* start(2, "New CoCode title", "Second request");
+      assert.deepEqual(renames, [
+        { nativeSessionId: WAKE_NATIVE_SESSION, title: "New CoCode title" },
+      ]);
+      yield* finish(2);
+      yield* start(3, "New CoCode title", "/rename Native title");
+      yield* harness.offerAndWait(
+        claudeSdkFrame({
+          type: "system",
+          subtype: "session_title_changed",
+          title: "Native title",
+          uuid: "00000000-0000-4000-8000-000000000719",
+          session_id: WAKE_NATIVE_SESSION,
+        }),
+      );
+      yield* finish(3, "rename");
+      yield* start(4, "Native title", "Fourth request");
+      assert.deepEqual(renames, [
+        { nativeSessionId: WAKE_NATIVE_SESSION, title: "New CoCode title" },
+      ]);
+      yield* finish(4);
+      const persisted = harness.events.findLast(
+        (event) => event.type === "provider_thread.updated",
+      );
+      assert.equal(persisted?.providerThread.nativeMetadata?.title, "Native title");
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  it.effect("retries on the next turn when the resumed native session refuses its title", () =>
+    Effect.gen(function* () {
+      const renames: string[] = [];
+      const harness = yield* makeWakeHarnessWithOptions({
+        renameSession: ({ title }) =>
+          Effect.sync(() => renames.push(title)).pipe(
+            Effect.flatMap((count) =>
+              count === 1
+                ? Effect.fail(
+                    new ClaudeAdapterV2.ClaudeAgentSdkQueryRunnerError({
+                      method: "renameSession",
+                      cause: new Error("Synthetic rename refused"),
+                    }),
+                  )
+                : Effect.void,
+            ),
+          ),
+      });
+      const providerThread = {
+        ...harness.providerThread,
+        nativeMetadata: { title: "Saved title" },
+      };
+      const start = (ordinal: number) =>
+        harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread,
+            now: DateTime.makeUnsafe(0),
+            attemptId: RunAttemptId.make(`title-retry-${ordinal}`),
+            text: "Continue the work",
+            title: "Current title",
+            attachments: [],
+            providerTurnOrdinal: ordinal,
+            nativeThreadHasTurns: true,
+          }),
+        );
+      yield* start(2);
+      assert.deepEqual(renames, ["Current title"]);
+      yield* harness.offerAndWait(turnOneResult);
+      yield* Queue.take(harness.terminalReceipts);
+      const afterRefusal = harness.events.findLast(
+        (event) => event.type === "provider_thread.updated",
+      );
+      assert.equal(afterRefusal?.providerThread.nativeMetadata?.title, null);
+      yield* start(3);
+      assert.deepEqual(renames, ["Current title", "Current title"]);
+      yield* harness.offerAndWait(
+        makeResultFrame({ uuid: "00000000-0000-4000-8000-000000000722", result: "Done" }),
+      );
+      yield* Queue.take(harness.terminalReceipts);
+      const afterRename = harness.events.findLast(
+        (event) => event.type === "provider_thread.updated",
+      );
+      assert.equal(afterRename?.providerThread.nativeMetadata?.title, "Current title");
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
   );
 
   it.effect("reports the requested cwd once for each Claude process", () =>
