@@ -9,6 +9,10 @@ import {
   type ThreadIssueLink,
   SourceControlProviderKind,
 } from "@cocode/contracts";
+import {
+  IssueTrackerError,
+  type StandaloneIssueTrackerApi,
+} from "@cocode/source-control-core/server/IssueTracker";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -19,10 +23,13 @@ import * as Stream from "effect/Stream";
 import type { Tool } from "effect/ai";
 
 import * as IssueService from "../../../issue/IssueService.ts";
+import * as IssueTrackerRegistry from "../../../issue/IssueTrackerRegistry.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as ThreadIssueService from "../../../orchestration-v2/ThreadIssueService.ts";
 import { v2PullRequestThread } from "../../../orchestration-v2/testkit/pullRequestFixtures.ts";
+import * as IssueTrackerBindings from "../../../persistence/IssueTrackerBindings.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
+import * as RepositoryIdentityResolver from "../../../project/RepositoryIdentityResolver.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as McpToolAccessTestkit from "../../McpToolAccess.testkit.ts";
@@ -134,37 +141,41 @@ const detail: IssueDetail = {
   linkedPullRequests: [],
 };
 
+const projectLayer = Layer.mock(ProjectService.ProjectService)({
+  getShell: (id) => Effect.succeed(id === PROJECT_ID ? Option.some(project) : Option.none()),
+  listShells: () => Effect.succeed([project]),
+});
+
 const makeHarness = Effect.fn("makeIssuesToolkitHarness")(function* (
   issues: ReadonlyArray<ThreadIssueLink> = [],
+  issueLayer?: Layer.Layer<IssueService.IssueService>,
 ) {
   const links = yield* Ref.make<ReadonlyArray<ThreadIssueService.LinkThreadIssueInput>>([]);
   const layerDependencies = Layer.mergeAll(
-    Layer.mock(ProjectService.ProjectService)({
-      getShell: (id) => Effect.succeed(id === PROJECT_ID ? Option.some(project) : Option.none()),
-      listShells: () => Effect.succeed([project]),
-    }),
+    projectLayer,
     Layer.mock(Orchestrator.OrchestratorV2)({
       getThreadShell: (id) => Effect.succeed(id === THREAD_ID ? makeThread(issues) : null),
     }),
-    Layer.mock(IssueService.IssueService)({
-      detail: () => Effect.succeed(detail),
-      projectScope: (projectId) =>
-        Effect.succeed({
-          projectId,
-          tracker: GITHUB,
-          host: "github.com",
-          scope: "cocode/cocode",
-        }),
-      resolveUrl: (url) =>
-        Effect.succeed({
-          projectId: PROJECT_ID,
-          tracker: GITHUB,
-          host: "github.com",
-          scope: "cocode/cocode",
-          key: requirePresent(url.split("/").at(-1)),
-          writable: true,
-        }),
-    }),
+    issueLayer ??
+      Layer.mock(IssueService.IssueService)({
+        detail: () => Effect.succeed(detail),
+        projectScope: (projectId) =>
+          Effect.succeed({
+            projectId,
+            tracker: GITHUB,
+            host: "github.com",
+            scope: "cocode/cocode",
+          }),
+        resolveUrl: (url) =>
+          Effect.succeed({
+            projectId: PROJECT_ID,
+            tracker: GITHUB,
+            host: "github.com",
+            scope: "cocode/cocode",
+            key: requirePresent(url.split("/").at(-1)),
+            writable: true,
+          }),
+      }),
     Layer.mock(ThreadIssueService.ThreadIssueService)({
       link: (input) =>
         Ref.update(links, (recorded) => [...recorded, input]).pipe(
@@ -197,6 +208,84 @@ const makeHarness = Effect.fn("makeIssuesToolkitHarness")(function* (
 });
 
 describe("issue toolkit handlers", () => {
+  it.effect("reads a Linear link once under the connected workspace", () =>
+    Effect.gen(function* () {
+      const tracker = IssueTrackerKind.make("linear");
+      const host = "linear.app";
+      const url = "https://linear.app/acme/issue/ENG-7/seven";
+      const reads = yield* Ref.make(0);
+      const linear: StandaloneIssueTrackerApi = {
+        kind: tracker,
+        capabilities: detail.capabilities,
+        standalone: {
+          tracker,
+          displayName: "Linear",
+          host,
+          scopeNoun: "team",
+          credential: { label: "Personal API key", helpUrl: null },
+        },
+        parseIssueUrl: (link) =>
+          link.href === url ? { host, workspace: "acme", scope: "ENG", key: "ENG-7" } : null,
+        probeCredential: () => Effect.succeed({ account: "fixture", scopes: [] }),
+        getViewer: () => Effect.succeed("fixture"),
+        listIssues: () => Effect.succeed({ items: [], nextCursor: null }),
+        getComments: () => Effect.succeed({ comments: [], nextCursor: null }),
+        getIssue: ({ key }) =>
+          Ref.getAndUpdate(reads, (count) => count + 1).pipe(
+            Effect.flatMap((count) =>
+              count === 0
+                ? Effect.succeed({
+                    ...detail,
+                    reactions: [],
+                    key,
+                    url,
+                    displayKey: key,
+                    body: "Repro steps",
+                  })
+                : Effect.fail(
+                    new IssueTrackerError({
+                      tracker,
+                      operation: "getIssue",
+                      reason: "rate-limited",
+                      detail: "No issue reads remain.",
+                    }),
+                  ),
+            ),
+          ),
+      };
+      const issueLayer = IssueService.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            projectLayer,
+            Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
+            Layer.mock(IssueTrackerBindings.IssueTrackerBindingsRepository)({
+              list: Effect.succeed(new Map([[PROJECT_ID, { tracker, scope: "ENG" }]])),
+            }),
+            Layer.succeed(
+              IssueTrackerRegistry.IssueTrackerRegistry,
+              IssueTrackerRegistry.fromTrackers([linear]),
+            ),
+          ),
+        ),
+      );
+      const harness = yield* makeHarness([], issueLayer);
+      const result = yield* harness.call("read_issue", { url }).pipe(Effect.result);
+      expect(result).toMatchObject({
+        _tag: "Success",
+        success: {
+          projectId: PROJECT_ID,
+          scope: "ENG",
+          url,
+          displayKey: "ENG-7",
+          title: "Seven",
+          body: "Repro steps",
+          writable: true,
+        },
+      });
+      expect(yield* Ref.get(reads)).toBe(1);
+    }),
+  );
+
   it.effect("refuses a credential without the issues capability", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness();
