@@ -52,10 +52,8 @@ it("finds and reveals matches in folded files and collapsed context, then hands 
       search.matchCount = state?.matchCount ?? 0;
       search.currentMatchIndex = state?.currentMatchIndex;
     },
-    onRevealSearchMatch: (item) => {
-      items = items.map((candidate) =>
-        candidate.id === item.id ? { ...candidate, collapsed: false, version: 1 } : candidate,
-      );
+    onItemCollapsedChange: (_previous, next) => {
+      items = items.map((candidate) => (candidate.id === next.id ? next : candidate));
       view.setItems(items);
     },
   });
@@ -77,7 +75,8 @@ it("finds and reveals matches in folded files and collapsed context, then hands 
   expect(search.currentMatchIndex).toBe(1);
 
   const input = root.querySelector("[data-search-panel]")?.shadowRoot?.querySelector("input");
-  input!.dispatchEvent(
+  if (!input) throw new Error("Expected the open search input");
+  input.dispatchEvent(
     new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }),
   );
   expect(view.isSearchOpen()).toBe(false);

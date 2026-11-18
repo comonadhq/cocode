@@ -1176,9 +1176,8 @@ function PullRequestCodeTab({
         if (clear !== undefined) highlights.set(fileContainer, clear);
       }
     },
-    // Find may repeat requests before render; only unfold, never toggle.
-    onRevealSearchMatch: (item: CodeViewItem<ReviewAnnotationGroup>) =>
-      setFoldChoices((current) => withFileDiffFold(current, item.id, false)),
+    onItemCollapsedChange: (_previous, next) =>
+      setFoldChoices((current) => withFileDiffFold(current, next.id, next.collapsed === true)),
   };
 
   const runThreadCommand = async (
