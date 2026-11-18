@@ -235,8 +235,12 @@ it.effect.each([
         }
       }
     }).pipe(
-      Effect.provide(ServerRuntimeStartup.layerWithOptions().pipe(Layer.provide(dependencies))),
-      Effect.provide(ServerLifecycleEvents.layer),
+      Effect.provide(
+        ServerRuntimeStartup.layerWithOptions().pipe(
+          Layer.provide(dependencies),
+          Layer.provideMerge(ServerLifecycleEvents.layer),
+        ),
+      ),
       Effect.provideService(ServerActivation, Effect.never),
     );
   }),
