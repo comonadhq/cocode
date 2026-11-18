@@ -8,6 +8,7 @@
     "test": "vp test run --config ../vite.config.ts --dir ."
   },
   "dependencies": {
+    "@cocode/contracts": "workspace:*",
     "@cocode/shared": "workspace:*",
     "@cocode/tailscale": "workspace:*",
     "@e2e-dev/mobile": "0.12.6",

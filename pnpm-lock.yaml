@@ -2427,6 +2427,9 @@ importers:
 
   scripts:
     dependencies:
+      '@cocode/contracts':
+        specifier: workspace:*
+        version: link:../packages/contracts
       '@cocode/shared':
         specifier: workspace:*
         version: link:../packages/shared
