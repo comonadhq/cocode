@@ -145,7 +145,11 @@ import { useReduceMotionEnabled } from "../../lib/appState";
 import { useFilePreviewGallery, FilePreviewGallery } from "../../components/ui/FilePreviewGallery";
 import { assetImageSource } from "../../lib/assetImageSource";
 import { composerImageGallery } from "../../lib/composerImageGallery";
-import { isFileBackedComposerAttachment } from "../../lib/composerImages";
+import {
+  composerAttachmentInlineUri,
+  isFileBackedComposerAttachment,
+  type DraftComposerAttachment,
+} from "../../lib/composerImages";
 import { useLocalAttachmentPreview } from "../../lib/localAttachmentPreview";
 import { messageImageGallery } from "./messageImageGallery";
 import { MARKDOWN_IMAGE_MAX_WIDTH, resolveMarkdownImageDisplaySize } from "./markdownImageSize";
@@ -236,6 +240,7 @@ import {
   createThreadFeedGrouping,
   deriveQuestionRoundMessageId,
   isCompactionCommandFeedEntry,
+  messageMediaPreviewKey,
   type GroupedThreadFeedRow,
   type ThreadFeedRow,
 } from "./pending-thread-feed";
@@ -497,12 +502,13 @@ function AssistantForkButton(props: {
 
 function MessageImage(props: {
   readonly source: ComponentPropsWithRef<typeof ExpoImage>["source"];
+  readonly placeholder?: ComponentPropsWithRef<typeof ExpoImage>["placeholder"];
   readonly className: string;
   readonly maxWidth?: number;
   readonly height?: number;
   readonly accessibilityLabel: string;
   readonly onPress: () => void;
-  readonly onLoad?: () => void;
+  readonly onLoad?: (url: string) => void;
   readonly onError?: () => void;
 }) {
   const imageStyle = useResolveClassNames(props.className);
@@ -535,12 +541,13 @@ function MessageImage(props: {
     >
       <ExpoImage
         source={props.source}
+        placeholder={props.placeholder}
         cachePolicy="memory-disk"
         style={{ width: "100%", height: "100%" }}
         contentFit={props.maxWidth === undefined ? "cover" : "contain"}
         onLoad={(event) => {
           if (props.maxWidth !== undefined) setSize(event.source);
-          props.onLoad?.();
+          props.onLoad?.(event.source.url);
         }}
         onError={props.onError}
       />
@@ -550,7 +557,8 @@ function MessageImage(props: {
 
 function MessageAttachmentImage(props: {
   readonly environmentId: EnvironmentId;
-  readonly attachmentId: string;
+  readonly attachmentId: string | null;
+  readonly local?: DraftComposerAttachment | undefined;
   readonly name: string;
   readonly mimeType: string;
   readonly className: string;
@@ -560,17 +568,36 @@ function MessageAttachmentImage(props: {
 }) {
   const withGallery = useFilePreviewGallery();
   const sourceIdentifier = useId();
-  const resource = {
-    _tag: "attachment" as const,
-    attachmentId: props.attachmentId,
-    fileName: props.name,
-    mimeType: props.mimeType,
-  };
+  const resource =
+    props.attachmentId === null
+      ? null
+      : {
+          _tag: "attachment" as const,
+          attachmentId: props.attachmentId,
+          fileName: props.name,
+          mimeType: props.mimeType,
+        };
   const uri = useAssetUrl(props.environmentId, resource);
   const refreshAssetUrl = useRefreshAssetUrl(props.environmentId, resource);
-  const retriedImage = useRef(false);
+  const retriedAttachmentId = useRef<string | null>(null);
+  const [loadedAttachmentId, setLoadedAttachmentId] = useState<string | null>(null);
+  const [retainedLocal, setRetainedLocal] = useState(props.local);
+  if (props.local !== undefined && props.local !== retainedLocal) setRetainedLocal(props.local);
+  const local =
+    props.local ?? (loadedAttachmentId === props.attachmentId ? undefined : retainedLocal);
+  const preview = useLocalAttachmentPreview(
+    local !== undefined && isFileBackedComposerAttachment(local) ? local : null,
+  );
+  const localUri = preview.uri ?? composerAttachmentInlineUri(local);
+  const localSource = localUri ? { uri: localUri } : undefined;
+  const remoteSource =
+    uri !== null && resource !== null
+      ? assetImageSource(props.environmentId, resource, uri)
+      : undefined;
+  const usingLocal = localSource !== undefined && (props.local !== undefined || uri === null);
+  const source = usingLocal ? localSource : remoteSource;
 
-  if (uri === null) {
+  if (source === undefined) {
     return (
       <View
         className={`${props.className} items-center justify-center`}
@@ -590,13 +617,20 @@ function MessageAttachmentImage(props: {
   return (
     <PresentationSource identifier={sourceIdentifier}>
       <MessageImage
-        key={props.attachmentId}
-        source={assetImageSource(props.environmentId, resource, uri)}
+        key={props.local?.id ?? retainedLocal?.id}
+        source={source}
+        placeholder={usingLocal ? undefined : localSource}
         className={props.className}
         maxWidth={props.maxWidth}
         height={props.height}
         accessibilityLabel={`Open ${props.name}`}
-        onPress={() =>
+        onPress={() => {
+          if (usingLocal && local !== undefined) {
+            const source = composerImageGallery([local])[0];
+            if (source !== undefined) props.onPressPreview(withGallery(source));
+            return;
+          }
+          if (resource === null) return;
           props.onPressPreview(
             withGallery({
               kind: "image",
@@ -611,14 +645,22 @@ function MessageAttachmentImage(props: {
                 resource,
               },
             }),
-          )
-        }
-        onLoad={() => {
-          retriedImage.current = false;
+          );
+        }}
+        onLoad={(loadedUri) => {
+          if (!usingLocal && loadedUri === uri) {
+            retriedAttachmentId.current = null;
+            setLoadedAttachmentId(props.attachmentId);
+          }
         }}
         onError={() => {
-          if (retriedImage.current) return;
-          retriedImage.current = true;
+          if (
+            usingLocal ||
+            props.attachmentId === null ||
+            retriedAttachmentId.current === props.attachmentId
+          )
+            return;
+          retriedAttachmentId.current = props.attachmentId;
           void refreshAssetUrl();
         }}
       />
@@ -646,7 +688,6 @@ function MessageAttachmentFile(props: {
   readonly attachment: ChatFileAttachment;
   readonly onPressPreview: (source: FilePreviewSource) => void;
   readonly onPlaybackStart: () => void;
-  readonly standaloneMedia?: boolean;
   readonly standaloneFile?: boolean;
   readonly available?: boolean;
 }) {
@@ -783,14 +824,10 @@ function MessageAttachmentFile(props: {
 
   if (videoType !== null) {
     return (
-      <View
-        className={props.standaloneMedia ? undefined : "my-1"}
-        style={{ width: props.standaloneMedia ? 320 : 224, maxWidth: "100%" }}
-      >
+      <View className="my-1" style={{ width: 224, maxWidth: "100%" }}>
         <ThreadMarkdownVideo
           source={attachmentVideoPreviewSource(props.environmentId, attachment, sourceIdentifier)}
           onPlaybackStart={props.onPlaybackStart}
-          borderRadius={props.standaloneMedia ? 20 : undefined}
         />
       </View>
     );
@@ -854,6 +891,7 @@ function MessageAttachmentFile(props: {
 }
 
 function UserMessageMedia(props: {
+  readonly messageId: MessageId;
   readonly attachments: ReadonlyArray<ChatAttachment>;
   readonly pendingAttachments: QueuedThreadMessage["attachments"];
   readonly environmentId: EnvironmentId;
@@ -861,8 +899,12 @@ function UserMessageMedia(props: {
   readonly onPressPreview: (source: FilePreviewSource) => void;
   readonly onPlaybackStart: () => void;
 }) {
-  const attachments = [...props.pendingAttachments, ...props.attachments];
-  const collage = attachments.length > 1 && attachments.every(isImageAttachment);
+  const attachments = [
+    ...props.pendingAttachments.map((attachment) => ({ attachment, pending: true as const })),
+    ...props.attachments.map((attachment) => ({ attachment, pending: false as const })),
+  ];
+  const collage =
+    attachments.length > 1 && attachments.every(({ attachment }) => isImageAttachment(attachment));
   const imageProps = (index: number) => ({
     className: "w-full bg-user-bubble-foreground/15",
     maxWidth: collage ? undefined : props.maxWidth,
@@ -874,65 +916,48 @@ function UserMessageMedia(props: {
           ? (192 - StyleSheet.hairlineWidth) / 2
           : 96,
   });
-  const media = [
-    ...props.pendingAttachments.map((attachment, index) => {
-      const image = isImageAttachment(attachment);
-      return {
-        id: attachment.id,
-        image,
-        content:
-          image && attachment.uploadedAttachmentId ? (
-            <MessageAttachmentImage
-              environmentId={props.environmentId}
-              attachmentId={attachment.uploadedAttachmentId}
-              name={attachment.name}
-              mimeType={attachment.mimeType}
-              {...imageProps(index)}
-              onPressPreview={props.onPressPreview}
-            />
-          ) : !image && attachment.uploadedAttachmentId ? (
-            <ThreadMarkdownVideo
-              source={attachmentVideoPreviewSource(props.environmentId, {
-                ...attachment,
-                type: "file",
-                id: attachment.uploadedAttachmentId,
-              })}
-              onPlaybackStart={props.onPlaybackStart}
-              borderRadius={20}
-            />
-          ) : (
-            <PendingMessageMedia
-              attachment={attachment}
-              {...imageProps(index)}
-              onPressPreview={props.onPressPreview}
-              onPlaybackStart={props.onPlaybackStart}
-            />
-          ),
-      };
-    }),
-    ...props.attachments.map((attachment, index) => ({
-      id: attachment.id,
-      image: isImageAttachment(attachment),
-      content: isImageAttachment(attachment) ? (
+  const media = attachments.map((item, index) => {
+    const { attachment } = item;
+    const image = isImageAttachment(attachment);
+    const key = messageMediaPreviewKey(props.messageId, index, attachment);
+    const local = item.pending ? item.attachment : undefined;
+    const attachmentId = item.pending
+      ? (item.attachment.uploadedAttachmentId ?? null)
+      : attachment.id;
+    return {
+      key,
+      image,
+      content: image ? (
         <MessageAttachmentImage
           environmentId={props.environmentId}
-          attachmentId={attachment.id}
+          attachmentId={attachmentId}
+          local={local}
           name={attachment.name}
           mimeType={attachment.mimeType}
-          {...imageProps(props.pendingAttachments.length + index)}
+          {...imageProps(index)}
           onPressPreview={props.onPressPreview}
         />
       ) : isFileAttachment(attachment) ? (
-        <MessageAttachmentFile
-          environmentId={props.environmentId}
-          attachment={attachment}
-          onPressPreview={props.onPressPreview}
+        <ThreadMarkdownVideo
+          source={
+            attachmentId === null
+              ? null
+              : attachmentVideoPreviewSource(props.environmentId, {
+                  ...attachment,
+                  id: attachmentId,
+                })
+          }
+          name={attachment.name}
+          localAttachment={
+            local !== undefined && isFileBackedComposerAttachment(local) ? local : null
+          }
+          thumbnailKey={key}
           onPlaybackStart={props.onPlaybackStart}
-          standaloneMedia
+          borderRadius={20}
         />
       ) : null,
-    })),
-  ];
+    };
+  });
   return collage ? (
     <View
       className="overflow-hidden rounded-[20px] bg-border"
@@ -952,7 +977,7 @@ function UserMessageMedia(props: {
         media
           .filter((_, index) => index % 2 === 0)
           .map((item, index) => (
-            <View key={item.id} className="flex-row" style={{ gap: StyleSheet.hairlineWidth }}>
+            <View key={item.key} className="flex-row" style={{ gap: StyleSheet.hairlineWidth }}>
               <View className="min-w-0 flex-1">{item.content}</View>
               {media[index * 2 + 1] ? (
                 <View className="min-w-0 flex-1">{media[index * 2 + 1]!.content}</View>
@@ -966,7 +991,7 @@ function UserMessageMedia(props: {
     <View className="items-end gap-2">
       {media.map((item) => (
         <View
-          key={item.id}
+          key={item.key}
           className="overflow-hidden rounded-[20px]"
           style={{ width: item.image ? undefined : 320, maxWidth: "100%" }}
         >
@@ -978,60 +1003,6 @@ function UserMessageMedia(props: {
         </View>
       ))}
     </View>
-  );
-}
-
-function PendingMessageMedia(props: {
-  readonly attachment: QueuedThreadMessage["attachments"][number];
-  readonly className: string;
-  readonly maxWidth?: number;
-  readonly height?: number;
-  readonly onPressPreview: (source: FilePreviewSource) => void;
-  readonly onPlaybackStart: () => void;
-}) {
-  const withGallery = useFilePreviewGallery();
-  const { attachment } = props;
-  const fileBacked = isFileBackedComposerAttachment(attachment);
-  const preview = useLocalAttachmentPreview(fileBacked ? attachment : null);
-  if (isImageAttachment(attachment)) {
-    const uri = fileBacked ? preview.uri : (attachment.dataUrl ?? attachment.previewUri);
-    return (
-      <MessageImage
-        key={attachment.id}
-        source={uri === null ? undefined : { uri }}
-        className={props.className}
-        maxWidth={props.maxWidth}
-        height={props.height}
-        accessibilityLabel={`Open ${attachment.name}`}
-        onPress={() => {
-          const source = composerImageGallery([attachment])[0];
-          if (source) props.onPressPreview(withGallery(source));
-        }}
-      />
-    );
-  }
-  if (preview.uri === null) {
-    return (
-      <View className="aspect-video items-center justify-center bg-black">
-        {preview.error ? (
-          <Text className="p-3 text-center text-xs text-white/70">{preview.error.message}</Text>
-        ) : (
-          <AppActivityIndicator />
-        )}
-      </View>
-    );
-  }
-  return (
-    <ThreadMarkdownVideo
-      source={{
-        type: "media",
-        name: attachment.name,
-        mimeType: attachment.mimeType,
-        uri: preview.uri,
-      }}
-      onPlaybackStart={props.onPlaybackStart}
-      borderRadius={20}
-    />
   );
 }
 
@@ -2090,6 +2061,7 @@ function renderFeedEntry(
               style={{ width: props.duoColumns ? "85%" : props.userBubbleMaxWidth }}
             >
               <UserMessageMedia
+                messageId={message.id}
                 attachments={mediaAttachments}
                 pendingAttachments={pendingMedia}
                 environmentId={props.environmentId}

@@ -697,6 +697,7 @@ export function createThreadOutboxDelivery(): {
   readonly dispose: () => void;
 } {
   let disposed = false;
+  let readyEnvironmentIds = new Set<EnvironmentId>();
   const activeDeliveries = new Map<
     string,
     {
@@ -1203,6 +1204,23 @@ export function createThreadOutboxDelivery(): {
       connectedEnvironments,
       operableEnvironments,
     } = appAtomRegistry.get(deliveryInputsAtom);
+    const ready = new Set(
+      connectedEnvironments
+        .filter(
+          ({ environmentId, connectionState }) =>
+            connectionState === "connected" && serverConfigs.has(environmentId),
+        )
+        .map(({ environmentId }) => environmentId),
+    );
+    const newlyReady = new Set([...ready].filter((id) => !readyEnvironmentIds.has(id)));
+    if (newlyReady.size > 0) {
+      for (const messages of Object.values(queuedMessagesByThreadKey)) {
+        for (const { environmentId, messageId } of messages) {
+          if (newlyReady.has(environmentId)) clearRetry(messageId);
+        }
+      }
+    }
+    readyEnvironmentIds = ready;
     for (const { controller, environmentId } of activeDeliveries.values()) {
       if (!operableEnvironments.has(environmentId)) controller.abort();
     }

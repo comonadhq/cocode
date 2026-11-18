@@ -1,5 +1,6 @@
 import {
   isCompactionCommandMessage,
+  type ChatAttachment,
   type MessageId,
   type RunId,
   type ThreadGuestMessage,
@@ -30,6 +31,20 @@ export type PendingThreadFeedEntry = ThreadFeedEntry & {
   readonly pendingMessage?: QueuedThreadMessage;
   readonly acknowledged?: boolean;
 };
+
+export function messageMediaPreviewKey(
+  messageId: MessageId,
+  position: number,
+  attachment: Pick<ChatAttachment, "name" | "mimeType" | "sizeBytes">,
+): string {
+  return JSON.stringify([
+    messageId,
+    position,
+    attachment.name,
+    attachment.mimeType.toLowerCase(),
+    attachment.sizeBytes,
+  ]);
+}
 
 // An acknowledged row stops being pending once the thread catches up to it,
 // even when the feed hides that message (a rolled-back or cancelled run).
@@ -217,5 +232,33 @@ export function isCompactionCommandFeedEntry(entry: PendingThreadFeedEntry): boo
     entry.type === "message" &&
     entry.pendingMessage === undefined &&
     isCompactionCommandMessage(entry.message)
+  );
+}
+
+export function appendAcceptedThreadMessages(
+  feed: ReadonlyArray<ThreadFeedEntry>,
+  acknowledged: ReadonlyArray<QueuedThreadMessage>,
+  creation: QueuedThreadMessage | null,
+): ReadonlyArray<PendingThreadFeedEntry> {
+  const anchoredCreation =
+    creation !== null &&
+    !feed.some(
+      (entry) =>
+        entry.type === "message" &&
+        entry.message.id === creation.messageId &&
+        entry.message.projectedItem !== undefined,
+    )
+      ? creation
+      : null;
+  const accepted =
+    anchoredCreation === null
+      ? acknowledged
+      : [
+          ...acknowledged.filter(({ messageId }) => messageId !== anchoredCreation.messageId),
+          anchoredCreation,
+        ];
+  if (accepted.length === 0) return feed;
+  return appendPendingThreadMessages(feed, feed, accepted).map((entry) =>
+    entry.pendingMessage ? { ...entry, acknowledged: true } : entry,
   );
 }

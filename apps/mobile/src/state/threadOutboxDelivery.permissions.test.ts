@@ -27,6 +27,7 @@ const state = vi.hoisted(() => ({
   checkout: vi.fn(),
   modelUnavailable: vi.fn(() => false),
   familyMount: vi.fn(() => () => {}),
+  setConnected: (_connected: boolean): void => {},
   threadShells: null as unknown as Atom.Writable<ReadonlyArray<unknown>>,
   manager: null as unknown as ReturnType<
     typeof import("./thread-outbox-manager").createThreadOutboxManager
@@ -71,9 +72,17 @@ vi.mock("./projects", async () => {
 });
 vi.mock("./workspace", async () => {
   const { Atom } = await import("effect/reactivity");
+  const { appAtomRegistry } = await import("./atom-registry");
+  const environmentsAtom = Atom.make([
+    { environmentId: "secondary", connectionState: "connected" },
+  ]);
+  state.setConnected = (connected) =>
+    appAtomRegistry.set(environmentsAtom, [
+      { environmentId: "secondary", connectionState: connected ? "connected" : "disconnected" },
+    ]);
   return {
     workspaceConnections: {
-      environmentsAtom: Atom.make([{ environmentId: "secondary", connectionState: "connected" }]),
+      environmentsAtom,
     },
   };
 });
@@ -207,6 +216,38 @@ function startDelivery(): void {
     state.delivery = null;
   });
 }
+
+it("resumes the queued message on reconnect with its original command identity", async () => {
+  setOperateGrant("secondary", true);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  state.cleanups.push(() => vi.useRealTimers());
+  state.cleanups.push(() => state.setConnected(true));
+  const queued = message();
+  await state.manager.enqueue(queued);
+  state.start.mockResolvedValueOnce(
+    AsyncResult.failure(Cause.fail(new Error("Socket is not connected"))),
+  );
+  await runDrain();
+  expect(state.start).toHaveBeenCalledOnce();
+  state.setConnected(false);
+
+  const finished = Promise.withResolvers<void>();
+  const release = appAtomRegistry.subscribe(dispatchingQueuedMessageIdsAtom, (ids) => {
+    if (Object.keys(ids).length === 0) finished.resolve();
+  });
+  try {
+    state.setConnected(true);
+    expect(Object.keys(appAtomRegistry.get(dispatchingQueuedMessageIdsAtom))).toHaveLength(1);
+    await finished.promise;
+  } finally {
+    release();
+  }
+  expect(state.start.mock.calls.map(([call]) => call.input.commandId)).toEqual([
+    queued.commandId,
+    queued.commandId,
+  ]);
+  expect(remaining()).toEqual([]);
+});
 
 beforeEach(() => {
   setOperateGrant("primary", true);

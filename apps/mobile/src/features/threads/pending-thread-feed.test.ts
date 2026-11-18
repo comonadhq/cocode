@@ -15,10 +15,12 @@ import * as DateTime from "effect/DateTime";
 import { buildThreadFeed } from "../../lib/threadActivity";
 import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
 import {
+  appendAcceptedThreadMessages,
   appendPendingThreadMessages,
   createThreadFeedGrouping,
   deriveQuestionRoundMessageId,
   isCompactionCommandFeedEntry,
+  messageMediaPreviewKey,
   selectPendingAcknowledgedMessages,
   type PendingThreadFeedEntry,
 } from "./pending-thread-feed";
@@ -54,6 +56,56 @@ const delivered = (
     createdAt: "2026-09-06T10:00:00.000Z",
     updatedAt: "2026-09-06T10:00:00.000Z",
   },
+});
+
+it("keeps an accepted first message's local media until its stored copy appears", () => {
+  const attachments = [
+    {
+      id: "video",
+      type: "file" as const,
+      name: "clip.mp4",
+      mimeType: "video/mp4",
+      sizeBytes: 4,
+      fileUri: "file:///documents/clip.mp4",
+    },
+    {
+      id: "photo",
+      type: "image" as const,
+      name: "photo.png",
+      mimeType: "image/png",
+      sizeBytes: 3,
+      fileUri: "file:///documents/photo.png",
+      previewUri: "file:///documents/photo.png",
+    },
+  ];
+  const creation = {
+    ...pending("first"),
+    attachments,
+    creation: {
+      projectId: ProjectId.make("project"),
+      workspaceMode: "worktree" as const,
+      branch: "main",
+      worktreePath: null,
+    },
+  };
+  const anchored = delivered("first", "user");
+  const awaitingProjection = appendAcceptedThreadMessages([anchored], [], creation);
+  expect(awaitingProjection).toHaveLength(1);
+  expect(awaitingProjection[0]).toMatchObject({
+    pendingMessage: { attachments },
+    acknowledged: true,
+  });
+  expect(appendAcceptedThreadMessages([anchored], [], null)).toEqual([anchored]);
+  for (const [position, attachment] of attachments.entries()) {
+    const stored = {
+      ...attachment,
+      id: `stored-${position}`,
+      mimeType: attachment.mimeType.toUpperCase(),
+    };
+    const key = messageMediaPreviewKey(creation.messageId, position, attachment);
+    expect(messageMediaPreviewKey(creation.messageId, position, stored)).toBe(key);
+    expect(messageMediaPreviewKey(creation.messageId, position + 1, stored)).not.toBe(key);
+  }
 });
 
 describe("question round gate", () => {
