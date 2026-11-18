@@ -331,6 +331,10 @@
       "types": "./src/filePreview.ts",
       "import": "./src/filePreview.ts"
     },
+    "./png": {
+      "types": "./src/png.ts",
+      "import": "./src/png.ts"
+    },
     "./imageDimensions": {
       "types": "./src/imageDimensions.ts",
       "import": "./src/imageDimensions.ts"
@@ -362,6 +366,10 @@
     "./testing/longTempDir": {
       "types": "./src/testing/longTempDir.ts",
       "import": "./src/testing/longTempDir.ts"
+    },
+    "./testing/pngFixture": {
+      "types": "./src/testing/pngFixture.ts",
+      "import": "./src/testing/pngFixture.ts"
     },
     "./testing/requirePresent": {
       "types": "./src/testing/requirePresent.ts",

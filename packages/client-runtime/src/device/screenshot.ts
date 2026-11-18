@@ -1,4 +1,5 @@
 // @effect-diagnostics globalFetch:off - This browser transport runs without an Effect runtime, like the live stream.
+import { extractPng } from "@cocode/shared/png";
 import * as Schema from "effect/Schema";
 import { withDeviceHubQuery } from "./hubAccess.ts";
 import type { DeviceStreamTarget } from "./stream.ts";
@@ -24,7 +25,8 @@ export async function captureDeviceScreenshot(target: DeviceStreamTarget, signal
     signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
   });
   if (!response.ok) throw new DeviceScreenshotError({ status: response.status });
-  const image = await response.blob();
-  if (!image.size) throw new Error("The device returned an empty screenshot. Try again.");
-  return image;
+  const png = extractPng(new Uint8Array(await response.arrayBuffer()));
+  if (png === undefined)
+    throw new Error("The device returned an incomplete screenshot. Try again.");
+  return new Blob([png], { type: "image/png" });
 }

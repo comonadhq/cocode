@@ -1,3 +1,4 @@
+import { fixturePng } from "@cocode/shared/testing/pngFixture";
 import { describe, expect, it } from "@effect/vitest";
 import {
   DEFAULT_SERVER_SETTINGS,
@@ -260,7 +261,7 @@ const fixture = Effect.fn("fixture")(function* (
         );
       }
       if (request.url.includes("/api/screenshot")) {
-        return HttpClientResponse.fromWeb(request, new Response(new Uint8Array([137, 80, 78, 71])));
+        return HttpClientResponse.fromWeb(request, new Response(fixturePng()));
       }
       if (request.url.endsWith("/shutdown")) {
         if (connection.failShutdown)
@@ -940,7 +941,7 @@ describe("device discovery after server restart", () => {
       expect((yield* service.state).devices).toEqual([]);
       const capture = yield* service.screenshot({ deviceId: DeviceId.make("Pixel_API_35") });
       expect(capture.device.id).toBe("Pixel_API_35");
-      expect(Array.from(capture.png)).toEqual([137, 80, 78, 71]);
+      expect(capture.png).toEqual(fixturePng());
       expect(requests.some((url) => url.endsWith("/api/devices"))).toBe(true);
     }),
   );

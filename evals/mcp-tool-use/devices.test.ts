@@ -688,7 +688,7 @@ it.effect("reports an unreadable capture as CoCode does: a successful 0×0 scree
     );
     yield* withDevices(sample);
     const told = JSON.stringify(shellRequest(sample, { tool: "Bash", input: {} }, model).messages);
-    assert.include(told, "agent-device's own screenshot finds the PNG and is unaffected");
+    assert.include(told, "agent-device can still capture a usable image");
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
