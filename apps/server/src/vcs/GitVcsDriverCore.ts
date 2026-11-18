@@ -1614,10 +1614,28 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     } satisfies GitRepositoryPaths;
   });
 
-  const resolveReviewWorktreeRoot = Effect.fn("resolveReviewWorktreeRoot")(function* (cwd: string) {
-    const worktreeRoot = yield* readWorktreeRoot(cwd);
-    if (worktreeRoot !== null) return { worktreeRoot, currentBranch: null };
-    return yield* resolveRepositoryPathsUncached(cwd);
+  // The same path can belong to a different repository by the next review.
+  const reviewWorktreeRoots = yield* Cache.makeWith(
+    Effect.fn("resolveReviewWorktreeRoot")(function* (cwd: string) {
+      const worktreeRoot = yield* readWorktreeRoot(cwd);
+      if (worktreeRoot === null) yield* readGitCommonDir(cwd);
+      return worktreeRoot;
+    }),
+    { capacity: REPOSITORY_PATHS_CACHE_CAPACITY, timeToLive: () => Duration.zero },
+  );
+
+  // Covered by the preview and history operation spans.
+  const resolveReviewRepository = Effect.fnUntraced(function* (
+    cwd: string,
+    needsCurrentBranch: boolean,
+  ) {
+    const physicalCwd = yield* fileSystem.realPath(cwd).pipe(Effect.orElseSucceed(() => cwd));
+    const worktreeRoot = yield* Cache.get(reviewWorktreeRoots, physicalCwd);
+    if (worktreeRoot === null) return null;
+    const currentBranch = needsCurrentBranch
+      ? yield* readCurrentBranch("GitVcsDriver.resolveRepositoryPaths.currentBranch", physicalCwd)
+      : null;
+    return { worktreeRoot, currentBranch };
   });
 
   const repositoryPathsCache = yield* Cache.makeWith(
@@ -4007,7 +4025,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   const getReviewBranchCommits = Effect.fn("getReviewBranchCommits")(function* (
     input: ReviewBranchCommitsInput,
   ) {
-    const repository = yield* resolveRepositoryPathsUncached(input.cwd);
+    const repository = yield* resolveReviewRepository(input.cwd, true);
     if (!repository?.worktreeRoot) return { commits: [], truncated: false };
     const cwd = repository.worktreeRoot;
     const head = yield* executeGit(
@@ -4093,11 +4111,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       input.commitSha === undefined &&
       input.file?.sourceKind !== "commit" &&
       sourceKind !== "working-tree";
-    const repository = yield* (
-      needsCurrentBranch
-        ? resolveRepositoryPathsUncached(input.cwd)
-        : resolveReviewWorktreeRoot(input.cwd)
-    ).pipe(
+    const repository = yield* resolveReviewRepository(input.cwd, needsCurrentBranch).pipe(
       Effect.catchTags({
         GitCommandError: (error) =>
           isMissingGitCwdError(error) ? Effect.succeed(null) : Effect.fail(error),

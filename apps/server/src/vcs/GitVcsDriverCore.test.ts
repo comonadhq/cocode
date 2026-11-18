@@ -766,7 +766,7 @@ it.effect.each(["an existing", "a new"] as const)(
 );
 
 it.effect.each(["on a branch", "detached", "unborn"] as const)(
-  "reads only the repository root for review requests that ignore the branch when %s",
+  "discovers only the root and needed branch for reviews when %s",
   (state) =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -827,13 +827,137 @@ it.effect.each(["on a branch", "detached", "unborn"] as const)(
         }
 
         const general = yield* driver.getReviewDiffPreview({ cwd });
-        assert.equal(discoveries(), 3);
+        assert.equal(discoveries(), 2);
         assert.equal(
-          general.sources.find((source) => source.kind === "branch-range")!.headRef,
+          general.sources.find((source) => source.kind === "branch-range")?.headRef,
           state === "detached" ? "HEAD" : yield* git(cwd, ["branch", "--show-current"]),
         );
+
+        yield* git(cwd, ["switch", "-c", "review-checkout"]);
+        const afterCheckout = yield* driver.getReviewDiffPreview({ cwd });
+        assert.equal(discoveries(), 2);
+        assert.equal(
+          afterCheckout.sources.find((source) => source.kind === "branch-range")?.headRef,
+          "review-checkout",
+        );
+
+        const history = yield* driver.getReviewBranchCommits({ cwd });
+        assert.equal(discoveries(), 2);
+        assert.deepStrictEqual(history, { commits: [], truncated: false });
       }),
     ).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("shares one root query across concurrent file previews", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const cwd = yield* makeTmpDir();
+      yield* initRepoWithCommit(cwd);
+      yield* writeTextFile(cwd, "first.txt", "first preview\n");
+      yield* writeTextFile(cwd, "second.txt", "second preview\n");
+      const fileSystem = yield* FileSystem.FileSystem;
+      const physicalCwd = yield* fileSystem.realPath(cwd);
+      const rootStarted = yield* Deferred.make<void>();
+      const releaseRoot = yield* Deferred.make<void>();
+      const delegate = yield* ChildProcessSpawner.ChildProcessSpawner;
+      let rootQueries = 0;
+      const spawner = ChildProcessSpawner.make((command) =>
+        ChildProcess.isStandardCommand(command) && command.args.includes("--show-toplevel")
+          ? Effect.gen(function* () {
+              rootQueries++;
+              yield* Deferred.succeed(rootStarted, undefined);
+              yield* Deferred.await(releaseRoot);
+              return yield* delegate.spawn(command);
+            })
+          : delegate.spawn(command),
+      );
+      const driver = yield* makeGitVcsDriverCore().pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.provideService(FileSystem.FileSystem, {
+          ...fileSystem,
+          realPath: (target) =>
+            target === cwd ? Effect.succeed(physicalCwd) : fileSystem.realPath(target),
+        }),
+      );
+      const preview = (path: string) =>
+        driver.getReviewDiffPreview({
+          cwd,
+          file: { path, previousPath: null, sourceKind: "working-tree" },
+        });
+      const first = yield* preview("first.txt").pipe(Effect.forkChild({ startImmediately: true }));
+      yield* Deferred.await(rootStarted);
+      const second = yield* preview("second.txt").pipe(
+        Effect.forkChild({ startImmediately: true }),
+      );
+      yield* Deferred.succeed(releaseRoot, undefined);
+
+      const firstResult = yield* Fiber.join(first);
+      const secondResult = yield* Fiber.join(second);
+      assert.include(
+        firstResult.sources.find((source) => source.kind === "working-tree")?.diff ?? "",
+        "+first preview",
+      );
+      assert.include(
+        secondResult.sources.find((source) => source.kind === "working-tree")?.diff ?? "",
+        "+second preview",
+      );
+      assert.equal(rootQueries, 1);
+      yield* preview("first.txt");
+      assert.equal(rootQueries, 2);
+    }),
+  ).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("reviews the current linked worktree after a project alias moves", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* makeTmpDir();
+      const { initialBranch } = yield* initRepoWithCommit(root);
+      const checkoutDir = yield* makeTmpDir("review-worktrees-");
+      const worktree = path.join(checkoutDir, "linked");
+      const alias = path.join(checkoutDir, "alias");
+      yield* git(root, ["worktree", "add", "-b", "review-linked", worktree]);
+      yield* writeTextFile(worktree, "branch-file.txt", "linked commit\n");
+      yield* git(worktree, ["add", "branch-file.txt"]);
+      yield* git(worktree, ["commit", "-m", "linked history"]);
+      const head = yield* git(worktree, ["rev-parse", "HEAD"]);
+      yield* writeTextFile(root, "file.txt", "main change\n");
+      yield* writeTextFile(worktree, "file.txt", "linked change\n");
+      yield* Effect.sync(() => NodeFS.symlinkSync(root, alias, "junction"));
+      const driver = yield* GitVcsDriver.GitVcsDriver;
+      const before = yield* driver.getReviewDiffPreview({ cwd: alias });
+      assert.equal(
+        before.sources.find((source) => source.kind === "branch-range")?.headRef,
+        initialBranch,
+      );
+      assert.include(
+        before.sources.find((source) => source.kind === "working-tree")?.diff ?? "",
+        "+main change",
+      );
+
+      yield* fs.remove(alias);
+      yield* Effect.sync(() => NodeFS.symlinkSync(worktree, alias, "junction"));
+      const after = yield* driver.getReviewDiffPreview({ cwd: alias });
+      assert.equal(
+        after.sources.find((source) => source.kind === "branch-range")?.headRef,
+        "review-linked",
+      );
+      assert.include(
+        after.sources.find((source) => source.kind === "working-tree")?.diff ?? "",
+        "+linked change",
+      );
+      const commits = yield* driver.getReviewBranchCommits({ cwd: alias, baseRef: initialBranch });
+      assert.deepStrictEqual(
+        commits.commits.map(({ sha, subject }) => [sha, subject]),
+        [[head, "linked history"]],
+      );
+
+      yield* fs.remove(alias);
+      assert.isEmpty((yield* driver.getReviewDiffPreview({ cwd: alias })).sources);
+    }),
+  ).pipe(Effect.provide(layerTest)),
 );
 
 it.effect.each([
@@ -843,7 +967,9 @@ it.effect.each([
   Effect.scoped(
     Effect.gen(function* () {
       const delegate = yield* ChildProcessSpawner.ChildProcessSpawner;
-      const bareRoot = yield* makeTmpDir("git-review-bare-");
+      const fs = yield* FileSystem.FileSystem;
+      const bareDirectory = yield* makeTmpDir("git-review-bare-");
+      const bareRoot = yield* fs.realPath(bareDirectory);
       const spawner = ChildProcessSpawner.make((command) =>
         delegate.spawn(
           ChildProcess.isStandardCommand(command) && command.options.cwd === bareRoot
