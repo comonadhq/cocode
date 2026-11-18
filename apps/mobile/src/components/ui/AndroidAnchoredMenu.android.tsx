@@ -62,6 +62,7 @@ export function AndroidAnchoredMenu(props: AndroidAnchoredMenuProps) {
     setPath([]);
     setOverlay(null);
   };
+  if (anchor?.keyboardWasVisible === true && !keyboardVisible) close();
 
   const open = () => {
     anchorNode?.measureInWindow((x, y, width, height) => {
