@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
-import { ThreadId, TurnItemId, type OrchestrationV2TurnItem } from "@cocode/contracts";
+import {
+  ProviderDriverKind,
+  ThreadId,
+  TurnItemId,
+  type OrchestrationV2TurnItem,
+} from "@cocode/contracts";
 import * as DateTime from "effect/DateTime";
 
 import { isJsonToolText, turnItemOutputImages, turnItemOutputText } from "./itemDetail.ts";
@@ -45,6 +50,49 @@ function toolItem(output: unknown): OrchestrationV2TurnItem {
     output,
   };
 }
+
+describe("command output details", () => {
+  const output = JSON.stringify({ stdout: "built\n", stderr: "1 warning", interrupted: false });
+  const details = (driver: string | null, at: string, text = output) =>
+    turnItemOutputText({
+      id: TurnItemId.make("command"),
+      threadId: ThreadId.make("thread"),
+      runId: null,
+      nodeId: null,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef:
+        driver === null
+          ? null
+          : { driver: ProviderDriverKind.make(driver), nativeId: "tool-1", strength: "strong" },
+      parentItemId: null,
+      ordinal: 1,
+      status: "completed",
+      title: null,
+      startedAt: null,
+      completedAt: null,
+      updatedAt: DateTime.makeUnsafe(at),
+      type: "command_execution",
+      input: "node print-json.js",
+      output: text,
+    });
+
+  it.each([
+    ["codex", "2026-10-03T12:00:00Z"],
+    [null, "2026-10-03T12:00:00Z"],
+    ["claudeAgent", "2026-10-01T12:00:00Z"],
+    ["claudeAgent", "2026-10-04T10:58:54Z"],
+  ])("keeps literal JSON from %s at %s", (driver, at) => {
+    expect(details(driver, at)).toBe(output);
+  });
+
+  it("reads a compact legacy Claude result and leaves a printed line intact", () => {
+    const at = "2026-10-03T12:00:00Z";
+    expect(details("claudeAgent", at)).toBe("built\n1 warning");
+    const line = output + "\n";
+    expect(details("claudeAgent", at, line)).toBe(line);
+  });
+});
 
 describe("tool image output parsing", () => {
   it.each(["image-only", "summary", "json"] as const)(
