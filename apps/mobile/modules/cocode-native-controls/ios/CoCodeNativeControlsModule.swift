@@ -7,6 +7,13 @@ import UniformTypeIdentifiers
 
 @ExpoModule("CoCodeNativeControls")
 public final class CoCodeNativeControlsModule: Module {
+  private struct ImageGallery {
+    let urls: [URL?]
+    let titles: [String]
+    let selectedIndex: Int
+    let sourceIdentifiers: [String]
+  }
+
   private let presentationSources = CoCodePresentationSources()
   private var videoPresentation: CoCodeNativeVideoPresentation?
   private var filePresentation: CoCodeNativeFilePresentation?
@@ -89,8 +96,13 @@ public final class CoCodeNativeControlsModule: Module {
         throw URLError(.badURL)
       }
       try MainActor.assumeIsolated {
-        try self.presentImages(urls: urls, titles: titles, selectedIndex: selectedIndex,
-                               sourceIdentifiers: sourceIdentifiers, identifier: identifier, promise: promise)
+        let gallery = ImageGallery(
+          urls: urls,
+          titles: titles,
+          selectedIndex: selectedIndex,
+          sourceIdentifiers: sourceIdentifiers
+        )
+        try self.presentImages(gallery, identifier: identifier, promise: promise)
       }
     }.runOnQueue(.main)
 
@@ -331,8 +343,7 @@ public final class CoCodeNativeControlsModule: Module {
   }
 
   @MainActor
-  private func presentImages(urls: [URL?], titles: [String], selectedIndex: Int,
-                             sourceIdentifiers: [String], identifier: String, promise: Promise) throws {
+  private func presentImages(_ gallery: ImageGallery, identifier: String, promise: Promise) throws {
     let previous = imageViewer
     guard filePresentation == nil, videoPresentation == nil,
       let presenter = previous?.presenter ?? appContext?.utilities?.currentViewController()
@@ -340,10 +351,10 @@ public final class CoCodeNativeControlsModule: Module {
     let viewer = CoCodeNativeImageViewer(
       identifier: identifier,
       sources: presentationSources,
-      sourceIdentifiers: sourceIdentifiers,
-      urls: urls,
-      titles: titles,
-      selectedIndex: selectedIndex,
+      sourceIdentifiers: gallery.sourceIdentifiers,
+      urls: gallery.urls,
+      titles: gallery.titles,
+      selectedIndex: gallery.selectedIndex,
       presenter: presenter,
       onFinish: { [weak self] in
         if self?.imageViewer?.identifier == identifier { self?.imageViewer = nil }
