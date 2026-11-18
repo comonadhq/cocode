@@ -1390,6 +1390,21 @@ describe("HTML renders in the timeline", () => {
     ]);
   });
 
+  it("keeps a full mid-turn message in place while ordinary activity folds", () => {
+    const sentMessage = "Draft:\n\n> Thanks, Thursday works.";
+    const entries = turn({
+      ...base("sent", 2),
+      type: "dynamic_tool",
+      toolName: "mcp__cocode__send_to_user",
+      input: { message: sentMessage },
+      output: { sentMessage },
+    });
+    expect(entries).toContainEqual(
+      expect.objectContaining({ id: "sent", kind: "sent-message", runId, text: sentMessage }),
+    );
+    expect(rowsFor(entries, false)).toEqual(["message", "turn-fold", "sent-message", "message"]);
+  });
+
   it("hosts a captured MCP app after its tool row, from any provider's tool", () => {
     const mcpApp = {
       attachmentId: "render-thread-app-html",

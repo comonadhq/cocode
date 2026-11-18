@@ -577,6 +577,17 @@ export const OrchestratorMcpThreadSendResult = Schema.Struct({
 });
 export type OrchestratorMcpThreadSendResult = typeof OrchestratorMcpThreadSendResult.Type;
 
+export const SEND_TO_USER_TOOL_NAME = "send_to_user";
+export const SEND_TO_USER_MAX_LENGTH = 4_000;
+export const SendToUserMessage = Schema.String.check(
+  Schema.isMaxLength(SEND_TO_USER_MAX_LENGTH),
+  Schema.makeFilter((message) =>
+    message.trim() !== "" && hasOnlyPairedSurrogates(message)
+      ? true
+      : "Use nonempty Markdown with valid Unicode.",
+  ),
+);
+
 export const OrchestratorMcpThreadWaitInput = Schema.Struct({
   environmentId: OrchestratorMcpEnvironmentTarget,
   threadId: ThreadId,

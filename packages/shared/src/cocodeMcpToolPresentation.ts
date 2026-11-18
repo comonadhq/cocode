@@ -1,3 +1,4 @@
+import { SEND_TO_USER_TOOL_NAME } from "@cocode/contracts";
 import {
   LEGACY_MCP_NAMESPACE_PATTERN,
   LEGACY_MCP_PREFIX_PATTERN,
@@ -83,7 +84,8 @@ export type CoCodeMcpToolSummaryAction =
   | "browser"
   | "device"
   | "html-preview"
-  | "html-render";
+  | "html-render"
+  | "send-to-user";
 
 export interface CoCodeMcpToolDefinition {
   readonly displayName: string;
@@ -432,6 +434,7 @@ const COCODE_MCP_TOOLS: Readonly<Record<string, CoCodeMcpToolDefinition>> = {
   ),
   html_preview: tool(["Preview", "Previewing", "Previewed", "an HTML page"], "html-preview"),
   html_render: tool(["Render", "Rendering", "Rendered", "an HTML page"], "html-render"),
+  [SEND_TO_USER_TOOL_NAME]: tool(["Send", "Sending", "Sent", "a message"], "send-to-user"),
 };
 
 export const COCODE_MCP_TOOL_NAMES: ReadonlySet<string> = new Set(Object.keys(COCODE_MCP_TOOLS));

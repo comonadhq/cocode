@@ -105,6 +105,7 @@ function feedRowMayTrailAnswer(row: ThreadFeedRow, runId: RunId): boolean {
     case "message":
     case "thinking":
     case "html-render":
+    case "sent-message":
     case "mcp-app":
       return false;
     case "guest-pending":

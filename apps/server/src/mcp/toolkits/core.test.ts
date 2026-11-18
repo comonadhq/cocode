@@ -118,6 +118,46 @@ const client = McpSchema.McpServerClient.of({
   getClient: Effect.die("unused"),
 });
 
+it.effect("a live plan thread can send Markdown using its own MCP credential", () =>
+  Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const message = "Draft:\n\n> Thanks, Thursday works.\n";
+    const call = (caller: McpInvocationContext.McpInvocationScope) =>
+      server
+        .callTool({ name: "send_to_user", arguments: { message } })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, caller),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+
+    const delivered = yield* call(scope);
+    expect(delivered.structuredContent).toMatchObject({ sentMessage: message });
+    expect(server.tools.find(({ tool }) => tool.name === "send_to_user")?.tool._meta).toMatchObject(
+      { "anthropic/alwaysLoad": true },
+    );
+    const refused = yield* call(clientScope("full-access")).pipe(Effect.flip);
+    expect(refused.message).toBe("Tool 'send_to_user' not found");
+  }).pipe(
+    Effect.provide(
+      layerThreadToolkit.pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provide(NodeCrypto.layer),
+        Layer.provide(
+          Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadShell: (threadId) =>
+              Effect.succeed(
+                McpToolAccessTestkit.liveThreadShell(threadId, {
+                  runtimeMode: "approval-required",
+                  interactionMode: "plan",
+                }),
+              ),
+          }),
+        ),
+      ),
+    ),
+  ),
+);
+
 it.effect("checks capability through the production registration", () =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;

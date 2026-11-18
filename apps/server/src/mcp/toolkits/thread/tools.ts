@@ -20,10 +20,12 @@ import {
   NonNegativeInt,
   ProjectId,
   clampedPositiveInt,
+  SEND_TO_USER_TOOL_NAME,
+  SendToUserMessage,
 } from "@cocode/contracts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
-import { Tool, Toolkit } from "effect/ai";
+import { McpSchema, Tool, Toolkit } from "effect/ai";
 
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ScheduledTaskService from "../../../scheduledTasks/ScheduledTaskService.ts";
@@ -245,6 +247,28 @@ const ScheduledTaskRunTool = Tool.make("run_scheduled_task_now", {
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, true);
 
+const SendToUserTool = Tool.make(SEND_TO_USER_TOOL_NAME, {
+  description:
+    "Show full Markdown in this CoCode thread before the turn ends. Use it when the user needs a draft, a code block, or context for a question.",
+  parameters: Schema.Struct({
+    message: SendToUserMessage.annotate({ description: "Markdown to show verbatim." }),
+  }),
+  success: Schema.Struct({ sentMessage: SendToUserMessage, message: Schema.String }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+  ],
+})
+  .annotate(Tool.Title, "Send a message to the user")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, false)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(Tool.Meta, { "anthropic/alwaysLoad": true })
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 export const ThreadToolkit = Toolkit.make(
   ScheduledTaskRunTool,
   ThreadSearchTool,
@@ -253,4 +277,5 @@ export const ThreadToolkit = Toolkit.make(
   ThreadOrganizeTool,
   PendingRequestTool,
   QueueTool,
+  SendToUserTool,
 );

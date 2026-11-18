@@ -1036,6 +1036,31 @@ describe("buildThreadFeed", () => {
     ]);
   });
 
+  it("retains a full mid-turn message in the collapsed feed", () => {
+    const sentMessage = "Draft:\n\n> Thanks, Thursday works.";
+    const sent: OrchestrationV2TurnItem = {
+      ...base("item-sent", "2026-06-20T00:00:02.500Z", 3),
+      type: "dynamic_tool",
+      toolName: "mcp__cocode__send_to_user",
+      input: { message: sentMessage },
+      output: { sentMessage },
+    };
+    const feed = buildThreadFeed([
+      projected(userMessage(), 0),
+      projected(command(), 1),
+      projected(sent, 2),
+      projected(assistantMessage(), 3),
+    ]);
+    const presented = deriveThreadFeedPresentation(feed, null, new Set());
+    expect(presented.map((entry) => entry.type)).toEqual([
+      "message",
+      "run-fold",
+      "sent-message",
+      "message",
+    ]);
+    expect(presented[2]).toMatchObject({ runId, text: sentMessage });
+  });
+
   // regression: #21393 show plans and fold settled progress notes
   it("folds progress even when a response has no tool calls", () => {
     const feed = buildThreadFeed([

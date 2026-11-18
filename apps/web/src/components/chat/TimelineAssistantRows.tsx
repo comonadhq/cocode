@@ -1,6 +1,6 @@
 import { shouldPreserveAssistantLineBreaks } from "@cocode/shared/markdownPipeline";
 import { parseQuestionRound, withQuestionRoundLineBreaks } from "@cocode/shared/questionRound";
-import { type RunId, type TurnItemId } from "@cocode/contracts";
+import { MessageId, type RunId, type TurnItemId } from "@cocode/contracts";
 import { canForkProjectedAssistantItem } from "@cocode/client-runtime/state/thread-workflows";
 import { agentWorkingDirectories } from "@cocode/client-runtime/workspace-basename-lookup";
 import { memo, use, useState } from "react";
@@ -113,6 +113,40 @@ function AssistantQuestionRoundSheet({ message }: { readonly message: ChatMessag
   const round = parseQuestionRound(message.text);
   if (round === null) return null;
   return <QuestionRoundSheet key={message.id} round={round} onReply={onQuestionRoundReply} />;
+}
+
+export function SentMessageTimelineRow({
+  row,
+}: {
+  row: Extract<TimelineRow, { kind: "sent-message" }>;
+}) {
+  const ctx = use(TimelineRowCtx);
+  return (
+    <div className="min-w-0 px-1 py-0.5">
+      <MessageAuthorHeading>CoCode</MessageAuthorHeading>
+      <div data-thread-find-text="true">
+        <AssistantCitationSource
+          messageId={MessageId.make(row.id)}
+          {...(ctx.threadRef ? { threadRef: ctx.threadRef } : {})}
+          itemKey={row.id}
+          request={ctx.citationRequest}
+          listRef={ctx.listRef}
+        >
+          <ChatMarkdown
+            text={row.text}
+            cwd={ctx.markdownCwd}
+            threadRef={ctx.threadRef ?? undefined}
+            lineBreaks={shouldPreserveAssistantLineBreaks(row.text)}
+            skills={ctx.skills}
+            headingLevelOffset={MESSAGE_HEADING_LEVEL}
+            onUseArtifactTemplate={ctx.onUseArtifactTemplate}
+            onRunShellCommand={ctx.onRunShellCommand}
+            onImageExpand={ctx.onImageExpand}
+          />
+        </AssistantCitationSource>
+      </div>
+    </div>
+  );
 }
 
 function AssistantForkButton({

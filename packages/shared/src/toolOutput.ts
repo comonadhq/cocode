@@ -1,8 +1,13 @@
 import {
   isProviderSendTurnSupportedImageMimeType,
+  type OrchestrationV2TurnItem,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
+  SEND_TO_USER_MAX_LENGTH,
+  SEND_TO_USER_TOOL_NAME,
+  SendToUserMessage,
 } from "@cocode/contracts";
 import * as Predicate from "effect/Predicate";
+import * as Schema from "effect/Schema";
 
 import {
   HTML_RENDER_TOOL_NAME,
@@ -25,6 +30,10 @@ const MAX_CONTENT_BLOCKS = 32;
 const MAX_ENVELOPE_DEPTH = 4;
 const MAX_ENVELOPE_NODES = 128;
 const encoder = new TextEncoder();
+const MAX_JSON_BYTES_PER_UTF16_UNIT = 6;
+const MAX_SENT_MESSAGE_RESULT_BYTES =
+  SEND_TO_USER_MAX_LENGTH * MAX_JSON_BYTES_PER_UTF16_UNIT + 4_096;
+const isSentMessage = Schema.is(SendToUserMessage);
 
 interface ResultReadBudget {
   remainingBytes: number;
@@ -189,6 +198,30 @@ export function compactDynamicToolOutput(value: unknown): CompactToolOutput | un
 
 // OpenCode 2 Code Mode reports a script's nested CoCode tool calls as one item with the script's result.
 const OPENCODE_CODE_MODE_TOOL_NAME = "execute";
+
+export function sentMessageFromToolItem(
+  item: Pick<
+    Extract<OrchestrationV2TurnItem, { type: "dynamic_tool" }>,
+    "nativeItemRef" | "toolName" | "status" | "output"
+  >,
+): string | undefined {
+  const isOpenCodeScript =
+    item.nativeItemRef?.driver === "opencode" && item.toolName === OPENCODE_CODE_MODE_TOOL_NAME;
+  if (
+    item.status !== "completed" ||
+    (!isOpenCodeScript && resolveCoCodeMcpToolId(item.toolName) !== SEND_TO_USER_TOOL_NAME)
+  ) {
+    return undefined;
+  }
+  const budget: ResultReadBudget = {
+    remainingBytes: MAX_SENT_MESSAGE_RESULT_BYTES,
+    remainingNodes: MAX_ENVELOPE_NODES,
+    exceeded: false,
+  };
+  const result = readResult(item.output, budget);
+  const message = result.data?.sentMessage;
+  return result.failed || budget.exceeded || !isSentMessage(message) ? undefined : message;
+}
 
 export function htmlRenderFromToolItem(item: {
   readonly toolName: string | null | undefined;

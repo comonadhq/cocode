@@ -25,7 +25,11 @@ import {
 import type { HtmlRenderReference } from "@cocode/shared/htmlRender";
 import { turnItemDetailRevision } from "@cocode/client-runtime/work-log/item-detail";
 import type { McpAppReference } from "@cocode/shared/mcpApp";
-import { htmlRenderFromToolItem, mcpAppFromToolItem } from "@cocode/shared/toolOutput";
+import {
+  htmlRenderFromToolItem,
+  mcpAppFromToolItem,
+  sentMessageFromToolItem,
+} from "@cocode/shared/toolOutput";
 import {
   contextCompactionLabel,
   workEntryIndicatesToolFailure,
@@ -122,6 +126,13 @@ export type TimelineEntry = (
       readonly createdAt: string;
       readonly runId: RunId | null;
       readonly htmlRender: HtmlRenderReference;
+    }
+  | {
+      readonly id: string;
+      readonly kind: "sent-message";
+      readonly createdAt: string;
+      readonly runId: RunId | null;
+      readonly text: string;
     }
   | {
       readonly id: string;
@@ -648,6 +659,19 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         createdAt,
         runId: item.runId,
         htmlRender,
+        ...attemptMetadata,
+      });
+      continue;
+    }
+
+    const sentMessage = item.type === "dynamic_tool" ? sentMessageFromToolItem(item) : undefined;
+    if (sentMessage !== undefined) {
+      entries.push({
+        id: item.id,
+        kind: "sent-message",
+        createdAt,
+        runId: item.runId,
+        text: sentMessage,
         ...attemptMetadata,
       });
       continue;

@@ -85,7 +85,9 @@ export function timelineEntryRunId(entry: TimelineEntry): RunId | null {
   if (entry.kind === "proposed-plan") {
     return entry.proposedPlan.runId;
   }
-  if (entry.kind === "html-render" || entry.kind === "mcp-app") return entry.runId;
+  if (entry.kind === "html-render" || entry.kind === "mcp-app" || entry.kind === "sent-message") {
+    return entry.runId;
+  }
   return entry.kind === "work" ? (entry.entry.runId ?? null) : null;
 }
 
@@ -640,6 +642,7 @@ type MessagesTimelineRowContent =
       createdAt: string;
       htmlRender: HtmlRenderReference;
     }
+  | Pick<Extract<TimelineEntry, { kind: "sent-message" }>, "kind" | "id" | "createdAt" | "text">
   | {
       kind: "mcp-app";
       id: string;
@@ -715,6 +718,7 @@ function rowMayTrailFinalAnswer(row: MessagesTimelineRow, runId: RunId): boolean
     case "viewed-images":
     case "proposed-plan":
     case "html-render":
+    case "sent-message":
     case "mcp-app":
     case "worktree-setup":
     case "work-live":
@@ -868,6 +872,7 @@ function deriveSupersededAttemptFolds(
       (entry.kind === "message" && entry.message.role === "user") ||
       (entry.kind === "event" && entry.projectedItem.item.type === "handoff") ||
       entry.kind === "html-render" ||
+      entry.kind === "sent-message" ||
       entry.kind === "mcp-app" ||
       timelineEntryIsPersistentResourceCard(entry) ||
       liveSubagentEntryIds.has(entry.id) ||
@@ -2190,6 +2195,12 @@ export function deriveMessagesTimelineRows(input: {
       continue;
     }
 
+    if (timelineEntry.kind === "sent-message") {
+      const { id, kind, createdAt, text } = timelineEntry;
+      nextRows.push({ id, kind, createdAt, text });
+      continue;
+    }
+
     if (timelineEntry.kind === "mcp-app") {
       nextRows.push({
         kind: "mcp-app",
@@ -2785,6 +2796,9 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       const bh = b as typeof a;
       return a.createdAt === bh.createdAt && htmlRenderReferencesEqual(a.htmlRender, bh.htmlRender);
     }
+
+    case "sent-message":
+      return b.kind === "sent-message" && a.createdAt === b.createdAt && a.text === b.text;
 
     case "mcp-app": {
       const bm = b as typeof a;

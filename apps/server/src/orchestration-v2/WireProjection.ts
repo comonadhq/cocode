@@ -19,6 +19,7 @@ import { MCP_APP_OUTPUT_KEY, readMcpAppReference } from "@cocode/shared/mcpApp";
 import {
   compactDynamicToolOutput,
   omitToolOutputImageData,
+  sentMessageFromToolItem,
   toolOutputImages,
   toolOutputIndicatesFailure,
 } from "@cocode/shared/toolOutput";
@@ -194,10 +195,12 @@ export function projectTurnItemForWire(item: OrchestrationV2TurnItem): Orchestra
     case "dynamic_tool": {
       const { output: rawOutput, ...projected } = item;
       const output = compactDynamicToolOutput(rawOutput);
+      const sentMessage = sentMessageFromToolItem(item);
+      const compacted = sentMessage === undefined ? output : { ...output, sentMessage };
       return {
         ...projected,
         input: summarizeDynamicValue(item.input),
-        ...(output === undefined ? {} : { output }),
+        ...(compacted === undefined ? {} : { output: compacted }),
         ...(hasDynamicValue(rawOutput) ? { outputOmitted: true } : {}),
       };
     }

@@ -134,6 +134,7 @@ import {
   type ThreadId,
   resolveIdleCompaction,
   isDelegatedAppThread,
+  SEND_TO_USER_TOOL_NAME,
 } from "@cocode/contracts";
 
 import { FILE_HEADERS_ONLY, formatPatch, structuredPatch } from "diff";
@@ -2106,7 +2107,14 @@ const CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS = `
 
 ### Background work you wait on
 
-To wait for a background command or Monitor you started (tests, a build), call \`cocode_background_wait\` with its task ID before you end your turn. Do not mark work you leave running, or PRs. CoCode MCP tools are deferred: load one with ToolSearch before you call it.
+To wait for a background command or Monitor you started (tests, a build), call \`cocode_background_wait\` with its task ID before you end your turn. Do not mark work you leave running, or PRs. Use ToolSearch to load deferred CoCode tools.
+`;
+
+const CLAUDE_SEND_TO_USER_INSTRUCTIONS = `
+
+### Text the user needs during a turn
+
+Claude Code can summarize text written before a tool call. Use \`${SEND_TO_USER_TOOL_NAME}\` when the user needs the full Markdown before your turn ends. This includes drafts, code blocks, and text that a question refers to. Use ordinary updates for progress and put your final answer in your reply.
 `;
 
 // Native subagents start from their task, not this session's system prompt.
@@ -2288,6 +2296,7 @@ export function makeClaudeQueryOptions(input: {
             ? ""
             : COCODE_ORCHESTRATION_INSTRUCTIONS +
               CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS +
+              CLAUDE_SEND_TO_USER_INSTRUCTIONS +
               (deviceInstructions
                 ? `\n${COCODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n`
                 : "")),
@@ -2405,6 +2414,7 @@ export const CLAUDE_READ_ONLY_COCODE_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = 
   "mcp__cocode__cocode_environment_links",
   "mcp__cocode__html_preview",
   "mcp__cocode__html_render",
+  `mcp__cocode__${SEND_TO_USER_TOOL_NAME}`,
 ];
 
 export const CLAUDE_COCODE_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;

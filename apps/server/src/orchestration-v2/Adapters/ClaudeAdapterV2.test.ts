@@ -738,6 +738,7 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
       .sort();
 
     assert.include(readOnlyToolNames, "mcp__cocode__cocode_background_wait");
+    assert.include(readOnlyToolNames, "mcp__cocode__send_to_user");
     assert.deepEqual(
       [...ClaudeAdapterV2.CLAUDE_READ_ONLY_COCODE_MCP_ALLOWED_TOOLS].sort(),
       readOnlyToolNames,
