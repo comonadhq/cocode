@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vite-plus/test";
-import { createBrowserPcmCapture, openMicrophone } from "./browserPcmCapture";
+import { createBrowserPcmCapture } from "./browserPcmCapture";
+import { openMicrophone } from "./requestMicrophone";
 
 it("records from the chosen microphone, cancels an unanswered prompt, and stops a late stream", async () => {
   let grantPermission!: (media: MediaStream) => void;
