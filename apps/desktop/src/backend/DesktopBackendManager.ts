@@ -25,6 +25,7 @@ import {
   type DesktopTelemetryControlMessage as DesktopTelemetryControlMessageValue,
 } from "@cocode/contracts";
 import { isRunningDatabaseMigrations } from "@cocode/shared/databaseMigrationLog";
+import { isLocalLoopbackHost } from "@cocode/shared/hostClassification";
 import { waitForHttpReady as waitForHttpReadyShared } from "@cocode/shared/httpReadiness";
 
 import * as DesktopObservability from "../app/DesktopObservability.ts";
@@ -38,6 +39,7 @@ const MAX_PREFLIGHT_FAILURE_ATTEMPTS = 5;
 const DEFAULT_BACKEND_READINESS_TIMEOUT = Duration.minutes(1);
 const DEFAULT_BACKEND_READINESS_INTERVAL = Duration.millis(100);
 const DEFAULT_BACKEND_READINESS_REQUEST_TIMEOUT = Duration.seconds(1);
+const WSL_READINESS_PROBE_OFFSETS_MS = [0, 250, 500, 750] as const;
 // Match the service launcher's grace period so backends can stop provider sessions.
 const DEFAULT_BACKEND_TERMINATE_GRACE = Duration.seconds(5);
 export const BACKEND_QUIT_STOP_TIMEOUT = Duration.sum(
@@ -335,26 +337,40 @@ const closeRun = (
 };
 
 const waitForHttpReady = (
-  options: BackendProcessContext & { readonly timeout: Duration.Duration },
+  options: BackendProcessContext & {
+    readonly timeout: Duration.Duration;
+    readonly runningDistro: string | undefined;
+  },
 ): Effect.Effect<void, BackendReadinessTimeoutError, HttpClient.HttpClient> => {
   const readinessUrl = new URL(BACKEND_READINESS_PATH, options.httpBaseUrl);
-  return waitForHttpReadyShared({
-    baseUrl: options.httpBaseUrl.href,
-    path: BACKEND_READINESS_PATH,
-    timeoutMs: Duration.toMillis(options.timeout),
-    intervalMs: Duration.toMillis(DEFAULT_BACKEND_READINESS_INTERVAL),
-    probeTimeoutMs: Duration.toMillis(DEFAULT_BACKEND_READINESS_REQUEST_TIMEOUT),
-    makeError: ({ cause }) =>
-      new BackendReadinessTimeoutError({
-        executablePath: options.executablePath,
-        entryPath: options.entryPath,
-        cwd: options.cwd,
-        httpBaseUrl: options.httpBaseUrl,
-        readinessUrl,
-        timeoutMs: Duration.toMillis(options.timeout),
-        cause,
-      }),
-  });
+  const timeoutMs = Duration.toMillis(options.timeout);
+  const poll = (remainingMs: number) =>
+    waitForHttpReadyShared({
+      baseUrl: options.httpBaseUrl.href,
+      path: BACKEND_READINESS_PATH,
+      timeoutMs: remainingMs,
+      intervalMs: Duration.toMillis(DEFAULT_BACKEND_READINESS_INTERVAL),
+      probeTimeoutMs: Duration.toMillis(DEFAULT_BACKEND_READINESS_REQUEST_TIMEOUT),
+      makeError: ({ cause }) =>
+        new BackendReadinessTimeoutError({
+          executablePath: options.executablePath,
+          entryPath: options.entryPath,
+          cwd: options.cwd,
+          httpBaseUrl: options.httpBaseUrl,
+          readinessUrl,
+          timeoutMs,
+          cause,
+        }),
+    });
+  if (options.runningDistro === undefined || isLocalLoopbackHost(options.httpBaseUrl.hostname)) {
+    return poll(timeoutMs);
+  }
+  return Effect.raceAll(
+    WSL_READINESS_PROBE_OFFSETS_MS.filter((offset) => offset === 0 || offset < timeoutMs).map(
+      (offset) =>
+        Effect.sleep(Duration.millis(offset)).pipe(Effect.andThen(poll(timeoutMs - offset))),
+    ),
+  );
 };
 
 function drainBackendOutput(
@@ -568,6 +584,7 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
       cwd: options.cwd,
       httpBaseUrl: options.httpBaseUrl,
       timeout: options.readinessTimeout ?? DEFAULT_BACKEND_READINESS_TIMEOUT,
+      runningDistro: options.runningDistro,
     }).pipe(
       Effect.flatMap(() => options.onReady?.(handle.pid) ?? Effect.void),
       Effect.as(true),

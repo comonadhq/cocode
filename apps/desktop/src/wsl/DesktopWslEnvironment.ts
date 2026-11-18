@@ -67,7 +67,7 @@ export type EnsureWslNodePtyResult =
       readonly retryLimit?: number;
     };
 
-export type ProbeWslRuntimeResult =
+type WslProviderPathResult =
   | {
       readonly ok: true;
       readonly resolvedPath: string;
@@ -109,10 +109,7 @@ export class DesktopWslEnvironment extends Context.Service<
     ) => Effect.Effect<PrepareWslRuntimeResult>;
     readonly pruneRuntimes: (distro: string | null, runtimeId: string) => Effect.Effect<void>;
     readonly invalidateRuntime: (distro: string | null, runtimeId: string) => Effect.Effect<void>;
-    readonly probeRuntime: (
-      distro: string | null,
-      linuxAppRoot: string,
-    ) => Effect.Effect<ProbeWslRuntimeResult>;
+    readonly readProviderPath: (distro: string | null) => Effect.Effect<WslProviderPathResult>;
     readonly ensureNodePty: (
       distro: string | null,
       linuxAppRoot: string,
@@ -481,11 +478,8 @@ require("node-pty");
 NODE`;
 
 // Resolve version-managed Node for providers without making runtime readiness depend on it.
-export const buildWslRuntimeProbeScript = (linuxAppRoot: string) =>
-  [
-    `bash -lc ${shellQuote(`${buildWslNodeEnvPreamble()}${RESOLVED_PATH_LINE}`)} 2>/dev/null || ${RESOLVED_PATH_LINE}`,
-    `${shellQuote(`${linuxAppRoot}/cocode`)} --version >/dev/null 2>&1`,
-  ].join("\n");
+export const buildWslProviderPathScript = () =>
+  `bash -lc ${shellQuote(`${buildWslNodeEnvPreamble()}${RESOLVED_PATH_LINE}`)} 2>/dev/null || ${RESOLVED_PATH_LINE}`;
 
 const TOOLCHAIN_CHECK_SCRIPT = [
   "for tool in node make g++ python3; do",
@@ -597,34 +591,21 @@ const formatMissingToolsReason = (
   return `WSL distro is missing required tools: ${issues.join(", ")}. Install ${remediations.join(" and ")}, then retry.`;
 };
 
-const probeWslRuntimeImpl = Effect.fn("DesktopWslEnvironment.probeWslRuntimeImpl")(function* (
+const readWslProviderPath = Effect.fn("DesktopWslEnvironment.probeWslRuntimeImpl")(function* (
   distro: string | null,
-  linuxAppRoot: string,
-): Effect.fn.Return<ProbeWslRuntimeResult, never, ChildProcessSpawner.ChildProcessSpawner> {
-  const probe = yield* runWslShell(
-    distro,
-    buildWslRuntimeProbeScript(linuxAppRoot),
-    PROBE_TIMEOUT,
-    {
-      resolveNode: false,
-    },
-  );
+): Effect.fn.Return<WslProviderPathResult, never, ChildProcessSpawner.ChildProcessSpawner> {
+  const probe = yield* runWslShell(distro, buildWslProviderPathScript(), PROBE_TIMEOUT, {
+    resolveNode: false,
+  });
   const transportFailureReason = formatWslShellTransportFailureReason(
     probe.transportFailure,
-    "the staged runtime",
+    "the login-shell PATH",
   );
   if (transportFailureReason !== null) {
     return { ok: false, reason: transportFailureReason } as const;
   }
-  if (probe.exitCode !== 0) {
-    const trimmedTail = probe.stderr.trim().slice(-500);
-    return {
-      ok: false,
-      reason: `${linuxAppRoot}/cocode --version failed (exit ${probe.exitCode})${trimmedTail ? `: ${trimmedTail}` : ""}`,
-    } as const;
-  }
   const resolvedPath = parseResolvedPath(probe.stdout);
-  if (resolvedPath === null) {
+  if (probe.exitCode !== 0 || resolvedPath === null) {
     return {
       ok: false,
       reason: "WSL login-shell PATH could not be resolved during backend preflight.",
@@ -1161,7 +1142,7 @@ export interface DesktopWslEnvironmentTestStub {
   ) => PrepareWslRuntimeResult;
   readonly pruneRuntimes?: (distro: string | null, runtimeId: string) => Effect.Effect<void>;
   readonly invalidateRuntime?: (distro: string | null, runtimeId: string) => Effect.Effect<void>;
-  readonly probeRuntime?: (distro: string | null, linuxAppRoot: string) => ProbeWslRuntimeResult;
+  readonly readProviderPath?: (distro: string | null) => WslProviderPathResult;
   readonly ensureNodePty?: (
     distro: string | null,
     linuxAppRoot: string,
@@ -1208,16 +1189,14 @@ export const layerTest = (stub: DesktopWslEnvironmentTestStub = {}) => {
           return stub.invalidateRuntime?.(distro, runtimeId) ?? Effect.void;
         },
       ),
-      probeRuntime: Effect.fn("DesktopWslEnvironment.probeRuntime")(
-        function (distro, linuxAppRoot) {
-          return Effect.succeed(
-            stub.probeRuntime?.(distro, linuxAppRoot) ?? {
-              ok: true,
-              resolvedPath: "/usr/bin:/bin",
-            },
-          );
-        },
-      ),
+      readProviderPath: Effect.fn("DesktopWslEnvironment.probeRuntime")(function (distro) {
+        return Effect.succeed(
+          stub.readProviderPath?.(distro) ?? {
+            ok: true,
+            resolvedPath: "/usr/bin:/bin",
+          },
+        );
+      }),
       ensureNodePty: Effect.fn("DesktopWslEnvironment.ensureNodePty")(
         function (distro, linuxAppRoot, options) {
           return Effect.succeed(
@@ -1303,8 +1282,8 @@ export const layer = Layer.effect(
       invalidateRuntime: Effect.fn("desktop.wsl.invalidateRuntime")(function (distro, runtimeId) {
         return provideSpawner(invalidateWslRuntimeImpl(distro, runtimeId));
       }),
-      probeRuntime: Effect.fn("desktop.wsl.probeRuntime")(function (distro, linuxAppRoot) {
-        return provideSpawner(probeWslRuntimeImpl(distro, linuxAppRoot));
+      readProviderPath: Effect.fn("desktop.wsl.probeRuntime")(function (distro) {
+        return provideSpawner(readWslProviderPath(distro));
       }),
       ensureNodePty: Effect.fn("desktop.wsl.ensureNodePty")(
         function (distro, linuxAppRoot, options) {

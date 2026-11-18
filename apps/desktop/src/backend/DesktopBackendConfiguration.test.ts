@@ -384,7 +384,7 @@ describe("DesktopBackendConfiguration", () => {
       runtimeId: string;
       sha256: string;
     }> = [];
-    const observedProbeRoots: string[] = [];
+    const providerPathDistros: Array<string | null> = [];
     let legacyCleanupCount = 0;
     const linuxAppRoot = "/home/test/.cocode/wsl-runtime/1.2.3-x64";
     const resolvedPath = "/home/test/.local/bin:/usr/bin:/bin";
@@ -405,8 +405,8 @@ describe("DesktopBackendConfiguration", () => {
             });
             return { ok: true, linuxAppRoot };
           },
-          probeRuntime: (_distro, root) => {
-            observedProbeRoots.push(root);
+          readProviderPath: (distro) => {
+            providerPathDistros.push(distro);
             return { ok: true, resolvedPath };
           },
           ensureNodePty: () => {
@@ -427,7 +427,7 @@ describe("DesktopBackendConfiguration", () => {
               sha256: archiveHash,
             },
           ]);
-          assert.deepEqual(observedProbeRoots, [linuxAppRoot]);
+          assert.deepEqual(providerPathDistros, ["Ubuntu"]);
           assert.equal(
             config.entryPath,
             path.join(baseDir, "server.asar/apps/server/dist/bin.mjs"),
@@ -522,10 +522,10 @@ describe("DesktopBackendConfiguration", () => {
     );
   });
 
-  it.effect("resolveWsl retires a staged runtime whose executable does not start", () => {
+  it.effect("resolveWsl retires a staged runtime after mounted fallback", () => {
     const archiveHash = "c".repeat(64);
     const stagedAppRoot = `/home/test/.cocode/wsl-runtime/sha256-${archiveHash}`;
-    const observedProbeRoots: string[] = [];
+    const providerPathDistros: Array<string | null> = [];
     const observedNodePtyRoots: string[] = [];
     const invalidatedRuntimeIds: string[] = [];
     return withPackagedWslHarness(
@@ -537,9 +537,9 @@ describe("DesktopBackendConfiguration", () => {
             Effect.sync(() => {
               invalidatedRuntimeIds.push(runtimeId);
             }),
-          probeRuntime: (_distro, root) => {
-            observedProbeRoots.push(root);
-            return { ok: false, reason: `${root}/cocode --version failed (exit 127)` };
+          readProviderPath: (distro) => {
+            providerPathDistros.push(distro);
+            return { ok: false, reason: "WSL login-shell PATH could not be resolved" };
           },
           ensureNodePty: (_distro, root) => {
             observedNodePtyRoots.push(root);
@@ -552,7 +552,7 @@ describe("DesktopBackendConfiguration", () => {
           const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
           const config = yield* configuration.resolveWsl({ port: 5000, distro: "Ubuntu" });
 
-          assert.deepEqual(observedProbeRoots, [stagedAppRoot]);
+          assert.deepEqual(providerPathDistros, ["Ubuntu"]);
           assert.deepEqual(observedNodePtyRoots, [mountedAppRoot]);
           assert.include(config.args, "/usr/bin/node");
           assert.include(config.args, `${mountedAppRoot}/apps/server/dist/bin.mjs`);
@@ -577,7 +577,10 @@ describe("DesktopBackendConfiguration", () => {
             Effect.sync(() => {
               invalidatedRuntimeIds.push(runtimeId);
             }),
-          probeRuntime: () => ({ ok: false, reason: "cocode --version failed (exit 1)" }),
+          readProviderPath: () => ({
+            ok: false,
+            reason: "WSL login-shell PATH could not be resolved",
+          }),
           ensureNodePty: () => ({
             ok: false,
             reason: "WSL backend preflight timed out while probing for Node.js.",
