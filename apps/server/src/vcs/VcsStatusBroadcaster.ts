@@ -132,6 +132,7 @@ function remoteRefreshFailureDiagnostics(cause: Cause.Cause<unknown>) {
 interface VcsStatusChange {
   readonly cwd: string;
   readonly event: VcsStatusStreamEvent;
+  readonly includesBranchChanges?: boolean;
 }
 
 interface CachedValue<T> {
@@ -143,8 +144,12 @@ interface CachedRemoteStatus extends CachedValue<VcsStatusRemoteResult | null> {
   readonly branch: string | null;
 }
 
+interface CachedLocalStatus extends CachedValue<VcsStatusLocalResult> {
+  readonly includesBranchChanges: boolean;
+}
+
 interface CachedVcsStatus {
-  readonly local: CachedValue<VcsStatusLocalResult> | null;
+  readonly local: CachedLocalStatus | null;
   readonly remote: CachedRemoteStatus | null;
 }
 
@@ -270,7 +275,18 @@ export const make = Effect.gen(function* () {
   const broadcasterScope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
     Scope.close(scope, Exit.void),
   );
-  const detailedSubscribers = new Map<string, number>();
+  const localStatusSubscribers = new Map<string, number>();
+  const branchChangesDemand = new Map<string, number>();
+  const retainDemand = (counts: Map<string, number>, cwd: string) =>
+    Effect.acquireRelease(
+      Effect.sync(() => counts.set(cwd, (counts.get(cwd) ?? 0) + 1)),
+      () =>
+        Effect.sync(() => {
+          const remaining = (counts.get(cwd) ?? 1) - 1;
+          if (remaining === 0) counts.delete(cwd);
+          else counts.set(cwd, remaining);
+        }),
+    );
   const branches = new Map<
     string,
     {
@@ -317,11 +333,11 @@ export const make = Effect.gen(function* () {
   const updateCachedLocalStatus = Effect.fn("VcsStatusBroadcaster.updateCachedLocalStatus")(
     function* (
       cwd: string,
-      local: VcsStatusLocalResult,
+      nextLocal: CachedLocalStatus,
       observation: number,
       options?: { publish?: boolean },
     ) {
-      const nextLocal = { fingerprint: fingerprintStatusPart(local), value: local };
+      const { value: local, includesBranchChanges } = nextLocal;
       const [localChanged, remoteCleared] = yield* Ref.modify(cacheRef, (cache) => {
         const previous = cache.get(cwd) ?? { local: null, remote: null };
         const remote = previous.remote?.branch === local.refName ? previous.remote : null;
@@ -340,6 +356,7 @@ export const make = Effect.gen(function* () {
       if (options?.publish && localChanged) {
         yield* PubSub.publish(changesPubSub, {
           cwd,
+          includesBranchChanges,
           event: { _tag: "localUpdated", local },
         });
       }
@@ -367,21 +384,34 @@ export const make = Effect.gen(function* () {
     },
   );
 
+  const readLocalStatus = Effect.fn("VcsStatusBroadcaster.readLocalStatus")(function* (
+    cwd: string,
+  ) {
+    const includeBranchChanges = branchChangesDemand.has(cwd);
+    const value = yield* workflow.localStatus({ cwd }, { includeBranchChanges });
+    return {
+      value,
+      fingerprint: fingerprintStatusPart(value),
+      includesBranchChanges: includeBranchChanges,
+    };
+  });
+
   const loadLocalStatus = Effect.fn("VcsStatusBroadcaster.loadLocalStatus")(function* (
     cwd: string,
     options?: { publish?: boolean },
   ) {
     const observation = ++branchObservation;
-    const local = yield* workflow.localStatus({ cwd });
-    return yield* updateCachedLocalStatus(cwd, local, observation, options);
+    return yield* updateCachedLocalStatus(cwd, yield* readLocalStatus(cwd), observation, options);
   });
 
   const getOrLoadLocalStatusUnlocked = Effect.fn("VcsStatusBroadcaster.getOrLoadLocalStatus")(
     function* (cwd: string) {
       const cached = yield* getCachedStatus(cwd);
       if (cached?.local) {
-        const branch = yield* workflow.currentBranch(cwd);
-        if (branch === cached.local.value.refName) return cached.local.value;
+        if (cached.local.includesBranchChanges || !branchChangesDemand.has(cwd)) {
+          const branch = yield* workflow.currentBranch(cwd);
+          if (branch === cached.local.value.refName) return cached.local.value;
+        }
         yield* workflow.invalidateLocalStatus(cwd);
         return yield* loadLocalStatus(cwd, { publish: true });
       }
@@ -406,6 +436,7 @@ export const make = Effect.gen(function* () {
     "VcsStatusBroadcaster.getStatus",
   )(function* (input) {
     const cwd = yield* withFileSystem(normalizeCwd(input.cwd));
+    yield* retainDemand(branchChangesDemand, cwd);
     yield* getOrLoadLocalStatus(cwd);
     const cached = yield* getCachedStatus(cwd);
     if (cached?.local && cached.remote) {
@@ -422,14 +453,14 @@ export const make = Effect.gen(function* () {
         return mergeGitStatusParts(parts.local, parts.remote);
       }),
     );
-  });
+  }, Effect.scoped);
 
   // A refresh that started after a request saw every change that request could mean, so queued
   // callers share it instead of each running git status again.
   const localRefreshRequests = new Map<string, number>();
   const localRefreshResults = new Map<
     string,
-    { readonly startedAt: number; readonly local: VcsStatusLocalResult }
+    { readonly startedAt: number; readonly local: CachedLocalStatus }
   >();
   const refreshLocalStatusCore = Effect.fn("VcsStatusBroadcaster.refreshLocalStatusCore")(
     function* (cwd: string) {
@@ -439,11 +470,17 @@ export const make = Effect.gen(function* () {
         cwd,
         Effect.gen(function* () {
           const shared = localRefreshResults.get(cwd);
-          if (shared !== undefined && shared.startedAt >= requestedAt) return shared.local;
+          if (
+            shared !== undefined &&
+            shared.startedAt >= requestedAt &&
+            (shared.local.includesBranchChanges || !branchChangesDemand.has(cwd))
+          ) {
+            return shared.local.value;
+          }
           const startedAt = localRefreshRequests.get(cwd) ?? requestedAt;
           yield* workflow.invalidateLocalStatus(cwd);
           const observation = ++branchObservation;
-          const local = yield* workflow.localStatus({ cwd });
+          const local = yield* readLocalStatus(cwd);
           localRefreshResults.set(cwd, { startedAt, local });
           return yield* updateCachedLocalStatus(cwd, local, observation, { publish: true });
         }),
@@ -455,6 +492,7 @@ export const make = Effect.gen(function* () {
     "VcsStatusBroadcaster.refreshLocalStatus",
   )(function* (rawCwd) {
     const cwd = yield* withFileSystem(normalizeCwd(rawCwd));
+    yield* retainDemand(branchChangesDemand, cwd);
     const local = yield* refreshLocalStatusCore(cwd);
     const cached = yield* getCachedStatus(cwd);
     if (cached?.remote?.value?.hasUpstream) {
@@ -478,7 +516,7 @@ export const make = Effect.gen(function* () {
       }
     }
     return local;
-  });
+  }, Effect.scoped);
 
   const readRemoteStatus = Effect.fn("VcsStatusBroadcaster.readRemoteStatus")(function* (
     cwd: string,
@@ -611,13 +649,14 @@ export const make = Effect.gen(function* () {
     "VcsStatusBroadcaster.refreshStatus",
   )(function* (rawCwd, options) {
     const cwd = yield* withFileSystem(normalizeCwd(rawCwd));
+    yield* retainDemand(branchChangesDemand, cwd);
     yield* refreshLocalStatusCore(cwd);
     if (options?.localOnly) {
       const parts = yield* getStatusParts(cwd);
       return mergeGitStatusParts(parts.local, parts.remote);
     }
     return yield* refreshRemoteAndLocalTotals(cwd, rawCwd);
-  });
+  }, Effect.scoped);
 
   const refreshAfterCheckout: VcsStatusBroadcaster["Service"]["refreshAfterCheckout"] = Effect.fn(
     "VcsStatusBroadcaster.refreshAfterCheckout",
@@ -878,7 +917,7 @@ export const make = Effect.gen(function* () {
       localRefreshLocks.withLock(
         cwd,
         Effect.gen(function* () {
-          if (detailedSubscribers.has(cwd)) {
+          if (localStatusSubscribers.has(cwd)) {
             const local = yield* getOrLoadLocalStatusUnlocked(cwd);
             return (
               branches.get(cwd) ?? { refName: local.refName, isRepo: local.isRepo, revision: 0 }
@@ -892,7 +931,7 @@ export const make = Effect.gen(function* () {
             const previous = cache.get(cwd);
             return previous ? new Map(cache).set(cwd, { ...previous, local: null }) : cache;
           });
-          if (detailedSubscribers.has(cwd)) {
+          if (localStatusSubscribers.has(cwd)) {
             const local = yield* loadLocalStatus(cwd, { publish: true });
             return (
               branches.get(cwd) ?? { refName: local.refName, isRepo: local.isRepo, revision: 0 }
@@ -907,14 +946,14 @@ export const make = Effect.gen(function* () {
   const publishCheckedOutRef = Effect.fn("VcsStatusBroadcaster.publishCheckedOutRef")(function* (
     cwd: string,
   ) {
-    if (!detailedSubscribers.has(cwd)) return yield* refreshBranchStatusCore(cwd);
+    if (!localStatusSubscribers.has(cwd)) return yield* refreshBranchStatusCore(cwd);
     const { observation, refName, isRepo } = yield* readHeadBranch(cwd);
     yield* publishBranch(cwd, { refName, isRepo }, observation);
   });
 
   const reconcileCheckedOutRef = Effect.fn("VcsStatusBroadcaster.reconcileCheckedOutRef")(
     function* (cwd: string) {
-      if (!detailedSubscribers.has(cwd)) return;
+      if (!localStatusSubscribers.has(cwd)) return;
       if ((yield* getCachedStatus(cwd))?.remote) {
         yield* refreshRemoteStatus(cwd, { refreshUpstream: false });
       } else {
@@ -1018,18 +1057,9 @@ export const make = Effect.gen(function* () {
     Stream.unwrap(
       Effect.gen(function* () {
         const cwd = yield* withFileSystem(normalizeCwd(input.cwd));
-        yield* Effect.acquireRelease(
-          Effect.sync(() => {
-            const previous = detailedSubscribers.get(cwd) ?? 0;
-            detailedSubscribers.set(cwd, previous + 1);
-          }),
-          () =>
-            Effect.sync(() => {
-              const remaining = (detailedSubscribers.get(cwd) ?? 1) - 1;
-              if (remaining === 0) detailedSubscribers.delete(cwd);
-              else detailedSubscribers.set(cwd, remaining);
-            }),
-        );
+        const includeBranchChanges = input.includeBranchChanges !== false;
+        yield* retainDemand(localStatusSubscribers, cwd);
+        if (includeBranchChanges) yield* retainDemand(branchChangesDemand, cwd);
         const subscription = yield* PubSub.subscribe(changesPubSub);
         yield* Effect.acquireRelease(retainHeadWatcher(cwd), () => releaseHeadWatcher(cwd));
         const initialLocal = yield* getOrLoadLocalStatus(cwd);
@@ -1054,7 +1084,11 @@ export const make = Effect.gen(function* () {
             remote: initialRemote,
           }),
           Stream.fromSubscription(subscription).pipe(
-            Stream.filter((event) => event.cwd === cwd),
+            Stream.filter(
+              (change) =>
+                change.cwd === cwd &&
+                (!includeBranchChanges || change.includesBranchChanges !== false),
+            ),
             Stream.map((event) => event.event),
           ),
         ).pipe(Stream.ensuring(release));
@@ -1065,7 +1099,7 @@ export const make = Effect.gen(function* () {
     "VcsStatusBroadcaster.refreshBranchStatus",
   )(function* (input) {
     const cwd = yield* withFileSystem(normalizeCwd(input.cwd));
-    if (!detailedSubscribers.has(cwd)) {
+    if (!localStatusSubscribers.has(cwd)) {
       const { refName, isRepo } = yield* refreshBranchStatusCore(cwd);
       return { refName, isRepo };
     }

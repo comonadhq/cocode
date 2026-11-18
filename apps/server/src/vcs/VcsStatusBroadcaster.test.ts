@@ -74,6 +74,7 @@ function layerTestFor(state: {
   currentRemoteStatus: VcsStatusRemoteResult | null;
   currentDivergence?: Pick<VcsStatusRemoteResult, "aheadCount" | "behindCount">;
   localStatusCalls: number;
+  localStatusBranchChanges?: boolean[];
   remoteStatusCalls: number;
   localInvalidationCalls: number;
   remoteInvalidationCalls: number;
@@ -108,9 +109,11 @@ function layerTestFor(state: {
     ),
     Layer.provide(
       Layer.mock(GitWorkflowService.GitWorkflowService)({
-        localStatus: () =>
+        localStatus: (_input, options) =>
           Effect.suspend(() => {
             state.localStatusCalls += 1;
+            const includeBranchChanges = options?.includeBranchChanges !== false;
+            state.localStatusBranchChanges?.push(includeBranchChanges);
             if (state.failLocalStatus) {
               return (state.onLocalStatusFailure ?? Effect.void).pipe(
                 Effect.andThen(
@@ -124,8 +127,9 @@ function layerTestFor(state: {
                 ),
               );
             }
+            const { branchChanges: _branchChanges, ...local } = state.currentLocalStatus;
             return (state.beforeLocalStatus ?? Effect.void).pipe(
-              Effect.as(state.currentLocalStatus),
+              Effect.as(includeBranchChanges ? state.currentLocalStatus : local),
             );
           }),
         repositoryRoot: () => Effect.sync(() => (state.currentLocalStatus.isRepo ? "/repo" : null)),
@@ -213,6 +217,56 @@ function layerBackgroundPolicy(shouldRunScopeWork: (scope: BackgroundScope) => b
 }
 
 describe("VcsStatusBroadcaster", () => {
+  it.effect("adds Changes totals for a subscriber arriving during a lightweight refresh", () => {
+    const branchChanges = { baseRef: "main", insertions: 12, deletions: 3 };
+    const state: Parameters<typeof layerTestFor>[0] = {
+      currentLocalStatus: { ...baseLocalStatus, branchChanges },
+      currentRemoteStatus: null,
+      localStatusCalls: 0,
+      localStatusBranchChanges: [],
+      remoteStatusCalls: 0,
+      localInvalidationCalls: 0,
+      remoteInvalidationCalls: 0,
+      fileSystem: FileSystem.makeNoop({ realPath: (cwd) => Effect.succeed(cwd) }),
+    };
+    return Effect.gen(function* () {
+      const broadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
+      const cwd = "/repo";
+      const lightweight = yield* Stream.toPull(
+        broadcaster.streamStatus({ cwd, includeRemote: false, includeBranchChanges: false }),
+      );
+      assert.deepEqual(yield* lightweight, [
+        { _tag: "snapshot", local: baseLocalStatus, remote: null },
+      ]);
+      const nextBranch = { ...baseLocalStatus, refName: "next" };
+      const nextLocal = { ...nextBranch, branchChanges };
+      state.currentLocalStatus = nextLocal;
+      const started = yield* Deferred.make<void>();
+      const resume = yield* Deferred.make<void>();
+      state.beforeLocalStatus = Deferred.succeed(started, undefined).pipe(
+        Effect.andThen(Deferred.await(resume)),
+      );
+      assert.deepEqual(yield* broadcaster.refreshBranchStatus({ cwd }), {
+        refName: "next",
+        isRepo: true,
+      });
+      yield* Deferred.await(started);
+      const detailSubscription = yield* broadcaster
+        .streamStatus({ cwd, includeRemote: false })
+        .pipe(Stream.take(2), Stream.runCollect, Effect.forkScoped({ startImmediately: true }));
+      yield* Deferred.succeed(resume, undefined);
+      assert.deepEqual(yield* Fiber.join(detailSubscription), [
+        { _tag: "snapshot", local: nextLocal, remote: null },
+        { _tag: "localUpdated", local: nextLocal },
+      ]);
+      assert.deepEqual(yield* lightweight, [
+        { _tag: "localUpdated", local: nextBranch },
+        { _tag: "localUpdated", local: nextLocal },
+      ]);
+      assert.deepEqual(state.localStatusBranchChanges, [false, false, true]);
+    }).pipe(Effect.provide(layerTestFor(state)));
+  });
+
   it.effect("refreshes queued behind a running one share the next git status read", () => {
     const state: Parameters<typeof layerTestFor>[0] = {
       currentLocalStatus: baseLocalStatus,
