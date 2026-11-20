@@ -205,38 +205,40 @@ const unusedSecretStore: ServerSecretStore.ServerSecretStore["Service"] = {
   remove: () => Effect.void,
 };
 
-it.effect.each([false, true])(
-  "[control:auth-connect-mint] mints a CoCode Connect credential with the host's approval setting %s",
-  (requireConnectDeviceApproval) =>
-    withService({ requireConnectDeviceApproval }, ({ link, stored, connectCredentialRequests }) =>
-      Effect.gen(function* () {
-        const cloudMintKeys =
-          yield* EnvironmentKeys.getOrCreateEnvironmentKeyPairFromSecretStore(unusedSecretStore);
-        stored.set(CLOUD_MINT_PUBLIC_KEY, encode(cloudMintKeys.publicKey));
-        stored.set(CLOUD_LINKED_USER_ID, encode("cloud-user-1"));
-        const proof = yield* signRelayJwt({
-          privateKey: cloudMintKeys.privateKey,
-          typ: RELAY_MINT_REQUEST_TYP,
-          payload: {
-            iss: "https://relay.test",
-            aud: "cocode-env:environment-1",
-            sub: "cloud-user-1",
-            jti: "mint-jti-1",
-            iat: 0,
-            exp: 60,
-            environmentId: "environment-1",
-            clientProofKeyThumbprint: "client-jkt",
-            cnf: { jkt: "client-jkt" },
-            nonce: "mint-nonce-1",
-            scope: ["environment:connect"],
-          },
-        });
-        const minted = yield* link.mintCredential({ proof });
-        assert.equal(minted.credential, "connect-credential");
-        assert.deepEqual(connectCredentialRequests, [
-          { proofKeyThumbprint: "client-jkt", requireApproval: requireConnectDeviceApproval },
-        ]);
-      }).pipe(Effect.provide(NodeCrypto.layer)),
+it.effect(
+  "[control:auth-connect-mint] mints a CoCode Connect credential under the host's approval setting",
+  () =>
+    Effect.forEach([false, true], (requireConnectDeviceApproval) =>
+      withService({ requireConnectDeviceApproval }, ({ link, stored, connectCredentialRequests }) =>
+        Effect.gen(function* () {
+          const cloudMintKeys =
+            yield* EnvironmentKeys.getOrCreateEnvironmentKeyPairFromSecretStore(unusedSecretStore);
+          stored.set(CLOUD_MINT_PUBLIC_KEY, encode(cloudMintKeys.publicKey));
+          stored.set(CLOUD_LINKED_USER_ID, encode("cloud-user-1"));
+          const proof = yield* signRelayJwt({
+            privateKey: cloudMintKeys.privateKey,
+            typ: RELAY_MINT_REQUEST_TYP,
+            payload: {
+              iss: "https://relay.test",
+              aud: "cocode-env:environment-1",
+              sub: "cloud-user-1",
+              jti: "mint-jti-1",
+              iat: 0,
+              exp: 60,
+              environmentId: "environment-1",
+              clientProofKeyThumbprint: "client-jkt",
+              cnf: { jkt: "client-jkt" },
+              nonce: "mint-nonce-1",
+              scope: ["environment:connect"],
+            },
+          });
+          const minted = yield* link.mintCredential({ proof });
+          assert.equal(minted.credential, "connect-credential");
+          assert.deepEqual(connectCredentialRequests, [
+            { proofKeyThumbprint: "client-jkt", requireApproval: requireConnectDeviceApproval },
+          ]);
+        }).pipe(Effect.provide(NodeCrypto.layer)),
+      ),
     ),
 );
 
