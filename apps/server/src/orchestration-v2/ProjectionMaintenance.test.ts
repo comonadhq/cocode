@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import {
+  CommandId,
   EventId,
   NodeId,
   PlanId,
@@ -436,6 +437,53 @@ it.effect(
         );
       }),
     ).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("keeps the rows a command wrote and their prompt anchors for a receipt replay", () =>
+  Effect.gen(function* () {
+    const sink = yield* EventSink.EventSinkV2;
+    const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
+    const now = yield* DateTime.now;
+    const threadId = ThreadId.make("thread:prune-replay");
+    const commandId = CommandId.make("command:prune-replay");
+    yield* sink.write({ events: [threadCreated(makeThread(threadId, now), now)] });
+    yield* sink.write({ events: subagentEvents(threadId, now, 0) });
+    yield* sink.commitCommand({
+      commandId,
+      threadId,
+      commandType: "delegated_task.request",
+      acceptedAt: now,
+      events: subagentEvents(threadId, now, 0, "commanded"),
+      effects: [],
+    });
+    for (const revision of [0, 1]) {
+      yield* sink.write({ events: [itemEvent(threadId, now, itemSpecs[0], revision)] });
+    }
+    yield* captureThroughHead;
+    yield* maintenance.pruneEventStore();
+    yield* TestClock.adjust("1 day");
+    yield* maintenance.pruneEventStore();
+
+    const replayed = yield* sink.readByCommandId({ commandId }).pipe(Stream.runCollect);
+    assert.deepEqual(
+      Array.from(replayed, ({ event }) =>
+        event.type === "subagent.updated"
+          ? event.payload.prompt
+          : event.type === "turn-item.updated" && event.payload.type === "subagent"
+            ? event.payload.prompt
+            : null,
+      ),
+      ["Review prompt A. ".repeat(40), "Review prompt A. ".repeat(40)],
+    );
+    assert.deepEqual(yield* remainingEventIds(threadId), [
+      "event:turn-item-compaction:thread",
+      "event:turn-item-compaction:subagent:0",
+      "event:turn-item-compaction:subagent-item:0",
+      "event:turn-item-compaction:subagent:commanded",
+      "event:turn-item-compaction:subagent-item:commanded",
+      "event:turn-item-compaction:command:1",
+    ]);
+  }).pipe(Effect.provide(layerTest)),
 );
 
 it.effect(

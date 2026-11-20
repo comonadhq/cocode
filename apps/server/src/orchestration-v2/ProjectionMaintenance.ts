@@ -185,18 +185,21 @@ export const layer: Layer.Layer<
       betweenPages: Effect.Effect<void>,
     ) {
       const referenced = yield* readPromptReferences(throughSequence, head, betweenPages);
-      const keptHeadReferences = yield* sql<{ readonly prompt_sequence: number }>`
+      const keptRowReferences = yield* sql<{ readonly prompt_sequence: number }>`
         SELECT json_extract(event.payload_json, '$.promptSequence') AS prompt_sequence
         FROM (
           SELECT MAX(sequence) AS sequence FROM orchestration_events
           GROUP BY aggregate_kind, stream_id
-        ) AS heads
-        JOIN orchestration_events AS event ON event.sequence = heads.sequence
-        WHERE heads.sequence <= ${throughSequence}
+          UNION
+          SELECT sequence FROM orchestration_events INDEXED BY idx_orch_events_command_id
+          WHERE command_id IS NOT NULL
+        ) AS kept
+        JOIN orchestration_events AS event ON event.sequence = kept.sequence
+        WHERE kept.sequence <= ${throughSequence}
           AND event.event_type IN ('subagent.updated', 'turn-item.updated')
           AND json_type(event.payload_json, '$.promptSequence') = 'integer'
       `.pipe(NodeSqliteClient.readOnly);
-      for (const row of keptHeadReferences) referenced.add(row.prompt_sequence);
+      for (const row of keptRowReferences) referenced.add(row.prompt_sequence);
       yield* betweenPages;
       let referencesThrough = head;
       let deleted = 0;
@@ -207,6 +210,7 @@ export const layer: Layer.Layer<
             event.sequence,
             CASE
               WHEN event.application_event_version = 1 THEN 0
+              WHEN event.command_id IS NOT NULL THEN 0
               WHEN event.event_type = 'thread.created' THEN 0
               WHEN event.event_type = 'run.updated'
                 AND json_extract(event.payload_json, '$.status') = 'running' THEN 0
