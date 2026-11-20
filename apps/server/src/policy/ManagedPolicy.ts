@@ -3,6 +3,7 @@ import { type ReleaseChannel } from "@cocode/shared/releaseResource";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
 import * as HostProcess from "@cocode/shared/HostProcess";
@@ -13,6 +14,7 @@ import {
   readManagedPolicyFile,
 } from "@cocode/shared/managedPolicyFile";
 
+import { telemetryChannel } from "../config.ts";
 import * as ManagedLimits from "./managedLimits.ts";
 import * as ManagedProviders from "./managedProviders.ts";
 import * as ManagedSettings from "./managedSettings.ts";
@@ -143,3 +145,9 @@ export const make = Effect.fn("ManagedPolicy.make")(function* (channel: ReleaseC
   }
   return policy;
 });
+
+export const layer = Layer.effect(ManagedPolicy, make(telemetryChannel));
+
+/** A policy for tests. `undefined` means no policy. */
+export const layerTest = (document?: ManagedPolicyDocument) =>
+  Layer.effect(ManagedPolicy, fromDocument("/test/policy.json", document));
