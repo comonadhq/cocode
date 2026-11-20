@@ -7,7 +7,7 @@ Date: 2026-11-20
 
 An organization that deploys CoCode needs limits that a user cannot turn off on the machine.
 Upstream added a managed policy in d897d3f3f0 and later commits. A root-owned JSON file or a macOS configuration profile holds it.
-This ADR records the server side of the CoCode port. The clients lane adds the desktop, web and iOS parts to this ADR.
+D1 to D7 record the server side of the CoCode port. D8 to D10 record the desktop, web and iOS clients.
 
 The policy document has `schemaVersion`, `organization`, `supportUrl`, `settings` and `limits`.
 The limits are `maxRuntimeMode`, `clients`, `connect`, `webhookTasks`, `browserCookieImport`, `previewTunnel`, `providers` and `updates.mode`.
@@ -23,6 +23,11 @@ The arrows below are the server operations `read`, `decide`, `lock`, `vet`, `ref
 `lock` is `applyLocks` with `applyLimits`, and `vet` is `vetWrite`. `refuse` is each check that fails with a policy error.
 `clamp` lowers a mode to the ceiling. `unlink` and `revoke` remove a Connect link and paired clients at startup.
 `fingerprint` is `ManagedPolicy.loadedPolicy`.
+
+[ManagedPolicyClients.tla](../../.astack/models/ManagedPolicyClients.tla) models two approval surfaces, two Connect device keys, one setting and one draft mode.
+Its [config](../../.astack/models/ManagedPolicyClients.cfg) sets the ceiling to mode 1. The client arrows are `show`, `offer` and `fail`, and the clients reuse `clamp`.
+`show` maps a policy summary and a control to its state: usable, or inert with a reason.
+`offer` maps a summary and a waiting device to the actions that a surface offers. `fail` maps a policy that the desktop cannot read to the closed state.
 
 ### D1. The policy comes from one CoCode source, and two sources stop the server
 
@@ -272,3 +277,122 @@ The runtime state field is `managedPolicy` in [serverRuntimeState.ts](../../pack
 
 The CLI test runs `check` on a file with `limits.telemetry` and `show` with a dev policy path. It also compares fingerprints from four running servers.
 [policy.test.ts](../../apps/server/src/cli/policy.test.ts)
+
+### D8. The desktop app reads the same policy and fails closed
+
+The desktop app reads the policy from the same sources as the server, once per run.
+With `updates.mode` off, the updater shows the policy message and never checks. A policy that the app cannot read also turns updates off.
+
+Without `remote` clients, the backend runs local-only with Tailscale Serve off. The saved choice stays for a later policy that allows it.
+With `browserCookieImport` false, or with a policy that the app cannot read, the cookie import stops before it reads cookies.
+A backend that exits with code 77 reports the failure at once. The recovery text names the policy, not another release.
+
+[criterion:POLICY-DESKTOP-UPDATES-OFF] With updates off, the desktop updater is disabled with the policy message and makes no update check.
+
+[criterion:POLICY-DESKTOP-EXPOSURE] Without remote clients, the backend of the desktop app binds loopback with Serve off, and the saved exposure choice stays.
+
+[criterion:POLICY-DESKTOP-COOKIE-IMPORT] The cookie import refuses before it reads cookies when the policy turns it off or the app cannot read the policy.
+
+[criterion:POLICY-DESKTOP-EXIT-77] A backend refused by the policy gets a recovery offer that blames the policy, unless a newer release can read it.
+
+#### Formal claim
+
+The client model leaves the desktop reader out. Each desktop limit is a fixed refusal in front of one operation, so it has no state that the model must track.
+The reader is the server reader, which D1 covers.
+
+#### Category composition
+
+`fail` maps a `ManagedPolicyFileError` to updates off and to a refused cookie import. A readable policy maps through `show` to the same states that the server enforces.
+`show` composed with the server `lock` gives one answer for a setting, because both read the same document.
+
+#### Implementation correspondence
+
+`DesktopManagedPolicy` caches `readManagedPolicy` for the run in [DesktopManagedPolicy.ts](../../apps/desktop/src/app/DesktopManagedPolicy.ts).
+`DesktopUpdatePolicy` gives `offReason` to `getAutoUpdateDisabledReason` in [DesktopUpdates.ts](../../apps/desktop/src/updates/DesktopUpdates.ts).
+`withinPolicy` is in [DesktopServerExposure.ts](../../apps/desktop/src/backend/DesktopServerExposure.ts), and the import check is in [BrowserImport.ts](../../apps/desktop/src/preview/BrowserImport/BrowserImport.ts).
+`SERVER_EXIT_CODE_MANAGED_POLICY` sets `managedPolicy` on the startup failure in [DesktopBackendManager.ts](../../apps/desktop/src/backend/DesktopBackendManager.ts).
+
+#### Verification
+
+The tests run the updater harness, the exposure layer and the importer with a test policy layer. They also exit a backend with code 77.
+[DesktopUpdates.test.ts](../../apps/desktop/src/updates/DesktopUpdates.test.ts) · [DesktopServerExposure.test.ts](../../apps/desktop/src/backend/DesktopServerExposure.test.ts) · [BrowserImport.test.ts](../../apps/desktop/src/preview/BrowserImport/BrowserImport.test.ts) · [DesktopStartupRecovery.test.ts](../../apps/desktop/src/app/DesktopStartupRecovery.test.ts) · [DesktopBackendManager.test.ts](../../apps/desktop/src/backend/DesktopBackendManager.test.ts)
+
+### D9. Clients show a lock or a ceiling before the server refuses it
+
+Web, desktop and iOS read the summary in the server config. They show a locked setting as read-only with "Managed by" and the organization.
+A control that the policy turns off is inert with the policy reason and has no reset.
+
+Modes above the ceiling are disabled with "<organization> limits threads to <mode>." A thread above the ceiling offers the broadest allowed mode.
+A new thread and a queued message start at or under the ceiling. A disallowed driver leaves the model picker, and its selection says "Provider not allowed".
+The strings are plain English. CoCode adds no translation calls.
+
+[criterion:POLICY-WEB-LOCKED-SETTING] A settings row that the policy manages is inert with the policy reason and shows no reset.
+
+[criterion:POLICY-WEB-CEILING] The composer menu disables each mode above the ceiling with the policy reason, and a pick of it changes nothing.
+
+[criterion:POLICY-IOS-LOCKED-SETTING] iOS names the organization for a setting that a selected environment locks, also through a parent or child path.
+
+[criterion:POLICY-IOS-CEILING] iOS disables each mode above the strictest ceiling of the selected environments with that environment's reason.
+
+[criterion:POLICY-IOS-DISALLOWED-PROVIDER] iOS leaves a disallowed driver out of the model picker and names the policy for a selection on it.
+
+#### Formal claim
+
+`ClientPolicyRenderSetting` sets `clientPolicyEditable` to the negation of `clientPolicyLocked`, and `ClientPolicyWriteSetting` needs `clientPolicyEditable`.
+`ClientPolicyPickMode` and `ClientPolicySend` need a mode at or under `ClientPolicyCeiling`.
+`ClientPolicyNoLockedWrite` and `ClientPolicySendsUnderCeiling` hold in each reachable state.
+
+#### Category composition
+
+`show` maps a summary and a setting path to usable or inert. It depends only on `lockedSettings`, so a parent path and a child path give the same answer.
+`clamp` maps a draft mode to the broadest mode under the ceiling. The client `clamp` is the contracts helper, so it equals the server `clamp`.
+
+#### Implementation correspondence
+
+`managedSettingReason` is in [managedPolicy.ts](../../apps/web/src/state/managedPolicy.ts), and `SettingsRow` renders it in [settingsLayout.tsx](../../apps/web/src/components/settings/settingsLayout.tsx).
+`resolveRuntimeModeOptions` is in [runtimeModeConfig.ts](../../apps/web/src/components/chat/runtimeModeConfig.ts).
+The iOS helpers are `managedSettingReason` in [settings-scoped-server.ts](../../apps/mobile/src/features/settings/settings-scoped-server.ts) and `withManagedRuntimeModeLimits` in [thread-settings-options.ts](../../apps/mobile/src/features/threads/thread-settings-options.ts).
+`isDriverDisallowed` is in [modelOptions.ts](../../apps/mobile/src/lib/modelOptions.ts).
+
+#### Verification
+
+The web tests render a managed row and the composer mode menu. The iOS tests call the helpers with two environments and a disallowed driver.
+[settingsLayout.browser.test.tsx](../../apps/web/src/components/settings/settingsLayout.browser.test.tsx) · [ComposerPermissionsSection.browser.test.tsx](../../apps/web/src/components/chat/ComposerPermissionsSection.browser.test.tsx) · [settings-scoped-server.test.ts](../../apps/mobile/src/features/settings/settings-scoped-server.test.ts) · [thread-settings-options.test.ts](../../apps/mobile/src/features/threads/thread-settings-options.test.ts) · [modelOptions.test.ts](../../apps/mobile/src/lib/modelOptions.test.ts)
+
+### D10. With Connect off, no client offers device approval, and deny and revoke stay
+
+Device approval lands before the policy, so the policy adds its denial to the approval flows.
+With `connect` false, the server mints no Connect credential, so no new request arrives. A request from before startup can still wait.
+
+The approval switch, the device list and the web approval prompt show the policy reason. The iOS prompt shows it too, and iOS has no switch or list.
+No surface offers Approve. Deny and revoke stay available, because they only remove access.
+The revoke dialog does not offer to turn on approval while Connect is off.
+
+[criterion:POLICY-WEB-CONNECT-APPROVAL] With Connect off, the web device list names the policy, keeps Approve inert, and keeps Deny and Revoke available.
+
+[criterion:POLICY-IOS-CONNECT-APPROVAL] With Connect off, the iOS approval prompt names the policy and has no Approve action.
+
+#### Formal claim
+
+`ClientPolicyRender` sets `clientPolicyOffersApprove` to `clientPolicyConnectAllowed` and `clientPolicyShowsReason` to its negation.
+`ClientPolicyApprove` needs `clientPolicyOffersApprove[s]`. `ClientPolicyDeny` and `ClientPolicyRevoke` need no policy guard.
+`ClientPolicyNoApprovalWhenOff` and `ClientPolicyReasonShown` hold in each reachable state.
+The mutation changes `/\ clientPolicyOffersApprove[s]` to `/\ TRUE` in `ClientPolicyApprove`.
+Then TLC finds the steps Render and Approve on a request that waited from before startup, and `ClientPolicyNoApprovalWhenOff` fails.
+
+#### Category composition
+
+`offer` maps a summary and a waiting device to a set of actions. With Connect off the set is Deny and Revoke. With Connect on it also holds Approve.
+`offer` composed with `show` gives the same reason on each surface, because both read `managedCapabilityDenial` for `connect`.
+
+#### Implementation correspondence
+
+`managedCapabilityDenial` is in [managedPolicy.ts](../../packages/contracts/src/managedPolicy.ts).
+The web surfaces are `managedReason` in [ConnectDeviceApprovalSettings.tsx](../../apps/web/src/components/settings/ConnectDeviceApprovalSettings.tsx), the `managed` row in [SavedEnvironmentRows.tsx](../../apps/web/src/components/settings/SavedEnvironmentRows.tsx) and the toast in [ConnectDeviceApprovalCoordinator.tsx](../../apps/web/src/components/ConnectDeviceApprovalCoordinator.tsx).
+The iOS prompt sets `approvable` in [connectDeviceApproval.ts](../../apps/mobile/src/features/connection/connectDeviceApproval.ts).
+The server does not refuse an approval under `connect` false, so the clients are the only gate for a waiting request.
+
+#### Verification
+
+The web test renders the device list with and without the reason. The iOS test builds the prompts with the reason.
+[ConnectDeviceApprovalSettings.browser.test.tsx](../../apps/web/src/components/settings/ConnectDeviceApprovalSettings.browser.test.tsx) · [connectDeviceApproval.test.ts](../../apps/mobile/src/features/connection/connectDeviceApproval.test.ts)
