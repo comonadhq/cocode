@@ -1,4 +1,5 @@
 import { EnvironmentId } from "@cocode/contracts";
+import { RelayCloudMintCredentialRequest } from "@cocode/contracts/relay";
 import { RELAY_MINT_REQUEST_TYP, signRelayJwt } from "@cocode/shared/relayJwt";
 import { assert, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
@@ -6,6 +7,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { HttpClient, HttpServer } from "effect/http";
 import * as NetAddress from "effect/net/NetAddress";
@@ -18,6 +20,7 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as AgentAwarenessRelay from "../relay/AgentAwarenessRelay.ts";
 import * as McpClientMirror from "../relay/McpClientMirror.ts";
 import * as CliTokenManager from "./CliTokenManager.ts";
@@ -36,6 +39,7 @@ import {
 } from "./config.ts";
 
 const encode = (value: string) => new TextEncoder().encode(value);
+const decodeMintRequest = Schema.decodeUnknownSync(RelayCloudMintCredentialRequest);
 
 const withService = <A, E>(
   options: {
@@ -113,6 +117,7 @@ const withService = <A, E>(
       ServerSettings.ServerSettingsService.layerTest({
         requireConnectDeviceApproval: options.requireConnectDeviceApproval ?? false,
       }),
+      ManagedPolicy.layerTest(),
       Layer.mock(ServerEnvironment.ServerEnvironment)({
         getEnvironmentId: Effect.succeed(EnvironmentId.make("environment-1")),
       }),
@@ -367,3 +372,78 @@ it.effect("an update the client walks away from still finishes", () => {
     }),
   );
 });
+
+it.effect(
+  "[control:policy-connect-off] unlinks on startup and refuses to link or mint when the policy turns Connect off",
+  () =>
+    Effect.gen(function* () {
+      const stored = new Map<string, Uint8Array>([
+        [CLOUD_LINKED_USER_ID, encode("user-1")],
+        [RELAY_URL_SECRET, encode("https://relay.test")],
+        [RELAY_ENVIRONMENT_CREDENTIAL_SECRET, encode("credential")],
+      ]);
+      const appliedConfigs: Array<unknown> = [];
+      const layerDependencies = Layer.mergeAll(
+        Layer.mock(ServerSecretStore.ServerSecretStore)({
+          get: (name) => Effect.sync(() => Option.fromNullishOr(stored.get(name))),
+          set: (name, value) => Effect.sync(() => void stored.set(name, value)),
+          create: (name, value) => Effect.sync(() => void stored.set(name, value)),
+          remove: (name) => Effect.sync(() => void stored.delete(name)),
+        }),
+        ServerSettings.ServerSettingsService.layerTest(),
+        Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+        Layer.mock(AgentAwarenessRelay.AgentAwarenessRelay)({}),
+        Layer.mock(McpClientMirror.McpClientMirror)({}),
+        Layer.mock(ManagedEndpointRuntime.CloudManagedEndpointRuntime)({
+          withLinkStateLock: (effect) => effect,
+          applyConfig: (config) =>
+            Effect.sync(() => {
+              appliedConfigs.push(config);
+              return { status: "disabled" as const };
+            }),
+        }),
+        ManagedPolicy.layerTest({
+          schemaVersion: 1,
+          organization: "Example Corp",
+          limits: { connect: false },
+        }),
+        Layer.mock(ConnectReachability.ConnectReachability)({ latest: Effect.succeedNone }),
+        Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+        Layer.mock(CliTokenManager.CloudCliTokenManager)({}),
+        Layer.mock(HttpServer.HttpServer)({
+          address: NetAddress.inetAddressFromIpStringUnsafe("127.0.0.1", 3773),
+        }),
+        ServerConfig.layerTest(process.cwd(), { prefix: "cocode-cloud-link-policy-" }).pipe(
+          Layer.provide(NodeServices.layer),
+        ),
+        Layer.succeed(
+          HttpClient.HttpClient,
+          HttpClient.make(() => Effect.die("unused")),
+        ),
+        Layer.mock(EnvironmentKeys.EnvironmentSigningKey)({ publicKey: "" }),
+        NodeServices.layer,
+        NodeCrypto.layer,
+      );
+      yield* Effect.gen(function* () {
+        const link = yield* CloudLink.CloudLink;
+        assert.deepEqual([...stored.keys()], []);
+        assert.deepEqual(appliedConfigs, [null]);
+
+        const linkError = yield* link
+          .applyRelayConfig({
+            relayUrl: "https://relay.test",
+            cloudUserId: "user-1",
+            environmentCredential: "credential",
+            cloudMintPublicKey: "",
+            endpointRuntime: null,
+          })
+          .pipe(Effect.flip);
+        const mintError = yield* link
+          .mintCredential(decodeMintRequest({ proof: "proof" }))
+          .pipe(Effect.flip);
+        assert.equal(linkError.message, "Example Corp's policy does not allow CoCode Connect.");
+        assert.equal(mintError._tag, "ManagedPolicyRefusedError");
+        assert.equal((yield* link.linkState()).linked, false);
+      }).pipe(Effect.provide(CloudLink.layer.pipe(Layer.provide(layerDependencies))));
+    }),
+);

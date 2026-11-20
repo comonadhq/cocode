@@ -20,6 +20,7 @@ import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as AuthHttp from "../auth/http.ts";
 import * as McpClients from "../auth/McpClients.ts";
 import * as McpOAuth from "../auth/McpOAuth.ts";
@@ -81,6 +82,7 @@ export const servePeer = <E, R>(
     });
     const authContext = yield* McpClients.layer.pipe(
       Layer.provideMerge(EnvironmentAuth.layer),
+      Layer.provide(ManagedPolicy.layerTest()),
       Layer.provideMerge(ServerSettings.layerTest({ linkedEnvironmentsEnabled: true })),
       Layer.provide(Sqlite.layerMemory),
       Layer.provideMerge(ServerSecretStore.layer),

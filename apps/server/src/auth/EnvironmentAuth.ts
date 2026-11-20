@@ -32,6 +32,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import { isLocalLoopbackHost } from "@cocode/shared/hostClassification";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -40,6 +41,8 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerConfig from "../config.ts";
 import * as EnvironmentAuthPolicy from "./EnvironmentAuthPolicy.ts";
+import * as ManagedLimits from "../policy/managedLimits.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as PairingGrantStore from "./PairingGrantStore.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import * as SessionStore from "./SessionStore.ts";
@@ -527,13 +530,16 @@ export class EnvironmentAuth extends Context.Service<
       readonly proofKeyThumbprint?: string;
       readonly purpose?: "startup";
       readonly requiresConnectApproval?: boolean;
-    }) => Effect.Effect<IssuedPairingLink, ServerAuthInternalError>;
+    }) => Effect.Effect<
+      IssuedPairingLink,
+      ServerAuthInternalError | ManagedLimits.ManagedPolicyRefusedError
+    >;
     readonly issueConnectCredential: (input: {
       readonly proofKeyThumbprint: string;
       readonly requireApproval: boolean;
     }) => Effect.Effect<
       { readonly credential: string; readonly expiresAt: DateTime.Utc },
-      ServerAuthInternalError
+      ServerAuthInternalError | ManagedLimits.ManagedPolicyRefusedError
     >;
     readonly approveConnectDevice: (
       pairingLinkId: string,
@@ -553,7 +559,10 @@ export class EnvironmentAuth extends Context.Service<
     ) => Effect.Effect<boolean, ServerAuthInternalError>;
     readonly issuePairingCredential: (
       input?: AuthCreatePairingCredentialInput,
-    ) => Effect.Effect<AuthPairingCredentialResult, ServerAuthInternalError>;
+    ) => Effect.Effect<
+      AuthPairingCredentialResult,
+      ServerAuthInternalError | ManagedLimits.ManagedPolicyRefusedError
+    >;
     readonly issueStartupPairingCredential: () => Effect.Effect<
       AuthPairingCredentialResult,
       ServerAuthInternalError
@@ -761,6 +770,7 @@ export const make = Effect.gen(function* () {
   const descriptor = yield* policy.getDescriptor();
   const config = yield* ServerConfig.ServerConfig;
   const devAuth = resolveReusableDevAuth(config);
+  const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
 
   const authenticateToken = (
     token: string,
@@ -1115,33 +1125,15 @@ export const make = Effect.gen(function* () {
       );
     };
 
-  const issuePairingCredentialForSubject = (input: {
-    readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
-    readonly subject: string;
-    readonly label?: string;
-    readonly purpose?: "startup";
-  }) =>
-    createPairingLink({
-      scopes: input.scopes,
-      subject: input.subject,
-      ...(input.label ? { label: input.label } : {}),
-      ...(input.purpose ? { purpose: input.purpose } : {}),
-    }).pipe(
-      Effect.map(
-        (issued) =>
-          ({
-            id: issued.id,
-            credential: issued.credential,
-            ...(issued.label ? { label: issued.label } : {}),
-            expiresAt: issued.expiresAt,
-          }) satisfies AuthPairingCredentialResult,
-      ),
-    );
+  const toPairingCredential = (issued: IssuedPairingLink): AuthPairingCredentialResult => ({
+    id: issued.id,
+    credential: issued.credential,
+    ...(issued.label ? { label: issued.label } : {}),
+    expiresAt: issued.expiresAt,
+  });
 
-  const createPairingLink: EnvironmentAuth["Service"]["createPairingLink"] = Effect.fn(
-    "EnvironmentAuth.createPairingLink",
-  )(
-    function* (input) {
+  const issuePairingLink = Effect.fn("EnvironmentAuth.issuePairingLink")(
+    function* (input: Parameters<EnvironmentAuth["Service"]["createPairingLink"]>[0]) {
       const createdAt = yield* DateTime.now;
       const issued = yield* bootstrapCredentials.issueOneTimeToken({
         scopes: input?.scopes ?? AuthStandardClientScopes,
@@ -1164,6 +1156,21 @@ export const make = Effect.gen(function* () {
     },
     Effect.mapError((cause) => new ServerAuthPairingLinkCreationError({ cause })),
   );
+
+  const refuseRemotePairing = ManagedLimits.refuseRemoteClients(
+    managedPolicy,
+    "so this server cannot create pairing links",
+  );
+
+  const createPairingLink: EnvironmentAuth["Service"]["createPairingLink"] = Effect.fn(
+    "EnvironmentAuth.createPairingLink",
+  )(function* (input) {
+    // The startup link is for a browser on this machine; every other link lets a device pair.
+    if (input?.purpose !== "startup" && !ManagedLimits.allowsRemoteClients(managedPolicy)) {
+      return yield* refuseRemotePairing;
+    }
+    return yield* issuePairingLink(input);
+  });
 
   const listPairingLinks: EnvironmentAuth["Service"]["listPairingLinks"] = (input) =>
     bootstrapCredentials.listActive().pipe(
@@ -1323,6 +1330,7 @@ export const make = Effect.gen(function* () {
     "EnvironmentAuth.issuePairingCredential",
   )(function* (input) {
     if (input?.purpose === "peer-link") {
+      if (!ManagedLimits.allowsRemoteClients(managedPolicy)) return yield* refuseRemotePairing;
       const issued = yield* bootstrapCredentials
         .issueOneTimeToken({
           scopes: mcpClientScopes(input.access),
@@ -1338,20 +1346,22 @@ export const make = Effect.gen(function* () {
         access: input.access,
       };
     }
-    return yield* issuePairingCredentialForSubject({
-      scopes: input?.scopes ?? AuthStandardClientScopes,
-      subject: "one-time-token",
-      ...(input?.label ? { label: input.label } : {}),
-    });
+    return toPairingCredential(
+      yield* createPairingLink({
+        scopes: input?.scopes ?? AuthStandardClientScopes,
+        subject: "one-time-token",
+        ...(input?.label ? { label: input.label } : {}),
+      }),
+    );
   });
 
   const issueStartupPairingCredential: EnvironmentAuth["Service"]["issueStartupPairingCredential"] =
     () => {
-      const fallback = issuePairingCredentialForSubject({
+      const fallback = issuePairingLink({
         scopes: AuthAdministrativeClientScopes,
         subject: INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT,
         purpose: "startup",
-      });
+      }).pipe(Effect.map(toPairingCredential));
       if (!devAuth) {
         return fallback.pipe(Effect.withSpan("EnvironmentAuth.issueStartupPairingCredential"));
       }
@@ -1539,6 +1549,11 @@ export const make = Effect.gen(function* () {
       Effect.withSpan("EnvironmentAuth.consumeMcpApprovalCode"),
     );
 
+  yield* revokePairedClientsThePolicyDisallows(managedPolicy, {
+    sessions,
+    pairingLinks: bootstrapCredentials,
+  });
+
   return EnvironmentAuth.of({
     getDescriptor: Effect.fn("EnvironmentAuth.getDescriptor")(function () {
       return Effect.succeed(descriptor);
@@ -1572,6 +1587,46 @@ export const make = Effect.gen(function* () {
   });
 });
 
+const LINK_PAIRED_SUBJECTS = { link: "one-time-token", connect: CLOUD_CONNECT_SUBJECT } as const;
+
+/** Revokes paired sessions and unused links the policy no longer allows, on the next start. */
+const revokePairedClientsThePolicyDisallows = Effect.fn(
+  "EnvironmentAuth.revokePairedClientsThePolicyDisallows",
+)(function* (
+  policy: ManagedPolicy.ManagedPolicy["Service"],
+  stores: {
+    readonly sessions: SessionStore.SessionStore["Service"];
+    readonly pairingLinks: PairingGrantStore.PairingGrantStore["Service"];
+  },
+) {
+  const remoteAllowed = ManagedLimits.allowsRemoteClients(policy);
+  const disallowed = new Set<string>();
+  if (!remoteAllowed) disallowed.add(LINK_PAIRED_SUBJECTS.link);
+  if (!ManagedLimits.allowsConnect(policy)) disallowed.add(LINK_PAIRED_SUBJECTS.connect);
+  if (disallowed.size === 0) return;
+  const sessions = (yield* stores.sessions.listActive()).filter(
+    (session) =>
+      disallowed.has(session.subject) ||
+      (!remoteAllowed &&
+        session.subject === INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT &&
+        session.client.ipAddress !== undefined &&
+        !isLocalLoopbackHost(session.client.ipAddress)),
+  );
+  const links = (yield* stores.pairingLinks.listActive()).filter((link) =>
+    disallowed.has(link.subject),
+  );
+  yield* Effect.forEach(sessions, (session) => stores.sessions.revoke(session.sessionId), {
+    discard: true,
+  });
+  yield* Effect.forEach(links, (link) => stores.pairingLinks.revoke(link.id), { discard: true });
+  if (sessions.length > 0 || links.length > 0) {
+    yield* Effect.logInfo("Revoked clients the managed policy does not allow.", {
+      sessions: sessions.length,
+      pairingLinks: links.length,
+    });
+  }
+});
+
 export const layer = Layer.effect(EnvironmentAuth, make).pipe(
   Layer.provideMerge(PairingGrantStore.layer),
   Layer.provideMerge(SessionStore.layer),
@@ -1581,6 +1636,7 @@ export const layer = Layer.effect(EnvironmentAuth, make).pipe(
 const layerStorage = Layer.mergeAll(ServerSecretStore.layer, SqlitePersistence.layerCliConfig);
 
 export const layerRuntime = layer.pipe(
+  Layer.provideMerge(ManagedPolicy.layer),
   Layer.provideMerge(layerStorage),
   Layer.provideMerge(ServerEnvironment.layerIdentity),
 );
