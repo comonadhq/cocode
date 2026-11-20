@@ -1,10 +1,14 @@
 import {
   AuthAccessTokenType,
   type ClientConnectionMethod,
+  connectDeviceVerificationCode,
   EnvironmentId,
   type ExecutionEnvironmentDescriptor,
 } from "@cocode/contracts";
-import { RelayEnvironmentConnectScope } from "@cocode/contracts/relay";
+import {
+  RelayEnvironmentConnectScope,
+  type RelayEnvironmentConnectResponse,
+} from "@cocode/contracts/relay";
 import * as KeyedLock from "@cocode/shared/KeyedLock";
 import {
   exchangeRemoteDpopAccessToken,
@@ -35,6 +39,7 @@ import * as ManagedRelay from "../relay/managedRelay.ts";
 import * as TokenStore from "./tokenStore.ts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -129,10 +134,31 @@ interface IssuedDpopToken {
   readonly descriptor?: ExecutionEnvironmentDescriptor;
 }
 
+interface WaitingCredential {
+  readonly bootstrap: RelayEnvironmentConnectResponse;
+  readonly descriptor: ExecutionEnvironmentDescriptor;
+  readonly thumbprint: string;
+  readonly identity: ClientCapabilities.CloudSessionIdentity;
+  readonly expiresAtEpochMs: number;
+}
+
 function mapDpopSocketError(error: RemoteEnvironmentAuthError | ConnectionAttemptError) {
   return error._tag === "ConnectionTransientError" || error._tag === "ConnectionBlockedError"
     ? error
     : mapRemoteDpopEnvironmentError(error);
+}
+
+function approvalPendingError(hostLabel: string, thumbprint: string, traceId: string) {
+  const verificationCode = connectDeviceVerificationCode(thumbprint);
+  return new ConnectionTransientError({
+    reason: "approval-pending",
+    detail: `Approve this device on ${hostLabel}. It shows code ${verificationCode}.`,
+    verificationCode,
+    traceId,
+    hop: "server",
+    via: "relay",
+    failureCause: "approval_pending",
+  });
 }
 
 const fetchDescriptor = Effect.fn("clientRuntime.connection.remote.fetchDescriptor")(function* (
@@ -171,6 +197,8 @@ export const make = Effect.gen(function* () {
       readonly issued: Effect.Effect<IssuedDpopToken, ConnectionAttemptError>;
     }
   >();
+
+  const waitingCredentials = new Map<EnvironmentId, WaitingCredential>();
 
   const checkedDescriptors = new Map<
     string,
@@ -338,12 +366,74 @@ export const make = Effect.gen(function* () {
     return connected;
   });
 
+  const exchangeBootstrap = Effect.fnUntraced(function* ({
+    bootstrap,
+    descriptor,
+    thumbprint,
+    identity,
+  }: Omit<WaitingCredential, "expiresAtEpochMs">) {
+    const bootstrapProof = yield* signer
+      .createProof({
+        method: "POST",
+        url: environmentEndpointUrl(bootstrap.endpoint.httpBaseUrl, "/oauth/token"),
+      })
+      .pipe(
+        Effect.mapError(
+          () =>
+            new ConnectionBlockedError({
+              reason: "configuration",
+              detail: "Could not create the environment authorization proof.",
+            }),
+        ),
+      );
+    yield* assertSession(identity);
+    const access = yield* exchangeRemoteDpopAccessToken({
+      httpBaseUrl: bootstrap.endpoint.httpBaseUrl,
+      credential: bootstrap.credential,
+      dpopProof: bootstrapProof,
+      clientMetadata: presentation.metadata,
+    }).pipe(
+      Effect.mapError((error) =>
+        error._tag === "EnvironmentConnectApprovalPendingError"
+          ? approvalPendingError(descriptor.label, thumbprint, error.traceId)
+          : mapRemoteDpopEnvironmentError(error),
+      ),
+      Effect.provideService(HttpClient.HttpClient, httpClient),
+      Effect.withSpan("environment.authorization.accessToken.exchange"),
+    );
+    const issuedAt = yield* Clock.currentTimeMillis;
+    const token = new TokenStore.RemoteDpopAccessToken({
+      environmentId: descriptor.environmentId,
+      accountId: identity.accountId,
+      label: descriptor.label,
+      endpoint: bootstrap.endpoint,
+      accessToken: access.access_token,
+      expiresAtEpochMs: issuedAt + access.expires_in * 1_000,
+      dpopThumbprint: thumbprint,
+    });
+    return { token, descriptor } satisfies IssuedDpopToken;
+  });
+
   const exchangeDpopToken = Effect.fn("clientRuntime.connection.remote.exchangeDpopToken")(
     function* (
       environmentId: EnvironmentId,
       thumbprint: string,
       identity: ClientCapabilities.CloudSessionIdentity,
     ) {
+      const waiting = waitingCredentials.get(environmentId);
+      waitingCredentials.delete(environmentId);
+      if (
+        waiting?.identity === identity &&
+        waiting.thumbprint === thumbprint &&
+        waiting.expiresAtEpochMs > (yield* Clock.currentTimeMillis)
+      ) {
+        const reused = yield* exchangeBootstrap(waiting).pipe(Effect.result);
+        if (Result.isSuccess(reused)) return reused.success;
+        if (reused.failure._tag === "ConnectionTransientError") {
+          waitingCredentials.set(environmentId, waiting);
+          return yield* reused.failure;
+        }
+      }
       const bootstrap = yield* obtainBootstrap(environmentId, identity);
       const descriptor = yield* fetchDescriptor(bootstrap.endpoint.httpBaseUrl, "relay").pipe(
         Effect.provideService(HttpClient.HttpClient, httpClient),
@@ -355,42 +445,21 @@ export const make = Effect.gen(function* () {
           actual: descriptor.environmentId,
         });
       }
-      const bootstrapProof = yield* signer
-        .createProof({
-          method: "POST",
-          url: environmentEndpointUrl(bootstrap.endpoint.httpBaseUrl, "/oauth/token"),
-        })
-        .pipe(
-          Effect.mapError(
-            () =>
-              new ConnectionBlockedError({
-                reason: "configuration",
-                detail: "Could not create the environment authorization proof.",
-              }),
-          ),
-        );
-      yield* assertSession(identity);
-      const access = yield* exchangeRemoteDpopAccessToken({
-        httpBaseUrl: bootstrap.endpoint.httpBaseUrl,
-        credential: bootstrap.credential,
-        dpopProof: bootstrapProof,
-        clientMetadata: presentation.metadata,
-      }).pipe(
-        Effect.mapError(mapRemoteDpopEnvironmentError),
-        Effect.provideService(HttpClient.HttpClient, httpClient),
-        Effect.withSpan("environment.authorization.accessToken.exchange"),
+      const minted = { bootstrap, descriptor, thumbprint, identity };
+      return yield* exchangeBootstrap(minted).pipe(
+        Effect.tapError((error) =>
+          error.reason === "approval-pending"
+            ? Effect.sync(() =>
+                Option.map(DateTime.make(bootstrap.expiresAt), (expiresAt) =>
+                  waitingCredentials.set(environmentId, {
+                    ...minted,
+                    expiresAtEpochMs: expiresAt.epochMilliseconds,
+                  }),
+                ),
+              )
+            : Effect.void,
+        ),
       );
-      const issuedAt = yield* Clock.currentTimeMillis;
-      const token = new TokenStore.RemoteDpopAccessToken({
-        environmentId: descriptor.environmentId,
-        accountId: identity.accountId,
-        label: descriptor.label,
-        endpoint: bootstrap.endpoint,
-        accessToken: access.access_token,
-        expiresAtEpochMs: issuedAt + access.expires_in * 1_000,
-        dpopThumbprint: thumbprint,
-      });
-      return { token, descriptor } satisfies IssuedDpopToken;
     },
   );
 

@@ -1,11 +1,14 @@
 import {
   AuthStandardClientScopes,
+  connectDeviceVerificationCode,
   EnvironmentId,
   ORCHESTRATION_PROTOCOL_VERSION,
   type ExecutionEnvironmentDescriptor,
 } from "@cocode/contracts";
 import { type RelayEnvironmentConnectResponse } from "@cocode/contracts/relay";
 import { describe, expect, it } from "@effect/vitest";
+import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -99,6 +102,22 @@ const authInvalid = () =>
     },
     { status: 401 },
   );
+
+const approvalPending = () =>
+  Response.json(
+    {
+      _tag: "EnvironmentConnectApprovalPendingError",
+      code: "connect_approval_pending",
+      traceId: "trace-approval-pending",
+    },
+    { status: 403 },
+  );
+
+const waitingBootstrap = (expiresAtEpochMs: number): RelayEnvironmentConnectResponse => ({
+  ...BOOTSTRAP,
+  credential: "waiting-request",
+  expiresAt: DateTime.formatIso(DateTime.makeUnsafe(expiresAtEpochMs)),
+});
 
 const persistedToken = (
   input: {
@@ -1342,6 +1361,79 @@ describe("RemoteEnvironmentAuthorization", () => {
       }).pipe(Effect.provide(harness.layer), Effect.flip);
       expect(failure).toMatchObject({ _tag: "ConnectionBlockedError", reason: "configuration" });
       expect(harness.fetch.calls).toHaveLength(0);
+    }),
+  );
+
+  it.effect(
+    "[control:AUTH-CONNECT-WAIT-REEXCHANGE] re-exchanges a waiting credential for 150 checks with one relay mint, then connects once approved",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({
+          descriptor: DESCRIPTOR,
+          bootstrap: waitingBootstrap((yield* Clock.currentTimeMillis) + 600_000),
+          responses: [
+            ...Array.from({ length: 150 }, () => approvalPending),
+            accessToken("approved-access-token"),
+            websocketTicket("approved-ticket"),
+          ],
+        });
+        const { waiting, approved } = yield* Effect.gen(function* () {
+          const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
+          const waiting = [];
+          for (let check = 1; check <= 150; check++) {
+            if (check > 1) yield* TestClock.adjust("4 seconds");
+            waiting.push(
+              yield* remote
+                .authorizeDpop({ expectedEnvironmentId: ENVIRONMENT_ID })
+                .pipe(Effect.flip),
+            );
+          }
+          const approved = yield* remote.authorizeDpop({ expectedEnvironmentId: ENVIRONMENT_ID });
+          return { waiting, approved };
+        }).pipe(Effect.provide(harness.layer));
+
+        expect(yield* Ref.get(harness.bootstrapCalls)).toBe(1);
+        expect(requestsTo(harness, "/oauth/token")).toBe(151);
+        expect(new Set(waiting.map((failure) => failure.reason))).toEqual(
+          new Set(["approval-pending"]),
+        );
+        expect(waiting[0]).toMatchObject({
+          _tag: "ConnectionTransientError",
+          verificationCode: connectDeviceVerificationCode("thumbprint-1"),
+        });
+        expect(approved.socketUrl).toContain("wsTicket=approved-ticket");
+      }),
+  );
+
+  it.effect("mints a new request when the host refuses the waiting credential or it expires", () =>
+    Effect.gen(function* () {
+      const expiresAtEpochMs = (yield* Clock.currentTimeMillis) + 600_000;
+      const harness = yield* makeHarness({
+        descriptor: DESCRIPTOR,
+        bootstrap: waitingBootstrap(expiresAtEpochMs),
+        responses: [approvalPending, authInvalid, approvalPending, approvalPending],
+      });
+      const checks = yield* Effect.gen(function* () {
+        const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
+        const check = Effect.gen(function* () {
+          const failure = yield* remote
+            .authorizeDpopHttp({ expectedEnvironmentId: ENVIRONMENT_ID })
+            .pipe(Effect.flip);
+          return { reason: failure.reason, mints: yield* Ref.get(harness.bootstrapCalls) };
+        });
+        const first = yield* check;
+        yield* TestClock.adjust("4 seconds");
+        const refused = yield* check;
+        yield* TestClock.setTime(expiresAtEpochMs);
+        const expired = yield* check;
+        return [first, refused, expired];
+      }).pipe(Effect.provide(harness.layer));
+
+      expect(checks).toEqual([
+        { reason: "approval-pending", mints: 1 },
+        { reason: "approval-pending", mints: 2 },
+        { reason: "approval-pending", mints: 3 },
+      ]);
     }),
   );
 
