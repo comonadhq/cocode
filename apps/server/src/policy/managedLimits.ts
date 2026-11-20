@@ -1,9 +1,11 @@
-import type {
-  ManagedPolicyClient,
-  ManagedPolicyDocument,
-  ServerAuthPolicy,
+import {
+  type ManagedPolicyClient,
+  type ManagedPolicyDocument,
+  SERVER_EXIT_CODE_MANAGED_POLICY,
+  type ServerAuthPolicy,
 } from "@cocode/contracts";
 import * as Effect from "effect/Effect";
+import * as Runtime from "effect/Runtime";
 import * as Schema from "effect/Schema";
 
 import { loopbackBindAddress } from "../auth/utils.ts";
@@ -18,6 +20,8 @@ export class ManagedPolicyRefusedError extends Schema.TaggedError<ManagedPolicyR
     detail: Schema.optionalKey(Schema.String),
   },
 ) {
+  override readonly [Runtime.errorExitCode] = SERVER_EXIT_CODE_MANAGED_POLICY;
+
   override get message(): string {
     return `${this.organization}'s policy does not allow ${this.action}${
       this.detail === undefined ? "" : `, ${this.detail}`

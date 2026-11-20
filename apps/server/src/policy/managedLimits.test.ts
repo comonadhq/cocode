@@ -1,6 +1,7 @@
-import type { ManagedPolicyDocument } from "@cocode/contracts";
+import { type ManagedPolicyDocument, SERVER_EXIT_CODE_MANAGED_POLICY } from "@cocode/contracts";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Runtime from "effect/Runtime";
 
 import * as EnvironmentAuthPolicy from "../auth/EnvironmentAuthPolicy.ts";
 import * as ManagedLimits from "./managedLimits.ts";
@@ -57,5 +58,31 @@ it.effect(
       assert.include(serve.message, "so Tailscale Serve cannot be turned on");
       assert.equal(yield* bind("localhost", { document: undefined }), "localhost");
       assert.equal(yield* bind(undefined, { document: undefined }), "127.0.0.1");
+    }),
+);
+
+it.effect(
+  "refuses a desktop server that the policy leaves out with the managed policy exit code",
+  () =>
+    Effect.gen(function* () {
+      const refused = yield* ManagedLimits.checkServerReachability(
+        {
+          document: {
+            schemaVersion: 1,
+            organization: "Example Corp",
+            limits: { clients: ["local-browser", "remote"] },
+          },
+        },
+        {
+          authPolicy: EnvironmentAuthPolicy.resolveServerAuthPolicy({
+            mode: "desktop",
+            host: "127.0.0.1",
+          }),
+          host: "127.0.0.1",
+          tailscaleServeEnabled: false,
+        },
+      ).pipe(Effect.flip);
+      assert.equal(refused.message, "Example Corp's policy does not allow the desktop app.");
+      assert.equal(Runtime.getErrorExitCode(refused), SERVER_EXIT_CODE_MANAGED_POLICY);
     }),
 );
