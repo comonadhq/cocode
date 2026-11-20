@@ -29,10 +29,20 @@ enum CoCodeLoopback {
       };
 
       const fetch = window.fetch;
-      window.fetch = function (input, init) {
+      window.fetch = async function (input, init) {
         if (!(input instanceof Request)) return fetch.call(this, route(input), init);
         const routed = route(input.url);
-        return fetch.call(this, routed === input.url ? input : new Request(routed, input), init);
+        if (routed === input.url) return fetch.call(this, input, init);
+        // WebKit cannot upload a ReadableStream, which `new Request(routed, input)` takes as the body.
+        const hasBody = input.method !== "GET" && input.method !== "HEAD";
+        const request = new Request(routed, {
+          method: input.method, headers: input.headers,
+          body: hasBody ? await input.arrayBuffer() : undefined,
+          credentials: input.credentials, mode: input.mode, cache: input.cache,
+          redirect: input.redirect, referrer: input.referrer, referrerPolicy: input.referrerPolicy,
+          integrity: input.integrity, keepalive: input.keepalive, signal: input.signal,
+        });
+        return fetch.call(this, request, init);
       };
       const open = XMLHttpRequest.prototype.open;
       XMLHttpRequest.prototype.open = function (method, url, ...rest) {

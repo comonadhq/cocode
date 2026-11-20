@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import WebKit
 
 let standIn = CoCodeLoopback.standInHost
@@ -310,7 +311,7 @@ let routed = await routingPage.evaluate(
   const link = document.createElement("link");
   link.href = `http://localhost:${port}/style.css`;
   fetch(`http://127.0.0.1:${port}/api`);
-  fetch(new Request(`http://[::1]:${port}/api`, { method: "POST", body: "x" }));
+  await fetch(new Request(`http://[::1]:${port}/api`, { method: "POST", body: "x" }));
   fetch(`http://app.localhost.:${port}/dot`);
   fetch(`http://[::ffff:127.0.0.1]:${port}/mapped`);
   fetch("/relative");
@@ -326,6 +327,64 @@ let routed = await routingPage.evaluate(
   ]);
   """
 )
+func startEcho() async -> Int? {
+  guard let listener = try? NWListener(using: .tcp) else { return nil }
+  listener.newConnectionHandler = { connection in
+    connection.start(queue: .main)
+    echo(connection, received: Data())
+  }
+  return await withCheckedContinuation { continuation in
+    listener.stateUpdateHandler = { state in
+      switch state {
+      case .ready: continuation.resume(returning: listener.port.map { Int($0.rawValue) })
+      case .failed: continuation.resume(returning: nil)
+      default: return
+      }
+      listener.stateUpdateHandler = nil
+    }
+    listener.start(queue: .main)
+  }
+}
+
+func echo(_ connection: NWConnection, received: Data) {
+  connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { data, _, isComplete, _ in
+    let received = received + (data ?? Data())
+    if let reply = echoReply(to: received) {
+      connection.send(content: reply, completion: .contentProcessed { _ in connection.cancel() })
+    } else if isComplete || data == nil {
+      connection.cancel()
+    } else {
+      echo(connection, received: received)
+    }
+  }
+}
+
+func echoReply(to request: Data) -> Data? {
+  guard let headEnd = request.range(of: Data("\r\n\r\n".utf8)) else { return nil }
+  let lines = String(decoding: request[..<headEnd.lowerBound], as: UTF8.self).components(separatedBy: "\r\n")
+  let field = { (name: String) in
+    lines.dropFirst().first { $0.lowercased().hasPrefix(name + ":") }?.dropFirst(name.count + 1)
+      .trimmingCharacters(in: .whitespaces)
+  }
+  let length = field("content-length").flatMap { Int($0) } ?? 0
+  let body = request[headEnd.upperBound...]
+  guard body.count >= length else { return nil }
+  let echoed = [lines.first ?? "", field("host") ?? "", String(decoding: body.prefix(length), as: UTF8.self)]
+    .joined(separator: "|")
+  return Data("HTTP/1.1 200 OK\r\nContent-Length: \(echoed.utf8.count)\r\nConnection: close\r\n\r\n\(echoed)".utf8)
+}
+
+let echoPort = await startEcho() ?? closedPort
+let nativePage = Page(scripts: [CoCodeLoopback.pageScript()])
+_ = await nativePage.load(html: "<p></p>", at: "http://\(standIn):\(echoPort)/")
+let nativeRouted = await nativePage.evaluate(
+  """
+  const sent = await fetch(new Request("http://127.0.0.1:\(echoPort)/echo", { method: "POST", body: "payload" }));
+  return await sent.text();
+  """
+)
+let expectedNative = "POST /echo HTTP/1.1|\(standIn):\(echoPort)|payload"
+
 let routedOrigin = "http://\(standIn):\(closedPort)"
 let expectedRoutes = [
   ["fetch", "\(routedOrigin)/api"], ["fetch", "\(routedOrigin)/api"],
@@ -338,7 +397,8 @@ let expectedRouted = String(decoding: (try? JSONEncoder().encode(expectedRoutes)
   .replacingOccurrences(of: "\\/", with: "/")
 report(
   "[control:tunnel-loopback-routed] fetch, XHR, WebSocket, EventSource and element URLs to loopback go to the stand-in",
-  routed == expectedRouted ? [] : ["expected \(expectedRouted)", "actual   \(routed)"]
+  (routed == expectedRouted ? [] : ["expected \(expectedRouted)", "actual   \(routed)"])
+    + (nativeRouted == expectedNative ? [] : ["a Request with a body sent \(nativeRouted), not \(expectedNative)"])
 )
 
 let rules: WKContentRuleList? = await withCheckedContinuation { continuation in
