@@ -1,12 +1,20 @@
 import * as Dialog from "../../components/ui/Dialog";
-import { AuthRelayWriteScope } from "@cocode/contracts";
+import {
+  AuthRelayConfigureScope,
+  AuthRelayWriteScope,
+  type EnvironmentId,
+} from "@cocode/contracts";
 import { readEnvironmentScope } from "../../state/session";
+import { appAtomRegistry } from "../../state/atom-registry";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useAuth } from "../cloud/supabaseAuth";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import * as Notifications from "expo-notifications";
 import { useNavigation } from "@react-navigation/native";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import { useRef, useState, useSyncExternalStore } from "react";
 import { Linking, Platform } from "react-native";
@@ -14,6 +22,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import {
+  createEnvironmentCommand,
   isAtomCommandInterrupted,
   reportAtomCommandResult,
   settleAsyncResult,
@@ -25,7 +34,10 @@ import {
   openAndroidLiveUpdateSettings,
   supportsAndroidLiveUpdateSettings,
 } from "../agent-awareness/androidNotifications";
-import { setLiveActivityUpdatesEnabled } from "../agent-awareness/liveActivityPreferences";
+import {
+  LiveActivityEnvironmentUpdateError,
+  setLiveActivityUpdatesEnabled,
+} from "../agent-awareness/liveActivityPreferences";
 import { requestAgentNotificationPermission } from "../agent-awareness/notificationPermissions";
 import {
   agentAwarenessNotificationsReady,
@@ -33,17 +45,73 @@ import {
   refreshAgentAwarenessRegistration,
   subscribeAgentAwarenessRegistrationStatus,
 } from "../agent-awareness/remoteRegistration";
+import { connectionAtomRuntime } from "../../connection/runtime";
+import {
+  CloudEnvironmentLinkError,
+  linkEnvironmentToCloudWithPreference,
+  updateLinkedEnvironmentLiveActivityPreference,
+} from "../cloud/linkEnvironment";
 import { refreshManagedRelayEnvironments } from "../cloud/managedRelayState";
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
 import { makePermissionStatusAtom } from "../../lib/permissionStatusAtom";
 import { runtime } from "../../lib/runtime";
-import { mobilePreferencesAtom, updateMobilePreferencesAtom } from "../../state/preferences";
+import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
 import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { resolveAgentAwarenessPlatformPresentation } from "./SettingsRouteScreen.logic";
+
+const updateLiveActivityPreference = createEnvironmentCommand(connectionAtomRuntime, {
+  label: "updateLiveActivityPreference",
+  execute: updateLinkedEnvironmentLiveActivityPreference,
+});
+
+const linkLiveActivityEnvironment = createEnvironmentCommand(connectionAtomRuntime, {
+  label: "linkLiveActivityEnvironment",
+  execute: linkEnvironmentToCloudWithPreference,
+});
+
+const isLiveActivityEnvironmentUpdateError = Schema.is(LiveActivityEnvironmentUpdateError);
+const isCloudEnvironmentLinkError = Schema.is(CloudEnvironmentLinkError);
+
+function toCloudEnvironmentLinkError(cause: unknown, message: string) {
+  return isCloudEnvironmentLinkError(cause)
+    ? cause
+    : new CloudEnvironmentLinkError({ message, cause });
+}
+
+const updateEnvironmentPreference = Effect.fn("updateEnvironmentPreference")(function* (
+  environmentId: EnvironmentId,
+  enabled: boolean,
+) {
+  const exit = yield* Effect.exit(
+    updateLiveActivityPreference.run(appAtomRegistry, { environmentId, input: enabled }),
+  );
+  if (Exit.isSuccess(exit)) return exit.value;
+  return yield* toCloudEnvironmentLinkError(
+    Cause.squash(exit.cause),
+    "Could not update the environment's Live Activity preference.",
+  );
+});
+
+const saveLocalPreference = (liveActivitiesEnabled: boolean) =>
+  saveMobilePreferences.run(appAtomRegistry, { liveActivitiesEnabled });
+
+const linkEnvironmentWithPreference = Effect.fn("linkEnvironmentWithPreference")(function* (
+  environmentId: EnvironmentId,
+  input: { readonly clerkToken: string; readonly liveActivitiesEnabled: boolean },
+) {
+  const exit = yield* Effect.exit(
+    linkLiveActivityEnvironment.run(appAtomRegistry, { environmentId, input }),
+  );
+  if (Exit.isSuccess(exit)) return;
+  return yield* toCloudEnvironmentLinkError(
+    Cause.squash(exit.cause),
+    "Could not configure environment relay access.",
+  );
+});
 
 type NotificationStatus = "checking" | "enabled" | "disabled" | "unsupported";
 type LiveActivityStatus = "checking" | "enabled" | "disabled" | "signed-out" | "linking";
@@ -118,7 +186,6 @@ export function SettingsNotificationsRouteScreen() {
 
 function ConfiguredSettingsNotificationsRouteScreen() {
   const preferencesResult = useAtomValue(mobilePreferencesAtom);
-  const savePreferences = useAtomSet(updateMobilePreferencesAtom);
   const agentAwarenessPushAvailable = supportsAgentAwarenessPush();
   const agentAwarenessPlatform = resolveAgentAwarenessPlatformPresentation(Platform.OS);
   const agentAwarenessSubtitle =
@@ -280,7 +347,13 @@ function ConfiguredSettingsNotificationsRouteScreen() {
     const updateResult = await settleAsyncResult(() =>
       runtime.runPromiseExit(
         setLiveActivityUpdatesEnabled({
+          updateEnvironment: updateEnvironmentPreference,
+          linkEnvironment: linkEnvironmentWithPreference,
+          saveLocalPreference,
           canConfigureEnvironment: (environmentId) =>
+            readEnvironmentScope(environmentId, AuthRelayConfigureScope) &&
+            readEnvironmentScope(environmentId, AuthRelayWriteScope),
+          canUpdateEnvironment: (environmentId) =>
             readEnvironmentScope(environmentId, AuthRelayWriteScope),
           enabled: true,
           previousEnabled: liveActivitiesPreferenceEnabled,
@@ -293,6 +366,7 @@ function ConfiguredSettingsNotificationsRouteScreen() {
       setLiveActivityStatus("disabled");
       if (!isAtomCommandInterrupted(updateResult)) {
         const error = squashAtomCommandFailure(updateResult);
+        if (reportPartialEnvironmentUpdate(error)) return;
         Dialog.alert(
           Platform.OS === "android"
             ? "Ongoing activity unavailable"
@@ -303,15 +377,19 @@ function ConfiguredSettingsNotificationsRouteScreen() {
       return;
     }
 
-    savePreferences({ liveActivitiesEnabled: true });
     refreshManagedRelayEnvironments();
     setLiveActivityStatus("enabled");
     // Environment linking can precede device registration; only registered devices can receive Live Activities.
-    if (getAgentAwarenessRegistrationStatus() === "registered") {
+    if (updateResult.value) {
+      Dialog.alert(
+        "Some environments need an update",
+        "The device preference was saved. Update older environment servers to apply the setting there.",
+      );
+    } else if (getAgentAwarenessRegistrationStatus() === "registered") {
       Dialog.alert(
         Platform.OS === "android" ? "Ongoing activity enabled" : "Live Activities enabled",
         environmentCount > 0
-          ? "Agent activity updates are enabled for environments this connection can configure."
+          ? "Agent activity updates are enabled for eligible environments."
           : "Agent activity updates are enabled. Add an environment to start receiving updates.",
       );
     } else {
@@ -359,7 +437,13 @@ function ConfiguredSettingsNotificationsRouteScreen() {
     const updateResult = await settleAsyncResult(() =>
       runtime.runPromiseExit(
         setLiveActivityUpdatesEnabled({
+          updateEnvironment: updateEnvironmentPreference,
+          linkEnvironment: linkEnvironmentWithPreference,
+          saveLocalPreference,
           canConfigureEnvironment: (environmentId) =>
+            readEnvironmentScope(environmentId, AuthRelayConfigureScope) &&
+            readEnvironmentScope(environmentId, AuthRelayWriteScope),
+          canUpdateEnvironment: (environmentId) =>
             readEnvironmentScope(environmentId, AuthRelayWriteScope),
           enabled: false,
           previousEnabled: liveActivitiesPreferenceEnabled,
@@ -370,14 +454,31 @@ function ConfiguredSettingsNotificationsRouteScreen() {
     );
     if (updateResult._tag === "Failure") {
       setLiveActivityStatus(isSignedIn ? "enabled" : "signed-out");
-      reportAtomCommandResult(updateResult, {
-        label: "live activity disable",
-      });
+      if (!reportPartialEnvironmentUpdate(squashAtomCommandFailure(updateResult))) {
+        reportAtomCommandResult(updateResult, {
+          label: "live activity disable",
+        });
+      }
       return;
     }
-    savePreferences({ liveActivitiesEnabled: false });
     refreshManagedRelayEnvironments();
     setLiveActivityStatus("disabled");
+    if (updateResult.value) {
+      Dialog.alert(
+        "Some environments need an update",
+        "The device preference was saved. Update older environment servers to apply the setting there.",
+      );
+    }
+  }
+
+  function reportPartialEnvironmentUpdate(error: unknown): boolean {
+    if (!isLiveActivityEnvironmentUpdateError(error)) return false;
+    refreshManagedRelayEnvironments();
+    Dialog.alert(
+      "Some environments were updated",
+      `The device setting was not saved. The new setting was applied to: ${error.updatedEnvironments.join(", ")}.`,
+    );
+    return true;
   }
 
   // Both writers settle their own failures, so awaiting them never throws.

@@ -421,6 +421,12 @@ it.effect("thread cleanup notifies subscribers and a finishing run cannot recrea
 
 it.effect.each([
   { name: "failed", status: "failed", error: "Weekly usage limit reached" },
+  {
+    name: "failed after a held occurrence warning",
+    status: "failed",
+    error: "Weekly usage limit reached",
+    heldWarning: true,
+  },
   { name: "interrupted", status: "interrupted", error: "The run was stopped." },
   { name: "cancelled", status: "cancelled", error: "The run was cancelled." },
   { name: "completed at its scheduled time", status: "completed" },
@@ -432,6 +438,7 @@ it.effect.each([
       yield* TestClock.setTime(Date.parse("2026-11-01T07:00:00.000Z"));
       const oneTime = outcome.status === "completed";
       const pausedBeforeRun = "pausedBeforeRun" in outcome;
+      const heldWarning = "heldWarning" in outcome;
       const projectId = ProjectId.make("project:test");
       const ended = yield* Deferred.make<void>();
       const sent = yield* Ref.make("");
@@ -552,9 +559,15 @@ it.effect.each([
           assert.deepEqual(Option.getOrThrow(yield* Fiber.join(removed)).tasks, []);
           return;
         }
+        if (heldWarning) {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`UPDATE scheduled_tasks SET last_run_status = 'failed',
+            last_run_error = 'A previous occurrence is held in the thread queue. Resume or remove it to run this task again.'
+            WHERE task_id = ${task.id}`;
+        }
         const failed = yield* service.subscribeList().pipe(
           Stream.map(({ tasks }) => tasks.find((candidate) => candidate.id === task.id)),
-          Stream.filter((current) => current?.lastRunStatus === "failed"),
+          Stream.filter((current) => current?.lastRunError === outcome.error),
           Stream.runHead,
           Effect.forkChild,
         );

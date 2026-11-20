@@ -10,7 +10,13 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { linkedIssuePullRequestRef, resolveIssueLinkTarget } from "./issueLinks.ts";
 
-const project = (id: string, owner: string, name: string, host = "github.com") => ({
+const project = (
+  id: string,
+  owner: string,
+  name: string,
+  host = "github.com",
+  origin?: string,
+) => ({
   id: ProjectId.make(id),
   environmentId: EnvironmentId.make("env"),
   repositoryIdentity: RepositoryIdentity.make({
@@ -24,6 +30,7 @@ const project = (id: string, owner: string, name: string, host = "github.com") =
     displayName: `${owner}/${name}`,
     owner,
     name,
+    ...(origin ? { origin: { canonicalKey: `${host}/${origin}`, displayName: origin } } : {}),
   }),
 });
 
@@ -65,6 +72,17 @@ describe("resolveIssueLinkTarget", () => {
     expect(target?.ref).toMatchObject({ tracker: "github", host: "github.com", ...expected });
   });
 
+  it("reads a fork's own issue through the fork, not as a borrowed repository", () => {
+    const target = resolveIssueLinkTarget({
+      url: "https://github.com/me/web/issues/3",
+      projects: [
+        project("p1", "acme", "api"),
+        project("fork", "acme", "web", "github.com", "me/web"),
+      ],
+    });
+    expect(target?.ref).toMatchObject({ projectId: "fork", scope: "me/web", key: "3" });
+  });
+
   it("prefers the project bound to the link's own port over one on the bare hostname", () => {
     const target = resolveIssueLinkTarget({
       url: "https://github.example.com:8443/acme/web/issues/7",
@@ -97,6 +115,48 @@ describe("resolveIssueLinkTarget", () => {
         url: "https://code.acme.test:9443/acme/web/issues/7",
         projects: custom,
       }),
+    ).toBeNull();
+  });
+
+  it("reads a Linear link through the project bound to its team, else any bound to Linear", () => {
+    const trackers = {
+      trackers: [
+        {
+          tracker: IssueTrackerKind.make("linear"),
+          displayName: "Linear",
+          host: "linear.app",
+          scopeNoun: "team",
+          credential: { label: "Personal API key", helpUrl: null },
+          connected: true,
+          account: "julius",
+          detail: null,
+          workspace: "acme",
+          scopes: [],
+        },
+      ],
+      bindings: {
+        [ProjectId.make("p1")]: { tracker: IssueTrackerKind.make("linear"), scope: "API" },
+        [ProjectId.make("p2")]: { tracker: IssueTrackerKind.make("linear"), scope: "WEB" },
+      },
+    };
+    const resolve = (url: string) => resolveIssueLinkTarget({ url, projects, trackers });
+    expect(resolve("https://linear.app/acme/issue/WEB-17/fix-it")?.ref).toEqual({
+      projectId: "p2",
+      tracker: "linear",
+      host: "linear.app",
+      scope: "WEB",
+      key: "WEB-17",
+    });
+    expect(resolve("https://linear.app/acme/issue/OPS-3")?.ref).toMatchObject({
+      projectId: "p1",
+      scope: "OPS",
+      key: "OPS-3",
+    });
+    expect(resolve("https://linear.app.evil.example/acme/issue/WEB-17")).toBeNull();
+    // Team keys repeat across workspaces; only the connected one's links are its issues.
+    expect(resolve("https://linear.app/othercorp/issue/WEB-17")).toBeNull();
+    expect(
+      resolveIssueLinkTarget({ url: "https://linear.app/acme/issue/WEB-17", projects }),
     ).toBeNull();
   });
 

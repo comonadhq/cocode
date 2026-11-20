@@ -41,6 +41,7 @@ import * as SessionStore from "./SessionStore.ts";
 import * as PayloadSigner from "./PayloadSigner.ts";
 
 const MCP_CLIENT_SESSION_TTL = Duration.days(30);
+const PEER_LINK_RENEWAL_STEP = Duration.days(1);
 const MCP_OAUTH_GRANT_TTL = Duration.days(90);
 const MCP_OAUTH_ACCESS_TOKEN_TTL = Duration.hours(1);
 const MCP_REFRESH_GRACE_PERIOD = Duration.seconds(60);
@@ -70,6 +71,7 @@ export interface McpClientSession {
   readonly label: string;
   readonly access: AuthMcpClientAccess;
   readonly peerLink: boolean;
+  readonly linkExpiresAt?: DateTime.Utc;
 }
 
 export interface IssuedMcpClientSession {
@@ -252,6 +254,26 @@ const make = Effect.gen(function* () {
       );
   });
 
+  const renewPeerLinkSession = Effect.fn("McpClients.renewPeerLinkSession")(function* (
+    sessionId: AuthSessionId,
+    expiresAt: DateTime.DateTime,
+  ) {
+    const now = yield* DateTime.now;
+    const renewed = DateTime.add(now, { milliseconds: Duration.toMillis(MCP_CLIENT_SESSION_TTL) });
+    if (DateTime.distance(expiresAt, renewed).pipe(Duration.isLessThan(PEER_LINK_RENEWAL_STEP))) {
+      return DateTime.toUtc(expiresAt);
+    }
+    const current = yield* sessions
+      .extend(sessionId, renewed, PEER_LINK_RENEWAL_STEP)
+      .pipe(mapSessionVerificationErrors);
+    if (Option.isNone(current)) {
+      return yield* new ServerAuthInvalidCredentialError({
+        diagnostic: "The peer link session ended before it could be renewed.",
+      });
+    }
+    return current.value;
+  });
+
   const authenticate: McpClients["Service"]["authenticate"] = Effect.fn("McpClients.authenticate")(
     function* (request) {
       const token = parseBearerToken(request);
@@ -268,13 +290,18 @@ const make = Effect.gen(function* () {
         });
       }
       yield* recordUse(session.sessionId);
-      return {
+      const client = {
         sessionId: session.sessionId,
         label: session.client.label ?? DEFAULT_MCP_CLIENT_LABEL,
         access: session.scopes.includes(AuthOrchestrationOperateScope)
           ? (session.runtimeModeCeiling ?? "approval-required")
           : "read-only",
         peerLink: session.peerLink === true,
+      } satisfies McpClientSession;
+      if (session.peerLink !== true || session.expiresAt === undefined) return client;
+      return {
+        ...client,
+        linkExpiresAt: yield* renewPeerLinkSession(session.sessionId, session.expiresAt),
       } satisfies McpClientSession;
     },
   );

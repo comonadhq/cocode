@@ -3,6 +3,7 @@ import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
 } from "@cocode/contracts";
+import type { ComposerAttachmentUploadState } from "./composerAttachmentUploadQueue";
 
 const files = new Map<
   string,
@@ -302,16 +303,19 @@ describe("composerStripAttachments", () => {
 
   it("keeps media beside a document rather than dropping the whole strip", async () => {
     const { composerStripAttachments } = await import("./composerImages");
-    expect(composerStripAttachments([doc, image, video], () => false)).toEqual([image, video]);
+    expect(
+      composerStripAttachments([doc, image, video], () => ({ status: "uploading", progress: 0.5 })),
+    ).toEqual([image, video]);
   });
 
   it("[control:document-upload-retry] shows a failed document alongside media", async () => {
     const { composerStripAttachments } = await import("./composerImages");
     const waiting = { ...doc, id: "waiting-document" };
-    expect(composerStripAttachments([doc, waiting, image], (id) => id === doc.id)).toEqual([
-      doc,
-      image,
-    ]);
+    const strip = (upload: ComposerAttachmentUploadState) =>
+      composerStripAttachments([doc, waiting, image], (id) => (id === doc.id ? upload : undefined));
+    expect(strip({ status: "failed", reason: "Service unavailable" })).toEqual([doc, image]);
+    expect(strip({ status: "uploading", progress: 0.4, retrying: true })).toEqual([doc, image]);
+    expect(strip({ status: "ready" })).toEqual([image]);
   });
 
   it("keeps oversized document-picked images visible while sending them as files", async () => {
@@ -326,7 +330,7 @@ describe("composerStripAttachments", () => {
       sizeBytes: PROVIDER_SEND_TURN_MAX_IMAGE_BYTES + 1,
     };
 
-    expect(composerStripAttachments([oversizedImage], () => false)).toEqual([oversizedImage]);
+    expect(composerStripAttachments([oversizedImage], () => undefined)).toEqual([oversizedImage]);
     expect(isComposerImageAttachment(oversizedImage)).toBe(false);
   });
 });

@@ -4,6 +4,7 @@ import type {
   ThreadId,
 } from "@cocode/contracts";
 import type { ThreadStructure } from "@cocode/client-runtime/state/shell";
+import { backgroundWorkHoldsCompletion } from "@cocode/shared/orchestrationV2PendingBackgroundWork";
 import { useState } from "react";
 
 import { InlineButton } from "../ui/button";
@@ -59,7 +60,7 @@ export function BackgroundWorkDetails(props: {
                   <div className="flex items-baseline justify-between gap-3">
                     <h3 className="font-medium">{title}</h3>
                     <span className="shrink-0 text-xs text-muted-foreground">
-                      {task.awaited ? "Waiting" : "Running"}
+                      {backgroundWorkHoldsCompletion([task]) ? "Waiting" : "Running"}
                     </span>
                   </div>
                   {command ? (

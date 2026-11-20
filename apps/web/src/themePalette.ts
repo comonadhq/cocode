@@ -37,7 +37,7 @@ import {
 } from "./lib/contextChipAccents";
 
 import { appAtomRegistry, subscribeAtomChanges } from "./rpc/atomRegistry";
-import { themeEnvironmentIdAtom } from "./state/primaryEnvironment";
+import { localEnvironmentIdAtom } from "./state/primaryEnvironment";
 import { themeServerEnvironmentThemesAtom } from "./state/server";
 import { applyThemeCss } from "./themeCss";
 import {
@@ -444,7 +444,7 @@ function readStoredEnvironmentThemes(
  */
 export const environmentThemeDefinitionsAtom = Atom.make((get) => {
   const published = get(publishedThemesAtom);
-  const environmentId = get(themeEnvironmentIdAtom);
+  const environmentId = get(localEnvironmentIdAtom);
   const definitions =
     published === null
       ? readStoredEnvironmentThemes(environmentId)

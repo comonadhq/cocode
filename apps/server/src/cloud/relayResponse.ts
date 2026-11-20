@@ -65,8 +65,12 @@ function recoveryHint(error: RelayProtectedError): string {
       return "Unlink an unused environment in CoCode Connect, then restart CoCode on this machine.";
     case "RelayAuthInvalidError":
       return "Run `cocode connect login` to check this machine's authorization. If the stored credential was revoked, sign out with `cocode connect logout`, then run `cocode connect` again. Restart CoCode after signing in.";
-    case "RelayEnvironmentLinkProofExpiredError":
     case "RelayEnvironmentLinkProofInvalidError":
+      if (error.reason === "environment_key_mismatch") {
+        return "CoCode Connect already has this environment linked with a different key. Unlink it in CoCode Connect, then restart CoCode on this machine.";
+      }
+      return "Check this machine's date and time, update CoCode, then restart it.";
+    case "RelayEnvironmentLinkProofExpiredError":
       return "Check this machine's date and time, update CoCode, then restart it.";
     default:
       return "Retry when the relay is available. If this continues, include the trace ID when reporting it.";

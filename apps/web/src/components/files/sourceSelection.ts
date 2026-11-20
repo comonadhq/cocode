@@ -57,7 +57,7 @@ export class SourceSelection {
   #lineStarts: number[] | undefined;
   #offsets: SelectionOffsets | undefined;
   #press: "none" | "new" | "extend" = "none";
-  #parked: StaticRange | null | undefined;
+  #parked: { readonly range: StaticRange | null; readonly clippedByRender: boolean } | undefined;
 
   #use(source: Source) {
     const previous = this.#source;
@@ -159,6 +159,12 @@ export class SourceSelection {
       return undefined;
     }
     const range = selection.getComposedRanges({ shadowRoots: [root] })[0] ?? null;
+    const parked = this.#parked;
+    if (parked?.clippedByRender) {
+      if ((afterRender || this.#press === "none") && sameRange(range, parked.range))
+        return this.#mounted(root);
+      this.#parked = undefined;
+    }
     if (
       range !== null &&
       (!root.contains(range.startContainer) || !root.contains(range.endContainer))
@@ -166,13 +172,13 @@ export class SourceSelection {
       this.#offsets = undefined;
       return undefined;
     }
-    if (range === null && !afterRender && this.#parked !== null) {
+    if (range === null && !afterRender && this.#parked?.range !== null) {
       this.#offsets = undefined;
       return undefined;
     }
     const mounted = this.#mounted(root);
     if (mounted === undefined) return undefined;
-    if (!afterRender && this.#parked !== undefined && sameRange(range, this.#parked))
+    if (!afterRender && this.#parked !== undefined && sameRange(range, this.#parked.range))
       return mounted;
     if (range === null) return mounted;
     const start = this.#offsetOf(
@@ -235,9 +241,12 @@ export class SourceSelection {
     const range = selection.getComposedRanges({ shadowRoots: [root] })[0] ?? null;
     if (this.#press !== "none" && anchor.node === focus.node && anchor.offset === focus.offset) {
       // Collapsing the browser's selection while the button is down stops Chromium's drag.
-      this.#parked = range;
+      this.#parked = { range, clippedByRender: false };
       return;
     }
+    const lowest = Math.min(this.#offsets.anchor, this.#offsets.focus);
+    const highest = Math.max(this.#offsets.anchor, this.#offsets.focus);
+    const clippedByRender = lowest !== highest && (lowest < mounted.start || highest > mounted.end);
     const backward = this.#offsets.anchor > this.#offsets.focus;
     const [start, end] = backward ? [focus, anchor] : [anchor, focus];
     if (
@@ -247,9 +256,16 @@ export class SourceSelection {
       range.endOffset === end.offset &&
       backward === (selection.direction === "backward")
     ) {
+      if (clippedByRender) this.#parked = { range, clippedByRender };
       return;
     }
     selection.setBaseAndExtent(anchor.node, anchor.offset, focus.node, focus.offset);
+    if (clippedByRender) {
+      this.#parked = {
+        range: selection.getComposedRanges({ shadowRoots: [root] })[0] ?? null,
+        clippedByRender,
+      };
+    }
   }
 
   sync(root: ShadowRoot, source: Source) {
@@ -264,6 +280,7 @@ export class SourceSelection {
 
   press(extending: boolean) {
     this.#press = extending ? "extend" : "new";
+    if (!extending) this.#parked = undefined;
   }
 
   release(root: ShadowRoot, source: Source) {

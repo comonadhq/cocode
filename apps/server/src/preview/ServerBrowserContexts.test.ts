@@ -365,15 +365,20 @@ describe("ServerBrowserContexts", () => {
     const userDataDir = NodePath.join(directory, "profile");
     const pool = new ServerBrowserContexts(options());
     try {
+      // Chromium can write DevToolsActivePort after Playwright's launch resolves, so the port is chosen here.
+      const reserved = NodeHttp.createServer();
+      await new Promise<void>((resolve) => reserved.listen(0, "127.0.0.1", resolve));
+      const address = reserved.address();
+      if (typeof address !== "object" || address === null) {
+        throw new Error("The reserved debugging port has no address.");
+      }
+      const { port } = address;
+      await new Promise((resolve) => reserved.close(resolve));
       const desktop = await launchPersistentChromium(userDataDir, {
         headless: true,
-        args: ["--remote-debugging-port=0"],
+        args: [`--remote-debugging-port=${port}`],
       });
       try {
-        const [port] = NodeFS.readFileSync(
-          NodePath.join(userDataDir, "DevToolsActivePort"),
-          "utf8",
-        ).split("\n");
         const { browser, page } = await pool.connectDesktopPage(`http://127.0.0.1:${port}`);
         try {
           const file = NodePath.join(directory, "large.bin");

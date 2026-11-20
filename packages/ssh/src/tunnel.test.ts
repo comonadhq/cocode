@@ -337,6 +337,48 @@ describe("ssh tunnel scripts", () => {
     },
   );
 
+  it.each([
+    { installed: ARCHIVE.archiveVersion, status: 0, reuses: true },
+    { installed: ARCHIVE.archiveVersion, status: 1, reuses: false },
+    { installed: "9.9.9", status: 0, reuses: false },
+  ])(
+    "reuses a host cocode only at exactly the requested version: installed $installed, status $status",
+    ({ installed, status, reuses }) => {
+      const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cocode-ssh-runner-"));
+      try {
+        const bin = NodePath.join(root, "bin");
+        NodeFS.mkdirSync(bin);
+        NodeFS.mkdirSync(NodePath.join(root, "home"));
+        // A host the release archive cannot run on, so only reuse can succeed.
+        NodeFS.writeFileSync(
+          NodePath.join(bin, "uname"),
+          `#!/bin/sh\ncase "$1" in -s) echo Darwin ;; -m) echo x86_64 ;; esac\n`,
+          { mode: 0o755 },
+        );
+        NodeFS.writeFileSync(
+          NodePath.join(bin, "cocode"),
+          `#!/bin/sh\ncase "$1" in --version) echo "cocode v${installed}"; exit ${status} ;; *) echo "host cocode $*" ;; esac\n`,
+          { mode: 0o755 },
+        );
+        const runner = NodePath.join(root, "run-cocode.sh");
+        NodeFS.writeFileSync(runner, SshTunnel.buildRemoteCoCodeRunnerScript(ARCHIVE));
+        const result = NodeChildProcess.spawnSync("sh", [runner, "serve"], {
+          encoding: "utf8",
+          env: { HOME: NodePath.join(root, "home"), PATH: `${bin}:${process.env.PATH ?? ""}` },
+        });
+        if (reuses) {
+          assert.equal(result.status, 0);
+          assert.equal(result.stdout, "host cocode serve\n");
+        } else {
+          assert.notEqual(result.status, 0);
+          assert.include(result.stderr, "has no cocode release archive.");
+        }
+      } finally {
+        NodeFS.rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
+
   it("names gzip when tar requires an unavailable external decompressor", () => {
     const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cocode-ssh-runner-"));
     try {
@@ -388,6 +430,45 @@ describe("ssh tunnel scripts", () => {
     }
   });
 
+  it("names missing tar before downloading the release archive", () => {
+    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cocode-ssh-runner-"));
+    try {
+      const bin = NodePath.join(root, "bin");
+      const home = NodePath.join(root, "home");
+      NodeFS.mkdirSync(bin);
+      NodeFS.mkdirSync(home);
+      for (const tool of ["sh", "mkdir", "mktemp", "cat", "rm"]) {
+        NodeFS.symlinkSync(
+          NodeChildProcess.execFileSync("sh", ["-c", `command -v ${tool}`], {
+            encoding: "utf8",
+          }).trim(),
+          NodePath.join(bin, tool),
+        );
+      }
+      NodeFS.writeFileSync(
+        NodePath.join(bin, "uname"),
+        '#!/bin/sh\ncase "$1" in -s) echo Linux ;; -m) echo x86_64 ;; esac\n',
+        { mode: 0o755 },
+      );
+      NodeFS.writeFileSync(
+        NodePath.join(bin, "curl"),
+        '#!/bin/sh\necho "download attempt" >&2\nexit 1\n',
+        { mode: 0o755 },
+      );
+      const runner = NodePath.join(root, "run-cocode.sh");
+      NodeFS.writeFileSync(runner, SshTunnel.buildRemoteCoCodeRunnerScript(ARCHIVE));
+      const result = NodeChildProcess.spawnSync(NodePath.join(bin, "sh"), [runner, "--version"], {
+        encoding: "utf8",
+        env: { HOME: home, PATH: bin },
+      });
+      assert.notEqual(result.status, 0);
+      assert.include(result.stderr, "needs tar");
+      assert.notInclude(result.stderr, "download attempt");
+    } finally {
+      NodeFS.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it.effect("accepts launch JSON after remote shell startup noise", () => {
     const target = {
       alias: "devbox",
@@ -427,15 +508,18 @@ describe("ssh tunnel scripts", () => {
           "if shopt -q login_shell; then export COCODE_SSH_LOGIN_ENV=loaded; fi\n",
         );
         const target = { alias: "login-test", hostname: "login-test", username: null, port: null };
-        let remoteCommand = "";
+        const remoteCommands: string[] = [];
         const capture = ChildProcessSpawner.make((command) =>
           Effect.sync(() => {
             const args = commandArgs(command);
-            remoteCommand = args.slice(args.indexOf(target.alias) + 1).join(" ");
-            return makeSuccessfulProcess('{"remotePort":3774}\n');
+            remoteCommands.push(args.slice(args.indexOf(target.alias) + 1).join(" "));
+            return makeSuccessfulProcess('{"remotePort":3774,"credential":"test"}\n');
           }),
         );
         yield* SshTunnel.launchOrReuseRemoteServer(target, undefined, ARCHIVE).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, capture),
+        );
+        yield* SshTunnel.issueRemotePairingToken(target, undefined, ARCHIVE).pipe(
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, capture),
         );
         yield* fs.writeFileString(
@@ -465,7 +549,9 @@ describe("ssh tunnel scripts", () => {
             break;
           }
         }
-        for (const { shell, outerShell, expected } of cases) {
+        for (const { shell, outerShell, expected, index, remoteCommand } of cases.flatMap((entry) =>
+          remoteCommands.map((remoteCommand, index) => ({ ...entry, remoteCommand, index })),
+        )) {
           const child = yield* spawner.spawn(
             ChildProcess.make(outerShell, ["-c", remoteCommand], {
               env: {
@@ -510,7 +596,11 @@ describe("ssh tunnel scripts", () => {
           assert.equal(Number(exitCode), 0, stderr);
           // First-run shell messages can precede the bootstrap response.
           const response = stdout.trim().split(/\r?\n/u).at(-1) ?? "";
-          assert.match(response, new RegExp(`^${expected}:[a-f0-9]{16}$`), shell || "unset SHELL");
+          assert.match(
+            response,
+            new RegExp(index === 0 ? `^${expected}:[a-f0-9]{16}$` : `^${expected}:$`),
+            shell || "unset SHELL",
+          );
         }
       }).pipe(Effect.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer))),
   );
@@ -1080,9 +1170,87 @@ describe("ssh tunnel scripts", () => {
       }),
   );
 
+  it.effect.each([
+    { name: "rides a live ControlMaster", masterLive: true },
+    { name: "keeps the auth failure without a live ControlMaster", masterLive: false },
+  ])("when the tunnel cannot sign in again, $name", ({ masterLive }) =>
+    Effect.gen(function* () {
+      const denied = "julius@devbox: Permission denied (publickey,keyboard-interactive).\n";
+      const openedForwards: Array<string | undefined> = [];
+      const cancelledForwards: Array<string | undefined> = [];
+      const spawner = ChildProcessSpawner.make((command) =>
+        Effect.sync(() => {
+          const args = commandArgs(command);
+          const forward = args.includes("-L") ? args[args.indexOf("-L") + 1] : undefined;
+          const muxCommand = args.includes("-O") ? args[args.indexOf("-O") + 1] : undefined;
+          const failed = (stderr: string) => ({
+            ...makeSuccessfulProcess(""),
+            exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(255)),
+            stderr: Stream.make(new TextEncoder().encode(stderr)),
+          });
+          if (args.includes("-G")) {
+            return makeSuccessfulProcess("hostname devbox\ncontrolpath /tmp/cocode-cm\n");
+          }
+          if (muxCommand === "check") {
+            return masterLive
+              ? makeSuccessfulProcess("")
+              : failed("Control socket connect: ENOENT\n");
+          }
+          if (muxCommand === "cancel") {
+            cancelledForwards.push(forward);
+            return makeSuccessfulProcess("");
+          }
+          if (forward !== undefined) {
+            // Only the signed-in master can pass the host's one-time-code prompt.
+            if (!masterLive || args.includes("ControlPath=none")) return failed(denied);
+            openedForwards.push(forward);
+            return muxCommand === "forward"
+              ? makeSuccessfulProcess("")
+              : makeRunningProcess(() => undefined);
+          }
+          return makeSuccessfulProcess('{"remotePort":3773}\n');
+        }),
+      );
+      const layer = Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Layer.succeed(
+          HttpClient.HttpClient,
+          HttpClient.make((request) =>
+            openedForwards.length > 0 ? testHttpClient.execute(request) : Effect.never,
+          ),
+        ),
+        Layer.succeed(NetService.NetService, testNetService),
+        SshAuth.SshPasswordPrompt.disabledLayer,
+        SshTunnel.SshEnvironmentManager.layer({ resolveCliRunner: Effect.succeed(ARCHIVE) }),
+      );
+      const target = { alias: "devbox", hostname: "devbox", username: null, port: null };
+      yield* Effect.gen(function* () {
+        const manager = yield* SshTunnel.SshEnvironmentManager;
+        const result = yield* Effect.result(manager.ensureEnvironment(target));
+        if (!masterLive) {
+          assert.isTrue(Result.isFailure(result));
+          if (Result.isFailure(result)) {
+            assert.instanceOf(result.failure, SshCommandError);
+            assert.include(result.failure.message, "Permission denied");
+          }
+          assert.deepEqual(openedForwards, []);
+          return;
+        }
+        assert.equal(Result.isFailure(result) ? result.failure.message : "connected", "connected");
+        assert.lengthOf(openedForwards, 1);
+        yield* manager.disconnectEnvironment(target);
+        // The master keeps a forward after the client that asked for it exits.
+        assert.deepEqual(cancelledForwards, openedForwards);
+      }).pipe(Effect.provide(layer), Effect.scoped);
+    }),
+  );
+
   it.live("concurrent launches on one remote home record the server that owns it", () =>
-    Effect.forEach([1_500, null], (publishDelayMs) =>
+    Effect.forEach([1_500, null, "wrapper"] as const, (variant) =>
       Effect.gen(function* () {
+        const publishDelayMs = variant === "wrapper" ? 0 : variant;
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const home = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-ssh-launch-" });
@@ -1101,6 +1269,12 @@ describe("ssh tunnel scripts", () => {
         );
         const serverScript = path.join(home, "fake-cocode.cjs");
         yield* fs.writeFileString(serverScript, fakeCoCodeServe(publishDelayMs));
+        const wrapperScript = path.join(home, "wrapper.cjs");
+        yield* fs.writeFileString(
+          wrapperScript,
+          `const child = require("node:child_process").spawn(process.execPath, [${JSON.stringify(serverScript)}, ...process.argv.slice(2)], { stdio: "inherit" });
+child.on("exit", (code) => process.exit(code ?? 1));`,
+        );
         const launchLock = path.join(home, ".cocode", "ssh-launch", ".launch.lock");
         yield* fs.makeDirectory(path.dirname(launchLock), { recursive: true });
         yield* fs.writeFileString(launchLock, "999999999\n");
@@ -1113,7 +1287,7 @@ describe("ssh tunnel scripts", () => {
           targets,
           (target) =>
             SshTunnel.launchOrReuseRemoteServer(target, undefined, {
-              nodeScriptPath: serverScript,
+              nodeScriptPath: variant === "wrapper" ? wrapperScript : serverScript,
             }),
           { concurrency: "unbounded" },
         ).pipe(Effect.provide(localRemoteShellLayer(home)));
@@ -1144,6 +1318,34 @@ describe("ssh tunnel scripts", () => {
         assert.isFalse(yield* fs.exists(launchLock));
       }).pipe(Effect.scoped),
     ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
+  // An NFS home can carry a ~/.cocode symlink whose target exists only on another host.
+  it.live.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "launches through a ~/.cocode symlink whose target is missing",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-dangling-home-" });
+        const home = `${root}/home`;
+        const target = `${root}/shared/cocode`;
+        yield* fs.makeDirectory(home, { recursive: true });
+        yield* fs.symlink(target, `${home}/.cocode`);
+        const launch = `${root}/launch.sh`;
+        yield* fs.writeFileString(
+          launch,
+          yield* captureLauncherFor({
+            archiveVersion: "0.1.6",
+            releaseBaseUrl: "http://127.0.0.1:9",
+          }),
+        );
+        const result = NodeChildProcess.spawnSync("sh", [launch, "test-state"], {
+          encoding: "utf8",
+          env: { ...process.env, HOME: home },
+        });
+        assert.notInclude(result.stderr, "File exists");
+        assert.isTrue(yield* fs.exists(`${target}/ssh-launch/test-state`), result.stderr);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });
 

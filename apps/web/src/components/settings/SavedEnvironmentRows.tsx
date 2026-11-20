@@ -53,7 +53,7 @@ import { useManagedTunnelUsage } from "~/cloud/managedRelayState";
 import { useCoCodeConnectAccountPage } from "../clerk/CoCodeConnectAccountPages";
 import { TunnelLimitAlert, TunnelUsageMeter } from "../cloud/TunnelUsage";
 import { environmentCatalog } from "~/connection/catalog";
-import { readEnvironmentScope } from "~/state/session";
+import { readEnvironmentScope, useEnvironmentCanConfigureRelay } from "~/state/session";
 import { type EnvironmentPresentation, useRelayEnvironmentDiscovery } from "~/state/environments";
 import { APP_VERSION } from "~/branding";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -508,8 +508,12 @@ function ConfiguredCloudLinkRow({
     holdWebhooksWhileOffline,
     operationError,
     tunnelLimit,
+    needsRelayConfiguration,
     reconcileCloudState,
   } = useCloudLinkController(environmentId);
+  const canConfigureRelay = useEnvironmentCanConfigureRelay(environmentId);
+  // Turning on needs relay configuration permission; turning off works from anywhere.
+  const showSwitch = isElectron || (canConfigureRelay && canManageRelay) || managedTunnelActive;
   const [isUpdating, setIsUpdating] = useState(false);
   const [isUpdatingPreference, setIsUpdatingPreference] = useState(false);
 
@@ -523,6 +527,16 @@ function ConfiguredCloudLinkRow({
     cloudLinkState.data === null ||
     cloudLinkState.isPending ||
     isBusy;
+  const configureReason =
+    "This connection needs the relay configuration permission to configure CoCode Connect.";
+  const tunnelNeedsConfigure = needsRelayConfiguration({
+    managedTunnel: !managedTunnelActive,
+    publish: publishAgentActivity,
+  });
+  const publishNeedsConfigure = needsRelayConfiguration({
+    managedTunnel: managedTunnelActive,
+    publish: !publishAgentActivity,
+  });
   // `isSignedIn` is undefined until auth loads. Signed out, one row shows a
   // sign-in button instead of its switch; the onboarding dialog that opens after
   // a fresh sign-in offers both linking and publishing.
@@ -619,7 +633,7 @@ function ConfiguredCloudLinkRow({
 
   return (
     <>
-      {isElectron ? (
+      {showSwitch ? (
         <SettingsRow
           title={searchableSetting("cocode-connect").title}
           description={
@@ -644,8 +658,8 @@ function ConfiguredCloudLinkRow({
             ) : (
               <CloudLinkSwitch
                 checked={managedTunnelActive}
-                disabled={switchDisabled}
-                disabledReason={disabledReason}
+                disabled={switchDisabled || tunnelNeedsConfigure}
+                disabledReason={disabledReason ?? (tunnelNeedsConfigure ? configureReason : null)}
                 onCheckedChange={(enabled) => void updateManagedTunnel(enabled)}
               />
             )
@@ -658,8 +672,13 @@ function ConfiguredCloudLinkRow({
           title={searchableSetting("cocode-connect").title}
           description="This environment was removed from CoCode Connect. Run `cocode connect link` on the host to link it again."
         />
-      ) : null}
-      {signedOut && isElectron ? null : (
+      ) : (
+        <SettingsRow
+          title={searchableSetting("cocode-connect").title}
+          description="Run `cocode connect link` on the host, then restart CoCode there."
+        />
+      )}
+      {signedOut && showSwitch ? null : (
         <SettingsRow
           title={searchableSetting("publish-agent-activity").title}
           description={
@@ -674,8 +693,8 @@ function ConfiguredCloudLinkRow({
               <CloudLinkSwitch
                 ariaLabel="Publish agent activity to mobile clients"
                 checked={publishAgentActivity}
-                disabled={switchDisabled}
-                disabledReason={disabledReason}
+                disabled={switchDisabled || publishNeedsConfigure}
+                disabledReason={disabledReason ?? (publishNeedsConfigure ? configureReason : null)}
                 onCheckedChange={(enabled) => void updatePublishAgentActivity(enabled)}
               />
             )

@@ -3,12 +3,14 @@ import {
   findProjectByPath,
   inferProjectTitleFromPath,
 } from "@cocode/client-runtime/state/projects";
+import { useAtomValue } from "@effect/atom-react";
 import type { DesktopAppActivationRequest } from "@cocode/contracts";
 
 import { handleDesktopAppActivationRequest } from "../desktopAppActivation";
 import { newProjectId } from "../lib/utils";
 import { readProjects, waitForProject } from "../state/entities";
-import { usePrimaryEnvironment } from "../state/environments";
+import { useEnvironment } from "../state/environments";
+import { localEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { projectEnvironment } from "../state/projects";
 import { useEnvironmentShellHasSnapshot } from "../state/shell";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -17,32 +19,30 @@ import { reportProjectFailure } from "./useProjectGroupUpdate";
 import { useNewThreadHandler } from "./useHandleNewThread";
 
 export function useOpenLocalWorkspace() {
-  const primaryEnvironment = usePrimaryEnvironment();
+  const localEnvironment = useEnvironment(useAtomValue(localEnvironmentIdAtom));
   const createProject = useAtomCommand(projectEnvironment.create, { reportFailure: false });
   const updateProject = useOrchestrationCommand(projectEnvironment.update, {
     label: "project unarchive",
   });
   const openThread = useNewThreadHandler();
-  const shellHasSnapshot = useEnvironmentShellHasSnapshot(
-    primaryEnvironment?.environmentId ?? null,
-  );
+  const shellHasSnapshot = useEnvironmentShellHasSnapshot(localEnvironment?.environmentId ?? null);
   const ready =
-    primaryEnvironment?.connection.phase === "connected" &&
-    primaryEnvironment.serverConfig !== null &&
+    localEnvironment?.connection.phase === "connected" &&
+    localEnvironment.serverConfig !== null &&
     shellHasSnapshot;
 
   const open = (request: DesktopAppActivationRequest) =>
     handleDesktopAppActivationRequest(request, {
       getTarget: () => {
         if (
-          primaryEnvironment?.connection.phase !== "connected" ||
-          primaryEnvironment.serverConfig === null
+          localEnvironment?.connection.phase !== "connected" ||
+          localEnvironment.serverConfig === null
         ) {
           return null;
         }
         return {
-          environmentId: primaryEnvironment.environmentId,
-          platform: primaryEnvironment.serverConfig.environment.platform.os,
+          environmentId: localEnvironment.environmentId,
+          platform: localEnvironment.serverConfig.environment.platform.os,
         };
       },
       findProject: (environmentId, workspaceRoot) =>

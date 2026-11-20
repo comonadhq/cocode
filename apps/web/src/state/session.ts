@@ -3,6 +3,7 @@ import { createEnvironmentSessionAtoms } from "@cocode/client-runtime/state/sess
 import {
   type AuthEnvironmentScope,
   type AuthSessionState,
+  AuthRelayConfigureScope,
   type EnvironmentId,
   sessionGrantsScope,
 } from "@cocode/contracts";
@@ -31,6 +32,20 @@ export function useEnvironmentScope(
       : environmentSession.sessionStateAtom(environmentId),
     (result) => sessionHasScope(result, scope),
   );
+}
+
+export function useEnvironmentCanConfigureRelay(environmentId: EnvironmentId | null): boolean {
+  return useAtomValue(
+    environmentId === null
+      ? EMPTY_SESSION_STATE_ATOM
+      : environmentSession.sessionStateAtom(environmentId),
+    (result) => sessionHasScope(result, AuthRelayConfigureScope),
+  );
+}
+
+export function readEnvironmentCanConfigureRelay(environmentId: EnvironmentId): boolean {
+  const result = appAtomRegistry.get(environmentSession.sessionStateAtom(environmentId));
+  return sessionHasScope(result, AuthRelayConfigureScope);
 }
 
 export function sessionHasScope(

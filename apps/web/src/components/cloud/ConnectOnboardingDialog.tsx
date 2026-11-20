@@ -1,6 +1,11 @@
 import { useAuth } from "../../auth/AuthProvider";
 import { useAtomValue } from "@effect/atom-react";
-import { AuthRelayReadScope, AuthRelayWriteScope, type AuthSessionState } from "@cocode/contracts";
+import {
+  AuthRelayReadScope,
+  AuthRelayWriteScope,
+  type AuthSessionState,
+  type EnvironmentId,
+} from "@cocode/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";
 
@@ -18,7 +23,13 @@ import {
   usePrimaryEnvironment,
   usePrimaryEnvironmentId,
 } from "~/state/environments";
-import { environmentSession, readEnvironmentScope, useEnvironmentScope } from "~/state/session";
+import {
+  environmentSession,
+  readEnvironmentCanConfigureRelay,
+  readEnvironmentScope,
+  useEnvironmentCanConfigureRelay,
+  useEnvironmentScope,
+} from "~/state/session";
 import { useCoCodeConnectAccountPage } from "../clerk/CoCodeConnectAccountPages";
 import { CloudEnvironmentConnectRows } from "./CloudEnvironmentConnectList";
 import { TunnelLimitAlert } from "./TunnelUsage";
@@ -39,6 +50,15 @@ type OnboardingStep = "publish" | "devices";
 
 const EMPTY_SESSION_STATE_ATOM = Atom.make(AsyncResult.initial<AuthSessionState>());
 
+function canPublishOnEnvironment(id: EnvironmentId | null): boolean {
+  return (
+    id !== null &&
+    readEnvironmentScope(id, AuthRelayReadScope) &&
+    readEnvironmentScope(id, AuthRelayWriteScope) &&
+    readEnvironmentCanConfigureRelay(id)
+  );
+}
+
 function ConfiguredConnectOnboardingDialog() {
   // Pending Clerk sessions must not look signed out or activation would look like a new sign-in.
   const { isLoaded, isSignedIn, userId } = useAuth({ treatPendingAsSignedOut: false });
@@ -58,9 +78,10 @@ function ConfiguredConnectOnboardingDialog() {
       ? EMPTY_SESSION_STATE_ATOM
       : environmentSession.sessionStateAtom(primaryEnvironmentId),
   );
+  const canConfigureRelay = useEnvironmentCanConfigureRelay(primaryEnvironmentId);
   const canReadRelay = useEnvironmentScope(primaryEnvironmentId, AuthRelayReadScope);
   const canWriteRelay = useEnvironmentScope(primaryEnvironmentId, AuthRelayWriteScope);
-  const canManageRelay = canReadRelay && canWriteRelay;
+  const canManageRelay = canReadRelay && canWriteRelay && canConfigureRelay;
   const sessionScopesKnown =
     primaryEnvironmentId === null ? environmentsReady : primarySessionState._tag !== "Initial";
 
@@ -152,11 +173,7 @@ function ConfiguredConnectOnboardingDialog() {
 
   const applyPublishSelection = async () => {
     if (isApplying) return;
-    if (
-      primaryEnvironmentId === null ||
-      !readEnvironmentScope(primaryEnvironmentId, AuthRelayReadScope) ||
-      !readEnvironmentScope(primaryEnvironmentId, AuthRelayWriteScope)
-    ) {
+    if (!canPublishOnEnvironment(primaryEnvironmentId)) {
       setStep("devices");
       return;
     }
@@ -216,13 +233,7 @@ function ConfiguredConnectOnboardingDialog() {
                 isStepDisabled={() => isApplying}
                 onStepChange={(index) => {
                   const next = steps[index];
-                  if (
-                    next === "publish" &&
-                    (primaryEnvironmentId === null ||
-                      !readEnvironmentScope(primaryEnvironmentId, AuthRelayReadScope) ||
-                      !readEnvironmentScope(primaryEnvironmentId, AuthRelayWriteScope))
-                  )
-                    return;
+                  if (next === "publish" && !canPublishOnEnvironment(primaryEnvironmentId)) return;
                   if (next) setStep(next);
                 }}
               />
@@ -238,19 +249,10 @@ function ConfiguredConnectOnboardingDialog() {
                 tunnelLimit={controller.tunnelLimit}
                 onManageTunnels={leaveToManageTunnels}
                 onExposeEnvironmentChange={(enabled) => {
-                  if (
-                    primaryEnvironmentId !== null &&
-                    readEnvironmentScope(primaryEnvironmentId, AuthRelayReadScope) &&
-                    readEnvironmentScope(primaryEnvironmentId, AuthRelayWriteScope)
-                  )
-                    setExposeEnvironment(enabled);
+                  if (canPublishOnEnvironment(primaryEnvironmentId)) setExposeEnvironment(enabled);
                 }}
                 onPublishAgentActivityChange={(enabled) => {
-                  if (
-                    primaryEnvironmentId !== null &&
-                    readEnvironmentScope(primaryEnvironmentId, AuthRelayReadScope) &&
-                    readEnvironmentScope(primaryEnvironmentId, AuthRelayWriteScope)
-                  )
+                  if (canPublishOnEnvironment(primaryEnvironmentId))
                     setPublishAgentActivity(enabled);
                 }}
               />

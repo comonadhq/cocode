@@ -78,7 +78,7 @@ describe("cloudAccountService", () => {
     const source = createSupabaseAccountSource();
     using _detach = { [Symbol.dispose]: cloudAccountService.attach(source) };
 
-    source.emit({ id: "account-1" });
+    source.emit({ id: "account-1" }, true);
     expect(appAtomRegistry.get(managedRelaySessionAtom)).toBeNull();
 
     await vi.waitFor(() =>
@@ -94,11 +94,11 @@ describe("cloudAccountService", () => {
     using _detach = { [Symbol.dispose]: cloudAccountService.attach(source) };
     vi.mocked(restoreCloudComposerDrafts).mockRejectedValueOnce(new Error("Storage busy."));
 
-    source.emit({ id: "account-1" });
+    source.emit({ id: "account-1" }, true);
     await vi.waitFor(() => expect(cloudAccountService.getState()._tag).toBe("Failed"));
     expect(appAtomRegistry.get(managedRelaySessionAtom)).toBeNull();
 
-    source.emit({ id: "account-1" });
+    source.emit({ id: "account-1" }, true);
     await vi.waitFor(() =>
       expect(appAtomRegistry.get(managedRelaySessionAtom)?.accountId).toBe("account-1"),
     );

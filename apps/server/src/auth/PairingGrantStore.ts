@@ -1,4 +1,5 @@
 import {
+  AuthAdministrativeClientScopes,
   AuthStandardClientScopes,
   type AuthEnvironmentScope,
   type AuthMcpClientAccess,
@@ -110,6 +111,17 @@ export class PairingLinkRevokeError extends Schema.TaggedError<PairingLinkRevoke
   }
 }
 
+export class UnspentPairingLinksRevokeError extends Schema.TaggedError<UnspentPairingLinksRevokeError>()(
+  "UnspentPairingLinksRevokeError",
+  {
+    cause: Schema.Defect(),
+  },
+) {
+  override get message(): string {
+    return "Failed to revoke unspent pairing links.";
+  }
+}
+
 export class PairingCredentialIssueError extends Schema.TaggedError<PairingCredentialIssueError>()(
   "PairingCredentialIssueError",
   {
@@ -172,6 +184,7 @@ export class BootstrapCredentialLookupError extends Schema.TaggedError<Bootstrap
 export const BootstrapCredentialInternalError = Schema.Union([
   ActivePairingLinksLoadError,
   PairingLinkRevokeError,
+  UnspentPairingLinksRevokeError,
   PairingCredentialIssueError,
   PairingCredentialRandomGenerationError,
   BootstrapCredentialConsumeError,
@@ -224,6 +237,9 @@ export class PairingGrantStore extends Context.Service<
     >;
     readonly streamChanges: Stream.Stream<BootstrapCredentialChange>;
     readonly revoke: (id: string) => Effect.Effect<boolean, BootstrapCredentialInternalError>;
+    readonly revokeAllUnspentExcept: (
+      keepProofKeyThumbprint: string | null,
+    ) => Effect.Effect<void, BootstrapCredentialInternalError>;
     readonly consume: (
       credential: string,
       input?: {
@@ -329,7 +345,7 @@ const make = Effect.gen(function* () {
     const now = yield* DateTime.now;
     yield* seedGrant(config.desktopBootstrapToken, {
       method: "desktop-bootstrap",
-      scopes: AuthStandardClientScopes,
+      scopes: AuthAdministrativeClientScopes,
       subject: "desktop-bootstrap",
       expiresAt: DateTime.add(now, {
         milliseconds: Duration.toMillis(DESKTOP_BOOTSTRAP_TTL_HOURS),
@@ -383,6 +399,21 @@ const make = Effect.gen(function* () {
       return revoked;
     },
   );
+
+  const revokeAllUnspentExcept: PairingGrantStore["Service"]["revokeAllUnspentExcept"] = Effect.fn(
+    "PairingGrantStore.revokeAllUnspentExcept",
+  )(function* (keepProofKeyThumbprint) {
+    const revokedAt = yield* DateTime.now;
+    const ids = yield* pairingLinks
+      .revokeUnspentExcept({ keepProofKeyThumbprint, revokedAt })
+      .pipe(Effect.mapError((cause) => new UnspentPairingLinksRevokeError({ cause })));
+    yield* Effect.forEach(ids, emitRemoved, { discard: true });
+    yield* Ref.update(
+      seededGrantsRef,
+      (current) =>
+        new Map(Array.from(current).filter(([, grant]) => grant.peerLinkAccess === undefined)),
+    );
+  });
 
   const issueOneTimeToken: PairingGrantStore["Service"]["issueOneTimeToken"] = Effect.fn(
     "PairingGrantStore.issueOneTimeToken",
@@ -471,7 +502,7 @@ const make = Effect.gen(function* () {
       if (yield* consumeRotatingDesktopToken(credential, now.epochMilliseconds)) {
         return {
           method: "desktop-bootstrap",
-          scopes: AuthStandardClientScopes,
+          scopes: AuthAdministrativeClientScopes,
           subject: "desktop-bootstrap",
           expiresAt: DateTime.add(now, {
             milliseconds: DESKTOP_BOOTSTRAP_TOKEN_WINDOW_MS,
@@ -668,6 +699,7 @@ const make = Effect.gen(function* () {
       return Stream.fromPubSub(changesPubSub);
     },
     revoke,
+    revokeAllUnspentExcept,
     consume,
   });
 });

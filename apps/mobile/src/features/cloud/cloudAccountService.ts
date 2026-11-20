@@ -30,13 +30,11 @@ export interface SupabaseAccountSource extends CloudAccountSource {
   readonly readToken: () => Promise<string | null>;
 }
 
-type AccountListener = (resources: {
-  readonly user?: { readonly id: string } | null | undefined;
-}) => void;
+type AccountListener = Parameters<CloudAccountSource["addListener"]>[0];
 
 export function createSupabaseAccountSource(): SupabaseAccountSource & {
   readonly setTokenReader: (reader: () => Promise<string | null>) => void;
-  readonly emit: (user: { readonly id: string } | null | undefined) => void;
+  readonly emit: (user: { readonly id: string } | null | undefined, authConfirmed: boolean) => void;
 } {
   let readToken: () => Promise<string | null> = async () => null;
   const listeners = new Set<AccountListener>();
@@ -45,8 +43,8 @@ export function createSupabaseAccountSource(): SupabaseAccountSource & {
       readToken = reader;
     },
     readToken: () => readToken(),
-    emit(user) {
-      for (const listener of listeners) listener({ user });
+    emit(user, authConfirmed) {
+      for (const listener of listeners) listener({ user, authConfirmed });
     },
     addListener(listener) {
       listeners.add(listener);

@@ -162,7 +162,14 @@ it.effect(
             projections.map(({ model }) => JSON.parse(model)),
             [selection(options), selection(options)],
           );
-          assert.deepEqual(installed, [[100, "RepairLegacyModelSelectionOptions"]]);
+          assert.deepEqual(installed, [
+            [100, "RepairLegacyModelSelectionOptions"],
+            [101, "BackgroundRecoveryIndexes"],
+            [102, "TurnStartReadIndexes"],
+            [103, "DelegatedTaskReadIndexes"],
+            [104, "ThreadItemCounts"],
+            [105, "ProviderTurnAttemptIndex"],
+          ]);
           assert.deepEqual(yield* runMigrations(), []);
         }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: copy }))),
       );

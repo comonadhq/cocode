@@ -229,8 +229,21 @@ describe("composer attachment upload queue", () => {
       reason: "Server unavailable",
     });
     expect(progress).toEqual([0, 0.1, 1]);
-    upload.mockImplementationOnce(async () => true);
+    const reported = Promise.withResolvers<void>();
+    const retried = Promise.withResolvers<boolean>();
+    upload.mockImplementationOnce(async (_request, _signal, report) => {
+      report(0.5);
+      reported.resolve();
+      return retried.promise;
+    });
     queue.retry(environmentId, "file");
+    await reported.promise;
+    expect(states[composerAttachmentUploadKey(environmentId, "file")]).toEqual({
+      status: "uploading",
+      progress: 0.5,
+      retrying: true,
+    });
+    retried.resolve(true);
     await queue.settled();
     expect(states[composerAttachmentUploadKey(environmentId, "file")]).toEqual({ status: "ready" });
     queue.dispose();

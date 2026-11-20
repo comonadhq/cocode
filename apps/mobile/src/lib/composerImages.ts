@@ -22,6 +22,7 @@ import { imageMimeType } from "@cocode/shared/image";
 import { videoMimeType } from "@cocode/shared/video";
 import { fitComposerImage, renderPhoto } from "./composerImageFit";
 import { beginForegroundHandoff } from "./foreground-handoff";
+import type { ComposerAttachmentUploadState } from "./composerAttachmentUploadQueue";
 import { uuidv4 } from "./uuid";
 import { writeFileAtomically } from "./atomic-file";
 
@@ -80,15 +81,21 @@ export type DraftComposerAttachment = DraftComposerImageAttachment | DraftCompos
 /** Non-media attachments require chip references; missing references mean lost draft files. */
 export function composerStripAttachments(
   attachments: ReadonlyArray<DraftComposerAttachment>,
-  hasFailedUpload: (attachmentId: string) => boolean,
+  uploadState: (attachmentId: string) => ComposerAttachmentUploadState | undefined,
 ): ReadonlyArray<DraftComposerAttachment> {
-  return attachments.filter(
-    (attachment) =>
+  return attachments.filter((attachment) => {
+    if (
       attachment.type === "image" ||
       imageMimeType(attachment) !== null ||
-      videoMimeType(attachment) !== null ||
-      hasFailedUpload(attachment.id),
-  );
+      videoMimeType(attachment) !== null
+    ) {
+      return true;
+    }
+    const upload = uploadState(attachment.id);
+    return (
+      upload?.status === "failed" || (upload?.status === "uploading" && upload.retrying === true)
+    );
+  });
 }
 
 /** Promote legacy document-picked images only when their originals fit the image contract. */

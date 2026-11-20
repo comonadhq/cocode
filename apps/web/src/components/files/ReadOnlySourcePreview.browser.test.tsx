@@ -26,12 +26,12 @@ function copiedText(target: Element) {
   return handled ? clipboardData.getData("text/plain") : null;
 }
 
-async function renderPreview(contents: string) {
+async function renderPreview(contents: string, height = 400) {
   await getSyntaxHighlighterPromise("text");
   await using resources = new AsyncDisposableStack();
   const screen = resources.use(
     await render(
-      <div className="flex h-[400px] flex-col">
+      <div className="flex flex-col" style={{ height }}>
         <ReadOnlySourcePreview name="notes.txt" text={contents} wordWrap={false} />
       </div>,
     ),
@@ -152,6 +152,20 @@ describe("ReadOnlySourcePreview", () => {
     expect(copiedText(preview.firstRow())).toBe(
       text.slice(text.indexOf("line 3\n"), text.indexOf(`line ${lastRow.dataset.line}\n`)),
     );
+  });
+
+  it("restores and copies a partial selection whose rows stay mounted while scrolled away", async () => {
+    // Short enough that rows of the selection stay mounted with the preview scrolled to the bottom.
+    await using preview = await renderPreview(text.split("\n").slice(0, 163).join("\n"), 800);
+    const selection = requirePresent(document.getSelection());
+    selection.setBaseAndExtent(preview.rowText(5), 0, preview.rowText(20), "line 20".length);
+    const selected = Array.from({ length: 16 }, (_, index) => `line ${index + 5}`).join("\n");
+
+    await preview.setScroll(preview.scroller.scrollHeight);
+    await preview.setScroll(0);
+
+    expect(selection.toString()).toBe(selected);
+    expect(copiedText(preview.firstRow()) ?? selection.toString()).toBe(selected);
   });
 
   it("extends a native drag as the preview autoscrolls", async () => {

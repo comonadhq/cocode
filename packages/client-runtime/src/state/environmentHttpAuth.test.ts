@@ -135,6 +135,8 @@ function makeHarness(reply: (requestNumber: number) => Response | Promise<Respon
   const remoteAuthorization = RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization.of({
     authorizeBearer: () => Effect.die("Unexpected bearer connection preparation."),
     authorizeDpop: () => Effect.die("HTTP requests must not prepare a WebSocket connection."),
+    authorizeDirectDpop: () => Effect.die("HTTP requests must not prepare a WebSocket connection."),
+    authorizeDirectDpopHttp: () => Effect.die("Unexpected direct DPoP authorization."),
     authorizeDpopHttp: (input) =>
       Effect.sync(() => {
         authorizations.push(input);
@@ -208,7 +210,7 @@ it.effect(
       );
       const registry = AtomRegistry.make();
       try {
-        const result = yield* Effect.promise(() =>
+        const result = yield* Effect.exit(
           createConnectMcpApprovalCommand(runtime).run(registry, {
             environmentId: TARGET.environmentId,
             call: {
@@ -338,7 +340,7 @@ it.effect.each(["proactive", "rejected"] as const)(
           code_challenge_method: "S256",
           resource: `${CURRENT_ORIGIN}/mcp`,
         };
-        const loaded = yield* Effect.promise(() =>
+        const loaded = yield* Effect.exit(
           command.run(registry, {
             environmentId: TARGET.environmentId,
             call: { kind: "approval", payload: authorization },
@@ -354,7 +356,7 @@ it.effect.each(["proactive", "rejected"] as const)(
           access: "read-only",
           csrfToken: approval.csrfToken,
         } as const;
-        const recovered = yield* Effect.promise(() =>
+        const recovered = yield* Effect.exit(
           command.run(registry, {
             environmentId: TARGET.environmentId,
             call: { kind: "decision", payload: { authorization, decision } },
@@ -368,7 +370,7 @@ it.effect.each(["proactive", "rejected"] as const)(
           },
         });
         expect(harness.calls).toHaveLength(replies.length - 1);
-        const approved = yield* Effect.promise(() =>
+        const approved = yield* Effect.exit(
           command.run(registry, {
             environmentId: TARGET.environmentId,
             call: {

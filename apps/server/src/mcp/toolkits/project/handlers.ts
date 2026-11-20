@@ -4,6 +4,8 @@ import {
   ThreadId,
   OrchestratorMcpFailure,
   ProjectId,
+  type Project as ProjectRecord,
+  type ServerProvider,
 } from "@cocode/contracts";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
@@ -105,21 +107,28 @@ const assertProjectWorktree = Effect.fn("mcp.assertProjectWorktree")(function* (
   }
 });
 
+// Anchored to the fatal line: other diagnostics, such as a dubious-ownership refusal, quote the path.
+const NON_REPOSITORY_FATAL =
+  /^fatal: (?:not a git repository|gitfile does not point to a valid repository)/im;
+
 const defaultWorktreeStrategy = Effect.fn("mcp.defaultWorktreeStrategy")(function* (cwd: string) {
   const git = yield* GitVcsDriver.GitVcsDriver;
   const cannotReadBranch = new OrchestratorMcpFailure({
     code: "orchestration_error",
     message: "Could not use the project's current branch. Retry or pass workspaceStrategy.",
   });
-  const hasCommit = yield* git.resolveCommit({ cwd, revision: "HEAD" }).pipe(
-    Effect.as(true),
-    Effect.catchIf(
-      (error) => error.reason === "ref_not_found" || error.reason === "not_a_repository",
-      () => Effect.succeed(false),
-    ),
-    Effect.mapError(() => cannotReadBranch),
-  );
-  if (!hasCommit) return undefined;
+  const commit = yield* git
+    .execute({
+      operation: "mcp.defaultWorktreeStrategy",
+      cwd,
+      // Not peeled: a branch whose tip object is missing still resolves, so only an unborn HEAD exits 1.
+      args: ["rev-parse", "--verify", "--quiet", "HEAD"],
+      allowNonZeroExit: true,
+      timeoutMs: 5_000,
+    })
+    .pipe(Effect.mapError(() => cannotReadBranch));
+  if (commit.exitCode === 1 || NON_REPOSITORY_FATAL.test(commit.stderr)) return undefined;
+  if (commit.exitCode !== 0) return yield* cannotReadBranch;
   const head = yield* git
     .execute({
       operation: "mcp.defaultWorktreeStrategy",
@@ -157,6 +166,25 @@ const access = Effect.gen(function* () {
   yield* readCaller();
   return yield* Project.ProjectService;
 });
+
+/** Settings, not the project record, hold the project default model that new threads use. */
+const withSavedDefaultModel = Effect.gen(function* () {
+  const settings = yield* ServerSettings.ServerSettingsService.pipe(
+    Effect.flatMap((service) => service.getSettings),
+    Effect.mapError(unavailable),
+  );
+  return (project: ProjectRecord) => {
+    const resolved = resolveProjectSettings(settings, project.id, project);
+    return {
+      ...project,
+      defaultModelSelection:
+        resolved.sources.defaultModelSelection === "project"
+          ? resolved.settings.defaultModelSelection
+          : null,
+    };
+  };
+});
+
 export const layer = McpToolAccess.toLayer(ProjectToolkit, {
   cocode_thread_launch: McpToolAccess.startsThreads(
     (input) => input,
@@ -244,10 +272,38 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           );
         if (!replaying && input.modelSelection !== undefined) {
           const { instanceId, model } = input.modelSelection;
-          const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
-          const provider = providers.find((candidate) => candidate.instanceId === instanceId);
-          if (provider !== undefined)
-            yield* OrchestrationMcp.requireAdvertisedModel(provider, model);
+          const registry = yield* ProviderRegistry.ProviderRegistry;
+          // The thread runs in this folder, whose own provider config can add models.
+          const cwd =
+            input.workspaceStrategy?.type === "existing_worktree"
+              ? input.workspaceStrategy.worktreePath
+              : project?.workspaceRoot;
+          const requireModel = (
+            providers: ReadonlyArray<ServerProvider>,
+          ): Effect.Effect<void, OrchestratorMcpFailure> => {
+            const provider = OrchestrationMcp.withWorkspaceModels(providers, cwd).find(
+              (candidate) => candidate.instanceId === instanceId,
+            );
+            return provider === undefined
+              ? Effect.void
+              : OrchestrationMcp.requireAdvertisedModel(provider, model);
+          };
+          const checked = requireModel(yield* registry.getProviders);
+          yield* cwd === undefined
+            ? checked
+            : checked.pipe(
+                Effect.catchIf(
+                  (error) => error.code === "model_unavailable",
+                  () =>
+                    Project.ProjectService.pipe(
+                      Effect.flatMap((projects) => projects.workspaceScanDirectory(cwd)),
+                      Effect.flatMap((scanCwd) =>
+                        registry.refreshWorkspaceSnapshot({ instanceId, cwd, scanCwd }),
+                      ),
+                      Effect.flatMap(requireModel),
+                    ),
+                ),
+              );
         }
         let requestedStrategy = input.workspaceStrategy;
         const inheritsWorktreeBase =
@@ -405,9 +461,10 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
     Effect.gen(function* () {
       const projects = yield* access;
       // Identities are resolved: linked environments find this side's project by repository.
-      return yield* projects
+      const page = yield* projects
         .listPage({ cursor: input.cursor ?? 0, limit: input.limit ?? 20 })
         .pipe(Effect.mapError(unavailable));
+      return { ...page, projects: page.projects.map(yield* withSavedDefaultModel) };
     }),
   ),
   cocode_project_read: McpToolAccess.reads((input) =>
@@ -419,7 +476,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           code: "invalid_request",
           message: "The project was not found.",
         });
-      return result.value;
+      return (yield* withSavedDefaultModel)(result.value);
     }),
   ),
   cocode_project_create: McpToolAccess.writesEnvironment(
@@ -461,6 +518,12 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             ...(created.commitError === undefined ? {} : { commitError: created.commitError }),
           };
         }
+        if (input.defaultModelSelection !== undefined && input.defaultModelSelection !== null)
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message:
+              "Creating a project does not set its default model; set defaultModelSelection afterwards with cocode_project_update.",
+          });
         const commandId = yield* newCommandId();
         return yield* projects
           .create({ ...input, workspaceRoot, commandId, projectId: ProjectId.make(commandId) })
@@ -473,9 +536,10 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
   cocode_project_update: McpToolAccess.writesEnvironment((input) =>
     Effect.gen(function* () {
       const projects = yield* Project.ProjectService;
-      return yield* projects
+      const updated = yield* projects
         .update({ ...input, commandId: yield* newCommandId() })
         .pipe(Effect.mapError(projectFailure));
+      return (yield* withSavedDefaultModel)(updated);
     }),
   ),
   cocode_project_delete: McpToolAccess.writesEnvironment((input) =>
