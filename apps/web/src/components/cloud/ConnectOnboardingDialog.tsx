@@ -7,6 +7,7 @@ import {
   AuthRelayWriteScope,
   type AuthSessionState,
   type EnvironmentId,
+  managedCapabilityDenial,
 } from "@cocode/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";
@@ -26,6 +27,7 @@ import {
   usePrimaryEnvironment,
   usePrimaryEnvironmentId,
 } from "~/state/environments";
+import { usePrimaryManagedPolicy } from "~/state/managedPolicy";
 import {
   environmentSession,
   readEnvironmentCanConfigureRelay,
@@ -84,7 +86,9 @@ function ConfiguredConnectOnboardingDialog() {
   const canConfigureRelay = useEnvironmentCanConfigureRelay(primaryEnvironmentId);
   const canReadRelay = useEnvironmentScope(primaryEnvironmentId, AuthRelayReadScope);
   const canWriteRelay = useEnvironmentScope(primaryEnvironmentId, AuthRelayWriteScope);
-  const canManageRelay = canReadRelay && canWriteRelay && canConfigureRelay;
+  const connectAllowed =
+    managedCapabilityDenial(usePrimaryManagedPolicy(), "connect") === undefined;
+  const canManageRelay = canReadRelay && canWriteRelay && canConfigureRelay && connectAllowed;
   const canRequireDeviceApproval = useEnvironmentScope(primaryEnvironmentId, AuthAccessWriteScope);
   const deviceApprovalSetting = connectDeviceApprovalSetting(usePrimaryEnvironment()?.serverConfig);
   const updatePrimarySettings = useUpdatePrimarySettings();

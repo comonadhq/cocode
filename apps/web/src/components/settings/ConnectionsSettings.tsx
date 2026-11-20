@@ -17,6 +17,8 @@ import {
   type DesktopServerExposureState,
   type DesktopWslState,
   type EnvironmentId,
+  isManagedSettingPath,
+  managedCapabilityDenial,
   resolveEnvironmentMachineKind,
 } from "@cocode/contracts";
 import {
@@ -39,6 +41,7 @@ import {
 } from "./ConnectionsSettings.logic";
 import { settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
+import { ManagedByOrganization } from "../ManagedPolicy";
 import { LocalEnvironmentSetting } from "./LocalEnvironmentSetting";
 import { searchableSetting } from "./settingsSearch";
 import { ConnectDeviceApprovalSettings } from "./ConnectDeviceApprovalSettings";
@@ -366,6 +369,10 @@ function ConnectionsSettingsContent({
     DesktopServerExposureState["mode"] | null
   >(null);
   const primaryServerConfig = primaryEnvironment?.serverConfig ?? null;
+  const remoteClientsDenial = managedCapabilityDenial(
+    primaryServerConfig?.managedPolicy,
+    "remoteClients",
+  );
   const primaryVersionMismatch = resolveServerConfigVersionMismatch(primaryServerConfig);
   const primaryServerUpdateState = useAtomValue(
     serverEnvironment.updateStateAtom(primaryEnvironmentId),
@@ -715,10 +722,17 @@ function ConnectionsSettingsContent({
       ? (authAccessChanges.data.payload.connectDevices ?? null)
       : null;
   const connectDeviceApproval = connectDeviceApprovalSetting(accessEnvironment?.serverConfig);
+  const accessPolicy = accessEnvironment?.serverConfig?.managedPolicy;
+  const connectDenial = managedCapabilityDenial(accessPolicy, "connect");
+  const previewTunnelDenial =
+    managedCapabilityDenial(accessPolicy, "previewTunnel") ??
+    (accessPolicy !== undefined && isManagedSettingPath(accessPolicy, "enablePreviewTunnel")
+      ? `Managed by ${accessPolicy.organization}.`
+      : undefined);
   const [pendingConnectRevoke, setPendingConnectRevoke] =
     useState<ConnectDeviceRevokeRequest | null>(null);
   const requestConnectRevoke = (title: string, revoke: () => Promise<void>) => {
-    if (connectDeviceApproval === false && canWriteAccess) {
+    if (connectDeviceApproval === false && canWriteAccess && connectDenial === undefined) {
       setPendingConnectRevoke({ title, revoke });
     } else {
       void revoke();
@@ -1072,6 +1086,7 @@ function ConnectionsSettingsContent({
           />
         ) : null
       }
+      managed={tailscaleHttpsEndpoint?.status === "available" ? undefined : remoteClientsDenial}
     />
   );
   const newestPairingLink = visibleDesktopPairingLinks.find(
@@ -1138,6 +1153,7 @@ function ConnectionsSettingsContent({
         ) : null
       }
       control={renderNetworkAccessToggle()}
+      managed={isLocalBackendNetworkAccessible ? undefined : remoteClientsDenial}
     />
   );
   const renderDisabledNetworkAccessRow = () => (
@@ -1222,6 +1238,11 @@ function ConnectionsSettingsContent({
               ) : null
             }
           >
+            {accessPolicy ? (
+              <div className="px-3 py-2 sm:px-4">
+                <ManagedByOrganization policy={accessPolicy} />
+              </div>
+            ) : null}
             {canManageLocalBackend ? (
               <SettingsRow
                 title="Version"
@@ -1291,6 +1312,7 @@ function ConnectionsSettingsContent({
               <SettingsRow
                 title={searchableSetting("preview-tunnel").title}
                 description="Lets other devices open this machine's local servers: browser tabs loaded on the device, Open on this device, and port forwarding. Off: browser tabs stream from this machine."
+                managed={previewTunnelDenial}
                 control={
                   <Switch
                     checked={allowsPreviewTunnel(accessServerConfig)}
@@ -1376,6 +1398,7 @@ function ConnectionsSettingsContent({
               requests={connectDeviceRequests}
               devices={connectDevices}
               canWrite={canWriteAccess}
+              managedReason={connectDenial}
               requestRevoke={requestConnectRevoke}
             />
           ) : null}

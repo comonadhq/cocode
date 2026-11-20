@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@cocode/contracts";
+import { type EnvironmentId, managedCapabilityDenial } from "@cocode/contracts";
 import { Atom } from "effect/reactivity";
 
 import { environmentPresentations } from "~/state/presentation";
@@ -9,10 +9,12 @@ import { serverEnvironment } from "~/state/server";
  * Guest links beta is on (Settings > Labs). The server refuses links while the beta is off.
  */
 export const canShareWithGuestAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.make(
-    (get) =>
+  Atom.make((get) => {
+    const serverConfig = get(environmentPresentations.serverConfigsAtom).get(environmentId);
+    return (
       get(serverEnvironment.createGuestShare.permissionAtom(environmentId)) &&
-      get(environmentPresentations.serverConfigsAtom).get(environmentId)?.settings
-        .guestSharingEnabled === true,
-  ).pipe(Atom.withLabel(`guest-share:available:${environmentId}`)),
+      serverConfig?.settings.guestSharingEnabled === true &&
+      managedCapabilityDenial(serverConfig.managedPolicy, "connect") === undefined
+    );
+  }).pipe(Atom.withLabel(`guest-share:available:${environmentId}`)),
 );

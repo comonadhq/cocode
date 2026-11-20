@@ -170,6 +170,46 @@ export function clampManagedRuntimeMode(
   return modes.findLast((candidate) => !isRuntimeModeAbove(candidate, ceiling));
 }
 
+const CAPABILITY_LABELS = {
+  remoteClients: "connecting from other devices",
+  connect: "CoCode Connect",
+  webhookTasks: "webhook tasks",
+  browserCookieImport: "importing browser cookies",
+  previewTunnel: "opening this machine's local servers on other devices",
+} as const;
+
+/** Why a capability is unavailable on an environment with `summary`, or undefined when allowed. */
+export function managedCapabilityDenial(
+  summary: ManagedPolicySummary | undefined,
+  capability: keyof typeof CAPABILITY_LABELS,
+): string | undefined {
+  const limits = summary?.limits;
+  if (summary === undefined || limits === undefined) return undefined;
+  const denied =
+    capability === "remoteClients"
+      ? limits.clients !== undefined && !limits.clients.includes("remote")
+      : limits[capability] === false;
+  return denied
+    ? managedPolicyDeniedMessage(summary.organization, CAPABILITY_LABELS[capability])
+    : undefined;
+}
+
+/** Whether the policy lets `driver` run. */
+export function isManagedDriverAllowed(
+  summary: ManagedPolicySummary | undefined,
+  driver: ProviderDriverKind,
+): boolean {
+  const allowed = summary?.limits?.providers?.allowedDrivers;
+  return allowed === undefined || allowed.includes(driver);
+}
+
+/** Why updates are unavailable on an environment with `summary`, or undefined when allowed. */
+export function managedUpdatesDenial(summary: ManagedPolicySummary | undefined) {
+  return summary?.limits?.updates?.mode === "off"
+    ? managedUpdatesMessage(summary.organization)
+    : undefined;
+}
+
 /** Whether the preview tunnel serves: the setting is on and no policy switches it off. */
 export function allowsPreviewTunnel(config: {
   readonly settings: { readonly enablePreviewTunnel: boolean };

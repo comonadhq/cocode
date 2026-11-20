@@ -4,6 +4,7 @@ import {
   allowsPreviewTunnel,
   clampManagedRuntimeMode,
   isManagedSettingPath,
+  managedCapabilityDenial,
   type ManagedPolicySummary,
 } from "./managedPolicy.ts";
 
@@ -30,6 +31,25 @@ describe("managed policy helpers", () => {
     expect(clampManagedRuntimeMode(ceiling, "approval-required")).toBe("approval-required");
     expect(clampManagedRuntimeMode(ceiling, "auto", ["full-access", "auto"])).toBeUndefined();
     expect(clampManagedRuntimeMode(undefined, "full-access")).toBe("full-access");
+  });
+
+  it.each([
+    [
+      "connect off",
+      { connect: false },
+      "connect",
+      "Example Corp's policy does not allow CoCode Connect.",
+    ],
+    ["connect unset", {}, "connect", undefined],
+    [
+      "clients without remote",
+      { clients: ["desktop"] },
+      "remoteClients",
+      "Example Corp's policy does not allow connecting from other devices.",
+    ],
+    ["clients with remote", { clients: ["desktop", "remote"] }, "remoteClients", undefined],
+  ] as const)("managedCapabilityDenial with %s", (_name, limits, capability, expected) => {
+    expect(managedCapabilityDenial(summary(limits), capability)).toBe(expected);
   });
 
   it("[control:policy-preview-tunnel-closed] allowsPreviewTunnel is false when the policy turns the tunnel off", () => {

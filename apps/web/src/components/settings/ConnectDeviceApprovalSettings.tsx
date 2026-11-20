@@ -9,6 +9,7 @@ import { useState } from "react";
 import type { ServerPairingLinkRecord } from "~/environments/primary";
 import { authEnvironment } from "~/state/auth";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { ManagedControl, ManagedNotice } from "../ManagedPolicy";
 import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import {
@@ -36,12 +37,14 @@ export function ConnectDeviceApprovalSettings({
   requests,
   devices,
   canWrite,
+  managedReason,
   requestRevoke,
 }: {
   readonly environmentId: EnvironmentId;
   readonly requests: ReadonlyArray<ServerPairingLinkRecord>;
   readonly devices: ReadonlyArray<AuthConnectDevice>;
   readonly canWrite: boolean;
+  readonly managedReason: string | undefined;
   readonly requestRevoke: (title: string, revoke: () => Promise<void>) => void;
 }) {
   const approve = useAtomCommand(authEnvironment.approveConnectDevice, { reportFailure: false });
@@ -57,6 +60,11 @@ export function ConnectDeviceApprovalSettings({
 
   return (
     <SettingsSection id="connect-devices" title="CoCode Connect devices">
+      {managedReason === undefined ? null : (
+        <div className={ITEM_ROW_CLASSNAME}>
+          <ManagedNotice>{managedReason}</ManagedNotice>
+        </div>
+      )}
       {requests.map((request) => {
         const connectRequest = request.connectDeviceRequest;
         if (!connectRequest) return null;
@@ -90,20 +98,22 @@ export function ConnectDeviceApprovalSettings({
                 >
                   Deny
                 </Button>
-                <Button
-                  size="xs"
-                  disabled={!canWrite || busy}
-                  onClick={() =>
-                    void run(request.id, async () =>
-                      reportFailure(
-                        "Could not approve the device",
-                        await approve({ environmentId, input: { pairingLinkId: request.id } }),
-                      ),
-                    )
-                  }
-                >
-                  {busy ? "Saving…" : "Approve"}
-                </Button>
+                <ManagedControl reason={managedReason}>
+                  <Button
+                    size="xs"
+                    disabled={!canWrite || busy || managedReason !== undefined}
+                    onClick={() =>
+                      void run(request.id, async () =>
+                        reportFailure(
+                          "Could not approve the device",
+                          await approve({ environmentId, input: { pairingLinkId: request.id } }),
+                        ),
+                      )
+                    }
+                  >
+                    {busy ? "Saving…" : "Approve"}
+                  </Button>
+                </ManagedControl>
               </div>
             </div>
           </div>

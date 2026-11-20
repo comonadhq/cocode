@@ -1,4 +1,4 @@
-import type { RuntimeMode } from "@cocode/contracts";
+import type { ManagedPolicySummary, RuntimeMode } from "@cocode/contracts";
 import { type ReactNode, useRef, useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -15,13 +15,23 @@ import {
 } from "./composerEventScope";
 import { ComposerFooterModeControls, ComposerPermissionsSection } from "./ComposerFooterControls";
 import { ComposerPickerFooter } from "./ComposerModelEffort";
-import { runtimeModeConfig, runtimeModeOptions } from "./runtimeModeConfig";
+import {
+  resolveRuntimeModeOptions,
+  runtimeModeConfig,
+  runtimeModeOptions,
+} from "./runtimeModeConfig";
 
 const options = runtimeModeOptions.map((mode) => ({ mode, ...runtimeModeConfig[mode] }));
 
 // Mirrors the overflow menu, which holds the Permissions section.
-function OverflowMenu() {
-  const [mode, setMode] = useState<RuntimeMode>("full-access");
+function OverflowMenu({
+  initialMode = "full-access",
+  menuOptions = options,
+}: {
+  readonly initialMode?: RuntimeMode;
+  readonly menuOptions?: ReturnType<typeof resolveRuntimeModeOptions>;
+}) {
+  const [mode, setMode] = useState<RuntimeMode>(initialMode);
   const composerMenuProps = useComposerMenuProps();
   const triggerRef = useRef<HTMLButtonElement>(null);
   return (
@@ -31,7 +41,7 @@ function OverflowMenu() {
         <MenuPopup {...composerMenuProps}>
           <ComposerPermissionsSection
             runtimeMode={mode}
-            runtimeModeOptions={options}
+            runtimeModeOptions={menuOptions}
             onRuntimeModeChange={setMode}
           />
         </MenuPopup>
@@ -66,6 +76,32 @@ it("reaches Permissions with arrow keys, previews, and picks with Enter", async 
     .element(page.getByRole("menuitemradio", { name: "Supervised" }))
     .not.toBeInTheDocument();
   await expect.element(trigger).toHaveFocus();
+});
+
+it("[control:policy-web-ceiling] shows modes above the managed ceiling as disabled with the reason", async () => {
+  const policy: ManagedPolicySummary = {
+    organization: "Example Corp",
+    lockedSettings: [],
+    limits: { maxRuntimeMode: "auto-accept-edits" },
+  };
+  await using screen = await render(
+    <OverflowMenu
+      initialMode="approval-required"
+      menuOptions={resolveRuntimeModeOptions(runtimeModeOptions, policy)}
+    />,
+    { router: false }, // no routes involved
+  );
+  await userEvent.click(screen.getByRole("button", { name: "More" }));
+  const fullAccess = page.getByRole("menuitemradio", { name: "Full access" });
+  await expect.element(fullAccess).toHaveAttribute("aria-disabled", "true");
+  await expect
+    .element(fullAccess)
+    .toHaveAccessibleDescription("Example Corp limits threads to Auto-accept edits.");
+  await expect
+    .element(page.getByRole("menuitemradio", { name: "Auto-accept edits" }))
+    .not.toHaveAttribute("aria-disabled", "true");
+  await userEvent.click(fullAccess, { force: true });
+  await expect.element(screen.getByRole("status")).toHaveTextContent("approval-required");
 });
 
 it("marks the current mode as checked and closes on Escape", async () => {
@@ -184,6 +220,7 @@ function ContextPermissions() {
   const [mode, setMode] = useState<RuntimeMode>("full-access");
   return (
     <ComposerContextPermissions
+      environmentId={null}
       runtimeMode={mode}
       supportedRuntimeModes={["approval-required", "full-access"]}
       onRuntimeModeChange={setMode}

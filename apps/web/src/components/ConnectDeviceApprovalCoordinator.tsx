@@ -5,12 +5,17 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@cocode/client-runtime/state/runtime";
-import { AuthAccessWriteScope, type EnvironmentId } from "@cocode/contracts";
+import {
+  AuthAccessWriteScope,
+  type EnvironmentId,
+  managedCapabilityDenial,
+} from "@cocode/contracts";
 import * as DateTime from "effect/DateTime";
 import { useEffect, useRef, useState } from "react";
 
 import { authEnvironment } from "../state/auth";
 import { useEnvironments } from "../state/environments";
+import { useManagedPolicy } from "../state/managedPolicy";
 import { useEnvironmentQuery } from "../state/query";
 import { useEnvironmentScope } from "../state/session";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -70,6 +75,7 @@ function ConnectDeviceRequestToasts({
   const access = useEnvironmentQuery(authEnvironment.accessChanges({ environmentId, input: null }));
   const approve = useAtomCommand(authEnvironment.approveConnectDevice, { reportFailure: false });
   const deny = useAtomCommand(authEnvironment.revokePairingLink, { reportFailure: false });
+  const connectDenial = managedCapabilityDenial(useManagedPolicy(environmentId), "connect");
   const toasts = useRef(new Map<string, { toastId: string; renderedKey: string }>());
   const [, setRetryGeneration] = useState(0);
   const offerAgainIfFailed = async (id: string, failed: Promise<boolean>) => {
@@ -103,7 +109,7 @@ function ConnectDeviceRequestToasts({
     }
     for (const { id, request, remainingMs } of live) {
       const device = describeConnectDeviceClient(request);
-      const renderedKey = `${request.verificationCode}:${device}`;
+      const renderedKey = `${request.verificationCode}:${device}:${connectDenial ?? ""}`;
       const tracked = toasts.current.get(id);
       if (tracked?.renderedKey === renderedKey) continue;
       const close = () => {
@@ -113,20 +119,27 @@ function ConnectDeviceRequestToasts({
       const options = stackedThreadToast({
         type: "info",
         title: `A device wants to connect to ${environmentLabel}`,
-        description: `${device}. Approve only if it shows code ${request.verificationCode}.`,
+        description:
+          connectDenial === undefined
+            ? `${device}. Approve only if it shows code ${request.verificationCode}.`
+            : `${device}. ${connectDenial}`,
         timeout: remainingMs,
-        actionProps: {
-          children: "Approve",
-          onClick: () => {
-            close();
-            void offerAgainIfFailed(
-              id,
-              failedAfterReport("Could not approve the device", () =>
-                approve({ environmentId, input: { pairingLinkId: id } }),
-              ),
-            );
-          },
-        },
+        ...(connectDenial === undefined
+          ? {
+              actionProps: {
+                children: "Approve",
+                onClick: () => {
+                  close();
+                  void offerAgainIfFailed(
+                    id,
+                    failedAfterReport("Could not approve the device", () =>
+                      approve({ environmentId, input: { pairingLinkId: id } }),
+                    ),
+                  );
+                },
+              },
+            }
+          : {}),
         data: {
           hideCopyButton: true,
           secondaryActionProps: {
