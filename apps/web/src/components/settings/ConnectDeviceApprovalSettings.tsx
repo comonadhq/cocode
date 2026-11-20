@@ -1,6 +1,8 @@
 import type { AuthConnectDevice, EnvironmentId } from "@cocode/contracts";
 import {
+  type AtomCommandResult,
   isAtomCommandInterrupted,
+  mapAtomCommandResult,
   squashAtomCommandFailure,
 } from "@cocode/client-runtime/state/runtime";
 import * as DateTime from "effect/DateTime";
@@ -20,7 +22,7 @@ import {
 import { ITEM_ROW_CLASSNAME, ITEM_ROW_INNER_CLASSNAME } from "./itemRows";
 import { SettingsSection } from "./settingsLayout";
 
-function reportFailure(title: string, result: Parameters<typeof isAtomCommandInterrupted>[0]) {
+function reportFailure(title: string, result: AtomCommandResult<unknown, unknown>) {
   if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
   const error = squashAtomCommandFailure(result);
   toastManager.add(
@@ -30,6 +32,26 @@ function reportFailure(title: string, result: Parameters<typeof isAtomCommandInt
       description: error instanceof Error ? error.message : "An error occurred.",
     }),
   );
+}
+
+export function answerFailedAfterReport(
+  failureTitle: string,
+  result: AtomCommandResult<boolean, unknown>,
+): boolean {
+  if (result._tag === "Failure") {
+    reportFailure(failureTitle, result);
+    return true;
+  }
+  if (!result.value) {
+    toastManager.add(
+      stackedThreadToast({
+        type: "info",
+        title: "Request no longer waiting",
+        description: "It expired or was answered elsewhere.",
+      }),
+    );
+  }
+  return false;
 }
 
 export function ConnectDeviceApprovalSettings({
@@ -88,12 +110,15 @@ export function ConnectDeviceApprovalSettings({
                   variant="destructive-outline"
                   disabled={!canWrite || busy}
                   onClick={() =>
-                    void run(request.id, async () =>
-                      reportFailure(
+                    void run(request.id, async () => {
+                      answerFailedAfterReport(
                         "Could not deny the device",
-                        await deny({ environmentId, input: { id: request.id } }),
-                      ),
-                    )
+                        mapAtomCommandResult(
+                          await deny({ environmentId, input: { id: request.id } }),
+                          ({ revoked }) => revoked,
+                        ),
+                      );
+                    })
                   }
                 >
                   Deny
@@ -103,12 +128,15 @@ export function ConnectDeviceApprovalSettings({
                     size="xs"
                     disabled={!canWrite || busy || managedReason !== undefined}
                     onClick={() =>
-                      void run(request.id, async () =>
-                        reportFailure(
+                      void run(request.id, async () => {
+                        answerFailedAfterReport(
                           "Could not approve the device",
-                          await approve({ environmentId, input: { pairingLinkId: request.id } }),
-                        ),
-                      )
+                          mapAtomCommandResult(
+                            await approve({ environmentId, input: { pairingLinkId: request.id } }),
+                            ({ approved }) => approved,
+                          ),
+                        );
+                      })
                     }
                   >
                     {busy ? "Saving…" : "Approve"}

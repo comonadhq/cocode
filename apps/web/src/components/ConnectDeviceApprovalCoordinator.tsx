@@ -1,10 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { connectDeviceApprovalSetting } from "@cocode/client-runtime/state/auth";
-import {
-  type AtomCommandResult,
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@cocode/client-runtime/state/runtime";
+import { mapAtomCommandResult } from "@cocode/client-runtime/state/runtime";
 import {
   AuthAccessWriteScope,
   type EnvironmentId,
@@ -19,6 +15,7 @@ import { useManagedPolicy } from "../state/managedPolicy";
 import { useEnvironmentQuery } from "../state/query";
 import { useEnvironmentScope } from "../state/session";
 import { useAtomCommand } from "../state/use-atom-command";
+import { answerFailedAfterReport } from "./settings/ConnectDeviceApprovalSettings";
 import { describeConnectDeviceClient } from "./settings/ConnectionsSettings.logic";
 import { toastManager } from "./ui/toast";
 import { stackedThreadToast } from "./ui/toastHelpers";
@@ -43,25 +40,6 @@ function EnvironmentConnectDeviceRequests(props: {
 }) {
   const canApprove = useEnvironmentScope(props.environmentId, AuthAccessWriteScope);
   return canApprove ? <ConnectDeviceRequestToasts {...props} /> : null;
-}
-
-async function failedAfterReport(
-  title: string,
-  action: () => Promise<AtomCommandResult<unknown, unknown>>,
-): Promise<boolean> {
-  const result = await action();
-  if (result._tag !== "Failure") return false;
-  if (!isAtomCommandInterrupted(result)) {
-    const error = squashAtomCommandFailure(result);
-    toastManager.add(
-      stackedThreadToast({
-        type: "error",
-        title,
-        description: error instanceof Error ? error.message : "An error occurred.",
-      }),
-    );
-  }
-  return true;
 }
 
 function ConnectDeviceRequestToasts({
@@ -132,8 +110,11 @@ function ConnectDeviceRequestToasts({
                   close();
                   void offerAgainIfFailed(
                     id,
-                    failedAfterReport("Could not approve the device", () =>
-                      approve({ environmentId, input: { pairingLinkId: id } }),
+                    approve({ environmentId, input: { pairingLinkId: id } }).then((result) =>
+                      answerFailedAfterReport(
+                        "Could not approve the device",
+                        mapAtomCommandResult(result, ({ approved }) => approved),
+                      ),
                     ),
                   );
                 },
@@ -148,8 +129,11 @@ function ConnectDeviceRequestToasts({
               close();
               void offerAgainIfFailed(
                 id,
-                failedAfterReport("Could not deny the device", () =>
-                  deny({ environmentId, input: { id } }),
+                deny({ environmentId, input: { id } }).then((result) =>
+                  answerFailedAfterReport(
+                    "Could not deny the device",
+                    mapAtomCommandResult(result, ({ revoked }) => revoked),
+                  ),
                 ),
               );
             },
