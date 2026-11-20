@@ -149,6 +149,7 @@ export function LocalPreviewScreen(props: {
               onScrollDirection={onScrollDirection}
               onAccess={(available) => setDisconnected(!available)}
               onUnroutable={(load) => setUnroutable((shown) => shown ?? load)}
+              onPageCommit={() => setUnroutable(null)}
               onLoadError={(failure) => {
                 if (failure.unsupported) return setUnsupported(failure.description);
                 // A link to another port fails with that port's address, not the one typed earlier.

@@ -10,6 +10,7 @@ final class CoCodeTunnelWebView: ExpoView, WKNavigationDelegate {
   let onLoadError = EventDispatcher()
   let onPageScroll = EventDispatcher()
   let onUnroutable = EventDispatcher()
+  let onPageCommit = EventDispatcher()
 
   private var webView: WKWebView?
   private var proxyPort: UInt16?
@@ -237,6 +238,7 @@ final class CoCodeTunnelWebView: ExpoView, WKNavigationDelegate {
 
   func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
     failedUrl = nil
+    onPageCommit()
   }
 
   func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
