@@ -216,6 +216,65 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("McpClients.layer
     }).pipe(Effect.provide(layerMcpClients)),
   );
 
+  it.effect(
+    "[control:int7-peer-link-renewal] renews a peer link's session while it is used, and no other MCP client's",
+    () =>
+      Effect.gen(function* () {
+        const sessions = yield* SessionStore.SessionStore;
+        const clients = yield* McpClients.McpClients;
+        const day = 24 * 60 * 60 * 1000;
+        const link = clients.issueGrant({
+          ...grantInput,
+          label: "Studio Mac",
+          access: "auto",
+          peerLink: true,
+        });
+        const use = (session: { readonly token: string }) =>
+          clients.authenticate(bearer(session.token)).pipe(
+            Effect.map((client) => client.linkExpiresAt?.epochMilliseconds ?? null),
+            Effect.catchTags({
+              ServerAuthInvalidCredentialError: () => Effect.succeed("refused" as const),
+            }),
+          );
+        const listedExpiry = (session: { readonly sessionId: string }) =>
+          clients.list.pipe(
+            Effect.map(
+              (listed) =>
+                listed.find((client) => client.sessionId === session.sessionId)?.expiresAt
+                  .epochMilliseconds,
+            ),
+          );
+        const issuedAt = (yield* DateTime.now).epochMilliseconds;
+        const used = yield* link;
+        const idle = yield* link;
+        const revoked = yield* link;
+        const outside = yield* clients.issueCliSession({ label: "cocode thread cli" });
+
+        yield* TestClock.adjust("12 hours");
+        expect(yield* use(used)).toBe(issuedAt + 30 * day);
+        expect(yield* listedExpiry(used)).toBe(issuedAt + 30 * day);
+
+        yield* TestClock.adjust("468 hours");
+        expect(yield* use(used)).toBe(issuedAt + 50 * day);
+        expect(yield* listedExpiry(used)).toBe(issuedAt + 50 * day);
+        expect(yield* use(outside)).toBeNull();
+        expect(yield* listedExpiry(outside)).toBe(issuedAt + 30 * day);
+        yield* sessions.revoke(revoked.sessionId);
+        expect(yield* use(revoked)).toBe("refused");
+
+        yield* TestClock.adjust("20 days");
+        expect(yield* use(used)).toBe(issuedAt + 70 * day);
+        expect(yield* use(idle)).toBe("refused");
+        expect(yield* use(outside)).toBe("refused");
+        expect(yield* use(revoked)).toBe("refused");
+        expect(yield* listedExpiry(idle)).toBeUndefined();
+        expect(yield* listedExpiry(revoked)).toBeUndefined();
+
+        yield* TestClock.adjust("30 days");
+        expect(yield* use(used)).toBe("refused");
+      }).pipe(Effect.provide(layerMcpClients)),
+  );
+
   it.effect("writes last use at most once in 5 minutes and publishes no session change", () =>
     Effect.gen(function* () {
       const sessions = yield* SessionStore.SessionStore;

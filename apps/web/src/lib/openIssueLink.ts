@@ -1,4 +1,4 @@
-import type { EnvironmentId, ScopedThreadRef } from "@cocode/contracts";
+import type { EnvironmentId, IssueTrackerConnectionList, ScopedThreadRef } from "@cocode/contracts";
 import { resolveIssueLinkTarget } from "@cocode/client-runtime/issue-links";
 import { useNavigate } from "@tanstack/react-router";
 import type { MouseEvent } from "react";
@@ -23,11 +23,12 @@ export function useOpenIssueLink(
   >,
   targetUrl: string,
   targetEnvironmentId?: EnvironmentId,
+  trackers?: IssueTrackerConnectionList,
 ) => boolean {
   const allProjects = useProjects();
   const serverConfigs = useServerConfigs();
   const navigate = useNavigate();
-  return (event, targetUrl, targetEnvironmentId) => {
+  return (event, targetUrl, targetEnvironmentId, trackers) => {
     if (event.metaKey || event.ctrlKey) return false;
     const resolvedPanelRef = panelRef ?? threadRef;
     // A list page's panel ref is a placeholder, not an environment; the link names its own.
@@ -37,6 +38,7 @@ export function useOpenIssueLink(
     const target = resolveIssueLinkTarget({
       url: targetUrl,
       projects: allProjects.filter((project) => project.environmentId === environmentId),
+      trackers,
     });
     if (target === null) return false;
     event.preventDefault();

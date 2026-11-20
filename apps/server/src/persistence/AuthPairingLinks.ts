@@ -70,6 +70,13 @@ export const GetAuthPairingLinkByCredentialInput = Schema.Struct({
 });
 export type GetAuthPairingLinkByCredentialInput = typeof GetAuthPairingLinkByCredentialInput.Type;
 
+export const RevokeUnspentAuthPairingLinksExceptInput = Schema.Struct({
+  keepProofKeyThumbprint: Schema.NullOr(Schema.String),
+  revokedAt: Schema.DateTimeUtcFromString,
+});
+export type RevokeUnspentAuthPairingLinksExceptInput =
+  typeof RevokeUnspentAuthPairingLinksExceptInput.Type;
+
 const AuthPairingLinkRawDbRow = Schema.Struct({
   id: Schema.String,
   credential: Schema.Unknown,
@@ -104,6 +111,9 @@ export class AuthPairingLinkRepository extends Context.Service<
     readonly getByCredential: (
       input: GetAuthPairingLinkByCredentialInput,
     ) => Effect.Effect<Option.Option<AuthPairingLinkRecord>, AuthPairingLinkRepositoryError>;
+    readonly revokeUnspentExcept: (
+      input: RevokeUnspentAuthPairingLinksExceptInput,
+    ) => Effect.Effect<ReadonlyArray<string>, AuthPairingLinkRepositoryError>;
   }
 >()("cocode/persistence/AuthPairingLinks/AuthPairingLinkRepository") {}
 
@@ -271,6 +281,23 @@ export const make = Effect.gen(function* () {
       `,
   });
 
+  const revokeUnspentExceptRows = SqlSchema.findAll({
+    Request: RevokeUnspentAuthPairingLinksExceptInput,
+    Result: Schema.Struct({ id: Schema.String }),
+    execute: ({ keepProofKeyThumbprint, revokedAt }) =>
+      sql`
+        UPDATE auth_pairing_links
+        SET revoked_at = ${revokedAt}
+        WHERE revoked_at IS NULL
+          AND consumed_at IS NULL
+          AND (
+            proof_key_thumbprint IS NULL
+            OR proof_key_thumbprint IS NOT ${keepProofKeyThumbprint}
+          )
+        RETURNING id AS "id"
+      `,
+  });
+
   const create: AuthPairingLinkRepository["Service"]["create"] = (input) =>
     createPairingLinkRow(input).pipe(
       Effect.mapError(
@@ -371,12 +398,26 @@ export const make = Effect.gen(function* () {
       ),
     );
 
+  const revokeUnspentExcept: AuthPairingLinkRepository["Service"]["revokeUnspentExcept"] = (
+    input,
+  ) =>
+    revokeUnspentExceptRows(input).pipe(
+      Effect.mapError(
+        toPersistenceSqlOrDecodeError(
+          "AuthPairingLinkRepository.revokeUnspentExcept:query",
+          "AuthPairingLinkRepository.revokeUnspentExcept:decodeRows",
+        ),
+      ),
+      Effect.map((rows) => rows.map((row) => row.id)),
+    );
+
   return {
     create,
     consumeAvailable,
     listActive,
     revoke,
     getByCredential,
+    revokeUnspentExcept,
   } satisfies AuthPairingLinkRepository["Service"];
 });
 

@@ -1,5 +1,12 @@
 import type { EnvironmentConnectionPhase } from "@cocode/client-runtime/connection";
 
+export interface FloatingStatusAction {
+  readonly label: string;
+  readonly accessibilityLabel: string;
+  readonly disabled: boolean;
+  readonly onPress: () => void;
+}
+
 export type FloatingWorkingStatus =
   | {
       readonly kind: "child-input";
@@ -7,7 +14,12 @@ export type FloatingWorkingStatus =
       readonly accessibilityLabel: string;
       readonly onPress: () => void;
     }
-  | { readonly kind: "goal"; readonly label: string; readonly accessibilityLabel: string }
+  | {
+      readonly kind: "goal";
+      readonly label: string;
+      readonly accessibilityLabel: string;
+      readonly actions: ReadonlyArray<FloatingStatusAction>;
+    }
   | { readonly kind: "extension"; readonly label: string; readonly onPress: () => void }
   | {
       readonly kind: "connection";

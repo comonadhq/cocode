@@ -1,6 +1,8 @@
 import {
   AuthRelayReadScope,
   AuthRelayWriteScope,
+  AuthAdministrativeClientScopes,
+  AuthRelayConfigureScope,
   EnvironmentId,
   type EnvironmentCloudLinkStateResult,
 } from "@cocode/contracts";
@@ -51,6 +53,7 @@ vi.mock(import("../auth/AuthProvider"), () => ({
     getSession: async () => null,
     isLoaded: true,
     isSignedIn: true,
+    authConfirmed: true,
     userId: "user",
     email: null,
     signOut: async () => {},
@@ -73,6 +76,7 @@ vi.mock(import("../state/relay"), async (original) => {
 vi.mock(import("../state/session"), async (original) => ({
   ...(await original()),
   readEnvironmentScope: (_environmentId, scope) => testState.scopes.has(scope),
+  readEnvironmentCanConfigureRelay: () => testState.scopes.has(AuthRelayConfigureScope),
 }));
 vi.mock(import("../state/use-atom-command"), async (original) => ({
   ...(await original()),
@@ -153,7 +157,7 @@ function expectNoMutations() {
 }
 
 function setup() {
-  testState.scopes = new Set([AuthRelayReadScope, AuthRelayWriteScope]);
+  testState.scopes = new Set(AuthAdministrativeClientScopes);
   testState.snapshot = linkedState;
   testState.renderedSnapshot = linkedState;
   testState.relayProviderKind = null;

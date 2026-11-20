@@ -87,6 +87,7 @@ export function HtmlRenderFrame(props: {
             title={title}
             threadRef={props.threadRef}
             className="block size-full"
+            containScroll
             onContentHeight={(height) => {
               const next = { width, height };
               frameMeasurements.delete(frameKey);

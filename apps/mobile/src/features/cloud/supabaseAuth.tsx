@@ -1,4 +1,9 @@
-import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
+import {
+  createClient,
+  isAuthRetryableFetchError,
+  type Session,
+  type SupabaseClient,
+} from "@supabase/supabase-js";
 import * as Linking from "expo-linking";
 import * as SecureStore from "expo-secure-store";
 import {
@@ -24,12 +29,14 @@ interface AuthSnapshot {
   readonly supabase: SupabaseClient | null;
   readonly isLoaded: boolean;
   readonly session: Session | null;
+  readonly authConfirmed: boolean;
 }
 
 const SIGNED_OUT_AUTH: AuthSnapshot = {
   supabase: null,
   isLoaded: true,
   session: null,
+  authConfirmed: true,
 };
 
 const AuthContext = createContext<AuthSnapshot>(SIGNED_OUT_AUTH);
@@ -125,6 +132,7 @@ export function SupabaseAuthProvider(props: {
   );
   const [session, setSession] = useState<Session | null>(null);
   const [isLoaded, setIsLoaded] = useState(false);
+  const [authConfirmed, setAuthConfirmed] = useState(false);
 
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- AppState listener that runs Supabase token auto-refresh only while the app is active
   useEffect(() => {
@@ -145,13 +153,15 @@ export function SupabaseAuthProvider(props: {
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- subscribes to Supabase auth state changes for the session this provider exposes
   useEffect(() => {
     let cancelled = false;
-    void supabase.auth.getSession().then(({ data }) => {
+    void supabase.auth.getSession().then(({ data, error }) => {
       if (cancelled) return;
       setSession(data.session);
+      setAuthConfirmed(!isAuthRetryableFetchError(error));
       setIsLoaded(true);
     });
-    const { data } = supabase.auth.onAuthStateChange((_event, next) => {
+    const { data } = supabase.auth.onAuthStateChange((event, next) => {
       setSession(next);
+      if (next !== null || event !== "INITIAL_SESSION") setAuthConfirmed(true);
       setIsLoaded(true);
     });
     return () => {
@@ -177,7 +187,10 @@ export function SupabaseAuthProvider(props: {
     };
   }, [supabase]);
 
-  const value = useMemo(() => ({ supabase, isLoaded, session }), [isLoaded, session, supabase]);
+  const value = useMemo(
+    () => ({ supabase, isLoaded, session, authConfirmed }),
+    [authConfirmed, isLoaded, session, supabase],
+  );
   return <AuthContext.Provider value={value}>{props.children}</AuthContext.Provider>;
 }
 
@@ -199,6 +212,7 @@ export function useAuth(options?: { readonly treatPendingAsSignedOut?: boolean }
     isLoaded: treatPendingAsSignedOut || auth.isLoaded,
     isSignedIn: auth.isLoaded ? userId !== null : treatPendingAsSignedOut ? false : undefined,
     userId: auth.isLoaded ? userId : null,
+    authConfirmed: auth.authConfirmed,
   };
 }
 

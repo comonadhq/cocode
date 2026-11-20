@@ -2,7 +2,7 @@ import {
   type ConnectMcpApprovalCall,
   createConnectMcpApprovalCommand,
 } from "@cocode/client-runtime/state/connectMcpApproval";
-import { squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
+import { runAtomCommand, squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 import type { EnvironmentId } from "@cocode/contracts";
 import * as Result from "effect/Result";
 
@@ -15,7 +15,12 @@ export async function runConnectMcpApproval(
   environmentId: EnvironmentId,
   call: ConnectMcpApprovalCall,
 ) {
-  const result = await connectMcpApproval.run(appAtomRegistry, { environmentId, call });
+  const result = await runAtomCommand(
+    appAtomRegistry,
+    connectMcpApproval,
+    { environmentId, call },
+    { reportFailure: false },
+  );
   return result._tag === "Success"
     ? Result.succeed(result.value)
     : Result.fail(squashAtomCommandFailure(result));

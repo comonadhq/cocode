@@ -22,10 +22,10 @@ import {
   SharedContextStatusResult,
 } from "@cocode/contracts/sharedContextRpc";
 import { RegistryContext } from "@effect/atom-react";
-import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { AsyncResult, type Atom } from "effect/reactivity";
+import type { Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { type Locator, page, userEvent } from "vite-plus/test/browser";
 
@@ -39,16 +39,17 @@ import { SharedContextDestinationControl } from "../SharedContextDestinationCont
 import { SharedContextSettingsPage } from "./SharedContextSettingsPage";
 
 type Manager = SharedContextAccount.SharedContextAccountManager;
-type ControlResult = Awaited<ReturnType<Manager["control"]["run"]>>;
+type ControlResult = ReturnType<Manager["control"]["run"]>;
 type StatusRun = (typeof sharedContextLocal)["status"]["run"];
 type PreviewRun = (typeof sharedContextLocal)["preview"]["run"];
 type ReadyView = Extract<SharedContextAccount.SharedContextAccountView, { readonly kind: "ready" }>;
 type OverviewInput = typeof AccountOverview.Encoded;
 
-const relay = vi.hoisted(() => {
+const relay = await vi.hoisted(async () => {
+  const { never } = await import("effect/Effect");
   const state: {
     view: Atom.Writable<SharedContextAccount.SharedContextAccountView> | undefined;
-    control: (input: Parameters<Manager["control"]["run"]>[1]) => Promise<ControlResult>;
+    control: (input: Parameters<Manager["control"]["run"]>[1]) => ControlResult;
     query: (input: Parameters<Manager["query"]["run"]>[1]) => ReturnType<Manager["query"]["run"]>;
     status: (input: Parameters<StatusRun>[1]) => ReturnType<StatusRun>;
     preview: (input: Parameters<PreviewRun>[1]) => ReturnType<PreviewRun>;
@@ -56,10 +57,10 @@ const relay = vi.hoisted(() => {
     projects: ReadonlyArray<EnvironmentProject>;
   } = {
     view: undefined,
-    control: () => new Promise(() => undefined),
-    query: () => new Promise(() => undefined),
-    status: () => new Promise(() => undefined),
-    preview: () => new Promise(() => undefined),
+    control: () => never,
+    query: () => never,
+    status: () => never,
+    preview: () => never,
     environments: [],
     projects: [],
   };
@@ -243,10 +244,10 @@ function setup(
   } = {},
 ) {
   show(readyView(patch));
-  relay.control = () => Promise.resolve(AsyncResult.success(applied));
-  relay.query = () => Promise.resolve(AsyncResult.success(forgetPreview));
-  relay.status = () => new Promise(() => undefined);
-  relay.preview = () => new Promise(() => undefined);
+  relay.control = () => Effect.succeed(applied);
+  relay.query = () => Effect.succeed(forgetPreview);
+  relay.status = () => Effect.never;
+  relay.preview = () => Effect.never;
   appAtomRegistry.set(managedRelaySessionAtom, null);
   relay.environments = patch.environments ?? [];
   relay.projects = patch.projects ?? [];
@@ -317,7 +318,7 @@ it.each([
 
 it("[control:sc-flow-failed-preview] SCP-FLOW-1 opens no dialog when the preview fails", async () => {
   setup();
-  relay.query = () => Promise.resolve(AsyncResult.failure(Cause.fail(unexpected)));
+  relay.query = () => Effect.fail(unexpected);
   await using _screen = await renderPage();
   await userEvent.click(page.getByRole("button", { name: `More actions: ${claim}` }));
   await userEvent.click(page.getByRole("menuitem", { name: `Forget: ${claim}` }));
@@ -330,8 +331,8 @@ it("[control:sc-flow-escape-scope] SCP-FLOW-3 Escape closes only the flow dialog
   setup();
   let finishSave = (_result: ControlResult) => {};
   relay.control = () =>
-    new Promise((resolve) => {
-      finishSave = resolve;
+    Effect.callback((resume) => {
+      finishSave = resume;
     });
   const outerClosed = vi.fn();
   await using _screen = await renderPage(outerClosed);
@@ -343,7 +344,7 @@ it("[control:sc-flow-escape-scope] SCP-FLOW-3 Escape closes only the flow dialog
   await expect.element(limitDialog()).toBeVisible();
   expect(outerClosed).not.toHaveBeenCalled();
 
-  finishSave(AsyncResult.failure(Cause.fail(unexpected)));
+  finishSave(Effect.fail(unexpected));
   await expect.element(limitDialog().getByText(unexpected.message)).toBeVisible();
   await userEvent.keyboard("{Escape}");
   await expect.element(limitDialog()).not.toBeInTheDocument();
@@ -389,15 +390,15 @@ it("[control:sc-flow-focus-saved] SCP-FLOW-4 returns focus to a button that save
   setup();
   let finishSave = (_result: ControlResult) => {};
   relay.control = () =>
-    new Promise((resolve) => {
-      finishSave = resolve;
+    Effect.callback((resume) => {
+      finishSave = resume;
     });
   await using _screen = await renderPage();
   const dismiss = page.getByRole("button", { name: `Dismiss: ${candidate}` });
   await userEvent.click(dismiss);
   await vi.waitFor(() => expect(document.activeElement).toBe(document.body));
 
-  finishSave(AsyncResult.success(applied));
+  finishSave(Effect.succeed(applied));
 
   await expect.element(dismiss).toHaveFocus();
 });
@@ -406,8 +407,8 @@ it("[control:sc-web-row-reload] SCP-ROW-RELOAD keeps a control busy until the re
   setup();
   let finishSave = (_result: ControlResult) => {};
   relay.control = () =>
-    new Promise((resolve) => {
-      finishSave = resolve;
+    Effect.callback((resume) => {
+      finishSave = resume;
     });
   await using _screen = await renderPage();
   using toast = vi.spyOn(toastManager, "add");
@@ -415,7 +416,7 @@ it("[control:sc-web-row-reload] SCP-ROW-RELOAD keeps a control busy until the re
   await userEvent.click(dismiss);
   show(readyView({ view: { refreshing: true } }));
 
-  finishSave(AsyncResult.success(applied));
+  finishSave(Effect.succeed(applied));
   await vi.waitFor(() =>
     expect(toast.mock.calls).toEqual([[{ type: "success", title: "Saved." }]]),
   );
@@ -601,9 +602,7 @@ it("SCP-PASS-ROW lists the batches of a pass under Input outcomes, and a batch o
   const sent: Array<string> = [];
   relay.query = (input) => {
     sent.push(input.query._tag);
-    return Promise.resolve(
-      AsyncResult.success(input.query._tag === "pass" ? passResult : batchResult),
-    );
+    return Effect.succeed(input.query._tag === "pass" ? passResult : batchResult);
   };
   await using _screen = await renderPage();
 
@@ -666,18 +665,16 @@ it.each([
   {
     control: "Check models",
     work: async (button: Locator) => {
-      let finishCheck = (_result: Awaited<ReturnType<StatusRun>>) => {};
+      let finishCheck = (_result: ReturnType<StatusRun>) => {};
       relay.status = () =>
-        new Promise((resolve) => {
-          finishCheck = resolve;
+        Effect.callback((resume) => {
+          finishCheck = resume;
         });
       await userEvent.click(button);
       await vi.waitFor(() => expect(document.activeElement).toBe(document.body));
       finishCheck(
-        AsyncResult.failure(
-          Cause.fail(
-            new SharedContextEnvironmentError({ operation: "status", message: "Offline." }),
-          ),
+        Effect.fail(
+          new SharedContextEnvironmentError({ operation: "status", message: "Offline." }),
         ),
       );
     },
@@ -720,7 +717,7 @@ it("marks only the pressed Check busy and checks another environment at the same
   const asked: Array<EnvironmentId> = [];
   relay.status = (input) => {
     asked.push(input.environmentId);
-    return new Promise(() => undefined);
+    return Effect.never;
   };
   await using _screen = await renderPage();
   const macbookCheck = page.getByRole("button", { name: "Check MacBook Pro" });
@@ -865,7 +862,7 @@ const importable = {
 
 async function openImportReview() {
   appAtomRegistry.set(managedRelaySessionAtom, session);
-  relay.preview = () => Promise.resolve(AsyncResult.success(memoryFile));
+  relay.preview = () => Effect.succeed(memoryFile);
   await userEvent.click(
     page.getByRole("button", { name: "Review files: Claude home on MacBook Pro" }),
   );
@@ -879,7 +876,7 @@ it("[control:sc-flow-import-busy] SCP-FLOW keeps the import review open while it
   setup(importable);
   await using _screen = await renderPage();
   const review = await openImportReview();
-  relay.control = () => new Promise(() => undefined);
+  relay.control = () => Effect.never;
 
   await userEvent.click(review.getByRole("button", { name: "Approve selected import" }));
   await userEvent.keyboard("{Escape}");
@@ -912,7 +909,7 @@ it("[control:sc-flow-task-sharing] SCP-FLOW turns on task sharing through the fl
   const sent: Array<Parameters<typeof relay.control>[0]> = [];
   relay.control = (input) => {
     sent.push(input);
-    return Promise.resolve(AsyncResult.success(applied));
+    return Effect.succeed(applied);
   };
   await using _screen = await renderTaskSharing();
 
@@ -1116,7 +1113,7 @@ it.each([
   "[control:sc-web-confirm-role] SCP-CONFIRM-ROLE opens $step as an alert dialog",
   async ({ open, title, confirm }) => {
     setup(checkable);
-    relay.status = () => Promise.resolve(AsyncResult.success(heldStatus));
+    relay.status = () => Effect.succeed(heldStatus);
     await using _screen = await renderPage();
 
     await open();
@@ -1143,7 +1140,7 @@ it("[control:sc-web-check-wins] SCP-CHECK-WINS shows the relay received time on 
       ],
     },
   });
-  relay.status = () => Promise.resolve(AsyncResult.success(heldStatus));
+  relay.status = () => Effect.succeed(heldStatus);
   await using _screen = await renderPage();
 
   await expect

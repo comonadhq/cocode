@@ -135,6 +135,7 @@ All eight law statuses therefore remain not applicable.
 The contract does not prove Effect's own sequencing laws.
 
 The arrows are `commitCommand`, `writeWithEffects`, `enqueue`, and `signalCancellations`.
+D34 adds the round 7 arrows `migrationEntries`, `authenticate`, and `processExitOr`.
 `commitCommand` accepts a command request and returns its receipt, stored events, and commit outcome.
 `writeWithEffects` accepts events and effects, then returns stored events.
 Both methods read SQL, write SQL, and read timestamps.
@@ -1319,6 +1320,44 @@ Git review reads share current discovery and follow the current checkout.
 
 The [platform operations model](../../.astack/models/IntegrationPlatformOperations.tla) checks these states.
 The [test controls](../../.astack/integration-controls.json) bind the concrete cases.
+
+### D34. Round 7 keeps installed state and bounds link renewal
+
+Installed databases hold migrations 1 to 100. The round 7 upstream operations take ids 101 to 105 in upstream order.
+A peer link session renews while the link is used. Each renewal sets the expiry to 30 days from now, at most once a day. Other MCP client sessions keep their expiry.
+The selected snapshot leaves out translations, Android tunnel files, AUR packaging, upstream relay monitoring and the Windows service task.
+An ACP agent that exits before a write fails each pending request with its exit status before termination callbacks run.
+
+[criterion:INT-R7-MIGRATION-IDENTITY] Migration ids 94 to 100 keep their installed names and files, and the round 7 operations take ids 101 to 105 in order.
+[criterion:INT-R7-PEER-RENEWAL] A used peer link session renews to 30 days from now at most once a day. Other MCP client sessions keep their expiry.
+[criterion:INT-R7-SELECTION] Excluded upstream paths stay out of the selected snapshot.
+[criterion:INT-R7-ACP-EXIT] A write to an exited ACP agent fails pending requests with the process exit before onTermination runs.
+
+#### Formal claim
+
+The model assigns each pending upstream operation the next free id above the installed range.
+It renews only the peer link session, only on use, and never past 30 days from the current day.
+It selects only taken upstream paths, so an excluded path never enters the snapshot.
+
+#### Category composition
+
+`migrationEntries` maps the installed registry to the extended registry and keeps each installed pair.
+`authenticate` maps a used session to a renewed session only when the session is a peer link.
+`processExitOr` maps a write failure to the process exit error when the process has exited.
+Equality observes registry pairs, session expiry and the selected path set.
+
+#### Implementation correspondence
+
+The [round 7 model](../../.astack/models/IntegrationRound7.tla) names the actions AssignUpstream, UsePeer, UseOther, Tick and Select.
+Its [configuration](../../.astack/models/IntegrationRound7.cfg) lists the checked invariants.
+The [test controls](../../.astack/integration-controls.json) link each criterion to its test.
+
+#### Verification
+
+The migration control pins installed ids and file digests and checks the order of ids 101 to 105.
+The renewal control checks a peer link renewal and an unchanged outside client.
+The selection control checks that excluded paths are absent.
+The ACP control fails a request with the exit status before onTermination.
 
 ## Alternatives considered
 

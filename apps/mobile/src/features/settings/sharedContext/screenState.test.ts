@@ -8,6 +8,7 @@ import {
   createManagedRelaySession,
   managedRelaySessionAtom,
 } from "@cocode/client-runtime/relay";
+import { runAtomCommand } from "@cocode/client-runtime/state/runtime";
 import {
   AccountQueryResult,
   ControlReceipt,
@@ -206,8 +207,10 @@ const openPage = Effect.gen(function* () {
   const flow = SharedContextFlow.createFlow({
     isCurrent: () => true,
     now: DateTime.nowUnsafe,
-    control: (command) => manager.control.run(registry, { session, command }),
-    query: (query) => manager.query.run(registry, { session, query }),
+    control: (command) =>
+      runAtomCommand(registry, manager.control, { session, command }, { reportFailure: false }),
+    query: (query) =>
+      runAtomCommand(registry, manager.query, { session, query }, { reportFailure: false }),
     status: () => Promise.reject(new Error("unused")),
     removeHeld: () => Promise.reject(new Error("unused")),
     enqueue: () => Promise.reject(new Error("unused")),

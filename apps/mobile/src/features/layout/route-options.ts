@@ -120,13 +120,21 @@ export function modalRoute(options: ModalRouteOptions = {}): AppScreenOptions {
   };
 }
 
-export function immersiveRoute(options: { readonly hideSystemBars?: boolean } = {}) {
+export function immersiveRoute(
+  options: {
+    readonly hideSystemBars?: boolean;
+    readonly fullWidth?: boolean;
+  } = {},
+) {
   return {
     presentation: "fullScreenModal",
     headerShown: false,
     gestureEnabled: false,
+    ...(options.fullWidth
+      ? { sheetPrefersHorizontalBars: true, nativeContentInsetHorizontally: false }
+      : undefined),
     ...(options.hideSystemBars
-      ? { autoHideHomeIndicator: true, navigationBarHidden: true }
+      ? { autoHideHomeIndicator: true, navigationBarHidden: true, statusBarHidden: true }
       : undefined),
   } satisfies AppScreenOptions;
 }

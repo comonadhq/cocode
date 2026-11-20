@@ -23,7 +23,7 @@ const record = (timestampMs: number): UsageRecord => ({
 });
 
 describe("cursorAccountCache", () => {
-  it("refetches everything once the cache no longer reaches the retention start", () => {
+  it("reads only the history the cache is missing", () => {
     const cache = {
       accountKey: "a",
       sinceMs: 0,
@@ -54,7 +54,7 @@ describe("cursorAccountCache", () => {
     assert.isFalse(isCursorCacheFresh(merged, nowMs, 0));
     const widerRange = cursorFetchRange(merged, 0, nowMs);
     const wider = mergeCursorFetch(merged, "a", widerRange, merged.records, nowMs, 0);
-    assert.deepStrictEqual(widerRange, { sinceMs: 0, untilMs: nowMs });
+    assert.deepStrictEqual(widerRange, { sinceMs: 0, untilMs: 10 * DAY_MS });
     assert.isTrue(wider.changed);
     assert.isTrue(isCursorCacheFresh(wider.cache, nowMs, 0));
   });

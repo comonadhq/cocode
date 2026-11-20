@@ -48,9 +48,18 @@ Running `vp run dev` through an agent's own shell tool does not attach it to thi
 ### State and ports
 
 Linked worktrees default to their own `.cocode/userdata`, even when `COCODE_HOME` is set.
-The main checkout defaults to `~/.cocode/dev`. An explicit `--home-dir` wins in both cases.
+Any other checkout, including the main checkout and every plain `git clone`, uses
+`COCODE_HOME` when it is set and otherwise `~/.cocode/dev`, with default ports. Checkouts on
+`~/.cocode/dev` share one database, settings, and secrets, and only one of their servers can run
+at a time. An explicit `--home-dir` wins in both cases. It and `COCODE_HOME` store state in
+`<home>/userdata`.
+A home of `~/.cocode`, from either source, still selects `~/.cocode/dev`, because `~/.cocode/userdata` is
+the live install.
 The first start in a worktree seeds its empty database from a read-only copy of
 `~/.cocode/userdata`; `--no-seed` or `COCODE_DEV_SEED=0` skips that.
+Seeding targets only a worktree's own `.cocode`, so a plain clone or a `--home-dir` outside the
+worktree starts empty. To give a clone its own seeded state, run
+`vp run migrate-dev-db --base-dir <clone>/.cocode` and then `vp run dev --home-dir <clone>/.cocode`.
 Never run a development server against the live `~/.cocode/userdata`.
 See [test data](../../AGENTS.md#test-data) for copying a consistent database snapshot.
 

@@ -6,11 +6,17 @@ import {
   type ServerSelfUpdateResult,
 } from "@cocode/contracts";
 import { expect, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Metric from "effect/Metric";
+import * as Option from "effect/Option";
 import * as References from "effect/References";
+import type * as Tracer from "effect/Tracer";
+import * as Headers from "effect/http/Headers";
+import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
+import { RequestId } from "effect/rpc/RpcMessage";
 import * as RpcTest from "effect/rpc/RpcTest";
 
 import * as RpcAuthorization from "../auth/RpcAuthorization.ts";
@@ -71,4 +77,34 @@ it.effect("[control:stage-keeps-grants] keeps the stage grant and omits telemetr
     Effect.provideService(Metric.MetricRegistry, new Map()),
     Effect.provideService(References.TracerEnabled, true),
   ),
+);
+
+it.effect("starts each RPC in its own trace, linked to the connection span", () =>
+  Effect.gen(function* () {
+    const middleware = yield* RpcInstrumentation;
+    const rpcSpan = yield* Deferred.make<Tracer.Span>();
+    const connection = yield* Effect.gen(function* () {
+      yield* middleware(
+        Effect.currentSpan.pipe(
+          Effect.flatMap((span) => Deferred.succeed(rpcSpan, span)),
+          Effect.andThen(Effect.interrupt),
+          Effect.orDie,
+        ),
+        {
+          client: new Rpc.ServerClient(0),
+          requestId: RequestId(1),
+          rpc: Rpc.make(WS_METHODS.reviewGetDiffPreview),
+          payload: {},
+          headers: Headers.empty,
+        },
+      ).pipe(Effect.exit, Effect.scoped);
+      return yield* Effect.currentSpan;
+    }).pipe(Effect.withSpan("GET /ws"), Effect.orDie);
+
+    const span = yield* Deferred.await(rpcSpan);
+    expect(span.name).toBe("ws.rpc.review.getDiffPreview");
+    expect(Option.isNone(span.parent)).toBe(true);
+    expect(span.traceId).not.toBe(connection.traceId);
+    expect(span.links.map((link) => link.span.spanId)).toEqual([connection.spanId]);
+  }).pipe(Effect.provide(rpcInstrumentationLayer)),
 );

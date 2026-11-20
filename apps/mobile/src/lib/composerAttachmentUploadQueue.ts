@@ -2,17 +2,13 @@ import { EnvironmentId, type ServerConfig } from "@cocode/contracts";
 import { clampFileAttachmentUploadBytes } from "@cocode/client-runtime/state/attachments";
 
 import { parseLegacyNewTaskDraftKey } from "../state/new-task-draft-key";
+import type { ComposerAttachmentUploadState } from "./composerAttachmentUploadState";
 import type { DraftComposerAttachment } from "./composerImages";
 
 export interface ComposerAttachmentUploadRequest {
   readonly environmentId: EnvironmentId;
   readonly attachment: DraftComposerAttachment;
 }
-
-export type ComposerAttachmentUploadState =
-  | { readonly status: "uploading"; readonly progress: number }
-  | { readonly status: "ready" }
-  | { readonly status: "failed"; readonly reason: string };
 
 export function composerAttachmentUploadKey(
   environmentId: EnvironmentId,
@@ -136,7 +132,8 @@ export function createComposerAttachmentUploadQueue(options: {
       previous === state ||
       (previous?.status === "uploading" &&
         state?.status === "uploading" &&
-        previous.progress === state.progress)
+        previous.progress === state.progress &&
+        previous.retrying === state.retrying)
     )
       return;
     const next = { ...states };
@@ -146,6 +143,16 @@ export function createComposerAttachmentUploadQueue(options: {
     options.onChange(states);
   }
 
+  function setProgress(key: string, progress: number) {
+    const previous = states[key];
+    setState(
+      key,
+      previous?.status === "uploading" && previous.retrying === true
+        ? { status: "uploading", progress, retrying: true }
+        : { status: "uploading", progress },
+    );
+  }
+
   function pump() {
     if (disposed) return;
     for (const [key, request] of desired) {
@@ -153,16 +160,13 @@ export function createComposerAttachmentUploadQueue(options: {
       if (jobs.has(key) || states[key]?.status === "ready" || states[key]?.status === "failed")
         continue;
       const controller = new AbortController();
-      setState(key, { status: "uploading", progress: 0 });
+      setProgress(key, 0);
       // Publish the job before starting async work, including synchronous test transports.
       const done = Promise.resolve()
         .then(() =>
           options.upload(request, controller.signal, (progress) => {
             if (controller.signal.aborted) return;
-            setState(key, {
-              status: "uploading",
-              progress: Math.floor(Math.max(0, Math.min(1, progress)) * 20) / 20,
-            });
+            setProgress(key, Math.floor(Math.max(0, Math.min(1, progress)) * 20) / 20);
           }),
         )
         .then((persisted) => {
@@ -222,7 +226,7 @@ export function createComposerAttachmentUploadQueue(options: {
     retry(environmentId: EnvironmentId, attachmentId: string) {
       const key = composerAttachmentUploadKey(environmentId, attachmentId);
       if (states[key]?.status !== "failed") return;
-      setState(key, undefined);
+      setState(key, { status: "uploading", progress: 0, retrying: true });
       pump();
     },
     async settled() {

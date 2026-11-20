@@ -28,7 +28,7 @@ export function activateManagedRelayAuthentication(
 }
 
 export function ManagedRelayAuthProvider({ children }: { readonly children: ReactNode }) {
-  const { getToken, isLoaded, isSignedIn, userId } = useAuth({
+  const { authConfirmed, getToken, isLoaded, isSignedIn, userId } = useAuth({
     treatPendingAsSignedOut: false,
   });
   const removeRelayEnvironments = useAtomCommand(environmentCatalog.removeRelayEnvironments, {
@@ -44,9 +44,12 @@ export function ManagedRelayAuthProvider({ children }: { readonly children: Reac
       return;
     }
 
-    let cancelled = false;
     const previousAccount = observedAccountRef.current;
     const nextAccount = isSignedIn && userId ? userId : null;
+    if (nextAccount === null && previousAccount === undefined && !authConfirmed) {
+      return;
+    }
+    let cancelled = false;
     observedAccountRef.current = nextAccount;
 
     const queueAccountCleanup = () => {
@@ -100,7 +103,7 @@ export function ManagedRelayAuthProvider({ children }: { readonly children: Reac
     return () => {
       cancelled = true;
     };
-  }, [getToken, isLoaded, isSignedIn, removeRelayEnvironments, userId]);
+  }, [authConfirmed, getToken, isLoaded, isSignedIn, removeRelayEnvironments, userId]);
 
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Detaches the managed relay authentication when the provider unmounts.
   useEffect(() => () => deactivateManagedRelayAuthentication(), []);

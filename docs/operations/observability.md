@@ -475,6 +475,13 @@ Usually one of these is true:
 
 If the local NDJSON file is updating, local tracing is working. The problem is almost always OTLP export configuration or process startup.
 
+If metrics arrive but logs or traces have gaps, read `cocode_otlp_export_attempt_failures_total` by
+`signal` and `reason` (`status_<code>`, `transport`, `encode`). The exporter drops a batch when it
+fails. Transport errors and the statuses 408, 429, 500, 502, 503 and 504 fail after 3 retries.
+Other statuses and encoding errors fail at once. The exporter then drops that signal for 60 s and
+logs this only at Debug. At the default log level, this counter is the only record. Every retry
+counts, so one dropped batch reads as up to four.
+
 ## How To Think About Adding Tracing To Future Code
 
 ### Prefer Boundaries Over Tiny Helpers

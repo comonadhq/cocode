@@ -1,4 +1,9 @@
-import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
+import {
+  createClient,
+  isAuthRetryableFetchError,
+  type Session,
+  type SupabaseClient,
+} from "@supabase/supabase-js";
 import { desktopAuthRedirect } from "@cocode/shared/auth";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
@@ -19,6 +24,7 @@ export interface AuthState {
   readonly getSession: () => Promise<AuthSessionTokens | null>;
   readonly isLoaded: boolean;
   readonly isSignedIn: boolean;
+  readonly authConfirmed: boolean;
   readonly userId: string | null;
   readonly email: string | null;
   readonly signOut: (options?: Parameters<SupabaseClient["auth"]["signOut"]>[0]) => Promise<void>;
@@ -29,6 +35,7 @@ const signedOut: AuthState = {
   getSession: async () => null,
   isLoaded: true,
   isSignedIn: false,
+  authConfirmed: true,
   userId: null,
   email: null,
   signOut: async () => {},
@@ -212,6 +219,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
       : null;
   const [session, setSession] = useState<Session | null>(null);
   const [loaded, setLoaded] = useState(client === null);
+  const [authConfirmed, setAuthConfirmed] = useState(false);
   const [signInOpen, setSignInOpen] = useState(false);
 
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Registers the module-level sign-in opener while the provider is mounted.
@@ -226,13 +234,15 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
   useEffect(() => {
     if (!client) return;
     let active = true;
-    void client.auth.getSession().then(({ data }) => {
+    void client.auth.getSession().then(({ data, error }) => {
       if (!active) return;
       setSession(data.session);
+      setAuthConfirmed(!isAuthRetryableFetchError(error));
       setLoaded(true);
     });
-    const { data } = client.auth.onAuthStateChange((_event, next) => {
+    const { data } = client.auth.onAuthStateChange((event, next) => {
       setSession(next);
+      if (next !== null || event !== "INITIAL_SESSION") setAuthConfirmed(true);
       setLoaded(true);
     });
     return () => {
@@ -276,6 +286,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
         getSession: async () => tokensFromSession((await client.auth.getSession()).data.session),
         isLoaded: loaded,
         isSignedIn: session !== null,
+        authConfirmed,
         userId: session?.user.id ?? null,
         email: session?.user.email ?? null,
         signOut: async (options) => {

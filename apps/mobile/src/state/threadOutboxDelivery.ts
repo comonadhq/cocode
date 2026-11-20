@@ -429,6 +429,16 @@ export async function restoreRejectedQueuedMessage(
       return "deferred";
     }
     const revision = threadOutboxRevision(queuedMessage.messageId);
+    if (queuedMessage.restoreToDraft === false) {
+      const removed = await removeThreadOutboxMessage(
+        queuedMessage,
+        revision,
+        () => !appAtomRegistry.get(editingQueuedMessageIdsAtom)[queuedMessage.messageId],
+      );
+      if (!removed) return "deferred";
+      setThreadComposerError(threadKey, message, queuedMessage.messageId);
+      return "restored";
+    }
 
     await waitForComposerDraftsLoaded();
     if (appAtomRegistry.get(editingQueuedMessageIdsAtom)[queuedMessage.messageId]) {

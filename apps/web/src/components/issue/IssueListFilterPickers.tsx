@@ -1,6 +1,12 @@
 import type { IssueCandidatesTarget } from "@cocode/client-runtime/state/issues";
-import type { IssueInvolvement, IssueListState } from "@cocode/contracts";
-import { LayersIcon, ListFilterIcon, TagIcon, UserIcon } from "lucide-react";
+import {
+  EnvironmentId,
+  type IssueInvolvement,
+  type IssueListState,
+  ProjectId,
+} from "@cocode/contracts";
+import * as Schema from "effect/Schema";
+import { FolderGit2Icon, LayersIcon, ListFilterIcon, TagIcon, UserIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -20,13 +26,19 @@ import {
 } from "~/components/ui/menu";
 import { useIssueFilterCandidates } from "~/state/issues";
 
+import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
+
 import {
   PullRequestFilterRadioSubmenu,
+  pullRequestProjectKey,
   type PullRequestFilterOption,
 } from "../pullRequest/PullRequestListFilters";
 import { pullRequestLabelColor } from "../pullRequest/pullRequestList.logic";
 
 const VISIBLE_CHOICES = 30;
+const decodeProjectKey = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Tuple([EnvironmentId, ProjectId])),
+);
 const matches = (needle: string, ...fields: ReadonlyArray<string | null | undefined>) =>
   needle.length === 0 || fields.some((field) => field?.toLowerCase().includes(needle));
 
@@ -43,11 +55,15 @@ export function IssueFiltersMenu(props: {
   onLabels: (labels: ReadonlyArray<string>) => void;
   assignee: string | undefined;
   onAssignee: (assignee: string | undefined) => void;
+  projects: ReadonlyArray<ProjectFaviconProject & { readonly id: ProjectId }>;
+  hiddenProjects: ReadonlySet<string>;
+  onHiddenProjects: (hidden: ReadonlyArray<readonly [EnvironmentId, ProjectId]>) => void;
 }) {
   const [open, setOpen] = useState(false);
   const count = [
     props.state !== "open",
     props.involvement !== "all",
+    props.hiddenProjects.size > 0,
     props.assignee,
     ...props.labels,
   ].filter(Boolean).length;
@@ -77,6 +93,26 @@ export function IssueFiltersMenu(props: {
           options={props.involvementOptions}
           onChange={props.onInvolvement}
         />
+        {props.projects.length > 0 || props.hiddenProjects.size > 0 ? (
+          <MenuSub>
+            <MenuSubTrigger>
+              <FolderGit2Icon aria-hidden className="size-3.5" />
+              <span className="flex-1">Projects</span>
+              <span className="min-w-0 max-w-32 truncate text-xs text-muted-foreground">
+                {props.hiddenProjects.size === 0
+                  ? "All projects"
+                  : `${props.hiddenProjects.size} hidden`}
+              </span>
+            </MenuSubTrigger>
+            <MenuSubPopup>
+              <ProjectChoices
+                projects={props.projects}
+                hidden={props.hiddenProjects}
+                onChange={props.onHiddenProjects}
+              />
+            </MenuSubPopup>
+          </MenuSub>
+        ) : null}
         <MenuSeparator />
         <MenuSub>
           <MenuSubTrigger>
@@ -108,6 +144,66 @@ export function IssueFiltersMenu(props: {
         </MenuSub>
       </MenuPopup>
     </Menu>
+  );
+}
+
+function ProjectChoices(props: {
+  projects: ReadonlyArray<ProjectFaviconProject & { readonly id: ProjectId }>;
+  hidden: ReadonlySet<string>;
+  onChange: (hidden: ReadonlyArray<readonly [EnvironmentId, ProjectId]>) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const needle = query.trim().toLowerCase();
+  const visible = props.projects.filter((project) => matches(needle, project.title));
+  const pairsOf = (keys: Iterable<string>) => [...keys].map((key) => decodeProjectKey(key));
+  const allShown = props.hidden.size === 0;
+  return (
+    <>
+      {props.projects.length > 8 ? (
+        <MenuSearchInput
+          autoFocus
+          value={query}
+          onChange={(event) => setQuery(event.currentTarget.value)}
+          placeholder="Search projects"
+          aria-label="Search projects"
+        />
+      ) : null}
+      <MenuCheckboxItem
+        checked={allShown}
+        onCheckedChange={(shown) =>
+          props.onChange(
+            shown ? [] : pairsOf(props.projects.map((project) => pullRequestProjectKey(project))),
+          )
+        }
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          <LayersIcon aria-hidden className="size-3.5" />
+          <span className="min-w-0 flex-1 truncate">Show all</span>
+        </span>
+      </MenuCheckboxItem>
+      <MenuSeparator />
+      {visible.length === 0 ? <MenuItem disabled>No matching projects.</MenuItem> : null}
+      {visible.map((project) => {
+        const key = pullRequestProjectKey(project);
+        return (
+          <MenuCheckboxItem
+            key={key}
+            checked={!props.hidden.has(key)}
+            onCheckedChange={(shown) => {
+              const next = new Set(props.hidden);
+              if (shown) next.delete(key);
+              else next.add(key);
+              props.onChange(pairsOf(next));
+            }}
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <ProjectFavicon project={project} className="size-3.5" />
+              <span className="min-w-0 flex-1 truncate">{project.title}</span>
+            </span>
+          </MenuCheckboxItem>
+        );
+      })}
+    </>
   );
 }
 

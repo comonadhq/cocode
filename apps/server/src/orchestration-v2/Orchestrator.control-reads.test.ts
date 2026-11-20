@@ -1,3 +1,5 @@
+import * as NodeSqlite from "node:sqlite";
+
 import { assert, it } from "@effect/vitest";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import {
@@ -26,6 +28,7 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Metric from "effect/Metric";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -1881,7 +1884,20 @@ it.effect.each([false, true])("rejects thread.create for an existing id (deleted
         ref: { driver: adapter.driver, nativeId: "native-original", strength: "strong" },
       },
     } as const;
-    yield* orchestrator.dispatch(create);
+    const failedSpans: Array<string> = [];
+    const tracer = Tracer.make({
+      span(options) {
+        const span = new Tracer.NativeSpan(options);
+        const end = span.end.bind(span);
+        span.end = (time, exit) => {
+          end(time, exit);
+          if (Exit.isFailure(exit)) failedSpans.push(span.name);
+        };
+        return span;
+      },
+    });
+    yield* orchestrator.dispatch(create).pipe(Effect.withTracer(tracer));
+    assert.deepEqual(failedSpans, []);
     if (deleted) {
       yield* orchestrator.dispatch({
         type: "thread.delete",
@@ -1910,6 +1926,300 @@ it.effect.each([false, true])("rejects thread.create for an existing id (deleted
     const retried = yield* orchestrator.dispatch(duplicate).pipe(Effect.flip);
     assert.equal(retried._tag, "OrchestratorCommandPreviouslyRejectedError");
     assert.include(retried.message, refused.message);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("binds a follow-up to a finished child to the parent's running run and turn", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const eventSink = yield* EventSink.EventSinkV2;
+    const parentThreadId = ThreadId.make("thread:follow-up-parent");
+    const now = yield* DateTime.now;
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create-follow-up-parent"),
+      threadId: parentThreadId,
+      projectId: ProjectId.make("project:follow-up-parent"),
+      title: "Parent",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("start-follow-up-parent"),
+      threadId: parentThreadId,
+      messageId: MessageId.make("message:follow-up-parent"),
+      text: "Delegate the work",
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const parent = yield* projections.getThreadRecords(parentThreadId, ["runs", "attempts"]);
+    const parentRun = requirePresent(parent.runs[0]);
+    const parentNodeId = requirePresent(parentRun.rootNodeId);
+    const steeredTurnId = ProviderTurnId.make("provider-turn:follow-up-parent");
+    for (const event of [
+      {
+        type: "provider-turn.updated",
+        payload: {
+          id: steeredTurnId,
+          providerThreadId: requirePresent(parentRun.providerThreadId),
+          nodeId: parentNodeId,
+          runAttemptId: null,
+          nativeTurnRef: null,
+          ordinal: 1,
+          status: "running",
+          startedAt: now,
+          completedAt: null,
+        },
+      },
+      {
+        type: "run-attempt.updated",
+        payload: { ...requirePresent(parent.attempts[0]), providerTurnId: steeredTurnId },
+      },
+    ] as const) {
+      yield* projections.apply({
+        ...event,
+        id: EventId.make(`event:follow-up-parent:${event.type}`),
+        threadId: parentThreadId,
+        runId: parentRun.id,
+        occurredAt: now,
+      });
+    }
+    yield* orchestrator.dispatch({
+      type: "delegated_task.request",
+      commandId: CommandId.make("delegate-follow-up-parent"),
+      parentThreadId,
+      parentRunId: parentRun.id,
+      parentNodeId,
+      task: "Do the work",
+      completionWake: "always",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      createdBy: "agent",
+      creationSource: "mcp",
+    });
+    const task = requirePresent(
+      (yield* projections.getThreadRecords(parentThreadId, ["subagents"])).subagents[0],
+    );
+    const childThreadId = requirePresent(task.childThreadId);
+    const childRun = requirePresent(
+      (yield* projections.getThreadRecords(childThreadId, ["runs"])).runs[0],
+    );
+    yield* eventSink.write({
+      commandId: CommandId.make("command:runtime-reconcile:follow-up-parent"),
+      events: [
+        {
+          id: EventId.make("event:follow-up-parent:child-completed"),
+          type: "run.updated",
+          threadId: childThreadId,
+          runId: childRun.id,
+          occurredAt: now,
+          payload: { ...childRun, status: "completed", completedAt: now },
+        },
+        {
+          id: EventId.make("event:follow-up-parent:task-completed"),
+          type: "subagent.updated",
+          threadId: parentThreadId,
+          occurredAt: now,
+          payload: { ...task, status: "completed", result: "Done.", completedAt: now },
+        },
+      ],
+    });
+
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("follow-up-child"),
+      threadId: childThreadId,
+      messageId: MessageId.make("message:follow-up-child"),
+      text: "One more thing",
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const followedUp = yield* projections.getThreadRecords(parentThreadId, [
+      "subagents",
+      "turnItems",
+    ]);
+    const followUp = followedUp.subagents.find((candidate) => candidate.id !== task.id);
+    assert.deepEqual(
+      [
+        followUp?.runId,
+        followedUp.turnItems.find(
+          (item) => item.type === "subagent" && item.subagentId === followUp?.id,
+        )?.providerTurnId,
+      ],
+      [parentRun.id, steeredTurnId],
+    );
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("records a secret and a link card without reading the thread's history", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const sql = yield* SqlClient.SqlClient;
+    const threadId = ThreadId.make("thread:long-cards");
+    const now = yield* DateTime.now;
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create-long-cards"),
+      threadId,
+      projectId: ProjectId.make("project:long-cards"),
+      title: "Cards",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("start-long-cards"),
+      threadId,
+      messageId: MessageId.make("message:long-cards"),
+      text: "Ask for a token and a link",
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const run = (yield* projections.getThreadRecords(threadId, ["runs"])).runs[0]!;
+    const providerTurnId = ProviderTurnId.make("provider-turn:long-cards");
+    yield* projections.apply({
+      id: EventId.make("event:long-cards:provider-turn"),
+      type: "provider-turn.updated",
+      threadId,
+      runId: run.id,
+      occurredAt: now,
+      payload: {
+        id: providerTurnId,
+        providerThreadId: run.providerThreadId!,
+        nodeId: run.rootNodeId!,
+        runAttemptId: run.activeAttemptId,
+        nativeTurnRef: null,
+        ordinal: 1,
+        status: "running",
+        startedAt: now,
+        completedAt: null,
+      },
+    });
+
+    const cardSpans = [
+      "orchestrationV2.dispatch.secretRequestRecord",
+      "orchestrationV2.dispatch.linkRequestRecord",
+    ];
+    const statements: Array<readonly [string, ReadonlyArray<unknown>]> = [];
+    const recordStatements = Effect.provideService(
+      Statement.CurrentTransformer,
+      (statement, _make, _fiber, span) => {
+        for (
+          let parent = Option.some<Tracer.AnySpan>(span);
+          Option.isSome(parent) && parent.value._tag === "Span";
+          parent = parent.value.parent
+        ) {
+          if (cardSpans.includes(parent.value.name)) {
+            statements.push(statement.compile());
+            break;
+          }
+        }
+        return Effect.succeed(statement);
+      },
+    );
+    const card = {
+      threadId,
+      runId: run.id,
+      nodeId: run.rootNodeId!,
+      reason: "Needed for the work",
+    };
+    yield* orchestrator
+      .dispatch({
+        ...card,
+        type: "secret_request.record",
+        commandId: CommandId.make("record-long-cards:secret"),
+        turnItemId: TurnItemId.make("item:long-cards:secret"),
+        label: "Token",
+        secretStatus: "pending",
+      })
+      .pipe(recordStatements);
+    yield* orchestrator
+      .dispatch({
+        ...card,
+        type: "link_request.record",
+        commandId: CommandId.make("record-long-cards:link"),
+        turnItemId: TurnItemId.make("item:long-cards:link"),
+        url: "https://example.test",
+        linkStatus: "pending",
+      })
+      .pipe(recordStatements);
+    const { turnItems } = yield* projections.getThreadRecords(threadId, ["turnItems"], {
+      turnItemTypes: ["secret_request", "link_request"],
+    });
+    assert.deepEqual(
+      turnItems.map((item) => [item.type, item.providerTurnId]),
+      [
+        ["secret_request", providerTurnId],
+        ["link_request", providerTurnId],
+      ],
+    );
+
+    // A card reads its own run, so the rows and VM steps of its reads, which are deterministic,
+    // must stay flat on a copy where the thread has thousands of older runs.
+    const copyPath = "file:/card-reads?vfs=memdb";
+    using copy = new NodeSqlite.DatabaseSync(copyPath);
+    yield* sql`VACUUM INTO ${copyPath}`;
+    const replay = () =>
+      statements
+        .filter(([query]) => /^\s*(SELECT|WITH)\b/.test(query))
+        .reduce(
+          (total, [query, params]) => {
+            const statement = copy.prepare(query);
+            const rows = statement.all(...(params as ReadonlyArray<NodeSqlite.SQLInputValue>));
+            return {
+              rows: total.rows + rows.length,
+              steps: total.steps + statement.stat("vmStep"),
+            };
+          },
+          { rows: 0, steps: 0 },
+        );
+    const short = replay();
+    const history: ReadonlyArray<readonly [string, string, ReadonlyArray<string>]> = [
+      ["runs", "run_id", []],
+      ["run_attempts", "attempt_id", ["run_id"]],
+      ["nodes", "node_id", ["run_id"]],
+      ["provider_turns", "provider_turn_id", ["run_attempt_id"]],
+    ];
+    for (const [table, key, renamed] of history) {
+      const name = `orchestration_v2_projection_${table}`;
+      const columns = copy
+        .prepare(`SELECT name FROM pragma_table_info('${name}')`)
+        .all()
+        .map((column) => String(column.name));
+      const values = columns.map((column) =>
+        column === key || renamed.includes(column)
+          ? `${column} || ':history:' || history.n`
+          : column === "ordinal"
+            ? "ordinal + history.n"
+            : column,
+      );
+      copy.exec(`WITH RECURSIVE history(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM history WHERE n < 2000)
+        INSERT INTO ${name} (${columns.join(", ")})
+        SELECT ${values.join(", ")} FROM ${name}, history WHERE thread_id = '${threadId}'`);
+    }
+    const long = replay();
+    assert.equal(long.rows, short.rows);
+    assert.isAtMost(long.steps, short.steps * 1.1);
   }).pipe(Effect.provide(layerTest)),
 );
 

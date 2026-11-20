@@ -3,6 +3,7 @@ import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
 } from "@cocode/contracts";
+import type { ComposerAttachmentUploadState } from "./composerAttachmentUploadState";
 
 const files = new Map<
   string,
@@ -59,6 +60,19 @@ vi.mock("expo-file-system", () => ({
       return files.get(this.uri)?.mimeType ?? "";
     }
 
+    get size(): number | null {
+      const entry = files.get(this.uri);
+      return entry && !entry.deleted
+        ? Math.floor((entry.base64.replace(/=+$/, "").length * 3) / 4)
+        : null;
+    }
+
+    async copy(destination: { readonly uri: string }): Promise<void> {
+      const entry = files.get(this.uri);
+      if (!entry) throw new Error("missing file");
+      files.set(destination.uri, { ...entry });
+    }
+
     async base64(): Promise<string> {
       const entry = files.get(this.uri);
       if (!entry || entry.deleted) {
@@ -98,6 +112,7 @@ vi.mock("expo-file-system", () => ({
 
     create(): void {}
   },
+  FileMode: { ReadOnly: "r", WriteOnly: "w" },
   Paths: { document: "file:///documents" },
 }));
 
@@ -105,7 +120,7 @@ vi.mock("./uuid", () => ({
   uuidv4: () => "attachment-id",
 }));
 
-import { convertPastedImagesToAttachments } from "./composerImages";
+import { convertPastedImagesToAttachments, persistComposerAttachmentFile } from "./composerImages";
 
 function oversizedPng(): string {
   const png = Buffer.alloc(PROVIDER_SEND_TURN_MAX_IMAGE_BYTES + 1);
@@ -274,6 +289,21 @@ describe("native pasted image cleanup", () => {
   });
 });
 
+describe("persistComposerAttachmentFile", () => {
+  beforeEach(() => {
+    files.clear();
+  });
+
+  it("stores picked files under a name Android's java.net.URI accepts", async () => {
+    const source = "file:///cache/DocumentPicker/Report [draft].pdf";
+    files.set(source, { base64: "JVBERg==", deleted: false });
+
+    const fileUri = await persistComposerAttachmentFile(source, "Report [draft].pdf");
+
+    expect(fileUri.split("/").at(-1)).toBe("attachment-id-Report -draft-.pdf");
+  });
+});
+
 describe("composerStripAttachments", () => {
   const image = {
     id: "img-1",
@@ -302,16 +332,19 @@ describe("composerStripAttachments", () => {
 
   it("keeps media beside a document rather than dropping the whole strip", async () => {
     const { composerStripAttachments } = await import("./composerImages");
-    expect(composerStripAttachments([doc, image, video], () => false)).toEqual([image, video]);
+    expect(
+      composerStripAttachments([doc, image, video], () => ({ status: "uploading", progress: 0.5 })),
+    ).toEqual([image, video]);
   });
 
   it("[control:document-upload-retry] shows a failed document alongside media", async () => {
     const { composerStripAttachments } = await import("./composerImages");
     const waiting = { ...doc, id: "waiting-document" };
-    expect(composerStripAttachments([doc, waiting, image], (id) => id === doc.id)).toEqual([
-      doc,
-      image,
-    ]);
+    const strip = (upload: ComposerAttachmentUploadState) =>
+      composerStripAttachments([doc, waiting, image], (id) => (id === doc.id ? upload : undefined));
+    expect(strip({ status: "failed", reason: "Service unavailable" })).toEqual([doc, image]);
+    expect(strip({ status: "uploading", progress: 0.4, retrying: true })).toEqual([doc, image]);
+    expect(strip({ status: "ready" })).toEqual([image]);
   });
 
   it("keeps oversized document-picked images visible while sending them as files", async () => {
@@ -326,7 +359,7 @@ describe("composerStripAttachments", () => {
       sizeBytes: PROVIDER_SEND_TURN_MAX_IMAGE_BYTES + 1,
     };
 
-    expect(composerStripAttachments([oversizedImage], () => false)).toEqual([oversizedImage]);
+    expect(composerStripAttachments([oversizedImage], () => undefined)).toEqual([oversizedImage]);
     expect(isComposerImageAttachment(oversizedImage)).toBe(false);
   });
 });

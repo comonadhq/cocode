@@ -18,8 +18,8 @@ import {
   canUploadComposerAttachment,
   createComposerAttachmentUploadQueue,
   type ComposerAttachmentUploadRequest,
-  type ComposerAttachmentUploadState,
 } from "../lib/composerAttachmentUploadQueue";
+import type { ComposerAttachmentUploadState } from "../lib/composerAttachmentUploadState";
 import { appAtomRegistry } from "./atom-registry";
 import { environmentServerConfigsAtom } from "./server";
 import { flattenQueuedThreadMessages, threadOutboxManager } from "./thread-outbox";

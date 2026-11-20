@@ -5,7 +5,6 @@ import {
   type ConnectionRoute,
 } from "@cocode/client-runtime/connection";
 import { Discovery, setManagedRelaySession } from "@cocode/client-runtime/relay";
-import type { AtomCommandResult } from "@cocode/client-runtime/state/runtime";
 import {
   AuthAccessReadScope,
   AuthAccessWriteScope,
@@ -18,6 +17,7 @@ import {
   type AuthMcpClientList,
 } from "@cocode/contracts";
 import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
@@ -251,14 +251,14 @@ function revokeOnEnvironment(
     environmentId,
     input,
   }: { readonly environmentId: EnvironmentId; readonly input: AuthSessionId },
-): Promise<AtomCommandResult<boolean, never>> {
+): Effect.Effect<boolean> {
   fake.revoked.push([environmentId, input]);
   const listed = AsyncResult.getOrElse(registry.get(agentsAtom), () => ({ clients: [] }));
   registry.set(
     agentsAtom,
     AsyncResult.success({ clients: listed.clients.filter(({ sessionId }) => sessionId !== input) }),
   );
-  return Promise.resolve(AsyncResult.success(true));
+  return Effect.succeed(true);
 }
 
 const TOKEN = "cocode_pat_eyJzaWQiOiJjaS10b2tlbiJ9.c2lnbmF0dXJl";
@@ -269,14 +269,12 @@ function createTokenOnEnvironment({
 }: {
   readonly environmentId: EnvironmentId;
   readonly input: AuthCreateMcpPatInput;
-}): Promise<AtomCommandResult<AuthCreateMcpPatResult, never>> {
+}): Effect.Effect<AuthCreateMcpPatResult> {
   fake.created.push([environmentId, input]);
-  return Promise.resolve(
-    AsyncResult.success({
-      token: Redacted.make(TOKEN),
-      client: agent("ci-token", input.label, "personal-access-token", input.access),
-    }),
-  );
+  return Effect.succeed({
+    token: Redacted.make(TOKEN),
+    client: agent("ci-token", input.label, "personal-access-token", input.access),
+  });
 }
 
 const tokenCount = (text: string | null) => (text ?? "").split(TOKEN).length - 1;

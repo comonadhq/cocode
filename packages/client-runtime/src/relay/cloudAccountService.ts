@@ -7,7 +7,10 @@ import { reportAtomCommandResult, settlePromise } from "../state/runtime.ts";
  */
 export interface CloudAccountSource {
   readonly addListener: (
-    listener: (resources: { readonly user?: { readonly id: string } | null | undefined }) => void,
+    listener: (resources: {
+      readonly user?: { readonly id: string } | null | undefined;
+      readonly authConfirmed: boolean;
+    }) => void,
   ) => () => void;
 }
 
@@ -32,7 +35,8 @@ export type CloudAccountStep =
 /**
  * `previous` is undefined until Clerk's first emission. A first emission that
  * is signed out still cleans up, so data left by an account that signed out
- * while the app was closed does not linger.
+ * while the app was closed does not linger. The service only plans that step
+ * once the auth service has confirmed the sign-out.
  */
 export function planCloudAccountStep(
   previous: string | null | undefined,
@@ -200,7 +204,11 @@ export function createCloudAccountService<S extends CloudAccountSource>(
           // Clerk reports `user: undefined` until it loads; pending sessions
           // still carry a user and count as signed in.
           if (resources.user === undefined) return;
-          observe(source, resources.user?.id ?? null);
+          const next = resources.user?.id ?? null;
+          // An unreachable auth service at launch looks signed out; stay unobserved
+          // until it confirms the sign-out, so saved environments survive offline starts.
+          if (next === null && state._tag === "Unobserved" && !resources.authConfirmed) return;
+          observe(source, next);
         }),
       };
       attached = current;

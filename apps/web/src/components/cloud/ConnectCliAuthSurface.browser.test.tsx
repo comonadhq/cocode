@@ -22,6 +22,7 @@ vi.mock(import("../../auth/AuthProvider"), () => ({
     getSession: state.getSession,
     isLoaded: true,
     isSignedIn: true,
+    authConfirmed: true,
     userId: "user",
     email: null,
     signOut: async () => {},

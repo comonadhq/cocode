@@ -60,7 +60,7 @@ function lifecycleFor(provider: ProviderDriverKind): ProviderMaintenanceCapabili
       packageName: null,
       updateExecutable: "native-agent",
       updateArgs: ["update"],
-      updateLockKey: "native-agent",
+      updateLockKey: `${NATIVE_CLI_DRIVER}-native`,
     });
   }
   return makeProviderMaintenanceCapabilities({
@@ -894,6 +894,53 @@ describe("providerMaintenanceRunner", () => {
       ),
     );
   });
+
+  it.effect.each([
+    {
+      updater: "native",
+      provider: baseNativeCliProvider,
+      status: "succeeded",
+      message: "Provider updated.",
+    },
+    {
+      updater: "package manager",
+      provider: baseProvider,
+      status: "failed",
+      message: "Update timed out after 5 minutes.",
+    },
+  ] as const)(
+    "a $updater update still running after an hour ends $status",
+    ({ provider, status, message }) => {
+      const started = Deferred.makeUnsafe<void>();
+      return Effect.gen(function* () {
+        const { registry } = yield* makeRegistry(provider);
+        const updater = yield* makeTestRunner(registry);
+
+        const update = yield* updater.updateProvider(provider.driver).pipe(Effect.forkScoped);
+        yield* Deferred.await(started);
+        yield* TestClock.adjust("1 hour");
+        const result = yield* Fiber.join(update);
+
+        assert.deepStrictEqual(
+          [result.providers[0]?.updateState?.status, result.providers[0]?.updateState?.message],
+          [status, message],
+        );
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            layerNonWindowsPlatform,
+            layerLatestVersionHttpClient("1.0.0"),
+            layerMockSpawner(() => ({
+              exitCode: Deferred.succeed(started, undefined).pipe(
+                Effect.andThen(Effect.sleep("1 hour")),
+                Effect.as(ChildProcessSpawner.ExitCode(0)),
+              ),
+            })),
+          ),
+        ),
+      );
+    },
+  );
 
   it.effect("a request dropped while the final state is written still records it", () => {
     const writing = Deferred.makeUnsafe<void>();

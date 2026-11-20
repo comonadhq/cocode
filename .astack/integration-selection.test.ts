@@ -74,4 +74,31 @@ describe("excluded upstream selection", () => {
     expect(runGate("tracking-check.mjs")).toBe("tracking-check: clean\n");
     expect(runGate("cocode-rename-check.mjs")).toBe("cocode-rename-check: clean\n");
   });
+
+  it("[control:int7-selection-excluded] keeps the round 7 exclusions out of the selected snapshot", () => {
+    for (const app of ["web", "mobile", "desktop"]) {
+      expect(NodeFS.readdirSync(NodePath.join(root, "apps", app, "src/i18n/translations"))).toEqual(
+        ["en.json"],
+      );
+    }
+    const tunnel = NodePath.join(root, "apps/mobile/modules/cocode-preview-tunnel");
+    expect(NodeFS.readdirSync(tunnel).toSorted()).toEqual(["expo-module.config.json", "ios"]);
+    const descriptor: unknown = JSON.parse(
+      NodeFS.readFileSync(NodePath.join(tunnel, "expo-module.config.json"), "utf8"),
+    );
+    expect(descriptor).toMatchObject({ platforms: ["apple"] });
+    for (const path of [
+      "packaging",
+      "infra/relay/src/monitoring.ts",
+      "infra/relay/src/mobileTelemetry",
+      "packages/shared/src/terminalLabelsCopy.ts",
+      "packages/shared/src/threadLinksCopy.ts",
+      "packages/source-control-github/src/server/GitHubAppSignIn.ts",
+    ]) {
+      expect(NodeFS.existsSync(NodePath.join(root, path))).toBe(false);
+    }
+    expect(
+      NodeFS.readFileSync(NodePath.join(root, "apps/server/src/cloud/bootService.ts"), "utf8"),
+    ).not.toContain("encodeServiceTask");
+  });
 });

@@ -458,6 +458,9 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
         assert.equal(yield* homeFor("~someone/cocode-dev"), path.resolve("~someone/cocode-dev"));
         assert.equal(yield* homeFor("relative/cocode-dev"), path.resolve("relative/cocode-dev"));
         assert.equal(yield* homeFor("/tmp/cocode-dev"), path.resolve("/tmp/cocode-dev"));
+        // An explicit ~/.cocode would put state in the live userdata; leaving it implicit selects ~/.cocode/dev.
+        assert.equal(yield* homeFor("~/.cocode"), undefined);
+        assert.equal(yield* homeFor("/home/dev/.cocode/"), undefined);
       }),
     );
 
@@ -726,7 +729,7 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
             Effect.provideService(HostProcess.Platform, "linux"),
             Effect.provideService(HostProcess.WorkingDirectory, input.cwd),
             // No ~/.cocode here, so these runs never seed from this machine's install.
-            Effect.provideService(HostProcess.HomeDirectory, input.cwd),
+            Effect.provideService(HostProcess.HomeDirectory, NodePath.join(input.cwd, "home")),
             Effect.provideService(
               HostProcess.Environment,
               input.ambientHome === undefined ? {} : { COCODE_HOME: input.ambientHome },

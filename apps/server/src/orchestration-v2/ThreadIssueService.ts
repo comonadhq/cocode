@@ -3,9 +3,11 @@ import {
   IssueOperationError,
   threadIssueKeysEqual,
   type IssueError,
+  type IssueLinkedThreadsResult,
   type IssueRef,
   type ProjectId,
   type ThreadId,
+  type ThreadIssueKey,
   type ThreadIssueLink,
   type ThreadIssueLinkSource,
 } from "@cocode/contracts";
@@ -15,8 +17,10 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as IssueService from "../issue/IssueService.ts";
+import { listLinkedIssueThreads } from "../issue/linkedThreads.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 
 export interface ThreadIssueTarget {
@@ -89,6 +93,10 @@ export class ThreadIssueService extends Context.Service<
       ReadonlyArray<ThreadIssueLink>,
       IssueThreadNotFoundError | IssueLinkFailedError
     >;
+    /** Every thread the issue is linked to, most recently active first. */
+    readonly linkedThreads: (
+      key: ThreadIssueKey,
+    ) => Effect.Effect<IssueLinkedThreadsResult, IssueOperationError>;
   }
 >()("cocode/orchestration-v2/ThreadIssueService") {}
 
@@ -96,6 +104,7 @@ const make = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const random = yield* SecureRandom.SecureRandom;
   const issues = yield* IssueService.IssueService;
+  const sql = yield* SqlClient.SqlClient;
 
   const commandId = (tag: string, threadId: ThreadId) =>
     random.uuidV4().pipe(
@@ -215,7 +224,10 @@ const make = Effect.gen(function* () {
     return thread.issues ?? [];
   });
 
-  return ThreadIssueService.of({ link, unlink, list });
+  const linkedThreads: ThreadIssueService["Service"]["linkedThreads"] = (key) =>
+    listLinkedIssueThreads(key).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+
+  return ThreadIssueService.of({ link, unlink, list, linkedThreads });
 });
 
 export const layer = Layer.effect(ThreadIssueService, make);

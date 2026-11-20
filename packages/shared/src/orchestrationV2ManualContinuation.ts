@@ -23,7 +23,7 @@ export function currentPromptDelivery(
   attempts: ReadonlyArray<OrchestrationV2RunAttempt>,
   acceptedAttemptIds: ReadonlySet<OrchestrationV2ProviderTurn["runAttemptId"]>,
 ): StartedPrompt | { readonly kind: "unsent"; readonly steeringReplacement: boolean } {
-  const newestFirst = attempts.toSorted(
+  const newestFirst = [...attempts].sort(
     (left, right) => right.attemptOrdinal - left.attemptOrdinal,
   );
   const replacement = newestFirst.find((attempt) => attempt.reason === "steering_restart");
@@ -54,14 +54,13 @@ export type ManualContinuationSource =
   | (StartedPrompt & { readonly run: OrchestrationV2Run });
 
 export function manualContinuationSource(
-  run: OrchestrationV2Run | undefined,
+  run: Pick<OrchestrationV2Run, "manualContinuationOfRunId"> | undefined,
   projection: Pick<OrchestrationV2ThreadProjection, "runs" | "attempts" | "providerTurns">,
 ): ManualContinuationSource | undefined {
   let sourceId = run?.manualContinuationOfRunId;
   if (sourceId === undefined) return undefined;
   const runs = new Map(projection.runs.map((source) => [source.id, source]));
   const acceptedAttempts = new Set(projection.providerTurns.map((turn) => turn.runAttemptId));
-  const attemptsByRun = Map.groupBy(projection.attempts, (attempt) => attempt.runId);
   const visited = new Set<OrchestrationV2Run["id"]>();
   while (sourceId !== undefined && !visited.has(sourceId)) {
     visited.add(sourceId);
@@ -69,7 +68,7 @@ export function manualContinuationSource(
     if (source === undefined) return undefined;
     const delivery = currentPromptDelivery(
       source,
-      attemptsByRun.get(sourceId) ?? [],
+      projection.attempts.filter((attempt) => attempt.runId === source.id),
       acceptedAttempts,
     );
     if (delivery.kind !== "unsent") return { ...delivery, run: source };

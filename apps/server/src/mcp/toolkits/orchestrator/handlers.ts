@@ -92,7 +92,8 @@ const handlers = {
         );
       }),
   ),
-  cocode_background_wait: McpToolAccess.actsAsCaller((input) =>
+  // Claude can start a turn by itself before CoCode starts its run, so a live-run check would refuse the mark.
+  cocode_background_wait: McpToolAccess.readsAsCaller((input) =>
     Effect.gen(function* () {
       const { scope, threads } = yield* readCaller();
       const caller = yield* McpInvocationContext.requireThreadScope(

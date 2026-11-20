@@ -854,6 +854,30 @@ describe("thread outbox recovery rollback", () => {
     ).toEqual({ kind: "failed", message, reason: "rejected by server" });
   });
 
+  it("keeps the draft unchanged when a standalone goal command is rejected", async () => {
+    const message: QueuedThreadMessage = {
+      ...queuedMessage({ messageId: "goal-rejected", text: "/goal clear" }),
+      restoreToDraft: false,
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.6-sol" },
+      runtimeMode: "full-access",
+    };
+    const threadKey = `${message.environmentId}:${message.threadId}`;
+    appAtomRegistry.set(composerDrafts.composerDraftsAtom, {
+      [threadKey]: { text: "Keep my draft", attachments: [], runtimeMode: "approval-required" },
+    });
+    const draft = composerDrafts.getComposerDraftSnapshot(threadKey);
+    await harness.manager.enqueue(message);
+
+    await expect(restoreRejectedQueuedMessage(message, "rejected")).resolves.toBe("restored");
+
+    expect(composerDrafts.getComposerDraftSnapshot(threadKey)).toEqual(draft);
+    expect(remainingMessages()).toEqual([]);
+    expect(appAtomRegistry.get(threadComposerErrorsAtom)[threadKey]).toEqual({
+      message: "rejected",
+      messageId: message.messageId,
+    });
+  });
+
   it("does not record a creation outcome for a rejected follow-up message", async () => {
     const message = queuedMessage({ messageId: "message-followup-restore", text: "follow up" });
     await harness.manager.enqueue(message);

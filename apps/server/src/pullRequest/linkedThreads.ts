@@ -7,6 +7,7 @@ import {
 import {
   PullRequestLinkedThreadsResult,
   PullRequestOperationError,
+  threadIssueKeyOf,
   type OrchestrationV2AppThread,
   type OrchestrationV2DomainEvent,
   type ThreadId,
@@ -75,9 +76,10 @@ export const listLinkedPullRequestThreads = Effect.fn("listLinkedPullRequestThre
 
 function linkedKeys(thread: OrchestrationV2AppThread): ReadonlyArray<string> {
   if (thread.deletedAt !== null || thread.lineage.sideChat === true) return [];
-  return visibleThreadPullRequests(thread.pullRequests ?? [])
-    .map(threadPullRequestKeyOf)
-    .toSorted();
+  return [
+    ...visibleThreadPullRequests(thread.pullRequests ?? []).map(threadPullRequestKeyOf),
+    ...(thread.issues ?? []).map(threadIssueKeyOf),
+  ].toSorted();
 }
 
 function linkedThreadsView(

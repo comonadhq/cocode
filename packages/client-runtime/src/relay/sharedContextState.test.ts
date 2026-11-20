@@ -452,15 +452,15 @@ describe("shared context account state", () => {
           readClerkToken: async () => userToken("account-a"),
         });
         registry.set(managedRelaySessionAtom, session);
-        const first = yield* Effect.promise(() =>
+        const first = yield* Effect.exit(
           manager.control.run(registry, { session, command: enabled }),
         );
         expect(first._tag).toBe("Failure");
-        const retry = yield* Effect.promise(() =>
+        const retry = yield* Effect.exit(
           manager.control.run(registry, { session, command: enabled }),
         );
         expect(retry._tag).toBe("Success");
-        const next = yield* Effect.promise(() =>
+        const next = yield* Effect.exit(
           manager.control.run(registry, { session, command: enabled }),
         );
         expect(next._tag).toBe("Success");
@@ -666,7 +666,7 @@ describe("shared context account state", () => {
         const session = accountSession();
         registry.set(managedRelaySessionAtom, session);
         const openRecordAfterEarlierQueries = () =>
-          Effect.promise(() =>
+          Effect.exit(
             manager.query.run(registry, {
               session,
               query: { _tag: "record", recordId: openedRecord },
@@ -686,7 +686,7 @@ describe("shared context account state", () => {
         const mounted = queries.length;
 
         overview = "hold";
-        const result = yield* Effect.promise(() =>
+        const result = yield* Effect.exit(
           manager.control.run(registry, { session, command: acceptReview("review-a") }),
         );
         expect(result._tag === "Success" ? result.value.outcome : null).toEqual(
@@ -704,7 +704,7 @@ describe("shared context account state", () => {
 
         overview = "fail";
         const failedAt = queries.length;
-        yield* Effect.promise(() =>
+        yield* Effect.exit(
           manager.control.run(registry, { session, command: acceptReview("review-b") }),
         );
         const failed = yield* failedRefresh(registry, manager);
@@ -833,7 +833,7 @@ describe("shared context account state", () => {
         ]);
 
         yield* TestClock.adjust("1 hour");
-        const result = yield* Effect.promise(() =>
+        const result = yield* Effect.exit(
           manager.control.run(registry, { session, command: enabled }),
         );
         expect(result._tag === "Success" ? result.value.outcome : null).toEqual(

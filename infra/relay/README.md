@@ -2,7 +2,7 @@
 
 > [!NOTE]
 > CoCode auth and Postgres: [Supabase setup](../../docs/cocode/supabase-setup.md).
-> Sign in from the app under Settings > Connections. Only the `prod` Alchemy stage deploys.
+> Sign in from the app under Settings > Sharing & access. Only the `prod` Alchemy stage deploys.
 
 The relay is the hosted control plane for CoCode Connect. It helps clients discover and connect to
 remote environments, manages the cloud-side records needed for those connections, and delivers

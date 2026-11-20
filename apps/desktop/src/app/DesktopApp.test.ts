@@ -71,6 +71,7 @@ import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as MacPermissions from "../permissions/MacPermissions.ts";
+import * as LoopbackTunnel from "../preview/LoopbackTunnel.ts";
 import * as PreviewManager from "../preview/Manager.ts";
 
 it.effect.each([
@@ -110,6 +111,7 @@ it.effect.each([
       }
 
       const windowStarted = yield* Deferred.make<void>();
+      const activationStarted = yield* Deferred.make<void>();
       const urlRegistrationStarted = yield* Deferred.make<void>();
       const releaseUrlRegistration = yield* Deferred.make<void>();
       const releaseSnapshot = yield* Deferred.make<void>();
@@ -245,7 +247,7 @@ it.effect.each([
             reconcile: Effect.void,
           } as DesktopWslBackend.DesktopWslBackend["Service"]),
           Effect.provideService(DesktopAppActivation.DesktopAppActivation, {
-            start: Effect.void,
+            start: Deferred.succeed(activationStarted, undefined),
           } as unknown as DesktopAppActivation.DesktopAppActivation["Service"]),
           Effect.provideService(DesktopRendererHistory.DesktopRendererHistory, {
             shutdown: Deferred.succeed(historyStarted, undefined).pipe(
@@ -279,6 +281,7 @@ it.effect.each([
             Layer.mock(ElectronUpdater.ElectronUpdater, {}),
             Layer.mock(ElectronWindow.ElectronWindow, {}),
             Layer.mock(MacPermissions.MacPermissions, {}),
+            Layer.mock(LoopbackTunnel.LoopbackTunnel, {}),
             Layer.mock(PreviewManager.PreviewManager, {
               isBrowserPartition: () => {
                 throw new Error("unexpected browser partition lookup");
@@ -339,6 +342,10 @@ it.effect.each([
         } else {
           assert.equal(contents, externalLauncher);
         }
+        assert.isTrue(
+          yield* Deferred.isDone(activationStarted),
+          "startup left the cocode <dir> control socket closed",
+        );
       }
     }).pipe(Effect.provide(Layer.mergeAll(DesktopShutdown.layer, NodeServices.layer))),
 );

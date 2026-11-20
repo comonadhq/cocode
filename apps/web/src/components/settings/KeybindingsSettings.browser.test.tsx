@@ -1,5 +1,5 @@
 import { RegistryProvider } from "@effect/atom-react";
-import { AsyncResult } from "effect/reactivity";
+import * as Effect from "effect/Effect";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent, type Locator } from "vite-plus/test/browser";
 import "~/index.css";
@@ -114,7 +114,7 @@ it("unassigns a default shortcut and restores its condition when one is assigned
   await using screen = await render(<KeybindingsSettingsPanel />);
   using upsert = vi
     .spyOn(serverEnvironment.upsertKeybinding, "run")
-    .mockImplementation(async () => AsyncResult.success({ keybindings: [], issues: [] }));
+    .mockImplementation(() => Effect.succeed({ keybindings: [], issues: [] }));
 
   await screen.getByRole("button", { name: "Actions for Sidebar: Toggle" }).click();
   await screen.getByRole("menuitem", { name: "Unassign" }).click();
