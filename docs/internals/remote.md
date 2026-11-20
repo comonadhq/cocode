@@ -185,8 +185,8 @@ undo by accident:
   can connect to the listener and ride this user's tunnel. On Linux the listener looks the client
   up in `/proc/net/tcp` and refuses other users. macOS has no such check yet. The
   mobile app's device preview has the same listener while it is open: iOS suspends other apps.
-- **Off stays routed.** `allowsPreviewTunnel` (the setting) gates the route and, from
-  server config, the clients, which then stream. The partition keeps its tunnel proxy anyway, so a
+- **Off stays routed.** `allowsPreviewTunnel` (the setting and the managed policy's
+  `limits.previewTunnel`) gates the route and, from server config, the clients, which then stream. The partition keeps its tunnel proxy anyway, so a
   desktop tab left open fails instead of loading the reviewer's own localhost.
 - **System browser links** have no tunnel. They keep the private-network rewrite in
   [`browserTargetResolver.ts`](../../apps/web/src/browser/browserTargetResolver.ts).
