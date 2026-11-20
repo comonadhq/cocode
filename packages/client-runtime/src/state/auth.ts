@@ -7,6 +7,7 @@ import type {
   AuthRevokeClientSessionInput,
   AuthRevokeConnectDeviceInput,
   AuthRevokePairingLinkInput,
+  ServerConfig,
 } from "@cocode/contracts";
 import { WS_METHODS } from "@cocode/contracts";
 import * as Effect from "effect/Effect";
@@ -20,6 +21,15 @@ import { executeConnectedEnvironmentHttpRequest } from "./environmentHttpAuth.ts
 import { createEnvironmentCommand, createEnvironmentSubscriptionAtomFamily } from "./runtime.ts";
 
 const ACCESS_REQUEST_TIMEOUT_MS = 8_000;
+
+/** The host's device approval setting, or null on a host that does not advertise approval. */
+export function connectDeviceApprovalSetting(
+  serverConfig: Pick<ServerConfig, "environment" | "settings"> | null | undefined,
+): boolean | null {
+  return serverConfig?.environment.capabilities.connectDeviceApproval === true
+    ? serverConfig.settings.requireConnectDeviceApproval
+    : null;
+}
 
 export const EMPTY_AUTH_ACCESS_SNAPSHOT: AuthAccessSnapshot = {
   pairingLinks: [],
