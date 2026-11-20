@@ -9,6 +9,7 @@ final class CoCodeTunnelWebView: ExpoView, WKNavigationDelegate {
   let onNavigationChange = EventDispatcher()
   let onLoadError = EventDispatcher()
   let onPageScroll = EventDispatcher()
+  let onUnroutable = EventDispatcher()
 
   private var webView: WKWebView?
   private var proxyPort: UInt16?
@@ -48,9 +49,11 @@ final class CoCodeTunnelWebView: ExpoView, WKNavigationDelegate {
     configuration.userContentController.add(rules)
     configuration.userContentController.addUserScript(
       WKUserScript(
-        source: CoCodeLoopback.pageScript, injectionTime: .atDocumentStart,
+        source: CoCodeLoopback.pageScript(), injectionTime: .atDocumentStart,
         forMainFrameOnly: false, in: .page)
     )
+    configuration.userContentController.add(
+      CoCodeLoopbackReports(view: self), name: CoCodeLoopback.messageHandlerName)
     let webView = WKWebView(frame: bounds, configuration: configuration)
     webView.navigationDelegate = self
     webView.allowsBackForwardNavigationGestures = true
@@ -362,6 +365,24 @@ private final class CoCodeEnvironmentProxy {
 
 private struct WeakView {
   weak var view: CoCodeTunnelWebView?
+}
+
+/// The content controller keeps its handlers, so this one holds the view weakly.
+private final class CoCodeLoopbackReports: NSObject, WKScriptMessageHandler {
+  private weak var view: CoCodeTunnelWebView?
+
+  init(view: CoCodeTunnelWebView) {
+    self.view = view
+  }
+
+  func userContentController(
+    _ userContentController: WKUserContentController, didReceive message: WKScriptMessage
+  ) {
+    guard let body = message.body as? [String: Any], let reason = body["reason"] as? String,
+      ["loopback", "insecure"].contains(reason), let url = (body["url"] as? String).flatMap(URL.init)
+    else { return }
+    view?.onUnroutable(["reason": reason, "url": CoCodeLoopback.shown(url).absoluteString])
+  }
 }
 
 /// Blocks direct loopback loads, so a request the page script misses fails instead of reaching a

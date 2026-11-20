@@ -284,7 +284,9 @@ stays where it was, and agents keep using it. Each host keeps its own cookies
 and site data on the phone. The page runs under the stand-in address
 `cocode.localhost` while the address bar shows `localhost`. The phone treats
 that address as a secure page, so features such as the clipboard and service
-workers work there.
+workers work there. Requests the page makes to `127.0.0.1` or `[::1]` also go
+to the host. The phone cannot reach an address that the page's HTML names
+directly. Then a notice offers to open the page in the streamed browser.
 
 All of this rides the host's preview tunnel. Turn off **Settings → Sharing &
 access → Preview tunnel** on the host to stop other devices from loading its

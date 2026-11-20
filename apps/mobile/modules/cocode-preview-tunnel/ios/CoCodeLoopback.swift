@@ -4,10 +4,12 @@ import Foundation
 /// which the proxy carries. WebKit treats `*.localhost` origins as secure (webkit.org/b/219020).
 enum CoCodeLoopback {
   static let standInHost = "cocode.localhost"
+  static let messageHandlerName = "cocodeLoopback"
 
-  static let pageScript = #"""
+  static func pageScript(standIn: String = standInHost) -> String {
+    #"""
     (() => {
-      const standIn = "\#(standInHost)";
+      const standIn = "\#(standIn)";
       const isLoopback = (host) =>
         host === "localhost" || host.endsWith(".localhost") || host === "[::1]" ||
         /^127\.\d+\.\d+\.\d+$/.test(host);
@@ -62,8 +64,36 @@ enum CoCodeLoopback {
         const routes = routedAttribute[this.tagName] === String(name).toLowerCase();
         return setAttribute.call(this, name, routes ? route(value) : value);
       };
+
+      const reported = new Set();
+      const report = (reason, url) => {
+        if (reported.has(`${reason} ${url}`)) return;
+        reported.add(`${reason} ${url}`);
+        window.webkit?.messageHandlers?.\#(messageHandlerName)?.postMessage({ reason, url });
+      };
+      addEventListener("error", (event) => {
+        const element = event.target;
+        const url = element instanceof Element && (element.currentSrc || element.src || element.href);
+        if (typeof url === "string" && route(url) !== url) report("loopback", url);
+      }, true);
+      if (!isSecureContext && location.hostname === standIn) {
+        for (const [owner, name] of [
+          [Crypto.prototype, "subtle"], [Crypto.prototype, "randomUUID"],
+          [Navigator.prototype, "clipboard"], [Navigator.prototype, "serviceWorker"],
+        ]) {
+          if (name in owner) continue;
+          Object.defineProperty(owner, name, {
+            configurable: true,
+            get() {
+              report("insecure", location.href);
+              return undefined;
+            },
+          });
+        }
+      }
     })();
     """#
+  }
 
   static let blockingRules: String = {
     let standIn = standInHost.replacingOccurrences(of: ".", with: #"\\."#)

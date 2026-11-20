@@ -215,8 +215,9 @@ report(
 let closedPort = 59321
 
 @MainActor
-final class Page: NSObject, WKNavigationDelegate {
+final class Page: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
   let webView: WKWebView
+  private(set) var messages: [String] = []
   private var loading: CheckedContinuation<NSError?, Never>?
 
   init(scripts: [String] = [], rules: WKContentRuleList? = nil) {
@@ -231,6 +232,12 @@ final class Page: NSObject, WKNavigationDelegate {
     webView = WKWebView(frame: .zero, configuration: configuration)
     super.init()
     webView.navigationDelegate = self
+    configuration.userContentController.add(self, name: CoCodeLoopback.messageHandlerName)
+  }
+
+  func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+    let body = message.body as? [String: Any]
+    messages.append("\(body?["reason"] ?? "-") \(body?["url"] ?? "-")")
   }
 
   func load(html: String, at base: String) async -> NSError? {
@@ -289,7 +296,7 @@ let recorder = """
   window.WebSocket = function (url) { recorded.push(["websocket", String(url)]); };
   window.EventSource = function (url) { recorded.push(["eventsource", String(url)]); };
   """
-let routingPage = Page(scripts: [recorder, CoCodeLoopback.pageScript])
+let routingPage = Page(scripts: [recorder, CoCodeLoopback.pageScript()])
 _ = await routingPage.load(html: "<p></p>", at: "http://\(standIn):\(closedPort)/")
 let routed = await routingPage.evaluate(
   """
@@ -353,6 +360,23 @@ for (url, blocked) in [
 report(
   "[control:tunnel-loopback-blocked] a direct loopback load is blocked and the stand-in is not",
   blockProblems
+)
+
+let reportingPage = Page(scripts: [CoCodeLoopback.pageScript()], rules: rules)
+_ = await reportingPage.load(
+  html: #"<img src="http://127.0.0.1:\#(closedPort)/a.png"><img src="/b.png">"#,
+  at: "http://\(standIn):\(closedPort)/")
+_ = await reportingPage.evaluate("return typeof crypto.subtle")
+let untrustedPage = Page(scripts: [CoCodeLoopback.pageScript(standIn: "untrusted.test")])
+_ = await untrustedPage.load(html: "<p></p>", at: "http://untrusted.test:\(closedPort)/")
+_ = await untrustedPage.evaluate("return [typeof crypto.subtle, typeof navigator.clipboard].join()")
+let reported = reportingPage.messages + untrustedPage.messages
+let expectedReports = [
+  "loopback http://127.0.0.1:\(closedPort)/a.png", "insecure http://untrusted.test:\(closedPort)/",
+]
+report(
+  "[control:tunnel-unroutable-reported] a static loopback load and secure-context use on an untrusted stand-in reach the app",
+  reported == expectedReports ? [] : ["expected \(expectedReports)", "actual   \(reported)"]
 )
 
 print("\(passes) passed, \(failures) failed")
