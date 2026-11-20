@@ -1006,6 +1006,14 @@ export const make = Effect.gen(function* () {
             ? cause
             : toBootstrapExchangeError(cause),
         ),
+        Effect.filterOrFail(
+          (grant) =>
+            grant.subject !== CLOUD_CONNECT_SUBJECT || ManagedLimits.allowsConnect(managedPolicy),
+          () =>
+            new ServerAuthInvalidCredentialError({
+              diagnostic: "The managed policy does not allow CoCode Connect.",
+            }),
+        ),
       );
     }
     return sessions.verify(credential).pipe(

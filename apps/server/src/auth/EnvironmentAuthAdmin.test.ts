@@ -94,6 +94,27 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
           const startupPhone = yield* startup("192.168.1.20");
           const startupBrowser = yield* startup("127.0.0.1");
           yield* environmentAuth.createPairingLink({ subject: "one-time-token" });
+          const deviceKey = "Kq3vZ8sYbTn0eW1pLr5uXc7dHf9gJm2aQs4tVw6yBzE";
+          const spendConnect = (
+            auth: EnvironmentAuth.EnvironmentAuth["Service"],
+            credential: string,
+          ) =>
+            auth.exchangeBootstrapCredentialForAccessToken(
+              credential,
+              undefined,
+              { deviceType: "mobile" },
+              { proofKeyThumbprint: deviceKey },
+            );
+          const approved = yield* environmentAuth.issueConnectCredential({
+            proofKeyThumbprint: deviceKey,
+            requireApproval: true,
+          });
+          yield* spendConnect(environmentAuth, approved.credential).pipe(Effect.flip);
+          const [request] = (yield* environmentAuth.listPairingLinks()).filter(
+            (link) => link.connectDeviceRequest !== undefined,
+          );
+          assert.isDefined(request);
+          assert.isTrue(yield* environmentAuth.approveConnectDevice(request.id));
           const restart = (policy: ManagedPolicyDocument) =>
             EnvironmentAuth.make.pipe(
               Effect.provide(Layer.merge(ManagedPolicy.layerTest(policy), layerServerConfig())),
@@ -102,11 +123,13 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
             .listActive()
             .pipe(Effect.map((active) => active.map((session) => session.sessionId)));
 
-          yield* restart({
+          const connectOff = yield* restart({
             schemaVersion: 1,
             organization: "Example Corp",
             limits: { connect: false },
           });
+          const refused = yield* spendConnect(connectOff, approved.credential).pipe(Effect.flip);
+          assert.equal(refused._tag, "ServerAuthInvalidCredentialError");
           assert.sameMembers(yield* remaining, [
             phone.sessionId,
             bot.sessionId,
