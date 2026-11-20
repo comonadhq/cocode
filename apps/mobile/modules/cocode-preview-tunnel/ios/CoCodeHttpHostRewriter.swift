@@ -41,16 +41,6 @@ struct CoCodeHttpHostRewriter {
     return Data(output)
   }
 
-  static func isLoopbackHost(_ host: String) -> Bool {
-    let host = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
-    if host == "localhost" || host.hasSuffix(".localhost") { return true }
-    var v4 = in_addr()
-    if inet_pton(AF_INET, host, &v4) == 1 { return UInt32(bigEndian: v4.s_addr) >> 24 == 127 }
-    var v6 = in6_addr()
-    guard inet_pton(AF_INET6, host, &v6) == 1 else { return false }
-    return withUnsafeBytes(of: v6) { $0.dropLast().allSatisfy { $0 == 0 } && $0.last == 1 }
-  }
-
   private mutating func afterRequest(_ bytes: [UInt8], into output: inout [UInt8]) -> Stage {
     var head = Head(bytes)
     let words = head.startWords
@@ -85,7 +75,7 @@ struct CoCodeHttpHostRewriter {
     }
     let standInHost = standInHost
     head.rewrite(["location", "content-location", "access-control-allow-origin"]) {
-      Self.replacingHost(inURL: $0, where: Self.isLoopbackHost, with: standInHost)
+      Self.replacingHost(inURL: $0, where: CoCodeLoopback.isLoopbackHost, with: standInHost)
     }
     head.rewrite(["set-cookie"], Self.withoutLoopbackDomain)
     if (100..<200).contains(status) && status != 101 {
@@ -147,7 +137,7 @@ struct CoCodeHttpHostRewriter {
         pair[0].trimmingCharacters(in: .whitespaces).lowercased() == "domain"
       else { return true }
       let domain = pair[1].trimmingCharacters(in: .whitespaces)
-      return !isLoopbackHost(domain.hasPrefix(".") ? String(domain.dropFirst()) : domain)
+      return !CoCodeLoopback.isLoopbackHost(domain.hasPrefix(".") ? String(domain.dropFirst()) : domain)
     }
     guard kept.count < attributes.count else { return nil }
     return kept.map { String($0.element) }.joined(separator: ";")

@@ -346,37 +346,3 @@ private final class CoCodeEnvironmentProxy {
 private struct WeakView {
   weak var view: CoCodeTunnelWebView?
 }
-
-/// Real iPhones never send loopback addresses to a webview's proxy (the simulator does), so the
-/// view loads them under a stand-in host the proxy does carry, and shows `localhost` instead.
-/// It is as long as `localhost`, so the proxy can swap the two in plain HTTP without
-/// changing a message's length.
-enum CoCodeLoopback {
-  static let standInHost = "t3lo.test"
-
-  static func isLoopbackHost(_ host: String) -> Bool {
-    let host = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
-    if host == "localhost" || host.hasSuffix(".localhost") { return true }
-    if let address = IPv4Address(host) { return address.rawValue.first == 127 }
-    if let address = IPv6Address(host) { return address.isLoopback }
-    return false
-  }
-
-  static func standIn(_ url: URL) -> URL {
-    guard let host = url.host(percentEncoded: false), isLoopbackHost(host) else { return url }
-    return replacingHost(url, with: standInHost)
-  }
-
-  static func shown(_ url: URL) -> URL {
-    guard url.host(percentEncoded: false)?.lowercased() == standInHost else { return url }
-    return replacingHost(url, with: "localhost")
-  }
-
-  private static func replacingHost(_ url: URL, with host: String) -> URL {
-    guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
-      return url
-    }
-    components.host = host
-    return components.url ?? url
-  }
-}

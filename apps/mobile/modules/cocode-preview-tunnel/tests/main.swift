@@ -1,6 +1,7 @@
 import Foundation
+import WebKit
 
-let standIn = "t3lo.test"
+let standIn = CoCodeLoopback.standInHost
 
 enum Leg {
   case fromPage([UInt8])
@@ -160,24 +161,114 @@ let cases = [
   ),
 ]
 
+var passes = 0
 var failures = 0
+func report(_ name: String, _ problems: [String]) {
+  if problems.isEmpty {
+    passes += 1
+    print("ok - \(name)")
+  } else {
+    failures += 1
+    print("not ok - \(name)")
+    for problem in problems { print("  \(problem)") }
+  }
+}
+
 for testCase in cases {
   for (feed, pieceSize) in [("whole", nil), ("[control:tunnel-split-feed] byte by byte", 1)] as [(String, Int?)] {
     let actual = run(testCase.legs, pieceSize: pieceSize)
-    if actual == testCase.expected {
-      print("ok - \(testCase.name) (\(feed))")
-      continue
-    }
-    failures += 1
-    print("not ok - \(testCase.name) (\(feed))")
-    for (direction, got, want) in [
-      ("to server", actual.toServer, testCase.expected.toServer),
-      ("to page", actual.toPage, testCase.expected.toPage),
-    ] where got != want {
-      print("  \(direction) expected: \(shown(want).prefix(400))")
-      print("  \(direction) actual:   \(shown(got).prefix(400))")
-    }
+    report(
+      "\(testCase.name) (\(feed))",
+      [
+        ("to server", actual.toServer, testCase.expected.toServer),
+        ("to page", actual.toPage, testCase.expected.toPage),
+      ].filter { $0.1 != $0.2 }.map { direction, got, want in
+        "\(direction) expected: \(shown(want).prefix(400))\n  \(direction) actual:   \(shown(got).prefix(400))"
+      }
+    )
   }
 }
-print("\(cases.count * 2 - failures) passed, \(failures) failed")
+
+let shownAsLocalhost = [
+  "http://localhost:5173/a?b=1#c": "http://localhost:5173/a?b=1#c",
+  "http://127.0.0.1:3000/": "http://localhost:3000/",
+  "http://[::1]:3000/x": "http://localhost:3000/x",
+  "http://app.localhost:3000/": "http://localhost:3000/",
+]
+for (page, shownUrl) in shownAsLocalhost.sorted(by: { $0.key < $1.key }) {
+  let loaded = CoCodeLoopback.standIn(URL(string: page) ?? URL(fileURLWithPath: "/"))
+  report(
+    "\(page) loads under the stand-in once and shows as localhost",
+    [
+      loaded.host(percentEncoded: false) == standIn ? nil : "loaded at \(loaded)",
+      CoCodeLoopback.standIn(loaded) == loaded ? nil : "a second pass moved \(loaded) again",
+      CoCodeLoopback.shown(loaded).absoluteString == shownUrl ? nil : "shown as \(CoCodeLoopback.shown(loaded))",
+    ].compactMap { $0 }
+  )
+}
+let outside = URL(string: "https://example.com/a") ?? URL(fileURLWithPath: "/")
+report(
+  "a page outside loopback keeps its host",
+  CoCodeLoopback.standIn(outside) == outside ? [] : ["moved to \(CoCodeLoopback.standIn(outside))"]
+)
+
+let closedPort = 59321
+
+@MainActor
+final class Page: NSObject, WKNavigationDelegate {
+  let webView: WKWebView
+  private var loading: CheckedContinuation<NSError?, Never>?
+
+  init(scripts: [String] = []) {
+    let configuration = WKWebViewConfiguration()
+    configuration.websiteDataStore = .nonPersistent()
+    for source in scripts {
+      configuration.userContentController.addUserScript(
+        WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page)
+      )
+    }
+    webView = WKWebView(frame: .zero, configuration: configuration)
+    super.init()
+    webView.navigationDelegate = self
+  }
+
+  func load(html: String, at base: String) async -> NSError? {
+    await withCheckedContinuation { continuation in
+      loading = continuation
+      webView.loadHTMLString(html, baseURL: URL(string: base))
+    }
+  }
+
+  func evaluate(_ body: String) async -> String {
+    do {
+      return "\(try await webView.callAsyncJavaScript(body, contentWorld: .page) ?? "undefined")"
+    } catch {
+      return "threw \(error)"
+    }
+  }
+
+  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { settle(nil) }
+  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+    settle(error as NSError)
+  }
+  func webView(
+    _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error
+  ) { settle(error as NSError) }
+
+  private func settle(_ error: NSError?) {
+    loading?.resume(returning: error)
+    loading = nil
+  }
+}
+
+let securePage = Page()
+_ = await securePage.load(html: "<p></p>", at: "http://\(standIn):\(closedPort)/")
+let secureContext = await securePage.evaluate(
+  "return JSON.stringify([isSecureContext, typeof crypto.randomUUID])")
+report(
+  "[control:tunnel-stand-in-trustworthy] a page at the stand-in is a secure context with crypto.randomUUID",
+  secureContext == #"[true,"function"]"# ? [] : ["\(standIn) gave \(secureContext)"]
+)
+
+print("\(passes) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

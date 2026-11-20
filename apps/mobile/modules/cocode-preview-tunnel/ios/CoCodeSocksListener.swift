@@ -94,11 +94,6 @@ private let replyAddressNotSupported: UInt8 = 8
 
 private func socksReply(_ code: UInt8) -> Data { Data([5, code, 0, 1, 0, 0, 0, 0, 0, 0]) }
 
-// The webview names the host as typed, so IP literals can also arrive as domain names.
-private func isLoopbackName(_ name: String) -> Bool {
-  name.lowercased() == CoCodeLoopback.standInHost || CoCodeHttpHostRewriter.isLoopbackHost(name)
-}
-
 private enum SocksRequest {
   case connect(port: UInt16, consumed: Int)
   case refuse(UInt8)
@@ -122,7 +117,8 @@ private func parseConnect(_ data: [UInt8]) -> SocksRequest? {
   switch data[3] {
   case 1: loopback = host[0] == 127
   case 4: loopback = IPv6Address(Data(host))?.isLoopback ?? false
-  default: loopback = isLoopbackName(String(decoding: host.dropFirst(), as: UTF8.self))
+  // The webview names the host as typed, so IP literals can also arrive as domain names.
+  default: loopback = CoCodeLoopback.isLoopbackHost(String(decoding: host.dropFirst(), as: UTF8.self))
   }
   guard loopback else { return .refuse(replyNotAllowed) }
   let port = UInt16(data[end - 2]) << 8 | UInt16(data[end - 1])
