@@ -228,6 +228,33 @@ describe("check:changed", () => {
   });
 
   it.each([
+    { desktopLaunch: "true", status: 1 },
+    { desktopLaunch: "false", status: 0 },
+  ])(
+    "[control:ci-launch-gate] the Check job exits $status when Build skips and desktop_launch is $desktopLaunch",
+    ({ desktopLaunch, status }) => {
+      const ci = NodeFS.readFileSync(
+        NodePath.join(import.meta.dirname, "../.github/workflows/ci.yml"),
+        "utf8",
+      );
+      const gate = /jq -e '([^']+)'/.exec(ci)?.[1];
+      if (gate === undefined) throw new Error("the Check job runs no jq gate");
+      const results = {
+        changes: {
+          result: "success",
+          outputs: { build: "false", typecheck: "false", desktop_launch: desktopLaunch },
+        },
+        build: { result: "skipped" },
+      };
+      const run = NodeChildProcess.spawnSync("jq", ["-e", gate], {
+        input: JSON.stringify(results),
+        encoding: "utf8",
+      });
+      assert.strictEqual(run.status, status, run.stderr);
+    },
+  );
+
+  it.each([
     "packages/shared/src/testing/longTempDir.ts",
     "packages/shared/src/testing/providerEnv.ts",
     "packages/shared/src/testing/gitEnv.ts",
