@@ -1071,7 +1071,7 @@ it.effect("a run interrupted right after it reserves the task does not block the
 );
 
 it.effect(
-  "[control:policy-task-ceiling] refuses enabling a task above the policy ceiling and keeps a disabled one editable",
+  "[control:policy-task-ceiling] refuses enabling or running a task above the policy ceiling and keeps a disabled one editable",
   () =>
     Effect.gen(function* () {
       const layer = ScheduledTaskService.layer.pipe(
@@ -1117,6 +1117,9 @@ it.effect(
         assert.lengthOf((yield* service.list()).tasks, 1);
         const reenabled = yield* service.setEnabled({ id, enabled: true }).pipe(Effect.flip);
         assert.equal(reenabled.message, "Example Corp limits threads to Auto-accept edits.");
+        const run = yield* service.runNow({ id });
+        assert.equal(run.task.lastRunStatus, "failed");
+        assert.equal(run.task.lastRunError, "Example Corp limits threads to Auto-accept edits.");
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
