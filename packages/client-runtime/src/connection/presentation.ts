@@ -31,6 +31,7 @@ export interface EnvironmentPresentation {
   readonly entry: ConnectionCatalogEntry;
   readonly connection: EnvironmentConnectionPresentation;
   readonly serverConfig: EnvironmentServerConfig | null;
+  readonly refusedRouteIds: ReadonlyArray<string>;
 }
 
 export function presentConnectionState(

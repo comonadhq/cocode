@@ -26,6 +26,15 @@ export function credentialMissingError(connectionId: string): ConnectionBlockedE
   });
 }
 
+export function isHostCredentialRefusal(error: ConnectionAttemptError): boolean {
+  return (
+    error._tag === "ConnectionBlockedError" &&
+    error.hop === "server" &&
+    (error.reason === "authentication" || error.reason === "permission") &&
+    error.failureCause !== "clock_skew"
+  );
+}
+
 export function environmentMismatchError(input: {
   readonly expected: EnvironmentId;
   readonly actual: EnvironmentId;
