@@ -1884,7 +1884,20 @@ it.effect.each([false, true])("rejects thread.create for an existing id (deleted
         ref: { driver: adapter.driver, nativeId: "native-original", strength: "strong" },
       },
     } as const;
-    yield* orchestrator.dispatch(create);
+    const failedSpans: Array<string> = [];
+    const tracer = Tracer.make({
+      span(options) {
+        const span = new Tracer.NativeSpan(options);
+        const end = span.end.bind(span);
+        span.end = (time, exit) => {
+          end(time, exit);
+          if (Exit.isFailure(exit)) failedSpans.push(span.name);
+        };
+        return span;
+      },
+    });
+    yield* orchestrator.dispatch(create).pipe(Effect.withTracer(tracer));
+    assert.deepEqual(failedSpans, []);
     if (deleted) {
       yield* orchestrator.dispatch({
         type: "thread.delete",
