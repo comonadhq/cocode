@@ -1,4 +1,8 @@
-import type { RuntimeMode } from "@cocode/contracts";
+import {
+  type ManagedPolicySummary,
+  managedRuntimeModeDenial,
+  type RuntimeMode,
+} from "@cocode/contracts";
 import {
   type LucideIcon,
   LockIcon,
@@ -48,6 +52,14 @@ export function resolveCompatibleRuntimeMode(
   return { modes, mode: modes.includes(runtimeMode) ? runtimeMode : (modes[0] ?? runtimeMode) };
 }
 
-export function resolveRuntimeModeOptions(modes: ReadonlyArray<RuntimeMode>) {
-  return modes.map((mode) => ({ mode, ...runtimeModeConfig[mode] }));
+export function resolveRuntimeModeOptions(
+  modes: ReadonlyArray<RuntimeMode>,
+  managedPolicy: ManagedPolicySummary | undefined,
+) {
+  return modes.map((mode) => {
+    const disabledReason = managedRuntimeModeDenial(managedPolicy, mode);
+    return disabledReason === undefined
+      ? { mode, ...runtimeModeConfig[mode] }
+      : { mode, ...runtimeModeConfig[mode], disabledReason };
+  });
 }

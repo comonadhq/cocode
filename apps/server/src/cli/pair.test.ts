@@ -6,7 +6,11 @@ import * as NodePath from "node:path";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { AuthStandardClientScopes, ORCHESTRATION_PROTOCOL_VERSION } from "@cocode/contracts";
+import {
+  AuthStandardClientScopes,
+  connectDeviceVerificationCode,
+  ORCHESTRATION_PROTOCOL_VERSION,
+} from "@cocode/contracts";
 import * as NetService from "@cocode/shared/Net";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { assert, describe, expect, it } from "@effect/vitest";
@@ -16,6 +20,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
@@ -25,7 +30,9 @@ import * as TestClock from "effect/testing/TestClock";
 import * as TestConsole from "effect/testing/TestConsole";
 import { Command, CliError } from "effect/cli";
 
+import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import { cli } from "../binCli.ts";
+import * as ServerConfig from "../config.ts";
 import {
   SERVICE_LAUNCHER_CONTEXT_ENV,
   SERVICE_LAUNCHER_PROTOCOL,
@@ -38,6 +45,7 @@ import {
   persistServerRuntimeState,
   type PersistedServerRuntimeState,
 } from "../serverRuntimeState.ts";
+import { resolveCliAuthConfig } from "./config.ts";
 import { resolveHostCliCommand } from "./invocation.ts";
 import {
   DevServerNotProxiableError,
@@ -808,6 +816,82 @@ describe("auth session revoke", () => {
         );
       }).pipe(Effect.scoped),
     ),
+  );
+});
+
+describe("auth connect-device", () => {
+  it.effect(
+    "[control:auth-connect-cli-approve] approves only the one waiting device that shows the code, through the running server",
+    () =>
+      provideCliTestLayers(
+        Effect.gen(function* () {
+          const baseDir = NodeFS.mkdtempSync(
+            NodePath.join(NodeOS.tmpdir(), "cocode-cli-connect-device-test-"),
+          );
+          const config = yield* resolveCliAuthConfig(
+            { baseDir: Option.some(baseDir), devUrl: Option.none() },
+            Option.none(),
+          );
+          const waiting = yield* Effect.gen(function* () {
+            const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
+            yield* Effect.forEach(["AAAAAAAAone", "AAAAAAAAtwo", "BBBBBBBBone"], (key) =>
+              environmentAuth.issueConnectCredential({
+                proofKeyThumbprint: key,
+                requireApproval: true,
+              }),
+            );
+            return yield* environmentAuth.listPairingLinks();
+          }).pipe(
+            Effect.provide(
+              EnvironmentAuth.layerRuntime.pipe(Layer.provideMerge(ServerConfig.layer(config))),
+            ),
+          );
+          const single = waiting.find(
+            (link) =>
+              link.connectDeviceRequest?.verificationCode ===
+              connectDeviceVerificationCode("BBBBBBBBone"),
+          );
+          assert.isDefined(single);
+
+          const port = yield* (yield* NetService.NetService).reserveLoopbackPort("127.0.0.1");
+          yield* persistServerRuntimeState({
+            path: NodePath.join(baseDir, "userdata", "server-runtime.json"),
+            state: {
+              ...baseState,
+              pid: process.pid,
+              ownerId: "test-owner",
+              port,
+              origin: `http://127.0.0.1:${port}`,
+            },
+          });
+          const requests: Array<{ readonly path: string; readonly body: unknown }> = [];
+          const fetch: typeof globalThis.fetch = async (input, init) => {
+            requests.push({
+              path: new URL(String(input)).pathname,
+              body: JSON.parse(String(init?.body)),
+            });
+            return Response.json({ approved: true });
+          };
+          const approve = (code: string) =>
+            runCli(["auth", "connect-device", "approve", "--base-dir", baseDir, code]).pipe(
+              Effect.provideService(FetchHttpClient.Fetch, fetch),
+              Effect.exit,
+            );
+
+          const ambiguous = yield* approve(connectDeviceVerificationCode("AAAAAAAAone"));
+          assert.include(
+            Cause.pretty(Exit.isFailure(ambiguous) ? ambiguous.cause : Cause.empty),
+            "More than one waiting CoCode Connect device",
+          );
+          assert.deepEqual(requests, []);
+
+          const approved = yield* approve(connectDeviceVerificationCode("BBBBBBBBone"));
+          assert.isTrue(Exit.isSuccess(approved));
+          assert.deepEqual(requests, [
+            { path: "/api/auth/connect-devices/approve", body: { pairingLinkId: single.id } },
+          ]);
+        }).pipe(Effect.scoped),
+      ),
   );
 });
 

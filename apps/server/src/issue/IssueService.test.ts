@@ -217,27 +217,36 @@ describe("IssueService", () => {
       ).toMatchObject({ _tag: "Failure" });
     }),
   );
-  it.effect("places a project where its host keeps its issues", () =>
-    Effect.gen(function* () {
-      const azure = IssueTrackerKind.make("azure-devops");
-      const service = yield* makeService({
-        projects: [
-          project({
-            id: "p",
-            provider: "azure-devops",
-            host: "dev.azure.com",
-            repository: "acme/Web App/_git/web",
-          }),
-        ],
-        trackers: [fakeTracker({ kind: azure })],
-      });
-      expect(yield* service.projectScope(ProjectId.make("p"))).toEqual({
-        projectId: "p",
-        tracker: "azure-devops",
-        host: "dev.azure.com",
-        scope: "acme/Web App",
-      });
-    }),
+  it.effect(
+    "[control:int-issue-default-origin] places a project where its host keeps its issues, and a fork in its origin repository",
+    () =>
+      Effect.gen(function* () {
+        const azure = IssueTrackerKind.make("azure-devops");
+        const service = yield* makeService({
+          projects: [
+            project({
+              id: "p",
+              provider: "azure-devops",
+              host: "dev.azure.com",
+              repository: "acme/Web App/_git/web",
+            }),
+            project({ id: "fork", repository: "acme/web", origin: "github.com/me/web" }),
+          ],
+          trackers: [fakeTracker({ kind: azure }), fakeTracker()],
+        });
+        expect(yield* service.projectScope(ProjectId.make("p"))).toEqual({
+          projectId: "p",
+          tracker: "azure-devops",
+          host: "dev.azure.com",
+          scope: "acme/Web App",
+        });
+        expect(yield* service.projectScope(ProjectId.make("fork"))).toEqual({
+          projectId: "fork",
+          tracker: "github",
+          host: "github.com",
+          scope: "me/web",
+        });
+      }),
   );
 
   it.effect(

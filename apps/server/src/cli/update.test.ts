@@ -24,6 +24,7 @@ import {
 } from "../cloud/pinnedRuntime.ts";
 import { SERVICE_LAUNCHER_PROTOCOL } from "../cloud/serviceProtocol.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { repointLauncher, resolveNewestVersion, runUpdate } from "./update.ts";
 
 const unrelatedLsof = ProcessRunner.ProcessRunner.of({
@@ -414,6 +415,7 @@ it.layer(NodeServices.layer)("cocode update with a background service", (it) => 
               HttpClient.HttpClient,
               HttpClient.make(() => Effect.die("unexpected release lookup")),
             ),
+            ManagedPolicy.layerTest(),
             Layer.fresh(TestConsole.layer),
           ),
         ),
@@ -516,6 +518,7 @@ it.layer(NodeServices.layer)("cocode update preflight", (it) => {
                 HttpClient.HttpClient,
                 HttpClient.make(() => Effect.die("unexpected release lookup")),
               ),
+              ManagedPolicy.layerTest(),
               Layer.fresh(TestConsole.layer),
             ),
           ),

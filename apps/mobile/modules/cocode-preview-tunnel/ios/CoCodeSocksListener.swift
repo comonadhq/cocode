@@ -94,16 +94,6 @@ private let replyAddressNotSupported: UInt8 = 8
 
 private func socksReply(_ code: UInt8) -> Data { Data([5, code, 0, 1, 0, 0, 0, 0, 0, 0]) }
 
-// The webview names the host as typed, so IP literals can also arrive as domain names.
-private func isLoopbackName(_ name: String) -> Bool {
-  let name = name.lowercased()
-  if name == "localhost" || name.hasSuffix(".localhost") { return true }
-  if name == CoCodeLoopback.standInHost { return true }
-  if let address = IPv4Address(name) { return address.rawValue.first == 127 }
-  if let address = IPv6Address(name) { return address.isLoopback }
-  return false
-}
-
 private enum SocksRequest {
   case connect(port: UInt16, consumed: Int)
   case refuse(UInt8)
@@ -127,7 +117,8 @@ private func parseConnect(_ data: [UInt8]) -> SocksRequest? {
   switch data[3] {
   case 1: loopback = host[0] == 127
   case 4: loopback = IPv6Address(Data(host))?.isLoopback ?? false
-  default: loopback = isLoopbackName(String(decoding: host.dropFirst(), as: UTF8.self))
+  // The webview names the host as typed, so IP literals can also arrive as domain names.
+  default: loopback = CoCodeLoopback.isLoopbackHost(String(decoding: host.dropFirst(), as: UTF8.self))
   }
   guard loopback else { return .refuse(replyNotAllowed) }
   let port = UInt16(data[end - 2]) << 8 | UInt16(data[end - 1])
@@ -144,9 +135,7 @@ private final class CoCodeSocksConnection {
   private var greeted = false
   private var tunnel: URLSessionWebSocketTask?
   private var closed = false
-  // Plain HTTP only: the page names the stand-in host, the environment's servers expect localhost.
-  private var toServer = CoCodeHostSwap(from: CoCodeLoopback.standInHost, to: "localhost")
-  private var toPage = CoCodeHostSwap(from: "localhost", to: CoCodeLoopback.standInHost)
+  private var rewriter = CoCodeHttpHostRewriter(standInHost: CoCodeLoopback.standInHost)
 
   init(
     connection: NWConnection,
@@ -252,25 +241,13 @@ private final class CoCodeSocksConnection {
         }
         self.onOutcome(nil)
         self.connection.send(content: socksReply(replySucceeded), completion: .idempotent)
-        if !self.received.isEmpty {
-          let early = Data(self.received)
-          self.received = []
-          tunnel.send(.data(self.swapToServer(early))) { _ in }
-        }
+        let early = self.rewriter.toServer(Data(self.received))
+        self.received = []
+        if !early.isEmpty { tunnel.send(.data(early)) { _ in } }
         self.pumpToTunnel(tunnel)
         self.pumpFromTunnel(tunnel)
       }
     }
-  }
-
-  /// The page's first bytes decide: a TLS handshake is left alone, anything else is plain HTTP.
-  private func swapToServer(_ data: Data) -> Data {
-    if !toServer.isDecided {
-      let plain = data.first != 0x16
-      toServer.decide(plain)
-      toPage.decide(plain)
-    }
-    return toServer.isEnabled ? toServer.apply(data) : data
   }
 
   // Each direction asks for the next chunk only after the previous one is written, so a slow
@@ -279,8 +256,8 @@ private final class CoCodeSocksConnection {
     connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) {
       [weak self] data, _, isComplete, error in
       guard let self, !closed else { return }
-      if let data, !data.isEmpty {
-        let data = swapToServer(data)
+      let data = data.map { self.rewriter.toServer($0) } ?? Data()
+      if !data.isEmpty {
         tunnel.send(.data(data)) { [weak self] error in
           self?.queue.async {
             guard let self, !self.closed else { return }
@@ -312,8 +289,10 @@ private final class CoCodeSocksConnection {
           case .string(let text): data = Data(text.utf8)
           @unknown default: data = Data()
           }
+          let page = self.rewriter.toPage(data)
+          guard !page.isEmpty else { return self.pumpFromTunnel(tunnel) }
           self.connection.send(
-            content: self.toPage.isEnabled ? self.toPage.apply(data) : data,
+            content: page,
             completion: .contentProcessed { [weak self] error in
               self?.queue.async {
                 guard let self, !self.closed else { return }
@@ -324,41 +303,6 @@ private final class CoCodeSocksConnection {
         }
       }
     }
-  }
-}
-
-/// Swaps one string for another of the same length within each chunk. Holding back a partial
-/// match could stall a reply ending in its first letters, so one split across chunks is missed;
-/// the Host header always arrives whole.
-struct CoCodeHostSwap {
-  private let from: [UInt8]
-  private let to: [UInt8]
-  private(set) var isDecided = false
-  private(set) var isEnabled = false
-
-  init(from: String, to: String) {
-    self.from = Array(from.utf8)
-    self.to = Array(to.utf8)
-    precondition(self.from.count == self.to.count, "a swap must keep message lengths")
-  }
-
-  mutating func decide(_ enabled: Bool) {
-    isDecided = true
-    isEnabled = enabled
-  }
-
-  func apply(_ data: Data) -> Data {
-    var bytes = [UInt8](data)
-    var index = 0
-    while index + from.count <= bytes.count {
-      if bytes[index..<(index + from.count)].elementsEqual(from) {
-        bytes.replaceSubrange(index..<(index + from.count), with: to)
-        index += from.count
-      } else {
-        index += 1
-      }
-    }
-    return Data(bytes)
   }
 }
 

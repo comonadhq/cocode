@@ -50,6 +50,18 @@ const BUILD_ONLY_DEPS = { cocode: ["@cocode/web"] };
 const MOBILE_NATIVE =
   /^apps\/mobile\/.*\.(swift|kt|kts)$|^apps\/mobile\/(\.swiftlint\.yml|detekt\.yml|\.editorconfig|Brewfile)$|^scripts\/mobile-native-static-check\.ts$|^package\.json$|^\.github\/workflows\/ci\.yml$|^\.github\/scripts\/ci-changes\.cjs$|^\.github\/actions\/ci-changes\//;
 
+const DESKTOP_LAUNCH = [
+  /^apps\/desktop\/src\/((main|boot|compileCache|serverCompileCache)\.ts$|(app|backend|window)\/)/,
+  /^apps\/desktop\/src\/electron\/(ElectronApp|ElectronProtocol|ElectronWindow)\.ts$/,
+  /^apps\/web\/src\/((main|AppRoot|appInit)\.tsx|(bootstrap|router)\.ts)$/,
+  /^apps\/web\/src\/.*sidebar/i,
+  /^apps\/server\/src\/(bin|binMain|server|serverRuntimeStartup)\.ts$/,
+  /^apps\/server\/src\/persistence\/Migrations/,
+  /^apps\/server\/src\/orchestration-v2\/((ThreadSettlementService|ProjectionStore)\.ts$|legacy\/)/,
+  /^packages\/contracts\/src\/settings\.ts$/,
+  /^scripts\/(smoke-desktop-app\.ts|fixtures\/desktop-launch\/)/,
+];
+
 const OWN_TEST_JOB = new Set(["cocode", "@cocode/web", "@cocode/monorepo"]);
 
 function readWorkspace() {
@@ -150,12 +162,18 @@ function decide(files, packages, full) {
     (pkg) => pkg.hasTest && !OWN_TEST_JOB.has(pkg.name) && affected.has(pkg.name),
   );
   const has = (name) => affected.has(name);
+  const desktopLaunch =
+    everything ||
+    files.some(
+      (file) => !/\.test\.tsx?$/.test(file) && DESKTOP_LAUNCH.some((pattern) => pattern.test(file)),
+    );
 
   return {
     affected: [...affected].sort(),
     outputs: {
       typecheck: affected.size > 0,
-      build: has("@cocode/desktop") || has("cocode") || has("@cocode/web"),
+      build: has("@cocode/desktop") || has("cocode") || has("@cocode/web") || desktopLaunch,
+      desktop_launch: desktopLaunch,
       test: tested.length > 0,
       // Empty means every package the Test job covers.
       test_packages: everything ? "" : tested.map((pkg) => pkg.name).join(" "),

@@ -5,7 +5,12 @@
     "docs/adr/0001-questionnaire-identities-and-wording.md",
     ".astack/shared-context-contract.md",
     "docs/adr/0007-the-shared-context-page-keeps-no-state-in-the-url.md",
-    "docs/adr/0013-shared-context-relay-calls-read-and-write-bounded-rows.md"
+    "docs/adr/0013-shared-context-relay-calls-read-and-write-bounded-rows.md",
+    "docs/adr/0017-event-log-prune-stops-at-the-capture-cursor.md",
+    "docs/adr/0018-ci-runs-pinned-actions-and-a-pr-launch-check.md",
+    "docs/adr/0019-ios-preview-tunnel-rewrites-heads-only.md",
+    "docs/adr/0020-connect-device-trust-lives-in-the-environment.md",
+    "docs/adr/0021-the-server-reads-one-managed-policy-and-enforces-it-for-every-client.md"
   ],
   "tests": [
     ".astack/integration-migrations.test.ts",
@@ -217,7 +222,40 @@
     "apps/mobile/src/lib/composerImages.test.ts",
     "apps/server/src/textGeneration/CodexTextGeneration.test.ts",
     "apps/server/src/auth/McpClients.test.ts",
-    "packages/effect-acp/src/protocol.test.ts"
+    "packages/effect-acp/src/protocol.test.ts",
+    "scripts/action-pins-check.test.mjs",
+    "scripts/check-changed.test.ts",
+    "apps/server/src/orchestration-v2/ProjectionMaintenance.test.ts",
+    "apps/mobile/modules/cocode-preview-tunnel/tests/main.swift",
+    "apps/server/src/persistence/Migrations/106_AuthConnectDevices.test.ts",
+    "apps/server/src/persistence/AuthPairingLinks.test.ts",
+    "apps/server/src/mcp/toolkits/environment/handlers.test.ts",
+    "apps/server/src/cli/pair.test.ts",
+    "packages/client-runtime/src/authorization/layer.test.ts",
+    "apps/web/src/components/cloud/ConnectOnboardingDialog.browser.test.tsx",
+    "packages/shared/src/managedPolicyFile.test.ts",
+    "apps/server/src/policy/ManagedPolicy.test.ts",
+    "apps/server/src/provider/ProviderInstanceRegistry.test.ts",
+    "apps/server/src/orchestration-v2/DispatchModeLimit.test.ts",
+    "apps/server/src/orchestration-v2/RuntimePolicy.test.ts",
+    "apps/server/src/policy/managedLimits.test.ts",
+    "apps/server/src/auth/EnvironmentAuthAdmin.test.ts",
+    "apps/server/src/scheduledTasks/ScheduledTaskService.webhook.test.ts",
+    "packages/contracts/src/managedPolicy.test.ts",
+    "apps/server/src/preview/PreviewTunnel.test.ts",
+    "apps/server/src/cloud/selfUpdate.test.ts",
+    "apps/server/src/cli/policy.test.ts",
+    "apps/desktop/src/updates/DesktopUpdates.test.ts",
+    "apps/desktop/src/backend/DesktopServerExposure.test.ts",
+    "apps/desktop/src/preview/BrowserImport/BrowserImport.test.ts",
+    "apps/desktop/src/app/DesktopStartupRecovery.test.ts",
+    "apps/web/src/components/settings/settingsLayout.browser.test.tsx",
+    "apps/web/src/components/chat/ComposerPermissionsSection.browser.test.tsx",
+    "apps/web/src/components/settings/ConnectDeviceApprovalSettings.browser.test.tsx",
+    "apps/mobile/src/features/settings/settings-scoped-server.test.ts",
+    "apps/mobile/src/features/threads/thread-settings-options.test.ts",
+    "apps/mobile/src/lib/modelOptions.test.ts",
+    "apps/mobile/src/features/connection/connectDeviceApproval.test.ts"
   ],
   "links": [
     {
@@ -2013,6 +2051,283 @@
     {
       "criterion": "INT-R7-ACP-EXIT",
       "controls": ["int7-acp-exit-before-termination"]
+    },
+    {
+      "criterion": "CI-ACTION-PINS",
+      "controls": ["ci-pins-parser"]
+    },
+    {
+      "criterion": "CI-PINS-LINT",
+      "controls": ["ci-pins-lint"]
+    },
+    {
+      "criterion": "CI-DESKTOP-LAUNCH-PATHS",
+      "controls": ["ci-desktop-launch-paths"]
+    },
+    {
+      "criterion": "CI-LAUNCH-GATE",
+      "controls": ["ci-launch-gate"]
+    },
+    {
+      "criterion": "INT-ISSUE-DEFAULT-ORIGIN",
+      "controls": ["int-issue-default-origin"]
+    },
+    {
+      "criterion": "INT-ISSUE-EXPLICIT-SCOPE",
+      "controls": ["int-issue-explicit-scope"]
+    },
+    {
+      "criterion": "PRUNE-RETAINED-DAY",
+      "controls": ["prune-retained-day"]
+    },
+    {
+      "criterion": "PRUNE-ANCHORS",
+      "controls": ["prune-head-anchor", "prune-appended-anchor"]
+    },
+    {
+      "criterion": "PRUNE-CAPTURE-FLOOR",
+      "controls": ["prune-capture-floor"]
+    },
+    {
+      "criterion": "PRUNE-MISSING-CURSOR",
+      "controls": ["prune-missing-cursor"]
+    },
+    {
+      "criterion": "PRUNE-RESUME-SNAPSHOT",
+      "controls": ["prune-resume-below-boundary", "prune-resume-race"]
+    },
+    {
+      "criterion": "PRUNE-RESUME-AT-HEAD",
+      "controls": ["prune-resume-at-head"]
+    },
+    {
+      "criterion": "PRUNE-DOCTOR-GATE",
+      "controls": ["prune-doctor-verify-gate"]
+    },
+    {
+      "criterion": "TUNNEL-BODY-UNTOUCHED",
+      "controls": [
+        "tunnel-body-untouched",
+        "tunnel-upgrade-raw",
+        "tunnel-split-feed",
+        "tunnel-head-cap"
+      ]
+    },
+    {
+      "criterion": "TUNNEL-HEADER-REWRITE",
+      "controls": ["tunnel-header-rewrite"]
+    },
+    {
+      "criterion": "TUNNEL-SECURE-STAND-IN",
+      "controls": ["tunnel-stand-in-trustworthy"]
+    },
+    {
+      "criterion": "TUNNEL-LOOPBACK-ROUTED",
+      "controls": ["tunnel-loopback-routed"]
+    },
+    {
+      "criterion": "TUNNEL-LOOPBACK-BLOCKED",
+      "controls": ["tunnel-loopback-blocked"]
+    },
+    {
+      "criterion": "TUNNEL-UNROUTABLE-NOTICE",
+      "controls": ["tunnel-unroutable-reported"]
+    },
+    {
+      "criterion": "AUTH-CONNECT-MIGRATION",
+      "controls": ["auth-connect-migration-106"]
+    },
+    {
+      "criterion": "AUTH-CONNECT-MIGRATION-ID",
+      "controls": ["auth-connect-migration-id"]
+    },
+    {
+      "criterion": "AUTH-CONNECT-UNSPENDABLE",
+      "controls": ["auth-connect-untrusted-unspendable"]
+    },
+    {
+      "criterion": "AUTH-CONNECT-PENDING-EXCHANGE",
+      "controls": ["auth-connect-pending-exchange"]
+    },
+    {
+      "criterion": "AUTH-CONNECT-MINT",
+      "controls": ["auth-connect-mint"]
+    },
+    {
+      "criterion": "AUTH-CONNECT-APPROVAL-FLOW",
+      "controls": ["auth-connect-approval-flow"]
+    },
+    {
+      "criterion": "AUTH-CONNECT-SETTING-SCOPE",
+      "controls": ["auth-connect-setting-scope"]
+    },
+    {
+      "criterion": "AUTH-CONNECT-MCP-EXCLUDED",
+      "controls": ["auth-connect-mcp-excluded"]
+    },
+    {
+      "criterion": "AUTH-CONNECT-APPROVE-SCOPE",
+      "controls": ["auth-connect-approve-scope"]
+    },
+    {
+      "criterion": "AUTH-CONNECT-CLI-APPROVE",
+      "controls": ["auth-connect-cli-approve"]
+    },
+    {
+      "criterion": "AUTH-CONNECT-SNAPSHOT",
+      "controls": ["auth-connect-snapshot"]
+    },
+    {
+      "criterion": "AUTH-CONNECT-WAIT-REEXCHANGE",
+      "controls": ["auth-connect-wait-reexchange"]
+    },
+    {
+      "criterion": "AUTH-CONNECT-ONBOARDING-APPROVAL",
+      "controls": ["auth-connect-onboarding-approval"]
+    },
+    {
+      "criterion": "AUTH-CONNECT-WAITING-NOTICE",
+      "controls": ["auth-connect-waiting-notice"]
+    },
+    {
+      "criterion": "POLICY-SOURCES",
+      "controls": ["policy-sources"]
+    },
+    {
+      "criterion": "POLICY-TWO-SOURCES",
+      "controls": ["policy-two-sources"]
+    },
+    {
+      "criterion": "POLICY-FORK-KEYS",
+      "controls": ["policy-fork-keys"]
+    },
+    {
+      "criterion": "POLICY-UNKNOWN-DRIVER",
+      "controls": ["policy-unknown-driver"]
+    },
+    {
+      "criterion": "POLICY-LOCKED-SETTING",
+      "controls": ["policy-locked-setting"]
+    },
+    {
+      "criterion": "POLICY-DISALLOWED-PROVIDER",
+      "controls": ["policy-disallowed-provider"]
+    },
+    {
+      "criterion": "POLICY-BLOCKED-DRIVER",
+      "controls": ["policy-blocked-driver"]
+    },
+    {
+      "criterion": "POLICY-CEILING-MODE",
+      "controls": ["policy-ceiling-mode"]
+    },
+    {
+      "criterion": "POLICY-CEILING-RAISED-THREAD",
+      "controls": ["policy-ceiling-raised-thread"]
+    },
+    {
+      "criterion": "POLICY-CEILING-QUEUE",
+      "controls": ["policy-ceiling-queue"]
+    },
+    {
+      "criterion": "POLICY-CEILING-TURN",
+      "controls": ["policy-ceiling-turn"]
+    },
+    {
+      "criterion": "POLICY-CEILING-CLAUDE-MODE",
+      "controls": ["policy-ceiling-claude-mode"]
+    },
+    {
+      "criterion": "POLICY-CEILING-IMPORT",
+      "controls": ["policy-ceiling-import"]
+    },
+    {
+      "criterion": "POLICY-TASK-CEILING",
+      "controls": ["policy-task-ceiling"]
+    },
+    {
+      "criterion": "POLICY-BIND-LOOPBACK",
+      "controls": ["policy-bind-loopback"]
+    },
+    {
+      "criterion": "POLICY-NO-REMOTE-PAIRING",
+      "controls": ["policy-no-remote-pairing"]
+    },
+    {
+      "criterion": "POLICY-REVOKE-PAIRED",
+      "controls": ["policy-revoke-paired"]
+    },
+    {
+      "criterion": "POLICY-CONNECT-OFF",
+      "controls": ["policy-connect-off"]
+    },
+    {
+      "criterion": "POLICY-CLI-CONNECT-LINK",
+      "controls": ["policy-cli-connect-link"]
+    },
+    {
+      "criterion": "POLICY-WEBHOOK-BLOCKED",
+      "controls": ["policy-webhook-blocked"]
+    },
+    {
+      "criterion": "POLICY-PREVIEW-TUNNEL-CLOSED",
+      "controls": ["policy-preview-tunnel-closed"]
+    },
+    {
+      "criterion": "POLICY-PREVIEW-TUNNEL-SERVER",
+      "controls": ["policy-preview-tunnel-server"]
+    },
+    {
+      "criterion": "POLICY-UPDATES-OFF",
+      "controls": ["policy-updates-off"]
+    },
+    {
+      "criterion": "POLICY-CLI",
+      "controls": ["policy-cli"]
+    },
+    {
+      "criterion": "POLICY-DESKTOP-UPDATES-OFF",
+      "controls": ["policy-desktop-updates-off"]
+    },
+    {
+      "criterion": "POLICY-DESKTOP-EXPOSURE",
+      "controls": ["policy-desktop-exposure"]
+    },
+    {
+      "criterion": "POLICY-DESKTOP-COOKIE-IMPORT",
+      "controls": ["policy-desktop-cookie-import"]
+    },
+    {
+      "criterion": "POLICY-DESKTOP-EXIT-77",
+      "controls": ["policy-desktop-exit-77"]
+    },
+    {
+      "criterion": "POLICY-WEB-LOCKED-SETTING",
+      "controls": ["policy-web-locked-setting"]
+    },
+    {
+      "criterion": "POLICY-WEB-CEILING",
+      "controls": ["policy-web-ceiling"]
+    },
+    {
+      "criterion": "POLICY-WEB-CONNECT-APPROVAL",
+      "controls": ["policy-web-connect-approval"]
+    },
+    {
+      "criterion": "POLICY-IOS-LOCKED-SETTING",
+      "controls": ["policy-ios-locked-setting"]
+    },
+    {
+      "criterion": "POLICY-IOS-CEILING",
+      "controls": ["policy-ios-ceiling"]
+    },
+    {
+      "criterion": "POLICY-IOS-DISALLOWED-PROVIDER",
+      "controls": ["policy-ios-disallowed-provider"]
+    },
+    {
+      "criterion": "POLICY-IOS-CONNECT-APPROVAL",
+      "controls": ["policy-ios-connect-approval"]
     }
   ],
   "exemptions": [

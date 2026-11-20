@@ -395,7 +395,7 @@ describe("sourceControlClients project hosts", () => {
         origin: { canonicalKey: `${new URL(originUrl).hostname}/me/web`, remoteUrl: originUrl },
       };
       expect(sourceControlClients.issueBindings(identity).map((binding) => binding.scope)).toEqual(
-        both ? ["acme/web", "me/web"] : ["acme/web"],
+        both ? ["me/web", "acme/web"] : ["acme/web"],
       );
     },
   );

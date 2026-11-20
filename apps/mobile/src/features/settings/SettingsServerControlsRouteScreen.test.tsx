@@ -1,4 +1,8 @@
-import { DEFAULT_SERVER_SETTINGS, type ServerSettingsPatch } from "@cocode/contracts";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  type ManagedPolicySummary,
+  type ServerSettingsPatch,
+} from "@cocode/contracts";
 import { AsyncResult } from "effect/reactivity";
 import type { ReactNode } from "react";
 import { act } from "react";
@@ -61,7 +65,10 @@ vi.mock("../../state/environments", () => ({ useEnvironments: () => ({ environme
 vi.mock("../../state/use-atom-command", () => ({
   useAtomCommand: () => mocks.updateSettings,
 }));
-vi.mock("../threads/thread-settings-options", () => ({ RUNTIME_MODE_CHOICES: [] }));
+vi.mock("../threads/thread-settings-options", () => ({
+  RUNTIME_MODE_CHOICES: [],
+  withManagedRuntimeModeLimits: (choices: readonly unknown[]) => choices,
+}));
 vi.mock("../../components/ui/ScreenScrollView", () => ({ ScreenScrollView: Children }));
 vi.mock("../../components/ui/AppText", () => ({ AppText: Children }));
 vi.mock("../../components/ui/Button", () => ({
@@ -97,11 +104,13 @@ vi.mock("../../components/ui/ListChoiceRow", () => ({ ListChoiceRow: () => null 
 vi.mock("./components/SettingsSwitchRow", () => ({
   SettingsSwitchRow: ({
     label,
+    subtitle,
     value,
     disabled,
     onValueChange,
   }: {
     label: string;
+    subtitle?: string;
     value: boolean | null;
     disabled?: boolean;
     onValueChange: (value: boolean) => void;
@@ -109,6 +118,7 @@ vi.mock("./components/SettingsSwitchRow", () => ({
     <button
       role="switch"
       aria-checked={value ?? "mixed"}
+      aria-description={subtitle}
       disabled={disabled}
       onClick={() => onValueChange(!value)}
     >
@@ -144,7 +154,7 @@ import {
   SettingsWorktreesRouteScreen,
 } from "./SettingsServerControlsRouteScreen";
 
-function environment(environmentId: string, label: string) {
+function environment(environmentId: string, label: string, managedPolicy?: ManagedPolicySummary) {
   return {
     environmentId,
     label,
@@ -158,6 +168,7 @@ function environment(environmentId: string, label: string) {
       environment: {
         capabilities: { projectSettingsOverrides: true, threadAutoSettlement: true },
       },
+      managedPolicy,
     },
   };
 }
@@ -232,5 +243,35 @@ describe("SettingsServerControlsRouteScreen", () => {
       (button) => button.textContent === "Auto-settle merged threads",
     )!;
     expect(autoSettle.disabled).toBe(true);
+  });
+
+  it("makes each usage-limit and auto-settle row that a selected environment locks read-only", () => {
+    const managed = environment("managed", "Managed", {
+      organization: "Example Corp",
+      lockedSettings: ["autoResumeLimitedThreads", "sidebarAutoSettleOnMerge"],
+    });
+    managed.serverConfig.settings.sidebarAutoSettleOnMerge = true;
+    mocks.targets = [environment("local", "Local"), managed];
+    act(() => root.render(<SettingsThreadsRouteScreen />));
+    const button = (label: string) =>
+      [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+        (candidate) => candidate.textContent === label,
+      );
+    const row = (label: string) => ({
+      disabled: button(label)?.disabled,
+      subtitle: button(label)?.getAttribute("aria-description"),
+    });
+
+    expect(row("Resume after usage limits")).toEqual({
+      disabled: true,
+      subtitle: "Managed by Example Corp.",
+    });
+    expect(row("Auto-settle merged threads")).toEqual({
+      disabled: true,
+      subtitle: "Managed by Example Corp.",
+    });
+    expect(row("Snooze until limits reset").disabled).toBe(false);
+    expect(row("Auto-settle inactive threads").disabled).toBe(false);
+    expect(button("Apply auto-settle defaults")?.disabled).toBe(true);
   });
 });

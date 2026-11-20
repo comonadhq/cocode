@@ -111,8 +111,8 @@ where recovery requires them. Completed thread history is not loaded merely to d
 work remains.
 
 Projection verification decodes canonical rows in bounded pages, including shared provider records
-and fork ancestry. Rebuild replays event pages through a fixed sequence within its transaction;
-it must not collect the entire event log before projecting it.
+and fork ancestry. Production never rebuilds projections from the event log, because the prune
+deletes the events they cover ([ADR 0017](../adr/0017-event-log-prune-stops-at-the-capture-cursor.md)).
 
 The focused regression coverage lives in `OrchestrationEventStore.sequence.test.ts`,
 `ProjectionRecovery.test.ts`, and the provider runtime recovery tests under `apps/server/src`.

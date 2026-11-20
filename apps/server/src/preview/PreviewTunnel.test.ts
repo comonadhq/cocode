@@ -6,6 +6,7 @@ import {
   AuthSessionId,
   AuthTerminalOperateScope,
   DEFAULT_SERVER_SETTINGS,
+  type ManagedPolicySummary,
   type ServerSettings,
 } from "@cocode/contracts";
 import * as NodeNet from "node:net";
@@ -51,6 +52,7 @@ const makeSettings = Effect.fn(function* (
   enablePreviewTunnel = true,
   /** Applied right after the first read, as a change landing while a tunnel dials. */
   afterFirstRead?: Partial<ServerSettings>,
+  managedPolicy?: ManagedPolicySummary,
 ) {
   const current = yield* Ref.make<ServerSettings>({
     ...DEFAULT_SERVER_SETTINGS,
@@ -65,6 +67,7 @@ const makeSettings = Effect.fn(function* (
   return {
     set,
     layer: Layer.mock(ServerSettingsService, {
+      managedPolicy,
       getSettings: Ref.get(current).pipe(
         Effect.tap(() => {
           const change = pendingChange;
@@ -226,14 +229,25 @@ it.effect("closes an open tunnel when its session is revoked", () =>
   }),
 );
 
-it.effect("refuses every tunnel with 403 when the setting turns it off", () =>
+it.effect.each([
+  { name: "the setting turns it off", enablePreviewTunnel: false, managedPolicy: undefined },
+  {
+    name: "[control:policy-preview-tunnel-server] the policy turns it off",
+    enablePreviewTunnel: true,
+    managedPolicy: {
+      organization: "Example Corp",
+      lockedSettings: [],
+      limits: { previewTunnel: false },
+    },
+  },
+])("refuses every tunnel with 403 when $name", ({ enablePreviewTunnel, managedPolicy }) =>
   Effect.gen(function* () {
     let dialled = 0;
     const listed = yield* listen((socket) => {
       dialled++;
       socket.destroy();
     });
-    const settings = yield* makeSettings(false);
+    const settings = yield* makeSettings(enablePreviewTunnel, undefined, managedPolicy);
     const tunnel = yield* serveTunnel(Effect.never, settings.layer);
     const client = yield* openTunnel(`${tunnel.origin}/api/preview/tunnel?port=${listed.port}`);
     const status = yield* Effect.promise(

@@ -18,3 +18,8 @@
 | [0014](./0014-idle-shared-context-sync-follows-change.md)                                 | Idle shared context sync follows change, and the relay records each machine's sync cursor | Accepted |
 | [0015](./0015-day-dream-works-through-recent-captures-in-bounded-passes.md)               | Day dream works through recent captures in bounded passes                                 | Accepted |
 | [0016](./0016-cli-and-hosted-release-build-inputs.md)                                     | Release build inputs follow the artifact boundaries                                       | Accepted |
+| [0017](./0017-event-log-prune-stops-at-the-capture-cursor.md)                             | The event log prune stops at the capture cursor                                           | Accepted |
+| [0018](./0018-ci-runs-pinned-actions-and-a-pr-launch-check.md)                            | CI runs pinned actions and opens the desktop app before merge                             | Accepted |
+| [0019](./0019-ios-preview-tunnel-rewrites-heads-only.md)                                  | The iOS preview tunnel rewrites heads only and keeps a secure stand-in                    | Accepted |
+| [0020](./0020-connect-device-trust-lives-in-the-environment.md)                           | CoCode Connect device trust lives in the environment                                      | Accepted |
+| [0021](./0021-the-server-reads-one-managed-policy-and-enforces-it-for-every-client.md)    | The server reads one managed policy and enforces it for every client                      | Accepted |

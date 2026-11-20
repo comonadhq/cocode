@@ -6,6 +6,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   authScopeResponse,
   AuthAdministrativeClientScopes,
+  CLOUD_CONNECT_SUBJECT,
+  connectDeviceVerificationCode,
   SOCKET_COMPRESSION_QUERY_PARAM,
 } from "@cocode/contracts";
 import {
@@ -13,9 +15,11 @@ import {
   computeDpopJwkThumbprint,
   type DpopPublicJwk,
 } from "@cocode/shared/dpop";
-import { expect, it } from "@effect/vitest";
+import { assert, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as TestClock from "effect/testing/TestClock";
@@ -24,6 +28,8 @@ import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as PairingGrantStore from "./PairingGrantStore.ts";
 
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import * as SessionStore from "./SessionStore.ts";
@@ -47,6 +53,7 @@ const layerServerConfig = (overrides?: Partial<ServerConfig.ServerConfig["Servic
 
 const layerEnvironmentAuth = (overrides?: Partial<ServerConfig.ServerConfig["Service"]>) =>
   EnvironmentAuth.layer.pipe(
+    Layer.provide(ManagedPolicy.layerTest()),
     Layer.provideMerge(SqlitePersistence.layerMemory),
     Layer.provide(ServerSecretStore.layer),
     Layer.provide(ServerEnvironment.layerIdentity),
@@ -454,6 +461,161 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
       }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
     );
 
+    it.effect(
+      "[control:auth-connect-approval-flow] holds an untrusted CoCode Connect device until it is approved, and revocation cuts it off",
+      () =>
+        Effect.gen(function* () {
+          const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+          const sessions = yield* SessionStore.SessionStore;
+          const deviceKey = "Kq3vZ8sYbTn0eW1pLr5uXc7dHf9gJm2aQs4tVw6yBzE";
+          const admin = yield* serverAuth.issueSession({ label: "Owner" });
+          const exchange = (credential: string) =>
+            serverAuth.exchangeBootstrapCredentialForAccessToken(
+              credential,
+              undefined,
+              requestMetadata,
+              { proofKeyThumbprint: deviceKey },
+            );
+          const mint = serverAuth.issueConnectCredential({
+            proofKeyThumbprint: deviceKey,
+            requireApproval: true,
+          });
+          const waitingRequests = serverAuth
+            .listPairingLinks()
+            .pipe(
+              Effect.map((links) =>
+                links.filter((link) => link.connectDeviceRequest !== undefined),
+              ),
+            );
+
+          const [requested, concurrent] = yield* Effect.all([mint, mint], {
+            concurrency: "unbounded",
+          });
+          expect(concurrent.credential).toBe(requested.credential);
+          expect((yield* exchange(requested.credential).pipe(Effect.flip))._tag).toBe(
+            "ServerAuthConnectApprovalPendingError",
+          );
+          const [request] = yield* waitingRequests;
+          assert.isDefined(request);
+          expect(request.connectDeviceRequest).toEqual({
+            verificationCode: connectDeviceVerificationCode(deviceKey),
+            client: requestMetadata,
+          });
+          expect((yield* mint).credential).toBe(requested.credential);
+
+          expect(yield* serverAuth.approveConnectDevice(request.id)).toBe(true);
+          expect(yield* waitingRequests).toEqual([]);
+          expect(yield* serverAuth.revokePairingLink(request.id)).toBe(false);
+          yield* exchange(requested.credential);
+          expect(
+            (yield* serverAuth.listConnectDevices()).map((device) => device.proofKeyThumbprint),
+          ).toEqual([deviceKey]);
+          yield* exchange((yield* mint).credential);
+
+          const unspent = yield* mint;
+          const deviceSessions = serverAuth
+            .listClientSessions(admin.sessionId)
+            .pipe(
+              Effect.map((clients) =>
+                clients.filter((client) => client.subject === CLOUD_CONNECT_SUBJECT),
+              ),
+            );
+          const [connectedSession, revokedSession] = yield* deviceSessions;
+          assert.isDefined(connectedSession);
+          assert.isDefined(revokedSession);
+          expect(connectedSession.client.label).toBe("CoCode Connect");
+          const socketClosed = yield* sessions
+            .awaitInvalidation(connectedSession.sessionId, deviceKey)
+            .pipe(Effect.forkChild({ startImmediately: true }));
+          expect(
+            yield* serverAuth.revokeClientSession(admin.sessionId, revokedSession.sessionId),
+          ).toBe(true);
+          yield* Fiber.join(socketClosed);
+          expect(yield* deviceSessions).toEqual([]);
+          expect(yield* serverAuth.listConnectDevices()).toEqual([]);
+          expect((yield* exchange(unspent.credential).pipe(Effect.flip))._tag).toBe(
+            "ServerAuthInvalidCredentialError",
+          );
+          expect(yield* serverAuth.listConnectDevices()).toEqual([]);
+
+          const afterRevoke = yield* mint;
+          expect((yield* exchange(afterRevoke.credential).pipe(Effect.flip))._tag).toBe(
+            "ServerAuthConnectApprovalPendingError",
+          );
+          const [denied] = yield* waitingRequests;
+          assert.isDefined(denied);
+          expect(yield* serverAuth.revokePairingLink(denied.id)).toBe(true);
+          expect((yield* mint).credential).toBe(afterRevoke.credential);
+          expect((yield* exchange(afterRevoke.credential).pipe(Effect.flip))._tag).toBe(
+            "ServerAuthConnectApprovalDeniedError",
+          );
+          expect(yield* waitingRequests).toEqual([]);
+        }).pipe(Effect.provide(layerEnvironmentAuth())),
+    );
+
+    it.effect("runs a device revoke after an approval of the same device has finished", () =>
+      Effect.gen(function* () {
+        const store = yield* PairingGrantStore.PairingGrantStore;
+        const approving = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const events: Array<string> = [];
+        const serverAuth = yield* EnvironmentAuth.make.pipe(
+          Effect.provideService(PairingGrantStore.PairingGrantStore, {
+            ...store,
+            approveConnectRequest: (pairingLinkId) =>
+              Deferred.succeed(approving, undefined).pipe(
+                Effect.andThen(Deferred.await(release)),
+                Effect.andThen(store.approveConnectRequest(pairingLinkId)),
+                Effect.tap(() => Effect.sync(() => events.push("approve"))),
+              ),
+            revokeConnectDevice: (proofKeyThumbprint) =>
+              Effect.sync(() => events.push("revoke")).pipe(
+                Effect.andThen(store.revokeConnectDevice(proofKeyThumbprint)),
+              ),
+          }),
+          Effect.provide(
+            Layer.mergeAll(
+              ServerSecretStore.layer,
+              ServerEnvironment.layerIdentity,
+              ManagedPolicy.layerTest(),
+            ).pipe(Layer.provideMerge(layerServerConfig())),
+          ),
+        );
+        const deviceKey = "Kq3vZ8sYbTn0eW1pLr5uXc7dHf9gJm2aQs4tVw6yBzE";
+        const requested = yield* serverAuth.issueConnectCredential({
+          proofKeyThumbprint: deviceKey,
+          requireApproval: true,
+        });
+        yield* serverAuth
+          .exchangeBootstrapCredentialForAccessToken(
+            requested.credential,
+            undefined,
+            requestMetadata,
+            { proofKeyThumbprint: deviceKey },
+          )
+          .pipe(Effect.flip);
+        const [request] = (yield* serverAuth.listPairingLinks()).filter(
+          (link) => link.connectDeviceRequest !== undefined,
+        );
+        assert.isDefined(request);
+
+        const approval = yield* Effect.forkChild(serverAuth.approveConnectDevice(request.id), {
+          startImmediately: true,
+        });
+        yield* Deferred.await(approving);
+        const revocation = yield* Effect.forkChild(serverAuth.revokeConnectDevice(deviceKey), {
+          startImmediately: true,
+        });
+        expect(events).toEqual([]);
+        yield* Deferred.succeed(release, undefined);
+        expect(yield* Fiber.join(approval)).toBe(true);
+        yield* Fiber.join(revocation);
+
+        expect(events).toEqual(["approve", "revoke"]);
+        expect(yield* serverAuth.listConnectDevices()).toEqual([]);
+      }).pipe(Effect.provide(layerEnvironmentAuth())),
+    );
+
     it.effect("preserves pairing grants after rejecting scopes they do not grant", () =>
       Effect.gen(function* () {
         const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
@@ -745,9 +907,20 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
             purpose: "peer-link",
             access: "read-only",
           });
+          const trustedDevice = yield* serverAuth.issueConnectCredential({
+            proofKeyThumbprint: "trusted-device-key",
+            requireApproval: false,
+          });
+          yield* serverAuth.exchangeBootstrapCredentialForAccessToken(
+            trustedDevice.credential,
+            undefined,
+            requestMetadata,
+            { proofKeyThumbprint: "trusted-device-key" },
+          );
           const revokedCount = yield* serverAuth.revokeOtherClientSessions(
             administrativeSession.sessionId,
           );
+          expect(yield* serverAuth.listConnectDevices()).toEqual([]);
           const clientsAfterRevoke = yield* serverAuth.listClientSessions(
             administrativeSession.sessionId,
           );
@@ -783,7 +956,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
             clientsBeforeRevoke.find((entry) => entry.sessionId === clientSession.sessionId)?.client
               .deviceType,
           ).toBe("mobile");
-          expect(revokedCount).toBe(1);
+          expect(revokedCount).toBe(2);
           expect(clientsAfterRevoke).toHaveLength(1);
           expect(clientsAfterRevoke[0]?.sessionId).toBe(administrativeSession.sessionId);
         }).pipe(

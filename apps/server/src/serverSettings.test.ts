@@ -7,6 +7,7 @@ import {
   ProjectId,
   ProjectScript,
   ProviderDriverKind,
+  type ManagedPolicyDocument,
   type ProviderInstanceEnvironment,
   ProviderInstanceId,
   resolveProviderInstanceEnabled,
@@ -36,6 +37,7 @@ import * as ServerConfig from "./config.ts";
 import * as SqlitePersistence from "./persistence/Sqlite.ts";
 import { writeFileStringAtomically } from "@cocode/shared/atomicWrite";
 import * as ServerSettingsModule from "./serverSettings.ts";
+import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
 import { SECRET_REDACTED } from "./settingsSecrets.ts";
 import { resolveProviderInstanceTerminalEnvironment } from "./terminal/Manager.ts";
 
@@ -43,9 +45,10 @@ const decodeServerSettings = Schema.decodeUnknownEffect(ServerSettings);
 const decodeServerSettingsJson = Schema.decodeUnknownEffect(Schema.fromJsonString(ServerSettings));
 const decodeServerSettingsPatch = Schema.decodeUnknownEffect(ServerSettingsPatch);
 
-const layerServerSettings = () =>
+const layerServerSettings = (policy?: ManagedPolicyDocument) =>
   ServerSettingsModule.layer.pipe(
     Layer.provide(ServerSecretStore.layer),
+    Layer.provide(ManagedPolicy.layerTest(policy)),
     Layer.provideMerge(Layer.fresh(SqlitePersistence.layerMemory)),
     Layer.provideMerge(
       Layer.fresh(
@@ -59,6 +62,7 @@ const layerServerSettings = () =>
 const layerServerSettingsWithSecrets = () =>
   ServerSettingsModule.layer.pipe(
     Layer.provideMerge(ServerSecretStore.layer),
+    Layer.provide(ManagedPolicy.layerTest()),
     Layer.provideMerge(Layer.fresh(SqlitePersistence.layerMemory)),
     Layer.provideMerge(
       Layer.fresh(
@@ -1130,6 +1134,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     ).pipe(Layer.provide(ServerSecretStore.layer));
     const layerSettings = ServerSettingsModule.layer.pipe(
       Layer.provide(layerSecret),
+      Layer.provide(ManagedPolicy.layerTest()),
       Layer.provideMerge(Layer.fresh(SqlitePersistence.layerMemory)),
       Layer.provideMerge(
         Layer.fresh(
@@ -1177,6 +1182,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     ).pipe(Layer.provide(ServerSecretStore.layer));
     const layerSettings = ServerSettingsModule.layer.pipe(
       Layer.provide(layerSecret),
+      Layer.provide(ManagedPolicy.layerTest()),
       Layer.provideMerge(Layer.fresh(SqlitePersistence.layerMemory)),
       Layer.provideMerge(
         Layer.fresh(
@@ -1278,7 +1284,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         return yield* fresh.getSettings;
       }).pipe(
         Effect.provide(
-          Layer.fresh(ServerSettingsModule.layer).pipe(Layer.provide(ServerSecretStore.layer)),
+          Layer.fresh(ServerSettingsModule.layer).pipe(
+            Layer.provide(Layer.merge(ServerSecretStore.layer, ManagedPolicy.layerTest())),
+          ),
         ),
       );
       assert.equal(reloaded.providerInstances[instanceId]?.environment?.[0]?.value, expected);
@@ -1359,7 +1367,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           return yield* fresh.getSettings;
         }).pipe(
           Effect.provide(
-            Layer.fresh(ServerSettingsModule.layer).pipe(Layer.provide(ServerSecretStore.layer)),
+            Layer.fresh(ServerSettingsModule.layer).pipe(
+              Layer.provide(Layer.merge(ServerSecretStore.layer, ManagedPolicy.layerTest())),
+            ),
           ),
         );
         assert.equal(
@@ -1988,6 +1998,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     });
     const layerSettings = ServerSettingsModule.layer.pipe(
       Layer.provide(layerFailingSecretStore(cause)),
+      Layer.provide(ManagedPolicy.layerTest()),
       Layer.provideMerge(Layer.fresh(SqlitePersistence.layerMemory)),
       Layer.provideMerge(
         Layer.fresh(
@@ -2246,6 +2257,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       const layerSettings = ServerSettingsModule.layer.pipe(
         Layer.provideMerge(Layer.fresh(SqlitePersistence.layerMemory)),
         Layer.provide(layerSecretStore),
+        Layer.provide(ManagedPolicy.layerTest()),
         Layer.provideMerge(
           Layer.fresh(
             ServerConfig.layerTest(process.cwd(), {
@@ -2577,4 +2589,153 @@ it.effect("publishes edits made before the restored settings watch is registered
       assert.equal(Option.getOrThrow(published).responseStreamingMode, "paragraph");
     }).pipe(Effect.provide(settingsLayer));
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
+  "server settings under a managed policy",
+  (it) => {
+    const policy: ManagedPolicyDocument = {
+      schemaVersion: 1,
+      organization: "Example Corp",
+      settings: {
+        defaultRuntimeMode: { value: "approval-required", locked: false },
+        enableAgentDeviceAccess: { value: false, locked: true },
+      },
+    };
+
+    it.effect("uses policy defaults until the user picks something else", () =>
+      Effect.gen(function* () {
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+
+        assert.equal((yield* service.getSettings).defaultRuntimeMode, "approval-required");
+        yield* service.updateSettings({ defaultRuntimeMode: "full-access" });
+        assert.equal((yield* service.getSettings).defaultRuntimeMode, "full-access");
+        assert.include(yield* fs.readFileString(config.settingsPath), '"full-access"');
+
+        yield* service.updateSettings({ defaultRuntimeMode: "approval-required" });
+        assert.notInclude(yield* fs.readFileString(config.settingsPath), "defaultRuntimeMode");
+      }).pipe(Effect.provide(layerServerSettings(policy))),
+    );
+
+    it.effect(
+      "[control:policy-locked-setting] refuses a write to a locked setting and keeps the user's own value on disk",
+      () =>
+        Effect.gen(function* () {
+          const service = yield* ServerSettingsModule.ServerSettingsService;
+          const config = yield* ServerConfig.ServerConfig;
+          const fs = yield* FileSystem.FileSystem;
+          const projectId = ProjectId.make("project-locked");
+          yield* fs.writeFileString(
+            config.settingsPath,
+            JSON.stringify({
+              enableAgentDeviceAccess: true,
+              projectSettingsOverrides: { [projectId]: { enableAgentDeviceAccess: true } },
+            }),
+          );
+
+          const settings = yield* service.getSettings;
+          assert.isFalse(settings.enableAgentDeviceAccess);
+          assert.isFalse(settings.projectSettingsOverrides[projectId]?.enableAgentDeviceAccess);
+          assert.deepEqual(service.managedPolicy, {
+            organization: "Example Corp",
+            lockedSettings: ["enableAgentDeviceAccess"],
+          });
+
+          const rejected = yield* service
+            .updateSettings({ enableAgentDeviceAccess: true, defaultAutoPull: true })
+            .pipe(Effect.flip);
+          assert.equal(rejected.operation, "write-managed-setting");
+          assert.equal(
+            rejected.message,
+            "enableAgentDeviceAccess is managed by Example Corp and cannot be changed.",
+          );
+          assert.isFalse((yield* service.getSettings).defaultAutoPull);
+          const projectRejected = yield* service
+            .updateSettings({
+              projectSettingsOverrides: { [projectId]: { enableAgentDeviceAccess: true } },
+            })
+            .pipe(Effect.flip);
+          assert.equal(projectRejected.managedSetting, "enableAgentDeviceAccess");
+
+          yield* service.updateSettings({ enableAgentDeviceAccess: false, defaultAutoPull: true });
+          assert.isTrue((yield* service.getSettings).defaultAutoPull);
+          const stored = JSON.parse(yield* fs.readFileString(config.settingsPath));
+          assert.isTrue(stored.enableAgentDeviceAccess);
+        }).pipe(Effect.provide(layerServerSettings(policy))),
+    );
+
+    it.effect(
+      "[control:policy-disallowed-provider] refuses enabling a driver the policy leaves out, and keeps existing ones",
+      () =>
+        Effect.gen(function* () {
+          const service = yield* ServerSettingsModule.ServerSettingsService;
+          const config = yield* ServerConfig.ServerConfig;
+          const fs = yield* FileSystem.FileSystem;
+          const cursor = ProviderDriverKind.make("cursor");
+          const cursorId = ProviderInstanceId.make("cursor_work");
+          yield* fs.writeFileString(
+            config.settingsPath,
+            JSON.stringify({
+              providerInstances: { [cursorId]: { driver: cursor, enabled: true } },
+              textGenerationModelSelection: { instanceId: cursorId, model: "auto" },
+            }),
+          );
+
+          const settings = yield* service.getSettings;
+          assert.equal(settings.providerInstances[cursorId]?.driver, cursor);
+          assert.equal(settings.textGenerationModelSelection.instanceId, "codex");
+
+          const rejected = yield* service
+            .updateProviderInstance({
+              operation: "create",
+              instanceId: ProviderInstanceId.make("cursor_new"),
+              instance: { driver: cursor, enabled: true },
+            })
+            .pipe(Effect.flip);
+          assert.equal(rejected.operation, "use-disallowed-provider");
+          assert.equal(
+            rejected.message,
+            "Example Corp's policy does not allow the Cursor provider.",
+          );
+          const defaultInstanceRejected = yield* service
+            .updateProviderInstance({
+              operation: "upsert",
+              instanceId: ProviderInstanceId.make("cursor"),
+              instance: { driver: cursor, enabled: true },
+            })
+            .pipe(Effect.flip);
+          assert.equal(defaultInstanceRejected.operation, "use-disallowed-provider");
+          const perProject = yield* service
+            .updateSettings({
+              projectSettingsOverrides: {
+                [ProjectId.make("project-a")]: {
+                  providerInstances: { [cursorId]: { enabled: true } },
+                },
+              },
+            })
+            .pipe(Effect.flip);
+          assert.equal(perProject.operation, "use-disallowed-provider");
+
+          yield* service.updateProviderInstance({ operation: "remove", instanceId: cursorId });
+          assert.isUndefined((yield* service.getSettings).providerInstances[cursorId]);
+        }).pipe(
+          Effect.provide(
+            layerServerSettings({
+              schemaVersion: 1,
+              organization: "Example Corp",
+              limits: {
+                providers: {
+                  allowedDrivers: [
+                    ProviderDriverKind.make("claudeAgent"),
+                    ProviderDriverKind.make("codex"),
+                  ],
+                },
+              },
+            }),
+          ),
+        ),
+    );
+  },
 );

@@ -13,6 +13,7 @@ export type ThreadInspectorTarget = {
   readonly deviceKey?: string;
   /** The environment's localhost page a "localPreview" shows. */
   readonly url?: string;
+  readonly tabId?: string;
 };
 
 export const ThreadInspectorNavigationContext = createContext<

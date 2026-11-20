@@ -215,3 +215,38 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
     );
   },
 );
+
+it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))(
+  "connect under a managed policy",
+  (it) => {
+    it.effect(
+      "[control:policy-cli-connect-link] refuses to link when the policy turns Connect off",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-connect-policy-" });
+          const policyPath = `${baseDir}/policy.json`;
+          yield* fs.writeFileString(
+            policyPath,
+            JSON.stringify({
+              schemaVersion: 1,
+              organization: "Example Corp",
+              limits: { connect: false },
+            }),
+          );
+          const refused = yield* Command.runWith(makeCli({ cloudEnabled: true }), {
+            version: "0.0.0",
+          })(["connect", "link", "--headless", "--base-dir", baseDir]).pipe(
+            Effect.provide(
+              ConfigProvider.layer(
+                ConfigProvider.fromEnv({ env: { COCODE_DEV_MANAGED_POLICY_PATH: policyPath } }),
+              ),
+            ),
+            Effect.flip,
+          );
+          assert.equal(refused.message, "Example Corp's policy does not allow CoCode Connect.");
+          assert.notInclude((yield* TestConsole.logLines).join("\n"), "CoCode Connect\n");
+        }).pipe(Effect.scoped, Effect.provide(Layer.fresh(TestConsole.layer))),
+    );
+  },
+);

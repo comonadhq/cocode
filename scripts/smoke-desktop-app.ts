@@ -1,7 +1,4 @@
 // @effect-diagnostics nodeBuiltinImport:off globalConsole:off
-// Launches a packaged desktop app against a seeded CoCode home, opens a thread, and checks its
-// messages render. Release jobs run it so a build whose backend or bundle cannot start fails
-// before it is published.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -15,16 +12,20 @@ const FIXTURE_DB = NodePath.join(import.meta.dirname, "fixtures/desktop-launch/s
 const THREAD_TITLE = "Release launch check";
 const THREAD_MESSAGE = "The release opens and shows this thread.";
 const STEP_TIMEOUT_MS = 60_000;
+const BLOCK_SENTRY_HOSTS = "--host-resolver-rules=MAP *.sentry.io ~NOTFOUND";
 
 const { values } = NodeUtil.parseArgs({
   options: {
     executable: { type: "string" },
+    app: { type: "string" },
     "artifacts-dir": { type: "string" },
   },
 });
 const executable = values.executable;
 if (!executable)
-  throw new Error("Usage: smoke-desktop-app.ts --executable <app> [--artifacts-dir <dir>]");
+  throw new Error(
+    "Usage: smoke-desktop-app.ts --executable <app> [--app <dir>] [--artifacts-dir <dir>]",
+  );
 const artifactsDir = NodePath.resolve(values["artifacts-dir"] ?? "desktop-launch-check");
 
 const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cocode-desktop-launch-"));
@@ -37,8 +38,12 @@ let app: ElectronApplication | undefined;
 try {
   app = await _electron.launch({
     executablePath: executable,
-    // Linux CI runners do not allow the Chromium sandbox's user namespaces.
-    args: ["--no-sandbox"],
+    args: [
+      ...(values.app ? [NodePath.resolve(values.app)] : []),
+      // Linux CI runners do not allow the Chromium sandbox's user namespaces.
+      "--no-sandbox",
+      BLOCK_SENTRY_HOSTS,
+    ],
     // HOME stays real: on macOS a fake HOME has no login keychain, and safeStorage blocks the
     // main process on a keychain dialog. macOS keeps its Electron profile in the runner's HOME.
     env: {

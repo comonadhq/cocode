@@ -1,31 +1,49 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { EnvironmentId } from "@cocode/contracts";
+import { EnvironmentId, ThreadId } from "@cocode/contracts";
 import { normalizePreviewUrl } from "@cocode/shared/preview";
 import { useRef, useState } from "react";
 import { View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
+import { Notice } from "../../components/ui/Notice";
 import { useEnvironmentPreviewTunnelOff } from "../../state/entities";
 import { useEnvironments } from "../../state/environments";
+import { previewEnvironment } from "../../state/preview";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { BrowserChrome } from "./BrowserBar";
 import { loopbackUrlForDevice } from "./browserTabs";
-import { TunnelWebView, type TunnelNavigation, type TunnelWebViewRef } from "./TunnelWebView";
+import {
+  TunnelWebView,
+  type TunnelNavigation,
+  type TunnelWebViewRef,
+  type UnroutableLoad,
+} from "./TunnelWebView";
 
 type LocalPreviewRouteScreenProps = StaticScreenProps<{
   readonly environmentId: string;
   readonly url: string;
+  readonly threadId?: string;
+  readonly tabId?: string;
 }>;
+
+interface StreamedSource {
+  readonly threadId: string;
+  readonly tabId?: string | undefined;
+}
 
 export function LocalPreviewRouteScreen({ route }: LocalPreviewRouteScreenProps) {
   const navigation = useNavigation();
+  const { threadId, tabId } = route.params;
   return (
     <LocalPreviewScreen
       environmentId={EnvironmentId.make(route.params.environmentId)}
       url={route.params.url}
+      streamedFrom={threadId === undefined ? undefined : { threadId, tabId }}
       onClose={() => navigation.goBack()}
     />
   );
@@ -38,10 +56,14 @@ export function LocalPreviewRouteScreen({ route }: LocalPreviewRouteScreenProps)
 export function LocalPreviewScreen(props: {
   readonly environmentId: EnvironmentId;
   readonly url: string;
+  readonly streamedFrom?: StreamedSource | undefined;
   readonly onClose: () => void;
   readonly onMaximize?: (url: string) => void;
 }) {
-  const { environmentId, onMaximize } = props;
+  const { environmentId, onMaximize, streamedFrom } = props;
+  const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
+  const openStreamedTab = useAtomCommand(previewEnvironment.open, "streamed browser open");
   const initialUrl = forDevice(props.url);
   const environmentLabel =
     useEnvironments().presentationById.get(environmentId)?.entry.target.label ?? "the environment";
@@ -55,6 +77,7 @@ export function LocalPreviewScreen(props: {
   const [outdated, setOutdated] = useState(false);
   const [debug, setDebug] = useState<string | undefined>(undefined);
   const [unsupported, setUnsupported] = useState<string | null>(null);
+  const [unroutable, setUnroutable] = useState<UnroutableLoad | null>(null);
   // After a failed load the webview reports no URL, so the address stays on the one asked for.
   const current = (!failed && page?.url) || requested;
 
@@ -66,8 +89,19 @@ export function LocalPreviewScreen(props: {
       return;
     }
     setFailed(false);
+    setUnroutable(null);
     setRequested(next);
     void webView.current?.loadUrl(next);
+  };
+  const openStreamed = async (source: StreamedSource) => {
+    const threadId = ThreadId.make(source.threadId);
+    let tabId = source.tabId;
+    if (tabId === undefined) {
+      const opened = await openStreamedTab({ environmentId, input: { threadId, url: current } });
+      if (opened._tag !== "Success") return;
+      tabId = opened.value.tabId;
+    }
+    navigation.navigate("ThreadBrowserPreview", { environmentId, threadId, tabId });
   };
   const retry = () => {
     setFailed(false);
@@ -114,6 +148,8 @@ export function LocalPreviewScreen(props: {
               }}
               onScrollDirection={onScrollDirection}
               onAccess={(available) => setDisconnected(!available)}
+              onUnroutable={(load) => setUnroutable((shown) => shown ?? load)}
+              onPageCommit={() => setUnroutable(null)}
               onLoadError={(failure) => {
                 if (failure.unsupported) return setUnsupported(failure.description);
                 // A link to another port fails with that port's address, not the one typed earlier.
@@ -186,6 +222,32 @@ export function LocalPreviewScreen(props: {
                     </AppText>
                   ) : null}
                 </View>
+              </View>
+            ) : unroutable ? (
+              <View
+                className="absolute inset-x-4 items-start gap-2"
+                style={{ bottom: insets.bottom + 12 }}
+              >
+                <View className="self-stretch">
+                  <Notice
+                    floating
+                    icon="exclamationmark.triangle"
+                    message={
+                      unroutable.reason === "insecure"
+                        ? "This page needs a secure connection, which this device can't give it. Open it in the streamed browser."
+                        : `This page also loads ${hostOf(unroutable.url)}, which this device can't reach. Open it in the streamed browser.`
+                    }
+                    onDismiss={() => setUnroutable(null)}
+                  />
+                </View>
+                {streamedFrom ? (
+                  <Button
+                    label="Open in streamed browser"
+                    tone="contrast"
+                    size="compact"
+                    onPress={() => void openStreamed(streamedFrom)}
+                  />
+                ) : null}
               </View>
             ) : null}
           </>

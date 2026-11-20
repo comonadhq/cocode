@@ -10,7 +10,9 @@ public final class CoCodePreviewTunnelModule: Module {
     }
 
     View(CoCodeTunnelWebView.self) {
-      Events("onAccessRequest", "onNavigationChange", "onLoadError", "onPageScroll")
+      Events(
+        "onAccessRequest", "onNavigationChange", "onLoadError", "onPageScroll", "onUnroutable",
+        "onPageCommit")
 
       Prop("environmentId") { (view: CoCodeTunnelWebView, environmentId: String) in
         view.setEnvironment(environmentId)

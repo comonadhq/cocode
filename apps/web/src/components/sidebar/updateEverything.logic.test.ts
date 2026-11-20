@@ -40,6 +40,21 @@ function machine(
   };
 }
 
+function managed(entry: UpdateEverythingMachine): UpdateEverythingMachine {
+  if (entry.serverConfig === null) return entry;
+  return {
+    ...entry,
+    serverConfig: {
+      ...entry.serverConfig,
+      managedPolicy: {
+        organization: "Example Corp",
+        lockedSettings: [],
+        limits: { updates: { mode: "off" } },
+      },
+    },
+  };
+}
+
 describe("collectServerUpdateTargets", () => {
   it("updates remote servers that can move to the target and names every skipped one", () => {
     const { targets, skipped } = collectServerUpdateTargets(
@@ -62,6 +77,7 @@ describe("collectServerUpdateTargets", () => {
         machine("current", "0.0.50", "boot-service"),
         machine("current-offline", "0.0.50", "boot-service", { connected: false }),
         machine("manual", "0.0.40", undefined),
+        managed(machine("managed", "0.0.40", "boot-service")),
       ],
       "0.0.50",
     );
@@ -77,6 +93,7 @@ describe("collectServerUpdateTargets", () => {
       ["no-scope", "no permission"],
       ["busy", "already updating"],
       ["manual", "needs a manual update"],
+      ["managed", "Example Corp manages CoCode updates."],
     ]);
   });
 });

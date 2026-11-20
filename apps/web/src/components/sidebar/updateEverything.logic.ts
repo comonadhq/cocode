@@ -1,5 +1,5 @@
 import type { ServerUpdateState } from "@cocode/client-runtime/state/server";
-import type { EnvironmentId, ServerConfig } from "@cocode/contracts";
+import { type EnvironmentId, managedUpdatesDenial, type ServerConfig } from "@cocode/contracts";
 import { cliReleaseChannelOf } from "@cocode/shared/cliRelease";
 
 import {
@@ -15,6 +15,7 @@ export interface UpdateEverythingMachine {
   readonly serverConfig: {
     readonly environment: ServerConfig["environment"];
     readonly settings: Pick<ServerConfig["settings"], "continueThreadsAfterServerUpdate">;
+    readonly managedPolicy?: ServerConfig["managedPolicy"];
   } | null;
   readonly connected: boolean;
   readonly hostedByThisApp: boolean;
@@ -90,6 +91,11 @@ export function collectServerUpdateTargets(
     }
     if (machine.updateState.status === "running") {
       skip("already updating");
+      continue;
+    }
+    const managedDenial = managedUpdatesDenial(config.managedPolicy);
+    if (managedDenial !== undefined) {
+      skip(managedDenial);
       continue;
     }
     const selfUpdate = resolveServerSelfUpdateCapability(config);

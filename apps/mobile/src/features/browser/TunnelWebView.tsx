@@ -24,6 +24,13 @@ export interface TunnelNavigation {
 const TUNNEL_FAILURE_CAUSES = ["environment", "port", "outdated"] as const;
 type TunnelFailureCause = (typeof TUNNEL_FAILURE_CAUSES)[number];
 
+const UNROUTABLE_REASONS = ["loopback", "insecure"] as const;
+
+export interface UnroutableLoad {
+  readonly reason: (typeof UNROUTABLE_REASONS)[number];
+  readonly url: string;
+}
+
 export interface TunnelWebViewRef {
   readonly loadUrl: (url: string) => Promise<void>;
   readonly goBack: () => Promise<void>;
@@ -53,6 +60,8 @@ const NativeTunnelWebView = requireNativeView<
       }>,
     ) => void;
     readonly onPageScroll: (event: NativeSyntheticEvent<{ y: number }>) => void;
+    readonly onUnroutable: (event: NativeSyntheticEvent<{ reason: string; url: string }>) => void;
+    readonly onPageCommit: () => void;
   }
 >("CoCodePreviewTunnel");
 
@@ -65,6 +74,8 @@ export function TunnelWebView({
   onLoadError,
   onScrollDirection,
   onAccess,
+  onUnroutable,
+  onPageCommit,
   topInset,
   ...props
 }: ViewProps & {
@@ -90,6 +101,8 @@ export function TunnelWebView({
   }) => void;
   /** Whether the last connection could get into the environment's tunnel at all. */
   readonly onAccess?: (available: boolean) => void;
+  readonly onUnroutable?: (load: UnroutableLoad) => void;
+  readonly onPageCommit?: () => void;
   /** iOS only: room at the top the page scrolls under, for a bar laid over it. */
   readonly topInset?: number;
   /** Reported every few dozen points the page scrolls; "up" also at the top. */
@@ -112,6 +125,11 @@ export function TunnelWebView({
           });
         }}
         onNavigationChange={({ nativeEvent }) => onNavigationChange(nativeEvent)}
+        onUnroutable={({ nativeEvent }) => {
+          const reason = UNROUTABLE_REASONS.find((known) => known === nativeEvent.reason);
+          if (reason) onUnroutable?.({ reason, url: nativeEvent.url });
+        }}
+        onPageCommit={() => onPageCommit?.()}
         onPageScroll={({ nativeEvent }) => {
           const down = nativeEvent.y > 0 && nativeEvent.y > scrollY.current;
           scrollY.current = nativeEvent.y;

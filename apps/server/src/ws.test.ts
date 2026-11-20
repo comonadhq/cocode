@@ -43,6 +43,7 @@ import {
   type ServerProvider,
 } from "@cocode/contracts";
 import { SOCKET_FRAME_PARTS_QUERY_PARAM } from "@cocode/shared/socketFrameParts";
+import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import type { ProviderInstance } from "@cocode/provider-core/server/driver";
@@ -53,6 +54,7 @@ import * as Cause from "effect/Cause";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
@@ -63,6 +65,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { RpcGroup, RpcMessage, RpcServer } from "effect/rpc";
 import * as RpcTest from "effect/rpc/RpcTest";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Statement from "effect/sql/Statement";
 import { vi } from "vite-plus/test";
 
 import * as AssetSigner from "./assets/AssetSigner.ts";
@@ -158,9 +161,9 @@ import * as ServerConfigModule from "./config.ts";
 import * as Keybindings from "./keybindings.ts";
 import { USAGE_LIMITS_COMMAND } from "@cocode/shared/usageLimits";
 import * as ServerSettings from "./serverSettings.ts";
+import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
 
 import * as EventStore from "./orchestration-v2/EventStore.ts";
-import * as ProjectionMaintenance from "./orchestration-v2/ProjectionMaintenance.ts";
 import * as ProjectionStore from "./orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "./orchestration-v2/ThreadManagementService.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
@@ -408,6 +411,128 @@ it.effect("thread resume skips unknown types, synchronizes, and receives the liv
 // Shell updates batch through `Stream.groupedWithin`, whose window needs real time to close.
 it.live("shell resume skips unknown types, synchronizes, and receives the live tail", () =>
   resumeSkipsUnknownTypes("shell"),
+);
+
+const PRUNE_TEST_NOW = "2026-10-13T00:00:00.000Z";
+
+const insertDetachedEvent = (threadId: ThreadId, version: number) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql<{ readonly sequence: number }>`
+      INSERT INTO orchestration_events (
+        event_id, aggregate_kind, stream_id, stream_version, event_type,
+        occurred_at, actor_kind, payload_json, metadata_json, application_event_version
+      ) VALUES (
+        ${`${threadId}:${version}`}, 'thread', ${threadId}, ${version}, 'provider-session.detached',
+        ${PRUNE_TEST_NOW}, 'server', ${JSON.stringify({
+          providerSessionId: `session:${threadId}`,
+          detachedAt: PRUNE_TEST_NOW,
+        })}, '{}', 2
+      ) RETURNING sequence
+    `,
+  ).pipe(Effect.map((rows) => Option.getOrThrow(Arr.head(rows)).sequence));
+
+const publishPrunedThrough = (sequence: number) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql`
+      INSERT INTO orchestration_v2_projection_metadata (
+        projection_name, schema_version, last_sequence, updated_at
+      ) VALUES (
+        ${OrchestrationEventStore.EVENT_LOG_PRUNED_THROUGH}, 2, ${sequence}, ${PRUNE_TEST_NOW}
+      )
+    `,
+  );
+
+const layerPruneResumeServices = Layer.mergeAll(
+  Layer.mock(ThreadManagement.ThreadManagementService)({
+    ensureLegacyTranscript: () => Effect.void,
+    getThreadSnapshot: () => Effect.die("snapshot"),
+    listActiveShellIndex: () => Effect.die("snapshot"),
+    readShellSnapshot: () => Effect.die("snapshot"),
+    listActiveSubagentThreadIds: () => Effect.succeed([]),
+    streamStoredEventsFrom: () => Stream.empty,
+  }),
+  Layer.mock(ProjectStore.ProjectStoreV2)({ listShells: () => Effect.succeed([]) }),
+  Layer.mock(ProjectService.ProjectService)({}),
+  Layer.unwrap(
+    Effect.map(PubSub.unbounded<ProjectEnrichment.ProjectEnrichmentChange>(), (changes) =>
+      Layer.mock(ProjectEnrichment.ProjectEnrichmentService)({
+        subscribeChanges: PubSub.subscribe(changes),
+      }),
+    ),
+  ),
+);
+
+const resumeOutcome = Effect.fnUntraced(function* (
+  scope: "thread" | "shell",
+  threadId: ThreadId,
+  afterSequence: number,
+) {
+  const exit: Exit.Exit<unknown, unknown> =
+    scope === "thread"
+      ? yield* Effect.exit(subscribeOrchestrationV2Thread({ threadId, afterSequence }))
+      : yield* Effect.exit(subscribeOrchestrationV2Shell({ afterSequence }));
+  return Exit.isFailure(exit) ? Cause.squash(exit.cause) : "replay";
+}, Effect.provide(layerPruneResumeServices));
+
+it.effect.each(["thread", "shell"] as const)(
+  "[control:prune-resume-below-boundary] %s resume from a cursor below the pruned boundary loads a snapshot",
+  (scope) =>
+    Effect.gen(function* () {
+      const threadId = ThreadId.make(`thread:pruned-${scope}`);
+      const first = yield* insertDetachedEvent(threadId, 0);
+      const second = yield* insertDetachedEvent(threadId, 1);
+      yield* insertDetachedEvent(threadId, 2);
+      yield* publishPrunedThrough(second);
+      assert.equal(yield* resumeOutcome(scope, threadId, first), "snapshot");
+    }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
+);
+
+it.effect.each(["thread", "shell"] as const)(
+  "[control:prune-resume-race] %s resume loads a snapshot when pruning advances during the replay read",
+  (scope) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const threadId = ThreadId.make(`thread:prune-race-${scope}`);
+      const first = yield* insertDetachedEvent(threadId, 0);
+      const second = yield* insertDetachedEvent(threadId, 1);
+      yield* insertDetachedEvent(threadId, 2);
+      const readStarted = yield* Deferred.make<void>();
+      const releaseRead = yield* Deferred.make<void>();
+      let gated = false;
+      const gateReplayRead: Statement.Transformer = (statement) => {
+        const [query] = statement.compile();
+        if (!gated && /^\s*SELECT\s+sequence,\s+event_id,/.test(query)) {
+          gated = true;
+          return Deferred.succeed(readStarted, undefined).pipe(
+            Effect.andThen(Deferred.await(releaseRead)),
+            Effect.as(statement),
+          );
+        }
+        return Effect.succeed(statement);
+      };
+      const resumed = yield* resumeOutcome(scope, threadId, first).pipe(
+        Effect.provideService(Statement.CurrentTransformer, gateReplayRead),
+        Effect.forkChild,
+      );
+      yield* Deferred.await(readStarted);
+      yield* publishPrunedThrough(second);
+      yield* sql`DELETE FROM orchestration_events WHERE sequence = ${second}`;
+      yield* Deferred.succeed(releaseRead, undefined);
+      assert.equal(yield* Fiber.join(resumed), "snapshot");
+    }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
+);
+
+it.effect.each(["thread", "shell"] as const)(
+  "[control:prune-resume-at-head] %s resume at its own head below the pruned boundary replays",
+  (scope) =>
+    Effect.gen(function* () {
+      const threadId = ThreadId.make(`thread:idle-${scope}`);
+      const last = yield* insertDetachedEvent(threadId, 0);
+      yield* publishPrunedThrough(last + 10);
+      assert.equal(yield* resumeOutcome(scope, threadId, last), "replay");
+    }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
 );
 
 it.effect("coalesces streaming replay before synchronization and the live tail", () =>
@@ -893,7 +1018,9 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
 const layerConfigSources = Layer.mergeAll(
   Keybindings.layer,
   AssetSigner.layer.pipe(Layer.provide(ServerSecretStore.layer)),
-  ServerSettings.layer.pipe(Layer.provide(ServerSecretStore.layer)),
+  ServerSettings.layer.pipe(
+    Layer.provide(Layer.merge(ServerSecretStore.layer, ManagedPolicy.layerTest())),
+  ),
 ).pipe(
   Layer.provideMerge(Layer.fresh(SqlitePersistence.layerMemory)),
   Layer.provideMerge(
@@ -1283,112 +1410,126 @@ it.effect.each([
     ),
 );
 
-it.effect("access changes made while the snapshot loads reach the client after it", () =>
-  Effect.gen(function* () {
-    const pairingChanges = yield* PubSub.unbounded<PairingGrantStore.BootstrapCredentialChange>();
-    const sessionChanges = yield* PubSub.unbounded<SessionStore.SessionCredentialChange>();
-    const subscribed = yield* Queue.unbounded<void>();
-    const subscribe = <A>(changes: PubSub.PubSub<A>) =>
-      Stream.unwrap(
-        PubSub.subscribe(changes).pipe(
-          Effect.tap(() => Queue.offer(subscribed, undefined)),
-          Effect.map(Stream.fromSubscription),
-        ),
-      );
-    const revokedElsewhere = AuthSessionId.make("revoked-elsewhere");
-    const responses = yield* Queue.unbounded<AuthAccessStreamEvent>();
-    const server = yield* RpcServer.makeNoSerialization(WsRpcGroup, {
-      ...WS_RPC_SERVER_OPTIONS,
-      onFromServer: (response) =>
-        response._tag === "Chunk"
-          ? Effect.forEach(
-              response.values,
-              (event) => Queue.offer(responses, event as AuthAccessStreamEvent),
-              {
-                discard: true,
-              },
-            )
-          : Effect.void,
-    }).pipe(
-      Effect.provide(
-        layerWsRpc(
-          {
-            sessionId: AuthSessionId.make("current"),
-            subject: "current",
-            method: "browser-session-cookie",
-            scopes: [],
-          },
-          yield* ServerBrowser.ServerBrowser,
-          () => Effect.void,
-          { secretReferences: true },
-        ).pipe(
-          Layer.merge(RpcAuthorization.layer([AuthAccessReadScope])),
-          Layer.provide(
-            Layer.mergeAll(
-              layerUnusedConfigRpcServices,
-              Layer.mock(ExternalLauncher.ExternalLauncher)({}),
-              Layer.mock(ProviderRegistry.ProviderRegistry)({}),
-              Layer.mock(UsageLimitSources.UsageLimitSources)({}),
-              Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
-              Layer.mock(DirectEndpoints.DirectEndpoints)({}),
-              Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
-                namedProjectsRoot: "/unused",
-              }),
-              Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
-              Layer.mock(ServerEnvironment.ServerEnvironment)({}),
-              Layer.mock(EnvironmentAuth.EnvironmentAuth)({
-                listPairingLinks: () => Effect.succeed([]),
-                listClientSessions: () =>
-                  PubSub.publish(sessionChanges, {
-                    type: "clientRemoved",
-                    sessionId: revokedElsewhere,
-                  }).pipe(Effect.as([])),
-              }),
-              Layer.mock(PairingGrantStore.PairingGrantStore)({
-                streamChanges: subscribe(pairingChanges),
-              }),
-              Layer.mock(SessionStore.SessionStore)({
-                cookieName: "auth-access-test",
-                legacyCookieName: undefined,
-                streamChanges: subscribe(sessionChanges),
-              }),
+it.effect(
+  "[control:auth-connect-snapshot] access changes made while the snapshot loads reach the client after it, and device trust changes resend the snapshot",
+  () =>
+    Effect.gen(function* () {
+      const pairingChanges = yield* PubSub.unbounded<PairingGrantStore.BootstrapCredentialChange>();
+      const sessionChanges = yield* PubSub.unbounded<SessionStore.SessionCredentialChange>();
+      const subscribed = yield* Queue.unbounded<void>();
+      const subscribe = <A>(changes: PubSub.PubSub<A>) =>
+        Stream.unwrap(
+          PubSub.subscribe(changes).pipe(
+            Effect.tap(() => Queue.offer(subscribed, undefined)),
+            Effect.map(Stream.fromSubscription),
+          ),
+        );
+      const revokedElsewhere = AuthSessionId.make("revoked-elsewhere");
+      const responses = yield* Queue.unbounded<AuthAccessStreamEvent>();
+      const server = yield* RpcServer.makeNoSerialization(WsRpcGroup, {
+        ...WS_RPC_SERVER_OPTIONS,
+        onFromServer: (response) =>
+          response._tag === "Chunk"
+            ? Effect.forEach(
+                response.values,
+                (event) => Queue.offer(responses, event as AuthAccessStreamEvent),
+                {
+                  discard: true,
+                },
+              )
+            : Effect.void,
+      }).pipe(
+        Effect.provide(
+          layerWsRpc(
+            {
+              sessionId: AuthSessionId.make("current"),
+              subject: "current",
+              method: "browser-session-cookie",
+              scopes: [],
+            },
+            yield* ServerBrowser.ServerBrowser,
+            () => Effect.void,
+            { secretReferences: true },
+          ).pipe(
+            Layer.merge(RpcAuthorization.layer([AuthAccessReadScope])),
+            Layer.provide(
+              Layer.mergeAll(
+                layerUnusedConfigRpcServices,
+                Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+                Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+                Layer.mock(UsageLimitSources.UsageLimitSources)({}),
+                Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+                Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+                Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+                  namedProjectsRoot: "/unused",
+                }),
+                Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
+                Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+                Layer.mock(EnvironmentAuth.EnvironmentAuth)({
+                  listPairingLinks: () => Effect.succeed([]),
+                  listConnectDevices: () => Effect.succeed([]),
+                  listClientSessions: () =>
+                    PubSub.publish(sessionChanges, {
+                      type: "clientRemoved",
+                      sessionId: revokedElsewhere,
+                    }).pipe(Effect.as([])),
+                }),
+                Layer.mock(PairingGrantStore.PairingGrantStore)({
+                  streamChanges: subscribe(pairingChanges),
+                }),
+                Layer.mock(SessionStore.SessionStore)({
+                  cookieName: "auth-access-test",
+                  legacyCookieName: undefined,
+                  streamChanges: subscribe(sessionChanges),
+                }),
+              ),
             ),
           ),
         ),
-      ),
-    );
-    const requestId = RpcMessage.RequestId("auth-access");
-    yield* server.write(0, {
-      _tag: "Request",
-      id: requestId,
-      tag: WS_METHODS.subscribeAuthAccess,
-      payload: {},
-      headers: Headers.empty,
-    });
-    const snapshot = yield* Queue.take(responses);
-    assert.equal(snapshot.type, "snapshot");
-    yield* server.write(0, { _tag: "Ack", requestId });
-    yield* Queue.take(subscribed);
-    yield* Queue.take(subscribed);
+      );
+      const requestId = RpcMessage.RequestId("auth-access");
+      yield* server.write(0, {
+        _tag: "Request",
+        id: requestId,
+        tag: WS_METHODS.subscribeAuthAccess,
+        payload: {},
+        headers: Headers.empty,
+      });
+      const snapshot = yield* Queue.take(responses);
+      assert.equal(snapshot.type, "snapshot");
+      yield* server.write(0, { _tag: "Ack", requestId });
+      yield* Queue.take(subscribed);
+      yield* Queue.take(subscribed);
 
-    yield* PubSub.publish(pairingChanges, { type: "pairingLinkRemoved", id: "later" });
-    const next = yield* Queue.take(responses);
-    assert.deepEqual(next, {
-      version: 1,
-      revision: 2,
-      type: "clientRemoved",
-      payload: { sessionId: revokedElsewhere },
-    });
-    yield* server.write(0, { _tag: "Interrupt", requestId, interruptors: [] });
-  }).pipe(
-    Effect.provide(
-      Layer.mergeAll(
-        Layer.fresh(layerConfigSources),
-        Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
-        Layer.mock(ServerBrowser.ServerBrowser)({}),
+      yield* PubSub.publish(pairingChanges, { type: "pairingLinkRemoved", id: "later" });
+      const next = yield* Queue.take(responses);
+      assert.deepEqual(next, {
+        version: 1,
+        revision: 2,
+        type: "clientRemoved",
+        payload: { sessionId: revokedElsewhere },
+      });
+      yield* server.write(0, { _tag: "Ack", requestId });
+      assert.equal((yield* Queue.take(responses)).type, "pairingLinkRemoved");
+      yield* server.write(0, { _tag: "Ack", requestId });
+
+      yield* PubSub.publish(pairingChanges, { type: "connectDevicesChanged" });
+      assert.deepEqual(yield* Queue.take(responses), {
+        version: 1,
+        revision: 4,
+        type: "snapshot",
+        payload: { pairingLinks: [], clientSessions: [], connectDevices: [] },
+      });
+      yield* server.write(0, { _tag: "Interrupt", requestId, interruptors: [] });
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          Layer.fresh(layerConfigSources),
+          Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
+          Layer.mock(ServerBrowser.ServerBrowser)({}),
+        ),
       ),
     ),
-  ),
 );
 
 it.effect("on-demand clients get provider config without workspace snapshots", () =>

@@ -16,6 +16,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as McpClients from "../auth/McpClients.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
@@ -91,6 +92,7 @@ const layerMirror = <E, R>(secrets: Layer.Layer<ServerSecretStore.ServerSecretSt
   McpClientMirror.layer.pipe(
     Layer.provideMerge(McpClients.layer),
     Layer.provideMerge(EnvironmentAuth.layer),
+    Layer.provide(ManagedPolicy.layerTest()),
     Layer.provideMerge(EnvironmentKeys.layer),
     Layer.provide(SqlitePersistence.layerMemory),
     Layer.provideMerge(secrets),

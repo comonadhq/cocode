@@ -12,6 +12,7 @@ import {
   SourceControlProviderKind,
 } from "@cocode/contracts";
 import {
+  type IssueTrackerApi,
   IssueTrackerError,
   type StandaloneIssueTrackerApi,
 } from "@cocode/source-control-core/server/IssueTracker";
@@ -311,6 +312,86 @@ describe("issue toolkit handlers", () => {
       });
       expect(yield* Ref.get(reads)).toBe(1);
     }),
+  );
+
+  it.effect(
+    "[control:int-issue-explicit-scope] files a fork's issue upstream only when its scope is named",
+    () =>
+      Effect.gen(function* () {
+        const filed: string[] = [];
+        const fork: OrchestrationProjectShell = {
+          ...project,
+          repositoryIdentity: {
+            canonicalKey: "github.com/acme/web",
+            locator: {
+              source: "git-remote",
+              remoteName: "upstream",
+              remoteUrl: "https://github.com/acme/web.git",
+            },
+            provider: SourceControlProviderKind.make("github"),
+            displayName: "acme/web",
+            origin: {
+              canonicalKey: "github.com/me/web",
+              remoteUrl: "https://github.com/me/web.git",
+            },
+          },
+        };
+        const github: IssueTrackerApi = {
+          kind: GITHUB,
+          capabilities: detail.capabilities,
+          getViewer: () => Effect.succeed("fixture"),
+          listIssues: () => Effect.succeed({ items: [], nextCursor: null }),
+          getIssue: ({ key }) => Effect.succeed({ ...detail, reactions: [], key }),
+          getComments: () => Effect.succeed({ comments: [], nextCursor: null }),
+          create: ({ scope }) =>
+            Effect.sync(() => {
+              filed.push(scope);
+              const key = String(filed.length);
+              return {
+                key,
+                displayKey: `#${key}`,
+                url: `https://github.com/${scope}/issues/${key}`,
+              };
+            }),
+        };
+        const issueLayer = IssueService.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.mock(ProjectService.ProjectService)({
+                getShell: (id) =>
+                  Effect.succeed(id === PROJECT_ID ? Option.some(fork) : Option.none()),
+                listShells: () => Effect.succeed([fork]),
+              }),
+              Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
+              Layer.mock(IssueTrackerBindings.IssueTrackerBindingsRepository)({
+                list: Effect.succeed(new Map()),
+              }),
+              Layer.succeed(
+                IssueTrackerRegistry.IssueTrackerRegistry,
+                IssueTrackerRegistry.fromTrackers([github]),
+              ),
+            ),
+          ),
+        );
+        const harness = yield* makeHarness([], issueLayer);
+
+        expect(yield* harness.call("create_issue", { title: "Own" })).toMatchObject({
+          scope: "me/web",
+          url: "https://github.com/me/web/issues/1",
+        });
+        expect(
+          yield* harness.call("create_issue", { title: "Upstream", scope: "ACME/web" }),
+        ).toMatchObject({ scope: "acme/web", url: "https://github.com/acme/web/issues/2" });
+        const unknown = yield* harness
+          .call("create_issue", { title: "Lost", scope: "other/web" })
+          .pipe(Effect.flip);
+        expect(unknown).toMatchObject({
+          _tag: "IssueOperationError",
+          operation: "projectScope",
+          detail: expect.stringContaining("me/web, acme/web"),
+        });
+        expect(filed).toEqual(["me/web", "acme/web"]);
+      }),
   );
 
   it.effect("refuses a credential without the issues capability", () =>

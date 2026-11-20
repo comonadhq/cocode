@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { managedCapabilityDenial } from "@cocode/contracts";
 
 import { requestSignInDialog, useAuth } from "../../auth/AuthProvider";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
@@ -7,7 +8,8 @@ import { ScopedSwitch } from "./ScopedSwitch";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { searchableSetting } from "./settingsSearch";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
-import { useSettingsScope } from "./SettingsScopeContext";
+import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
+import { firstManagedDenial, usePrimaryManagedPolicy } from "~/state/managedPolicy";
 
 /** Features still settling in. */
 export function LabsSettingsPanel() {
@@ -46,11 +48,20 @@ function GuestLinksRowWithSignIn() {
 function GuestLinksRow() {
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
+  const scope = useOptionalSettingsScope();
+  const primaryPolicy = usePrimaryManagedPolicy();
+  const connectDenial = firstManagedDenial(
+    scope
+      ? scope.connectedEnvironments.map((environment) => environment.serverConfig?.managedPolicy)
+      : [primaryPolicy],
+    (policy) => managedCapabilityDenial(policy, "connect"),
+  );
   return (
     <SettingsRow
       serverScoped
       {...searchableSetting("guest-links")}
       settingKeys={["guestSharingEnabled"]}
+      managed={settings.guestSharingEnabled ? undefined : connectDenial}
       description={
         <>
           Guests watch a thread live and send messages you approve. Sign in and link this machine in{" "}

@@ -57,6 +57,7 @@ import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ScheduledTasks from "../scheduledTasks/ScheduledTaskService.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import { ClaudeProviderCapabilitiesV2 } from "./Adapters/ClaudeAdapterV2.ts";
@@ -392,6 +393,7 @@ it.effect.each(
   ({ target, createdBy }) => {
     const harness = makeHarness();
     const layerScheduledTasks = ScheduledTasks.layer.pipe(
+      Layer.provide(ManagedPolicy.layerTest()),
       Layer.provide(
         Layer.mergeAll(
           harness.layer,
@@ -458,6 +460,7 @@ it.effect(
   () => {
     const harness = makeHarness();
     const layerScheduledTasks = ScheduledTasks.layer.pipe(
+      Layer.provide(ManagedPolicy.layerTest()),
       Layer.provide(
         Layer.mergeAll(
           harness.layer,
@@ -536,6 +539,7 @@ it.effect("leaves a task delegated from a linked environment out of the top-leve
 it.effect("runs a thread-bound automation on the provider the thread uses now", () => {
   const harness = makeHarness({ adapters: [adapter, claudeAdapter] });
   const layerScheduledTasks = ScheduledTasks.layer.pipe(
+    Layer.provide(ManagedPolicy.layerTest()),
     Layer.provide(
       Layer.mergeAll(
         harness.layer,
@@ -1090,6 +1094,7 @@ function scratchHarness({ scratch = true }: { readonly scratch?: boolean } = {})
           } as never),
   });
   const layerScheduledTasks = ScheduledTasks.layer.pipe(
+    Layer.provide(ManagedPolicy.layerTest()),
     Layer.provide(
       Layer.mergeAll(
         harness.layer,

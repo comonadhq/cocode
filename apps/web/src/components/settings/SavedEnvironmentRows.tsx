@@ -12,6 +12,7 @@ import {
   type EnvironmentId,
   connectReachabilityHelpUrl,
   formatConnectReachable,
+  managedCapabilityDenial,
   resolveEnvironmentMachineKind,
 } from "@cocode/contracts";
 import {
@@ -57,7 +58,9 @@ import { readEnvironmentScope, useEnvironmentCanConfigureRelay } from "~/state/s
 import { type EnvironmentPresentation, useRelayEnvironmentDiscovery } from "~/state/environments";
 import { APP_VERSION } from "~/branding";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useUpdateEnvironmentSettings } from "~/hooks/useSettings";
 import { serverEnvironment } from "~/state/server";
+import { managedSettingReason, useManagedPolicy } from "~/state/managedPolicy";
 import {
   OutdatedServerUpdateAction,
   ServerUpdateAction,
@@ -87,6 +90,9 @@ function savedBackendStatus(environment: EnvironmentPresentation): {
     case "connecting":
       return { text: "Connecting", tone: "muted" };
     case "reconnecting":
+      if (connection.awaitingApproval) {
+        return { text: connection.error ?? "Waiting for approval", tone: "muted" };
+      }
       return {
         text: connection.error ? `Reconnecting: ${connection.error}` : "Reconnecting",
         tone: "error",
@@ -494,10 +500,13 @@ function CoCodeConnectTunnelUsage({ tunnelLimit }: { readonly tunnelLimit: numbe
 function ConfiguredCloudLinkRow({
   environmentId,
   canManageRelay,
+  connectDeviceApproval,
 }: {
   readonly environmentId: EnvironmentId;
   readonly canManageRelay: boolean;
+  readonly connectDeviceApproval: ConnectDeviceApprovalControl | null;
 }) {
+  const updateEnvironmentSettings = useUpdateEnvironmentSettings(environmentId);
   const {
     isSignedIn,
     linkState: cloudLinkState,
@@ -512,6 +521,9 @@ function ConfiguredCloudLinkRow({
     reconcileCloudState,
   } = useCloudLinkController(environmentId);
   const canConfigureRelay = useEnvironmentCanConfigureRelay(environmentId);
+  const managedPolicy = useManagedPolicy(environmentId);
+  const connectDenial = managedCapabilityDenial(managedPolicy, "connect");
+  const approvalLock = managedSettingReason([managedPolicy], ["requireConnectDeviceApproval"]);
   // Turning on needs relay configuration permission; turning off works from anywhere.
   const showSwitch = isElectron || (canConfigureRelay && canManageRelay) || managedTunnelActive;
   const [isUpdating, setIsUpdating] = useState(false);
@@ -637,21 +649,24 @@ function ConfiguredCloudLinkRow({
         <SettingsRow
           title={searchableSetting("cocode-connect").title}
           description={
-            signedOut
-              ? "Sign in to make this environment available to your other devices through CoCode Connect."
-              : linkRevoked
-                ? "This environment was removed from CoCode Connect. Turn it on to link it again."
-                : managedTunnelActive
-                  ? reachability?.status === "unreachable"
-                    ? "CoCode Connect is on, but other devices cannot reach this environment."
-                    : reachability?.status === "reachable"
-                      ? "This environment is available to your other devices through CoCode Connect."
-                      : "CoCode Connect is on. Reachability has not been checked yet."
-                  : managedTunnelOutOfSync
-                    ? "CoCode Connect is out of sync. This environment is linked only to publish agent activity, so other devices cannot connect. Turn CoCode Connect on to repair it."
-                    : "Make this environment available to your other devices through CoCode Connect."
+            connectDenial !== undefined && !managedTunnelActive
+              ? connectDenial
+              : signedOut
+                ? "Sign in to make this environment available to your other devices through CoCode Connect."
+                : linkRevoked
+                  ? "This environment was removed from CoCode Connect. Turn it on to link it again."
+                  : managedTunnelActive
+                    ? reachability?.status === "unreachable"
+                      ? "CoCode Connect is on, but other devices cannot reach this environment."
+                      : reachability?.status === "reachable"
+                        ? "This environment is available to your other devices through CoCode Connect."
+                        : "CoCode Connect is on. Reachability has not been checked yet."
+                    : managedTunnelOutOfSync
+                      ? "CoCode Connect is out of sync. This environment is linked only to publish agent activity, so other devices cannot connect. Turn CoCode Connect on to repair it."
+                      : "Make this environment available to your other devices through CoCode Connect."
           }
           status={operationError ?? cloudLinkState.error ?? reachabilityStatus}
+          managed={managedTunnelActive ? undefined : connectDenial}
           control={
             signedOut ? (
               signInButton
@@ -665,7 +680,9 @@ function ConfiguredCloudLinkRow({
             )
           }
         >
-          {signedOut ? null : <CoCodeConnectTunnelUsage tunnelLimit={tunnelLimit} />}
+          {signedOut || connectDenial !== undefined ? null : (
+            <CoCodeConnectTunnelUsage tunnelLimit={tunnelLimit} />
+          )}
         </SettingsRow>
       ) : linkRevoked ? (
         <SettingsRow
@@ -686,6 +703,7 @@ function ConfiguredCloudLinkRow({
               ? "Sign in to send activity to mobile notifications and Live Activities."
               : "Send activity to mobile notifications and Live Activities without CoCode Connect."
           }
+          managed={connectDenial}
           control={
             signedOut ? (
               signInButton
@@ -705,6 +723,7 @@ function ConfiguredCloudLinkRow({
         <SettingsRow
           title={searchableSetting("hold-webhooks-while-offline").title}
           description="Keep webhook requests for up to 24 hours while this environment is offline, then deliver them. Off: CoCode Connect only forwards requests and stores nothing."
+          managed={connectDenial}
           control={
             <CloudLinkSwitch
               ariaLabel="Hold webhook requests while this environment is offline"
@@ -716,18 +735,47 @@ function ConfiguredCloudLinkRow({
           }
         />
       ) : null}
+      {(managedTunnelActive || connectDenial !== undefined) && connectDeviceApproval ? (
+        <SettingsRow
+          title={searchableSetting("connect-device-approval").title}
+          description="Devices that sign in to your CoCode Connect account wait until someone already connected here approves them."
+          managed={connectDenial ?? approvalLock}
+          control={
+            <CloudLinkSwitch
+              ariaLabel="Require approval for new CoCode Connect devices"
+              checked={connectDeviceApproval.required}
+              disabled={!connectDeviceApproval.canManage}
+              disabledReason={
+                connectDeviceApproval.canManage
+                  ? null
+                  : "Your session does not have permission to manage access."
+              }
+              onCheckedChange={(enabled) =>
+                updateEnvironmentSettings({ requireConnectDeviceApproval: enabled })
+              }
+            />
+          }
+        />
+      ) : null}
     </>
   );
+}
+
+export interface ConnectDeviceApprovalControl {
+  readonly required: boolean;
+  readonly canManage: boolean;
 }
 
 export function CloudLinkRow({
   environmentId,
   canReadRelay,
   canManageRelay,
+  connectDeviceApproval,
 }: {
   readonly environmentId: EnvironmentId;
   readonly canReadRelay: boolean;
   readonly canManageRelay: boolean;
+  readonly connectDeviceApproval: ConnectDeviceApprovalControl | null;
 }) {
   if (!hasCloudPublicConfig()) return null;
   if (!canReadRelay) {
@@ -738,7 +786,13 @@ export function CloudLinkRow({
       />
     );
   }
-  return <ConfiguredCloudLinkRow environmentId={environmentId} canManageRelay={canManageRelay} />;
+  return (
+    <ConfiguredCloudLinkRow
+      environmentId={environmentId}
+      canManageRelay={canManageRelay}
+      connectDeviceApproval={connectDeviceApproval}
+    />
+  );
 }
 
 function EmptyRemoteEnvironments({ cloudEnabled = true }: { readonly cloudEnabled?: boolean }) {

@@ -16,6 +16,7 @@ import {
   MCP_CLIENT_LABEL_MAX_LENGTH,
   MCP_PEER_LINK_SOFTWARE_ID,
   mcpClientScopes,
+  type RuntimeMode,
 } from "@cocode/contracts";
 import { DEFAULT_HOSTED_APP_URL } from "@cocode/shared/connectAuth";
 import { encodeOAuthScope } from "@cocode/shared/oauthScope";
@@ -230,6 +231,9 @@ export class McpOAuth extends Context.Service<
       readonly decision: ApprovalDecision;
     }) => Effect.Effect<string, EnvironmentAuth.ServerAuthMcpApprovalCodeError | McpOAuthPageError>;
     readonly deny: (authorization: AuthorizationRequest) => string;
+    readonly runtimeModeCeiling:
+      | { readonly organization: string; readonly maxRuntimeMode: RuntimeMode }
+      | undefined;
     readonly exchangeCode: (input: {
       readonly request: HttpServerRequest.HttpServerRequest;
       readonly urls: McpOAuthUrls;
@@ -659,7 +663,13 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const managedPolicy = serverSettings.managedPolicy;
+  const maxRuntimeMode = managedPolicy?.limits?.maxRuntimeMode;
   return McpOAuth.of({
+    runtimeModeCeiling:
+      managedPolicy === undefined || maxRuntimeMode === undefined
+        ? undefined
+        : { organization: managedPolicy.organization, maxRuntimeMode },
     register,
     validateAuthorization,
     authorizationPage,

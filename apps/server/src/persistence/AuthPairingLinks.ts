@@ -7,7 +7,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 
-import { AuthEnvironmentScopes } from "@cocode/contracts";
+import { AuthClientMetadata, AuthEnvironmentScopes } from "@cocode/contracts";
 
 import {
   type AuthPairingLinkRepositoryError,
@@ -15,6 +15,8 @@ import {
   type PersistenceErrorCorrelation,
   PersistenceSqlError,
 } from "./Errors.ts";
+
+const SqliteFlag = Schema.Literals([0, 1]);
 
 export const AuthPairingLinkRecord = Schema.Struct({
   id: Schema.String,
@@ -28,6 +30,10 @@ export const AuthPairingLinkRecord = Schema.Struct({
   expiresAt: Schema.DateTimeUtcFromString,
   consumedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   revokedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
+  requiresConnectApproval: SqliteFlag,
+  connectApproved: SqliteFlag,
+  connectDenied: SqliteFlag,
+  requestedClient: Schema.NullOr(Schema.fromJsonString(AuthClientMetadata)),
 });
 export type AuthPairingLinkRecord = typeof AuthPairingLinkRecord.Type;
 
@@ -39,6 +45,7 @@ export const CreateAuthPairingLinkInput = Schema.Struct({
   subject: Schema.String,
   label: Schema.NullOr(Schema.String),
   proofKeyThumbprint: Schema.NullOr(Schema.String),
+  requiresConnectApproval: Schema.optionalKey(Schema.Boolean),
   createdAt: Schema.DateTimeUtcFromString,
   expiresAt: Schema.DateTimeUtcFromString,
 });
@@ -77,6 +84,30 @@ export const RevokeUnspentAuthPairingLinksExceptInput = Schema.Struct({
 export type RevokeUnspentAuthPairingLinksExceptInput =
   typeof RevokeUnspentAuthPairingLinksExceptInput.Type;
 
+export const GetActiveAuthPairingLinkByIdInput = Schema.Struct({
+  id: Schema.String,
+  now: Schema.DateTimeUtcFromString,
+});
+export type GetActiveAuthPairingLinkByIdInput = typeof GetActiveAuthPairingLinkByIdInput.Type;
+
+export const FindPendingConnectPairingLinkInput = Schema.Struct({
+  proofKeyThumbprint: Schema.String,
+  now: Schema.DateTimeUtcFromString,
+});
+export type FindPendingConnectPairingLinkInput = typeof FindPendingConnectPairingLinkInput.Type;
+
+export const RecordConnectRequestClientInput = Schema.Struct({
+  id: Schema.String,
+  client: Schema.fromJsonString(AuthClientMetadata),
+});
+export type RecordConnectRequestClientInput = typeof RecordConnectRequestClientInput.Type;
+
+export const RevokeUnspentByProofKeyInput = Schema.Struct({
+  proofKeyThumbprint: Schema.String,
+  revokedAt: Schema.DateTimeUtcFromString,
+});
+export type RevokeUnspentByProofKeyInput = typeof RevokeUnspentByProofKeyInput.Type;
+
 const AuthPairingLinkRawDbRow = Schema.Struct({
   id: Schema.String,
   credential: Schema.Unknown,
@@ -89,6 +120,10 @@ const AuthPairingLinkRawDbRow = Schema.Struct({
   expiresAt: Schema.Unknown,
   consumedAt: Schema.Unknown,
   revokedAt: Schema.Unknown,
+  requiresConnectApproval: Schema.Unknown,
+  connectApproved: Schema.Unknown,
+  connectDenied: Schema.Unknown,
+  requestedClient: Schema.Unknown,
 });
 
 const decodeAuthPairingLinkDbRow = Schema.decodeUnknownEffect(AuthPairingLinkRecord);
@@ -114,6 +149,18 @@ export class AuthPairingLinkRepository extends Context.Service<
     readonly revokeUnspentExcept: (
       input: RevokeUnspentAuthPairingLinksExceptInput,
     ) => Effect.Effect<ReadonlyArray<string>, AuthPairingLinkRepositoryError>;
+    readonly getActiveById: (
+      input: GetActiveAuthPairingLinkByIdInput,
+    ) => Effect.Effect<Option.Option<AuthPairingLinkRecord>, AuthPairingLinkRepositoryError>;
+    readonly findPendingConnect: (
+      input: FindPendingConnectPairingLinkInput,
+    ) => Effect.Effect<Option.Option<AuthPairingLinkRecord>, AuthPairingLinkRepositoryError>;
+    readonly recordConnectRequestClient: (
+      input: RecordConnectRequestClientInput,
+    ) => Effect.Effect<boolean, AuthPairingLinkRepositoryError>;
+    readonly revokeUnspentByProofKey: (
+      input: RevokeUnspentByProofKeyInput,
+    ) => Effect.Effect<ReadonlyArray<string>, AuthPairingLinkRepositoryError>;
   }
 >()("cocode/persistence/AuthPairingLinks/AuthPairingLinkRepository") {}
 
@@ -136,6 +183,27 @@ function toPersistenceSqlOrDecodeError(
 export const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
+  const recordColumns = sql`
+    id AS "id",
+    credential AS "credential",
+    method AS "method",
+    scopes AS "scopes",
+    subject AS "subject",
+    label AS "label",
+    proof_key_thumbprint AS "proofKeyThumbprint",
+    created_at AS "createdAt",
+    expires_at AS "expiresAt",
+    consumed_at AS "consumedAt",
+    revoked_at AS "revokedAt",
+    requires_connect_approval AS "requiresConnectApproval",
+    EXISTS (
+      SELECT 1 FROM auth_connect_devices
+      WHERE auth_connect_devices.proof_key_thumbprint = auth_pairing_links.proof_key_thumbprint
+    ) AS "connectApproved",
+    connect_denied AS "connectDenied",
+    requested_client_json AS "requestedClient"
+  `;
+
   const createPairingLinkRow = SqlSchema.void({
     Request: CreateAuthPairingLinkInput,
     execute: (input) =>
@@ -148,6 +216,7 @@ export const make = Effect.gen(function* () {
           subject,
           label,
           proof_key_thumbprint,
+          requires_connect_approval,
           created_at,
           expires_at,
           consumed_at,
@@ -161,6 +230,7 @@ export const make = Effect.gen(function* () {
           ${input.subject},
           ${input.label},
           ${input.proofKeyThumbprint},
+          ${input.requiresConnectApproval === true ? 1 : 0},
           ${input.createdAt},
           ${input.expiresAt},
           NULL,
@@ -191,6 +261,10 @@ export const make = Effect.gen(function* () {
             proof_key_thumbprint IS NULL
             OR proof_key_thumbprint = ${proofKeyThumbprint}
           )
+          AND (
+            requires_connect_approval = 0
+            OR proof_key_thumbprint IN (SELECT proof_key_thumbprint FROM auth_connect_devices)
+          )
           AND (${requestedScopes === undefined ? 1 : 0} OR EXISTS (
             SELECT 1
             FROM json_each(${JSON.stringify(requestedScopes ?? [])}) AS requested
@@ -205,18 +279,7 @@ export const make = Effect.gen(function* () {
               SELECT value FROM json_each(auth_pairing_links.scopes)
             )
           )
-        RETURNING
-          id AS "id",
-          credential AS "credential",
-          method AS "method",
-          scopes AS "scopes",
-          subject AS "subject",
-          label AS "label",
-          proof_key_thumbprint AS "proofKeyThumbprint",
-          created_at AS "createdAt",
-          expires_at AS "expiresAt",
-          consumed_at AS "consumedAt",
-          revoked_at AS "revokedAt"
+        RETURNING ${recordColumns}
       `,
   });
 
@@ -225,18 +288,7 @@ export const make = Effect.gen(function* () {
     Result: AuthPairingLinkRawDbRow,
     execute: ({ now }) =>
       sql`
-        SELECT
-          id AS "id",
-          credential AS "credential",
-          method AS "method",
-          scopes AS "scopes",
-          subject AS "subject",
-          label AS "label",
-          proof_key_thumbprint AS "proofKeyThumbprint",
-          created_at AS "createdAt",
-          expires_at AS "expiresAt",
-          consumed_at AS "consumedAt",
-          revoked_at AS "revokedAt"
+        SELECT ${recordColumns}
         FROM auth_pairing_links
         WHERE revoked_at IS NULL
           AND consumed_at IS NULL
@@ -251,10 +303,15 @@ export const make = Effect.gen(function* () {
     execute: ({ id, revokedAt }) =>
       sql`
         UPDATE auth_pairing_links
-        SET revoked_at = ${revokedAt}
+        SET revoked_at = ${revokedAt},
+          connect_denied = requires_connect_approval
         WHERE id = ${id}
           AND revoked_at IS NULL
           AND consumed_at IS NULL
+          AND NOT (
+            requires_connect_approval = 1
+            AND proof_key_thumbprint IN (SELECT proof_key_thumbprint FROM auth_connect_devices)
+          )
         RETURNING id AS "id"
       `,
   });
@@ -264,18 +321,7 @@ export const make = Effect.gen(function* () {
     Result: AuthPairingLinkRawDbRow,
     execute: ({ credential }) =>
       sql`
-        SELECT
-          id AS "id",
-          credential AS "credential",
-          method AS "method",
-          scopes AS "scopes",
-          subject AS "subject",
-          label AS "label",
-          proof_key_thumbprint AS "proofKeyThumbprint",
-          created_at AS "createdAt",
-          expires_at AS "expiresAt",
-          consumed_at AS "consumedAt",
-          revoked_at AS "revokedAt"
+        SELECT ${recordColumns}
         FROM auth_pairing_links
         WHERE credential = ${credential}
       `,
@@ -298,6 +344,78 @@ export const make = Effect.gen(function* () {
       `,
   });
 
+  const getActivePairingLinkRowById = SqlSchema.findOneOption({
+    Request: GetActiveAuthPairingLinkByIdInput,
+    Result: AuthPairingLinkRawDbRow,
+    execute: ({ id, now }) =>
+      sql`
+        SELECT ${recordColumns}
+        FROM auth_pairing_links
+        WHERE id = ${id}
+          AND revoked_at IS NULL
+          AND consumed_at IS NULL
+          AND expires_at > ${now}
+      `,
+  });
+
+  const findPendingConnectPairingLinkRow = SqlSchema.findOneOption({
+    Request: FindPendingConnectPairingLinkInput,
+    Result: AuthPairingLinkRawDbRow,
+    execute: ({ proofKeyThumbprint, now }) =>
+      sql`
+        SELECT ${recordColumns}
+        FROM auth_pairing_links
+        WHERE proof_key_thumbprint = ${proofKeyThumbprint}
+          AND requires_connect_approval = 1
+          AND (revoked_at IS NULL OR connect_denied = 1)
+          AND consumed_at IS NULL
+          AND expires_at > ${now}
+        ORDER BY created_at DESC, id DESC
+        LIMIT 1
+      `,
+  });
+
+  const recordConnectRequestClientRows = SqlSchema.findAll({
+    Request: RecordConnectRequestClientInput,
+    Result: Schema.Struct({ id: Schema.String }),
+    execute: ({ id, client }) =>
+      sql`
+        UPDATE auth_pairing_links
+        SET requested_client_json = ${client}
+        WHERE id = ${id}
+          AND requires_connect_approval = 1
+          AND requested_client_json IS NULL
+        RETURNING id AS "id"
+      `,
+  });
+
+  const revokeUnspentByProofKeyRows = SqlSchema.findAll({
+    Request: RevokeUnspentByProofKeyInput,
+    Result: Schema.Struct({ id: Schema.String }),
+    execute: ({ proofKeyThumbprint, revokedAt }) =>
+      sql`
+        UPDATE auth_pairing_links
+        SET revoked_at = ${revokedAt}
+        WHERE proof_key_thumbprint = ${proofKeyThumbprint}
+          AND revoked_at IS NULL
+          AND consumed_at IS NULL
+        RETURNING id AS "id"
+      `,
+  });
+
+  const decodeOptionalRow =
+    (operation: string) => (rowOption: Option.Option<typeof AuthPairingLinkRawDbRow.Type>) =>
+      Option.match(rowOption, {
+        onNone: () => Effect.succeedNone,
+        onSome: (row) =>
+          decodeAuthPairingLinkDbRow(row).pipe(
+            Effect.mapError((cause) =>
+              PersistenceDecodeError.fromSchemaError(operation, cause, { pairingLinkId: row.id }),
+            ),
+            Effect.asSome,
+          ),
+      });
+
   const create: AuthPairingLinkRepository["Service"]["create"] = (input) =>
     createPairingLinkRow(input).pipe(
       Effect.mapError(
@@ -317,22 +435,7 @@ export const make = Effect.gen(function* () {
           "AuthPairingLinkRepository.consumeAvailable:decodeRow",
         ),
       ),
-      Effect.flatMap((rowOption) =>
-        Option.match(rowOption, {
-          onNone: () => Effect.succeedNone,
-          onSome: (row) =>
-            decodeAuthPairingLinkDbRow(row).pipe(
-              Effect.mapError((cause) =>
-                PersistenceDecodeError.fromSchemaError(
-                  "AuthPairingLinkRepository.consumeAvailable:decodeRow",
-                  cause,
-                  { pairingLinkId: row.id },
-                ),
-              ),
-              Effect.asSome,
-            ),
-        }),
-      ),
+      Effect.flatMap(decodeOptionalRow("AuthPairingLinkRepository.consumeAvailable:decodeRow")),
     );
 
   const listActive: AuthPairingLinkRepository["Service"]["listActive"] = (input) =>
@@ -380,22 +483,7 @@ export const make = Effect.gen(function* () {
           "AuthPairingLinkRepository.getByCredential:decodeRow",
         ),
       ),
-      Effect.flatMap((rowOption) =>
-        Option.match(rowOption, {
-          onNone: () => Effect.succeedNone,
-          onSome: (row) =>
-            decodeAuthPairingLinkDbRow(row).pipe(
-              Effect.mapError((cause) =>
-                PersistenceDecodeError.fromSchemaError(
-                  "AuthPairingLinkRepository.getByCredential:decodeRow",
-                  cause,
-                  { pairingLinkId: row.id },
-                ),
-              ),
-              Effect.asSome,
-            ),
-        }),
-      ),
+      Effect.flatMap(decodeOptionalRow("AuthPairingLinkRepository.getByCredential:decodeRow")),
     );
 
   const revokeUnspentExcept: AuthPairingLinkRepository["Service"]["revokeUnspentExcept"] = (
@@ -411,6 +499,57 @@ export const make = Effect.gen(function* () {
       Effect.map((rows) => rows.map((row) => row.id)),
     );
 
+  const getActiveById: AuthPairingLinkRepository["Service"]["getActiveById"] = (input) =>
+    getActivePairingLinkRowById(input).pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError(
+        toPersistenceSqlOrDecodeError(
+          "AuthPairingLinkRepository.getActiveById:query",
+          "AuthPairingLinkRepository.getActiveById:decodeRow",
+          { pairingLinkId: input.id },
+        ),
+      ),
+      Effect.flatMap(decodeOptionalRow("AuthPairingLinkRepository.getActiveById:decodeRow")),
+    );
+
+  const findPendingConnect: AuthPairingLinkRepository["Service"]["findPendingConnect"] = (input) =>
+    findPendingConnectPairingLinkRow(input).pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError(
+        toPersistenceSqlOrDecodeError(
+          "AuthPairingLinkRepository.findPendingConnect:query",
+          "AuthPairingLinkRepository.findPendingConnect:decodeRow",
+        ),
+      ),
+      Effect.flatMap(decodeOptionalRow("AuthPairingLinkRepository.findPendingConnect:decodeRow")),
+    );
+
+  const recordConnectRequestClient: AuthPairingLinkRepository["Service"]["recordConnectRequestClient"] =
+    (input) =>
+      recordConnectRequestClientRows(input).pipe(
+        Effect.mapError(
+          toPersistenceSqlOrDecodeError(
+            "AuthPairingLinkRepository.recordConnectRequestClient:query",
+            "AuthPairingLinkRepository.recordConnectRequestClient:encodeRequest",
+            { pairingLinkId: input.id },
+          ),
+        ),
+        Effect.map((rows) => rows.length > 0),
+      );
+
+  const revokeUnspentByProofKey: AuthPairingLinkRepository["Service"]["revokeUnspentByProofKey"] = (
+    input,
+  ) =>
+    revokeUnspentByProofKeyRows(input).pipe(
+      Effect.mapError(
+        toPersistenceSqlOrDecodeError(
+          "AuthPairingLinkRepository.revokeUnspentByProofKey:query",
+          "AuthPairingLinkRepository.revokeUnspentByProofKey:decodeRows",
+        ),
+      ),
+      Effect.map((rows) => rows.map((row) => row.id)),
+    );
+
   return {
     create,
     consumeAvailable,
@@ -418,6 +557,10 @@ export const make = Effect.gen(function* () {
     revoke,
     getByCredential,
     revokeUnspentExcept,
+    getActiveById,
+    findPendingConnect,
+    recordConnectRequestClient,
+    revokeUnspentByProofKey,
   } satisfies AuthPairingLinkRepository["Service"];
 });
 

@@ -9,6 +9,8 @@ final class CoCodeTunnelWebView: ExpoView, WKNavigationDelegate {
   let onNavigationChange = EventDispatcher()
   let onLoadError = EventDispatcher()
   let onPageScroll = EventDispatcher()
+  let onUnroutable = EventDispatcher()
+  let onPageCommit = EventDispatcher()
 
   private var webView: WKWebView?
   private var proxyPort: UInt16?
@@ -29,15 +31,30 @@ final class CoCodeTunnelWebView: ExpoView, WKNavigationDelegate {
     self.environmentId = environmentId
     CoCodeEnvironmentProxy.forEnvironment(environmentId).attach(self) { [weak self] port in
       self?.proxyPort = port
-      self?.attachWebView()
+      CoCodeLoopbackRules.load { [weak self] rules in self?.attachWebView(rules: rules) }
     }
   }
 
-  private func attachWebView() {
+  private func attachWebView(rules: WKContentRuleList?) {
     guard webView == nil, let proxyPort, let environmentId else { return }
+    guard let rules else {
+      return onLoadError([
+        "code": -1,
+        "description": "This device could not keep the page away from its own servers.",
+        "url": "",
+      ])
+    }
     let configuration = WKWebViewConfiguration()
     configuration.websiteDataStore = CoCodeEnvironmentProxy.forEnvironment(environmentId)
       .store(proxyPort: proxyPort)
+    configuration.userContentController.add(rules)
+    configuration.userContentController.addUserScript(
+      WKUserScript(
+        source: CoCodeLoopback.pageScript(), injectionTime: .atDocumentStart,
+        forMainFrameOnly: false, in: .page)
+    )
+    configuration.userContentController.add(
+      CoCodeLoopbackReports(view: self), name: CoCodeLoopback.messageHandlerName)
     let webView = WKWebView(frame: bounds, configuration: configuration)
     webView.navigationDelegate = self
     webView.allowsBackForwardNavigationGestures = true
@@ -196,20 +213,24 @@ final class CoCodeTunnelWebView: ExpoView, WKNavigationDelegate {
     reportError(error)
   }
 
-  /// Links and redirects to loopback go to the stand-in host, which is the one the proxy carries.
+  /// Links, redirects and frames to loopback go to the stand-in host, the one the proxy carries.
   func webView(
     _ webView: WKWebView,
     decidePolicyFor navigationAction: WKNavigationAction,
     decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void
   ) {
-    let url = navigationAction.request.url
-    guard let url, navigationAction.targetFrame?.isMainFrame ?? true,
-      CoCodeLoopback.standIn(url) != url
-    else { return decisionHandler(.allow) }
+    guard let url = navigationAction.request.url, CoCodeLoopback.standIn(url) != url else {
+      return decisionHandler(.allow)
+    }
     decisionHandler(.cancel)
+    let target = CoCodeLoopback.standIn(url)
+    // WKWebView can load a request only in the main frame, so a subframe moves itself.
+    if let frame = navigationAction.targetFrame, !frame.isMainFrame {
+      return webView.callAsyncJavaScript(
+        "location.replace(url)", arguments: ["url": target.absoluteString], in: frame, in: .page)
+    }
     // The same request at the stand-in host, so a form keeps its method, headers and body.
     var request = navigationAction.request
-    let target = CoCodeLoopback.standIn(url)
     request.url = target
     requestedUrl = target
     webView.load(request)
@@ -217,6 +238,7 @@ final class CoCodeTunnelWebView: ExpoView, WKNavigationDelegate {
 
   func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
     failedUrl = nil
+    onPageCommit()
   }
 
   func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
@@ -347,36 +369,37 @@ private struct WeakView {
   weak var view: CoCodeTunnelWebView?
 }
 
-/// Real iPhones never send loopback addresses to a webview's proxy (the simulator does), so the
-/// view loads them under a stand-in host the proxy does carry, and shows `localhost` instead.
-/// It is as long as `localhost`, so the proxy can swap the two in plain HTTP without
-/// changing a message's length.
-enum CoCodeLoopback {
-  static let standInHost = "t3lo.test"
+/// The content controller keeps its handlers, so this one holds the view weakly.
+private final class CoCodeLoopbackReports: NSObject, WKScriptMessageHandler {
+  private weak var view: CoCodeTunnelWebView?
 
-  static func isLoopbackHost(_ host: String) -> Bool {
-    let host = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
-    if host == "localhost" || host.hasSuffix(".localhost") { return true }
-    if let address = IPv4Address(host) { return address.rawValue.first == 127 }
-    if let address = IPv6Address(host) { return address.isLoopback }
-    return false
+  init(view: CoCodeTunnelWebView) {
+    self.view = view
   }
 
-  static func standIn(_ url: URL) -> URL {
-    guard let host = url.host(percentEncoded: false), isLoopbackHost(host) else { return url }
-    return replacingHost(url, with: standInHost)
+  func userContentController(
+    _ userContentController: WKUserContentController, didReceive message: WKScriptMessage
+  ) {
+    guard let body = message.body as? [String: Any], let reason = body["reason"] as? String,
+      ["loopback", "insecure"].contains(reason), let url = (body["url"] as? String).flatMap(URL.init)
+    else { return }
+    view?.onUnroutable(["reason": reason, "url": CoCodeLoopback.shown(url).absoluteString])
   }
+}
 
-  static func shown(_ url: URL) -> URL {
-    guard url.host(percentEncoded: false)?.lowercased() == standInHost else { return url }
-    return replacingHost(url, with: "localhost")
-  }
+/// Blocks direct loopback loads, so a request the page script misses fails instead of reaching a
+/// server on this device. Compiled once, before the first webview, which needs it at creation.
+private enum CoCodeLoopbackRules {
+  nonisolated(unsafe) private static var compiled: WKContentRuleList?
 
-  private static func replacingHost(_ url: URL, with host: String) -> URL {
-    guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
-      return url
+  static func load(_ completion: @escaping (WKContentRuleList?) -> Void) {
+    if let compiled { return completion(compiled) }
+    guard let store = WKContentRuleListStore.default() else { return completion(nil) }
+    store.compileContentRuleList(
+      forIdentifier: "cocode-loopback", encodedContentRuleList: CoCodeLoopback.blockingRules
+    ) { rules, _ in
+      compiled = rules
+      completion(rules)
     }
-    components.host = host
-    return components.url ?? url
   }
 }

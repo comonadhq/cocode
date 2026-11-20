@@ -100,6 +100,10 @@ function headline(host: string, located: Located, failure: ConnectionAttemptErro
       return "This device is offline";
     case "session_pending":
       return "This device is still loading its CoCode Connect sign-in";
+    case "approval_pending":
+      return `${host} is waiting for someone to approve this device`;
+    case "approval_denied":
+      return `${host} denied this device`;
     case "outdated":
       return `${host} runs an older CoCode`;
     case "clock_skew":
@@ -161,6 +165,20 @@ function steps(host: string, located: Located, failure: ConnectionAttemptError |
       return [
         "Wait a moment. CoCode retries on its own.",
         "If it keeps waiting, reload or restart CoCode on this device.",
+      ];
+    case "approval_pending": {
+      const code =
+        failure?._tag === "ConnectionTransientError" ? failure.verificationCode : undefined;
+      const approve = code ? `approve the device showing ${code}` : "approve this device";
+      return [
+        `On a device already connected to ${host}, open Settings > Sharing & access and ${approve}.`,
+        `Or run \`cocode auth connect-device approve ${code ?? "<code>"}\` on ${host}.`,
+      ];
+    }
+    case "approval_denied":
+      return [
+        "CoCode asks again on its own after 10 minutes.",
+        `When it asks again, approve it on a device already connected to ${host}, or on ${host}.`,
       ];
     case "outdated":
       return [`Update CoCode on ${host}.`];
@@ -246,6 +264,8 @@ function helpSection(
     case "clock_skew":
       return "the-clock-is-off";
     case "session_pending":
+    case "approval_pending":
+    case "approval_denied":
     case "not_linked":
     case "tunnel_not_enabled":
       return "sign-in-account-or-link-problems";

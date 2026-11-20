@@ -85,6 +85,7 @@ describe("V2 preview upgrade", () => {
         [103, "DelegatedTaskReadIndexes"],
         [104, "ThreadItemCounts"],
         [105, "ProviderTurnAttemptIndex"],
+        [106, "AuthConnectDevices"],
       ]);
       assert.deepStrictEqual(yield* runMigrations(), []);
       assert.deepStrictEqual(yield* sql`SELECT * FROM orchestration_v2_legacy_imports`, imports);
@@ -213,6 +214,7 @@ describe("V2 preview upgrade", () => {
         [103, "DelegatedTaskReadIndexes"],
         [104, "ThreadItemCounts"],
         [105, "ProviderTurnAttemptIndex"],
+        [106, "AuthConnectDevices"],
       ]);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );

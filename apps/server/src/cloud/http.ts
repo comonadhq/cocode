@@ -18,6 +18,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { requireEnvironmentScope } from "../auth/http.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as CloudLink from "./CloudLink.ts";
+import type * as ManagedLimits from "../policy/managedLimits.ts";
 import * as ConnectReachability from "./ConnectReachability.ts";
 import type { RelayRequestError } from "./relayResponse.ts";
 
@@ -68,12 +69,15 @@ const connectErrorCases = {
   CloudLinkTunnelSupersededError: conflict,
   CloudLinkInternalError: (error: CloudLink.CloudLinkInternalError) =>
     internalServerError(error, error.cause),
+  ManagedPolicyRefusedError: (error: ManagedLimits.ManagedPolicyRefusedError) =>
+    Effect.fail(new EnvironmentHttpForbiddenError({ message: error.message })),
   RelayRequestError: relayFailure,
 } as const;
 
 type ConnectFailure =
   | Exclude<CloudLink.CloudLinkError, CloudLink.CloudLinkEndpointUnavailableError>
   | EnvironmentAuth.ServerAuthInternalError
+  | ManagedLimits.ManagedPolicyRefusedError
   | RelayRequestError;
 
 const toHttpError = <A, R>(effect: Effect.Effect<A, ConnectFailure, R>) =>

@@ -1,5 +1,9 @@
 import { Button } from "../../components/ui/Button";
-import { AuthSettingsWriteScope, type ServerSettingsPatch } from "@cocode/contracts";
+import {
+  AuthSettingsWriteScope,
+  isManagedSettingPath,
+  type ServerSettingsPatch,
+} from "@cocode/contracts";
 import { useEnvironmentsWithScope } from "../../state/session";
 import { AutoSettleDaysField } from "./components/AutoSettleDaysField";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
@@ -21,7 +25,11 @@ import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { planAutoSettleSettingsSync, type AutoSettleSettings } from "./autoSettleSettingsSync";
 import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
-import { resolveMobileSettingsTargets, uniformMobileSetting } from "./settings-scoped-server";
+import {
+  managedSettingReason,
+  resolveMobileSettingsTargets,
+  uniformMobileSetting,
+} from "./settings-scoped-server";
 
 export function SettingsLabsRouteScreen() {
   const insets = useSafeAreaInsets();
@@ -111,6 +119,10 @@ export function AutoSettleSettingsRows(props: {
   );
 
   const disabled = !canWriteSettings || props.pending;
+  const resumeManaged = managedSettingReason(displayTargets, "autoResumeLimitedThreads");
+  const snoozeManaged = managedSettingReason(displayTargets, "snoozeLimitedThreads");
+  const onMergeManaged = managedSettingReason(displayTargets, "sidebarAutoSettleOnMerge");
+  const afterDaysManaged = managedSettingReason(displayTargets, "sidebarAutoSettleAfterDays");
   const afterDays = referenceSettings.sidebarAutoSettleAfterDays;
 
   return (
@@ -120,17 +132,23 @@ export function AutoSettleSettingsRows(props: {
           <SettingsSwitchRow
             icon="clock"
             label="Resume after usage limits"
-            subtitle="Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread."
+            subtitle={
+              resumeManaged ??
+              "Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread."
+            }
             value={uniformMobileSetting(displayTargets, "autoResumeLimitedThreads")}
-            disabled={disabled}
+            disabled={disabled || resumeManaged !== undefined}
             onValueChange={(value) => writeToAll({ autoResumeLimitedThreads: value })}
           />
           <SettingsSwitchRow
             icon="clock"
             label="Snooze until limits reset"
-            subtitle="Snooze threads until their usage limits reset. Enable auto-resume to continue the agent after the reset."
+            subtitle={
+              snoozeManaged ??
+              "Snooze threads until their usage limits reset. Enable auto-resume to continue the agent after the reset."
+            }
             value={uniformMobileSetting(displayTargets, "snoozeLimitedThreads")}
-            disabled={disabled}
+            disabled={disabled || snoozeManaged !== undefined}
             onValueChange={(value) => writeToAll({ snoozeLimitedThreads: value })}
           />
         </SettingsSection>
@@ -139,15 +157,17 @@ export function AutoSettleSettingsRows(props: {
         <SettingsSwitchRow
           icon="arrow.triangle.branch"
           label="Auto-settle merged threads"
+          {...(onMergeManaged !== undefined ? { subtitle: onMergeManaged } : {})}
           value={referenceSettings.sidebarAutoSettleOnMerge}
-          disabled={disabled}
+          disabled={disabled || onMergeManaged !== undefined}
           onValueChange={(value) => writeToAll({ sidebarAutoSettleOnMerge: value })}
         />
         <SettingsSwitchRow
           icon="clock"
           label="Auto-settle inactive threads"
+          {...(afterDaysManaged !== undefined ? { subtitle: afterDaysManaged } : {})}
           value={afterDays !== null}
-          disabled={disabled}
+          disabled={disabled || afterDaysManaged !== undefined}
           onValueChange={(value) =>
             writeToAll({ sidebarAutoSettleAfterDays: value ? AUTO_SETTLE_DEFAULT_DAYS : null })
           }
@@ -158,7 +178,7 @@ export function AutoSettleSettingsRows(props: {
             <Text className="flex-1 text-foreground text-lg android:text-base">Inactive days</Text>
             <AutoSettleDaysField
               value={afterDays}
-              disabled={disabled}
+              disabled={disabled || afterDaysManaged !== undefined}
               onValueChange={(value) => writeToAll({ sidebarAutoSettleAfterDays: value })}
             />
           </View>
@@ -174,7 +194,7 @@ export function AutoSettleSettingsRows(props: {
             <Button
               label="Apply auto-settle defaults"
               tone="secondary"
-              disabled={disabled}
+              disabled={disabled || onMergeManaged !== undefined || afterDaysManaged !== undefined}
               onPress={() => writeToAll(autoSettlePatch)}
             />
           </View>
@@ -263,26 +283,31 @@ function MachineBetaSection({
   return (
     <View className="gap-3">
       <SettingsSection title={`${title} (experimental)`}>
-        {supported.map((environment) => (
-          <SettingsSwitchRow
-            key={environment.environmentId}
-            icon={icon}
-            label={environment.label}
-            value={environment.serverConfig?.settings[setting] === true}
-            disabled={!writable.has(environment.environmentId)}
-            onValueChange={(value) =>
-              void updateSettings({
-                environmentId: environment.environmentId,
-                input: {
-                  patch:
-                    setting === "linkedEnvironmentsEnabled"
-                      ? { linkedEnvironmentsEnabled: value }
-                      : { fastWorktreeCheckout: value },
-                },
-              })
-            }
-          />
-        ))}
+        {supported.map((environment) => {
+          const policy = environment.serverConfig?.managedPolicy;
+          const managed = policy !== undefined && isManagedSettingPath(policy, setting);
+          return (
+            <SettingsSwitchRow
+              key={environment.environmentId}
+              icon={icon}
+              label={environment.label}
+              {...(managed ? { subtitle: `Managed by ${policy.organization}.` } : {})}
+              value={environment.serverConfig?.settings[setting] === true}
+              disabled={managed || !writable.has(environment.environmentId)}
+              onValueChange={(value) =>
+                void updateSettings({
+                  environmentId: environment.environmentId,
+                  input: {
+                    patch:
+                      setting === "linkedEnvironmentsEnabled"
+                        ? { linkedEnvironmentsEnabled: value }
+                        : { fastWorktreeCheckout: value },
+                  },
+                })
+              }
+            />
+          );
+        })}
       </SettingsSection>
       <Text className="px-2 text-sm text-foreground-muted">{description}</Text>
     </View>

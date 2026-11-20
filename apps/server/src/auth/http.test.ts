@@ -8,7 +8,7 @@ import {
   AuthPairingCredentialResult,
   EnvironmentHttpApi,
 } from "@cocode/contracts";
-import { expect, it } from "@effect/vitest";
+import { assert, expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -26,6 +26,7 @@ import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as McpClients from "./McpClients.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import { makeDpopKey } from "./dpop.testkit.ts";
@@ -49,6 +50,7 @@ const layerConfig = Layer.effect(
 
 const layerEnvironmentAuth = McpClients.layer.pipe(
   Layer.provideMerge(EnvironmentAuth.layer),
+  Layer.provide(ManagedPolicy.layerTest()),
   Layer.provide(SqlitePersistence.layerMemory),
   Layer.provide(ServerSecretStore.layer),
   Layer.provide(ServerEnvironment.layerIdentity),
@@ -293,6 +295,133 @@ it.effect(
         (web) => Effect.promise(() => web.dispose()),
       );
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+const withSharedEnvironmentAuth = <A, E>(
+  use: (input: {
+    readonly environmentAuth: EnvironmentAuth.EnvironmentAuth["Service"];
+    readonly handle: (request: Request) => Effect.Effect<Response>;
+  }) => Effect.Effect<A, E>,
+) =>
+  Effect.gen(function* () {
+    const requestContext = yield* makeRequestContext;
+    const memoMap = yield* Layer.makeMemoMap;
+    const environmentAuth = yield* Layer.buildWithMemoMap(
+      layerEnvironmentAuth,
+      memoMap,
+      yield* Effect.scope,
+    ).pipe(Effect.map(Context.get(EnvironmentAuth.EnvironmentAuth)));
+    return yield* Effect.acquireUseRelease(
+      Effect.sync(() => HttpRouter.toWebHandler(layerRoutes, { disableLogger: true, memoMap })),
+      (web) =>
+        use({
+          environmentAuth,
+          handle: (request) => Effect.promise(() => web.handler(request, requestContext)),
+        }),
+      (web) => Effect.promise(() => web.dispose()),
+    );
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
+
+it.live(
+  "[control:auth-connect-pending-exchange] answers a waiting CoCode Connect device with 403 connect_approval_pending, and a denied one with 403 connect_approval_denied",
+  () =>
+    withSharedEnvironmentAuth(({ environmentAuth, handle }) =>
+      Effect.gen(function* () {
+        const key = makeDpopKey();
+        const url = "http://127.0.0.1/oauth/token";
+        const iat = Math.floor((yield* DateTime.now).epochMilliseconds / 1_000);
+        const pending = yield* environmentAuth.issueConnectCredential({
+          proofKeyThumbprint: key.thumbprint,
+          requireApproval: true,
+        });
+        const exchange = (credential: string) =>
+          handle(
+            new Request(url, {
+              method: "POST",
+              headers: {
+                host: "127.0.0.1",
+                dpop: key.sign({ method: "POST", url, token: "", iat }),
+              },
+              body: new URLSearchParams({
+                grant_type: AuthTokenExchangeGrantType,
+                subject_token: credential,
+                subject_token_type: AuthEnvironmentBootstrapTokenType,
+                requested_token_type: AuthAccessTokenType,
+              }),
+            }),
+          );
+        const waiting = yield* exchange(pending.credential);
+        expect(waiting.status).toBe(403);
+        expect(yield* bodyOf(waiting)).toMatchObject({ code: "connect_approval_pending" });
+
+        const [request] = (yield* environmentAuth.listPairingLinks()).filter(
+          (link) => link.connectDeviceRequest !== undefined,
+        );
+        assert.isDefined(request);
+        expect(yield* environmentAuth.revokePairingLink(request.id)).toBe(true);
+        const remint = yield* environmentAuth.issueConnectCredential({
+          proofKeyThumbprint: key.thumbprint,
+          requireApproval: true,
+        });
+        const denied = yield* exchange(remint.credential);
+        expect(denied.status).toBe(403);
+        expect(yield* bodyOf(denied)).toMatchObject({ code: "connect_approval_denied" });
+      }),
+    ),
+);
+
+it.live(
+  "[control:auth-connect-approve-scope] approves a waiting CoCode Connect device only for a caller with access:write",
+  () =>
+    withSharedEnvironmentAuth(({ environmentAuth, handle }) =>
+      Effect.gen(function* () {
+        yield* environmentAuth.issueConnectCredential({
+          proofKeyThumbprint: "waiting-device-key",
+          requireApproval: true,
+        });
+        const [request] = (yield* environmentAuth.listPairingLinks()).filter(
+          (link) => link.connectDeviceRequest !== undefined,
+        );
+        assert.isDefined(request);
+        const signIn = (credential: string) =>
+          handle(postJson("/api/auth/browser-session", { credential })).pipe(
+            Effect.map((response) => response.headers.getSetCookie()[0]?.split(";", 1)[0] ?? ""),
+          );
+        const ownerCookie = yield* signIn(DEV_TOKEN);
+        const readerCookie = yield* handle(
+          postJson(
+            "/api/auth/pairing-token",
+            { scopes: ["orchestration:read"] },
+            { cookie: ownerCookie },
+          ),
+        ).pipe(
+          Effect.flatMap(bodyOf),
+          Effect.flatMap(decodePairing),
+          Effect.flatMap((pairing) => signIn(pairing.credential)),
+        );
+        const approve = (cookie: string) =>
+          handle(
+            postJson(
+              "/api/auth/connect-devices/approve",
+              { pairingLinkId: request.id },
+              { cookie },
+            ),
+          );
+
+        const refused = yield* approve(readerCookie);
+        expect([
+          refused.status,
+          (yield* bodyOf(refused).pipe(Effect.flatMap(decodeScopeRequired))).requiredScope,
+        ]).toEqual([403, "access:write"]);
+        expect(yield* environmentAuth.listConnectDevices()).toEqual([]);
+
+        const approved = yield* approve(ownerCookie);
+        expect(yield* bodyOf(approved)).toEqual({ approved: true });
+        expect(
+          (yield* environmentAuth.listConnectDevices()).map((device) => device.proofKeyThumbprint),
+        ).toEqual(["waiting-device-key"]);
+      }),
+    ),
 );
 
 it.live(

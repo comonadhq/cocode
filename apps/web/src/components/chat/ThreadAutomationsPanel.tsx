@@ -42,7 +42,9 @@ function taskScheduleLine(task: ScheduledTask, timeZone: string | undefined) {
   return (
     <>
       {scheduleLabel(task.schedule, timeZone, task.nextRunAt)}
-      {task.enabled && task.nextRunAt !== null ? (
+      {task.blockedByPolicy !== undefined ? (
+        ` · ${task.blockedByPolicy}`
+      ) : task.enabled && task.nextRunAt !== null ? (
         <>
           {" · next "}
           <ScheduledRelativeLabel value={task.nextRunAt} />

@@ -1,3 +1,4 @@
+import { EnvironmentConnectApprovalDeniedError } from "@cocode/contracts";
 import {
   RelayEnvironmentEndpointUnavailableError,
   type RelayProtectedError,
@@ -143,6 +144,35 @@ describe("presentConnectionDiagnosis", () => {
     expect(diagnose(backoff(failure), "direct")?.moreInfoUrl).toContain(
       "sign-in-account-or-link-problems",
     );
+  });
+
+  it("asks for approval on the host instead of reporting it unreachable", () => {
+    const diagnosis = diagnose(
+      backoff(
+        new ConnectionTransientError({
+          reason: "approval-pending",
+          detail: "Approve this device on Mac mini. It shows code K7QM-2XFD.",
+          verificationCode: "K7QM-2XFD",
+          hop: "server",
+          via: "relay",
+          failureCause: "approval_pending",
+        }),
+      ),
+    );
+    expect(diagnosis?.headline).toBe("Mac mini is waiting for someone to approve this device");
+    expect(diagnosis?.steps.join(" ")).toContain("cocode auth connect-device approve K7QM-2XFD");
+    const denied = diagnose(
+      backoff(
+        mapRemoteEnvironmentError(
+          new EnvironmentConnectApprovalDeniedError({
+            code: "connect_approval_denied",
+            traceId: "trace-denied",
+          }),
+          "relay",
+        ),
+      ),
+    );
+    expect(denied?.headline).toBe("Mac mini denied this device");
   });
 
   it("does not report hops as working when the failure names none", () => {

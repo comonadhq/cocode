@@ -22,11 +22,14 @@ import {
   disconnectCloud,
   headlessFlag,
   linkEnvironmentForConnect,
+  requireConnectAllowed,
   runCloudCommand,
   waitForReachability,
 } from "./connect.ts";
 import { resolveHostCliCommand } from "./invocation.ts";
 import * as CliService from "./service.ts";
+import * as ManagedLimits from "../policy/managedLimits.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 
 type Route = "connect" | "lan";
 type Routes = Readonly<Record<Route, boolean>>;
@@ -274,6 +277,13 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
         before.connect === null ? "--lan" : "--connect or --lan"
       }, or use --yes for the default. See \`cocode up --help\`.`,
     });
+  }
+  if (routes.connect && !current.connect) yield* requireConnectAllowed;
+  if (routes.lan && !current.lan) {
+    const policy = yield* ManagedPolicy.ManagedPolicy;
+    if (!ManagedLimits.allowsRemoteClients(policy)) {
+      return yield* ManagedLimits.refuseRemoteClients(policy);
+    }
   }
   // Nothing to run in the background, but a route left on still gets turned off.
   if (!before.service.installed && !routes.connect && !routes.lan) {

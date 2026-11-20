@@ -34,6 +34,45 @@ connection. Pull request diffs and provider settings keep working after the
 previous credential expires. A failed renewal affects that request; it does not
 disconnect an otherwise healthy conversation.
 
+### Require approval for new devices
+
+Any device that signs in to your CoCode Connect account can reach your
+environments. To keep a stolen sign-in out, turn on **Settings → Sharing &
+access → Require approval for new devices** on web or desktop. It is off by
+default, and CoCode Connect setup offers it too. It applies only to CoCode
+Connect. Devices that pair with a pairing link do not need approval.
+
+Update CoCode on your other devices before you turn it on. An older app cannot
+show that it waits, and it shows a connection error instead.
+
+A new device then waits for approval. It asks you to approve it on the host,
+and it shows a code such as `K7QM-2XFD`. The device keeps trying, and it
+connects soon after you approve it. To approve or deny it, use the host or an
+app that can manage access on the host:
+
+- A notice with **Approve** and **Deny** appears in the web, desktop, and iOS
+  apps. Approve only if the waiting device shows the same code.
+- On web and desktop, **Settings → Sharing & access → CoCode Connect devices**
+  lists the waiting devices and the trusted devices.
+- On the host, run `cocode auth connect-device list`, then
+  `cocode auth connect-device approve <code>`.
+
+**Deny** refuses the request. The device can ask again after 10 minutes. You
+cannot deny a device after you approve it, so revoke it instead.
+
+**Revoke** in **CoCode Connect devices** ends the device's trust, its sessions,
+and its open connections. On the host,
+`cocode auth connect-device revoke <code>` does the same. So does a revoke of
+one of its sessions in **Authorized clients**. With approval off, a revoked device that is still signed in to your
+account connects again on its own. So Settings offers to turn on approval
+before it revokes.
+
+When you turn approval on, devices that connected while it was off stay
+trusted, and the list shows them. A device that did not connect since the host
+updated asks like a new one. Agents cannot change this setting or approve a
+device. If a [managed policy](./managed-policy.md) turns off CoCode Connect, no
+app offers **Approve**, but **Deny** and **Revoke** still work.
+
 ### Scripts and agents
 
 `cocode up` asks nothing when you name a choice: `--connect`, `--lan`, or their
@@ -281,9 +320,14 @@ link in a chat. It opens the page in the phone's own browser view, at the same
 `localhost` address, so it scrolls and responds to touch natively. Like the
 desktop app, it never opens a server on the phone itself. The streamed tab
 stays where it was, and agents keep using it. Each host keeps its own cookies
-and site data on the phone. The page runs under a stand-in address while the
-address bar shows `localhost`, so browser features that need a secure page,
-such as the clipboard or service workers, aren't available there.
+and site data on the phone. The page runs under the stand-in address
+`cocode.localhost` while the address bar shows `localhost`. The phone treats
+that address as a secure page, so `crypto.subtle`, the clipboard, and service
+workers work there. Requests that the page's scripts make to `localhost`,
+`127.0.0.1`, or `[::1]` go to the host, never to the phone. A loopback address
+written in the page's HTML, such as an image at `http://127.0.0.1:3000/logo.png`,
+cannot load on the phone. When that happens, a notice offers to open the page
+in the streamed browser.
 
 All of this rides the host's preview tunnel. Turn off **Settings → Sharing &
 access → Preview tunnel** on the host to stop other devices from loading its

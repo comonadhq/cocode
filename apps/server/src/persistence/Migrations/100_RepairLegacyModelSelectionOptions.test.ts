@@ -169,6 +169,7 @@ it.effect(
             [103, "DelegatedTaskReadIndexes"],
             [104, "ThreadItemCounts"],
             [105, "ProviderTurnAttemptIndex"],
+            [106, "AuthConnectDevices"],
           ]);
           assert.deepEqual(yield* runMigrations(), []);
         }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: copy }))),

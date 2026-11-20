@@ -1,4 +1,5 @@
 import {
+  type ManagedPolicySummary,
   ProjectId,
   resolveProviderInstanceEnabled,
   ProviderDriverKind,
@@ -223,19 +224,27 @@ describe("codexCardProvider", () => {
 });
 
 describe("welcomeOffersPhone", () => {
-  it("offers the phone only through CoCode Connect on the primary computer", () => {
+  it("offers the phone only through CoCode Connect on the primary computer, and only when the policy allows it", () => {
     const offers = (input: Partial<Parameters<typeof welcomeOffersPhone>[0]>) =>
       welcomeOffersPhone({
         isPrimary: true,
         cloud: true,
         canShare: true,
+        policy: undefined,
         ...input,
       });
+    const policy = (limits: ManagedPolicySummary["limits"]): ManagedPolicySummary => ({
+      organization: "Example Corp",
+      lockedSettings: [],
+      ...(limits === undefined ? {} : { limits }),
+    });
 
     expect(offers({})).toBe(true);
     // There is no pairing-code fallback; without CoCode Connect the page leaves the phone out.
     expect(offers({ cloud: false })).toBe(false);
     expect(offers({ canShare: false })).toBe(false);
+    expect(offers({ policy: policy({ connect: false }) })).toBe(false);
+    expect(offers({ policy: policy({ clients: ["desktop"] }) })).toBe(false);
     expect(offers({ isPrimary: false })).toBe(false);
   });
 });
