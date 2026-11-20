@@ -1256,6 +1256,7 @@ export const make = Effect.gen(function* () {
   ) =>
     bootstrapCredentials.approveConnectRequest(pairingLinkId).pipe(
       Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })),
+      connectTrustLock.withPermits(1),
       Effect.withSpan("EnvironmentAuth.approveConnectDevice"),
     );
 
