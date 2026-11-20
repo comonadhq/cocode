@@ -354,34 +354,46 @@ it.effect(
     }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("[control:prune-head-anchor] keeps the anchor a retained stream head borrows from", () =>
-  Effect.gen(function* () {
-    const sink = yield* EventSink.EventSinkV2;
-    const eventStore = yield* EventStore.EventStoreV2;
-    const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
-    const now = yield* DateTime.now;
-    const threadId = ThreadId.make("thread:prune-head");
-    yield* sink.write({ events: [threadCreated(makeThread(threadId, now), now)] });
-    yield* sink.write({ events: subagentEvents(threadId, now, 0) });
-    yield* sink.write({ events: subagentEvents(threadId, now, 0, "repeat") });
-    yield* captureThroughHead;
-    yield* maintenance.pruneEventStore();
-    yield* TestClock.adjust("1 day");
-    assert.isAbove((yield* maintenance.pruneEventStore()).deletedEventCount, 0);
+it.effect(
+  "[control:prune-head-anchor] keeps the anchor that an idle stream head below the boundary borrows from",
+  () =>
+    Effect.gen(function* () {
+      const sink = yield* EventSink.EventSinkV2;
+      const eventStore = yield* EventStore.EventStoreV2;
+      const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread:prune-head");
+      const busyThreadId = ThreadId.make("thread:prune-head-busy");
+      yield* sink.write({ events: [threadCreated(makeThread(threadId, now), now)] });
+      yield* sink.write({ events: subagentEvents(threadId, now, 0) });
+      yield* sink.write({ events: subagentEvents(threadId, now, 0, "repeat") });
+      yield* sink.write({
+        events: [
+          {
+            ...threadCreated(makeThread(busyThreadId, now), now),
+            id: EventId.make("event:prune-head:busy-thread"),
+          },
+        ],
+      });
+      yield* captureThroughHead;
+      yield* maintenance.pruneEventStore();
+      yield* TestClock.adjust("1 day");
+      assert.equal((yield* maintenance.pruneEventStore()).deletedEventCount, 2);
 
-    assert.include(
-      yield* remainingEventIds(threadId),
-      "event:turn-item-compaction:subagent-item:0",
-    );
-    const stored = yield* eventStore.read({ threadId }).pipe(Stream.runCollect);
-    const head = Array.from(stored).at(-1)?.event;
-    assert.deepEqual(
-      head?.type === "turn-item.updated" && head.payload.type === "subagent"
-        ? head.payload.prompt
-        : null,
-      "Review prompt A. ".repeat(40),
-    );
-  }).pipe(Effect.provide(layerTest)),
+      assert.deepEqual(yield* remainingEventIds(threadId), [
+        "event:turn-item-compaction:thread",
+        "event:turn-item-compaction:subagent-item:0",
+        "event:turn-item-compaction:subagent-item:repeat",
+      ]);
+      const stored = yield* eventStore.read({ threadId }).pipe(Stream.runCollect);
+      const head = Array.from(stored).at(-1)?.event;
+      assert.deepEqual(
+        head?.type === "turn-item.updated" && head.payload.type === "subagent"
+          ? head.payload.prompt
+          : null,
+        "Review prompt A. ".repeat(40),
+      );
+    }).pipe(Effect.provide(layerTest)),
 );
 
 it.effect(
