@@ -57,7 +57,7 @@ export function createApprovalPromptQueue<P extends { readonly pairingLinkId: st
   const known = new Set<string>();
   const knownIds: ReadonlySet<string> = known;
   const waiting: P[] = [];
-  let showing: { readonly prompt: P; dropped: boolean } | null = null;
+  let showing: { prompt: P; dropped: boolean } | null = null;
   const next = () => {
     if (showing) return;
     const prompt = waiting.shift();
@@ -69,7 +69,7 @@ export function createApprovalPromptQueue<P extends { readonly pairingLinkId: st
       if (answered) return;
       answered = true;
       showing = null;
-      if (outcome !== "done" && !current.dropped) waiting.unshift(prompt);
+      if (outcome !== "done" && !current.dropped) waiting.unshift(current.prompt);
       if (outcome !== "later") next();
     });
   };
@@ -91,6 +91,12 @@ export function createApprovalPromptQueue<P extends { readonly pairingLinkId: st
       for (const prompt of prompts) {
         if (known.has(prompt.pairingLinkId)) continue;
         known.add(prompt.pairingLinkId);
+        // A dropped prompt stays on screen because iOS cannot close an alert.
+        if (showing?.dropped && showing.prompt.pairingLinkId === prompt.pairingLinkId) {
+          showing.prompt = prompt;
+          showing.dropped = false;
+          continue;
+        }
         waiting.push(prompt);
       }
       next();

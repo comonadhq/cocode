@@ -122,4 +122,20 @@ describe("createApprovalPromptQueue", () => {
     ]);
     expect(shown).toEqual(["a", "c", "a"]);
   });
+
+  it("keeps the prompt on screen when its host reconnects and offers it again", () => {
+    const { queue, shown, answerLast } = recordingQueue<{ pairingLinkId: string; host: string }>();
+
+    queue.offer([{ pairingLinkId: "a", host: "mini" }]);
+    queue.drop((prompt) => prompt.host === "mini");
+    queue.offer([{ pairingLinkId: "a", host: "mini" }]);
+    answerLast("done");
+    expect(shown).toEqual(["a"]);
+
+    queue.offer([{ pairingLinkId: "b", host: "mini" }]);
+    queue.drop((prompt) => prompt.host === "mini");
+    queue.offer([{ pairingLinkId: "b", host: "mini" }]);
+    answerLast("retry");
+    expect(shown).toEqual(["a", "b", "b"]);
+  });
 });
