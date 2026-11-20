@@ -7,7 +7,7 @@ machine. That machine must stay running and reachable while you work.
 
 CoCode Connect makes an environment available to your other devices without setting
 up router forwarding. In the desktop app on the host, open **Settings →
-Connections**, sign in, and enable **CoCode Connect** for that environment.
+Sharing & access**, sign in, and enable **CoCode Connect** for that environment.
 
 For a command-line host, run:
 
@@ -381,12 +381,12 @@ off on either machine, agents start nothing over a link between them. A task
 already running on the other machine still finishes, and if that machine has it
 off, its result arrives once it is back on.
 
-On the machine you will work from, open **Settings → Connections → Linked environments**,
+On the machine you will work from, open **Settings → Environments → Linked environments**,
 choose **Link**, and pick the other machine or enter its address. The list
 holds the machines this app knows and those on your CoCode Connect account. If this
 app has an address for that machine and is connected to it with a session that
 manages access there, it makes the pairing code itself; otherwise paste one
-from that machine's **Settings → Connections**. An address you type always
+from that machine's **Settings → Sharing & access**. An address you type always
 needs a pasted code. From a terminal, use
 `cocode environment link <address> --pairing-code <code> --access <mode>`.
 
