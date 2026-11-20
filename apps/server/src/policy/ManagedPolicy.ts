@@ -1,10 +1,13 @@
-import type { ManagedPolicyDocument, ManagedPolicySummary } from "@cocode/contracts";
+import { ManagedPolicyDocument, type ManagedPolicySummary } from "@cocode/contracts";
 import { type ReleaseChannel } from "@cocode/shared/releaseResource";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
+import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
+import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 
 import * as HostProcess from "@cocode/shared/HostProcess";
 import {
@@ -31,6 +34,25 @@ export class ManagedPolicy extends Context.Service<
 >()("cocode/policy/ManagedPolicy") {}
 
 type LimitsSummary = NonNullable<ManagedPolicySummary["limits"]>;
+
+const encodeDocumentJson = Schema.encodeEffect(Schema.fromJsonString(ManagedPolicyDocument));
+
+/** What `cocode policy show` compares to tell whether the running server loaded this policy. */
+export const loadedPolicy = Effect.fn("ManagedPolicy.loadedPolicy")(function* (
+  policy: Pick<ManagedPolicy["Service"], "path" | "document">,
+) {
+  if (policy.document === undefined) return null;
+  const json = yield* encodeDocumentJson(policy.document).pipe(Effect.orDie);
+  const digest = yield* (yield* Digest.Digest).digest(
+    Digest.sha256,
+    new TextEncoder().encode(json),
+  );
+  return {
+    source: policy.path,
+    organization: policy.document.organization,
+    fingerprint: Hex.encode(digest).slice(0, 12),
+  };
+});
 
 /** The organization whose policy switches `capability` off. Only an explicit `false` restricts. */
 export function deniedBy(

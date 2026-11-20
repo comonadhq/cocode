@@ -16,6 +16,7 @@ import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import { ServerActivation } from "../serverActivation.ts";
 import * as ScheduledTaskService from "./ScheduledTaskService.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -33,7 +34,10 @@ const dependencies = Layer.mergeAll(
   Layer.mock(ThreadManagementService.ThreadManagementService)({}),
   Layer.mock(SecretRequests.SecretRequests)({}),
 );
-const serviceLayer = ScheduledTaskService.layer.pipe(Layer.provide(dependencies));
+const serviceLayer = ScheduledTaskService.layer.pipe(
+  Layer.provide(ManagedPolicy.layerTest()),
+  Layer.provide(dependencies),
+);
 const decodeInput = Schema.decodeUnknownEffect(ScheduledTaskUpsertInput);
 const input = {
   commandId: "interval-duration",
@@ -133,6 +137,7 @@ it.effect.each([
 );
 
 const slowLaunchLayer = ScheduledTaskService.layer.pipe(
+  Layer.provide(ManagedPolicy.layerTest()),
   Layer.provide(
     Layer.merge(
       dependencies,
@@ -224,6 +229,7 @@ it.effect.each([
         }),
       );
       const layer = ScheduledTaskService.layer.pipe(
+        Layer.provide(ManagedPolicy.layerTest()),
         Layer.provide(Layer.merge(dependencies, writeMidSave)),
       );
       yield* Effect.gen(function* () {
@@ -293,6 +299,7 @@ it.effect("reports the stored task when the row was replaced during the run", ()
       }),
     );
     const layer = ScheduledTaskService.layer.pipe(
+      Layer.provide(ManagedPolicy.layerTest()),
       Layer.provide(Layer.merge(dependencies, replaceRowDuringLaunch)),
     );
     yield* Effect.gen(function* () {

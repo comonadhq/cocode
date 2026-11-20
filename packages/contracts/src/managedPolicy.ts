@@ -112,6 +112,11 @@ export const ManagedPolicySummary = Schema.Struct({
 });
 export type ManagedPolicySummary = typeof ManagedPolicySummary.Type;
 
+/** The message every surface shows when the policy stops an update. */
+export function managedUpdatesMessage(organization: string): string {
+  return `${organization} manages CoCode updates.`;
+}
+
 /** Whether the policy locks `path`, a setting that holds it, or a setting inside it. */
 export function isManagedSettingPath(
   summary: Pick<ManagedPolicySummary, "lockedSettings"> | undefined,
@@ -121,6 +126,11 @@ export function isManagedSettingPath(
   return summary.lockedSettings.some(
     (locked) => locked === path || locked.startsWith(`${path}.`) || path.startsWith(`${locked}.`),
   );
+}
+
+/** "Example Corp's policy does not allow webhook tasks." */
+export function managedPolicyDeniedMessage(organization: string, capability: string): string {
+  return `${organization}'s policy does not allow ${capability}.`;
 }
 
 const RUNTIME_MODE_LABELS: Record<RuntimeMode, string> = {
@@ -133,6 +143,17 @@ const RUNTIME_MODE_LABELS: Record<RuntimeMode, string> = {
 /** "Example Corp limits threads to Auto-accept edits." */
 export function managedRuntimeModeCeilingMessage(organization: string, ceiling: RuntimeMode) {
   return `${organization} limits threads to ${RUNTIME_MODE_LABELS[ceiling]}.`;
+}
+
+/** Why `mode` is unavailable on an environment with `summary`, or undefined when it is allowed. */
+export function managedRuntimeModeDenial(
+  summary: ManagedPolicySummary | undefined,
+  mode: RuntimeMode,
+): string | undefined {
+  const ceiling = summary?.limits?.maxRuntimeMode;
+  return summary !== undefined && ceiling !== undefined && isRuntimeModeAbove(mode, ceiling)
+    ? managedRuntimeModeCeilingMessage(summary.organization, ceiling)
+    : undefined;
 }
 
 /**

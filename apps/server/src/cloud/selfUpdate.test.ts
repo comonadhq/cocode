@@ -1,8 +1,10 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import type { ManagedPolicyDocument } from "@cocode/contracts";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
 import * as Path from "effect/Path";
@@ -19,6 +21,7 @@ import * as ServiceLauncherClient from "./serviceLauncherClient.ts";
 import { BOOT_SERVICE_PLIST_FILE } from "./bootService.ts";
 import { SERVICE_LAUNCHER_PROTOCOL } from "./serviceProtocol.ts";
 import * as ServerSelfUpdate from "./selfUpdate.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 
 interface HarnessOptions {
   readonly mode?: "web" | "desktop";
@@ -29,6 +32,7 @@ interface HarnessOptions {
   readonly httpClient?: HttpClient.HttpClient;
   readonly requestUpdate?: ServiceLauncherClient.ServiceLauncherClient["Service"]["requestUpdate"];
   readonly desktopAppUpdate?: DesktopAppUpdate.DesktopAppUpdate["Service"];
+  readonly policy?: ManagedPolicyDocument;
 }
 
 const archiveBytes = new TextEncoder().encode("not really a tarball");
@@ -150,7 +154,12 @@ const makeHarness = Effect.fn("test.make_self_update_harness")(function* (
     ),
     Effect.provideService(HostProcess.Platform, "linux"),
     Effect.provideService(HostProcess.Architecture, "x64"),
-    Effect.provide(ServerConfig.layer({ ...config, mode: options.mode ?? "web" })),
+    Effect.provide(
+      Layer.merge(
+        ServerConfig.layer({ ...config, mode: options.mode ?? "web" }),
+        ManagedPolicy.layerTest(options.policy),
+      ),
+    ),
   );
   return { selfUpdate, order, urls, baseDir, preflightProtocols };
 });
@@ -247,6 +256,24 @@ it.layer(NodeServices.layer)("server self update", (it) => {
       ).toContain("desktop app");
       expect([...web.order, ...desktop.order]).toEqual([]);
     }),
+  );
+
+  it.effect(
+    "[control:policy-updates-off] refuses remote updates when the policy turns updates off",
+    () =>
+      Effect.gen(function* () {
+        const { selfUpdate, order } = yield* makeHarness({
+          policy: {
+            schemaVersion: 1,
+            organization: "Example Corp",
+            limits: { updates: { mode: "off" } },
+          },
+        });
+        expect(
+          (yield* selfUpdate.update({ targetVersion: "1.1.0" }).pipe(Effect.flip)).reason,
+        ).toBe("Example Corp manages CoCode updates.");
+        expect(order).toEqual([]);
+      }),
   );
 
   it.effect("delegates desktop-managed updates to the desktop app when available", () =>

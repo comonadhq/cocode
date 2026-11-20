@@ -80,7 +80,7 @@ export class PreviewTunnel extends Context.Service<
 const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettingsService;
   const allowedBy = (settings: { readonly enablePreviewTunnel: boolean }) =>
-    allowsPreviewTunnel({ settings });
+    allowsPreviewTunnel({ settings, managedPolicy: serverSettings.managedPolicy });
   // Unreadable settings fail closed: the tunnel is raw TCP into the host.
   const enabled = serverSettings.getSettings.pipe(
     Effect.map(allowedBy),
