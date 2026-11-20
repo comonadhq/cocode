@@ -44,13 +44,17 @@ const SHELL_RESUME_MAX_GAP = 1_000;
 const SHELL_REPLAY_PAYLOAD_BUDGET_BYTES = 8 * 1024 * 1024;
 
 export const canResumeShellFrom = Effect.fnUntraced(function* (
-  events: Pick<OrchestrationEventStore.OrchestrationEventStore["Service"], "getReplayStats">,
+  events: Pick<
+    OrchestrationEventStore.OrchestrationEventStore["Service"],
+    "prunedThroughSequence" | "getReplayStats"
+  >,
   afterSequence: number,
   headSequence: number,
 ) {
   if (afterSequence === headSequence) return true;
   const replayGap = headSequence - afterSequence;
   if (replayGap < 0 || replayGap > SHELL_RESUME_MAX_GAP) return false;
+  if (afterSequence < (yield* events.prunedThroughSequence)) return false;
   const stats = yield* events.getReplayStats({ afterSequence, throughSequence: headSequence });
   if (stats.rawPayloadBytes > SHELL_REPLAY_PAYLOAD_BUDGET_BYTES) {
     yield* Effect.logDebug("orchestration replay replaced by snapshot", {
@@ -69,7 +73,7 @@ export const canResumeShellFrom = Effect.fnUntraced(function* (
 export const loadShellUnlessResumable = Effect.fnUntraced(function* <A, E, R>(input: {
   readonly events: Pick<
     OrchestrationEventStore.OrchestrationEventStore["Service"],
-    "getReplayStats" | "latestApplicationSequence"
+    "prunedThroughSequence" | "getReplayStats" | "latestApplicationSequence"
   >;
   readonly resumeFrom: number | undefined;
   readonly loadSnapshot: Effect.Effect<A, E, R>;
