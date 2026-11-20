@@ -12,8 +12,18 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as DatabaseMaintenance from "./DatabaseMaintenance.ts";
 import * as Sqlite from "./Sqlite.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
-import * as ProjectionMaintenance from "../orchestration-v2/ProjectionMaintenance.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProjectionReplay from "../orchestration-v2/testkit/ProjectionReplay.ts";
+
+const rebuildProjections = (dbPath: string) =>
+  Effect.flatMap(ProjectionReplay.ProjectionReplay, (replay) => replay.rebuild).pipe(
+    Effect.provide(
+      ProjectionReplay.layer.pipe(
+        Layer.provide(Layer.merge(EventStore.layer, ProjectionStore.layer)),
+        Layer.provideMerge(Sqlite.layerFromPath(dbPath)),
+      ),
+    ),
+  );
 
 it.layer(DatabaseMaintenance.layer.pipe(Layer.provideMerge(NodeServices.layer)))(
   "DatabaseMaintenance",
@@ -116,17 +126,7 @@ it.layer(DatabaseMaintenance.layer.pipe(Layer.provideMerge(NodeServices.layer)))
         const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-requested-reclaim-" });
         const dbPath = path.join(baseDir, "userdata", "statev2.sqlite");
         const files = DatabaseMaintenance.reclaimFiles(path, dbPath);
-        yield* Effect.flatMap(
-          ProjectionMaintenance.ProjectionMaintenanceV2,
-          (projections) => projections.rebuild,
-        ).pipe(
-          Effect.provide(
-            ProjectionMaintenance.layer.pipe(
-              Layer.provide(Layer.merge(EventStore.layer, ProjectionStore.layer)),
-              Layer.provideMerge(Sqlite.layerFromPath(dbPath)),
-            ),
-          ),
-        );
+        yield* rebuildProjections(dbPath);
         const autoVacuum = Effect.flatMap(
           SqlClient.SqlClient,
           (sql) => sql<{ readonly auto_vacuum: number }>`PRAGMA auto_vacuum`,
@@ -190,6 +190,46 @@ it.layer(DatabaseMaintenance.layer.pipe(Layer.provideMerge(NodeServices.layer)))
       }),
     );
 
+    it.effect(
+      "[control:prune-doctor-verify-gate] refuses to prune or vacuum when projections do not verify",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const maintenance = yield* DatabaseMaintenance.DatabaseMaintenance;
+          const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-unverified-" });
+          const dbPath = path.join(baseDir, "userdata", "statev2.sqlite");
+          yield* rebuildProjections(dbPath);
+          const openDatabase = NodeSqliteClient.layer({ filename: dbPath });
+          yield* Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            yield* sql`PRAGMA auto_vacuum = NONE`;
+            yield* sql`VACUUM`;
+            yield* sql`WITH RECURSIVE history(n) AS (
+              SELECT 1 UNION ALL SELECT n + 1 FROM history WHERE n < 3
+            ) INSERT INTO orchestration_events (
+              event_id, aggregate_kind, stream_id, stream_version, event_type,
+              occurred_at, actor_kind, payload_json, metadata_json, application_event_version
+            ) SELECT 'unprojected-' || n, 'thread', 'thread', n, 'thread.visited',
+              '2026-10-17', 'server', '{}', '{}', 2 FROM history`;
+          }).pipe(Effect.provide(openDatabase));
+
+          const refused = yield* Effect.flip(maintenance.compact(dbPath));
+          assert.equal(refused._tag, "DatabaseProjectionsInvalidError");
+          yield* Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            assert.deepEqual(yield* sql`PRAGMA auto_vacuum`, [{ auto_vacuum: 0 }]);
+            assert.deepEqual(yield* sql`SELECT COUNT(*) AS events FROM orchestration_events`, [
+              { events: 3 },
+            ]);
+            assert.deepEqual(
+              yield* sql`SELECT projection_name FROM orchestration_v2_projection_metadata`,
+              [{ projection_name: "thread-projections" }],
+            );
+          }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath, readonly: true })));
+        }),
+    );
+
     it.effect("compacts an existing database offline only once its server has stopped", () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -197,17 +237,7 @@ it.layer(DatabaseMaintenance.layer.pipe(Layer.provideMerge(NodeServices.layer)))
         const maintenance = yield* DatabaseMaintenance.DatabaseMaintenance;
         const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-compact-" });
         const dbPath = path.join(baseDir, "userdata", "statev2.sqlite");
-        yield* Effect.flatMap(
-          ProjectionMaintenance.ProjectionMaintenanceV2,
-          (projections) => projections.rebuild,
-        ).pipe(
-          Effect.provide(
-            ProjectionMaintenance.layer.pipe(
-              Layer.provide(Layer.merge(EventStore.layer, ProjectionStore.layer)),
-              Layer.provideMerge(Sqlite.layerFromPath(dbPath)),
-            ),
-          ),
-        );
+        yield* rebuildProjections(dbPath);
         yield* Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           yield* sql`PRAGMA auto_vacuum = NONE`;

@@ -82,7 +82,6 @@ const compactionLayer = (
       Layer.succeed(ProjectionMaintenance.ProjectionMaintenanceV2, {
         compactEventStore,
         verify: Effect.die("unexpected verification"),
-        rebuild: Effect.die("unexpected rebuild"),
       }),
     ),
     Layer.provide(Sqlite.layerMemory),
