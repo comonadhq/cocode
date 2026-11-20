@@ -1347,7 +1347,7 @@ it.layer(NodeServices.layer)("effect-acp protocol", (it) => {
   );
 
   it.effect(
-    "fails client requests with the process exit before onTermination when a write hits an exited agent",
+    "[control:int7-acp-exit-before-termination] fails client requests with the process exit before onTermination when a write hits an exited agent",
     () =>
       Effect.gen(function* () {
         const exited = new AcpError.AcpProcessExitedError({ signal: "SIGABRT" });

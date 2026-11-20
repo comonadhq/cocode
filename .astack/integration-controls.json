@@ -215,7 +215,9 @@
     "apps/web/src/components/chat/ComposerPendingUserInputPanel.navigation.browser.test.tsx",
     "apps/web/src/components/pullRequest/PullRequestDetailPanel.permissions.browser.test.tsx",
     "apps/mobile/src/lib/composerImages.test.ts",
-    "apps/server/src/textGeneration/CodexTextGeneration.test.ts"
+    "apps/server/src/textGeneration/CodexTextGeneration.test.ts",
+    "apps/server/src/auth/McpClients.test.ts",
+    "packages/effect-acp/src/protocol.test.ts"
   ],
   "links": [
     {
@@ -1995,6 +1997,22 @@
     {
       "criterion": "INT-PLAT-LAYOUT",
       "controls": ["current-review-root"]
+    },
+    {
+      "criterion": "INT-R7-MIGRATION-IDENTITY",
+      "controls": ["int7-migration-ids"]
+    },
+    {
+      "criterion": "INT-R7-PEER-RENEWAL",
+      "controls": ["int7-peer-link-renewal"]
+    },
+    {
+      "criterion": "INT-R7-SELECTION",
+      "controls": ["int7-selection-excluded"]
+    },
+    {
+      "criterion": "INT-R7-ACP-EXIT",
+      "controls": ["int7-acp-exit-before-termination"]
     }
   ],
   "exemptions": [
@@ -2002,6 +2020,16 @@
       "control": "sc-legacy-credential-backfill",
       "kind": "regression",
       "reason": "ADR 0008 governs it through the credential backfill controls matrix."
+    },
+    {
+      "control": "release-feed-compiler-root",
+      "kind": "regression",
+      "reason": "ADR 0016 governs it through the release build input controls matrix."
+    },
+    {
+      "control": "release-cli-executable",
+      "kind": "regression",
+      "reason": "ADR 0016 governs it through the release build input controls matrix."
     }
   ]
 }

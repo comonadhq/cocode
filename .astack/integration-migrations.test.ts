@@ -95,7 +95,54 @@ const INSTALLED = [
   },
 ] as const;
 
-const ENTRY = /^\s*\[(?<id>\d+), "(?<name>\w+)", Migration\d+\],$/gm;
+const ROUND7_INSTALLED = [
+  {
+    id: 94,
+    name: "RepairStaleTitleRegeneration",
+    sha256: "38f58a3e53a03ec19268e445fcb9202a2c974912d36d5bc37493a72888ac5daf",
+  },
+  {
+    id: 95,
+    name: "IssueTrackerBindings",
+    sha256: "c30bcd9e38377d50d833ed4cad9860f40df137366fa401c657f98382161d2b45",
+  },
+  {
+    id: 96,
+    name: "QueuedTurnInputIndexJsonValid",
+    sha256: "80fd1a59c195f33d59f6feb419c62c9494f13e73fbd533e5d06c45d4c0294a2d",
+  },
+  {
+    id: 97,
+    name: "TurnItemMessageOrdinalIndex",
+    sha256: "d2540346d09dcbf482ae66e80afef850b08ffa215961d9c403d4dd4d7727f8b3",
+  },
+  {
+    id: 98,
+    name: "TurnItemInlineWorkOutput",
+    sha256: "a173306faaadb4404323e68173cdd8e5588900fe0b16cc49510237ece509fbbc",
+  },
+  {
+    id: 99,
+    name: "ActiveShellIndexIndexes",
+    sha256: "8e8cc8a49f9e12d8cf6a5dfb63d2d0cb3228d2dbfc8116008646ae9ec832edf6",
+  },
+  {
+    id: 100,
+    name: "RepairLegacyModelSelectionOptions",
+    sha256: "ad5a6403cbd18b2412995ffd65b870fd2f00efb8aee628d6b7020d753b75bc4c",
+  },
+] as const;
+
+const ROUND7_OPERATIONS = [
+  { id: 101, name: "BackgroundRecoveryIndexes" },
+  { id: 102, name: "TurnStartReadIndexes" },
+  { id: 103, name: "DelegatedTaskReadIndexes" },
+  { id: 104, name: "ThreadItemCounts" },
+  { id: 105, name: "ProviderTurnAttemptIndex" },
+] as const;
+
+const ENTRY =
+  /^\s*\[\s*(?<id>\d+),\s*"(?<name>\w+)",\s*(?:Migration\d+|Effect\.andThen\(Migration\d+, \w+\)),?\s*\],$/gm;
 
 function readRegistry(source: string) {
   return Array.from(source.matchAll(ENTRY), ({ groups }) => ({
@@ -172,5 +219,23 @@ describe("installed migration identities", () => {
       };
     });
     expect(digests).toEqual(INSTALLED.map(({ id, sha256 }) => ({ id, sha256 })));
+  });
+
+  it("[control:int7-migration-ids] keeps ids 94 to 100 and places the round 7 operations at 101 to 105", () => {
+    expect(readRegistry(registrySource).filter(({ id }) => id >= 94)).toEqual([
+      ...ROUND7_INSTALLED.map(({ id, name }) => ({ id, name })),
+      ...ROUND7_OPERATIONS,
+    ]);
+    const digests = ROUND7_INSTALLED.map(({ id, name }) => ({
+      id,
+      sha256: NodeCrypto.createHash("sha256")
+        .update(
+          NodeFS.readFileSync(
+            NodePath.join(persistence, "Migrations", `${String(id).padStart(3, "0")}_${name}.ts`),
+          ),
+        )
+        .digest("hex"),
+    }));
+    expect(digests).toEqual(ROUND7_INSTALLED.map(({ id, sha256 }) => ({ id, sha256 })));
   });
 });

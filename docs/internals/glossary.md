@@ -136,3 +136,9 @@ It is not an `EnvironmentBatch`, which is the payload of one publication.
 **Relay**: The hosted CoCode Connect service that authenticates clients and environments and routes connections between them.
 
 **Relay isolate**: One running instance of the relay Worker. It serves many requests and Cloudflare can replace it at any time.
+
+**Peer link**: A link that lets one CoCode environment call another environment's MCP tools. Its session renews while the link is used.
+
+## Upstream sync
+
+**Selected snapshot**: The renamed upstream tree of one sync round, with skipped commits reverted and fork-owned paths left out. It is the incoming side of the three-way merge.
