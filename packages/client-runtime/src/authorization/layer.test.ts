@@ -1365,7 +1365,7 @@ describe("RemoteEnvironmentAuthorization", () => {
   );
 
   it.effect(
-    "[control:AUTH-CONNECT-WAIT-REEXCHANGE] re-exchanges a waiting credential for 150 checks with one relay mint, then connects once approved",
+    "[control:auth-connect-wait-reexchange] re-exchanges a waiting credential for 150 checks with one relay mint, then connects once approved",
     () =>
       Effect.gen(function* () {
         const harness = yield* makeHarness({
