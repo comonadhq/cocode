@@ -2,6 +2,7 @@ import * as NodeModule from "node:module";
 
 import { assert, describe, it } from "@effect/vitest";
 import { DESKTOP_UPDATE_RESTART_MARKER_FILE } from "@cocode/contracts";
+import { ManagedPolicyFileError } from "@cocode/shared/managedPolicyFile";
 import { computeReleaseNotes } from "electron-updater/out/providers/GitHubProvider.js";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
@@ -21,7 +22,7 @@ import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import * as DesktopUpdates from "./DesktopUpdates.ts";
-import { flushCallbacks, makeHarness } from "./updatesTestHarness.ts";
+import { flushCallbacks, makeHarness, type UpdatesHarnessOptions } from "./updatesTestHarness.ts";
 
 type ReleaseFeed = Parameters<typeof computeReleaseNotes>[2];
 type RunningVersion = Parameters<typeof computeReleaseNotes>[0];
@@ -1054,29 +1055,39 @@ describe("describeUpdateErrorCause", () => {
 });
 
 describe("DesktopUpdates under a managed policy", () => {
-  const message = "Example Corp manages CoCode updates.";
+  const expectUpdatesOff = (policy: UpdatesHarnessOptions["policy"], message: string) => {
+    const harness = makeHarness({ policy });
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        const desktopState = yield* DesktopState.DesktopState;
+        yield* updates.configure;
+        yield* TestClock.adjust("10 minutes");
+
+        const state = yield* updates.getState;
+        assert.equal(state.status, "disabled");
+        assert.equal(state.message, message);
+        assert.isFalse((yield* updates.check("menu")).checked);
+        assert.deepEqual(yield* updates.disabledReason, Option.some(message));
+        assert.isFalse(yield* Ref.get(desktopState.canInstallUpdates));
+        assert.equal(harness.checkCount(), 0);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  };
 
   it.effect(
-    "[control:policy-desktop-updates-off] never checks or installs when the policy turns updates off",
-    () => {
-      const harness = makeHarness({ policy: { offReason: message } });
-
-      return Effect.scoped(
-        Effect.gen(function* () {
-          const updates = yield* DesktopUpdates.DesktopUpdates;
-          const desktopState = yield* DesktopState.DesktopState;
-          yield* updates.configure;
-          yield* TestClock.adjust("10 minutes");
-
-          const state = yield* updates.getState;
-          assert.equal(state.status, "disabled");
-          assert.equal(state.message, message);
-          assert.isFalse((yield* updates.check("menu")).checked);
-          assert.deepEqual(yield* updates.disabledReason, Option.some(message));
-          assert.isFalse(yield* Ref.get(desktopState.canInstallUpdates));
-          assert.equal(harness.checkCount(), 0);
-        }),
-      ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
-    },
+    "[control:policy-desktop-updates-off] never checks or installs when the policy turns updates off or cannot be read",
+    () =>
+      Effect.gen(function* () {
+        yield* expectUpdatesOff(
+          { schemaVersion: 1, organization: "Example Corp", limits: { updates: { mode: "off" } } },
+          "Example Corp manages CoCode updates.",
+        );
+        yield* expectUpdatesOff(
+          new ManagedPolicyFileError({ path: "/etc/cocode/policy.json", reason: "unreadable" }),
+          "Updates are off because CoCode cannot use the managed policy at /etc/cocode/policy.json. Contact your administrator.",
+        );
+      }),
   );
 });
