@@ -115,6 +115,7 @@ import Migration0102 from "./Migrations/102_TurnStartReadIndexes.ts";
 import Migration0103 from "./Migrations/103_DelegatedTaskReadIndexes.ts";
 import Migration0104 from "./Migrations/104_ThreadItemCounts.ts";
 import Migration0105 from "./Migrations/105_ProviderTurnAttemptIndex.ts";
+import Migration0106 from "./Migrations/106_AuthConnectDevices.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -227,6 +228,7 @@ const migrationEntries = [
   [103, "DelegatedTaskReadIndexes", Migration0103],
   [104, "ThreadItemCounts", Migration0104],
   [105, "ProviderTurnAttemptIndex", Migration0105],
+  [106, "AuthConnectDevices", Migration0106],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
