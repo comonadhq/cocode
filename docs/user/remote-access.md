@@ -281,9 +281,12 @@ link in a chat. It opens the page in the phone's own browser view, at the same
 `localhost` address, so it scrolls and responds to touch natively. Like the
 desktop app, it never opens a server on the phone itself. The streamed tab
 stays where it was, and agents keep using it. Each host keeps its own cookies
-and site data on the phone. The page runs under a stand-in address while the
-address bar shows `localhost`, so browser features that need a secure page,
-such as the clipboard or service workers, aren't available there.
+and site data on the phone. The page runs under the stand-in address
+`cocode.localhost` while the address bar shows `localhost`. The phone treats
+that address as a secure page, so features such as the clipboard and service
+workers work there. Requests the page makes to `127.0.0.1` or `[::1]` also go
+to the host. The phone cannot reach an address that the page's HTML names
+directly. Then a notice offers to open the page in the streamed browser.
 
 All of this rides the host's preview tunnel. Turn off **Settings → Sharing &
 access → Preview tunnel** on the host to stop other devices from loading its

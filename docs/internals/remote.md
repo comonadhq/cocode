@@ -191,6 +191,21 @@ undo by accident:
 - **System browser links** have no tunnel. They keep the private-network rewrite in
   [`browserTargetResolver.ts`](../../apps/web/src/browser/browserTargetResolver.ts).
 
+## iOS previews load under a stand-in host
+
+The iOS device preview uses the same tunnel through a SOCKS listener in the app. A real iPhone
+sends loopback hosts straight to the phone, never to the webview's proxy. So the page loads under
+`cocode.localhost`, and the address bar shows `localhost`. [ADR 0019](../adr/0019-ios-preview-tunnel-rewrites-heads-only.md)
+records the decision. Three parts hold it together:
+
+- **A `*.localhost` stand-in.** WebKit treats any `*.localhost` origin as secure, so the page keeps
+  `crypto.subtle`, the clipboard and service workers. A name outside `.localhost` loses them.
+- **Heads only.** The listener rewrites host names in HTTP/1.x heads, never in bodies or upgraded
+  streams. Gzip pages and WebSocket frames stay intact, and the two names can differ in length.
+- **Script, then block.** A page script moves literal `127.0.0.1`, `[::1]` and `localhost` URLs
+  from JS and from element setters to the stand-in. A content rule list blocks every other direct
+  loopback load, so a load the script misses fails and never reaches a server on the phone.
+
 ## Access and process ownership are different
 
 Tailscale supplies an endpoint for ordinary pairing, so it needs no separate
