@@ -1,4 +1,10 @@
-import type { AuthChangeEvent, Session } from "@supabase/supabase-js";
+import { managedRelaySessionAtom } from "@cocode/client-runtime/relay";
+import {
+  AuthRetryableFetchError,
+  type AuthChangeEvent,
+  type AuthError,
+  type Session,
+} from "@supabase/supabase-js";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -8,18 +14,26 @@ type AuthListener = (event: AuthChangeEvent, session: Session | null) => void;
 
 interface FakeSupabaseAuth {
   storedSession: Session | null;
+  sessionError: AuthError | null;
   listener: AuthListener | null;
+  relayEnvironmentRemovals: number;
 }
 
 const fakeAuth = vi.hoisted((): FakeSupabaseAuth => ({
   storedSession: null,
+  sessionError: null,
   listener: null,
+  relayEnvironmentRemovals: 0,
 }));
 
-vi.mock("@supabase/supabase-js", () => ({
+vi.mock("@supabase/supabase-js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@supabase/supabase-js")>()),
   createClient: () => ({
     auth: {
-      getSession: async () => ({ data: { session: fakeAuth.storedSession }, error: null }),
+      getSession: async () => ({
+        data: { session: fakeAuth.storedSession },
+        error: fakeAuth.sessionError,
+      }),
       signInWithOtp: async () => ({ data: { user: null, session: null }, error: null }),
       onAuthStateChange: (listener: AuthListener) => {
         fakeAuth.listener = listener;
@@ -35,12 +49,34 @@ vi.mock(import("../cloud/publicConfig"), () => ({
     relayUrl: null,
   }),
 }));
+vi.mock("../connection/catalog", async () => {
+  const Effect = await import("effect/Effect");
+  return {
+    environmentCatalog: {
+      removeRelayEnvironments: {
+        label: "remove relay environments",
+        run: () =>
+          Effect.sync(() => {
+            fakeAuth.relayEnvironmentRemovals += 1;
+          }),
+      },
+    },
+  };
+});
+vi.mock("../lib/runtime", async () => {
+  const Exit = await import("effect/Exit");
+  return { runtime: { runPromiseExit: async () => Exit.void } };
+});
 
+import { ManagedRelayAuthProvider } from "../cloud/managedAuth";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 import { AuthProvider, requestSignInDialog, useAuth } from "./AuthProvider";
 
-function setup(storedSession: Session | null) {
+function setup(storedSession: Session | null, sessionError: AuthError | null = null) {
   fakeAuth.storedSession = storedSession;
+  fakeAuth.sessionError = sessionError;
   fakeAuth.listener = null;
+  fakeAuth.relayEnvironmentRemovals = 0;
 }
 
 function sessionFor(email: string): Session {
@@ -128,5 +164,37 @@ describe("AuthProvider sign-in dialog", () => {
 
     await act(() => requestSignInDialog());
     await expect.element(signInDialog().getByRole("textbox", { name: "Email" })).toHaveValue("");
+  });
+});
+
+describe("AuthProvider Connect environment cleanup", () => {
+  function renderWithManagedRelay() {
+    return render(
+      <AuthProvider>
+        <ManagedRelayAuthProvider>
+          <SignedInEmail />
+        </ManagedRelayAuthProvider>
+      </AuthProvider>,
+    );
+  }
+
+  it("keeps Connect environments when the auth service is unreachable at launch", async () => {
+    setup(null, new AuthRetryableFetchError("Failed to fetch", 0));
+    await using _screen = await renderWithManagedRelay();
+    await emitAuthChange("INITIAL_SESSION", null);
+
+    await emitAuthChange("TOKEN_REFRESHED", sessionFor("offline@example.com"));
+    await vi.waitFor(() =>
+      expect(appAtomRegistry.get(managedRelaySessionAtom)?.accountId).toBe("offline@example.com"),
+    );
+    expect(fakeAuth.relayEnvironmentRemovals).toBe(0);
+  });
+
+  it("removes Connect environments at a launch the auth service confirms as signed out", async () => {
+    setup(null);
+    await using _screen = await renderWithManagedRelay();
+    await emitAuthChange("INITIAL_SESSION", null);
+
+    await vi.waitFor(() => expect(fakeAuth.relayEnvironmentRemovals).toBe(1));
   });
 });
