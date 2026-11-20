@@ -1346,6 +1346,50 @@ it.layer(NodeServices.layer)("effect-acp protocol", (it) => {
     }),
   );
 
+  it.effect(
+    "fails client requests with the process exit before onTermination when a write hits an exited agent",
+    () =>
+      Effect.gen(function* () {
+        const exited = new AcpError.AcpProcessExitedError({ signal: "SIGABRT" });
+        const events = yield* Ref.make<ReadonlyArray<unknown>>([]);
+        const terminated = yield* Deferred.make<void>();
+        const transport = yield* AcpProtocol.makeAcpPatchedProtocol({
+          stdio: Stdio.make({
+            args: Effect.succeed([]),
+            stdin: Stream.never,
+            stdout: () => Sink.forEach(() => Effect.die("EPIPE")),
+            stderr: () => Sink.drain,
+          }),
+          terminationError: Effect.succeed(exited),
+          serverRequestMethods: new Set(),
+          onTermination: (error) =>
+            Ref.update(events, (current) => [...current, { termination: error }]).pipe(
+              Effect.andThen(Deferred.succeed(terminated, undefined)),
+              Effect.asVoid,
+            ),
+        });
+        yield* transport.clientProtocol
+          .run(0, (message) =>
+            Ref.update(events, (current) => [
+              ...current,
+              {
+                client:
+                  message._tag === "ClientProtocolError" &&
+                  message.error.reason._tag === "RpcClientDefect"
+                    ? message.error.reason.cause
+                    : message._tag,
+              },
+            ]),
+          )
+          .pipe(Effect.forkScoped({ startImmediately: true }));
+
+        yield* transport.notify("x/write", {}).pipe(Effect.exit);
+        yield* Deferred.await(terminated);
+
+        assert.deepEqual(yield* Ref.get(events), [{ client: exited }, { termination: exited }]);
+      }),
+  );
+
   it.effect("does not treat intentional serverProtocol.end as a transport failure", () =>
     Effect.gen(function* () {
       const { stdio, input } = yield* makeInMemoryStdio();
@@ -1377,12 +1421,17 @@ it.layer(NodeServices.layer)("effect-acp protocol", (it) => {
         ACP_MOCK_MALFORMED_OUTPUT_EXIT_CODE: "23",
       });
       const terminationCalls = yield* Ref.make(0);
+      const terminated = yield* Deferred.make<void>();
       const firstMessage = yield* Deferred.make<unknown>();
       const transport = yield* AcpProtocol.makeAcpPatchedProtocol({
         stdio: makeChildStdio(handle),
         terminationError: makeTerminationError(handle),
         serverRequestMethods: new Set(),
-        onTermination: () => Ref.update(terminationCalls, (count) => count + 1),
+        onTermination: () =>
+          Ref.update(terminationCalls, (count) => count + 1).pipe(
+            Effect.andThen(Deferred.succeed(terminated, undefined)),
+            Effect.asVoid,
+          ),
       });
 
       yield* transport.clientProtocol
@@ -1390,6 +1439,7 @@ it.layer(NodeServices.layer)("effect-acp protocol", (it) => {
         .pipe(Effect.forkScoped);
 
       const message = yield* Deferred.await(firstMessage);
+      yield* Deferred.await(terminated);
       assert.equal(yield* Ref.get(terminationCalls), 1);
       assert.equal((message as { readonly _tag?: string })._tag, "ClientProtocolError");
       const defect = (message as { readonly error: { readonly reason: unknown } }).error.reason as {

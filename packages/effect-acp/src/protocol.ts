@@ -343,6 +343,8 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
   const warnedDecodeFailures = new Set<string>();
   const terminationHandled = yield* Ref.make(false);
   const terminationFailure = yield* Deferred.make<never, AcpError.AcpError>();
+  const clientRunning = yield* Ref.make(false);
+  const clientRequestsFailed = yield* Deferred.make<void>();
   const extPending = yield* Ref.make(new Map<string, AcpPendingRequest>());
 
   const ensureActive = Ref.get(terminationHandled).pipe(
@@ -547,6 +549,16 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
       }),
     }).pipe(Effect.asVoid);
 
+  const processExitOr = (fallback: AcpError.AcpError): Effect.Effect<AcpError.AcpError> =>
+    options.terminationError === undefined
+      ? Effect.succeed(fallback)
+      : // Stdout can close without process exit; use a live-clock diagnostic grace period.
+        options.terminationError.pipe(
+          Effect.timeoutOption("250 millis"),
+          Effect.provideService(Clock.Clock, Clock.Clock.defaultValue()),
+          Effect.map(Option.getOrElse(() => fallback)),
+        );
+
   const handleTermination = (classify: () => Effect.Effect<AcpError.AcpError>) =>
     Ref.modify(terminationHandled, (handled) => {
       if (handled) {
@@ -560,6 +572,9 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
           yield* Deferred.fail(terminationFailure, error);
           yield* failAllExtPending(error);
           yield* emitClientProtocolError(error);
+          if (yield* Ref.get(clientRunning)) {
+            yield* Deferred.await(clientRequestsFailed);
+          }
           if (options.onTermination) {
             yield* options.onTermination(error);
           }
@@ -871,16 +886,7 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
         return handleTermination(() => Effect.succeed(normalized));
       },
       onSuccess: () =>
-        handleTermination(() => {
-          const ended = new AcpError.AcpInputStreamEndedError({});
-          if (!options.terminationError) return Effect.succeed(ended);
-          // Stdout can close without process exit; use a live-clock diagnostic grace period.
-          return options.terminationError.pipe(
-            Effect.timeoutOption("250 millis"),
-            Effect.provideService(Clock.Clock, Clock.Clock.defaultValue()),
-            Effect.map(Option.getOrElse(() => ended)),
-          );
-        }),
+        handleTermination(() => processExitOr(new AcpError.AcpInputStreamEndedError({}))),
     }),
     Effect.forkScoped,
   );
@@ -955,7 +961,7 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
             Effect.andThen(
               Cause.hasInterruptsOnly(cause)
                 ? Effect.void
-                : handleTermination(() => Effect.succeed(error)),
+                : handleTermination(() => processExitOr(error)),
             ),
           );
         },
@@ -992,9 +998,15 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
   // Protocol loops and per-message sends share the caller's operation span.
   const clientProtocol = RpcClient.Protocol.of({
     run: Effect.fnUntraced(function* (_clientId, f) {
+      yield* Ref.set(clientRunning, true);
       return yield* Stream.fromQueue(clientQueue).pipe(
-        Stream.runForEach((message) => f(message)),
+        Stream.runForEach((message) =>
+          message._tag === "ClientProtocolError"
+            ? f(message).pipe(Effect.andThen(Deferred.succeed(clientRequestsFailed, undefined)))
+            : f(message),
+        ),
         Effect.forever,
+        Effect.ensuring(Deferred.succeed(clientRequestsFailed, undefined)),
       );
     }),
     send: Effect.fnUntraced(function* (_clientId, request) {
