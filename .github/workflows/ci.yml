@@ -88,6 +88,9 @@ jobs:
       - name: Check for upstream tracking
         run: node scripts/tracking-check.mjs
 
+      - name: Check action pins
+        run: node scripts/action-pins-check.mjs
+
       - name: Setup Vite+
         uses: ./.github/actions/setup-ci-deps
 
