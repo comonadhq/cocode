@@ -329,6 +329,11 @@
       "modelRefs": ["FuTunnel"]
     },
     {
+      "path": "apps/mobile/src/features/browser/LocalPreviewRouteScreen.test.tsx",
+      "obligation": "TUNNEL-BODY-UNTOUCHED",
+      "modelRefs": ["FuTunnel"]
+    },
+    {
       "path": "apps/mobile/src/features/browser/LocalPreviewRouteScreen.tsx",
       "obligation": "TUNNEL-BODY-UNTOUCHED",
       "modelRefs": ["FuTunnel"]
@@ -514,6 +519,11 @@
       "modelRefs": ["FuClients"]
     },
     {
+      "path": "apps/mobile/vite.config.ts",
+      "obligation": "TUNNEL-BODY-UNTOUCHED",
+      "modelRefs": ["FuTunnel"]
+    },
+    {
       "path": "apps/server/src/auth/EnvironmentAuth.test.ts",
       "obligation": "AUTH-CONNECT-APPROVAL-FLOW",
       "modelRefs": ["FuTrust", "FuWait", "FuPolicy"]
@@ -551,7 +561,7 @@
     {
       "path": "apps/server/src/auth/PairingGrantStore.ts",
       "obligation": "AUTH-CONNECT-APPROVAL-FLOW",
-      "modelRefs": ["FuTrust"]
+      "modelRefs": ["FuTrust", "FuWait"]
     },
     {
       "path": "apps/server/src/auth/RpcAuthorization.test.ts",
@@ -566,12 +576,12 @@
     {
       "path": "apps/server/src/auth/http.test.ts",
       "obligation": "AUTH-CONNECT-APPROVAL-FLOW",
-      "modelRefs": ["FuTrust", "FuPolicy"]
+      "modelRefs": ["FuTrust", "FuPolicy", "FuWait"]
     },
     {
       "path": "apps/server/src/auth/http.ts",
       "obligation": "AUTH-CONNECT-APPROVAL-FLOW",
-      "modelRefs": ["FuTrust", "FuPolicy"]
+      "modelRefs": ["FuTrust", "FuPolicy", "FuWait"]
     },
     {
       "path": "apps/server/src/auth/mcpOAuthHttp.ts",
@@ -741,7 +751,12 @@
     {
       "path": "apps/server/src/mcp/toolkits/environment/handlers.test.ts",
       "obligation": "AUTH-CONNECT-APPROVAL-FLOW",
-      "modelRefs": ["FuTrust"]
+      "modelRefs": ["FuTrust", "FuPolicy"]
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/environment/handlers.ts",
+      "obligation": "POLICY-CEILING-MODE",
+      "modelRefs": ["FuPolicy"]
     },
     {
       "path": "apps/server/src/mcp/toolkits/issues/handlers.test.ts",
@@ -916,7 +931,7 @@
     {
       "path": "apps/server/src/persistence/AuthPairingLinks.ts",
       "obligation": "AUTH-CONNECT-APPROVAL-FLOW",
-      "modelRefs": ["FuTrust"]
+      "modelRefs": ["FuTrust", "FuWait"]
     },
     {
       "path": "apps/server/src/persistence/AuthSessions.ts",
@@ -996,12 +1011,12 @@
     {
       "path": "apps/server/src/policy/managedLimits.test.ts",
       "obligation": "POLICY-CEILING-MODE",
-      "modelRefs": ["FuPolicy"]
+      "modelRefs": ["FuPolicy", "FuClients"]
     },
     {
       "path": "apps/server/src/policy/managedLimits.ts",
       "obligation": "POLICY-CEILING-MODE",
-      "modelRefs": ["FuPolicy"]
+      "modelRefs": ["FuPolicy", "FuClients"]
     },
     {
       "path": "apps/server/src/policy/managedProviders.ts",
@@ -1216,7 +1231,7 @@
     {
       "path": "apps/web/src/components/cloud/ConnectOnboardingDialog.browser.test.tsx",
       "obligation": "AUTH-CONNECT-WAIT-REEXCHANGE",
-      "modelRefs": ["FuWait"]
+      "modelRefs": ["FuWait", "FuClients"]
     },
     {
       "path": "apps/web/src/components/cloud/ConnectOnboardingDialog.tsx",
@@ -1240,6 +1255,11 @@
     },
     {
       "path": "apps/web/src/components/settings/AddProviderInstanceDialog.tsx",
+      "obligation": "POLICY-WEB-LOCKED-SETTING",
+      "modelRefs": ["FuClients"]
+    },
+    {
+      "path": "apps/web/src/components/settings/AuthorizedClientsSettings.browser.test.tsx",
       "obligation": "POLICY-WEB-LOCKED-SETTING",
       "modelRefs": ["FuClients"]
     },
@@ -1319,12 +1339,27 @@
       "modelRefs": ["FuWait"]
     },
     {
+      "path": "apps/web/src/components/settings/SavedEnvironmentRows.browser.test.tsx",
+      "obligation": "POLICY-WEB-LOCKED-SETTING",
+      "modelRefs": ["FuClients"]
+    },
+    {
       "path": "apps/web/src/components/settings/SavedEnvironmentRows.tsx",
       "obligation": "AUTH-CONNECT-WAIT-REEXCHANGE",
       "modelRefs": ["FuWait", "FuClients"]
     },
     {
       "path": "apps/web/src/components/settings/ScheduledTasksSettings.tsx",
+      "obligation": "POLICY-WEB-LOCKED-SETTING",
+      "modelRefs": ["FuClients"]
+    },
+    {
+      "path": "apps/web/src/components/settings/SettingsPanels.browser.test.tsx",
+      "obligation": "POLICY-WEB-LOCKED-SETTING",
+      "modelRefs": ["FuClients"]
+    },
+    {
+      "path": "apps/web/src/components/settings/SettingsPanels.logic.ts",
       "obligation": "POLICY-WEB-LOCKED-SETTING",
       "modelRefs": ["FuClients"]
     },
