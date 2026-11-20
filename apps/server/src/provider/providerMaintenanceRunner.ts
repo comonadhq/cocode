@@ -40,7 +40,7 @@ import type { ProviderMaintenanceCapabilities } from "@cocode/provider-core/serv
 import { collectUint8StreamText } from "@cocode/provider-core/server/collectStreamText";
 const isServerProviderUpdateError = Schema.is(ServerProviderUpdateError);
 
-const UPDATE_TIMEOUT_MS = 5 * 60_000;
+const UPDATE_TIMEOUT_MINUTES = 5;
 const UPDATE_OUTPUT_MAX_BYTES = 10_000;
 // Sample installer output because every progress update resends the provider list to all clients.
 const UPDATE_PROGRESS_INTERVAL = Duration.seconds(1);
@@ -109,6 +109,7 @@ const runProviderMaintenanceCommandWithSpawner = Effect.fn("ProviderMaintenanceR
     readonly args: ReadonlyArray<string>;
     readonly env?: NodeJS.ProcessEnv;
     readonly onProgress?: (line: string) => Effect.Effect<void>;
+    readonly timeout: Duration.Duration | null;
   }) {
     const collectCommandResult = Effect.fn("ProviderMaintenanceRunner.collectCommandResult")(
       function* () {
@@ -196,9 +197,12 @@ const runProviderMaintenanceCommandWithSpawner = Effect.fn("ProviderMaintenanceR
       },
     );
 
-    return yield* collectCommandResult().pipe(
-      Effect.scoped,
-      Effect.timeoutOption(Duration.millis(UPDATE_TIMEOUT_MS)),
+    const execution = collectCommandResult().pipe(Effect.scoped);
+    if (input.timeout === null) {
+      return yield* execution;
+    }
+    return yield* execution.pipe(
+      Effect.timeoutOption(input.timeout),
       Effect.map((result) =>
         Option.match(result, {
           onSome: (value) => value,
@@ -278,7 +282,7 @@ function failureReason(result: ProviderMaintenanceCommandResult): string | null 
 
 function failureMessage(result: ProviderMaintenanceCommandResult): string {
   if (result.timedOut) {
-    return "Update timed out.";
+    return `Update timed out after ${UPDATE_TIMEOUT_MINUTES} minutes.`;
   }
   const summary =
     result.exitCode !== null && result.exitCode !== 0
@@ -321,6 +325,7 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
   const latestVersions = yield* ProviderLatestVersions.ProviderLatestVersions;
   const installationGate = yield* ProviderInstallationGate.ProviderInstallationGate;
   const runMaintenanceCommand = (
+    provider: ProviderDriverKind,
     update: ProviderMaintenanceCommandAction,
     onProgress: (line: string) => Effect.Effect<void>,
   ) =>
@@ -329,6 +334,8 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
       command: update.executable,
       args: update.args,
       onProgress,
+      timeout:
+        update.lockKey === `${provider}-native` ? null : Duration.minutes(UPDATE_TIMEOUT_MINUTES),
       ...(update.env ? { env: update.env } : {}),
     });
   const instancesSharingInstallation = Effect.fn(
@@ -581,7 +588,7 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
             const result = yield* installationGate.update(
               sharingInstances,
               setRunningMessage(`Running ${describeCommand(command)}`).pipe(
-                Effect.andThen(runMaintenanceCommand(command, setRunningMessage)),
+                Effect.andThen(runMaintenanceCommand(provider, command, setRunningMessage)),
               ),
             );
             const finishedAt = yield* nowIso;
