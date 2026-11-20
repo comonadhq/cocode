@@ -4,6 +4,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
+  type ManagedPolicyDocument,
   ScheduledTaskUpsertInput,
   ScheduledTaskWebhookDeliveryId,
   SecretRequestError,
@@ -29,6 +30,7 @@ import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ScheduledTaskService from "./ScheduledTaskService.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { renderWebhookPrompt } from "./webhookTemplate.ts";
 
 const decodeUpsertInput = Schema.decodeUnknownEffect(ScheduledTaskUpsertInput);
@@ -173,6 +175,7 @@ const withService = <A, E>(
     readonly relayHookBaseUrl?: string;
     readonly sql?: SqlClient.SqlClient;
     readonly workers?: Map<string, Effect.Effect<void>>;
+    readonly policy?: ManagedPolicyDocument;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -258,7 +261,12 @@ const withService = <A, E>(
       return yield* body({ service, launches, sql, secretsByRef });
     }).pipe(
       Effect.provide(
-        Layer.fresh(ScheduledTaskService.layer.pipe(Layer.provide(layerDependencies))),
+        Layer.fresh(
+          ScheduledTaskService.layer.pipe(
+            Layer.provide(ManagedPolicy.layerTest(options.policy)),
+            Layer.provide(layerDependencies),
+          ),
+        ),
       ),
     );
   }).pipe(
@@ -2135,3 +2143,51 @@ it.effect("filters run before replay and coalescing without claiming ignored del
     { workers },
   );
 });
+
+it.effect(
+  "[control:policy-webhook-blocked] a policy without webhook tasks keeps existing ones but refuses saves and requests",
+  () =>
+    withService(({ service, sql }) =>
+      Effect.gen(function* () {
+        const { task } = yield* service.upsert(yield* webhookTaskInput());
+        const timer = yield* webhookTaskInput({
+          id: "scheduled-task:timer",
+          schedule: { type: "interval", everyMs: 3_600_000 },
+        });
+        yield* withService(
+          ({ service, launches }) =>
+            Effect.gen(function* () {
+              const blocked = "Example Corp's policy does not allow webhook tasks.";
+              const listed = (yield* service.list()).tasks.find(({ id }) => id === task.id);
+              assert.equal(listed?.blockedByPolicy, blocked);
+              assert.isTrue(listed?.enabled);
+
+              const refused = yield* service.upsert(yield* webhookTaskInput()).pipe(Effect.flip);
+              assert.equal(refused.message, blocked);
+
+              yield* service.setEnabled({ id: task.id, enabled: false });
+              yield* service.upsert(yield* webhookTaskInput({ enabled: false }));
+              const reenabled = yield* service
+                .setEnabled({ id: task.id, enabled: true })
+                .pipe(Effect.flip);
+              assert.equal(reenabled.message, blocked);
+
+              const result = yield* service.triggerWebhook(requestFor(task));
+              assert.equal(result._tag, "blocked_by_policy");
+              assert.equal(yield* Queue.size(launches), 0);
+              assert.equal((yield* sql`SELECT * FROM scheduled_task_webhook_deliveries`).length, 0);
+
+              assert.isUndefined((yield* service.upsert(timer)).task.blockedByPolicy);
+            }),
+          {
+            sql,
+            policy: {
+              schemaVersion: 1,
+              organization: "Example Corp",
+              limits: { webhookTasks: false },
+            },
+          },
+        );
+      }),
+    ),
+);

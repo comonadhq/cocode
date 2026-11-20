@@ -1052,3 +1052,31 @@ describe("describeUpdateErrorCause", () => {
     assert.equal(DesktopUpdates.describeUpdateErrorCause(unreadable), "UnknownError");
   });
 });
+
+describe("DesktopUpdates under a managed policy", () => {
+  const message = "Example Corp manages CoCode updates.";
+
+  it.effect(
+    "[control:policy-desktop-updates-off] never checks or installs when the policy turns updates off",
+    () => {
+      const harness = makeHarness({ policy: { offReason: message } });
+
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          const desktopState = yield* DesktopState.DesktopState;
+          yield* updates.configure;
+          yield* TestClock.adjust("10 minutes");
+
+          const state = yield* updates.getState;
+          assert.equal(state.status, "disabled");
+          assert.equal(state.message, message);
+          assert.isFalse((yield* updates.check("menu")).checked);
+          assert.deepEqual(yield* updates.disabledReason, Option.some(message));
+          assert.isFalse(yield* Ref.get(desktopState.canInstallUpdates));
+          assert.equal(harness.checkCount(), 0);
+        }),
+      ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+    },
+  );
+});

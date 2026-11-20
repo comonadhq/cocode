@@ -37,6 +37,7 @@ import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import { OrchestrationEffectRequestV2 } from "./EffectOutbox.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as EffectWorker from "./EffectWorker.ts";
+import * as EventSink from "./EventSink.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
@@ -1959,6 +1960,8 @@ it.effect(
         };
       });
 
+      const sink = yield* EventSink.EventSinkV2;
+      const afterSequence = yield* sink.latestSequence();
       yield* orchestrator.dispatch({
         type: "subagent.stop",
         commandId: CommandId.make("held-row:stop-task"),
@@ -1973,6 +1976,17 @@ it.effect(
       });
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
       yield* worker.drain();
+      // A stream reaction outside the effect worker completes the row.
+      yield* sink.stream({ afterSequence, eventType: "subagent.updated" }).pipe(
+        Stream.filter(
+          (stored) =>
+            stored.event.type === "subagent.updated" &&
+            stored.event.payload.id === task.id &&
+            stored.event.payload.status === "completed",
+        ),
+        Stream.take(1),
+        Stream.runDrain,
+      );
       assert.deepEqual(yield* statuses, {
         row: "completed",
         native: "interrupted",

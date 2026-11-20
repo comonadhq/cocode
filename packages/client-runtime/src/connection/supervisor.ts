@@ -43,6 +43,10 @@ import {
 const RETRY_BASE_DELAY_MS = 1_000;
 const RETRY_MAX_DELAY_MS = 300_000;
 const SESSION_LOSS_RETRY_DELAY_MS = 250;
+const APPROVAL_PENDING_RETRY_DELAY_MS = 4_000;
+const HOST_APPROVAL_REQUEST_LIFETIME_MS = 600_000;
+const APPROVAL_PENDING_FAST_RETRIES =
+  HOST_APPROVAL_REQUEST_LIFETIME_MS / APPROVAL_PENDING_RETRY_DELAY_MS;
 // A cold server with a large database can take longer than 15 seconds to
 // answer, and that is not a reason to drop a working connection.
 const CONNECTION_ESTABLISHMENT_TIMEOUT = "15 seconds";
@@ -1142,10 +1146,14 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
 
   const run = Effect.fnUntraced(function* () {
     let failureCount = 0;
+    let backoffFailures = 0;
+    let approvalWaits = 0;
     let latestFailure: ConnectionAttemptError | null = null;
     let pendingRetry = Option.none<PendingRetryTrace>();
     const resetRetryLadder = () => {
       failureCount = 0;
+      backoffFailures = 0;
+      approvalWaits = 0;
       pendingRetry = Option.none();
     };
     let replacing = false;
@@ -1153,9 +1161,8 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     for (;;) {
       const retryRequested = yield* Ref.getAndSet(resetRetryState, false);
       if (retryRequested) {
-        failureCount = 0;
+        resetRetryLadder();
         latestFailure = null;
-        pendingRetry = Option.none();
       }
       const currentIntent = yield* Ref.get(intent);
       if (!currentIntent.desired) {
@@ -1250,9 +1257,18 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
 
       const firstLoss = outcome.established && failureCount === 0;
       failureCount += 1;
-      const delayMs = firstLoss
-        ? Math.round(SESSION_LOSS_RETRY_DELAY_MS * (0.5 + (yield* Random.next) / 2))
-        : retryDelayMs(failureCount - 1, yield* Random.next);
+      const approvalPending = error.reason === "approval-pending";
+      if (approvalPending) approvalWaits += 1;
+      const awaitingApproval = approvalPending && approvalWaits <= APPROVAL_PENDING_FAST_RETRIES;
+      if (!awaitingApproval) backoffFailures += 1;
+      const delayMs = awaitingApproval
+        ? APPROVAL_PENDING_RETRY_DELAY_MS
+        : firstLoss
+          ? Math.round(SESSION_LOSS_RETRY_DELAY_MS * (0.5 + (yield* Random.next) / 2))
+          : Math.max(
+              approvalPending ? APPROVAL_PENDING_RETRY_DELAY_MS : 0,
+              retryDelayMs(backoffFailures - 1, yield* Random.next),
+            );
       pendingRetry = Option.map(attemptSpan, (previousAttempt) => ({
         previousAttempt,
         failureCount,

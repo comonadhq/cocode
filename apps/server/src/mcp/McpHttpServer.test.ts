@@ -41,6 +41,7 @@ import * as DocumentText from "../provider/DocumentText.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as McpOAuth from "../auth/McpOAuth.ts";
 import * as McpClients from "../auth/McpClients.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -1604,7 +1605,10 @@ it.effect("accepts case-insensitive MCP bearer schemes and diagnoses rejected cr
   const messages: Array<unknown> = [];
   const logger = Logger.make(({ message }) => messages.push(message));
   const layerAuth = Layer.mergeAll(
-    McpClients.layer.pipe(Layer.provideMerge(EnvironmentAuth.layer)),
+    McpClients.layer.pipe(
+      Layer.provideMerge(EnvironmentAuth.layer),
+      Layer.provide(ManagedPolicy.layerTest()),
+    ),
     McpSessionRegistry.layer,
   ).pipe(
     Layer.provideMerge(

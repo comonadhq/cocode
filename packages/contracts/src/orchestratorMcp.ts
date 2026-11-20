@@ -772,6 +772,9 @@ export const OrchestratorMcpScheduledTask = Schema.Struct({
       "Webhook URL returned on creation when CoCode Connect remote access is on and the caller can run the task. The user can copy an existing URL from Settings.",
   }),
   webhookSignature: Schema.optional(Schema.Literals(["none", "set"])),
+  blockedByPolicy: Schema.optional(Schema.String).annotate({
+    description: "Present when an administrator's policy stops this task from running.",
+  }),
 });
 export type OrchestratorMcpScheduledTask = typeof OrchestratorMcpScheduledTask.Type;
 

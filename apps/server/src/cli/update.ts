@@ -52,6 +52,8 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as CliTokenManager from "../cloud/CliTokenManager.ts";
 import * as ServerConfig from "../config.ts";
 import * as ExternalLauncher from "../process/externalLauncher.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import { managedUpdateRefusal } from "../policy/managedUpdates.ts";
 
 export class CliUpdateError extends Schema.TaggedError<CliUpdateError>()("CliUpdateError", {
   reason: Schema.String,
@@ -233,6 +235,7 @@ export const updateCommand = Command.make("update", {
           Layer.mergeAll(
             CliService.layer(config),
             ProcessRunner.layer,
+            ManagedPolicy.layer,
             // The release feed needs this machine's `cocode connect` sign-in.
             CliTokenManager.layer.pipe(
               Layer.provide(ServerSecretStore.layer),
@@ -310,6 +313,10 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
   const httpClient = yield* HttpClient.HttpClient;
   const service = yield* BootService.BootService;
 
+  const refusal = managedUpdateRefusal((yield* ManagedPolicy.ManagedPolicy).document);
+  if (refusal !== undefined) {
+    return yield* new CliUpdateError({ reason: refusal });
+  }
   const currentVersion = packageJson.version;
   const channel = input.channel ?? cliReleaseChannelOf(currentVersion);
   if (input.requestedVersion !== undefined && !isExactServiceVersion(input.requestedVersion)) {

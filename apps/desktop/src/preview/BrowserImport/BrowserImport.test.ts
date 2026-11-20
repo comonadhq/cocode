@@ -5,6 +5,8 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 
+import { ManagedPolicyFileError } from "@cocode/shared/managedPolicyFile";
+import * as DesktopManagedPolicy from "../../app/DesktopManagedPolicy.ts";
 import * as BrowserSession from "../BrowserSession.ts";
 import * as BrowserImport from "./BrowserImport.ts";
 import { BROWSER_IMPORT_SOURCES, sourcePathContext } from "./Sources.ts";
@@ -36,7 +38,9 @@ const layerRejectedBeforeSession = Layer.succeed(
   }),
 );
 
-const withImporter = Effect.fnUntraced(function* () {
+const withImporter = Effect.fnUntraced(function* (
+  policy?: Parameters<typeof DesktopManagedPolicy.layerTest>[0],
+) {
   const fileSystem = yield* FileSystem.FileSystem;
   const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cocode-import-" });
   const layerEnvironment = Layer.succeed(HostProcess.Environment, { HOME: home });
@@ -53,6 +57,7 @@ const withImporter = Effect.fnUntraced(function* () {
     Effect.provide(
       BrowserImport.layer.pipe(
         Layer.provide(layerRejectedBeforeSession),
+        Layer.provide(DesktopManagedPolicy.layerTest(policy)),
         Layer.provide(layerEnvironment),
         Layer.provide(Layer.succeed(HostProcess.Platform, "darwin")),
         Layer.provide(Layer.succeed(HostProcess.ExecutablePath, "/Applications/CoCode.app")),
@@ -109,7 +114,46 @@ describe("BrowserImport.importCookies", () => {
           })
           .pipe(Effect.flip);
 
+        assert.instanceOf(error, BrowserImport.BrowserImportFailedError);
         assert.equal(error.reason, "browserRunning");
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "[control:policy-desktop-cookie-import] refuses before reading cookies when the policy turns import off or cannot be read",
+    () =>
+      Effect.gen(function* () {
+        const refusal = (policy: Parameters<typeof DesktopManagedPolicy.layerTest>[0]) =>
+          Effect.gen(function* () {
+            const { importer } = yield* withImporter(policy);
+            const error = yield* importer
+              .importCookies({
+                input: {
+                  sourceId: "helium",
+                  sourceProfileDirectory: "Default",
+                  targetProfileId: "default",
+                },
+                scope: "persist:cocode-preview-test",
+                persistent: true,
+              })
+              .pipe(Effect.flip);
+            return error.message;
+          });
+
+        assert.equal(
+          yield* refusal({
+            schemaVersion: 1,
+            organization: "Example Corp",
+            limits: { browserCookieImport: false },
+          }),
+          "Example Corp's policy does not allow importing browser cookies.",
+        );
+        assert.equal(
+          yield* refusal(
+            new ManagedPolicyFileError({ path: "/etc/cocode/policy.json", reason: "unreadable" }),
+          ),
+          "The managed policy at /etc/cocode/policy.json could not be read, so importing browser cookies is not allowed.",
+        );
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

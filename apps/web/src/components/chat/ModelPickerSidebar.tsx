@@ -13,7 +13,7 @@ import {
 
 function describeUnavailableInstance(entry: ProviderInstanceEntry): string {
   const label = entry.displayName;
-  if (!entry.enabled || entry.status === "disabled") {
+  if ((!entry.enabled && entry.isAvailable) || entry.status === "disabled") {
     return `${label}: Disabled in settings.`;
   }
   if (entry.status === "ready" && entry.isAvailable) {

@@ -38,6 +38,8 @@ import { runStagedServicePreflight } from "./servicePreflight.ts";
 import * as ServiceLauncherClient from "./serviceLauncherClient.ts";
 import { isExactServiceVersion } from "./serviceProtocol.ts";
 import { withReleaseFeedAuth } from "./releaseFeedAuth.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import { managedUpdateRefusal } from "../policy/managedUpdates.ts";
 
 export function resolveServerSelfUpdateCapability(input: {
   readonly desktopManaged: boolean;
@@ -122,6 +124,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     yield* Config.String(CLI_RELEASE_BASE_URL_ENV).pipe(Config.option),
   );
   const inFlight = yield* Ref.make(false);
+  const policy = yield* ManagedPolicy.ManagedPolicy;
 
   yield* pruneRuntimesOnStart({ baseDir: serverConfig.baseDir, managed: launcher.managed }).pipe(
     Effect.forkScoped,
@@ -142,6 +145,10 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     ) => Effect.Effect<void, ServerSelfUpdateError> = () => Effect.void,
     onHandoffAccepted: () => Effect.Effect<void> = () => Effect.void,
   ) {
+    const policyRefusal = managedUpdateRefusal(policy.document);
+    if (policyRefusal !== undefined) {
+      return yield* failWith(policyRefusal);
+    }
     if (capability === "desktop-managed") {
       if (action === "activate" && desktopAppUpdate.available) {
         return yield* desktopAppUpdate.run(reportProgress);

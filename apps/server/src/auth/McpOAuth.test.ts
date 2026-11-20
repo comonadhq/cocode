@@ -33,6 +33,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as McpClients from "./McpClients.ts";
 import * as McpOAuth from "./McpOAuth.ts";
 import * as McpOAuthHttp from "./mcpOAuthHttp.ts";
@@ -47,6 +48,7 @@ class AuthTestApi extends HttpApi.make("environment")
 const layerConfig = ServerConfig.layerTest(process.cwd(), { prefix: "cocode-mcp-oauth-test-" });
 const layerAuth = McpClients.layer.pipe(
   Layer.provideMerge(EnvironmentAuth.layer),
+  Layer.provide(ManagedPolicy.layerTest()),
   Layer.provide(Sqlite.layerMemory),
   Layer.provideMerge(ServerSecretStore.layer),
   Layer.provideMerge(ServerEnvironment.layerIdentity),
@@ -596,6 +598,7 @@ const layerOAuthWithSlowSigning = McpOAuth.layer.pipe(
   Layer.provideMerge(McpClients.layer.pipe(Layer.provide(layerSlowSigning))),
   Layer.provide(ServerSettings.layerTest()),
   Layer.provideMerge(EnvironmentAuth.layer),
+  Layer.provide(ManagedPolicy.layerTest()),
   Layer.provide(Sqlite.layerMemory),
   Layer.provide(ServerSecretStore.layer),
   Layer.provide(ServerEnvironment.layerIdentity),

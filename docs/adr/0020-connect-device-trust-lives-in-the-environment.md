@@ -19,7 +19,11 @@ So the host can hold a device back without a relay change.
 Its ghost set `connectTrustAdmitted` holds the keys that an approver let in, and the keys that got in while approval was off.
 Its [config](../../.astack/models/ConnectDeviceTrust.cfg) makes sure that every session and every trusted key is in that set.
 
+[ConnectWaitPacing.tla](../../.astack/models/ConnectWaitPacing.tla) models one waiting device, its cached credential, the host's request and the relay mints.
+Its [config](../../.astack/models/ConnectWaitPacing.cfg) makes sure that the device never mints while it holds a live waiting credential.
+
 The arrows below are the server operations `mint`, `approve`, `deny`, `spend` and `revoke`.
+The client arrow `check` is one supervisor try, and `publish` is the onboarding step that links the host to CoCode Connect.
 `mint` is `EnvironmentAuth.issueConnectCredential`, and `approve` is `approveConnectDevice`.
 `deny` is `revokePairingLink` on a waiting request, `spend` is the DPoP token exchange, and `revoke` is `revokeConnectDevice`.
 
@@ -197,3 +201,83 @@ One `snapshot` follows each trust arrow, so the client view after it equals the 
 #### Verification
 
 The WebSocket test reads the first snapshot and publishes `connectDevicesChanged`. Then it receives a snapshot with `connectDevices`. [ws.test.ts](../../apps/server/src/ws.test.ts)
+
+### D6. A waiting device spends its cached credential again, and it mints again only after that credential expires
+
+Upstream retries a waiting device every 4 s, and each retry mints through the relay.
+Each relay mint costs a DPoP check and two relay database reads, and the relay pool ran out on 2026-11-08.
+So the client keeps the waiting credential that a `mint` gave it, with the expiry that the host signed.
+Each `check` spends that credential again at the host's token endpoint, and the relay sees no request.
+A `check` mints again only when the cached credential expired or the host refused it.
+
+The supervisor makes a `check` every 4 s for the 10-minute life of one request. That is 150 checks.
+After that, it uses its capped exponential backoff, with a floor of 4 s.
+A denied device gets a refusal, so it mints at each `check`, and the backoff spaces those checks.
+
+[criterion:AUTH-CONNECT-WAIT-REEXCHANGE] With approval pending, 150 checks call the relay mint once, and the first check after approval connects.
+
+#### Formal claim
+
+`ConnectWaitCheck` spends the held credential when `ConnectWaitHeld` is true, and it calls `ConnectWaitMint` only when it is false.
+`ConnectWaitNoMintWhileHeld` holds in each reachable state. Without a denial, `ConnectWaitOneMintPerRequest` bounds the mints by one for each request lifetime.
+The mutation changes `IF ConnectWaitHeld THEN ConnectWaitReexchange ELSE ConnectWaitMint` to `IF FALSE THEN ConnectWaitReexchange ELSE ConnectWaitMint` in `ConnectWaitCheck`.
+Then TLC finds the steps Check, Tick and Check, and `ConnectWaitNoMintWhileHeld` fails.
+
+#### Category composition
+
+`check` is `spend` of the held credential while it is live, and `mint` then `spend` after that.
+Repeated `check` arrows in one request lifetime compose to one `mint` and many `spend` arrows.
+After `approve`, the next `check` is a `spend` that gives a session, because the host now trusts the key.
+
+#### Implementation correspondence
+
+`ConnectWaitHeld` maps to the `waitingCredentials` entry and its `expiresAtEpochMs` check in `exchangeDpopToken` in [service.ts](../../packages/client-runtime/src/authorization/service.ts).
+`ConnectWaitMint` maps to `obtainBootstrap`, and `ConnectWaitReexchange` maps to `exchangeBootstrap` with the cached response.
+The 4 s pace and the 150 fast checks are `APPROVAL_PENDING_RETRY_DELAY_MS` and `APPROVAL_PENDING_FAST_RETRIES` in [supervisor.ts](../../packages/client-runtime/src/connection/supervisor.ts).
+
+#### Verification
+
+The authorization test answers 150 token exchanges with 403 `connect_approval_pending`, then one success.
+It counts one relay mint and 151 exchanges. A second case mints again after a refusal and after the expiry.
+The supervisor tests check the 4 s pace for 150 checks and the backoff after them. TLC runs the model and the mutant.
+[layer.test.ts](../../packages/client-runtime/src/authorization/layer.test.ts) · [supervisor.test.ts](../../packages/client-runtime/src/connection/supervisor.test.ts)
+
+### D7. Clients ask for approval and show the wait only on a host that advertises approval
+
+The web, desktop and iOS clients read `connectDeviceApprovalSetting`.
+It is null on a host without the `connectDeviceApproval` capability, so an older host shows no switch and no prompt.
+A session with `access:write` on a host that requires approval gets a prompt for each waiting device, with Approve and Deny.
+The web settings page lists the waiting and trusted devices. When approval is off, a revoke offers to turn approval on first.
+
+iOS shows one prompt at a time. It has no device list and no approval switch yet.
+
+The onboarding `publish` step offers approval as an opt-in row. It saves the setting first, and it publishes only after the save succeeds.
+A device that waits shows "Waiting for <host> to approve this device", and it does not show a failure.
+
+[criterion:AUTH-CONNECT-ONBOARDING-APPROVAL] Onboarding saves device approval before it publishes, a failed save publishes nothing, and a host without the capability shows no approval row.
+
+[criterion:AUTH-CONNECT-WAITING-NOTICE] A device that waits for approval tells the user to get it approved on the host.
+
+#### Formal claim
+
+In `ConnectDeviceTrust`, `ConnectTrustMint` reads `connectTrustRequired` at each mint.
+So when onboarding sets `connectTrustRequired` to TRUE before `publish`, each later `ConnectTrustMint` for an untrusted key gives a `waiting` credential.
+
+#### Category composition
+
+Onboarding composes the setting write and `publish` in that order. A failed write ends the composition before `publish`.
+`approve` and `deny` from a prompt are the server arrows of D2. The prompt adds no arrow of its own.
+
+#### Implementation correspondence
+
+`connectDeviceApprovalSetting` is in [auth.ts](../../packages/client-runtime/src/state/auth.ts).
+The onboarding order is `applyPublishSelection` in [ConnectOnboardingDialog.tsx](../../apps/web/src/components/cloud/ConnectOnboardingDialog.tsx).
+The prompts are in [ConnectDeviceApprovalCoordinator.tsx](../../apps/web/src/components/ConnectDeviceApprovalCoordinator.tsx) and [the iOS coordinator](../../apps/mobile/src/features/connection/ConnectDeviceApprovalCoordinator.tsx).
+The iOS wait is `connectionFloatingStatus` in [floating-working-status.ts](../../apps/mobile/src/features/threads/floating-working-status.ts).
+
+#### Verification
+
+The onboarding browser test fails the first save and makes sure that nothing publishes. Then it saves and examines the publish after the save.
+A second case renders a host without the capability and finds no approval row. The iOS test examines the status of a device that waits.
+The prompt queue test examines the order, the retry and the dropped host.
+[ConnectOnboardingDialog.browser.test.tsx](../../apps/web/src/components/cloud/ConnectOnboardingDialog.browser.test.tsx) · [threadContentPresentation.test.ts](../../apps/mobile/src/features/threads/threadContentPresentation.test.ts) · [connectDeviceApproval.test.ts](../../apps/mobile/src/features/connection/connectDeviceApproval.test.ts)

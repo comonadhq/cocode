@@ -1,10 +1,13 @@
 import { useAuth } from "../../auth/AuthProvider";
 import { useAtomValue } from "@effect/atom-react";
+import { connectDeviceApprovalSetting } from "@cocode/client-runtime/state/auth";
 import {
+  AuthAccessWriteScope,
   AuthRelayReadScope,
   AuthRelayWriteScope,
   type AuthSessionState,
   type EnvironmentId,
+  managedCapabilityDenial,
 } from "@cocode/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";
@@ -17,12 +20,14 @@ import {
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { useCloudLinkController } from "~/cloud/useCloudLinkController";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
+import { useUpdatePrimarySettings } from "~/hooks/useSettings";
 import { isHostedStaticApp } from "~/hostedPairing";
 import {
   useEnvironments,
   usePrimaryEnvironment,
   usePrimaryEnvironmentId,
 } from "~/state/environments";
+import { usePrimaryManagedPolicy } from "~/state/managedPolicy";
 import {
   environmentSession,
   readEnvironmentCanConfigureRelay,
@@ -81,7 +86,12 @@ function ConfiguredConnectOnboardingDialog() {
   const canConfigureRelay = useEnvironmentCanConfigureRelay(primaryEnvironmentId);
   const canReadRelay = useEnvironmentScope(primaryEnvironmentId, AuthRelayReadScope);
   const canWriteRelay = useEnvironmentScope(primaryEnvironmentId, AuthRelayWriteScope);
-  const canManageRelay = canReadRelay && canWriteRelay && canConfigureRelay;
+  const connectAllowed =
+    managedCapabilityDenial(usePrimaryManagedPolicy(), "connect") === undefined;
+  const canManageRelay = canReadRelay && canWriteRelay && canConfigureRelay && connectAllowed;
+  const canRequireDeviceApproval = useEnvironmentScope(primaryEnvironmentId, AuthAccessWriteScope);
+  const deviceApprovalSetting = connectDeviceApprovalSetting(usePrimaryEnvironment()?.serverConfig);
+  const updatePrimarySettings = useUpdatePrimarySettings();
   const sessionScopesKnown =
     primaryEnvironmentId === null ? environmentsReady : primarySessionState._tag !== "Initial";
 
@@ -97,6 +107,7 @@ function ConfiguredConnectOnboardingDialog() {
   const [step, setStep] = useState<OnboardingStep>("devices");
   const [exposeEnvironment, setExposeEnvironment] = useState(true);
   const [publishAgentActivity, setPublishAgentActivity] = useState(true);
+  const [requireDeviceApproval, setRequireDeviceApproval] = useState(false);
   const [dontShowAgain, setDontShowAgain] = useState(false);
   const [isApplying, setIsApplying] = useState(false);
   const [prefilledFromLinkState, setPrefilledFromLinkState] = useState(false);
@@ -139,6 +150,7 @@ function ConfiguredConnectOnboardingDialog() {
       setPrefilledFromLinkState(false);
       setExposeEnvironment(true);
       setPublishAgentActivity(true);
+      setRequireDeviceApproval(false);
       setDontShowAgain(false);
       setStep(canManageRelay && controller.linkState.target !== null ? "publish" : "devices");
       setOpenForAccount(requestedAccount);
@@ -173,6 +185,17 @@ function ConfiguredConnectOnboardingDialog() {
 
   const applyPublishSelection = async () => {
     if (isApplying) return;
+    if (requireDeviceApproval && deviceApprovalSetting === false) {
+      setIsApplying(true);
+      const saved = await new Promise<boolean>((resolve) =>
+        updatePrimarySettings(
+          { requireConnectDeviceApproval: true },
+          { onSaved: () => resolve(true), onFailed: () => resolve(false) },
+        ),
+      );
+      setIsApplying(false);
+      if (!saved) return;
+    }
     if (!canPublishOnEnvironment(primaryEnvironmentId)) {
       setStep("devices");
       return;
@@ -244,6 +267,13 @@ function ConfiguredConnectOnboardingDialog() {
               <PublishStep
                 exposeEnvironment={exposeEnvironment}
                 publishAgentActivity={publishAgentActivity}
+                requireDeviceApproval={
+                  canRequireDeviceApproval && deviceApprovalSetting !== null
+                    ? requireDeviceApproval || deviceApprovalSetting
+                    : null
+                }
+                requireDeviceApprovalLocked={deviceApprovalSetting === true}
+                onRequireDeviceApprovalChange={setRequireDeviceApproval}
                 disabled={isApplying || !canManageRelay || linkStateData === null}
                 operationError={controller.operationError ?? controller.linkState.error}
                 tunnelLimit={controller.tunnelLimit}
@@ -304,6 +334,9 @@ const STEP_LABELS: Record<OnboardingStep, string> = {
 function PublishStep({
   exposeEnvironment,
   publishAgentActivity,
+  requireDeviceApproval,
+  requireDeviceApprovalLocked,
+  onRequireDeviceApprovalChange,
   disabled,
   operationError,
   tunnelLimit,
@@ -313,6 +346,9 @@ function PublishStep({
 }: {
   readonly exposeEnvironment: boolean;
   readonly publishAgentActivity: boolean;
+  readonly requireDeviceApproval: boolean | null;
+  readonly requireDeviceApprovalLocked: boolean;
+  readonly onRequireDeviceApprovalChange: (enabled: boolean) => void;
   readonly disabled: boolean;
   readonly operationError: string | null;
   readonly tunnelLimit: number | null;
@@ -337,6 +373,15 @@ function PublishStep({
           disabled={disabled}
           onCheckedChange={onPublishAgentActivityChange}
         />
+        {requireDeviceApproval !== null ? (
+          <OnboardingToggleRow
+            title="Require approval for new devices"
+            description="Devices that sign in to your CoCode Connect account wait until someone already connected here approves them."
+            checked={requireDeviceApproval}
+            disabled={disabled || requireDeviceApprovalLocked}
+            onCheckedChange={onRequireDeviceApprovalChange}
+          />
+        ) : null}
       </div>
       {operationError ? <p className="text-xs text-destructive">{operationError}</p> : null}
       {tunnelLimit !== null ? <TunnelLimitAlert onManageTunnels={onManageTunnels} /> : null}

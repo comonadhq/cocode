@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import type { EnvironmentId } from "@cocode/contracts";
+import { type EnvironmentId, managedPolicyDeniedMessage } from "@cocode/contracts";
 
-import { clearBrowserProfileData, importFailureReason } from "./IntegrationsSettings";
+import {
+  clearBrowserProfileData,
+  importFailureReason,
+  importPolicyRefusal,
+} from "./IntegrationsSettings";
 
 const environmentId = "environment-a" as EnvironmentId;
 const secondEnvironmentId = "environment-b" as EnvironmentId;
@@ -60,5 +64,25 @@ describe("importFailureReason", () => {
     expect(importFailureReason(failure("keychainUnavailable"))).toBe("keychainUnavailable");
     expect(importFailureReason(failure("profileNotSaved"))).toBe("profileNotSaved");
     expect(importFailureReason(failure("profileLimitReached"))).toBe("profileLimitReached");
+  });
+});
+
+describe("importPolicyRefusal", () => {
+  it("recovers a managed policy's refusal from the IPC-wrapped message", () => {
+    const denied = managedPolicyDeniedMessage("Example Corp", "importing browser cookies");
+    expect(
+      importPolicyRefusal(
+        new Error(
+          `Error invoking remote method 'desktop:preview-import-cookies': BrowserImportPolicyError: ${denied}`,
+        ),
+      ),
+    ).toBe(denied);
+    const unreadable =
+      "The managed policy at /Library/Application Support/CoCode/policy.json could not be read, so importing browser cookies is not allowed.";
+    expect(importPolicyRefusal(new Error(`Error: ${unreadable}`))).toBe(unreadable);
+  });
+
+  it("leaves other failures to their reason token", () => {
+    expect(importPolicyRefusal(new Error(failure("readFailed").message))).toBeUndefined();
   });
 });

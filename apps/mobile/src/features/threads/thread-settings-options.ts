@@ -1,4 +1,8 @@
-import type { RuntimeMode } from "@cocode/contracts";
+import {
+  managedRuntimeModeDenial,
+  type ManagedPolicySummary,
+  type RuntimeMode,
+} from "@cocode/contracts";
 
 export const RUNTIME_MODE_CHOICES: ReadonlyArray<{
   readonly mode: RuntimeMode;
@@ -33,6 +37,32 @@ export function runtimeModeChoicesForSupportedModes(
   return supportedRuntimeModes && supportedRuntimeModes.length > 0
     ? RUNTIME_MODE_CHOICES.filter((choice) => supportedRuntimeModes.includes(choice.mode))
     : RUNTIME_MODE_CHOICES;
+}
+
+export type RuntimeModeChoice = (typeof RUNTIME_MODE_CHOICES)[number] & {
+  readonly disabledReason?: string;
+};
+
+export function withManagedRuntimeModeLimits(
+  choices: ReadonlyArray<RuntimeModeChoice>,
+  policies: ReadonlyArray<ManagedPolicySummary | undefined>,
+): ReadonlyArray<RuntimeModeChoice> {
+  return choices.map((choice) => {
+    const reason = policies
+      .map((policy) => managedRuntimeModeDenial(policy, choice.mode))
+      .find((denial) => denial !== undefined);
+    return reason === undefined ? choice : { ...choice, disabledReason: reason };
+  });
+}
+
+export function resolveNewThreadRuntimeMode(
+  draftMode: RuntimeMode | undefined,
+  defaultMode: RuntimeMode,
+  policy: ManagedPolicySummary | undefined,
+): RuntimeMode {
+  return draftMode !== undefined && managedRuntimeModeDenial(policy, draftMode) === undefined
+    ? draftMode
+    : defaultMode;
 }
 
 export function compatibleRuntimeModeForChoices(

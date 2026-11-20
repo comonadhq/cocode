@@ -6,6 +6,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   authScopeResponse,
   AuthAdministrativeClientScopes,
+  CLOUD_CONNECT_SUBJECT,
   connectDeviceVerificationCode,
   SOCKET_COMPRESSION_QUERY_PARAM,
 } from "@cocode/contracts";
@@ -26,6 +27,7 @@ import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import * as SessionStore from "./SessionStore.ts";
@@ -49,6 +51,7 @@ const layerServerConfig = (overrides?: Partial<ServerConfig.ServerConfig["Servic
 
 const layerEnvironmentAuth = (overrides?: Partial<ServerConfig.ServerConfig["Service"]>) =>
   EnvironmentAuth.layer.pipe(
+    Layer.provide(ManagedPolicy.layerTest()),
     Layer.provideMerge(SqlitePersistence.layerMemory),
     Layer.provide(ServerSecretStore.layer),
     Layer.provide(ServerEnvironment.layerIdentity),
@@ -512,9 +515,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
             .listClientSessions(admin.sessionId)
             .pipe(
               Effect.map((clients) =>
-                clients.filter(
-                  (client) => client.subject === EnvironmentAuth.CLOUD_CONNECT_SUBJECT,
-                ),
+                clients.filter((client) => client.subject === CLOUD_CONNECT_SUBJECT),
               ),
             );
           const [connectedSession, revokedSession] = yield* deviceSessions;

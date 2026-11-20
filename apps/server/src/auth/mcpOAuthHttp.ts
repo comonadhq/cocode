@@ -140,6 +140,9 @@ export const layer = HttpApiBuilder.group(
             redirectHost: new URL(resolved.redirectUri).host,
             environmentHost: new URL(urls.issuer).host,
             grantDays: Duration.toDays(McpClients.mcpGrantTtl(resolved.client.peerLink)),
+            ...(oauth.runtimeModeCeiling === undefined
+              ? {}
+              : { runtimeModeCeiling: oauth.runtimeModeCeiling }),
             ...(session === undefined
               ? {}
               : {

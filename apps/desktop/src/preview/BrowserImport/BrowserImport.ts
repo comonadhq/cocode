@@ -4,7 +4,7 @@ import type {
   BrowserImportSource,
   BrowserImportUnavailableReason,
 } from "@cocode/contracts";
-import { BrowserImportFailureReason } from "@cocode/contracts";
+import { BrowserImportFailureReason, managedPolicyDeniedMessage } from "@cocode/contracts";
 import * as Context from "effect/Context";
 import type { Session } from "electron";
 import * as Effect from "effect/Effect";
@@ -17,6 +17,7 @@ import { ChildProcessSpawner } from "effect/process";
 
 import * as HostProcess from "@cocode/shared/HostProcess";
 
+import * as DesktopManagedPolicy from "../../app/DesktopManagedPolicy.ts";
 import * as BrowserSession from "../BrowserSession.ts";
 import { ChromiumCookieReadError, readChromiumCookies } from "./ChromiumCookies.ts";
 import type { CookieReadResult } from "./CookieDatabase.ts";
@@ -56,6 +57,21 @@ class BrowserCookieFlushError extends Schema.TaggedError<BrowserCookieFlushError
   }
 }
 
+class BrowserImportPolicyError extends Schema.TaggedError<BrowserImportPolicyError>()(
+  "BrowserImportPolicyError",
+  {
+    policyPath: Schema.String,
+    organization: Schema.optional(Schema.String),
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    return this.organization === undefined
+      ? `The managed policy at ${this.policyPath} could not be read, so importing browser cookies is not allowed.`
+      : managedPolicyDeniedMessage(this.organization, "importing browser cookies");
+  }
+}
+
 export class BrowserCookieWriteError extends Schema.TaggedError<BrowserCookieWriteError>()(
   "BrowserCookieWriteError",
   {
@@ -78,7 +94,7 @@ export class BrowserImport extends Context.Service<
       readonly scope: string;
       readonly persistent: boolean;
       readonly namespace?: BrowserSession.BrowserSessionPartitionNamespace;
-    }) => Effect.Effect<BrowserImportResult, BrowserImportFailedError>;
+    }) => Effect.Effect<BrowserImportResult, BrowserImportFailedError | BrowserImportPolicyError>;
   }
 >()("@cocode/desktop/preview/BrowserImport/BrowserImport") {}
 
@@ -163,6 +179,19 @@ export const writeCookies = Effect.fn("BrowserImport.writeCookies")(function* (
 /** @public */
 export const make = Effect.gen(function* BrowserImportMake() {
   const browserSession = yield* BrowserSession.BrowserSession;
+  const checkPolicy = (yield* DesktopManagedPolicy.DesktopManagedPolicy).read.pipe(
+    Effect.mapError((cause) => new BrowserImportPolicyError({ policyPath: cause.path, cause })),
+    Effect.flatMap((policy) =>
+      policy?.document.limits?.browserCookieImport === false
+        ? Effect.fail(
+            new BrowserImportPolicyError({
+              policyPath: policy.source,
+              organization: policy.document.organization,
+            }),
+          )
+        : Effect.void,
+    ),
+  );
   const platform = yield* HostProcess.Platform;
   const executablePath = yield* HostProcess.ExecutablePath;
   const platformServices = yield* Effect.context<
@@ -190,6 +219,7 @@ export const make = Effect.gen(function* BrowserImportMake() {
     readonly persistent: boolean;
     readonly namespace?: BrowserSession.BrowserSessionPartitionNamespace;
   }) {
+    yield* checkPolicy;
     const definition = BROWSER_IMPORT_SOURCES.find(
       (candidate) => candidate.id === input.input.sourceId,
     );

@@ -1028,7 +1028,7 @@ describe("ClaudeAdapterV2 session permissions", () => {
     );
   });
 
-  it("forces suggested permission updates to session scope", () => {
+  it("[control:policy-ceiling-claude-mode] forces session scope and drops a mode switch under a ceiling", () => {
     const result = ClaudeAdapterV2.permissionResultFromDecision({
       toolName: "Bash",
       decision: "acceptForSession",
@@ -1052,6 +1052,31 @@ describe("ClaudeAdapterV2 session permissions", () => {
       {
         type: "addRules",
         rules: [{ toolName: "Bash", ruleContent: "git status" }],
+        behavior: "allow",
+        destination: "session",
+      },
+    ]);
+
+    const managed = ClaudeAdapterV2.permissionResultFromDecision({
+      toolName: "Edit",
+      decision: "acceptForSession",
+      toolInput: {},
+      toolUseID: "tool-2",
+      managedCeiling: true,
+      suggestions: [
+        { type: "setMode", mode: "acceptEdits", destination: "session" },
+        {
+          type: "addRules",
+          rules: [{ toolName: "Edit" }],
+          behavior: "allow",
+          destination: "session",
+        },
+      ],
+    });
+    assert.deepEqual(managed.behavior === "allow" ? managed.updatedPermissions : undefined, [
+      {
+        type: "addRules",
+        rules: [{ toolName: "Edit" }],
         behavior: "allow",
         destination: "session",
       },

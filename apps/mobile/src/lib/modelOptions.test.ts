@@ -810,6 +810,25 @@ describe("synchronized mobile model visibility", () => {
     })),
   } as unknown as ServerConfig;
 
+  it("[control:policy-ios-disallowed-provider] leaves out a driver the policy disallows and names the policy for its selection", () => {
+    const managed: ServerConfig = {
+      ...config,
+      managedPolicy: {
+        organization: "Example Corp",
+        lockedSettings: [],
+        limits: { providers: { allowedDrivers: [ProviderDriverKind.make("claudeAgent")] } },
+      },
+    };
+    const selection = { instanceId: provider, model: "first" };
+
+    expect(buildModelOptions(managed, null, undefined, null)).toEqual([]);
+    expect(isModelSelectionUnavailable(managed, selection, null)).toBe(true);
+    expect(describeUnavailableModelSelection(managed, selection, null)).toEqual({
+      title: "Provider not allowed",
+      detail: "Example Corp's policy does not allow the Codex provider. Choose another model.",
+    });
+  });
+
   it("applies server visibility and ordering independently to each provider instance", () => {
     const options = buildModelOptions(config, null, undefined, null);
     expect(
