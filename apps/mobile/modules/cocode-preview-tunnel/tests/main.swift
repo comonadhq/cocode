@@ -194,6 +194,8 @@ let shownAsLocalhost = [
   "http://127.0.0.1:3000/": "http://localhost:3000/",
   "http://[::1]:3000/x": "http://localhost:3000/x",
   "http://app.localhost:3000/": "http://localhost:3000/",
+  "http://localhost.:3000/": "http://localhost:3000/",
+  "http://[::ffff:7f00:1]:3000/": "http://localhost:3000/",
 ]
 for (page, shownUrl) in shownAsLocalhost.sorted(by: { $0.key < $1.key }) {
   let loaded = CoCodeLoopback.standIn(URL(string: page) ?? URL(fileURLWithPath: "/"))
@@ -309,6 +311,8 @@ let routed = await routingPage.evaluate(
   link.href = `http://localhost:${port}/style.css`;
   fetch(`http://127.0.0.1:${port}/api`);
   fetch(new Request(`http://[::1]:${port}/api`, { method: "POST", body: "x" }));
+  fetch(`http://app.localhost.:${port}/dot`);
+  fetch(`http://[::ffff:127.0.0.1]:${port}/mapped`);
   fetch("/relative");
   fetch("https://example.com/x");
   new XMLHttpRequest().open("GET", `http://localhost:${port}/xhr`);
@@ -324,7 +328,8 @@ let routed = await routingPage.evaluate(
 )
 let routedOrigin = "http://\(standIn):\(closedPort)"
 let expectedRoutes = [
-  ["fetch", "\(routedOrigin)/api"], ["fetch", "\(routedOrigin)/api"], ["fetch", "/relative"],
+  ["fetch", "\(routedOrigin)/api"], ["fetch", "\(routedOrigin)/api"],
+  ["fetch", "\(routedOrigin)/dot"], ["fetch", "\(routedOrigin)/mapped"], ["fetch", "/relative"],
   ["fetch", "https://example.com/x"], ["xhr", "\(routedOrigin)/xhr"],
   ["websocket", "ws://\(standIn):\(closedPort)/hmr"], ["eventsource", "\(routedOrigin)/events"],
   ["iframe", "\(routedOrigin)/frame"], ["img", "\(routedOrigin)/a.png"], ["link", "\(routedOrigin)/style.css"],
@@ -349,7 +354,9 @@ var blockProblems: [String] = []
 for (url, blocked) in [
   ("http://127.0.0.1:\(closedPort)/", true), ("http://[::1]:\(closedPort)/", true),
   ("http://localhost:\(closedPort)/", true), ("http://app.localhost:\(closedPort)/", true),
-  ("http://\(standIn):\(closedPort)/", false),
+  ("http://localhost.:\(closedPort)/", true), ("http://app.localhost.:\(closedPort)/", true),
+  ("http://[::ffff:127.0.0.1]:\(closedPort)/", true), ("http://user@127.0.0.1:\(closedPort)/", true),
+  ("http://\(standIn):\(closedPort)/", false), ("http://user@\(standIn):\(closedPort)/", false),
 ] {
   let error = await blockingPage.open(url)
   let wasBlocked = error?.domain == "WebKitErrorDomain" && error?.code == 104

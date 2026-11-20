@@ -10,9 +10,11 @@ enum CoCodeLoopback {
     #"""
     (() => {
       const standIn = "\#(standIn)";
-      const isLoopback = (host) =>
-        host === "localhost" || host.endsWith(".localhost") || host === "[::1]" ||
-        /^127\.\d+\.\d+\.\d+$/.test(host);
+      const isLoopback = (hostname) => {
+        const host = hostname.replace(/\.$/, "");
+        return host === "localhost" || host.endsWith(".localhost") || host === "[::1]" ||
+          /^127\.\d+\.\d+\.\d+$/.test(host) || /^\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\]$/.test(host);
+      };
       const route = (value) => {
         let url;
         try {
@@ -97,23 +99,31 @@ enum CoCodeLoopback {
 
   static let blockingRules: String = {
     let standIn = standInHost.replacingOccurrences(of: ".", with: #"\\."#)
+    let authority = #"^[a-z]+://([^/?#@]*@)?"#
     let block = [
-      #"^[a-z]+://localhost[:/?#]"#, #"^[a-z]+://[-a-z0-9.]*\\.localhost[:/?#]"#,
-      #"^[a-z]+://127\\.[0-9]+\\.[0-9]+\\.[0-9]+[:/?#]"#, #"^[a-z]+://\\[::1\\][:/?#]"#,
-    ].map { #"{"trigger": {"url-filter": "\#($0)"}, "action": {"type": "block"}}"# }
+      #"localhost\\.?[:/?#]"#, #"[-a-z0-9.]*\\.localhost\\.?[:/?#]"#,
+      #"127\\.[0-9]+\\.[0-9]+\\.[0-9]+[:/?#]"#, #"\\[::1\\][:/?#]"#,
+      #"\\[::ffff:7f[0-9a-f][0-9a-f]:[0-9a-f]+\\][:/?#]"#,
+    ].map { #"{"trigger": {"url-filter": "\#(authority)\#($0)"}, "action": {"type": "block"}}"# }
     let allowStandIn =
-      #"{"trigger": {"url-filter": "^[a-z]+://\#(standIn)[:/?#]"}, "action": {"type": "ignore-previous-rules"}}"#
+      #"{"trigger": {"url-filter": "\#(authority)\#(standIn)[:/?#]"}, "action": {"type": "ignore-previous-rules"}}"#
     return "[" + (block + [allowStandIn]).joined(separator: ",") + "]"
   }()
 
+  private static let ipv4MappedPrefix: [UInt8] = Array(repeating: 0, count: 10) + [0xff, 0xff]
+
   static func isLoopbackHost(_ host: String) -> Bool {
-    let host = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+    var host = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+    if host.hasSuffix(".") { host.removeLast() }
     if host == "localhost" || host.hasSuffix(".localhost") { return true }
     var v4 = in_addr()
     if inet_pton(AF_INET, host, &v4) == 1 { return UInt32(bigEndian: v4.s_addr) >> 24 == 127 }
     var v6 = in6_addr()
     guard inet_pton(AF_INET6, host, &v6) == 1 else { return false }
-    return withUnsafeBytes(of: v6) { $0.dropLast().allSatisfy { $0 == 0 } && $0.last == 1 }
+    return withUnsafeBytes(of: v6) { bytes in
+      bytes.dropLast().allSatisfy { $0 == 0 } && bytes.last == 1
+        || bytes.prefix(12).elementsEqual(ipv4MappedPrefix) && bytes[12] == 127
+    }
   }
 
   static func standIn(_ url: URL) -> URL {
