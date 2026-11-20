@@ -32,6 +32,7 @@ import {
   type ThreadTokenUsageSnapshot,
   type ThreadId,
   type TurnTokenUsage,
+  isRuntimeModeAbove,
 } from "@cocode/contracts";
 import { AgentScope, AgentScopeThreadId } from "@cocode/shared/AgentScope";
 import { HTML_RENDER_TOOL_NAME } from "@cocode/shared/htmlRender";
@@ -798,16 +799,6 @@ function canSwitchModelInSession(
 ): boolean {
   return findModelConfigOption(configOptions) !== undefined || models != null;
 }
-
-const RUNTIME_MODE_RANK: Record<RuntimeMode, number> = {
-  "approval-required": 0,
-  "auto-accept-edits": 1,
-  auto: 2,
-  "full-access": 3,
-};
-
-const isRuntimeModeAbove = (mode: RuntimeMode, ceiling: RuntimeMode): boolean =>
-  RUNTIME_MODE_RANK[mode] > RUNTIME_MODE_RANK[ceiling];
 
 /** `/compact`, optionally followed by preservation instructions that some agents accept. */
 function isCompactCommand(message: ProviderAdapter.ProviderAdapterV2TurnMessage): boolean {

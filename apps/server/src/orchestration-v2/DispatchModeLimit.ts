@@ -1,4 +1,9 @@
-import type { ProviderInteractionMode, RuntimeMode, ThreadId } from "@cocode/contracts";
+import {
+  isRuntimeModeAbove,
+  type ProviderInteractionMode,
+  type RuntimeMode,
+  type ThreadId,
+} from "@cocode/contracts";
 import * as Context from "effect/Context";
 import type * as Ref from "effect/Ref";
 
@@ -22,19 +27,13 @@ export const DispatchModeLimit = Context.Reference<DispatchModeLimitValue | unde
   { defaultValue: () => undefined },
 );
 
-const runtimeModeRank: Record<RuntimeMode, number> = {
-  "approval-required": 0,
-  "auto-accept-edits": 1,
-  auto: 2,
-  "full-access": 3,
-};
 const interactionModeRank: Record<ProviderInteractionMode, number> = { plan: 0, default: 1 };
 
 export const exceededDispatchModeLimit = (
   limit: DispatchModes,
   modes: DispatchModes,
 ): "runtime" | "interaction" | undefined =>
-  runtimeModeRank[modes.runtimeMode] > runtimeModeRank[limit.runtimeMode]
+  isRuntimeModeAbove(modes.runtimeMode, limit.runtimeMode)
     ? "runtime"
     : interactionModeRank[modes.interactionMode] > interactionModeRank[limit.interactionMode]
       ? "interaction"

@@ -1,0 +1,148 @@
+import * as Schema from "effect/Schema";
+
+import { TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { ProviderDriverKind, ProviderInstanceEnvironmentVariableName } from "./providerInstance.ts";
+import { isRuntimeModeAbove, RuntimeMode } from "./providerPolicy.ts";
+
+/**
+ * One server setting an administrator manages, keyed by its dot path in the encoded
+ * `ServerSettings`. `locked: false` replaces the built-in default. `locked: true` also stops
+ * users and agents from changing it.
+ */
+export const ManagedPolicySetting = Schema.Struct({
+  value: Schema.Unknown,
+  locked: Schema.Boolean,
+});
+export type ManagedPolicySetting = typeof ManagedPolicySetting.Type;
+
+/**
+ * Fields an administrator pins on every instance of one driver. `binaryPath` and `launchArgs`
+ * go into the driver's `config`. `locked: false` fills only what the user left empty.
+ */
+export const ManagedProviderInstance = Schema.Struct({
+  locked: Schema.Boolean,
+  environment: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({ name: ProviderInstanceEnvironmentVariableName, value: Schema.String }),
+    ),
+  ),
+  binaryPath: Schema.optionalKey(TrimmedNonEmptyString),
+  launchArgs: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type ManagedProviderInstance = typeof ManagedProviderInstance.Type;
+
+export const ManagedProviderLimits = Schema.Struct({
+  allowedDrivers: Schema.optionalKey(Schema.NonEmptyArray(ProviderDriverKind)),
+  instances: Schema.optionalKey(Schema.Record(ProviderDriverKind, ManagedProviderInstance)),
+});
+export type ManagedProviderLimits = typeof ManagedProviderLimits.Type;
+
+/** `auto` checks and installs only when a user asks. `off` never checks. */
+export const ManagedUpdatesMode = Schema.Literals(["auto", "off"]);
+export type ManagedUpdatesMode = typeof ManagedUpdatesMode.Type;
+
+export const ManagedUpdatesPolicy = Schema.Struct({
+  mode: ManagedUpdatesMode,
+});
+export type ManagedUpdatesPolicy = typeof ManagedUpdatesPolicy.Type;
+
+/** A kind of client the server can accept, mapped onto `ServerAuthPolicy`. */
+export const ManagedPolicyClient = Schema.Literals(["desktop", "local-browser", "remote"]);
+export type ManagedPolicyClient = typeof ManagedPolicyClient.Type;
+
+/**
+ * Restrictions that are not settings: users cannot opt out of them anywhere. For the boolean
+ * capabilities, omitted means allowed and only `false` restricts.
+ */
+export const ManagedPolicyLimits = Schema.Struct({
+  maxRuntimeMode: Schema.optionalKey(RuntimeMode),
+  clients: Schema.optionalKey(Schema.NonEmptyArray(ManagedPolicyClient)),
+  connect: Schema.optionalKey(Schema.Boolean),
+  webhookTasks: Schema.optionalKey(Schema.Boolean),
+  browserCookieImport: Schema.optionalKey(Schema.Boolean),
+  previewTunnel: Schema.optionalKey(Schema.Boolean),
+  providers: Schema.optionalKey(ManagedProviderLimits),
+  updates: Schema.optionalKey(ManagedUpdatesPolicy),
+});
+export type ManagedPolicyLimits = typeof ManagedPolicyLimits.Type;
+
+/**
+ * The limits clients see. `connect` is also `false` when `clients` leaves out `remote`.
+ * `providers.lockedInstanceFields` holds dot paths into the instance envelope, and a bare
+ * `environment` means every variable.
+ */
+export const ManagedPolicySummaryLimits = Schema.Struct({
+  maxRuntimeMode: Schema.optionalKey(RuntimeMode),
+  clients: Schema.optionalKey(Schema.NonEmptyArray(ManagedPolicyClient)),
+  connect: Schema.optionalKey(Schema.Boolean),
+  webhookTasks: Schema.optionalKey(Schema.Boolean),
+  browserCookieImport: Schema.optionalKey(Schema.Boolean),
+  previewTunnel: Schema.optionalKey(Schema.Boolean),
+  providers: Schema.optionalKey(
+    Schema.Struct({
+      allowedDrivers: Schema.optionalKey(Schema.NonEmptyArray(ProviderDriverKind)),
+      lockedInstanceFields: Schema.optionalKey(
+        Schema.Record(ProviderDriverKind, Schema.Array(Schema.String)),
+      ),
+    }),
+  ),
+  updates: Schema.optionalKey(ManagedUpdatesPolicy),
+});
+export type ManagedPolicySummaryLimits = typeof ManagedPolicySummaryLimits.Type;
+
+/**
+ * The machine-wide policy an administrator deploys. Decode it with excess properties rejected:
+ * an unknown key can be a restriction this build cannot enforce.
+ */
+export const ManagedPolicyDocument = Schema.Struct({
+  schemaVersion: Schema.Literal(1),
+  organization: TrimmedNonEmptyString,
+  supportUrl: Schema.optionalKey(TrimmedNonEmptyString),
+  settings: Schema.optionalKey(Schema.Record(Schema.String, ManagedPolicySetting)),
+  limits: Schema.optionalKey(ManagedPolicyLimits),
+});
+export type ManagedPolicyDocument = typeof ManagedPolicyDocument.Type;
+
+/** What clients learn about the policy. It explains a locked control and holds no values. */
+export const ManagedPolicySummary = Schema.Struct({
+  organization: TrimmedNonEmptyString,
+  supportUrl: Schema.optionalKey(TrimmedNonEmptyString),
+  lockedSettings: Schema.Array(Schema.String),
+  limits: Schema.optionalKey(ManagedPolicySummaryLimits),
+});
+export type ManagedPolicySummary = typeof ManagedPolicySummary.Type;
+
+/** Whether the policy locks `path`, a setting that holds it, or a setting inside it. */
+export function isManagedSettingPath(
+  summary: Pick<ManagedPolicySummary, "lockedSettings"> | undefined,
+  path: string,
+): boolean {
+  if (summary === undefined) return false;
+  return summary.lockedSettings.some(
+    (locked) => locked === path || locked.startsWith(`${path}.`) || path.startsWith(`${locked}.`),
+  );
+}
+
+/**
+ * `mode` when the policy allows it, else the broadest of `modes` (narrowest first) that it does.
+ * Undefined when none is allowed.
+ */
+export function clampManagedRuntimeMode(
+  summary: ManagedPolicySummary | undefined,
+  mode: RuntimeMode,
+  modes: ReadonlyArray<RuntimeMode> = RuntimeMode.literals,
+): RuntimeMode | undefined {
+  const ceiling = summary?.limits?.maxRuntimeMode;
+  if (!isRuntimeModeAbove(mode, ceiling)) return mode;
+  return modes.findLast((candidate) => !isRuntimeModeAbove(candidate, ceiling));
+}
+
+/** Whether the preview tunnel serves: the setting is on and no policy switches it off. */
+export function allowsPreviewTunnel(config: {
+  readonly settings: { readonly enablePreviewTunnel: boolean };
+  readonly managedPolicy?: ManagedPolicySummary | undefined;
+}): boolean {
+  return (
+    config.settings.enablePreviewTunnel && config.managedPolicy?.limits?.previewTunnel !== false
+  );
+}

@@ -1,0 +1,145 @@
+import type { ManagedPolicyDocument, ManagedPolicySummary } from "@cocode/contracts";
+import { type ReleaseChannel } from "@cocode/shared/releaseResource";
+import * as Config from "effect/Config";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+
+import * as HostProcess from "@cocode/shared/HostProcess";
+import {
+  ManagedPolicyFileError,
+  managedPolicyPath,
+  readManagedPolicy,
+  readManagedPolicyFile,
+} from "@cocode/shared/managedPolicyFile";
+
+import * as ManagedLimits from "./managedLimits.ts";
+import * as ManagedProviders from "./managedProviders.ts";
+import * as ManagedSettings from "./managedSettings.ts";
+
+export class ManagedPolicy extends Context.Service<
+  ManagedPolicy,
+  {
+    readonly path: string;
+    readonly document: ManagedPolicyDocument | undefined;
+    readonly settings: ManagedSettings.ManagedSettings;
+    readonly providers: ManagedProviders.ManagedProviders;
+    readonly summary: ManagedPolicySummary | undefined;
+  }
+>()("cocode/policy/ManagedPolicy") {}
+
+type LimitsSummary = NonNullable<ManagedPolicySummary["limits"]>;
+
+/** The organization whose policy switches `capability` off. Only an explicit `false` restricts. */
+export function deniedBy(
+  policy: Pick<ManagedPolicy["Service"], "document">,
+  capability: "webhookTasks" | "browserCookieImport" | "previewTunnel",
+): string | undefined {
+  return policy.document?.limits?.[capability] === false ? policy.document.organization : undefined;
+}
+
+/** Build the service from a decoded document. It fails when this build cannot enforce it. */
+export const fromDocument = Effect.fn("ManagedPolicy.fromDocument")(function* (
+  path: string,
+  document: ManagedPolicyDocument | undefined,
+) {
+  if (document === undefined) {
+    return ManagedPolicy.of({
+      path,
+      document: undefined,
+      settings: ManagedSettings.unmanagedSettings,
+      providers: ManagedProviders.unmanagedProviders,
+      summary: undefined,
+    });
+  }
+  const maxRuntimeMode = document.limits?.maxRuntimeMode;
+  const settings = ManagedSettings.makeManagedSettings(document.settings ?? {}, maxRuntimeMode);
+  if (settings._tag === "Invalid") {
+    return yield* new ManagedPolicyFileError({ path, reason: settings.reason });
+  }
+  const providerLimits = document.limits?.providers;
+  const providers =
+    providerLimits === undefined && maxRuntimeMode === undefined
+      ? undefined
+      : ManagedProviders.makeManagedProviders(providerLimits ?? {}, maxRuntimeMode);
+  if (providers?._tag === "Invalid") {
+    return yield* new ManagedPolicyFileError({ path, reason: providers.reason });
+  }
+  const lockedInstanceFields = providers?.providers.lockedInstanceFields ?? {};
+  return ManagedPolicy.of({
+    path,
+    document,
+    settings: settings.settings,
+    providers: providers?.providers ?? ManagedProviders.unmanagedProviders,
+    summary: {
+      organization: document.organization,
+      ...(document.supportUrl === undefined ? {} : { supportUrl: document.supportUrl }),
+      lockedSettings: settings.settings.lockedPaths,
+      ...(document.limits === undefined
+        ? {}
+        : { limits: summarizeLimits(document, lockedInstanceFields) }),
+    },
+  });
+});
+
+function summarizeLimits(
+  document: ManagedPolicyDocument,
+  lockedInstanceFields: Readonly<Record<string, ReadonlyArray<string>>>,
+): LimitsSummary {
+  const { maxRuntimeMode, clients, webhookTasks, browserCookieImport, previewTunnel, providers } =
+    document.limits ?? {};
+  const updates = document.limits?.updates;
+  const hasLockedFields = Object.keys(lockedInstanceFields).length > 0;
+  return {
+    ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
+    ...(clients === undefined ? {} : { clients }),
+    ...(ManagedLimits.allowsConnect({ document }) ? {} : { connect: false }),
+    ...(webhookTasks === undefined ? {} : { webhookTasks }),
+    ...(browserCookieImport === undefined ? {} : { browserCookieImport }),
+    ...(previewTunnel === undefined ? {} : { previewTunnel }),
+    ...(providers?.allowedDrivers === undefined && !hasLockedFields
+      ? {}
+      : {
+          providers: {
+            ...(providers?.allowedDrivers === undefined
+              ? {}
+              : { allowedDrivers: providers.allowedDrivers }),
+            ...(hasLockedFields ? { lockedInstanceFields } : {}),
+          },
+        }),
+    ...(updates === undefined ? {} : { updates: { mode: updates.mode } }),
+  };
+}
+
+/** Read and validate the policy at `path`. A missing file means no policy. */
+export const load = Effect.fn("ManagedPolicy.load")(function* (path: string) {
+  return yield* fromDocument(path, yield* readManagedPolicyFile(path));
+});
+
+/** Release builds ignore the dev path, because any override a user can set gets around the policy. */
+export const make = Effect.fn("ManagedPolicy.make")(function* (channel: ReleaseChannel) {
+  const devPath =
+    channel === "dev"
+      ? yield* Config.option(Config.String("COCODE_DEV_MANAGED_POLICY_PATH")).pipe(
+          Effect.orElseSucceed(() => Option.none<string>()),
+        )
+      : Option.none<string>();
+  const platform = yield* HostProcess.Platform;
+  const policy = yield* Option.match(devPath, {
+    onSome: load,
+    onNone: () =>
+      readManagedPolicy(platform).pipe(
+        Effect.flatMap((found) =>
+          fromDocument(found?.source ?? managedPolicyPath(platform), found?.document),
+        ),
+      ),
+  });
+  if (policy.summary !== undefined) {
+    yield* Effect.logInfo("Managed policy applies.", {
+      path: policy.path,
+      organization: policy.summary.organization,
+      lockedSettings: policy.summary.lockedSettings,
+    });
+  }
+  return policy;
+});

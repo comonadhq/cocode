@@ -1723,6 +1723,10 @@ export const ServerSettingsOperation = Schema.Literals([
 ]);
 export type ServerSettingsOperation = typeof ServerSettingsOperation.Type;
 
+/** Why a provider the administrator's policy leaves out cannot be used. */
+export const disallowedProviderMessage = (organization: string | undefined, label: string) =>
+  `${organization === undefined ? "Your organization" : `${organization}'s`} policy does not allow the ${label} provider.`;
+
 export class ServerSettingsError extends Schema.TaggedError<ServerSettingsError>()(
   "ServerSettingsError",
   {
@@ -1976,12 +1980,6 @@ export function requiredScopesForServerSettingsPatch(
     ...(changesProviders ? [AuthProvidersManageScope] : []),
     ...(changesAccess ? [AuthAccessWriteScope] : []),
   ];
-}
-
-export function allowsPreviewTunnel(config: {
-  readonly settings: { readonly enablePreviewTunnel: boolean };
-}): boolean {
-  return config.settings.enablePreviewTunnel;
 }
 
 /** Host-executed project scripts require settings-write authority in addition to orchestration:operate. */
