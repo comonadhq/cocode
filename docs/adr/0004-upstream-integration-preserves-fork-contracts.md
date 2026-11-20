@@ -1359,6 +1359,46 @@ The renewal control checks a peer link renewal and an unchanged outside client.
 The selection control checks that excluded paths are absent.
 The ACP control fails a request with the exit status before onTermination.
 
+### D35. A fork files new issues in its own repository
+
+A fork's issue bindings put the repository that its `origin` remote names first, when origin is on the primary's server. The primary repository follows.
+A tracker bound in Settings still leads. The first binding is the default for `create_issue` and for key-only issue tools.
+Another binding needs an explicit scope. An unknown scope fails and names the project's scopes.
+
+Upstream keeps the primary binding first, so a later sync must not bring that order back.
+The project identity keeps its primary remote. Project keys, pull request discovery and shared-context keys do not move.
+An origin on another server gets no binding, so its project still files in the primary repository. Issue #93 tracks that case.
+
+[criterion:INT-ISSUE-DEFAULT-ORIGIN] A fork with origin on the primary's server files new issues and resolves key-only references in its origin repository.
+[criterion:INT-ISSUE-EXPLICIT-SCOPE] `create_issue` files in another binding only when its scope names that binding. An unknown scope fails and names the project's scopes.
+
+#### Formal claim
+
+The model builds the binding order for a project, then resolves one request. With no request, the target is the Settings tracker, else the origin fork, else the primary repository.
+A named request files in that binding when the project has it. Otherwise the service refuses the request.
+The primary-first order in `IssueDefaultBind` violates `IssueDefaultOwnRepository`. [IssueDefaultBinding.tla](../../.astack/models/IssueDefaultBinding.tla) · [IssueDefaultBinding.cfg](../../.astack/models/IssueDefaultBinding.cfg)
+
+#### Category composition
+
+`issueBindings` maps a repository identity to an ordered list of bindings, with origin before the primary repository.
+`projectScope` maps a project and an optional scope to one binding. That binding is the head of the list, or the one whose scope equals the name without case.
+`requireProjectScope` composes the caller's project with `projectScope`. It maps only the unavailable error to the project-not-found error.
+Equality compares the tracker, host and scope of the selected binding.
+
+#### Implementation correspondence
+
+`IssueDefaultBind` maps to `issueBindings` in the [source-control definition](../../packages/source-control-core/src/shared/definition.ts) and to `resolveProjectTracker`, which puts the Settings tracker first.
+`IssueDefaultResolve` maps to `IssueService.projectScope` and to the `create_issue` [handler](../../apps/server/src/mcp/toolkits/issues/handlers.ts), which passes `scope`.
+`ThreadIssueService` passes no scope, so a link by key follows the default.
+
+#### Verification
+
+The default-origin control resolves a fork and expects the origin scope. On main it got the primary scope.
+The explicit-scope control files through the real issue service at the MCP tool. A call with no scope files in the fork. A call with the upstream scope files in the upstream repository.
+In that control, an unknown scope fails with both scopes named.
+
+A client-runtime row pins the origin-first order. TLC passes the model, and the primary-first mutation violates `IssueDefaultOwnRepository`.
+
 ## Alternatives considered
 
 - Merge upstream history directly. Renamed identifiers and earlier exclusions return.

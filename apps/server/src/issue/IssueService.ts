@@ -159,9 +159,10 @@ export class IssueService extends Context.Service<
     readonly update: (input: IssueUpdateInput) => Effect.Effect<void, IssueError>;
     readonly setState: (input: IssueSetStateInput) => Effect.Effect<void, IssueError>;
     readonly react: (input: IssueReactionInput) => Effect.Effect<void, IssueError>;
-    /** The tracker and container a project's own issues live in. */
+    /** The project's binding named by `scope`, else the one its new issues go to. */
     readonly projectScope: (
       projectId: ProjectId,
+      scope?: string,
     ) => Effect.Effect<IssueScopeRef & { readonly host: string }, IssueError>;
     /**
      * Resolve through a matching project, preferring `preferredProjectId`; other scopes are read-only.
@@ -674,11 +675,21 @@ const make = Effect.gen(function* () {
 
   const projectScope: IssueService["Service"]["projectScope"] = Effect.fn(
     "IssueService.projectScope",
-  )(function* (projectId) {
+  )(function* (projectId, scope) {
     const { supported } = yield* listProjects({ projectId });
-    const [own] = supported;
-    if (own === undefined) {
+    if (supported.length === 0) {
       return yield* new IssueUnavailableError({ reason: "tracker-unsupported" });
+    }
+    const named = scope?.toLowerCase();
+    const own =
+      named === undefined
+        ? supported[0]
+        : supported.find((candidate) => candidate.scope.toLowerCase() === named);
+    if (own === undefined) {
+      return yield* new IssueOperationError({
+        operation: "projectScope",
+        detail: `This project has no issue scope "${scope}". Its scopes are ${supported.map((candidate) => candidate.scope).join(", ")}.`,
+      });
     }
     return { projectId, tracker: own.tracker, host: own.host, scope: own.scope };
   });

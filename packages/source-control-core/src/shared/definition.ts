@@ -688,8 +688,8 @@ export interface SourceControlDefinitionRegistry {
     kind: SourceControlProviderKind,
   ) => string;
   /**
-   * Every repository whose issues are the project's own: its primary one, then the fork its
-   * `origin` remote names when that is on the same host. Empty for a project with no host.
+   * Every repository whose issues are the project's own. The fork its `origin` remote names on the
+   * same host comes first, as the default for new issues, then the primary one. Empty with no host.
    */
   readonly issueBindings: (
     identity: RepositoryIdentity | null | undefined,
@@ -822,7 +822,7 @@ export function makeSourceControlDefinitionRegistry(
       displayName: origin.displayName ?? origin.canonicalKey.split("/").slice(1).join("/"),
     });
     if (originScope === null || originScope.toLowerCase() === scope.toLowerCase()) return [primary];
-    return [primary, { tracker, host, scope: originScope }];
+    return [{ tracker, host, scope: originScope }, primary];
   };
   return {
     definitions,
