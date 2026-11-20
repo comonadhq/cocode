@@ -65,6 +65,22 @@ describe("thread sync subtitle", () => {
     offline.onPress();
     expect(onReconnect).toHaveBeenCalledOnce();
   });
+  it("[control:auth-connect-waiting-notice] tells a device that waits for approval to get it approved on the host", () => {
+    const onReconnect = vi.fn();
+    expect(
+      connectionFloatingStatus({
+        connectionError: "Approve this device on Laptop. It shows code K7QM-2XFD.",
+        connectionState: "reconnecting",
+        connectionAwaitingApproval: true,
+        environmentLabel: "Laptop",
+        onReconnect,
+      }),
+    ).toEqual({
+      kind: "connection",
+      label: "Waiting for Laptop to approve this device",
+      onPress: onReconnect,
+    });
+  });
   it("[control:compat-sync-header] identifies cached history refresh", () => {
     expect(
       threadSyncStatusLabel({

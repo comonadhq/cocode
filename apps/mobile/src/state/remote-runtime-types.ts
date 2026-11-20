@@ -5,6 +5,7 @@ export interface EnvironmentRuntimeState {
   readonly connectionState: EnvironmentConnectionPhase;
   readonly connectionError: string | null;
   readonly connectionErrorTraceId: string | null;
+  readonly connectionAwaitingApproval?: true;
   readonly serverConfig: ServerConfig | null;
 }
 

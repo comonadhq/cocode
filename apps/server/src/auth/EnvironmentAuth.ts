@@ -3,6 +3,7 @@ import {
   AuthAccessWriteScope,
   AuthAdministrativeClientScopes,
   AuthStandardClientScopes,
+  CLOUD_CONNECT_SUBJECT,
   type AuthAccessTokenResult,
   type AuthBrowserSessionResult,
   type AuthClientMetadata,
@@ -54,7 +55,6 @@ import { requestUrl } from "../requestUrl.ts";
 
 const DEFAULT_SESSION_SUBJECT = "cli-issued-session";
 export const INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT = "administrative-bootstrap";
-export const CLOUD_CONNECT_SUBJECT = "cloud-connect";
 const CONNECT_CREDENTIAL_LABEL = "CoCode Connect";
 const CONNECT_CREDENTIAL_TTL = Duration.minutes(2);
 const CONNECT_APPROVAL_REQUEST_TTL = Duration.minutes(10);

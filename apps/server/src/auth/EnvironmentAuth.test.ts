@@ -6,6 +6,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   authScopeResponse,
   AuthAdministrativeClientScopes,
+  CLOUD_CONNECT_SUBJECT,
   connectDeviceVerificationCode,
   SOCKET_COMPRESSION_QUERY_PARAM,
 } from "@cocode/contracts";
@@ -514,9 +515,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
             .listClientSessions(admin.sessionId)
             .pipe(
               Effect.map((clients) =>
-                clients.filter(
-                  (client) => client.subject === EnvironmentAuth.CLOUD_CONNECT_SUBJECT,
-                ),
+                clients.filter((client) => client.subject === CLOUD_CONNECT_SUBJECT),
               ),
             );
           const [connectedSession, revokedSession] = yield* deviceSessions;
