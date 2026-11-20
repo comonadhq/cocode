@@ -40,6 +40,8 @@ The arrow `tightestPruneLimit` maps the prune limits (mark, projections, capture
 The arrow `prunePass` maps the event log and the metadata rows to a pruned log and a pass summary. It composes `tightestPruneLimit` with the paged delete and the legacy pass.
 Equality of two logs compares the set of kept sequences.
 
+The follow-up change proof links eight code arrows. ADR 0017 gives `tightestPruneLimit`, and ADR 0018 gives `findUnpinnedUses`. ADR 0004 D35 gives `projectScope`, and ADR 0019 gives `toServer`. ADR 0020 gives `approveConnectDevice` for `approve` and `exchangeBootstrap` for `check`. ADR 0021 gives `fromDocument` for `decide` and `managedCapabilityDenial` for `offer`. Each arrow belongs to one record, and no arrow composes with an arrow of another record.
+
 #### Implementation correspondence
 
 `pruneEventStore`, `pruneEvents`, `readPromptReferences` and `pruneImportedLegacyHistory` in [ProjectionMaintenance.ts](../../apps/server/src/orchestration-v2/ProjectionMaintenance.ts) implement `prunePass`.
@@ -52,6 +54,8 @@ Equality of two logs compares the set of kept sequences.
 The retained day test fails against `compactEventStore`, because compaction deletes a row on the first pass.
 On a copy of the live database, one unpaced pass deleted 662,455 events in 32.5 seconds, and `verify` passed before and after the pass.
 The freelist then held 3.00 GB. After `VACUUM`, the file was 1.56 GB.
+
+The combined follow-up model `.astack/models/FollowupsR7.tla`, with `.astack/models/FollowupsR7.cfg`, holds this record's model as one branch. Its controls link through `.astack/integration-controls.json`.
 
 ### D2. Both prune passes stop below the shared-context capture cursor
 

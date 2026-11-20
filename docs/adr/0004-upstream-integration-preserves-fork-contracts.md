@@ -136,6 +136,7 @@ The contract does not prove Effect's own sequencing laws.
 
 The arrows are `commitCommand`, `writeWithEffects`, `enqueue`, and `signalCancellations`.
 D34 adds the round 7 arrows `migrationEntries`, `authenticate`, and `processExitOr`.
+D35 and ADRs 0017 to 0021 add eight follow-up arrows. ADR 0017 gives `tightestPruneLimit`, and ADR 0018 gives `findUnpinnedUses`. ADR 0004 D35 gives `projectScope`, and ADR 0019 gives `toServer`. ADR 0020 gives `approveConnectDevice` for `approve` and `exchangeBootstrap` for `check`. ADR 0021 gives `fromDocument` for `decide` and `managedCapabilityDenial` for `offer`. Each arrow belongs to one record, and no arrow composes with an arrow of another record.
 `commitCommand` accepts a command request and returns its receipt, stored events, and commit outcome.
 `writeWithEffects` accepts events and effects, then returns stored events.
 Both methods read SQL, write SQL, and read timestamps.
@@ -1398,6 +1399,8 @@ The explicit-scope control files through the real issue service at the MCP tool.
 In that control, an unknown scope fails with both scopes named.
 
 A client-runtime row pins the origin-first order. TLC passes the model, and the primary-first mutation violates `IssueDefaultOwnRepository`.
+
+The combined follow-up model `.astack/models/FollowupsR7.tla`, with `.astack/models/FollowupsR7.cfg`, holds this record's model as one branch. Its controls link through `.astack/integration-controls.json`.
 
 ## Alternatives considered
 

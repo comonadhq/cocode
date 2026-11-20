@@ -54,6 +54,8 @@ So no client action runs before the server decides the policy. The source rules 
 `read` maps a platform to no policy, one document, or an error. Two sources map to the error, never to a merge.
 `decide` maps a document to the policy service or to an error. `read` then `decide` is the startup arrow, and an error ends startup.
 
+The follow-up change proof links eight code arrows. ADR 0017 gives `tightestPruneLimit`, and ADR 0018 gives `findUnpinnedUses`. ADR 0004 D35 gives `projectScope`, and ADR 0019 gives `toServer`. ADR 0020 gives `approveConnectDevice` for `approve` and `exchangeBootstrap` for `check`. ADR 0021 gives `fromDocument` for `decide` and `managedCapabilityDenial` for `offer`. Each arrow belongs to one record, and no arrow composes with an arrow of another record.
+
 #### Implementation correspondence
 
 `read` is `readManagedPolicy` in [managedPolicyFile.ts](../../packages/shared/src/managedPolicyFile.ts).
@@ -64,6 +66,8 @@ So no client action runs before the server decides the policy. The source rules 
 
 The reader test runs with a fake file system and a fake `plutil`. It reads each source and the MCX form, and it refuses two sources.
 [managedPolicyFile.test.ts](../../packages/shared/src/managedPolicyFile.test.ts)
+
+The combined follow-up model `.astack/models/FollowupsR7.tla`, with `.astack/models/FollowupsR7.cfg`, holds this record's model as one branch. Its controls link through `.astack/integration-controls.json`.
 
 ### D2. A key that CoCode cannot enforce stops the server
 

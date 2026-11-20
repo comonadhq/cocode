@@ -23,6 +23,10 @@ Terms whose meaning matters across CoCode. Architecture and lifecycle constraint
 
 **Route sheet**: A navigation route that the native stack presents as a sheet. The stack screen gives its content the sheet's bounds.
 
+**Stand-in host**: The `cocode.localhost` name that an iOS device preview loads loopback pages under, so the webview proxy carries them to the environment's tunnel.
+
+**Unroutable load**: A device preview load that the tunnel cannot carry. Examples are a loopback address in static HTML and secure-context use on an untrusted stand-in host. The preview offers the streamed browser.
+
 ## Orchestration
 
 | Term                    | Meaning                                                                                                   |
@@ -34,6 +38,16 @@ Terms whose meaning matters across CoCode. Architecture and lifecycle constraint
 | Command receipt         | A durable record of a command's result, used to make retries idempotent.                                  |
 | Outbox effect           | Side-effect intent committed with the events, such as starting a provider turn or capturing a checkpoint. |
 | Effect worker           | The worker that runs outbox effects after commit and feeds their results back as commands.                |
+
+## Event log retention
+
+**Prune mark**: The `event-log-prune-mark` metadata row. It holds the event log head that a prune pass wrote. The next pass prunes through it when it is a day old.
+
+**Pruned-through boundary**: The `event-log-pruned-through` metadata row. The event log can miss events at or below it, so a resume from a lower cursor loads a snapshot.
+
+**Capture floor**: The shared-context capture cursor minus 1. No prune pass deletes an event above it, so capture never misses an event.
+
+**Projection replay oracle**: The test-only `ProjectionReplay` service. It rebuilds projections from an unpruned event log. Production never rebuilds from the log.
 
 ## Providers and checkpoints
 
@@ -59,6 +73,12 @@ Terms whose meaning matters across CoCode. Architecture and lifecycle constraint
 | Pull request link    | A persisted thread association identified by host, repository, and number. Links can cross projects within an environment and carry a server-maintained snapshot.                        |
 | Pull request sync    | The worker that refreshes each distinct linked review once per cadence and discovers native stack layers. Explicit refreshes and failed stack reads trigger another read.                |
 | Current pull request | The link used by single-review controls and older clients. Open work takes precedence; a completed single chain points at its top layer. Unrelated terminal links use the latest update. |
+
+## Issues
+
+**Issue binding**: A tracker, host and scope whose issues are a project's own. The project may write to it, and the first one is the default for new issues.
+
+**Explicit issue scope**: The scope an agent names in `create_issue` to file in a binding other than the project's default one.
 
 ## Composer context
 
@@ -129,6 +149,10 @@ It is not an `EnvironmentBatch`, which is the payload of one publication.
 
 **Release upload**: The project source artifact sent to the hosted client build after deployment exclusions.
 
+**Action pin**: A remote `uses:` ref in `.github` that names a 40-character commit followed by a `# <tag>` comment. CI Lint fails any other remote ref.
+
+**Desktop launch check**: The CI step that opens the built desktop app against the old-state fixture and waits for the seeded thread. PR CI runs it for launch-path changes, and the release run keeps it off.
+
 **CLI executable**: The single-file `cocode` program that a release builds with Node's single-executable support. Its bundle can import only built-in modules. It loads each package outside the bundle from disk with `require`.
 
 ## CoCode Connect
@@ -138,6 +162,28 @@ It is not an `EnvironmentBatch`, which is the payload of one publication.
 **Relay isolate**: One running instance of the relay Worker. It serves many requests and Cloudflare can replace it at any time.
 
 **Peer link**: A link that lets one CoCode environment call another environment's MCP tools. Its session renews while the link is used.
+
+**Connect device approval**: An environment setting that makes a new CoCode Connect device key wait until a client with `access:write` approves it.
+
+**Trusted device**: A CoCode Connect device key that the environment lets in without asking. It stays trusted until someone revokes it.
+
+**Verification code**: The eight-character code from a device key's DPoP thumbprint that a waiting device and its approver both show.
+
+**Waiting credential**: The 10-minute CoCode Connect credential that an untrusted device gets while it waits for approval. The device spends it again on each try and mints a new one only after it expires or the host refuses it.
+
+## Managed policy
+
+**Managed policy**: A machine-wide JSON file or macOS configuration profile that an administrator deploys. The server reads it once at startup and enforces it for every client. The desktop app also reads it.
+
+**Policy summary**: What clients get about the managed policy in the server config: the organization, the support URL, the locked setting paths and the limits. It holds no setting values.
+
+**Locked setting**: A server setting that the policy fixes. Reads show the policy value. Writes that change it fail, and the user's own stored value stays in the settings file.
+
+**Runtime-mode ceiling**: The broadest runtime mode that `limits.maxRuntimeMode` allows. No thread, turn, MCP caller or scheduled task runs in a broader mode, and clients disable the modes above it.
+
+**Policy fingerprint**: The first 12 hex digits of the SHA-256 of the decoded policy JSON. `cocode policy show` uses it to tell whether the running server loaded the installed policy.
+
+**Managed reason**: The sentence a client shows on a control that the managed policy locks or turns off, such as "Managed by Example Corp."
 
 ## Upstream sync
 

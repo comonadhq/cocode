@@ -25,6 +25,8 @@ Content-Length and chunked framing set the body, and the rewriter copies body by
 
 The `toServer` arrow maps page bytes to server bytes. The `toPage` arrow maps server bytes to page bytes. Each arrow is the identity on body and raw bytes, and it changes only the named head fields. The two arrows share the method queue, so `toPage` frames each response with the method that `toServer` saw. Feeding the input in two chunks gives the same output as one feed, so each arrow distributes over concatenation.
 
+The follow-up change proof links eight code arrows. ADR 0017 gives `tightestPruneLimit`, and ADR 0018 gives `findUnpinnedUses`. ADR 0004 D35 gives `projectScope`, and ADR 0019 gives `toServer`. ADR 0020 gives `approveConnectDevice` for `approve` and `exchangeBootstrap` for `check`. ADR 0021 gives `fromDocument` for `decide` and `managedCapabilityDenial` for `offer`. Each arrow belongs to one record, and no arrow composes with an arrow of another record.
+
 #### Implementation correspondence
 
 `TunnelTake` maps to `Direction.passUntilHead` and the `afterRequest` and `afterResponse` methods. The model stage `length` stands for the Content-Length stage and the chunk stages, which copy bytes the same way. The model framing `none` stands for HEAD, 1xx, 204 and 304. `looksLikeHead` stands for `startIsPlausible`, which needs `HTTP/1.` at the start of a response and a method token at the start of a request.
@@ -32,6 +34,8 @@ The `toServer` arrow maps page bytes to server bytes. The `toPage` arrow maps se
 #### Verification
 
 `tests/run.sh` compiles the rewriter on macOS and runs each case fed whole and byte by byte. The cases cover a gzip body, a split chunked body, HEAD, 204 and an interim 103. They also cover WebSocket frames after a 101, TLS, the head cap and the rewritten fields. On main the run failed 12 of 18 cases against `CoCodeHostSwap`. TLC explores the model with 2 messages, declared lengths up to 2 and 2 raw tokens. [Test runner](../../apps/mobile/modules/cocode-preview-tunnel/tests/main.swift)
+
+The combined follow-up model `.astack/models/FollowupsR7.tla`, with `.astack/models/FollowupsR7.cfg`, holds this record's model as one branch. Its controls link through `.astack/integration-controls.json`.
 
 ### D2. Device previews load under the `cocode.localhost` stand-in
 

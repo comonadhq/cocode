@@ -23,6 +23,8 @@ We rejected the repository setting `sha_pinning_required` alone. It fails only w
 
 The `findUnpinnedUses` arrow maps a list of workflow files to the list of unpinned refs, each with its path and line. Equality compares that list. The Lint job requires the empty list. The `decide` arrow reads only changed paths, so it does not change this result.
 
+The follow-up change proof links eight code arrows. ADR 0017 gives `tightestPruneLimit`, and ADR 0018 gives `findUnpinnedUses`. ADR 0004 D35 gives `projectScope`, and ADR 0019 gives `toServer`. ADR 0020 gives `approveConnectDevice` for `approve` and `exchangeBootstrap` for `check`. ADR 0021 gives `fromDocument` for `decide` and `managedCapabilityDenial` for `offer`. Each arrow belongs to one record, and no arrow composes with an arrow of another record.
+
 #### Implementation correspondence
 
 `CiPinCheck` maps to an empty result from `findUnpinnedUses`. `CiCheckJob` maps to the Check job, which requires the Lint job to pass. `CiMerge` maps to a merge to main. `CiRunMain` maps to the release, schedule, `workflow_run` and `pull_request_target` runs, which read main's workflows.
@@ -32,6 +34,8 @@ The `findUnpinnedUses` arrow maps a list of workflow files to the list of unpinn
 On main the check exited 1 and listed the 38 refs. After the pins it exits 0. A one-off script resolved each added pin from its tag or branch through the GitHub API, and all 40 matched. The compare API reported the old release commit as diverged from `master` and the new one as identical.
 
 The parser test covers a tag ref, a commit without a comment, a 39-character ref, a pinned ref, a local action and a `statuses:` key. The Lint test runs the Lint job's command on a fixture with a tag ref and expects exit 1. [Pin tests](../../scripts/action-pins-check.test.mjs) · [Controls](../../.astack/integration-controls.json)
+
+The combined follow-up model `.astack/models/FollowupsR7.tla`, with `.astack/models/FollowupsR7.cfg`, holds this record's model as one branch. Its controls link through `.astack/integration-controls.json`.
 
 ### D2. A launch-path change opens the seeded thread in the built desktop app before merge
 

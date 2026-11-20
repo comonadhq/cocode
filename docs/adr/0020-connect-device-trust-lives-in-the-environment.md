@@ -52,6 +52,8 @@ It adds the key to `connectTrustAdmitted` when `mint` issued the credential with
 `mint` maps a key and the setting to a credential. A credential from `mint` with approval off is a `free` credential.
 `spend` maps a credential to a session and records the key. Trust is a set of keys, and equality compares that set.
 
+The follow-up change proof links eight code arrows. ADR 0017 gives `tightestPruneLimit`, and ADR 0018 gives `findUnpinnedUses`. ADR 0004 D35 gives `projectScope`, and ADR 0019 gives `toServer`. ADR 0020 gives `approveConnectDevice` for `approve` and `exchangeBootstrap` for `check`. ADR 0021 gives `fromDocument` for `decide` and `managedCapabilityDenial` for `offer`. Each arrow belongs to one record, and no arrow composes with an arrow of another record.
+
 #### Implementation correspondence
 
 `ConnectTrustFinish` maps to the `trustConnectDevice` call in `exchangeBootstrapCredentialForAccessToken`.
@@ -61,6 +63,8 @@ The table is in [106_AuthConnectDevices.ts](../../apps/server/src/persistence/Mi
 
 The 106 migration test migrates to 105 and writes a spent link, an unspent link and a session. Then it runs 106 and spends the unspent link.
 The migration registry test keeps ids 1 to 105 and puts 106 after them. [106_AuthConnectDevices.test.ts](../../apps/server/src/persistence/Migrations/106_AuthConnectDevices.test.ts) · [integration-migrations.test.ts](../../.astack/integration-migrations.test.ts)
+
+The combined follow-up model `.astack/models/FollowupsR7.tla`, with `.astack/models/FollowupsR7.cfg`, holds this record's model as one branch. Its controls link through `.astack/integration-controls.json`.
 
 ### D2. With approval required, an untrusted key waits until a client with `access:write` approves it
 
