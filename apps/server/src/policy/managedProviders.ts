@@ -4,6 +4,7 @@ import {
   CodexSettings,
   defaultInstanceIdForDriver,
   disallowedProviderMessage,
+  isUnconfiguredDefaultInstanceEnabled,
   type ManagedProviderInstance,
   type ManagedProviderLimits,
   type ManagedPolicySummary,
@@ -506,11 +507,11 @@ export function makeManagedProviders(
     for (const [instanceId, instance] of EffectRecord.toEntries(next.providerInstances)) {
       const stored = current.providerInstances[instanceId];
       // Clients echo instances with policy fields laid over them, so compare only whether it runs.
-      // A driver's default instance runs before it is configured.
       const wasEnabled =
         stored !== undefined
           ? stored.driver === instance.driver && resolveProviderInstanceEnabled(stored)
-          : instanceId === defaultInstanceIdForDriver(instance.driver);
+          : instanceId === defaultInstanceIdForDriver(instance.driver) &&
+            isUnconfiguredDefaultInstanceEnabled(instanceId);
       if (
         !isDriverAllowed(instance.driver) &&
         resolveProviderInstanceEnabled(instance) &&

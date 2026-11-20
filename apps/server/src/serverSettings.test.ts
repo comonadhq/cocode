@@ -2699,6 +2699,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
             rejected.message,
             "Example Corp's policy does not allow the Cursor provider.",
           );
+          const defaultInstanceRejected = yield* service
+            .updateProviderInstance({
+              operation: "upsert",
+              instanceId: ProviderInstanceId.make("cursor"),
+              instance: { driver: cursor, enabled: true },
+            })
+            .pipe(Effect.flip);
+          assert.equal(defaultInstanceRejected.operation, "use-disallowed-provider");
           const perProject = yield* service
             .updateSettings({
               projectSettingsOverrides: {
