@@ -284,15 +284,20 @@ export const AuthPairingCredentialResult = Schema.Struct({
 });
 export type AuthPairingCredentialResult = typeof AuthPairingCredentialResult.Type;
 
-export const AuthPairingLink = Schema.Struct({
-  id: TrimmedNonEmptyString,
-  ...authScopeResponseFields,
-  subject: TrimmedNonEmptyString,
-  label: Schema.optionalKey(TrimmedNonEmptyString),
-  createdAt: Schema.DateTimeUtc,
-  expiresAt: Schema.DateTimeUtc,
-});
-export type AuthPairingLink = typeof AuthPairingLink.Type;
+export const PAIRING_TOKEN_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+const BASE64URL_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+/**
+ * The code that a waiting CoCode Connect device and its approver both show. It comes from the
+ * device's DPoP key thumbprint, so an approval lands on the device in hand.
+ */
+export function connectDeviceVerificationCode(proofKeyThumbprint: string): string {
+  const code = Array.from(proofKeyThumbprint.slice(0, 8), (character) => {
+    const value = Math.max(0, BASE64URL_ALPHABET.indexOf(character));
+    return PAIRING_TOKEN_ALPHABET.charAt(value % PAIRING_TOKEN_ALPHABET.length);
+  }).join("");
+  return `${code.slice(0, 4)}-${code.slice(4)}`;
+}
 
 export const AuthClientMetadata = Schema.Struct({
   label: Schema.optionalKey(TrimmedNonEmptyString),
@@ -303,6 +308,33 @@ export const AuthClientMetadata = Schema.Struct({
   browser: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type AuthClientMetadata = typeof AuthClientMetadata.Type;
+
+export const AuthConnectDeviceRequest = Schema.Struct({
+  verificationCode: TrimmedNonEmptyString,
+  client: Schema.optionalKey(AuthClientMetadata),
+});
+export type AuthConnectDeviceRequest = typeof AuthConnectDeviceRequest.Type;
+
+export const AuthPairingLink = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  ...authScopeResponseFields,
+  subject: TrimmedNonEmptyString,
+  label: Schema.optionalKey(TrimmedNonEmptyString),
+  createdAt: Schema.DateTimeUtc,
+  expiresAt: Schema.DateTimeUtc,
+  /** Set while a CoCode Connect device waits for approval. Older servers never send it. */
+  connectDeviceRequest: Schema.optionalKey(AuthConnectDeviceRequest),
+});
+export type AuthPairingLink = typeof AuthPairingLink.Type;
+
+/** A CoCode Connect device key this environment lets in without asking again. */
+export const AuthConnectDevice = Schema.Struct({
+  proofKeyThumbprint: TrimmedNonEmptyString,
+  verificationCode: TrimmedNonEmptyString,
+  client: Schema.optionalKey(AuthClientMetadata),
+  approvedAt: Schema.DateTimeUtc,
+});
+export type AuthConnectDevice = typeof AuthConnectDevice.Type;
 
 export const AuthClientSession = Schema.Struct({
   sessionId: AuthSessionId,
@@ -321,6 +353,8 @@ export type AuthClientSession = typeof AuthClientSession.Type;
 export const AuthAccessSnapshot = Schema.Struct({
   pairingLinks: Schema.Array(AuthPairingLink),
   clientSessions: Schema.Array(AuthClientSession),
+  /** Older servers omit it. They have no device approval. */
+  connectDevices: Schema.optionalKey(Schema.Array(AuthConnectDevice)),
 });
 export type AuthAccessSnapshot = typeof AuthAccessSnapshot.Type;
 
@@ -404,6 +438,26 @@ export const AuthRevokeClientSessionInput = Schema.Struct({
   sessionId: AuthSessionId,
 });
 export type AuthRevokeClientSessionInput = typeof AuthRevokeClientSessionInput.Type;
+
+export const AuthApproveConnectDeviceInput = Schema.Struct({
+  pairingLinkId: TrimmedNonEmptyString,
+});
+export type AuthApproveConnectDeviceInput = typeof AuthApproveConnectDeviceInput.Type;
+
+export const AuthApproveConnectDeviceResult = Schema.Struct({
+  approved: Schema.Boolean,
+});
+export type AuthApproveConnectDeviceResult = typeof AuthApproveConnectDeviceResult.Type;
+
+export const AuthRevokeConnectDeviceInput = Schema.Struct({
+  proofKeyThumbprint: TrimmedNonEmptyString,
+});
+export type AuthRevokeConnectDeviceInput = typeof AuthRevokeConnectDeviceInput.Type;
+
+export const AuthRevokeConnectDeviceResult = Schema.Struct({
+  revoked: Schema.Boolean,
+});
+export type AuthRevokeConnectDeviceResult = typeof AuthRevokeConnectDeviceResult.Type;
 
 const PairingCredentialLabel = Schema.optionalKey(TrimmedNonEmptyString);
 

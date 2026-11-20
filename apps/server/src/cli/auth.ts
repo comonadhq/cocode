@@ -28,6 +28,7 @@ import * as McpClients from "../auth/McpClients.ts";
 import { isProcessAlive, readPersistedServerRuntimeState } from "../serverRuntimeState.ts";
 
 import {
+  formatConnectDeviceList,
   formatIssuedPairingCredential,
   formatIssuedSession,
   formatPairingCredentialList,
@@ -197,6 +198,125 @@ const pairingRevokeCommand = Command.make("revoke", {
 const pairingCommand = Command.make("pairing").pipe(
   Command.withDescription("Manage one-time client pairing tokens."),
   Command.withSubcommands([pairingCreateCommand, pairingListCommand, pairingRevokeCommand]),
+);
+
+class ConnectDeviceCodeError extends Schema.TaggedError<ConnectDeviceCodeError>()(
+  "ConnectDeviceCodeError",
+  {
+    code: Schema.String,
+    devices: Schema.Literals(["waiting", "trusted"]),
+    matches: Schema.Literals(["none", "several"]),
+  },
+) {
+  override get message(): string {
+    return this.matches === "none"
+      ? `No ${this.devices} CoCode Connect device shows ${this.code}.`
+      : `More than one ${this.devices} CoCode Connect device shows ${this.code}, so nothing changed. Use a client to pick the device.`;
+  }
+}
+
+const connectDeviceListCommand = Command.make("list", {
+  ...authLocationFlags,
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription(
+    "List CoCode Connect devices waiting for approval and those already trusted.",
+  ),
+  Command.withHandler((flags) =>
+    runWithEnvironmentAuth(
+      flags,
+      (environmentAuth) =>
+        Effect.gen(function* () {
+          const waiting = (yield* environmentAuth.listPairingLinks()).flatMap((link) =>
+            link.connectDeviceRequest ? [link.connectDeviceRequest] : [],
+          );
+          const trusted = yield* environmentAuth.listConnectDevices();
+          yield* Console.log(formatConnectDeviceList({ waiting, trusted }, { json: flags.json }));
+        }),
+      { quietLogs: flags.json },
+    ),
+  ),
+);
+
+const verificationCodeArgument = Argument.String("code").pipe(
+  Argument.withDescription("The code the device shows, such as `K7QM-2XFD`."),
+);
+
+const onlyMatch = <A>(
+  matches: ReadonlyArray<A>,
+  failure: Omit<ConstructorParameters<typeof ConnectDeviceCodeError>[0], "matches">,
+) => {
+  const [match, ...others] = matches;
+  return match === undefined
+    ? Effect.fail(new ConnectDeviceCodeError({ ...failure, matches: "none" }))
+    : others.length > 0
+      ? Effect.fail(new ConnectDeviceCodeError({ ...failure, matches: "several" }))
+      : Effect.succeed(match);
+};
+
+const connectDeviceApproveCommand = Command.make("approve", {
+  ...authLocationFlags,
+  code: verificationCodeArgument,
+}).pipe(
+  Command.withDescription("Approve the waiting CoCode Connect device that shows this code."),
+  Command.withHandler((flags) =>
+    runWithEnvironmentAuth(flags, (environmentAuth) =>
+      Effect.gen(function* () {
+        const failure = { code: flags.code, devices: "waiting" } as const;
+        const pairingLinkId = yield* onlyMatch(
+          yield* environmentAuth.connectRequestsShowingCode(flags.code),
+          failure,
+        );
+        const approved = yield* changeAccess({
+          viaServer: (client) =>
+            client.auth
+              .approveConnectDevice({ headers: {}, payload: { pairingLinkId } })
+              .pipe(Effect.map((result) => result.approved)),
+          locally: environmentAuth.approveConnectDevice(pairingLinkId),
+        });
+        if (!approved) return yield* new ConnectDeviceCodeError({ ...failure, matches: "none" });
+        yield* Console.log(`Approved ${flags.code}. The device connects on its next try.\n`);
+      }),
+    ),
+  ),
+);
+
+const connectDeviceRevokeCommand = Command.make("revoke", {
+  ...authLocationFlags,
+  code: verificationCodeArgument,
+}).pipe(
+  Command.withDescription("Stop trusting a CoCode Connect device and end its sessions."),
+  Command.withHandler((flags) =>
+    runWithEnvironmentAuth(flags, (environmentAuth) =>
+      Effect.gen(function* () {
+        const { proofKeyThumbprint } = yield* onlyMatch(
+          yield* environmentAuth.connectDevicesShowingCode(flags.code),
+          { code: flags.code, devices: "trusted" },
+        );
+        yield* changeAccess({
+          viaServer: (client) =>
+            client.auth
+              .revokeConnectDevice({ headers: {}, payload: { proofKeyThumbprint } })
+              .pipe(Effect.map((result) => result.revoked)),
+          locally: environmentAuth.revokeConnectDevice(proofKeyThumbprint),
+        });
+        yield* Console.log(
+          `Revoked ${flags.code}. If approval for new devices is off, it can connect again on its own.\n`,
+        );
+      }),
+    ),
+  ),
+);
+
+const connectDeviceCommand = Command.make("connect-device").pipe(
+  Command.withDescription(
+    "Approve and revoke devices that reach this host through CoCode Connect.",
+  ),
+  Command.withSubcommands([
+    connectDeviceListCommand,
+    connectDeviceApproveCommand,
+    connectDeviceRevokeCommand,
+  ]),
 );
 
 const sessionIssueCommand = Command.make("issue", {
@@ -491,5 +611,5 @@ const tokenCommand = Command.make("token").pipe(
 
 export const authCommand = Command.make("auth").pipe(
   Command.withDescription("Manage the local auth control plane for headless deployments."),
-  Command.withSubcommands([pairingCommand, sessionCommand, tokenCommand]),
+  Command.withSubcommands([pairingCommand, sessionCommand, connectDeviceCommand, tokenCommand]),
 );

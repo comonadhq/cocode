@@ -3,6 +3,7 @@ import {
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   ProviderInstanceId,
+  type ServerSettingsPatch,
   ThreadId,
   type OrchestrationV2ThreadShell,
 } from "@cocode/contracts";
@@ -25,6 +26,61 @@ import { EnvironmentToolkit } from "./tools.ts";
 
 const environmentId = EnvironmentId.make("environment:preferences");
 const threadId = ThreadId.make("thread:preferences");
+
+it.effect(
+  "[control:auth-connect-mcp-excluded] keeps CoCode Connect device approval out of an agent's preference update",
+  () =>
+    Effect.gen(function* () {
+      const caller = yield* Ref.make<OrchestrationV2ThreadShell>(liveThreadShell(threadId));
+      const patches = yield* Ref.make<ReadonlyArray<ServerSettingsPatch>>([]);
+      const layerDependencies = Layer.mergeAll(
+        ThreadCommandExecutor.layer,
+        Layer.succeed(McpInvocationContext.McpInvocationContext, {
+          environmentId,
+          requestNamespace: "provider:preferences",
+          thread: {
+            threadId,
+            providerSessionId: "provider:preferences",
+            providerInstanceId: ProviderInstanceId.make("codex"),
+          },
+          client: undefined,
+          capabilities: new Set(["orchestration" as const]),
+          issuedAt: 0,
+        }),
+        Layer.mock(ThreadManagement.ThreadManagementService)({
+          getThreadShell: () => Ref.get(caller),
+        }),
+        Layer.mock(Environment.ServerEnvironment)({
+          getDescriptor: Effect.succeed({
+            environmentId,
+            label: "Test",
+            platform: { os: "linux", arch: "x64" },
+            serverVersion: "0.0.0",
+            capabilities: { repositoryIdentity: false },
+          }),
+        }),
+        Layer.mock(Settings.ServerSettingsService)({
+          getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS),
+          updateSettings: (patch) =>
+            Ref.update(patches, (all) => [...all, patch]).pipe(Effect.as(DEFAULT_SERVER_SETTINGS)),
+        }),
+      );
+      const params = { newWorktreesStartFromOrigin: true, requireConnectDeviceApproval: false };
+      yield* Effect.gen(function* () {
+        const toolkit = yield* EnvironmentToolkit;
+        yield* toolkit
+          .handle("cocode_environment_preferences_update", params)
+          .pipe(Stream.unwrap, Stream.runCollect);
+      }).pipe(
+        Effect.provide(
+          McpToolAccess.HandlersLayer.layer(EnvironmentHandlers.layer).pipe(
+            Layer.provideMerge(layerDependencies),
+          ),
+        ),
+      );
+      expect(yield* Ref.get(patches)).toEqual([{ newWorktreesStartFromOrigin: true }]);
+    }),
+);
 
 it.effect("refuses a preferences update when the caller's turn ends while it waits", () =>
   Effect.gen(function* () {

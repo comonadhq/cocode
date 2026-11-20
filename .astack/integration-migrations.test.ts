@@ -222,7 +222,7 @@ describe("installed migration identities", () => {
   });
 
   it("[control:int7-migration-ids] keeps ids 94 to 100 and places the round 7 operations at 101 to 105", () => {
-    expect(readRegistry(registrySource).filter(({ id }) => id >= 94)).toEqual([
+    expect(readRegistry(registrySource).filter(({ id }) => id >= 94 && id <= 105)).toEqual([
       ...ROUND7_INSTALLED.map(({ id, name }) => ({ id, name })),
       ...ROUND7_OPERATIONS,
     ]);
@@ -237,5 +237,11 @@ describe("installed migration identities", () => {
         .digest("hex"),
     }));
     expect(digests).toEqual(ROUND7_INSTALLED.map(({ id, sha256 }) => ({ id, sha256 })));
+  });
+
+  it("[control:auth-connect-migration-id] places Connect device trust at 106, after every round 7 id", () => {
+    expect(readRegistry(registrySource).filter(({ id }) => id > 105)).toEqual([
+      { id: 106, name: "AuthConnectDevices" },
+    ]);
   });
 });
