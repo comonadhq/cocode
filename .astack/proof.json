@@ -1409,6 +1409,21 @@
       "modelRefs": ["FuTrust"]
     },
     {
+      "path": "docs/README.md",
+      "obligation": "PRUNE-CAPTURE-FLOOR",
+      "modelRefs": [
+        "FuTypeOK",
+        "FuPrune",
+        "FuCi",
+        "FuIssue",
+        "FuTunnel",
+        "FuTrust",
+        "FuWait",
+        "FuPolicy",
+        "FuClients"
+      ]
+    },
+    {
       "path": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
       "obligation": "INT-ISSUE-DEFAULT-ORIGIN",
       "modelRefs": ["FuIssue"]
@@ -1454,6 +1469,21 @@
       ]
     },
     {
+      "path": "docs/internals/cocode-connect.md",
+      "obligation": "PRUNE-CAPTURE-FLOOR",
+      "modelRefs": [
+        "FuTypeOK",
+        "FuPrune",
+        "FuCi",
+        "FuIssue",
+        "FuTunnel",
+        "FuTrust",
+        "FuWait",
+        "FuPolicy",
+        "FuClients"
+      ]
+    },
+    {
       "path": "docs/internals/glossary.md",
       "obligation": "PRUNE-CAPTURE-FLOOR",
       "modelRefs": [
@@ -1474,6 +1504,21 @@
       "modelRefs": ["FuPrune"]
     },
     {
+      "path": "docs/internals/performance-regressions.md",
+      "obligation": "PRUNE-CAPTURE-FLOOR",
+      "modelRefs": [
+        "FuTypeOK",
+        "FuPrune",
+        "FuCi",
+        "FuIssue",
+        "FuTunnel",
+        "FuTrust",
+        "FuWait",
+        "FuPolicy",
+        "FuClients"
+      ]
+    },
+    {
       "path": "docs/internals/remote.md",
       "obligation": "TUNNEL-BODY-UNTOUCHED",
       "modelRefs": ["FuTunnel"]
@@ -1484,9 +1529,44 @@
       "modelRefs": ["FuPrune"]
     },
     {
+      "path": "docs/user/cocode-connect-troubleshooting.md",
+      "obligation": "PRUNE-CAPTURE-FLOOR",
+      "modelRefs": [
+        "FuTypeOK",
+        "FuPrune",
+        "FuCi",
+        "FuIssue",
+        "FuTunnel",
+        "FuTrust",
+        "FuWait",
+        "FuPolicy",
+        "FuClients"
+      ]
+    },
+    {
+      "path": "docs/user/managed-policy.md",
+      "obligation": "POLICY-CEILING-MODE",
+      "modelRefs": ["FuPolicy"]
+    },
+    {
       "path": "docs/user/remote-access.md",
       "obligation": "TUNNEL-BODY-UNTOUCHED",
       "modelRefs": ["FuTunnel"]
+    },
+    {
+      "path": "docs/user/source-control.md",
+      "obligation": "PRUNE-CAPTURE-FLOOR",
+      "modelRefs": [
+        "FuTypeOK",
+        "FuPrune",
+        "FuCi",
+        "FuIssue",
+        "FuTunnel",
+        "FuTrust",
+        "FuWait",
+        "FuPolicy",
+        "FuClients"
+      ]
     },
     {
       "path": "packages/client-runtime/src/authorization/layer.test.ts",
