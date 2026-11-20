@@ -227,16 +227,18 @@ export function LocalPreviewScreen(props: {
                 className="absolute inset-x-4 items-start gap-2"
                 style={{ bottom: insets.bottom + 12 }}
               >
-                <Notice
-                  floating
-                  icon="exclamationmark.triangle"
-                  message={
-                    unroutable.reason === "insecure"
-                      ? "This page needs a secure connection, which this device can't give it. Open it in the streamed browser."
-                      : `This page also loads ${hostOf(unroutable.url)}, which this device can't reach. Open it in the streamed browser.`
-                  }
-                  onDismiss={() => setUnroutable(null)}
-                />
+                <View className="self-stretch">
+                  <Notice
+                    floating
+                    icon="exclamationmark.triangle"
+                    message={
+                      unroutable.reason === "insecure"
+                        ? "This page needs a secure connection, which this device can't give it. Open it in the streamed browser."
+                        : `This page also loads ${hostOf(unroutable.url)}, which this device can't reach. Open it in the streamed browser.`
+                    }
+                    onDismiss={() => setUnroutable(null)}
+                  />
+                </View>
                 {streamedFrom ? (
                   <Button
                     label="Open in streamed browser"
