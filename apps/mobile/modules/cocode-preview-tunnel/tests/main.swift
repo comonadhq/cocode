@@ -219,7 +219,7 @@ final class Page: NSObject, WKNavigationDelegate {
   let webView: WKWebView
   private var loading: CheckedContinuation<NSError?, Never>?
 
-  init(scripts: [String] = []) {
+  init(scripts: [String] = [], rules: WKContentRuleList? = nil) {
     let configuration = WKWebViewConfiguration()
     configuration.websiteDataStore = .nonPersistent()
     for source in scripts {
@@ -227,6 +227,7 @@ final class Page: NSObject, WKNavigationDelegate {
         WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page)
       )
     }
+    if let rules { configuration.userContentController.add(rules) }
     webView = WKWebView(frame: .zero, configuration: configuration)
     super.init()
     webView.navigationDelegate = self
@@ -236,6 +237,14 @@ final class Page: NSObject, WKNavigationDelegate {
     await withCheckedContinuation { continuation in
       loading = continuation
       webView.loadHTMLString(html, baseURL: URL(string: base))
+    }
+  }
+
+  func open(_ url: String) async -> NSError? {
+    guard let url = URL(string: url) else { return NSError(domain: "test", code: 0) }
+    return await withCheckedContinuation { continuation in
+      loading = continuation
+      webView.load(URLRequest(url: url))
     }
   }
 
@@ -268,6 +277,82 @@ let secureContext = await securePage.evaluate(
 report(
   "[control:tunnel-stand-in-trustworthy] a page at the stand-in is a secure context with crypto.randomUUID",
   secureContext == #"[true,"function"]"# ? [] : ["\(standIn) gave \(secureContext)"]
+)
+
+let recorder = """
+  window.recorded = [];
+  window.fetch = (input) => {
+    recorded.push(["fetch", typeof input === "string" ? input : input.url]);
+    return Promise.resolve(new Response(""));
+  };
+  XMLHttpRequest.prototype.open = function (method, url) { recorded.push(["xhr", String(url)]); };
+  window.WebSocket = function (url) { recorded.push(["websocket", String(url)]); };
+  window.EventSource = function (url) { recorded.push(["eventsource", String(url)]); };
+  """
+let routingPage = Page(scripts: [recorder, CoCodeLoopback.pageScript])
+_ = await routingPage.load(html: "<p></p>", at: "http://\(standIn):\(closedPort)/")
+let routed = await routingPage.evaluate(
+  """
+  const port = \(closedPort);
+  const iframe = document.createElement("iframe");
+  iframe.src = `http://127.0.0.1:${port}/frame`;
+  const image = document.createElement("img");
+  image.setAttribute("src", `http://[::1]:${port}/a.png`);
+  const link = document.createElement("link");
+  link.href = `http://localhost:${port}/style.css`;
+  fetch(`http://127.0.0.1:${port}/api`);
+  fetch(new Request(`http://[::1]:${port}/api`, { method: "POST", body: "x" }));
+  fetch("/relative");
+  fetch("https://example.com/x");
+  new XMLHttpRequest().open("GET", `http://localhost:${port}/xhr`);
+  new WebSocket(`ws://[::1]:${port}/hmr`);
+  new EventSource(`http://app.localhost:${port}/events`);
+  return JSON.stringify([
+    ...recorded,
+    ["iframe", iframe.getAttribute("src")],
+    ["img", image.getAttribute("src")],
+    ["link", link.getAttribute("href")],
+  ]);
+  """
+)
+let routedOrigin = "http://\(standIn):\(closedPort)"
+let expectedRoutes = [
+  ["fetch", "\(routedOrigin)/api"], ["fetch", "\(routedOrigin)/api"], ["fetch", "/relative"],
+  ["fetch", "https://example.com/x"], ["xhr", "\(routedOrigin)/xhr"],
+  ["websocket", "ws://\(standIn):\(closedPort)/hmr"], ["eventsource", "\(routedOrigin)/events"],
+  ["iframe", "\(routedOrigin)/frame"], ["img", "\(routedOrigin)/a.png"], ["link", "\(routedOrigin)/style.css"],
+]
+let expectedRouted = String(decoding: (try? JSONEncoder().encode(expectedRoutes)) ?? Data(), as: UTF8.self)
+  .replacingOccurrences(of: "\\/", with: "/")
+report(
+  "[control:tunnel-loopback-routed] fetch, XHR, WebSocket, EventSource and element URLs to loopback go to the stand-in",
+  routed == expectedRouted ? [] : ["expected \(expectedRouted)", "actual   \(routed)"]
+)
+
+let rules: WKContentRuleList? = await withCheckedContinuation { continuation in
+  WKContentRuleListStore.default().compileContentRuleList(
+    forIdentifier: "cocode-loopback-test", encodedContentRuleList: CoCodeLoopback.blockingRules
+  ) { list, error in
+    if let error { print("  rule list: \(error)") }
+    continuation.resume(returning: list)
+  }
+}
+let blockingPage = Page(rules: rules)
+var blockProblems: [String] = []
+for (url, blocked) in [
+  ("http://127.0.0.1:\(closedPort)/", true), ("http://[::1]:\(closedPort)/", true),
+  ("http://localhost:\(closedPort)/", true), ("http://app.localhost:\(closedPort)/", true),
+  ("http://\(standIn):\(closedPort)/", false),
+] {
+  let error = await blockingPage.open(url)
+  let wasBlocked = error?.domain == "WebKitErrorDomain" && error?.code == 104
+  if wasBlocked != blocked {
+    blockProblems.append("\(url) \(blocked ? "loaded" : "was blocked"): \(error?.localizedDescription ?? "finished")")
+  }
+}
+report(
+  "[control:tunnel-loopback-blocked] a direct loopback load is blocked and the stand-in is not",
+  blockProblems
 )
 
 print("\(passes) passed, \(failures) failed")

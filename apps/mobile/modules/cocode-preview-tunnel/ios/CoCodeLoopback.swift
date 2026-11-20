@@ -5,6 +5,77 @@ import Foundation
 enum CoCodeLoopback {
   static let standInHost = "cocode.localhost"
 
+  static let pageScript = #"""
+    (() => {
+      const standIn = "\#(standInHost)";
+      const isLoopback = (host) =>
+        host === "localhost" || host.endsWith(".localhost") || host === "[::1]" ||
+        /^127\.\d+\.\d+\.\d+$/.test(host);
+      const route = (value) => {
+        let url;
+        try {
+          url = new URL(String(value), document.baseURI);
+        } catch {
+          return value;
+        }
+        const routable = /^(https?|wss?):$/.test(url.protocol) && url.hostname !== standIn;
+        if (!routable || !isLoopback(url.hostname)) return value;
+        url.hostname = standIn;
+        return url.href;
+      };
+
+      const fetch = window.fetch;
+      window.fetch = function (input, init) {
+        if (!(input instanceof Request)) return fetch.call(this, route(input), init);
+        const routed = route(input.url);
+        return fetch.call(this, routed === input.url ? input : new Request(routed, input), init);
+      };
+      const open = XMLHttpRequest.prototype.open;
+      XMLHttpRequest.prototype.open = function (method, url, ...rest) {
+        return open.call(this, method, route(url), ...rest);
+      };
+      for (const name of ["WebSocket", "EventSource"]) {
+        window[name] = new Proxy(window[name], {
+          construct: (target, [url, ...rest], newTarget) =>
+            Reflect.construct(target, [route(url), ...rest], newTarget),
+        });
+      }
+
+      const routedAttribute = {
+        IFRAME: "src", FRAME: "src", IMG: "src", SCRIPT: "src", LINK: "href", SOURCE: "src",
+        VIDEO: "src", AUDIO: "src", TRACK: "src", EMBED: "src",
+      };
+      for (const element of [
+        HTMLIFrameElement, HTMLFrameElement, HTMLImageElement, HTMLScriptElement, HTMLLinkElement,
+        HTMLSourceElement, HTMLMediaElement, HTMLTrackElement, HTMLEmbedElement,
+      ]) {
+        const name = element === HTMLLinkElement ? "href" : "src";
+        const property = Object.getOwnPropertyDescriptor(element.prototype, name);
+        if (!property?.set) continue;
+        Object.defineProperty(element.prototype, name, {
+          ...property,
+          set(value) { property.set.call(this, route(value)); },
+        });
+      }
+      const setAttribute = Element.prototype.setAttribute;
+      Element.prototype.setAttribute = function (name, value) {
+        const routes = routedAttribute[this.tagName] === String(name).toLowerCase();
+        return setAttribute.call(this, name, routes ? route(value) : value);
+      };
+    })();
+    """#
+
+  static let blockingRules: String = {
+    let standIn = standInHost.replacingOccurrences(of: ".", with: #"\\."#)
+    let block = [
+      #"^[a-z]+://localhost[:/?#]"#, #"^[a-z]+://[-a-z0-9.]*\\.localhost[:/?#]"#,
+      #"^[a-z]+://127\\.[0-9]+\\.[0-9]+\\.[0-9]+[:/?#]"#, #"^[a-z]+://\\[::1\\][:/?#]"#,
+    ].map { #"{"trigger": {"url-filter": "\#($0)"}, "action": {"type": "block"}}"# }
+    let allowStandIn =
+      #"{"trigger": {"url-filter": "^[a-z]+://\#(standIn)[:/?#]"}, "action": {"type": "ignore-previous-rules"}}"#
+    return "[" + (block + [allowStandIn]).joined(separator: ",") + "]"
+  }()
+
   static func isLoopbackHost(_ host: String) -> Bool {
     let host = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
     if host == "localhost" || host.hasSuffix(".localhost") { return true }
