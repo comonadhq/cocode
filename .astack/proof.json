@@ -3914,6 +3914,11 @@
       "modelRefs": ["ExcludedStaysOut"]
     },
     {
+      "path": "apps/web/src/i18n/translations/en.json",
+      "obligation": "INT-R7-SELECTION",
+      "modelRefs": ["ExcludedStaysOut"]
+    },
+    {
       "path": "apps/web/src/keybindings.test.ts",
       "obligation": "INT-R7-SELECTION",
       "modelRefs": ["ExcludedStaysOut"]
