@@ -6,8 +6,8 @@ import {
 } from "@cocode/contracts";
 import { View } from "react-native";
 
-import { AppText } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import { Notice } from "../../components/ui/Notice";
 import {
   updateComposerDraftSettings,
   useComposerDraftSettings,
@@ -33,9 +33,11 @@ export function ManagedRuntimeModeNotice(props: {
   const targetLabel = choices.find((choice) => choice.mode === target)?.label;
   return (
     <View className="gap-2 px-4 pb-3">
-      <AppText textRole="footnote" className="text-foreground-muted">
-        {`${denial} Switch this thread's mode to continue.`}
-      </AppText>
+      <Notice
+        floating
+        icon="exclamationmark.shield"
+        message={`${denial} Switch this thread's mode to continue.`}
+      />
       {target === undefined || targetLabel === undefined ? null : (
         <Button
           label={`Switch to ${targetLabel}`}
