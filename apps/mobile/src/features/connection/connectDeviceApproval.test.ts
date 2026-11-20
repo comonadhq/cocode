@@ -44,6 +44,7 @@ describe("connectDeviceApprovalPrompts", () => {
         link("oldest", 100, { verificationCode: "JKLM-NPQR" }),
       ],
       shownIds: new Set(["oldest"]),
+      managedReason: undefined,
     });
 
     expect(prompts).toEqual([
@@ -52,12 +53,33 @@ describe("connectDeviceApprovalPrompts", () => {
         title: "Approve this device?",
         message:
           "Chrome on macOS wants to connect to Mac mini through CoCode Connect. It shows code ABCD-EFGH. Approve it only if that code matches.",
+        approvable: true,
       },
       {
         pairingLinkId: "newer",
         title: "Approve this device?",
         message:
           "A new device wants to connect to Mac mini through CoCode Connect. It shows code WXYZ-2345. Approve it only if that code matches.",
+        approvable: true,
+      },
+    ]);
+  });
+
+  it("[control:policy-ios-connect-approval] names the policy and offers no approval when Connect is off", () => {
+    const prompts = connectDeviceApprovalPrompts({
+      environmentLabel: "Mac mini",
+      pairingLinks: [link("waiting", 1_000, { verificationCode: "ABCD-EFGH" })],
+      shownIds: new Set(),
+      managedReason: "Example Corp's policy does not allow CoCode Connect.",
+    });
+
+    expect(prompts).toEqual([
+      {
+        pairingLinkId: "waiting",
+        title: "A device is waiting",
+        message:
+          "A new device wants to connect to Mac mini through CoCode Connect. Example Corp's policy does not allow CoCode Connect.",
+        approvable: false,
       },
     ]);
   });

@@ -1,5 +1,10 @@
 import { connectDeviceApprovalSetting } from "@cocode/client-runtime/state/auth";
-import { AuthAccessWriteScope, type AuthPairingLink, type EnvironmentId } from "@cocode/contracts";
+import {
+  AuthAccessWriteScope,
+  type AuthPairingLink,
+  type EnvironmentId,
+  managedCapabilityDenial,
+} from "@cocode/contracts";
 import { useEffect, useEffectEvent } from "react";
 
 import * as Dialog from "../../components/ui/Dialog";
@@ -31,6 +36,10 @@ export function ConnectDeviceApprovalCoordinator() {
             key={environment.environmentId}
             environmentId={environment.environmentId}
             environmentLabel={environment.label}
+            managedReason={managedCapabilityDenial(
+              environment.serverConfig?.managedPolicy,
+              "connect",
+            )}
           />
         ))}
     </>
@@ -78,7 +87,9 @@ const approvalPrompts = createApprovalPromptQueue<QueuedApprovalPrompt>((prompt,
     prompt.message,
     [
       { text: "Deny", onPress: respond(prompt.deny, "Could not deny the device") },
-      { text: "Approve", onPress: respond(prompt.approve, "Could not approve the device") },
+      prompt.approvable
+        ? { text: "Approve", onPress: respond(prompt.approve, "Could not approve the device") }
+        : { text: "OK", onPress: () => answer("done") },
     ],
     { cancelable: false, onDismiss: () => answer("later") },
   );
@@ -87,6 +98,7 @@ const approvalPrompts = createApprovalPromptQueue<QueuedApprovalPrompt>((prompt,
 function EnvironmentApprovalWatcher(props: {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
+  readonly managedReason: string | undefined;
 }) {
   const access = useEnvironmentQuery(
     authEnvironment.accessChanges({ environmentId: props.environmentId, input: null }),
@@ -101,6 +113,7 @@ function EnvironmentApprovalWatcher(props: {
       environmentLabel: props.environmentLabel,
       pairingLinks: links,
       shownIds: approvalPrompts.known,
+      managedReason: props.managedReason,
     });
     approvalPrompts.offer(
       prompts.map((prompt) => ({

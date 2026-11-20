@@ -4,6 +4,7 @@ export interface ConnectDeviceApprovalPrompt {
   readonly pairingLinkId: string;
   readonly title: string;
   readonly message: string;
+  readonly approvable: boolean;
 }
 
 function describeConnectDevice(device: AuthClientMetadata | undefined): string {
@@ -17,6 +18,7 @@ export function connectDeviceApprovalPrompts(input: {
   readonly environmentLabel: string;
   readonly pairingLinks: ReadonlyArray<AuthPairingLink>;
   readonly shownIds: ReadonlySet<string>;
+  readonly managedReason: string | undefined;
 }): ReadonlyArray<ConnectDeviceApprovalPrompt> {
   const waiting = input.pairingLinks.flatMap((link) =>
     link.connectDeviceRequest !== undefined && !input.shownIds.has(link.id)
@@ -28,11 +30,22 @@ export function connectDeviceApprovalPrompts(input: {
       (left, right) =>
         left.link.createdAt.epochMilliseconds - right.link.createdAt.epochMilliseconds,
     )
-    .map(({ link, verificationCode, client: device }) => ({
-      pairingLinkId: link.id,
-      title: "Approve this device?",
-      message: `${describeConnectDevice(device)} wants to connect to ${input.environmentLabel} through CoCode Connect. It shows code ${verificationCode}. Approve it only if that code matches.`,
-    }));
+    .map(({ link, verificationCode, client: device }) => {
+      const request = `${describeConnectDevice(device)} wants to connect to ${input.environmentLabel} through CoCode Connect.`;
+      return input.managedReason === undefined
+        ? {
+            pairingLinkId: link.id,
+            title: "Approve this device?",
+            message: `${request} It shows code ${verificationCode}. Approve it only if that code matches.`,
+            approvable: true,
+          }
+        : {
+            pairingLinkId: link.id,
+            title: "A device is waiting",
+            message: `${request} ${input.managedReason}`,
+            approvable: false,
+          };
+    });
 }
 
 type ApprovalPromptOutcome = "done" | "retry" | "later";

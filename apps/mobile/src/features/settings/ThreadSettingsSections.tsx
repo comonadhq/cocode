@@ -1,5 +1,9 @@
 import { Button } from "../../components/ui/Button";
-import { AuthSettingsWriteScope, type ServerSettingsPatch } from "@cocode/contracts";
+import {
+  AuthSettingsWriteScope,
+  isManagedSettingPath,
+  type ServerSettingsPatch,
+} from "@cocode/contracts";
 import { useEnvironmentsWithScope } from "../../state/session";
 import { AutoSettleDaysField } from "./components/AutoSettleDaysField";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
@@ -263,26 +267,31 @@ function MachineBetaSection({
   return (
     <View className="gap-3">
       <SettingsSection title={`${title} (experimental)`}>
-        {supported.map((environment) => (
-          <SettingsSwitchRow
-            key={environment.environmentId}
-            icon={icon}
-            label={environment.label}
-            value={environment.serverConfig?.settings[setting] === true}
-            disabled={!writable.has(environment.environmentId)}
-            onValueChange={(value) =>
-              void updateSettings({
-                environmentId: environment.environmentId,
-                input: {
-                  patch:
-                    setting === "linkedEnvironmentsEnabled"
-                      ? { linkedEnvironmentsEnabled: value }
-                      : { fastWorktreeCheckout: value },
-                },
-              })
-            }
-          />
-        ))}
+        {supported.map((environment) => {
+          const policy = environment.serverConfig?.managedPolicy;
+          const managed = policy !== undefined && isManagedSettingPath(policy, setting);
+          return (
+            <SettingsSwitchRow
+              key={environment.environmentId}
+              icon={icon}
+              label={environment.label}
+              {...(managed ? { subtitle: `Managed by ${policy.organization}.` } : {})}
+              value={environment.serverConfig?.settings[setting] === true}
+              disabled={managed || !writable.has(environment.environmentId)}
+              onValueChange={(value) =>
+                void updateSettings({
+                  environmentId: environment.environmentId,
+                  input: {
+                    patch:
+                      setting === "linkedEnvironmentsEnabled"
+                        ? { linkedEnvironmentsEnabled: value }
+                        : { fastWorktreeCheckout: value },
+                  },
+                })
+              }
+            />
+          );
+        })}
       </SettingsSection>
       <Text className="px-2 text-sm text-foreground-muted">{description}</Text>
     </View>
