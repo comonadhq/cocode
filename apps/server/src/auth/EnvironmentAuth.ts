@@ -538,6 +538,12 @@ export class EnvironmentAuth extends Context.Service<
     readonly approveConnectDevice: (
       pairingLinkId: string,
     ) => Effect.Effect<boolean, ServerAuthInternalError>;
+    readonly connectRequestsShowingCode: (
+      verificationCode: string,
+    ) => Effect.Effect<ReadonlyArray<string>, ServerAuthInternalError>;
+    readonly connectDevicesShowingCode: (
+      verificationCode: string,
+    ) => Effect.Effect<ReadonlyArray<AuthConnectDevice>, ServerAuthInternalError>;
     readonly listConnectDevices: () => Effect.Effect<
       ReadonlyArray<AuthConnectDevice>,
       ServerAuthInternalError
@@ -612,6 +618,8 @@ type BootstrapExchangeResult = {
   readonly cookieName?: string;
   readonly expireNormalCookie?: boolean;
 };
+
+const normalizeVerificationCode = (code: string) => code.toUpperCase().replace(/[^0-9A-Z]/g, "");
 
 const AUTHORIZATION_PREFIX = "Bearer ";
 const DPOP_AUTHORIZATION_PREFIX = "DPoP ";
@@ -1228,6 +1236,26 @@ export const make = Effect.gen(function* () {
       Effect.withSpan("EnvironmentAuth.listConnectDevices"),
     );
 
+  const connectRequestsShowingCode: EnvironmentAuth["Service"]["connectRequestsShowingCode"] =
+    Effect.fn("EnvironmentAuth.connectRequestsShowingCode")(function* (verificationCode) {
+      const wanted = normalizeVerificationCode(verificationCode);
+      const links = yield* listPairingLinks();
+      return links.flatMap((link) =>
+        link.connectDeviceRequest !== undefined &&
+        normalizeVerificationCode(link.connectDeviceRequest.verificationCode) === wanted
+          ? [link.id]
+          : [],
+      );
+    });
+
+  const connectDevicesShowingCode: EnvironmentAuth["Service"]["connectDevicesShowingCode"] =
+    Effect.fn("EnvironmentAuth.connectDevicesShowingCode")(function* (verificationCode) {
+      const wanted = normalizeVerificationCode(verificationCode);
+      return (yield* listConnectDevices()).filter(
+        (device) => normalizeVerificationCode(device.verificationCode) === wanted,
+      );
+    });
+
   const revokeConnectDevice: EnvironmentAuth["Service"]["revokeConnectDevice"] = Effect.fn(
     "EnvironmentAuth.revokeConnectDevice",
   )(function* (proofKeyThumbprint) {
@@ -1522,6 +1550,8 @@ export const make = Effect.gen(function* () {
     createPairingLink,
     issueConnectCredential,
     approveConnectDevice,
+    connectRequestsShowingCode,
+    connectDevicesShowingCode,
     listConnectDevices,
     revokeConnectDevice,
     issuePairingCredential,
