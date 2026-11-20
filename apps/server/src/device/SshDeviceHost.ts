@@ -28,6 +28,8 @@ import * as DeviceHost from "./DeviceHost.ts";
 import { makeDeviceHubOperations } from "./DeviceHubOperations.ts";
 import { quoteRemoteArg, remoteDeviceEnvironment, remoteDeviceScript } from "./sshDeviceScript.ts";
 
+const UNHEALTHY_PROBE_LIMIT = 3;
+
 export class SshWindowsHostError extends Schema.TaggedError<SshWindowsHostError>()(
   "SshWindowsHostError",
   { cause: Schema.Defect() },
@@ -487,6 +489,7 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
     yield* onStatus("ready");
     // Reconnect also repairs helpers that died while SSH itself stayed connected.
     const unhealthy = Effect.gen(function* () {
+      let misses = 0;
       while (true) {
         yield* Effect.sleep("10 seconds");
         const alive = yield* http.get(`${next.hub.origin}/readyz`).pipe(
@@ -501,7 +504,8 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
               Effect.orElseSucceed(() => false),
             )
           : true;
-        if (!alive || !daemonAlive) return;
+        misses = alive && daemonAlive ? 0 : misses + 1;
+        if (misses >= UNHEALTHY_PROBE_LIMIT) return;
       }
     });
     yield* Effect.gen(function* () {
