@@ -3,7 +3,7 @@ import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
 } from "@cocode/contracts";
-import type { ComposerAttachmentUploadState } from "./composerAttachmentUploadQueue";
+import type { ComposerAttachmentUploadState } from "./composerAttachmentUploadState";
 
 const files = new Map<
   string,

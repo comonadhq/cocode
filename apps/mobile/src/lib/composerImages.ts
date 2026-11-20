@@ -22,7 +22,7 @@ import { imageMimeType } from "@cocode/shared/image";
 import { videoMimeType } from "@cocode/shared/video";
 import { fitComposerImage, renderPhoto } from "./composerImageFit";
 import { beginForegroundHandoff } from "./foreground-handoff";
-import type { ComposerAttachmentUploadState } from "./composerAttachmentUploadQueue";
+import type { ComposerAttachmentUploadState } from "./composerAttachmentUploadState";
 import { uuidv4 } from "./uuid";
 import { writeFileAtomically } from "./atomic-file";
 

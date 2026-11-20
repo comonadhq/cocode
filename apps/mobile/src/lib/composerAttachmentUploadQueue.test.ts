@@ -13,8 +13,8 @@ import {
   composerDraftEnvironmentId,
   createComposerAttachmentUploadQueue,
   type ComposerAttachmentUploadRequest,
-  type ComposerAttachmentUploadState,
 } from "./composerAttachmentUploadQueue";
+import type { ComposerAttachmentUploadState } from "./composerAttachmentUploadState";
 
 const environmentId = EnvironmentId.make("environment-1");
 function request(id: string, environment = environmentId): ComposerAttachmentUploadRequest {

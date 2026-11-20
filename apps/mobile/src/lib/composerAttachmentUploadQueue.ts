@@ -2,17 +2,13 @@ import { EnvironmentId, type ServerConfig } from "@cocode/contracts";
 import { clampFileAttachmentUploadBytes } from "@cocode/client-runtime/state/attachments";
 
 import { parseLegacyNewTaskDraftKey } from "../state/new-task-draft-key";
+import type { ComposerAttachmentUploadState } from "./composerAttachmentUploadState";
 import type { DraftComposerAttachment } from "./composerImages";
 
 export interface ComposerAttachmentUploadRequest {
   readonly environmentId: EnvironmentId;
   readonly attachment: DraftComposerAttachment;
 }
-
-export type ComposerAttachmentUploadState =
-  | { readonly status: "uploading"; readonly progress: number; readonly retrying?: true }
-  | { readonly status: "ready" }
-  | { readonly status: "failed"; readonly reason: string };
 
 export function composerAttachmentUploadKey(
   environmentId: EnvironmentId,
