@@ -75,14 +75,13 @@ it.effect("a new database returns freed pages online without losing data", () =>
 );
 
 const compactionLayer = (
-  compactEventStore: ProjectionMaintenance.ProjectionMaintenanceV2["Service"]["compactEventStore"],
+  pruneEventStore: ProjectionMaintenance.ProjectionMaintenanceV2["Service"]["pruneEventStore"],
 ) =>
   DatabaseStorage.layer.pipe(
     Layer.provide(
       Layer.succeed(ProjectionMaintenance.ProjectionMaintenanceV2, {
-        compactEventStore,
+        pruneEventStore,
         verify: Effect.die("unexpected verification"),
-        rebuild: Effect.die("unexpected rebuild"),
       }),
     ),
     Layer.provide(Sqlite.layerMemory),
@@ -90,7 +89,12 @@ const compactionLayer = (
 
 const minute = 60_000;
 const startupTime = Date.UTC(2026, 9, 19);
-const emptyCompaction = { deletedEventCount: 0, deletedReceiptCount: 0, reclaimableBytes: 0 };
+const emptyCompaction = {
+  deletedEventCount: 0,
+  deletedReceiptCount: 0,
+  reclaimableBytes: 0,
+  boundedBy: null,
+};
 
 it.effect("remembers completion only after the paced pass finishes", () =>
   Effect.gen(function* () {

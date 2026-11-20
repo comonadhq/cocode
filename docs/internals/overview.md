@@ -44,9 +44,9 @@ select known environment-local checkouts; the group itself does not store inheri
 
 ## Durable intent and side effects
 
-The event log is the source of truth for orchestration state. The
-[v2 orchestrator](../../apps/server/src/orchestration-v2/Orchestrator.ts) serializes commands and
-decides events without performing provider or filesystem work.
+Orchestration state is decided as events, and projections are the source of truth once they apply
+them. The [v2 orchestrator](../../apps/server/src/orchestration-v2/Orchestrator.ts) serializes
+commands and decides events without performing provider or filesystem work.
 [EventSink](../../apps/server/src/orchestration-v2/EventSink.ts) commits events, persisted projections,
 the accepted command receipt, and outbox effects in one database transaction. Subscribers receive
 events after that commit. This keeps command retries idempotent and prevents a persisted projection
@@ -58,7 +58,26 @@ therefore means the intent committed, not that the provider, checkpoint, or othe
 finished. Keep external I/O out of command decisions and the database transaction. Effects tied to
 a lost provider process cannot simply replay; recovery retires them before admitting new work.
 
-Persisted events must remain decodable on replay. Changing a schema affects old environments at
+The event log keeps only what live readers need: approximately a day of history for reconnect
+replay and command-id retries.
+[ProjectionMaintenance](../../apps/server/src/orchestration-v2/ProjectionMaintenance.ts) deletes
+older events that the projections cover, so nothing can rebuild projections from the log. It keeps
+the newest event of each stream, because it holds the high water, stream version and snapshot
+sequence. It also keeps `thread.created` for the legacy importer and each `running` run update for
+Codex usage history. It keeps the prompt anchors that retained subagent rows reference. Both passes
+stop below the shared-context capture cursor, so the prune never deletes an event that capture did
+not read. A stalled capture stops the prune, and a missing cursor row prunes nothing. See
+[ADR 0017](../adr/0017-event-log-prune-stops-at-the-capture-cursor.md).
+
+A client cursor below its thread's newest event and below the pruned-through sequence missed pruned
+events, so that client resumes from a snapshot. A cursor at its thread's newest event resumes with
+no snapshot. A resume checks that sequence again after it reads the replay, because a pass can prune
+during the read. V2 command receipts stay. A retry older than the retained history is still a
+duplicate, but its replay comes back without the pruned events. The prune deletes the receipts of
+imported legacy commands when the importer finishes their threads. The doctor runs `verify` before
+and after it prunes, and it does not vacuum when `verify` fails.
+
+Retained events must remain decodable on replay. Changing a schema affects old environments at
 startup as well as live RPC traffic. Compatibility work must account for stored history, not just
 what the newest client sends.
 

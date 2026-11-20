@@ -43,6 +43,7 @@ import {
   type ServerProvider,
 } from "@cocode/contracts";
 import { SOCKET_FRAME_PARTS_QUERY_PARAM } from "@cocode/shared/socketFrameParts";
+import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import type { ProviderInstance } from "@cocode/provider-core/server/driver";
@@ -53,6 +54,7 @@ import * as Cause from "effect/Cause";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
@@ -63,6 +65,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { RpcGroup, RpcMessage, RpcServer } from "effect/rpc";
 import * as RpcTest from "effect/rpc/RpcTest";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Statement from "effect/sql/Statement";
 import { vi } from "vite-plus/test";
 
 import * as AssetSigner from "./assets/AssetSigner.ts";
@@ -160,7 +163,6 @@ import { USAGE_LIMITS_COMMAND } from "@cocode/shared/usageLimits";
 import * as ServerSettings from "./serverSettings.ts";
 
 import * as EventStore from "./orchestration-v2/EventStore.ts";
-import * as ProjectionMaintenance from "./orchestration-v2/ProjectionMaintenance.ts";
 import * as ProjectionStore from "./orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "./orchestration-v2/ThreadManagementService.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
@@ -408,6 +410,128 @@ it.effect("thread resume skips unknown types, synchronizes, and receives the liv
 // Shell updates batch through `Stream.groupedWithin`, whose window needs real time to close.
 it.live("shell resume skips unknown types, synchronizes, and receives the live tail", () =>
   resumeSkipsUnknownTypes("shell"),
+);
+
+const PRUNE_TEST_NOW = "2026-10-13T00:00:00.000Z";
+
+const insertDetachedEvent = (threadId: ThreadId, version: number) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql<{ readonly sequence: number }>`
+      INSERT INTO orchestration_events (
+        event_id, aggregate_kind, stream_id, stream_version, event_type,
+        occurred_at, actor_kind, payload_json, metadata_json, application_event_version
+      ) VALUES (
+        ${`${threadId}:${version}`}, 'thread', ${threadId}, ${version}, 'provider-session.detached',
+        ${PRUNE_TEST_NOW}, 'server', ${JSON.stringify({
+          providerSessionId: `session:${threadId}`,
+          detachedAt: PRUNE_TEST_NOW,
+        })}, '{}', 2
+      ) RETURNING sequence
+    `,
+  ).pipe(Effect.map((rows) => Option.getOrThrow(Arr.head(rows)).sequence));
+
+const publishPrunedThrough = (sequence: number) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql`
+      INSERT INTO orchestration_v2_projection_metadata (
+        projection_name, schema_version, last_sequence, updated_at
+      ) VALUES (
+        ${OrchestrationEventStore.EVENT_LOG_PRUNED_THROUGH}, 2, ${sequence}, ${PRUNE_TEST_NOW}
+      )
+    `,
+  );
+
+const layerPruneResumeServices = Layer.mergeAll(
+  Layer.mock(ThreadManagement.ThreadManagementService)({
+    ensureLegacyTranscript: () => Effect.void,
+    getThreadSnapshot: () => Effect.die("snapshot"),
+    listActiveShellIndex: () => Effect.die("snapshot"),
+    readShellSnapshot: () => Effect.die("snapshot"),
+    listActiveSubagentThreadIds: () => Effect.succeed([]),
+    streamStoredEventsFrom: () => Stream.empty,
+  }),
+  Layer.mock(ProjectStore.ProjectStoreV2)({ listShells: () => Effect.succeed([]) }),
+  Layer.mock(ProjectService.ProjectService)({}),
+  Layer.unwrap(
+    Effect.map(PubSub.unbounded<ProjectEnrichment.ProjectEnrichmentChange>(), (changes) =>
+      Layer.mock(ProjectEnrichment.ProjectEnrichmentService)({
+        subscribeChanges: PubSub.subscribe(changes),
+      }),
+    ),
+  ),
+);
+
+const resumeOutcome = Effect.fnUntraced(function* (
+  scope: "thread" | "shell",
+  threadId: ThreadId,
+  afterSequence: number,
+) {
+  const exit: Exit.Exit<unknown, unknown> =
+    scope === "thread"
+      ? yield* Effect.exit(subscribeOrchestrationV2Thread({ threadId, afterSequence }))
+      : yield* Effect.exit(subscribeOrchestrationV2Shell({ afterSequence }));
+  return Exit.isFailure(exit) ? Cause.squash(exit.cause) : "replay";
+}, Effect.provide(layerPruneResumeServices));
+
+it.effect.each(["thread", "shell"] as const)(
+  "[control:prune-resume-below-boundary] %s resume from a cursor below the pruned boundary loads a snapshot",
+  (scope) =>
+    Effect.gen(function* () {
+      const threadId = ThreadId.make(`thread:pruned-${scope}`);
+      const first = yield* insertDetachedEvent(threadId, 0);
+      const second = yield* insertDetachedEvent(threadId, 1);
+      yield* insertDetachedEvent(threadId, 2);
+      yield* publishPrunedThrough(second);
+      assert.equal(yield* resumeOutcome(scope, threadId, first), "snapshot");
+    }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
+);
+
+it.effect.each(["thread", "shell"] as const)(
+  "[control:prune-resume-race] %s resume loads a snapshot when pruning advances during the replay read",
+  (scope) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const threadId = ThreadId.make(`thread:prune-race-${scope}`);
+      const first = yield* insertDetachedEvent(threadId, 0);
+      const second = yield* insertDetachedEvent(threadId, 1);
+      yield* insertDetachedEvent(threadId, 2);
+      const readStarted = yield* Deferred.make<void>();
+      const releaseRead = yield* Deferred.make<void>();
+      let gated = false;
+      const gateReplayRead: Statement.Transformer = (statement) => {
+        const [query] = statement.compile();
+        if (!gated && /^\s*SELECT\s+sequence,\s+event_id,/.test(query)) {
+          gated = true;
+          return Deferred.succeed(readStarted, undefined).pipe(
+            Effect.andThen(Deferred.await(releaseRead)),
+            Effect.as(statement),
+          );
+        }
+        return Effect.succeed(statement);
+      };
+      const resumed = yield* resumeOutcome(scope, threadId, first).pipe(
+        Effect.provideService(Statement.CurrentTransformer, gateReplayRead),
+        Effect.forkChild,
+      );
+      yield* Deferred.await(readStarted);
+      yield* publishPrunedThrough(second);
+      yield* sql`DELETE FROM orchestration_events WHERE sequence = ${second}`;
+      yield* Deferred.succeed(releaseRead, undefined);
+      assert.equal(yield* Fiber.join(resumed), "snapshot");
+    }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
+);
+
+it.effect.each(["thread", "shell"] as const)(
+  "[control:prune-resume-at-head] %s resume at its own head below the pruned boundary replays",
+  (scope) =>
+    Effect.gen(function* () {
+      const threadId = ThreadId.make(`thread:idle-${scope}`);
+      const last = yield* insertDetachedEvent(threadId, 0);
+      yield* publishPrunedThrough(last + 10);
+      assert.equal(yield* resumeOutcome(scope, threadId, last), "replay");
+    }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
 );
 
 it.effect("coalesces streaming replay before synchronization and the live tail", () =>
