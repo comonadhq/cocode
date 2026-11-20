@@ -33,6 +33,8 @@ export class ProjectionMaintenanceError extends Schema.TaggedError<ProjectionMai
   },
 ) {}
 
+export type PruneBound = "prune-mark" | "projections" | "capture-cursor";
+
 export interface ProjectionMaintenanceV2Shape {
   readonly verify: Effect.Effect<ProjectionVerificationV2, ProjectionMaintenanceError>;
   readonly pruneEventStore: (betweenPages?: Effect.Effect<void>) => Effect.Effect<
@@ -40,6 +42,7 @@ export interface ProjectionMaintenanceV2Shape {
       readonly deletedEventCount: number;
       readonly deletedReceiptCount: number;
       readonly reclaimableBytes: number;
+      readonly boundedBy: PruneBound | null;
     },
     ProjectionMaintenanceError
   >;
@@ -65,6 +68,21 @@ const RETAINED_EVENT_HISTORY = Duration.days(1);
 // Small pages bound work on the reader worker and synchronous fallback.
 const PAGE_SIZE = 50;
 const REFERENCE_SCAN_WINDOW = 1000;
+
+const tightestPruneLimit = (limits: {
+  readonly mark: number;
+  readonly projections: number;
+  readonly captureCursor: number;
+}) => {
+  const candidates: ReadonlyArray<{ readonly sequence: number; readonly bound: PruneBound }> = [
+    { sequence: limits.mark, bound: "prune-mark" },
+    { sequence: limits.projections, bound: "projections" },
+    { sequence: limits.captureCursor - 1, bound: "capture-cursor" },
+  ];
+  return candidates.reduce((tightest, next) =>
+    next.sequence < tightest.sequence ? next : tightest,
+  );
+};
 
 export const layer: Layer.Layer<
   ProjectionMaintenanceV2,
@@ -326,20 +344,35 @@ export const layer: Layer.Layer<
         const projected = read("thread-projections")?.last_sequence ?? 0;
         const mark = read(EVENT_LOG_PRUNE_MARK);
         const prunedThrough = read(EVENT_LOG_PRUNED_THROUGH)?.last_sequence ?? 0;
-        const bounds = yield* sql<{ readonly sequence: number; readonly receipt_row_id: number }>`
+        const bounds = yield* sql<{
+          readonly sequence: number;
+          readonly receipt_row_id: number;
+          readonly capture_cursor: number;
+        }>`
           SELECT
             COALESCE((SELECT MAX(sequence) FROM orchestration_events), 0) AS sequence,
-            COALESCE((SELECT MAX(rowid) FROM orchestration_command_receipts), 0) AS receipt_row_id
+            COALESCE((SELECT MAX(rowid) FROM orchestration_command_receipts), 0) AS receipt_row_id,
+            COALESCE(
+              (SELECT sequence FROM shared_context_capture_cursor WHERE singleton = 1), 0
+            ) AS capture_cursor
         `.pipe(NodeSqliteClient.readOnly);
         const head = bounds[0]?.sequence ?? 0;
+        const captureCursor = bounds[0]?.capture_cursor ?? 0;
 
         let deletedEventCount = 0;
+        let boundedBy: PruneBound | null = null;
         const markIsDue =
           mark !== undefined &&
           DateTime.toEpochMillis(now) - Date.parse(mark.updated_at) >=
             Duration.toMillis(RETAINED_EVENT_HISTORY);
         if (mark !== undefined && markIsDue) {
-          const throughSequence = Math.max(Math.min(mark.last_sequence, projected), prunedThrough);
+          const limit = tightestPruneLimit({
+            mark: mark.last_sequence,
+            projections: projected,
+            captureCursor,
+          });
+          boundedBy = limit.bound;
+          const throughSequence = limit.sequence;
           if (throughSequence > prunedThrough) {
             yield* writeMetadata(EVENT_LOG_PRUNED_THROUGH, throughSequence, now);
           }
@@ -348,7 +381,7 @@ export const layer: Layer.Layer<
         if (mark === undefined || markIsDue) yield* writeMetadata(EVENT_LOG_PRUNE_MARK, head, now);
 
         const legacy = yield* pruneImportedLegacyHistory(
-          head,
+          Math.min(head, captureCursor - 1),
           bounds[0]?.receipt_row_id ?? 0,
           betweenPages,
         );
@@ -363,6 +396,7 @@ export const layer: Layer.Layer<
           deletedEventCount,
           deletedReceiptCount: legacy.deletedReceiptCount,
           reclaimableBytes,
+          boundedBy,
         };
       },
       Effect.mapError(

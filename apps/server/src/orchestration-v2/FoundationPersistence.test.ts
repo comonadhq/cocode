@@ -285,6 +285,7 @@ const seedCompaction = Effect.fnUntraced(function* () {
     ('event-log-prune-mark', 2, 151, '1969-12-30T00:00:00.000Z'),
     ('thread-projections', 2, 151, '1969-12-30T00:00:00.000Z')
   ON CONFLICT(projection_name) DO UPDATE SET last_sequence = excluded.last_sequence`;
+  yield* sql`UPDATE shared_context_capture_cursor SET sequence = 151 WHERE singleton = 1`;
   yield* sql`WITH RECURSIVE history(n) AS (
     SELECT 1 UNION ALL SELECT n + 1 FROM history WHERE n < 100
   ) INSERT INTO orchestration_command_receipts (
@@ -398,12 +399,13 @@ it.effect("paces scheduled compaction while preserving retention state and fixed
         },
       }),
     );
-    assert.deepEqual(pauses, Array(8).fill(270));
+    assert.deepEqual(pauses, Array(7).fill(270));
     assert.deepEqual(
       compactionSpans.map((span) => span.status._tag),
       ["Ended"],
     );
     assert.deepEqual(yield* sql`SELECT sequence FROM orchestration_events ORDER BY sequence`, [
+      { sequence: 151 },
       { sequence: 152 },
     ]);
     assert.deepEqual(yield* sql`SELECT command_id FROM orchestration_command_receipts`, [
@@ -1631,6 +1633,11 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
         ON CONFLICT(command_id) DO NOTHING
       `;
 
+      yield* sql`
+        UPDATE shared_context_capture_cursor
+        SET sequence = (SELECT MAX(sequence) FROM orchestration_events)
+        WHERE singleton = 1
+      `;
       const marked = yield* maintenance.pruneEventStore();
       yield* TestClock.adjust("1 day");
       const summary = yield* maintenance.pruneEventStore();
@@ -4520,6 +4527,11 @@ it.effect.each(["events", "receipts"] as const)(
             `;
           }
         }
+        yield* sql`
+          UPDATE shared_context_capture_cursor
+          SET sequence = (SELECT COALESCE(MAX(sequence), 0) FROM orchestration_events)
+          WHERE singleton = 1
+        `;
         yield* sql`CREATE TABLE concurrent_writes (value TEXT)`;
         const readerHeld = yield* Deferred.make<void>();
         const releaseReader = yield* Deferred.make<void>();

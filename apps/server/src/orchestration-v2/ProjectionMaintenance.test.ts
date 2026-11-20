@@ -12,11 +12,13 @@ import {
   ThreadId,
   TurnItemId,
 } from "@cocode/contracts";
+import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -237,6 +239,54 @@ const insertRunningRunUpdate = (threadId: ThreadId) =>
     `,
   );
 
+const captureThroughHead = Effect.flatMap(
+  SqlClient.SqlClient,
+  (sql) => sql`
+    UPDATE shared_context_capture_cursor
+    SET sequence = (SELECT MAX(sequence) FROM orchestration_events)
+    WHERE singleton = 1
+  `,
+);
+
+const seedImportedLegacyThread = (threadId: string) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql`
+      INSERT INTO orchestration_v2_legacy_imports (
+        thread_id, source_updated_at, shell_imported_at, transcript_imported_at,
+        imported_message_count
+      ) VALUES (${threadId}, '2026-10-17', '2026-10-17', '2026-10-17', 0)
+    `,
+  );
+
+const insertImportedLegacyEvent = (threadId: string, version: number) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql<{ readonly sequence: number }>`
+      INSERT INTO orchestration_events (
+        event_id, aggregate_kind, stream_id, stream_version, event_type,
+        occurred_at, actor_kind, payload_json, metadata_json, application_event_version
+      ) VALUES (
+        ${`${threadId}:${version}`}, 'thread', ${threadId}, ${version}, 'thread.message-appended',
+        '2026-10-17', 'user', '{}', '{}', 1
+      ) RETURNING sequence
+    `,
+  ).pipe(Effect.map((rows) => Option.getOrThrow(Arr.head(rows)).sequence));
+
+const latestSequence = Effect.flatMap(
+  SqlClient.SqlClient,
+  (sql) => sql<{ readonly sequence: number }>`
+    SELECT MAX(sequence) AS sequence FROM orchestration_events
+  `,
+).pipe(Effect.map((rows) => Option.getOrThrow(Arr.head(rows)).sequence));
+
+const remainingSequences = Effect.flatMap(
+  SqlClient.SqlClient,
+  (sql) => sql<{ readonly sequence: number }>`
+    SELECT sequence FROM orchestration_events ORDER BY sequence
+  `,
+).pipe(Effect.map((rows) => rows.map((row) => row.sequence)));
+
 const remainingEventIds = (threadId: ThreadId) =>
   Effect.flatMap(
     SqlClient.SqlClient,
@@ -271,6 +321,7 @@ it.effect(
       yield* sink.write({ events: [itemEvent(threadId, now, itemSpecs[0], 3)] });
       const highWater = yield* eventStore.latestSequence();
       const projection = yield* projections.getThreadProjection(threadId);
+      yield* captureThroughHead;
 
       yield* TestClock.adjust("23 hours");
       assert.equal((yield* maintenance.pruneEventStore()).deletedEventCount, 0);
@@ -312,6 +363,7 @@ it.effect("[control:prune-head-anchor] keeps the anchor a retained stream head b
     yield* sink.write({ events: [threadCreated(makeThread(threadId, now), now)] });
     yield* sink.write({ events: subagentEvents(threadId, now, 0) });
     yield* sink.write({ events: subagentEvents(threadId, now, 0, "repeat") });
+    yield* captureThroughHead;
     yield* maintenance.pruneEventStore();
     yield* TestClock.adjust("1 day");
     assert.isAbove((yield* maintenance.pruneEventStore()).deletedEventCount, 0);
@@ -345,6 +397,7 @@ it.effect(
         yield* sink.write({ events: subagentEvents(threadId, now, 0) });
         yield* maintenance.pruneEventStore();
         yield* sink.write({ events: [itemEvent(threadId, now, itemSpecs[0], 0)] });
+        yield* captureThroughHead;
         yield* TestClock.adjust("1 day");
 
         const scanStarted = yield* Deferred.make<void>();
@@ -383,4 +436,63 @@ it.effect(
         );
       }),
     ).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "[control:prune-capture-floor] keeps every event from the capture cursor on, also imported v1 events",
+  () =>
+    Effect.gen(function* () {
+      const sink = yield* EventSink.EventSinkV2;
+      const events = yield* OrchestrationEventStore.OrchestrationEventStore;
+      const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread:prune-floor");
+      const legacyThreadId = "thread:prune-floor-legacy";
+      yield* seedImportedLegacyThread(legacyThreadId);
+      yield* sink.write({ events: [threadCreated(makeThread(threadId, now), now)] });
+      const created = yield* latestSequence;
+      yield* sink.write({ events: [itemEvent(threadId, now, itemSpecs[0], 0)] });
+      yield* sink.write({ events: [itemEvent(threadId, now, itemSpecs[0], 1)] });
+      yield* insertImportedLegacyEvent(legacyThreadId, 0);
+      yield* sink.write({ events: [itemEvent(threadId, now, itemSpecs[0], 2)] });
+      yield* captureThroughHead;
+      const cursor = yield* latestSequence;
+      const legacyAfterCursor = yield* insertImportedLegacyEvent(legacyThreadId, 1);
+      yield* sink.write({ events: [itemEvent(threadId, now, itemSpecs[0], 3)] });
+      const head = yield* latestSequence;
+
+      yield* maintenance.pruneEventStore();
+      yield* TestClock.adjust("1 day");
+      yield* maintenance.pruneEventStore();
+
+      assert.deepEqual(yield* remainingSequences, [created, cursor, legacyAfterCursor, head]);
+      assert.equal(yield* events.prunedThroughSequence, cursor - 1);
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "[control:prune-missing-cursor] prunes no event while shared-context capture has no cursor",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const sink = yield* EventSink.EventSinkV2;
+      const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread:prune-no-cursor");
+      const legacyThreadId = "thread:prune-no-cursor-legacy";
+      yield* seedImportedLegacyThread(legacyThreadId);
+      yield* sink.write({ events: [threadCreated(makeThread(threadId, now), now)] });
+      for (const revision of [0, 1, 2]) {
+        yield* sink.write({ events: [itemEvent(threadId, now, itemSpecs[0], revision)] });
+      }
+      yield* insertImportedLegacyEvent(legacyThreadId, 0);
+      const before = yield* remainingSequences;
+      yield* sql`DELETE FROM shared_context_capture_cursor`;
+
+      yield* maintenance.pruneEventStore();
+      yield* TestClock.adjust("1 day");
+      yield* maintenance.pruneEventStore();
+
+      assert.deepEqual(yield* remainingSequences, before);
+    }).pipe(Effect.provide(layerTest)),
 );

@@ -64,7 +64,9 @@ command-id retries.
 older events the projections cover, so projections cannot be rebuilt from the log. It keeps each
 stream's newest event (high-water marks, stream versions, snapshot sequences), `thread.created`
 (the legacy importer's marker), every `running` run update (Codex usage history reads the first
-of each attempt), and prompt anchors that retained subagent rows reference. A client whose cursor
+of each attempt), and prompt anchors that retained subagent rows reference. Both its passes stop
+below the shared-context capture cursor, so pruning never deletes an event that capture did not
+read. A stalled capture stops pruning, and a missing cursor row prunes nothing. A client whose cursor
 is below both its thread's newest event and the recorded pruned-through sequence missed pruned
 events, so it resumes from a snapshot; an idle thread's cursor resumes without one. Resumes
 recheck that sequence after reading the replay, since a pass can prune during the read. V2 command
