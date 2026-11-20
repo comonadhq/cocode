@@ -66,6 +66,7 @@ export const ConnectionTransientReason = Schema.Literals([
   "remote-unavailable",
   "session-pending",
   "approval-pending",
+  "approval-denied",
 ]);
 export type ConnectionTransientReason = typeof ConnectionTransientReason.Type;
 
@@ -90,6 +91,7 @@ export const ConnectionFailureCause = Schema.Literals([
   "tunnel_pending",
   "tunnel_not_enabled",
   "approval_pending",
+  "approval_denied",
 ]);
 export type ConnectionFailureCause = typeof ConnectionFailureCause.Type;
 

@@ -32,6 +32,7 @@ export const AuthPairingLinkRecord = Schema.Struct({
   revokedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   requiresConnectApproval: SqliteFlag,
   connectApproved: SqliteFlag,
+  connectDenied: SqliteFlag,
   requestedClient: Schema.NullOr(Schema.fromJsonString(AuthClientMetadata)),
 });
 export type AuthPairingLinkRecord = typeof AuthPairingLinkRecord.Type;
@@ -121,6 +122,7 @@ const AuthPairingLinkRawDbRow = Schema.Struct({
   revokedAt: Schema.Unknown,
   requiresConnectApproval: Schema.Unknown,
   connectApproved: Schema.Unknown,
+  connectDenied: Schema.Unknown,
   requestedClient: Schema.Unknown,
 });
 
@@ -198,6 +200,7 @@ export const make = Effect.gen(function* () {
       SELECT 1 FROM auth_connect_devices
       WHERE auth_connect_devices.proof_key_thumbprint = auth_pairing_links.proof_key_thumbprint
     ) AS "connectApproved",
+    connect_denied AS "connectDenied",
     requested_client_json AS "requestedClient"
   `;
 

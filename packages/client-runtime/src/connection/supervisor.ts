@@ -1258,6 +1258,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       const firstLoss = outcome.established && failureCount === 0;
       failureCount += 1;
       const approvalPending = error.reason === "approval-pending";
+      const hostDecidesApproval = approvalPending || error.reason === "approval-denied";
       if (approvalPending) approvalWaits += 1;
       const awaitingApproval = approvalPending && approvalWaits <= APPROVAL_PENDING_FAST_RETRIES;
       if (!awaitingApproval) backoffFailures += 1;
@@ -1266,7 +1267,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         : firstLoss
           ? Math.round(SESSION_LOSS_RETRY_DELAY_MS * (0.5 + (yield* Random.next) / 2))
           : Math.max(
-              approvalPending ? APPROVAL_PENDING_RETRY_DELAY_MS : 0,
+              hostDecidesApproval ? APPROVAL_PENDING_RETRY_DELAY_MS : 0,
               retryDelayMs(backoffFailures - 1, yield* Random.next),
             );
       pendingRetry = Option.map(attemptSpan, (previousAttempt) => ({

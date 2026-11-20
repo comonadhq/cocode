@@ -323,7 +323,7 @@ const withSharedEnvironmentAuth = <A, E>(
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
 it.live(
-  "[control:auth-connect-pending-exchange] answers a waiting CoCode Connect device with 403 connect_approval_pending",
+  "[control:auth-connect-pending-exchange] answers a waiting CoCode Connect device with 403 connect_approval_pending, and a denied one with 403 connect_approval_denied",
   () =>
     withSharedEnvironmentAuth(({ environmentAuth, handle }) =>
       Effect.gen(function* () {
@@ -334,20 +334,38 @@ it.live(
           proofKeyThumbprint: key.thumbprint,
           requireApproval: true,
         });
-        const waiting = yield* handle(
-          new Request(url, {
-            method: "POST",
-            headers: { host: "127.0.0.1", dpop: key.sign({ method: "POST", url, token: "", iat }) },
-            body: new URLSearchParams({
-              grant_type: AuthTokenExchangeGrantType,
-              subject_token: pending.credential,
-              subject_token_type: AuthEnvironmentBootstrapTokenType,
-              requested_token_type: AuthAccessTokenType,
+        const exchange = (credential: string) =>
+          handle(
+            new Request(url, {
+              method: "POST",
+              headers: {
+                host: "127.0.0.1",
+                dpop: key.sign({ method: "POST", url, token: "", iat }),
+              },
+              body: new URLSearchParams({
+                grant_type: AuthTokenExchangeGrantType,
+                subject_token: credential,
+                subject_token_type: AuthEnvironmentBootstrapTokenType,
+                requested_token_type: AuthAccessTokenType,
+              }),
             }),
-          }),
-        );
+          );
+        const waiting = yield* exchange(pending.credential);
         expect(waiting.status).toBe(403);
         expect(yield* bodyOf(waiting)).toMatchObject({ code: "connect_approval_pending" });
+
+        const [request] = (yield* environmentAuth.listPairingLinks()).filter(
+          (link) => link.connectDeviceRequest !== undefined,
+        );
+        assert.isDefined(request);
+        expect(yield* environmentAuth.revokePairingLink(request.id)).toBe(true);
+        const remint = yield* environmentAuth.issueConnectCredential({
+          proofKeyThumbprint: key.thumbprint,
+          requireApproval: true,
+        });
+        const denied = yield* exchange(remint.credential);
+        expect(denied.status).toBe(403);
+        expect(yield* bodyOf(denied)).toMatchObject({ code: "connect_approval_denied" });
       }),
     ),
 );

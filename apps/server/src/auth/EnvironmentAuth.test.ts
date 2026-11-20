@@ -545,7 +545,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           expect(yield* serverAuth.revokePairingLink(denied.id)).toBe(true);
           expect((yield* mint).credential).toBe(afterRevoke.credential);
           expect((yield* exchange(afterRevoke.credential).pipe(Effect.flip))._tag).toBe(
-            "ServerAuthInvalidCredentialError",
+            "ServerAuthConnectApprovalDeniedError",
           );
           expect(yield* waitingRequests).toEqual([]);
         }).pipe(Effect.provide(layerEnvironmentAuth())),

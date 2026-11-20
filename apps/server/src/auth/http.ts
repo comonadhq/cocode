@@ -6,6 +6,7 @@ import {
   AuthGrantScope,
   EnvironmentAuthInvalidError,
   type EnvironmentAuthInvalidReason,
+  EnvironmentConnectApprovalDeniedError,
   EnvironmentConnectApprovalPendingError,
   EnvironmentHttpForbiddenError,
   EnvironmentHttpApi,
@@ -438,6 +439,17 @@ export const layer = HttpApiBuilder.group(
                   Effect.fail(
                     new EnvironmentConnectApprovalPendingError({
                       code: "connect_approval_pending",
+                      traceId,
+                    }),
+                  ),
+                ),
+              ),
+            ServerAuthConnectApprovalDeniedError: () =>
+              currentEnvironmentTraceId.pipe(
+                Effect.flatMap((traceId) =>
+                  Effect.fail(
+                    new EnvironmentConnectApprovalDeniedError({
+                      code: "connect_approval_denied",
                       traceId,
                     }),
                   ),

@@ -2,6 +2,7 @@ import {
   EnvironmentHttpApi,
   EnvironmentHttpCommonError,
   type EnvironmentAuthInvalidError,
+  type EnvironmentConnectApprovalDeniedError,
   type EnvironmentConnectApprovalPendingError,
   type EnvironmentInternalError,
   type EnvironmentOperationForbiddenError,
@@ -70,6 +71,7 @@ export type RemoteEnvironmentRequestError =
   | EnvironmentResourceNotFoundError
   | EnvironmentInternalError
   | EnvironmentConnectApprovalPendingError
+  | EnvironmentConnectApprovalDeniedError
   | RemoteEnvironmentAuthFetchError
   | RemoteEnvironmentAuthInvalidJsonError
   | RemoteEnvironmentAuthUndeclaredStatusError

@@ -96,12 +96,22 @@ export class BootstrapCredentialConnectApprovalPendingError extends Schema.Tagge
   }
 }
 
+export class BootstrapCredentialConnectApprovalDeniedError extends Schema.TaggedError<BootstrapCredentialConnectApprovalDeniedError>()(
+  "BootstrapCredentialConnectApprovalDeniedError",
+  {},
+) {
+  override get message(): string {
+    return "An approver denied this CoCode Connect device.";
+  }
+}
+
 export const BootstrapCredentialInvalidError = Schema.Union([
   UnknownBootstrapCredentialError,
   ExpiredBootstrapCredentialError,
   BootstrapCredentialProofKeyMismatchError,
   UnavailableBootstrapCredentialError,
   BootstrapCredentialConnectApprovalPendingError,
+  BootstrapCredentialConnectApprovalDeniedError,
 ]);
 export type BootstrapCredentialInvalidError = typeof BootstrapCredentialInvalidError.Type;
 
@@ -736,7 +746,10 @@ const make = Effect.gen(function* () {
       }
 
       if (matching.value.revokedAt !== null) {
-        return yield* new UnavailableBootstrapCredentialError({});
+        return yield* matching.value.connectDenied === 1 &&
+        matching.value.proofKeyThumbprint === input?.proofKeyThumbprint
+          ? new BootstrapCredentialConnectApprovalDeniedError({})
+          : new UnavailableBootstrapCredentialError({});
       }
 
       if (matching.value.consumedAt !== null) {

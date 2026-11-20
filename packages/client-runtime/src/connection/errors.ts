@@ -253,6 +253,15 @@ export function mapRemoteEnvironmentError(
         via,
         failureCause: "approval_pending",
       });
+    case "EnvironmentConnectApprovalDeniedError":
+      return new ConnectionTransientError({
+        reason: "approval-denied",
+        detail: error.message,
+        traceId: error.traceId,
+        hop: "server",
+        via,
+        failureCause: "approval_denied",
+      });
     case "EnvironmentInternalError":
       return new ConnectionTransientError({
         reason: "remote-unavailable",

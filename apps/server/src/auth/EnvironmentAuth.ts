@@ -458,6 +458,15 @@ export class ServerAuthConnectApprovalPendingError extends Schema.TaggedError<Se
   }
 }
 
+export class ServerAuthConnectApprovalDeniedError extends Schema.TaggedError<ServerAuthConnectApprovalDeniedError>()(
+  "ServerAuthConnectApprovalDeniedError",
+  {},
+) {
+  override get message(): string {
+    return "An approver denied this CoCode Connect device.";
+  }
+}
+
 export class ServerAuthMcpApprovalCodeError extends Schema.TaggedError<ServerAuthMcpApprovalCodeError>()(
   "ServerAuthMcpApprovalCodeError",
   { reason: Schema.Literals(["unknown_or_used", "not_a_pairing_code", "insufficient_scope"]) },
@@ -512,6 +521,7 @@ export class EnvironmentAuth extends Context.Service<
       | ServerAuthInvalidCredentialError
       | ServerAuthInvalidRequestError
       | ServerAuthConnectApprovalPendingError
+      | ServerAuthConnectApprovalDeniedError
       | ServerAuthInternalError
     >;
     readonly renewAccessToken: (
@@ -988,6 +998,7 @@ export const make = Effect.gen(function* () {
     | ServerAuthInternalError
     | ServerAuthScopeNotGrantedError
     | ServerAuthConnectApprovalPendingError
+    | ServerAuthConnectApprovalDeniedError
   > => {
     if (!devAuth?.matches(credential)) {
       return bootstrapCredentials.consume(credential, input).pipe(
@@ -996,12 +1007,15 @@ export const make = Effect.gen(function* () {
             recordConnectRequest(pending.pairingLinkId, input?.requestMetadata).pipe(
               Effect.andThen(Effect.fail(new ServerAuthConnectApprovalPendingError({}))),
             ),
+          BootstrapCredentialConnectApprovalDeniedError: () =>
+            Effect.fail(new ServerAuthConnectApprovalDeniedError({})),
           BootstrapCredentialScopeNotGrantedError: () =>
             Effect.fail(new ServerAuthScopeNotGrantedError({})),
         }),
         Effect.mapError((cause) =>
           cause._tag === "ServerAuthScopeNotGrantedError" ||
           cause._tag === "ServerAuthConnectApprovalPendingError" ||
+          cause._tag === "ServerAuthConnectApprovalDeniedError" ||
           cause._tag === "ServerAuthConnectDevicesError"
             ? cause
             : toBootstrapExchangeError(cause),
@@ -1545,6 +1559,8 @@ export const make = Effect.gen(function* () {
         ServerAuthInvalidCredentialError: () =>
           Effect.fail(new ServerAuthMcpApprovalCodeError({ reason: "unknown_or_used" })),
         ServerAuthConnectApprovalPendingError: () =>
+          Effect.fail(new ServerAuthMcpApprovalCodeError({ reason: "unknown_or_used" })),
+        ServerAuthConnectApprovalDeniedError: () =>
           Effect.fail(new ServerAuthMcpApprovalCodeError({ reason: "unknown_or_used" })),
         ServerAuthScopeNotGrantedError: () =>
           Effect.fail(new ServerAuthMcpApprovalCodeError({ reason: "insufficient_scope" })),

@@ -430,7 +430,9 @@ export const make = Effect.gen(function* () {
         const reused = yield* exchangeBootstrap(waiting).pipe(Effect.result);
         if (Result.isSuccess(reused)) return reused.success;
         if (reused.failure._tag === "ConnectionTransientError") {
-          waitingCredentials.set(environmentId, waiting);
+          if (reused.failure.reason !== "approval-denied") {
+            waitingCredentials.set(environmentId, waiting);
+          }
           return yield* reused.failure;
         }
       }

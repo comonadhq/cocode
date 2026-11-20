@@ -243,6 +243,25 @@ export class EnvironmentConnectApprovalPendingError extends Schema.TaggedError<E
   }
 }
 
+export class EnvironmentConnectApprovalDeniedError extends Schema.TaggedError<EnvironmentConnectApprovalDeniedError>()(
+  "EnvironmentConnectApprovalDeniedError",
+  {
+    code: Schema.Literal("connect_approval_denied"),
+    traceId: TrimmedNonEmptyString,
+  },
+  { httpApiStatus: 403 },
+) {
+  [HttpServerRespondable.symbol]() {
+    return HttpServerResponse.schemaJson(EnvironmentConnectApprovalDeniedError)(this, {
+      status: 403,
+    });
+  }
+
+  override get message(): string {
+    return "The host denied this device. It can ask again after 10 minutes.";
+  }
+}
+
 export class EnvironmentOperationForbiddenError extends Schema.TaggedError<EnvironmentOperationForbiddenError>()(
   "EnvironmentOperationForbiddenError",
   {
@@ -308,6 +327,7 @@ export const EnvironmentHttpCommonError = Schema.Union([
   EnvironmentResourceNotFoundError,
   EnvironmentInternalError,
   EnvironmentConnectApprovalPendingError,
+  EnvironmentConnectApprovalDeniedError,
 ]);
 export type EnvironmentHttpCommonError = typeof EnvironmentHttpCommonError.Type;
 
@@ -398,6 +418,7 @@ const EnvironmentTokenExchangeErrors = [
   EnvironmentRequestInvalidError,
   EnvironmentAuthInvalidError,
   EnvironmentConnectApprovalPendingError,
+  EnvironmentConnectApprovalDeniedError,
   EnvironmentInternalError,
 ] as const;
 const EnvironmentScopedOperationErrors = [

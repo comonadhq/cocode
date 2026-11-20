@@ -113,6 +113,16 @@ const approvalPending = () =>
     { status: 403 },
   );
 
+const approvalDenied = () =>
+  Response.json(
+    {
+      _tag: "EnvironmentConnectApprovalDeniedError",
+      code: "connect_approval_denied",
+      traceId: "trace-approval-denied",
+    },
+    { status: 403 },
+  );
+
 const waitingBootstrap = (expiresAtEpochMs: number): RelayEnvironmentConnectResponse => ({
   ...BOOTSTRAP,
   credential: "waiting-request",
@@ -1433,6 +1443,53 @@ describe("RemoteEnvironmentAuthorization", () => {
         { reason: "approval-pending", mints: 1 },
         { reason: "approval-pending", mints: 2 },
         { reason: "approval-pending", mints: 3 },
+      ]);
+    }),
+  );
+
+  it.effect("keeps checking a denied device and asks again once its request expires", () =>
+    Effect.gen(function* () {
+      const expiresAtEpochMs = (yield* Clock.currentTimeMillis) + 600_000;
+      const harness = yield* makeHarness({
+        descriptor: DESCRIPTOR,
+        bootstrap: waitingBootstrap(expiresAtEpochMs),
+        responses: [approvalPending, approvalDenied, approvalDenied, approvalPending],
+      });
+      const checks = yield* Effect.gen(function* () {
+        const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
+        const check = Effect.gen(function* () {
+          const failure = yield* remote
+            .authorizeDpopHttp({ expectedEnvironmentId: ENVIRONMENT_ID })
+            .pipe(Effect.flip);
+          return {
+            _tag: failure._tag,
+            reason: failure.reason,
+            failureCause: failure.failureCause,
+            mints: yield* Ref.get(harness.bootstrapCalls),
+          };
+        });
+        const waiting = yield* check;
+        yield* TestClock.adjust("4 seconds");
+        const denied = yield* check;
+        yield* TestClock.adjust("4 seconds");
+        const stillDenied = yield* check;
+        yield* TestClock.setTime(expiresAtEpochMs);
+        const askedAgain = yield* check;
+        return [waiting, denied, stillDenied, askedAgain];
+      }).pipe(Effect.provide(harness.layer));
+
+      const transient = { _tag: "ConnectionTransientError" };
+      const pending = {
+        ...transient,
+        reason: "approval-pending",
+        failureCause: "approval_pending",
+      };
+      const denied = { ...transient, reason: "approval-denied", failureCause: "approval_denied" };
+      expect(checks).toEqual([
+        { ...pending, mints: 1 },
+        { ...denied, mints: 1 },
+        { ...denied, mints: 2 },
+        { ...pending, mints: 3 },
       ]);
     }),
   );

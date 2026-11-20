@@ -207,6 +207,7 @@ function readEnvironmentHttpErrorStatus(error: EnvironmentHttpCommonErrorType): 
     case "EnvironmentScopeRequiredError":
     case "EnvironmentOperationForbiddenError":
     case "EnvironmentConnectApprovalPendingError":
+    case "EnvironmentConnectApprovalDeniedError":
       return 403;
     case "EnvironmentResourceNotFoundError":
       return 404;
