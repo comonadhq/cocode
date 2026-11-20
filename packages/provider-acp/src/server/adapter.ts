@@ -7962,7 +7962,11 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           const configOptions = yield* runtime.getConfigOptions;
           // A picked mode applies only when the flavor places it within the bound; an unknown mode
           // could be the agent's own skip-approval mode.
-          const ceiling = runtimePolicy.runtimeMode;
+          const ceiling =
+            flavor.runtimeModeForSessionMode === undefined ||
+            isRuntimeModeAbove(runtimePolicy.runtimeMode, runtimePolicy.maxRuntimeMode)
+              ? runtimePolicy.maxRuntimeMode
+              : runtimePolicy.runtimeMode;
           const isModeChoice = (id: string) =>
             id === ACP_SESSION_MODE_OPTION_ID ||
             configOptions.some(
@@ -7971,11 +7975,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 (option.category === "mode" || option.category === "collaboration_mode"),
             );
           const withinCeiling = (selection: { readonly id: string; readonly value: unknown }) => {
-            if (
-              flavor.runtimeModeForSessionMode === undefined ||
-              ceiling === "full-access" ||
-              !isModeChoice(selection.id)
-            ) {
+            if (ceiling === undefined || ceiling === "full-access" || !isModeChoice(selection.id)) {
               return true;
             }
             const granted =

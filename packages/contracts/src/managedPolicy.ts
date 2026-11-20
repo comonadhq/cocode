@@ -123,6 +123,18 @@ export function isManagedSettingPath(
   );
 }
 
+const RUNTIME_MODE_LABELS: Record<RuntimeMode, string> = {
+  "approval-required": "Supervised",
+  "auto-accept-edits": "Auto-accept edits",
+  auto: "Auto",
+  "full-access": "Full access",
+};
+
+/** "Example Corp limits threads to Auto-accept edits." */
+export function managedRuntimeModeCeilingMessage(organization: string, ceiling: RuntimeMode) {
+  return `${organization} limits threads to ${RUNTIME_MODE_LABELS[ceiling]}.`;
+}
+
 /**
  * `mode` when the policy allows it, else the broadest of `modes` (narrowest first) that it does.
  * Undefined when none is allowed.
