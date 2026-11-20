@@ -296,6 +296,52 @@ it.effect(
 );
 
 it.live(
+  "[control:auth-connect-pending-exchange] answers a waiting CoCode Connect device with 403 connect_approval_pending",
+  () =>
+    Effect.gen(function* () {
+      const requestContext = yield* makeRequestContext;
+      const memoMap = yield* Layer.makeMemoMap;
+      const environmentAuth = yield* Layer.buildWithMemoMap(
+        layerEnvironmentAuth,
+        memoMap,
+        yield* Effect.scope,
+      ).pipe(Effect.map(Context.get(EnvironmentAuth.EnvironmentAuth)));
+      const key = makeDpopKey();
+      const url = "http://127.0.0.1/oauth/token";
+      const iat = Math.floor((yield* DateTime.now).epochMilliseconds / 1_000);
+      const pending = yield* environmentAuth.issueConnectCredential({
+        proofKeyThumbprint: key.thumbprint,
+        requireApproval: true,
+      });
+      return yield* Effect.acquireUseRelease(
+        Effect.sync(() => HttpRouter.toWebHandler(layerRoutes, { disableLogger: true, memoMap })),
+        (environment) =>
+          Effect.promise(async () => {
+            const waiting = await environment.handler(
+              new Request(url, {
+                method: "POST",
+                headers: {
+                  host: "127.0.0.1",
+                  dpop: key.sign({ method: "POST", url, token: "", iat }),
+                },
+                body: new URLSearchParams({
+                  grant_type: AuthTokenExchangeGrantType,
+                  subject_token: pending.credential,
+                  subject_token_type: AuthEnvironmentBootstrapTokenType,
+                  requested_token_type: AuthAccessTokenType,
+                }),
+              }),
+              requestContext,
+            );
+            expect(waiting.status).toBe(403);
+            expect(await waiting.json()).toMatchObject({ code: "connect_approval_pending" });
+          }),
+        (environment) => Effect.promise(() => environment.dispose()),
+      );
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.live(
   "[control:int-dpop-exchange] checks token-endpoint DPoP proofs without writing replay state",
   () =>
     Effect.gen(function* () {

@@ -370,6 +370,18 @@ export class OtherSessionsRevocationError extends Schema.TaggedError<OtherSessio
   }
 }
 
+export class ProofKeySessionsError extends Schema.TaggedError<ProofKeySessionsError>()(
+  "ProofKeySessionsError",
+  {
+    operation: Schema.Literals(["lookup", "revoke"]),
+    ...sessionCredentialInternalErrorContext,
+  },
+) {
+  override get message(): string {
+    return `Failed to ${this.operation} sessions by proof key.`;
+  }
+}
+
 export const SessionCredentialInternalError = Schema.Union([
   SessionClaimsEncodingError,
   SessionCredentialIssueError,
@@ -379,6 +391,7 @@ export const SessionCredentialInternalError = Schema.Union([
   ActiveSessionsListError,
   SessionRevocationError,
   OtherSessionsRevocationError,
+  ProofKeySessionsError,
 ]);
 export type SessionCredentialInternalError = typeof SessionCredentialInternalError.Type;
 
@@ -475,6 +488,12 @@ export class SessionStore extends Context.Service<
     ) => Effect.Effect<boolean, SessionCredentialInternalError>;
     readonly revokeAllExcept: (
       sessionId: AuthSessionId,
+    ) => Effect.Effect<number, SessionCredentialInternalError>;
+    readonly proofKeyThumbprintOf: (
+      sessionId: AuthSessionId,
+    ) => Effect.Effect<Option.Option<string>, SessionCredentialInternalError>;
+    readonly revokeByProofKey: (
+      proofKeyThumbprint: string,
     ) => Effect.Effect<number, SessionCredentialInternalError>;
     readonly markConnected: (sessionId: AuthSessionId) => Effect.Effect<void, never>;
     readonly markDisconnected: (sessionId: AuthSessionId) => Effect.Effect<void, never>;
@@ -769,6 +788,7 @@ const make = Effect.gen(function* () {
         ...(input?.mcpGrant ? { mcpGrant: input.mcpGrant } : {}),
         issuedAt,
         expiresAt,
+        ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
       } satisfies AuthSessions.CreateAuthSessionInput;
       const replacedSessionIds = yield* (
         input?.replaceSessionId !== undefined || input?.replaceActiveForSubjectAndMethod
@@ -1229,6 +1249,22 @@ const make = Effect.gen(function* () {
       ),
     );
 
+  const announceAllRevoked = (revokedSessions: ReadonlyArray<AuthSessions.RevokedAuthSession>) =>
+    Ref.update(connectedSessionsRef, (current) => {
+      const next = new Map(current);
+      for (const revoked of revokedSessions) {
+        next.delete(revoked.sessionId);
+      }
+      return next;
+    }).pipe(
+      Effect.andThen(
+        Effect.forEach(revokedSessions, announceRevoked, {
+          concurrency: "unbounded",
+          discard: true,
+        }),
+      ),
+    );
+
   const revoke: SessionStore["Service"]["revoke"] = Effect.fn("SessionStore.revoke")(
     function* (sessionId) {
       const revokedAt = yield* DateTime.now;
@@ -1263,19 +1299,25 @@ const make = Effect.gen(function* () {
           (cause) => new OtherSessionsRevocationError({ currentSessionId: sessionId, cause }),
         ),
       );
-    if (revokedSessions.length > 0) {
-      yield* Ref.update(connectedSessionsRef, (current) => {
-        const next = new Map(current);
-        for (const revoked of revokedSessions) {
-          next.delete(revoked.sessionId);
-        }
-        return next;
-      });
-      yield* Effect.forEach(revokedSessions, announceRevoked, {
-        concurrency: "unbounded",
-        discard: true,
-      });
-    }
+    yield* announceAllRevoked(revokedSessions);
+    return revokedSessions.length;
+  });
+
+  const proofKeyThumbprintOf: SessionStore["Service"]["proofKeyThumbprintOf"] = (sessionId) =>
+    authSessions
+      .getProofKeyThumbprint({ sessionId })
+      .pipe(Effect.mapError((cause) => new ProofKeySessionsError({ operation: "lookup", cause })));
+
+  const revokeByProofKey: SessionStore["Service"]["revokeByProofKey"] = Effect.fn(
+    "SessionStore.revokeByProofKey",
+  )(function* (proofKeyThumbprint) {
+    const revokedAt = yield* DateTime.now;
+    const revokedSessions = yield* authSessions
+      .revokeByProofKey({ proofKeyThumbprint, revokedAt })
+      .pipe(Effect.mapError((cause) => new ProofKeySessionsError({ operation: "revoke", cause })));
+    latestSessionByProofKey.delete(proofKeyThumbprint);
+    for (const revoked of revokedSessions) proofKeyBySession.delete(revoked.sessionId);
+    yield* announceAllRevoked(revokedSessions);
     return revokedSessions.length;
   });
 
@@ -1367,6 +1409,8 @@ const make = Effect.gen(function* () {
     },
     revoke,
     revokeAllExcept,
+    proofKeyThumbprintOf,
+    revokeByProofKey,
     markConnected,
     markDisconnected,
   });
