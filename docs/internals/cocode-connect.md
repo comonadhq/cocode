@@ -51,6 +51,14 @@ client's DPoP key. The client exchanges it directly with the environment for an
 session token, and possessing the bootstrap credential alone does not permit
 redeeming it without the client's private key.
 
+Device approval lives in the environment, not the relay. The relay signs the
+client's key thumbprint into each mint request. With approval required, the
+environment answers an untrusted key with a credential that it spends only after
+an approver trusts that key. Approving, revoking and changing the setting need
+`access:write`. Unlike most user actions, these have no MCP tool. An agent that
+can approve devices defeats the guard against a stolen account. See
+[ADR 0020](../adr/0020-connect-device-trust-lives-in-the-environment.md).
+
 Both sides authenticate this exchange. The environment accepts only bounded,
 replay-guarded relay proofs for its own identity, linked user, and requested
 operation. Signed environment responses bind the result to the request nonce;

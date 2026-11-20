@@ -155,10 +155,11 @@ For failures after signing in to CoCode Connect, see
 
 ## Reclaim database space
 
-CoCode removes internal history older than a day on its own while it runs.
-It keeps your conversations. Databases created before this shrank automatically
-still hold the freed space on disk until a one-time offline repair returns it
-and turns on automatic shrinking. Settings > Maintenance (web and desktop) or
+While it runs, CoCode removes internal history that is older than about a day in
+the background. It removes only history that your threads already show, so
+nothing you see changes and your conversations stay. Databases created before
+this shrank automatically still hold the freed space on disk until a one-time
+offline repair returns it and turns on automatic shrinking. Settings > Maintenance (web and desktop) or
 Settings > Maintenance (mobile) suggests the repair when at least 1 GiB can be
 reclaimed.
 

@@ -115,6 +115,14 @@ an active link between your account and the host.
   `cocode service restart`, or stop `cocode serve` and run it again.
 - **This device's sign-in expired, or the host no longer accepts this
   device.** Sign out of CoCode Connect and sign in again.
+- **The host waits for someone to approve this device.** The host requires
+  [approval for new devices](./remote-access.md#require-approval-for-new-devices).
+  On a device already connected to the host, open **Settings > Sharing & access**
+  and approve the request with the same code as this device. Or run
+  `cocode auth connect-device approve <code>` on the host. This device connects
+  on its next try. If someone denied it, it can ask again after 10 minutes.
+- **An older app gets an error from a host that requires approval.** The app
+  cannot show that it waits. Update CoCode on this device, then approve it.
 - **This device is still loading its CoCode Connect sign-in.** Wait a moment;
   CoCode retries on its own. If it keeps waiting, reload or restart CoCode on
   this device.
