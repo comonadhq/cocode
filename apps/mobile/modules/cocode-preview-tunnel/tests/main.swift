@@ -1,0 +1,183 @@
+import Foundation
+
+let standIn = "t3lo.test"
+
+enum Leg {
+  case fromPage([UInt8])
+  case fromServer([UInt8])
+}
+
+struct Exchange: Equatable {
+  var toServer: [UInt8] = []
+  var toPage: [UInt8] = []
+}
+
+struct Case {
+  let name: String
+  let legs: [Leg]
+  let expected: Exchange
+}
+
+func bytes(_ text: String) -> [UInt8] { Array(text.utf8) }
+
+func run(_ legs: [Leg], pieceSize: Int?) -> Exchange {
+  var rewriter = CoCodeHttpHostRewriter(standInHost: standIn)
+  var exchange = Exchange()
+  for leg in legs {
+    switch leg {
+    case .fromPage(let input):
+      for piece in pieces(input, pieceSize) { exchange.toServer += rewriter.toServer(Data(piece)) }
+    case .fromServer(let input):
+      for piece in pieces(input, pieceSize) { exchange.toPage += rewriter.toPage(Data(piece)) }
+    }
+  }
+  return exchange
+}
+
+func pieces(_ input: [UInt8], _ size: Int?) -> [ArraySlice<UInt8>] {
+  guard let size else { return [input[...]] }
+  return stride(from: 0, to: input.count, by: size).map { input[$0..<min($0 + size, input.count)] }
+}
+
+func shown(_ value: [UInt8]) -> String {
+  value.map { byte in
+    switch byte {
+    case 0x0d: "\\r"
+    case 0x0a: "\\n"
+    case 0x20..<0x7f: String(UnicodeScalar(byte))
+    default: String(format: "\\x%02x", byte)
+    }
+  }.joined()
+}
+
+let gzipBody: [UInt8] =
+  [0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x13, 0x01, 0x1a, 0x00, 0xe5, 0xff]
+  + bytes("see http://localhost:5173/")
+  + [0xd2, 0xed, 0x75, 0xf5, 0x1a, 0x00, 0x00, 0x00]
+
+let redirect = "HTTP/1.1 302 Found\r\nLocation: http://localhost:5173/x\r\nContent-Length: 0\r\n\r\n"
+let redirectShown =
+  "HTTP/1.1 302 Found\r\nLocation: http://\(standIn):5173/x\r\nContent-Length: 0\r\n\r\n"
+let get = "GET /a HTTP/1.1\r\nHost: \(standIn):5173\r\n\r\n"
+let getSent = "GET /a HTTP/1.1\r\nHost: localhost:5173\r\n\r\n"
+let head = "HEAD /a HTTP/1.1\r\nHost: \(standIn):5173\r\n\r\n"
+let headSent = "HEAD /a HTTP/1.1\r\nHost: localhost:5173\r\n\r\n"
+let chunkData = "Location: http://localhost:1/\r\n"
+let chunked = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+  + String(chunkData.utf8.count, radix: 16) + "\r\n" + chunkData + "\r\n0\r\nX-Trailer: localhost\r\n\r\n"
+func frame(_ payload: String) -> [UInt8] { [0x81, UInt8(payload.utf8.count)] + bytes(payload) }
+let oversizeHead = "GET / HTTP/1.1\r\nX-Big: " + String(repeating: "a", count: CoCodeHttpHostRewriter.headLimit)
+  + "\r\nHost: \(standIn)\r\n\r\n"
+
+let cases = [
+  Case(
+    name: "[control:tunnel-body-untouched] a gzip body passes byte for byte while Host is rewritten",
+    legs: [
+      .fromPage(bytes(get)),
+      .fromServer(bytes("HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: 49\r\n\r\n") + gzipBody),
+    ],
+    expected: Exchange(
+      toServer: bytes(getSent),
+      toPage: bytes("HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: 49\r\n\r\n") + gzipBody
+    )
+  ),
+  Case(
+    name: "a chunked body split inside a chunk ends at its last chunk and trailer",
+    legs: [
+      .fromPage(bytes(get + get)),
+      .fromServer(Array(bytes(chunked).prefix(60))),
+      .fromServer(Array(bytes(chunked).dropFirst(60)) + bytes(redirect)),
+    ],
+    expected: Exchange(toServer: bytes(getSent + getSent), toPage: bytes(chunked + redirectShown))
+  ),
+  Case(
+    name: "a HEAD response has no body even with a Content-Length",
+    legs: [.fromPage(bytes(head + get)), .fromServer(bytes("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n" + redirect))],
+    expected: Exchange(
+      toServer: bytes(headSent + getSent),
+      toPage: bytes("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n" + redirectShown)
+    )
+  ),
+  Case(
+    name: "a 204 response has no body",
+    legs: [.fromPage(bytes(get + get)), .fromServer(bytes("HTTP/1.1 204 No Content\r\n\r\n" + redirect))],
+    expected: Exchange(
+      toServer: bytes(getSent + getSent),
+      toPage: bytes("HTTP/1.1 204 No Content\r\n\r\n" + redirectShown)
+    )
+  ),
+  Case(
+    name: "an interim 103 response leaves the request it answers waiting",
+    legs: [
+      .fromPage(bytes(head + get)),
+      .fromServer(bytes("HTTP/1.1 103 Early Hints\r\nLink: </a.css>\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n" + redirect)),
+    ],
+    expected: Exchange(
+      toServer: bytes(headSent + getSent),
+      toPage: bytes("HTTP/1.1 103 Early Hints\r\nLink: </a.css>\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n" + redirectShown)
+    )
+  ),
+  Case(
+    name: "[control:tunnel-upgrade-raw] WebSocket frames after a 101 pass untouched both ways",
+    legs: [
+      .fromPage(bytes("GET /hmr HTTP/1.1\r\nHost: \(standIn):5173\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n") + frame("Host: \(standIn)")),
+      .fromServer(bytes("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n") + frame(redirect)),
+      .fromPage(frame("Host: \(standIn)")),
+    ],
+    expected: Exchange(
+      toServer: bytes("GET /hmr HTTP/1.1\r\nHost: localhost:5173\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n") + frame("Host: \(standIn)") + frame("Host: \(standIn)"),
+      toPage: bytes("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n") + frame(redirect)
+    )
+  ),
+  Case(
+    name: "[control:tunnel-header-rewrite] heads name localhost to the server and the stand-in to the page",
+    legs: [
+      .fromPage(bytes(
+        "POST http://\(standIn):5173/form HTTP/1.1\r\nHost: \(standIn):5173\r\nOrigin: http://\(standIn):5173\r\nReferer: http://\(standIn):5173/page?q=1\r\nContent-Length: \(standIn.utf8.count)\r\n\r\n\(standIn)"
+      )),
+      .fromServer(bytes(
+        "HTTP/1.1 303 See Other\r\nLocation: http://127.0.0.1:5173/done\r\nContent-Location: http://[::1]:5173/form\r\nAccess-Control-Allow-Origin: http://localhost:5173\r\nSet-Cookie: sid=1; Domain=localhost; Path=/; HttpOnly\r\nSet-Cookie: other=2; Domain=example.com\r\nContent-Length: 0\r\n\r\n"
+      )),
+    ],
+    expected: Exchange(
+      toServer: bytes(
+        "POST http://localhost:5173/form HTTP/1.1\r\nHost: localhost:5173\r\nOrigin: http://localhost:5173\r\nReferer: http://localhost:5173/page?q=1\r\nContent-Length: \(standIn.utf8.count)\r\n\r\n\(standIn)"
+      ),
+      toPage: bytes(
+        "HTTP/1.1 303 See Other\r\nLocation: http://\(standIn):5173/done\r\nContent-Location: http://\(standIn):5173/form\r\nAccess-Control-Allow-Origin: http://\(standIn):5173\r\nSet-Cookie: sid=1; Path=/; HttpOnly\r\nSet-Cookie: other=2; Domain=example.com\r\nContent-Length: 0\r\n\r\n"
+      )
+    )
+  ),
+  Case(
+    name: "a TLS hello passes raw both ways",
+    legs: [.fromPage([0x16, 0x03, 0x01] + bytes(get)), .fromServer([0x16, 0x03, 0x03] + bytes(redirect))],
+    expected: Exchange(toServer: [0x16, 0x03, 0x01] + bytes(get), toPage: [0x16, 0x03, 0x03] + bytes(redirect))
+  ),
+  Case(
+    name: "[control:tunnel-head-cap] a head over the 64 KiB cap passes unchanged",
+    legs: [.fromPage(bytes(oversizeHead)), .fromServer(bytes(redirect))],
+    expected: Exchange(toServer: bytes(oversizeHead), toPage: bytes(redirect))
+  ),
+]
+
+var failures = 0
+for testCase in cases {
+  for (feed, pieceSize) in [("whole", nil), ("[control:tunnel-split-feed] byte by byte", 1)] as [(String, Int?)] {
+    let actual = run(testCase.legs, pieceSize: pieceSize)
+    if actual == testCase.expected {
+      print("ok - \(testCase.name) (\(feed))")
+      continue
+    }
+    failures += 1
+    print("not ok - \(testCase.name) (\(feed))")
+    for (direction, got, want) in [
+      ("to server", actual.toServer, testCase.expected.toServer),
+      ("to page", actual.toPage, testCase.expected.toPage),
+    ] where got != want {
+      print("  \(direction) expected: \(shown(want).prefix(400))")
+      print("  \(direction) actual:   \(shown(got).prefix(400))")
+    }
+  }
+}
+print("\(cases.count * 2 - failures) passed, \(failures) failed")
+exit(failures == 0 ? 0 : 1)
