@@ -732,7 +732,12 @@ function ConnectionsSettingsContent({
   const [pendingConnectRevoke, setPendingConnectRevoke] =
     useState<ConnectDeviceRevokeRequest | null>(null);
   const requestConnectRevoke = (title: string, revoke: () => Promise<void>) => {
-    if (connectDeviceApproval === false && canWriteAccess && connectDenial === undefined) {
+    if (
+      connectDeviceApproval === false &&
+      canWriteAccess &&
+      connectDenial === undefined &&
+      !isManagedSettingPath(accessPolicy, "requireConnectDeviceApproval")
+    ) {
       setPendingConnectRevoke({ title, revoke });
     } else {
       void revoke();

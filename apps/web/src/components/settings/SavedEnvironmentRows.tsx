@@ -60,7 +60,7 @@ import { APP_VERSION } from "~/branding";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useUpdateEnvironmentSettings } from "~/hooks/useSettings";
 import { serverEnvironment } from "~/state/server";
-import { useManagedPolicy } from "~/state/managedPolicy";
+import { managedSettingReason, useManagedPolicy } from "~/state/managedPolicy";
 import {
   OutdatedServerUpdateAction,
   ServerUpdateAction,
@@ -521,7 +521,9 @@ function ConfiguredCloudLinkRow({
     reconcileCloudState,
   } = useCloudLinkController(environmentId);
   const canConfigureRelay = useEnvironmentCanConfigureRelay(environmentId);
-  const connectDenial = managedCapabilityDenial(useManagedPolicy(environmentId), "connect");
+  const managedPolicy = useManagedPolicy(environmentId);
+  const connectDenial = managedCapabilityDenial(managedPolicy, "connect");
+  const approvalLock = managedSettingReason([managedPolicy], ["requireConnectDeviceApproval"]);
   // Turning on needs relay configuration permission; turning off works from anywhere.
   const showSwitch = isElectron || (canConfigureRelay && canManageRelay) || managedTunnelActive;
   const [isUpdating, setIsUpdating] = useState(false);
@@ -737,7 +739,7 @@ function ConfiguredCloudLinkRow({
         <SettingsRow
           title={searchableSetting("connect-device-approval").title}
           description="Devices that sign in to your CoCode Connect account wait until someone already connected here approves them."
-          managed={connectDenial}
+          managed={connectDenial ?? approvalLock}
           control={
             <CloudLinkSwitch
               ariaLabel="Require approval for new CoCode Connect devices"

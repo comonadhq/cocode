@@ -27,7 +27,7 @@ import {
   usePrimaryEnvironment,
   usePrimaryEnvironmentId,
 } from "~/state/environments";
-import { usePrimaryManagedPolicy } from "~/state/managedPolicy";
+import { managedSettingReason, usePrimaryManagedPolicy } from "~/state/managedPolicy";
 import {
   environmentSession,
   readEnvironmentCanConfigureRelay,
@@ -36,6 +36,7 @@ import {
   useEnvironmentScope,
 } from "~/state/session";
 import { useCoCodeConnectAccountPage } from "../clerk/CoCodeConnectAccountPages";
+import { ManagedControl } from "../ManagedPolicy";
 import { CloudEnvironmentConnectRows } from "./CloudEnvironmentConnectList";
 import { TunnelLimitAlert } from "./TunnelUsage";
 import { Button } from "../ui/button";
@@ -86,8 +87,12 @@ function ConfiguredConnectOnboardingDialog() {
   const canConfigureRelay = useEnvironmentCanConfigureRelay(primaryEnvironmentId);
   const canReadRelay = useEnvironmentScope(primaryEnvironmentId, AuthRelayReadScope);
   const canWriteRelay = useEnvironmentScope(primaryEnvironmentId, AuthRelayWriteScope);
-  const connectAllowed =
-    managedCapabilityDenial(usePrimaryManagedPolicy(), "connect") === undefined;
+  const primaryPolicy = usePrimaryManagedPolicy();
+  const connectAllowed = managedCapabilityDenial(primaryPolicy, "connect") === undefined;
+  const deviceApprovalLock = managedSettingReason(
+    [primaryPolicy],
+    ["requireConnectDeviceApproval"],
+  );
   const canManageRelay = canReadRelay && canWriteRelay && canConfigureRelay && connectAllowed;
   const canRequireDeviceApproval = useEnvironmentScope(primaryEnvironmentId, AuthAccessWriteScope);
   const deviceApprovalSetting = connectDeviceApprovalSetting(usePrimaryEnvironment()?.serverConfig);
@@ -273,6 +278,7 @@ function ConfiguredConnectOnboardingDialog() {
                     : null
                 }
                 requireDeviceApprovalLocked={deviceApprovalSetting === true}
+                requireDeviceApprovalManaged={deviceApprovalLock}
                 onRequireDeviceApprovalChange={setRequireDeviceApproval}
                 disabled={isApplying || !canManageRelay || linkStateData === null}
                 operationError={controller.operationError ?? controller.linkState.error}
@@ -336,6 +342,7 @@ function PublishStep({
   publishAgentActivity,
   requireDeviceApproval,
   requireDeviceApprovalLocked,
+  requireDeviceApprovalManaged,
   onRequireDeviceApprovalChange,
   disabled,
   operationError,
@@ -348,6 +355,7 @@ function PublishStep({
   readonly publishAgentActivity: boolean;
   readonly requireDeviceApproval: boolean | null;
   readonly requireDeviceApprovalLocked: boolean;
+  readonly requireDeviceApprovalManaged: string | undefined;
   readonly onRequireDeviceApprovalChange: (enabled: boolean) => void;
   readonly disabled: boolean;
   readonly operationError: string | null;
@@ -379,6 +387,7 @@ function PublishStep({
             description="Devices that sign in to your CoCode Connect account wait until someone already connected here approves them."
             checked={requireDeviceApproval}
             disabled={disabled || requireDeviceApprovalLocked}
+            managedReason={requireDeviceApprovalManaged}
             onCheckedChange={onRequireDeviceApprovalChange}
           />
         ) : null}
@@ -394,12 +403,14 @@ function OnboardingToggleRow({
   description,
   checked,
   disabled,
+  managedReason,
   onCheckedChange,
 }: {
   readonly title: string;
   readonly description: string;
   readonly checked: boolean;
   readonly disabled: boolean;
+  readonly managedReason?: string | undefined;
   readonly onCheckedChange: (enabled: boolean) => void;
 }) {
   return (
@@ -408,12 +419,14 @@ function OnboardingToggleRow({
         <p className="text-sm font-medium">{title}</p>
         <p className="mt-1 text-xs text-muted-foreground">{description}</p>
       </div>
-      <Switch
-        aria-label={title}
-        checked={checked}
-        disabled={disabled}
-        onCheckedChange={onCheckedChange}
-      />
+      <ManagedControl reason={managedReason}>
+        <Switch
+          aria-label={title}
+          checked={checked}
+          disabled={disabled}
+          onCheckedChange={onCheckedChange}
+        />
+      </ManagedControl>
     </div>
   );
 }

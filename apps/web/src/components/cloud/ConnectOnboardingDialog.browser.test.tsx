@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   signedIn: false,
   authListeners: new Set<() => void>(),
   advertisesApproval: true,
+  lockedSettings: Array<string>(),
   saveOutcomes: Array<SaveOutcome>(),
   events: Array<string>(),
 }));
@@ -90,6 +91,16 @@ vi.mock("~/state/environments", async (importOriginal) => ({
     },
   }),
 }));
+vi.mock("~/state/entities", async (importOriginal) => ({
+  ...(await importOriginal()),
+  useServerConfigs: () =>
+    new Map([
+      [
+        "primary",
+        { managedPolicy: { organization: "Example Corp", lockedSettings: state.lockedSettings } },
+      ],
+    ]),
+}));
 vi.mock("~/state/session", async (importOriginal) => {
   const actual = await importOriginal<typeof import("~/state/session")>();
   const { AsyncResult, Atom } = await import("effect/reactivity");
@@ -106,9 +117,14 @@ vi.mock("~/state/session", async (importOriginal) => {
 
 import { ConnectOnboardingDialog } from "./ConnectOnboardingDialog";
 
-function setup(input: { advertisesApproval: boolean; saveOutcomes: Array<SaveOutcome> }) {
+function setup(input: {
+  advertisesApproval: boolean;
+  saveOutcomes: Array<SaveOutcome>;
+  lockedSettings?: Array<string>;
+}) {
   state.signedIn = false;
   state.advertisesApproval = input.advertisesApproval;
+  state.lockedSettings = input.lockedSettings ?? [];
   state.saveOutcomes = input.saveOutcomes;
   state.events = [];
 }
@@ -143,6 +159,21 @@ describe("ConnectOnboardingDialog", () => {
         "publish tunnel=true activity=true",
       ]),
     );
+  });
+
+  it("keeps device approval read-only with the reason when the policy locks it", async () => {
+    setup({
+      advertisesApproval: true,
+      saveOutcomes: [],
+      lockedSettings: ["requireConnectDeviceApproval"],
+    });
+    await using _screen = await renderAfterSignIn();
+    const approval = page.getByRole("switch", { name: "Require approval for new devices" });
+    await expect.element(approval).toBeInTheDocument();
+    expect(approval.element().closest("[inert]")).not.toBeNull();
+    await expect
+      .element(page.getByRole("group", { name: "Managed by Example Corp." }))
+      .toBeVisible();
   });
 
   it("offers device approval only on a host that advertises it", async () => {
