@@ -819,6 +819,11 @@
       "modelRefs": ["ExcludedStaysOut"]
     },
     {
+      "path": "apps/mobile/src/lib/composerAttachmentUploadState.ts",
+      "obligation": "INT-R7-SELECTION",
+      "modelRefs": ["ExcludedStaysOut"]
+    },
+    {
       "path": "apps/mobile/src/lib/composerChipPresentation.ts",
       "obligation": "INT-R7-SELECTION",
       "modelRefs": ["ExcludedStaysOut"]
@@ -935,6 +940,11 @@
     },
     {
       "path": "apps/mobile/src/state/attachments.ts",
+      "obligation": "INT-R7-SELECTION",
+      "modelRefs": ["ExcludedStaysOut"]
+    },
+    {
+      "path": "apps/mobile/src/state/composer-attachment-uploads.ts",
       "obligation": "INT-R7-SELECTION",
       "modelRefs": ["ExcludedStaysOut"]
     },
@@ -3800,6 +3810,11 @@
     },
     {
       "path": "apps/web/src/components/settings/easDeviceHostsSettings.logic.ts",
+      "obligation": "INT-R7-SELECTION",
+      "modelRefs": ["ExcludedStaysOut"]
+    },
+    {
+      "path": "apps/web/src/components/settings/mcp/OutsideAgentsSettings.browser.test.tsx",
       "obligation": "INT-R7-SELECTION",
       "modelRefs": ["ExcludedStaysOut"]
     },
