@@ -5544,15 +5544,18 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             ...(onSubmoduleLine ? ["--progress"] : []),
             ...(incompletePath === undefined ? [] : ["--force", "--", incompletePath]),
           ],
-          onSubmoduleLine
-            ? {
-                env: { LANGUAGE: "C" },
-                progress: { onStdoutLine: onSubmoduleLine, onStderrLine: onSubmoduleLine },
-                // Progress for many submodules can pass the output cap; truncate instead of failing.
-                appendTruncationMarker: true,
-                keepLineCallbacksAfterTruncation: true,
-              }
-            : {},
+          {
+            timeoutMs: null,
+            ...(onSubmoduleLine
+              ? {
+                  env: { LANGUAGE: "C" },
+                  progress: { onStdoutLine: onSubmoduleLine, onStderrLine: onSubmoduleLine },
+                  // Progress for many submodules can pass the output cap; truncate instead of failing.
+                  appendTruncationMarker: true,
+                  keepLineCallbacksAfterTruncation: true,
+                }
+              : {}),
+          },
         );
       const recoverClonedSubmodules: (cwd: string) => Effect.Effect<void> = Effect.fn(
         "GitVcsDriver.createWorktree.recoverClonedSubmodules",

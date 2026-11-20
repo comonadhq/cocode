@@ -2410,6 +2410,120 @@ it.effect("lets a worktree checkout that is still working run past five minutes"
   ),
 );
 
+const isSubmoduleUpdate = (command: ChildProcess.Command) =>
+  ChildProcess.isStandardCommand(command) &&
+  command.args.includes("submodule") &&
+  command.args.includes("update");
+
+it.effect.each([false, true] as const)(
+  "finishes a submodule checkout that runs past five minutes (progress: %s)",
+  (progress) =>
+    Effect.gen(function* () {
+      const updateStarted = yield* Deferred.make<void>();
+      const releaseUpdate = yield* Deferred.make<void>();
+      const finished = yield* Ref.make<ReadonlyArray<{ ok: boolean; detail: string | null }>>([]);
+      const spawner = ChildProcessSpawner.make((command) =>
+        Effect.succeed(
+          isSubmoduleUpdate(command)
+            ? ChildProcessSpawner.makeHandle({
+                ...makeSuccessfulHandle(""),
+                exitCode: Deferred.succeed(updateStarted, undefined).pipe(
+                  Effect.andThen(Deferred.await(releaseUpdate)),
+                  Effect.as(ChildProcessSpawner.ExitCode(0)),
+                ),
+              })
+            : makeSuccessfulHandle(""),
+        ),
+      );
+      const driver = yield* makeGitVcsDriverCore().pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      );
+      const path = yield* Path.Path;
+      const cwd = yield* makeTmpDir();
+      const worktreePath = path.join(cwd, "worktree");
+      yield* writeTextFile(worktreePath, ".gitmodules", "");
+
+      const creation = yield* driver
+        .createWorktree(
+          { cwd, refName: "main", newRefName: "cocode/slow-submodules", path: worktreePath },
+          {
+            progress: {
+              onSubmodulesFinished: (result) => Ref.update(finished, (items) => [...items, result]),
+              ...(progress ? { onSubmoduleLine: () => Effect.void } : {}),
+            },
+          },
+        )
+        .pipe(Effect.forkChild);
+      yield* Deferred.await(updateStarted);
+      yield* TestClock.adjust("6 minutes");
+      yield* Deferred.succeed(releaseUpdate, undefined);
+      yield* Fiber.join(creation);
+
+      assert.deepStrictEqual(yield* Ref.get(finished), [{ ok: true, detail: null }]);
+    }).pipe(
+      Effect.provide(
+        layerServerConfig.pipe(
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+    ),
+);
+
+it.effect("cancels a slow submodule checkout without reporting best-effort success", () =>
+  Effect.gen(function* () {
+    const updateStarted = yield* Deferred.make<void>();
+    const updateStopped = yield* Deferred.make<void>();
+    const finished = yield* Ref.make<ReadonlyArray<{ ok: boolean; detail: string | null }>>([]);
+    const spawner = ChildProcessSpawner.make((command) =>
+      isSubmoduleUpdate(command)
+        ? Effect.acquireRelease(
+            Effect.succeed(
+              ChildProcessSpawner.makeHandle({
+                ...makeSuccessfulHandle(""),
+                exitCode: Deferred.succeed(updateStarted, undefined).pipe(
+                  Effect.andThen(Effect.never),
+                ),
+              }),
+            ),
+            () => Deferred.succeed(updateStopped, undefined),
+          )
+        : Effect.succeed(makeSuccessfulHandle("")),
+    );
+    const driver = yield* makeGitVcsDriverCore().pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    );
+    const path = yield* Path.Path;
+    const cwd = yield* makeTmpDir();
+    const worktreePath = path.join(cwd, "worktree");
+    yield* writeTextFile(worktreePath, ".gitmodules", "");
+
+    const creation = yield* driver
+      .createWorktree(
+        { cwd, refName: "main", newRefName: "cocode/cancel-submodules", path: worktreePath },
+        {
+          progress: {
+            onSubmodulesFinished: (result) => Ref.update(finished, (items) => [...items, result]),
+          },
+        },
+      )
+      .pipe(Effect.forkChild);
+    yield* Deferred.await(updateStarted);
+    yield* TestClock.adjust("6 minutes");
+    yield* Fiber.interrupt(creation);
+
+    const exit = yield* Fiber.await(creation);
+    assert.isTrue(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause));
+    assert.isTrue(yield* Deferred.isDone(updateStopped));
+    assert.isEmpty(yield* Ref.get(finished));
+  }).pipe(
+    Effect.provide(
+      layerServerConfig.pipe(
+        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      ),
+    ),
+  ),
+);
+
 // regression: #18537 the fetch before creating a worktree outgrew the 30s default
 it.effect.each(["healthy", "hung"] as const)("bounds a %s remote fetch at five minutes", (fetch) =>
   Effect.gen(function* () {
