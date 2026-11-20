@@ -1,5 +1,7 @@
 import { EnvironmentId } from "@cocode/contracts";
+import { RELAY_MINT_REQUEST_TYP, signRelayJwt } from "@cocode/shared/relayJwt";
 import { assert, it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -15,6 +17,7 @@ import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as AgentAwarenessRelay from "../relay/AgentAwarenessRelay.ts";
 import * as McpClientMirror from "../relay/McpClientMirror.ts";
 import * as CliTokenManager from "./CliTokenManager.ts";
@@ -23,6 +26,7 @@ import * as ConnectReachability from "./ConnectReachability.ts";
 import * as ManagedEndpointRuntime from "./ManagedEndpointRuntime.ts";
 import {
   CLOUD_LINKED_USER_ID,
+  CLOUD_MINT_PUBLIC_KEY,
   CLOUD_LINK_REVOKED,
   CLOUD_ENDPOINT_RUNTIME_CONFIG,
   HOLD_WEBHOOKS_WHILE_OFFLINE_SECRET,
@@ -41,6 +45,7 @@ const withService = <A, E>(
     readonly failActivityRead?: boolean;
     readonly failHoldRead?: boolean;
     readonly connectorHostname?: string;
+    readonly requireConnectDeviceApproval?: boolean;
     readonly holdFirstRelayCall?: {
       readonly started: () => void;
       readonly released: Promise<void>;
@@ -51,6 +56,9 @@ const withService = <A, E>(
     readonly stored: Map<string, Uint8Array>;
     readonly relayCalls: Array<boolean>;
     readonly link: CloudLink.CloudLink["Service"];
+    readonly connectCredentialRequests: Array<
+      Parameters<EnvironmentAuth.EnvironmentAuth["Service"]["issueConnectCredential"]>[0]
+    >;
   }) => Effect.Effect<A, E, never>,
 ) =>
   Effect.gen(function* () {
@@ -61,6 +69,9 @@ const withService = <A, E>(
       [PUBLISH_AGENT_ACTIVITY_SECRET, encode("false")],
     ]);
     const relayCalls: Array<boolean> = [];
+    const connectCredentialRequests: Array<
+      Parameters<EnvironmentAuth.EnvironmentAuth["Service"]["issueConnectCredential"]>[0]
+    > = [];
     const fetch: typeof globalThis.fetch = Object.assign(
       (_input: Parameters<typeof globalThis.fetch>[0], init?: RequestInit) => {
         const payload = JSON.parse(String(init?.body)) as { holdWebhooksWhileOffline: boolean };
@@ -86,7 +97,7 @@ const withService = <A, E>(
                   cause: new Error("busy"),
                 }),
               )
-            : Effect.succeed(Option.fromNullishOr(stored.get(name))),
+            : Effect.sync(() => Option.fromNullishOr(stored.get(name))),
         set: (name, value) =>
           (options.failHoldWrite && name === HOLD_WEBHOOKS_WHILE_OFFLINE_SECRET) ||
           (options.failActivityWrite && name === PUBLISH_AGENT_ACTIVITY_SECRET)
@@ -97,6 +108,10 @@ const withService = <A, E>(
                 }),
               )
             : Effect.sync(() => void stored.set(name, value)),
+        create: (name, value) => Effect.sync(() => void stored.set(name, value)),
+      }),
+      ServerSettings.ServerSettingsService.layerTest({
+        requireConnectDeviceApproval: options.requireConnectDeviceApproval ?? false,
       }),
       Layer.mock(ServerEnvironment.ServerEnvironment)({
         getEnvironmentId: Effect.succeed(EnvironmentId.make("environment-1")),
@@ -119,7 +134,13 @@ const withService = <A, E>(
       Layer.mock(ConnectReachability.ConnectReachability)({
         latest: Effect.succeedNone,
       }),
-      Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+      Layer.mock(EnvironmentAuth.EnvironmentAuth)({
+        issueConnectCredential: (input) =>
+          Effect.sync(() => {
+            connectCredentialRequests.push(input);
+            return { credential: "connect-credential", expiresAt: DateTime.makeUnsafe(600_000) };
+          }),
+      }),
       Layer.mock(CliTokenManager.CloudCliTokenManager)({}),
       Layer.mock(HttpServer.HttpServer)({
         address: NetAddress.inetAddressFromIpStringUnsafe("127.0.0.1", 3773),
@@ -139,11 +160,17 @@ const withService = <A, E>(
         stored,
         relayCalls,
         link,
+        connectCredentialRequests,
       });
     }).pipe(
       Effect.provide(
         CloudLink.layer.pipe(
-          Layer.provide(Layer.mock(EnvironmentKeys.EnvironmentSigningKey)({ publicKey: "" })),
+          Layer.provide(
+            Layer.mock(EnvironmentKeys.EnvironmentSigningKey)({
+              publicKey: "",
+              sign: () => Effect.succeed("signed-mint-response"),
+            }),
+          ),
           Layer.provide(layerDependencies),
         ),
       ),
@@ -167,6 +194,49 @@ it.effect(
         stored.set(CLOUD_LINK_REVOKED, encode("true"));
         assert.isFalse(yield* link.ownsManagedOrigin(origin));
       }),
+    ),
+);
+
+const unusedSecretStore: ServerSecretStore.ServerSecretStore["Service"] = {
+  get: () => Effect.succeedNone,
+  set: () => Effect.void,
+  create: () => Effect.void,
+  getOrCreateRandom: () => Effect.die("unused"),
+  remove: () => Effect.void,
+};
+
+it.effect.each([false, true])(
+  "[control:auth-connect-mint] mints a CoCode Connect credential with the host's approval setting %s",
+  (requireConnectDeviceApproval) =>
+    withService({ requireConnectDeviceApproval }, ({ link, stored, connectCredentialRequests }) =>
+      Effect.gen(function* () {
+        const cloudMintKeys =
+          yield* EnvironmentKeys.getOrCreateEnvironmentKeyPairFromSecretStore(unusedSecretStore);
+        stored.set(CLOUD_MINT_PUBLIC_KEY, encode(cloudMintKeys.publicKey));
+        stored.set(CLOUD_LINKED_USER_ID, encode("cloud-user-1"));
+        const proof = yield* signRelayJwt({
+          privateKey: cloudMintKeys.privateKey,
+          typ: RELAY_MINT_REQUEST_TYP,
+          payload: {
+            iss: "https://relay.test",
+            aud: "cocode-env:environment-1",
+            sub: "cloud-user-1",
+            jti: "mint-jti-1",
+            iat: 0,
+            exp: 60,
+            environmentId: "environment-1",
+            clientProofKeyThumbprint: "client-jkt",
+            cnf: { jkt: "client-jkt" },
+            nonce: "mint-nonce-1",
+            scope: ["environment:connect"],
+          },
+        });
+        const minted = yield* link.mintCredential({ proof });
+        assert.equal(minted.credential, "connect-credential");
+        assert.deepEqual(connectCredentialRequests, [
+          { proofKeyThumbprint: "client-jkt", requireApproval: requireConnectDeviceApproval },
+        ]);
+      }).pipe(Effect.provide(NodeCrypto.layer)),
     ),
 );
 

@@ -353,6 +353,8 @@ export type AuthClientSession = typeof AuthClientSession.Type;
 export const AuthAccessSnapshot = Schema.Struct({
   pairingLinks: Schema.Array(AuthPairingLink),
   clientSessions: Schema.Array(AuthClientSession),
+  /** Older servers omit it. They have no device approval. */
+  connectDevices: Schema.optionalKey(Schema.Array(AuthConnectDevice)),
 });
 export type AuthAccessSnapshot = typeof AuthAccessSnapshot.Type;
 
@@ -436,6 +438,26 @@ export const AuthRevokeClientSessionInput = Schema.Struct({
   sessionId: AuthSessionId,
 });
 export type AuthRevokeClientSessionInput = typeof AuthRevokeClientSessionInput.Type;
+
+export const AuthApproveConnectDeviceInput = Schema.Struct({
+  pairingLinkId: TrimmedNonEmptyString,
+});
+export type AuthApproveConnectDeviceInput = typeof AuthApproveConnectDeviceInput.Type;
+
+export const AuthApproveConnectDeviceResult = Schema.Struct({
+  approved: Schema.Boolean,
+});
+export type AuthApproveConnectDeviceResult = typeof AuthApproveConnectDeviceResult.Type;
+
+export const AuthRevokeConnectDeviceInput = Schema.Struct({
+  proofKeyThumbprint: TrimmedNonEmptyString,
+});
+export type AuthRevokeConnectDeviceInput = typeof AuthRevokeConnectDeviceInput.Type;
+
+export const AuthRevokeConnectDeviceResult = Schema.Struct({
+  revoked: Schema.Boolean,
+});
+export type AuthRevokeConnectDeviceResult = typeof AuthRevokeConnectDeviceResult.Type;
 
 const PairingCredentialLabel = Schema.optionalKey(TrimmedNonEmptyString);
 

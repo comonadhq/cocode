@@ -247,6 +247,9 @@ export type BootstrapCredentialChange =
   | {
       readonly type: "pairingLinkRemoved";
       readonly id: string;
+    }
+  | {
+      readonly type: "connectDevicesChanged";
     };
 
 export class PairingGrantStore extends Context.Service<
@@ -456,6 +459,10 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const emitConnectDevicesChanged = PubSub.publish(changesPubSub, {
+    type: "connectDevicesChanged",
+  }).pipe(Effect.asVoid);
+
   const revokeAllExcept: PairingGrantStore["Service"]["revokeAllExcept"] = Effect.fn(
     "PairingGrantStore.revokeAllExcept",
   )(function* (keepProofKeyThumbprint) {
@@ -469,9 +476,10 @@ const make = Effect.gen(function* () {
       (current) =>
         new Map(Array.from(current).filter(([, grant]) => grant.peerLinkAccess === undefined)),
     );
-    yield* connectDevices
+    const removedDevices = yield* connectDevices
       .removeAllExcept(keepProofKeyThumbprint)
       .pipe(Effect.mapError((cause) => new ConnectDevicesError({ operation: "revoke", cause })));
+    if (removedDevices > 0) yield* emitConnectDevicesChanged;
   });
 
   const issueOneTimeToken: PairingGrantStore["Service"]["issueOneTimeToken"] = Effect.fn(
@@ -806,6 +814,7 @@ const make = Effect.gen(function* () {
     yield* connectDevices
       .trust({ proofKeyThumbprint, client, approvedAt })
       .pipe(Effect.mapError((cause) => new ConnectDevicesError({ operation: "trust", cause })));
+    yield* emitConnectDevicesChanged;
   });
 
   const approveConnectRequest: PairingGrantStore["Service"]["approveConnectRequest"] = Effect.fn(
@@ -830,6 +839,7 @@ const make = Effect.gen(function* () {
       })
       .pipe(Effect.mapError((cause) => new ConnectDevicesError({ operation: "trust", cause })));
     yield* emitRemoved(pairingLinkId);
+    yield* emitConnectDevicesChanged;
     return true;
   });
 
@@ -861,9 +871,11 @@ const make = Effect.gen(function* () {
       .revokeUnspentByProofKey({ proofKeyThumbprint, revokedAt })
       .pipe(Effect.mapError((cause) => new ConnectDevicesError({ operation: "revoke", cause })));
     yield* Effect.forEach(unspentIds, emitRemoved, { discard: true });
-    return yield* connectDevices
+    const removed = yield* connectDevices
       .remove(proofKeyThumbprint)
       .pipe(Effect.mapError((cause) => new ConnectDevicesError({ operation: "revoke", cause })));
+    if (removed) yield* emitConnectDevicesChanged;
+    return removed;
   });
 
   return PairingGrantStore.of({
