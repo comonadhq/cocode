@@ -6,6 +6,7 @@ import { useRef, useState } from "react";
 import {
   IDLE_COMPACTION_MODES,
   globalIdleCompaction,
+  isManagedSettingPath,
   managedUpdatesDenial,
   ProviderDriverKind,
   type ProviderInstanceId,
@@ -55,7 +56,7 @@ import {
 } from "./useScopedSettings";
 import { useScopedModelDisabledReason } from "./useScopedModelAvailability";
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
-import { scopedIdleCompaction } from "./scopedSettings";
+import { type ScopedSettingsPatch, scopedIdleCompaction } from "./scopedSettings";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
 import { ThreadTitleInstructionsSettings } from "./ThreadTitleInstructionsSettings";
 import { SnoozePresetsRow } from "./SnoozePresetsSettings";
@@ -89,6 +90,7 @@ import {
   getChangedTypographySettingLabels,
   hasChangedBackgroundActivitySettings,
   isProjectGroupingEnabled,
+  pickSettings,
   projectGroupingModeFromToggle,
   readLastEnabledProjectGroupingMode,
   rememberEnabledProjectGroupingMode,
@@ -292,8 +294,18 @@ export function useSettingsRestore(onRestored?: () => void) {
     clearThemeHalves,
     themeHalves,
   } = useTheme();
-  const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
+  const { connectedEnvironments } = useSettingsScope();
+  const isLocked = (key: string) =>
+    connectedEnvironments.some((environment) =>
+      isManagedSettingPath(environment.serverConfig?.managedPolicy, key),
+    );
+  const settings = {
+    ...useScopedSettings(),
+    ...pickSettings(DEFAULT_UNIFIED_SETTINGS, isLocked),
+  };
+  const updateScopedSettings = useUpdateScopedSettings();
+  const updateSettings = (patch: ScopedSettingsPatch) =>
+    updateScopedSettings(pickSettings(patch, (key) => !isLocked(key)));
 
   const isTextGenerationModelDirty = !Equal.equals(
     settings.textGenerationModelSelection ?? null,

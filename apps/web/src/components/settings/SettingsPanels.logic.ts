@@ -21,6 +21,18 @@ import {
 } from "@cocode/shared/backgroundActivitySettings";
 import * as Duration from "effect/Duration";
 import * as Equal from "effect/Equal";
+import * as Struct from "effect/Struct";
+
+export function pickSettings<T extends object>(
+  settings: T,
+  keep: (key: keyof T & string) => boolean,
+): Partial<T> {
+  const picked: Partial<T> = {};
+  for (const key of Struct.keys(settings)) {
+    if (keep(key)) picked[key] = settings[key];
+  }
+  return picked;
+}
 
 export function isProjectGroupingEnabled(mode: SidebarProjectGroupingMode): boolean {
   return mode !== "separate";
