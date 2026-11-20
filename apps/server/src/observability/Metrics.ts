@@ -35,6 +35,15 @@ export const orchestrationEffectQueueWait = Metric.timer("cocode_orchestration_e
     "Time from an orchestration effect's temporal availability until claim, including same-thread blocking.",
 });
 
+export const otlpExportAttemptFailuresTotal = Metric.counter(
+  "cocode_otlp_export_attempt_failures_total",
+  {
+    description:
+      "Failed OTLP export attempts by signal and reason. Retries count too, so a dropped batch counts up to four.",
+    incremental: true,
+  },
+);
+
 export const providerSessionsTotal = Metric.counter("cocode_provider_sessions_total", {
   description: "Total provider session lifecycle operations.",
 });
