@@ -1,4 +1,5 @@
 import { scopeProjectRef } from "@cocode/client-runtime/environment";
+import { runAtomCommand } from "@cocode/client-runtime/state/runtime";
 import {
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationV2ThreadLaunchError,
@@ -15,8 +16,10 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import { AppRoot } from "~/AppRoot";
 import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
+import { environmentCatalog } from "~/connection/catalog";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { getRouter } from "~/router";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 import {
   ENVIRONMENT_ID,
   PROJECT_ID,
@@ -111,7 +114,22 @@ it.each([
     await vi.waitFor(() => expect(launch).toHaveBeenCalledOnce());
     expect(launch.mock.calls[0]?.[0].initialMessage?.attachments).toHaveLength(1);
     await userEvent.type(editor, "next draft");
+    await using _reconnect = {
+      [Symbol.asyncDispose]: async () => {
+        if (!interruption) return;
+        await runAtomCommand(appAtomRegistry, environmentCatalog.setEnabled, {
+          environmentId: ENVIRONMENT_ID,
+          enabled: true,
+        });
+      },
+    };
     finish.resolve();
+    if (interruption) {
+      await runAtomCommand(appAtomRegistry, environmentCatalog.setEnabled, {
+        environmentId: ENVIRONMENT_ID,
+        enabled: false,
+      });
+    }
 
     await vi.waitFor(() => expect(page.getByText(message, { exact: true }).query()).not.toBeNull());
     await expect.element(editor).toHaveTextContent("next draft");

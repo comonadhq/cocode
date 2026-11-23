@@ -776,6 +776,7 @@ const makePromptInactivityHarness = Effect.fnUntraced(function* (input: {
     flavor: {
       driver: ACP_TEST_DRIVER,
       capabilities: AcpProviderCapabilitiesV2,
+      promptInactivityTimeout: "15 minutes",
       ...(input.watchPromptOutcome === undefined
         ? {}
         : { watchPromptOutcome: input.watchPromptOutcome }),

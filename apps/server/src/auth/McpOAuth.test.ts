@@ -453,6 +453,47 @@ it.live("signs in with a pairing code and issues a token only /mcp accepts", () 
       const revoked = yield* handler(at("/oauth/mcp/revoke", form({ token: token.access_token })));
       expect(revoked.status).toBe(200);
       yield* clients.authenticate(bearer(token.access_token)).pipe(Effect.flip);
+
+      // Revoking a refresh token also ends the underlying MCP grant and its access tokens.
+      const secondPairing = yield* auth.issuePairingCredential();
+      const secondApproved = yield* decide(handler, params, {
+        _tag: "pairing-code",
+        access: "auto",
+        code: secondPairing.credential,
+      });
+      const secondCode = new URL(secondApproved.redirectTo!).searchParams.get("code")!;
+      const secondToken = (yield* json<unknown>(
+        yield* handler(
+          at(
+            "/oauth/mcp/token",
+            form({
+              grant_type: "authorization_code",
+              code: secondCode,
+              redirect_uri: params.redirect_uri,
+              client_id: clientId,
+              code_verifier: verifier,
+              resource: `${ORIGIN}/mcp`,
+            }),
+          ),
+        ),
+      )) as { access_token: string; refresh_token: string };
+      expect(secondToken.refresh_token).toMatch(/^cocode_rt_/);
+      expect(
+        (yield* handler(at("/oauth/mcp/revoke", form({ token: secondToken.refresh_token }))))
+          .status,
+      ).toBe(200);
+      yield* clients.authenticate(bearer(secondToken.access_token)).pipe(Effect.flip);
+      const refreshedAfterRevoke = yield* handler(
+        at(
+          "/oauth/mcp/token",
+          form({
+            grant_type: "refresh_token",
+            refresh_token: secondToken.refresh_token,
+            client_id: clientId,
+          }),
+        ),
+      );
+      expect(refreshedAfterRevoke.status).toBe(400);
     }),
   ),
 );

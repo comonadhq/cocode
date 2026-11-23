@@ -1744,6 +1744,8 @@ export const layerQueryRunner: Layer.Layer<
       let stderrClosed: Promise<void> = Promise.resolve();
       let answered = false;
       let conversationMissing = false;
+      const missingConversation =
+        options.resume === undefined ? undefined : CLAUDE_CONVERSATION_NOT_FOUND + options.resume;
       const appendStderr = (text: string) => {
         if (answered) return;
         stderrTail = (stderrTail + text).slice(-CLAUDE_STDERR_TAIL_LENGTH);
@@ -1908,6 +1910,10 @@ export const layerQueryRunner: Layer.Layer<
                   );
                 }
                 const refusedRoot = !answered && stderrTail.includes(CLAUDE_ROOT_REFUSAL);
+                const refusedResume =
+                  !answered &&
+                  missingConversation !== undefined &&
+                  stderrTail.split(/\r?\n/).some((line) => line.trim() === missingConversation);
                 const startupExit = answered ? undefined : claudeProcessExit(cause);
                 if (startupExit !== undefined) {
                   // The turn failure omits this output, so the log is the only place it is kept.
@@ -1920,8 +1926,7 @@ export const layerQueryRunner: Layer.Layer<
                 return yield* queryRunnerError(
                   refusedRoot
                     ? new ClaudeCodeRootRefusalError({ cause })
-                    : conversationMissing ||
-                        (!answered && stderrTail.includes(CLAUDE_CONVERSATION_NOT_FOUND))
+                    : conversationMissing || refusedResume
                       ? new ClaudeConversationNotFoundError({ cause })
                       : startupExit !== undefined
                         ? new ClaudeCodeStartupExitError({
@@ -1939,9 +1944,10 @@ export const layerQueryRunner: Layer.Layer<
             Effect.sync(() => {
               answered = true;
               if (
+                missingConversation !== undefined &&
                 message.type === "result" &&
                 message.subtype !== "success" &&
-                message.errors.some((error) => error.startsWith(CLAUDE_CONVERSATION_NOT_FOUND))
+                message.errors.includes(missingConversation)
               ) {
                 conversationMissing = true;
               }

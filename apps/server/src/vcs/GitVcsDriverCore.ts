@@ -192,6 +192,7 @@ function statusUpstreamRefreshFailureCooldown(consecutiveFailures: number): Dura
 
 class BaseBranchCacheKey extends Data.Class<{
   cwd: string;
+  gitCommonDir: string;
   refName: string;
   allowRemoteOfCurrent: boolean;
   inputsStamp: string;
@@ -1816,9 +1817,10 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   // The same path can belong to a different repository by the next review.
   const reviewWorktreeRoots = yield* Cache.makeWith(
     Effect.fn("resolveReviewWorktreeRoot")(function* (cwd: string) {
-      const worktreeRoot = yield* readWorktreeRoot(cwd);
-      if (worktreeRoot === null) yield* readGitCommonDir(cwd);
-      return worktreeRoot;
+      const repository = yield* resolveRepositoryPathsUncached(cwd);
+      return repository?.worktreeRoot == null
+        ? null
+        : { worktreeRoot: repository.worktreeRoot, gitCommonDir: repository.gitCommonDir };
     }),
     { capacity: REPOSITORY_PATHS_CACHE_CAPACITY, timeToLive: () => Duration.zero },
   );
@@ -1829,12 +1831,12 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     needsCurrentBranch: boolean,
   ) {
     const physicalCwd = yield* fileSystem.realPath(cwd).pipe(Effect.orElseSucceed(() => cwd));
-    const worktreeRoot = yield* Cache.get(reviewWorktreeRoots, physicalCwd);
-    if (worktreeRoot === null) return null;
+    const repository = yield* Cache.get(reviewWorktreeRoots, physicalCwd);
+    if (repository === null) return null;
     const currentBranch = needsCurrentBranch
       ? yield* readCurrentBranch("GitVcsDriver.resolveRepositoryPaths.currentBranch", physicalCwd)
       : null;
-    return { worktreeRoot, currentBranch };
+    return { ...repository, currentBranch };
   });
 
   const repositoryPathsCache = yield* Cache.makeWith(
@@ -2141,18 +2143,23 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   const resolvePublishBranchName = (branchName: string, remoteName: string) =>
     parseRemoteRefWithRemoteNames(branchName, [remoteName])?.branchName ?? branchName;
 
-  const hasAnyRemote = (cwd: string) =>
-    resolveRepositoryPaths(cwd).pipe(
-      Effect.orElseSucceed(() => null),
-      Effect.flatMap((paths) =>
-        paths === null
-          ? listRemoteNames(cwd).pipe(Effect.map((remoteNames) => remoteNames.length > 0))
-          : Cache.get(primaryRemoteExistsCache, paths.gitCommonDir),
-      ),
-    );
+  const hasAnyRemote = (cwd: string, gitCommonDir?: string) =>
+    gitCommonDir !== undefined
+      ? Cache.get(primaryRemoteExistsCache, gitCommonDir)
+      : resolveRepositoryPaths(cwd).pipe(
+          Effect.orElseSucceed(() => null),
+          Effect.flatMap((paths) =>
+            paths === null
+              ? listRemoteNames(cwd).pipe(Effect.map((remoteNames) => remoteNames.length > 0))
+              : Cache.get(primaryRemoteExistsCache, paths.gitCommonDir),
+          ),
+        );
 
-  const findPrimaryRemoteName = Effect.fn("resolvePrimaryRemoteName")(function* (cwd: string) {
-    if (!(yield* hasAnyRemote(cwd))) {
+  const findPrimaryRemoteName = Effect.fn("resolvePrimaryRemoteName")(function* (
+    cwd: string,
+    gitCommonDir?: string,
+  ) {
+    if (!(yield* hasAnyRemote(cwd, gitCommonDir))) {
       return null;
     }
     if (yield* originRemoteExists(cwd)) {
@@ -2356,7 +2363,10 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   const findBaseBranchForNoUpstream = Effect.fn("resolveBaseBranchForNoUpstream")(function* (
     cwd: string,
     refName: string,
-    options?: { readonly allowRemoteOfCurrent?: boolean },
+    options?: {
+      readonly allowRemoteOfCurrent?: boolean;
+      readonly gitCommonDir?: string;
+    },
     trace?: { dependsOnRemoteOfCurrent: boolean; degraded: boolean },
   ) {
     const configuredBaseRef = yield* readConfigValue(
@@ -2394,7 +2404,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       if (trackedBase !== null) return trackedBase;
     }
 
-    const primaryRemoteName = yield* findPrimaryRemoteName(cwd).pipe(
+    const primaryRemoteName = yield* findPrimaryRemoteName(cwd, options?.gitCommonDir).pipe(
       Effect.orElseSucceed(() => {
         if (trace) trace.degraded = true;
         return null;
@@ -2539,7 +2549,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       const base = yield* findBaseBranchForNoUpstream(
         key.cwd,
         key.refName,
-        { allowRemoteOfCurrent: key.allowRemoteOfCurrent },
+        { allowRemoteOfCurrent: key.allowRemoteOfCurrent, gitCommonDir: key.gitCommonDir },
         trace,
       );
       return { base, ...trace };
@@ -2556,22 +2566,26 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     function* (
       cwd: string,
       refName: string,
-      options?: { readonly allowRemoteOfCurrent?: boolean },
+      options?: {
+        readonly allowRemoteOfCurrent?: boolean;
+        readonly gitCommonDir?: string;
+      },
     ) {
-      const gitCommonDir = (yield* resolveRepositoryPaths(cwd).pipe(
-        Effect.orElseSucceed(() => null),
-      ))?.gitCommonDir;
+      const gitCommonDir =
+        options?.gitCommonDir ??
+        (yield* resolveRepositoryPaths(cwd).pipe(Effect.orElseSucceed(() => null)))?.gitCommonDir;
       const inputsStamp =
         gitCommonDir === undefined
           ? null
           : yield* readBaseBranchInputsStamp(cwd, gitCommonDir).pipe(
               Effect.orElseSucceed(() => null),
             );
-      if (inputsStamp === null) {
+      if (gitCommonDir === undefined || inputsStamp === null) {
         return yield* findBaseBranchForNoUpstream(cwd, refName, options);
       }
       const key = {
         cwd: normalizeRepositoryPathsCacheKey(cwd),
+        gitCommonDir,
         refName,
         inputsStamp,
       };
@@ -4377,6 +4391,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     cwd: string,
     branch: string | null,
     explicitBaseRef?: string,
+    gitCommonDir?: string,
   ) {
     const base =
       explicitBaseRef !== undefined
@@ -4390,6 +4405,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         : branch
           ? yield* resolveBaseBranchForNoUpstream(cwd, branch, {
               allowRemoteOfCurrent: true,
+              ...(gitCommonDir === undefined ? {} : { gitCommonDir }),
             }).pipe(Effect.orElseSucceed(() => null))
           : null;
     if (base === null) return { baseRef: null, mergeBase: "HEAD" };
@@ -4644,6 +4660,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       cwd,
       repository.currentBranch,
       input.baseRef,
+      repository.gitCommonDir,
     );
     const result = yield* executeGit(
       "GitVcsDriver.getReviewBranchCommits",
@@ -4707,7 +4724,11 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     {
       readonly key: string;
       readonly expiresAt: number;
-      readonly repository: { readonly worktreeRoot: string; readonly currentBranch: string | null };
+      readonly repository: {
+        readonly worktreeRoot: string;
+        readonly gitCommonDir: string;
+        readonly currentBranch: string | null;
+      };
       readonly review: { readonly baseRef: string | null; readonly mergeBase: string | null };
       readonly dirty: ReviewTrackedDiff;
       readonly base: ReviewTrackedDiff;
@@ -4852,7 +4873,12 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         ? { baseRef: input.baseRef ?? null, mergeBase: null }
         : previewMergeBase !== undefined
           ? { baseRef: input.baseRef ?? null, mergeBase: previewMergeBase }
-          : yield* resolveReviewMergeBase(cwd, repository.currentBranch, input.baseRef));
+          : yield* resolveReviewMergeBase(
+              cwd,
+              repository.currentBranch,
+              input.baseRef,
+              repository.gitCommonDir,
+            ));
 
     const diffArgs = [
       ...REVIEW_DIFF_ARGS,

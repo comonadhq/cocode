@@ -15698,22 +15698,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     childThreadId: ThreadId,
     options?: { readonly settledContinuationOf?: RunId; readonly syncRunId?: RunId },
   ) {
-    const child = yield* projectionStore.getThread(childThreadId);
-    const parentThreadId = child.lineage.parentThreadId;
-    const forkedFrom = child.forkedFrom;
+    const child = yield* projectionStore.getThreadRecords(childThreadId, ["contextTransfers"]);
+    const parentThreadId = child.thread.lineage.parentThreadId;
+    const forkedFrom = child.thread.forkedFrom;
     if (
-      child.lineage.relationshipToParent !== "subagent" ||
+      child.thread.lineage.relationshipToParent !== "subagent" ||
       parentThreadId === null ||
       forkedFrom?.type !== "node"
     )
       return;
-    const parent = yield* projectionStore.getThreadRecords(parentThreadId, [
-      "subagents",
-      "contextTransfers",
-    ]);
-    const resultSent = parent.contextTransfers.some(
+    // Each task of this child names it, so the parent's other tasks stay unread.
+    const parent = yield* projectionStore.getThreadRecords(parentThreadId, ["subagents"], {
+      subagentChildThreadIds: [childThreadId],
+    });
+    const resultSent = child.contextTransfers.some(
       (transfer) =>
-        transfer.type === "subagent_result" && transfer.sourceThreadId === childThreadId,
+        transfer.type === "subagent_result" &&
+        transfer.sourceThreadId === childThreadId &&
+        transfer.targetThreadId === parentThreadId,
     );
     const openTasks = parent.subagents.filter(
       (task) =>

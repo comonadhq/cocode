@@ -703,6 +703,10 @@ function codexReplayPreamble(input: {
   readonly prompt: string;
   readonly sentPrompt?: string | null;
   readonly effort?: string;
+  readonly turnPolicy?: {
+    readonly approvalPolicy: string;
+    readonly sandboxPolicy: { readonly type: string };
+  };
 }): Array<CodexReplay.CodexAppServerReplayEntry> {
   return [
     {
@@ -800,9 +804,9 @@ function codexReplayPreamble(input: {
               : [{ type: "text", text: input.sentPrompt ?? input.prompt }],
           cwd: "/workspace",
           model: "gpt-5.4",
-          approvalPolicy: "never",
+          approvalPolicy: input.turnPolicy?.approvalPolicy ?? "never",
           approvalsReviewer: "user",
-          sandboxPolicy: { type: "dangerFullAccess" },
+          sandboxPolicy: input.turnPolicy?.sandboxPolicy ?? { type: "dangerFullAccess" },
           summary: "auto",
           ...(input.effort === undefined ? {} : { effort: input.effort }),
           collaborationMode: {
@@ -13219,7 +13223,20 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             [
               {
                 fileName: "/w/a.ts",
-                diffStr: "export {};",
+                diffStr: [
+                  'diff --git "a//w/a.ts" "b//w/a.ts"',
+                  "--- /dev/null",
+                  '+++ "b//w/a.ts"',
+                  "@@ -0,0 +1,1 @@",
+                  "+export {};",
+                  "\\ No newline at end of file",
+                  'diff --git "a//w/b.ts" "b//w/b.ts"',
+                  '--- "a//w/b.ts"',
+                  '+++ "b//w/b.ts"',
+                  "@@ second-file-diff-sentinel @@",
+                  "+export const second = 2;",
+                  "",
+                ].join("\n"),
                 changes: [
                   { operation: "add", path: "/w/a.ts" },
                   { operation: "update", path: "/w/b.ts" },

@@ -74,6 +74,10 @@ describe("Esc in a shortcut recorder", () => {
       field: newField,
       open: async () => {
         await activate(page.getByRole("button", { name: "Add keybinding" }));
+        await expect
+          .element(page.getByRole("combobox", { name: "Search", exact: true }))
+          .toHaveFocus();
+        await userEvent.keyboard("{Escape}");
         await activate(newField);
       },
       expectReset: async () => {

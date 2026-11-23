@@ -280,17 +280,14 @@ describe("VcsStatusBroadcaster", () => {
       });
       yield* Deferred.await(started);
       const detailSubscription = yield* broadcaster
-        .streamStatus({ cwd, includeRemote: false })
+        .streamStatus({ cwd, includeRemote: false, includeBranchChanges: true })
         .pipe(Stream.take(2), Stream.runCollect, Effect.forkScoped({ startImmediately: true }));
       yield* Deferred.succeed(resume, undefined);
       assert.deepEqual(yield* Fiber.join(detailSubscription), [
         { _tag: "snapshot", local: nextLocal, remote: null },
         { _tag: "localUpdated", local: nextLocal },
       ]);
-      assert.deepEqual(yield* lightweight, [
-        { _tag: "localUpdated", local: nextBranch },
-        { _tag: "localUpdated", local: nextLocal },
-      ]);
+      assert.deepEqual(yield* lightweight, [{ _tag: "localUpdated", local: nextLocal }]);
       assert.deepEqual(state.localStatusBranchChanges, [false, false, true]);
     }).pipe(Effect.provide(layerTestFor(state)));
   });
@@ -2714,8 +2711,10 @@ it.effect("serializes branch reads with detailed refresh publication", () => {
     yield* Fiber.join(older);
     yield* Fiber.join(newer);
     state.branchRead = () => Effect.succeed("new");
-    const result = yield* b.getStatus({ cwd: "/repo" });
-    assert.equal(result.refName, "new");
+    const result = yield* b
+      .streamStatus({ cwd: "/repo", includeRemote: false })
+      .pipe(Stream.runHead, Effect.flatMap(Effect.fromOption));
+    assert.equal(result._tag === "snapshot" && result.local.refName, "new");
     assert.equal(state.localStatusCalls, 1);
   }).pipe(Effect.provide(layerTestFor(state)));
 });

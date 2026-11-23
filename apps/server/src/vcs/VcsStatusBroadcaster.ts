@@ -453,6 +453,15 @@ export const make = Effect.gen(function* () {
   ) {
     const includeBranchChanges = branchChangesDemand.has(cwd);
     const value = yield* workflow.localStatus({ cwd }, { includeBranchChanges });
+    // A subscriber that shows totals arrived during the read and must not receive it without them.
+    if (!includeBranchChanges && branchChangesDemand.has(cwd)) {
+      const full = yield* workflow.localStatus({ cwd }, { includeBranchChanges: true });
+      return {
+        value: full,
+        fingerprint: fingerprintStatusPart(full),
+        includesBranchChanges: true,
+      };
+    }
     return {
       value,
       fingerprint: fingerprintStatusPart(value),
@@ -577,7 +586,6 @@ export const make = Effect.gen(function* () {
     "VcsStatusBroadcaster.refreshLocalStatus",
   )(function* (rawCwd) {
     const cwd = yield* withFileSystem(normalizeCwd(rawCwd));
-    yield* retainDemand(branchChangesDemand, cwd);
     upstreamReads.delete(cwd);
     const local = yield* refreshLocalStatusCore(cwd);
     const cached = yield* getCachedStatus(cwd);
@@ -603,7 +611,7 @@ export const make = Effect.gen(function* () {
       }
     }
     return local;
-  }, Effect.scoped);
+  });
 
   const readRemoteStatus = Effect.fn("VcsStatusBroadcaster.readRemoteStatus")(function* (
     cwd: string,
@@ -1205,7 +1213,7 @@ export const make = Effect.gen(function* () {
     Stream.unwrap(
       Effect.gen(function* () {
         const cwd = yield* withFileSystem(normalizeCwd(input.cwd));
-        const includeBranchChanges = input.includeBranchChanges !== false;
+        const includeBranchChanges = input.includeBranchChanges ?? input.includeRemote !== false;
         yield* retainDemand(localStatusSubscribers, cwd, trimCachedStatuses);
         if (includeBranchChanges) yield* retainDemand(branchChangesDemand, cwd);
         const subscription = yield* PubSub.subscribe(changesPubSub);

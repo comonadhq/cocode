@@ -70,6 +70,7 @@ export const layer = HttpApiBuilder.group(
   "mcpOAuth",
   Effect.fnUntraced(function* (handlers) {
     const oauth = yield* McpOAuth.McpOAuth;
+    const mcpClients = yield* McpClients.McpClients;
     const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
     const protectedResource = () =>
       requestUrls.pipe(Effect.map(McpOAuth.protectedResourceMetadata));
@@ -181,9 +182,7 @@ export const layer = HttpApiBuilder.group(
           yield* noStore;
           // RFC 7009 §2.2: an unknown or already revoked token gets the same 200 as a revoked one.
           if (payload.token === undefined) return;
-          yield* environmentAuth
-            .revokeMcpClientToken(Redacted.value(payload.token))
-            .pipe(Effect.orDie);
+          yield* mcpClients.revokeToken(Redacted.value(payload.token)).pipe(Effect.orDie);
         }),
       );
   }),

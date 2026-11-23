@@ -6329,6 +6329,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               } satisfies CodexSchema.McpServerElicitationRequestResponse;
             }
 
+            if (context.input.runtimePolicy.runtimeMode === "full-access") {
+              return acceptance;
+            }
+
             const nativeRequestId =
               payload.mode === "url"
                 ? payload.elicitationId

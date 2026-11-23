@@ -734,11 +734,9 @@ export const layer = Layer.effect(
       );
       const currentPath = readHostPath();
       if (currentPath === undefined || currentPath === (yield* Ref.get(lastHostPathRef))) return;
-      yield* instanceRegistryMutator.rebuildMissingCli(missing).pipe(
-        Effect.tap(() => Ref.set(lastHostPathRef, currentPath)),
-        Effect.forkIn(serviceScope),
-        Effect.flatMap(Fiber.join),
-      );
+      yield* instanceRegistryMutator
+        .rebuildMissingCli(missing)
+        .pipe(Effect.tap(() => Ref.set(lastHostPathRef, currentPath)));
     }).pipe(Effect.cachedWithTTL(Duration.zero));
 
     type RefreshAllCompletion = Deferred.Deferred<ReadonlyArray<ServerProvider>>;

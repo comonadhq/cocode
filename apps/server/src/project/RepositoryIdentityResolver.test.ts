@@ -145,7 +145,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
       const resolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
       const identity = yield* resolver.resolve(cwd);
 
-      expect(identity?.canonicalKey).toBe("github.com/cocode/cocode");
+      expect(identity?.canonicalKey).toBe("github.com/cocodetools/cocode");
       expect(identity?.provider).toBe("github");
       expect(identity?.displayName).toBe("CoCodeTools/cocode");
       expect(identity?.locator).toEqual({
@@ -163,7 +163,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
 
       const shorthandIdentity = yield* resolver.resolve(shorthandCwd);
 
-      expect(shorthandIdentity?.canonicalKey).toBe("github.com/cocode/cocode");
+      expect(shorthandIdentity?.canonicalKey).toBe("github.com/cocodetools/cocode");
       expect(shorthandIdentity?.provider).toBe("github");
       expect(shorthandIdentity?.locator.remoteUrl).toBe(
         "https://github.com/CoCodeTools/cocode.git",
