@@ -448,11 +448,18 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
 export function collectLimitNotices(presentations: LimitPresentations): readonly string[] {
   const label = (environmentLabel: string, subject: string) =>
     presentations.size > 1 ? `${environmentLabel} · ${subject}` : subject;
+  const failedHubAccounts = unshownFailedHubAccounts(presentations);
   const notices = new Set<string>();
   for (const presentation of presentations.values()) {
     const environmentLabel = presentation.entry.target.label;
     for (const provider of providersWithLimits(presentation.serverConfig?.providers ?? [])) {
-      if (provider.usageLimits?.unavailable?.reason === "unsupported") continue;
+      if (provider.usageLimits?.externalUsage) continue;
+      if (
+        provider.usageLimits?.unavailable?.reason === "unsupported" &&
+        !provider.usageLimits.unavailable.message
+      ) {
+        continue;
+      }
       const notice = provider.usageLimits ? limitsNotice(provider.usageLimits) : null;
       const name = provider.displayName?.trim() || String(provider.driver);
       if (notice) notices.add(`${label(environmentLabel, name)}: ${notice}`);
@@ -462,6 +469,17 @@ export function collectLimitNotices(presentations: LimitPresentations): readonly
         notices.add(`${label(environmentLabel, source.label)}: ${source.error}`);
       } else if (source.accounts.length === 0) {
         notices.add(`${label(environmentLabel, source.label)}: No accounts reported.`);
+      } else {
+        for (const account of source.accounts) {
+          const accountName = failedHubAccounts.get(account);
+          if (accountName === undefined) continue;
+          const notice = limitsNotice(account.usageLimits);
+          if (notice) {
+            notices.add(
+              `${label(environmentLabel, `${source.label} · ${accountName}`)}: ${notice}`,
+            );
+          }
+        }
       }
     }
   }

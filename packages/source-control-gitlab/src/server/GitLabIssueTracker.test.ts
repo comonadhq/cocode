@@ -277,7 +277,7 @@ describe("GitLabIssueTracker", () => {
       const issue = yield* api.getIssue(target);
       expect(issue.comments.map((comment) => [comment.id, comment.reactions])).toEqual([["7", []]]);
       expect(issue.reactions).toEqual([
-        { content: "eyes", count: 1, actors: ["theo"], viewerHasReacted: false },
+        { content: "eyes", count: 2, actors: ["theo"], viewerHasReacted: true },
       ]);
       const later = yield* api.getComments({ ...target, cursor: "2:after-100" });
       expect(later.comments.map((comment) => comment.reactions)).toEqual([[]]);

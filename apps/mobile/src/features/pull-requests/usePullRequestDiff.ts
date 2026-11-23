@@ -7,7 +7,7 @@ import {
 } from "@cocode/contracts";
 import { RegistryContext, useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import type { AsyncResult } from "effect/reactivity";
-import { useContext, useLayoutEffect, useMemo, useState } from "react";
+import { useContext, useLayoutEffect, useState } from "react";
 
 import { composerPullRequests } from "../../state/pull-requests";
 import { useEnvironmentQuery } from "../../state/query";
@@ -120,10 +120,8 @@ export function usePullRequestDiff(
       input: { ...target.input, ...(pageCursor ? { cursor: pageCursor } : {}) },
     });
   const query = useEnvironmentQuery(pageAtom(cursor));
-  const pages = useMemo(() => {
-    const loaded = state.key === key ? state.pages : NO_PAGES;
-    return query.data ? retainPullRequestDiffPage(loaded, cursor, query.data) : loaded;
-  }, [cursor, key, query.data, state.key, state.pages]);
+  const loaded = state.key === key ? state.pages : NO_PAGES;
+  const pages = query.data ? retainPullRequestDiffPage(loaded, cursor, query.data) : loaded;
   if (state.key !== key || state.pages !== pages) setState({ key, cursor, pages, reloadedFrom });
 
   const [withheldLoads, setWithheldLoads] = useState<{
@@ -139,9 +137,6 @@ export function usePullRequestDiff(
       ...(params.commit === undefined && expectedHeadSha !== undefined ? { expectedHeadSha } : {}),
     },
   };
-  const withheldFilesReadable =
-    (params.commit !== undefined || expectedHeadSha !== undefined) &&
-    pages[0]?.result.withheldFilesReadable === true;
   const withheldResults = useAtomValue(
     composerPullRequests.diffFiles(withheldTarget, withheldPaths),
   );
@@ -150,6 +145,9 @@ export function usePullRequestDiff(
   const refreshWithheldFiles = () => {
     for (const path of withheldPaths) registry.refresh(withheldFileDiff(path));
   };
+  const withheldFilesReadable =
+    (params.commit !== undefined || expectedHeadSha !== undefined) &&
+    pages[0]?.result.withheldFilesReadable === true;
   const loadWithheldFile = (path: string) => {
     if (!withheldFilesReadable) return;
     registry.refresh(withheldFileDiff(path));
@@ -157,27 +155,22 @@ export function usePullRequestDiff(
       setWithheldLoads({ key: withheldScope, paths: [...withheldPaths, path] });
   };
   const withheldRefetching = withheldResults.some((result) => result.waiting);
-  const pagesParsed = useMemo(
-    () => getCachedPullRequestDiffPages(pages, key, terminology),
-    [key, pages, terminology],
-  );
-  const parsed = useMemo(() => {
-    const loads = new Map<string, WithheldFileLoad>();
-    withheldPaths.forEach((path, index) => {
-      const result = withheldResults[index];
-      if (result === undefined) return;
-      loads.set(
-        path,
-        result._tag === "Failure"
-          ? { status: "error" }
-          : result._tag === "Success"
-            ? { status: "loaded", result: result.value }
-            : { status: "loading" },
-      );
-    });
-    return withWithheldFiles(pagesParsed, loads, withheldFilesReadable, withheldScope);
-  }, [pagesParsed, withheldPaths, withheldResults, withheldFilesReadable, withheldScope]);
-  const patch = useMemo(() => pages.map((page) => page.result.patch).join("\n"), [pages]);
+  const loads = new Map<string, WithheldFileLoad>();
+  withheldPaths.forEach((path, index) => {
+    const result = withheldResults[index];
+    if (result === undefined) return;
+    loads.set(
+      path,
+      result._tag === "Failure"
+        ? { status: "error" }
+        : result._tag === "Success"
+          ? { status: "loaded", result: result.value }
+          : { status: "loading" },
+    );
+  });
+  const pagesParsed = getCachedPullRequestDiffPages(pages, key, terminology);
+  const parsed = withWithheldFiles(pagesParsed, loads, withheldFilesReadable, withheldScope);
+  const patch = pages.map((page) => page.result.patch).join("\n");
   const nextCursor = pages.at(-1)?.result.nextCursor ?? null;
   // Pull to refresh starts its refetch a tick later; until then the first page's cursor is the old one.
   const reloadStarting = reloadedFrom !== undefined && firstPage === reloadedFrom;
