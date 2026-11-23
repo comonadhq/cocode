@@ -1,6 +1,7 @@
 import type { ChatAttachment } from "@cocode/contracts";
 import { assistantCitationsToPlainText } from "@cocode/shared/assistantCitations";
 import { replaceComposerContextReferences } from "@cocode/shared/composerContextReferences";
+import { composerFileLinksToPlainText } from "@cocode/shared/composerInlineTokens";
 import { truncate } from "@cocode/shared/String";
 
 import { collectComposerModelMentions } from "../composerModelMentions.ts";
@@ -12,7 +13,8 @@ export interface ThreadTitleSeedInput {
 }
 
 function normalizeTitleSeed(value: string): string {
-  return assistantCitationsToPlainText(value).trim().replace(/\s+/gu, " ");
+  // Mentioned macOS paths can be NFD; titles show them composed.
+  return assistantCitationsToPlainText(value).trim().replace(/\s+/gu, " ").normalize("NFC");
 }
 
 function modelMentionsAsSlugs(value: string): string {
@@ -35,7 +37,7 @@ export function threadTitleTextFromPrompt(value: string): string {
     return reference.label;
   });
   return (
-    normalizeTitleSeed(modelMentionsAsSlugs(prose)) ||
+    normalizeTitleSeed(modelMentionsAsSlugs(composerFileLinksToPlainText(prose))) ||
     (imageIds.size > 0 ? (imageIds.size === 1 ? "Attached image" : "Attached images") : "")
   );
 }

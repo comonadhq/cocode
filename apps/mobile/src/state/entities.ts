@@ -238,13 +238,29 @@ export function useSideChats(ref: ScopedThreadRef) {
   return useAtomValue(environmentThreadShells.sideChatsAtom(ref));
 }
 
-export function useLiveThreadLinkLabels(markdown: string, environmentId: EnvironmentId): string {
+const NO_LINKED_ENVIRONMENTS: ReadonlyMap<EnvironmentId, string> = new Map();
+
+/** `linked` names the machines `environmentId` links to, whose threads open read-only. */
+export function useLiveThreadLinkLabels(
+  markdown: string,
+  environmentId: EnvironmentId,
+  linked = NO_LINKED_ENVIRONMENTS,
+): string {
   const titles = useAtomValue(
     hasThreadLinks(markdown)
       ? threadLinkTitlesAtom(JSON.stringify(threadLinkRefs(markdown, environmentId).map(threadKey)))
       : EMPTY_THREAD_LINK_TITLES_ATOM,
   );
-  return relabelThreadLinks(markdown, environmentId, (ref) => titles.get(threadKey(ref)));
+  return relabelThreadLinks(markdown, environmentId, (ref: ScopedThreadRef, label?: string) => {
+    const title = titles.get(threadKey(ref));
+    if (typeof title === "string") return title;
+    // A thread only the message's environment can reach keeps its written name.
+    const machine = linked.get(ref.environmentId);
+    if (machine !== undefined) {
+      return label?.trim() || `Thread on ${machine}`;
+    }
+    return undefined;
+  });
 }
 
 /** Keyed reads; every thread is read only to place a v1 link its message's environment lacks. */

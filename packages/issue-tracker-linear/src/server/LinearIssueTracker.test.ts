@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -83,6 +84,7 @@ const decodeGraphqlRequest = Schema.decodeUnknownSync(
 function fakeLinear(
   answers: Record<string, (variables: Record<string, unknown>) => unknown>,
   stored: string | null = "lin_api_stored",
+  beforeAnswer?: (operation: string) => Effect.Effect<void>,
 ) {
   const requests: Array<{
     readonly authorization: string | undefined;
@@ -92,7 +94,7 @@ function fakeLinear(
   const http = Layer.succeed(
     HttpClient.HttpClient,
     HttpClient.make((request) =>
-      Effect.sync(() => {
+      Effect.gen(function* () {
         const body = request.body;
         const text =
           body._tag === "Uint8Array" ? new TextDecoder().decode(body.body) : String(body._tag);
@@ -103,6 +105,7 @@ function fakeLinear(
           operation,
           query: parsed.query,
         });
+        if (beforeAnswer !== undefined) yield* beforeAnswer(operation);
         const answer = answers[operation];
         const answered = answer?.(parsed.variables);
         const response =
@@ -150,9 +153,10 @@ describe("LinearIssueTracker", () => {
       });
       const api = yield* tracker;
       const cases = [
-        { scope: "ENG", query: "eng-42", matchNumber: true },
-        { scope: "DESIGN", query: "eng-42", matchNumber: false },
-        { scope: "DESIGN", query: "#42", matchNumber: true },
+        { scope: " eng ", team: "ENG", query: "eng-42", matchNumber: true },
+        { scope: "DESIGN", team: "DESIGN", query: "eng-42", matchNumber: false },
+        { scope: "DESIGN", team: "DESIGN", query: "42", matchNumber: true },
+        { scope: "DESIGN", team: "DESIGN", query: "#42", matchNumber: true },
       ];
       for (const { scope, query } of cases) {
         yield* api.listIssues({
@@ -166,8 +170,8 @@ describe("LinearIssueTracker", () => {
         });
       }
       expect(filters).toEqual(
-        cases.map(({ scope, query, matchNumber }) => ({
-          team: { key: { eq: scope } },
+        cases.map(({ team, query, matchNumber }) => ({
+          team: { key: { eq: team } },
           or: [
             { title: { containsIgnoreCase: query } },
             { description: { containsIgnoreCase: query } },
@@ -175,6 +179,34 @@ describe("LinearIssueTracker", () => {
           ],
         })),
       );
+    }),
+  );
+
+  it.effect("cancels the in-flight viewer read when the issue is missing", () =>
+    Effect.gen(function* () {
+      const viewerStarted = yield* Deferred.make<void>();
+      const viewerCanceled = yield* Deferred.make<void>();
+      const { tracker } = fakeLinear(
+        {
+          CoCodeIssue: () =>
+            new Response(JSON.stringify({ errors: [{ message: "Issue not found" }] }), {
+              headers: { "content-type": "application/json" },
+            }),
+        },
+        "lin_api_stored",
+        (operation) =>
+          operation === "CoCodeViewer"
+            ? Deferred.succeed(viewerStarted, undefined).pipe(
+                Effect.andThen(Effect.never),
+                Effect.onInterrupt(() => Deferred.succeed(viewerCanceled, undefined)),
+              )
+            : Deferred.await(viewerStarted),
+      );
+
+      const api = yield* tracker;
+      const error = yield* Effect.flip(api.getIssue({ ...target, key: "ENG-1" }));
+      expect(error.reason).toBe("not-found");
+      expect(yield* Deferred.isDone(viewerCanceled)).toBe(true);
     }),
   );
 

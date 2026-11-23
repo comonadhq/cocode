@@ -28,6 +28,8 @@ const advertisedCommandNames = (process.env.COCODE_ACP_AVAILABLE_COMMANDS ?? "")
   .map((name) => name.trim())
   .filter((name) => name.length > 0);
 const loadedCommandNames = process.env.COCODE_ACP_LOADED_COMMANDS?.split(",").filter(Boolean);
+// omp advertises a loaded session's commands only after it answers session/load.
+const loadedCommandsDelayMs = Number(process.env.COCODE_ACP_LOADED_COMMANDS_DELAY_MS ?? "");
 const emitToolCalls = process.env.COCODE_ACP_EMIT_TOOL_CALLS === "1";
 const emitInterleavedAssistantToolCalls =
   process.env.COCODE_ACP_EMIT_INTERLEAVED_ASSISTANT_TOOL_CALLS === "1";
@@ -64,7 +66,6 @@ const emitTrackedToolCallKindThenHang =
 const clientFsProbePath = process.env.COCODE_ACP_CLIENT_FS_PROBE_PATH;
 const clientFsProbeLogPath = process.env.COCODE_ACP_CLIENT_FS_PROBE_LOG_PATH;
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
-const decodeSessionNotification = Schema.decodeUnknownEffect(AcpSchema.SessionNotification);
 const emitEmptySuccessfulBash = process.env.COCODE_ACP_EMIT_EMPTY_SUCCESSFUL_BASH === "1";
 const emitEmptySuccessfulBashThenHang =
   process.env.COCODE_ACP_EMIT_EMPTY_SUCCESSFUL_BASH_THEN_HANG === "1";
@@ -700,13 +701,21 @@ const program = Effect.gen(function* () {
       const requestedSessionId = String(request.sessionId ?? sessionId);
       sessionsLoading.add(requestedSessionId);
       if (loadedCommandNames !== undefined) {
-        yield* agent.client.sessionUpdate({
+        const publishLoadedCommands = agent.client.sessionUpdate({
           sessionId: requestedSessionId,
           update: {
             sessionUpdate: "available_commands_update",
             availableCommands: loadedCommandNames.map((name) => ({ name, description: name })),
           },
         });
+        if (Number.isFinite(loadedCommandsDelayMs)) {
+          yield* Effect.sleep(`${loadedCommandsDelayMs} millis`).pipe(
+            Effect.andThen(publishLoadedCommands),
+            Effect.forkDetach,
+          );
+        } else {
+          yield* publishLoadedCommands;
+        }
       }
       if (failLoadSession) {
         return yield* AcpError.AcpRequestError.internalError("Mock load session failure");
@@ -2075,11 +2084,9 @@ const program = Effect.gen(function* () {
       return Deferred.succeed(nativeCancelRelease, undefined).pipe(Effect.as({}));
     }
     if (method === "_test/emit-update") {
-      return decodeSessionNotification(params).pipe(
-        Effect.orDie,
-        Effect.flatMap(agent.client.sessionUpdate),
-        Effect.as({}),
-      );
+      return agent.client
+        .sessionUpdate(params as AcpSchema.SessionNotification)
+        .pipe(Effect.as({}));
     }
     if (method === "_test/startup-metadata") {
       return Effect.gen(function* () {

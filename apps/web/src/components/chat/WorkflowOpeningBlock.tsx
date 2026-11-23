@@ -1,3 +1,5 @@
+import type { SideThreadOpenIntent } from "@cocode/client-runtime/side-thread";
+import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
 import { useAtomValue } from "@effect/atom-react";
 import {
   isTerminalSubagentStatus,
@@ -38,7 +40,7 @@ function scriptMarkdown(script: string) {
 export function WorkflowOpeningBlock(props: {
   readonly opening: WorkflowOpening;
   readonly environmentId: EnvironmentId;
-  readonly onOpenThread: (threadId: string) => void;
+  readonly onOpenThread: (threadId: string, intent?: SideThreadOpenIntent) => void;
 }) {
   const { opening } = props;
   const providers = useAtomValue(providersIgnoringCheckedAtAtom(props.environmentId));
@@ -108,8 +110,9 @@ function WorkflowMemberRow(props: {
   readonly providerInstanceId: ProviderInstanceId;
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly driver: ProviderDriverKind | undefined;
-  readonly onOpenThread: (threadId: string) => void;
+  readonly onOpenThread: (threadId: string, intent?: SideThreadOpenIntent) => void;
 }) {
+  const trigger = useSideThreadTrigger();
   const { member } = props;
   const threadId = member.childThreadId;
   const failed = member.status === "failed";
@@ -136,7 +139,7 @@ function WorkflowMemberRow(props: {
                 type="button"
                 aria-label={`Open ${member.title}`}
                 aria-description={member.status}
-                onClick={() => props.onOpenThread(threadId)}
+                {...trigger((intent) => props.onOpenThread(threadId, intent))}
                 className={cn(
                   className,
                   "cursor-pointer transition-colors hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",

@@ -1,6 +1,6 @@
 import { findThreadSearchOccurrences } from "@cocode/shared/threadSearch";
 import { useEffect, useEffectEvent, useRef } from "react";
-import { THREAD_FIND_BLOCK_TAGS } from "@cocode/shared/threadFindText";
+import { THREAD_FIND_BLOCK_TAGS } from "@cocode/shared/threadFindBlockTags";
 
 import { observeResize } from "~/lib/observeResize";
 

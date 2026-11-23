@@ -170,6 +170,13 @@ it.effect(
             [104, "ThreadItemCounts"],
             [105, "ProviderTurnAttemptIndex"],
             [106, "AuthConnectDevices"],
+            [107, "IssueTrackerAdditionalScopes"],
+            [108, "ProjectionProjectsTrackedFolders"],
+            [109, "TaskFolders"],
+            [110, "WorktreePathKeyIndex"],
+            [111, "DeferredSlashCommandIndex"],
+            [112, "IssueTrackerAccounts"],
+            [113, "Workflows"],
           ]);
           assert.deepEqual(yield* runMigrations(), []);
         }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: copy }))),

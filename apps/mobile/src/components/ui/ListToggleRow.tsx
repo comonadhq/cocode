@@ -1,15 +1,25 @@
+import { useState } from "react";
 import { Pressable } from "react-native";
 
 import { AppText } from "./AppText";
 import { ListRowLayout, type ListRowContentProps } from "./ListRowLayout";
 import { ThemedSwitch } from "./ThemedSwitch";
 
+/**
+ * A mixed row flips the value last picked on it, so a pick that some environments dropped can be
+ * undone. Before any pick, it sets the value on everywhere.
+ */
 export function ListToggleRow(
   props: Omit<ListRowContentProps, "detail"> & {
     readonly value: boolean | null;
     readonly onValueChange: (value: boolean) => void;
   },
 ) {
+  const [picked, setPicked] = useState(false);
+  const pick = (value: boolean) => {
+    setPicked(value);
+    props.onValueChange(value);
+  };
   return (
     <ListRowLayout
       icon={props.icon}
@@ -19,22 +29,29 @@ export function ListToggleRow(
       accessory={
         props.value === null ? (
           <Pressable
-            accessibilityLabel={`Set ${props.label} on for selected environments`}
+            accessibilityLabel={
+              picked
+                ? `Set ${props.label} off for selected environments`
+                : `Set ${props.label} on for selected environments`
+            }
             accessibilityRole="button"
             accessibilityHint={props.description}
             accessibilityState={{ disabled: Boolean(props.disabled) }}
             disabled={props.disabled}
             className="rounded-full bg-subtle px-3 py-2 active:opacity-70"
-            onPress={() => props.onValueChange(true)}
+            onPress={() => pick(!picked)}
           >
-            <AppText className="text-sm font-cocode-medium text-foreground">Mixed · Set on</AppText>
+            <AppText className="text-sm font-cocode-medium text-foreground">
+              {picked ? "Mixed · Set off" : "Mixed · Set on"}
+            </AppText>
           </Pressable>
         ) : (
           <ThemedSwitch
             accessibilityLabel={props.label}
             accessibilityHint={props.description}
             disabled={props.disabled}
-            onValueChange={props.onValueChange}
+            style={{ alignSelf: "center" }}
+            onValueChange={pick}
             value={props.value}
           />
         )

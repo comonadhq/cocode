@@ -82,7 +82,11 @@ describe("excluded upstream selection", () => {
       );
     }
     const tunnel = NodePath.join(root, "apps/mobile/modules/cocode-preview-tunnel");
-    expect(NodeFS.readdirSync(tunnel).toSorted()).toEqual(["expo-module.config.json", "ios"]);
+    expect(NodeFS.readdirSync(tunnel).toSorted()).toEqual([
+      "expo-module.config.json",
+      "ios",
+      "tests",
+    ]);
     const descriptor: unknown = JSON.parse(
       NodeFS.readFileSync(NodePath.join(tunnel, "expo-module.config.json"), "utf8"),
     );

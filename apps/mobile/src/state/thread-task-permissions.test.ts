@@ -238,6 +238,8 @@ import { useSelectedThreadRequests } from "./use-selected-thread-requests";
 import { appAtomRegistry } from "./atom-registry";
 import { questionAttachmentDraftKey } from "./question-attachments";
 import { composerDraftsAtom } from "./use-composer-drafts";
+import { startQuestionImagePreparation } from "./question-attachment-preparation";
+import { abortComposerDraftOperations } from "./composerDraftOperations";
 
 const NO_SIDE_CHATS = { startSideChat: async () => false };
 
@@ -788,6 +790,19 @@ it.each(["cancelled", "expired"] as const)(
   (status) => {
     const environmentId = EnvironmentId.make("secondary");
     const threadId = ThreadId.make("thread");
+    const unanswered = RuntimeRequestId.make("input");
+    const answered = RuntimeRequestId.make("input-other");
+    const questionKey = questionAttachmentDraftKey(environmentId, threadId, unanswered, "language");
+    const preparing = startQuestionImagePreparation(questionKey);
+    const preparingAnswered = startQuestionImagePreparation(
+      questionAttachmentDraftKey(environmentId, threadId, answered, "language"),
+    );
+    using _preparations = {
+      [Symbol.dispose]: () => {
+        preparing.finish();
+        preparingAnswered.finish();
+      },
+    };
     const notes = {
       id: "notes",
       type: "file",
@@ -796,12 +811,14 @@ it.each(["cancelled", "expired"] as const)(
       sizeBytes: 5,
       fileUri: "file:///test/notes.txt",
     } satisfies DraftComposerFileAttachment;
-    const questionDraft = questionAttachmentDraftKey(environmentId, threadId, "input", "language");
-    state.questionDrafts.set(questionDraft, { attachments: [notes] });
+    state.questionDrafts.set(questionKey, { attachments: [notes] });
     makeThreadRequestsResolvedAnnouncer(
       environmentId,
       threadId,
-    )([{ id: RuntimeRequestId.make("input"), status }]);
+    )([
+      { id: unanswered, status },
+      { id: answered, status: "resolved" },
+    ]);
     const end = state.draft.text.length;
     expect(state.appendAttachments).toHaveBeenCalledWith("secondary:thread", [notes], {
       restore: true,
@@ -809,7 +826,11 @@ it.each(["cancelled", "expired"] as const)(
       insertion: { text: state.draft.text, start: end, end },
     });
     expect(state.appendAttachments).toHaveBeenCalledBefore(state.clearDraft);
-    expect(state.clearDraft).toHaveBeenCalledWith(questionDraft);
+    expect(state.clearDraft).toHaveBeenCalledWith(questionKey);
+    expect(preparing.destination()).toBe("secondary:thread");
+    expect(preparingAnswered.destination()).toBeNull();
+    abortComposerDraftOperations("secondary:thread");
+    expect(preparing.destination()).toBeNull();
   },
 );
 

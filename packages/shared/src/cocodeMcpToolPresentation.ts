@@ -366,6 +366,8 @@ const COCODE_MCP_TOOLS: Readonly<Record<string, CoCodeMcpToolDefinition>> = {
     ["Handle", "Handling", "Handled", "pending questions"],
     "question-respond",
   ),
+  cocode_workflow: tool(["Use", "Using", "Used", "workflow runs"], "thread-send"),
+  cocode_submit_output: tool(["Submit", "Submitting", "Submitted", "the result"], "thread-send"),
   cocode_queue_list: tool(["List", "Listing", "Listed", "queued messages"], "queue-list"),
   cocode_queue_read: tool(["Read", "Reading", "Read", "a queued message"], "queue-read"),
   cocode_queue_edit: tool(["Edit", "Editing", "Edited", "a queued message"], "queue-edit"),

@@ -59,6 +59,7 @@ const mocks = vi.hoisted(() => ({
   transcripts: [] as Array<string | Error>,
   committed: vi.fn(),
   draft: "",
+  appleSpeech: false,
 }));
 
 vi.mock("../state/session", () => ({
@@ -168,44 +169,53 @@ vi.mock("@cocode/client-runtime/voice-input", async (importOriginal) => ({
       return { text: `Cleaned ${transcript}` };
     }),
 }));
-vi.mock("./browserVoiceInput", () => ({
-  createBrowserVoiceInputPlatform: (
-    input: Parameters<typeof createBrowserVoiceInputPlatform>[0],
-  ) => {
-    const environmentId = input.prepared.environmentId;
-    mocks.platforms.push(environmentId);
-    return {
-      recorder: {
-        uri: `blob:${environmentId}`,
-        prepareToRecordAsync: async () => {
-          mocks.microphoneRequests.push(environmentId);
-        },
-        record() {},
-        stop: async () => {},
-      },
-      transcriber: {
-        prepare: async () => {
-          mocks.recordingOptions.push(input.getTranscriptionOptions());
-          return {
-            locale: "en",
-            transcribe: async () => {
-              mocks.transcribeCalls.push(
-                input.cloudProvider
-                  ? `${[input.cloudProvider, (input as { cloudModel?: string }).cloudModel].filter(Boolean).join(":")} via ${environmentId}`
-                  : environmentId,
-              );
-              const next = mocks.transcripts.shift() ?? "dictated";
-              if (next instanceof Error) throw next;
-              return next;
-            },
-          };
-        },
-      },
-      cancelRecording() {},
-      deleteRecording() {},
-    };
-  },
+vi.mock("./appleSpeech", () => ({
+  useAppleSpeechLocales: () => (mocks.appleSpeech ? ["en-US"] : []),
 }));
+vi.mock("./browserVoiceInput", () => ({
+  createAppleSpeechVoiceInputPlatform: (
+    input: Omit<Parameters<typeof createBrowserVoiceInputPlatform>[0], "prepared">,
+  ) => mockPlatform("apple-speech", input),
+  createBrowserVoiceInputPlatform: (input: Parameters<typeof createBrowserVoiceInputPlatform>[0]) =>
+    mockPlatform(input.prepared.environmentId, input),
+}));
+
+function mockPlatform(
+  environmentId: string,
+  input: Omit<Parameters<typeof createBrowserVoiceInputPlatform>[0], "prepared">,
+) {
+  mocks.platforms.push(environmentId);
+  return {
+    recorder: {
+      uri: `blob:${environmentId}`,
+      prepareToRecordAsync: async () => {
+        mocks.microphoneRequests.push(environmentId);
+      },
+      record() {},
+      stop: async () => {},
+    },
+    transcriber: {
+      prepare: async () => {
+        mocks.recordingOptions.push(input.getTranscriptionOptions());
+        return {
+          locale: "en",
+          transcribe: async () => {
+            mocks.transcribeCalls.push(
+              input.cloudProvider
+                ? `${[input.cloudProvider, (input as { cloudModel?: string }).cloudModel].filter(Boolean).join(":")} via ${environmentId}`
+                : environmentId,
+            );
+            const next = mocks.transcripts.shift() ?? "dictated";
+            if (next instanceof Error) throw next;
+            return next;
+          },
+        };
+      },
+    },
+    cancelRecording() {},
+    deleteRecording() {},
+  };
+}
 
 const THREAD_ENV = "thread-env";
 
@@ -240,6 +250,7 @@ function setup(options: { readonly destination?: string | null } = {}) {
   mocks.transcripts = [];
   mocks.committed.mockClear();
   mocks.draft = "";
+  mocks.appleSpeech = false;
 }
 
 function setDestination(environmentId: string | null) {
@@ -454,6 +465,59 @@ it("[control:voice-draft-owner] drops background audio when its draft is discard
   expect(persistentDraft.commitStoredText).not.toHaveBeenCalled();
 });
 
+it.each([true, false])(
+  "transcribes on this Mac with Apple Speech, never an environment, when available is %s",
+  async (available) => {
+    setup();
+    mocks.appleSpeech = available;
+    chooseAudioDestination({ kind: "device" });
+    await using _screen = await render(<Probe />);
+    expect(mocks.voice.transcriptionEnvironmentId).toBeNull();
+    expect(mocks.voice.available).toBe(available);
+    await act(() => mocks.voice.start());
+    if (!available) {
+      expectNoAudioSent();
+      return;
+    }
+    await act(() => mocks.voice.stop());
+    expect(new Set([...mocks.platforms, ...mocks.transcribeCalls])).toEqual(
+      new Set(["apple-speech"]),
+    );
+    expect(mocks.statusRequests).toEqual([]);
+    expect(mocks.committed).toHaveBeenCalledExactlyOnceWith("dictated", expect.anything());
+  },
+);
+
+it("keeps recording with Apple Speech into a retained draft when another editor is shown", async () => {
+  setup();
+  mocks.appleSpeech = true;
+  chooseAudioDestination({ kind: "device" });
+  const persistentDraft = {
+    readStoredText: () => "Earlier text",
+    commitStoredText: vi.fn(),
+    open: vi.fn(),
+  };
+  const renderViews = (ownerKey: string) => (
+    <>
+      <Probe ownerKey={ownerKey} persistentDraft={persistentDraft} />
+      <GlobalVoiceInputIndicator />
+    </>
+  );
+  await using screen = await render(renderViews("thread-a"));
+  await act(() => mocks.voice.start());
+  expect(mocks.voice.state.phase).toBe("recording");
+  await screen.rerender(renderViews("thread-b"));
+  expect(mocks.voice.available).toBe(false);
+  await page.getByRole("button", { name: "Finish voice input" }).click();
+  await vi.waitFor(() =>
+    expect(persistentDraft.commitStoredText).toHaveBeenCalledExactlyOnceWith(
+      "Earlier text dictated",
+    ),
+  );
+  expect(mocks.transcribeCalls).toEqual(["apple-speech"]);
+  expect(mocks.committed).not.toHaveBeenCalled();
+});
+
 it("retries a failed transcription on the same chosen environment", async () => {
   setup({ destination: "env-a" });
   mocks.transcripts = [new Error("inference failed"), "second try"];
@@ -466,7 +530,6 @@ it("retries a failed transcription on the same chosen environment", async () => 
   expect(mocks.transcribeCalls).toEqual(["env-a", "env-a"]);
   expect(mocks.committed).toHaveBeenCalledExactlyOnceWith("second try", expect.anything());
 });
-
 it("reopens setup after reconnecting during a download and ignores its stale completion", async () => {
   setup({ destination: "env-a" });
   mocks.modelState = "missing-model";
@@ -884,29 +947,26 @@ it("sends the project's vocabulary and name as hints, and the cue only with clea
   await act(() => mocks.voice.start());
   await act(() => mocks.voice.stop());
   expect(mocks.recordingOptions.at(-1)?.speechCustomWords).toEqual([
-    { term: "Acme App", aliases: [] },
     { term: "effect", aliases: ["affect"] },
   ]);
+  expect(mocks.recordingOptions.at(-1)?.speechHints).toEqual(["Acme App"]);
   expect(mocks.cleanupCalls).toEqual([]);
 
   chooseTranscriptCleanup(true);
   await screen.rerender(<Probe projectId="proj-1" projectName="Acme App" />);
   await act(() => mocks.voice.start());
   await act(() => mocks.voice.stop());
-  expect(mocks.recordingOptions.at(-1)?.speechCustomWords.map(({ term }) => term)).toEqual([
-    "scratch that",
-    "Acme App",
-    "effect",
-  ]);
-  expect(mocks.cleanupOptions.at(-1)).toMatchObject({ speechCorrectionWord: "scratch that" });
+  expect(mocks.recordingOptions.at(-1)?.speechHints).toEqual(["scratch that", "Acme App"]);
+  expect(mocks.cleanupOptions.at(-1)).toMatchObject({
+    speechCorrectionWord: "scratch that",
+    speechCustomWords: [{ term: "effect", aliases: ["affect"] }],
+  });
   expect(mocks.recordingOptions.at(-1)?.speechCorrectionWord).toBe("scratch that");
   chooseTranscriptCleanup(false);
   await act(() => mocks.voice.start());
   await act(() => mocks.voice.stop());
   expect(mocks.recordingOptions.at(-1)?.speechCorrectionWord).toBeUndefined();
-  expect(mocks.recordingOptions.at(-1)?.speechCustomWords.map(({ term }) => term)).not.toContain(
-    "scratch that",
-  );
+  expect(mocks.recordingOptions.at(-1)?.speechHints).not.toContain("scratch that");
 });
 
 it("shares one status probe per destination across every mounted editor", async () => {
@@ -933,4 +993,42 @@ it("lets the user retry after a status failure without reselecting the destinati
   await act(() => mocks.voice.start());
   await act(() => mocks.voice.stop());
   expect(mocks.transcribeCalls).toEqual(["env-a"]);
+});
+
+it("delivers a queued submission for a persistent draft after switching owners", async () => {
+  setup({ destination: "env-a" });
+  const submit = vi.fn();
+  let storedDraft = "";
+  const persistentDraft = {
+    readStoredText: () => storedDraft,
+    commitStoredText: (text: string) => {
+      storedDraft = text;
+    },
+    open: vi.fn(),
+  };
+  await using screen = await render(
+    <Probe ownerKey="thread-a" persistentDraft={persistentDraft} />,
+  );
+  await act(() => mocks.voice.start());
+  expect(mocks.voice.state.phase).toBe("recording");
+  await act(async () => {
+    mocks.voice.submitAfterDictation(submit);
+    await screen.rerender(<Probe ownerKey="thread-b" persistentDraft={persistentDraft} />);
+  });
+  await vi.waitFor(() => expect(submit).toHaveBeenCalledExactlyOnceWith("dictated"));
+  expect(storedDraft).toBe("dictated");
+});
+
+it("drops a queued submission for a non-persistent draft when switching owners", async () => {
+  setup({ destination: "env-a" });
+  const submit = vi.fn();
+  await using screen = await render(<Probe ownerKey="thread-a" />);
+  await act(() => mocks.voice.start());
+  expect(mocks.voice.state.phase).toBe("recording");
+  await act(async () => {
+    mocks.voice.submitAfterDictation(submit);
+    await screen.rerender(<Probe ownerKey="thread-b" />);
+  });
+  await vi.waitFor(() => expect(mocks.voice.state.phase).toBe("idle"));
+  expect(submit).not.toHaveBeenCalled();
 });

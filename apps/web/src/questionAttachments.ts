@@ -16,6 +16,11 @@ import type {
 } from "@cocode/contracts";
 import { create } from "zustand";
 import { DraftId, useComposerDraftStore } from "./composerDraftStore";
+import {
+  cancelPreparingComposerImages,
+  countPreparingComposerImages,
+  movePreparingComposerImagesToThread,
+} from "./components/chat/preparingComposerImages";
 import { releaseDraftAttachments } from "./lib/attachmentUploadQueue";
 import {
   carryDisplacedCustomAnswerIntoPrompt,
@@ -116,6 +121,7 @@ export function clearQuestionAttachmentDraft(
     }
   }
   store.clearComposerContent(key);
+  if (countPreparingComposerImages(key) > 0) cancelPreparingComposerImages(key);
   useQuestionAttachmentPreparation.setState(({ counts }) => {
     const next = { ...counts };
     delete next[key];
@@ -173,43 +179,39 @@ function returnUnsentAnswersToThreadDraft(
     store.addThreadContexts(target, threadContexts, { appendReference: false });
   }
 
+  const threadPrefix = questionAttachmentDraftPrefix(environmentId, threadId);
+  for (const key of questionDraftKeysForRequests(
+    Object.keys(useQuestionAttachmentPreparation.getState().counts),
+    threadPrefix,
+    unansweredRequestIds,
+  )) {
+    movePreparingComposerImagesToThread(key, target);
+  }
   const sourceKeys = questionDraftKeysForRequests(
     Object.keys(store.draftsByThreadKey),
-    questionAttachmentDraftPrefix(environmentId, threadId),
+    threadPrefix,
     unansweredRequestIds,
   ).map((key) => DraftId.make(key));
   const sources = sourceKeys.flatMap((key) => {
     const draft = store.getComposerDraft(key);
     return draft === null ? [] : [draft];
   });
-  if (sources.length === 0) return;
+  const images = sources.flatMap(({ images }) => images);
+  const files = sources.flatMap(({ files }) => files);
+  if (images.length === 0 && files.length === 0) return;
   const restore = { restore: true, allowDuplicates: true };
-  store.addImages(
+  store.addImages(target, images, restore);
+  store.addFiles(target, files, restore);
+  const restored = useComposerDraftStore.getState().getComposerDraft(target);
+  const transferred = new Set(
+    [...(restored?.images ?? []), ...(restored?.files ?? [])].map(({ id }) => id),
+  );
+  // Only a mounted composer re-serializes images, so carry their saved copies for a reload.
+  void store.appendPersistedAttachments(
     target,
-    sources.flatMap(({ images }) => images),
-    restore,
+    images,
+    sources.flatMap(({ persistedAttachments }) => persistedAttachments),
   );
-  store.addFiles(
-    target,
-    sources.flatMap(({ files }) => files),
-    restore,
-  );
-  const restored = store.getComposerDraft(target);
-  if (restored === null) return;
-  const transferred = new Set([...restored.images, ...restored.files].map(({ id }) => id));
-  const persisted = new Map(
-    restored.persistedAttachments.map((attachment) => [attachment.id, attachment]),
-  );
-  for (const draft of sources) {
-    for (const attachment of draft.persistedAttachments) {
-      if (transferred.has(attachment.id) && !persisted.has(attachment.id)) {
-        persisted.set(attachment.id, attachment);
-      }
-    }
-  }
-  if (persisted.size > restored.persistedAttachments.length) {
-    void store.syncPersistedAttachments(target, Array.from(persisted.values()));
-  }
   for (const key of sourceKeys) clearQuestionAttachmentDraft(key, transferred);
 }
 

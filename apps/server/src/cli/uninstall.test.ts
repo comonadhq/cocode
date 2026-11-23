@@ -185,12 +185,24 @@ it.layer(NodeServices.layer)("cocode uninstall launcher", (it) => {
       const pruned = path.join(root, "bin/cocode-pruned");
       const wrapper = path.join(root, "bin/cocode-wrapper");
       const editedWrapper = path.join(root, "bin/cocode-edited");
+      const scriptThroughAlias = path.join(root, "bin/cocode-script-alias");
+      const prunedScript = path.join(root, "bin/cocode-script-pruned");
       const script = posixLauncherScript(exe);
       yield* fs.writeFileString(wrapper, script, { mode: 0o755 });
       yield* fs.writeFileString(editedWrapper, `${script}# edited\n`, { mode: 0o755 });
       yield* fs.symlink(root, path.join(root, "alias"));
       yield* fs.symlink(path.join(root, "alias/runtime/versions/1.0.0/cocode"), throughAlias);
       yield* fs.symlink(path.join(versionsDir, "0.9.0/cocode"), pruned);
+      yield* fs.writeFileString(
+        scriptThroughAlias,
+        posixLauncherScript(path.join(root, "alias/runtime/versions/1.0.0/cocode")),
+        { mode: 0o755 },
+      );
+      yield* fs.writeFileString(
+        prunedScript,
+        posixLauncherScript(path.join(versionsDir, "0.9.0/cocode")),
+        { mode: 0o755 },
+      );
       // Another program inside a version is not a launcher.
       const sibling = path.join(root, "bin/cocode-sibling");
       yield* fs.symlink(path.join(versionsDir, "1.0.0/node"), sibling);
@@ -205,6 +217,8 @@ it.layer(NodeServices.layer)("cocode uninstall launcher", (it) => {
           wrapper,
           editedWrapper,
           sibling,
+          scriptThroughAlias,
+          prunedScript,
           path.join(root, "missing"),
         ].join("\n") + "\n",
       );
@@ -214,6 +228,8 @@ it.layer(NodeServices.layer)("cocode uninstall launcher", (it) => {
           throughAlias,
           pruned,
           wrapper,
+          scriptThroughAlias,
+          prunedScript,
         ]);
       }
 

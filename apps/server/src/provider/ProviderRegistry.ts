@@ -26,12 +26,13 @@ import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as Semaphore from "effect/Semaphore";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ProviderLatestVersions from "@cocode/provider-core/server/ProviderLatestVersions";
 import * as ModelManifest from "./ModelManifest.ts";
 import { applyProviderCompatibility } from "./providerCompatibility.ts";
 import * as ServerConfig from "../config.ts";
-import { refreshWindowsPath } from "../os-jank.ts";
+import { refreshPathFromLoginShell, refreshWindowsPath } from "../os-jank.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
 import {
@@ -714,28 +715,29 @@ export const layer = Layer.effect(
       );
     });
 
-    const hostEnv = yield* HostProcess.Environment;
-    let providerPath = hostEnv.PATH ?? hostEnv.Path ?? hostEnv.path;
-    const refreshHostPath =
-      (yield* HostProcess.Platform) === "win32"
-        ? yield* Effect.gen(function* () {
-            const missing = (yield* Ref.get(providersRef))
-              .filter((provider) => provider.enabled && !provider.installed)
-              .map((provider) => provider.instanceId);
-            if (missing.length === 0) return;
-            const currentPath = yield* refreshWindowsPath();
-            if (currentPath === undefined || currentPath === providerPath) return;
-            yield* instanceRegistryMutator.rebuildMissingCli(missing).pipe(
-              Effect.tap(() =>
-                Effect.sync(() => {
-                  providerPath = currentPath;
-                }),
-              ),
-              Effect.forkIn(serviceScope),
-              Effect.flatMap(Fiber.join),
-            );
-          }).pipe(Effect.cachedWithTTL(Duration.zero))
-        : Effect.void;
+    // A refresh is how a user asks CoCode to see a CLI installed since launch; a burst shares one probe.
+    // Drivers copy the environment when built, so instances still missing their CLI are rebuilt
+    // on the new PATH. They cannot have live sessions, and installed ones keep theirs.
+    // Compared with the last PATH seen here, since other features re-read the login shell too.
+    const hostEnvironment = yield* HostProcess.Environment;
+    const readHostPath = () => hostEnvironment.PATH ?? hostEnvironment.Path ?? hostEnvironment.path;
+    const lastHostPathRef = yield* Ref.make(readHostPath());
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const refreshHostPath = yield* Effect.gen(function* () {
+      const missing = (yield* Ref.get(providersRef))
+        .filter((provider) => provider.enabled && !provider.installed)
+        .map((provider) => provider.instanceId);
+      if (missing.length === 0) return;
+      yield* refreshWindowsPath();
+      yield* refreshPathFromLoginShell().pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      );
+      const currentPath = readHostPath();
+      if (currentPath === undefined || currentPath === (yield* Ref.get(lastHostPathRef))) return;
+      yield* instanceRegistryMutator
+        .rebuildMissingCli(missing)
+        .pipe(Effect.tap(() => Ref.set(lastHostPathRef, currentPath)));
+    }).pipe(Effect.cachedWithTTL(Duration.zero));
 
     type RefreshAllCompletion = Deferred.Deferred<ReadonlyArray<ServerProvider>>;
     const refreshAllInFlightRef = yield* Ref.make<Option.Option<RefreshAllCompletion>>(
@@ -1011,6 +1013,27 @@ export const layer = Layer.effect(
               yield* correlateSnapshotWithSource(source, provider).pipe(
                 Effect.flatMap(syncProvider),
               );
+            }).pipe(Effect.ignoreCause({ log: true })),
+          { concurrency: "unbounded", discard: true },
+        );
+        // A rename keeps the instance live, so its new label only arrives from a fresh read.
+        const published = new Map(
+          (yield* Ref.get(providersRef)).map((provider) => [provider.instanceId, provider]),
+        );
+        yield* Effect.forEach(
+          carriedOver.values(),
+          (instance) =>
+            Effect.gen(function* () {
+              // Its first check publishes the new label anyway; the placeholder must not replace the cache.
+              if (yield* instance.snapshot.isAwaitingFirstCheck ?? Effect.succeed(false)) return;
+              const provider = yield* instance.snapshot.getSnapshot;
+              const previous = published.get(instance.instanceId);
+              if (
+                previous?.displayName !== provider.displayName ||
+                previous?.accentColor !== provider.accentColor
+              ) {
+                yield* syncProvider(provider);
+              }
             }).pipe(Effect.ignoreCause({ log: true })),
           { concurrency: "unbounded", discard: true },
         );

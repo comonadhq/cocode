@@ -59,6 +59,7 @@ export type EnsureWslNodePtyResult =
       readonly ok: true;
       readonly nodePath: string;
       readonly resolvedPath: string;
+      readonly cocodeHome: string | null;
     }
   | {
       readonly ok: false;
@@ -71,6 +72,7 @@ type WslProviderPathResult =
   | {
       readonly ok: true;
       readonly resolvedPath: string;
+      readonly cocodeHome: string | null;
     }
   | {
       readonly ok: false;
@@ -103,12 +105,17 @@ export class DesktopWslEnvironment extends Context.Service<
     readonly getUserHome: (distro: string | null) => Effect.Effect<Option.Option<string>>;
     // Use the distro IP to avoid unreliable wslhost localhost forwarding.
     readonly getDistroIp: (distro: string | null) => Effect.Effect<Option.Option<string>>;
+    // A null cocodeHome means the distro's login shell has no absolute COCODE_HOME, so ~/.cocode applies.
     readonly prepareRuntime: (
       distro: string | null,
       archive: WslRuntimeArchive,
+      cocodeHome: string | null,
     ) => Effect.Effect<PrepareWslRuntimeResult>;
-    readonly pruneRuntimes: (distro: string | null, runtimeId: string) => Effect.Effect<void>;
-    readonly invalidateRuntime: (distro: string | null, runtimeId: string) => Effect.Effect<void>;
+    readonly pruneRuntimes: (
+      distro: string | null,
+      runtimeId: string,
+      cocodeHome: string | null,
+    ) => Effect.Effect<void>;
     readonly readProviderPath: (distro: string | null) => Effect.Effect<WslProviderPathResult>;
     readonly ensureNodePty: (
       distro: string | null,
@@ -263,16 +270,22 @@ const WSL_RUNTIME_SELECTION_GRACE_MINUTES = 5;
 
 const sanitizeWslRuntimeId = (value: string): string => value.replace(/[^A-Za-z0-9._-]/g, "_");
 
+const runtimeParentAssignment = (cocodeHome: string | null): string =>
+  cocodeHome === null
+    ? 'runtime_parent="$HOME/.cocode/wsl-runtime"'
+    : `runtime_parent=${shellQuote(`${cocodeHome}/wsl-runtime`)}`;
+
 // A null archive path asks for a staging directory to copy the archive into, unless the cache is ready.
 export const buildWslRuntimeInstallScript = (
   linuxArchivePath: string | null,
   runtimeId: string,
   archiveSha256: string,
+  cocodeHome: string | null,
 ): string => {
   const safeRuntimeId = sanitizeWslRuntimeId(runtimeId);
   const readyCheck = [
     "set -eu",
-    'runtime_parent="$HOME/.cocode/wsl-runtime"',
+    runtimeParentAssignment(cocodeHome),
     `runtime_root="$runtime_parent/${safeRuntimeId}"`,
     `ready_marker="$runtime_root/${WSL_RUNTIME_READY_MARKER}"`,
     "runtime_entry_runs() {",
@@ -367,11 +380,14 @@ export const buildWslRuntimeInstallScript = (
 // Two hours exceeds cold-install time while bounding orphan retention.
 const ORPHANED_RUNTIME_SCRATCH_MAX_AGE_MINUTES = 120;
 
-export const buildWslRuntimePruneScript = (runtimeId: string): string => {
+export const buildWslRuntimePruneScript = (
+  runtimeId: string,
+  cocodeHome: string | null,
+): string => {
   const safeRuntimeId = sanitizeWslRuntimeId(runtimeId);
   return [
     "set -eu",
-    'runtime_parent="$HOME/.cocode/wsl-runtime"',
+    runtimeParentAssignment(cocodeHome),
     `current_runtime="$runtime_parent/${safeRuntimeId}"`,
     '[ -d "$runtime_parent" ] || exit 0',
     // Serialize pruning so backends cannot select and delete different previous caches.
@@ -417,15 +433,6 @@ export const buildWslRuntimePruneScript = (runtimeId: string): string => {
   ].join("\n");
 };
 
-// Invalidate trees that pass install checks but fail launch probes, or each launch reuses the broken cache.
-export const buildWslRuntimeInvalidateScript = (runtimeId: string): string => {
-  const safeRuntimeId = sanitizeWslRuntimeId(runtimeId);
-  return [
-    "set -eu",
-    `rm -f "$HOME/.cocode/wsl-runtime/${safeRuntimeId}/${WSL_RUNTIME_READY_MARKER}"`,
-  ].join("\n");
-};
-
 const parseAbsolutePathField = (stdout: string, field: string): string | null => {
   const prefix = `${field}:`;
   const line = stdout.split("\n").find((candidate) => candidate.startsWith(prefix));
@@ -446,12 +453,15 @@ const formatNodePtyProbeFailureReason = (exitCode: number): string | null =>
 
 // Capture login-shell PATH because the server launches provider CLIs by name.
 const RESOLVED_PATH_LINE = `printf 'resolvedPath:%s\\n' "$PATH"`;
+// wsl.exe --exec skips the profile, so the server only sees a profile-exported COCODE_HOME if passed on.
+const COCODE_HOME_LINE = `printf 'cocodeHome:%s\\n' "\${COCODE_HOME:-}"`;
 
 const NODE_PTY_PROBE_SCRIPT = (
   linuxServerDir: string,
 ) => `printf 'nodePath:%s\\n' "$(command -v node 2>/dev/null)"
 printf 'nodeVersion:%s\\n' "$(node -p 'process.versions.node' 2>/dev/null)"
 ${RESOLVED_PATH_LINE}
+${COCODE_HOME_LINE}
 cd ${shellQuote(linuxServerDir)} && node <<'NODE' >/dev/null 2>&1
 // The WSL Node can't read inside app.asar, so confirm what the server needs is
 // unpacked on the real filesystem before reporting the backend healthy. Exit 3
@@ -479,7 +489,7 @@ NODE`;
 
 // Resolve version-managed Node for providers without making runtime readiness depend on it.
 export const buildWslProviderPathScript = () =>
-  `bash -lc ${shellQuote(`${buildWslNodeEnvPreamble()}${RESOLVED_PATH_LINE}`)} 2>/dev/null || ${RESOLVED_PATH_LINE}`;
+  `bash -lc ${shellQuote(`${buildWslNodeEnvPreamble()}${RESOLVED_PATH_LINE}\n${COCODE_HOME_LINE}`)} 2>/dev/null || ${RESOLVED_PATH_LINE}`;
 
 const TOOLCHAIN_CHECK_SCRIPT = [
   "for tool in node make g++ python3; do",
@@ -550,6 +560,10 @@ export const parseResolvedPath = (stdout: string): string | null => {
   return resolvedPath.length > 0 ? resolvedPath : null;
 };
 
+// Relative values are ignored: the runtime scripts and the server would resolve them from different cwds.
+export const parseCoCodeHome = (stdout: string): string | null =>
+  parseAbsolutePathField(stdout, "cocodeHome");
+
 const formatMissingToolsReason = (
   report: ToolchainReport,
   requiredRange: string | null,
@@ -611,7 +625,7 @@ const readWslProviderPath = Effect.fn("DesktopWslEnvironment.probeWslRuntimeImpl
       reason: "WSL login-shell PATH could not be resolved during backend preflight.",
     } as const;
   }
-  return { ok: true, resolvedPath } as const;
+  return { ok: true, resolvedPath, cocodeHome: parseCoCodeHome(probe.stdout) } as const;
 });
 
 const ensureNodePtyImpl = Effect.fn("DesktopWslEnvironment.ensureNodePtyImpl")(function* (
@@ -631,6 +645,7 @@ const ensureNodePtyImpl = Effect.fn("DesktopWslEnvironment.ensureNodePtyImpl")(f
   );
   const nodePath = parseNodePath(probe.stdout);
   const resolvedPath = parseResolvedPath(probe.stdout);
+  const cocodeHome = parseCoCodeHome(probe.stdout);
 
   const transportFailureReason = formatWslShellTransportFailureReason(probe.transportFailure);
   if (transportFailureReason !== null) {
@@ -697,7 +712,7 @@ const ensureNodePtyImpl = Effect.fn("DesktopWslEnvironment.ensureNodePtyImpl")(f
         fatal: true,
       } as const;
     }
-    return { ok: true, nodePath, resolvedPath } as const;
+    return { ok: true, nodePath, resolvedPath, cocodeHome } as const;
   }
 
   if (options.allowBuild !== true) {
@@ -770,7 +785,7 @@ const ensureNodePtyImpl = Effect.fn("DesktopWslEnvironment.ensureNodePtyImpl")(f
       retryLimit: BUILD_TRANSPORT_RETRY_LIMIT,
     } as const;
   }
-  if (build.exitCode === 0) return { ok: true, nodePath, resolvedPath } as const;
+  if (build.exitCode === 0) return { ok: true, nodePath, resolvedPath, cocodeHome } as const;
   const trimmedTail = `${build.stdout}${build.stderr}`.trim().slice(-500);
   return {
     ok: false,
@@ -786,11 +801,12 @@ type WslRuntimeInstallOutcome =
 const runWslRuntimeInstall = Effect.fn("desktop.wsl.runRuntimeInstall")(function* (
   distro: string | null,
   archive: WslRuntimeArchive,
+  cocodeHome: string | null,
   linuxArchivePath: string | null,
 ): Effect.fn.Return<WslRuntimeInstallOutcome, never, ChildProcessSpawner.ChildProcessSpawner> {
   const install = yield* runWslShell(
     distro,
-    buildWslRuntimeInstallScript(linuxArchivePath, archive.runtimeId, archive.sha256),
+    buildWslRuntimeInstallScript(linuxArchivePath, archive.runtimeId, archive.sha256, cocodeHome),
     RUNTIME_INSTALL_TIMEOUT,
     { resolveNode: false },
   );
@@ -829,9 +845,10 @@ const installWslRuntimeFromHostCopy = Effect.fn("desktop.wsl.installRuntimeFromH
   function* (
     distro: string | null,
     archive: WslRuntimeArchive,
+    cocodeHome: string | null,
     archiveBytes: Stream.Stream<Uint8Array, PlatformError.PlatformError>,
   ): Effect.fn.Return<PrepareWslRuntimeResult, never, ChildProcessSpawner.ChildProcessSpawner> {
-    const staged = yield* runWslRuntimeInstall(distro, archive, null);
+    const staged = yield* runWslRuntimeInstall(distro, archive, cocodeHome, null);
     if (!staged.ok || parseWslRuntimeRoot(staged.stdout) !== null) {
       return toPrepareWslRuntimeResult(staged);
     }
@@ -871,7 +888,7 @@ const installWslRuntimeFromHostCopy = Effect.fn("desktop.wsl.installRuntimeFromH
         } as const;
       }
       return toPrepareWslRuntimeResult(
-        yield* runWslRuntimeInstall(distro, archive, linuxArchivePath),
+        yield* runWslRuntimeInstall(distro, archive, cocodeHome, linuxArchivePath),
       );
     });
 
@@ -888,6 +905,7 @@ const installWslRuntimeFromHostCopy = Effect.fn("desktop.wsl.installRuntimeFromH
 const prepareWslRuntimeImpl = Effect.fn("desktop.wsl.prepareRuntimeImpl")(function* (
   distro: string | null,
   archive: WslRuntimeArchive,
+  cocodeHome: string | null,
   windowsToWslPath: (
     distro: string | null,
     windowsPath: string,
@@ -903,21 +921,23 @@ const prepareWslRuntimeImpl = Effect.fn("desktop.wsl.prepareRuntimeImpl")(functi
     return yield* installWslRuntimeFromHostCopy(
       distro,
       archive,
+      cocodeHome,
       fileSystem.stream(archive.windowsPath),
     );
   }
   return toPrepareWslRuntimeResult(
-    yield* runWslRuntimeInstall(distro, archive, linuxArchivePath.value),
+    yield* runWslRuntimeInstall(distro, archive, cocodeHome, linuxArchivePath.value),
   );
 });
 
 const pruneWslRuntimesImpl = Effect.fn("desktop.wsl.pruneRuntimesImpl")(function* (
   distro: string | null,
   runtimeId: string,
+  cocodeHome: string | null,
 ): Effect.fn.Return<void, never, ChildProcessSpawner.ChildProcessSpawner> {
   const result = yield* runWslShell(
     distro,
-    buildWslRuntimePruneScript(runtimeId),
+    buildWslRuntimePruneScript(runtimeId, cocodeHome),
     RUNTIME_PRUNE_TIMEOUT,
     { resolveNode: false },
   );
@@ -925,26 +945,6 @@ const pruneWslRuntimesImpl = Effect.fn("desktop.wsl.pruneRuntimesImpl")(function
 
   const detail = `${result.stdout}${result.stderr}`.trim().slice(-500);
   yield* Effect.logWarning("Could not prune old WSL runtime caches.", {
-    distro,
-    runtimeId,
-    detail: detail || `exit ${result.exitCode}`,
-  });
-});
-
-const invalidateWslRuntimeImpl = Effect.fn("desktop.wsl.invalidateRuntimeImpl")(function* (
-  distro: string | null,
-  runtimeId: string,
-): Effect.fn.Return<void, never, ChildProcessSpawner.ChildProcessSpawner> {
-  const result = yield* runWslShell(
-    distro,
-    buildWslRuntimeInvalidateScript(runtimeId),
-    RUNTIME_INVALIDATE_TIMEOUT,
-    { resolveNode: false },
-  );
-  if (result.transportFailure === null && result.exitCode === 0) return;
-
-  const detail = `${result.stdout}${result.stderr}`.trim().slice(-500);
-  yield* Effect.logWarning("Could not invalidate the staged WSL runtime cache.", {
     distro,
     runtimeId,
     detail: detail || `exit ${result.exitCode}`,
@@ -1118,15 +1118,57 @@ const getUserHomeImpl = (
     Effect.orElseSucceed(() => Option.none<string>()),
   );
 
+// Store/MSI WSL registers WSLService and inbox WSL registers LxssManager; either key means installed.
+const WSL_SERVICE_KEYS = [
+  "HKLM\\SYSTEM\\CurrentControlSet\\Services\\WSLService",
+  "HKLM\\SYSTEM\\CurrentControlSet\\Services\\LxssManager",
+] as const;
+const SERVICE_QUERY_TIMEOUT = Duration.seconds(5);
+
+const wslServiceRegistered = Effect.scoped(
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const registered = yield* Effect.forEach(
+      WSL_SERVICE_KEYS,
+      (key) =>
+        spawner
+          .spawn(
+            ChildProcess.make("reg.exe", ["query", key], {
+              stdin: "ignore",
+              stdout: "ignore",
+              stderr: "ignore",
+              killSignal: "SIGTERM",
+              forceKillAfter: PROCESS_TERMINATE_GRACE,
+            }),
+          )
+          .pipe(Effect.flatMap((handle) => handle.exitCode)),
+      { concurrency: "unbounded" },
+    );
+    return registered.some((exitCode) => (exitCode as unknown as number) === 0);
+  }),
+).pipe(
+  Effect.timeoutOption(SERVICE_QUERY_TIMEOUT),
+  Effect.map(Option.getOrElse(() => false)),
+  Effect.orElseSucceed(() => false),
+);
+
 const makeIsAvailable = Effect.fn("DesktopWslEnvironment.makeIsAvailable")(function* (
   platform: NodeJS.Platform,
   windir: string,
-): Effect.fn.Return<boolean, never, FileSystem.FileSystem | Path.Path> {
+): Effect.fn.Return<
+  boolean,
+  never,
+  FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
+> {
   if (platform !== "win32") return false;
   const path = yield* Path.Path;
   const fileSystem = yield* FileSystem.FileSystem;
   const wslExePath = path.join(windir, "System32", "wsl.exe");
-  return yield* fileSystem.exists(wslExePath).pipe(Effect.orElseSucceed(() => false));
+  if (!(yield* fileSystem.exists(wslExePath).pipe(Effect.orElseSucceed(() => false)))) {
+    return false;
+  }
+  // System32\wsl.exe is also an install stub on Windows without WSL, so check for its service.
+  return yield* wslServiceRegistered;
 });
 
 export interface DesktopWslEnvironmentTestStub {
@@ -1139,9 +1181,13 @@ export interface DesktopWslEnvironmentTestStub {
   readonly prepareRuntime?: (
     distro: string | null,
     archive: WslRuntimeArchive,
+    cocodeHome: string | null,
   ) => PrepareWslRuntimeResult;
-  readonly pruneRuntimes?: (distro: string | null, runtimeId: string) => Effect.Effect<void>;
-  readonly invalidateRuntime?: (distro: string | null, runtimeId: string) => Effect.Effect<void>;
+  readonly pruneRuntimes?: (
+    distro: string | null,
+    runtimeId: string,
+    cocodeHome: string | null,
+  ) => Effect.Effect<void>;
   readonly readProviderPath?: (distro: string | null) => WslProviderPathResult;
   readonly ensureNodePty?: (
     distro: string | null,
@@ -1173,20 +1219,19 @@ export const layerTest = (stub: DesktopWslEnvironmentTestStub = {}) => {
       getDistroIp: Effect.fn("DesktopWslEnvironment.getDistroIp")(function (distro) {
         return Effect.succeed(stub.getDistroIp?.(distro) ?? Option.none<string>());
       }),
-      prepareRuntime: Effect.fn("DesktopWslEnvironment.prepareRuntime")(function (distro, archive) {
-        return Effect.succeed(
-          stub.prepareRuntime?.(distro, archive) ?? {
-            ok: false,
-            reason: "prepareRuntime stub not configured",
-          },
-        );
-      }),
-      pruneRuntimes: Effect.fn("DesktopWslEnvironment.pruneRuntimes")(function (distro, runtimeId) {
-        return stub.pruneRuntimes?.(distro, runtimeId) ?? Effect.void;
-      }),
-      invalidateRuntime: Effect.fn("DesktopWslEnvironment.invalidateRuntime")(
-        function (distro, runtimeId) {
-          return stub.invalidateRuntime?.(distro, runtimeId) ?? Effect.void;
+      prepareRuntime: Effect.fn("DesktopWslEnvironment.prepareRuntime")(
+        function (distro, archive, cocodeHome) {
+          return Effect.succeed(
+            stub.prepareRuntime?.(distro, archive, cocodeHome) ?? {
+              ok: false,
+              reason: "prepareRuntime stub not configured",
+            },
+          );
+        },
+      ),
+      pruneRuntimes: Effect.fn("DesktopWslEnvironment.pruneRuntimes")(
+        function (distro, runtimeId, cocodeHome) {
+          return stub.pruneRuntimes?.(distro, runtimeId, cocodeHome) ?? Effect.void;
         },
       ),
       readProviderPath: Effect.fn("DesktopWslEnvironment.probeRuntime")(function (distro) {
@@ -1194,6 +1239,7 @@ export const layerTest = (stub: DesktopWslEnvironmentTestStub = {}) => {
           stub.readProviderPath?.(distro) ?? {
             ok: true,
             resolvedPath: "/usr/bin:/bin",
+            cocodeHome: null,
           },
         );
       }),
@@ -1229,6 +1275,7 @@ export const layer = Layer.effect(
     // Cache availability so synchronous IPC bootstrap can read it without yielding to filesystem I/O.
     const wslAvailable = yield* makeIsAvailable(environment.platform, windir).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       Effect.provideService(Path.Path, environment.path),
       Effect.withSpan("desktop.wsl.isAvailable"),
     );
@@ -1269,19 +1316,20 @@ export const layer = Layer.effect(
       windowsToWslPath,
       getUserHome,
       getDistroIp,
-      prepareRuntime: Effect.fn("desktop.wsl.prepareRuntime")(function (distro, archive) {
-        return provideSpawner(
-          prepareWslRuntimeImpl(distro, archive, windowsToWslPath).pipe(
-            Effect.provideService(FileSystem.FileSystem, fileSystem),
-          ),
-        );
-      }),
-      pruneRuntimes: Effect.fn("desktop.wsl.pruneRuntimes")(function (distro, runtimeId) {
-        return provideSpawner(pruneWslRuntimesImpl(distro, runtimeId));
-      }),
-      invalidateRuntime: Effect.fn("desktop.wsl.invalidateRuntime")(function (distro, runtimeId) {
-        return provideSpawner(invalidateWslRuntimeImpl(distro, runtimeId));
-      }),
+      prepareRuntime: Effect.fn("desktop.wsl.prepareRuntime")(
+        function (distro, archive, cocodeHome) {
+          return provideSpawner(
+            prepareWslRuntimeImpl(distro, archive, cocodeHome, windowsToWslPath).pipe(
+              Effect.provideService(FileSystem.FileSystem, fileSystem),
+            ),
+          );
+        },
+      ),
+      pruneRuntimes: Effect.fn("desktop.wsl.pruneRuntimes")(
+        function (distro, runtimeId, cocodeHome) {
+          return provideSpawner(pruneWslRuntimesImpl(distro, runtimeId, cocodeHome));
+        },
+      ),
       readProviderPath: Effect.fn("desktop.wsl.probeRuntime")(function (distro) {
         return provideSpawner(readWslProviderPath(distro));
       }),

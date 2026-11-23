@@ -11,7 +11,6 @@ interface ImportMetaEnv {
   readonly VITE_COCODE_SUPABASE_PUBLISHABLE_KEY: string;
   readonly VITE_RELEASE_CHANNEL: string;
   readonly COCODE_DESKTOP_UPDATE_REPOSITORY: string;
-  readonly COCODE_FEATURE_SECRETS: string;
   readonly APP_VERSION: string;
 }
 

@@ -240,8 +240,23 @@ describe("installed migration identities", () => {
   });
 
   it("[control:auth-connect-migration-id] places Connect device trust at 106, after every round 7 id", () => {
-    expect(readRegistry(registrySource).filter(({ id }) => id > 105)).toEqual([
-      { id: 106, name: "AuthConnectDevices" },
+    const connectEntry = readRegistry(registrySource).find(({ id }) => id === 106);
+    expect(connectEntry).toEqual({ id: 106, name: "AuthConnectDevices" });
+    const file = NodePath.join(persistence, "Migrations", "106_AuthConnectDevices.ts");
+    expect(NodeCrypto.createHash("sha256").update(NodeFS.readFileSync(file)).digest("hex")).toBe(
+      "912009b26b28b8b9b9a8212a4759b9155f6dda99444697949a200a42ce4b7be7",
+    );
+  });
+
+  it("[control:int8-migration-ids] places round 8 upstream migrations at 107 to 113, after 106", () => {
+    expect(readRegistry(registrySource).filter(({ id }) => id > 106)).toEqual([
+      { id: 107, name: "IssueTrackerAdditionalScopes" },
+      { id: 108, name: "ProjectionProjectsTrackedFolders" },
+      { id: 109, name: "TaskFolders" },
+      { id: 110, name: "WorktreePathKeyIndex" },
+      { id: 111, name: "DeferredSlashCommandIndex" },
+      { id: 112, name: "IssueTrackerAccounts" },
+      { id: 113, name: "Workflows" },
     ]);
   });
 });

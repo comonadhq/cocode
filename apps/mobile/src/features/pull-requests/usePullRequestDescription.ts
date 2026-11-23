@@ -7,7 +7,7 @@ import {
 } from "@cocode/client-runtime/pull-request-editing";
 import { squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 import type { PullRequestDetail } from "@cocode/contracts";
-import { setMarkdownTaskChecked } from "@cocode/shared/markdownTaskList";
+import { setMarkdownTaskChecked } from "@cocode/shared/markdownTaskEdits";
 import { AsyncResult } from "effect/reactivity";
 import { useRef, useState } from "react";
 import * as Dialog from "../../components/ui/Dialog";

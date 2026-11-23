@@ -1,8 +1,9 @@
-import type {
-  OrchestrationV2Run,
-  OrchestrationV2RunAttempt,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2ProviderTurn,
+import {
+  isDeliveredProviderTurn,
+  type OrchestrationV2ProviderTurn,
+  type OrchestrationV2Run,
+  type OrchestrationV2RunAttempt,
+  type OrchestrationV2ThreadProjection,
 } from "@cocode/contracts";
 
 type StartedPrompt = {
@@ -60,7 +61,9 @@ export function manualContinuationSource(
   let sourceId = run?.manualContinuationOfRunId;
   if (sourceId === undefined) return undefined;
   const runs = new Map(projection.runs.map((source) => [source.id, source]));
-  const acceptedAttempts = new Set(projection.providerTurns.map((turn) => turn.runAttemptId));
+  const acceptedAttempts = new Set(
+    projection.providerTurns.filter(isDeliveredProviderTurn).map((turn) => turn.runAttemptId),
+  );
   const visited = new Set<OrchestrationV2Run["id"]>();
   while (sourceId !== undefined && !visited.has(sourceId)) {
     visited.add(sourceId);

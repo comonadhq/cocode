@@ -134,7 +134,10 @@ export default function DocumentPages(props: {
           stopObserving.current?.();
           const body = event.currentTarget.contentDocument?.body;
           if (!body) return;
-          const measure = () => setOutputHeight(Math.ceil(body.getBoundingClientRect().height));
+          const measure = () => {
+            const height = Math.ceil(body.getBoundingClientRect().height);
+            if (height > 0) setOutputHeight(height);
+          };
           stopObserving.current = observeResize(body, measure);
           measure();
         }}

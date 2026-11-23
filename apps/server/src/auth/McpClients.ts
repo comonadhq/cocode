@@ -32,6 +32,7 @@ import {
   type ServerAuthInternalError,
   ServerAuthInvalidCredentialError,
   ServerAuthMissingCredentialError,
+  ServerAuthSessionCredentialValidationError,
   ServerAuthSessionRevocationError,
   ServerAuthSessionsListError,
   ServerAuthSessionTokenIssueError,
@@ -142,6 +143,7 @@ export class McpClients extends Context.Service<
     readonly revokePat: (
       sessionId: AuthSessionId,
     ) => Effect.Effect<boolean, ServerAuthInternalError>;
+    readonly revokeToken: (token: string) => Effect.Effect<boolean, ServerAuthInternalError>;
     readonly list: Effect.Effect<ReadonlyArray<AuthMcpClient>, ServerAuthInternalError>;
   }
 >()("cocode/auth/McpClients") {}
@@ -495,6 +497,36 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const revokeToken: McpClients["Service"]["revokeToken"] = Effect.fn("McpClients.revokeToken")(
+    function* (token) {
+      const parsedRefresh = yield* parseRefreshToken(token);
+      if (Option.isSome(parsedRefresh)) {
+        const state = yield* authSessions
+          .getMcpRefreshState({ sessionId: parsedRefresh.value.sid })
+          .pipe(Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })));
+        if (Option.isNone(state) || state.value.revokedAt !== null) return false;
+        return yield* sessions
+          .revoke(parsedRefresh.value.sid)
+          .pipe(Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })));
+      }
+      const session = yield* sessions.verify(token).pipe(
+        Effect.asSome,
+        Effect.catchIf(SessionStore.isSessionCredentialInvalidError, () => Effect.succeedNone),
+        Effect.mapError((cause) => new ServerAuthSessionCredentialValidationError({ cause })),
+      );
+      if (
+        Option.isNone(session) ||
+        session.value.subject !== SessionStore.MCP_CLIENT_SUBJECT ||
+        session.value.method !== "bearer-access-token"
+      ) {
+        return false;
+      }
+      return yield* sessions
+        .revoke(session.value.sessionId)
+        .pipe(Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })));
+    },
+  );
+
   const list: McpClients["Service"]["list"] = activeGrants.pipe(
     Effect.map((grants) => grants.map(toAuthMcpClient)),
     Effect.withSpan("McpClients.list"),
@@ -507,6 +539,7 @@ const make = Effect.gen(function* () {
     issueCliSession,
     createPat,
     revokePat,
+    revokeToken,
     list,
   });
 });

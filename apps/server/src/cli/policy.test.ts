@@ -99,12 +99,15 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
             return yield* describeRunningServer(statePath, current);
           });
 
+        assert.include(yield* describeRunningServer(statePath, installed), "No CoCode server");
         assert.include(yield* running(installed), "loaded this policy.");
         assert.include(
           yield* running(yield* loaded("Other Corp")),
           "loaded Other Corp's policy from /etc/cocode/policy.json",
         );
         assert.include(yield* running(null), "loaded no policy. Restart CoCode");
+        assert.include(yield* running(installed, null), "Restart CoCode to apply");
+        assert.include(yield* running(null, null), "runs without a policy, as installed");
         assert.include(yield* running(undefined), "does not report which policy it loaded");
       }).pipe(Effect.scoped),
     );

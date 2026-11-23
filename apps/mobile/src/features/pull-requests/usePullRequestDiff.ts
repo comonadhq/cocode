@@ -6,7 +6,8 @@ import {
   type PullRequestSummary,
 } from "@cocode/contracts";
 import { RegistryContext, useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import { useContext, useLayoutEffect, useMemo, useState } from "react";
+import type { AsyncResult } from "effect/reactivity";
+import { useContext, useLayoutEffect, useState } from "react";
 
 import { composerPullRequests } from "../../state/pull-requests";
 import { useEnvironmentQuery } from "../../state/query";
@@ -100,23 +101,28 @@ export function usePullRequestDiff(
   };
   const key = JSON.stringify(target);
   const firstPageAtom = composerPullRequests.diff(target);
+  const firstPage = useAtomValue(firstPageAtom);
   const refreshFirstPage = useAtomRefresh(firstPageAtom);
+  const registry = useContext(RegistryContext);
   const { refreshing, onRefresh } = usePullToRefresh(firstPageAtom);
   const [state, setState] = useState<{
     key: string;
     cursor: string | null;
     pages: readonly PullRequestDiffPage[];
+    /** The first page as it stood when a reload was asked for; unset until one is. */
+    reloadedFrom?: AsyncResult.AsyncResult<unknown, unknown>;
   }>({ key, cursor: null, pages: NO_PAGES });
   const cursor = state.key === key ? state.cursor : null;
-  const query = useEnvironmentQuery(
+  const reloadedFrom = state.key === key ? state.reloadedFrom : undefined;
+  const pageAtom = (pageCursor: string | null) =>
     composerPullRequests.diff({
       ...target,
-      input: { ...target.input, ...(cursor ? { cursor } : {}) },
-    }),
-  );
+      input: { ...target.input, ...(pageCursor ? { cursor: pageCursor } : {}) },
+    });
+  const query = useEnvironmentQuery(pageAtom(cursor));
   const loaded = state.key === key ? state.pages : NO_PAGES;
   const pages = query.data ? retainPullRequestDiffPage(loaded, cursor, query.data) : loaded;
-  if (state.key !== key || state.pages !== pages) setState({ key, cursor, pages });
+  if (state.key !== key || state.pages !== pages) setState({ key, cursor, pages, reloadedFrom });
 
   const [withheldLoads, setWithheldLoads] = useState<{
     readonly key: string;
@@ -131,18 +137,17 @@ export function usePullRequestDiff(
       ...(params.commit === undefined && expectedHeadSha !== undefined ? { expectedHeadSha } : {}),
     },
   };
-  const withheldFilesReadable =
-    (params.commit !== undefined || expectedHeadSha !== undefined) &&
-    pages[0]?.result.withheldFilesReadable === true;
   const withheldResults = useAtomValue(
     composerPullRequests.diffFiles(withheldTarget, withheldPaths),
   );
-  const registry = useContext(RegistryContext);
   const withheldFileDiff = (path: string) =>
     composerPullRequests.diff({ ...withheldTarget, input: { ...withheldTarget.input, path } });
   const refreshWithheldFiles = () => {
     for (const path of withheldPaths) registry.refresh(withheldFileDiff(path));
   };
+  const withheldFilesReadable =
+    (params.commit !== undefined || expectedHeadSha !== undefined) &&
+    pages[0]?.result.withheldFilesReadable === true;
   const loadWithheldFile = (path: string) => {
     if (!withheldFilesReadable) return;
     registry.refresh(withheldFileDiff(path));
@@ -150,52 +155,48 @@ export function usePullRequestDiff(
       setWithheldLoads({ key: withheldScope, paths: [...withheldPaths, path] });
   };
   const withheldRefetching = withheldResults.some((result) => result.waiting);
-  const pagesParsed = useMemo(
-    () => getCachedPullRequestDiffPages(pages, key, terminology),
-    [key, pages, terminology],
-  );
-  const parsed = useMemo(() => {
-    const loads = new Map<string, WithheldFileLoad>();
-    withheldPaths.forEach((path, index) => {
-      const result = withheldResults[index];
-      if (result === undefined) return;
-      loads.set(
-        path,
-        result._tag === "Failure"
-          ? { status: "error" }
-          : result._tag === "Success"
-            ? { status: "loaded", result: result.value }
-            : { status: "loading" },
-      );
-    });
-    return withWithheldFiles(pagesParsed, loads, withheldFilesReadable, withheldScope);
-  }, [pagesParsed, withheldPaths, withheldResults, withheldFilesReadable, withheldScope]);
-  const patch = useMemo(() => pages.map((page) => page.result.patch).join("\n"), [pages]);
+  const loads = new Map<string, WithheldFileLoad>();
+  withheldPaths.forEach((path, index) => {
+    const result = withheldResults[index];
+    if (result === undefined) return;
+    loads.set(
+      path,
+      result._tag === "Failure"
+        ? { status: "error" }
+        : result._tag === "Success"
+          ? { status: "loaded", result: result.value }
+          : { status: "loading" },
+    );
+  });
+  const pagesParsed = getCachedPullRequestDiffPages(pages, key, terminology);
+  const parsed = withWithheldFiles(pagesParsed, loads, withheldFilesReadable, withheldScope);
+  const patch = pages.map((page) => page.result.patch).join("\n");
   const nextCursor = pages.at(-1)?.result.nextCursor ?? null;
+  // Pull to refresh starts its refetch a tick later; until then the first page's cursor is the old one.
+  const reloadStarting = reloadedFrom !== undefined && firstPage === reloadedFrom;
   const canLoadMore =
-    nextCursor !== null && nextCursor !== cursor && !query.isPending && query.error === null;
+    nextCursor !== null &&
+    nextCursor !== cursor &&
+    !query.isPending &&
+    query.error === null &&
+    !reloadStarting;
   const loadMore = () => {
     if (!canLoadMore) return;
-    setState({ key, cursor: nextCursor, pages });
+    // Cursors are page numbers, so a page cached before the reload may hold an older head's lines.
+    if (reloadedFrom !== undefined) registry.refresh(pageAtom(nextCursor));
+    setState({ key, cursor: nextCursor, pages, reloadedFrom });
   };
-  const { error, refresh: refreshPage } = query;
-  const refresh = () => {
-    if (cursor !== null && error !== null) {
-      refreshPage();
-      return;
-    }
-    setState({ key, cursor: null, pages: NO_PAGES });
-    refreshFirstPage();
-    refreshWithheldFiles();
-  };
-  const onPullRefresh = () => {
-    setState({ key, cursor: null, pages: NO_PAGES });
-    onRefresh();
+  const reload = (refreshFirst: () => void) => {
+    setState({ key, cursor: null, pages: NO_PAGES, reloadedFrom: firstPage });
+    refreshFirst();
     refreshWithheldFiles();
   };
   return {
     ...query,
-    refresh,
+    /** Reads the whole diff again from page one, whichever page was showing or had failed. */
+    refresh: () => reload(refreshFirstPage),
+    /** Reads only the page that failed again, keeping the files already loaded. */
+    retry: query.refresh,
     parsed,
     loadWithheldFile,
     withheldRefetching,
@@ -204,6 +205,6 @@ export function usePullRequestDiff(
     canLoadMore,
     loadMore,
     refreshing,
-    onPullRefresh,
+    onPullRefresh: () => reload(onRefresh),
   };
 }

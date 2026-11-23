@@ -35,6 +35,7 @@ function Harness(props: { readonly target: DraftId; readonly sendRef: RefObject<
     promptRef: { current: "before" },
     runtimeMode: "full-access",
     startFromOrigin: false,
+    worktreeRepositories: undefined,
     resetLocalDispatch: () => {},
     setThreadError: () => {},
   });

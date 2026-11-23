@@ -1,3 +1,4 @@
+import { DESKTOP_UPDATE_RESTART_MARKER_FILE } from "@cocode/contracts";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
@@ -19,6 +20,7 @@ import { CLI_RELEASE_BASE_URL_ENV } from "@cocode/shared/cliRelease";
 
 import * as ProcessRunner from "../processRunner.ts";
 import { acquireServiceSelectionLock } from "./serviceSelectionLock.ts";
+import { RESTORE_OOMD_WATCH_SCRIPT } from "./userManagerOom.ts";
 import {
   ensurePinnedRuntimeInstalled,
   launcherOwnsVersionsDir,
@@ -201,6 +203,11 @@ export interface BootServiceStep {
 /** Must exceed systemd TimeoutStopSec and launchd ExitTimeOut (both 90s) to avoid shutdown races. */
 const STOP_STEP_TIMEOUT = Duration.seconds(120);
 
+interface BootServiceHandoff {
+  readonly prepare: ReadonlyArray<BootServiceStep>;
+  readonly restart: ReadonlyArray<BootServiceStep>;
+}
+
 export interface BootServiceManager {
   readonly kind: "systemd" | "launchd";
   readonly unitPath: string;
@@ -209,7 +216,7 @@ export interface BootServiceManager {
   readonly activate: ReadonlyArray<BootServiceStep>;
   readonly restart: ReadonlyArray<BootServiceStep>;
   /** Queue a restart owned by the manager, since stopping would kill the caller. */
-  readonly handoff?: ReadonlyArray<BootServiceStep>;
+  readonly handoff?: BootServiceHandoff;
   readonly deactivate: ReadonlyArray<BootServiceStep>;
   readonly finalize: ReadonlyArray<BootServiceStep>;
 }
@@ -236,12 +243,21 @@ function systemdManager(input: {
     command: "systemctl",
     args: ["--user", "reset-failed", BOOT_SERVICE_UNIT_FILE],
   };
-  const prepareActivation = [
+  const reload = [
     {
       step: "reloading systemd user units",
       command: "systemctl",
       args: ["--user", "daemon-reload"],
     },
+    {
+      step: "restoring systemd-oomd's watch on the user manager",
+      optional: true,
+      command: "/bin/sh",
+      args: ["-c", RESTORE_OOMD_WATCH_SCRIPT],
+    },
+  ];
+  const prepareActivation = [
+    ...reload,
     {
       step: "enabling the service",
       command: "systemctl",
@@ -277,14 +293,16 @@ function systemdManager(input: {
         args: ["--user", "restart", BOOT_SERVICE_UNIT_FILE],
       },
     ],
-    handoff: [
-      ...prepareActivation,
-      {
-        step: "restarting the service",
-        command: "systemctl",
-        args: ["--user", "restart", "--no-block", BOOT_SERVICE_UNIT_FILE],
-      },
-    ],
+    handoff: {
+      prepare: prepareActivation,
+      restart: [
+        {
+          step: "restarting the service",
+          command: "systemctl",
+          args: ["--user", "restart", "--no-block", BOOT_SERVICE_UNIT_FILE],
+        },
+      ],
+    },
     deactivate: [
       {
         step: "stopping the service",
@@ -293,13 +311,7 @@ function systemdManager(input: {
         timeout: STOP_STEP_TIMEOUT,
       },
     ],
-    finalize: [
-      {
-        step: "reloading systemd user units",
-        command: "systemctl",
-        args: ["--user", "daemon-reload"],
-      },
-    ],
+    finalize: reload,
   };
 }
 
@@ -886,6 +898,28 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       (release) => Effect.sync(release),
     );
 
+  // Reuse the desktop marker so already released servers recognize the restart.
+  const restartMarker = path.join(input.baseDir, "runtime", DESKTOP_UPDATE_RESTART_MARKER_FILE);
+  const markRestart = fs.writeFileString(restartMarker, "", { mode: 0o600 }).pipe(
+    Effect.as(true),
+    Effect.catch((error) =>
+      Effect.logWarning("Could not mark the service restart to preserve its relay tunnel", {
+        errorTag: error._tag,
+      }).pipe(Effect.as(false)),
+    ),
+  );
+  const stopForRestart = (steps: ReadonlyArray<BootServiceStep>, queued = false) =>
+    Effect.acquireUseRelease(
+      markRestart,
+      () => runSteps(steps),
+      (marked, exit) =>
+        // When a restart is queued, the outgoing server still needs to read the marker.
+        marked && (!queued || Exit.isFailure(exit))
+          ? fs.remove(restartMarker, { force: true }).pipe(Effect.ignore)
+          : Effect.void,
+    );
+  const handOffRestart = (handoff: BootServiceHandoff) =>
+    runSteps(handoff.prepare).pipe(Effect.andThen(stopForRestart(handoff.restart, true)));
   const install = Effect.fn("cloud.boot_service.install")(function* (options?: {
     readonly allowDowngrade?: boolean;
     readonly start?: boolean;
@@ -1007,7 +1041,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       return { ...planForUnit(unit), handedOff: true };
     }
     if (installed && start) {
-      yield* runSteps(manager.stop);
+      yield* stopForRestart(manager.stop);
     }
 
     const installedPlan = yield* withSelectionLock(
@@ -1110,10 +1144,10 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     // Writes no state, and the launcher lets an update transition in flight
     // finish before the queued stop tears it down.
     if (runningInsideService && manager.handoff !== undefined) {
-      yield* runSteps(manager.handoff);
+      yield* handOffRestart(manager.handoff);
       return "queued" as const;
     }
-    yield* runSteps(manager.stop);
+    yield* stopForRestart(manager.stop);
     yield* runSteps(manager.activate).pipe(
       Effect.tapError(() => runSteps(manager.restart).pipe(Effect.ignore)),
     );

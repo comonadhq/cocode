@@ -9,8 +9,7 @@ import { Button } from "../ui/button";
 import { ComposerSpeechRecordingPill } from "./ComposerSpeechButton";
 
 export function GlobalVoiceInputIndicator({ hidden = false }: { hidden?: boolean }) {
-  const destination = useVoiceTranscriptionDestination();
-  const session = useRetainedVoiceInputSession(destination);
+  const session = useRetainedVoiceInputSession(useVoiceTranscriptionDestination());
   const { state, target, recordingStartedAt } = useVoiceInputSessionSnapshot(session);
   const presented = useVoiceOwnerPresented(target?.ownerKey ?? null);
   const show = session && target?.persistent && state.phase !== "idle" && !hidden && !presented;

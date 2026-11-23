@@ -19,6 +19,7 @@
     "@cocode/source-control-forgejo": "workspace:*",
     "@cocode/source-control-gitcafe": "workspace:*",
     "@cocode/source-control-github": "workspace:*",
-    "@cocode/source-control-gitlab": "workspace:*"
+    "@cocode/source-control-gitlab": "workspace:*",
+    "@cocode/source-control-tanstack-source": "workspace:*"
   }
 }

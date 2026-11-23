@@ -322,7 +322,7 @@ const failed = (operation: string, detail: string) =>
   new IssueTrackerError({ tracker: LinearApi.KIND, operation, reason: "failed", detail });
 
 export const make: Effect.Effect<
-  Required<StandaloneIssueTrackerApi>,
+  Required<Omit<StandaloneIssueTrackerApi, "getIssueLink">>,
   never,
   LinearApi.LinearApi
 > = Effect.gen(function* () {
@@ -404,7 +404,7 @@ export const make: Effect.Effect<
     Effect.orElseSucceed(() => null),
   );
 
-  const api: Required<StandaloneIssueTrackerApi> = {
+  const api: Required<Omit<StandaloneIssueTrackerApi, "getIssueLink">> = {
     kind: LinearApi.KIND,
     capabilities: CAPABILITIES,
     standalone: DESCRIPTOR,
@@ -478,15 +478,23 @@ export const make: Effect.Effect<
     getIssue: Effect.fn("LinearIssueTracker.getIssue")(function* (input) {
       const identifier = yield* requireIdentifier("getIssue", input.key);
       // One read of the viewer: the id matches reactions, the handle is what the client sees.
-      const [issue, me] = yield* Effect.all([
-        linear.getIssue(identifier, COMMENTS_PAGE),
-        linear.viewer().pipe(
-          Effect.map((data) => data.viewer),
-          Effect.orElseSucceed(() => null),
-        ),
-      ]);
+      // A missing issue interrupts it rather than waiting for it.
+      const [issue, me] = yield* Effect.all(
+        [
+          linear.getIssue(identifier, COMMENTS_PAGE).pipe(
+            Effect.filterOrElse(
+              (issue) => issue !== null,
+              () => notFound("getIssue"),
+            ),
+          ),
+          linear.viewer().pipe(
+            Effect.map((data) => data.viewer),
+            Effect.orElseSucceed(() => null),
+          ),
+        ],
+        { concurrency: 2 },
+      );
       const viewer = me?.id ?? null;
-      if (issue === null) return yield* notFound("getIssue");
       return {
         ...toSummary(issue, issue.comments.nodes.length),
         body: issue.description ?? "",

@@ -6,7 +6,10 @@ import type { Browser } from "@e2e-dev/web";
 
 interface CompressionHold {
   readonly release: () => void;
+  readonly releaseNext: () => void;
+  readonly held: Array<() => void>;
   released: boolean;
+  releasedDecodes: number;
   compressionDecodes: number;
   inFlight: number;
 }
@@ -20,13 +23,18 @@ declare global {
 /** Installs the hold before the app loads; call before `cocode.open`. */
 export const holdImageCompression = (browser: Browser) =>
   browser.addInitScript(() => {
-    const { promise: released, resolve: release } = Promise.withResolvers<void>();
     const hold: CompressionHold = {
       release: () => {
         hold.released = true;
-        release();
+        for (const resume of hold.held.splice(0)) resume();
       },
+      releaseNext: () => {
+        hold.releasedDecodes++;
+        hold.held.shift()?.();
+      },
+      held: [],
       released: false,
+      releasedDecodes: 0,
       compressionDecodes: 0,
       inFlight: 0,
     };
@@ -41,28 +49,15 @@ export const holdImageCompression = (browser: Browser) =>
     };
 
     const decode = window.createImageBitmap.bind(window);
-    window.createImageBitmap = (
-      source: ImageBitmapSource,
-      optionsOrX?: ImageBitmapOptions | number,
-      y?: number,
-      width?: number,
-      height?: number,
-      options?: ImageBitmapOptions,
-    ) =>
+    window.createImageBitmap = ((source: ImageBitmapSource, ...rest: [ImageBitmapOptions?]) =>
       track(async () => {
-        if (typeof optionsOrX === "number") {
-          if (y === undefined || width === undefined || height === undefined) {
-            throw new Error("The crop dimensions are missing.");
-          }
-          return decode(source, optionsOrX, y, width, height, options);
-        }
-        // A placeholder thumbnail does not set an orientation.
-        if (optionsOrX?.imageOrientation === undefined) return decode(source, optionsOrX);
-        await released;
-        const bitmap = await decode(source, optionsOrX);
+        // Only attachment compression decodes with an orientation; placeholder thumbnails do not.
+        if (rest[0]?.imageOrientation === undefined) return decode(source, ...rest);
+        if (!hold.released) await new Promise<void>((resume) => hold.held.push(resume));
+        const bitmap = await decode(source, ...rest);
         hold.compressionDecodes++;
         return bitmap;
-      });
+      })) as typeof createImageBitmap;
 
     const convertToBlob = OffscreenCanvas.prototype.convertToBlob;
     OffscreenCanvas.prototype.convertToBlob = function (options) {
@@ -80,9 +75,7 @@ export const holdImageCompression = (browser: Browser) =>
 export const pasteWideScreenshot = (browser: Browser) =>
   browser.evaluate(async () => {
     const canvas = new OffscreenCanvas(2200, 20);
-    const drawing = canvas.getContext("2d");
-    if (drawing === null) throw new Error("Could not draw the fixture image.");
-    drawing.fillRect(0, 0, 2200, 20);
+    canvas.getContext("2d")!.fillRect(0, 0, 2200, 20);
     const file = new File([await canvas.convertToBlob({ type: "image/png" })], "screenshot.png", {
       type: "image/png",
     });
@@ -101,17 +94,35 @@ export const pasteWideScreenshot = (browser: Browser) =>
  */
 export const finishImageCompression = async (browser: Browser) => {
   await browser.evaluate(() => {
-    const hold = window.compressionHold;
-    if (hold === undefined) throw new Error("The compression hold was not installed.");
-    hold.release();
+    window.compressionHold!.release();
     return null;
   });
   await expect
     .poll(() =>
       browser.evaluate(() => {
-        const hold = window.compressionHold;
+        const hold = window.compressionHold!;
+        return hold.released && hold.compressionDecodes > 0 && hold.inFlight === 0;
+      }),
+    )
+    .toBe(true);
+};
+
+/** Waits until `count` compressions are held, in the order their images were pasted. */
+export const expectHeldImageCompressions = (browser: Browser, count: number) =>
+  expect.poll(() => browser.evaluate(() => window.compressionHold!.held.length)).toBe(count);
+
+/** Lets the oldest held compression finish, keeping the rest held, and waits until it has. */
+export const finishNextImageCompression = async (browser: Browser) => {
+  await browser.evaluate(() => {
+    window.compressionHold!.releaseNext();
+    return null;
+  });
+  await expect
+    .poll(() =>
+      browser.evaluate(() => {
+        const hold = window.compressionHold!;
         return (
-          hold !== undefined && hold.released && hold.compressionDecodes > 0 && hold.inFlight === 0
+          hold.compressionDecodes === hold.releasedDecodes && hold.inFlight === hold.held.length
         );
       }),
     )
