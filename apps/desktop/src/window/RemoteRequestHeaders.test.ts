@@ -68,7 +68,7 @@ describe("RemoteRequestHeaders", () => {
   it("preserves headers for Clerk frontend API requests", () => {
     for (const url of [
       "https://clerk.code.comonad.co.uk/v1/client",
-      "https://CLERK.CoCode.CODES./v1/client",
+      "https://CLERK.CODE.COMONAD.CO.UK./v1/client",
     ]) {
       const headers = stripDesktopOriginHeaders(packagedPolicy, {
         url,
