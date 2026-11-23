@@ -6,7 +6,7 @@ import type {
   ServerProvider,
 } from "@cocode/contracts";
 import { formatModelSlugName, resolveSelectableModel } from "@cocode/shared/model";
-import { fileBasename } from "@cocode/shared/path";
+import { fileDisplayName } from "@cocode/shared/path";
 import { resolveModelShortName } from "../providerClients.ts";
 import { isTerminalSubagentStatus } from "./subagentRuntime.ts";
 
@@ -105,7 +105,7 @@ export function resolveSubagentMetadata(input: {
               : input.childThread?.worktreePath
                 ? "Worktree"
                 : "Workspace",
-            value: input.childThread?.branch ?? fileBasename(childWorkspace),
+            value: input.childThread?.branch ?? fileDisplayName(childWorkspace),
           },
         ]
       : []),

@@ -18,7 +18,6 @@ import {
 import { PROJECT_FAVICON_EXTENSIONS } from "@cocode/shared/projectFavicon";
 import { resolveEditorCommand } from "@cocode/shared/editor";
 import * as HostProcess from "@cocode/shared/HostProcess";
-import { withPathDirectoryListings } from "@cocode/shared/shell";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Effect from "effect/Effect";
@@ -413,7 +412,7 @@ export const probeRemoteEditors = DesktopIpc.makeIpcMethod({
   handler: Effect.fn("desktop.ipc.window.probeRemoteEditors")(function* () {
     const env = yield* HostProcess.Environment;
     const windows = (yield* HostProcess.Platform) === "win32";
-    const available = Effect.filter(
+    return yield* Effect.filter(
       REMOTE_CAPABLE_EDITOR_IDS,
       (editorId) => {
         const editor = EDITORS.find((candidate) => candidate.id === editorId);
@@ -423,7 +422,6 @@ export const probeRemoteEditors = DesktopIpc.makeIpcMethod({
       },
       { concurrency: windows ? WINDOWS_EDITOR_PROBE_CONCURRENCY : 1 },
     );
-    return yield* windows ? available.pipe(withPathDirectoryListings) : available;
   }),
 });
 

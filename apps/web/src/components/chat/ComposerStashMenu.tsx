@@ -2,6 +2,7 @@ import { BookmarkIcon, FileIcon, FileTextIcon } from "lucide-react";
 import { memo, useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 import { assistantCitationsToPlainText } from "@cocode/shared/assistantCitations";
 import { replaceComposerContextReferences } from "@cocode/shared/composerContextReferences";
+import { composerFileLinksToPlainText } from "@cocode/shared/composerInlineTokens";
 
 import { RelativeTime } from "../RelativeTime";
 import { cn } from "~/lib/utils";
@@ -16,7 +17,9 @@ function missingImageCount(entry: PromptStashEntry): number {
 
 export function stashEntrySnippet(entry: PromptStashEntry): string {
   const trimmed = assistantCitationsToPlainText(
-    replaceComposerContextReferences(entry.prompt, (reference) => reference.label),
+    composerFileLinksToPlainText(
+      replaceComposerContextReferences(entry.prompt, (reference) => reference.label),
+    ),
   )
     .trim()
     .replace(/\s+/g, " ");

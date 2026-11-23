@@ -1,7 +1,7 @@
 import { resolveProviderProbeTimeoutMs } from "@cocode/provider-core/server/snapshotProbe";
 import * as NodeURL from "node:url";
 
-import type { ChatAttachment, ProviderApprovalDecision } from "@cocode/contracts";
+import type { ChatAttachment, ModelSelection, ProviderApprovalDecision } from "@cocode/contracts";
 import {
   createOpencodeClient,
   type Agent,
@@ -37,6 +37,10 @@ import { collectStreamAsString } from "@cocode/provider-core/server/snapshotProb
 import * as NetService from "@cocode/shared/Net";
 import { AgentScope } from "@cocode/shared/AgentScope";
 import * as HostProcess from "@cocode/shared/HostProcess";
+import {
+  DEFAULT_VARIANT_CHOICE_ID,
+  getModelSelectionStringOptionValue,
+} from "@cocode/shared/model";
 import { parseSemver } from "@cocode/shared/semver";
 import { resolveSpawnCommand } from "@cocode/shared/shell";
 const encodeUnknownJsonStringExit = Schema.encodeUnknownExit(Schema.fromJsonString(Schema.Unknown));
@@ -387,6 +391,11 @@ export function parseOpenCodeModelSlug(
     providerID: trimmed.slice(0, separator),
     modelID: trimmed.slice(separator + 1),
   };
+}
+
+export function openCodeVariant(selection: ModelSelection): string | undefined {
+  const variant = getModelSelectionStringOptionValue(selection, "variant");
+  return variant === DEFAULT_VARIANT_CHOICE_ID ? undefined : variant;
 }
 
 export function openCodeQuestionId(

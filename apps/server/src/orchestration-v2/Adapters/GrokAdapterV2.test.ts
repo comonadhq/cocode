@@ -44,6 +44,7 @@ import * as McpProviderSessions from "@cocode/provider-core/server/McpProviderSe
 import * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
 import * as ProviderHost from "@cocode/provider-core/server/ProviderHost";
 import * as RuntimePolicy from "../RuntimePolicy.ts";
+import * as WorkspaceFolders from "../../workspace/WorkspaceFolders.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import { acpPermissionDisposition } from "@cocode/provider-acp/server/clientPolicy";
 import { acpCompletedTurnShouldTerminalizeTool } from "@cocode/provider-acp/server/adapter";
@@ -350,6 +351,11 @@ describe("Grok launch permission mode", () => {
         Effect.provide(
           RuntimePolicy.layerFromProjectStore.pipe(
             Layer.provide(ServerSettings.layerTest()),
+            Layer.provide(
+              Layer.mock(WorkspaceFolders.WorkspaceFolders)({
+                forThread: () => Effect.succeed({ folders: [], extraRoots: [] }),
+              }),
+            ),
             Layer.provide(
               Layer.mock(ProjectStore.ProjectStoreV2)({
                 get: () => Effect.die("the thread has a worktree"),

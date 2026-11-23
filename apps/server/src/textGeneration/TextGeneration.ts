@@ -132,8 +132,11 @@ export const makeTargetResolver = Effect.gen(function* () {
     );
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     const selected = snapshots.find((provider) => provider.instanceId === requested.instanceId);
+    const selectedDisabled = selected?.enabled === false;
+    // Only a failed probe counts: a pending one is also not installed yet.
     const unusable =
       textGeneratorCannotRun ||
+      selectedDisabled ||
       (selected?.enabled === true &&
         (!isProviderTextGenerationCapable(selected) ||
           selected.models.find((model) => model.slug === requested.model)
@@ -152,26 +155,38 @@ export const makeTargetResolver = Effect.gen(function* () {
             }),
         ),
       );
-      selection =
+      const rejected = selection;
+      const fallbackWhere = (sameInstance: boolean) =>
         fallbackTextGenerationModelSelection(
           settings.providerInstances,
           (instanceId, driver, model) => {
             const provider = snapshots.find((candidate) => candidate.instanceId === instanceId);
             return (
-              instanceId !== requested.instanceId &&
+              (sameInstance ? model !== rejected.model : instanceId !== rejected.instanceId) &&
               provider !== undefined &&
               isReadyForTextGeneration(provider, settings, now, model, projectId) &&
+              provider.models.find((candidate) => candidate.slug === model)
+                ?.supportsTextGeneration !== false &&
               (operation !== "generateReviewGuide" || INVESTIGATING_DRIVERS.has(driver))
             );
           },
           { defaultModelSelection: settings.defaultModelSelection },
-        ) ?? requested;
+        );
+      // Another instance first; the rejected instance's other models only when none qualifies.
+      selection = fallbackWhere(false) ?? fallbackWhere(true) ?? selection;
     }
     if (textGeneratorCannotRun && selection.instanceId === requested.instanceId) {
       return yield* new TextGenerationError({
         operation,
         detail:
           "Review guides need a coding agent that can read the checkout. None is ready. Pick Codex or Claude as the review guide model in Settings → Source control & issues.",
+      });
+    }
+    if (selectedDisabled && selection.instanceId === requested.instanceId) {
+      return yield* new TextGenerationError({
+        operation,
+        detail:
+          "No text generation provider is available. Enable a provider that can generate text in Settings → Providers.",
       });
     }
     return {

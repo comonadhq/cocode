@@ -90,7 +90,7 @@ it("renames files and is idempotent on a fixture tree", () => {
     );
     NodeFS.writeFileSync(NodePath.join(root, "t3.json"), '{ "bin": "t3" }\n');
     NodeFS.mkdirSync(NodePath.join(root, "patches"));
-    const cursorPatch = NodePath.join(root, "patches", "@cursor__sdk@1.3.1.patch");
+    const cursorPatch = NodePath.join(root, "patches", "@cursor__sdk@1.4.2.patch");
     NodeFS.writeFileSync(cursorPatch, "-const t3=false;\n+const t3=options.enabled;\n");
     NodeFS.mkdirSync(NodePath.join(root, ".repos", "effect"), { recursive: true });
     NodeFS.writeFileSync(

@@ -88,7 +88,10 @@ const ownsLauncher = Effect.fn("cli.uninstall.owns_launcher")(function* (
     return target !== undefined && belongsToRuntime(target);
   }
   const command = yield* readPosixLauncher(launcher);
-  return command !== undefined && belongsToRuntime(command.executable);
+  return (
+    command !== undefined &&
+    (belongsToRuntime(command.target) || belongsToRuntime(command.executable))
+  );
 });
 
 /**

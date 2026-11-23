@@ -260,7 +260,7 @@ const CreateIssueTool = Tool.make("create_issue", {
     scope: Schema.optional(
       TrimmedNonEmptyString.annotate({
         description:
-          "Repository or team to file in, as list_issues returns it. Omit to file in the project's own repository.",
+          "Bound repository or team to file in, such as OPS, as list_issues returns it. Omit to file in the project's default scope.",
       }),
     ),
     title: TrimmedNonEmptyString.check(Schema.isMaxLength(1024)),

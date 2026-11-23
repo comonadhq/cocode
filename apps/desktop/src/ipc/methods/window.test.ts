@@ -1,11 +1,13 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@cocode/shared/HostProcess";
+import { makePathDirectoryListings, PathDirectoryListings } from "@cocode/shared/shell";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as TestClock from "effect/testing/TestClock";
 import { vi } from "vite-plus/test";
 import * as Electron from "electron";
 
@@ -424,6 +426,7 @@ it.effect(
   "[control:windows-editor-path-order] keeps Windows editor order and shares directory reads",
   () =>
     Effect.gen(function* () {
+      const FIXTURE_MTIME = 1_767_225_600;
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const home = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-windows-editors-" });
@@ -436,6 +439,8 @@ it.effect(
       yield* fs.writeFileString(path.join(first, "webstorm.BAT"), "");
       yield* fs.writeFileString(path.join(second, "cursor.CMD"), "");
       yield* fs.writeFileString(path.join(second, "code.CMD"), "");
+      for (const dir of [first, second]) yield* fs.utimes(dir, FIXTURE_MTIME, FIXTURE_MTIME);
+      yield* TestClock.setTime((FIXTURE_MTIME + 60) * 1000);
       const reads = new Map<string, number>();
       const fileSystem = FileSystem.FileSystem.of({
         ...fs,
@@ -453,6 +458,7 @@ it.effect(
         }),
         Effect.provideService(HostProcess.Platform, "win32"),
         Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideServiceEffect(PathDirectoryListings, makePathDirectoryListings),
       );
       assert.deepEqual(editors, ["cursor", "vscode", "webstorm"]);
       assert.deepEqual(

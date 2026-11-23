@@ -1,6 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { StaticScreenProps } from "@react-navigation/native";
-import { issueTrackerSummary } from "@cocode/client-runtime/state/issue-trackers";
+import {
+  hasIssueTrackerTeams,
+  issueTrackerBindings,
+  issueTrackerSummary,
+} from "@cocode/client-runtime/state/issue-trackers";
 import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
 import {
   AuthSettingsWriteScope,
@@ -134,6 +138,7 @@ export function SettingsIssueTrackerRouteScreen({
 }: StaticScreenProps<{
   readonly environmentId: EnvironmentId;
   readonly tracker: string;
+  readonly accountId?: string;
 }>) {
   const { environmentId } = route.params;
   const { environment, canWrite } = useDetailEnvironment(environmentId);
@@ -141,9 +146,17 @@ export function SettingsIssueTrackerRouteScreen({
     issueTrackerEnvironment.connections({ environmentId, input: {} }),
   );
   const canEdit = useAtomValue(issueTrackerEnvironment.connect.permissionAtom(environmentId));
-  const tracker = query.data?.trackers.find((entry) => entry.tracker === route.params.tracker);
+  const tracker = [...(query.data?.trackers ?? []), ...(query.data?.accounts ?? [])].find(
+    (entry) => entry.tracker === route.params.tracker && entry.accountId === route.params.accountId,
+  );
   const disabled = !canWrite || !canEdit;
   const usable = tracker?.connected === true && tracker.account !== null;
+  const canAddAccount =
+    tracker !== undefined &&
+    route.params.accountId === undefined &&
+    (tracker.connected ||
+      (query.data?.accounts ?? []).some((account) => account.tracker === tracker.tracker)) &&
+    environment?.serverConfig.environment.capabilities.issueTrackerAccounts === true;
   return (
     <DetailPage title={tracker?.displayName ?? "Issue tracker"}>
       {!environment || !tracker ? (
@@ -151,7 +164,7 @@ export function SettingsIssueTrackerRouteScreen({
       ) : (
         <>
           <Text selectable className="px-2 text-sm text-foreground-muted">
-            {issueTrackerSummary(tracker, query.data?.bindings ?? {})}
+            {issueTrackerSummary(tracker, issueTrackerBindings(query.data))}
           </Text>
           <SettingsSection title={tracker.credential.label}>
             <IssueTrackerCredentialForm
@@ -160,16 +173,31 @@ export function SettingsIssueTrackerRouteScreen({
               disabled={disabled}
             />
           </SettingsSection>
-          {usable && tracker.scopes.length > 0 ? (
+          {usable && hasIssueTrackerTeams(tracker, issueTrackerBindings(query.data)) ? (
             <SettingsSection
               title="Projects"
-              footer={`Pick the ${tracker.displayName} ${tracker.scopeNoun} whose issues each project lists beside its repository's own.`}
+              footer={`Pick one or more ${tracker.displayName} ${tracker.scopeNoun}s for each project. Their issues list beside the repository's own, and agents file new issues in the first one unless asked for another.`}
             >
               <IssueTrackerProjectRows
                 environmentId={environmentId}
                 tracker={tracker}
-                bindings={query.data?.bindings ?? {}}
+                bindings={issueTrackerBindings(query.data)}
+                refreshing={query.isPending}
+                refreshFailed={query.error !== null}
                 disabled={disabled}
+              />
+            </SettingsSection>
+          ) : null}
+          {canAddAccount ? (
+            <SettingsSection
+              title="Another account"
+              footer={`Connect a second ${tracker.displayName} workspace or user.`}
+            >
+              <IssueTrackerCredentialForm
+                environmentId={environmentId}
+                tracker={tracker}
+                disabled={disabled}
+                addAccount
               />
             </SettingsSection>
           ) : null}

@@ -364,12 +364,13 @@ class CoCodeWorkspaceNavigationView(
     "threads" -> "Chats"
     "pullRequests" -> "Pulls"
     "issues" -> "Issues"
+    "workflows" -> "Workflows"
     "usage" -> "Usage"
     else -> "Settings"
   }
 
   private fun expandedTabTitle(tab: String) =
-    if (tab == "pullRequests") "Pull Requests" else tabTitle(tab)
+    if (tab == "pullRequests") "Pull requests" else tabTitle(tab)
 
   @Composable
   private fun tabIconPainter(tab: String) = painterResource(
@@ -377,6 +378,7 @@ class CoCodeWorkspaceNavigationView(
       "threads" -> R.drawable.cocode_chats
       "pullRequests" -> R.drawable.cocode_pull_requests
       "issues" -> R.drawable.cocode_issues
+      "workflows" -> R.drawable.cocode_workflows
       "usage" -> R.drawable.cocode_usage
       else -> R.drawable.cocode_settings
     }

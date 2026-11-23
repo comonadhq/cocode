@@ -150,6 +150,41 @@ function providerTurn(input: {
   };
 }
 
+// Turns reach orchestration only as `provider_turn.updated` events, so tests read them there.
+function trackProviderTurns(
+  runtime: Pick<ProviderAdapter.ProviderAdapterV2SessionRuntime, "events">,
+) {
+  const turns = new Map<string, OrchestrationV2ProviderTurn>();
+  const events = runtime.events.pipe(
+    Stream.tap((event) =>
+      Effect.sync(() => {
+        if (event.type === "provider_turn.updated") {
+          turns.set(event.providerTurn.id, event.providerTurn);
+        }
+      }),
+    ),
+  );
+  const awaitTurns = Effect.fnUntraced(function* (
+    predicate: (turns: ReadonlyArray<OrchestrationV2ProviderTurn>) => boolean,
+  ) {
+    const seen = () => [...turns.values()];
+    if (!predicate(seen())) {
+      yield* events.pipe(
+        Stream.takeUntil(() => predicate(seen())),
+        Stream.runDrain,
+      );
+    }
+    return seen();
+  });
+  const awaitLatestTurn = (
+    predicate: (turn: OrchestrationV2ProviderTurn) => boolean = () => true,
+  ) =>
+    awaitTurns((seen) => seen.length > 0 && predicate(seen.at(-1)!)).pipe(
+      Effect.map((seen) => seen.at(-1)!),
+    );
+  return { events, awaitTurns, awaitLatestTurn };
+}
+
 const makeOpenCodeRuntimeHarness = Effect.fn("makeOpenCodeRuntimeHarness")(function* (
   suffix: string,
   nativeSessionId: string,
@@ -251,6 +286,7 @@ const makeOpenCodeRuntimeHarness = Effect.fn("makeOpenCodeRuntimeHarness")(funct
       runtimePolicy: turnPolicy,
     });
   return {
+    ...trackProviderTurns(runtime),
     nativeSessionId,
     now,
     policy,
@@ -413,7 +449,7 @@ describe("OpenCodeAdapterV2", () => {
         yield* Effect.promise(() =>
           nativeEvents.push({ type: "session.idle", properties: { sessionID: sessionId } }),
         );
-        yield* harness.runtime.events.pipe(
+        yield* harness.events.pipe(
           Stream.filter((event) => event.type === "turn.terminal"),
           Stream.take(1),
           Stream.runDrain,
@@ -485,10 +521,7 @@ describe("OpenCodeAdapterV2", () => {
       );
       const start = yield* harness.startTurn().pipe(Effect.forkScoped);
       yield* Effect.promise(() => catalogStarted.promise);
-      const snapshot = yield* harness.runtime.readThreadSnapshot({
-        providerThread: harness.providerThread,
-      });
-      const activeTurn = snapshot.providerTurns.at(-1)!;
+      const activeTurn = yield* harness.awaitLatestTurn();
       const steer = (message: string) =>
         harness.runtime
           .steerTurn({
@@ -563,7 +596,7 @@ describe("OpenCodeAdapterV2", () => {
         },
       });
       yield* harness.startTurn();
-      const received = yield* harness.runtime.events.pipe(
+      const received = yield* harness.events.pipe(
         Stream.takeUntil((event) => event.type === "turn.terminal"),
         Stream.runCollect,
         Effect.forkScoped,
@@ -595,7 +628,7 @@ describe("OpenCodeAdapterV2", () => {
         },
       });
       yield* harness.startTurn();
-      const received = yield* harness.runtime.events.pipe(
+      const received = yield* harness.events.pipe(
         Stream.takeUntil((event) => event.type === "turn.terminal"),
         Stream.runCollect,
         Effect.forkScoped,
@@ -811,7 +844,7 @@ describe("OpenCodeAdapterV2", () => {
           },
         });
         yield* harness.startTurn();
-        const received = yield* harness.runtime.events.pipe(
+        const received = yield* harness.events.pipe(
           Stream.takeUntil((event) => event.type === "turn.terminal"),
           Stream.runCollect,
           Effect.forkScoped,
@@ -946,7 +979,7 @@ describe("OpenCodeAdapterV2", () => {
         },
       });
       yield* harness.startTurn();
-      const received = yield* harness.runtime.events.pipe(
+      const received = yield* harness.events.pipe(
         Stream.takeUntil((event) => event.type === "turn.terminal"),
         Stream.runCollect,
         Effect.forkScoped,
@@ -1054,7 +1087,7 @@ describe("OpenCodeAdapterV2", () => {
           contextUsage: { usedTokens: 150_000, maxTokens: 160_000 },
         },
       });
-      const received = yield* harness.runtime.events.pipe(
+      const received = yield* harness.events.pipe(
         Stream.takeUntil((event) => event.type === "turn.terminal"),
         Stream.runCollect,
         Effect.forkScoped,
@@ -1141,7 +1174,7 @@ describe("OpenCodeAdapterV2", () => {
           },
         },
       });
-      const received = yield* harness.runtime.events.pipe(
+      const received = yield* harness.events.pipe(
         Stream.takeUntil((event) => event.type === "turn.terminal"),
         Stream.runCollect,
         Effect.forkScoped,
@@ -1183,7 +1216,7 @@ describe("OpenCodeAdapterV2", () => {
         },
       });
       yield* harness.startTurn();
-      const received = yield* harness.runtime.events.pipe(
+      const received = yield* harness.events.pipe(
         Stream.filter(
           (event) =>
             event.type === "runtime_request.updated" ||
@@ -1259,7 +1292,7 @@ describe("OpenCodeAdapterV2", () => {
           },
         });
         yield* harness.startTurn();
-        const received = yield* harness.runtime.events.pipe(
+        const received = yield* harness.events.pipe(
           Stream.takeUntil(
             (event) => event.type === "turn_item.updated" && event.turnItem.type === "compaction",
           ),
@@ -1522,7 +1555,7 @@ describe("OpenCodeAdapterV2", () => {
         return yield* Effect.die("OpenCode runtime must expose hasPendingBackgroundWork.");
       }
       yield* harness.startTurn();
-      const received = yield* harness.runtime.events.pipe(
+      const received = yield* harness.events.pipe(
         Stream.takeUntil(
           (event) =>
             event.type === "turn_item.updated" &&
@@ -1665,7 +1698,7 @@ describe("OpenCodeAdapterV2", () => {
         },
       });
       yield* harness.startTurn();
-      const childTurns = yield* harness.runtime.events.pipe(
+      const childTurns = yield* harness.events.pipe(
         Stream.filter(
           (event) =>
             event.type === "provider_turn.updated" &&
@@ -1778,7 +1811,7 @@ describe("OpenCodeAdapterV2", () => {
         },
       });
       yield* harness.startTurn();
-      const received = yield* harness.runtime.events.pipe(
+      const received = yield* harness.events.pipe(
         Stream.takeUntil(
           (event) => event.type === "turn_item.updated" && event.turnItem.type === "compaction",
         ),
@@ -1897,7 +1930,7 @@ describe("OpenCodeAdapterV2", () => {
         },
       });
       yield* harness.startTurn();
-      const received = yield* harness.runtime.events.pipe(
+      const received = yield* harness.events.pipe(
         Stream.takeUntil((event) => event.type === "plan.updated"),
         Stream.runCollect,
         Effect.forkScoped,
@@ -1964,7 +1997,7 @@ describe("OpenCodeAdapterV2", () => {
         },
       });
       yield* harness.startTurn();
-      const received = yield* harness.runtime.events.pipe(
+      const received = yield* harness.events.pipe(
         Stream.takeUntil(
           (event) => event.type === "turn_item.updated" && event.turnItem.type === "compaction",
         ),
@@ -2219,7 +2252,7 @@ describe("OpenCodeAdapterV2", () => {
         }),
       );
       yield* Fiber.join(start);
-      const terminal = yield* harness.runtime.events.pipe(
+      const terminal = yield* harness.events.pipe(
         Stream.filter((event) => event.type === "turn.terminal"),
         Stream.take(1),
         Stream.runCollect,
@@ -2281,7 +2314,7 @@ describe("OpenCodeAdapterV2", () => {
         },
       });
       yield* harness.startTurn("/compact");
-      const events = yield* harness.runtime.events.pipe(
+      const events = yield* harness.events.pipe(
         Stream.takeUntil((event) => event.type === "turn.terminal"),
         Stream.runCollect,
       );
@@ -2335,7 +2368,7 @@ describe("OpenCodeAdapterV2", () => {
         id: ProviderThreadId.make("provider-thread:opencode-test:forked-run-row"),
       };
       yield* harness.startTurn("/compact", forkedRow);
-      const terminal = yield* harness.runtime.events.pipe(
+      const terminal = yield* harness.events.pipe(
         Stream.filter(
           (event): event is Extract<typeof event, { type: "turn.terminal" }> =>
             event.type === "turn.terminal",
@@ -2456,14 +2489,12 @@ describe("OpenCodeAdapterV2", () => {
         { options: [{ id: "variant", value: "high" }], interactionMode: "plan" },
       );
       yield* harness.startTurn();
-      const snapshot = yield* harness.runtime.readThreadSnapshot({
-        providerThread: harness.providerThread,
-      });
+      const turn = yield* harness.awaitLatestTurn();
       yield* harness.runtime.steerTurn({
         threadId: harness.threadId,
         runId: harness.runId,
         providerThread: harness.providerThread,
-        providerTurnId: snapshot.providerTurns.at(-1)!.id,
+        providerTurnId: turn.id,
         message: {
           messageId: MessageId.make("message-opencode-steer-agent"),
           text: "also cover the README",
@@ -2582,6 +2613,7 @@ describe("OpenCodeAdapterV2", () => {
         modelSelection,
         runtimePolicy: policy,
       });
+      const tracked = trackProviderTurns(runtime);
       const providerThread = yield* runtime.ensureThread({
         threadId,
         modelSelection,
@@ -2689,9 +2721,8 @@ describe("OpenCodeAdapterV2", () => {
 
       yield* Effect.promise(() => statusCalled.promise);
 
-      const snapshot = yield* runtime.readThreadSnapshot({ providerThread });
-      assert.equal(snapshot.providerTurns.at(-1)?.status, "running");
-      const activeTurn = snapshot.providerTurns.at(-1)!;
+      const activeTurn = yield* tracked.awaitLatestTurn();
+      assert.equal(activeTurn.status, "running");
       const steer = yield* runtime
         .steerTurn({
           threadId,
@@ -2797,8 +2828,8 @@ describe("OpenCodeAdapterV2", () => {
           properties: { sessionID: "native-opencode-race", status: { type: "idle" } },
         }),
       );
-      const interrupted = yield* runtime.readThreadSnapshot({ providerThread });
-      assert.equal(interrupted.providerTurns.at(-1)?.status, "interrupted");
+      const interrupted = yield* tracked.awaitLatestTurn((turn) => turn.completedAt !== null);
+      assert.equal(interrupted.status, "interrupted");
     }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),
   );
 
@@ -2842,10 +2873,7 @@ describe("OpenCodeAdapterV2", () => {
         },
       );
       yield* harness.startTurn();
-      const snapshot = yield* harness.runtime.readThreadSnapshot({
-        providerThread: harness.providerThread,
-      });
-      const turn = snapshot.providerTurns.at(-1)!;
+      const turn = yield* harness.awaitLatestTurn();
       const steer = yield* harness.runtime
         .steerTurn({
           threadId: harness.threadId,
@@ -2883,10 +2911,8 @@ describe("OpenCodeAdapterV2", () => {
           properties: { sessionID: "root", status: { type: "idle" } },
         }),
       );
-      const stopped = yield* harness.runtime.readThreadSnapshot({
-        providerThread: harness.providerThread,
-      });
-      assert.equal(stopped.providerTurns.at(-1)?.status, "interrupted");
+      const stopped = yield* harness.awaitLatestTurn((turn) => turn.completedAt !== null);
+      assert.equal(stopped.status, "interrupted");
     }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),
   );
 
@@ -2969,10 +2995,8 @@ describe("OpenCodeAdapterV2", () => {
           },
         }),
       );
-      const running = yield* harness.runtime.readThreadSnapshot({
-        providerThread: harness.providerThread,
-      });
-      yield* harness.runtime.events.pipe(
+      const running = yield* harness.awaitLatestTurn();
+      yield* harness.events.pipe(
         Stream.tap((event) =>
           event.type === "turn.terminal" ? Deferred.succeed(terminal, undefined) : Effect.void,
         ),
@@ -2984,7 +3008,7 @@ describe("OpenCodeAdapterV2", () => {
           threadId: harness.threadId,
           runId: harness.runId,
           providerThread: harness.providerThread,
-          providerTurnId: requirePresent(running.providerTurns.at(-1)).id,
+          providerTurnId: running.id,
           message: {
             messageId: MessageId.make(`message-steer-rejected-${idleTiming}`),
             text: "also cover the README",
@@ -3002,17 +3026,13 @@ describe("OpenCodeAdapterV2", () => {
           Deferred.await(terminal).pipe(Effect.as("completed")),
         );
         assert.equal(outcome, "rechecked");
-        const active = yield* harness.runtime.readThreadSnapshot({
-          providerThread: harness.providerThread,
-        });
-        assert.equal(active.providerTurns.at(-1)?.status, "running");
+        const active = yield* harness.awaitLatestTurn();
+        assert.equal(active.status, "running");
         yield* Effect.promise(() => nativeEvents.push(idle));
       }
       if (idleTiming === "after-refused-connection") {
-        const active = yield* harness.runtime.readThreadSnapshot({
-          providerThread: harness.providerThread,
-        });
-        assert.equal(active.providerTurns.at(-1)?.status, "running");
+        const active = yield* harness.awaitLatestTurn();
+        assert.equal(active.status, "running");
         yield* Effect.promise(() => nativeEvents.push(idle));
       }
       yield* Deferred.await(terminal);
@@ -3020,10 +3040,8 @@ describe("OpenCodeAdapterV2", () => {
         assert.equal(statusCalls, idleTiming === "idle-during-status" ? 2 : 1);
       }
 
-      const settled = yield* harness.runtime.readThreadSnapshot({
-        providerThread: harness.providerThread,
-      });
-      assert.equal(settled.providerTurns.at(-1)?.status, "completed");
+      const settled = yield* harness.awaitLatestTurn((turn) => turn.completedAt !== null);
+      assert.equal(settled.status, "completed");
     }).pipe(
       Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer)),
       Effect.scoped,
@@ -3071,10 +3089,8 @@ describe("OpenCodeAdapterV2", () => {
             }),
           );
         yield* userMessage(promptIds[0]);
-        const running = yield* harness.runtime.readThreadSnapshot({
-          providerThread: harness.providerThread,
-        });
-        const received = yield* harness.runtime.events.pipe(
+        const running = yield* harness.awaitLatestTurn();
+        const received = yield* harness.events.pipe(
           Stream.takeUntil((event) => event.type === "turn.terminal"),
           Stream.runCollect,
           Effect.forkScoped,
@@ -3083,7 +3099,7 @@ describe("OpenCodeAdapterV2", () => {
           threadId: harness.threadId,
           runId: harness.runId,
           providerThread: harness.providerThread,
-          providerTurnId: requirePresent(running.providerTurns.at(-1)).id,
+          providerTurnId: running.id,
           message: {
             messageId: MessageId.make("message-steer-reply-lost"),
             text: "also cover the README",
@@ -3227,12 +3243,13 @@ describe("OpenCodeAdapterV2", () => {
         modelSelection,
         runtimePolicy: policy,
       });
+      const tracked = trackProviderTurns(runtime);
       const providerThread = yield* runtime.ensureThread({
         threadId,
         modelSelection,
         runtimePolicy: policy,
       });
-      const terminalEvents = yield* runtime.events.pipe(
+      const terminalEvents = yield* tracked.events.pipe(
         Stream.takeUntil((event) => event.type === "turn.terminal"),
         Stream.runCollect,
         Effect.forkScoped,
@@ -3283,8 +3300,7 @@ describe("OpenCodeAdapterV2", () => {
         .pipe(Effect.forkScoped);
 
       yield* Effect.promise(() => promptStarted.promise);
-      const running = yield* runtime.readThreadSnapshot({ providerThread });
-      const activeTurn = running.providerTurns.at(-1)!;
+      const activeTurn = yield* tracked.awaitLatestTurn();
       const interrupt = yield* runtime
         .interruptTurn({ providerThread, providerTurnId: activeTurn.id })
         .pipe(Effect.forkScoped);
@@ -3353,11 +3369,7 @@ describe("OpenCodeAdapterV2", () => {
         mcp: { add: async () => ({ data: true }) },
       });
       yield* harness.startTurn();
-      const snapshot = yield* harness.runtime.readThreadSnapshot({
-        providerThread: harness.providerThread,
-      });
-      const turn = snapshot.providerTurns.at(-1);
-      if (turn === undefined) throw new Error("Expected started turn");
+      const turn = yield* harness.awaitLatestTurn();
       const interrupt = yield* harness.runtime
         .interruptTurn({ providerThread: harness.providerThread, providerTurnId: turn.id })
         .pipe(Effect.flip, Effect.forkScoped);
@@ -3398,10 +3410,7 @@ describe("OpenCodeAdapterV2", () => {
         },
       );
       yield* harness.startTurn();
-      const terminalEvents = yield* harness.runtime.events.pipe(
-        Stream.runCollect,
-        Effect.forkScoped,
-      );
+      const terminalEvents = yield* harness.events.pipe(Stream.runCollect, Effect.forkScoped);
 
       nativeEvents.close();
       const received = Array.from(yield* Fiber.join(terminalEvents));
@@ -3455,7 +3464,7 @@ describe("OpenCodeAdapterV2", () => {
           },
         },
       ).pipe(Effect.provideService(Clock.Clock, blockingClock));
-      const events = yield* harness.runtime.events.pipe(Stream.runCollect, Effect.forkScoped);
+      const events = yield* harness.events.pipe(Stream.runCollect, Effect.forkScoped);
       const start = yield* harness.startTurn("/compact").pipe(Effect.forkScoped);
       yield* Effect.promise(() => summarizeStarted.promise);
       blockNextClockRead = true;
@@ -3528,7 +3537,7 @@ describe("OpenCodeAdapterV2", () => {
         .pipe(Effect.provideService(Clock.Clock, blockingClock), Effect.exit, Effect.forkScoped);
       yield* Deferred.await(startClockRead);
 
-      const events = yield* harness.runtime.events.pipe(Stream.runCollect, Effect.forkScoped);
+      const events = yield* harness.events.pipe(Stream.runCollect, Effect.forkScoped);
       nativeEvents.close();
       yield* Fiber.join(events);
       yield* Deferred.succeed(releaseStartClockRead, undefined);
@@ -3814,6 +3823,31 @@ describe("OpenCodeAdapterV2", () => {
       }),
     );
     assert.equal(permissionAction(approvalRequiredWorkspaceWrite, "edit"), "ask");
+
+    // A multi-folder thread reaches its other folders, and edits there still ask.
+    const multiFolder = openCodePermissionRules(
+      runtimePolicy("approval-required", {
+        workspace: { folders: [], extraRoots: ["/repos/api/", "/repos/api?", "/repos/a*"] },
+      }),
+    );
+    // A root with a glob character would also match its siblings, so it keeps asking.
+    assert.deepEqual(
+      multiFolder
+        .filter((rule) => rule.permission === "external_directory" && rule.action === "allow")
+        .map((rule) => rule.pattern),
+      ["/repos/api/*"],
+    );
+    assert.deepInclude(multiFolder, {
+      permission: "external_directory",
+      pattern: "/repos/api/*",
+      action: "allow",
+    });
+    assert.equal(permissionAction(multiFolder, "edit"), "ask");
+    assert.notDeepInclude(approvalRequired, {
+      permission: "external_directory",
+      pattern: "/repos/api/*",
+      action: "allow",
+    });
   });
 
   it("enforces non-interactive sandbox policy through OpenCode permissions", () => {

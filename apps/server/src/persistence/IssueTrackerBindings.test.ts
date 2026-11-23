@@ -24,6 +24,6 @@ it.effect(
       yield* bindings.set({ projectId, binding: { tracker, scope: "TEAM-A" }, updatedAt });
       const binding = { tracker, scope: "TEAM-B" };
       yield* bindings.set({ projectId, binding, updatedAt });
-      assert.deepStrictEqual(yield* bindings.list, new Map([[projectId, binding]]));
+      assert.deepStrictEqual(yield* bindings.list(), new Map([[projectId, binding]]));
     }).pipe(Effect.provide(testLayer)),
 );

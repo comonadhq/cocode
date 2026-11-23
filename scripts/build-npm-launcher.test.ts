@@ -206,6 +206,8 @@ it.layer(NodeServices.layer)("build-npm-launcher", (it) => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
+        // macOS temp directories sit under /var, a link to /private/var, and the launcher
+        // reports the resolved path it runs from.
         const root = yield* fs.realPath(
           yield* fs.makeTempDirectoryScoped({ prefix: "cocode-npm-launcher-test-" }),
         );

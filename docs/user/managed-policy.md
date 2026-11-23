@@ -110,9 +110,9 @@ version cannot enforce, so upgrade CoCode before you deploy such a policy.
 
 ## Settings
 
-Each key under `settings` is the path of a setting in the server's `settings.json`, such as
-`storageCleanup.logsAfterDays`. To find a path, change the setting in CoCode. Then look in
-`~/.cocode/userdata/settings.json`.
+Each key under `settings` is a setting's path in the server's `settings.json`, such as
+`storageCleanup.logsAfterDays`. Run `cocode policy settings` to list every path a policy can manage,
+with its default.
 
 - `"locked": false` sets a default. It applies where the user did not choose a value, and users
   can change it.
@@ -239,6 +239,7 @@ Connect off:
 
 - `webhookTasks: false`: scheduled tasks cannot use webhook triggers. Existing webhook tasks stay,
   but they do not run and cannot be turned on again. A call to a webhook URL runs nothing.
+  Workflow webhooks are refused too.
 - `browserCookieImport: false`: users cannot [import cookies](./browser-import.md) from another
   browser into CoCode's browser.
 - `previewTunnel: false`: other devices cannot load this machine's `localhost` pages themselves.

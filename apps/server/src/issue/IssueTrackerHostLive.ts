@@ -1,14 +1,20 @@
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import type { IssueTrackerKind } from "@cocode/contracts";
+import type { IssueTrackerAccountId, IssueTrackerKind } from "@cocode/contracts";
 import { IssueTrackerError } from "@cocode/source-control-core/server/IssueTracker";
 import * as IssueTrackerHost from "@cocode/source-control-core/server/IssueTrackerHost";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 
-export function issueTrackerSecretName(tracker: IssueTrackerKind): string {
-  return `issue-tracker-${Buffer.from(tracker, "utf8").toString("base64url")}-token`;
+export function issueTrackerSecretName(
+  tracker: IssueTrackerKind,
+  accountId: IssueTrackerAccountId | null = null,
+): string {
+  const kind = Buffer.from(tracker, "utf8").toString("base64url");
+  return accountId === null
+    ? `issue-tracker-${kind}-token`
+    : `issue-tracker-${kind}-account-${accountId}-token`;
 }
 
 const decoder = new TextDecoder();
@@ -18,7 +24,9 @@ const make = Effect.gen(function* () {
   return IssueTrackerHost.IssueTrackerHost.of({
     credentials: {
       get: (tracker) =>
-        secrets.get(issueTrackerSecretName(tracker)).pipe(
+        Effect.flatMap(IssueTrackerHost.IssueTrackerAccount, (accountId) =>
+          secrets.get(issueTrackerSecretName(tracker, accountId)),
+        ).pipe(
           Effect.map(Option.map((bytes) => decoder.decode(bytes))),
           Effect.mapError(
             (cause) =>

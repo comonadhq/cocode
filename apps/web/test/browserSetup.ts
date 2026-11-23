@@ -1,8 +1,6 @@
 import { afterAll, beforeEach } from "vite-plus/test";
 import { commands } from "vite-plus/test/browser";
 
-import { initializeI18n } from "../src/i18n/initializeI18n";
-
 declare module "vite-plus/test/browser" {
   interface BrowserCommands {
     collectGarbage: () => Promise<void>;
@@ -23,5 +21,3 @@ beforeEach(async () => {
 afterAll(async () => {
   await commands.collectGarbage();
 });
-
-initializeI18n();

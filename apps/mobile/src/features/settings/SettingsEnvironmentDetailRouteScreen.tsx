@@ -14,7 +14,8 @@ import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
 import { AsyncResult } from "effect/reactivity";
 import { useRef, useState } from "react";
-import { Linking, View } from "react-native";
+import { View } from "react-native";
+import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text } from "../../components/ui/AppText";
@@ -276,7 +277,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                     <SettingsActionRow
                       icon="questionmark.bubble"
                       label={`Get help from ${managedPolicy.organization}`}
-                      onPress={() => void Linking.openURL(supportUrl).catch(() => undefined)}
+                      onPress={() => void tryOpenExternalUrl(supportUrl)}
                     />
                   ) : null}
                   {updatesDenial ? null : (

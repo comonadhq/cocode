@@ -116,6 +116,13 @@ import Migration0103 from "./Migrations/103_DelegatedTaskReadIndexes.ts";
 import Migration0104 from "./Migrations/104_ThreadItemCounts.ts";
 import Migration0105 from "./Migrations/105_ProviderTurnAttemptIndex.ts";
 import Migration0106 from "./Migrations/106_AuthConnectDevices.ts";
+import Migration0107 from "./Migrations/107_IssueTrackerAdditionalScopes.ts";
+import Migration0108 from "./Migrations/108_ProjectionProjectsTrackedFolders.ts";
+import Migration0109 from "./Migrations/109_TaskFolders.ts";
+import Migration0110 from "./Migrations/110_WorktreePathKeyIndex.ts";
+import Migration0111 from "./Migrations/111_DeferredSlashCommandIndex.ts";
+import Migration0112 from "./Migrations/112_IssueTrackerAccounts.ts";
+import Migration0113 from "./Migrations/113_Workflows.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -229,6 +236,13 @@ const migrationEntries = [
   [104, "ThreadItemCounts", Migration0104],
   [105, "ProviderTurnAttemptIndex", Migration0105],
   [106, "AuthConnectDevices", Migration0106],
+  [107, "IssueTrackerAdditionalScopes", Migration0107],
+  [108, "ProjectionProjectsTrackedFolders", Migration0108],
+  [109, "TaskFolders", Migration0109],
+  [110, "WorktreePathKeyIndex", Migration0110],
+  [111, "DeferredSlashCommandIndex", Migration0111],
+  [112, "IssueTrackerAccounts", Migration0112],
+  [113, "Workflows", Migration0113],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

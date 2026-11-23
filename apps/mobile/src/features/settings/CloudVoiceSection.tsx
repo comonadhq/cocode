@@ -1,6 +1,7 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { cloudSpeechDisclosure } from "@cocode/shared/speech";
 import { setCloudSpeechKey } from "@cocode/client-runtime/voice-input";
+import { hasFeatureFlag } from "@cocode/client-runtime/state/server";
 import {
   configuredSecretSources,
   secretRequestReference,
@@ -19,7 +20,6 @@ import {
   type VoiceTranscriptionDestination,
 } from "@cocode/contracts";
 import * as Schema from "effect/Schema";
-import Constants from "expo-constants";
 import { AsyncResult } from "effect/reactivity";
 import { type ReactNode, useState } from "react";
 import { ScrollView, TextInput, View } from "react-native";
@@ -186,7 +186,7 @@ function CloudChoices({ environment, active, onClose }: Props & { onClose: () =>
   const [model, setModel] = useState("");
   const [sourceId, setSourceId] = useState<SecretProviderId | null>(null);
   const sources =
-    Constants.expoConfig?.extra?.secretsFeatureEnabled === true &&
+    hasFeatureFlag(environment.serverConfig, "secretProviders") &&
     environment.serverConfig?.secretReferences
       ? configuredSecretSources(environment.serverConfig.settings.secretProviders)
       : [];
