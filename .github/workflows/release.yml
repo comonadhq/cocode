@@ -475,7 +475,7 @@ jobs:
       supabase_publishable_key: ${{ needs.relay_public_config.outputs.supabase_publishable_key }}
       relay_url: ${{ needs.relay_public_config.outputs.relay_url }}
       label: macOS arm64
-      runner: macos-15
+      runner: macos-26
       platform: mac
       target: dmg
       arch: arm64
