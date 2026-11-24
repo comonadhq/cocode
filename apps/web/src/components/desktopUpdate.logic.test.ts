@@ -1,14 +1,17 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import type { DesktopUpdateState } from "@cocode/contracts";
 
 import {
   canCheckForUpdate,
-  getDesktopUpdateButtonTooltip,
-  getDesktopUpdateReleaseHistoryUrl,
   getDesktopUpdateActionError,
+  getDesktopUpdateButtonTooltip,
+  getDesktopUpdateCheckError,
+  getDesktopUpdateIdleTooltip,
+  getDesktopUpdateReleaseHistoryUrl,
   getDesktopUpdateReleaseUrl,
   installDesktopUpdate,
   resolveDesktopUpdateButtonAction,
+  syncDesktopUpdateFeedToken,
 } from "./desktopUpdate.logic";
 
 const baseState: DesktopUpdateState = {
@@ -160,5 +163,45 @@ describe("canCheckForUpdate", () => {
         downloadedVersion: "1.1.0",
       }),
     ).toBe(true);
+  });
+});
+
+describe("desktop update check errors and feed token sync", () => {
+  it("surfaces check failures even when the updater reports checked: true", () => {
+    const failed: DesktopUpdateState = {
+      ...baseState,
+      status: "error",
+      errorContext: "check",
+      message: "Sign in to CoCode Connect to check for updates.",
+      canRetry: true,
+    };
+    expect(getDesktopUpdateCheckError({ checked: true, state: failed })).toBe(
+      "Sign in to CoCode Connect to check for updates.",
+    );
+    expect(getDesktopUpdateIdleTooltip(failed)).toEqual({
+      title: "Update check failed",
+      detail: "Sign in to CoCode Connect to check for updates.",
+    });
+  });
+
+  it("does not report an error when a check is already running", () => {
+    expect(
+      getDesktopUpdateCheckError({
+        checked: false,
+        state: { ...baseState, status: "checking" },
+      }),
+    ).toBeNull();
+  });
+
+  it("refreshes the feed token before explicit update requests and tolerates token errors", async () => {
+    const setUpdateFeedToken = vi.fn(async () => {});
+    await syncDesktopUpdateFeedToken({ setUpdateFeedToken }, async () => "fresh-token");
+    expect(setUpdateFeedToken).toHaveBeenCalledWith("fresh-token");
+
+    await expect(
+      syncDesktopUpdateFeedToken({ setUpdateFeedToken }, async () => {
+        throw new Error("offline");
+      }),
+    ).resolves.toBeUndefined();
   });
 });

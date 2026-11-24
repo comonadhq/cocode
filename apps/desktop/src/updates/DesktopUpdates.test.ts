@@ -438,6 +438,61 @@ describe("DesktopUpdates", () => {
     );
   });
 
+  it.effect("re-checks when a feed token arrives after a 401 check failure", () => {
+    let failUnauthorized = true;
+    const harness = makeHarness({
+      checkForUpdates: Effect.suspend(() => {
+        if (failUnauthorized) {
+          return Effect.fail(
+            new ElectronUpdater.ElectronUpdaterCheckForUpdatesError({
+              channel: "latest",
+              cause: Object.assign(new Error("401 "), {
+                code: "HTTP_ERROR_401",
+                statusCode: 401,
+              }),
+            }),
+          );
+        }
+        harness.emit("update-available", { version: "1.2.4" });
+        return Effect.void;
+      }),
+    });
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+
+        const failed = yield* updates.check("startup");
+        assert.isTrue(failed.checked);
+        assert.equal(failed.state.status, "error");
+        assert.equal(failed.state.errorContext, "check");
+        assert.equal(failed.state.message, "Sign in to CoCode Connect to check for updates.");
+        assert.equal(harness.checkCount(), 1);
+
+        // Clearing the token does not re-check.
+        yield* updates.setFeedToken(null);
+        assert.isNull(harness.requestHeaders());
+        assert.equal(harness.checkCount(), 1);
+
+        // Providing a token retries the failed check and discovers the update.
+        failUnauthorized = false;
+        yield* updates.setFeedToken("fresh-token");
+        yield* flushCallbacks;
+        assert.deepEqual(harness.requestHeaders(), { Authorization: "Bearer fresh-token" });
+        assert.equal(harness.checkCount(), 2);
+        const recovered = yield* updates.getState;
+        assert.equal(recovered.status, "available");
+        assert.equal(recovered.availableVersion, "1.2.4");
+
+        // Routine token refreshes after recovery do not trigger extra checks.
+        yield* updates.setFeedToken("next-token");
+        assert.deepEqual(harness.requestHeaders(), { Authorization: "Bearer next-token" });
+        assert.equal(harness.checkCount(), 2);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
   it.effect("recovers download state after an unexpected setup failure", () => {
     let disableDifferentialCalls = 0;
     const harness = makeHarness({

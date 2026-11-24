@@ -7,6 +7,7 @@ import { TriangleAlertIcon } from "lucide-react";
 import { type ComponentProps, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { settlePromise, squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
+import { useAuth } from "../../auth/AuthProvider";
 import { isElectron } from "../../env";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { cn } from "../../lib/utils";
@@ -19,6 +20,7 @@ import {
   getArm64IntelBuildWarningDescription,
   getDesktopUpdateActionError,
   getDesktopUpdateButtonTooltip,
+  getDesktopUpdateCheckError,
   getDesktopUpdateDownloadedVersion,
   getDesktopUpdateIdleTooltip,
   getDesktopUpdateInstallConfirmationMessage,
@@ -27,6 +29,7 @@ import {
   resolveDesktopUpdateButtonAction,
   shouldShowArm64IntelBuildWarning,
   shouldToastDesktopUpdateActionResult,
+  syncDesktopUpdateFeedToken,
 } from "../desktopUpdate.logic";
 import { showDesktopUpdateDownloadedToast } from "../desktopUpdate.toast";
 import { useCheckProviderUpdates } from "../ProviderUpdatesAction";
@@ -197,6 +200,7 @@ export function SidebarUpdatePill() {
 }
 
 function SidebarUpdateControl() {
+  const auth = useAuth();
   const state = useDesktopUpdateState();
   const updatesDenial = managedUpdatesDenial(usePrimaryManagedPolicy());
   const [isActionPending, setIsActionPending] = useState(false);
@@ -295,9 +299,9 @@ function SidebarUpdateControl() {
     setIsActionPending(true);
 
     if (action === "download") {
-      void downloadLocalUpdate(bridge, { notifyDownloaded: true }).finally(() =>
-        setIsActionPending(false),
-      );
+      void syncDesktopUpdateFeedToken(bridge, auth.getToken)
+        .then(() => downloadLocalUpdate(bridge, { notifyDownloaded: true }))
+        .finally(() => setIsActionPending(false));
       return;
     }
 
@@ -331,18 +335,16 @@ function SidebarUpdateControl() {
       setIsCheckAnimationLatched(true);
       setCheckAnimationKey((key) => key + 1);
     }
-    const appCheck = bridge
-      .checkForUpdate()
+    const appCheck = syncDesktopUpdateFeedToken(bridge, auth.getToken)
+      .then(() => bridge.checkForUpdate())
       .then((result) => {
-        if (result.checked) return;
+        const checkError = getDesktopUpdateCheckError(result, updatesDenial);
+        if (!checkError) return;
         toastManager.add(
           stackedThreadToast({
             type: "error",
             title: "Could not check for updates",
-            description:
-              updatesDenial ??
-              result.state.message ??
-              "Automatic updates are not available in this build.",
+            description: checkError,
           }),
         );
       })
@@ -368,8 +370,10 @@ function SidebarUpdateControl() {
       everything.run({
         ...(bridge && action === "download"
           ? {
-              downloadLocal: (reportError) =>
-                downloadLocalUpdate(bridge, { notifyDownloaded: false, reportError }),
+              downloadLocal: async (reportError) => {
+                await syncDesktopUpdateFeedToken(bridge, auth.getToken);
+                return downloadLocalUpdate(bridge, { notifyDownloaded: false, reportError });
+              },
             }
           : {}),
         ...(bridge && action !== "none"

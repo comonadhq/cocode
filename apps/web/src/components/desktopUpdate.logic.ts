@@ -2,6 +2,7 @@ import { desktopTrackMismatchText } from "@cocode/client-runtime/state/server";
 import type {
   DesktopBridge,
   DesktopUpdateActionResult,
+  DesktopUpdateCheckResult,
   DesktopUpdateState,
 } from "@cocode/contracts";
 
@@ -199,12 +200,48 @@ export function getDesktopUpdateDisabledReason(
   return state.message?.trim() || "Automatic updates are not available in this build.";
 }
 
+export function getDesktopUpdateCheckError(
+  result: DesktopUpdateCheckResult,
+  managedDenial?: string,
+): string | null {
+  if (result.state.status === "error") {
+    if (result.state.trackMismatch !== undefined) {
+      return desktopTrackMismatchText({
+        buildChannel: result.state.trackMismatch.buildChannel,
+        savedChannel: result.state.channel,
+      });
+    }
+    return result.state.message?.trim() || "Could not check for updates.";
+  }
+  if (result.checked || result.state.status === "checking") return null;
+  return (
+    managedDenial ??
+    result.state.message?.trim() ??
+    "Automatic updates are not available in this build."
+  );
+}
+
+/** Refreshes the feed bearer token before an explicit update request so an expired token after sleep does not fail with 401. */
+export async function syncDesktopUpdateFeedToken(
+  bridge: Pick<DesktopBridge, "setUpdateFeedToken">,
+  getToken: () => Promise<string | null>,
+): Promise<void> {
+  if (typeof bridge.setUpdateFeedToken !== "function") return;
+  try {
+    await bridge.setUpdateFeedToken(await getToken());
+  } catch {
+    // Let the update request proceed and report any auth failure normally.
+  }
+}
+
 export function getDesktopUpdateIdleTooltip(
-  state: Pick<DesktopUpdateState, "enabled" | "status" | "message"> | null,
+  state: DesktopUpdateState | null,
   managedDenial?: string,
 ) {
   const disabledReason = getDesktopUpdateDisabledReason(state, managedDenial);
-  return disabledReason
-    ? { title: "Updates unavailable", detail: disabledReason }
-    : { title: "Check for updates", detail: null };
+  if (disabledReason) return { title: "Updates unavailable", detail: disabledReason };
+  if (state?.status === "error" && state.errorContext === "check") {
+    return { title: "Update check failed", detail: getDesktopUpdateButtonTooltip(state) };
+  }
+  return { title: "Check for updates", detail: null };
 }
