@@ -27,6 +27,7 @@ import { createModelSelection, pickModelSelection } from "@cocode/shared/model";
 import { resolvePastedPath } from "@cocode/shared/path";
 import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
+import { useAuth } from "../../auth/AuthProvider";
 import { HOSTED_APP_CHANNEL } from "../../branding";
 import { useCheckProviderUpdates } from "../ProviderUpdatesAction";
 import { downloadLocalUpdate } from "../sidebar/SidebarUpdatePill";
@@ -36,11 +37,13 @@ import {
   canCheckForUpdate,
   getDesktopUpdateActionError,
   getDesktopUpdateButtonTooltip,
+  getDesktopUpdateCheckError,
   getDesktopUpdateDisabledReason,
   getDesktopUpdateInstallConfirmationMessage,
   installDesktopUpdate,
   isDesktopUpdateButtonDisabled,
   resolveDesktopUpdateButtonAction,
+  syncDesktopUpdateFeedToken,
 } from "../../components/desktopUpdate.logic";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { TraitsPicker } from "../chat/TraitsPicker";
@@ -147,6 +150,7 @@ const QUIT_CONFIRMATION_MODE_LABELS: Record<QuitConfirmationMode, string> = {
 
 const DEFAULT_DRIVER_KIND = ProviderDriverKind.make("codex");
 function AboutVersionSection() {
+  const auth = useAuth();
   const updateState = useDesktopUpdateState();
   const checkProviderUpdates = useCheckProviderUpdates();
   const [isUpdateActionPending, setIsUpdateActionPending] = useState(false);
@@ -161,7 +165,9 @@ function AboutVersionSection() {
     const action = updateState ? resolveDesktopUpdateButtonAction(updateState) : "none";
 
     if (action === "download") {
-      void downloadLocalUpdate(bridge, { notifyDownloaded: false });
+      void syncDesktopUpdateFeedToken(bridge, auth.getToken).then(() =>
+        downloadLocalUpdate(bridge, { notifyDownloaded: false }),
+      );
       return;
     }
 
@@ -218,21 +224,18 @@ function AboutVersionSection() {
 
     if (typeof bridge.checkForUpdate !== "function") return;
     void checkProviderUpdates();
-    void bridge
-      .checkForUpdate()
+    void syncDesktopUpdateFeedToken(bridge, auth.getToken)
+      .then(() => bridge.checkForUpdate())
       .then((result) => {
-        if (!result.checked) {
-          toastManager.add(
-            stackedThreadToast({
-              type: "error",
-              title: "Could not check for updates",
-              description:
-                updatesDenial ??
-                result.state.message ??
-                "Automatic updates are not available in this build.",
-            }),
-          );
-        }
+        const checkError = getDesktopUpdateCheckError(result, updatesDenial);
+        if (!checkError) return;
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: "Could not check for updates",
+            description: checkError,
+          }),
+        );
       })
       .catch((error: unknown) => {
         toastManager.add(
@@ -260,10 +263,15 @@ function AboutVersionSection() {
   };
   const buttonLabel =
     actionLabel[action] ?? statusLabel[updateState?.status ?? ""] ?? "Check for Updates";
+  const checkErrorDescription =
+    updateState?.status === "error" && updateState.errorContext === "check"
+      ? getDesktopUpdateButtonTooltip(updateState)
+      : null;
   const description =
     action === "download" || action === "install"
       ? "Update available."
       : (getDesktopUpdateDisabledReason(updateState, updatesDenial) ??
+        checkErrorDescription ??
         "Current version of the application.");
 
   return (

@@ -7,7 +7,6 @@ import {
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import * as ElectronUpdater from "../../electron/ElectronUpdater.ts";
 import * as DesktopUpdates from "../../updates/DesktopUpdates.ts";
 import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
@@ -39,8 +38,8 @@ export const setUpdateFeedToken = DesktopIpc.makeIpcMethod({
   payload: Schema.NullOr(Schema.String),
   result: Schema.Void,
   handler: Effect.fn("desktop.ipc.updates.setFeedToken")(function* (token) {
-    const updater = yield* ElectronUpdater.ElectronUpdater;
-    yield* updater.setRequestHeaders(token ? { Authorization: `Bearer ${token}` } : null);
+    const updates = yield* DesktopUpdates.DesktopUpdates;
+    yield* updates.setFeedToken(token);
   }),
 });
 

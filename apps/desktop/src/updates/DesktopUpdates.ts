@@ -189,6 +189,7 @@ export class DesktopUpdates extends Context.Service<
     readonly emitState: Effect.Effect<void>;
     readonly disabledReason: Effect.Effect<Option.Option<string>>;
     readonly configure: Effect.Effect<void, never, Scope.Scope>;
+    readonly setFeedToken: (token: string | null) => Effect.Effect<void>;
     readonly setChannel: (
       channel: DesktopUpdateChannel,
     ) => Effect.Effect<DesktopUpdateState, DesktopUpdateSetChannelError>;
@@ -260,6 +261,19 @@ export function describeUpdateErrorCause(cause: unknown): string {
   } catch {
     return "UnknownError";
   }
+}
+
+function isUnauthorizedUpdateCause(cause: unknown, depth = 0): boolean {
+  if (depth >= 4 || typeof cause !== "object" || cause === null) return false;
+  const error = cause as {
+    readonly statusCode?: unknown;
+    readonly code?: unknown;
+    readonly cause?: unknown;
+  };
+  if (error.statusCode === 401 || error.code === "HTTP_ERROR_401") return true;
+  return error.cause !== undefined && error.cause !== cause
+    ? isUnauthorizedUpdateCause(error.cause, depth + 1)
+    : false;
 }
 
 function parseAppUpdateYml(raw: string): Effect.Effect<Option.Option<AppUpdateYmlConfig>> {
@@ -376,6 +390,7 @@ export const make = Effect.gen(function* () {
   >([]);
   const finishedUpdateActions = yield* PubSub.unbounded<UpdateAction>();
   const updaterConfiguredRef = yield* Ref.make(false);
+  const feedTokenRef = yield* Ref.make<string | null>(null);
   const lastLoggedDownloadMilestoneRef = yield* Ref.make(-1);
   const notAppliedVersionRef = yield* Ref.make(Option.none<string>());
   const updateStateRef = yield* Ref.make<DesktopUpdateState>(
@@ -567,8 +582,11 @@ export const make = Effect.gen(function* () {
             "desktop.updates.handleCheckForUpdatesFailure",
           )(function* (error) {
             const failedAt = yield* currentIsoTimestamp;
+            const message = isUnauthorizedUpdateCause(error.cause)
+              ? "Sign in to CoCode Connect to check for updates."
+              : error.message;
             yield* updateState((current) =>
-              reduceDesktopUpdateStateOnCheckFailure(current, error.message, failedAt),
+              reduceDesktopUpdateStateOnCheckFailure(current, message, failedAt),
             );
             yield* logUpdaterError(error.message, {
               errorTag: error._tag,
@@ -644,8 +662,11 @@ export const make = Effect.gen(function* () {
         ElectronUpdaterDownloadUpdateError: Effect.fn("desktop.updates.handleDownloadFailure")(
           function* (error) {
             const cause = describeUpdateErrorCause(error.cause);
+            const message = isUnauthorizedUpdateCause(error.cause)
+              ? "Sign in to CoCode Connect to download updates."
+              : `${error.message} ${cause}`;
             yield* updateState((current) =>
-              reduceDesktopUpdateStateOnDownloadFailure(current, `${error.message} ${cause}`),
+              reduceDesktopUpdateStateOnDownloadFailure(current, message),
             );
             yield* logUpdaterError(error.message, {
               errorTag: error._tag,
@@ -1069,10 +1090,13 @@ export const make = Effect.gen(function* () {
 
     if (Option.isNone(activeAction)) {
       const checkedAt = yield* currentIsoTimestamp;
+      const message = isUnauthorizedUpdateCause(cause)
+        ? "Sign in to CoCode Connect to check for updates."
+        : error.message;
       yield* updateState(({ trackMismatch: _trackMismatch, ...current }) => ({
         ...current,
         status: "error",
-        message: error.message,
+        message,
         checkedAt,
         downloadPercent: null,
         errorContext: current.errorContext,
@@ -1234,6 +1258,15 @@ export const make = Effect.gen(function* () {
 
       yield* startUpdatePollers;
     }).pipe(Effect.withSpan("desktop.updates.configure")),
+    setFeedToken: Effect.fn("desktop.updates.setFeedToken")(function* (token: string | null) {
+      const previousToken = yield* Ref.getAndSet(feedTokenRef, token);
+      yield* electronUpdater.setRequestHeaders(token ? { Authorization: `Bearer ${token}` } : null);
+      if (token === null || token === previousToken) return;
+      // Retry when an earlier startup or background poll failed before auth loaded or after sleep.
+      const state = yield* Ref.get(updateStateRef);
+      if (state.status !== "error" || state.errorContext !== "check") return;
+      yield* checkForUpdates("feed-token");
+    }),
     setChannel: Effect.fn("desktop.updates.setChannel")(function* (
       nextChannel: DesktopUpdateChannel,
     ) {
