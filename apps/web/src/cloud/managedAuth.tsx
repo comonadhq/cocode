@@ -1,6 +1,7 @@
 import { ManagedRelay, setManagedRelaySession } from "@cocode/client-runtime/relay";
 import {
   reportAtomCommandResult,
+  runAtomCommand,
   settleAsyncResult,
   settlePromise,
 } from "@cocode/client-runtime/state/runtime";
@@ -10,7 +11,6 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { environmentCatalog } from "../connection/catalog";
 import { runtime } from "../lib/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { useAtomCommand } from "../state/use-atom-command";
 import { useAuth } from "../auth/AuthProvider";
 
 export function deactivateManagedRelayAuthentication(): void {
@@ -30,10 +30,6 @@ export function activateManagedRelayAuthentication(
 export function ManagedRelayAuthProvider({ children }: { readonly children: ReactNode }) {
   const { authConfirmed, getToken, isLoaded, isSignedIn, userId } = useAuth({
     treatPendingAsSignedOut: false,
-  });
-  const removeRelayEnvironments = useAtomCommand(environmentCatalog.removeRelayEnvironments, {
-    reportFailure: false,
-    reportDefect: false,
   });
   const observedAccountRef = useRef<string | null | undefined>(undefined);
   const accountTransitionRef = useRef<Promise<void> | null>(null);
@@ -56,7 +52,10 @@ export function ManagedRelayAuthProvider({ children }: { readonly children: Reac
       const previousTransition = accountTransitionRef.current ?? Promise.resolve();
       accountTransitionRef.current = previousTransition.then(async () => {
         const results = await Promise.all([
-          removeRelayEnvironments(),
+          runAtomCommand(appAtomRegistry, environmentCatalog.removeRelayEnvironments, undefined, {
+            reportFailure: false,
+            reportDefect: false,
+          }),
           settleAsyncResult(() =>
             runtime.runPromiseExit(
               ManagedRelay.ManagedRelayClient.pipe(
@@ -103,7 +102,7 @@ export function ManagedRelayAuthProvider({ children }: { readonly children: Reac
     return () => {
       cancelled = true;
     };
-  }, [authConfirmed, getToken, isLoaded, isSignedIn, removeRelayEnvironments, userId]);
+  }, [authConfirmed, getToken, isLoaded, isSignedIn, userId]);
 
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Detaches the managed relay authentication when the provider unmounts.
   useEffect(() => () => deactivateManagedRelayAuthentication(), []);

@@ -5,6 +5,7 @@ import {
   type SupabaseClient,
 } from "@supabase/supabase-js";
 import * as Linking from "expo-linking";
+import * as Network from "expo-network";
 import * as SecureStore from "expo-secure-store";
 import {
   createContext,
@@ -153,22 +154,62 @@ export function SupabaseAuthProvider(props: {
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- subscribes to Supabase auth state changes for the session this provider exposes
   useEffect(() => {
     let cancelled = false;
-    void supabase.auth.getSession().then(({ data, error }) => {
-      if (cancelled) return;
-      setSession(data.session);
-      setAuthConfirmed(!isAuthRetryableFetchError(error));
-      setIsLoaded(true);
-    });
+    let settledByAuthEvent = false;
     const { data } = supabase.auth.onAuthStateChange((event, next) => {
+      if (next !== null || event !== "INITIAL_SESSION") {
+        settledByAuthEvent = true;
+        setAuthConfirmed(true);
+      }
       setSession(next);
-      if (next !== null || event !== "INITIAL_SESSION") setAuthConfirmed(true);
       setIsLoaded(true);
     });
+    void supabase.auth.getSession().then(
+      ({ data: result, error }) => {
+        if (cancelled || settledByAuthEvent) return;
+        setSession(result.session);
+        setAuthConfirmed(!isAuthRetryableFetchError(error));
+        setIsLoaded(true);
+      },
+      () => {
+        if (cancelled || settledByAuthEvent) return;
+        setAuthConfirmed(false);
+        setIsLoaded(true);
+      },
+    );
     return () => {
       cancelled = true;
       data.subscription.unsubscribe();
     };
   }, [supabase]);
+
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- retries an unconfirmed launch session read when connectivity or app foreground returns
+  useEffect(() => {
+    if (!isLoaded || session !== null || authConfirmed) return;
+    let cancelled = false;
+    const retry = () => {
+      void supabase.auth.getSession().then(
+        ({ data: result, error }) => {
+          if (cancelled) return;
+          setSession(result.session);
+          if (result.session !== null || !isAuthRetryableFetchError(error)) {
+            setAuthConfirmed(true);
+          }
+        },
+        () => undefined,
+      );
+    };
+    const networkSubscription = Network.addNetworkStateListener((state) => {
+      if (state.isConnected === true) retry();
+    });
+    const appStateSubscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") retry();
+    });
+    return () => {
+      cancelled = true;
+      networkSubscription.remove();
+      appStateSubscription.remove();
+    };
+  }, [authConfirmed, isLoaded, session, supabase]);
 
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Linking URL listener that finishes Supabase auth redirects
   useEffect(() => {

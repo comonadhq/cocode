@@ -37,6 +37,7 @@ import {
   type ConnectionRouteKind,
   entryWithRoutes,
   insertRoute,
+  isCoCodeConnectRoute,
   type ReportedEndpoint,
 } from "./routes.ts";
 
@@ -283,9 +284,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   | ConnectionWakeups.ConnectionWakeups
 > {
   const target = entry.target;
-  const usesRelay = connectionRoutes(entry).some(
-    (route) => route.target._tag === "RelayConnectionTarget",
-  );
+  const usesRelay = connectionRoutes(entry).some(isCoCodeConnectRoute);
   const setupTimeoutDetail = `${target.label} did not respond during connection setup.${
     usesRelay ? ` ${NETWORK_BLOCKING_HINT}` : ""
   }`;
@@ -659,7 +658,9 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   });
 
   const isRelayLease = (lease: ConnectionDriver.EnvironmentConnectionLease) =>
-    lease.prepared.target._tag === "RelayConnectionTarget";
+    lease.prepared.target._tag === "RelayConnectionTarget" ||
+    (lease.prepared.httpAuthorization?._tag === "Dpop" &&
+      lease.prepared.httpAuthorization.directConnection === undefined);
 
   const connectedLeaseEnd = Effect.fnUntraced(function* (
     next: SupervisorSignal,
@@ -1114,7 +1115,10 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     return outcome;
   }, Effect.ensuring(clearLease));
 
-  const waitForRetrySignal = Effect.fnUntraced(function* (delayMs: number) {
+  const waitForRetrySignal = Effect.fnUntraced(function* (
+    delayMs: number,
+    resetOnCredentialsChange = false,
+  ) {
     // @effect-diagnostics-next-line raceFirstWithSleepToTimeout:off - the sleep is the retry delay (false), not a timeout around the signal loop
     return yield* Effect.raceFirst(
       Effect.sleep(delayMs).pipe(Effect.as(false)),
@@ -1123,7 +1127,10 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           const next = yield* Queue.take(signals);
           switch (next._tag) {
             case "Wakeup":
-              return ConnectionWakeups.resetsRetryBackoff(next.reason);
+              return (
+                ConnectionWakeups.resetsRetryBackoff(next.reason) ||
+                (resetOnCredentialsChange && next.reason === "credentials-changed")
+              );
             case "ConnectRequested":
             case "DisconnectRequested":
             case "RetryRequested":
@@ -1288,7 +1295,10 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         retryAt: (yield* Clock.currentTimeMillis) + delayMs,
         refusedRouteIds: NO_REFUSED_ROUTES,
       });
-      const applicationActivated = yield* waitForRetrySignal(delayMs);
+      const applicationActivated = yield* waitForRetrySignal(
+        delayMs,
+        error.reason === "session-pending",
+      );
       if (applicationActivated) {
         resetRetryLadder();
       }

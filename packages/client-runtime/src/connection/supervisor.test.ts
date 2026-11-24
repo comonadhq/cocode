@@ -1891,6 +1891,89 @@ describe("EnvironmentSupervisor", () => {
     }),
   );
 
+  it.effect("releases a learned CoCode Connect direct session when credentials change", () =>
+    Effect.gen(function* () {
+      const learnedConnectEntry: ConnectionCatalogEntry = {
+        target: LAN_ROUTE.target,
+        profile: Option.some(
+          new BearerConnectionProfile({
+            ...Option.getOrThrow(LAN_ROUTE.profile),
+            learned: true,
+            authorization: "cocode-connect",
+          }),
+        ),
+        alternateRoutes: [{ target: RELAY_TARGET, profile: Option.none() }],
+        enabled: true,
+      };
+      const harness = yield* makeHarness({
+        checkRoute: () => Effect.succeed("answered"),
+        prepare: () =>
+          Effect.succeed({
+            ...preparedFor(LAN_ROUTE.target),
+            httpAuthorization: {
+              _tag: "Dpop" as const,
+              accessToken: "connect-dpop-token",
+              expiresAtEpochMs: 1_900_000_000_000,
+            },
+          }),
+      });
+      const supervisor = yield* EnvironmentSupervisor.make(learnedConnectEntry, {
+        initiallyDesired: true,
+      }).pipe(Effect.provide(harness.dependencies));
+
+      yield* awaitState(supervisor.state, (state) => state.phase === "connected");
+      yield* harness.wake("credentials-changed");
+      yield* awaitState(
+        supervisor.state,
+        (state) => state.phase === "connected" && state.generation === 2,
+      );
+
+      expect(yield* Ref.get(harness.sessionCount)).toBe(2);
+      expect(yield* Ref.get(harness.releaseCount)).toBe(1);
+    }),
+  );
+
+  it.effect("resets retry backoff when credentials arrive after session-pending", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        prepare: (attempt) =>
+          attempt <= 2
+            ? Effect.fail(
+                new ConnectionTransientError({
+                  reason: "session-pending",
+                  detail: "Waiting for the CoCode Connect sign-in to load.",
+                }),
+              )
+            : Effect.fail(
+                new ConnectionTransientError({
+                  reason: "network",
+                  detail: "Transient failure after sign-in loaded.",
+                }),
+              ),
+      });
+      const supervisor = yield* EnvironmentSupervisor.make(RELAY_ENTRY, {
+        initiallyDesired: true,
+      }).pipe(Effect.provide(harness.dependencies));
+
+      yield* awaitState(
+        supervisor.state,
+        (state) => state.phase === "backoff" && state.attempt === 1,
+      );
+      yield* TestClock.adjust("5 seconds");
+      yield* awaitState(
+        supervisor.state,
+        (state) => state.phase === "backoff" && state.attempt === 2,
+      );
+
+      yield* harness.wake("credentials-changed");
+      const afterSignIn = yield* awaitState(
+        supervisor.state,
+        (state) => state.phase === "backoff" && state.lastFailure?.reason === "network",
+      );
+      expect(afterSignIn.attempt).toBe(1);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
   it.effect("refreshes HTTP authorization without replacing the active relay session", () =>
     Effect.gen(function* () {
       const endpoint = {

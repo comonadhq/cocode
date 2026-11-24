@@ -15,25 +15,37 @@ type AuthListener = (event: AuthChangeEvent, session: Session | null) => void;
 interface FakeSupabaseAuth {
   storedSession: Session | null;
   sessionError: AuthError | null;
+  getSessionOverride:
+    | (() => Promise<{
+        readonly data: { readonly session: Session | null };
+        readonly error: AuthError | null;
+      }>)
+    | null;
   listener: AuthListener | null;
   relayEnvironmentRemovals: number;
+  removalRegistries: Array<unknown>;
 }
 
 const fakeAuth = vi.hoisted((): FakeSupabaseAuth => ({
   storedSession: null,
   sessionError: null,
+  getSessionOverride: null,
   listener: null,
   relayEnvironmentRemovals: 0,
+  removalRegistries: [],
 }));
 
 vi.mock("@supabase/supabase-js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@supabase/supabase-js")>()),
   createClient: () => ({
     auth: {
-      getSession: async () => ({
-        data: { session: fakeAuth.storedSession },
-        error: fakeAuth.sessionError,
-      }),
+      getSession: () =>
+        fakeAuth.getSessionOverride
+          ? fakeAuth.getSessionOverride()
+          : Promise.resolve({
+              data: { session: fakeAuth.storedSession },
+              error: fakeAuth.sessionError,
+            }),
       signInWithOtp: async () => ({ data: { user: null, session: null }, error: null }),
       onAuthStateChange: (listener: AuthListener) => {
         fakeAuth.listener = listener;
@@ -55,9 +67,10 @@ vi.mock("../connection/catalog", async () => {
     environmentCatalog: {
       removeRelayEnvironments: {
         label: "remove relay environments",
-        run: () =>
+        run: (registry: unknown) =>
           Effect.sync(() => {
             fakeAuth.relayEnvironmentRemovals += 1;
+            fakeAuth.removalRegistries.push(registry);
           }),
       },
     },
@@ -75,8 +88,10 @@ import { AuthProvider, requestSignInDialog, useAuth } from "./AuthProvider";
 function setup(storedSession: Session | null, sessionError: AuthError | null = null) {
   fakeAuth.storedSession = storedSession;
   fakeAuth.sessionError = sessionError;
+  fakeAuth.getSessionOverride = null;
   fakeAuth.listener = null;
   fakeAuth.relayEnvironmentRemovals = 0;
+  fakeAuth.removalRegistries = [];
 }
 
 function sessionFor(email: string): Session {
@@ -190,11 +205,60 @@ describe("AuthProvider Connect environment cleanup", () => {
     expect(fakeAuth.relayEnvironmentRemovals).toBe(0);
   });
 
-  it("removes Connect environments at a launch the auth service confirms as signed out", async () => {
+  it("removes Connect environments on the app registry at a launch confirmed as signed out", async () => {
     setup(null);
     await using _screen = await renderWithManagedRelay();
     await emitAuthChange("INITIAL_SESSION", null);
 
     await vi.waitFor(() => expect(fakeAuth.relayEnvironmentRemovals).toBe(1));
+    expect(fakeAuth.removalRegistries).toEqual([appAtomRegistry]);
+  });
+
+  it("keeps a session that arrives before an earlier getSession read settles", async () => {
+    setup(null);
+    let resolveInitialRead:
+      | ((value: {
+          readonly data: { readonly session: Session | null };
+          readonly error: AuthError | null;
+        }) => void)
+      | null = null;
+    fakeAuth.getSessionOverride = () =>
+      new Promise((resolve) => {
+        resolveInitialRead = resolve;
+      });
+    await using _screen = await renderWithManagedRelay();
+
+    await emitAuthChange("SIGNED_IN", sessionFor("arrived@example.com"));
+    await vi.waitFor(() =>
+      expect(appAtomRegistry.get(managedRelaySessionAtom)?.accountId).toBe("arrived@example.com"),
+    );
+
+    await act(async () => {
+      resolveInitialRead?.({
+        data: { session: null },
+        error: new AuthRetryableFetchError("Failed to fetch", 0),
+      });
+      await Promise.resolve();
+    });
+
+    expect(appAtomRegistry.get(managedRelaySessionAtom)?.accountId).toBe("arrived@example.com");
+  });
+
+  it("retries an unconfirmed session read when the browser returns online", async () => {
+    setup(null, new AuthRetryableFetchError("Failed to fetch", 0));
+    await using _screen = await renderWithManagedRelay();
+    await emitAuthChange("INITIAL_SESSION", null);
+    expect(appAtomRegistry.get(managedRelaySessionAtom)).toBeNull();
+
+    fakeAuth.storedSession = sessionFor("recovered@example.com");
+    fakeAuth.sessionError = null;
+    await act(() => {
+      window.dispatchEvent(new Event("online"));
+    });
+
+    await vi.waitFor(() =>
+      expect(appAtomRegistry.get(managedRelaySessionAtom)?.accountId).toBe("recovered@example.com"),
+    );
+    expect(fakeAuth.relayEnvironmentRemovals).toBe(0);
   });
 });

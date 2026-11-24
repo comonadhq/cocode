@@ -234,22 +234,63 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
   useEffect(() => {
     if (!client) return;
     let active = true;
-    void client.auth.getSession().then(({ data, error }) => {
-      if (!active) return;
-      setSession(data.session);
-      setAuthConfirmed(!isAuthRetryableFetchError(error));
-      setLoaded(true);
-    });
+    let settledByAuthEvent = false;
     const { data } = client.auth.onAuthStateChange((event, next) => {
+      if (next !== null || event !== "INITIAL_SESSION") {
+        settledByAuthEvent = true;
+        setAuthConfirmed(true);
+      }
       setSession(next);
-      if (next !== null || event !== "INITIAL_SESSION") setAuthConfirmed(true);
       setLoaded(true);
     });
+    void client.auth.getSession().then(
+      ({ data: result, error }) => {
+        if (!active || settledByAuthEvent) return;
+        setSession(result.session);
+        setAuthConfirmed(!isAuthRetryableFetchError(error));
+        setLoaded(true);
+      },
+      () => {
+        if (!active || settledByAuthEvent) return;
+        setAuthConfirmed(false);
+        setLoaded(true);
+      },
+    );
     return () => {
       active = false;
       data.subscription.unsubscribe();
     };
   }, [client]);
+
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Retries an unconfirmed launch session read when connectivity or window focus returns.
+  useEffect(() => {
+    if (!client || !loaded || session !== null || authConfirmed) return;
+    let active = true;
+    const retry = () => {
+      void client.auth.getSession().then(
+        ({ data: result, error }) => {
+          if (!active) return;
+          setSession(result.session);
+          if (result.session !== null || !isAuthRetryableFetchError(error)) {
+            setAuthConfirmed(true);
+          }
+        },
+        () => undefined,
+      );
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") retry();
+    };
+    window.addEventListener("online", retry);
+    window.addEventListener("focus", retry);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      active = false;
+      window.removeEventListener("online", retry);
+      window.removeEventListener("focus", retry);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [authConfirmed, client, loaded, session]);
 
   const accessToken = session?.access_token ?? null;
   const [seenAccessToken, setSeenAccessToken] = useState(accessToken);

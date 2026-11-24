@@ -23,7 +23,7 @@ export type ConnectionRouteKind =
   | "public"
   | "ssh";
 
-export const RELAY_ROUTE_ID = "relay";
+const RELAY_ROUTE_ID = "relay";
 
 export function connectionRouteId(target: ConnectionTarget): string {
   switch (target._tag) {
@@ -229,6 +229,12 @@ export function hasRelayRoute(
   return [entry.target, ...(entry.alternateRoutes ?? []).map((route) => route.target)].some(
     (target) => target._tag === "RelayConnectionTarget",
   );
+}
+
+export function isCoCodeConnectRoute(route: ConnectionRoute): boolean {
+  if (route.target._tag === "RelayConnectionTarget") return true;
+  const profile = Option.getOrNull(route.profile);
+  return profile?._tag === "BearerConnectionProfile" && profile.authorization === "cocode-connect";
 }
 
 export function mergeLearnedRoutes(input: {
@@ -472,7 +478,7 @@ export function pendingRouteOrder(
 }
 
 export function removedWithRelay(entry: ConnectionCatalogEntry): boolean {
-  return routesAfterRemoving(connectionRoutes(entry), RELAY_ROUTE_ID).length === 0;
+  return connectionRoutes(entry).every(isCoCodeConnectRoute);
 }
 
 export function sshTargetKey(target: DesktopSshEnvironmentTarget): string {

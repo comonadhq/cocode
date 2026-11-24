@@ -12,6 +12,7 @@ import { AppRoot } from "./AppRoot";
 import { initErrorReporting, reactRootErrorHandlers } from "./errorReporting";
 import { chunkLoadState } from "./lib/chunkReloadGuard";
 import { requiresSignInGate } from "./auth/signInGate";
+import { AppAtomRegistryProvider } from "./rpc/atomRegistry";
 
 const stopTrackingKeyboardLayout = trackKeyboardLayout();
 import.meta.hot?.dispose(stopTrackingKeyboardLayout);
@@ -40,11 +41,13 @@ export const startup = Promise.all([
       reactRootErrorHandlers,
     ).render(
       <React.StrictMode>
-        {ManagedAuthShell ? (
-          <ManagedAuthShell>{app}</ManagedAuthShell>
-        ) : requiresSignInGate(window.location.hostname, isElectron) ? null : (
-          app
-        )}
+        <AppAtomRegistryProvider>
+          {ManagedAuthShell ? (
+            <ManagedAuthShell>{app}</ManagedAuthShell>
+          ) : requiresSignInGate(window.location.hostname, isElectron) ? null : (
+            app
+          )}
+        </AppAtomRegistryProvider>
       </React.StrictMode>,
     );
   })

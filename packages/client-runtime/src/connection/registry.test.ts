@@ -2156,9 +2156,23 @@ describe("EnvironmentRegistry routes", () => {
 
   it.effect("signing out of CoCode Connect keeps an environment that still has a LAN route", () =>
     Effect.gen(function* () {
+      const orphanedLearnedTarget = new BearerConnectionTarget({
+        environmentId: EnvironmentId.make("environment-orphaned-connect"),
+        label: "Orphaned Connect",
+        connectionId: "learned:environment-orphaned-connect:http://192.168.1.99:3773",
+      });
+      const orphanedLearnedProfile = new BearerConnectionProfile({
+        connectionId: orphanedLearnedTarget.connectionId,
+        environmentId: orphanedLearnedTarget.environmentId,
+        label: orphanedLearnedTarget.label,
+        httpBaseUrl: "http://192.168.1.99:3773/",
+        wsBaseUrl: "ws://192.168.1.99:3773/",
+        learned: true,
+        authorization: "cocode-connect",
+      });
       const harness = yield* makeHarness(
-        [LAN_TARGET, RELAY_TARGET, SECOND_RELAY_TARGET],
-        [LAN_PROFILE],
+        [LAN_TARGET, RELAY_TARGET, SECOND_RELAY_TARGET, orphanedLearnedTarget],
+        [LAN_PROFILE, orphanedLearnedProfile],
         [[LAN_TARGET.connectionId, BEARER_CREDENTIAL]],
       );
       yield* Effect.gen(function* () {
@@ -2168,10 +2182,19 @@ describe("EnvironmentRegistry routes", () => {
         const targets = yield* Ref.get(harness.storedTargets);
         expect(routesOf(targets, LAN_TARGET.environmentId)).toEqual([LAN_TARGET]);
         expect(hasRoutes(targets, SECOND_RELAY_TARGET.environmentId)).toBe(false);
-        expect(yield* Ref.get(harness.cacheClears)).toEqual([SECOND_RELAY_TARGET.environmentId]);
+        expect(hasRoutes(targets, orphanedLearnedTarget.environmentId)).toBe(false);
+        expect(yield* Ref.get(harness.cacheClears)).toEqual(
+          expect.arrayContaining([
+            SECOND_RELAY_TARGET.environmentId,
+            orphanedLearnedTarget.environmentId,
+          ]),
+        );
         expect(
           (yield* SubscriptionRef.get(registry.entries)).get(LAN_TARGET.environmentId)?.target,
         ).toEqual(LAN_TARGET);
+        expect(
+          (yield* SubscriptionRef.get(registry.entries)).has(orphanedLearnedTarget.environmentId),
+        ).toBe(false);
       }).pipe(Effect.provide(harness.layer), Effect.scoped);
     }),
   );
