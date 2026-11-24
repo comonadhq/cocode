@@ -575,7 +575,21 @@ export const make = Effect.gen(function* () {
       }
       yield* logUpdaterInfo("checking for updates", { reason });
 
+      const tokenAtStart = yield* Ref.get(feedTokenRef);
       return yield* runUpdaterCheck(allowDowngrade).pipe(
+        Effect.catchIf(
+          (error) => isUnauthorizedUpdateCause(error.cause),
+          (error) =>
+            Ref.get(feedTokenRef).pipe(
+              Effect.flatMap((currentToken) =>
+                currentToken !== null && currentToken !== tokenAtStart
+                  ? logUpdaterInfo("retrying update check with newly arrived feed token", {
+                      reason,
+                    }).pipe(Effect.andThen(runUpdaterCheck(allowDowngrade)))
+                  : Effect.fail(error),
+              ),
+            ),
+        ),
         Effect.as(true),
         Effect.catchTags({
           ElectronUpdaterCheckForUpdatesError: Effect.fn(

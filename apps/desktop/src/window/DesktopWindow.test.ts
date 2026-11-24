@@ -151,6 +151,7 @@ function makeFakeBrowserWindow() {
     isMinimized: window.isMinimized,
     loadURL: window.loadURL,
     maximize: window.maximize,
+    onBeforeSendHeaders: webContents.session.webRequest.onBeforeSendHeaders,
     openDevTools: webContents.openDevTools,
     reload: webContents.reload,
     reloadIgnoringCache: webContents.reloadIgnoringCache,
@@ -1758,5 +1759,72 @@ describe("DesktopWindow", () => {
         assert.equal(onReveal.mock.calls.length, 0);
       }).pipe(Effect.provide(layer));
     }),
+  );
+
+  it.effect(
+    "preserves Origin on Supabase auth requests while stripping it on arbitrary remote servers",
+    () =>
+      Effect.gen(function* () {
+        const fakeWindow = makeFakeBrowserWindow();
+        const createCount = yield* Ref.make(0);
+        const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+        const layer = layerTest({ window: fakeWindow.window, createCount, mainWindow });
+
+        yield* Effect.gen(function* () {
+          const desktopWindow = yield* DesktopWindow.DesktopWindow;
+          yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+
+          const listener = fakeWindow.onBeforeSendHeaders.mock.calls[0]?.[1] as
+            | ((
+                details: {
+                  url: string;
+                  webContentsId: number;
+                  frame: { parent: null };
+                  requestHeaders: Record<string, string>;
+                },
+                callback: (response: { requestHeaders?: Record<string, string> }) => void,
+              ) => void)
+            | undefined;
+          assert.isDefined(listener);
+
+          let supabaseResponse: { requestHeaders?: Record<string, string> } | undefined;
+          listener(
+            {
+              url: "https://rlzaoxidibcvuoizoimh.supabase.co/auth/v1/token?grant_type=refresh_token",
+              webContentsId: 1,
+              frame: { parent: null },
+              requestHeaders: {
+                Origin: "cocode-dev://app",
+                "Sec-Fetch-Site": "cross-site",
+                apikey: "sb_publishable_test",
+              },
+            },
+            (response) => {
+              supabaseResponse = response;
+            },
+          );
+          assert.deepEqual(supabaseResponse, {});
+
+          let remoteResponse: { requestHeaders?: Record<string, string> } | undefined;
+          listener(
+            {
+              url: "https://remote.example.com/.well-known/cocode/environment",
+              webContentsId: 1,
+              frame: { parent: null },
+              requestHeaders: {
+                Origin: "cocode-dev://app",
+                "Sec-Fetch-Site": "cross-site",
+                Authorization: "Bearer env-token",
+              },
+            },
+            (response) => {
+              remoteResponse = response;
+            },
+          );
+          assert.deepEqual(remoteResponse, {
+            requestHeaders: { Authorization: "Bearer env-token" },
+          });
+        }).pipe(Effect.provide(layer));
+      }),
   );
 });

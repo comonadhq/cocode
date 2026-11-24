@@ -64,5 +64,12 @@ export const DesktopConfig = Config.all({
   ),
 });
 
+export const DesktopCloudOriginsConfig = Config.all({
+  supabaseUrl: trimmedString("COCODE_SUPABASE_URL"),
+  viteSupabaseUrl: trimmedString("VITE_COCODE_SUPABASE_URL"),
+  relayUrl: trimmedString("COCODE_RELAY_URL"),
+  viteRelayUrl: trimmedString("VITE_COCODE_RELAY_URL"),
+});
+
 export const layerTest = (env: Readonly<Record<string, string | undefined>>) =>
   ConfigProvider.layer(ConfigProvider.fromEnv({ env: compactEnv(env) }));
