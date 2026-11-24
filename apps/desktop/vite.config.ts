@@ -4,7 +4,9 @@ import * as NodeOS from "node:os";
 import { defaultInclude, defineConfig } from "vite-plus";
 
 import { isDesktopRuntimeExternalDependency } from "../../scripts/lib/desktop-external-packages.ts";
+import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
 const domTests = ["src/preview/PickPreload.test.ts"];
+const repoEnv = loadRepoEnv();
 
 // Install only bundle externals; the server bundle already carries its dependency tree.
 const isMainProcessExternal = (id: string) =>
@@ -68,6 +70,16 @@ export default defineConfig({
         alwaysBundle: (id) => !id.startsWith("node:") && !isMainProcessExternal(id),
         neverBundle: isMainProcessExternal,
         onlyBundle: false,
+      },
+      define: {
+        __COCODE_BUILD_RELAY_URL__: JSON.stringify(
+          repoEnv.VITE_COCODE_RELAY_URL?.trim() || repoEnv.COCODE_RELAY_URL?.trim() || "",
+        ),
+        __COCODE_BUILD_SUPABASE_URL__: JSON.stringify(
+          repoEnv.VITE_COCODE_SUPABASE_URL?.trim() ||
+            repoEnv.COCODE_SUPABASE_URL?.trim() ||
+            "https://rlzaoxidibcvuoizoimh.supabase.co",
+        ),
       },
       ...(shouldLaunchElectronAfterPack ? { onSuccess: devElectronCommand } : {}),
     },

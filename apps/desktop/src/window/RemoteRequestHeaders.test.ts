@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 
 import {
+  resolvePreservedCloudOrigins,
   stripDesktopOriginHeaders,
   type MainWindowRequestHeaderPolicy,
 } from "./RemoteRequestHeaders.ts";
@@ -8,14 +9,20 @@ import {
 const packagedPolicy: MainWindowRequestHeaderPolicy = {
   desktopOrigin: "cocode://app",
   mainWebContentsId: 42,
-  clerkFrontendApiHostname: "clerk.code.comonad.co.uk",
+  preservedOrigins: [
+    "https://rlzaoxidibcvuoizoimh.supabase.co",
+    "https://relay.code.comonad.co.uk",
+  ],
   isDevelopment: false,
 };
 
 const devPolicy: MainWindowRequestHeaderPolicy = {
   desktopOrigin: "cocode-dev://app",
   mainWebContentsId: 42,
-  clerkFrontendApiHostname: "clerk.code.comonad.co.uk",
+  preservedOrigins: [
+    "https://rlzaoxidibcvuoizoimh.supabase.co",
+    "https://relay.code.comonad.co.uk",
+  ],
   devServerOrigin: "http://devbox.internal:5733",
   isDevelopment: true,
 };
@@ -65,10 +72,12 @@ describe("RemoteRequestHeaders", () => {
     });
   });
 
-  it("preserves headers for Clerk frontend API requests", () => {
+  it("preserves headers for exact configured Supabase and Relay origins, while stripping other schemes, ports, or hosts", () => {
     for (const url of [
-      "https://clerk.code.comonad.co.uk/v1/client",
-      "https://CLERK.CODE.COMONAD.CO.UK./v1/client",
+      "https://rlzaoxidibcvuoizoimh.supabase.co/auth/v1/token?grant_type=refresh_token",
+      "https://RLZAOXIDIBCVUOIZOIMH.SUPABASE.CO./auth/v1/settings",
+      "wss://rlzaoxidibcvuoizoimh.supabase.co/realtime/v1/websocket",
+      "https://relay.code.comonad.co.uk/api/v1/environments",
     ]) {
       const headers = stripDesktopOriginHeaders(packagedPolicy, {
         url,
@@ -77,10 +86,48 @@ describe("RemoteRequestHeaders", () => {
         requestHeaders: {
           Origin: "cocode://app",
           "Sec-Fetch-Site": "cross-site",
+          "Sec-Fetch-Mode": "cors",
         },
       });
       assert.isUndefined(headers);
     }
+
+    for (const url of [
+      "http://rlzaoxidibcvuoizoimh.supabase.co/auth/v1/token",
+      "https://rlzaoxidibcvuoizoimh.supabase.co:8443/auth/v1/token",
+      "https://other.supabase.co/auth/v1/token",
+    ]) {
+      assert.deepEqual(
+        stripDesktopOriginHeaders(packagedPolicy, {
+          url,
+          webContentsId: 42,
+          frame: { parent: null },
+          requestHeaders: {
+            Origin: "cocode://app",
+            "Sec-Fetch-Site": "cross-site",
+            apikey: "sb_publishable_test",
+          },
+        }),
+        { apikey: "sb_publishable_test" },
+      );
+    }
+  });
+
+  it("resolves preserved cloud origins from configured HTTPS URLs and defaults to the production Supabase origin", () => {
+    assert.deepEqual(
+      resolvePreservedCloudOrigins({
+        supabaseUrl: "https://custom.supabase.co/auth/v1",
+        relayUrl: "https://relay.example.test/path",
+      }),
+      ["https://custom.supabase.co", "https://relay.example.test"],
+    );
+    assert.deepEqual(
+      resolvePreservedCloudOrigins({
+        supabaseUrl: undefined,
+        relayUrl: "http://insecure.example.test",
+      }),
+      ["https://rlzaoxidibcvuoizoimh.supabase.co"],
+    );
   });
 
   it("preserves headers for dev loopback and exact devServerOrigin, while stripping other ports and remote hosts", () => {

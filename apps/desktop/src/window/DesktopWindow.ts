@@ -14,7 +14,7 @@ import { msg } from "gt-i18n";
 import { type DesktopSnapShotEvent, DEFAULT_CLIENT_SETTINGS } from "@cocode/contracts";
 
 import * as DesktopAssets from "../app/DesktopAssets.ts";
-import * as DesktopClerk from "../app/DesktopClerk.ts";
+import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopPrimaryPaste from "../app/DesktopPrimaryPaste.ts";
 import { makeComponentLogger } from "../app/DesktopObservability.ts";
@@ -45,7 +45,10 @@ import { m } from "../i18n/messages.ts";
 import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts";
 import { makeQuitShortcutHandler } from "./QuitHold.ts";
 import { copyContextMenuImage } from "./ContextMenuImage.ts";
-import { installMainWindowRemoteRequestHeaderPolicy } from "./RemoteRequestHeaders.ts";
+import {
+  installMainWindowRemoteRequestHeaderPolicy,
+  resolvePreservedCloudOrigins,
+} from "./RemoteRequestHeaders.ts";
 
 const TITLEBAR_HEIGHT = 40;
 
@@ -397,6 +400,19 @@ export const make = Effect.gen(function* () {
   const clientSettings = yield* DesktopClientSettings.DesktopClientSettings;
   const electronApp = yield* ElectronApp.ElectronApp;
   const rendererHistory = yield* DesktopRendererHistory.DesktopRendererHistory;
+  const preservedRemoteOrigins = yield* DesktopConfig.DesktopCloudOriginsConfig.pipe(
+    Effect.map((cloudConfig) =>
+      resolvePreservedCloudOrigins({
+        supabaseUrl: Option.getOrUndefined(
+          Option.orElse(cloudConfig.viteSupabaseUrl, () => cloudConfig.supabaseUrl),
+        ),
+        relayUrl: Option.getOrUndefined(
+          Option.orElse(cloudConfig.viteRelayUrl, () => cloudConfig.relayUrl),
+        ),
+      }),
+    ),
+    Effect.orElseSucceed(() => resolvePreservedCloudOrigins()),
+  );
   const backendReadyRef = yield* Ref.make(false);
   let backendHasStarted = false;
   let mainClosedDuringStartup = false;
@@ -1042,6 +1058,7 @@ export const make = Effect.gen(function* () {
       {
         desktopOrigin: getDesktopOrigin(environment.isDevelopment),
         mainWebContentsId: window.webContents.id,
+        preservedOrigins: preservedRemoteOrigins,
         devServerOrigin: Option.getOrUndefined(
           Option.map(environment.devServerUrl, (url) => url.origin),
         ),

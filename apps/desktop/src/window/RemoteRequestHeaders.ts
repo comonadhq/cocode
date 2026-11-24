@@ -1,6 +1,10 @@
+import { DEFAULT_SUPABASE_URL } from "@cocode/shared/auth";
 import * as NetAddress from "effect/net/NetAddress";
 import * as Result from "effect/Result";
 import type * as Electron from "electron";
+
+declare const __COCODE_BUILD_RELAY_URL__: string | undefined;
+declare const __COCODE_BUILD_SUPABASE_URL__: string | undefined;
 
 // `*://` matches only http and https, so WebSocket schemes are listed separately.
 const REMOTE_REQUEST_URL_PATTERNS = ["http://*/*", "https://*/*", "ws://*/*", "wss://*/*"];
@@ -8,7 +12,7 @@ const REMOTE_REQUEST_URL_PATTERNS = ["http://*/*", "https://*/*", "ws://*/*", "w
 export interface MainWindowRequestHeaderPolicy {
   readonly desktopOrigin: string;
   readonly mainWebContentsId: number;
-  readonly clerkFrontendApiHostname?: string | undefined;
+  readonly preservedOrigins?: ReadonlyArray<string> | undefined;
   readonly devServerOrigin?: string | undefined;
   readonly isDevelopment: boolean;
 }
@@ -38,14 +42,42 @@ function isLoopbackHostname(hostname: string): boolean {
   );
 }
 
-function toHttpOrigin(url: URL): string {
-  if (url.protocol === "ws:") {
-    return `http://${url.host}`;
+function normalizeOriginKey(url: URL): string {
+  const protocol =
+    url.protocol === "ws:" ? "http:" : url.protocol === "wss:" ? "https:" : url.protocol;
+  const hostname = url.hostname.toLowerCase().replace(/\.$/, "");
+  return `${protocol}//${hostname}${url.port ? `:${url.port}` : ""}`;
+}
+
+function normalizePreservedOrigin(raw: string): string | null {
+  const parsed = URL.parse(raw.trim());
+  if (parsed === null || parsed.protocol !== "https:" || parsed.username || parsed.password) {
+    return null;
   }
-  if (url.protocol === "wss:") {
-    return `https://${url.host}`;
+  return normalizeOriginKey(parsed);
+}
+
+/** Resolves exact HTTPS cloud origins (Supabase auth + Connect relay) whose CORS preflights require `Origin`. */
+export function resolvePreservedCloudOrigins(
+  input: {
+    readonly supabaseUrl?: string | undefined;
+    readonly relayUrl?: string | undefined;
+  } = {},
+): readonly string[] {
+  const buildSupabaseUrl =
+    typeof __COCODE_BUILD_SUPABASE_URL__ === "string" ? __COCODE_BUILD_SUPABASE_URL__ : undefined;
+  const buildRelayUrl =
+    typeof __COCODE_BUILD_RELAY_URL__ === "string" ? __COCODE_BUILD_RELAY_URL__ : undefined;
+  const origins = new Set<string>();
+  for (const candidate of [
+    input.supabaseUrl?.trim() || buildSupabaseUrl?.trim() || DEFAULT_SUPABASE_URL,
+    input.relayUrl?.trim() || buildRelayUrl?.trim(),
+  ]) {
+    if (!candidate) continue;
+    const normalized = normalizePreservedOrigin(candidate);
+    if (normalized !== null) origins.add(normalized);
   }
-  return url.origin;
+  return [...origins];
 }
 
 function isSubframe(details: MainWindowRequestHeaderDetails): boolean {
@@ -70,18 +102,20 @@ function hasExactDesktopOriginHeader(
 }
 
 function shouldPreserveOriginHeader(policy: MainWindowRequestHeaderPolicy, url: URL): boolean {
-  const hostname = normalizeHostname(url.hostname);
+  const originKey = normalizeOriginKey(url);
   if (
-    policy.clerkFrontendApiHostname !== undefined &&
-    hostname === normalizeHostname(policy.clerkFrontendApiHostname)
+    policy.preservedOrigins?.some((origin) => {
+      const normalized = normalizePreservedOrigin(origin);
+      return normalized !== null && normalized === originKey;
+    })
   ) {
     return true;
   }
   if (!policy.isDevelopment) return false;
-  if (policy.devServerOrigin !== undefined && toHttpOrigin(url) === policy.devServerOrigin) {
+  if (policy.devServerOrigin !== undefined && originKey === policy.devServerOrigin) {
     return true;
   }
-  return isLoopbackHostname(hostname);
+  return isLoopbackHostname(normalizeHostname(url.hostname));
 }
 
 /**

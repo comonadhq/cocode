@@ -493,6 +493,59 @@ describe("DesktopUpdates", () => {
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
 
+  it.effect("retries once if a feed token arrives while an unauthorized check is in flight", () =>
+    Effect.gen(function* () {
+      const checkStarted = yield* Deferred.make<void>();
+      const releaseCheck = yield* Deferred.make<void>();
+      let attempt = 0;
+      const harness = makeHarness({
+        checkForUpdates: Effect.suspend(() => {
+          attempt += 1;
+          if (attempt === 1) {
+            return Deferred.succeed(checkStarted, undefined).pipe(
+              Effect.andThen(Deferred.await(releaseCheck)),
+              Effect.andThen(
+                Effect.fail(
+                  new ElectronUpdater.ElectronUpdaterCheckForUpdatesError({
+                    channel: "latest",
+                    cause: Object.assign(new Error("401 "), {
+                      code: "HTTP_ERROR_401",
+                      statusCode: 401,
+                    }),
+                  }),
+                ),
+              ),
+            );
+          }
+          harness.emit("update-available", { version: "1.2.5" });
+          return Effect.void;
+        }),
+      });
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+
+          const checkFiber = yield* updates.check("startup").pipe(Effect.forkScoped);
+          yield* Deferred.await(checkStarted);
+
+          // Token arrives while the initial check is still in flight.
+          yield* updates.setFeedToken("arrived-mid-check");
+          yield* Deferred.succeed(releaseCheck, undefined);
+
+          const result = yield* Fiber.join(checkFiber);
+          yield* flushCallbacks;
+          assert.isTrue(result.checked);
+          assert.equal(harness.checkCount(), 2);
+          const state = yield* updates.getState;
+          assert.equal(state.status, "available");
+          assert.equal(state.availableVersion, "1.2.5");
+        }),
+      ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+    }),
+  );
+
   it.effect("recovers download state after an unexpected setup failure", () => {
     let disableDifferentialCalls = 0;
     const harness = makeHarness({
