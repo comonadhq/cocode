@@ -1,5 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { SharedContextPage, type SharedContextAccount } from "@cocode/client-runtime/relay";
+import {
+  SharedContextAccountCache,
+  SharedContextPage,
+  type SharedContextAccount,
+} from "@cocode/client-runtime/relay";
 import type { ProjectId } from "@cocode/contracts";
 import type { ExposureTarget } from "@cocode/contracts/sharedContext";
 import { Link } from "@tanstack/react-router";
@@ -13,6 +17,10 @@ import { useSharedContextEnvironments } from "./sharedContext/useSharedContextEn
 import { useSharedContextFlow } from "./sharedContext/useSharedContextFlow";
 
 type OnManage = (event: MouseEvent<HTMLAnchorElement>) => void;
+type ReadyOverview = Extract<
+  SharedContextAccount.SharedContextAccountOverview,
+  { readonly kind: "ready" }
+>;
 
 function PageLink({ onManage }: { readonly onManage: OnManage }) {
   return (
@@ -32,7 +40,7 @@ export function SharedContextDestinationControl(props: {
   readonly localProjectId: ProjectId | null;
   readonly onManage: OnManage;
 }) {
-  const view = useAtomValue(sharedContextAccount.viewAtom);
+  const view = useAtomValue(sharedContextAccount.accountAtom);
   if (view.kind === "ready") return <Destination key={view.sessionKey} {...props} view={view} />;
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -55,7 +63,7 @@ function Destination({
   readonly label: string;
   readonly localProjectId: ProjectId | null;
   readonly onManage: OnManage;
-  readonly view: Extract<SharedContextAccount.SharedContextAccountView, { readonly kind: "ready" }>;
+  readonly view: ReadyOverview;
 }) {
   const environments = useSharedContextEnvironments();
   const shared = useSharedContextFlow(view.session);
@@ -63,9 +71,9 @@ function Destination({
   const row = SharedContextPage.chooseDestinations({
     candidates: [{ target, title: label, localProjectId }],
     environments,
-    accountEnvironments: view.data.overview.environments,
-    exposures: view.data.overview.controls.exposures,
-    links: view.data.overview.links,
+    accountEnvironments: view.overview.environments,
+    exposures: view.overview.controls.exposures,
+    links: view.overview.links,
     query: "",
     cap: 1,
   }).groups[0]?.options[0];
@@ -76,6 +84,8 @@ function Destination({
         <PageLink onManage={onManage} />
       </div>
     );
+  const rowKey = `destination:${row.key}`;
+  const locked = SharedContextAccountCache.flowControlLocked("initiating-row", shared.busy, rowKey);
   const step = shared.state.step;
   return (
     <div className="flex items-center justify-between gap-3">
@@ -87,8 +97,8 @@ function Destination({
         ref={sharing}
         checked={row.sharing.checked}
         aria-label={row.sharing.name}
-        disabled={shared.state.pending || view.pending || view.refreshing}
-        onCheckedChange={() => shared.act(row.sharing.intent, sharing.current, view.data)}
+        disabled={locked || shared.state.pending || view.pending || view.refreshing}
+        onCheckedChange={() => shared.act(row.sharing.intent, sharing.current, null, rowKey)}
       />
       {step === null ? null : (
         <SharedContextFlowDialog
@@ -98,9 +108,9 @@ function Destination({
           origin={shared.origin}
           session={view.session}
           importContext={{ projects: [] }}
-          links={view.data.overview.links}
+          links={view.overview.links}
           environments={environments}
-          onRun={(intent) => void shared.run(intent, view.data)}
+          onRun={(intent) => void shared.run(intent, null)}
           onSubmit={(values) => void shared.submit(values)}
           onClose={shared.flow.close}
         />

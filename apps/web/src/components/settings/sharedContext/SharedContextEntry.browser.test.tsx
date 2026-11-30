@@ -28,15 +28,23 @@ vi.mock(import("../../../cloud/sharedContextState"), async (importOriginal) => {
   const actual = await importOriginal();
   const Effect = await import("effect/Effect");
   const { Atom } = await import("effect/reactivity");
-  const loadingAccount = Atom.make<SharedContextAccount.SharedContextAccountView>({
-    kind: "loading",
+  const baseLoading = {
+    kind: "loading" as const,
     session: { accountId: "account-1", readClerkToken: () => Effect.succeed(null) },
     sessionKey: "account-1-session",
+    partition: { relayOrigin: "https://relay.example.test", sessionEpoch: 1 },
     pending: false,
-  });
+  };
+  const loadingOverview = Atom.make<SharedContextAccount.SharedContextAccountOverview>(baseLoading);
+  const loadingPage = Atom.make<SharedContextAccount.SharedContextPageView>(baseLoading);
   return {
     ...actual,
-    sharedContextAccount: { ...actual.sharedContextAccount, viewAtom: loadingAccount },
+    sharedContextAccount: {
+      ...actual.sharedContextAccount,
+      accountAtom: loadingOverview,
+      pageAtom: () => loadingPage,
+      revalidate: () => undefined,
+    },
   };
 });
 

@@ -4,13 +4,16 @@ import {
   SharedContextPanel,
   type ManagedRelaySession,
 } from "@cocode/client-runtime/relay";
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentId, FilesystemBrowseEntry } from "@cocode/contracts";
 import type { ProjectLink, ProviderRootGrant } from "@cocode/contracts/sharedContext";
+import * as Cause from "effect/Cause";
 import { FolderIcon } from "lucide-react";
-import { type RefObject, useEffect, useState } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { useStableCallback } from "../../../hooks/useStableCallback";
 import { filesystemEnvironment } from "../../../state/filesystem";
-import { useEnvironmentQuery } from "../../../state/query";
+import { formatEnvironmentQueryError } from "../../../state/query";
+import { useAtomQueryRunner } from "../../../state/use-atom-query-runner";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -38,6 +41,47 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { Textarea } from "../../ui/textarea";
 import { SharedContextImportReview } from "../SharedContextEnvironmentControls";
 import { StatusBadge } from "./SharedContextSections";
+
+const FOLDER_BROWSE_DEBOUNCE_MS = 250;
+
+let nextFolderBrowseSessionId = 0;
+
+function allocateFolderBrowseSessionId(): number {
+  nextFolderBrowseSessionId += 1;
+  return nextFolderBrowseSessionId;
+}
+
+interface BrowseFence {
+  readonly environmentId: EnvironmentId;
+  readonly input: string;
+  readonly openSessionId: number;
+}
+
+const sameBrowseFence = (left: BrowseFence | null, right: BrowseFence): boolean =>
+  left !== null &&
+  left.environmentId === right.environmentId &&
+  left.input === right.input &&
+  left.openSessionId === right.openSessionId;
+
+interface BrowseSnapshot {
+  readonly fence: BrowseFence;
+  readonly entries: ReadonlyArray<FilesystemBrowseEntry>;
+  readonly error: string | null;
+}
+
+const OMITTED_DERIVED_PATTERN =
+  /^(\d+ additional affected (?:record is|records are) omitted from this preview and will also be affected\.)$/m;
+
+function splitOmittedDerivedNotice(text: string): {
+  readonly body: string;
+  readonly omittedNotice: string | null;
+} {
+  const match = OMITTED_DERIVED_PATTERN.exec(text);
+  if (match === null) return { body: text, omittedNotice: null };
+  const notice = match[1]!;
+  const body = text.replace(`\n${notice}`, "").replace(`${notice}\n`, "").replace(notice, "");
+  return { body, omittedNotice: notice };
+}
 
 export interface Origin {
   readonly opener: HTMLElement | null;
@@ -71,6 +115,7 @@ interface FlowDialogProps {
 export function SharedContextFlowDialog(props: FlowDialogProps) {
   const { origin, onClose, step } = props;
   const [reviewing, setReviewing] = useState(false);
+  const [openSessionId] = useState(allocateFolderBrowseSessionId);
   const locked = props.pending || reviewing;
   useReturnFocus(origin);
   const onOpenChange = (open: boolean) => {
@@ -92,9 +137,26 @@ export function SharedContextFlowDialog(props: FlowDialogProps) {
   return (
     <Dialog open onOpenChange={onOpenChange}>
       <DialogPopup finalFocus={false} showCloseButton={!locked}>
-        <FlowStep {...props} locked={locked} onReviewing={setReviewing} />
+        <FlowStep
+          {...props}
+          locked={locked}
+          openSessionId={openSessionId}
+          onReviewing={setReviewing}
+        />
       </DialogPopup>
     </Dialog>
+  );
+}
+
+function OmittedDerivedNotice({ text }: { readonly text: string | null }) {
+  if (text === null) return null;
+  return (
+    <p
+      role="note"
+      className="rounded-lg border border-warning/32 bg-warning-surface px-3 py-2 text-xs text-warning-foreground"
+    >
+      {text}
+    </p>
   );
 }
 
@@ -107,6 +169,7 @@ function DestructiveStep({
   readonly step: Extract<SharedContextFlow.Step, { readonly kind: "confirm" | "review" }>;
 }) {
   const confirm = step.confirm;
+  const review = step.kind === "review" ? splitOmittedDerivedNotice(step.text) : null;
   return (
     <>
       <AlertDialogHeader>
@@ -115,10 +178,15 @@ function DestructiveStep({
           <AlertDialogDescription>{step.text}</AlertDialogDescription>
         ) : null}
       </AlertDialogHeader>
-      {step.kind === "review" || notice !== null ? (
+      {review !== null || notice !== null ? (
         <ScrollArea scrollFade>
           <div className="space-y-4 px-6 pb-4">
-            {step.kind === "review" ? <PagedText key={step.text} text={step.text} /> : null}
+            {review === null ? null : (
+              <>
+                <OmittedDerivedNotice text={review.omittedNotice} />
+                <PagedText key={review.body} text={review.body} />
+              </>
+            )}
             <NoticeLine notice={notice} />
           </div>
         </ScrollArea>
@@ -139,6 +207,7 @@ function DestructiveStep({
 
 interface StepProps extends FlowDialogProps {
   readonly locked: boolean;
+  readonly openSessionId: number;
   readonly onReviewing: (busy: boolean) => void;
 }
 
@@ -155,16 +224,22 @@ function FlowStep(props: StepProps) {
         />
       );
     case "confirm":
-    case "review":
+    case "review": {
+      const review = step.kind === "review" ? splitOmittedDerivedNotice(step.text) : null;
       return (
         <>
           <DialogHeader>
             <DialogTitle>{step.title}</DialogTitle>
             {step.kind === "confirm" ? <DialogDescription>{step.text}</DialogDescription> : null}
           </DialogHeader>
-          {step.kind === "review" || props.notice !== null ? (
+          {review !== null || props.notice !== null ? (
             <DialogPanel>
-              {step.kind === "review" ? <PagedText key={step.text} text={step.text} /> : null}
+              {review === null ? null : (
+                <>
+                  <OmittedDerivedNotice text={review.omittedNotice} />
+                  <PagedText key={review.body} text={review.body} />
+                </>
+              )}
               {step.kind === "review" && step.lines.length > 0 ? (
                 <BatchLines lines={step.lines} pending={props.pending} onRun={props.onRun} />
               ) : null}
@@ -194,6 +269,7 @@ function FlowStep(props: StepProps) {
           </DialogFooter>
         </>
       );
+    }
     case "scan":
       return <ScanStep root={step.root} {...props} />;
     default: {
@@ -236,11 +312,13 @@ function FlowForm({
   notice,
   pending,
   environments,
+  openSessionId,
   onRun,
   onSubmit,
 }: FlowDialogProps & {
   readonly form: SharedContextPanel.PanelForm;
   readonly pages: ReadonlyArray<SharedContextPanel.PanelAction>;
+  readonly openSessionId: number;
 }) {
   const [values, setValues] = useState(() => SharedContextPanel.initialValues(form));
   const change = (name: string, value: string) =>
@@ -268,6 +346,7 @@ function FlowForm({
               field={field}
               value={values[field.name] ?? ""}
               onChange={(value) => change(field.name, value)}
+              openSessionId={openSessionId}
               picker={
                 field.name === "path" && environment !== null
                   ? SharedContextFlow.folderPicker(environments, environment)
@@ -307,11 +386,13 @@ function FormField({
   field,
   value,
   picker,
+  openSessionId,
   onChange,
 }: {
   readonly field: SharedContextPanel.PanelField;
   readonly value: string;
   readonly picker: SharedContextFlow.FolderPicker | null;
+  readonly openSessionId: number;
   readonly onChange: (value: string) => void;
 }) {
   const id = `shared-context-field-${field.name}`;
@@ -363,6 +444,7 @@ function FormField({
         <FolderSuggestions
           environmentId={picker.environmentId}
           path={value}
+          openSessionId={openSessionId}
           label={field.label}
           onChoose={onChange}
         />
@@ -374,24 +456,73 @@ function FormField({
 function FolderSuggestions({
   environmentId,
   path,
+  openSessionId,
   label,
   onChoose,
 }: {
   readonly environmentId: EnvironmentId;
   readonly path: string;
+  readonly openSessionId: number;
   readonly label: string;
   readonly onChoose: (path: string) => void;
 }) {
   const partialPath = path.trim() === "" ? "~/" : path.trim();
-  const browse = useEnvironmentQuery(
-    filesystemEnvironment.browse({ environmentId, input: { partialPath } }),
-  );
-  const entries = (browse.data?.entries ?? []).slice(0, 8);
-  if (browse.error !== null) return <p className="text-xs text-muted-foreground">{browse.error}</p>;
-  if (entries.length === 0) return null;
+  const browseRunner = useAtomQueryRunner(filesystemEnvironment.browse, {
+    reportFailure: false,
+    refresh: true,
+  });
+  const runBrowse = useStableCallback(browseRunner);
+  const [snapshot, setSnapshot] = useState<BrowseSnapshot | null>(null);
+  const activeFenceRef = useRef<BrowseFence | null>(null);
+
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Cancels pending browse timers and updates the active fence synchronously on commit so an expiring timer cannot race an environment switch.
+  useLayoutEffect(() => {
+    const fence: BrowseFence = { environmentId, input: partialPath, openSessionId };
+    activeFenceRef.current = fence;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      if (controller.signal.aborted || !sameBrowseFence(activeFenceRef.current, fence)) return;
+      void runBrowse({ environmentId, input: { partialPath } }, { signal: controller.signal }).then(
+        (result) => {
+          if (controller.signal.aborted || !sameBrowseFence(activeFenceRef.current, fence)) return;
+          if (result._tag === "Success") {
+            setSnapshot({
+              fence,
+              entries: result.value.entries.slice(0, 8),
+              error: null,
+            });
+            return;
+          }
+          if (Cause.hasInterruptsOnly(result.cause)) return;
+          setSnapshot({
+            fence,
+            entries: [],
+            error: formatEnvironmentQueryError(result.cause),
+          });
+        },
+      );
+    }, FOLDER_BROWSE_DEBOUNCE_MS);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+      if (sameBrowseFence(activeFenceRef.current, fence)) {
+        activeFenceRef.current = null;
+      }
+    };
+  }, [environmentId, partialPath, openSessionId, runBrowse]);
+
+  const active =
+    snapshot !== null &&
+    sameBrowseFence(snapshot.fence, { environmentId, input: partialPath, openSessionId })
+      ? snapshot
+      : null;
+
+  if (active === null) return null;
+  if (active.error !== null) return <p className="text-xs text-muted-foreground">{active.error}</p>;
+  if (active.entries.length === 0) return null;
   return (
     <div role="group" aria-label={label} className="flex flex-col gap-0.5 pt-1">
-      {entries.map((entry) => (
+      {active.entries.map((entry) => (
         <Button
           key={entry.fullPath}
           size="xs"

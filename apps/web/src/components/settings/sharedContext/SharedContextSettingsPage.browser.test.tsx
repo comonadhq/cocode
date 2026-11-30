@@ -1,5 +1,6 @@
 import {
   SharedContextAccount,
+  SharedContextAccountCache,
   SharedContextPage,
   createManagedRelaySession,
   managedRelaySessionAtom,
@@ -42,13 +43,23 @@ type Manager = SharedContextAccount.SharedContextAccountManager;
 type ControlResult = ReturnType<Manager["control"]["run"]>;
 type StatusRun = (typeof sharedContextLocal)["status"]["run"];
 type PreviewRun = (typeof sharedContextLocal)["preview"]["run"];
-type ReadyView = Extract<SharedContextAccount.SharedContextAccountView, { readonly kind: "ready" }>;
+type PageView = SharedContextAccount.SharedContextPageView;
+type ReadyView = Extract<PageView, { readonly kind: "ready" }>;
 type OverviewInput = typeof AccountOverview.Encoded;
+
+const TEST_PARTITION: SharedContextAccountCache.CachePartition = {
+  relayOrigin: "https://relay.example.test",
+  sessionEpoch: 1,
+};
 
 const relay = await vi.hoisted(async () => {
   const { never } = await import("effect/Effect");
   const state: {
-    view: Atom.Writable<SharedContextAccount.SharedContextAccountView> | undefined;
+    view: Atom.Writable<PageView> | undefined;
+    busy: Atom.Writable<SharedContextAccountCache.BusyState> | undefined;
+    checks: Atom.Writable<ReadonlyMap<string, SharedContextAccountCache.CachedCheck>> | undefined;
+    activeBusyTokenId: number | null;
+    busySeq: number;
     control: (input: Parameters<Manager["control"]["run"]>[1]) => ControlResult;
     query: (input: Parameters<Manager["query"]["run"]>[1]) => ReturnType<Manager["query"]["run"]>;
     status: (input: Parameters<StatusRun>[1]) => ReturnType<StatusRun>;
@@ -57,6 +68,10 @@ const relay = await vi.hoisted(async () => {
     projects: ReadonlyArray<EnvironmentProject>;
   } = {
     view: undefined,
+    busy: undefined,
+    checks: undefined,
+    activeBusyTokenId: null,
+    busySeq: 0,
     control: () => never,
     query: () => never,
     status: () => never,
@@ -69,18 +84,131 @@ const relay = await vi.hoisted(async () => {
 
 vi.mock(import("../../../cloud/sharedContextState"), async (importOriginal) => {
   const actual = await importOriginal();
+  const { SharedContextAccountCache: CacheMod } = await import("@cocode/client-runtime/relay");
+  const EffectMod = await import("effect/Effect");
   const { Atom } = await import("effect/reactivity");
-  const view = Atom.make<SharedContextAccount.SharedContextAccountView>({
+  const view = Atom.make<PageView>({
     kind: "signed-out",
   }).pipe(Atom.keepAlive);
+  const accountAtom = Atom.make<SharedContextAccount.SharedContextAccountOverview>((get) => {
+    const current = get(view);
+    if (current.kind !== "ready") return current;
+    return {
+      kind: "ready",
+      session: current.session,
+      sessionKey: current.sessionKey,
+      partition: current.partition,
+      pending: current.pending,
+      overview: current.data.overview,
+      checkedAt: current.checkedAt,
+      refreshing: current.refreshing,
+      refreshError: current.refreshError,
+    };
+  });
+  const busy = Atom.make<SharedContextAccountCache.BusyState>(CacheMod.IDLE_BUSY_STATE).pipe(
+    Atom.keepAlive,
+  );
+  const checks = Atom.make<ReadonlyMap<string, SharedContextAccountCache.CachedCheck>>(
+    new Map(),
+  ).pipe(Atom.keepAlive);
   relay.view = view;
+  relay.busy = busy;
+  relay.checks = checks;
   const allowed = Atom.make(true);
   return {
     ...actual,
     sharedContextAccount: {
       ...actual.sharedContextAccount,
-      viewAtom: view,
-      control: { label: "test control", run: (_registry, input) => relay.control(input) },
+      accountAtom,
+      pageAtom: () => view,
+      busyAtom: busy,
+      checksAtom: checks,
+      revalidate: () => undefined,
+      refresh: () => undefined,
+      recordsPage: () => undefined,
+      importsPage: () => undefined,
+      suppressionsPage: () => undefined,
+      beginBusy(registry, scope) {
+        const current = registry.get(busy);
+        if (current.inFlight !== null) return null;
+        const id = ++relay.busySeq;
+        relay.activeBusyTokenId = id;
+        registry.set(busy, { ...current, inFlight: scope });
+        return { id, partition: TEST_PARTITION, scope };
+      },
+      endBusy(registry, token, options) {
+        if (token === null || relay.activeBusyTokenId !== token.id) return;
+        relay.activeBusyTokenId = null;
+        const current = registry.get(busy);
+        const nextReloading = new Set(current.reloading);
+        if (token.scope.kind === "row" && options?.keepReloading !== true) {
+          nextReloading.delete(token.scope.key);
+        }
+        registry.set(busy, { inFlight: null, reloading: nextReloading });
+      },
+      recordCheck(registry, input) {
+        if (input.readAt === null) return false;
+        const current = registry.get(checks);
+        const key = CacheMod.checkKey(input.key);
+        const activeKey =
+          input.activeBindingStamp === undefined
+            ? input.key
+            : { ...input.key, bindingStamp: input.activeBindingStamp };
+        const accepted = CacheMod.checkWins({
+          activePartition: TEST_PARTITION,
+          activeKey,
+          check: { partition: input.partition, key: input.key, readAt: input.readAt },
+          stored: input.stored ?? null,
+          previous: current.get(key) ?? null,
+        });
+        if (!accepted) return false;
+        const next = new Map(current);
+        next.set(key, {
+          partition: input.partition,
+          key: input.key,
+          readAt: input.readAt,
+          outcome: input.outcome,
+        });
+        registry.set(checks, next);
+        return true;
+      },
+      clearChecks(registry, filter) {
+        const current = registry.get(checks);
+        if (filter === undefined) {
+          registry.set(checks, new Map());
+          return;
+        }
+        const next = new Map<string, SharedContextAccountCache.CachedCheck>();
+        for (const [k, entry] of current) {
+          const matchesEnv =
+            filter.environmentId === undefined || entry.key.environmentId === filter.environmentId;
+          const matchesKind = filter.kind === undefined || entry.key.kind === filter.kind;
+          const matchesBinding =
+            filter.bindingStamp === undefined || entry.key.bindingStamp === filter.bindingStamp;
+          if (!(matchesEnv && matchesKind && matchesBinding)) next.set(k, entry);
+        }
+        registry.set(checks, next);
+      },
+      control: {
+        label: "test control",
+        run: (registry, input) =>
+          EffectMod.tap(relay.control(input), (receipt) =>
+            EffectMod.sync(() => {
+              const currentView = registry.get(view);
+              if (
+                input.busyScope?.kind === "row" &&
+                CacheMod.invalidatedBy(receipt).size > 0 &&
+                currentView.kind === "ready" &&
+                currentView.refreshing
+              ) {
+                const currentBusy = registry.get(busy);
+                const nextReloading = new Set(currentBusy.reloading);
+                nextReloading.add(input.busyScope.key);
+                registry.set(busy, { ...currentBusy, reloading: nextReloading });
+              }
+            }),
+          ),
+      },
       query: { label: "test query", run: (_registry, input) => relay.query(input) },
     },
     sharedContextLocal: {
@@ -205,23 +333,35 @@ const unexpected = new SharedContextAccount.SharedContextSessionError({
   reason: "unexpected-response",
 });
 
+const decodeAccountOverview = Schema.decodeSync(AccountOverview);
+
 function readyView(
   patch: { readonly overview?: Partial<OverviewInput>; readonly view?: Partial<ReadyView> } = {},
 ): ReadyView {
+  const overview = decodeAccountOverview({ ...baseOverview, ...patch.overview });
   return {
     kind: "ready",
     session,
     sessionKey: "session-a",
+    partition: TEST_PARTITION,
     pending: false,
     refreshing: false,
     refreshError: null,
     recordKinds: SharedRecordKind.literals,
     recordsAfter: null,
     importsAfter: null,
-    lists: { records: { kind: "loaded" }, imports: { kind: "loaded" } },
+    suppressionsAfter: null,
+    suppressions: overview.suppressions,
+    nextSuppressions: null,
+    suppressionPagesSupported: overview.capabilities?.suppressionPages === true,
+    lists: {
+      records: { kind: "loaded" },
+      imports: { kind: "loaded" },
+      suppressions: { kind: "loaded" },
+    },
     checkedAt: DateTime.makeUnsafe("2026-11-07T09:30:00.000Z"),
     data: {
-      overview: Schema.decodeSync(AccountOverview)({ ...baseOverview, ...patch.overview }),
+      overview,
       records: [memory, suggestion],
       nextRecords: null,
       contestedRecords: { kind: "loaded", records: [] },
@@ -232,9 +372,15 @@ function readyView(
   };
 }
 
-function show(view: SharedContextAccount.SharedContextAccountView) {
+function show(view: PageView) {
   if (relay.view === undefined) throw new Error("The account view mock did not load.");
   appAtomRegistry.set(relay.view, view);
+  if (relay.busy !== undefined && (view.kind !== "ready" || !view.refreshing)) {
+    const current = appAtomRegistry.get(relay.busy);
+    if (current.reloading.size > 0) {
+      appAtomRegistry.set(relay.busy, { ...current, reloading: new Set<string>() });
+    }
+  }
 }
 
 function setup(
@@ -243,6 +389,13 @@ function setup(
     readonly projects?: ReadonlyArray<EnvironmentProject>;
   } = {},
 ) {
+  relay.activeBusyTokenId = null;
+  if (relay.busy !== undefined) {
+    appAtomRegistry.set(relay.busy, SharedContextAccountCache.IDLE_BUSY_STATE);
+  }
+  if (relay.checks !== undefined) {
+    appAtomRegistry.set(relay.checks, new Map());
+  }
   show(readyView(patch));
   relay.control = () => Effect.succeed(applied);
   relay.query = () => Effect.succeed(forgetPreview);
@@ -433,8 +586,9 @@ it("SCP-PAGE-OPEN-INSTANT shows a busy page frame with no loading row before the
     kind: "loading",
     session,
     sessionKey: "session-a",
+    partition: TEST_PARTITION,
     pending: false,
-  } satisfies SharedContextAccount.SharedContextAccountView;
+  } satisfies PageView;
   const loadingRow = SharedContextPage.describeView(loading, true).title;
   setup();
   show(loading);
@@ -569,7 +723,13 @@ it("SCP-PASS-ROW and SCP-PAGE-OPEN-INSTANT show the running pass and hold Run no
         },
       ],
     },
-    view: { lists: { records: { kind: "loading" }, imports: { kind: "loading" } } },
+    view: {
+      lists: {
+        records: { kind: "loading" },
+        imports: { kind: "loading" },
+        suppressions: { kind: "loaded" },
+      },
+    },
     environments: [macbookAccess],
     projects: [checkout],
   });
@@ -592,6 +752,8 @@ it("SCP-PASS-ROW and SCP-PAGE-OPEN-INSTANT show the running pass and hold Run no
     .not.toBeInTheDocument();
   await expect.element(dayDream.getByText(/^Follow-up run/)).not.toBeInTheDocument();
   await expect.element(page.getByText("Loading memories and plans…")).toBeVisible();
+  await expect.element(page.getByText("Loading import approvals…")).not.toBeInTheDocument();
+  await userEvent.click(page.getByRole("button", { name: "Show import approvals" }));
   await expect.element(page.getByText("Loading import approvals…")).toBeVisible();
   await expect.element(page.getByText("Loading shared context…")).not.toBeInTheDocument();
   expect(document.getElementById("shared-context")?.getAttribute("aria-busy")).toBeNull();
@@ -776,7 +938,10 @@ it.each([
     section: "shared-context-imports",
     before: { view: { importsAfter: ImportGrantId.make("grant-b") } },
     after: {},
-    focus: () => userEvent.click(page.getByRole("button", { name: "First page of imports" })),
+    focus: async () => {
+      await userEvent.click(page.getByRole("button", { name: "Show import approvals" }));
+      await userEvent.click(page.getByRole("button", { name: "First page of imports" }));
+    },
   },
 ] satisfies ReadonlyArray<{
   readonly control: string;
@@ -927,7 +1092,11 @@ it("[control:sc-flow-task-sharing] SCP-FLOW turns on task sharing through the fl
 
   await expect.element(confirm).not.toBeInTheDocument();
   expect(sent).toEqual([
-    { session, command: { _tag: "set-exposure", target: nightly, enabled: true } },
+    {
+      session,
+      command: { _tag: "set-exposure", target: nightly, enabled: true },
+      busyScope: { kind: "row", key: expect.stringMatching(/^destination:/) },
+    },
   ]);
 });
 
