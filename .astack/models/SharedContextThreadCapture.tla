@@ -81,14 +81,12 @@ OtherAccountControl ==
 SyncCurrentServer ==
   /\ ~(recoveryHold /\ \E t \in Threads :
          \/ (serverPolicy[t].state # "absent" /\ policy[t].state = "absent")
+         \/ (serverPolicy[t].state # "absent" /\
+             (policy[t].lastExcludedAt < serverPolicy[t].lastExcludedAt \/
+              policy[t].changedAt < serverPolicy[t].changedAt))
          \/ (serverPolicy[t].state = "excluded" /\
              policy[t].state = "reenabled" /\
-             (policy[t].lastExcludedAt < serverPolicy[t].lastExcludedAt \/
-              policy[t].changedAt <= serverPolicy[t].lastExcludedAt))
-         \/ (serverPolicy[t].state = "reenabled" /\
-             policy[t].state = "reenabled" /\
-             (policy[t].lastExcludedAt < serverPolicy[t].lastExcludedAt \/
-              policy[t].changedAt < serverPolicy[t].changedAt)))
+             policy[t].changedAt <= serverPolicy[t].lastExcludedAt))
   /\ serverSyncedRev' = rev
   /\ serverPolicy' = policy
   /\ recoveryHold' = FALSE
@@ -129,6 +127,22 @@ RestoreOlderReenableBackup(t) ==
   /\ savedPolicy' = policy
   /\ policy' = [policy EXCEPT ![t] = [state |-> "reenabled",
                                       changedAt |-> 2,
+                                      lastExcludedAt |-> 1]]
+  /\ UNCHANGED <<rev, serverPolicy, currentUnit, legacyUnit, badStage,
+                 badPublish, badHoldUpload, leakedExcludedUnit>>
+
+RestoreOlderExcludedBackup(t) ==
+  /\ ~recoveryHold
+  /\ ~relayFenceDropped
+  /\ policy[t].state = "excluded"
+  /\ serverPolicy[t].state = "excluded"
+  /\ serverPolicy[t].lastExcludedAt >= 3
+  /\ recoveryHold' = TRUE
+  /\ serverSyncedRev' = 0
+  /\ relayFenceDropped' = TRUE
+  /\ savedPolicy' = policy
+  /\ policy' = [policy EXCEPT ![t] = [state |-> "excluded",
+                                      changedAt |-> 1,
                                       lastExcludedAt |-> 1]]
   /\ UNCHANGED <<rev, serverPolicy, currentUnit, legacyUnit, badStage,
                  badPublish, badHoldUpload, leakedExcludedUnit>>
@@ -242,6 +256,7 @@ Next ==
   \/ RestoreRollback
   \/ RestorePrePolicyBackup
   \/ \E t \in Threads : RestoreOlderReenableBackup(t)
+  \/ \E t \in Threads : RestoreOlderExcludedBackup(t)
   \/ ReconcileRestoredFences
   \/ \E t \in Threads : CurrentCapture(t)
   \/ CurrentStage

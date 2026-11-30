@@ -3959,12 +3959,23 @@ it.effect(
             epoch: remoteEpoch,
             revision: remoteHead,
             changeId: remoteChangeId,
-            refs: [{ _tag: "controls" }],
+            refs: [
+              { _tag: "controls" },
+              {
+                _tag: "link",
+                environmentId: request.environmentId,
+                localProjectId: "local-project",
+              },
+            ],
             nextAfter: null,
           }),
         );
       }
       if (request.path.endsWith("/hydrate")) {
+        const hydrateBody = request.body as {
+          readonly refs?: ReadonlyArray<{ readonly _tag: string }>;
+        };
+        const wantsLink = hydrateBody.refs?.some((ref) => ref._tag === "link") ?? false;
         return Promise.resolve(
           Response.json({
             epoch: remoteEpoch,
@@ -3980,6 +3991,25 @@ it.effect(
                     : { threadCapturePolicies: remotePolicies }),
                 },
               },
+              ...(wantsLink
+                ? [
+                    {
+                      changedAt: remoteHead,
+                      entity: {
+                        _tag: "link",
+                        link: {
+                          environmentId: request.environmentId,
+                          localProjectId: "local-project",
+                          sharedProjectId: "project-one",
+                          generation: 1,
+                          state: "active",
+                          captureEnabled: true,
+                          captureChangedAt: remoteHead,
+                        },
+                      },
+                    },
+                  ]
+                : []),
             ],
           }),
         );
@@ -4236,7 +4266,7 @@ it.effect(
 
       // Successful recovery snapshot atomically exits recovery-hold and replaces cache with epoch 2.
       failSnapshot = false;
-      expect(yield* Workers.syncOnce).toEqual({ kind: "snapshot-page", refs: 1, done: true });
+      expect(yield* Workers.syncOnce).toEqual({ kind: "snapshot-page", refs: 2, done: true });
       const recovered = yield* store.cacheSnapshot({
         accountId: unit.accountId,
         sharedProjectId: null,
@@ -4381,7 +4411,7 @@ it.effect(
       expect(yield* store.readPartitions).toEqual([
         { kind: "held", accountId: "account-one", reason: "recovery-hold" },
       ]);
-      // Once the restored relay restores the exclusion row, snapshot recovery releases recovery-hold safely.
+      // Restoring an older still-excluded row (rev 2 < known rev 5) also stays in recovery-hold so later re-enables cannot undercut the stronger local fence.
       remotePolicies = [
         {
           environmentId,
@@ -4391,7 +4421,23 @@ it.effect(
           lastExcludedAt: 2,
         },
       ];
-      expect(yield* Workers.syncOnce).toEqual({ kind: "snapshot-page", refs: 1, done: true });
+      expect(yield* Workers.syncOnce).toEqual({ kind: "relay-failed", failure: "recovery-hold" });
+      expect(yield* store.readPartitions).toEqual([
+        { kind: "held", accountId: "account-one", reason: "recovery-hold" },
+      ]);
+      // Once the restored relay preserves the monotonic exclusion lineage (>= rev 5), snapshot recovery releases recovery-hold safely.
+      remoteHead = 5;
+      remoteChangeId = "epoch3-change-5";
+      remotePolicies = [
+        {
+          environmentId,
+          threadId: excludedThread,
+          excluded: true,
+          changedAt: 5,
+          lastExcludedAt: 5,
+        },
+      ];
+      expect(yield* Workers.syncOnce).toEqual({ kind: "snapshot-page", refs: 2, done: true });
       const recoveredWithFence = yield* store.cacheSnapshot({
         accountId: unit.accountId,
         sharedProjectId: null,
@@ -4399,19 +4445,56 @@ it.effect(
       expect(recoveredWithFence?.partition.kind).toBe("active");
       expect(recoveredWithFence?.threadCapturePolicies).toEqual(remotePolicies);
 
-      // Re-enable fence followed by an empty or unrelated-thread backup restore stays in recovery-hold until durable fences return.
-      remoteHead = 3;
-      remoteChangeId = "epoch3-change-3";
+      // Re-enable fence at rev 6 with a stale queued capture (policyRevision 4) and unread stale header followed by recovery on epoch 4.
+      remoteHead = 6;
+      remoteChangeId = "epoch3-change-6";
       remotePolicies = [
         {
           environmentId,
           threadId: excludedThread,
           excluded: false,
-          changedAt: 3,
-          lastExcludedAt: 2,
+          changedAt: 6,
+          lastExcludedAt: 5,
         },
       ];
-      expect(yield* Workers.syncOnce).toEqual({ kind: "applied", through: 3, caughtUp: true });
+      expect(yield* Workers.syncOnce).toEqual({ kind: "applied", through: 6, caughtUp: true });
+      yield* store.commitCapture({
+        throughSequence: 14,
+        gaps: [],
+        units: [
+          {
+            ...unit,
+            manifest: manifest({
+              ...unit.manifest,
+              sourceUnitId: "g-stale-before-recovery",
+              origin: { ...baseOrigin, threadId: excludedThread, policyRevision: 4 },
+            }),
+          },
+          {
+            ...unit,
+            manifest: manifest({
+              ...unit.manifest,
+              sourceUnitId: "h-valid-after-reenable",
+              origin: { ...baseOrigin, threadId: excludedThread, policyRevision: 6 },
+            }),
+          },
+        ],
+      });
+      // Seed an unread pre-fence capture header (sequence 15 > cursor 14) stamped at policyRevision 4 before recovery evicts the fence.
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO shared_context_capture_headers (sequence, account_id, header_json)
+        VALUES (15, ${unit.accountId}, ${JSON.stringify({
+          sequence: 15,
+          projectId: localProject,
+          threadId: excludedThread,
+          sourceClass: "owner-input",
+          stamp: {
+            _tag: "capture",
+            accountId: unit.accountId,
+            sharedProjectId: "project-one",
+            origin: { ...baseOrigin, threadId: excludedThread, policyRevision: 4 },
+          },
+        })})`;
       remoteEpoch = 4;
       remoteHead = 1;
       remoteChangeId = "epoch4-change-1";
@@ -4432,7 +4515,7 @@ it.effect(
       expect(yield* store.readPartitions).toEqual([
         { kind: "held", accountId: "account-one", reason: "recovery-hold" },
       ]);
-      // A full hydration window (200 newer re-enables) allows recovery while preserving excludedThread's local fence against stale pre-restore captures.
+      // A full hydration window (200 newer re-enables) allows recovery and atomically settles stale queued captures and unread headers so subsequent ordinary syncs can never reopen them.
       remoteHead = 210;
       remoteChangeId = "epoch4-change-210";
       remotePolicies = Array.from({ length: 200 }, (_, index) => ({
@@ -4442,21 +4525,17 @@ it.effect(
         changedAt: 10 + index,
         lastExcludedAt: 5 + index,
       }));
-      expect(yield* Workers.syncOnce).toEqual({ kind: "snapshot-page", refs: 1, done: true });
-      const recoveredWithPreservedReenable = yield* store.cacheSnapshot({
-        accountId: unit.accountId,
-        sharedProjectId: null,
-      });
-      expect(recoveredWithPreservedReenable?.partition.kind).toBe("active");
-      expect(
-        recoveredWithPreservedReenable?.threadCapturePolicies?.some(
-          (policy) =>
-            policy.threadId === excludedThread &&
-            !policy.excluded &&
-            policy.lastExcludedAt === 2 &&
-            policy.changedAt === 3,
-        ),
-      ).toBe(true);
+      expect(yield* Workers.syncOnce).toEqual({ kind: "snapshot-page", refs: 2, done: true });
+      expect(yield* readCaptureHeader(15)).toBeNull();
+      // Subsequent ordinary controls sync clears cached re-enables, yet g-stale-before-recovery stays permanently rejected while valid post-reenable h-valid-after-reenable still publishes.
+      remoteHead = 211;
+      remoteChangeId = "epoch4-change-211";
+      remotePolicies = [];
+      expect(yield* Workers.syncOnce).toEqual({ kind: "applied", through: 211, caughtUp: true });
+      expect(yield* Workers.uploadOnce).toEqual({ kind: "published", items: 1 });
+      expect(stagedUnits).not.toContain("g-stale-before-recovery");
+      expect(publishedUnits).not.toContain("g-stale-before-recovery");
+      expect(publishedUnits).toContain("h-valid-after-reenable");
     }).pipe(Effect.provide(layer));
   },
 );

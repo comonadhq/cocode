@@ -29,6 +29,7 @@ import {
   ProviderRootId,
   RecordRef,
   SharedProjectId,
+  SourceOrigin,
   SourceUnitManifest,
   ProjectLink,
   PublicationHold,
@@ -37,7 +38,12 @@ import {
 } from "@cocode/contracts/sharedContext";
 import { PartitionHoldReason } from "@cocode/contracts/sharedContextRpc";
 import type { CachedSource, CacheSnapshot } from "./brief.ts";
-import { maskCredentials, planChunks, type MaskedText } from "@cocode/shared/sharedContext/capture";
+import {
+  acceptsThreadCapturedUnit,
+  maskCredentials,
+  planChunks,
+  type MaskedText,
+} from "@cocode/shared/sharedContext/capture";
 import {
   ARTIFACT_FORMATS,
   parseArtifact,
@@ -447,6 +453,21 @@ const decodeGapRows = Schema.decodeUnknownEffect(
 );
 const decodeSourceTombstoneRows = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ changed_at: AccountRevision })),
+);
+const decodeCaptureHeaderRows = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      sequence: NonNegativeInt,
+      header_json: Schema.fromJsonString(
+        Schema.Struct({
+          stamp: Schema.Struct({
+            _tag: Schema.String,
+            origin: SourceOrigin.members[0],
+          }),
+        }),
+      ),
+    }),
+  ),
 );
 const decodeSettlement = Schema.decodeUnknownEffect(
   Schema.Struct({
@@ -978,6 +999,77 @@ const make = Effect.gen(function* () {
               operation: "applySyncPage",
               cause: "Entity exceeds the declared sync cursor.",
             });
+          const incomingControlsEntity = parsed.entities.find(
+            (entry) => entry.entity._tag === "controls",
+          )?.entity;
+          const replacesControls =
+            parsed.replaceSnapshot ||
+            incomingControlsEntity !== undefined ||
+            parsed.entities.some(
+              (entry) => entry.entity._tag === "tombstone" && entry.entity.ref._tag === "controls",
+            );
+          if (replacesControls) {
+            const controlKey = entityKey({ _tag: "controls" });
+            const priorControlRows = yield* decodeCacheRows(
+              yield* sql`SELECT entity_key, changed_at, entity_json FROM shared_context_cache
+              WHERE account_id = ${parsed.accountId} AND entity_key = ${controlKey} LIMIT 1`,
+            );
+            const priorEntry = priorControlRows[0]?.entity_json;
+            const priorPolicies =
+              priorEntry?._tag === "controls" ? (priorEntry.threadCapturePolicies ?? []) : [];
+            const incomingKeys = new Set(
+              (incomingControlsEntity?._tag === "controls"
+                ? (incomingControlsEntity.threadCapturePolicies ?? [])
+                : []
+              ).map((policy) => `${policy.environmentId}:${policy.threadId}`),
+            );
+            const droppedFences = new Map(
+              priorPolicies
+                .filter((policy) => !incomingKeys.has(`${policy.environmentId}:${policy.threadId}`))
+                .map((policy) => [`${policy.environmentId}:${policy.threadId}`, policy]),
+            );
+            if (droppedFences.size > 0) {
+              // Settle queued captures and unread capture headers rejected by fences leaving the cache.
+              const queuedCaptures = yield* decodeUploadRows(
+                yield* sql`SELECT item_id, manifest_json, masked_text FROM shared_context_outbox
+                WHERE account_id = ${parsed.accountId}
+                  AND (outcome_json IS NULL OR json_extract(outcome_json, '$._tag') = 'held')
+                  AND json_extract(manifest_json, '$.origin._tag') = 'capture'`,
+              );
+              const rejectedOutcome = yield* encodeOutcome({
+                _tag: "rejected",
+                reason: "capture-disabled-after-capture",
+              });
+              for (const queued of queuedCaptures) {
+                const origin = queued.manifest_json.origin;
+                if (origin._tag !== "capture") continue;
+                const fence = droppedFences.get(`${origin.environmentId}:${origin.threadId}`);
+                if (
+                  fence !== undefined &&
+                  !acceptsThreadCapturedUnit({ policyRevision: origin.policyRevision, fence })
+                ) {
+                  yield* sql`UPDATE shared_context_outbox SET outcome_json = ${rejectedOutcome}
+                  WHERE account_id = ${parsed.accountId} AND item_id = ${queued.item_id}`;
+                }
+              }
+              const pendingHeaders = yield* decodeCaptureHeaderRows(
+                yield* sql`SELECT sequence, header_json FROM shared_context_capture_headers
+                WHERE account_id = ${parsed.accountId}
+                  AND sequence > COALESCE((SELECT sequence FROM shared_context_capture_cursor WHERE singleton = 1), 0)
+                  AND json_extract(header_json, '$.stamp._tag') = 'capture'`,
+              );
+              for (const header of pendingHeaders) {
+                const origin = header.header_json.stamp.origin;
+                const fence = droppedFences.get(`${origin.environmentId}:${origin.threadId}`);
+                if (
+                  fence !== undefined &&
+                  !acceptsThreadCapturedUnit({ policyRevision: origin.policyRevision, fence })
+                ) {
+                  yield* sql`DELETE FROM shared_context_capture_headers WHERE sequence = ${header.sequence}`;
+                }
+              }
+            }
+          }
           if (parsed.replaceSnapshot)
             yield* sql`DELETE FROM shared_context_cache WHERE account_id = ${parsed.accountId}`;
           for (const incoming of parsed.entities) {

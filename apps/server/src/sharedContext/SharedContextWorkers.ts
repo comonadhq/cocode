@@ -863,14 +863,11 @@ export const syncOnce: Effect.Effect<
               failure: "connection-changed",
             });
         }
-        const persistedEntities = recoveringFromHold
-          ? preserveRecoveredReenableFences(entities, existingPolicies)
-          : entities;
         yield* store.applySyncPage({
           accountId: binding.accountId,
           bindingId: binding.bindingId,
           through: position,
-          entities: persistedEntities,
+          entities,
           mode: "current",
           replaceSnapshot: true,
           ...(recoveringFromHold ? { releaseRecoveryHold: true } : {}),
@@ -959,33 +956,6 @@ const couldBeEvictedFromHydration = (
   );
 };
 
-const preserveRecoveredReenableFences = (
-  entities: ReadonlyArray<CachedEntity>,
-  existingPolicies: ReadonlyArray<ThreadCapturePolicy>,
-): ReadonlyArray<CachedEntity> => {
-  const existingReenables = existingPolicies.filter((policy) => !policy.excluded);
-  if (existingReenables.length === 0) return entities;
-  return entities.map((entry) => {
-    if (entry.entity._tag !== "controls") return entry;
-    const incoming = entry.entity.threadCapturePolicies;
-    if (incoming === undefined) return entry;
-    const presentKeys = new Set(
-      incoming.map((policy) => `${policy.environmentId}:${policy.threadId}`),
-    );
-    const preserved = existingReenables.filter(
-      (policy) => !presentKeys.has(`${policy.environmentId}:${policy.threadId}`),
-    );
-    if (preserved.length === 0) return entry;
-    return {
-      ...entry,
-      entity: {
-        ...entry.entity,
-        threadCapturePolicies: [...incoming, ...preserved],
-      },
-    };
-  });
-};
-
 const losesKnownThreadCaptureFence = (input: {
   readonly existingPolicies: ReadonlyArray<ThreadCapturePolicy>;
   readonly incomingControls: Extract<HydratedEntity, { readonly _tag: "controls" }> | undefined;
@@ -996,7 +966,7 @@ const losesKnownThreadCaptureFence = (input: {
   // Pre-fence relay downgrade omits threadCapturePolicies after fences were already enforced.
   if (incoming === undefined) return true;
   if (!input.recoveringFromHold) return false;
-  // Backup restore cannot drop an exclusion, regress it to an older re-enable, or drop a known re-enable fence.
+  // Backup restore cannot drop an exclusion, regress fence revisions, or drop a known re-enable fence.
   if (incoming.length === 0) return true;
   const incomingByKey = new Map(
     incoming.map((policy) => [`${policy.environmentId}:${policy.threadId}`, policy]),
@@ -1008,22 +978,19 @@ const losesKnownThreadCaptureFence = (input: {
   }
   for (const existing of input.existingPolicies) {
     const next = incomingByKey.get(`${existing.environmentId}:${existing.threadId}`);
-    if (existing.excluded) {
-      if (next === undefined) return true;
+    if (next === undefined) {
       if (
-        !next.excluded &&
-        (next.lastExcludedAt < existing.lastExcludedAt || next.changedAt <= existing.lastExcludedAt)
+        existing.excluded ||
+        !couldBeEvictedFromHydration(existing, incomingReenables, incomingReenableBytes)
       ) {
         return true;
       }
-    } else if (next === undefined) {
-      if (!couldBeEvictedFromHydration(existing, incomingReenables, incomingReenableBytes)) {
-        return true;
-      }
-    } else if (
-      !next.excluded &&
-      (next.lastExcludedAt < existing.lastExcludedAt || next.changedAt < existing.changedAt)
-    ) {
+      continue;
+    }
+    if (next.lastExcludedAt < existing.lastExcludedAt || next.changedAt < existing.changedAt) {
+      return true;
+    }
+    if (!next.excluded && next.changedAt <= next.lastExcludedAt) {
       return true;
     }
   }
