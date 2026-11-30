@@ -5,6 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   acceptsCapturedUnit,
+  acceptsThreadCapturedUnit,
   classifyDispatch,
   classifySegment,
   decideCapture,
@@ -200,6 +201,33 @@ describe("shared context capture", () => {
       acceptsCapturedUnit({ policyRevision: revision(5), lastCaptureDisabledAt: revision(5) }),
       acceptsCapturedUnit({ policyRevision: revision(8), lastCaptureDisabledAt: revision(5) }),
     ]).toEqual([true, false, false, true]);
+
+    // Thread capture fence rejects excluded threads AND legacy stamps between exclusion and re-enable.
+    const excludedFence = { excluded: true, changedAt: revision(5), lastExcludedAt: revision(5) };
+    const reenabledFence = { excluded: false, changedAt: revision(8), lastExcludedAt: revision(5) };
+    expect([
+      acceptsThreadCapturedUnit({ policyRevision: revision(4), fence: null }),
+      acceptsThreadCapturedUnit({ policyRevision: revision(9), fence: excludedFence }),
+      acceptsThreadCapturedUnit({ policyRevision: revision(5), fence: reenabledFence }),
+      acceptsThreadCapturedUnit({ policyRevision: revision(6), fence: reenabledFence }),
+      acceptsThreadCapturedUnit({ policyRevision: revision(7), fence: reenabledFence }),
+      acceptsThreadCapturedUnit({ policyRevision: revision(8), fence: reenabledFence }),
+      acceptsThreadCapturedUnit({ policyRevision: revision(9), fence: reenabledFence }),
+    ]).toEqual([true, false, false, false, false, true, true]);
+    expect([
+      decideCapture({ ...policy, threadPolicy: excludedFence }),
+      decideCapture({ ...policy, observedRevision: revision(7), threadPolicy: reenabledFence }),
+      decideCapture({ ...policy, observedRevision: revision(8), threadPolicy: reenabledFence }),
+    ]).toEqual([
+      { kind: "gap", reason: "capture-paused" },
+      { kind: "gap", reason: "capture-paused" },
+      {
+        kind: "capture",
+        sharedProjectId: "shared-project",
+        linkGeneration: 2,
+        policyRevision: 8,
+      },
+    ]);
   });
 
   it("[control:sc-runtime-classify] [control:sc-echo-retrieval-copy] excludes structured guidance and copied context", () => {

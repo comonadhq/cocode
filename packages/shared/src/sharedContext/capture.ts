@@ -98,10 +98,31 @@ export const classifySegment = (dispatchClass: SourceClass, segment: TurnSegment
   }
 };
 
+export interface ThreadCaptureFence {
+  readonly excluded: boolean;
+  readonly changedAt: AccountRevision;
+  readonly lastExcludedAt: AccountRevision;
+}
+
+/**
+ * Relay and local upload fence for one captured thread. A null fence means the thread was never excluded.
+ * After re-enable, a unit stamped before `changedAt` still fails, so a legacy server that kept
+ * capturing during the exclusion cannot publish that work.
+ */
+export const acceptsThreadCapturedUnit = (input: {
+  readonly policyRevision: AccountRevision;
+  readonly fence: ThreadCaptureFence | null;
+}): boolean =>
+  input.fence === null ||
+  (!input.fence.excluded &&
+    input.policyRevision > input.fence.lastExcludedAt &&
+    input.policyRevision >= input.fence.changedAt);
+
 export interface CapturePolicyView {
   readonly capturePaused: boolean;
   readonly link: ProjectLink | null;
   readonly observedRevision: AccountRevision;
+  readonly threadPolicy?: ThreadCaptureFence | null;
 }
 
 export type CaptureDecision =
@@ -126,6 +147,15 @@ export const decideCapture = (policy: CapturePolicyView): CaptureDecision => {
     return { kind: "gap", reason: "not-captured" };
   }
   if (!policy.link.captureEnabled) return { kind: "gap", reason: "capture-paused" };
+  if (
+    policy.threadPolicy != null &&
+    !acceptsThreadCapturedUnit({
+      policyRevision: policy.observedRevision,
+      fence: policy.threadPolicy,
+    })
+  ) {
+    return { kind: "gap", reason: "capture-paused" };
+  }
   return {
     kind: "capture",
     sharedProjectId: policy.link.sharedProjectId,
