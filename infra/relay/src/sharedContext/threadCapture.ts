@@ -12,8 +12,8 @@ import type { SharedContextLedgerPersistenceError } from "./SharedContextLedger.
 
 type Read<A> = Effect.Effect<A, SharedContextLedgerPersistenceError>;
 
-export const THREAD_CAPTURE_RECENT_REENABLES_LIMIT = 200;
-export const THREAD_CAPTURE_REENABLES_MAX_BYTES = 256 * 1024;
+export const THREAD_CAPTURE_RECENT_REENABLES_LIMIT = Sc.THREAD_CAPTURE_RECENT_REENABLES_LIMIT;
+const THREAD_CAPTURE_REENABLES_MAX_BYTES = Sc.THREAD_CAPTURE_REENABLES_MAX_BYTES;
 const utf8Encoder = new TextEncoder();
 
 export interface ThreadCaptureWrite {

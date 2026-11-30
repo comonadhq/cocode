@@ -32,6 +32,8 @@ import {
   type PublicationRejection,
   type EnvironmentBatch,
   type ItemResult,
+  THREAD_CAPTURE_RECENT_REENABLES_LIMIT,
+  THREAD_CAPTURE_REENABLES_MAX_BYTES,
 } from "@cocode/contracts/sharedContext";
 import type {
   AccountRevision,
@@ -861,11 +863,14 @@ export const syncOnce: Effect.Effect<
               failure: "connection-changed",
             });
         }
+        const persistedEntities = recoveringFromHold
+          ? preserveRecoveredReenableFences(entities, existingPolicies)
+          : entities;
         yield* store.applySyncPage({
           accountId: binding.accountId,
           bindingId: binding.bindingId,
           through: position,
-          entities,
+          entities: persistedEntities,
           mode: "current",
           replaceSnapshot: true,
           ...(recoveringFromHold ? { releaseRecoveryHold: true } : {}),
@@ -923,6 +928,64 @@ export const syncOnce: Effect.Effect<
   Effect.withSpan("SharedContextWorkers.syncOnce"),
 );
 
+const utf8Encoder = new TextEncoder();
+
+const reenableWireBytes = (policy: ThreadCapturePolicy): number =>
+  utf8Encoder.encode(policy.environmentId).byteLength +
+  utf8Encoder.encode(policy.threadId).byteLength +
+  96;
+
+const couldBeEvictedFromHydration = (
+  existing: ThreadCapturePolicy,
+  incomingReenables: ReadonlyArray<ThreadCapturePolicy>,
+  incomingReenableBytes: number,
+): boolean => {
+  if (incomingReenables.length === 0) return false;
+  let minChangedAt = Number.POSITIVE_INFINITY;
+  let hasNewerOrEqual = false;
+  for (const row of incomingReenables) {
+    if (row.changedAt < minChangedAt) minChangedAt = row.changedAt;
+    if (row.changedAt >= existing.changedAt) hasNewerOrEqual = true;
+  }
+  if (
+    incomingReenables.length >= THREAD_CAPTURE_RECENT_REENABLES_LIMIT &&
+    minChangedAt >= existing.changedAt
+  ) {
+    return true;
+  }
+  return (
+    hasNewerOrEqual &&
+    incomingReenableBytes + reenableWireBytes(existing) > THREAD_CAPTURE_REENABLES_MAX_BYTES
+  );
+};
+
+const preserveRecoveredReenableFences = (
+  entities: ReadonlyArray<CachedEntity>,
+  existingPolicies: ReadonlyArray<ThreadCapturePolicy>,
+): ReadonlyArray<CachedEntity> => {
+  const existingReenables = existingPolicies.filter((policy) => !policy.excluded);
+  if (existingReenables.length === 0) return entities;
+  return entities.map((entry) => {
+    if (entry.entity._tag !== "controls") return entry;
+    const incoming = entry.entity.threadCapturePolicies;
+    if (incoming === undefined) return entry;
+    const presentKeys = new Set(
+      incoming.map((policy) => `${policy.environmentId}:${policy.threadId}`),
+    );
+    const preserved = existingReenables.filter(
+      (policy) => !presentKeys.has(`${policy.environmentId}:${policy.threadId}`),
+    );
+    if (preserved.length === 0) return entry;
+    return {
+      ...entry,
+      entity: {
+        ...entry.entity,
+        threadCapturePolicies: [...incoming, ...preserved],
+      },
+    };
+  });
+};
+
 const losesKnownThreadCaptureFence = (input: {
   readonly existingPolicies: ReadonlyArray<ThreadCapturePolicy>;
   readonly incomingControls: Extract<HydratedEntity, { readonly _tag: "controls" }> | undefined;
@@ -933,11 +996,16 @@ const losesKnownThreadCaptureFence = (input: {
   // Pre-fence relay downgrade omits threadCapturePolicies after fences were already enforced.
   if (incoming === undefined) return true;
   if (!input.recoveringFromHold) return false;
-  // Backup restore cannot drop an exclusion, regress it to an older re-enable, or roll back a known fence lineage.
+  // Backup restore cannot drop an exclusion, regress it to an older re-enable, or drop a known re-enable fence.
   if (incoming.length === 0) return true;
   const incomingByKey = new Map(
     incoming.map((policy) => [`${policy.environmentId}:${policy.threadId}`, policy]),
   );
+  const incomingReenables = incoming.filter((policy) => !policy.excluded);
+  let incomingReenableBytes = 0;
+  for (const row of incomingReenables) {
+    incomingReenableBytes += reenableWireBytes(row);
+  }
   for (const existing of input.existingPolicies) {
     const next = incomingByKey.get(`${existing.environmentId}:${existing.threadId}`);
     if (existing.excluded) {
@@ -948,8 +1016,11 @@ const losesKnownThreadCaptureFence = (input: {
       ) {
         return true;
       }
+    } else if (next === undefined) {
+      if (!couldBeEvictedFromHydration(existing, incomingReenables, incomingReenableBytes)) {
+        return true;
+      }
     } else if (
-      next !== undefined &&
       !next.excluded &&
       (next.lastExcludedAt < existing.lastExcludedAt || next.changedAt < existing.changedAt)
     ) {

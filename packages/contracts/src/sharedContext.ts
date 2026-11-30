@@ -749,6 +749,8 @@ export type ProposableControlCommand = UserControlCommand;
 
 export const THREAD_CAPTURE_EXCLUSION_LIMIT = 500;
 export const THREAD_CAPTURE_MAX_THREAD_ID_BYTES = 4_096;
+export const THREAD_CAPTURE_RECENT_REENABLES_LIMIT = 200;
+export const THREAD_CAPTURE_REENABLES_MAX_BYTES = 256 * 1024;
 
 const utf8Encoder = new TextEncoder();
 const BoundedCaptureThreadId = ThreadId.check(
