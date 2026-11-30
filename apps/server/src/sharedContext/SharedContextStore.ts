@@ -17,6 +17,7 @@ import {
   SyncCursor,
   type AccountControlState,
   type SharedRecord,
+  type ThreadCapturePolicy,
   type EntityRef,
   ArtifactKey,
   ContentDigest,
@@ -134,6 +135,11 @@ export interface ScopedCacheKey {
 
 export type ActivePartitionState = Extract<PartitionState, { readonly kind: "active" }>;
 
+export interface PartitionWithObservedHead {
+  readonly partition: PartitionState;
+  readonly observedHead: ObservedHead | null;
+}
+
 export type FreshStoreSnapshot =
   | { readonly kind: "signed-out" }
   | {
@@ -187,6 +193,10 @@ export class SharedContextStore extends Context.Service<
   SharedContextStore,
   {
     readonly readPartitions: Effect.Effect<ReadonlyArray<PartitionState>, SharedContextStoreError>;
+    readonly readPartitionsWithObservedHead: Effect.Effect<
+      ReadonlyArray<PartitionWithObservedHead>,
+      SharedContextStoreError
+    >;
     readonly readActivePartition: Effect.Effect<
       {
         readonly partition: ActivePartitionState | null;
@@ -238,6 +248,7 @@ export class SharedContextStore extends Context.Service<
       readonly entities: ReadonlyArray<CachedEntity>;
       readonly mode: PartitionMode;
       readonly replaceSnapshot: boolean;
+      readonly releaseRecoveryHold?: boolean;
     }) => Effect.Effect<void, SharedContextStoreError>;
     readonly cacheSnapshot: (input: {
       readonly accountId: AccountId;
@@ -406,6 +417,7 @@ const decodeSync = Schema.decodeUnknownEffect(
     entities: Schema.Array(CachedValue),
     mode: Partition.members[0].fields.mode,
     replaceSnapshot: Schema.Boolean,
+    releaseRecoveryHold: Schema.optionalKey(Schema.Boolean),
   }),
 );
 const decodeCacheRows = Schema.decodeUnknownEffect(
@@ -631,6 +643,20 @@ const make = Effect.gen(function* () {
     Effect.withSpan("SharedContextStore.readPartitions"),
     Effect.mapError((cause) => new SharedContextStoreError({ operation: "readPartitions", cause })),
   );
+  const readPartitionsWithObservedHead: SharedContextStore["Service"]["readPartitionsWithObservedHead"] =
+    readStoredPartitions.pipe(
+      Effect.map((rows) =>
+        rows.map((stored): PartitionWithObservedHead => ({
+          partition: toPartitionState(stored),
+          observedHead: stored.kind === "active" ? (stored.observedHead ?? null) : null,
+        })),
+      ),
+      Effect.withSpan("SharedContextStore.readPartitionsWithObservedHead"),
+      Effect.mapError(
+        (cause) =>
+          new SharedContextStoreError({ operation: "readPartitionsWithObservedHead", cause }),
+      ),
+    );
   const readActivePartition: SharedContextStore["Service"]["readActivePartition"] =
     readStoredPartitions.pipe(
       Effect.map((rows) => {
@@ -897,20 +923,38 @@ const make = Effect.gen(function* () {
       const parsed = yield* decodeSync(input);
       yield* sql.withTransaction(
         Effect.gen(function* () {
-          const stored = (yield* readStoredPartitions).find(
-            (state) => state.accountId === parsed.accountId,
-          );
+          const allStored = yield* readStoredPartitions;
+          const stored = allStored.find((state) => state.accountId === parsed.accountId);
+          const releasingRecoveryHold =
+            parsed.replaceSnapshot &&
+            parsed.releaseRecoveryHold === true &&
+            stored?.kind === "held" &&
+            stored.reason === "recovery-hold" &&
+            !allStored.some((state) => state.kind === "active");
           if (
             stored === undefined ||
-            stored.kind !== "active" ||
-            stored.bindingId !== parsed.bindingId
+            (!releasingRecoveryHold &&
+              (stored.kind !== "active" || stored.bindingId !== parsed.bindingId))
           )
             return yield* new SharedContextStoreError({
               operation: "applySyncPage",
               cause: "Partition binding is unavailable or held.",
             });
-          const partition = toPartitionState(stored);
-          if (partition.kind !== "active")
+          const partition: ActivePartitionState | null = releasingRecoveryHold
+            ? {
+                kind: "active",
+                accountId: parsed.accountId,
+                bindingId: parsed.bindingId,
+                epoch: null,
+                cursor: null,
+                lastChangeId: null,
+                mode: "snapshot-needed",
+              }
+            : (() => {
+                const state = toPartitionState(stored);
+                return state.kind === "active" ? state : null;
+              })();
+          if (partition === null)
             return yield* new SharedContextStoreError({
               operation: "applySyncPage",
               cause: "Partition binding is unavailable or held.",
@@ -1084,7 +1128,7 @@ const make = Effect.gen(function* () {
             lastChangeId: parsed.through.changeId,
             mode: parsed.mode,
           };
-          const prevObserved = stored.observedHead ?? null;
+          const prevObserved = stored.kind === "active" ? (stored.observedHead ?? null) : null;
           const nextObserved =
             prevObserved !== null &&
             prevObserved.bindingId === parsed.bindingId &&
@@ -1134,6 +1178,8 @@ const make = Effect.gen(function* () {
             ORDER BY entity_key`,
     );
     let controls: AccountControlState | null = null;
+    let controlsChangedAt: AccountRevision | null = null;
+    let threadCapturePolicies: ReadonlyArray<ThreadCapturePolicy> = [];
     const records: SharedRecord[] = [];
     const sources: CachedSource[] = [];
     const includedSources = new Set<string>();
@@ -1146,6 +1192,8 @@ const make = Effect.gen(function* () {
       switch (entity._tag) {
         case "controls":
           controls = entity.controls;
+          controlsChangedAt = row.changed_at;
+          threadCapturePolicies = entity.threadCapturePolicies ?? [];
           break;
         case "link":
           if (sharedProjectId === null || entity.link.sharedProjectId === sharedProjectId)
@@ -1208,7 +1256,7 @@ const make = Effect.gen(function* () {
         }
       }
     }
-    if (controls === null) return null;
+    if (controls === null || controlsChangedAt === null) return null;
     if (sharedProjectId !== null) {
       // Personal memories can cite evidence captured in another project; load only those manifests without bodies.
       const extraKeys = [
@@ -1251,6 +1299,8 @@ const make = Effect.gen(function* () {
       partition,
       links,
       controls,
+      controlsChangedAt,
+      threadCapturePolicies,
       records,
       sources,
       suppressions,
@@ -1497,7 +1547,9 @@ const make = Effect.gen(function* () {
           const rows = yield* decodeHistoryRows(
             yield* sql`SELECT json_extract(entity_json, '$.manifest') AS manifest_json FROM shared_context_cache
         WHERE account_id = ${parsed.accountId} AND json_extract(entity_json, '$._tag') = 'source'
-        UNION ALL SELECT manifest_json FROM shared_context_outbox WHERE account_id = ${parsed.accountId}`,
+        UNION ALL SELECT manifest_json FROM shared_context_outbox
+        WHERE account_id = ${parsed.accountId}
+          AND (outcome_json IS NULL OR json_extract(outcome_json, '$._tag') != 'rejected')`,
           );
           const links = yield* decodeHistoryLinks(
             yield* sql`SELECT json_extract(entity_json, '$.link') AS link_json FROM shared_context_cache
@@ -1823,6 +1875,7 @@ const make = Effect.gen(function* () {
   );
   return SharedContextStore.of({
     readPartitions,
+    readPartitionsWithObservedHead,
     readActivePartition,
     writePartitions,
     recordObservedHead,

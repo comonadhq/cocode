@@ -4,6 +4,7 @@ import { expect, it } from "@effect/vitest";
 import {
   OrchestrationV2DomainEventJson,
   ProjectId,
+  ProviderDriverKind,
   ThreadId,
   type EnvironmentId,
   type OrchestrationV2StoredEvent,
@@ -67,7 +68,12 @@ import * as Workers from "./SharedContextWorkers.ts";
 import * as DistillRunner from "./DistillRunner.ts";
 import * as RoutineStore from "./SharedContextRoutineStore.ts";
 import * as SharedContextRuntime from "./runtimeLayer.ts";
-import { stampCaptureHeader } from "./SharedContextCapturePolicy.ts";
+import { capture } from "./SharedContextCapture.ts";
+import {
+  loadCapturePolicy,
+  readCaptureHeader,
+  stampCaptureHeader,
+} from "./SharedContextCapturePolicy.ts";
 
 const accountId = Schema.decodeSync(AccountId);
 const projectId = Schema.decodeSync(SharedProjectId);
@@ -93,6 +99,9 @@ const modelReady = Effect.succeed<DayDreamReadiness>({
 });
 const decodeJournalRows = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ account_id: AccountId, journal_json: Schema.String })),
+);
+const decodeOutboxRows = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ manifest_json: Schema.fromJsonString(SourceUnitManifest) })),
 );
 interface Request {
   readonly path: string;
@@ -2103,11 +2112,20 @@ it.effect.each(["provider-root", "project-link", "active", "capture-paused"] as 
           rejected: { kind: "held", reason: "grant-mismatch" },
           published: { kind: "published", items: 1 },
         });
+        const sql = yield* SqlClient.SqlClient;
+        const outboxManifests = yield* decodeOutboxRows(
+          yield* sql`SELECT manifest_json FROM shared_context_outbox WHERE account_id = ${unit.accountId}`,
+        );
+        expect(
+          outboxManifests.find(
+            (row) => row.manifest_json.sourceUnitId === denied.unit.manifest.sourceUnitId,
+          )?.manifest_json.origin,
+        ).toEqual(denied.unit.manifest.origin);
         expect(
           (yield* store.retainedHistory({ accountId: unit.accountId })).sources.find(
             (source) => source.sourceUnitId === denied.unit.manifest.sourceUnitId,
-          )?.origin,
-        ).toEqual(denied.unit.manifest.origin);
+          ),
+        ).toBeUndefined();
       }
       expect(stagedUnits).toEqual([importsOnly ? allowed.unit.manifest.sourceUnitId : "z-active"]);
       expect(publications.map((envelope) => envelope.batch._tag)).toEqual([
@@ -2418,14 +2436,26 @@ it.effect.each([
         { id: "z-active", project: target, generation: 2 },
         { id: "z-other", project: "project-three", generation: 1 },
       ]);
+      const sql = yield* SqlClient.SqlClient;
+      const outboxManifests = yield* decodeOutboxRows(
+        yield* sql`SELECT manifest_json FROM shared_context_outbox WHERE account_id = ${unit.accountId}`,
+      );
       expect(
-        (yield* store.retainedHistory({ accountId: unit.accountId })).sources
-          .filter((source) => source.sourceUnitId.startsWith("a-stale-"))
-          .map((source) => ({
-            project: source.sharedProjectId,
-            origin: source.origin._tag === "capture" ? source.origin.linkGeneration : null,
+        outboxManifests
+          .filter((row) => row.manifest_json.sourceUnitId.startsWith("a-stale-"))
+          .map((row) => ({
+            project: row.manifest_json.sharedProjectId,
+            origin:
+              row.manifest_json.origin._tag === "capture"
+                ? row.manifest_json.origin.linkGeneration
+                : null,
           })),
       ).toEqual(Array.from({ length: 33 }, () => ({ project: "project-one", origin: 1 })));
+      expect(
+        (yield* store.retainedHistory({ accountId: unit.accountId })).sources.filter((source) =>
+          source.sourceUnitId.startsWith("a-stale-"),
+        ),
+      ).toEqual([]);
       expect(yield* store.uploadSummary({ accountId: unit.accountId })).toEqual({
         pending: 0,
         held: [],
@@ -3866,4 +3896,345 @@ it.effect(
         workerLayer(() => Promise.reject(new Error("Renew retry test uses mock relay"))),
       ),
     ),
+);
+
+it.effect(
+  "syncs per-thread capture policies, enforces capture/upload fences, clears policy retry gates on sync, and holds fresh rollbacks until verified snapshot recovery [control:sco-s2-capture-sync-server]",
+  () => {
+    let remoteEpoch = 1;
+    let remoteHead = 1;
+    let remoteChangeId = "change-one";
+    let remotePolicies: Array<{
+      readonly environmentId: string;
+      readonly threadId: string;
+      readonly excluded: boolean;
+      readonly changedAt: number;
+      readonly lastExcludedAt: number;
+    }> = [];
+    let failStagePolicyFor: string | null = null;
+    let failSnapshot = false;
+    const stagedUnits: string[] = [];
+    const publishedUnits: string[] = [];
+    let snapshotCalls = 0;
+
+    const layer = workerLayer((request) => {
+      if (request.path.endsWith("/binding")) {
+        return Promise.resolve(
+          Response.json({
+            accountId: "account-one",
+            environmentId: request.environmentId,
+            bindingId: "binding-one",
+            enabled: true,
+            epoch: remoteEpoch,
+            head: remoteHead,
+            headChangeId: remoteChangeId,
+          }),
+        );
+      }
+      if (request.path.endsWith("/changes")) {
+        return Promise.resolve(
+          Response.json({
+            _tag: "changes",
+            epoch: remoteEpoch,
+            through: remoteHead,
+            throughChangeId: remoteChangeId,
+            head: remoteHead,
+            headChangeId: remoteChangeId,
+            entries: [
+              { revision: remoteHead, changeId: remoteChangeId, ref: { _tag: "controls" } },
+            ],
+          }),
+        );
+      }
+      if (request.path.endsWith("/snapshot")) {
+        snapshotCalls += 1;
+        if (failSnapshot) {
+          return Promise.reject(new TypeError("relay offline during recovery"));
+        }
+        return Promise.resolve(
+          Response.json({
+            epoch: remoteEpoch,
+            revision: remoteHead,
+            changeId: remoteChangeId,
+            refs: [{ _tag: "controls" }],
+            nextAfter: null,
+          }),
+        );
+      }
+      if (request.path.endsWith("/hydrate")) {
+        return Promise.resolve(
+          Response.json({
+            epoch: remoteEpoch,
+            revision: remoteHead,
+            changeId: remoteChangeId,
+            entities: [
+              {
+                changedAt: remoteHead,
+                entity: {
+                  ...controls,
+                  threadCapturePolicies: remotePolicies,
+                },
+              },
+            ],
+          }),
+        );
+      }
+      if (request.path.endsWith("/chunks")) {
+        const item = staged(request.body).manifest;
+        stagedUnits.push(item.sourceUnitId);
+        if (failStagePolicyFor !== null && item.sourceUnitId === failStagePolicyFor) {
+          return Promise.resolve(
+            Response.json(
+              {
+                _tag: "SharedContextUploadRejectedError",
+                code: "upload_rejected",
+                reason: "policy",
+                traceId: "trace-policy",
+              },
+              { status: 409 },
+            ),
+          );
+        }
+        return Promise.resolve(Response.json({ staged: true }));
+      }
+      if (request.path.endsWith("/publications")) {
+        const envelope = publication(request.body);
+        if (envelope.batch._tag !== "captured") {
+          return Promise.reject(new Error("Expected captured publication"));
+        }
+        for (const item of envelope.batch.items) publishedUnits.push(item.sourceUnitId);
+        return Promise.resolve(
+          Response.json({
+            accountRevision: remoteHead,
+            replayed: false,
+            items: envelope.batch.items.map((item, index) => ({
+              index,
+              result: {
+                _tag: "published",
+                ref: { _tag: "source", sourceUnitId: item.sourceUnitId },
+              },
+            })),
+          }),
+        );
+      }
+      return Promise.reject(new Error(`Unexpected endpoint ${request.path}`));
+    });
+
+    return Effect.gen(function* () {
+      yield* link;
+      yield* seedCache;
+      const store = yield* Store.SharedContextStore;
+      const environmentId = yield* (yield* ServerEnvironment.ServerEnvironmentIdentity)
+        .getEnvironmentId;
+      const unit = yield* captured;
+      const baseOrigin = unit.manifest.origin;
+      if (baseOrigin._tag !== "capture") throw new Error("Expected capture origin");
+      const excludedThread = ThreadId.make("thread-excluded");
+      const allowedThread = ThreadId.make("thread-allowed");
+      const localProject = localProjectId("local-project");
+
+      // Seed active link at revision 1 so capture and upload are eligible.
+      yield* store.applySyncPage({
+        accountId: unit.accountId,
+        bindingId: bindingId("binding-one"),
+        through: { epoch: epoch(1), revision: revision(1), changeId: changeId("change-one") },
+        mode: "current",
+        replaceSnapshot: false,
+        entities: [
+          {
+            key: entityKey({ _tag: "link", environmentId, localProjectId: localProject }),
+            changedAt: revision(1),
+            entity: hydrated({
+              _tag: "link",
+              link: {
+                environmentId,
+                localProjectId: localProject,
+                sharedProjectId: "project-one",
+                generation: 1,
+                state: "active",
+                captureEnabled: true,
+                captureChangedAt: 1,
+              },
+            }),
+          },
+        ],
+      });
+
+      // Stage race: relay returns 409 policy for thread-excluded before local sync catches up.
+      yield* store.commitCapture({
+        throughSequence: 1,
+        gaps: [],
+        units: [
+          {
+            ...unit,
+            manifest: manifest({
+              ...unit.manifest,
+              sourceUnitId: "a-excluded-pre-sync",
+              origin: { ...baseOrigin, threadId: excludedThread, policyRevision: 1 },
+            }),
+          },
+          {
+            ...unit,
+            manifest: manifest({
+              ...unit.manifest,
+              sourceUnitId: "b-allowed-thread",
+              origin: { ...baseOrigin, threadId: allowedThread, policyRevision: 1 },
+            }),
+          },
+        ],
+      });
+      failStagePolicyFor = "a-excluded-pre-sync";
+      expect(yield* Workers.uploadOnce).toEqual({ kind: "held", reason: "policy" });
+      // While backed off and before sync applies updated controls, uploadOnce stays held without hitting relay.
+      const stagedCountDuringHold = stagedUnits.length;
+      expect(yield* Workers.uploadOnce).toEqual({ kind: "held", reason: "policy" });
+      expect(stagedUnits.length).toBe(stagedCountDuringHold);
+
+      // Policy-only sync update at rev 2 excludes thread-excluded and clears the upload "policy" retry gate.
+      remoteHead = 2;
+      remoteChangeId = "change-policy-2";
+      remotePolicies = [
+        {
+          environmentId,
+          threadId: excludedThread,
+          excluded: true,
+          changedAt: 2,
+          lastExcludedAt: 2,
+        },
+      ];
+      expect(yield* Workers.syncOnce).toEqual({ kind: "applied", through: 2, caughtUp: true });
+      failStagePolicyFor = null;
+
+      // Without advancing TestClock past the 60s backoff, uploadOnce immediately settles the doomed unit locally and publishes the allowed thread.
+      expect(yield* Workers.uploadOnce).toEqual({ kind: "published", items: 1 });
+      expect(publishedUnits).toEqual(["b-allowed-thread"]);
+      expect(
+        (yield* store.retainedHistory({ accountId: unit.accountId })).sources.find(
+          (source) => source.sourceUnitId === "a-excluded-pre-sync",
+        ),
+      ).toBeUndefined();
+
+      // loadCapturePolicy, stampCaptureHeader, and direct capture enforce thread exclusion.
+      expect(
+        yield* loadCapturePolicy({
+          projectId: localProject,
+          threadId: excludedThread,
+          environmentId,
+        }),
+      ).toMatchObject({ _tag: "gap", reason: "capture-paused" });
+      expect(
+        yield* loadCapturePolicy({
+          projectId: localProject,
+          threadId: allowedThread,
+          environmentId,
+        }),
+      ).toMatchObject({ _tag: "capture" });
+      yield* stampCaptureHeader({
+        sequence: 10,
+        projectId: localProject,
+        threadId: excludedThread,
+        sourceClass: "owner-input",
+      });
+      expect((yield* readCaptureHeader(10))?.stamp).toMatchObject({
+        _tag: "gap",
+        reason: "capture-paused",
+      });
+      expect(
+        yield* capture({
+          projectId: localProject,
+          threadId: excludedThread,
+          driver: ProviderDriverKind.make("codex"),
+          sourceKey: "direct-excluded",
+          sourceClass: "owner-input",
+          text: "Do not capture",
+          ordinal: 11,
+        }),
+      ).toEqual({ kind: "gap", reason: "capture-paused" });
+
+      // Re-enable at rev 4 (lastExcludedAt: 2): legacy stamp at rev 3 is rejected locally, rev 4 publishes.
+      remoteHead = 4;
+      remoteChangeId = "change-policy-4";
+      remotePolicies = [
+        {
+          environmentId,
+          threadId: excludedThread,
+          excluded: false,
+          changedAt: 4,
+          lastExcludedAt: 2,
+        },
+      ];
+      expect(yield* Workers.syncOnce).toEqual({ kind: "applied", through: 4, caughtUp: true });
+      expect(
+        yield* loadCapturePolicy({
+          projectId: localProject,
+          threadId: excludedThread,
+          environmentId,
+        }),
+      ).toMatchObject({ _tag: "capture", origin: { policyRevision: 4 } });
+
+      yield* store.commitCapture({
+        throughSequence: 12,
+        gaps: [],
+        units: [
+          {
+            ...unit,
+            manifest: manifest({
+              ...unit.manifest,
+              sourceUnitId: "c-legacy-rev-3",
+              origin: { ...baseOrigin, threadId: excludedThread, policyRevision: 3 },
+            }),
+          },
+          {
+            ...unit,
+            manifest: manifest({
+              ...unit.manifest,
+              sourceUnitId: "d-reenabled-rev-4",
+              origin: { ...baseOrigin, threadId: excludedThread, policyRevision: 4 },
+            }),
+          },
+        ],
+      });
+      expect(yield* Workers.uploadOnce).toEqual({ kind: "published", items: 1 });
+      expect(publishedUnits).toEqual(["b-allowed-thread", "d-reenabled-rev-4"]);
+      expect(stagedUnits).not.toContain("c-legacy-rev-3");
+
+      // Rollback detection (epoch 1 -> epoch 2): first sync holds recovery-hold without fetching snapshot.
+      remoteEpoch = 2;
+      remoteHead = 3;
+      remoteChangeId = "epoch2-change-3";
+      remotePolicies = [];
+      expect(yield* Workers.syncOnce).toEqual({ kind: "held", reason: "recovery-hold" });
+      expect(snapshotCalls).toBe(0);
+      expect(yield* store.readPartitions).toEqual([
+        { kind: "held", accountId: "account-one", reason: "recovery-hold" },
+      ]);
+
+      // Failed recovery snapshot preserves recovery-hold instead of leaving partition active.
+      failSnapshot = true;
+      expect(yield* Workers.syncOnce).toEqual({ kind: "relay-unreachable" });
+      expect(snapshotCalls).toBe(1);
+      expect(yield* store.readPartitions).toEqual([
+        { kind: "held", accountId: "account-one", reason: "recovery-hold" },
+      ]);
+
+      // Successful recovery snapshot atomically exits recovery-hold and replaces cache with epoch 2.
+      failSnapshot = false;
+      expect(yield* Workers.syncOnce).toEqual({ kind: "snapshot-page", refs: 1, done: true });
+      const recovered = yield* store.cacheSnapshot({
+        accountId: unit.accountId,
+        sharedProjectId: null,
+      });
+      expect(recovered?.partition).toEqual({
+        kind: "active",
+        accountId: "account-one",
+        bindingId: "binding-one",
+        epoch: 2,
+        cursor: 3,
+        lastChangeId: "epoch2-change-3",
+        mode: "current",
+      });
+      expect(recovered?.controlsChangedAt).toBe(3);
+      expect(recovered?.threadCapturePolicies).toEqual([]);
+    }).pipe(Effect.provide(layer));
+  },
 );

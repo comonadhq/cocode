@@ -12,6 +12,7 @@ import * as Hex from "effect/encoding/Hex";
 import * as Base64 from "effect/encoding/Base64";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import { acceptsThreadCapturedUnit } from "@cocode/shared/sharedContext/capture";
 import { verifyImportManifest } from "@cocode/shared/sharedContext/importArtifacts";
 import { DAY_DREAM_BOUNDS } from "@cocode/shared/sharedContext/routine";
 import { stableStringify } from "@cocode/shared/relaySigning";
@@ -572,18 +573,23 @@ export const syncOnce: Effect.Effect<
       });
     accountId = binding.accountId;
     discoveredBindingId = binding.bindingId;
+    const beforeBinding = (yield* store.readPartitions).find(
+      (state) => state.accountId === binding.accountId,
+    );
     yield* store.writePartitions(
       observeBinding(yield* store.readPartitions, { kind: "bound", binding }),
     );
-    const observed = (yield* store.readPartitions).find(
+    const partition = (yield* store.readPartitions).find(
       (state) => state.accountId === binding.accountId,
     );
-    if (binding.enabled && observed?.kind === "held" && observed.reason === "recovery-hold")
-      yield* store.releaseRecoveryHold({
-        accountId: binding.accountId,
-        bindingId: binding.bindingId,
-      });
-    if (binding.enabled) {
+    // Hold a fresh rollback for callers; recover an existing hold only when a full snapshot verifies.
+    const recoveringFromHold =
+      binding.enabled &&
+      beforeBinding?.kind === "held" &&
+      beforeBinding.reason === "recovery-hold" &&
+      partition?.kind === "held" &&
+      partition.reason === "recovery-hold";
+    if (binding.enabled && partition?.kind === "active") {
       yield* store.recordObservedHead({
         accountId: binding.accountId,
         observed: { bindingId: binding.bindingId, epoch: binding.epoch, head: binding.head },
@@ -594,13 +600,19 @@ export const syncOnce: Effect.Effect<
         bindingId: binding.bindingId,
       });
     }
-    const partition = (yield* store.readPartitions).find(
-      (state) => state.accountId === binding.accountId,
-    );
-    if (partition === undefined || partition.kind === "held") {
+    if (partition === undefined || (partition.kind === "held" && !recoveringFromHold)) {
       yield* setLastProbe(null);
       return { kind: "held", reason: partition?.reason ?? "no-partition" } satisfies SyncStep;
     }
+    const clearUploadGatesAfterSync = Effect.gen(function* () {
+      const uploadKey: RetryGateKey = {
+        work: "upload",
+        connectionStamp: stamp,
+        accountId: binding.accountId,
+      };
+      yield* clearRetry(uploadKey, "relay-unreachable");
+      yield* clearRetry(uploadKey, "policy");
+    });
     const markCurrentProbe = Effect.gen(function* () {
       yield* setLastProbe({
         atMs: yield* Clock.currentTimeMillis,
@@ -622,7 +634,7 @@ export const syncOnce: Effect.Effect<
     });
     const plan = planSync(partition);
     if (plan.kind === "idle") {
-      if (partition.mode === "current") yield* markCurrentProbe;
+      if (partition.kind === "active" && partition.mode === "current") yield* markCurrentProbe;
       else yield* setLastProbe(null);
       return { kind: "idle" } satisfies SyncStep;
     }
@@ -736,12 +748,7 @@ export const syncOnce: Effect.Effect<
           pulled.through === plan.cursor.revision
             ? { kind: "idle" }
             : { kind: "applied", through: pulled.through, caughtUp };
-        if (appliedChanges(step)) {
-          yield* clearRetry(
-            { work: "upload", connectionStamp: stamp, accountId: binding.accountId },
-            "relay-unreachable",
-          );
-        }
+        if (appliedChanges(step)) yield* clearUploadGatesAfterSync;
         return step;
       }
       if (pulled.reason === "epoch-changed")
@@ -749,7 +756,8 @@ export const syncOnce: Effect.Effect<
           operation: "syncOnce",
           failure: "recovery-hold",
         });
-      yield* store.writePartitions([{ ...partition, mode: "snapshot-needed" }]);
+      if (partition.kind === "active")
+        yield* store.writePartitions([{ ...partition, mode: "snapshot-needed" }]);
     }
     let after: EntityRef | null = null;
     let position: SyncCursor | undefined;
@@ -768,7 +776,9 @@ export const syncOnce: Effect.Effect<
       const page: SnapshotPage = yield* relay.snapshot(request, stamp);
       if (
         page.epoch !== binding.epoch ||
-        (partition.cursor !== null && page.revision < partition.cursor)
+        (partition.kind === "active" &&
+          partition.cursor !== null &&
+          page.revision < partition.cursor)
       )
         return yield* new SharedContextRelayClient.SharedContextRelayCallError({
           operation: "syncOnce",
@@ -798,19 +808,33 @@ export const syncOnce: Effect.Effect<
             operation: "syncOnce",
             failure: "connection-changed",
           });
-        const activeSnapshot = (yield* store.readPartitions).find(
-          (state) => state.kind === "active",
-        );
-        if (
-          activeSnapshot === undefined ||
-          activeSnapshot.accountId !== binding.accountId ||
-          activeSnapshot.bindingId !== binding.bindingId ||
-          (activeSnapshot.epoch !== null && activeSnapshot.epoch !== position.epoch)
-        )
-          return yield* new SharedContextRelayClient.SharedContextRelayCallError({
-            operation: "syncOnce",
-            failure: "connection-changed",
-          });
+        const storedPartitions = yield* store.readPartitions;
+        if (recoveringFromHold) {
+          const heldSnapshot = storedPartitions.find(
+            (state) => state.accountId === binding.accountId,
+          );
+          if (
+            heldSnapshot?.kind !== "held" ||
+            heldSnapshot.reason !== "recovery-hold" ||
+            storedPartitions.some((state) => state.kind === "active")
+          )
+            return yield* new SharedContextRelayClient.SharedContextRelayCallError({
+              operation: "syncOnce",
+              failure: "connection-changed",
+            });
+        } else {
+          const activeSnapshot = storedPartitions.find((state) => state.kind === "active");
+          if (
+            activeSnapshot === undefined ||
+            activeSnapshot.accountId !== binding.accountId ||
+            activeSnapshot.bindingId !== binding.bindingId ||
+            (activeSnapshot.epoch !== null && activeSnapshot.epoch !== position.epoch)
+          )
+            return yield* new SharedContextRelayClient.SharedContextRelayCallError({
+              operation: "syncOnce",
+              failure: "connection-changed",
+            });
+        }
         yield* store.applySyncPage({
           accountId: binding.accountId,
           bindingId: binding.bindingId,
@@ -818,12 +842,21 @@ export const syncOnce: Effect.Effect<
           entities,
           mode: "current",
           replaceSnapshot: true,
+          ...(recoveringFromHold ? { releaseRecoveryHold: true } : {}),
         });
+        if (recoveringFromHold) {
+          yield* store.recordObservedHead({
+            accountId: binding.accountId,
+            observed: { bindingId: binding.bindingId, epoch: binding.epoch, head: binding.head },
+          });
+          yield* noteBindingDiscovered({
+            connectionStamp: stamp,
+            accountId: binding.accountId,
+            bindingId: binding.bindingId,
+          });
+        }
         yield* markCurrentProbe;
-        yield* clearRetry(
-          { work: "upload", connectionStamp: stamp, accountId: binding.accountId },
-          "relay-unreachable",
-        );
+        yield* clearUploadGatesAfterSync;
         return { kind: "snapshot-page", refs: refs.size, done: true } satisfies SyncStep;
       }
       const last = page.refs.at(-1);
@@ -882,7 +915,15 @@ const uploadRejection = (
       if (link === undefined || link.sharedProjectId !== manifest.sharedProjectId)
         return "link-inactive";
       if (link.generation !== origin.linkGeneration) return "link-generation-stale";
-      return link.captureEnabled ? null : "capture-disabled-after-capture";
+      if (!link.captureEnabled) return "capture-disabled-after-capture";
+      const fence =
+        cache.threadCapturePolicies?.find(
+          (policy) =>
+            policy.environmentId === origin.environmentId && policy.threadId === origin.threadId,
+        ) ?? null;
+      return acceptsThreadCapturedUnit({ policyRevision: origin.policyRevision, fence })
+        ? null
+        : "capture-disabled-after-capture";
     }
     case "import": {
       const grant = cache.importGrants?.find(

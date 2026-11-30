@@ -873,3 +873,160 @@ it.effect(
       ),
     ),
 );
+
+it.effect(
+  "persists thread capture policies atomically across sync/snapshot/recovery and excludes rejected outbox items from retainedHistory [control:sco-s2-capture-sync-server] [control:sco-s2-localdelete-server]",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* SharedContextStore.SharedContextStore;
+      const account = accountId("account-one");
+      const binding = bindingId("binding-one");
+      const envId = environmentId("environment-one");
+      const targetThread = threadId("thread-one");
+      const unit = yield* capturedUnit;
+
+      yield* store.writePartitions([
+        {
+          kind: "active",
+          accountId: account,
+          bindingId: binding,
+          epoch: null,
+          cursor: null,
+          lastChangeId: null,
+          mode: "snapshot-needed",
+        },
+      ]);
+      // Pre-S2 controls entity omitting threadCapturePolicies defaults cleanly to [].
+      yield* store.applySyncPage({
+        accountId: account,
+        bindingId: binding,
+        through: { epoch: epoch(1), revision: revision(1), changeId: changeId("change-1") },
+        entities: [controls],
+        mode: "current",
+        replaceSnapshot: true,
+      });
+      const initial = yield* store.cacheSnapshot({ accountId: account, sharedProjectId: null });
+      expect(initial?.controlsChangedAt).toBe(1);
+      expect(initial?.threadCapturePolicies).toEqual([]);
+
+      // Policy-only sync update replaces threadCapturePolicies and updates controlsChangedAt atomically.
+      const excludedPolicy = {
+        environmentId: envId,
+        threadId: targetThread,
+        excluded: true,
+        changedAt: revision(3),
+        lastExcludedAt: revision(3),
+      };
+      yield* store.applySyncPage({
+        accountId: account,
+        bindingId: binding,
+        through: { epoch: epoch(1), revision: revision(3), changeId: changeId("change-3") },
+        entities: [
+          {
+            key: entityKey(ref({ _tag: "controls" })),
+            changedAt: revision(3),
+            entity: hydrated({
+              _tag: "controls",
+              controls: controls.entity._tag === "controls" ? controls.entity.controls : never(),
+              threadCapturePolicies: [excludedPolicy],
+            }),
+          },
+        ],
+        mode: "current",
+        replaceSnapshot: false,
+      });
+      const excluded = yield* store.cacheSnapshot({ accountId: account, sharedProjectId: null });
+      expect(excluded?.controlsChangedAt).toBe(3);
+      expect(excluded?.threadCapturePolicies).toEqual([excludedPolicy]);
+
+      // Atomic snapshot recovery from recovery-hold replaces old epoch policies cleanly.
+      yield* store.writePartitions([{ kind: "held", accountId: account, reason: "recovery-hold" }]);
+      const rejectedWithoutFlag = yield* store
+        .applySyncPage({
+          accountId: account,
+          bindingId: binding,
+          through: { epoch: epoch(2), revision: revision(2), changeId: changeId("epoch2-2") },
+          entities: [controls],
+          mode: "current",
+          replaceSnapshot: true,
+        })
+        .pipe(Effect.flip);
+      expect(rejectedWithoutFlag._tag).toBe("SharedContextStoreError");
+
+      yield* store.applySyncPage({
+        accountId: account,
+        bindingId: binding,
+        through: { epoch: epoch(2), revision: revision(2), changeId: changeId("epoch2-2") },
+        entities: [
+          {
+            key: entityKey(ref({ _tag: "controls" })),
+            changedAt: revision(2),
+            entity: hydrated({
+              _tag: "controls",
+              controls: controls.entity._tag === "controls" ? controls.entity.controls : never(),
+            }),
+          },
+        ],
+        mode: "current",
+        replaceSnapshot: true,
+        releaseRecoveryHold: true,
+      });
+      const recovered = yield* store.cacheSnapshot({ accountId: account, sharedProjectId: null });
+      expect(recovered?.partition).toEqual({
+        kind: "active",
+        accountId: account,
+        bindingId: binding,
+        epoch: 2,
+        cursor: 2,
+        lastChangeId: "epoch2-2",
+        mode: "current",
+      });
+      expect(recovered?.controlsChangedAt).toBe(2);
+      expect(recovered?.threadCapturePolicies).toEqual([]);
+
+      // retainedHistory includes pending/held/published outbox items and excludes settled rejected items.
+      const pendingUnit = {
+        ...unit,
+        manifest: sourceManifest({ ...unit.manifest, sourceUnitId: "source-pending" }),
+      };
+      const heldUnit = {
+        ...unit,
+        manifest: sourceManifest({ ...unit.manifest, sourceUnitId: "source-held" }),
+      };
+      const rejectedUnit = {
+        ...unit,
+        manifest: sourceManifest({ ...unit.manifest, sourceUnitId: "source-rejected" }),
+      };
+      yield* store.commitCapture({
+        throughSequence: 3,
+        units: [pendingUnit, heldUnit, rejectedUnit],
+        gaps: [],
+      });
+      yield* store.settleUploads({
+        accountId: account,
+        results: [
+          { itemId: "source-held", result: { _tag: "held", reason: "capacity" } },
+          {
+            itemId: "source-rejected",
+            result: { _tag: "rejected", reason: "capture-disabled-after-capture" },
+          },
+        ],
+      });
+      const retained = yield* store.retainedHistory({ accountId: account });
+      expect(retained.sources.map((source) => source.sourceUnitId).toSorted()).toEqual([
+        "source-held",
+        "source-pending",
+      ]);
+    }).pipe(
+      Effect.provide(
+        SharedContextStore.layer.pipe(
+          Layer.provideMerge(Sqlite.layerMemory),
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+    ),
+);
+
+function never(): never {
+  throw new Error("Expected controls fixture");
+}

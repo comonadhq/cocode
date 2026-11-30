@@ -11,6 +11,8 @@ import {
   CheckpointRef,
   CheckpointScopeId,
   ContextHandoffId,
+  GuestShareId,
+  IsoDateTime,
   MessageId,
   type ModelSelection,
   type OrchestrationV2ProviderThread,
@@ -12449,5 +12451,119 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         }
       }
     }),
+  );
+
+  it.effect(
+    "projects guestShareExpiresAt in both threadShellFromProjection and shellFromState across create, extend, and revoke [control:sco-s2-guest-expiry-shell]",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        const threadId = ThreadId.make("thread:guest-expiry");
+        const projectId = ProjectId.make("project:guest-expiry");
+        const providerInstanceId = ProviderInstanceId.make("codex");
+        const modelSelection: ModelSelection = { instanceId: providerInstanceId, model: "gpt-5.4" };
+        const createdAt = DateTime.makeUnsafe("2026-10-01T00:00:00.000Z");
+        const initialExpiry = IsoDateTime.make("2026-10-02T00:00:00.000Z");
+        const extendedExpiry = IsoDateTime.make("2026-10-03T00:00:00.000Z");
+
+        const baseThread = {
+          createdBy: "user" as const,
+          creationSource: "web" as const,
+          id: threadId,
+          projectId,
+          title: "Guest expiry projection",
+          providerInstanceId,
+          modelSelection,
+          runtimeMode: "full-access" as const,
+          interactionMode: "default" as const,
+          branch: null,
+          worktreePath: null,
+          activeProviderThreadId: null,
+          lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+          forkedFrom: null,
+          createdAt,
+          updatedAt: createdAt,
+          archivedAt: null,
+          settledOverride: null,
+          settledAt: null,
+          lastVisitedAt: null,
+          deletedAt: null,
+        };
+
+        const assertExpiry = Effect.fn("test.assertGuestShareExpiresAt")(function* (
+          expected: string | null,
+        ) {
+          const projection = yield* store.getThreadProjection(threadId);
+          const fromProjection = ProjectionStore.threadShellFromProjection(projection);
+          const fromState = yield* store.getThreadShell(threadId);
+          const fromSnapshot = (yield* store.getShellSnapshot({ threadIds: [threadId] }))
+            .threads[0];
+          assert.equal(fromProjection.guestShareExpiresAt, expected);
+          assert.equal(fromState?.guestShareExpiresAt, expected);
+          assert.equal(fromSnapshot?.guestShareExpiresAt, expected);
+        });
+
+        yield* store.apply({
+          id: EventId.make("event:guest-expiry:create"),
+          type: "thread.created",
+          threadId,
+          occurredAt: createdAt,
+          payload: baseThread,
+        });
+        yield* assertExpiry(null);
+
+        yield* store.apply({
+          id: EventId.make("event:guest-expiry:open"),
+          type: "thread.guest-share-updated",
+          threadId,
+          occurredAt: DateTime.makeUnsafe("2026-10-01T00:01:00.000Z"),
+          payload: {
+            ...baseThread,
+            updatedAt: DateTime.makeUnsafe("2026-10-01T00:01:00.000Z"),
+            guestShare: {
+              id: GuestShareId.make("share:guest-expiry-1"),
+              host: "env.cocode.test",
+              createdAt: IsoDateTime.make("2026-10-01T00:01:00.000Z"),
+              expiresAt: initialExpiry,
+              guestName: null,
+              messages: [],
+            },
+          },
+        });
+        yield* assertExpiry(initialExpiry);
+
+        yield* store.apply({
+          id: EventId.make("event:guest-expiry:extend"),
+          type: "thread.guest-share-updated",
+          threadId,
+          occurredAt: DateTime.makeUnsafe("2026-10-01T00:02:00.000Z"),
+          payload: {
+            ...baseThread,
+            updatedAt: DateTime.makeUnsafe("2026-10-01T00:02:00.000Z"),
+            guestShare: {
+              id: GuestShareId.make("share:guest-expiry-2"),
+              host: "env.cocode.test",
+              createdAt: IsoDateTime.make("2026-10-01T00:02:00.000Z"),
+              expiresAt: extendedExpiry,
+              guestName: null,
+              messages: [],
+            },
+          },
+        });
+        yield* assertExpiry(extendedExpiry);
+
+        yield* store.apply({
+          id: EventId.make("event:guest-expiry:revoke"),
+          type: "thread.guest-share-updated",
+          threadId,
+          occurredAt: DateTime.makeUnsafe("2026-10-01T00:03:00.000Z"),
+          payload: {
+            ...baseThread,
+            updatedAt: DateTime.makeUnsafe("2026-10-01T00:03:00.000Z"),
+            guestShare: null,
+          },
+        });
+        yield* assertExpiry(null);
+      }),
   );
 });

@@ -504,11 +504,13 @@ it.effect(
         kind: "shared-history-retained",
         projects: [{ sharedProjectId: "service-shared-project", sourceUnits: 1 }],
         deletionControl: "account-controls",
+        accountId,
       });
       expect(yield* service.localDeletionEffect({ kind: "project", projectId })).toEqual({
         kind: "shared-history-retained",
         projects: [{ sharedProjectId: "service-shared-project", sourceUnits: 1 }],
         deletionControl: "account-controls",
+        accountId,
       });
       const activeRemoval = yield* Effect.result(service.removeHeldPartition({ accountId }));
       expect(Result.isFailure(activeRemoval)).toBe(true);
@@ -517,6 +519,7 @@ it.effect(
       expect(yield* store.readPartitions).toEqual([]);
       expect(yield* service.localDeletionEffect({ kind: "thread", threadId })).toEqual({
         kind: "no-shared-history",
+        verified: false,
       });
     }).pipe(Effect.provide(serviceLayer(Effect.succeed(binding)))),
 );
@@ -1694,4 +1697,472 @@ it.effect(
         });
       }).pipe(Effect.provide(layer2));
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect(
+  "returns exact threadCapture proof in status when synced and omits on wrong account, epoch restore, or unsynced state [control:sco-s2-capture-sync-server]",
+  () => {
+    let remoteBinding = binding;
+    let currentStamp: Relay.RelayConnectionStamp | null = stamp;
+    let bindingFailure: Relay.RelayCallFailure | null = null;
+    const baseControls = {
+      capturePaused: false,
+      captureChangedAt: 1,
+      routine: {
+        enabled: false,
+        schedule: { localTime: "02:00", timeZone: "UTC" },
+        profile: null,
+        changedAt: 1,
+      },
+      exposures: [],
+      providerRoots: [],
+    };
+    const layer = Service.layer.pipe(
+      Layer.provideMerge(
+        Layer.mock(Relay.SharedContextRelayClient)({
+          connection: Effect.sync(() => currentStamp),
+          binding: () =>
+            bindingFailure === null
+              ? Effect.succeed(remoteBinding)
+              : Effect.fail(
+                  new Relay.SharedContextRelayCallError({
+                    operation: "binding",
+                    failure: bindingFailure,
+                  }),
+                ),
+          pull: (request) =>
+            Effect.succeed({
+              _tag: "changes",
+              epoch: remoteBinding.epoch,
+              through: request.cursor?.revision ?? remoteBinding.head,
+              throughChangeId: request.cursor?.changeId ?? remoteBinding.headChangeId,
+              head: request.cursor?.revision ?? remoteBinding.head,
+              headChangeId: request.cursor?.changeId ?? remoteBinding.headChangeId,
+              entries: [],
+            }),
+        }),
+      ),
+      Layer.provideMerge(Store.layer),
+      Layer.provide(Scanner.layer),
+      Layer.provide(
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          getThreadProjection: () => Effect.succeed(projection),
+        }),
+      ),
+      Layer.provideMerge(
+        Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
+          getEnvironmentId: Effect.succeed(environmentId),
+        }),
+      ),
+      Layer.provideMerge(Sqlite.layerMemory),
+      Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+    );
+
+    return Effect.gen(function* () {
+      const store = yield* Store.SharedContextStore;
+      const service = yield* Service.SharedContext;
+      const otherThread = ThreadId.make("service-other-thread");
+
+      // Signed-out: omits threadCapture.
+      currentStamp = null;
+      expect((yield* service.status({ projectId, threadId })).threadCapture).toBeUndefined();
+
+      // Synced with controlsChangedAt === 0: omits threadCapture for unexcluded thread.
+      currentStamp = stamp;
+      remoteBinding = decodeBindingView({
+        accountId,
+        environmentId,
+        bindingId,
+        enabled: true,
+        epoch: 1,
+        head: 0,
+        headChangeId: null,
+      });
+      yield* store.writePartitions([
+        {
+          kind: "active",
+          accountId,
+          bindingId,
+          epoch,
+          cursor: null,
+          lastChangeId: null,
+          mode: "snapshot-needed",
+        },
+      ]);
+      yield* store.applySyncPage({
+        accountId,
+        bindingId,
+        through: { epoch, revision: revision(0), changeId: null },
+        mode: "current",
+        replaceSnapshot: true,
+        entities: [
+          {
+            key: entityKey({ _tag: "controls" }),
+            changedAt: revision(0),
+            entity: entity({ _tag: "controls", controls: baseControls }),
+          },
+        ],
+      });
+      expect((yield* service.status({ projectId, threadId })).threadCapture).toBeUndefined();
+
+      // Synced with excluded thread at rev 3 and controlsChangedAt 3: returns exact proof for both threads.
+      remoteBinding = decodeBindingView({
+        accountId,
+        environmentId,
+        bindingId,
+        enabled: true,
+        epoch: 1,
+        head: 3,
+        headChangeId: "service-change-3",
+      });
+      yield* store.applySyncPage({
+        accountId,
+        bindingId,
+        through: { epoch, revision: revision(3), changeId: ChangeId.make("service-change-3") },
+        mode: "current",
+        replaceSnapshot: false,
+        entities: [
+          {
+            key: entityKey({ _tag: "controls" }),
+            changedAt: revision(3),
+            entity: entity({
+              _tag: "controls",
+              controls: baseControls,
+              threadCapturePolicies: [
+                {
+                  environmentId,
+                  threadId,
+                  excluded: true,
+                  changedAt: 3,
+                  lastExcludedAt: 3,
+                },
+              ],
+            }),
+          },
+        ],
+      });
+      expect((yield* service.status({ projectId, threadId, accountId })).threadCapture).toEqual({
+        threadId,
+        excluded: true,
+        appliedAt: 3,
+      });
+      expect(
+        (yield* service.status({ projectId, threadId: otherThread, accountId })).threadCapture,
+      ).toEqual({
+        threadId: otherThread,
+        excluded: false,
+        appliedAt: 3,
+      });
+
+      // Wrong accountId omits threadCapture even though active partition is synced.
+      expect(
+        (yield* service.status({
+          projectId,
+          threadId,
+          accountId: AccountId.make("different-account"),
+        })).threadCapture,
+      ).toBeUndefined();
+
+      // Re-enabled thread at rev 5 returns excluded: false, appliedAt: 5.
+      remoteBinding = decodeBindingView({
+        accountId,
+        environmentId,
+        bindingId,
+        enabled: true,
+        epoch: 1,
+        head: 5,
+        headChangeId: "service-change-5",
+      });
+      yield* store.applySyncPage({
+        accountId,
+        bindingId,
+        through: { epoch, revision: revision(5), changeId: ChangeId.make("service-change-5") },
+        mode: "current",
+        replaceSnapshot: false,
+        entities: [
+          {
+            key: entityKey({ _tag: "controls" }),
+            changedAt: revision(5),
+            entity: entity({
+              _tag: "controls",
+              controls: baseControls,
+              threadCapturePolicies: [
+                {
+                  environmentId,
+                  threadId,
+                  excluded: false,
+                  changedAt: 5,
+                  lastExcludedAt: 3,
+                },
+              ],
+            }),
+          },
+        ],
+      });
+      expect((yield* service.status({ projectId, threadId })).threadCapture).toEqual({
+        threadId,
+        excluded: false,
+        appliedAt: 5,
+      });
+
+      // Unsynced (relay-unreachable) omits threadCapture.
+      bindingFailure = "relay-unreachable";
+      const offlineStatus = yield* service.status({ projectId, threadId });
+      expect(offlineStatus.availability).toEqual({
+        kind: "active",
+        accountId,
+        mode: "relay-unreachable",
+        lastSyncedRevision: 5,
+      });
+      expect(offlineStatus.threadCapture).toBeUndefined();
+
+      // Epoch restore (epoch 1 -> epoch 2) enters recovery-hold and omits threadCapture.
+      bindingFailure = null;
+      remoteBinding = decodeBindingView({
+        accountId,
+        environmentId,
+        bindingId,
+        enabled: true,
+        epoch: 2,
+        head: 4,
+        headChangeId: "epoch2-change-4",
+      });
+      const restoreStatus = yield* service.status({ projectId, threadId });
+      expect(restoreStatus.availability).toEqual({
+        kind: "held",
+        accountId,
+        reason: "recovery-hold",
+      });
+      expect(restoreStatus.threadCapture).toBeUndefined();
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect(
+  "verifies localDeletionEffect sync freshness, excludes rejected outbox uploads, and isolates target accountId [control:sco-s2-localdelete-server]",
+  () => {
+    let currentStamp: Relay.RelayConnectionStamp | null = stamp;
+    const layer = Service.layer.pipe(
+      Layer.provideMerge(
+        Layer.mock(Relay.SharedContextRelayClient)({
+          connection: Effect.sync(() => currentStamp),
+          binding: () => Effect.succeed(binding),
+          pull: (request) =>
+            Effect.succeed({
+              _tag: "changes",
+              epoch,
+              through: request.cursor?.revision ?? binding.head,
+              throughChangeId: request.cursor?.changeId ?? binding.headChangeId,
+              head: request.cursor?.revision ?? binding.head,
+              headChangeId: request.cursor?.changeId ?? binding.headChangeId,
+              entries: [],
+            }),
+        }),
+      ),
+      Layer.provideMerge(Store.layer),
+      Layer.provide(Scanner.layer),
+      Layer.provide(
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          getThreadProjection: () => Effect.succeed(projection),
+        }),
+      ),
+      Layer.provideMerge(
+        Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
+          getEnvironmentId: Effect.succeed(environmentId),
+        }),
+      ),
+      Layer.provideMerge(Sqlite.layerMemory),
+      Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+    );
+
+    return Effect.gen(function* () {
+      const store = yield* Store.SharedContextStore;
+      const service = yield* Service.SharedContext;
+      const digests = yield* Digest.Digest;
+      const body = maskCredentials("retained history body", { detectors: [], marks: [] });
+      const bytes = new TextEncoder().encode(body.text);
+      const digest = Hex.encode(yield* digests.digest(Digest.sha256, bytes));
+
+      // 1. Empty cache with linked relay connection -> unverified.
+      expect(yield* service.localDeletionEffect({ kind: "thread", threadId })).toEqual({
+        kind: "no-shared-history",
+        verified: false,
+      });
+
+      // 2. Signed-out with zero partitions -> verified: true.
+      currentStamp = null;
+      expect(yield* service.localDeletionEffect({ kind: "thread", threadId })).toEqual({
+        kind: "no-shared-history",
+        verified: true,
+      });
+      // Explicit target.accountId with no matching partition stays unverified even when signed out.
+      expect(yield* service.localDeletionEffect({ kind: "thread", threadId, accountId })).toEqual({
+        kind: "no-shared-history",
+        verified: false,
+      });
+
+      // 3. Synced current partition with no retained sources -> verified: true with accountId.
+      currentStamp = stamp;
+      yield* initialize;
+      expect(yield* service.localDeletionEffect({ kind: "thread", threadId })).toEqual({
+        kind: "no-shared-history",
+        verified: true,
+        accountId,
+      });
+
+      // 4. Settled rejected outbox unit is excluded from retained history.
+      yield* store.commitCapture({
+        throughSequence: null,
+        gaps: [],
+        units: [
+          {
+            accountId,
+            body,
+            manifest: manifest({
+              sourceUnitId: "rejected-capture-unit",
+              sharedProjectId: "service-shared-project",
+              streamKey: "rejected-stream",
+              range: { first: 0, last: 0 },
+              origin: {
+                _tag: "capture",
+                environmentId,
+                bindingId,
+                localProjectId: projectId,
+                threadId,
+                linkGeneration: 1,
+                policyRevision: 2,
+              },
+              sourceClass: "owner-input",
+              gaps: [],
+              masking: body.ranges,
+              byteLength: bytes.length,
+              contentDigest: digest,
+              chunks: [{ index: 0, digest, byteLength: bytes.length }],
+            }),
+          },
+        ],
+      });
+      expect(yield* service.localDeletionEffect({ kind: "thread", threadId })).toEqual({
+        kind: "shared-history-retained",
+        projects: [{ sharedProjectId: "service-shared-project", sourceUnits: 1 }],
+        deletionControl: "account-controls",
+        accountId,
+      });
+      yield* store.settleUploads({
+        accountId,
+        results: [
+          {
+            itemId: "rejected-capture-unit",
+            result: { _tag: "rejected", reason: "capture-disabled-after-capture" },
+          },
+        ],
+      });
+      expect(yield* service.localDeletionEffect({ kind: "thread", threadId })).toEqual({
+        kind: "no-shared-history",
+        verified: true,
+        accountId,
+      });
+
+      // 5. Behind (knownHeadAhead) -> verified: false.
+      yield* store.recordObservedHead({
+        accountId,
+        observed: { bindingId, epoch, head: revision(5) },
+      });
+      expect(yield* service.localDeletionEffect({ kind: "thread", threadId })).toEqual({
+        kind: "no-shared-history",
+        verified: false,
+        accountId,
+      });
+      expect(yield* service.localDeletionEffect({ kind: "thread", threadId, accountId })).toEqual({
+        kind: "no-shared-history",
+        verified: false,
+        accountId,
+      });
+
+      // Catch up cursor to 5 so accountA is verified again.
+      yield* store.applySyncPage({
+        accountId,
+        bindingId,
+        through: { epoch, revision: revision(5), changeId: ChangeId.make("service-change-5") },
+        mode: "current",
+        replaceSnapshot: false,
+        entities: [],
+      });
+      expect(yield* service.localDeletionEffect({ kind: "thread", threadId, accountId })).toEqual({
+        kind: "no-shared-history",
+        verified: true,
+        accountId,
+      });
+
+      // 6. Isolate target.accountId so colliding projectId/threadId in another held account do not leak.
+      const otherAccount = AccountId.make("other-account");
+      const otherBinding = BindingId.make("other-binding");
+      yield* store.writePartitions([
+        { kind: "held", accountId: otherAccount, reason: "account-switched" },
+      ]);
+      yield* store.commitCapture({
+        throughSequence: null,
+        gaps: [],
+        units: [
+          {
+            accountId: otherAccount,
+            body,
+            manifest: manifest({
+              sourceUnitId: "other-account-unit",
+              sharedProjectId: "other-shared-project",
+              streamKey: "other-stream",
+              range: { first: 0, last: 0 },
+              origin: {
+                _tag: "capture",
+                environmentId,
+                bindingId: otherBinding,
+                localProjectId: projectId,
+                threadId,
+                linkGeneration: 1,
+                policyRevision: 1,
+              },
+              sourceClass: "owner-input",
+              gaps: [],
+              masking: body.ranges,
+              byteLength: bytes.length,
+              contentDigest: digest,
+              chunks: [{ index: 0, digest, byteLength: bytes.length }],
+            }),
+          },
+        ],
+      });
+      expect(yield* service.localDeletionEffect({ kind: "project", projectId, accountId })).toEqual(
+        {
+          kind: "no-shared-history",
+          verified: true,
+          accountId,
+        },
+      );
+      expect(yield* service.localDeletionEffect({ kind: "thread", threadId, accountId })).toEqual({
+        kind: "no-shared-history",
+        verified: true,
+        accountId,
+      });
+      expect(
+        yield* service.localDeletionEffect({
+          kind: "project",
+          projectId,
+          accountId: otherAccount,
+        }),
+      ).toEqual({
+        kind: "shared-history-retained",
+        projects: [{ sharedProjectId: "other-shared-project", sourceUnits: 1 }],
+        deletionControl: "account-controls",
+        accountId: otherAccount,
+      });
+
+      // 7. Held partition for target.accountId with no retained sources -> verified: false.
+      yield* store.writePartitions([{ kind: "held", accountId, reason: "recovery-hold" }]);
+      expect(yield* service.localDeletionEffect({ kind: "thread", threadId, accountId })).toEqual({
+        kind: "no-shared-history",
+        verified: false,
+        accountId,
+      });
+    }).pipe(Effect.provide(layer));
+  },
 );
