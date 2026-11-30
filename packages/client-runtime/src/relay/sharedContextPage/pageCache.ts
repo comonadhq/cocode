@@ -652,20 +652,27 @@ export function createPageCache(): PageCache {
       const hasUnlabeledProjectDeletion = overview.deletions.some(
         (deletion) => deletion.label === undefined && deletion.scope._tag === "shared-project",
       );
-      const unlabeledThreadDeletionTargets: Array<ExposureTarget> = [];
+      const historyThreadTargets: Array<ExposureTarget> = [];
       for (const deletion of overview.deletions) {
         if (deletion.label === undefined && deletion.scope._tag === "thread-history") {
-          unlabeledThreadDeletionTargets.push({
+          historyThreadTargets.push({
             _tag: "thread",
             environmentId: deletion.scope.environmentId,
             threadId: deletion.scope.threadId,
           });
         }
       }
-      const hasUnlabeledThreadDeletion = unlabeledThreadDeletionTargets.length > 0;
-      const resolvedHistoryDestinations = hasUnlabeledThreadDeletion
+      for (const exclusion of overview.excludedThreads ?? []) {
+        historyThreadTargets.push({
+          _tag: "thread",
+          environmentId: exclusion.environmentId,
+          threadId: exclusion.threadId,
+        });
+      }
+      const hasHistoryThreadRefs = historyThreadTargets.length > 0;
+      const resolvedHistoryDestinations = hasHistoryThreadRefs
         ? stabilizeHistoryDestinations(
-            unlabeledThreadDeletionTargets.map((target) => context.destination(target)),
+            historyThreadTargets.map((target) => context.destination(target)),
           )
         : null;
       const history = sections.get(
@@ -674,9 +681,11 @@ export function createPageCache(): PageCache {
           overview.suppressions,
           overview.deletions,
           overview.omitted?.deletions,
+          overview.excludedThreads,
+          overview.capabilities?.threadCaptureExclusion,
           suppressionTitles,
           hasUnlabeledProjectDeletion ? overview.sharedProjects : null,
-          hasUnlabeledThreadDeletion ? stableEnvironments : null,
+          hasHistoryThreadRefs ? stableEnvironments : null,
           resolvedHistoryDestinations,
         ],
         () => buildHistory(data, names()),

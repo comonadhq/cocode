@@ -907,5 +907,42 @@ describe("createPageCache", () => {
     });
     expect(switched.body.view).toBe("devices");
     expect(switched.tabs).toBe(first.tabs);
+
+    // Updating excludedThreads or clearing threadCaptureExclusion rebuilds history and drops unsupported actions without rebuilding unrelated sections.
+    const excludedData = makeData(
+      {},
+      {
+        capabilities: { threadCaptureExclusion: true },
+        excludedThreads: [{ environmentId: "env-a", threadId: "thread-a", excludedAt: 42 }],
+      },
+    );
+    const withExcluded = cache.build({
+      data: excludedData,
+      context: makeContext(),
+      filter: "all",
+      lists: makeLists(),
+    });
+    expect(withExcluded.history.excludedThreads).toHaveLength(1);
+    expect(withExcluded.history.excludedThreads[0]?.enable).not.toBeNull();
+
+    const downgraded = cache.build({
+      data: {
+        ...excludedData,
+        overview: {
+          ...excludedData.overview,
+          capabilities: { ...excludedData.overview.capabilities, threadCaptureExclusion: false },
+        },
+      },
+      context: makeContext(),
+      filter: "all",
+      lists: makeLists(),
+    });
+    expect(downgraded.history).not.toBe(withExcluded.history);
+    expect(downgraded.history.excludedThreads[0]?.enable).toBeNull();
+    for (const section of ALL_SECTIONS) {
+      if (section !== "history") {
+        expect(downgraded[section]).toBe(withExcluded[section]);
+      }
+    }
   });
 });
