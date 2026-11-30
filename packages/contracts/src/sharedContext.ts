@@ -810,6 +810,7 @@ export const DeletionPreview = Schema.Struct({
     }),
   ),
   digest: ContentDigest,
+  omitted: Schema.optionalKey(Schema.Struct({ derived: NonNegativeInt })),
 });
 export type DeletionPreview = typeof DeletionPreview.Type;
 
@@ -827,6 +828,15 @@ export const UsageView = Schema.Struct({
   state: Schema.Literals(["ok", "near-limit", "uploads-paused"]),
 });
 export type UsageView = typeof UsageView.Type;
+
+/** Sent by a relay that serves the matching feature. Absent keys mean the feature is unavailable there. */
+export const OverviewCapabilities = Schema.Struct({
+  summary: Schema.optionalKey(Schema.Boolean),
+  suppressionPages: Schema.optionalKey(Schema.Boolean),
+});
+export type OverviewCapabilities = typeof OverviewCapabilities.Type;
+
+export const OVERVIEW_SUPPRESSION_LIMIT = 50;
 
 export const AccountOverview = Schema.Struct({
   accountId: AccountId,
@@ -847,7 +857,14 @@ export const AccountOverview = Schema.Struct({
   reviewItems: NonNegativeInt,
   planProposals: Schema.optionalKey(NonNegativeInt),
   usage: UsageView,
-  omitted: Schema.optionalKey(Schema.Struct({ deletions: NonNegativeInt })),
+  omitted: Schema.optionalKey(
+    Schema.Struct({
+      deletions: NonNegativeInt,
+      suppressions: Schema.optionalKey(NonNegativeInt),
+      runInputs: Schema.optionalKey(NonNegativeInt),
+    }),
+  ),
+  capabilities: Schema.optionalKey(OverviewCapabilities),
 });
 export type AccountOverview = typeof AccountOverview.Type;
 
@@ -860,7 +877,7 @@ export type SourceBody = typeof SourceBody.Type;
 export const RECORD_IDS_LIMIT = 50;
 
 export const AccountQuery = Schema.Union([
-  Schema.TaggedStruct("overview", {}),
+  Schema.TaggedStruct("overview", { summary: Schema.optionalKey(Schema.Boolean) }),
   Schema.TaggedStruct("record", { recordId: RecordId }),
   Schema.TaggedStruct("run", { runId: DayDreamRunId }),
   Schema.TaggedStruct("pass", { passId: DayDreamPassId }),
@@ -894,6 +911,18 @@ export const AccountQuery = Schema.Union([
   Schema.TaggedStruct("source", { sourceUnitId: SourceUnitId }),
 ]);
 export type AccountQuery = typeof AccountQuery.Type;
+
+export const SuppressionsQuery = Schema.TaggedStruct("suppressions", {
+  after: Schema.NullOr(SuppressionId),
+  limit: PositiveInt.check(Schema.isLessThanOrEqualTo(OVERVIEW_SUPPRESSION_LIMIT)),
+});
+export type SuppressionsQuery = typeof SuppressionsQuery.Type;
+
+export const SuppressionsResult = Schema.TaggedStruct("suppressions", {
+  suppressions: Schema.Array(Suppression).check(Schema.isMaxLength(OVERVIEW_SUPPRESSION_LIMIT)),
+  next: Schema.NullOr(SuppressionId),
+});
+export type SuppressionsResult = typeof SuppressionsResult.Type;
 
 export const AccountQueryEnvelope = Schema.Struct({ query: AccountQuery });
 export type AccountQueryEnvelope = typeof AccountQueryEnvelope.Type;
