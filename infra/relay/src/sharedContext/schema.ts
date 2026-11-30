@@ -643,3 +643,42 @@ export const relayScUsage = pgTable.withRLS(
     check("relay_sc_limit_positive", sql`${table.limitBytes} IS NULL OR ${table.limitBytes} > 0`),
   ],
 );
+
+export const relayScThreadCapturePolicies = pgTable.withRLS(
+  "relay_sc_thread_capture_policies",
+  {
+    accountId: accountId(),
+    environmentId: varchar("environment_id", { length: 191 }).notNull(),
+    threadKey: bytea("thread_key").notNull(),
+    threadId: text("thread_id").notNull(),
+    excluded: boolean("excluded").notNull(),
+    changedAt: revision("changed_at").notNull(),
+    lastExcludedAt: revision("last_excluded_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.accountId, table.environmentId, table.threadKey] }),
+    check("relay_sc_thread_capture_policies_key_len", sql`octet_length(${table.threadKey}) = 32`),
+    check(
+      "relay_sc_thread_capture_policies_key_digest",
+      sql`${table.threadKey} = sc_text_digest(${table.threadId})`,
+    ),
+    check(
+      "relay_sc_thread_capture_policies_revisions",
+      sql`${table.lastExcludedAt} > 0 AND ${table.changedAt} >= ${table.lastExcludedAt}`,
+    ),
+    check(
+      "relay_sc_thread_capture_policies_excluded_rev",
+      sql`NOT ${table.excluded} OR ${table.changedAt} = ${table.lastExcludedAt}`,
+    ),
+    index("idx_relay_sc_thread_capture_policies_excluded")
+      .on(table.accountId, table.changedAt.desc(), table.environmentId, table.threadKey)
+      .where(sql`${table.excluded}`),
+    index("idx_relay_sc_thread_capture_policies_env_recent").on(
+      table.accountId,
+      table.environmentId,
+      table.excluded,
+      table.changedAt.desc(),
+      table.threadKey,
+    ),
+  ],
+);
