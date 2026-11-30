@@ -515,38 +515,40 @@ it.effect("counts only new threads when re-importing cached and recovered transc
   }).pipe(Effect.scoped, Effect.provide(persistence)),
 );
 
-it.effect("certifies new native history only with its messages after a partial import retry", () =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const runtimes = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
-    const original = candidate(CODEX_MODEL_SELECTION, "partial-retry");
-    const threadId = importId(original);
-    const importer = yield* makeImporter([original]);
-    yield* sql`CREATE TEMP TRIGGER fail_runtime BEFORE INSERT ON provider_session_runtime BEGIN SELECT RAISE(ABORT, 'test runtime failure'); END`;
-    expect(yield* importer.run).toEqual({ importedCount: 0, skippedCount: 1 });
-    yield* sql`DROP TRIGGER fail_runtime`;
-    expect(yield* runtimes.list()).toEqual([]);
-    const continued = candidate(CODEX_MODEL_SELECTION, original.source.providerSessionId);
-    continued.source.size = 200;
-    continued.source.mtimeMs = 3;
-    continued.thread.messages.push(
-      { role: "user", text: "Continue outside CoCode", createdAt: timestamp },
-      { role: "assistant", text: "Native continuation", createdAt: timestamp },
-    );
-    expect(yield* (yield* makeImporter([continued])).run).toEqual({
-      importedCount: 0,
-      skippedCount: 0,
-    });
-    expect(
-      (yield* projections.getThreadRecords(threadId, ["messages"])).messages.map(
-        (message) => message.text,
-      ),
-    ).toEqual(["Fix it", "Fixed", "Continue outside CoCode", "Native continuation"]);
-    expect(Option.getOrThrow(yield* runtimes.getByThreadId({ threadId }))).toMatchObject({
-      runtimePayload: { importedTranscripts: [continued.source] },
-    });
-  }).pipe(Effect.scoped, Effect.provide(persistence)),
+it.effect(
+  "[control:int-transcript-partial] certifies new native history only with its messages after a partial import retry",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const runtimes = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
+      const original = candidate(CODEX_MODEL_SELECTION, "partial-retry");
+      const threadId = importId(original);
+      const importer = yield* makeImporter([original]);
+      yield* sql`CREATE TEMP TRIGGER fail_runtime BEFORE INSERT ON provider_session_runtime BEGIN SELECT RAISE(ABORT, 'test runtime failure'); END`;
+      expect(yield* importer.run).toEqual({ importedCount: 0, skippedCount: 1 });
+      yield* sql`DROP TRIGGER fail_runtime`;
+      expect(yield* runtimes.list()).toEqual([]);
+      const continued = candidate(CODEX_MODEL_SELECTION, original.source.providerSessionId);
+      continued.source.size = 200;
+      continued.source.mtimeMs = 3;
+      continued.thread.messages.push(
+        { role: "user", text: "Continue outside CoCode", createdAt: timestamp },
+        { role: "assistant", text: "Native continuation", createdAt: timestamp },
+      );
+      expect(yield* (yield* makeImporter([continued])).run).toEqual({
+        importedCount: 0,
+        skippedCount: 0,
+      });
+      expect(
+        (yield* projections.getThreadRecords(threadId, ["messages"])).messages.map(
+          (message) => message.text,
+        ),
+      ).toEqual(["Fix it", "Fixed", "Continue outside CoCode", "Native continuation"]);
+      expect(Option.getOrThrow(yield* runtimes.getByThreadId({ threadId }))).toMatchObject({
+        runtimePayload: { importedTranscripts: [continued.source] },
+      });
+    }).pipe(Effect.scoped, Effect.provide(persistence)),
 );
 it.effect("does not record a changed transcript as imported without its new messages", () =>
   Effect.gen(function* () {
@@ -1152,40 +1154,6 @@ it.effect("skips the native history when a run starts while it loads", () =>
     expect(result.thread.historyOrigin).toBeUndefined();
     expect(result.items).toEqual([]);
   }).pipe(Effect.scoped, Effect.provide(persistence)),
-);
-
-it.effect(
-  "[control:int-transcript-partial] does not certify new native history after a partial import retry",
-  () =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const projections = yield* ProjectionStore.ProjectionStoreV2;
-      const runtimes = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
-      const original = candidate(CODEX_MODEL_SELECTION, "partial-retry");
-      const threadId = importId(original);
-      const importer = yield* makeImporter([original]);
-      yield* sql`CREATE TEMP TRIGGER fail_runtime BEFORE INSERT ON provider_session_runtime BEGIN SELECT RAISE(ABORT, 'test runtime failure'); END`;
-      expect(yield* importer.run).toEqual({ importedCount: 0, skippedCount: 1 });
-      yield* sql`DROP TRIGGER fail_runtime`;
-      expect(yield* runtimes.list()).toEqual([]);
-      const continued = candidate(CODEX_MODEL_SELECTION, original.source.providerSessionId);
-      continued.source.size = 200;
-      continued.source.mtimeMs = 3;
-      continued.thread.messages.push(
-        { role: "user", text: "Continue outside CoCode", createdAt: timestamp },
-        { role: "assistant", text: "Native continuation", createdAt: timestamp },
-      );
-      expect(yield* (yield* makeImporter([continued])).run).toEqual({
-        importedCount: 0,
-        skippedCount: 1,
-      });
-      expect(yield* runtimes.list()).toEqual([]);
-      expect(
-        (yield* projections.getThreadRecords(threadId, ["messages"])).messages.map(
-          (message) => message.text,
-        ),
-      ).toEqual(["Fix it", "Fixed"]);
-    }).pipe(Effect.scoped, Effect.provide(persistence)),
 );
 
 it.effect("counts only new threads when re-importing cached and recovered transcripts", () =>

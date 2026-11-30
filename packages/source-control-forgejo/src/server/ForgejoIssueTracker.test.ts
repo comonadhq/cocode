@@ -272,7 +272,11 @@ describe("ForgejoIssueTracker", () => {
               }
             : { stdout: encode([{ id: 9, name: "urgent" }]), stderr: "link: \n" };
         }
-        if (input.method === "PUT" || route?.startsWith("repos/acme/web/issues/comments/")) {
+        if (
+          input.method === "PUT" ||
+          route === "orgs/acme/labels" ||
+          route?.startsWith("repos/acme/web/issues/comments/")
+        ) {
           return { stdout: "[]" };
         }
         return answer(input.path);

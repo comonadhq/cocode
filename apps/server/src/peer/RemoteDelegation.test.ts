@@ -564,6 +564,10 @@ const boxToolkitLayer = (thread: BoxThread) => {
       there(mocked.getProjectThreadRecords(args[0]), (real) =>
         real.getProjectThreadRecords(...args),
       )) as never,
+    getProjectThreadRunSummary: (input, runLimit) =>
+      there(mocked.getProjectThreadRunSummary(input), (real) =>
+        real.getProjectThreadRunSummary(input, runLimit),
+      ),
     getThreadRecords: ((...args: Parameters<Threads["getThreadRecords"]>) =>
       there(mocked.getThreadRecords(args[0]), (real) => real.getThreadRecords(...args))) as never,
     waitForThread: (input) =>

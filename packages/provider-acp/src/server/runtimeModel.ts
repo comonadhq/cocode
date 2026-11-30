@@ -1166,7 +1166,7 @@ function unwrapCoCodeToolCallProxy(
   rawInput: Record<string, unknown> | undefined,
 ): AcpMcpToolCallIdentity {
   if (
-    !/^cocode[-_ ]?code$/i.test(identity.server) ||
+    !COCODE_MCP_SERVER_NAME.test(identity.server) ||
     identity.tool !== COCODE_MCP_TOOL_CALL_PROXY
   ) {
     return identity;

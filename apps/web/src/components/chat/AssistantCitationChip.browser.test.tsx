@@ -35,6 +35,9 @@ const preparedConnection = vi.hoisted(() => ({
 }));
 vi.mock(import("../../state/session"), async (importOriginal) => ({
   ...(await importOriginal()),
+  readEnvironmentScope: () => true,
+  readPreparedConnection: ((environmentId: string | null) =>
+    environmentId === preparedConnection.environmentId ? preparedConnection : null) as never,
   useEnvironmentScope: () => true,
   usePreparedConnection: ((environmentId: string | null) =>
     environmentId === preparedConnection.environmentId
@@ -369,12 +372,14 @@ it("keeps a citation draft while its voice setup dialog opens and closes", async
 
 describe("citation comment dictation", () => {
   async function startDictation(onSave: () => boolean) {
-    using _source = setup();
+    await using stack = new AsyncDisposableStack();
+    stack.use(setup());
     useDictation();
-    const screen = await mount(undefined, onSave);
+    const screen = stack.use(await mount(undefined, onSave));
     await page.getByRole("button", { name: "Start voice input" }).click();
     await expect.element(page.getByRole("button", { name: "Finish voice input" })).toBeVisible();
-    return screen;
+    void screen;
+    return stack.move();
   }
 
   it("keeps the dictation when the box is clicked away while recording", async () => {

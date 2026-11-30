@@ -177,6 +177,16 @@ it.effect(
             [111, "DeferredSlashCommandIndex"],
             [112, "IssueTrackerAccounts"],
             [113, "Workflows"],
+            [114, "SupersededRunAttemptIndex"],
+            [115, "LayoutCommandApprovals"],
+            [116, "WorkflowSkippedRuns"],
+            [117, "WorkflowRunIndexes"],
+            [118, "WorkflowRunTags"],
+            [119, "ForkHistoryMembership"],
+            [120, "WorkflowMailSender"],
+            [121, "WorkflowPools"],
+            [122, "WorkflowRunSubject"],
+            [123, "PeerLinkReachabilityErrors"],
           ]);
           assert.deepEqual(yield* runMigrations(), []);
         }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: copy }))),

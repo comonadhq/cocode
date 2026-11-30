@@ -2694,7 +2694,7 @@ it.layer(
         yield* fs.makeDirectory(toolsDir);
         yield* fs.writeFileString(customShell, "#!/bin/sh\nexec /bin/sh\n");
         yield* fs.chmod(customShell, 0o755);
-        const spacedDir = path.join(baseDir, 'shells "');
+        const spacedDir = path.join(baseDir, "shells ");
         const spacedShell = path.join(spacedDir, "custom-shell");
         yield* fs.makeDirectory(spacedDir);
         yield* fs.writeFileString(spacedShell, "#!/bin/sh\nexec /bin/sh\n");
@@ -2704,6 +2704,7 @@ it.layer(
           { shell: nonExecutable, searchPath: "/bin", expectedShell: "/bin/sh" },
           { shell: "custom-shell", searchPath: "./tools", expectedShell: customShell },
           { shell: "custom-shell", searchPath: toolsDir, expectedShell: customShell },
+          { shell: "custom-shell", searchPath: '"./tools"', expectedShell: customShell },
           { shell: "custom-shell", searchPath: ":/bin", cwd: toolsDir, expectedShell: customShell },
           { shell: "custom-shell", searchPath: `${spacedDir}:/bin`, expectedShell: spacedShell },
         ] satisfies ReadonlyArray<{

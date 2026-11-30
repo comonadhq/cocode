@@ -259,6 +259,7 @@ export function saveUpdateEverythingResult(result: UpdateEverythingResult): void
         updatedProviders: result.updatedProviders,
         failures: result.failures,
         handedOff,
+        ...(run?.trackSwitch ? { trackSwitch: true } : {}),
       } satisfies typeof SavedResult.Type),
     );
   } catch {}

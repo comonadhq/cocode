@@ -23,12 +23,7 @@ export function composerDraftContentChanged(
     before.reviewComments !== after.reviewComments ||
     before.threadContexts !== after.threadContexts ||
     before.environmentContexts !== after.environmentContexts ||
-    before.replyTo !== after.replyTo ||
-    before.modelSelectionByProvider !== after.modelSelectionByProvider ||
-    before.activeProvider !== after.activeProvider ||
-    before.modelSelectionExplicit !== after.modelSelectionExplicit ||
-    before.runtimeMode !== after.runtimeMode ||
-    before.interactionMode !== after.interactionMode
+    before.replyTo !== after.replyTo
   );
 }
 

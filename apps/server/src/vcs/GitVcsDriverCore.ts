@@ -652,6 +652,10 @@ export function isNonRepositoryGitStderr(stderr: string): boolean {
   const normalized = stderr.toLowerCase();
   return NON_REPOSITORY_STDERR_PHRASES.some((phrase) => normalized.includes(phrase));
 }
+const UNTRACKED_FILES_SHOWN_CONFIG_VALUES = new Set(["normal", "all", "true", "yes", "on", "1"]);
+function untrackedFilesHiddenByConfig(value: string | null): boolean {
+  return value !== null && !UNTRACKED_FILES_SHOWN_CONFIG_VALUES.has(value.toLowerCase());
+}
 function isUnbornHeadStderr(stderr: string): boolean {
   const normalized = stderr.toLowerCase();
   return (
@@ -2930,11 +2934,15 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       );
     },
   );
-  const readCurrentBaseBranchInputsStamp = Effect.fnUntraced(function* (cwd: string) {
-    const gitCommonDir = (yield* resolveRepositoryPaths(cwd).pipe(Effect.orElseSucceed(() => null)))
-      ?.gitCommonDir;
-    if (gitCommonDir === undefined) return null;
-    return yield* readBaseBranchInputsStamp(cwd, gitCommonDir).pipe(
+  const readCurrentBaseBranchInputsStamp = Effect.fnUntraced(function* (
+    cwd: string,
+    gitCommonDir?: string,
+  ) {
+    const resolvedCommonDir =
+      gitCommonDir ??
+      (yield* resolveRepositoryPaths(cwd).pipe(Effect.orElseSucceed(() => null)))?.gitCommonDir;
+    if (resolvedCommonDir === undefined) return null;
+    return yield* readBaseBranchInputsStamp(cwd, resolvedCommonDir).pipe(
       Effect.orElseSucceed(() => null),
     );
   });
@@ -2942,7 +2950,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   // stamp's entry behind until capacity evicts it, since TTL only expires a key that is read again.
   const baseBranchCache = yield* Cache.makeWith(
     Effect.fnUntraced(function* (key: BaseBranchCacheKey) {
-      const inputsStamp = yield* readCurrentBaseBranchInputsStamp(key.cwd);
+      const inputsStamp = yield* readCurrentBaseBranchInputsStamp(key.cwd, key.gitCommonDir);
       const trace = { dependsOnRemoteOfCurrent: false, degraded: false };
       const base = yield* findBaseBranchForNoUpstream(
         key.cwd,
@@ -2980,7 +2988,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       const cacheKey = new BaseBranchCacheKey({ ...key, allowRemoteOfCurrent });
       const cached = yield* Cache.getOption(baseBranchCache, cacheKey);
       if (Option.isSome(cached)) {
-        const inputsStamp = yield* readCurrentBaseBranchInputsStamp(cwd);
+        const inputsStamp = yield* readCurrentBaseBranchInputsStamp(cwd, gitCommonDir);
         if (inputsStamp !== null && inputsStamp === cached.value.inputsStamp) {
           return cached.value.base;
         }
@@ -3480,12 +3488,18 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     options?: GitVcsDriver.GitLocalStatusOptions,
   ) {
     const includeDivergence = options?.includeDivergence !== false;
+    // Hidden untracked files could not be committed; `all` stays as configured.
+    const untrackedFilesHidden = untrackedFilesHiddenByConfig(
+      yield* readConfigValue(cwd, "status.showUntrackedFiles").pipe(
+        Effect.orElseSucceed(() => null),
+      ),
+    );
     const statusArgs = [
       "status",
       "--porcelain=2",
       "--branch",
       "-z",
-      ...(options?.includeBranchChanges ? ["--untracked-files=normal"] : []),
+      ...(untrackedFilesHidden ? ["--untracked-files=normal"] : []),
       ...(includeDivergence ? [] : ["--no-ahead-behind"]),
     ];
     const readPaths = (...args: string[]) =>

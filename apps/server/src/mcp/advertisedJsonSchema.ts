@@ -119,12 +119,14 @@ const compact = (schema: Json, optional = false): Json => {
     const values = branches.filter((branch) => !isNullSchema(branch));
     const nulls = branches.filter(isNullSchema);
     const { anyOf: _anyOf, ...rest } = result;
-    const only =
-      values.length === 1
-        ? values[0]
-        : (mergeTaggedObjects(values) ?? preferObjectMapOverItemArray(values));
+    const objectMap = values.length === 1 ? undefined : preferObjectMapOverItemArray(values);
+    const only = values.length === 1 ? values[0] : (mergeTaggedObjects(values) ?? objectMap);
     const merged = Predicate.isObject(only) ? only : { anyOf: values };
-    const compacted = nulls.length === 0 ? merged : { anyOf: [merged, nulls[0]] };
+    // ModelSelection.options allows null only as a legacy alias for omission; keep object-map form flat.
+    const compacted =
+      nulls.length === 0 || (optional && objectMap !== undefined)
+        ? merged
+        : { anyOf: [merged, nulls[0]] };
     result = { ...compacted, ...rest };
   }
   return result;

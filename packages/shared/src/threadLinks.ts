@@ -220,8 +220,12 @@ export function parsePastedThreadLink(value: string): ThreadLink | null {
   const direct = /\s/u.test(text) ? null : parseThreadLinkHref(text);
   if (direct !== null) return direct;
   const match = new RegExp(THREAD_LINK_OUTSIDE_CODE).exec(text);
-  if (match?.[0] !== text) return null;
-  const href = match.groups?.angleHref ?? match.groups?.href ?? match.groups?.autolink;
+  if (match === null || match.index !== 0) return null;
+  const destination = match.groups?.customHref ? readDestination(text, match) : undefined;
+  const end = destination?.end ?? match[0].length;
+  if (end !== text.length) return null;
+  const href =
+    destination?.href ?? match.groups?.angleHref ?? match.groups?.href ?? match.groups?.autolink;
   return href === undefined ? null : parseThreadLinkHref(href);
 }
 
@@ -553,7 +557,7 @@ export function relabelThreadLinks(
 ): string {
   return replaceThreadLinks(markdown, (written, label) => {
     const environmentId = written.environmentId ?? messageEnvironmentId;
-    const decoded = percentDecodedThreadLinkId(written.threadId);
+    const decoded = written.hosted ? null : percentDecodedThreadLinkId(written.threadId);
     const threadId =
       title({ environmentId, threadId: written.threadId }) === undefined &&
       decoded !== null &&

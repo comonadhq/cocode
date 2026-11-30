@@ -625,12 +625,11 @@ export function showContextMenuFallback<T extends string>(
     // A keyboard-opened menu starts on its first action, a pointer-opened one on the menu itself.
     // Without a source, guess from :focus-visible, which screen reader browse mode does not set.
     // Text fields always match :focus-visible, so they say nothing about how the menu opened.
-    const keyboardOpened =
+    const openedFromKeyboard =
       source === "keyboard" ||
-      (source === undefined &&
-        previouslyFocusedElement?.matches(":focus-visible") &&
+      (previouslyFocusedElement?.matches(":focus-visible") &&
         !previouslyFocusedElement.matches('input, textarea, select, [contenteditable="true"]'));
-    const firstAction = keyboardOpened
+    const firstAction = openedFromKeyboard
       ? menuStack[0]?.querySelector<HTMLButtonElement>("button:not(:disabled)")
       : null;
     (firstAction ?? menuStack[0])?.focus({ preventScroll: true });
