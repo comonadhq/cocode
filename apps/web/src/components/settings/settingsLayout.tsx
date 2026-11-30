@@ -155,6 +155,10 @@ export function useSettingsSearchTargetId(): string | null {
   return useContext(SettingsSearchTargetContext).targetId;
 }
 
+export function useSettingsSearchTargetHandled(): () => void {
+  return useContext(SettingsSearchTargetContext).onTargetHandled;
+}
+
 export function useSettingsSearchTarget<T extends HTMLElement>(id: string | undefined) {
   const { targetId, highlightTarget, onTargetHandled } = useContext(SettingsSearchTargetContext);
   const isSearchTarget = id !== undefined && id === targetId;

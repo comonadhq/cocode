@@ -1,4 +1,3 @@
-import { LOCAL_DELETION_NOTICE } from "@cocode/client-runtime/state/projects";
 import { attachSidebarTree } from "../lib/sidebarTree";
 import { type EnvironmentId, type ScopedProjectRef } from "@cocode/contracts";
 import type { EnvironmentServerConfig } from "@cocode/client-runtime/connection";
@@ -161,7 +160,15 @@ import { environmentProjects } from "../state/projects";
 import { threadEnvironment } from "../state/threads";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../state/olderSettledShelf";
 import { useThreadSearch } from "../state/queries";
+import { useAtomCommand } from "../state/use-atom-command";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
+import {
+  combineLocalDeletionDisclosures,
+  localDeletionDisclosureLine,
+  queryLocalDeletionDisclosure,
+  type ResolvedLocalDeletionDisclosure,
+} from "../cloud/localDeletionDisclosure";
+import { sharedContextLocal } from "../cloud/sharedContextState";
 import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
@@ -920,6 +927,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     reportFailure: false,
   });
   const regenerateThreadTitle = useOrchestrationCommand(threadEnvironment.regenerateTitle, {
+    reportFailure: false,
+  });
+  const readLocalDeletion = useAtomCommand(sharedContextLocal.localDeletion, {
     reportFailure: false,
   });
   const { copyToClipboard: copyPathToClipboard } = useCopyToClipboard<{ path: string }>({
@@ -2433,13 +2443,37 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         return;
       }
       if (clicked.value !== "delete") return;
+      const deleteTargets = threadKeys.flatMap((threadKey) => {
+        const thread = threadByKeyRef.current.get(threadKey);
+        return thread ? [{ threadKey, thread }] : [];
+      });
+      const disclosureEntries = await Promise.all(
+        deleteTargets.map(
+          async ({ threadKey, thread }) =>
+            [
+              threadKey,
+              await queryLocalDeletionDisclosure({
+                target: {
+                  kind: "thread",
+                  environmentId: thread.environmentId,
+                  threadId: thread.id,
+                },
+                run: readLocalDeletion,
+              }),
+            ] as const,
+        ),
+      );
+      const disclosureByKey = new Map(disclosureEntries);
+      const combinedDisclosure = combineLocalDeletionDisclosures(
+        disclosureEntries.map(([, disclosure]) => disclosure),
+      );
       if (confirmThreadDelete) {
         const confirmed = await settlePromise(() =>
           api.dialogs.confirm(
             [
               `Delete ${count} thread${count === 1 ? "" : "s"}?`,
               "This permanently clears conversation history for these threads.",
-              LOCAL_DELETION_NOTICE,
+              ...localDeletionDisclosureLine(combinedDisclosure.notice),
             ].join("\n"),
             { variant: "destructive" },
           ),
@@ -2460,8 +2494,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         delete: async ({ threadKey }, deletedThreadKeys) => {
           const thread = threadByKeyRef.current.get(threadKey);
           if (!thread) return null;
+          const disclosure = disclosureByKey.get(threadKey);
           return deleteThread(scopeThreadRef(thread.environmentId, thread.id), {
             deletedThreadKeys,
+            ...(disclosure === undefined ? {} : { disclosure }),
           });
         },
       });
@@ -2788,14 +2824,30 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             copyThreadIdToClipboard(thread.id, { threadId: thread.id });
             return;
           case "archive": {
+            let disclosure: ResolvedLocalDeletionDisclosure | undefined;
             if (confirmThreadArchive) {
+              const resolvedDisclosure = await queryLocalDeletionDisclosure({
+                target: {
+                  kind: "thread",
+                  environmentId: threadRef.environmentId,
+                  threadId: threadRef.threadId,
+                },
+                run: readLocalDeletion,
+              });
+              disclosure = resolvedDisclosure;
               const confirmed = await settlePromise(() =>
-                api.dialogs.confirm(`Archive thread "${thread.title}"?`),
+                api.dialogs.confirm(
+                  [
+                    `Archive thread "${thread.title}"?`,
+                    ...localDeletionDisclosureLine(resolvedDisclosure.notice),
+                  ].join("\n"),
+                ),
               );
               if (confirmed._tag === "Failure" || !confirmed.value) return;
             }
             let didArchive = false;
             const result = await archiveThread(threadRef, {
+              ...(disclosure === undefined ? {} : { disclosure }),
               onArchived: () => {
                 didArchive = true;
               },
@@ -2816,20 +2868,28 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             return;
           }
           case "delete": {
+            const disclosure = await queryLocalDeletionDisclosure({
+              target: {
+                kind: "thread",
+                environmentId: threadRef.environmentId,
+                threadId: threadRef.threadId,
+              },
+              run: readLocalDeletion,
+            });
             if (confirmThreadDelete) {
               const confirmed = await settlePromise(() =>
                 api.dialogs.confirm(
                   [
                     `Delete thread "${thread.title}"?`,
                     "This permanently clears conversation history for this thread.",
-                    LOCAL_DELETION_NOTICE,
+                    ...localDeletionDisclosureLine(disclosure.notice),
                   ].join("\n"),
                   { variant: "destructive" },
                 ),
               );
               if (confirmed._tag === "Failure" || !confirmed.value) return;
             }
-            const result = await deleteThread(threadRef);
+            const result = await deleteThread(threadRef, { disclosure });
             if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
               const error = squashAtomCommandFailure(result);
               toastManager.add(

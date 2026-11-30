@@ -1,6 +1,9 @@
+import { RegistryContext } from "@effect/atom-react";
+import { SharedContextPage } from "@cocode/client-runtime/relay";
 import {
   lazy,
   Suspense,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -65,6 +68,10 @@ import {
   useHasSecretProvidersEnvironment,
 } from "./useAvailableSettingsSearchItems";
 import { handleSettingsSectionKeyDown } from "./settingsSectionNavigation";
+import {
+  currentSharedContextSessionKey,
+  requestSharedContextFocus,
+} from "./sharedContext/sharedContextFocus";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 
 const SnapShotIcon = createLucideIcon("snap-shot", [
@@ -137,6 +144,7 @@ function SettingsSectionIcon({ to }: { to: SettingsPath }) {
 }
 
 export function SettingsSidebarNav({ pathname }: { pathname: string }) {
+  const registry = useContext(RegistryContext);
   const navArea = workspaceAreaProps("settings-nav", 0, "Settings sections");
   const navigate = useNavigate();
   const preloadSection = useSettingsSectionPrefetch();
@@ -220,6 +228,22 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
     clearSearch();
     setCompactSearchOpen(false);
     const targetId = item.targetId ?? item.id;
+    if (item.to === "/settings/shared-context") {
+      const focus = SharedContextPage.sectionForTargetId(targetId);
+      if (focus !== null) {
+        requestSharedContextFocus(
+          { ...focus, sessionKey: currentSharedContextSessionKey(registry) },
+          registry,
+        );
+      }
+      void navigate({
+        to: item.to,
+        hash: "",
+        replace: true,
+        hashScrollIntoView: false,
+      });
+      return;
+    }
     revealSettingsSearchTarget(targetId);
     if (pathname === item.to && currentHash.replace(/^#/, "") === targetId) {
       scrollToSettingsTarget(targetId);

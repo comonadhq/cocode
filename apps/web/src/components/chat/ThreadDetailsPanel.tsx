@@ -30,6 +30,7 @@ import {
   type ThreadDetailsUsageInput,
 } from "./ThreadDetailsUsage";
 import { ThreadDetailsTasks } from "./ThreadDetailsTasks";
+import { SharedContextThreadControls } from "../settings/sharedContext/SharedContextThreadControls";
 import type { TaskListPlan } from "../../session-logic";
 import { ThreadDetailsItemsMenuItems } from "./ThreadDetailsItemsMenu";
 import {
@@ -304,6 +305,17 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 threadId={props.threadId}
                 showLineage={visible.lineage}
                 showSideChats={visible.sideChats}
+              />
+            ) : null,
+          sharedContext:
+            density === "full" &&
+            props.isServerThread &&
+            !props.draftId &&
+            visible.sharedContext ? (
+              <SharedContextThreadControls
+                environmentId={props.environmentId}
+                threadId={props.threadId}
+                projectId={props.projectId}
               />
             ) : null,
           tasks:

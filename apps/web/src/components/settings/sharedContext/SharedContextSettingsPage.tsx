@@ -20,7 +20,7 @@ import type {
 } from "@cocode/contracts/sharedContext";
 import * as DateTime from "effect/DateTime";
 import { LibraryBigIcon } from "lucide-react";
-import { Fragment, type ReactNode, useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 
 import { requestSignInDialog } from "../../../auth/AuthProvider";
 import { hasCloudPublicConfig } from "../../../cloud/publicConfig";
@@ -38,7 +38,13 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "../../ui/empty";
-import { SettingsPageContainer, SettingsSection } from "../settingsLayout";
+import {
+  SettingsPageContainer,
+  SettingsSection,
+  scrollToSettingsTarget,
+  useSettingsSearchTargetHandled,
+  useSettingsSearchTargetId,
+} from "../settingsLayout";
 import {
   SharedContextDestinationChooser,
   useScheduledTaskCandidates,
@@ -56,8 +62,10 @@ import {
   RecordsSection,
   RetryButton,
   SECTION_IDS,
+  SharedContextViewTabs,
   SummarySection,
 } from "./SharedContextSections";
+import { sharedContextFocusTickAtom } from "./sharedContextFocus";
 import { useFocusFallback } from "./useFocusFallback";
 import { useSharedContextEnvironments } from "./useSharedContextEnvironments";
 import { projectCachedChecks, useSharedContextFlow } from "./useSharedContextFlow";
@@ -189,7 +197,8 @@ function createReadyPageCaches() {
   }>();
   let lastThreads: SharedContextPageCache.ThreadIndex | null = null;
   return {
-    buildPage(
+    buildView(
+      view: SharedContextPage.PageView,
       threads: ReadonlyArray<SharedContextPageCache.ThreadIndexInput>,
       tasks: ReadonlyArray<SharedContextPage.DestinationCandidate>,
       inputs: {
@@ -198,9 +207,10 @@ function createReadyPageCaches() {
         readonly filter: SharedContextPage.RecordFilter;
         readonly lists: SharedContextPage.PageLists;
       },
-    ): SharedContextPage.Page {
+    ): SharedContextPage.PageModel {
       lastThreads = SharedContextPageCache.threadIndex(threads, lastThreads);
-      return pageCache.build({
+      return pageCache.buildView({
+        view,
         data: inputs.data,
         filter: inputs.filter,
         lists: inputs.lists,
@@ -238,18 +248,44 @@ function createReadyPageCaches() {
 }
 
 export function SharedContextSettingsPage() {
+  return (
+    <SettingsPageContainer>
+      <SharedContextSettingsContent />
+    </SettingsPageContainer>
+  );
+}
+
+interface ViewSelectionState {
+  readonly view: SharedContextPage.PageView;
+  readonly session: ManagedRelaySession | null;
+  readonly targetSection: SharedContextPage.SectionKey | null;
+  readonly targetSessionKey: string | null;
+  readonly focusRequestId: number;
+}
+
+function SharedContextSettingsContent() {
   const registry = useContext(RegistryContext);
   const activeSession = useAtomValue(managedRelaySessionAtom);
-  const [importsDisclosure, setImportsDisclosure] = useState<{
-    readonly open: boolean;
-    readonly session: ManagedRelaySession | null;
-  }>({ open: false, session: activeSession });
+  const focusTick = useAtomValue(sharedContextFocusTickAtom);
+  const searchTargetId = useSettingsSearchTargetId();
+  const onTargetHandled = useSettingsSearchTargetHandled();
+
+  const [viewSelection, setViewSelection] = useState<ViewSelectionState>({
+    view: "overview",
+    session: activeSession,
+    targetSection: null,
+    targetSessionKey: null,
+    focusRequestId: 0,
+  });
   const [suppressionsDisclosure, setSuppressionsDisclosure] = useState<{
     readonly open: boolean;
     readonly session: ManagedRelaySession | null;
   }>({ open: false, session: activeSession });
+  const [historyOpenRequest, setHistoryOpenRequest] = useState(0);
+  const handledFocusRequestIdRef = useRef(0);
 
-  const importsOpen = importsDisclosure.open && importsDisclosure.session === activeSession;
+  const activeView: SharedContextPage.PageView =
+    viewSelection.session === activeSession ? viewSelection.view : "overview";
   const suppressionsOpen =
     suppressionsDisclosure.open && suppressionsDisclosure.session === activeSession;
 
@@ -258,45 +294,138 @@ export function SharedContextSettingsPage() {
     sharedContextAccount.revalidate(registry);
   }, [registry]);
 
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Clears any abandoned focus handoff on unmount so a later visit starts cleanly on Overview (SCO-S2-FOCUS-HANDOFF).
+  useEffect(() => () => SharedContextPage.clearFocus(), []);
+
   const view = useAtomValue(
     sharedContextAccount.pageAtom({
-      records: true,
-      imports: importsOpen,
-      suppressions: suppressionsOpen,
+      records: activeView === "overview",
+      imports: activeView === "sources",
+      suppressions: activeView === "devices" && suppressionsOpen,
     }),
   );
 
-  const onToggleImports = useStableCallback((open: boolean) => {
-    setImportsDisclosure({ open, session: activeSession });
+  const sessionKey = view.kind === "signed-out" ? null : view.sessionKey;
+  const [trackedSessionKey, setTrackedSessionKey] = useState<string | null>(sessionKey);
+  if (trackedSessionKey !== sessionKey) {
+    setTrackedSessionKey(sessionKey);
+    setViewSelection((current) => ({
+      view: "overview",
+      session: activeSession,
+      targetSection: null,
+      targetSessionKey: null,
+      focusRequestId: current.focusRequestId,
+    }));
+    setSuppressionsDisclosure({ open: false, session: activeSession });
+  }
+
+  const [trackedSearchTargetId, setTrackedSearchTargetId] = useState<string | null>(null);
+  const searchTargetSection = SharedContextPage.sectionForTargetId(searchTargetId);
+  if (trackedSearchTargetId !== searchTargetId) {
+    setTrackedSearchTargetId(searchTargetId);
+    if (searchTargetSection !== null) {
+      const targetView = SharedContextPage.sectionView(searchTargetSection.section);
+      setViewSelection((current) => ({
+        view: targetView,
+        session: activeSession,
+        targetSection: searchTargetSection.section,
+        targetSessionKey: sessionKey,
+        focusRequestId: current.focusRequestId + 1,
+      }));
+      if (searchTargetSection.section === "history") {
+        setHistoryOpenRequest((count) => count + 1);
+      }
+    }
+  }
+
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Strips any search target hash after handling so zero URL view state remains (ADR 0007).
+  useEffect(() => {
+    if (searchTargetSection !== null) {
+      onTargetHandled();
+    }
+  }, [onTargetHandled, searchTargetSection]);
+
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Consumes one-shot in-memory focus handoff asynchronously so StrictMode mounts and cancelled visits never leak focus (SCO-S2-FOCUS-HANDOFF).
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.resolve(focusTick).then(() => {
+      if (cancelled) return;
+      const handoff = SharedContextPage.consumeFocus(sessionKey);
+      if (handoff === null) return;
+      const targetView = SharedContextPage.sectionView(handoff.section);
+      setViewSelection((current) => ({
+        view: targetView,
+        session: activeSession,
+        targetSection: handoff.section,
+        targetSessionKey: sessionKey,
+        focusRequestId: current.focusRequestId + 1,
+      }));
+      if (handoff.section === "history") {
+        setHistoryOpenRequest((count) => count + 1);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeSession, focusTick, sessionKey]);
+
+  const readyKind = view.kind;
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Scrolls and focuses the target section once the owning view mounts under the matching session.
+  useEffect(() => {
+    if (
+      readyKind !== "ready" ||
+      viewSelection.targetSection === null ||
+      viewSelection.focusRequestId === handledFocusRequestIdRef.current
+    ) {
+      return;
+    }
+    if (viewSelection.targetSessionKey !== sessionKey) {
+      handledFocusRequestIdRef.current = viewSelection.focusRequestId;
+      return;
+    }
+    if (activeView !== SharedContextPage.sectionView(viewSelection.targetSection)) return;
+    scrollToSettingsTarget(SECTION_IDS[viewSelection.targetSection]);
+    handledFocusRequestIdRef.current = viewSelection.focusRequestId;
+  }, [activeView, readyKind, sessionKey, viewSelection]);
+
+  const onSelectView = useStableCallback((nextView: SharedContextPage.PageView) => {
+    setViewSelection((current) => ({
+      view: nextView,
+      session: activeSession,
+      targetSection: null,
+      targetSessionKey: null,
+      focusRequestId: current.focusRequestId,
+    }));
   });
   const onOpenSuppressions = useStableCallback(() => {
     setSuppressionsDisclosure({ open: true, session: activeSession });
   });
 
   return (
-    <SettingsPageContainer>
-      <AccountState
-        view={view}
-        importsOpen={importsOpen}
-        suppressionsOpen={suppressionsOpen}
-        onToggleImports={onToggleImports}
-        onOpenSuppressions={onOpenSuppressions}
-      />
-    </SettingsPageContainer>
+    <AccountState
+      view={view}
+      activeView={activeView}
+      suppressionsOpen={suppressionsOpen}
+      historyOpenRequest={historyOpenRequest}
+      onSelectView={onSelectView}
+      onOpenSuppressions={onOpenSuppressions}
+    />
   );
 }
 
 function AccountState({
   view,
-  importsOpen,
+  activeView,
   suppressionsOpen,
-  onToggleImports,
+  historyOpenRequest,
+  onSelectView,
   onOpenSuppressions,
 }: {
   readonly view: PageView;
-  readonly importsOpen: boolean;
+  readonly activeView: SharedContextPage.PageView;
   readonly suppressionsOpen: boolean;
-  readonly onToggleImports: (open: boolean) => void;
+  readonly historyOpenRequest: number;
+  readonly onSelectView: (view: SharedContextPage.PageView) => void;
   readonly onOpenSuppressions: () => void;
 }) {
   const registry = useContext(RegistryContext);
@@ -306,9 +435,10 @@ function AccountState({
       <ReadyPage
         key={view.sessionKey}
         view={view}
-        importsOpen={importsOpen}
+        activeView={activeView}
         suppressionsOpen={suppressionsOpen}
-        onToggleImports={onToggleImports}
+        historyOpenRequest={historyOpenRequest}
+        onSelectView={onSelectView}
         onOpenSuppressions={onOpenSuppressions}
       />
     );
@@ -440,15 +570,17 @@ function DisabledPage({
 
 function ReadyPage({
   view,
-  importsOpen,
+  activeView,
   suppressionsOpen,
-  onToggleImports,
+  historyOpenRequest,
+  onSelectView,
   onOpenSuppressions,
 }: {
   readonly view: ReadyView;
-  readonly importsOpen: boolean;
+  readonly activeView: SharedContextPage.PageView;
   readonly suppressionsOpen: boolean;
-  readonly onToggleImports: (open: boolean) => void;
+  readonly historyOpenRequest: number;
+  readonly onSelectView: (view: SharedContextPage.PageView) => void;
   readonly onOpenSuppressions: () => void;
 }) {
   const registry = useContext(RegistryContext);
@@ -485,7 +617,7 @@ function ReadyPage({
   const projectedChecks = projectCachedChecks(data.overview, view.partition, shared.checks);
   const loaded = SharedContextPage.loadedFilter(view.recordKinds);
   const selected = requested ?? loaded;
-  const page = caches.buildPage(threads, tasks, {
+  const model = caches.buildView(activeView, threads, tasks, {
     data,
     context: {
       environments,
@@ -501,7 +633,7 @@ function ReadyPage({
   });
 
   const suppressionsUi = caches.buildSuppressions(
-    view.suppressionPagesSupported && suppressionsOpen,
+    activeView === "devices" && view.suppressionPagesSupported && suppressionsOpen,
     view.suppressions,
     data.records,
     view.lists.suppressions,
@@ -562,7 +694,8 @@ function ReadyPage({
     setChoosing(true);
   });
   const onCheckModels = useStableCallback((opener: HTMLElement) => {
-    void shared.check("models", page.dayDream.checkModels.targets, opener);
+    if (model.body.view !== "sources") return;
+    void shared.check("models", model.body.dayDream.checkModels.targets, opener);
   });
   const onCheckEnvironment = useStableCallback(
     (target: SharedContextFlow.CheckTarget, opener: HTMLElement) => {
@@ -581,105 +714,103 @@ function ReadyPage({
 
   const step = flowState.step;
   const omittedSuppressions = data.overview.omitted?.suppressions ?? 0;
-  const sections = {
-    summary: (
-      <SummarySection
-        summary={page.summary}
-        checked={checked}
-        refreshing={view.refreshing}
-        failure={failure}
-        onRefresh={refresh}
-        busy={shared.busy}
-        onIntent={onIntent}
-      />
-    ),
-    attention: (
-      <AttentionSection
-        attention={page.attention}
-        onReview={showRecords}
-        busy={shared.busy}
-        onIntent={onIntent}
-      />
-    ),
-    records: (
-      <RecordsSection
-        records={page.records}
-        selected={selected}
-        failure={failure}
-        onRetry={onRetryRecords}
-        onFilter={showRecords}
-        onPage={onRecordsPage}
-        busy={shared.busy}
-        onIntent={onIntent}
-      />
-    ),
-    projects: <ProjectsSection projects={page.projects} busy={shared.busy} onIntent={onIntent} />,
-    destinations: (
-      <DestinationsSection
-        destinations={page.destinations}
-        onAdd={onAddDestination}
-        busy={shared.busy}
-        onIntent={onIntent}
-      />
-    ),
-    imports: (
-      <ImportsSection
-        imports={page.imports}
-        importsOpen={importsOpen}
-        onToggleImports={onToggleImports}
-        onPage={onImportsPage}
-        onRetry={onRetryImports}
-        busy={shared.busy}
-        onIntent={onIntent}
-      />
-    ),
-    dayDream: (
-      <DayDreamSection
-        dayDream={page.dayDream}
-        checking={shared.checkingModels}
-        onCheckModels={onCheckModels}
-        busy={shared.busy}
-        onIntent={onIntent}
-      />
-    ),
-    environments: (
-      <EnvironmentsSection
-        environments={page.environments}
-        checking={shared.checking}
-        onCheck={onCheckEnvironment}
-        onClearHeld={onClearHeld}
-        busy={shared.busy}
-        onIntent={onIntent}
-      />
-    ),
-    history: (
-      <HistorySection
-        history={page.history}
-        suppressionPagesSupported={view.suppressionPagesSupported}
-        suppressionsOpen={suppressionsOpen}
-        omittedSuppressions={omittedSuppressions}
-        pagedSuppressions={suppressionsUi.rows}
-        suppressionsList={suppressionsUi.list}
-        suppressionsPaging={suppressionsUi.paging}
-        onShowOlderSuppressions={onShowOlderSuppressions}
-        onSuppressionsPage={onSuppressionsPage}
-        onRetrySuppressions={onRetrySuppressions}
-        busy={shared.busy}
-        onIntent={onIntent}
-      />
-    ),
-  } satisfies Record<SharedContextPage.SectionKey, ReactNode>;
+  const body = model.body;
+
   return (
     <>
+      <SharedContextViewTabs
+        tabs={model.tabs}
+        activeView={activeView}
+        onSelectView={(nextView) => {
+          setChoosing(false);
+          onSelectView(nextView);
+        }}
+      />
       <div className="contents" {...focusFallback}>
-        {SharedContextPage.SECTION_ORDER.map((key) => (
-          <Fragment key={key}>{sections[key]}</Fragment>
-        ))}
+        {body.view === "overview" ? (
+          <>
+            <SummarySection
+              summary={body.summary}
+              checked={checked}
+              refreshing={view.refreshing}
+              failure={failure}
+              onRefresh={refresh}
+              busy={shared.busy}
+              onIntent={onIntent}
+            />
+            <AttentionSection
+              attention={body.attention}
+              onReview={showRecords}
+              busy={shared.busy}
+              onIntent={onIntent}
+            />
+            <RecordsSection
+              records={body.records}
+              selected={selected}
+              failure={failure}
+              onRetry={onRetryRecords}
+              onFilter={showRecords}
+              onPage={onRecordsPage}
+              busy={shared.busy}
+              onIntent={onIntent}
+            />
+          </>
+        ) : body.view === "sources" ? (
+          <>
+            <ProjectsSection projects={body.projects} busy={shared.busy} onIntent={onIntent} />
+            <ImportsSection
+              imports={body.imports}
+              onPage={onImportsPage}
+              onRetry={onRetryImports}
+              busy={shared.busy}
+              onIntent={onIntent}
+            />
+            <DayDreamSection
+              dayDream={body.dayDream}
+              checking={shared.checkingModels}
+              onCheckModels={onCheckModels}
+              busy={shared.busy}
+              onIntent={onIntent}
+            />
+          </>
+        ) : (
+          <>
+            <EnvironmentsSection
+              environments={body.environments}
+              checking={shared.checking}
+              onCheck={onCheckEnvironment}
+              onClearHeld={onClearHeld}
+              busy={shared.busy}
+              onIntent={onIntent}
+            />
+            <DestinationsSection
+              destinations={body.destinations}
+              onAdd={onAddDestination}
+              busy={shared.busy}
+              onIntent={onIntent}
+            />
+            <HistorySection
+              history={body.history}
+              openRequest={historyOpenRequest}
+              suppressionPagesSupported={view.suppressionPagesSupported}
+              suppressionsOpen={suppressionsOpen}
+              omittedSuppressions={omittedSuppressions}
+              pagedSuppressions={suppressionsUi.rows}
+              suppressionsList={suppressionsUi.list}
+              suppressionsPaging={suppressionsUi.paging}
+              onShowOlderSuppressions={onShowOlderSuppressions}
+              onSuppressionsPage={onSuppressionsPage}
+              onRetrySuppressions={onRetrySuppressions}
+              busy={shared.busy}
+              onIntent={onIntent}
+            />
+          </>
+        )}
       </div>
-      {choosing ? (
+      {choosing && body.view === "devices" ? (
         <SharedContextDestinationChooser
-          title={page.destinations.add}
-          description={page.destinations.meaning}
+          title={body.destinations.add}
+          description={body.destinations.meaning}
           environments={environments}
           connected={connected.map((environment) => environment.environmentId)}
           accountEnvironments={data.overview.environments}

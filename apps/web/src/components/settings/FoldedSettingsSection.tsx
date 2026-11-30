@@ -13,6 +13,7 @@ export function FoldedSettingsSection({
   control,
   headerPlacement = "inside",
   collapsedContent,
+  openRequest = 0,
   children,
 }: {
   readonly id: string;
@@ -21,6 +22,7 @@ export function FoldedSettingsSection({
   readonly control?: ReactNode;
   readonly headerPlacement?: "inside" | "outside";
   readonly collapsedContent?: ReactNode;
+  readonly openRequest?: number;
   readonly children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -31,6 +33,11 @@ export function FoldedSettingsSection({
   if (searchTargetId === id && openedForTarget !== id) {
     setOpenedForTarget(id);
     if (!open) setOpen(true);
+  }
+  const [handledOpenRequest, setHandledOpenRequest] = useState(0);
+  if (openRequest !== handledOpenRequest) {
+    setHandledOpenRequest(openRequest);
+    if (openRequest > 0 && !open) setOpen(true);
   }
 
   if (headerPlacement === "outside") {

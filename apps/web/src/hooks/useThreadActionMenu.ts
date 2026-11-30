@@ -1,4 +1,3 @@
-import { LOCAL_DELETION_NOTICE } from "@cocode/client-runtime/state/projects";
 import { scopeProjectRef } from "@cocode/client-runtime/environment";
 import { requestCustomSnooze } from "../components/CustomSnoozeDialog";
 import { openGuestShareDialog } from "../components/chat/guestShareDialogState";
@@ -30,7 +29,14 @@ import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { copyThreadReference } from "../lib/copyThreadReference";
 import { threadChipCopyTarget } from "@cocode/client-runtime/thread-reference";
 import { threadEnvironment } from "../state/threads";
+import { useAtomCommand } from "../state/use-atom-command";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
+import {
+  localDeletionDisclosureLine,
+  queryLocalDeletionDisclosure,
+  type ResolvedLocalDeletionDisclosure,
+} from "../cloud/localDeletionDisclosure";
+import { sharedContextLocal } from "../cloud/sharedContextState";
 import { readEnvironmentScope } from "../state/session";
 import {
   readEnvironmentServerConfigLoaded,
@@ -95,6 +101,9 @@ export function useThreadActionMenu(input: {
     turnThreadIntoProject,
   } = useThreadActions();
   const regenerateThreadTitle = useOrchestrationCommand(threadEnvironment.regenerateTitle, {
+    reportFailure: false,
+  });
+  const readLocalDeletion = useAtomCommand(sharedContextLocal.localDeletion, {
     reportFailure: false,
   });
   const handleNewThread = useNewThreadHandler();
@@ -306,14 +315,30 @@ export function useThreadActionMenu(input: {
           copyThreadIdToClipboard(thread.id, { threadId: thread.id });
           return;
         case "archive": {
+          let disclosure: ResolvedLocalDeletionDisclosure | undefined;
           if (confirmThreadArchive) {
+            const resolvedDisclosure = await queryLocalDeletionDisclosure({
+              target: {
+                kind: "thread",
+                environmentId: threadRef.environmentId,
+                threadId: threadRef.threadId,
+              },
+              run: readLocalDeletion,
+            });
+            disclosure = resolvedDisclosure;
             const confirmed = await settlePromise(() =>
-              api.dialogs.confirm(`Archive thread "${thread.title}"?`),
+              api.dialogs.confirm(
+                [
+                  `Archive thread "${thread.title}"?`,
+                  ...localDeletionDisclosureLine(resolvedDisclosure.notice),
+                ].join("\n"),
+              ),
             );
             if (confirmed._tag === "Failure" || !confirmed.value) return;
           }
           let didArchive = false;
           const result = await archiveThread(threadRef, {
+            ...(disclosure === undefined ? {} : { disclosure }),
             onArchived: () => {
               didArchive = true;
             },
@@ -327,20 +352,28 @@ export function useThreadActionMenu(input: {
           return;
         }
         case "delete": {
+          const disclosure = await queryLocalDeletionDisclosure({
+            target: {
+              kind: "thread",
+              environmentId: threadRef.environmentId,
+              threadId: threadRef.threadId,
+            },
+            run: readLocalDeletion,
+          });
           if (confirmThreadDelete) {
             const confirmed = await settlePromise(() =>
               api.dialogs.confirm(
                 [
                   `Delete thread "${thread.title}"?`,
                   "This permanently clears conversation history for this thread.",
-                  LOCAL_DELETION_NOTICE,
+                  ...localDeletionDisclosureLine(disclosure.notice),
                 ].join("\n"),
                 { variant: "destructive" },
               ),
             );
             if (confirmed._tag === "Failure" || !confirmed.value) return;
           }
-          const deleted = await deleteThread(threadRef);
+          const deleted = await deleteThread(threadRef, { disclosure });
           if (
             deleted._tag === "Failure" &&
             !isAtomCommandInterrupted(deleted) &&
