@@ -2,6 +2,7 @@
 
 Status: Accepted
 Date: 2026-11-14
+Amended by: 0022
 
 ## Context
 
@@ -111,6 +112,9 @@ The bytes of a pull and the statements of a claim no longer grow with the change
 `claim` still reads every source unit of the account once to find eligibility. A later change can limit that read to the inputs that the claim examines.
 The change log has no compaction, because `logFloor` never moves. It now costs storage only.
 `snapshot` still reads every entity of the account for each page.
+
+> Amended 2026-11-30: this line said "`snapshot` still reads every entity of the account for each page".
+> [ADR 0022](./0022-shared-context-bounded-reads-and-quiet-heads.md) D1 and [ADR 0023](./0023-shared-context-utf16-keyset-order.md) D1 replace full-account scans with bounded SQL UTF-16 keyset seeks of at most 101 identity rows per 100-ref page, and [ADR 0022](./0022-shared-context-bounded-reads-and-quiet-heads.md) D2 extends `SharedContextRelayLoad.tla` with quiet `StageChunk` and `RenewClaim` actions that leave the account head fixed.
 
 A "Run now" request reaches an environment that waits on its gate, because the new pending run changes the set of waiting runs.
 A run that a claim cannot progress costs one claim for each environment every 15 minutes. One example is a run whose fragment group is not complete.

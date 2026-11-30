@@ -751,7 +751,7 @@ it.effect(
 );
 
 it.effect(
-  "scopes cacheSnapshot reads to the requested project and serves repeated reads from a bounded LRU invalidated on apply or rebind [control:sco-s1-fresh-view-race]",
+  "scopes cacheSnapshot reads to the requested project and serves repeated reads from a bounded LRU invalidated on apply or rebind [control:sco-s1-scoped-cache-race]",
   () =>
     Effect.gen(function* () {
       const store = yield* SharedContextStore.SharedContextStore;

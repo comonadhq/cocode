@@ -503,7 +503,7 @@ describe("shared context screen controls", () => {
   );
 
   it.effect(
-    "[control:sco-s1-parallel-lists] keeps counts and lists coherent, releases row lock when post-control reload fails, and recovers via list retry",
+    "[control:sco-s1-parallel-lists-mobile] keeps counts and lists coherent, releases row lock when post-control reload fails, and recovers via list retry",
     () =>
       Effect.gen(function* () {
         const page = yield* openPage();
@@ -552,7 +552,7 @@ describe("shared context screen controls", () => {
   );
 
   it.effect(
-    "[control:sco-s1-check-scope] persists checks in checksAtom across remounts, scopes by bindingStamp, honors checkWins, and clears on clearChecks",
+    "[control:sco-s1-check-scope-mobile] persists checks in checksAtom across remounts, scopes by bindingStamp, honors checkWins, and clears on clearChecks",
     () =>
       Effect.gen(function* () {
         const envA = EnvironmentId.make("env-a");
@@ -696,7 +696,7 @@ describe("shared context screen controls", () => {
   );
 
   it.effect(
-    "[control:sco-s1-summary-detail] gates import-grants behind disclosure, gates suppression paging by capability with 0 queries on old relays, and fetches full run outcomes on demand",
+    "[control:sco-s1-summary-detail-mobile] gates import-grants behind disclosure, gates suppression paging by capability with 0 queries on old relays, and fetches full run outcomes on demand",
     () =>
       Effect.gen(function* () {
         const suppression = (id: string, changedAt = 1) =>
@@ -952,7 +952,7 @@ describe("shared context screen controls", () => {
   );
 
   it.effect(
-    "[control:sco-s1-preview-witness] explicitly discloses preview.omitted.derived even across multi-page preview text",
+    "[control:sco-s1-preview-witness-mobile] explicitly discloses preview.omitted.derived even across multi-page preview text",
     () =>
       Effect.gen(function* () {
         const longClaim = "M".repeat(9_000);
@@ -1021,7 +1021,7 @@ describe("shared context screen controls", () => {
   );
 });
 
-describe("[control:sco-s1-browse-target] debounced target-fenced remote folder browse", () => {
+describe("[control:sco-s1-browse-target-mobile] debounced target-fenced remote folder browse", () => {
   const envA = EnvironmentId.make("env-a");
   const envB = EnvironmentId.make("env-b");
 

@@ -91,7 +91,7 @@ it.effect(
 );
 
 it.effect(
-  "[control:sco-s1-summary-detail] [control:sco-s1-suppression-cursor] the account query endpoint decodes overview summary flags and suppressions queries and encodes suppressions results",
+  "[control:sco-s1-summary-detail-http] [control:sco-s1-suppression-cursor-http] the account query endpoint decodes overview summary flags and suppressions queries and encodes suppressions results",
   () =>
     Effect.gen(function* () {
       const received: Array<Sc.AccountQuery> = [];

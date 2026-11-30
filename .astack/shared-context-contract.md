@@ -322,11 +322,11 @@ No dialog backdrop remains after the press, and every Settings control still tak
 Capture, link, and deletion states have distinct labels in words, not only distinct tones.
 
 [criterion:SCP-PAGE-OPEN-INSTANT] Settings > Shared context shows the last overview of the app session at once and refreshes it in the background.
-The client keeps each overview of a relay session when it arrives, also one that only Settings read. A sign-out or a new relay session drops it.
+The client keeps each overview of a relay session in a session-partitioned cache with a 10-minute idle TTL, also one that only Settings read. A sign-out or a new relay session drops it.
 A page open and each refresh of an open page show the newest kept overview, also while a records or import read waits or fails.
-The kept records list shows beside it only when its overview has the same review and plan proposal counts. The kept import approvals show beside each overview.
+The kept records list shows beside it only when its overview matches the coherence wave and review and plan proposal counts. The kept import approvals show beside each overview once opened.
 The page shows no loading row. Opening Settings starts one overview read and no records or import read.
-The page is ready from the overview alone. The records and the import approvals load and fail inside their own sections.
+The page is ready from the overview alone. The records, import approvals and older suppressions load and fail inside their own sections.
 
 [criterion:SCP-PASS-ROW] The page shows one row per pass with "N of M processed" and the batches under Input outcomes.
 A waiting batch shows "Queued", and Run now shows "Day dream is running" during a pass. The older-runs note counts no hidden batch.
@@ -373,9 +373,9 @@ A model check calls each eligible environment once per press and names each skip
 The page drops a late answer for an older filter.
 When the new filter fails to load, that filter shows as pressed and the failure row replaces the older rows.
 
-[criterion:SCP-ACTION-REFRESH] A control that changes records refreshes both the overview and the records.
-The page shows each review count beside the list that the relay read with it, so the count equals the list length.
-The lists load only after the overview loads. When the overview fails, the page keeps the shown lists, and the next filter or page loads the overview again.
+[criterion:SCP-ACTION-REFRESH] A control that changes records refreshes both the overview and the records in one coherence wave.
+The page shows each review count beside the list that matches that wave and count, so the count equals the list length.
+A cold page mount starts overview and records in parallel without eager import-grants. When the overview fails, the page keeps the shown lists, and the next filter or page loads the overview again.
 
 [criterion:SCP-REVIEW-CURRENT] A review item that contests a memory shows that memory, also under To review, where the page holds no memories.
 A records page sends one `records` query and at most one `record-ids` query, for the distinct contested records that are not on the page.
@@ -396,7 +396,7 @@ A revoked environment shows unknown, also after a Check.
 The Check badge on a row uses the same predicate as a sync line from that Check.
 When the sync line does not come from that Check, the badge shows the time of its Check.
 
-[criterion:SCP-SYNC-COUNT] An environment row shows no count of account changes, because staged chunks also move the head and the user cannot see them.
+[criterion:SCP-SYNC-COUNT] An environment row shows no count of account changes, because internal account revisions do not map one-to-one to visible user items.
 
 [criterion:SCP-SYNC-TIME] A received time counts back from `overview.readAt`, never from the client clock, and the row names that read time.
 
@@ -423,9 +423,16 @@ It also states that agents there read only the projects linked on that environme
 
 [criterion:SCP-CAP-REACH] Every item that a control acts on stays reachable on the page. Control lists stay uncapped until paging exists.
 
-[criterion:SCP-PERF] The page mounts with three relay queries and no status call, plus the `record-ids` query of SCP-REVIEW-CURRENT when it applies.
+[criterion:SCP-PERF] The page mounts with two parallel relay queries (`overview` with `summary: true` and `records`) and no status call, plus the `record-ids` query of SCP-REVIEW-CURRENT when it applies.
+Import approvals stay lazy until disclosed, and older suppressions stay lazy until disclosed on relays that advertise `capabilities.suppressionPages`.
 After the overview loads, a filter or a records page sends one `records` query and that `record-ids` query, and an imports page sends one query. The page never polls.
 The destination chooser shows a capped list grouped by environment, and a search narrows it.
+
+## S1 performance overhaul (ADRs 0022 to 0024)
+
+[ADR 0022](../docs/adr/0022-shared-context-bounded-reads-and-quiet-heads.md) records the bounded relay reads, quiet heads, worker retry gates, `freshView` withholding, session-partitioned client caches, row-level locks and debounced fenced folder browse (`SCO-S1-MIGRATION-RECOVERY`, `SCO-S1-MIGRATION-LOCKS`, `SCO-S1-COPY-FANOUT`, `SCO-S1-OVERVIEW-COHERENCE`, `SCO-S1-QUIET-STAGE`, `SCO-S1-QUIET-LEASE`, `SCO-S1-FRESH-VIEW-RACE`, `SCO-S1-RETRY-TRANSITION`, `SCO-S1-RENEW-RETRY`, `SCO-S1-CACHE-SESSION`, `SCO-S1-REPLAY-REFRESH`, `SCO-S1-CHECK-SCOPE`, `SCO-S1-BROWSE-TARGET`).
+[ADR 0023](../docs/adr/0023-shared-context-utf16-keyset-order.md) records SQL UTF-16 keyset order for `snapshot` and `workScopes` (`SCO-S1-SNAPSHOT-RESUME`, `SCO-S1-TOPIC-OVERFLOW`).
+[ADR 0024](../docs/adr/0024-shared-context-summary-overview-and-suppression-pages.md) records opt-in `summary: true` overview mode, suppression paging, full-selection `account-archive` preview digests and parallel page loading (`SCO-S1-SUPPRESSION-CURSOR`, `SCO-S1-SUMMARY-DETAIL`, `SCO-S1-PREVIEW-WITNESS`, `SCO-S1-PARALLEL-LISTS`).
 
 [criterion:SC-RECORDS-BOUNDED] A `records` query reads at most `min(limit, 500) + 1` record rows.
 

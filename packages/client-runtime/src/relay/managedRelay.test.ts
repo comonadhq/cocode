@@ -144,7 +144,7 @@ describe("ManagedRelayClient", () => {
     },
   );
   it.effect(
-    "[control:sco-s1-summary-detail] sends standalone suppressions queries and maps errors consistently",
+    "[control:sco-s1-summary-detail-relay] sends standalone suppressions queries and maps errors consistently",
     () => {
       const requests: Array<{
         readonly url: string;

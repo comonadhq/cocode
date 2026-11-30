@@ -2203,7 +2203,7 @@ describe("shared context account state", () => {
   );
 
   it.effect(
-    "[control:sco-s1-summary-detail] sends summary: true, sends zero suppressions queries to old relays, and pages suppressions when supported",
+    "[control:sco-s1-summary-detail-state] sends summary: true, sends zero suppressions queries to old relays, and pages suppressions when supported",
     () =>
       Effect.gen(function* () {
         const suppression = (id: string, changedAt = 1) =>

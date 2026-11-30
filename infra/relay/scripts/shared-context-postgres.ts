@@ -1800,7 +1800,7 @@ const main = Effect.gen(function* () {
       run: runOverviewCoherence,
     },
     { name: "copy-fanout", label: "[control:sco-s1-copy-fanout]", run: runCopyFanout },
-    { name: "topic-overflow", label: "[control:sco-s1-topic-overflow]", run: runTopicOverflow },
+    { name: "topic-overflow", label: "[control:sco-s1-topic-overflow-pg]", run: runTopicOverflow },
   ].filter((test) => selection === "all" || selection === test.name);
   let passed = 0;
   for (const test of cases) {

@@ -7041,7 +7041,7 @@ it.effect(
 );
 
 it.effect(
-  "[control:sco-s1-summary-detail] overview preserves legacy and summary:false full details while summary:true omits run inputOutcomes and exposes full too-large detail via query(run)",
+  "[control:sco-s1-summary-detail-ledger] overview preserves legacy and summary:false full details while summary:true omits run inputOutcomes and exposes full too-large detail via query(run)",
   () =>
     Effect.gen(function* () {
       const f = yield* setupCapture("summary-detail");
@@ -7146,7 +7146,7 @@ it.effect(
 );
 
 it.effect(
-  "[control:sco-s1-preview-witness] account-archive preview caps display at 200 with omitted.derived while digest witnesses all 201 records and rejects tail replacement or legacy digests",
+  "[control:sco-s1-preview-witness-ledger] account-archive preview caps display at 200 with omitted.derived while digest witnesses all 201 records and rejects tail replacement or legacy digests",
   () =>
     Effect.gen(function* () {
       const f = yield* setupCapture("preview-witness");

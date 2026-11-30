@@ -358,7 +358,7 @@ describe("shared context flow", () => {
     ]);
   });
 
-  it("[control:sco-s1-preview-witness] batches preview lookups into one record-ids query, requires exact revision matches, enforces the 20-name budget, and discloses omitted.derived", async () => {
+  it("[control:sco-s1-preview-witness-flow] batches preview lookups into one record-ids query, requires exact revision matches, enforces the 20-name budget, and discloses omitted.derived", async () => {
     const memoryOf = (id: string, revision: number, claim: string) =>
       decodeRecord({
         recordId: id,

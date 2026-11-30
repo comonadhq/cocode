@@ -388,7 +388,7 @@ const renderPage = () =>
     { router: "/settings/shared-context" },
   );
 
-it("[control:sco-s1-parallel-lists] loads overview and records in parallel without eager imports, stays coherent across delayed responses, locks only the initiating row, and releases row lock on failed reload with retry path", async () => {
+it("[control:sco-s1-parallel-lists-web] loads overview and records in parallel without eager imports, stays coherent across delayed responses, locks only the initiating row, and releases row lock on failed reload with retry path", async () => {
   setup();
   const sent: Array<AccountQuery> = [];
   let overviewGate = Promise.withResolvers<AccountQueryResult>();
@@ -489,7 +489,7 @@ it("[control:sco-s1-parallel-lists] loads overview and records in parallel witho
   await expect.element(page.getByText("No shared records yet.")).toBeVisible();
 });
 
-it("[control:sco-s1-browse-target] debounces remote folder browse by 250ms, cancels timers on environment switch, and discards stale replies after switch or close/reopen", async () => {
+it("[control:sco-s1-browse-target-web] debounces remote folder browse by 250ms, cancels timers on environment switch, and discards stale replies after switch or close/reopen", async () => {
   setup({ environments: [macbookAccess, macMiniAccess] });
   harness.sharedContextQuery = ({ query }) => {
     if (query._tag === "overview") {
@@ -616,7 +616,7 @@ it("[control:sco-s1-browse-target] debounces remote folder browse by 250ms, canc
   expect(reopened.getByText("/work/fresh-session-2").element()).toBeVisible();
 });
 
-it("[control:sco-s1-summary-detail] keeps import-grants lazy until disclosed, pages suppressions only when supported, sends zero suppressions queries to old relays, and loads run detail with too-large skip", async () => {
+it("[control:sco-s1-summary-detail-web] keeps import-grants lazy until disclosed, pages suppressions only when supported, sends zero suppressions queries to old relays, and loads run detail with too-large skip", async () => {
   // Part 1: Capable relay with omitted suppressions & omitted runInputs.
   {
     setup();
@@ -802,7 +802,7 @@ it("[control:sco-s1-summary-detail] keeps import-grants lazy until disclosed, pa
   }
 });
 
-it("[control:sco-s1-preview-witness] explicitly discloses omitted.derived on page 1 of a multi-page destructive confirmation dialog", async () => {
+it("[control:sco-s1-preview-witness-web] explicitly discloses omitted.derived on page 1 of a multi-page destructive confirmation dialog", async () => {
   setup();
   const longClaim = "Long memory text ".repeat(40);
   const derivedRecords = Array.from({ length: 20 }, (_, index) =>
@@ -882,7 +882,7 @@ it("SharedContextDestinationControl mounts accountAtom only with zero list queri
   expect(queries).toEqual(["overview"]);
 });
 
-it("[control:sco-s1-check-scope] persists cached checks across remounts and clears them when held data is cleared", async () => {
+it("[control:sco-s1-check-scope-web] persists cached checks across remounts and clears them when held data is cleared", async () => {
   setup();
   const heldStatus = decodeStatus({
     projectId: checkoutId,

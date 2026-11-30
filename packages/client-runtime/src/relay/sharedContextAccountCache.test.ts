@@ -78,7 +78,7 @@ describe("sharedContextAccountCache", () => {
     expect(shouldRevalidate(loadedAt, utc("2026-11-14T10:00:30.001Z"))).toBe(true);
   });
 
-  describe("[control:sco-s1-cache-session] partition epochs, read tickets, and generation guards", () => {
+  describe("[control:sco-s1-cache-session-unit] partition epochs, read tickets, and generation guards", () => {
     it("isolates reads across A -> B -> A session switches and relay origin changes while preserving same-session refreshes", () => {
       const relayA = "https://relay-a.example.test";
       const relayB = "https://relay-b.example.test";
@@ -223,7 +223,7 @@ describe("sharedContextAccountCache", () => {
     });
   });
 
-  describe("[control:sco-s1-replay-refresh] receipt-driven invalidation", () => {
+  describe("[control:sco-s1-replay-refresh-unit] receipt-driven invalidation", () => {
     it("invalidates only overview plus ref-driven lists for applied outcomes", () => {
       expect(sortedResources(invalidatedBy(receiptWith({ _tag: "applied", refs: [] })))).toEqual([
         "overview",
@@ -368,7 +368,7 @@ describe("sharedContextAccountCache", () => {
     });
   });
 
-  describe("[control:sco-s1-check-scope] scoped checks and SCP-CHECK-WINS clock conversion", () => {
+  describe("[control:sco-s1-check-scope-unit] scoped checks and SCP-CHECK-WINS clock conversion", () => {
     const relayA = "https://relay-a.example.test";
     const relayB = "https://relay-b.example.test";
 
