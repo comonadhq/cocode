@@ -1,3 +1,12 @@
+import chatgptLogo from "./logos/chatgpt.png";
+import claudeLogo from "./logos/claude.png";
+import grokBotLogo from "./logos/grokbot.png";
+import hermesLogo from "./logos/hermes.png";
+import instinctLogo from "./logos/instinct.png";
+import museLogo from "./logos/muse.png";
+import openClawLogo from "./logos/openclaw.png";
+import pokeLogo from "./logos/poke.png";
+
 export type McpClientSetup =
   | { readonly _tag: "Commands"; readonly commands: (mcpUrl: string) => string }
   | {
@@ -20,6 +29,7 @@ type McpClientHandoff =
 export interface McpClientGuide {
   readonly id: string;
   readonly name: string;
+  readonly logo?: string;
   readonly reach: "any" | "internet";
   readonly setup: McpClientSetup;
   readonly note: string | null;
@@ -54,11 +64,12 @@ export const MCP_CLIENT_GUIDES: ReadonlyArray<McpClientGuide> = [
   {
     id: "chatgpt",
     name: "ChatGPT",
+    logo: chatgptLogo,
     reach: "internet",
     setup: {
       _tag: "Steps",
       steps: [
-        "Open chatgpt.com/plugins, then select + and Add custom MCP server.",
+        "Open chatgpt.com/plugins on the web, then select + and Add custom MCP server.",
         "Set the server URL to the address below.",
         "Choose OAuth for authentication.",
         "Create it as a plugin, then install it and approve the sign-in.",
@@ -71,18 +82,19 @@ export const MCP_CLIENT_GUIDES: ReadonlyArray<McpClientGuide> = [
   {
     id: "claude",
     name: "Claude",
+    logo: claudeLogo,
     reach: "internet",
     setup: {
       _tag: "Steps",
       steps: [
-        "In Claude, add a custom connector.",
-        "Set the URL to the address below.",
+        "In Claude, open Customize, then Connectors.",
+        "Choose Add custom connector and paste the URL below.",
+        "The Free plan allows one custom connector.",
         "Approve the sign-in page that opens.",
       ],
     },
     note: "Claude connects from Anthropic's cloud, not from your device.",
-    docsUrl:
-      "https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp",
+    docsUrl: "https://claude.com/docs/connectors/building/directory-vs-custom",
     handoff: {
       _tag: "Open",
       url: (mcpUrl) =>
@@ -92,6 +104,7 @@ export const MCP_CLIENT_GUIDES: ReadonlyArray<McpClientGuide> = [
   {
     id: "poke",
     name: "Poke",
+    logo: pokeLogo,
     reach: "internet",
     setup: {
       _tag: "Steps",
@@ -108,6 +121,7 @@ export const MCP_CLIENT_GUIDES: ReadonlyArray<McpClientGuide> = [
   {
     id: "grok-bot",
     name: "Grok Bot",
+    logo: grokBotLogo,
     reach: "internet",
     setup: { _tag: "Steps", steps: ["Send the setup message to one of your Grok Bots."] },
     note: "The connection is shared with all your Grok Bots.",
@@ -122,10 +136,11 @@ export const MCP_CLIENT_GUIDES: ReadonlyArray<McpClientGuide> = [
   {
     id: "muse",
     name: "Muse",
+    logo: museLogo,
     reach: "internet",
     setup: { _tag: "Steps", steps: ["Send the setup message to Muse."] },
     note: null,
-    docsUrl: "https://www.meta.com/help/superintelligence/1687253048996149/",
+    docsUrl: "https://www.meta.com/help/artificial-intelligence/1687253048996149/",
     handoff: {
       _tag: "Message",
       url: "https://muse.ai",
@@ -135,6 +150,7 @@ export const MCP_CLIENT_GUIDES: ReadonlyArray<McpClientGuide> = [
   {
     id: "instinct",
     name: "Instinct",
+    logo: instinctLogo,
     reach: "internet",
     setup: {
       _tag: "Steps",
@@ -151,18 +167,20 @@ export const MCP_CLIENT_GUIDES: ReadonlyArray<McpClientGuide> = [
   {
     id: "openclaw",
     name: "OpenClaw",
+    logo: openClawLogo,
     reach: "any",
     setup: {
       _tag: "Commands",
       commands: (mcpUrl) =>
         `openclaw gateway stop\nopenclaw mcp add cocode --url ${mcpUrl} --transport streamable-http --auth oauth\nopenclaw mcp login cocode\nopenclaw gateway start`,
     },
-    note: "Run these commands where OpenClaw runs. Stop the gateway before changing MCP connections.",
+    note: "Run these commands where OpenClaw runs (or add it as Streamable HTTP + OAuth in the Control UI under Plugins). Stop the gateway before changing MCP connections.",
     docsUrl: "https://docs.openclaw.ai/tools/mcp",
   },
   {
     id: "hermes-agent",
     name: "Hermes Agent",
+    logo: hermesLogo,
     reach: "any",
     setup: {
       _tag: "Commands",
@@ -208,7 +226,7 @@ export const MCP_CLIENT_GUIDES: ReadonlyArray<McpClientGuide> = [
         "Choose OAuth. The agent finds the sign-in settings itself.",
       ],
     },
-    note: null,
+    note: "Apps that require their own client ID cannot connect.",
     docsUrl: "https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization",
   },
 ];

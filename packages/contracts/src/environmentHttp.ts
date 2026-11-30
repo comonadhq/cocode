@@ -599,6 +599,8 @@ export const EnvironmentCloudLinkStateResult = Schema.Struct({
   reachability: Schema.optional(EnvironmentConnectReachability),
   /** The tunnel's public hostname, once cloudflared has connected. Older servers omit it. */
   tunnelHostname: Schema.optional(Schema.String),
+  /** Whether the requesting session can link or relink CoCode Connect on this environment. */
+  linkableHere: Schema.optional(Schema.Boolean),
 });
 export type EnvironmentCloudLinkStateResult = typeof EnvironmentCloudLinkStateResult.Type;
 

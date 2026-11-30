@@ -56,7 +56,7 @@ import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { isElectron } from "~/env";
 import { useCloudLinkController } from "~/cloud/useCloudLinkController";
 import { usePrimaryCloudLinkState } from "~/cloud/cloudLinkState";
-import { parseUrl } from "@cocode/shared/url";
+import { cocodeConnectMcpUrl } from "~/cloud/cocodeConnectState";
 import { useManagedTunnelUsage } from "~/cloud/managedRelayState";
 import { useCoCodeConnectAccountPage } from "../clerk/CoCodeConnectAccountPages";
 import { TunnelLimitAlert, TunnelUsageMeter, TunnelUsageMeterSkeleton } from "../cloud/TunnelUsage";
@@ -454,17 +454,15 @@ export function SavedBackendListRow({
   );
 }
 
-const TUNNEL_HOSTNAME = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i;
-
 /** Copying the host's own MCP address, for hosted agents or agents on this machine. */
 export function LocalEnvironmentMcpUrlRow({ entry }: { readonly entry: ConnectionCatalogEntry }) {
   const cloudLink = usePrimaryCloudLinkState();
   const { copyToClipboard: copyMcpUrl } = useCopyMcpUrl();
-  const parsedTunnel = parseUrl(`https://${cloudLink.data?.tunnelHostname ?? ""}`);
-  const tunnelMcpUrl =
-    parsedTunnel?.protocol === "https:" && TUNNEL_HOSTNAME.test(parsedTunnel.hostname)
-      ? `${parsedTunnel.origin}/mcp`
-      : null;
+  const tunnelMcpUrl = cocodeConnectMcpUrl({
+    thisMachine: true,
+    tunnelHostname: cloudLink.data?.tunnelHostname,
+    relayEndpoint: undefined,
+  });
   const mcpUrl = tunnelMcpUrl ?? localEnvironmentMcpUrl({ entry });
   if (mcpUrl === null) return null;
   const tunnelAvailable = tunnelMcpUrl !== null;

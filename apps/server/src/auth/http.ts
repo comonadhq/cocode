@@ -508,7 +508,7 @@ export const layer = HttpApiBuilder.group(
             yield* annotateEnvironmentRequest(args.endpoint.name);
             const session = yield* requireEnvironmentScope(AuthAccessWriteScope);
             const delegatedScopes =
-              args.payload.purpose === "peer-link"
+              args.payload.access !== undefined
                 ? mcpClientScopes(args.payload.access)
                 : (args.payload.scopes ?? AuthStandardClientScopes);
             if (

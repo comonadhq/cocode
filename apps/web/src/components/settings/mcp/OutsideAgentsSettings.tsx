@@ -4,6 +4,7 @@ import {
   connectionRoutes,
   environmentMcpUrl,
 } from "@cocode/client-runtime/connection";
+import { offersLinkedEnvironments } from "@cocode/client-runtime/link-request";
 import { managedRelaySessionAtom, selectOutsideAgentsSource } from "@cocode/client-runtime/relay";
 import { groupMcpClientsByLabel } from "@cocode/client-runtime/state/mcpClients";
 import { PeerPairingCodeError } from "@cocode/client-runtime/state/peerPairingCode";
@@ -17,6 +18,8 @@ import {
   AuthCreateMcpPatInput,
   type AuthMcpClient,
   AuthMcpClientAccess,
+  AuthRelayReadScope,
+  type EnvironmentConnectReachability,
   EnvironmentOperationForbiddenError,
   EnvironmentScopeRequiredError,
   type EnvironmentId,
@@ -24,34 +27,55 @@ import {
   MCP_PAT_ACTIVE_LIMIT,
   MCP_PAT_DEFAULT_TTL_DAYS,
   MCP_PAT_MAX_TTL_DAYS,
+  managedCapabilityDenial,
+  managedRuntimeModeDenial,
+  mcpClientScopes,
+  sessionGrantsScope,
 } from "@cocode/contracts";
 import type { RelayMcpClientEnvironmentSnapshot } from "@cocode/contracts/relay";
 import { useAtomValue } from "@effect/atom-react";
+import { Link } from "@tanstack/react-router";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { CheckIcon, CopyIcon, TriangleAlertIcon } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useId, useState } from "react";
 
+import { requestSignInDialog, useAuth } from "../../../auth/AuthProvider";
+import { readCachedCloudLinkState } from "../../../cloud/cloudLinkState";
+import { afterFailedCheck } from "../../../cloud/cocodeConnectState";
+import { checkReachability, readLinkState } from "../../../cloud/linkEnvironmentAtoms";
+import { hasCloudPublicConfig } from "../../../cloud/publicConfig";
+import { useCloudLinkController } from "../../../cloud/useCloudLinkController";
+import { useCoCodeConnectTurnOn } from "../../../cloud/useCoCodeConnectTurnOn";
 import { requestConfirmDialog } from "../../../confirmDialog";
-import { useCopyToClipboard, writeTextToClipboard } from "../../../hooks/useCopyToClipboard";
-import { useClientSettings } from "../../../hooks/useSettings";
 import { isElectron } from "../../../env";
-import { readLocalApi } from "../../../localApi";
+import { useCopyToClipboard, writeTextToClipboard } from "../../../hooks/useCopyToClipboard";
 import { useNowMinute } from "../../../hooks/useNowMinute";
+import { useNowSecond } from "../../../hooks/useNowSecond";
+import { useClientSettings } from "../../../hooks/useSettings";
+import { readLocalApi } from "../../../localApi";
 import {
   type EnvironmentPresentation,
+  useEnvironmentIdentities,
   useEnvironments,
   useRelayEnvironmentDiscovery,
 } from "../../../state/environments";
+import { useManagedPolicy } from "../../../state/managedPolicy";
 import { mcpClientEnvironment, mcpClientsMirror } from "../../../state/mcpClients";
-import { mintPairingCodeOn } from "../../../state/peerPairingCode";
+import { mintMcpApprovalCodeOn, mintPairingCodeOn } from "../../../state/peerPairingCode";
+import { peerLinkEnvironment } from "../../../state/peerLinks";
 import { useEnvironmentQuery } from "../../../state/query";
-import { useEnvironmentScope, usePreparedConnection } from "../../../state/session";
+import {
+  useEnvironmentScope,
+  useEnvironmentSessionState,
+  usePreparedConnection,
+} from "../../../state/session";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { formatRelativeTimeLabel } from "../../../timestampFormat";
+import { CommandBlock } from "../../CommandBlock";
 import { accessConfig } from "../../auth/ConnectAgentSurface";
 import { Alert, AlertDescription } from "../../ui/alert";
 import { Button } from "../../ui/button";
@@ -69,6 +93,7 @@ import {
 import { Input } from "../../ui/input";
 import { Label } from "../../ui/label";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../../ui/select";
+import { Spinner } from "../../ui/spinner";
 import { stackedThreadToast, toastManager } from "../../ui/toast";
 import { formatAccessTimestamp } from "../ConnectionsSettings.logic";
 import { isConnectedWithConfig } from "../scopedSettings";
@@ -199,6 +224,8 @@ function ConnectAgentGuide({
             ))}
           </ul>
         </SettingsRow>
+        {hasCloudPublicConfig() ? <CloudTunnelRow environment={environment} /> : null}
+        <LinkedEnvironmentsRow environment={environment} />
         <SettingsRow
           title="Approve a sign-in"
           description={
@@ -215,7 +242,7 @@ function ConnectAgentGuide({
               </>
             )
           }
-          control={<CreatePairingCodeAction environmentId={environment.environmentId} />}
+          control={<CreatePairingCodeAction environment={environment} />}
         />
         <SettingsRow
           title="Access tokens"
@@ -262,13 +289,260 @@ function routeVerdict(access: McpRouteAccess): string {
   }
 }
 
-function CreatePairingCodeAction({ environmentId }: { readonly environmentId: EnvironmentId }) {
+function CloudTunnelRow({ environment }: { readonly environment: EnvironmentPresentation }) {
+  const environmentId = environment.environmentId;
+  const { isLoaded, isSignedIn } = useAuth();
+  const canReadRelay = useEnvironmentScope(environmentId, AuthRelayReadScope);
+  const controller = useCloudLinkController(environmentId);
+  const turnOnHere = useCoCodeConnectTurnOn(environmentId);
+  const runCheck = useAtomCommand(checkReachability, { reportFailure: false });
+  const readState = useAtomCommand(readLinkState, { reportFailure: false });
+  const [check, setCheck] = useState<
+    | "idle"
+    | "running"
+    | { readonly result: EnvironmentConnectReachability | null; readonly since: string | null }
+  >("idle");
+  const [connecting, setConnecting] = useState(false);
+
+  const linkState = controller.linkState.data;
+  const reported = linkState?.reachability;
+  const reachability =
+    check === "running"
+      ? "checking"
+      : check === "idle"
+        ? (reported ?? null)
+        : reported !== undefined && check.since !== null && reported.checkedAt > check.since
+          ? reported
+          : check.result;
+
+  const runReachabilityCheck = async () => {
+    setCheck("running");
+    const prior = readCachedCloudLinkState({ environmentId });
+    const result = await runCheck({ target: { environmentId } });
+    controller.linkState.refresh();
+    if (result._tag === "Success") {
+      setCheck({ result: result.value, since: result.value.checkedAt });
+      return;
+    }
+    const latest = await readState({ target: { environmentId } });
+    setCheck(afterFailedCheck(prior, latest._tag === "Success" ? latest.value : null));
+  };
+
+  const turnOn = async () => {
+    setConnecting(true);
+    const ok = await controller.reconcileCloudState({
+      managedTunnel: true,
+      publish: controller.publishAgentActivity,
+    });
+    if (!ok) {
+      setConnecting(false);
+      return;
+    }
+    await runReachabilityCheck();
+    setConnecting(false);
+  };
+
+  const waiting =
+    (connecting && !controller.managedTunnelActive) ||
+    (controller.managedTunnelActive &&
+      reachability !== null &&
+      reachability !== "checking" &&
+      reachability.status === "unreachable");
+  const refreshLinkState = useEffectEvent(() => controller.linkState.refresh());
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- polls the server's link state while the tunnel starts or recovers
+  useEffect(() => {
+    if (!waiting) return;
+    const interval = window.setInterval(() => refreshLinkState(), 5_000);
+    return () => window.clearInterval(interval);
+  }, [waiting]);
+
+  if (!isLoaded) {
+    return (
+      <SettingsRow
+        title="CoCode Connect"
+        description={
+          <span role="status" className="inline-flex items-center gap-1.5">
+            <Spinner size="xs" tone="muted" />
+            Checking CoCode Connect…
+          </span>
+        }
+      />
+    );
+  }
+
+  if (!isSignedIn) {
+    return (
+      <SettingsRow
+        title="CoCode Connect"
+        description={`Cloud apps such as ChatGPT, Claude, and Poke need a public address to reach ${environment.label}.`}
+        control={
+          <Button size="xs" variant="outline" onClick={requestSignInDialog}>
+            Sign in to CoCode Connect
+          </Button>
+        }
+      />
+    );
+  }
+
+  if (!canReadRelay) {
+    return (
+      <SettingsRow
+        title="CoCode Connect"
+        description={`This device needs the View relay permission on ${environment.label}.`}
+      />
+    );
+  }
+
+  if (controller.managedTunnelActive) {
+    const checking = reachability === "checking";
+    return (
+      <SettingsRow
+        title="CoCode Connect"
+        description={
+          checking ? (
+            <span role="status" className="inline-flex items-center gap-1.5">
+              <Spinner size="xs" tone="muted" />
+              Checking tunnel…
+            </span>
+          ) : reachability?.status === "reachable" ? (
+            "Tunnel reachable. Cloud apps such as ChatGPT, Claude, and Poke can connect."
+          ) : reachability?.status === "unreachable" ? (
+            `${environment.label}'s CoCode Connect tunnel is offline.`
+          ) : (
+            "Tunnel is active. Check reachability if cloud apps cannot connect."
+          )
+        }
+        control={
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={checking}
+            onClick={() => void runReachabilityCheck()}
+          >
+            {checking ? "Checking…" : reachability === null ? "Check tunnel" : "Check again"}
+          </Button>
+        }
+      >
+        {reachability !== null &&
+        reachability !== "checking" &&
+        reachability.status === "unreachable" ? (
+          <div className="pb-2">
+            <Alert variant="warning">
+              <TriangleAlertIcon />
+              <AlertDescription>
+                {reachability.reason} Fix: {reachability.fix}
+              </AlertDescription>
+            </Alert>
+          </div>
+        ) : null}
+      </SettingsRow>
+    );
+  }
+
+  return (
+    <SettingsRow
+      title="CoCode Connect"
+      description={
+        turnOnHere.kind === "policy"
+          ? turnOnHere.reason
+          : `${environment.label} gets a public https address for cloud apps, with no router setup.`
+      }
+      control={
+        turnOnHere.kind === "here" ? (
+          <Button size="xs" variant="outline" disabled={connecting} onClick={() => void turnOn()}>
+            {connecting ? "Connecting…" : "Turn on"}
+          </Button>
+        ) : turnOnHere.kind === "on-host" ? (
+          <Button size="xs" variant="outline" onClick={() => void runReachabilityCheck()}>
+            Check again
+          </Button>
+        ) : undefined
+      }
+    >
+      {turnOnHere.kind === "on-host" ? (
+        <div className="space-y-2 pb-2">
+          <CommandBlock command="cocode connect link" />
+          <p className="text-xs text-muted-foreground">Restart CoCode on {environment.label}.</p>
+        </div>
+      ) : controller.operationError || controller.tunnelLimit !== null ? (
+        <div className="space-y-2 pb-2 text-xs text-destructive-foreground">
+          {controller.operationError ? <p>{controller.operationError}</p> : null}
+          {controller.tunnelLimit !== null ? (
+            <p>
+              Your CoCode Connect account is out of tunnels.{" "}
+              <Link
+                to="/settings/access"
+                search={{ machine: environmentId }}
+                className="underline underline-offset-2"
+              >
+                Manage tunnels
+              </Link>
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+    </SettingsRow>
+  );
+}
+
+function LinkedEnvironmentsRow({ environment }: { readonly environment: EnvironmentPresentation }) {
+  const offered = offersLinkedEnvironments(environment.serverConfig);
+  const links = useEnvironmentQuery(
+    offered
+      ? peerLinkEnvironment.list({ environmentId: environment.environmentId, input: {} })
+      : null,
+  ).data?.links;
+  const identities = useEnvironmentIdentities();
+  if (!offered || links === undefined || links.length === 0) return null;
+  const named = links.map((link) => {
+    const name =
+      identities.find((identity) => identity.environmentId === link.environmentId)?.label ??
+      link.label;
+    return `${name} · ${link.status === "expired" ? "Expired" : accessConfig[link.access].label}`;
+  });
+  return (
+    <SettingsRow
+      title="Linked environments"
+      description={`Outside agents connected to ${environment.label} can also reach ${named.join(", ")}, capped at each link's access level.`}
+    />
+  );
+}
+
+function CreatePairingCodeAction({
+  environment,
+}: {
+  readonly environment: EnvironmentPresentation;
+}) {
+  const environmentId = environment.environmentId;
   const canCreate = useEnvironmentScope(environmentId, AuthAccessWriteScope);
+  const session = useEnvironmentSessionState(environmentId).data;
+  const policy = useManagedPolicy(environmentId);
+  const remoteDenial = managedCapabilityDenial(policy, "remoteClients");
+  const supportsApprovalCodes =
+    environment.serverConfig?.environment.capabilities.mcpApprovalCodes === true;
   const [open, setOpen] = useState(false);
   const [access, setAccess] = useState<AuthMcpClientAccess>("read-only");
-  const [code, setCode] = useState<string | null>(null);
+  const [code, setCode] = useState<{
+    readonly credential: string;
+    readonly expiresAt: number | null;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const now = useNowSecond();
+  const levelDisabledReason = (level: AuthMcpClientAccess): string | undefined =>
+    remoteDenial ??
+    (session !== null &&
+    !mcpClientScopes(level).every((scope) => sessionGrantsScope(session, scope))
+      ? `This device cannot grant this on ${environment.label}.`
+      : level === "read-only"
+        ? undefined
+        : managedRuntimeModeDenial(policy, level));
+  const selectedReason = levelDisabledReason(access);
+  const expired = code !== null && code.expiresAt !== null && now >= code.expiresAt;
+  const secondsLeft =
+    code === null || code.expiresAt === null
+      ? 0
+      : Math.max(0, Math.floor((code.expiresAt - now) / 1000));
   const handleOpenChange = (next: boolean) => {
     if (!next && busy) return;
     setOpen(next);
@@ -281,19 +555,32 @@ function CreatePairingCodeAction({ environmentId }: { readonly environmentId: En
   const create = async () => {
     setBusy(true);
     setError(null);
+    if (supportsApprovalCodes) {
+      const minted = await mintMcpApprovalCodeOn(environmentId, access);
+      setBusy(false);
+      if (Result.isSuccess(minted)) {
+        setCode({
+          credential: minted.success.credential,
+          expiresAt: minted.success.expiresAt.epochMilliseconds,
+        });
+      } else {
+        setError(pairingCodeFailureMessage(minted.failure));
+      }
+      return;
+    }
     const minted = await mintPairingCodeOn(environmentId, access, {
       label: OUTSIDE_AGENT_PAIRING_CODE_LABEL,
       purpose: "agent",
     });
     setBusy(false);
-    if (Result.isSuccess(minted)) setCode(minted.success);
+    if (Result.isSuccess(minted)) setCode({ credential: minted.success, expiresAt: null });
     else setError(pairingCodeFailureMessage(minted.failure));
   };
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger
         render={
-          <Button size="xs" variant="outline" disabled={!canCreate}>
+          <Button size="xs" variant="outline" disabled={!canCreate || remoteDenial !== undefined}>
             Create pairing code
           </Button>
         }
@@ -302,16 +589,31 @@ function CreatePairingCodeAction({ environmentId }: { readonly environmentId: En
         <DialogHeader>
           <DialogTitle>Create a pairing code</DialogTitle>
           <DialogDescription>
-            Enter the code on the agent&apos;s sign-in page and pick the same access there. It works
-            once and expires in a few minutes.
+            {supportsApprovalCodes
+              ? "Enter the code on the agent's sign-in page. It locks access to the level you pick, works once, and expires in a few minutes."
+              : "Enter the code on the agent's sign-in page and pick the same access there. It works once and expires in a few minutes."}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           <div className="space-y-3">
             {code === null ? (
-              <AccessSelect value={access} disabled={busy} onChange={setAccess} />
+              <AccessSelect
+                value={access}
+                disabled={busy}
+                disabledReason={levelDisabledReason}
+                onChange={setAccess}
+              />
+            ) : expired ? (
+              <p className="text-xs text-muted-foreground">The code expired.</p>
             ) : (
-              <GuideCodeBlock label="Pairing code" code={code} />
+              <>
+                <GuideCodeBlock label="Pairing code" code={code.credential} />
+                {code.expiresAt !== null ? (
+                  <p className="text-xs text-muted-foreground">
+                    {`Expires ${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, "0")} · one use`}
+                  </p>
+                ) : null}
+              </>
             )}
             {error === null ? null : (
               <p role="alert" className="text-xs text-destructive">
@@ -321,9 +623,13 @@ function CreatePairingCodeAction({ environmentId }: { readonly environmentId: En
           </div>
         </DialogPanel>
         <DialogFooter>
-          {code === null ? (
-            <Button size="sm" disabled={busy} onClick={() => void create()}>
-              {busy ? "Creating…" : "Create code"}
+          {code === null || expired ? (
+            <Button
+              size="sm"
+              disabled={busy || selectedReason !== undefined}
+              onClick={() => void create()}
+            >
+              {busy ? "Creating…" : code === null ? "Create code" : "New code"}
             </Button>
           ) : (
             <DialogClose render={<Button size="sm" variant="outline" />}>Done</DialogClose>
@@ -345,13 +651,16 @@ function pairingCodeFailureMessage(failure: unknown): string {
 function AccessSelect({
   value,
   disabled,
+  disabledReason,
   onChange,
 }: {
   readonly value: AuthMcpClientAccess;
   readonly disabled: boolean;
+  readonly disabledReason?: (access: AuthMcpClientAccess) => string | undefined;
   readonly onChange: (access: AuthMcpClientAccess) => void;
 }) {
   const labelId = useId();
+  const reason = disabledReason?.(value);
   return (
     <div className="space-y-1.5">
       <span id={labelId} className="block text-xs font-medium">
@@ -369,13 +678,17 @@ function AccessSelect({
         </SelectTrigger>
         <SelectPopup alignItemWithTrigger={false}>
           {AuthMcpClientAccess.literals.map((option) => (
-            <SelectItem key={option} value={option}>
+            <SelectItem
+              key={option}
+              value={option}
+              disabled={disabledReason?.(option) !== undefined}
+            >
               {accessConfig[option].label}
             </SelectItem>
           ))}
         </SelectPopup>
       </Select>
-      <p className="text-xs text-muted-foreground">{accessConfig[value].description}</p>
+      <p className="text-xs text-muted-foreground">{reason ?? accessConfig[value].description}</p>
     </div>
   );
 }
@@ -919,14 +1232,18 @@ function ClientGuideRow({
         toastManager.add({
           type: "success",
           title: action.copy.title,
-          actionProps: {
-            children: `Open ${guide.name}`,
-            onClick: () => {
-              void api.shell.openExternal(action.url).catch(() => {
-                setHandoffError("Could not open the app. Use the setup instructions below.");
-              });
-            },
-          },
+          ...(isElectron && action.appUrl === null
+            ? {}
+            : {
+                actionProps: {
+                  children: action.appUrl === null ? `Open ${guide.name}` : `Get ${guide.name}`,
+                  onClick: () => {
+                    void api.shell.openExternal(action.url).catch(() => {
+                      setHandoffError("Could not open the app. Use the setup instructions below.");
+                    });
+                  },
+                },
+              }),
         });
       }
       if (action.appUrl !== null && !isElectron) {
@@ -946,7 +1263,20 @@ function ClientGuideRow({
   };
   return (
     <SettingsRow
-      title={guide.name}
+      title={
+        guide.logo ? (
+          <span className="inline-flex items-center gap-2">
+            <img
+              src={guide.logo}
+              alt=""
+              className="size-5 rounded-md ring-1 ring-black/10 dark:ring-white/12"
+            />
+            <span>{guide.name}</span>
+          </span>
+        ) : (
+          guide.name
+        )
+      }
       description={guide.note}
       status={
         guide.docsUrl === null ? null : (

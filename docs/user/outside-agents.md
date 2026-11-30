@@ -4,7 +4,7 @@ Connect external agents (Claude Code or Codex in your terminal, ChatGPT, Claude,
 
 ## Quick setup
 
-Set agents up in **Settings → Outside agents** and pick the environment with the machine picker. The page shows the environment's MCP URL, setup for common agents (Claude Code, Codex, ChatGPT, Claude, Cursor, VS Code, OpenClaw, Hermes Agent, and others), and the agents that can reach your environments.
+Set agents up in **Settings → Outside agents** (or open the command palette with `Cmd/Ctrl+K` and run **Use CoCode in another app (MCP)**) and pick the environment with the machine picker. The page shows the environment's MCP URL, CoCode Connect tunnel status, setup for common agents (Claude Code, Codex, ChatGPT, Claude, Poke, Grok Bot, Muse, Instinct, Cursor, VS Code, OpenClaw, Hermes Agent, and others), and the agents that can reach your environments.
 
 - Cloud assistants (like ChatGPT or Claude) require **CoCode Connect** enabled on the environment.
 - To also reach other machines through the same connection, enable **Settings → Labs → Linked environments** and [link them](./remote-access.md#link-another-environment).
@@ -27,7 +27,7 @@ Set agents up in **Settings → Outside agents** and pick the environment with t
 
 ## Approve access and permissions
 
-The first time an outside agent connects, approve its sign-in page (via your CoCode Connect account, an already-authorized browser, or a one-time pairing code from **Settings → Outside agents** / `cocode auth pairing create`):
+The first time an outside agent connects, approve its sign-in page (via your CoCode Connect account, an already-authorized browser, or a one-time pairing code from **Settings → Outside agents** — which locks access to the chosen level — or `cocode auth pairing create`):
 
 - **Read only**: Inspect projects, threads, providers, and models.
 - **Supervised → Full access**: Also launch, message, and stop threads up to the granted permission mode. Managing [workflow runs](./workflows.md) or using approval-skipping agent modes requires **Full access** (or your policy's maximum mode).

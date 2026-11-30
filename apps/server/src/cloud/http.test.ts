@@ -163,7 +163,20 @@ const linkProofClient = Effect.gen(function* () {
     const payload = (yield* responseJson(response)) as { access_token: string };
     return payload.access_token;
   });
-  return { post, exchange };
+  const linkableHere = (token: string) =>
+    Effect.promise(() =>
+      handler(
+        new Request(`${NON_LOOPBACK_ORIGIN}/api/connect/link-state`, {
+          method: "GET",
+          headers: { authorization: `Bearer ${token}` },
+        }),
+      ),
+    ).pipe(
+      Effect.tap((response) => Effect.sync(() => expect(response.status).toBe(200))),
+      Effect.flatMap(responseJson),
+      Effect.map((state) => (state as { linkableHere?: boolean }).linkableHere),
+    );
+  return { post, exchange, linkableHere };
 });
 
 describe("link proof over a non-loopback transport", () => {
@@ -270,6 +283,26 @@ describe("link proof over a non-loopback transport", () => {
         requiredPermission: "relay:configure",
       });
     }),
+  );
+
+  it.effect(
+    "reports linkableHere only for sessions holding both relay:configure and relay:write",
+    () =>
+      Effect.gen(function* () {
+        const { post, exchange, linkableHere } = yield* linkProofClient;
+        const admin = yield* exchange(DESKTOP_BOOTSTRAP_TOKEN);
+        const pair = (scopes: ReadonlyArray<string>) =>
+          post("/api/auth/pairing-token", { scopes }, { authorization: `Bearer ${admin}` }).pipe(
+            Effect.flatMap(responseJson),
+            Effect.flatMap((body) => exchange((body as { credential: string }).credential)),
+          );
+        expect(yield* linkableHere(admin)).toBe(true);
+        expect(
+          yield* linkableHere(yield* pair(["relay:read", "relay:write", "relay:configure"])),
+        ).toBe(true);
+        expect(yield* linkableHere(yield* pair(["relay:read", "relay:write"]))).toBe(false);
+        expect(yield* linkableHere(yield* pair(["relay:read", "relay:configure"]))).toBe(false);
+      }),
   );
 
   it.effect("rejects unauthenticated requests", () =>

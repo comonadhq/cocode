@@ -20,6 +20,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
+import * as Result from "effect/Result";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import type { RelayMcpClientEnvironmentSnapshot } from "@cocode/contracts/relay";
 import type { ReactNode } from "react";
@@ -35,6 +36,8 @@ const fake = vi.hoisted(() => ({
   relayLabels: new Map<string, string>(),
   opened: new Array<string>(),
   appLaunchFails: false,
+  nowSecond: Date.parse("2026-10-31T12:00:00.000Z"),
+  mintApprovalCode: vi.fn(),
 }));
 
 function setup(input: {
@@ -52,6 +55,15 @@ function setup(input: {
   fake.relayLabels = new Map(input.relayLabels);
   fake.opened = [];
   fake.appLaunchFails = false;
+  fake.nowSecond = Date.parse("2026-10-31T12:00:00.000Z");
+  fake.mintApprovalCode.mockReset().mockResolvedValue(
+    Result.succeed({
+      id: "approval-1",
+      credential: "SUPERVISED-ABCDEFGHJKLM",
+      access: "approval-required",
+      expiresAt: DateTime.makeUnsafe("2026-10-31T12:10:00.000Z"),
+    }),
+  );
   const registry = AtomRegistry.make();
   if (input.mirror !== undefined) {
     setManagedRelaySession(registry, {
@@ -83,6 +95,11 @@ vi.mock("../../../state/session", async (importOriginal) => ({
     fake.scopes.has(scope),
 }));
 vi.mock("../../../hooks/useNowMinute", () => ({ useNowMinute: () => "2026-10-31T12:00" }));
+vi.mock("../../../hooks/useNowSecond", () => ({ useNowSecond: () => fake.nowSecond }));
+vi.mock("../../../state/peerPairingCode", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../state/peerPairingCode")>()),
+  mintMcpApprovalCodeOn: (...args: ReadonlyArray<unknown>) => fake.mintApprovalCode(...args),
+}));
 vi.mock("../../../env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../env")>()),
   isElectron: true,
@@ -149,6 +166,7 @@ const DESK_LAN = direct("desk", "Desk", "http://192.168.1.10:3773/");
 function environments(capabilities: {
   readonly mcpClients?: boolean;
   readonly mcpHostedApproval?: boolean;
+  readonly mcpApprovalCodes?: boolean;
 }) {
   return [
     {
@@ -173,7 +191,11 @@ function environments(capabilities: {
 }
 
 const OLD_ENVIRONMENTS = environments({});
-const CURRENT_ENVIRONMENTS = environments({ mcpClients: true, mcpHostedApproval: true });
+const CURRENT_ENVIRONMENTS = environments({
+  mcpClients: true,
+  mcpHostedApproval: true,
+  mcpApprovalCodes: true,
+});
 
 function agent(
   sessionId: string,
@@ -596,4 +618,24 @@ it("warns that a token crosses a plain http MCP URL in clear text", async () => 
     .toHaveTextContent(
       "http://192.168.1.10:3773/mcp uses plain http. Anyone on that network can read the token. Use an https route or CoCode Connect if you can.",
     );
+});
+
+it("mints a level-bound approval code with countdown when the environment supports mcpApprovalCodes", async () => {
+  using environment = setup({
+    listsAgents: true,
+    scopes: [AuthAccessReadScope, AuthAccessWriteScope],
+  });
+  await using screen = await render(outsideAgentsPage(environment.registry));
+
+  await screen.getByRole("button", { name: "Create pairing code" }).click();
+  const dialog = page.getByRole("dialog");
+  await userEvent.click(dialog.getByRole("combobox", { name: "Access" }));
+  await userEvent.click(page.getByRole("option", { name: "Supervised" }));
+  await dialog.getByRole("button", { name: "Create code" }).click();
+
+  expect(fake.mintApprovalCode).toHaveBeenCalledWith("desk", "approval-required");
+  await expect
+    .element(dialog.getByRole("group", { name: "Pairing code" }))
+    .toHaveTextContent("SUPERVISED-ABCDEFGHJKLM");
+  await expect.element(dialog.getByText("Expires 10:00 · one use")).toBeVisible();
 });
