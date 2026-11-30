@@ -3,6 +3,7 @@ import { flow } from "effect/Function";
 import * as Context from "effect/Context";
 import * as Clock from "effect/Clock";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Random from "effect/Random";
 import * as Ref from "effect/Ref";
 import * as Semaphore from "effect/Semaphore";
@@ -38,6 +39,7 @@ import type {
   EntityRef,
   HydratedEntity,
   SyncCursor,
+  SyncEpoch,
   SnapshotRequest,
   SnapshotPage,
   BindingView,
@@ -107,40 +109,84 @@ class ReconciliationGate extends Context.Service<ReconciliationGate, Semaphore.S
   "cocode/sharedContext/SharedContextWorkers/ReconciliationGate",
 ) {}
 
+export const PROBE_MIN_MS = 5_000;
+const PROBE_MAX_MS = 300_000;
+const RENEW_RETRY_BASE_MS = 5_000;
+
+export interface LastSyncProbe {
+  readonly atMs: number;
+  readonly stamp: SharedContextRelayClient.RelayConnectionStamp;
+  readonly accountId: AccountId;
+  readonly bindingId: BindingId;
+  readonly epoch: SyncEpoch;
+}
+
 interface SyncCadenceState {
   readonly probe: ProbeCadence;
   readonly stamp: SharedContextRelayClient.RelayConnectionStamp | null;
+  readonly lastProbe: LastSyncProbe | null;
 }
 
 class SyncCadence extends Context.Service<SyncCadence, Ref.Ref<SyncCadenceState>>()(
   "cocode/sharedContext/SharedContextWorkers/SyncCadence",
 ) {}
 
-interface HeldRetry {
+export const lastSyncProbe: Effect.Effect<LastSyncProbe | null, never, SyncCadence> =
+  Effect.flatMap(SyncCadence, (cadence) =>
+    Ref.get(cadence).pipe(Effect.map((state) => state.lastProbe)),
+  );
+
+export type RetryWork = "upload" | "publication" | "claim" | "body-backfill";
+
+export interface RetryGateKey {
+  readonly work: RetryWork;
+  readonly connectionStamp: string;
+  readonly accountId: AccountId | null;
+}
+
+export interface RetryGate {
   readonly askAfterMs: number;
   readonly failures: number;
   readonly reason: string;
 }
 
-type HeldWork = "upload" | "publication";
+interface RetryGatesState {
+  readonly gates: ReadonlyMap<string, RetryGate>;
+  readonly activeBinding: {
+    readonly connectionStamp: string;
+    readonly accountId: AccountId;
+    readonly bindingId: BindingId;
+  } | null;
+  readonly bindingSeq: number;
+}
 
-class HeldRetries extends Context.Service<HeldRetries, Ref.Ref<ReadonlyMap<string, HeldRetry>>>()(
-  "cocode/sharedContext/SharedContextWorkers/HeldRetries",
+class RetryGates extends Context.Service<RetryGates, Ref.Ref<RetryGatesState>>()(
+  "cocode/sharedContext/SharedContextWorkers/RetryGates",
 ) {}
 
 export const layerReconciliation = Layer.mergeAll(
   Layer.effect(ReconciliationGate, Semaphore.make(1)),
   Layer.effect(
     SyncCadence,
-    Ref.make<SyncCadenceState>({ probe: { dueAtMs: 0, quietProbes: 0 }, stamp: null }),
+    Ref.make<SyncCadenceState>({
+      probe: { dueAtMs: 0, quietProbes: 0 },
+      stamp: null,
+      lastProbe: null,
+    }),
   ),
-  Layer.effect(HeldRetries, Ref.make<ReadonlyMap<string, HeldRetry>>(new Map())),
+  Layer.effect(
+    RetryGates,
+    Ref.make<RetryGatesState>({ gates: new Map(), activeBinding: null, bindingSeq: 0 }),
+  ),
 );
 
 interface ClaimGate {
   readonly askAfterMs: number;
   readonly routineChangedAt: AccountRevision;
   readonly observed: string;
+  readonly connectionStamp: string;
+  readonly bindingId: BindingId;
+  readonly readiness: string;
   readonly failures: number;
 }
 
@@ -157,46 +203,92 @@ export const CLAIM_RECHECK_MS = 15 * 60_000;
 export const CLAIM_RETRY_BASE_MS = 60_000;
 const CLAIM_RETRY_MAX_MS = 60 * 60_000;
 
+const probeRetryDelayMs = (failures: number): number =>
+  Math.min(PROBE_MAX_MS, PROBE_MIN_MS * 2 ** (failures - 1));
+
 const claimRetryDelayMs = (failures: number): number =>
   Math.min(CLAIM_RETRY_MAX_MS, CLAIM_RETRY_BASE_MS * 2 ** (failures - 1));
 
-const heldKey = (work: HeldWork, accountId: AccountId) => `${work}:${accountId}`;
+const retryGateKey = (key: RetryGateKey): string =>
+  JSON.stringify([key.work, key.connectionStamp, key.accountId ?? "pre-binding"]);
 
-const waitingRetry = Effect.fn("SharedContextWorkers.waitingRetry")(function* (
-  work: HeldWork,
-  accountId: AccountId,
-) {
-  const retry = (yield* Ref.get(yield* HeldRetries)).get(heldKey(work, accountId));
+const retryBindingSeq = Effect.flatMap(RetryGates, (gates) =>
+  Ref.get(gates).pipe(Effect.map((state) => state.bindingSeq)),
+);
+
+const noteBindingDiscovered = Effect.fn("SharedContextWorkers.noteBindingDiscovered")(
+  function* (input: {
+    readonly connectionStamp: string;
+    readonly accountId: AccountId;
+    readonly bindingId: BindingId;
+  }) {
+    yield* Ref.update(yield* RetryGates, (state) => {
+      const unchanged =
+        state.activeBinding !== null &&
+        state.activeBinding.connectionStamp === input.connectionStamp &&
+        state.activeBinding.accountId === input.accountId &&
+        state.activeBinding.bindingId === input.bindingId;
+      const nextGates = new Map(state.gates);
+      for (const work of ["upload", "publication", "claim", "body-backfill"] as const) {
+        nextGates.delete(
+          retryGateKey({ work, connectionStamp: input.connectionStamp, accountId: null }),
+        );
+      }
+      if (unchanged) return { ...state, gates: nextGates };
+      return {
+        gates: nextGates,
+        activeBinding: input,
+        bindingSeq: state.bindingSeq + 1,
+      };
+    });
+  },
+);
+
+const waitingRetry = Effect.fn("SharedContextWorkers.waitingRetry")(function* (key: RetryGateKey) {
+  const retry = (yield* Ref.get(yield* RetryGates)).gates.get(retryGateKey(key));
   return retry !== undefined && (yield* Clock.currentTimeMillis) < retry.askAfterMs
     ? retry
     : undefined;
 });
 
 const holdRetry = Effect.fn("SharedContextWorkers.holdRetry")(function* (
-  work: HeldWork,
-  accountId: AccountId,
+  key: RetryGateKey,
   reason: string,
+  schedule: "probe" | "claim",
+  expectedBindingSeq?: number,
 ) {
   const nowMs = yield* Clock.currentTimeMillis;
-  yield* Ref.update(yield* HeldRetries, (current) => {
-    const failures = (current.get(heldKey(work, accountId))?.failures ?? 0) + 1;
-    return new Map(current).set(heldKey(work, accountId), {
-      askAfterMs: nowMs + claimRetryDelayMs(failures),
-      failures,
-      reason,
-    });
+  yield* Ref.update(yield* RetryGates, (state) => {
+    if (expectedBindingSeq !== undefined && state.bindingSeq !== expectedBindingSeq) return state;
+    const encoded = retryGateKey(key);
+    const failures = (state.gates.get(encoded)?.failures ?? 0) + 1;
+    const delayMs =
+      schedule === "probe" ? probeRetryDelayMs(failures) : claimRetryDelayMs(failures);
+    const nextGates = new Map(state.gates);
+    nextGates.set(encoded, { askAfterMs: nowMs + delayMs, failures, reason });
+    return { ...state, gates: nextGates };
   });
 });
 
 const clearRetry = Effect.fn("SharedContextWorkers.clearRetry")(function* (
-  work: HeldWork,
-  accountId: AccountId,
+  key: RetryGateKey,
+  onlyReason?: string,
 ) {
-  yield* Ref.update(yield* HeldRetries, (current) => {
-    const next = new Map(current);
-    next.delete(heldKey(work, accountId));
-    return next;
+  yield* Ref.update(yield* RetryGates, (state) => {
+    const encoded = retryGateKey(key);
+    const existing = state.gates.get(encoded);
+    if (existing === undefined || (onlyReason !== undefined && existing.reason !== onlyReason))
+      return state;
+    const nextGates = new Map(state.gates);
+    nextGates.delete(encoded);
+    return { ...state, gates: nextGates };
   });
+});
+
+const setLastProbe = Effect.fn("SharedContextWorkers.setLastProbe")(function* (
+  lastProbe: LastSyncProbe | null,
+) {
+  yield* Ref.update(yield* SyncCadence, (state) => ({ ...state, lastProbe }));
 });
 
 const moveProbe = Effect.fn("SharedContextWorkers.moveProbe")(function* (
@@ -271,9 +363,15 @@ const claimMayBeDue = (input: {
   readonly waiting: ReadonlyArray<DayDreamRun>;
   readonly observed: string;
   readonly routineChangedAt: AccountRevision;
+  readonly connectionStamp: string;
+  readonly bindingId: BindingId;
+  readonly readiness: string;
   readonly nowMs: number;
 }): boolean =>
   input.gate === undefined ||
+  input.gate.bindingId !== input.bindingId ||
+  input.gate.readiness !== input.readiness ||
+  (input.gate.failures > 0 && input.gate.connectionStamp !== input.connectionStamp) ||
   input.gate.routineChangedAt !== input.routineChangedAt ||
   input.nowMs >= input.gate.askAfterMs ||
   (input.waiting.length > 0 && input.observed !== input.gate.observed);
@@ -357,11 +455,16 @@ const hydratedRef = (value: HydratedEntity): EntityRef => {
 const applyRelayFailure = Effect.fn("SharedContextWorkers.recordRelayFailure")(function* (
   failure: SharedContextRelayClient.RelayCallFailure,
   accountId?: AccountId,
+  expectedBindingId?: BindingId,
 ) {
   const store = yield* SharedContextStore.SharedContextStore;
   const partitions = yield* store.readPartitions;
   const next = partitions.map((partition): PartitionState => {
-    if (partition.kind === "held" || (accountId !== undefined && partition.accountId !== accountId))
+    if (
+      partition.kind === "held" ||
+      (accountId !== undefined && partition.accountId !== accountId) ||
+      (expectedBindingId !== undefined && partition.bindingId !== expectedBindingId)
+    )
       return partition;
     switch (failure) {
       case "relay-unreachable":
@@ -409,27 +512,46 @@ export const syncOnce: Effect.Effect<
   | SharedContextRelayClient.SharedContextRelayClient
   | ReconciliationGate
   | SyncCadence
+  | RetryGates
 > = Effect.gen(function* () {
   const store = yield* SharedContextStore.SharedContextStore;
   const relay = yield* SharedContextRelayClient.SharedContextRelayClient;
   let accountId: AccountId | undefined;
+  let discoveredBindingId: BindingId | undefined;
+  let startedPartition: Extract<PartitionState, { readonly kind: "active" }> | undefined;
   const program = Effect.gen(function* () {
     const stamp = yield* relay.connection;
     if (stamp === null) {
+      yield* setLastProbe(null);
       yield* store.writePartitions(
         observeBinding(yield* store.readPartitions, { kind: "local-unlink" }),
       );
       return { kind: "idle" } satisfies SyncStep;
     }
-    const binding = yield* relay.binding(
-      appliedCursor((yield* store.readPartitions).find((state) => state.kind === "active")),
-    );
+    const beforePartitions = yield* store.readPartitions;
+    startedPartition = beforePartitions.find((state) => state.kind === "active");
+    const wasUnreachable = startedPartition?.mode === "relay-unreachable";
+    const binding = yield* relay.binding(appliedCursor(startedPartition));
     if ((yield* relay.connection) !== stamp)
       return yield* new SharedContextRelayClient.SharedContextRelayCallError({
         operation: "syncOnce",
         failure: "connection-changed",
       });
+    const activeAfterBinding = (yield* store.readPartitions).find(
+      (state) => state.kind === "active",
+    );
+    if (
+      startedPartition !== undefined &&
+      activeAfterBinding !== undefined &&
+      (activeAfterBinding.accountId !== startedPartition.accountId ||
+        activeAfterBinding.bindingId !== startedPartition.bindingId)
+    )
+      return yield* new SharedContextRelayClient.SharedContextRelayCallError({
+        operation: "syncOnce",
+        failure: "connection-changed",
+      });
     accountId = binding.accountId;
+    discoveredBindingId = binding.bindingId;
     yield* store.writePartitions(
       observeBinding(yield* store.readPartitions, { kind: "bound", binding }),
     );
@@ -441,13 +563,49 @@ export const syncOnce: Effect.Effect<
         accountId: binding.accountId,
         bindingId: binding.bindingId,
       });
+    if (binding.enabled) {
+      yield* store.recordObservedHead({
+        accountId: binding.accountId,
+        observed: { bindingId: binding.bindingId, epoch: binding.epoch, head: binding.head },
+      });
+      yield* noteBindingDiscovered({
+        connectionStamp: stamp,
+        accountId: binding.accountId,
+        bindingId: binding.bindingId,
+      });
+    }
     const partition = (yield* store.readPartitions).find(
       (state) => state.accountId === binding.accountId,
     );
-    if (partition === undefined || partition.kind === "held")
+    if (partition === undefined || partition.kind === "held") {
+      yield* setLastProbe(null);
       return { kind: "held", reason: partition?.reason ?? "no-partition" } satisfies SyncStep;
+    }
+    const markCurrentProbe = Effect.gen(function* () {
+      yield* setLastProbe({
+        atMs: yield* Clock.currentTimeMillis,
+        stamp,
+        accountId: binding.accountId,
+        bindingId: binding.bindingId,
+        epoch: binding.epoch,
+      });
+      if (wasUnreachable) {
+        yield* clearRetry(
+          { work: "upload", connectionStamp: stamp, accountId: binding.accountId },
+          "relay-unreachable",
+        );
+        yield* clearRetry(
+          { work: "publication", connectionStamp: stamp, accountId: binding.accountId },
+          "relay-unreachable",
+        );
+      }
+    });
     const plan = planSync(partition);
-    if (plan.kind === "idle") return { kind: "idle" } satisfies SyncStep;
+    if (plan.kind === "idle") {
+      if (partition.mode === "current") yield* markCurrentProbe;
+      else yield* setLastProbe(null);
+      return { kind: "idle" } satisfies SyncStep;
+    }
     const hydrate = Effect.fn("SharedContextWorkers.syncHydrate")(function* (
       refs: ReadonlyArray<EntityRef>,
       position: SyncCursor,
@@ -495,6 +653,12 @@ export const syncOnce: Effect.Effect<
             operation: "syncOnce",
             failure: "recovery-hold",
           });
+        if (pulled.head > binding.head) {
+          yield* store.recordObservedHead({
+            accountId: binding.accountId,
+            observed: { bindingId: binding.bindingId, epoch: pulled.epoch, head: pulled.head },
+          });
+        }
         const position = {
           epoch: pulled.epoch,
           revision: pulled.through,
@@ -503,7 +667,28 @@ export const syncOnce: Effect.Effect<
         const refs = [
           ...new Map(pulled.entries.map((entry) => [entityKey(entry.ref), entry.ref])).values(),
         ];
-        if (pulled.head > plan.cursor.revision)
+        const ensureSameActivePartition = Effect.fn(
+          "SharedContextWorkers.ensureSameActivePartition",
+        )(function* (expectedEpoch: SyncEpoch | null) {
+          if ((yield* relay.connection) !== stamp)
+            return yield* new SharedContextRelayClient.SharedContextRelayCallError({
+              operation: "syncOnce",
+              failure: "connection-changed",
+            });
+          const current = (yield* store.readPartitions).find((state) => state.kind === "active");
+          if (
+            current === undefined ||
+            current.accountId !== binding.accountId ||
+            current.bindingId !== binding.bindingId ||
+            (expectedEpoch !== null && current.epoch !== null && current.epoch !== expectedEpoch)
+          )
+            return yield* new SharedContextRelayClient.SharedContextRelayCallError({
+              operation: "syncOnce",
+              failure: "connection-changed",
+            });
+        });
+        if (pulled.head > plan.cursor.revision) {
+          yield* ensureSameActivePartition(plan.cursor.epoch);
           yield* store.applySyncPage({
             accountId: binding.accountId,
             bindingId: binding.bindingId,
@@ -512,12 +697,9 @@ export const syncOnce: Effect.Effect<
             mode: "reconciling",
             replaceSnapshot: false,
           });
+        }
         const entities = yield* hydrate(refs, position);
-        if ((yield* relay.connection) !== stamp)
-          return yield* new SharedContextRelayClient.SharedContextRelayCallError({
-            operation: "syncOnce",
-            failure: "connection-changed",
-          });
+        yield* ensureSameActivePartition(position.epoch);
         const caughtUp =
           pulled.through === pulled.head && pulled.throughChangeId === pulled.headChangeId;
         yield* store.applySyncPage({
@@ -528,9 +710,19 @@ export const syncOnce: Effect.Effect<
           mode: caughtUp ? "current" : "reconciling",
           replaceSnapshot: false,
         });
-        return pulled.through === plan.cursor.revision
-          ? ({ kind: "idle" } satisfies SyncStep)
-          : ({ kind: "applied", through: pulled.through, caughtUp } satisfies SyncStep);
+        if (caughtUp) yield* markCurrentProbe;
+        else yield* setLastProbe(null);
+        const step: SyncStep =
+          pulled.through === plan.cursor.revision
+            ? { kind: "idle" }
+            : { kind: "applied", through: pulled.through, caughtUp };
+        if (appliedChanges(step)) {
+          yield* clearRetry(
+            { work: "upload", connectionStamp: stamp, accountId: binding.accountId },
+            "relay-unreachable",
+          );
+        }
+        return step;
       }
       if (pulled.reason === "epoch-changed")
         return yield* new SharedContextRelayClient.SharedContextRelayCallError({
@@ -586,6 +778,19 @@ export const syncOnce: Effect.Effect<
             operation: "syncOnce",
             failure: "connection-changed",
           });
+        const activeSnapshot = (yield* store.readPartitions).find(
+          (state) => state.kind === "active",
+        );
+        if (
+          activeSnapshot === undefined ||
+          activeSnapshot.accountId !== binding.accountId ||
+          activeSnapshot.bindingId !== binding.bindingId ||
+          (activeSnapshot.epoch !== null && activeSnapshot.epoch !== position.epoch)
+        )
+          return yield* new SharedContextRelayClient.SharedContextRelayCallError({
+            operation: "syncOnce",
+            failure: "connection-changed",
+          });
         yield* store.applySyncPage({
           accountId: binding.accountId,
           bindingId: binding.bindingId,
@@ -594,6 +799,11 @@ export const syncOnce: Effect.Effect<
           mode: "current",
           replaceSnapshot: true,
         });
+        yield* markCurrentProbe;
+        yield* clearRetry(
+          { work: "upload", connectionStamp: stamp, accountId: binding.accountId },
+          "relay-unreachable",
+        );
         return { kind: "snapshot-page", refs: refs.size, done: true } satisfies SyncStep;
       }
       const last = page.refs.at(-1);
@@ -608,6 +818,7 @@ export const syncOnce: Effect.Effect<
         });
       after = page.nextAfter;
     }
+    yield* setLastProbe(null);
     return { kind: "held", reason: "snapshot-page-limit" } satisfies SyncStep;
   });
   const step = yield* program.pipe(
@@ -615,7 +826,11 @@ export const syncOnce: Effect.Effect<
       SharedContextRelayCallError: Effect.fn("SharedContextWorkers.syncFailure")(function* (
         error: SharedContextRelayClient.SharedContextRelayCallError,
       ) {
-        yield* applyRelayFailure(error.failure, accountId);
+        yield* setLastProbe(null);
+        const targetAccountId = accountId ?? startedPartition?.accountId;
+        const targetBindingId = discoveredBindingId ?? startedPartition?.bindingId;
+        if (targetAccountId !== undefined)
+          yield* applyRelayFailure(error.failure, targetAccountId, targetBindingId);
         return error.failure === "relay-unreachable"
           ? ({ kind: "relay-unreachable" } satisfies SyncStep)
           : ({ kind: "relay-failed", failure: error.failure } satisfies SyncStep);
@@ -689,12 +904,17 @@ export const uploadOnce: Effect.Effect<
   | SharedContextRelayClient.SharedContextRelayClient
   | Digest.Digest
   | ReconciliationGate
-  | HeldRetries
+  | RetryGates
 > = Effect.gen(function* () {
   const store = yield* SharedContextStore.SharedContextStore;
   const relay = yield* SharedContextRelayClient.SharedContextRelayClient;
   const digests = yield* Digest.Digest;
   let accountId: AccountId | undefined;
+  let discoveredBindingId: BindingId | undefined;
+  let waitingAccountId: AccountId | undefined;
+  let waitingBindingId: BindingId | undefined;
+  let connectionStamp: string | undefined;
+  let startedSeq = yield* retryBindingSeq;
   const program = Effect.gen(function* () {
     const waiting = (yield* store.readPartitions).find((state) => state.kind === "active");
     if (
@@ -702,8 +922,8 @@ export const uploadOnce: Effect.Effect<
       (yield* store.pendingUploads({ accountId: waiting.accountId, limit: 1 })).length === 0
     )
       return { kind: "idle" } satisfies UploadStep;
-    const retry = yield* waitingRetry("upload", waiting.accountId);
-    if (retry !== undefined) return { kind: "held", reason: retry.reason } satisfies UploadStep;
+    waitingAccountId = waiting.accountId;
+    waitingBindingId = waiting.bindingId;
     const cached = yield* store.cacheSnapshot({
       accountId: waiting.accountId,
       sharedProjectId: null,
@@ -716,6 +936,13 @@ export const uploadOnce: Effect.Effect<
     });
     const first = pending[0];
     if (first === undefined) return { kind: "idle" } satisfies UploadStep;
+    const disconnectedRetry = yield* waitingRetry({
+      work: "upload",
+      connectionStamp: "disconnected",
+      accountId: null,
+    });
+    if (disconnectedRetry !== undefined)
+      return { kind: "held", reason: disconnectedRetry.reason } satisfies UploadStep;
     const stamp = yield* relay.connection;
     if (stamp === null) {
       yield* store.writePartitions(
@@ -723,6 +950,20 @@ export const uploadOnce: Effect.Effect<
       );
       return { kind: "idle" } satisfies UploadStep;
     }
+    connectionStamp = stamp;
+    yield* clearRetry({ work: "upload", connectionStamp: "disconnected", accountId: null });
+    const retry =
+      (yield* waitingRetry({
+        work: "upload",
+        connectionStamp: stamp,
+        accountId: waiting.accountId,
+      })) ??
+      (yield* waitingRetry({
+        work: "upload",
+        connectionStamp: stamp,
+        accountId: null,
+      }));
+    if (retry !== undefined) return { kind: "held", reason: retry.reason } satisfies UploadStep;
     const binding = yield* relay.binding(appliedCursor(waiting));
     if ((yield* relay.connection) !== stamp)
       return yield* new SharedContextRelayClient.SharedContextRelayCallError({
@@ -730,9 +971,22 @@ export const uploadOnce: Effect.Effect<
         failure: "connection-changed",
       });
     accountId = binding.accountId;
+    discoveredBindingId = binding.bindingId;
     yield* store.writePartitions(
       observeBinding(yield* store.readPartitions, { kind: "bound", binding }),
     );
+    if (binding.enabled) {
+      yield* store.recordObservedHead({
+        accountId: binding.accountId,
+        observed: { bindingId: binding.bindingId, epoch: binding.epoch, head: binding.head },
+      });
+      yield* noteBindingDiscovered({
+        connectionStamp: stamp,
+        accountId: binding.accountId,
+        bindingId: binding.bindingId,
+      });
+      startedSeq = yield* retryBindingSeq;
+    }
     const partition = (yield* store.readPartitions).find(
       (state) => state.accountId === binding.accountId,
     );
@@ -763,6 +1017,11 @@ export const uploadOnce: Effect.Effect<
         kind: "held",
         reason: rejections[0]?.result.reason ?? "no-eligible-uploads",
       } satisfies UploadStep;
+    const uploadGateKey: RetryGateKey = {
+      work: "upload",
+      connectionStamp: stamp,
+      accountId: binding.accountId,
+    };
     for (const item of selected) {
       for (const chunk of item.chunks) {
         const expected = item.manifest.chunks[chunk.index];
@@ -798,16 +1057,25 @@ export const uploadOnce: Effect.Effect<
           )
           .pipe(
             Effect.catchIf(
-              (error) => error.failure === "capacity" || error.failure === "integrity",
+              (error) =>
+                error.failure === "capacity" ||
+                error.failure === "integrity" ||
+                error.failure === "policy",
               (error) =>
                 Effect.succeed(
                   error.failure === "capacity"
                     ? ({ _tag: "held", reason: "capacity" } satisfies ItemResult)
-                    : ({ _tag: "rejected", reason: "integrity-mismatch" } satisfies ItemResult),
+                    : error.failure === "integrity"
+                      ? ({ _tag: "rejected", reason: "integrity-mismatch" } satisfies ItemResult)
+                      : ({ kind: "policy-held" } as const),
                 ),
             ),
           );
         if (typeof staged !== "boolean") {
+          if ("kind" in staged) {
+            yield* holdRetry(uploadGateKey, "policy", "claim", startedSeq);
+            return { kind: "held", reason: "policy" } satisfies UploadStep;
+          }
           yield* store.settleUploads({
             accountId: binding.accountId,
             results: (staged._tag === "held" ? selected : [item]).map((upload) => ({
@@ -815,11 +1083,12 @@ export const uploadOnce: Effect.Effect<
               result: staged,
             })),
           });
-          if (staged._tag === "held") yield* holdRetry("upload", binding.accountId, staged.reason);
+          if (staged._tag === "held")
+            yield* holdRetry(uploadGateKey, staged.reason, "claim", startedSeq);
           return { kind: "held", reason: staged.reason } satisfies UploadStep;
         }
         if (!staged) {
-          yield* holdRetry("upload", binding.accountId, "incomplete-upload");
+          yield* holdRetry(uploadGateKey, "incomplete-upload", "claim", startedSeq);
           return { kind: "held", reason: "incomplete-upload" } satisfies UploadStep;
         }
       }
@@ -905,8 +1174,8 @@ export const uploadOnce: Effect.Effect<
     });
     const relayHeld = receipt.items.find((item) => item.result._tag === "held");
     if (relayHeld?.result._tag === "held")
-      yield* holdRetry("upload", binding.accountId, relayHeld.result.reason);
-    else yield* clearRetry("upload", binding.accountId);
+      yield* holdRetry(uploadGateKey, relayHeld.result.reason, "claim", startedSeq);
+    else yield* clearRetry(uploadGateKey);
     const held = receipt.items.find(
       (item) => item.result._tag === "held" || item.result._tag === "rejected",
     );
@@ -919,9 +1188,20 @@ export const uploadOnce: Effect.Effect<
       SharedContextRelayCallError: Effect.fn("SharedContextWorkers.uploadFailure")(function* (
         error: SharedContextRelayClient.SharedContextRelayCallError,
       ) {
-        yield* applyRelayFailure(error.failure, accountId);
-        if (accountId !== undefined && error.failure !== "relay-unreachable")
-          yield* holdRetry("upload", accountId, error.failure);
+        const targetAccountId = accountId ?? waitingAccountId;
+        const targetBindingId = discoveredBindingId ?? waitingBindingId;
+        if (targetAccountId !== undefined)
+          yield* applyRelayFailure(error.failure, targetAccountId, targetBindingId);
+        yield* holdRetry(
+          {
+            work: "upload",
+            connectionStamp: connectionStamp ?? "disconnected",
+            accountId: accountId ?? null,
+          },
+          error.failure,
+          error.failure === "relay-unreachable" ? "probe" : "claim",
+          startedSeq,
+        );
         return { kind: "held", reason: error.failure } satisfies UploadStep;
       }),
     }),
@@ -942,7 +1222,7 @@ export const syncTick = Effect.gen(function* () {
   );
   const nowMs = yield* Clock.currentTimeMillis;
   const { probe } = yield* Ref.updateAndGet(cadence, (state) =>
-    state.stamp === stamp ? state : { probe: wakeProbe(nowMs), stamp },
+    state.stamp === stamp ? state : { probe: wakeProbe(nowMs), stamp, lastProbe: null },
   );
   if (nowMs >= probe.dueAtMs) yield* probeOnce;
   const captured = yield* captureOnce;
@@ -989,7 +1269,7 @@ export const routineOnce: Effect.Effect<
   | RoutineStore.SharedContextRoutineStore
   | ReconciliationGate
   | ClaimGates
-  | HeldRetries
+  | RetryGates
   | ServerEnvironment.ServerEnvironmentIdentity
 > = Effect.gen(function* () {
   const store = yield* SharedContextStore.SharedContextStore;
@@ -1002,22 +1282,57 @@ export const routineOnce: Effect.Effect<
   if (partition === undefined || partition.kind !== "active" || partition.mode !== "current")
     return { kind: "idle" } satisfies RoutineStep;
   const accountId = partition.accountId;
+  const expectedBindingId = partition.bindingId;
+  let startedSeq = yield* retryBindingSeq;
   const program = Effect.gen(function* () {
     const stamp = yield* relay.connection;
     if (stamp === null)
       return { kind: "ineligible", reason: "relink-required" } satisfies RoutineStep;
-    const bindingMatches = relay
-      .binding(appliedCursor(partition))
-      .pipe(
-        Effect.map(
-          (binding) =>
-            binding.enabled &&
-            binding.accountId === accountId &&
-            binding.bindingId === partition.bindingId,
-        ),
+    const isStillActive = Effect.gen(function* () {
+      if ((yield* relay.connection) !== stamp) return false;
+      const live = (yield* store.readPartitions).find((item) => item.kind === "active");
+      return (
+        live !== undefined && live.accountId === accountId && live.bindingId === expectedBindingId
       );
+    });
+    const bindingMatches = relay.binding(appliedCursor(partition)).pipe(
+      Effect.tap((binding) =>
+        binding.enabled &&
+        binding.accountId === accountId &&
+        binding.bindingId === expectedBindingId
+          ? Effect.gen(function* () {
+              if ((yield* relay.connection) !== stamp) return;
+              yield* store.recordObservedHead({
+                accountId: binding.accountId,
+                observed: {
+                  bindingId: binding.bindingId,
+                  epoch: binding.epoch,
+                  head: binding.head,
+                },
+              });
+              yield* noteBindingDiscovered({
+                connectionStamp: stamp,
+                accountId: binding.accountId,
+                bindingId: binding.bindingId,
+              });
+              startedSeq = yield* retryBindingSeq;
+            })
+          : Effect.void,
+      ),
+      Effect.map(
+        (binding) =>
+          binding.enabled &&
+          binding.accountId === accountId &&
+          binding.bindingId === expectedBindingId,
+      ),
+    );
+    const publicationGateKey: RetryGateKey = {
+      work: "publication",
+      connectionStamp: stamp,
+      accountId,
+    };
     let journal = yield* journalStore.read(accountId);
-    if (journal !== null && journal.bindingId !== partition.bindingId)
+    if (journal !== null && journal.bindingId !== expectedBindingId)
       return { kind: "ineligible", reason: "binding-changed" } satisfies RoutineStep;
     if (journal === null) {
       const controls = yield* journalStore.controls(accountId);
@@ -1036,22 +1351,60 @@ export const routineOnce: Effect.Effect<
         nowMs,
       });
       const observed = observedForClaim(waiting, linked);
-      if (!claimMayBeDue({ gate, waiting, observed, routineChangedAt, nowMs }))
+      const readiness = yield* runner.status;
+      const readinessDigest = stableStringify(readiness);
+      if (
+        !claimMayBeDue({
+          gate,
+          waiting,
+          observed,
+          routineChangedAt,
+          connectionStamp: stamp,
+          bindingId: expectedBindingId,
+          readiness: readinessDigest,
+          nowMs,
+        })
+      )
         return { kind: "idle" } satisfies RoutineStep;
-      if ((yield* runner.status)._tag !== "ready")
-        return { kind: "ineligible", reason: "no-model" } satisfies RoutineStep;
-      if (!(yield* bindingMatches))
-        return { kind: "ineligible", reason: "binding-changed" } satisfies RoutineStep;
-      const holdClaims = (askAfterMs: number, failures: number) =>
-        Ref.update(claimGates, (current) =>
+      const sameGateContext =
+        gate !== undefined &&
+        gate.connectionStamp === stamp &&
+        gate.bindingId === expectedBindingId &&
+        gate.readiness === readinessDigest;
+      const failures = (sameGateContext ? gate.failures : 0) + 1;
+      const holdClaims = Effect.fn("SharedContextWorkers.holdClaims")(function* (
+        askAfterMs: number,
+        nextFailures: number,
+      ) {
+        if (!(yield* isStillActive)) return;
+        if (stableStringify(yield* runner.status) !== readinessDigest) return;
+        yield* Ref.update(claimGates, (current) =>
           new Map(current).set(accountId, {
             askAfterMs,
             routineChangedAt,
             observed,
-            failures,
+            connectionStamp: stamp,
+            bindingId: expectedBindingId,
+            readiness: readinessDigest,
+            failures: nextFailures,
           }),
         );
-      const failures = (gate?.failures ?? 0) + 1;
+      });
+      if (readiness._tag !== "ready") {
+        yield* holdClaims(nowMs + CLAIM_RECHECK_MS, 0);
+        return { kind: "ineligible", reason: "no-model" } satisfies RoutineStep;
+      }
+      const matches = yield* bindingMatches.pipe(
+        Effect.tapError((error) =>
+          error._tag === "SharedContextRelayCallError"
+            ? holdClaims(nowMs + claimRetryDelayMs(failures), failures)
+            : Effect.void,
+        ),
+      );
+      if (!matches) {
+        yield* holdClaims(nowMs + claimRetryDelayMs(failures), failures);
+        return { kind: "ineligible", reason: "binding-changed" } satisfies RoutineStep;
+      }
       const claim = yield* relay
         .claim({ purpose: "day-dream", claimGate: true }, stamp)
         .pipe(Effect.tapError(() => holdClaims(nowMs + claimRetryDelayMs(failures), failures)));
@@ -1067,7 +1420,7 @@ export const routineOnce: Effect.Effect<
       if (claim._tag !== "claimed") return { kind: "idle" } satisfies RoutineStep;
       journal = {
         accountId,
-        bindingId: partition.bindingId,
+        bindingId: expectedBindingId,
         runId: claim.run.runId,
         claimEpoch: claim.claimEpoch,
         inputs: claim.inputs,
@@ -1088,23 +1441,74 @@ export const routineOnce: Effect.Effect<
           ? [{ manifest: entity.manifest, maskedText: entity.maskedText }]
           : [],
       );
+      const parsedClaimLeaseMs = Date.parse(claim.leaseExpiresAt);
+      let leaseExpiresAtMs = Number.isFinite(parsedClaimLeaseMs)
+        ? parsedClaimLeaseMs
+        : (yield* Clock.currentTimeMillis) + DAY_DREAM_BOUNDS.timeoutMs;
+      const fatalRenewFailure = (failure: SharedContextRelayClient.RelayCallFailure): boolean =>
+        failure === "connection-changed" ||
+        failure === "authority-revoked" ||
+        failure === "relink-required" ||
+        failure === "recovery-hold" ||
+        failure === "not-enabled";
+      const attemptRenew = (remainingMs: number) => {
+        const call = relay
+          .renewClaim({ runId: claim.run.runId, claimEpoch: claim.claimEpoch }, stamp)
+          .pipe(
+            Effect.map((result) => ({ kind: "ok" as const, result })),
+            Effect.catchTags({
+              SharedContextRelayCallError: (error) =>
+                Effect.succeed({ kind: "error" as const, error }),
+            }),
+          );
+        return remainingMs <= 2_147_483_647
+          ? call.pipe(
+              Effect.timeoutOption(remainingMs),
+              Effect.map(Option.getOrElse(() => ({ kind: "expired" as const }))),
+            )
+          : call;
+      };
+      const heartbeatIntervalMs = Math.floor(DAY_DREAM_BOUNDS.timeoutMs / 3);
       const generate = runner
         .distill({ inputs, contextRecords: claim.contextRecords })
         .pipe(Effect.map((output) => ({ kind: "generated" as const, output })));
       const renewWhileRunning = Effect.gen(function* () {
+        let retryAttempt = 0;
         while (true) {
-          yield* Effect.sleep(Math.floor(DAY_DREAM_BOUNDS.timeoutMs / 3));
-          const renewed = yield* relay.renewClaim(
-            { runId: claim.run.runId, claimEpoch: claim.claimEpoch },
-            stamp,
-          );
-          if (renewed._tag === "fenced") return { kind: "fenced" } as const;
+          const currentMs = yield* Clock.currentTimeMillis;
+          const remainingMs = leaseExpiresAtMs - currentMs;
+          if (remainingMs <= 0) return { kind: "fenced" as const };
+          const waitMs =
+            retryAttempt === 0
+              ? Math.min(heartbeatIntervalMs, Math.max(1, Math.floor(remainingMs / 2)))
+              : Math.min(RENEW_RETRY_BASE_MS * 2 ** (retryAttempt - 1), remainingMs);
+          yield* Effect.sleep(waitMs);
+          if (!(yield* isStillActive)) return { kind: "fenced" as const };
+          const leftMs = leaseExpiresAtMs - (yield* Clock.currentTimeMillis);
+          if (leftMs <= 0) return { kind: "fenced" as const };
+          const attempt = yield* attemptRenew(leftMs);
+          if (attempt.kind === "expired") return { kind: "fenced" as const };
+          if (attempt.kind === "error") {
+            if (fatalRenewFailure(attempt.error.failure))
+              return { kind: "fatal" as const, error: attempt.error };
+            retryAttempt += 1;
+            continue;
+          }
+          if (attempt.result._tag === "fenced") return { kind: "fenced" as const };
+          const nextLeaseMs = Date.parse(attempt.result.leaseExpiresAt);
+          if (Number.isFinite(nextLeaseMs) && nextLeaseMs > leaseExpiresAtMs)
+            leaseExpiresAtMs = nextLeaseMs;
+          retryAttempt = 0;
         }
       });
       const generated = yield* Effect.raceFirst(generate, renewWhileRunning);
       if (generated.kind === "fenced") {
         yield* journalStore.clear(journal);
         return { kind: "fenced", runId: journal.runId } satisfies RoutineStep;
+      }
+      if (generated.kind === "fatal") {
+        yield* journalStore.clear(journal);
+        return yield* generated.error;
       }
       const output = generated.output;
       const outcomes: InputOutcome[] = [
@@ -1128,19 +1532,67 @@ export const routineOnce: Effect.Effect<
       };
       if (!(yield* journalStore.complete(journal)))
         return { kind: "fenced", runId: journal.runId } satisfies RoutineStep;
-      const renewed = yield* relay.renewClaim(
-        { runId: journal.runId, claimEpoch: journal.claimEpoch },
-        stamp,
-      );
-      if (renewed._tag === "fenced") {
+      const completedJournal = journal;
+      const confirmLeaseBeforePublish = Effect.gen(function* () {
+        let retryAttempt = 0;
+        while (true) {
+          if (!(yield* isStillActive)) return { kind: "fenced" as const };
+          const stored = yield* journalStore.read(accountId);
+          if (
+            stored === null ||
+            stored.bindingId !== expectedBindingId ||
+            stored.runId !== completedJournal.runId ||
+            stored.claimEpoch !== completedJournal.claimEpoch
+          )
+            return { kind: "fenced" as const };
+          const remainingMs = leaseExpiresAtMs - (yield* Clock.currentTimeMillis);
+          if (remainingMs <= 0) return { kind: "fenced" as const };
+          const attempt = yield* attemptRenew(remainingMs);
+          if (attempt.kind === "expired") return { kind: "fenced" as const };
+          if (attempt.kind === "error") {
+            if (fatalRenewFailure(attempt.error.failure))
+              return { kind: "fatal" as const, error: attempt.error };
+            const leftMs = leaseExpiresAtMs - (yield* Clock.currentTimeMillis);
+            if (leftMs <= 0) return { kind: "fenced" as const };
+            retryAttempt += 1;
+            yield* Effect.sleep(Math.min(RENEW_RETRY_BASE_MS * 2 ** (retryAttempt - 1), leftMs));
+            continue;
+          }
+          if (attempt.result._tag === "fenced") return { kind: "fenced" as const };
+          const nextLeaseMs = Date.parse(attempt.result.leaseExpiresAt);
+          if (Number.isFinite(nextLeaseMs) && nextLeaseMs > leaseExpiresAtMs)
+            leaseExpiresAtMs = nextLeaseMs;
+          return { kind: "renewed" as const };
+        }
+      });
+      const confirmed = yield* confirmLeaseBeforePublish;
+      if (confirmed.kind === "fenced") {
         yield* journalStore.clear(journal);
         return { kind: "fenced", runId: journal.runId } satisfies RoutineStep;
       }
+      if (confirmed.kind === "fatal") {
+        yield* journalStore.clear(journal);
+        return yield* confirmed.error;
+      }
     } else {
-      if ((yield* waitingRetry("publication", accountId)) !== undefined)
+      if ((yield* waitingRetry(publicationGateKey)) !== undefined)
         return { kind: "ineligible", reason: "publication-held" } satisfies RoutineStep;
-      if (!(yield* bindingMatches))
+      const matches = yield* bindingMatches.pipe(
+        Effect.tapError((error) =>
+          error._tag === "SharedContextRelayCallError"
+            ? holdRetry(
+                publicationGateKey,
+                error.failure,
+                error.failure === "relay-unreachable" ? "probe" : "claim",
+                startedSeq,
+              )
+            : Effect.void,
+        ),
+      );
+      if (!matches) {
+        yield* holdRetry(publicationGateKey, "binding-changed", "claim", startedSeq);
         return { kind: "ineligible", reason: "binding-changed" } satisfies RoutineStep;
+      }
     }
     const result: PublicationEnvelope =
       journal.result ?? failedRun(journal, `shared-run:${journal.runId}:${journal.claimEpoch}`);
@@ -1150,7 +1602,7 @@ export const routineOnce: Effect.Effect<
     if (
       current === null ||
       current.accountId !== accountId ||
-      current.bindingId !== partition.bindingId ||
+      current.bindingId !== expectedBindingId ||
       current.runId !== journal.runId ||
       current.claimEpoch !== journal.claimEpoch ||
       current.result === null
@@ -1166,22 +1618,28 @@ export const routineOnce: Effect.Effect<
     );
     if (storedResult !== intendedResult)
       return { kind: "fenced", runId: journal.runId } satisfies RoutineStep;
-    const publicationHeld = holdRetry("publication", accountId, "publication-held").pipe(
-      Effect.as({ kind: "ineligible", reason: "publication-held" } satisfies RoutineStep),
-    );
+    const publicationHeld = holdRetry(
+      publicationGateKey,
+      "publication-held",
+      "claim",
+      startedSeq,
+    ).pipe(Effect.as({ kind: "ineligible", reason: "publication-held" } satisfies RoutineStep));
     const publishRun = (envelope: PublicationEnvelope) =>
       relay
         .publish(envelope, stamp)
         .pipe(
           Effect.tapError((error) =>
-            error.failure === "relay-unreachable"
-              ? Effect.void
-              : holdRetry("publication", accountId, error.failure),
+            holdRetry(
+              publicationGateKey,
+              error.failure,
+              error.failure === "relay-unreachable" ? "probe" : "claim",
+              startedSeq,
+            ),
           ),
         );
     const receipt = yield* publishRun(result);
     if (isHeld(receipt)) return yield* publicationHeld;
-    yield* clearRetry("publication", accountId);
+    yield* clearRetry(publicationGateKey);
     const rejection = rejectedBatch(receipt);
     if (rejection === "terminal") {
       const failed = yield* publishRun(
@@ -1203,7 +1661,7 @@ export const routineOnce: Effect.Effect<
       SharedContextRelayCallError: Effect.fn("SharedContextWorkers.routineFailure")(function* (
         error: SharedContextRelayClient.SharedContextRelayCallError,
       ) {
-        yield* recordRelayFailure(error.failure, accountId);
+        yield* recordRelayFailure(error.failure, accountId, expectedBindingId);
         return { kind: "ineligible", reason: error.failure } satisfies RoutineStep;
       }),
     }),

@@ -749,3 +749,127 @@ it.effect(
       ),
     ),
 );
+
+it.effect(
+  "scopes cacheSnapshot reads to the requested project and serves repeated reads from a bounded LRU invalidated on apply or rebind [control:sco-s1-fresh-view-race]",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* SharedContextStore.SharedContextStore;
+      const sql = yield* SqlClient.SqlClient;
+      const account = accountId("account-one");
+      const binding = bindingId("binding-one");
+      yield* store.writePartitions([
+        {
+          kind: "active",
+          accountId: account,
+          bindingId: binding,
+          epoch: epoch(1),
+          cursor: revision(0),
+          lastChangeId: null,
+          mode: "snapshot-needed",
+        },
+      ]);
+      yield* store.applySyncPage({
+        accountId: account,
+        bindingId: binding,
+        through: { epoch: epoch(1), revision: revision(1), changeId: changeId("change-one") },
+        entities: [controls, memory(1, "project one claim", "project-one")],
+        mode: "current",
+        replaceSnapshot: true,
+      });
+
+      // Insert an intentionally un-decodable entity belonging to unrelated project-two;
+      // a genuinely scoped cacheSnapshot for project-one must never decode project-two rows.
+      yield* sql`INSERT INTO shared_context_cache (account_id, entity_key, changed_at, entity_json)
+        VALUES (${account}, ${'["source","corrupt-other-project"]'}, 1, ${JSON.stringify({
+          _tag: "source",
+          manifest: { sharedProjectId: "project-two", invalid: true },
+          maskedText: "unrelated body",
+        })})`;
+
+      const first = yield* store.cacheSnapshot({
+        accountId: account,
+        sharedProjectId: projectId("project-one"),
+      });
+      expect(first?.records).toHaveLength(1);
+
+      // Remove the row directly in SQLite (without store mutation): an LRU hit at the same
+      // (accountId, cursor, sharedProjectId, bodyEpoch) must return the cached snapshot without re-reading SQLite.
+      yield* sql`DELETE FROM shared_context_cache WHERE account_id = ${account} AND entity_key = ${memory(1, "project one claim", "project-one").key}`;
+      const hit = yield* store.cacheSnapshot({
+        accountId: account,
+        sharedProjectId: projectId("project-one"),
+      });
+      expect(hit?.records).toHaveLength(1);
+
+      // Updating partition mode preserves live partition mode on LRU hit.
+      yield* store.writePartitions([
+        {
+          kind: "active",
+          accountId: account,
+          bindingId: binding,
+          epoch: epoch(1),
+          cursor: revision(1),
+          lastChangeId: changeId("change-one"),
+          mode: "relay-unreachable",
+        },
+      ]);
+      const offlineHit = yield* store.cacheSnapshot({
+        accountId: account,
+        sharedProjectId: projectId("project-one"),
+      });
+      expect(offlineHit?.partition.kind === "active" ? offlineHit.partition.mode : null).toBe(
+        "relay-unreachable",
+      );
+
+      // An applySyncPage invalidates the LRU (new bodyEpoch) even at a reused revision after rebind.
+      yield* store.writePartitions([
+        {
+          kind: "active",
+          accountId: account,
+          bindingId: bindingId("binding-two"),
+          epoch: epoch(1),
+          cursor: null,
+          lastChangeId: null,
+          mode: "snapshot-needed",
+        },
+      ]);
+      yield* store.applySyncPage({
+        accountId: account,
+        bindingId: bindingId("binding-two"),
+        through: { epoch: epoch(1), revision: revision(1), changeId: changeId("rebind-one") },
+        entities: [controls, memory(1, "rebound claim", "project-one")],
+        mode: "current",
+        replaceSnapshot: true,
+      });
+      const rebound = yield* store.cacheSnapshot({
+        accountId: account,
+        sharedProjectId: projectId("project-one"),
+      });
+      expect(
+        rebound?.records.flatMap((record) =>
+          record.body._tag === "memory" ? [record.body.claim] : [],
+        ),
+      ).toEqual(["rebound claim"]);
+
+      for (let index = 0; index < 33; index += 1) {
+        yield* store.cacheSnapshot({
+          accountId: account,
+          sharedProjectId: projectId(`lru-project-${index}`),
+        });
+      }
+      yield* sql`DELETE FROM shared_context_cache WHERE account_id = ${account} AND entity_key = ${memory(1, "rebound claim", "project-one").key}`;
+      const evicted = yield* store.cacheSnapshot({
+        accountId: account,
+        sharedProjectId: projectId("project-one"),
+      });
+      expect(evicted?.records).toEqual([]);
+    }).pipe(
+      Effect.provide(
+        SharedContextStore.layer.pipe(
+          Layer.provideMerge(Sqlite.layerMemory),
+          Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+    ),
+);

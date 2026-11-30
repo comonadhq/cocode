@@ -1,11 +1,15 @@
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Hex from "effect/encoding/Hex";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import type { EnvironmentId, ProjectId, ProviderDriverKind, ThreadId } from "@cocode/contracts";
 import type {
@@ -17,10 +21,12 @@ import type {
   SharedContextLocalDeletionResult,
 } from "@cocode/contracts/sharedContextRpc";
 import type {
+  AccountControlState,
   AccountId,
   AccountRevision,
   ImportGrantId,
   ArtifactKey,
+  ProjectLink,
   UnitRange,
   ProviderRootId,
   SharedProjectId,
@@ -41,11 +47,18 @@ import type {
   CacheSnapshot,
   DeliveredRef,
   EnvelopeSpec,
+  Freshness,
   RetrievalQuery,
   RetrievalResult,
   SelectedBrief,
 } from "./brief.ts";
-import { authorizeView, select, selectRetrieval } from "./brief.ts";
+import {
+  authorizeView,
+  exposureAllowed,
+  select,
+  selectRetrieval,
+  selectWithheld,
+} from "./brief.ts";
 import type { PreviewEntry } from "@cocode/shared/sharedContext/importArtifacts";
 import { bindGrant } from "@cocode/shared/sharedContext/importArtifacts";
 import {
@@ -97,6 +110,35 @@ export interface TurnContextRequest {
   readonly providerContext?: string;
 }
 
+export const FRESH_VIEW_BUDGET_MS = { turn: 800, retrieve: 2_000, propose: 2_000 } as const;
+export type FreshViewCaller = keyof typeof FRESH_VIEW_BUDGET_MS | "status-check";
+
+export type FreshView =
+  | {
+      readonly kind: "none";
+      readonly reason: "signed-out" | "partition-held" | "not-linked" | "no-cache";
+      readonly accountId?: AccountId;
+      readonly partition?: Store.ActivePartitionState;
+    }
+  | {
+      readonly kind: "withheld";
+      readonly reason: "sync-pending";
+      readonly accountId: AccountId;
+      readonly partition: Store.ActivePartitionState;
+      readonly applied: AccountRevision | null;
+      readonly observedHead: AccountRevision;
+      readonly link: ProjectLink | null;
+      readonly controls: AccountControlState | null;
+    }
+  | {
+      readonly kind: "view";
+      readonly accountId: AccountId;
+      readonly partition: Store.ActivePartitionState;
+      readonly link: ProjectLink;
+      readonly cache: CacheSnapshot;
+      readonly freshness: Freshness;
+    };
+
 export type TurnContextDecision =
   | {
       readonly kind: "deliver";
@@ -116,7 +158,8 @@ export type TurnContextDecision =
         | Extract<SelectedBrief, { kind: "unavailable" }>["reason"]
         | "no-cache"
         | "partition-held"
-        | "provider-unsupported";
+        | "provider-unsupported"
+        | "sync-pending";
     };
 
 export type DeliveryEvent =
@@ -133,7 +176,12 @@ export type RetrievalOutcome =
     }
   | {
       readonly kind: "context-unavailable";
-      readonly reason: "not-linked" | "exposure-off" | "partition-held" | "no-cache";
+      readonly reason:
+        | "not-linked"
+        | "exposure-off"
+        | "partition-held"
+        | "no-cache"
+        | "sync-pending";
     };
 
 export type ProposalOutcome =
@@ -145,7 +193,8 @@ export type ProposalOutcome =
         | "partition-held"
         | "not-linked"
         | "exposure-off"
-        | "no-cache";
+        | "no-cache"
+        | "sync-pending";
     }
   | {
       readonly kind: "unavailable-for-caller";
@@ -326,8 +375,197 @@ const make = Effect.gen(function* () {
   const projects = yield* Effect.serviceOption(ProjectService.ProjectService);
   const runner = yield* Effect.serviceOption(DistillRunner.DistillRunner);
   const capture = yield* Effect.serviceOption(SourceCapture.SourceCapture);
+  const scope = yield* Effect.scope;
   const services = yield* Effect.context<Effect.Services<typeof SharedContextWorkers.syncOnce>>();
   const synchronize = SharedContextWorkers.syncOnce.pipe(Effect.provide(services));
+  const readLastSyncProbe = SharedContextWorkers.lastSyncProbe.pipe(Effect.provide(services));
+  interface InFlightSync {
+    readonly key: string;
+    readonly stamp: Relay.RelayConnectionStamp | null;
+    readonly done: Deferred.Deferred<SharedContextWorkers.SyncStep, SharedContextStoreError>;
+    readonly fiber: Ref.Ref<Fiber.Fiber<void, never> | null>;
+  }
+  const inFlight = yield* Ref.make<InFlightSync | null>(null);
+  const partitionKey = (
+    partition: Store.ActivePartitionState | null,
+    stamp: Relay.RelayConnectionStamp | null,
+  ): string =>
+    partition === null
+      ? `uninitialized:${stamp ?? "none"}`
+      : `${partition.accountId}:${partition.bindingId}:${partition.epoch ?? "null"}:${stamp ?? "none"}`;
+  const startOrJoinSync = Effect.fn("SharedContext.startOrJoinSync")(function* (
+    key: string,
+    stamp: Relay.RelayConnectionStamp | null,
+  ) {
+    return yield* Effect.uninterruptible(
+      Effect.gen(function* () {
+        while (true) {
+          const existing = yield* Ref.get(inFlight);
+          if (existing !== null && existing.key === key && existing.stamp === stamp)
+            return existing.done;
+          if (existing !== null) {
+            const removed = yield* Ref.modify(inFlight, (current) =>
+              current === existing ? ([true, null] as const) : ([false, current] as const),
+            );
+            if (removed) {
+              const existingFiber = yield* Ref.get(existing.fiber);
+              if (existingFiber !== null) yield* Fiber.interrupt(existingFiber);
+            }
+            continue;
+          }
+          const done = yield* Deferred.make<
+            SharedContextWorkers.SyncStep,
+            SharedContextStoreError
+          >();
+          const startGate = yield* Deferred.make<void>();
+          const fiberRef = yield* Ref.make<Fiber.Fiber<void, never> | null>(null);
+          const entry: InFlightSync = { key, stamp, done, fiber: fiberRef };
+          const installed = yield* Ref.modify(inFlight, (current) =>
+            current === null ? ([true, entry] as const) : ([false, current] as const),
+          );
+          if (!installed) continue;
+          const runSync = Effect.gen(function* () {
+            yield* Deferred.await(startGate);
+            let lastStep: SharedContextWorkers.SyncStep = { kind: "idle" };
+            while (true) {
+              const step = yield* synchronize;
+              lastStep = step;
+              if (step.kind === "applied" && !step.caughtUp) continue;
+              if (step.kind === "snapshot-page" && !step.done) continue;
+              return lastStep;
+            }
+          });
+          const fiber = yield* runSync.pipe(
+            Effect.interruptible,
+            Effect.exit,
+            Effect.flatMap((exit) =>
+              Effect.gen(function* () {
+                yield* Ref.update(inFlight, (current) => (current === entry ? null : current));
+                yield* Deferred.done(done, exit);
+              }),
+            ),
+            Effect.forkIn(scope),
+          );
+          yield* Ref.set(fiberRef, fiber);
+          yield* Deferred.succeed(startGate, undefined);
+          return done;
+        }
+      }),
+    );
+  });
+  const resolveFreshView = Effect.fn("SharedContext.freshView")(function* (input: {
+    readonly caller: FreshViewCaller;
+    readonly environmentId: EnvironmentId;
+    readonly projectId: ProjectId;
+  }) {
+    const stamp = yield* relay.connection.pipe(
+      Effect.catchTags({ SharedContextRelayCallError: () => Effect.succeed(null) }),
+    );
+    const { partition, observedHead } = yield* store.readActivePartition;
+    const nowMs = yield* Clock.currentTimeMillis;
+    const lastProbe = yield* readLastSyncProbe;
+    const canSkipSync =
+      input.caller !== "status-check" &&
+      partition !== null &&
+      partition.mode === "current" &&
+      partition.epoch !== null &&
+      partition.cursor !== null &&
+      stamp !== null &&
+      (yield* Ref.get(inFlight)) === null &&
+      !Store.knownHeadAhead({
+        applied: partition.cursor,
+        bindingId: partition.bindingId,
+        epoch: partition.epoch,
+        observed: observedHead,
+      }) &&
+      lastProbe !== null &&
+      lastProbe.stamp === stamp &&
+      lastProbe.accountId === partition.accountId &&
+      lastProbe.bindingId === partition.bindingId &&
+      lastProbe.epoch === partition.epoch &&
+      nowMs - lastProbe.atMs < SharedContextWorkers.PROBE_MIN_MS;
+    let step: SharedContextWorkers.SyncStep | null = null;
+    if (!canSkipSync) {
+      const done = yield* startOrJoinSync(partitionKey(partition, stamp), stamp);
+      const budgetMs = input.caller === "status-check" ? null : FRESH_VIEW_BUDGET_MS[input.caller];
+      const waited =
+        budgetMs === null
+          ? yield* Deferred.await(done).pipe(Effect.asSome)
+          : yield* Deferred.await(done).pipe(Effect.timeoutOption(budgetMs));
+      step = Option.getOrNull(waited);
+    }
+    const snapshot = yield* store.readFreshSnapshot({
+      environmentId: input.environmentId,
+      localProjectId: input.projectId,
+    });
+    let view: FreshView;
+    switch (snapshot.kind) {
+      case "signed-out":
+        view = { kind: "none", reason: "signed-out" };
+        break;
+      case "partition-held":
+        view = { kind: "none", reason: "partition-held", accountId: snapshot.accountId };
+        break;
+      case "no-cache":
+        view = {
+          kind: "none",
+          reason: "no-cache",
+          accountId: snapshot.accountId,
+          partition: snapshot.partition,
+        };
+        break;
+      case "not-linked":
+        view = {
+          kind: "none",
+          reason: "not-linked",
+          accountId: snapshot.accountId,
+          partition: snapshot.partition,
+        };
+        break;
+      case "withheld":
+        view = {
+          kind: "withheld",
+          reason: "sync-pending",
+          accountId: snapshot.accountId,
+          partition: snapshot.partition,
+          applied: snapshot.applied,
+          observedHead: snapshot.observedHead,
+          link: snapshot.link,
+          controls: snapshot.controls,
+        };
+        break;
+      case "view": {
+        const cursor = snapshot.partition.cursor;
+        if (cursor === null) {
+          view = {
+            kind: "none",
+            reason: "no-cache",
+            accountId: snapshot.accountId,
+            partition: snapshot.partition,
+          };
+          break;
+        }
+        const freshness: Freshness =
+          snapshot.partition.mode === "current"
+            ? { kind: "current", revision: cursor }
+            : { kind: "stale", reason: "relay-unreachable", lastSyncedRevision: cursor };
+        view = {
+          kind: "view",
+          accountId: snapshot.accountId,
+          partition: snapshot.partition,
+          link: snapshot.link,
+          cache: snapshot.cache,
+          freshness,
+        };
+        break;
+      }
+      default: {
+        const unhandled: never = snapshot;
+        return unhandled;
+      }
+    }
+    return { view, step } as const;
+  });
   const newDeliveryId = random.randomBytes(24).pipe(
     Effect.map((bytes) => DeliveryId.make(`shared-context:${Hex.encode(bytes)}`)),
     Effect.mapError((cause) => new SharedContextStoreError({ operation: "deliveryId", cause })),
@@ -423,15 +661,22 @@ const make = Effect.gen(function* () {
   });
   return SharedContext.of({
     status: Effect.fn("SharedContext.status")(function* (input) {
-      const step = yield* synchronize;
+      const environmentId = yield* identity.getEnvironmentId;
+      const { view: fresh, step } = yield* resolveFreshView({
+        caller: "status-check",
+        environmentId,
+        projectId: input.projectId,
+      });
       const states = yield* store.readPartitions;
       const active = states.filter((state) => state.kind === "active");
       const partition =
-        active.length === 1
-          ? active[0]
-          : (states.find((state) => state.accountId === input.accountId) ?? states[0]);
+        fresh.kind === "view" || fresh.kind === "withheld"
+          ? fresh.partition
+          : active.length === 1
+            ? active[0]
+            : (states.find((state) => state.accountId === input.accountId) ?? states[0]);
       const availability: SharedContextAvailability =
-        step.kind === "relay-failed" && step.failure === "relink-required"
+        step?.kind === "relay-failed" && step.failure === "relink-required"
           ? { kind: "relink-required" }
           : partition === undefined
             ? { kind: "signed-out" }
@@ -443,17 +688,27 @@ const make = Effect.gen(function* () {
                   mode: partition.mode,
                   lastSyncedRevision: partition.cursor,
                 };
-      const cache =
-        partition === undefined
-          ? null
-          : yield* store.cacheSnapshot({ accountId: partition.accountId, sharedProjectId: null });
-      const environmentId = yield* identity.getEnvironmentId;
-      const link = cache?.links.find(
-        (candidate) =>
-          candidate.localProjectId === input.projectId &&
-          candidate.environmentId === environmentId &&
-          candidate.state === "active",
-      );
+      let link: ProjectLink | undefined;
+      let capturePaused: boolean | undefined;
+      if (fresh.kind === "view") {
+        link = fresh.link;
+        capturePaused = fresh.cache.controls.capturePaused;
+      } else if (fresh.kind === "withheld") {
+        link = fresh.link ?? undefined;
+        capturePaused = fresh.controls?.capturePaused;
+      } else if (partition !== undefined) {
+        const cache = yield* store.cacheSnapshot({
+          accountId: partition.accountId,
+          sharedProjectId: null,
+        });
+        link = cache?.links.find(
+          (candidate) =>
+            candidate.localProjectId === input.projectId &&
+            candidate.environmentId === environmentId &&
+            candidate.state === "active",
+        );
+        capturePaused = cache?.controls.capturePaused;
+      }
       const localProjects = Option.isNone(projects)
         ? []
         : (yield* projects.value
@@ -469,14 +724,14 @@ const make = Effect.gen(function* () {
         localProjects,
         distillOffers: [],
         ...(Option.isNone(runner) ? {} : { dayDream: yield* runner.value.status }),
-        relayUnreachable: step.kind === "relay-unreachable",
+        relayUnreachable: step?.kind === "relay-unreachable",
         link:
           link === undefined
             ? { kind: "unlinked" }
             : {
                 kind: "linked",
                 sharedProjectId: link.sharedProjectId,
-                captureEnabled: link.captureEnabled && cache?.controls.capturePaused === false,
+                captureEnabled: link.captureEnabled && capturePaused === false,
               },
         uploads:
           partition === undefined
@@ -485,23 +740,56 @@ const make = Effect.gen(function* () {
       };
     }),
     prepareTurnContext: Effect.fn("SharedContext.prepareTurnContext")(function* (request) {
-      yield* synchronize;
-      const partitions = yield* store.readPartitions;
-      const active = partitions.filter((state) => state.kind === "active");
-      const partition = active.length === 1 ? active[0] : partitions[0];
-      if (partition === undefined) return { kind: "none", reason: "signed-out" };
-      const deliveryId = yield* newDeliveryId;
       const environmentId = yield* identity.getEnvironmentId;
-      const cache =
-        partition.kind === "active" && active.length === 1
-          ? yield* store.cacheSnapshot({ accountId: partition.accountId, sharedProjectId: null })
-          : null;
-      const explicitWorkScope = selectedWorkScope(
-        cache,
+      const { view: fresh } = yield* resolveFreshView({
+        caller: "turn",
         environmentId,
-        request.projectId,
-        request.explicitWorkScope,
-      );
+        projectId: request.projectId,
+      });
+      if (fresh.kind === "none") {
+        const reason = fresh.reason;
+        switch (reason) {
+          case "signed-out":
+            return { kind: "none", reason: "signed-out" };
+          case "not-linked":
+            return { kind: "none", reason: "not-linked" };
+          case "partition-held":
+          case "no-cache": {
+            const deliveryId = yield* newDeliveryId;
+            if (fresh.accountId !== undefined) {
+              yield* store.writeDelivery({
+                accountId: fresh.accountId,
+                deliveryId,
+                threadId: request.threadId,
+                state: "unavailable",
+                delivered: [],
+                atRevision: fresh.partition?.cursor ?? null,
+                contextKey: contextKeyFor({
+                  driver: request.driver,
+                  providerContext: request.providerContext ?? null,
+                  branch: request.branch,
+                  scope: request.explicitWorkScope,
+                }),
+              });
+            }
+            return { kind: "unavailable", deliveryId, reason };
+          }
+          default: {
+            const unhandled: never = reason;
+            return unhandled;
+          }
+        }
+      }
+      const deliveryId = yield* newDeliveryId;
+      const explicitWorkScope =
+        fresh.kind === "view"
+          ? selectedWorkScope(
+              fresh.cache,
+              environmentId,
+              request.projectId,
+              request.explicitWorkScope,
+            )
+          : request.explicitWorkScope;
       const contextKey = contextKeyFor({
         driver: request.driver,
         providerContext: request.providerContext ?? null,
@@ -514,19 +802,63 @@ const make = Effect.gen(function* () {
         atRevision: AccountRevision | null,
       ) =>
         store.writeDelivery({
-          accountId: partition.accountId,
+          accountId: fresh.accountId,
           deliveryId,
           threadId: request.threadId,
           state,
           delivered,
           atRevision,
-          contextKey: contextKey,
+          contextKey,
         });
-      if (partition.kind === "held" || active.length !== 1) {
-        yield* save("unavailable", [], null);
-        return { kind: "unavailable", deliveryId, reason: "partition-held" };
+      const supportedDriver = [
+        "claudeAgent",
+        "codex",
+        "cursor",
+        "grok",
+        "opencode",
+        "antigravity",
+      ].includes(request.driver);
+      if (fresh.kind === "withheld") {
+        if (fresh.controls === null) {
+          yield* save("unavailable", [], fresh.applied);
+          return { kind: "unavailable", deliveryId, reason: "sync-pending" };
+        }
+        if (fresh.link === null) return { kind: "none", reason: "not-linked" };
+        if (!exposureAllowed(fresh.controls, { environmentId, audience: request.audience }))
+          return { kind: "none", reason: "exposure-off" };
+        if (!supportedDriver) {
+          yield* save("unavailable", [], null);
+          return { kind: "unavailable", deliveryId, reason: "provider-unsupported" };
+        }
+        if (request.turnKind === "native-command") {
+          yield* save("pending", [], null);
+          return { kind: "defer", deliveryId, reason: "native-command" };
+        }
+        const selected = selectWithheld(
+          {
+            sharedProjectId: fresh.link.sharedProjectId,
+            applied: fresh.applied,
+            observedHead: fresh.observedHead,
+          },
+          {
+            envelope: {
+              frame: (body) =>
+                request.envelope.frame(
+                  `<cocode-shared-context-receipt delivery-id="${deliveryId}">\n${body}\n</cocode-shared-context-receipt>`,
+                ),
+            },
+            maxBytes: request.maxBytes - (request.reservedBytes ?? 0),
+          },
+        );
+        if (selected.kind === "unavailable") {
+          yield* save("unavailable", [], null);
+          return { kind: "unavailable", deliveryId, reason: selected.reason };
+        }
+        yield* save("selected", [], null);
+        return { kind: "deliver", deliveryId, text: selected.text, delivered: [] };
       }
-      const view = authorizeView(cache, {
+      const partition = fresh.partition;
+      const view = authorizeView(fresh.cache, {
         accountId: partition.accountId,
         bindingId: partition.bindingId,
         caller: "thread",
@@ -554,11 +886,7 @@ const make = Effect.gen(function* () {
           }
         }
       }
-      if (
-        !["claudeAgent", "codex", "cursor", "grok", "opencode", "antigravity"].includes(
-          request.driver,
-        )
-      ) {
+      if (!supportedDriver) {
         yield* save("unavailable", [], partition.cursor);
         return { kind: "unavailable", deliveryId, reason: "provider-unsupported" };
       }
@@ -617,16 +945,32 @@ const make = Effect.gen(function* () {
     retrieve: Effect.fn("SharedContext.retrieve")(function* (scope, query) {
       const caller = yield* principal(scope);
       if (caller.kind === "unavailable-for-caller") return caller;
-      yield* synchronize;
-      const active = (yield* store.readPartitions).filter((state) => state.kind === "active");
-      const partition = active.length === 1 ? active[0] : undefined;
-      if (partition === undefined || partition.kind !== "active")
-        return { kind: "context-unavailable", reason: "partition-held" };
-      const cache = yield* store.cacheSnapshot({
-        accountId: partition.accountId,
-        sharedProjectId: null,
+      const { view: fresh } = yield* resolveFreshView({
+        caller: "retrieve",
+        environmentId: scope.environmentId,
+        projectId: caller.projection.thread.projectId,
       });
-      const view = authorizeView(cache, {
+      if (fresh.kind === "none")
+        return {
+          kind: "context-unavailable",
+          reason: fresh.reason === "signed-out" ? "partition-held" : fresh.reason,
+        };
+      if (fresh.kind === "withheld") {
+        if (fresh.controls !== null && fresh.link === null)
+          return { kind: "context-unavailable", reason: "not-linked" };
+        if (
+          fresh.controls !== null &&
+          fresh.link !== null &&
+          !exposureAllowed(fresh.controls, {
+            environmentId: scope.environmentId,
+            audience: caller.audience,
+          })
+        )
+          return { kind: "context-unavailable", reason: "exposure-off" };
+        return { kind: "context-unavailable", reason: "sync-pending" };
+      }
+      const partition = fresh.partition;
+      const view = authorizeView(fresh.cache, {
         accountId: partition.accountId,
         bindingId: partition.bindingId,
         environmentId: scope.environmentId,
@@ -635,7 +979,7 @@ const make = Effect.gen(function* () {
         audience: caller.audience,
         branch: caller.projection.thread.branch,
         explicitWorkScope: selectedWorkScope(
-          cache,
+          fresh.cache,
           scope.environmentId,
           caller.projection.thread.projectId,
           null,
@@ -697,18 +1041,34 @@ const make = Effect.gen(function* () {
       function* (scope, command) {
         const caller = yield* principal(scope);
         if (caller.kind === "unavailable-for-caller") return caller;
-        yield* synchronize;
-        const active = (yield* store.readPartitions).filter((state) => state.kind === "active");
-        const partition = active.length === 1 ? active[0] : undefined;
-        if (partition === undefined || partition.kind !== "active")
-          return { kind: "unavailable", reason: "partition-held" } as const;
+        const { view: fresh } = yield* resolveFreshView({
+          caller: "propose",
+          environmentId: scope.environmentId,
+          projectId: caller.projection.thread.projectId,
+        });
+        if (fresh.kind === "none")
+          return {
+            kind: "unavailable",
+            reason: fresh.reason === "signed-out" ? "partition-held" : fresh.reason,
+          } as const;
+        if (fresh.kind === "withheld") {
+          if (fresh.controls !== null && fresh.link === null)
+            return { kind: "unavailable", reason: "not-linked" } as const;
+          if (
+            fresh.controls !== null &&
+            fresh.link !== null &&
+            !exposureAllowed(fresh.controls, {
+              environmentId: scope.environmentId,
+              audience: caller.audience,
+            })
+          )
+            return { kind: "unavailable", reason: "exposure-off" } as const;
+          return { kind: "unavailable", reason: "sync-pending" } as const;
+        }
+        const partition = fresh.partition;
         if (partition.mode === "relay-unreachable")
           return { kind: "unavailable", reason: "relay-unreachable" } as const;
-        const cache = yield* store.cacheSnapshot({
-          accountId: partition.accountId,
-          sharedProjectId: null,
-        });
-        const view = authorizeView(cache, {
+        const view = authorizeView(fresh.cache, {
           accountId: partition.accountId,
           bindingId: partition.bindingId,
           caller: "thread",

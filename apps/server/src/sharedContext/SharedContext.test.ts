@@ -29,12 +29,15 @@ import {
 } from "@cocode/contracts/sharedContext";
 import { entityKey } from "./sync.ts";
 import * as Effect from "effect/Effect";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
 import * as DateTime from "effect/DateTime";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Digest from "effect/crypto/Digest";
 import * as Hex from "effect/encoding/Hex";
 import * as Result from "effect/Result";
+import * as TestClock from "effect/testing/TestClock";
 import { maskCredentials } from "@cocode/shared/sharedContext/capture";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -77,7 +80,10 @@ const mcpClient = McpSchema.McpServerClient.of({
   },
   getClient: Effect.die("Unused test client"),
 });
-const binding = Schema.decodeSync(BindingView)({
+const decodeEpoch = Schema.decodeSync(SyncEpoch);
+const decodeBindingView = Schema.decodeSync(BindingView);
+const decodeConnectionStamp = Schema.decodeSync(Relay.RelayConnectionStamp);
+const binding = decodeBindingView({
   accountId,
   environmentId,
   bindingId,
@@ -86,7 +92,7 @@ const binding = Schema.decodeSync(BindingView)({
   head: 2,
   headChangeId: "service-change-2",
 });
-const stamp = Schema.decodeSync(Relay.RelayConnectionStamp)("a".repeat(64));
+const stamp = decodeConnectionStamp("a".repeat(64));
 const time = DateTime.makeUnsafe("2026-01-01T00:00:00Z");
 const guestShare = Schema.decodeSync(ThreadGuestShare)({
   id: "guest-share",
@@ -306,15 +312,18 @@ it.effect(
       expect((yield* store.readDelivery({ accountId, threadId }))?.state).toBe("selected");
       yield* service.recordDelivery({ kind: "send-refused", deliveryId: selected.deliveryId });
       expect((yield* store.readDelivery({ accountId, threadId }))?.state).toBe("pending");
+      yield* TestClock.adjust("5 seconds");
       const retry = yield* service.prepareTurnContext(request);
       expect(retry.kind).toBe("deliver");
       if (retry.kind !== "deliver") return;
       yield* service.recordDelivery({ kind: "sent", deliveryId: retry.deliveryId });
       expect((yield* store.readDelivery({ accountId, threadId }))?.state).toBe("delivered");
+      yield* TestClock.adjust("5 seconds");
       expect(yield* service.prepareTurnContext(request)).toEqual({
         kind: "none",
         reason: "already-delivered",
       });
+      yield* TestClock.adjust("5 seconds");
       const switched = yield* service.prepareTurnContext({
         ...request,
         driver: ProviderDriverKind.make("claudeAgent"),
@@ -380,6 +389,7 @@ it.effect(
       if (refreshed.kind !== "deliver") return;
       expect(refreshed.delivered).toEqual([]);
       expect(refreshed.text.includes("Use pnpm for this project.")).toBe(false);
+      yield* TestClock.adjust("5 seconds");
       failure = "relay-unreachable";
       const offline = yield* service.prepareTurnContext(request);
       expect(offline.kind).toBe("deliver");
@@ -800,6 +810,7 @@ it.effect(
       expect((yield* store.cacheSnapshot({ accountId, sharedProjectId: null }))?.records).toEqual(
         before?.records,
       );
+      yield* TestClock.adjust("5 seconds");
       online = false;
       expect(yield* service.propose(scope, command)).toEqual({
         kind: "unavailable",
@@ -1051,4 +1062,557 @@ it.effect(
       expect(stale.delivered).toEqual(ambiguous.delivered);
     }).pipe(Effect.provide(serviceLayer(Effect.sync(() => currentBinding))));
   },
+);
+
+it.effect(
+  "enforces freshView turn/retrieve/propose budgets, withholds behind observedHead across restarts, and isolates cancelled waiters [control:sco-s1-fresh-view-race]",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dbPath = path.join(
+        yield* fs.makeTempDirectoryScoped({ prefix: "cocode-fresh-view-race-" }),
+        "statev2.sqlite",
+      );
+      const scope: McpInvocationScope = {
+        environmentId,
+        capabilities: new Set(["orchestration"]),
+        issuedAt: 0,
+        requestNamespace: "fresh-view-mcp",
+        client: undefined,
+        thread: {
+          threadId,
+          providerSessionId: "service-provider-session",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+        },
+      };
+      const proposeCmd = decodeCommand({
+        _tag: "delete-scope",
+        scope: { _tag: "shared-project", sharedProjectId: "service-shared-project" },
+        previewDigest: "b".repeat(64),
+      });
+
+      let readActiveDone: Deferred.Deferred<void> | null = null;
+      const makeFreshLayer = (relayImpl: Relay.SharedContextRelayClient["Service"]) => {
+        const observedStoreLayer = Layer.effect(
+          Store.SharedContextStore,
+          Effect.gen(function* () {
+            const inner = yield* Store.SharedContextStore;
+            return Store.SharedContextStore.of({
+              ...inner,
+              readActivePartition: inner.readActivePartition.pipe(
+                Effect.tap(() => {
+                  const gate = readActiveDone;
+                  if (gate === null) return Effect.void;
+                  readActiveDone = null;
+                  return Deferred.succeed(gate, undefined);
+                }),
+              ),
+            });
+          }),
+        ).pipe(Layer.provide(Store.layer));
+        return Service.layer.pipe(
+          Layer.provideMerge(Layer.succeed(Relay.SharedContextRelayClient, relayImpl)),
+          Layer.provideMerge(observedStoreLayer),
+          Layer.provide(Scanner.layer),
+          Layer.provide(
+            Layer.mock(ProjectionStore.ProjectionStoreV2)({
+              getThreadProjection: () => Effect.succeed(projection),
+            }),
+          ),
+          Layer.provideMerge(
+            Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
+              getEnvironmentId: Effect.succeed(environmentId),
+            }),
+          ),
+          Layer.provideMerge(Sqlite.layerFromPath(dbPath)),
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        );
+      };
+
+      let currentStamp = stamp;
+      let remoteBinding = binding;
+      let bindingCalls = 0;
+      let publishCalls = 0;
+      let pullStarted: Deferred.Deferred<void> | null = null;
+      let pullRelease: Deferred.Deferred<void> | null = null;
+      let bindingStarted: Deferred.Deferred<void> | null = null;
+      let bindingRelease: Deferred.Deferred<void> | null = null;
+
+      const relayMock = Relay.SharedContextRelayClient.of({
+        connection: Effect.sync(() => currentStamp),
+        binding: () =>
+          Effect.gen(function* () {
+            bindingCalls += 1;
+            const snapshot = remoteBinding;
+            const started = bindingStarted;
+            const release = bindingRelease;
+            if (started !== null && release !== null) {
+              bindingStarted = null;
+              bindingRelease = null;
+              yield* Deferred.succeed(started, undefined);
+              yield* Deferred.await(release);
+            }
+            return snapshot;
+          }),
+        pull: (req) =>
+          Effect.gen(function* () {
+            const started = pullStarted;
+            const release = pullRelease;
+            if (started !== null && release !== null) {
+              pullStarted = null;
+              pullRelease = null;
+              yield* Deferred.succeed(started, undefined);
+              yield* Deferred.await(release);
+            }
+            const nextRev = remoteBinding.head;
+            const nextChange = remoteBinding.headChangeId;
+            return {
+              _tag: "changes" as const,
+              epoch: remoteBinding.epoch,
+              through: nextRev,
+              throughChangeId: nextChange,
+              head: nextRev,
+              headChangeId: nextChange,
+              entries:
+                nextChange !== null && nextRev > (req.cursor?.revision ?? 0)
+                  ? [
+                      {
+                        revision: nextRev,
+                        changeId: nextChange,
+                        ref: {
+                          _tag: "record" as const,
+                          recordId: RecordId.make("service-correction"),
+                        },
+                      },
+                    ]
+                  : [],
+            };
+          }),
+        hydrate: () =>
+          Effect.succeed({
+            epoch: remoteBinding.epoch,
+            revision: remoteBinding.head,
+            changeId: remoteBinding.headChangeId,
+            entities: [
+              {
+                changedAt: remoteBinding.head,
+                entity: entity({
+                  _tag: "tombstone",
+                  ref: { _tag: "record", recordId: "service-correction" },
+                  changedAt: remoteBinding.head,
+                }),
+              },
+            ],
+          }),
+        snapshot: () =>
+          Effect.succeed({
+            epoch: remoteBinding.epoch,
+            revision: remoteBinding.head,
+            changeId: remoteBinding.headChangeId,
+            refs: [
+              { _tag: "controls" as const },
+              { _tag: "link" as const, environmentId, localProjectId: projectId },
+            ],
+            nextAfter: null,
+          }),
+        publish: () =>
+          Effect.sync(() => {
+            publishCalls += 1;
+            return decodeReceipt({
+              accountRevision: remoteBinding.head,
+              replayed: false,
+              items: [
+                {
+                  index: 0,
+                  result: {
+                    _tag: "proposal",
+                    ref: { _tag: "control-request", requestId: "pending-control" },
+                  },
+                },
+              ],
+            });
+          }),
+        stageChunk: () => Effect.die("Unexpected stageChunk"),
+        claim: () => Effect.die("Unexpected claim"),
+        renewClaim: () => Effect.die("Unexpected renewClaim"),
+      });
+
+      const layer1 = makeFreshLayer(relayMock);
+      yield* Effect.gen(function* () {
+        yield* initialize;
+        const service = yield* Service.SharedContext;
+
+        // 1. 799 ms turn resolves with the newly committed deletion (rev 3)
+        remoteBinding = {
+          ...binding,
+          head: revision(3),
+          headChangeId: ChangeId.make("service-change-3"),
+        };
+        pullStarted = yield* Deferred.make<void>();
+        pullRelease = yield* Deferred.make<void>();
+        const release799 = pullRelease;
+        const started799 = pullStarted;
+        const turn799 = yield* Effect.forkChild(service.prepareTurnContext(request));
+        yield* Deferred.await(started799);
+        yield* TestClock.adjust(`${Service.FRESH_VIEW_BUDGET_MS.turn - 1} millis`);
+        yield* Deferred.succeed(release799, undefined);
+        const decision799 = yield* Fiber.join(turn799);
+        expect(decision799.kind).toBe("deliver");
+        if (decision799.kind !== "deliver") return;
+        expect(decision799.text).not.toContain("Use pnpm for this project.");
+        expect(decision799.delivered).toEqual([]);
+
+        // Within PROBE_MIN_MS (< 5s), turn skips syncOnce while explicit status still probes
+        const callsAfter799 = bindingCalls;
+        yield* TestClock.adjust("4000 millis");
+        expect((yield* service.prepareTurnContext(request)).kind).toBe("deliver");
+        expect(bindingCalls).toBe(callsAfter799);
+        yield* service.status({ projectId });
+        expect(bindingCalls).toBe(callsAfter799 + 1);
+
+        // Before-observation stall past 800 ms with no known lag serves current cache instead of withholding
+        yield* TestClock.adjust("5 seconds");
+        bindingStarted = yield* Deferred.make<void>();
+        bindingRelease = yield* Deferred.make<void>();
+        const startedBeforeObs = bindingStarted;
+        const releaseBeforeObs = bindingRelease;
+        const turnBeforeObs = yield* Effect.forkChild(service.prepareTurnContext(request));
+        yield* Deferred.await(startedBeforeObs);
+        yield* TestClock.adjust("800 millis");
+        const decisionBeforeObs = yield* Fiber.join(turnBeforeObs);
+        expect(decisionBeforeObs.kind).toBe("deliver");
+        if (decisionBeforeObs.kind === "deliver") {
+          expect(decisionBeforeObs.text).toContain('"kind":"current","revision":3');
+          expect(decisionBeforeObs.text).not.toContain('"kind":"withheld"');
+        }
+        yield* Deferred.succeed(releaseBeforeObs, undefined);
+        yield* service.status({ projectId });
+
+        // Re-seed rev 4 with a live correction so we can test 800 ms withholding
+        const store = yield* Store.SharedContextStore;
+        yield* store.applySyncPage({
+          accountId,
+          bindingId,
+          through: { epoch, revision: revision(4), changeId: ChangeId.make("service-change-4") },
+          mode: "current",
+          replaceSnapshot: false,
+          entities: [
+            {
+              key: entityKey({ _tag: "record", recordId: RecordId.make("service-correction-2") }),
+              changedAt: revision(4),
+              entity: entity({
+                _tag: "record",
+                record: {
+                  recordId: "service-correction-2",
+                  revision: 1,
+                  changedAt: 4,
+                  author: { _tag: "user", accountId },
+                  body: {
+                    _tag: "correction",
+                    scope: { _tag: "project", sharedProjectId: "service-shared-project" },
+                    statement: "Do not deliver stale record.",
+                    supersedes: null,
+                  },
+                },
+              }),
+            },
+          ],
+        });
+
+        // 2. 800 ms turn boundary: head 5 observed, pull stalls past 800 ms -> withheld header-only notice + at most 1 continuing sync
+        yield* TestClock.adjust("5 seconds");
+        remoteBinding = {
+          ...binding,
+          head: revision(5),
+          headChangeId: ChangeId.make("service-change-5"),
+        };
+        pullStarted = yield* Deferred.make<void>();
+        pullRelease = yield* Deferred.make<void>();
+        const started800 = pullStarted;
+        const release800 = pullRelease;
+        const bindingBefore800 = bindingCalls;
+        const turn800 = yield* Effect.forkChild(service.prepareTurnContext(request));
+        yield* Deferred.await(started800);
+        yield* TestClock.adjust("800 millis");
+        const decision800 = yield* Fiber.join(turn800);
+        expect(decision800.kind).toBe("deliver");
+        if (decision800.kind !== "deliver") return;
+        expect(decision800.delivered).toEqual([]);
+        expect(decision800.text).toContain('"kind":"withheld"');
+        expect(decision800.text).not.toContain("Do not deliver stale record.");
+        yield* service.recordDelivery({ kind: "sent", deliveryId: decision800.deliveryId });
+
+        // Second turn while first reconciliation continues joins the single continuing fiber (no second binding call)
+        readActiveDone = yield* Deferred.make<void>();
+        const ready801 = readActiveDone;
+        const turn801 = yield* Effect.forkChild(service.prepareTurnContext(request));
+        yield* Deferred.await(ready801);
+        yield* TestClock.adjust("801 millis");
+        const decision801 = yield* Fiber.join(turn801);
+        expect(decision801.kind).toBe("deliver");
+        if (decision801.kind === "deliver") {
+          expect(decision801.delivered).toEqual([]);
+          expect(decision801.text).toContain('"kind":"withheld"');
+        }
+        expect(bindingCalls - bindingBefore800).toBe(1);
+
+        // 3. 2,000 ms retrieve and propose expiry boundaries while head 5 is still pending
+        readActiveDone = yield* Deferred.make<void>();
+        const readyRetrieve = readActiveDone;
+        const retrieveFiber = yield* Effect.forkChild(
+          service.retrieve(scope, { kind: "search", text: "stale", limit: 2 }),
+        );
+        yield* Deferred.await(readyRetrieve);
+        yield* TestClock.adjust(`${Service.FRESH_VIEW_BUDGET_MS.retrieve} millis`);
+        expect(yield* Fiber.join(retrieveFiber)).toEqual({
+          kind: "context-unavailable",
+          reason: "sync-pending",
+        });
+        readActiveDone = yield* Deferred.make<void>();
+        const readyPropose = readActiveDone;
+        const proposeFiber = yield* Effect.forkChild(service.propose(scope, proposeCmd));
+        yield* Deferred.await(readyPropose);
+        yield* TestClock.adjust(`${Service.FRESH_VIEW_BUDGET_MS.propose} millis`);
+        expect(yield* Fiber.join(proposeFiber)).toEqual({
+          kind: "unavailable",
+          reason: "sync-pending",
+        });
+        expect(publishCalls).toBe(0);
+
+        // Release continuing sync so rev 5 commits, then confirm post-apply turn delivers rev 5 cleanly
+        yield* Deferred.succeed(release800, undefined);
+        expect((yield* service.status({ projectId })).availability).toMatchObject({
+          kind: "active",
+          mode: "current",
+          lastSyncedRevision: 5,
+        });
+        const afterApply = yield* service.prepareTurnContext(request);
+        expect(afterApply.kind).toBe("deliver");
+        if (afterApply.kind === "deliver") {
+          expect(afterApply.text).toContain('"kind":"current","revision":5');
+          expect(afterApply.text).toContain("Do not deliver stale record.");
+        }
+
+        // 1,999 ms resolution for retrieve and propose succeeds within the 2,000 ms budget
+        yield* TestClock.adjust("5 seconds");
+        remoteBinding = {
+          ...binding,
+          head: revision(6),
+          headChangeId: ChangeId.make("service-change-6"),
+        };
+        pullStarted = yield* Deferred.make<void>();
+        pullRelease = yield* Deferred.make<void>();
+        const started1999Retrieve = pullStarted;
+        const release1999Retrieve = pullRelease;
+        const retrieve1999 = yield* Effect.forkChild(
+          service.retrieve(scope, { kind: "search", text: "stale", limit: 2 }),
+        );
+        yield* Deferred.await(started1999Retrieve);
+        yield* TestClock.adjust("1999 millis");
+        yield* Deferred.succeed(release1999Retrieve, undefined);
+        expect((yield* Fiber.join(retrieve1999)).kind).toBe("results");
+
+        yield* TestClock.adjust("5 seconds");
+        remoteBinding = {
+          ...binding,
+          head: revision(7),
+          headChangeId: ChangeId.make("service-change-7"),
+        };
+        pullStarted = yield* Deferred.make<void>();
+        pullRelease = yield* Deferred.make<void>();
+        const started1999Propose = pullStarted;
+        const release1999Propose = pullRelease;
+        const propose1999 = yield* Effect.forkChild(service.propose(scope, proposeCmd));
+        yield* Deferred.await(started1999Propose);
+        yield* TestClock.adjust("1999 millis");
+        yield* Deferred.succeed(release1999Propose, undefined);
+        expect(yield* Fiber.join(propose1999)).toEqual({
+          kind: "pending-user-decision",
+          requestId: "pending-control",
+        });
+
+        // 4. Observe head 8 and stop BEFORE apply, then restart on a fresh service instance
+        yield* TestClock.adjust("5 seconds");
+        remoteBinding = {
+          ...binding,
+          head: revision(8),
+          headChangeId: ChangeId.make("service-change-8"),
+        };
+        pullStarted = yield* Deferred.make<void>();
+        pullRelease = yield* Deferred.make<void>();
+        const startedBeforeRestart = pullStarted;
+        const turnBeforeRestart = yield* Effect.forkChild(service.prepareTurnContext(request));
+        yield* Deferred.await(startedBeforeRestart);
+        yield* Fiber.interrupt(turnBeforeRestart);
+      }).pipe(Effect.provide(layer1));
+
+      // Fresh instance over same SQLite file: binding stalls before observation, persisted observedHead (8 > 7) STILL withholds!
+      const layer2 = makeFreshLayer(relayMock);
+      yield* Effect.gen(function* () {
+        const service = yield* Service.SharedContext;
+        bindingStarted = yield* Deferred.make<void>();
+        bindingRelease = yield* Deferred.make<void>();
+        const startedRestart = bindingStarted;
+        const releaseRestart = bindingRelease;
+        const turnAfterRestart = yield* Effect.forkChild(service.prepareTurnContext(request));
+        yield* Deferred.await(startedRestart);
+        yield* TestClock.adjust("800 millis");
+        const decisionAfterRestart = yield* Fiber.join(turnAfterRestart);
+        expect(decisionAfterRestart.kind).toBe("deliver");
+        if (decisionAfterRestart.kind === "deliver") {
+          expect(decisionAfterRestart.delivered).toEqual([]);
+          expect(decisionAfterRestart.text).toContain('"kind":"withheld"');
+          expect(decisionAfterRestart.text).not.toContain("Do not deliver stale record.");
+        }
+
+        // Same-account epoch change at reused revision (7) clears old epoch 1 observedHead (8)
+        const store = yield* Store.SharedContextStore;
+        const epoch2 = decodeEpoch(2);
+        yield* store.writePartitions([
+          {
+            kind: "active",
+            accountId,
+            bindingId,
+            epoch: epoch2,
+            cursor: revision(7),
+            lastChangeId: ChangeId.make("restored-change-7"),
+            mode: "current",
+          },
+        ]);
+        remoteBinding = decodeBindingView({
+          accountId,
+          environmentId,
+          bindingId,
+          enabled: true,
+          epoch: 2,
+          head: 7,
+          headChangeId: "restored-change-7",
+        });
+        yield* Deferred.succeed(releaseRestart, undefined);
+        const restoredTurn = yield* service.prepareTurnContext(request);
+        expect(restoredTurn.kind).toBe("deliver");
+        if (restoredTurn.kind === "deliver") {
+          expect(restoredTurn.text).toContain('"kind":"current","revision":7');
+          expect(restoredTurn.text).not.toContain('"kind":"withheld"');
+        }
+
+        // Cancel a waiter mid-pull, switch to another account/binding at reused revision 7, then release late work
+        yield* TestClock.adjust("5 seconds");
+        remoteBinding = decodeBindingView({
+          accountId,
+          environmentId,
+          bindingId,
+          enabled: true,
+          epoch: 2,
+          head: 9,
+          headChangeId: "restored-change-9",
+        });
+        pullStarted = yield* Deferred.make<void>();
+        pullRelease = yield* Deferred.make<void>();
+        const startedCancel = pullStarted;
+        const releaseCancel = pullRelease;
+        const cancelledWaiter = yield* Effect.forkChild(service.prepareTurnContext(request));
+        yield* Deferred.await(startedCancel);
+        yield* Fiber.interrupt(cancelledWaiter);
+
+        const otherAccount = AccountId.make("other-account");
+        const otherBinding = BindingId.make("other-binding");
+        currentStamp = decodeConnectionStamp("b".repeat(64));
+        yield* store.writePartitions([
+          { kind: "held", accountId, reason: "account-switched" },
+          {
+            kind: "active",
+            accountId: otherAccount,
+            bindingId: otherBinding,
+            epoch: epoch2,
+            cursor: revision(7),
+            lastChangeId: ChangeId.make("other-change-7"),
+            mode: "current",
+          },
+        ]);
+        yield* store.applySyncPage({
+          accountId: otherAccount,
+          bindingId: otherBinding,
+          through: {
+            epoch: epoch2,
+            revision: revision(7),
+            changeId: ChangeId.make("other-change-7"),
+          },
+          mode: "current",
+          replaceSnapshot: true,
+          entities: [
+            {
+              key: entityKey({ _tag: "controls" }),
+              changedAt: revision(7),
+              entity: entity({
+                _tag: "controls",
+                controls: {
+                  capturePaused: false,
+                  captureChangedAt: 1,
+                  routine: {
+                    enabled: false,
+                    schedule: { localTime: "02:00", timeZone: "UTC" },
+                    profile: null,
+                    changedAt: 1,
+                  },
+                  exposures: [],
+                  providerRoots: [],
+                },
+              }),
+            },
+            {
+              key: entityKey({ _tag: "link", environmentId, localProjectId: projectId }),
+              changedAt: revision(7),
+              entity: entity({
+                _tag: "link",
+                link: {
+                  environmentId,
+                  localProjectId: projectId,
+                  sharedProjectId: "other-shared-project",
+                  generation: 1,
+                  state: "active",
+                  captureEnabled: true,
+                  captureChangedAt: 1,
+                },
+              }),
+            },
+          ],
+        });
+        remoteBinding = decodeBindingView({
+          accountId: otherAccount,
+          environmentId,
+          bindingId: otherBinding,
+          enabled: true,
+          epoch: 2,
+          head: 7,
+          headChangeId: "other-change-7",
+        });
+
+        // Release old pull from account-one after switching to otherAccount -> must NOT corrupt otherAccount
+        yield* Deferred.succeed(releaseCancel, undefined);
+        const otherTurn = yield* service.prepareTurnContext(request);
+        expect(otherTurn.kind).toBe("deliver");
+        if (otherTurn.kind === "deliver") {
+          expect(otherTurn.text).toContain('"other-shared-project"');
+          expect(otherTurn.text).not.toContain('"kind":"withheld"');
+        }
+
+        // Authority hold (binding disabled) immediately blocks delivery
+        yield* TestClock.adjust("5 seconds");
+        remoteBinding = decodeBindingView({
+          accountId: otherAccount,
+          environmentId,
+          bindingId: otherBinding,
+          enabled: false,
+          epoch: 2,
+          head: 7,
+          headChangeId: "other-change-7",
+        });
+        expect(yield* service.prepareTurnContext(request)).toMatchObject({
+          kind: "unavailable",
+          reason: "partition-held",
+        });
+      }).pipe(Effect.provide(layer2));
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );

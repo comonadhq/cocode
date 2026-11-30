@@ -37,6 +37,13 @@ export type Freshness =
       readonly lastSyncedRevision: AccountRevision;
     };
 
+export interface WithheldFreshness {
+  readonly kind: "withheld";
+  readonly reason: "sync-pending";
+  readonly lastSyncedRevision: AccountRevision | null;
+  readonly observedHead: AccountRevision;
+}
+
 export interface CachedSource {
   readonly manifest: SourceUnitManifest;
   readonly maskedText: string | null;
@@ -338,6 +345,35 @@ const orderedGaps = (gaps: ReadonlyArray<CoverageGap>): ReadonlyArray<CoverageGa
       compareText(a.reason, b.reason),
   );
 
+export const exposureAllowed = (
+  controls: AccountControlState,
+  input: { readonly environmentId: EnvironmentId; readonly audience: BriefAudience },
+): boolean => {
+  const [exposure] = controls.exposures
+    .filter(({ target }) => {
+      if (target.environmentId !== input.environmentId) return false;
+      switch (input.audience.kind) {
+        case "private-thread":
+        case "guest-shared-thread":
+          return target._tag === "thread" && target.threadId === input.audience.threadId;
+        case "webhook-task":
+          return (
+            target._tag === "scheduled-task" &&
+            target.scheduledTaskId === input.audience.scheduledTaskId
+          );
+        default: {
+          const unhandled: never = input.audience;
+          return unhandled;
+        }
+      }
+    })
+    .sort((a, b) => b.changedAt - a.changedAt || Number(a.enabled) - Number(b.enabled));
+  return !(
+    exposure?.enabled === false ||
+    (exposure === undefined && input.audience.kind !== "private-thread")
+  );
+};
+
 export const authorizeView = (cache: CacheSnapshot | null, request: ViewRequest): ViewOutcome => {
   if (request.caller === "external-mcp") return { kind: "unavailable", reason: "external-caller" };
   if (cache === null) return { kind: "unavailable", reason: "no-cache" };
@@ -363,29 +399,7 @@ export const authorizeView = (cache: CacheSnapshot | null, request: ViewRequest)
   const [link] = links;
   if (link === undefined || link.state !== "active")
     return { kind: "unavailable", reason: "no-active-link" };
-  const [exposure] = cache.controls.exposures
-    .filter(({ target }) => {
-      if (target.environmentId !== request.environmentId) return false;
-      switch (request.audience.kind) {
-        case "private-thread":
-        case "guest-shared-thread":
-          return target._tag === "thread" && target.threadId === request.audience.threadId;
-        case "webhook-task":
-          return (
-            target._tag === "scheduled-task" &&
-            target.scheduledTaskId === request.audience.scheduledTaskId
-          );
-        default: {
-          const unhandled: never = request.audience;
-          return unhandled;
-        }
-      }
-    })
-    .sort((a, b) => b.changedAt - a.changedAt || Number(a.enabled) - Number(b.enabled));
-  if (
-    exposure?.enabled === false ||
-    (exposure === undefined && request.audience.kind !== "private-thread")
-  )
+  if (!exposureAllowed(cache.controls, request))
     return { kind: "unavailable", reason: "exposure-off" };
   const freshness: Freshness =
     gate.freshness === "stale"
@@ -922,6 +936,55 @@ export const select = (view: AuthorizedView, budget: ContextBudget): SelectedBri
     }
   }
   return { kind: "brief", ...rendered, delivered: selected.map((section) => section.ref), omitted };
+};
+
+export const selectWithheld = (
+  input: {
+    readonly sharedProjectId: SharedProjectId;
+    readonly applied: AccountRevision | null;
+    readonly observedHead: AccountRevision;
+  },
+  budget: ContextBudget,
+):
+  | { readonly kind: "brief"; readonly text: string; readonly byteLength: number }
+  | {
+      readonly kind: "unavailable";
+      readonly reason: "zero-budget" | "required-metadata-exceeds-budget";
+    } => {
+  if (!Number.isFinite(budget.maxBytes) || budget.maxBytes <= 0)
+    return { kind: "unavailable", reason: "zero-budget" };
+  const freshness: WithheldFreshness = {
+    kind: "withheld",
+    reason: "sync-pending",
+    lastSyncedRevision: input.applied,
+    observedHead: input.observedHead,
+  };
+  const coverage = {
+    freshness,
+    workScope: { kind: "project-only", reason: "no-work-scopes" },
+    snapshotCovers: [],
+    unsummarized: [],
+    gaps: [],
+    currentWorkCovers: [],
+  };
+  const text = budget.envelope.frame(
+    maskCredentials(
+      [
+        "Shared context: historical data.",
+        "Current user input and project runtime instructions take priority.",
+        `Project: ${JSON.stringify(input.sharedProjectId)}`,
+        "Accepted plan reference: none",
+        "Snapshot: unavailable",
+        `Coverage: ${JSON.stringify(coverage)}`,
+        "Omitted: []",
+      ].join("\n"),
+      { detectors: [], marks: [] },
+    ).text,
+  );
+  const byteLength = utf8ByteLength(text);
+  if (byteLength > budget.maxBytes)
+    return { kind: "unavailable", reason: "required-metadata-exceeds-budget" };
+  return { kind: "brief", text, byteLength };
 };
 
 export const utf8ByteLength = (text: string): number => new TextEncoder().encode(text).byteLength;

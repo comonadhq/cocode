@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { EnvironmentId, ThreadId, NonNegativeInt, PositiveInt } from "@cocode/contracts";
+import { EnvironmentId, ProjectId, ThreadId, NonNegativeInt, PositiveInt } from "@cocode/contracts";
 import {
   AccountId,
   AccountRevision,
@@ -43,7 +43,7 @@ import {
   type PreviewEntry,
 } from "@cocode/shared/sharedContext/importArtifacts";
 import type { CachedEntity, PartitionMode, PartitionState } from "./sync.ts";
-import { publishGate, entityKey, mergeEntity } from "./sync.ts";
+import { deliveryGate, publishGate, entityKey, mergeEntity } from "./sync.ts";
 
 import { SharedContextStoreError, DeliveryId } from "./SharedContextTypes.ts";
 
@@ -107,13 +107,86 @@ export interface StoredPreview {
   readonly bytes: ReadonlyMap<ArtifactKey, Uint8Array>;
 }
 
+export const ObservedHead = Schema.Struct({
+  bindingId: BindingId,
+  epoch: SyncEpoch,
+  head: AccountRevision,
+});
+export type ObservedHead = typeof ObservedHead.Type;
+
+export const knownHeadAhead = (input: {
+  readonly applied: AccountRevision | null;
+  readonly bindingId: BindingId;
+  readonly epoch: SyncEpoch | null;
+  readonly observed: ObservedHead | null;
+}): boolean =>
+  input.observed !== null &&
+  input.observed.bindingId === input.bindingId &&
+  (input.epoch === null || input.observed.epoch === input.epoch) &&
+  (input.applied === null || input.observed.head > input.applied);
+
+export interface ScopedCacheKey {
+  readonly accountId: AccountId;
+  readonly cursor: AccountRevision;
+  readonly sharedProjectId: SharedProjectId | null;
+  readonly bodyEpoch: number;
+}
+
+export type ActivePartitionState = Extract<PartitionState, { readonly kind: "active" }>;
+
+export type FreshStoreSnapshot =
+  | { readonly kind: "signed-out" }
+  | {
+      readonly kind: "partition-held";
+      readonly accountId: AccountId;
+      readonly partitions: ReadonlyArray<PartitionState>;
+    }
+  | {
+      readonly kind: "withheld";
+      readonly accountId: AccountId;
+      readonly partition: ActivePartitionState;
+      readonly applied: AccountRevision | null;
+      readonly observedHead: AccountRevision;
+      readonly link: ProjectLink | null;
+      readonly controls: AccountControlState | null;
+    }
+  | {
+      readonly kind: "no-cache";
+      readonly accountId: AccountId;
+      readonly partition: ActivePartitionState;
+    }
+  | {
+      readonly kind: "not-linked";
+      readonly accountId: AccountId;
+      readonly partition: ActivePartitionState;
+      readonly controls: AccountControlState | null;
+    }
+  | {
+      readonly kind: "view";
+      readonly accountId: AccountId;
+      readonly partition: ActivePartitionState;
+      readonly link: ProjectLink;
+      readonly cache: CacheSnapshot;
+    };
+
 export class SharedContextStore extends Context.Service<
   SharedContextStore,
   {
     readonly readPartitions: Effect.Effect<ReadonlyArray<PartitionState>, SharedContextStoreError>;
+    readonly readActivePartition: Effect.Effect<
+      {
+        readonly partition: ActivePartitionState | null;
+        readonly observedHead: ObservedHead | null;
+      },
+      SharedContextStoreError
+    >;
     readonly writePartitions: (
       states: ReadonlyArray<PartitionState>,
     ) => Effect.Effect<void, SharedContextStoreError>;
+    readonly recordObservedHead: (input: {
+      readonly accountId: AccountId;
+      readonly observed: ObservedHead;
+    }) => Effect.Effect<void, SharedContextStoreError>;
     readonly releaseRecoveryHold: (input: {
       readonly accountId: AccountId;
       readonly bindingId: BindingId;
@@ -156,6 +229,10 @@ export class SharedContextStore extends Context.Service<
       readonly accountId: AccountId;
       readonly sharedProjectId: SharedProjectId | null;
     }) => Effect.Effect<CacheSnapshot | null, SharedContextStoreError>;
+    readonly readFreshSnapshot: (input: {
+      readonly environmentId: EnvironmentId;
+      readonly localProjectId: ProjectId;
+    }) => Effect.Effect<FreshStoreSnapshot, SharedContextStoreError>;
     readonly readDelivery: (
       input:
         | { readonly accountId: AccountId; readonly threadId: ThreadId }
@@ -193,11 +270,67 @@ export const Partition = Schema.Union([
     reason: PartitionHoldReason,
   }),
 ]);
+const StoredPartition = Schema.Union([
+  Schema.Struct({
+    ...Partition.members[0].fields,
+    observedHead: Schema.optionalKey(Schema.NullOr(ObservedHead)),
+  }),
+  Partition.members[1],
+]);
+type StoredPartition = typeof StoredPartition.Type;
 const decodePartitions = Schema.decodeUnknownEffect(Schema.Array(Partition));
-const encodePartition = Schema.encodeEffect(Schema.fromJsonString(Partition));
-const decodePartitionRows = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ state_json: Schema.fromJsonString(Partition) })),
+const encodeStoredPartition = Schema.encodeEffect(Schema.fromJsonString(StoredPartition));
+const decodeStoredPartitionRows = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ state_json: Schema.fromJsonString(StoredPartition) })),
 );
+const decodeObservedHeadWrite = Schema.decodeUnknownEffect(
+  Schema.Struct({ accountId: AccountId, observed: ObservedHead }),
+);
+const decodeFreshSnapshotRequest = Schema.decodeUnknownEffect(
+  Schema.Struct({ environmentId: EnvironmentId, localProjectId: ProjectId }),
+);
+const encodeEntityKeys = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
+const CACHE_SNAPSHOT_LRU_MAX = 32;
+
+const toPartitionState = (stored: StoredPartition): PartitionState =>
+  stored.kind === "held"
+    ? stored
+    : {
+        kind: "active",
+        accountId: stored.accountId,
+        epoch: stored.epoch,
+        cursor: stored.cursor,
+        mode: stored.mode,
+        bindingId: stored.bindingId,
+        lastChangeId: stored.lastChangeId,
+      };
+
+const retainedObservedHead = (
+  previous: StoredPartition | undefined,
+  next: PartitionState,
+): ObservedHead | undefined => {
+  if (
+    next.kind !== "active" ||
+    previous?.kind !== "active" ||
+    previous.bindingId !== next.bindingId ||
+    previous.observedHead === undefined ||
+    previous.observedHead === null ||
+    previous.observedHead.bindingId !== next.bindingId
+  )
+    return undefined;
+  if (next.epoch === null && previous.epoch !== null) return undefined;
+  if (next.epoch !== null && previous.observedHead.epoch !== next.epoch) return undefined;
+  return previous.observedHead;
+};
+
+const withObservedHead = (
+  state: PartitionState,
+  observedHead: ObservedHead | undefined,
+): StoredPartition =>
+  state.kind === "held" || observedHead === undefined ? state : { ...state, observedHead };
+
+const scopedCacheKeyString = (key: ScopedCacheKey): string =>
+  JSON.stringify([key.accountId, key.cursor, key.sharedProjectId, key.bodyEpoch]);
 const GapEntry = Schema.Struct({
   accountId: AccountId,
   sharedProjectId: SharedProjectId,
@@ -392,6 +525,72 @@ const USER_ACTION_REJECTIONS: ReadonlySet<PublicationRejection> = new Set([
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const digests = yield* Digest.Digest;
+  const bodyEpochs = new Map<AccountId, number>();
+  const snapshotLru = new Map<
+    string,
+    {
+      readonly accountId: AccountId;
+      readonly bindingId: BindingId;
+      readonly epoch: SyncEpoch;
+      readonly lastChangeId: ChangeId | null;
+      readonly snapshot: CacheSnapshot;
+    }
+  >();
+  const currentBodyEpoch = (accountId: AccountId): number => bodyEpochs.get(accountId) ?? 0;
+  const bumpBodyEpoch = (accountId: AccountId): void => {
+    bodyEpochs.set(accountId, currentBodyEpoch(accountId) + 1);
+    for (const [key, entry] of snapshotLru) {
+      if (entry.accountId === accountId) snapshotLru.delete(key);
+    }
+  };
+  const readLru = (
+    partition: ActivePartitionState,
+    sharedProjectId: SharedProjectId | null,
+  ): CacheSnapshot | null => {
+    if (partition.cursor === null || partition.epoch === null) return null;
+    const key = scopedCacheKeyString({
+      accountId: partition.accountId,
+      cursor: partition.cursor,
+      sharedProjectId,
+      bodyEpoch: currentBodyEpoch(partition.accountId),
+    });
+    const entry = snapshotLru.get(key);
+    if (
+      entry === undefined ||
+      entry.bindingId !== partition.bindingId ||
+      entry.epoch !== partition.epoch ||
+      entry.lastChangeId !== partition.lastChangeId
+    )
+      return null;
+    snapshotLru.delete(key);
+    snapshotLru.set(key, entry);
+    return { ...entry.snapshot, partition };
+  };
+  const writeLru = (
+    partition: ActivePartitionState,
+    sharedProjectId: SharedProjectId | null,
+    snapshot: CacheSnapshot,
+  ): void => {
+    if (partition.cursor === null || partition.epoch === null) return;
+    const key = scopedCacheKeyString({
+      accountId: partition.accountId,
+      cursor: partition.cursor,
+      sharedProjectId,
+      bodyEpoch: currentBodyEpoch(partition.accountId),
+    });
+    snapshotLru.delete(key);
+    if (snapshotLru.size >= CACHE_SNAPSHOT_LRU_MAX) {
+      const oldest = snapshotLru.keys().next().value;
+      if (oldest !== undefined) snapshotLru.delete(oldest);
+    }
+    snapshotLru.set(key, {
+      accountId: partition.accountId,
+      bindingId: partition.bindingId,
+      epoch: partition.epoch,
+      lastChangeId: partition.lastChangeId,
+      snapshot,
+    });
+  };
   const digestBytes = Effect.fn("SharedContextStore.digestBytes")(function* (bytes: Uint8Array) {
     return Hex.encode(yield* digests.digest(Digest.sha256, bytes));
   });
@@ -403,23 +602,45 @@ const make = Effect.gen(function* () {
       VALUES (${entry.accountId}, ${gapKey}, ${entry.sharedProjectId}, ${entry.workScopeId}, ${gapJson})
       ON CONFLICT(account_id, gap_key) DO NOTHING`;
   });
-  const readPartitions = Effect.gen(function* () {
-    const rows = yield* decodePartitionRows(
+  const readStoredPartitions = Effect.gen(function* () {
+    const rows = yield* decodeStoredPartitionRows(
       yield* sql`SELECT state_json FROM shared_context_partitions ORDER BY account_id`,
     );
     return rows.map((row) => row.state_json);
-  }).pipe(
+  });
+  const readPartitions = readStoredPartitions.pipe(
+    Effect.map((rows) => rows.map(toPartitionState)),
     Effect.withSpan("SharedContextStore.readPartitions"),
     Effect.mapError((cause) => new SharedContextStoreError({ operation: "readPartitions", cause })),
   );
+  const readActivePartition: SharedContextStore["Service"]["readActivePartition"] =
+    readStoredPartitions.pipe(
+      Effect.map((rows) => {
+        const active = rows.filter((state) => state.kind === "active");
+        const only = active.length === 1 ? active[0] : undefined;
+        if (only === undefined) return { partition: null, observedHead: null };
+        const partition = toPartitionState(only);
+        return {
+          partition: partition.kind === "active" ? partition : null,
+          observedHead: only.observedHead ?? null,
+        };
+      }),
+      Effect.withSpan("SharedContextStore.readActivePartition"),
+      Effect.mapError(
+        (cause) => new SharedContextStoreError({ operation: "readActivePartition", cause }),
+      ),
+    );
   const writePartitions: SharedContextStore["Service"]["writePartitions"] = Effect.fn(
     "SharedContextStore.writePartitions",
   )(
     function* (states) {
       const parsed = yield* decodePartitions(states);
+      const invalidated = new Set<AccountId>();
       yield* sql.withTransaction(
         Effect.gen(function* () {
-          const current = new Map((yield* readPartitions).map((state) => [state.accountId, state]));
+          const current = new Map(
+            (yield* readStoredPartitions).map((state) => [state.accountId, state]),
+          );
           for (const state of parsed) {
             const previous = current.get(state.accountId);
             const protectedHold =
@@ -427,34 +648,82 @@ const make = Effect.gen(function* () {
               (previous.reason === "revoked" ||
                 previous.reason === "relink-required" ||
                 previous.reason === "recovery-hold");
-            const next =
+            const nextState =
               protectedHold && !(state.kind === "held" && state.reason === "recovery-hold")
-                ? previous
+                ? toPartitionState(previous)
                 : state;
-            const stateJson = yield* encodePartition(next);
+            const observedHead = retainedObservedHead(previous, nextState);
+            const nextStored = withObservedHead(nextState, observedHead);
+            const stateJson = yield* encodeStoredPartition(nextStored);
             yield* sql`INSERT INTO shared_context_partitions (account_id, state_json)
             VALUES (${state.accountId}, ${stateJson})
             ON CONFLICT(account_id) DO UPDATE SET state_json = excluded.state_json`;
-            current.set(state.accountId, next);
+            current.set(state.accountId, nextStored);
+            const cacheIdentityChanged =
+              previous === undefined ||
+              previous.kind !== nextState.kind ||
+              (previous.kind === "active" &&
+                nextState.kind === "active" &&
+                (previous.bindingId !== nextState.bindingId ||
+                  previous.epoch !== nextState.epoch ||
+                  previous.cursor !== nextState.cursor ||
+                  previous.lastChangeId !== nextState.lastChangeId));
+            if (cacheIdentityChanged) invalidated.add(state.accountId);
           }
+        }),
+      );
+      for (const accountId of invalidated) bumpBodyEpoch(accountId);
+    },
+    Effect.mapError(
+      (cause) => new SharedContextStoreError({ operation: "writePartitions", cause }),
+    ),
+  );
+  const recordObservedHead: SharedContextStore["Service"]["recordObservedHead"] = Effect.fn(
+    "SharedContextStore.recordObservedHead",
+  )(
+    function* (input) {
+      const parsed = yield* decodeObservedHeadWrite(input);
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const stored = (yield* readStoredPartitions).find(
+            (state) => state.accountId === parsed.accountId,
+          );
+          if (
+            stored === undefined ||
+            stored.kind !== "active" ||
+            stored.bindingId !== parsed.observed.bindingId
+          )
+            return;
+          if (stored.epoch !== null && stored.epoch !== parsed.observed.epoch) return;
+          const previous = stored.observedHead ?? null;
+          const nextObserved: ObservedHead =
+            previous !== null &&
+            previous.bindingId === parsed.observed.bindingId &&
+            previous.epoch === parsed.observed.epoch &&
+            previous.head >= parsed.observed.head
+              ? previous
+              : parsed.observed;
+          const stateJson = yield* encodeStoredPartition({ ...stored, observedHead: nextObserved });
+          yield* sql`UPDATE shared_context_partitions SET state_json = ${stateJson} WHERE account_id = ${parsed.accountId}`;
         }),
       );
     },
     Effect.mapError(
-      (cause) => new SharedContextStoreError({ operation: "writePartitions", cause }),
+      (cause) => new SharedContextStoreError({ operation: "recordObservedHead", cause }),
     ),
   );
   const releaseRecoveryHold: SharedContextStore["Service"]["releaseRecoveryHold"] = Effect.fn(
     "SharedContextStore.releaseRecoveryHold",
   )(
     function* (input) {
+      let released = false;
       yield* sql.withTransaction(
         Effect.gen(function* () {
-          const partition = (yield* readPartitions).find(
+          const partition = (yield* readStoredPartitions).find(
             (state) => state.accountId === input.accountId,
           );
           if (partition?.kind !== "held" || partition.reason !== "recovery-hold") return;
-          const stateJson = yield* encodePartition({
+          const stateJson = yield* encodeStoredPartition({
             kind: "active",
             accountId: input.accountId,
             bindingId: input.bindingId,
@@ -464,8 +733,10 @@ const make = Effect.gen(function* () {
             mode: "snapshot-needed",
           });
           yield* sql`UPDATE shared_context_partitions SET state_json = ${stateJson} WHERE account_id = ${input.accountId}`;
+          released = true;
         }),
       );
+      if (released) bumpBodyEpoch(input.accountId);
     },
     Effect.mapError(
       (cause) => new SharedContextStoreError({ operation: "releaseRecoveryHold", cause }),
@@ -491,6 +762,7 @@ const make = Effect.gen(function* () {
   )(
     function* (input) {
       const parsed = yield* decodeCapture(input);
+      const gapAccounts = new Set<AccountId>();
       yield* sql.withTransaction(
         Effect.gen(function* () {
           for (const [index, unit] of parsed.units.entries()) {
@@ -499,6 +771,7 @@ const make = Effect.gen(function* () {
               WHERE account_id = ${unit.accountId} AND source_unit_id = ${unit.manifest.sourceUnitId}`,
             ))[0];
             if (tombstone !== undefined) {
+              gapAccounts.add(unit.accountId);
               yield* saveGap({
                 accountId: unit.accountId,
                 sharedProjectId: unit.manifest.sharedProjectId,
@@ -561,6 +834,7 @@ const make = Effect.gen(function* () {
             }
           }
           for (const entry of parsed.gaps) {
+            gapAccounts.add(entry.accountId);
             yield* saveGap(entry);
           }
           if (parsed.throughSequence !== null) {
@@ -568,6 +842,7 @@ const make = Effect.gen(function* () {
           }
         }),
       );
+      for (const accountId of gapAccounts) bumpBodyEpoch(accountId);
     },
     Effect.mapError((cause) => new SharedContextStoreError({ operation: "commitCapture", cause })),
   );
@@ -604,14 +879,20 @@ const make = Effect.gen(function* () {
       const parsed = yield* decodeSync(input);
       yield* sql.withTransaction(
         Effect.gen(function* () {
-          const partition = (yield* readPartitions).find(
+          const stored = (yield* readStoredPartitions).find(
             (state) => state.accountId === parsed.accountId,
           );
           if (
-            partition === undefined ||
-            partition.kind !== "active" ||
-            partition.bindingId !== parsed.bindingId
+            stored === undefined ||
+            stored.kind !== "active" ||
+            stored.bindingId !== parsed.bindingId
           )
+            return yield* new SharedContextStoreError({
+              operation: "applySyncPage",
+              cause: "Partition binding is unavailable or held.",
+            });
+          const partition = toPartitionState(stored);
+          if (partition.kind !== "active")
             return yield* new SharedContextStoreError({
               operation: "applySyncPage",
               cause: "Partition binding is unavailable or held.",
@@ -778,20 +1059,194 @@ const make = Effect.gen(function* () {
             VALUES (${parsed.accountId}, ${selected.key}, ${selected.changedAt}, ${encoded})
             ON CONFLICT(account_id, entity_key) DO UPDATE SET changed_at = excluded.changed_at, entity_json = excluded.entity_json`;
           }
-          const next = {
+          const nextState: ActivePartitionState = {
             ...partition,
             epoch: parsed.through.epoch,
             cursor: parsed.through.revision,
             lastChangeId: parsed.through.changeId,
             mode: parsed.mode,
           };
-          const encoded = yield* encodePartition(next);
+          const prevObserved = stored.observedHead ?? null;
+          const nextObserved =
+            prevObserved !== null &&
+            prevObserved.bindingId === parsed.bindingId &&
+            prevObserved.epoch === parsed.through.epoch
+              ? prevObserved.head > parsed.through.revision
+                ? prevObserved
+                : { ...prevObserved, head: parsed.through.revision }
+              : undefined;
+          const encoded = yield* encodeStoredPartition(withObservedHead(nextState, nextObserved));
           yield* sql`UPDATE shared_context_partitions SET state_json = ${encoded} WHERE account_id = ${parsed.accountId}`;
         }),
       );
+      bumpBodyEpoch(parsed.accountId);
     },
     Effect.mapError((cause) => new SharedContextStoreError({ operation: "applySyncPage", cause })),
   );
+  const readScopedCache = Effect.fn("SharedContextStore.readScopedCache")(function* (
+    partition: ActivePartitionState,
+    sharedProjectId: SharedProjectId | null,
+  ) {
+    if (partition.cursor === null || partition.epoch === null) return null;
+    const cached = readLru(partition, sharedProjectId);
+    if (cached !== null) return cached;
+    const rows = yield* decodeCacheRows(
+      yield* sharedProjectId === null
+        ? sql`SELECT entity_key, changed_at, entity_json FROM shared_context_cache
+            WHERE account_id = ${partition.accountId}
+              AND json_extract(entity_json, '$._tag') IN ('controls', 'link', 'source', 'record', 'suppression', 'deletion', 'import-grant')
+            ORDER BY entity_key`
+        : sql`SELECT entity_key, changed_at, entity_json FROM shared_context_cache
+            WHERE account_id = ${partition.accountId}
+              AND (
+                json_extract(entity_json, '$._tag') IN ('controls', 'suppression', 'deletion')
+                OR (json_extract(entity_json, '$._tag') = 'link' AND json_extract(entity_json, '$.link.sharedProjectId') = ${sharedProjectId})
+                OR (json_extract(entity_json, '$._tag') = 'source' AND json_extract(entity_json, '$.manifest.sharedProjectId') = ${sharedProjectId})
+                OR (json_extract(entity_json, '$._tag') = 'import-grant' AND json_extract(entity_json, '$.grant.sharedProjectId') = ${sharedProjectId})
+                OR (
+                  json_extract(entity_json, '$._tag') = 'record'
+                  AND (
+                    json_extract(entity_json, '$.record.body.scope._tag') = 'personal'
+                    OR json_extract(entity_json, '$.record.body.scope.sharedProjectId') = ${sharedProjectId}
+                    OR json_extract(entity_json, '$.record.body.sharedProjectId') = ${sharedProjectId}
+                    OR json_extract(entity_json, '$.record.body.workScope.sharedProjectId') = ${sharedProjectId}
+                  )
+                )
+              )
+            ORDER BY entity_key`,
+    );
+    let controls: AccountControlState | null = null;
+    const records: SharedRecord[] = [];
+    const sources: CachedSource[] = [];
+    const includedSources = new Set<string>();
+    const links: CacheSnapshot["links"][number][] = [];
+    const suppressions: CacheSnapshot["suppressions"][number][] = [];
+    const deletions: CacheSnapshot["deletions"][number][] = [];
+    const importGrants: NonNullable<CacheSnapshot["importGrants"]>[number][] = [];
+    for (const row of rows) {
+      const entity = row.entity_json;
+      switch (entity._tag) {
+        case "controls":
+          controls = entity.controls;
+          break;
+        case "link":
+          if (sharedProjectId === null || entity.link.sharedProjectId === sharedProjectId)
+            links.push(entity.link);
+          break;
+        case "source":
+          if (sharedProjectId === null || entity.manifest.sharedProjectId === sharedProjectId) {
+            includedSources.add(entity.manifest.sourceUnitId);
+            sources.push({
+              manifest: entity.manifest,
+              maskedText: entity.maskedText,
+              changedAt: row.changed_at,
+            });
+          }
+          break;
+        case "record": {
+          const body = entity.record.body;
+          let applies: boolean;
+          switch (body._tag) {
+            case "memory":
+            case "correction":
+            case "review-item":
+              applies =
+                body.scope._tag === "personal" || body.scope.sharedProjectId === sharedProjectId;
+              break;
+            case "progress":
+            case "accepted-plan":
+            case "plan-proposal":
+              applies = body.sharedProjectId === sharedProjectId;
+              break;
+            case "working-snapshot":
+              applies = body.workScope.sharedProjectId === sharedProjectId;
+              break;
+            default: {
+              const unhandled: never = body;
+              return unhandled;
+            }
+          }
+          if (sharedProjectId === null || applies) records.push(entity.record);
+          break;
+        }
+        case "suppression":
+          suppressions.push(entity.suppression);
+          break;
+        case "deletion":
+          deletions.push(entity.deletion);
+          break;
+        case "import-grant":
+          if (sharedProjectId === null || entity.grant.sharedProjectId === sharedProjectId)
+            importGrants.push(entity.grant);
+          break;
+        case "shared-project":
+        case "run":
+        case "control-request":
+        case "tombstone":
+          break;
+        default: {
+          const unhandled: never = entity;
+          return unhandled;
+        }
+      }
+    }
+    if (controls === null) return null;
+    if (sharedProjectId !== null) {
+      // Personal memories can cite evidence captured in another project; load only those manifests without bodies.
+      const extraKeys = [
+        ...new Set(
+          records.flatMap((record) =>
+            record.body._tag === "memory" && record.body.scope._tag === "personal"
+              ? record.body.evidence
+                  .filter((ref) => !includedSources.has(ref.sourceUnitId))
+                  .map((ref) => entityKey({ _tag: "source", sourceUnitId: ref.sourceUnitId }))
+              : [],
+          ),
+        ),
+      ];
+      if (extraKeys.length > 0) {
+        const encodedKeys = yield* encodeEntityKeys(extraKeys);
+        const extraRows = yield* decodeCacheRows(
+          yield* sql`SELECT entity_key, changed_at, json_set(entity_json, '$.maskedText', NULL) AS entity_json
+            FROM shared_context_cache
+            WHERE account_id = ${partition.accountId}
+              AND entity_key IN (SELECT value FROM json_each(${encodedKeys}))
+              AND json_extract(entity_json, '$._tag') = 'source'
+            ORDER BY entity_key`,
+        );
+        for (const row of extraRows) {
+          if (row.entity_json._tag === "source")
+            sources.push({
+              manifest: row.entity_json.manifest,
+              maskedText: null,
+              changedAt: row.changed_at,
+            });
+        }
+      }
+    }
+    const gapRows = yield* decodeGapRows(
+      yield* sql`SELECT shared_project_id, work_scope_id, gap_json FROM shared_context_coverage_gaps
+        WHERE account_id = ${partition.accountId} AND (${sharedProjectId} IS NULL OR shared_project_id = ${sharedProjectId}) ORDER BY gap_key`,
+    );
+    const snapshot: CacheSnapshot = {
+      accountId: partition.accountId,
+      partition,
+      links,
+      controls,
+      records,
+      sources,
+      suppressions,
+      deletions,
+      importGrants,
+      coverageGaps: gapRows.map((row) => ({
+        sharedProjectId: row.shared_project_id,
+        workScopeId: row.work_scope_id,
+        gap: row.gap_json,
+      })),
+    };
+    writeLru(partition, sharedProjectId, snapshot);
+    return snapshot;
+  });
   const cacheSnapshot: SharedContextStore["Service"]["cacheSnapshot"] = Effect.fn(
     "SharedContextStore.cacheSnapshot",
   )(
@@ -799,127 +1254,143 @@ const make = Effect.gen(function* () {
       const parsed = yield* decodeSnapshotRequest(input);
       return yield* sql.withTransaction(
         Effect.gen(function* () {
-          const partition = (yield* readPartitions).find(
+          const stored = (yield* readStoredPartitions).find(
             (state) => state.accountId === parsed.accountId,
           );
-          if (
-            partition === undefined ||
-            partition.kind !== "active" ||
-            partition.cursor === null ||
-            partition.epoch === null
-          )
-            return null;
-          const rows = yield* decodeCacheRows(
-            yield* sql`SELECT entity_key, changed_at, entity_json FROM shared_context_cache
-          WHERE account_id = ${parsed.accountId} ORDER BY entity_key`,
-          );
-          let controls: AccountControlState | null = null;
-          const records: SharedRecord[] = [];
-          const sources: CachedSource[] = [];
-          const links: CacheSnapshot["links"][number][] = [];
-          const suppressions: CacheSnapshot["suppressions"][number][] = [];
-          const deletions: CacheSnapshot["deletions"][number][] = [];
-          const importGrants: NonNullable<CacheSnapshot["importGrants"]>[number][] = [];
-          for (const row of rows) {
-            const entity = row.entity_json;
-            switch (entity._tag) {
-              case "controls":
-                controls = entity.controls;
-                break;
-              case "link":
-                if (
-                  parsed.sharedProjectId === null ||
-                  entity.link.sharedProjectId === parsed.sharedProjectId
-                )
-                  links.push(entity.link);
-                break;
-              case "source":
-                if (
-                  parsed.sharedProjectId === null ||
-                  entity.manifest.sharedProjectId === parsed.sharedProjectId
-                )
-                  sources.push({
-                    manifest: entity.manifest,
-                    maskedText: entity.maskedText,
-                    changedAt: row.changed_at,
-                  });
-                break;
-              case "record": {
-                const body = entity.record.body;
-                let applies: boolean;
-                switch (body._tag) {
-                  case "memory":
-                  case "correction":
-                  case "review-item":
-                    applies =
-                      body.scope._tag === "personal" ||
-                      body.scope.sharedProjectId === parsed.sharedProjectId;
-                    break;
-                  case "progress":
-                  case "accepted-plan":
-                  case "plan-proposal":
-                    applies = body.sharedProjectId === parsed.sharedProjectId;
-                    break;
-                  case "working-snapshot":
-                    applies = body.workScope.sharedProjectId === parsed.sharedProjectId;
-                    break;
-                  default: {
-                    const unhandled: never = body;
-                    return unhandled;
-                  }
-                }
-                if (parsed.sharedProjectId === null || applies) records.push(entity.record);
-                break;
-              }
-              case "suppression":
-                suppressions.push(entity.suppression);
-                break;
-              case "deletion":
-                deletions.push(entity.deletion);
-                break;
-              case "import-grant":
-                if (
-                  parsed.sharedProjectId === null ||
-                  entity.grant.sharedProjectId === parsed.sharedProjectId
-                )
-                  importGrants.push(entity.grant);
-                break;
-              case "shared-project":
-              case "run":
-              case "control-request":
-              case "tombstone":
-                break;
-              default: {
-                const unhandled: never = entity;
-                return unhandled;
-              }
-            }
-          }
-          if (controls === null) return null;
-          const gapRows = yield* decodeGapRows(
-            yield* sql`SELECT shared_project_id, work_scope_id, gap_json FROM shared_context_coverage_gaps
-          WHERE account_id = ${parsed.accountId} AND (${parsed.sharedProjectId} IS NULL OR shared_project_id = ${parsed.sharedProjectId}) ORDER BY gap_key`,
-          );
-          return {
-            accountId: parsed.accountId,
-            partition,
-            links,
-            controls,
-            records,
-            sources,
-            suppressions,
-            deletions,
-            importGrants,
-            coverageGaps: gapRows.map((row) => ({
-              sharedProjectId: row.shared_project_id,
-              workScopeId: row.work_scope_id,
-              gap: row.gap_json,
-            })),
-          } satisfies CacheSnapshot;
+          if (stored === undefined || stored.kind !== "active") return null;
+          const partition = toPartitionState(stored);
+          if (partition.kind !== "active") return null;
+          return yield* readScopedCache(partition, parsed.sharedProjectId);
         }),
       );
     },
     Effect.mapError((cause) => new SharedContextStoreError({ operation: "cacheSnapshot", cause })),
+  );
+  const readLinkAndControls = Effect.fn("SharedContextStore.readLinkAndControls")(function* (
+    accountId: AccountId,
+    environmentId: EnvironmentId,
+    localProjectId: ProjectId,
+  ) {
+    const controlKey = entityKey({ _tag: "controls" });
+    const linkKey = entityKey({ _tag: "link", environmentId, localProjectId });
+    const rows = yield* decodeCacheRows(
+      yield* sql`SELECT entity_key, changed_at, entity_json FROM shared_context_cache
+        WHERE account_id = ${accountId} AND entity_key IN (${controlKey}, ${linkKey})`,
+    );
+    let controls: AccountControlState | null = null;
+    let link: ProjectLink | null = null;
+    for (const row of rows) {
+      if (row.entity_json._tag === "controls") controls = row.entity_json.controls;
+      else if (row.entity_json._tag === "link" && row.entity_json.link.state === "active")
+        link = row.entity_json.link;
+    }
+    return { controls, link };
+  });
+  const readFreshSnapshot: SharedContextStore["Service"]["readFreshSnapshot"] = Effect.fn(
+    "SharedContextStore.readFreshSnapshot",
+  )(
+    function* (input) {
+      const parsed = yield* decodeFreshSnapshotRequest(input);
+      return yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const stored = yield* readStoredPartitions;
+          if (stored.length === 0) return { kind: "signed-out" } satisfies FreshStoreSnapshot;
+          const active = stored.filter((state) => state.kind === "active");
+          const only = active.length === 1 ? active[0] : undefined;
+          if (only === undefined) {
+            const first = stored[0];
+            if (first === undefined) return { kind: "signed-out" } satisfies FreshStoreSnapshot;
+            return {
+              kind: "partition-held",
+              accountId: first.accountId,
+              partitions: stored.map(toPartitionState),
+            } satisfies FreshStoreSnapshot;
+          }
+          const partition = toPartitionState(only);
+          if (partition.kind !== "active")
+            return {
+              kind: "partition-held",
+              accountId: only.accountId,
+              partitions: stored.map(toPartitionState),
+            } satisfies FreshStoreSnapshot;
+          const observed = only.observedHead ?? null;
+          if (
+            observed !== null &&
+            knownHeadAhead({
+              applied: partition.cursor,
+              bindingId: partition.bindingId,
+              epoch: partition.epoch,
+              observed,
+            })
+          ) {
+            const meta =
+              partition.cursor === null
+                ? { controls: null, link: null }
+                : yield* readLinkAndControls(
+                    partition.accountId,
+                    parsed.environmentId,
+                    parsed.localProjectId,
+                  );
+            return {
+              kind: "withheld",
+              accountId: partition.accountId,
+              partition,
+              applied: partition.cursor,
+              observedHead: observed.head,
+              link: meta.link,
+              controls: meta.controls,
+            } satisfies FreshStoreSnapshot;
+          }
+          if (partition.cursor === null || partition.epoch === null)
+            return {
+              kind: "no-cache",
+              accountId: partition.accountId,
+              partition,
+            } satisfies FreshStoreSnapshot;
+          if (deliveryGate(partition).kind === "hold")
+            return {
+              kind: "no-cache",
+              accountId: partition.accountId,
+              partition,
+            } satisfies FreshStoreSnapshot;
+          const { controls, link } = yield* readLinkAndControls(
+            partition.accountId,
+            parsed.environmentId,
+            parsed.localProjectId,
+          );
+          if (controls === null)
+            return {
+              kind: "no-cache",
+              accountId: partition.accountId,
+              partition,
+            } satisfies FreshStoreSnapshot;
+          if (link === null)
+            return {
+              kind: "not-linked",
+              accountId: partition.accountId,
+              partition,
+              controls,
+            } satisfies FreshStoreSnapshot;
+          const cache = yield* readScopedCache(partition, link.sharedProjectId);
+          if (cache === null)
+            return {
+              kind: "no-cache",
+              accountId: partition.accountId,
+              partition,
+            } satisfies FreshStoreSnapshot;
+          return {
+            kind: "view",
+            accountId: partition.accountId,
+            partition,
+            link,
+            cache,
+          } satisfies FreshStoreSnapshot;
+        }),
+      );
+    },
+    Effect.mapError(
+      (cause) => new SharedContextStoreError({ operation: "readFreshSnapshot", cause }),
+    ),
   );
   const settleUploads: SharedContextStore["Service"]["settleUploads"] = Effect.fn(
     "SharedContextStore.settleUploads",
@@ -1282,12 +1753,15 @@ const make = Effect.gen(function* () {
     function* (accountId) {
       const parsed = yield* decodeAccount(accountId);
       yield* sql`DELETE FROM shared_context_partitions WHERE account_id = ${parsed}`;
+      bumpBodyEpoch(parsed);
     },
     Effect.mapError((cause) => new SharedContextStoreError({ operation: "dropPartition", cause })),
   );
   return SharedContextStore.of({
     readPartitions,
+    readActivePartition,
     writePartitions,
+    recordObservedHead,
     releaseRecoveryHold,
     captureCursor,
     commitCapture,
@@ -1297,6 +1771,7 @@ const make = Effect.gen(function* () {
     retainedHistory,
     applySyncPage,
     cacheSnapshot,
+    readFreshSnapshot,
     readDelivery,
     readDeliveries,
     writeDelivery,
