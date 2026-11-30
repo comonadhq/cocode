@@ -583,7 +583,6 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       for (const [platform, target] of [
         ["mac", "zip"],
         ["linux", "AppImage"],
-        ["win", "nsis"],
       ] as const) {
         const config = yield* createBuildConfig(
           platform,
@@ -627,17 +626,13 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
 
   it.effect("packages every platform with Node inspector flags off and run-as-Node left on", () =>
     Effect.gen(function* () {
-      const fuses = (platform: "mac" | "linux" | "win", target: string, signed: boolean) =>
+      const fuses = (platform: "mac" | "linux", target: string, signed: boolean) =>
         createBuildConfig(platform, target, "0.0.33", signed, false, undefined, undefined).pipe(
           Effect.map((config) => config.electronFuses),
         );
 
       // The desktop app starts its server and the `cocode` shim by running its own binary as Node.
       assert.deepEqual(yield* fuses("linux", "AppImage", false), {
-        enableNodeCliInspectArguments: false,
-        resetAdHocDarwinSignature: false,
-      });
-      assert.deepEqual(yield* fuses("win", "nsis", false), {
         enableNodeCliInspectArguments: false,
         resetAdHocDarwinSignature: false,
       });

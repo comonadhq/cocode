@@ -460,21 +460,28 @@ export function collectLimitNotices(presentations: LimitPresentations): readonly
   for (const presentation of presentations.values()) {
     const environmentLabel = presentation.entry.target.label;
     for (const provider of providersWithLimits(presentation.serverConfig?.providers ?? [])) {
-      if (provider.usageLimits?.externalUsage) continue;
+      const limits = provider.usageLimits;
       if (
-        provider.usageLimits?.unavailable?.reason === "unsupported" &&
-        !provider.usageLimits.unavailable.message
+        limits?.unavailable?.reason === "unsupported" &&
+        (!limits.unavailable.message || limits.externalUsage)
       ) {
         continue;
       }
-      const notice = provider.usageLimits ? limitsNotice(provider.usageLimits) : null;
+      const notice = limits ? limitsNotice(limits) : null;
       const name = provider.displayName?.trim() || String(provider.driver);
       if (notice) notices.add(`${label(environmentLabel, name)}: ${notice}`);
     }
     for (const source of presentation.serverConfig?.usageLimitSources ?? []) {
       if (source.error) {
         notices.add(`${label(environmentLabel, source.label)}: ${source.error}`);
-      } else if (source.accounts.length === 0) {
+      } else if (source.accounts.length === 0 && source.unreadProviders?.length) {
+        notices.add(
+          `${label(environmentLabel, source.label)}: No Codex, Claude, or Grok accounts. Skipped ${source.unreadProviders.join(", ")}.`,
+        );
+      } else if (
+        (source.kind === "http" ? (source.quotaAccounts?.length ?? 0) : source.accounts.length) ===
+        0
+      ) {
         notices.add(`${label(environmentLabel, source.label)}: No accounts reported.`);
       } else {
         for (const account of source.accounts) {
@@ -789,6 +796,9 @@ function poolWindows(accounts: readonly LimitAccount[], now: number): readonly L
 }
 
 export function limitsNotice(limits: ServerProviderUsageLimits): string | null {
+  if (limits.needsUsageAccess) {
+    return "Allow usage access to show this agent's limits.";
+  }
   if (limits.unavailable?.reason === "unsupported") {
     return limits.unavailable.message ?? "This account has no subscription limits.";
   }
