@@ -1,13 +1,17 @@
-import { EnvironmentId, ServerConfig } from "@cocode/contracts";
+import { AuthStandardClientScopes, EnvironmentId, ServerConfig } from "@cocode/contracts";
 import * as Schema from "effect/Schema";
 import { expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
 
 const primaryId = EnvironmentId.make("primary");
 const shownId = EnvironmentId.make("shown");
-const state = vi.hoisted(() => ({ configs: new Map<EnvironmentId, ServerConfig>() }));
+const state = vi.hoisted(() => ({
+  configs: new Map<EnvironmentId, ServerConfig>(),
+  createPairingCredential: vi.fn(),
+}));
 
 function managedConfig(environmentId: EnvironmentId) {
   return Schema.decodeSync(ServerConfig)({
@@ -54,6 +58,14 @@ vi.mock(import("../../state/entities"), async (original) => ({
   ...(await original()),
   useServerConfigs: () => state.configs,
 }));
+vi.mock(import("../../state/use-atom-command"), async (original) => ({
+  ...(await original()),
+  useAtomCommand: (() => state.createPairingCredential) as never,
+}));
+vi.mock(import("~/state/session"), async (original) => ({
+  ...(await original()),
+  readEnvironmentScope: (() => true) as never,
+}));
 
 import { AuthorizedClientsHeaderAction } from "./AuthorizedClientsSettings";
 
@@ -78,3 +90,28 @@ it.each([
     expect(createLink.closest("[inert]") !== null).toBe(locked);
   },
 );
+
+it("creates the link when Enter is pressed in the client label field", async () => {
+  state.configs = new Map();
+  state.createPairingCredential.mockReset();
+  state.createPairingCredential.mockReturnValue(new Promise(() => {}));
+  await using screen = await render(
+    <AuthorizedClientsHeaderAction
+      environmentId={primaryId}
+      onPairingLinkCreated={() => {}}
+      clientSessions={null}
+      isRevokingOtherClients={false}
+      onRevokeOtherClients={() => {}}
+      delegatableScopes={[...AuthStandardClientScopes]}
+    />,
+  );
+  await screen.getByRole("button", { name: "Create link" }).click();
+  const label = screen.getByPlaceholder("e.g. Living room iPad");
+  await expect.element(label).toHaveFocus();
+  await userEvent.keyboard("iPad{Enter}");
+
+  await vi.waitFor(() => expect(state.createPairingCredential).toHaveBeenCalledTimes(1));
+  expect(state.createPairingCredential).toHaveBeenCalledWith(
+    expect.objectContaining({ input: expect.objectContaining({ label: "iPad" }) }),
+  );
+});

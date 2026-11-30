@@ -46,7 +46,6 @@ import {
   type ContextPresentationCapability,
 } from "./contextPresentationRegistry";
 import type { ContextChipKind } from "./ContextChip";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 import {
   ContextChipPopover,
   ContextChipShell,
@@ -56,6 +55,7 @@ import {
   PullRequestChip,
   UnresolvedChip,
 } from "./contextChipParts";
+import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 export interface ComposerImageContextAttachment extends Omit<ComposerImageAttachment, "file"> {
   readonly file: File | null;
@@ -244,22 +244,19 @@ function ImageContextChip(props: {
   const actions = use(ComposerContextActionsContext);
   const suffix = useUploadStatusSuffix(props.record.id, props.upload);
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <ImageChipButton
-            name={props.record.name}
-            previewUrl={props.record.previewUrl}
-            size={formatAttachmentSize(props.record.sizeBytes)}
-            suffix={suffix}
-            onClick={() => actions.expandImage(props.record.id)}
-          />
-        }
-      />
-      <TooltipPopup side="top" className="whitespace-pre-wrap">
-        {attachmentTooltip(props.record, props.upload)}
-      </TooltipPopup>
-    </Tooltip>
+    <SharedTooltipTrigger
+      render={
+        <ImageChipButton
+          name={props.record.name}
+          previewUrl={props.record.previewUrl}
+          size={formatAttachmentSize(props.record.sizeBytes)}
+          suffix={suffix}
+          onClick={() => actions.expandImage(props.record.id)}
+        />
+      }
+      label={attachmentTooltip(props.record, props.upload)}
+      className="whitespace-pre-wrap"
+    />
   );
 }
 

@@ -16,7 +16,7 @@ import { previewEnvironment } from "../../state/preview";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { BrowserChrome } from "./BrowserBar";
-import { loopbackUrlForDevice } from "./browserTabs";
+import { localPreviewUrlForDevice } from "./browserTabs";
 import {
   TunnelWebView,
   type TunnelNavigation,
@@ -274,9 +274,9 @@ function hostOf(value: string): string {
   }
 }
 
-// The unspecified address would name the phone itself, so it becomes the environment's localhost.
+// A route URL that is not a web address opens the preview empty, ready for one to be typed.
 function forDevice(url: string): string {
-  return loopbackUrlForDevice(url) ?? url;
+  return localPreviewUrlForDevice(url) ?? "";
 }
 
 function normalizedOrNull(value: string): string | null {

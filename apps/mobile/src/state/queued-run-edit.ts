@@ -1,12 +1,17 @@
 import type {
   ChatAttachment,
   MessageId,
+  ModelSelection,
   OrchestrationMessageContext,
   RunId,
   UploadChatAttachment,
 } from "@cocode/contracts";
+import * as Equal from "effect/Equal";
 import { useAtomValue } from "@effect/atom-react";
-import { stripAttachmentOnlyBootstrapPrompt } from "@cocode/shared/composerContextReferences";
+import {
+  replaceComposerContextReferences,
+  stripAttachmentOnlyBootstrapPrompt,
+} from "@cocode/shared/composerContextReferences";
 import {
   makeQueuedRunEditStore,
   resolveQueuedEditExit,
@@ -22,11 +27,15 @@ import {
   clearComposerDraft,
   getComposerDraftSnapshot,
   mergeComposerDraftContent,
+  removeComposerDraftAttachment,
   setComposerDraftContext,
   setComposerDraftText,
+  updateComposerDraftSettings,
 } from "./use-composer-drafts";
 
 export interface QueuedRunEdit {
+  readonly modelSelection?: ModelSelection;
+  readonly followsThreadSelection?: boolean;
   readonly runId: RunId;
   readonly messageId: MessageId;
   readonly originalText: string;
@@ -44,6 +53,9 @@ const queuedRunEdits = makeQueuedRunEditStore<QueuedRunEdit>({
 export { queuedEditDraftKey } from "./queued-edit-draft-key";
 
 export const getQueuedRunEdit = queuedRunEdits.get;
+
+export const isQueuedRunEditSaving = (threadKey: string): boolean =>
+  appAtomRegistry.get(queuedRunEdits.savingAtom)[threadKey] === true;
 
 /**
  * The draft a sheet opened for `requestedKey` should edit now: a queued edit's
@@ -74,9 +86,20 @@ function exitQueuedRunEdit(threadKey: string, edit: QueuedRunEdit): void {
   const editDraftKey = queuedEditDraftKey(threadKey, edit.runId);
   const editDraft = getComposerDraftSnapshot(editDraftKey);
   const threadDraft = getComposerDraftSnapshot(threadKey);
-  const editRestorable = editDraft.text.trim().length > 0 || editDraft.attachments.length > 0;
+  // The started message keeps its own attachments, so their chips must not follow the edit back.
+  const startedIds = new Set(
+    edit.context?.records.flatMap((record) => ("attachmentId" in record ? [record.contextId] : [])),
+  );
+  const recoveredText = replaceComposerContextReferences(editDraft.text, (ref) =>
+    startedIds.has(ref.contextId) ? "" : ref.source,
+  );
+  const editRestorable = recoveredText.trim().length > 0 || editDraft.attachments.length > 0;
+  const modelChanged =
+    editDraft.modelSelection !== undefined &&
+    !Equal.equals(editDraft.modelSelection, edit.modelSelection);
   const recovery = resolveQueuedEditExit({
     editChanged:
+      modelChanged ||
       editDraft.text !== edit.originalText ||
       editDraft.attachments.length > 0 ||
       edit.removedExistingAttachment === true,
@@ -87,9 +110,11 @@ function exitQueuedRunEdit(threadKey: string, edit: QueuedRunEdit): void {
       threadDraft.attachments.length === 0,
   });
   if (recovery === "kept") {
+    if (modelChanged)
+      updateComposerDraftSettings(threadKey, { modelSelection: editDraft.modelSelection });
     // The merge publishes the draft before writing it, so a failed write only delays persistence to the next one.
     mergeComposerDraftContent(threadKey, {
-      text: editDraft.text,
+      text: recoveredText,
       attachments: editDraft.attachments,
       ...(editDraft.context ? { context: editDraft.context } : {}),
     }).catch((error: unknown) => {
@@ -122,6 +147,8 @@ export function beginQueuedRunEdit(
   const originalText = stripAttachmentOnlyBootstrapPrompt(edit.originalText);
   clearComposerDraft(draftKey);
   setComposerDraftText(draftKey, originalText);
+  if (edit.modelSelection && !edit.followsThreadSelection)
+    updateComposerDraftSettings(draftKey, { modelSelection: edit.modelSelection });
   setComposerDraftContext(draftKey, edit.context);
   queuedRunEdits.begin(
     threadKey,
@@ -131,6 +158,10 @@ export function beginQueuedRunEdit(
 }
 
 export function removeQueuedRunEditAttachment(threadKey: string, attachmentId: string): void {
+  const edit = getQueuedRunEdit(threadKey);
+  if (edit === null) return;
+  // Its chip goes too, or the saved message keeps a reference to an attachment it no longer has.
+  removeComposerDraftAttachment(queuedEditDraftKey(threadKey, edit.runId), attachmentId);
   queuedRunEdits.update(threadKey, (edit) => ({
     ...edit,
     removedExistingAttachment: true,

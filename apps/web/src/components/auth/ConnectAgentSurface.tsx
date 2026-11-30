@@ -6,6 +6,7 @@ import {
   AuthMcpAuthorizationRequest,
   isRuntimeModeAbove,
   managedRuntimeModeCeilingMessage,
+  parseMcpApprovalCode,
 } from "@cocode/contracts";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { isLoopbackHost } from "@cocode/shared/preview";
@@ -154,21 +155,24 @@ export function McpConsent({
   }, [authorization, transport]);
 
   const decide = async (choice: "approve" | "deny") => {
-    if (loaded.status !== "ready" || (choice === "approve" && access === null)) return;
+    const trimmedCode = pairingCode.trim();
+    const codeAccess = acceptsCode ? parseMcpApprovalCode(trimmedCode)?.access : undefined;
+    const effectiveAccess = codeAccess ?? access;
+    if (loaded.status !== "ready" || (choice === "approve" && effectiveAccess === null)) return;
     setPending(choice);
     setErrorMessage("");
     const { csrfToken } = loaded.details;
     let decision: AuthMcpApprovalDecision;
     if (choice === "deny") {
       decision = { _tag: "deny" };
+    } else if (effectiveAccess !== null && acceptsCode && trimmedCode.length > 0) {
+      decision = { _tag: "pairing-code", access: effectiveAccess, code: trimmedCode };
     } else if (
-      access !== null &&
+      effectiveAccess !== null &&
       csrfToken !== undefined &&
-      oneClickApproves(loaded.details, access)
+      oneClickApproves(loaded.details, effectiveAccess)
     ) {
-      decision = { _tag: "browser-session", access, csrfToken };
-    } else if (access !== null && acceptsCode) {
-      decision = { _tag: "pairing-code", access, code: pairingCode.trim() };
+      decision = { _tag: "browser-session", access: effectiveAccess, csrfToken };
     } else {
       setPending(null);
       setErrorMessage("Your session cannot approve this access. Use a sign-in code instead.");
@@ -215,11 +219,13 @@ export function McpConsent({
   }
 
   const { details } = loaded;
+  const trimmedCode = pairingCode.trim();
+  const codeAccess = acceptsCode ? parseMcpApprovalCode(trimmedCode)?.access : undefined;
   const oneClick = access !== null && oneClickApproves(details, access);
   const canApprove =
     pending === null &&
-    access !== null &&
-    (oneClick || (acceptsCode && pairingCode.trim().length > 0));
+    (codeAccess !== undefined ||
+      (access !== null && (oneClick || (acceptsCode && trimmedCode.length > 0))));
 
   return (
     <StandalonePage>
@@ -263,33 +269,7 @@ export function McpConsent({
           if (canApprove) void decide("approve");
         }}
       >
-        <div className="space-y-2">
-          <span id="connect-agent-access-label" className="text-sm font-medium">
-            What it may do
-          </span>
-          <RadioGroup
-            aria-labelledby="connect-agent-access-label"
-            value={access ?? ""}
-            onValueChange={(value) => {
-              if (isMcpClientAccess(value)) setAccess(value);
-            }}
-          >
-            {AuthMcpClientAccess.literals.map((option) => (
-              <AccessOption
-                key={option}
-                access={option}
-                selected={option === access}
-                managedReason={ceilingReason(details, option)}
-              />
-            ))}
-          </RadioGroup>
-          <p className="text-xs text-muted-foreground">
-            Beyond read only, it can start, message and stop threads, and none of them can run with
-            more than the mode you pick.
-          </p>
-        </div>
-
-        {oneClick || !acceptsCode ? null : (
+        {acceptsCode ? (
           <div className="space-y-2">
             <label className="text-sm font-medium" htmlFor="connect-agent-pairing-code">
               Pairing code
@@ -307,8 +287,41 @@ export function McpConsent({
               value={pairingCode}
             />
             <p className="text-xs text-muted-foreground">
-              Create one in Settings → Sharing & access, or run{" "}
+              Get one from Settings → Outside agents, Settings → Sharing & access, or{" "}
               <code>cocode auth pairing create</code> on this machine.
+            </p>
+          </div>
+        ) : null}
+
+        {codeAccess ? (
+          <p className="text-sm">
+            <span className="text-muted-foreground">Access</span>{" "}
+            <span className="font-medium">{accessConfig[codeAccess].label}</span>
+          </p>
+        ) : (
+          <div className="space-y-2">
+            <span id="connect-agent-access-label" className="text-sm font-medium">
+              What it may do
+            </span>
+            <RadioGroup
+              aria-labelledby="connect-agent-access-label"
+              value={access ?? ""}
+              onValueChange={(value) => {
+                if (isMcpClientAccess(value)) setAccess(value);
+              }}
+            >
+              {AuthMcpClientAccess.literals.map((option) => (
+                <AccessOption
+                  key={option}
+                  access={option}
+                  selected={option === access}
+                  disabledReason={ceilingReason(details, option)}
+                />
+              ))}
+            </RadioGroup>
+            <p className="text-xs text-muted-foreground">
+              Beyond read only, it can start, message and stop threads, and none of them can run
+              with more than the mode you pick.
             </p>
           </div>
         )}
@@ -360,20 +373,21 @@ function ceilingReason(details: AuthMcpApprovalDetails, access: AuthMcpClientAcc
 function AccessOption({
   access,
   selected,
-  managedReason,
+  disabledReason,
 }: {
   readonly access: AuthMcpClientAccess;
   readonly selected: boolean;
-  readonly managedReason: string | undefined;
+  readonly disabledReason: string | undefined;
 }) {
   const { label, description, icon: Icon } = accessConfig[access];
   return (
     <RadioPrimitive.Root
       value={access}
-      disabled={managedReason !== undefined}
+      disabled={disabledReason !== undefined}
       className={cn(
         "flex cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5 text-left outline-none transition-[background-color,border-color,box-shadow]",
         "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
+        disabledReason !== undefined && "cursor-not-allowed opacity-50",
         selected
           ? "border-primary bg-background ring-2 ring-inset ring-primary/25 dark:border-transparent dark:bg-primary/10 dark:ring-1 dark:ring-primary/30"
           : "border-border bg-background hover:bg-muted/50 dark:border-transparent dark:bg-white/[0.035] dark:hover:bg-accent",
@@ -388,7 +402,7 @@ function AccessOption({
       />
       <span className="min-w-0">
         <span className="block text-sm font-medium text-foreground">{label}</span>
-        <span className="block text-xs text-muted-foreground">{managedReason ?? description}</span>
+        <span className="block text-xs text-muted-foreground">{disabledReason ?? description}</span>
       </span>
     </RadioPrimitive.Root>
   );

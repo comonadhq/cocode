@@ -11,6 +11,7 @@ import {
   type EnvironmentSpeechModel,
   type SpeechBenchmarkTier,
 } from "@cocode/contracts";
+import { speechModelDownloadPercent } from "@cocode/shared/speech";
 import { AsyncResult } from "effect/reactivity";
 import { type ReactNode, useEffect, useState } from "react";
 import { Platform, Text as NativeText, View } from "react-native";
@@ -235,7 +236,10 @@ export function VoiceModelRow(props: {
         onPress={() => voice.select(model)}
       />
     );
-  const progress = model.downloaded === undefined ? undefined : model.downloaded / model.size;
+  const percent =
+    model.downloaded === undefined
+      ? undefined
+      : speechModelDownloadPercent(model.downloaded, model.size);
   if (isDownloading(model) || voice.requested === model.id)
     return (
       <View className={separated ? "border-t border-border-subtle" : ""}>
@@ -245,14 +249,14 @@ export function VoiceModelRow(props: {
           description={
             model.state === "verifying"
               ? "Verifying download…"
-              : `${Math.round((progress ?? 0) * 100)}% downloaded · Tap to cancel`
+              : `${percent ?? 0}% downloaded · Tap to cancel`
           }
           disabled={!voice.canManage || voice.busy}
           onPress={() => voice.cancel(model)}
         />
         <Progress
           className="bg-grouped-card px-4 pb-3"
-          value={model.state === "verifying" ? undefined : progress}
+          percent={model.state === "verifying" ? undefined : percent}
           label={`${model.name} download progress`}
         />
       </View>
@@ -301,8 +305,6 @@ export function LocalModelChoice(props: {
 
   const active = status.state === "missing-model" ? null : status;
   const pending = voice.models.find(isDownloading);
-  const progress =
-    pending?.downloaded === undefined ? undefined : pending.downloaded / pending.size;
   return (
     <ListRow
       label={active?.model ?? "Local model"}
@@ -310,7 +312,7 @@ export function LocalModelChoice(props: {
         pending
           ? pending.state === "verifying"
             ? `Verifying ${pending.name}…`
-            : `Downloading ${pending.name} · ${Math.round((progress ?? 0) * 100)}%`
+            : `Downloading ${pending.name} · ${speechModelDownloadPercent(pending.downloaded ?? 0, pending.size)}%`
           : active
             ? `Local model · ${formatBytes(active.size)}`
             : voice.canManage

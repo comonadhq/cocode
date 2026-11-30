@@ -135,5 +135,5 @@ export function zipDownloadTimeLeft(input: {
   );
   return seconds < 60
     ? `About ${seconds} ${seconds === 1 ? "second" : "seconds"} left`
-    : `About ${Math.ceil(seconds / 60)} minutes left`;
+    : `About ${Math.ceil(seconds / 60)} ${Math.ceil(seconds / 60) === 1 ? "minute" : "minutes"} left`;
 }

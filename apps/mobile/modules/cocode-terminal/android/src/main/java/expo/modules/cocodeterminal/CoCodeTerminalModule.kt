@@ -31,6 +31,10 @@ class CoCodeTerminalModule : Module() {
         view.fontSize = fontSize.toFloat()
       }
 
+      Prop("fontFamily") { view: CoCodeTerminalView, fontFamily: String ->
+        view.fontFamily = fontFamily
+      }
+
       Prop("focusRequest") { view: CoCodeTerminalView, focusRequest: Double ->
         view.focusRequest = focusRequest
       }

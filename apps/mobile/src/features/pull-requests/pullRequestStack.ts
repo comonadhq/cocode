@@ -26,6 +26,10 @@ export function pullRequestStackMerge(
   return { position: position + 1, layers, heads, reason };
 }
 
+export function pullRequestStackMergeLabel(label: string, count: number, number: number) {
+  return `${label}, ${count} stack ${count === 1 ? "layer" : "layers"} through #${number}`;
+}
+
 /** Saved membership supplies navigation while offline, never revisions for a merge. */
 export function savedPullRequestStack(
   links: readonly ThreadPullRequestLink[],

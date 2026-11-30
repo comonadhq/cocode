@@ -140,6 +140,11 @@ const geistFonts = {
   mono: BRAND_MOBILE_FONTS.mono.asset,
 } as const;
 
+const mesloFonts = {
+  regular: "./assets/fonts/MesloLGS-NF-Regular.ttf",
+  bold: "./assets/fonts/MesloLGS-NF-Bold.ttf",
+} as const;
+
 const widgetsPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
   "expo-widgets",
   {
@@ -193,6 +198,8 @@ const widgetsPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
         android: {
           minWidth: 250,
           minHeight: 180,
+          minResizeWidth: 180,
+          minResizeHeight: 130,
           targetCellWidth: 4,
           targetCellHeight: 3,
           resizeMode: "both",
@@ -341,7 +348,14 @@ const config: ExpoConfig = {
       "expo-font",
       {
         ios: {
-          fonts: [geistFonts.regular, geistFonts.medium, geistFonts.bold, geistFonts.mono],
+          fonts: [
+            geistFonts.regular,
+            geistFonts.medium,
+            geistFonts.bold,
+            geistFonts.mono,
+            mesloFonts.regular,
+            mesloFonts.bold,
+          ],
         },
         android: {
           fonts: [
@@ -360,6 +374,14 @@ const config: ExpoConfig = {
             {
               fontFamily: BRAND_MOBILE_FONTS.mono.family,
               fontDefinitions: [{ path: geistFonts.mono, weight: 400 }],
+            },
+            {
+              // One family for both weights, as on iOS, so fontWeight picks the bold file.
+              fontFamily: "MesloLGS-NF-Regular",
+              fontDefinitions: [
+                { path: mesloFonts.regular, weight: 400 },
+                { path: mesloFonts.bold, weight: 700 },
+              ],
             },
           ],
         },

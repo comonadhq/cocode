@@ -18,6 +18,9 @@ import {
 
 const SqliteFlag = Schema.Literals([0, 1]);
 
+/** Subject prefix for hidden codes that approve one MCP app sign-in at a set level. */
+export const MCP_APPROVAL_SUBJECT_PREFIX = "mcp-approval:";
+
 export const AuthPairingLinkRecord = Schema.Struct({
   id: Schema.String,
   credential: Schema.String,
@@ -56,6 +59,7 @@ export const ConsumeAuthPairingLinkInput = Schema.Struct({
   proofKeyThumbprint: Schema.NullOr(Schema.String),
   requestedScopes: Schema.optionalKey(AuthEnvironmentScopes),
   requiredScopes: Schema.optionalKey(AuthEnvironmentScopes),
+  allowedSubject: Schema.optionalKey(Schema.String),
   consumedAt: Schema.DateTimeUtcFromString,
   now: Schema.DateTimeUtcFromString,
 });
@@ -247,6 +251,7 @@ export const make = Effect.gen(function* () {
       proofKeyThumbprint,
       requestedScopes,
       requiredScopes,
+      allowedSubject,
       consumedAt,
       now,
     }) =>
@@ -257,6 +262,10 @@ export const make = Effect.gen(function* () {
           AND revoked_at IS NULL
           AND consumed_at IS NULL
           AND expires_at > ${now}
+          AND (
+            subject NOT LIKE ${`${MCP_APPROVAL_SUBJECT_PREFIX}%`}
+            OR subject = ${allowedSubject ?? null}
+          )
           AND (
             proof_key_thumbprint IS NULL
             OR proof_key_thumbprint = ${proofKeyThumbprint}

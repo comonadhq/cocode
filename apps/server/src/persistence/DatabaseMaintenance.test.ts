@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as NodeSqliteClient from "@cocode/shared/nodeSqliteClient";
@@ -19,7 +20,12 @@ const rebuildProjections = (dbPath: string) =>
   Effect.flatMap(ProjectionReplay.ProjectionReplay, (replay) => replay.rebuild).pipe(
     Effect.provide(
       ProjectionReplay.layer.pipe(
-        Layer.provide(Layer.merge(EventStore.layer, ProjectionStore.layer)),
+        Layer.provide(
+          Layer.merge(
+            EventStore.layer,
+            ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
+          ),
+        ),
         Layer.provideMerge(Sqlite.layerFromPath(dbPath)),
       ),
     ),

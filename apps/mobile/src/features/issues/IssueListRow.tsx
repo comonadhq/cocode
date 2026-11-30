@@ -38,7 +38,7 @@ export const IssueListRow = memo(function IssueListRow(props: {
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ selected: props.selected }}
-        accessibilityLabel={`Issue ${item.displayKey}, ${item.title}, ${status.label}, by ${item.author?.login ?? "unknown author"}${item.labels.length ? `, ${item.labels.map((label) => label.name).join(", ")}` : ""}${item.commentCount ? `, ${item.commentCount} comments` : ""}`}
+        accessibilityLabel={`Issue ${item.displayKey}, ${item.title}, ${status.label}, by ${item.author?.login ?? "unknown author"}${item.labels.length ? `, ${item.labels.map((label) => label.name).join(", ")}` : ""}${item.commentCount ? `, ${item.commentCount} ${item.commentCount === 1 ? "comment" : "comments"}` : ""}`}
         onPress={() => props.onSelect(item)}
         style={props.sidebar ? THREAD_LIST_V2_SIDEBAR_ROW_STYLE : undefined}
         className={cn(

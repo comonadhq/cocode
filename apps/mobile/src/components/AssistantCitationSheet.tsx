@@ -51,6 +51,7 @@ export function AssistantCitationSheet(props: {
     <Sheet title="Quote" onClose={close} dismissDisabled={commentTooLong}>
       <ScrollView
         contentInsetAdjustmentBehavior={Platform.OS === "ios" ? "automatic" : "never"}
+        automaticallyAdjustKeyboardInsets
         contentContainerStyle={{
           paddingHorizontal: 20,
           paddingTop: 12,

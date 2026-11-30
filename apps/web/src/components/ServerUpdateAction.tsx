@@ -33,7 +33,7 @@ import { ManagedControl } from "./ManagedPolicy";
 import { manualServerUpdateCommand } from "~/versionSkew";
 import { Button } from "./ui/button";
 import { toastManager } from "./ui/toast";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
+import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 const UPDATE_STAGE_LABELS: Record<ServerUpdateStage, string> = {
   downloading: "Downloading…",
@@ -201,10 +201,10 @@ export function ServerUpdateProgress({
     return (
       <div className="mt-1 flex min-w-0 items-center gap-2 text-xs text-destructive" role="alert">
         <span className="size-1.5 shrink-0 rounded-full bg-destructive" aria-hidden="true" />
-        <Tooltip>
-          <TooltipTrigger render={<span className="min-w-0 truncate">{state.message}</span>} />
-          <TooltipPopup side="top">{state.message}</TooltipPopup>
-        </Tooltip>
+        <SharedTooltipTrigger
+          render={<span className="min-w-0 truncate">{state.message}</span>}
+          label={state.message}
+        />
       </div>
     );
   }
@@ -319,23 +319,21 @@ export function ServerUpdateAction({
 
   if (appearance === "icon") {
     return (
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              size="icon-xs"
-              variant="ghost-muted"
-              className={className}
-              aria-label={`${actionLabel} for ${serverLabel}`}
-              disabled={manualCommand === null && !canUpdate}
-              onClick={onClick}
-            />
-          }
-        >
-          <CircleArrowUpIcon className="size-3.5" />
-        </TooltipTrigger>
-        <TooltipPopup side="top">{actionLabel}</TooltipPopup>
-      </Tooltip>
+      <SharedTooltipTrigger
+        render={
+          <Button
+            size="icon-xs"
+            variant="ghost-muted"
+            className={className}
+            aria-label={`${actionLabel} for ${serverLabel}`}
+            disabled={manualCommand === null && !canUpdate}
+            onClick={onClick}
+          />
+        }
+        label={actionLabel}
+      >
+        <CircleArrowUpIcon className="size-3.5" />
+      </SharedTooltipTrigger>
     );
   }
 

@@ -126,13 +126,14 @@ export function platformSetupStatus(state: DeviceServiceState, platform: DeviceP
       message:
         platform === "ios"
           ? "Xcode is installed, but no iOS Simulator is available. Install a runtime in Xcode Settings → Components."
-          : "The Android SDK is installed, but no virtual device exists. Create one in Android Studio → Device Manager.",
+          : "The Android SDK is installed, but no Android device was found. Connect a phone with USB debugging on, or create a virtual device in Android Studio → Device Manager.",
     };
   }
   const remoteHost = supportingHosts.every((host) => host.kind !== "local")
     ? supportingHosts[0]
     : undefined;
-  const location = remoteHost ? ` on ${remoteHost.label}` : "";
+  const host = remoteHost?.label;
+  const location = host ? ` on ${host}` : "";
   return {
     ready: true,
     message:
@@ -140,7 +141,9 @@ export function platformSetupStatus(state: DeviceServiceState, platform: DeviceP
         ? `${remoteHost.label} starts ${platform === "ios" ? "iOS Simulators" : "Android emulators"} in the cloud with Expo Simulators.`
         : platform === "ios"
           ? `Xcode and iOS Simulator are available${location}.`
-          : `The Android SDK and Emulator are available${location}.`,
+          : host
+            ? `The Android SDK and Emulator are available on ${host}.`
+            : "The Android SDK is available.",
   };
 }
 

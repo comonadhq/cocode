@@ -5,6 +5,7 @@ import {
   type OrchestrationV2ProviderCapabilities,
 } from "@cocode/contracts";
 import { copySorted } from "@cocode/shared/Array";
+import { isSlashCommand } from "@cocode/shared/composerTrigger";
 
 import { compactionBlocksSteering } from "./composerDispatch.ts";
 import type { ThreadStructure } from "./models.ts";
@@ -28,6 +29,8 @@ export interface QueuedThreadRun {
   readonly attachments: ReadonlyArray<ChatAttachment>;
   readonly messageId: Message["id"];
   readonly context?: Message["context"];
+  /** After Stop the server still moves a queued command first, but rejects a steer. */
+  readonly stopBlocksPromotion: boolean;
   /** Carries the attribution a sent message shows: automation, agent sender, or guest. */
   readonly message?: Message;
 }
@@ -108,6 +111,17 @@ function supportsSteering(turns: OrchestrationV2ProviderCapabilities["turns"]): 
   );
 }
 
+/** The server rejects a steer into a run that Stop has reached, though the run still reads as running. */
+export function runStopRequested(
+  projection: Pick<Projection, "turnItems"> | null | undefined,
+  runId: Run["id"] | null | undefined,
+): boolean {
+  if (projection == null || runId == null) return false;
+  return projection.turnItems.some(
+    (item) => item.runId === runId && item.type === "run_interrupt_request",
+  );
+}
+
 export function threadCanSteer(
   projection: Projection | null,
   input: {
@@ -119,6 +133,7 @@ export function threadCanSteer(
   const turns = projection && resolveThreadProviderSession(projection)?.capabilities.turns;
   // A steer submitted before the session attaches can wait for its provider turn.
   if (turns && !supportsSteering(turns)) return false;
+  if (runStopRequested(projection, input.activeRunId)) return false;
   return !compactionBlocksSteering({
     compactCommandIsActive: input.compactCommandIsActive,
     compactionRunning: input.compactionRunning,
@@ -179,6 +194,7 @@ export function deriveThreadQueueWorkflowState(projection: Projection): ThreadQu
     projection.providerTurns.some(
       (turn) => turn.runAttemptId === activeRun.activeAttemptId && turn.status === "running",
     );
+  const stopRequested = runStopRequested(projection, activeRun?.id) && !promoteSkipsCompaction;
   const queuedRuns = copySorted(
     getUserQueuedThreadRuns(projection),
     (left, right) =>
@@ -192,6 +208,7 @@ export function deriveThreadQueueWorkflowState(projection: Projection): ThreadQu
       text: message?.context?.guest?.text ?? message?.text ?? "Queued message",
       attachments: message?.attachments ?? [],
       messageId: run.userMessageId,
+      stopBlocksPromotion: stopRequested && !(message !== undefined && isSlashCommand(message)),
       ...(message?.context ? { context: message.context } : {}),
       ...(message ? { message } : {}),
     };

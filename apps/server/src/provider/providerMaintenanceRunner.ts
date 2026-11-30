@@ -15,7 +15,6 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
@@ -41,7 +40,6 @@ import type { ProviderMaintenanceCapabilities } from "@cocode/provider-core/serv
 import { collectUint8StreamText } from "@cocode/provider-core/server/collectStreamText";
 const isServerProviderUpdateError = Schema.is(ServerProviderUpdateError);
 
-const UPDATE_TIMEOUT_MINUTES = 5;
 const UPDATE_OUTPUT_MAX_BYTES = 10_000;
 // Sample installer output because every progress update resends the provider list to all clients.
 const UPDATE_PROGRESS_INTERVAL = Duration.seconds(1);
@@ -53,7 +51,6 @@ export interface ProviderMaintenanceCommandResult {
   readonly stdout: string;
   readonly stderr: string;
   readonly exitCode: number | null;
-  readonly timedOut: boolean;
   readonly stdoutTruncated: boolean;
   readonly stderrTruncated: boolean;
 }
@@ -110,7 +107,6 @@ const runProviderMaintenanceCommandWithSpawner = Effect.fn("ProviderMaintenanceR
     readonly args: ReadonlyArray<string>;
     readonly env?: NodeJS.ProcessEnv;
     readonly onProgress?: (line: string) => Effect.Effect<void>;
-    readonly timeout: Duration.Duration | null;
   }) {
     const collectCommandResult = Effect.fn("ProviderMaintenanceRunner.collectCommandResult")(
       function* () {
@@ -191,34 +187,16 @@ const runProviderMaintenanceCommandWithSpawner = Effect.fn("ProviderMaintenanceR
           stdout: stdout.text,
           stderr: stderr.text,
           exitCode: Number(exitCode),
-          timedOut: false,
           stdoutTruncated: stdout.truncated,
           stderrTruncated: stderr.truncated,
         } satisfies ProviderMaintenanceCommandResult;
       },
     );
 
-    const execution = collectCommandResult().pipe(Effect.scoped);
-    if (input.timeout === null) {
-      return yield* execution;
-    }
-    return yield* execution.pipe(
-      Effect.timeoutOption(input.timeout),
-      Effect.map((result) =>
-        Option.match(result, {
-          onSome: (value) => value,
-          onNone: () =>
-            ({
-              stdout: "",
-              stderr: "",
-              exitCode: null,
-              timedOut: true,
-              stdoutTruncated: false,
-              stderrTruncated: false,
-            }) satisfies ProviderMaintenanceCommandResult,
-        }),
-      ),
-    );
+    // No timeout: killing an installer mid-install leaves the provider half-replaced (npm has moved
+    // the old package and its shims aside; `claude update` leaves a truncated binary), and an
+    // installer still running must keep the update's locks until it exits.
+    return yield* collectCommandResult().pipe(Effect.scoped);
   },
 );
 
@@ -282,9 +260,6 @@ function failureReason(result: ProviderMaintenanceCommandResult): string | null 
 }
 
 function failureMessage(result: ProviderMaintenanceCommandResult): string {
-  if (result.timedOut) {
-    return `Update timed out after ${UPDATE_TIMEOUT_MINUTES} minutes.`;
-  }
   const summary =
     result.exitCode !== null && result.exitCode !== 0
       ? `Update command exited with code ${result.exitCode}`
@@ -336,8 +311,6 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
       command: update.executable,
       args: update.args,
       onProgress,
-      timeout:
-        update.lockKey === `${provider}-native` ? null : Duration.minutes(UPDATE_TIMEOUT_MINUTES),
       ...(update.env ? { env: update.env } : {}),
     });
   const instancesSharingInstallation = Effect.fn(
@@ -594,12 +567,11 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
               ),
             );
             const finishedAt = yield* nowIso;
-            if (result.timedOut || result.exitCode !== 0) {
+            if (result.exitCode !== 0) {
               yield* Effect.logWarning("Provider update command failed", {
                 provider,
                 command: describeCommand(command),
                 exitCode: result.exitCode,
-                timedOut: result.timedOut,
                 output: commandOutput(result),
               });
               return yield* finish(
@@ -646,6 +618,10 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
                     installedVersion?.replace(/^v/, "") !== targetVersion)
                 );
               });
+            const startupFailure = verifiedProviders.find(
+              (verifiedProvider) =>
+                verifiedProvider.status === "error" && verifiedProvider.message?.trim(),
+            )?.message;
             const stillOutdated =
               targetVersion === undefined &&
               verifiedProviders.some((verifiedProvider) => isOutdatedProvider(verifiedProvider));
@@ -655,7 +631,9 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
                 startedAt,
                 finishedAt,
                 message: couldNotVerify
-                  ? "Update command completed, but CoCode could not verify the provider version."
+                  ? startupFailure
+                    ? `Update command completed, but the provider cannot start: ${startupFailure.trim()}`
+                    : "Update command completed, but CoCode could not verify the provider version."
                   : stillOutdated
                     ? "Update command completed, but CoCode still detects an outdated provider version."
                     : needsOpenCodeServerRestart(verifiedProviders)

@@ -4,7 +4,7 @@ import { useRef } from "react";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { ANCHORED_COPY_TOAST_TIMEOUT_MS, showAnchoredCopyErrorToast } from "./ui/anchoredCopyToast";
 import { Button } from "./ui/button";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
+import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 export function DiffFilePathCopyButton({
   filePath,
@@ -20,25 +20,25 @@ export function DiffFilePathCopyButton({
   });
 
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            ref={ref}
-            size="icon-micro"
-            variant="ghost-muted"
-            aria-label="Copy file path"
-            onClick={() =>
-              copyToClipboard(formatFilePathForClipboard(filePath, workspaceRoot), undefined)
-            }
-          />
-        }
-      >
-        {isCopied ? <CheckIcon className="size-3 text-success" /> : <CopyIcon className="size-3" />}
-      </TooltipTrigger>
-      <TooltipPopup>
-        <p>{isCopied ? "Copied" : "Copy path"}</p>
-      </TooltipPopup>
-    </Tooltip>
+    <SharedTooltipTrigger
+      render={
+        <Button
+          ref={ref}
+          size="icon-micro"
+          variant="ghost-muted"
+          aria-label="Copy file path"
+          onClick={() =>
+            copyToClipboard(formatFilePathForClipboard(filePath, workspaceRoot), undefined)
+          }
+        />
+      }
+      label={
+        <>
+          <p>{isCopied ? "Copied" : "Copy path"}</p>
+        </>
+      }
+    >
+      {isCopied ? <CheckIcon className="size-3 text-success" /> : <CopyIcon className="size-3" />}
+    </SharedTooltipTrigger>
   );
 }

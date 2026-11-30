@@ -11,7 +11,9 @@ import {
   AuthSourceControlWriteScope,
   AuthTerminalOperateScope,
   type AuthEnvironmentScope,
+  mcpClientScopes,
 } from "./auth.ts";
+import { PeerLinkLinkPairingInput } from "./peerLink.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { containsSecretReference } from "./settingsSecretValue.ts";
 import { ListTextGeneratorModelsInput } from "./settings.ts";
@@ -74,6 +76,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.vcsCreateWorktree]: AuthSourceControlWriteScope,
   [WS_METHODS.vcsRemoveWorktree]: AuthSourceControlWriteScope,
   [WS_METHODS.workspaceAddTaskFolderRepository]: AuthSourceControlWriteScope,
+  // The server runs an approved layout command: approving one is running code there, as a terminal does.
+  [WS_METHODS.workspaceApproveLayoutCommands]: AuthTerminalOperateScope,
   [WS_METHODS.vcsCreateRef]: AuthSourceControlWriteScope,
   [WS_METHODS.vcsSwitchRef]: AuthSourceControlWriteScope,
   [WS_METHODS.vcsInit]: AuthSourceControlWriteScope,
@@ -109,6 +113,7 @@ export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 const decodePrepareThread = Schema.decodeUnknownSync(GitPreparePullRequestThreadInput);
 const decodeStackedAction = Schema.decodeUnknownSync(GitRunStackedActionInput);
 const decodeListTextGeneratorModels = Schema.decodeUnknownSync(ListTextGeneratorModelsInput);
+const decodeLinkPairing = Schema.decodeUnknownSync(PeerLinkLinkPairingInput);
 
 export function clientRpcRequiredScopes(
   method: string,
@@ -132,9 +137,19 @@ export function clientRpcRequiredScopes(
     if (containsSecretReference(config)) return [AuthSettingsWriteScope, AuthProvidersManageScope];
     if (config !== undefined) return [AuthProvidersManageScope];
   }
+  // Handing out access takes holding it: the caller gets back a credential it can spend itself.
+  if (method === WS_METHODS.peerLinksPairLink && input !== undefined) {
+    const held = mcpClientScopes(decodeLinkPairing(input).access);
+    return [AuthAccessWriteScope, ...held];
+  }
+  if (method === WS_METHODS.guestShareCreate) {
+    return [AuthAccessWriteScope, AuthOrchestrationReadScope];
+  }
+  // Checking a secret source resolves a caller-named reference and applies it to providers.
   if (
-    (method === WS_METHODS.deviceEasAccount || method === WS_METHODS.deviceSimlockIdentity) &&
-    containsSecretReference(input)
+    method === WS_METHODS.serverCheckSecretSource ||
+    ((method === WS_METHODS.deviceEasAccount || method === WS_METHODS.deviceSimlockIdentity) &&
+      containsSecretReference(input))
   ) {
     return [AuthSettingsWriteScope, AuthProvidersManageScope];
   }

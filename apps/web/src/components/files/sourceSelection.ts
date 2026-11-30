@@ -246,7 +246,7 @@ export class SourceSelection {
     }
     const lowest = Math.min(this.#offsets.anchor, this.#offsets.focus);
     const highest = Math.max(this.#offsets.anchor, this.#offsets.focus);
-    const clippedByRender = lowest !== highest && (lowest < mounted.start || highest > mounted.end);
+    const clippedByRender = lowest < mounted.start || highest > mounted.end;
     const backward = this.#offsets.anchor > this.#offsets.focus;
     const [start, end] = backward ? [focus, anchor] : [anchor, focus];
     if (

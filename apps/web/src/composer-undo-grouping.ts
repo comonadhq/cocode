@@ -10,6 +10,7 @@ export type ComposerChangeKind = "insert" | "delete" | "other";
 const CLIPBOARD_EDIT_META = "composerClipboardEdit";
 const COMPOSITION_REPLACE_META = "composerCompositionReplace";
 
+/** Tag custom paste/cut dispatches; ProseMirror only tags its built-in paths. */
 export function markAsClipboardEdit(tr: Transaction, event: "paste" | "cut"): Transaction {
   return tr.setMeta(CLIPBOARD_EDIT_META, event);
 }

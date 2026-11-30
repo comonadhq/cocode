@@ -1,4 +1,3 @@
-import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
 import type {
   EnvironmentId,
   PullRequestRef,
@@ -6,7 +5,7 @@ import type {
   PullRequestMergeMethod,
 } from "@cocode/contracts";
 import { squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
-import { RefreshCwIcon, TriangleAlertIcon } from "lucide-react";
+import { ClockIcon, RefreshCwIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { pullRequestEnvironment } from "~/state/pullRequests";
@@ -27,17 +26,23 @@ import { PullRequestStackLayers } from "./PullRequestStackLayers";
 import { PullRequestStackHeader } from "./PullRequestStackHeader";
 import { PullRequestStackLayerContent } from "./PullRequestStackLayerContent";
 import { PullRequestGlyph } from "./pullRequestIcons";
-import { readableFailure } from "./pullRequestDetail.logic";
+import { mergeHeadPin, readableFailure } from "./pullRequestDetail.logic";
 
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 export function PullRequestStackMenu({
   hostLabel,
   terminology,
   stack,
   reference,
   environmentId,
+  shownHeadSha,
   stale,
   canMerge,
   canRebase,
+  canAutoMerge,
+  preferAutoMerge,
+  autoMergeArmed,
+  canCancelAutoMerge,
   mergeMethod,
   onSelect,
   onActed,
@@ -51,15 +56,26 @@ export function PullRequestStackMenu({
   stack: PullRequestStack;
   reference: PullRequestRef;
   environmentId: EnvironmentId;
+  /** The head of `reference` the reader was shown; the stack read can run ahead of it. */
+  shownHeadSha: string | undefined;
   stale: boolean;
   canMerge: boolean;
   canRebase: boolean;
+  /** The host can arm auto-merge for this layer and the open layers below it. */
+  canAutoMerge: boolean;
+  /** Checks are still running, so arming auto-merge leads over merging now. */
+  preferAutoMerge: boolean;
+  /** This layer carries a stack auto-merge request, which covers the layers below it. */
+  autoMergeArmed: boolean;
+  canCancelAutoMerge: boolean;
   mergeMethod: PullRequestMergeMethod;
   onSelect?: ((reference: PullRequestRef) => void) | undefined;
   onActed: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [confirmation, setConfirmation] = useState<"merge" | "update-branch" | null>(null);
+  const [confirmation, setConfirmation] = useState<
+    "merge" | "enable-auto-merge" | "update-branch" | null
+  >(null);
   const [pending, setPending] = useState(false);
   const runAction = useAtomCommand(pullRequestEnvironment.runAction, { reportFailure: false });
   const top = stack.layers.at(-1);
@@ -87,20 +103,30 @@ export function PullRequestStackMenu({
     if (
       pending ||
       !confirmation ||
-      (confirmation === "merge" ? !canMerge || mergeDisabled : !canRebase || rebaseDisabled)
+      (confirmation === "merge"
+        ? !canMerge || mergeDisabled
+        : confirmation === "enable-auto-merge"
+          ? !canAutoMerge || autoMergeArmed || mergeDisabled
+          : !canRebase || rebaseDisabled)
     )
       return;
     const action = confirmation;
-    const target = action === "merge" ? selectedLayer : top;
+    const merging = action !== "update-branch";
+    const target = merging ? selectedLayer : top;
     if (!target?.headSha) return;
-    const actionHeads = (action === "merge" ? mergeLayers : unmerged).flatMap((layer) =>
+    const actionHeads = (merging ? mergeLayers : unmerged).flatMap((layer) =>
       layer.headSha ? [{ number: layer.number, headSha: layer.headSha }] : [],
     );
     setPending(true);
     setConfirmation(null);
     const toastId = toastManager.add({
       type: "loading",
-      title: action === "merge" ? "Merging stack..." : "Rebasing stack...",
+      title:
+        action === "merge"
+          ? "Merging stack..."
+          : action === "enable-auto-merge"
+            ? "Enabling stack auto-merge..."
+            : "Rebasing stack...",
     });
     const result = await runAction({
       environmentId,
@@ -109,8 +135,9 @@ export function PullRequestStackMenu({
         number: target.number,
         stackNumber: stack.number,
         expectedStackHeads: actionHeads,
+        ...mergeHeadPin(action, shownHeadSha),
         action,
-        ...(action === "merge" ? { mergeMethod } : { updateMethod: "rebase" }),
+        ...(merging ? { mergeMethod } : { updateMethod: "rebase" }),
       },
     });
     setPending(false);
@@ -118,10 +145,15 @@ export function PullRequestStackMenu({
     if (result._tag === "Failure") {
       toastManager.update(toastId, {
         type: "error",
-        title: action === "merge" ? "Could not merge the stack" : "Could not rebase the stack",
+        title:
+          action === "merge"
+            ? "Could not merge the stack"
+            : action === "enable-auto-merge"
+              ? "Could not enable stack auto-merge"
+              : "Could not rebase the stack",
         description: readableFailure(
           squashAtomCommandFailure(result),
-          action === "merge"
+          merging
             ? "The host refused the merge. Check that you have write access, that the checks it requires have passed, and that the branch is not conflicting."
             : "The host refused the rebase. A rebase stops at the first commit that does not apply cleanly.",
         ),
@@ -129,41 +161,69 @@ export function PullRequestStackMenu({
     } else {
       toastManager.update(toastId, {
         type: "success",
-        title: action === "merge" ? "Stack merge request completed" : "Stack rebased",
+        title:
+          action === "merge"
+            ? "Stack merge request completed"
+            : action === "enable-auto-merge"
+              ? "Stack auto-merge enabled"
+              : "Stack rebased",
         description:
           action === "merge"
             ? `${hostLabel} merged the stack or added it to its merge queue.`
-            : undefined,
+            : action === "enable-auto-merge"
+              ? `${hostLabel} merges the stack through #${reference.number} once its requirements are met.`
+              : undefined,
       });
     }
   };
-  const confirmationLayers = confirmation === "merge" ? mergeLayers : unmerged;
+  const cancelAutoMerge = async () => {
+    if (pending || !canCancelAutoMerge) return;
+    setPending(true);
+    const result = await runAction({
+      environmentId,
+      input: { ...reference, stackNumber: stack.number, action: "disable-auto-merge" },
+    });
+    setPending(false);
+    onActed();
+    if (result._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: "Could not cancel stack auto-merge",
+        description: readableFailure(
+          squashAtomCommandFailure(result),
+          "The host refused to cancel auto-merge. Refresh and try again.",
+        ),
+      });
+    }
+  };
+  const confirmationLayers = confirmation === "update-branch" ? unmerged : mergeLayers;
+  const leadsWithAutoMerge = canAutoMerge && preferAutoMerge;
   return (
     <>
       <Menu open={open} onOpenChange={setOpen}>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <MenuTrigger
-                render={
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    aria-label={`Stack ${stack.number}, layer ${position} of ${stack.layers.length}`}
-                  />
-                }
-              >
-                <PullRequestGlyph.stack aria-hidden className="size-3.5" /> {position}/
-                {stack.layers.length}
-                {onRetry ? <TriangleAlertIcon aria-hidden className="size-3 text-warning" /> : null}
-              </MenuTrigger>
-            }
-          />
-          <TooltipPopup>
-            View stack #{stack.number}, layer {position} of {stack.layers.length}
-            {notice ? ` · ${notice}` : null}
-          </TooltipPopup>
-        </Tooltip>
+        <SharedTooltipTrigger
+          render={
+            <MenuTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  aria-label={`Stack ${stack.number}, layer ${position} of ${stack.layers.length}`}
+                />
+              }
+            >
+              <PullRequestGlyph.stack aria-hidden className="size-3.5" /> {position}/
+              {stack.layers.length}
+              {onRetry ? <TriangleAlertIcon aria-hidden className="size-3 text-warning" /> : null}
+            </MenuTrigger>
+          }
+          label={
+            <>
+              View stack #{stack.number}, layer {position} of {stack.layers.length}
+              {notice ? ` · ${notice}` : null}
+            </>
+          }
+        />
         <MenuPopup align="start">
           <MenuGroup>
             <PullRequestStackHeader number={stack.number} notice={notice} stale={!!onRetry} />
@@ -182,13 +242,28 @@ export function PullRequestStackMenu({
               }
             />
           </MenuGroup>
-          {canMerge || canRebase ? (
+          {canMerge || canRebase || canAutoMerge || canCancelAutoMerge ? (
             <>
               <MenuSeparator />
-              {canMerge ? (
+              {canMerge && !autoMergeArmed ? (
                 <MenuItem disabled={mergeDisabled} onClick={() => setConfirmation("merge")}>
                   <PullRequestGlyph.merged aria-hidden />
                   Merge stack ({mergeLayers.length})
+                </MenuItem>
+              ) : null}
+              {canAutoMerge && !autoMergeArmed ? (
+                <MenuItem
+                  disabled={mergeDisabled}
+                  onClick={() => setConfirmation("enable-auto-merge")}
+                >
+                  <ClockIcon aria-hidden />
+                  Auto-merge stack ({mergeLayers.length})
+                </MenuItem>
+              ) : null}
+              {autoMergeArmed && canCancelAutoMerge ? (
+                <MenuItem disabled={pending} onClick={() => void cancelAutoMerge()}>
+                  <XIcon aria-hidden />
+                  Cancel stack auto-merge
                 </MenuItem>
               ) : null}
               {canRebase ? (
@@ -209,31 +284,37 @@ export function PullRequestStackMenu({
           ) : null}
         </MenuPopup>
       </Menu>
-      {canMerge && selectedLayer?.state === "open" ? (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <span className="inline-flex">
-                <Button
-                  variant="default"
-                  size="xs"
-                  disabled={mergeDisabled && !stale}
-                  aria-disabled={mergeDisabled || undefined}
-                  aria-description={stale ? staleReason : undefined}
-                  onClick={mergeDisabled ? undefined : () => setConfirmation("merge")}
-                >
+      {(leadsWithAutoMerge || canMerge) && !autoMergeArmed && selectedLayer?.state === "open" ? (
+        <SharedTooltipTrigger
+          render={
+            <span className="inline-flex">
+              <Button
+                variant="default"
+                size="xs"
+                disabled={mergeDisabled && !stale}
+                aria-disabled={mergeDisabled || undefined}
+                aria-description={stale ? staleReason : undefined}
+                onClick={
+                  mergeDisabled
+                    ? undefined
+                    : () => setConfirmation(leadsWithAutoMerge ? "enable-auto-merge" : "merge")
+                }
+              >
+                {leadsWithAutoMerge ? (
+                  <ClockIcon aria-hidden className="size-3.5" />
+                ) : (
                   <PullRequestGlyph.merged aria-hidden className="size-3.5" />
-                  Merge stack
-                </Button>
-              </span>
-            }
-          />
-          <TooltipPopup>
-            {stale
+                )}
+                {leadsWithAutoMerge ? "Auto-merge stack" : "Merge stack"}
+              </Button>
+            </span>
+          }
+          label={
+            stale
               ? staleReason
-              : `Merge stack through #${reference.number} into ${stack.base} (${mergeLayers.length} ${mergeLayers.length === 1 ? terminology.singular : terminology.plural})`}
-          </TooltipPopup>
-        </Tooltip>
+              : `Merge stack through #${reference.number} into ${stack.base} (${mergeLayers.length} ${mergeLayers.length === 1 ? terminology.singular : terminology.plural})`
+          }
+        />
       ) : null}
       <Dialog
         open={confirmation !== null}
@@ -246,12 +327,16 @@ export function PullRequestStackMenu({
             <DialogTitle>
               {confirmation === "merge"
                 ? `Merge ${mergeLayers.length} ${mergeLayers.length === 1 ? terminology.singular : terminology.plural}?`
-                : `Rebase ${unmerged.length} ${unmerged.length === 1 ? terminology.singular : terminology.plural}?`}
+                : confirmation === "enable-auto-merge"
+                  ? `Auto-merge ${mergeLayers.length} ${mergeLayers.length === 1 ? terminology.singular : terminology.plural}?`
+                  : `Rebase ${unmerged.length} ${unmerged.length === 1 ? terminology.singular : terminology.plural}?`}
             </DialogTitle>
             <DialogDescription>
               {confirmation === "merge"
                 ? `Merge #${reference.number} and its unmerged layers below into ${stack.base} using ${mergeMethod}. ${hostLabel} checks their rules before merging or queueing them and rebases the remaining stack after merging.`
-                : `Rebase the remote branches from bottom to top onto ${stack.base}. This rewrites branch history and may restart checks. If a layer fails, earlier updates remain.`}
+                : confirmation === "enable-auto-merge"
+                  ? `Merge #${reference.number} and its unmerged layers below into ${stack.base} using ${mergeMethod} once every one of them meets the requirements on ${hostLabel}. This may happen immediately.`
+                  : `Rebase the remote branches from bottom to top onto ${stack.base}. This rewrites branch history and may restart checks. If a layer fails, earlier updates remain.`}
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>
@@ -271,7 +356,11 @@ export function PullRequestStackMenu({
               Cancel
             </Button>
             <Button onClick={() => void run()}>
-              {confirmation === "merge" ? "Merge stack" : "Rebase stack"}
+              {confirmation === "merge"
+                ? "Merge stack"
+                : confirmation === "enable-auto-merge"
+                  ? "Enable auto-merge"
+                  : "Rebase stack"}
             </Button>
           </DialogFooter>
         </DialogPopup>

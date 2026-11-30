@@ -93,6 +93,7 @@ function layerRegistry(options?: {
         subscribeServerConfig: (input = {}) => client.subscribeServerConfig(input),
         ready: Effect.void,
         probe: Effect.void,
+        awaitingReply: Effect.succeed(false),
         closed: Effect.never,
         inboundFrames: Effect.succeed(0),
       };

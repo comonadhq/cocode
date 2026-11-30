@@ -57,7 +57,7 @@ export const loadedPolicy = Effect.fn("ManagedPolicy.loadedPolicy")(function* (
 /** The organization whose policy switches `capability` off. Only an explicit `false` restricts. */
 export function deniedBy(
   policy: Pick<ManagedPolicy["Service"], "document">,
-  capability: "webhookTasks" | "browserCookieImport" | "previewTunnel",
+  capability: "webhookTasks" | "browserCookieImport" | "previewTunnel" | "worktreeLayoutCommands",
 ): string | undefined {
   return policy.document?.limits?.[capability] === false ? policy.document.organization : undefined;
 }
@@ -110,8 +110,15 @@ function summarizeLimits(
   document: ManagedPolicyDocument,
   lockedInstanceFields: Readonly<Record<string, ReadonlyArray<string>>>,
 ): LimitsSummary {
-  const { maxRuntimeMode, clients, webhookTasks, browserCookieImport, previewTunnel, providers } =
-    document.limits ?? {};
+  const {
+    maxRuntimeMode,
+    clients,
+    webhookTasks,
+    browserCookieImport,
+    previewTunnel,
+    worktreeLayoutCommands,
+    providers,
+  } = document.limits ?? {};
   const updates = document.limits?.updates;
   const hasLockedFields = Object.keys(lockedInstanceFields).length > 0;
   return {
@@ -121,6 +128,7 @@ function summarizeLimits(
     ...(webhookTasks === undefined ? {} : { webhookTasks }),
     ...(browserCookieImport === undefined ? {} : { browserCookieImport }),
     ...(previewTunnel === undefined ? {} : { previewTunnel }),
+    ...(worktreeLayoutCommands === undefined ? {} : { worktreeLayoutCommands }),
     ...(providers?.allowedDrivers === undefined && !hasLockedFields
       ? {}
       : {

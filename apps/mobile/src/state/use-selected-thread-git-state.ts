@@ -48,6 +48,5 @@ export function useSelectedThreadGitState(repository?: GitRepositoryTarget) {
     gitOperationLabel: gitActionState.currentLabel,
     sourceControlDiscovery,
     selectedThreadBranches,
-    selectedThreadBranchesLoading: selectedThreadBranchState.isPending,
   };
 }

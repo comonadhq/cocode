@@ -33,6 +33,7 @@ import * as AuthHttp from "../auth/http.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ServerHttp from "../http.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AgentAwarenessRelay from "../relay/AgentAwarenessRelay.ts";
@@ -80,6 +81,7 @@ const layerConfig = Layer.effect(
 const layerLinkProofRoutes = HttpApiBuilder.layer(LinkProofTestApi).pipe(
   Layer.provide([AuthHttp.layer, ConnectHttp.layer]),
   Layer.provide(AuthHttp.layerAuthenticatedAuth),
+  Layer.provide(ServerHttp.layerApiBodyLimit),
   Layer.provide(CloudLink.layer),
   Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
   Layer.provide(EnvironmentKeys.layer),
@@ -161,7 +163,20 @@ const linkProofClient = Effect.gen(function* () {
     const payload = (yield* responseJson(response)) as { access_token: string };
     return payload.access_token;
   });
-  return { post, exchange };
+  const linkableHere = (token: string) =>
+    Effect.promise(() =>
+      handler(
+        new Request(`${NON_LOOPBACK_ORIGIN}/api/connect/link-state`, {
+          method: "GET",
+          headers: { authorization: `Bearer ${token}` },
+        }),
+      ),
+    ).pipe(
+      Effect.tap((response) => Effect.sync(() => expect(response.status).toBe(200))),
+      Effect.flatMap(responseJson),
+      Effect.map((state) => (state as { linkableHere?: boolean }).linkableHere),
+    );
+  return { post, exchange, linkableHere };
 });
 
 describe("link proof over a non-loopback transport", () => {
@@ -270,11 +285,41 @@ describe("link proof over a non-loopback transport", () => {
     }),
   );
 
+  it.effect(
+    "reports linkableHere only for sessions holding both relay:configure and relay:write",
+    () =>
+      Effect.gen(function* () {
+        const { post, exchange, linkableHere } = yield* linkProofClient;
+        const admin = yield* exchange(DESKTOP_BOOTSTRAP_TOKEN);
+        const pair = (scopes: ReadonlyArray<string>) =>
+          post("/api/auth/pairing-token", { scopes }, { authorization: `Bearer ${admin}` }).pipe(
+            Effect.flatMap(responseJson),
+            Effect.flatMap((body) => exchange((body as { credential: string }).credential)),
+          );
+        expect(yield* linkableHere(admin)).toBe(true);
+        expect(
+          yield* linkableHere(yield* pair(["relay:read", "relay:write", "relay:configure"])),
+        ).toBe(true);
+        expect(yield* linkableHere(yield* pair(["relay:read", "relay:write"]))).toBe(false);
+        expect(yield* linkableHere(yield* pair(["relay:read", "relay:configure"]))).toBe(false);
+      }),
+  );
+
   it.effect("rejects unauthenticated requests", () =>
     Effect.gen(function* () {
       const { post } = yield* linkProofClient;
       const response = yield* post("/api/connect/link-proof", proofRequest);
       expect(response.status).toBe(401);
+    }),
+  );
+
+  it.effect("answers 413 to a relay proof body over the API limit", () =>
+    Effect.gen(function* () {
+      const { post } = yield* linkProofClient;
+      const payload = { proof: "x".repeat(ServerHttp.API_MAX_BODY_BYTES) };
+      for (const path of ["/api/cocode-connect/health", "/api/cocode-connect/mint-credential"]) {
+        expect((yield* post(path, payload)).status, path).toBe(413);
+      }
     }),
   );
 });

@@ -54,8 +54,10 @@ redeeming it without the client's private key.
 Device approval lives in the environment, not the relay. The relay signs the
 client's key thumbprint into each mint request. With approval required, the
 environment answers an untrusted key with a credential that it spends only after
-an approver trusts that key. Approving, revoking and changing the setting need
-`access:write`. Unlike most user actions, these have no MCP tool. An agent that
+an approver trusts that key. Approving admits a device already signed in to the
+owner's cloud account and returns no credential to the approver, so `access:write`
+alone is enough to approve, revoke, or turn the setting off. Unlike most user
+actions, these have no MCP tool. An agent that
 can approve devices defeats the guard against a stolen account. See
 [ADR 0020](../adr/0020-connect-device-trust-lives-in-the-environment.md).
 

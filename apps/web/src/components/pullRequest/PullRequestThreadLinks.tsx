@@ -1,4 +1,4 @@
-import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@cocode/client-runtime/environment";
 import { visibleLinkedThreads } from "@cocode/client-runtime/state/threads";
@@ -128,29 +128,27 @@ function EnabledPullRequestThreadLinks({
   return (
     <>
       {display === "count" && (linkedThreads.length > 0 || relations.error !== null) ? (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                size="xs"
-                variant="ghost"
-                aria-label={linkedThreadsLabel}
-                onClick={() =>
-                  openCommandPalette({
-                    query: url,
-                    ...((relations.data ?? lastRelations) === null
-                      ? {}
-                      : { linkedThreads: { environmentId, threads: linkedThreads } }),
-                  })
-                }
-              >
-                <MessageSquareIcon aria-hidden className="size-3.5" />
-                <span aria-hidden>{linkedThreads.length || "?"}</span>
-              </Button>
-            }
-          />
-          <TooltipPopup>{linkedThreadsLabel}. Search in the command palette.</TooltipPopup>
-        </Tooltip>
+        <SharedTooltipTrigger
+          render={
+            <Button
+              size="xs"
+              variant="ghost"
+              aria-label={linkedThreadsLabel}
+              onClick={() =>
+                openCommandPalette({
+                  query: url,
+                  ...((relations.data ?? lastRelations) === null
+                    ? {}
+                    : { linkedThreads: { environmentId, threads: linkedThreads } }),
+                })
+              }
+            >
+              <MessageSquareIcon aria-hidden className="size-3.5" />
+              <span aria-hidden>{linkedThreads.length || "?"}</span>
+            </Button>
+          }
+          label={`${linkedThreadsLabel}. Search in the command palette.`}
+        />
       ) : null}
       {display === "menu-item" ? (
         <MenuItem

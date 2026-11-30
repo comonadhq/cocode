@@ -1,3 +1,5 @@
+import type { PreviewFailure } from "./previewFailure";
+import { previewFailureText } from "./previewFailureMessages";
 import { readBinaryPreview } from "./readBinaryPreview";
 
 export async function decodeImagePreview(src: string, heif: boolean, signal: AbortSignal) {
@@ -14,10 +16,14 @@ export async function decodeImagePreview(src: string, heif: boolean, signal: Abo
       const timer = setTimeout(() => fail("This image took too long to decode."), 30_000);
       controller.signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
       worker.addEventListener("error", () => fail("Could not load the image decoder."));
-      worker.addEventListener("message", (event: MessageEvent<{ blob?: Blob; error?: string }>) => {
-        if (event.data.blob) resolve(event.data.blob);
-        else fail(event.data.error ?? "Could not decode this image.");
-      });
+      worker.addEventListener(
+        "message",
+        (event: MessageEvent<{ blob?: Blob; failure?: PreviewFailure }>) => {
+          if (event.data.blob) resolve(event.data.blob);
+          else if (event.data.failure) fail(previewFailureText(event.data.failure));
+          else fail("Could not decode this image.");
+        },
+      );
       void readBinaryPreview(src, controller.signal).then(
         (bytes) => worker.postMessage({ bytes, heif }, [bytes]),
         reject,

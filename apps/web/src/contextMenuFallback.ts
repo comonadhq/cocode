@@ -466,6 +466,12 @@ export function showContextMenuFallback<T extends string>(
             spacer.setAttribute("aria-hidden", "true");
             button.appendChild(spacer);
           }
+        } else if (typeof item.iconImage === "string") {
+          const image = document.createElement("img");
+          image.src = item.iconImage;
+          image.alt = "";
+          image.className = "size-4.5 shrink-0 sm:size-4";
+          button.appendChild(image);
         } else if (typeof item.icon === "string") {
           const icon = createIconElement(item.icon, isLeafDestructive ? "destructive" : "neutral");
           if (icon) {
@@ -616,13 +622,14 @@ export function showContextMenuFallback<T extends string>(
     document.addEventListener("contextmenu", onContextMenu, true);
     openMenu(items, position?.x ?? 0, position?.y ?? 0, 0);
     activeContextMenuDismiss = dismiss;
+    // A keyboard-opened menu starts on its first action, a pointer-opened one on the menu itself.
+    // Without a source, guess from :focus-visible, which screen reader browse mode does not set.
     // Text fields always match :focus-visible, so they say nothing about how the menu opened.
-    const keyboardOpened =
+    const openedFromKeyboard =
       source === "keyboard" ||
-      (source === undefined &&
-        previouslyFocusedElement?.matches(":focus-visible") &&
+      (previouslyFocusedElement?.matches(":focus-visible") &&
         !previouslyFocusedElement.matches('input, textarea, select, [contenteditable="true"]'));
-    const firstAction = keyboardOpened
+    const firstAction = openedFromKeyboard
       ? menuStack[0]?.querySelector<HTMLButtonElement>("button:not(:disabled)")
       : null;
     (firstAction ?? menuStack[0])?.focus({ preventScroll: true });

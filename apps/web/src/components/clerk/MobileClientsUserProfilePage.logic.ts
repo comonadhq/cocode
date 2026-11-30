@@ -1,9 +1,5 @@
 import type { RelayClientDeviceRecord } from "@cocode/contracts/relay";
-
-const mobileClientUpdatedAtFormatter = new Intl.DateTimeFormat(undefined, {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
+import type { TimestampFormat } from "@cocode/contracts/settings";
 
 const NOTIFICATION_PREFERENCES = [
   ["notifyOnApproval", "approvals"],
@@ -37,9 +33,17 @@ export function mobileClientNotificationDetail(device: RelayClientDeviceRecord):
     : "Push notifications are enabled, but no alert types are selected.";
 }
 
-export function mobileClientUpdatedAtLabel(updatedAt: string): string {
+export function mobileClientUpdatedAtLabel(
+  updatedAt: string,
+  locale: string | undefined,
+  timestampFormat: TimestampFormat,
+): string {
   const date = new Date(updatedAt);
   return Number.isNaN(date.getTime())
     ? "Update time unavailable"
-    : `Updated ${mobileClientUpdatedAtFormatter.format(date)}`;
+    : `Updated ${new Intl.DateTimeFormat(locale, {
+        dateStyle: "medium",
+        timeStyle: "short",
+        ...(timestampFormat === "locale" ? {} : { hour12: timestampFormat === "12-hour" }),
+      }).format(date)}`;
 }

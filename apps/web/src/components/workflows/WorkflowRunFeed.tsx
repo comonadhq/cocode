@@ -17,6 +17,7 @@ import { formatDuration } from "@cocode/shared/orchestrationTiming";
 import {
   ArrowLeftIcon,
   ArrowUpRightIcon,
+  ExternalLinkIcon,
   ChevronRightIcon,
   BotIcon,
   CheckIcon,
@@ -39,9 +40,10 @@ import { requestConfirmDialog } from "../../confirmDialog";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { cn } from "../../lib/utils";
 import { useQuietThreadShell } from "../../state/entities";
-import { useEnvironment, useEnvironmentProviders } from "../../state/environments";
+import { useEnvironmentProviders } from "../../state/environments";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
+import { useEnvironmentSessionId } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { formatRelativeTimeLabel } from "../../timestampFormat";
 import ChatMarkdown from "../ChatMarkdown";
@@ -54,6 +56,7 @@ import {
   buildWorkflowTimeline,
   readWorkflowQuestion,
   workflowAgentSummary,
+  isOwnWorkflowAnswer,
   workflowAnswer,
   workflowChip,
   workflowFlowFocus,
@@ -61,18 +64,21 @@ import {
   workflowResultLines,
   workflowRunNow,
   workflowRunState,
+  workflowWithdrawal,
   workflowSaidStart,
   workflowStepReferences,
   workflowStepTime,
   workflowOneLine,
   type WorkflowBeat,
   type WorkflowFeedRow,
+  type WorkflowQuestionChoice,
   type WorkflowQuickSteps,
   type WorkflowRunNode,
   type WorkflowRunTone,
 } from "@cocode/client-runtime/workflows";
 import type { WorkflowPaneTab } from "./workflowPane.logic";
 import { WorkflowReferenceChip } from "./WorkflowReferences";
+import { useWorkflowThreadOpen } from "./useWorkflowThreadOpen";
 
 /** An agent's thread, as a step names it: the linked environment it is in, or null for this one. */
 export interface WorkflowThreadTarget {
@@ -193,6 +199,11 @@ const nthTry = (count: number) => {
       return `${count}th try`;
   }
 };
+
+const queuedText = (beat: WorkflowBeat) =>
+  beat.ahead === undefined || beat.ahead === 0
+    ? "queued, next in line"
+    : `queued, ${beat.ahead} ahead`;
 
 // The loading view and the timeline each draw a question's card, so a reason typed while the
 // steps load is kept here rather than in the card that is about to be replaced.
@@ -429,7 +440,8 @@ export function WorkflowRunFeed({
           beat.status !== "running" &&
           beat.kind !== "ask" &&
           beat.kind !== "sleep" &&
-          beat.kind !== "wait",
+          beat.kind !== "wait" &&
+          beat.kind !== "queue",
       ) ??
       null)
     : null;
@@ -1000,7 +1012,11 @@ function WorkflowTimeline({
       const running = row.beats.filter((beat) => beat.status === "running").length;
       // Steps that only sleep or wait are under way without working.
       const working = row.beats.some(
-        (beat) => beat.status === "running" && beat.kind !== "sleep" && beat.kind !== "wait",
+        (beat) =>
+          beat.status === "running" &&
+          beat.kind !== "sleep" &&
+          beat.kind !== "wait" &&
+          beat.kind !== "queue",
       );
       const failed = row.beats.some((beat) => beat.status === "failed");
       const asks = row.beats.some(
@@ -1210,6 +1226,7 @@ function WorkflowBeatRow({
   const failed = beat.status === "failed";
   const said = workflowAgentSummary(beat).said;
   const answer = beat.kind === "ask" ? workflowAnswer(beat.result) : null;
+  const sessionId = useEnvironmentSessionId(environmentId);
   const wakes = beat.detail === null ? Number.NaN : Date.parse(beat.detail);
   // An agent's own approval or question needs a person as much as the workflow's does.
   const agentAsks =
@@ -1241,6 +1258,8 @@ function WorkflowBeatRow({
           : "about to wake";
       case "wait":
         return "waiting";
+      case "queue":
+        return queuedText(beat);
       case "run":
         return child === null ? "running" : workflowRunNow(child);
       case "step":
@@ -1254,9 +1273,15 @@ function WorkflowBeatRow({
       case "agent":
         return said === null ? null : workflowOneLine(said);
       case "ask":
-        return answer === null ? "nobody answered" : `You said ${answer.choice}`;
+        if (answer !== null)
+          return answer.answeredBy === null || isOwnWorkflowAnswer(answer, sessionId)
+            ? `You said ${answer.choice}`
+            : `${answer.answeredBy} said ${answer.choice}`;
+        const withdrawal = workflowWithdrawal(beat.result);
+        return withdrawal === null ? "nobody answered" : `withdrawn by ${withdrawal.by}`;
       case "sleep":
       case "wait":
+      case "queue":
         return null;
       case "run":
         return child === null ? null : workflowRunNow(child);
@@ -1279,7 +1304,7 @@ function WorkflowBeatRow({
           : needsYou
             ? "input"
             : under
-              ? beat.kind === "sleep" || beat.kind === "wait"
+              ? beat.kind === "sleep" || beat.kind === "wait" || beat.kind === "queue"
                 ? "quiet"
                 : "working"
               : "done"
@@ -1302,7 +1327,11 @@ function WorkflowBeatRow({
       note={beat.kind === "agent" && (under || said === null) ? model : null}
       verb={verb}
       verbTone={
-        needsYou ? "input" : beat.kind === "sleep" || beat.kind === "wait" ? "quiet" : "working"
+        needsYou
+          ? "input"
+          : beat.kind === "sleep" || beat.kind === "wait" || beat.kind === "queue"
+            ? "quiet"
+            : "working"
       }
       aside={aside}
       {...(failed ? { asideTone: "failed" as const } : {})}
@@ -1463,6 +1492,7 @@ function WorkflowBeatCard({
   readonly onSelect: (runId: string | null) => void;
   readonly onOpenThread: (thread: WorkflowThreadTarget) => void;
 }) {
+  const sessionId = useEnvironmentSessionId(environmentId);
   const under = beat.status === "running";
   const length = formatDuration(elapsedOf(beat));
   const tries = beat.attempts > 1 ? ` · ${nthTry(beat.attempts)}` : "";
@@ -1478,12 +1508,36 @@ function WorkflowBeatCard({
       );
     case "ask": {
       const answer = workflowAnswer(beat.result);
+      const withdrawal = answer === null ? workflowWithdrawal(beat.result) : null;
+      if (withdrawal !== null)
+        return (
+          <Note
+            label={beat.name}
+            detail={
+              <p className="mt-3 text-sm">
+                {withdrawal.reason === null
+                  ? `Withdrawn by ${withdrawal.by}.`
+                  : `Withdrawn by ${withdrawal.by}: ${withdrawal.reason}`}
+              </p>
+            }
+          >{`withdrawn · ${length}`}</Note>
+        );
       if (answer === null) return <Note label={beat.name}>{`nobody answered · ${length}`}</Note>;
+      // This client's own answer reads "You"; anyone else's, another device of yours too, its name.
+      const who = isOwnWorkflowAnswer(answer, sessionId) ? null : answer.answeredBy;
       return (
         <FeedCard label={beat.name}>
           <CardHead mark={null} name={beat.name} sub={length} />
           <p className="mt-3 text-sm">
-            {answer.reason === null ? (
+            {who !== null && answer.reason === null ? (
+              <>
+                {who} said <span className="font-semibold">{answer.choice}</span>.
+              </>
+            ) : who !== null ? (
+              <>
+                {who} said <span className="font-semibold">{answer.choice}</span>: {answer.reason}
+              </>
+            ) : answer.reason === null ? (
               <>
                 You said <span className="font-semibold">{answer.choice}</span>.
               </>
@@ -1493,6 +1547,11 @@ function WorkflowBeatCard({
               </>
             )}
           </p>
+          {answer.answeredAt === null ? null : (
+            <p className="mt-1 text-xs text-muted-foreground">
+              answered <RelativeLabel value={answer.answeredAt} />
+            </p>
+          )}
         </FeedCard>
       );
     }
@@ -1521,6 +1580,17 @@ function WorkflowBeatCard({
             mark={<HourglassIcon className="size-3.5 text-muted-foreground" />}
             name={beat.name}
             sub={`${length} so far`}
+          />
+        </FeedCard>
+      );
+    case "queue":
+      if (!under) return <Note label={beat.name}>{`queued · ${length}`}</Note>;
+      return (
+        <FeedCard tone="quiet" label={beat.name}>
+          <CardHead
+            mark={<HourglassIcon className="size-3.5 text-muted-foreground" />}
+            name={beat.name}
+            sub={`${queuedText(beat)} · ${length}`}
           />
         </FeedCard>
       );
@@ -1592,8 +1662,7 @@ function WorkflowAgentCard({
     beat.thread?.environmentId == null
       ? environmentId
       : EnvironmentId.make(beat.thread.environmentId);
-  // This client can only show a thread on an environment it is itself connected to.
-  const threadEnvironment = useEnvironment(threadEnvironmentId);
+  const threadOpen = useWorkflowThreadOpen(environmentId, threadEnvironmentId);
   const shell = useQuietThreadShell(
     beat.thread === null
       ? null
@@ -1620,7 +1689,7 @@ function WorkflowAgentCard({
     liveWord,
     length,
     beat.attempts > 1 ? nthTry(beat.attempts) : null,
-    elsewhere ? `on ${threadEnvironment?.label ?? threadEnvironmentId}` : null,
+    elsewhere ? `on ${threadOpen.label ?? threadEnvironmentId}` : null,
   ]
     .filter((part) => part !== null)
     .join(" · ");
@@ -1645,7 +1714,7 @@ function WorkflowAgentCard({
         name={beat.name}
         sub={sub}
         action={
-          beat.thread === null ? null : threadEnvironment === null ? (
+          beat.thread === null ? null : threadOpen.open === "unavailable" ? (
             <span className="text-xs text-muted-foreground">Thread on {threadEnvironmentId}</span>
           ) : (
             <Button
@@ -1777,17 +1846,25 @@ function WorkflowQuestionCard({
     question.thread?.environmentId == null
       ? environmentId
       : EnvironmentId.make(question.thread.environmentId);
-  const reachable = useEnvironment(threadEnvironmentId) !== null;
-  const choose = async (choice: string) => {
+  const reachable =
+    useWorkflowThreadOpen(environmentId, threadEnvironmentId).open !== "unavailable";
+  const [reasonFor, setReasonFor] = useState<string | null>(null);
+  const choose = async (choice: WorkflowQuestionChoice) => {
     if (busy) return;
-    setBusy(true);
     const given = reason?.trim() ?? "";
+    // The server refuses it without a reason, so the field opens and says so instead.
+    if (choice.requireReason && given === "") {
+      setReasonFor(choice.value);
+      if (reason === null) setReason("");
+      return;
+    }
+    setBusy(true);
     const result = await answer({
       environmentId,
       input: {
         runId: question.runId,
         name: question.name,
-        choice,
+        choice: choice.value,
         ...(given === "" ? {} : { reason: given }),
       },
     });
@@ -1810,17 +1887,36 @@ function WorkflowQuestionCard({
       {view.body ? (
         <ChatMarkdown text={view.body} cwd={undefined} className="mt-1 text-sm" />
       ) : null}
-      <div className="mt-2.5 flex flex-wrap items-center gap-2">
+      {view.links.length === 0 ? null : (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          {view.links.map((link) => (
+            <Button
+              key={`${link.label}:${link.url}`}
+              size="sm"
+              variant="outline"
+              render={<a href={link.url} target="_blank" rel="noreferrer" />}
+            >
+              {link.label}
+              <ExternalLinkIcon aria-hidden />
+            </Button>
+          ))}
+        </div>
+      )}
+      <div className="mt-2.5 flex flex-wrap items-start gap-2">
         {view.choices.map((choice, index) => (
-          <Button
-            key={choice}
-            size="sm"
-            variant={index === 0 ? "default" : "outline"}
-            disabled={busy || !canAnswer}
-            onClick={() => void choose(choice)}
-          >
-            {choice}
-          </Button>
+          <div key={choice.value} className="flex flex-col items-start gap-1">
+            <Button
+              size="sm"
+              variant={index === 0 ? "default" : "outline"}
+              disabled={busy || !canAnswer}
+              onClick={() => void choose(choice)}
+            >
+              {choice.value}
+            </Button>
+            {choice.description === null ? null : (
+              <span className="max-w-60 text-xs text-muted-foreground">{choice.description}</span>
+            )}
+          </div>
         ))}
       </div>
       {reason === null || (question.thread !== null && reachable) ? (
@@ -1857,6 +1953,9 @@ function WorkflowQuestionCard({
             placeholder="Why, in a sentence. It goes with whichever answer you pick."
             onChange={(event) => setReason(event.currentTarget.value)}
           />
+          {reasonFor === null || (reason?.trim() ?? "") !== "" ? null : (
+            <p className="mt-1 text-xs text-muted-foreground">{reasonFor} needs a reason.</p>
+          )}
         </div>
       )}
     </FeedCard>

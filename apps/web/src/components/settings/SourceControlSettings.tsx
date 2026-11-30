@@ -31,7 +31,6 @@ import {
 } from "../ui/empty";
 import { Skeleton } from "../ui/skeleton";
 import { Switch } from "../ui/switch";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
 import { GitIcon, JujutsuIcon, type Icon } from "../Icons";
 import { IssueTrackerSettings } from "./IssueTrackerSettings";
@@ -51,6 +50,7 @@ import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { isSourceControlProviderOffered } from "@cocode/client-runtime/operations/projects";
 import { sourceControlClients } from "@cocode/client-runtime/source-control-clients";
 import { sourceControlIcon } from "~/sourceControlPresentation";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 const EMPTY_DISCOVERY_RESULT: SourceControlDiscoveryResult = {
   versionControlSystems: [],
@@ -281,19 +281,17 @@ function DiscoveryItemRow({
               </Button>
             ) : null}
             {offered ? (
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Switch
-                      checked={offered.checked}
-                      disabled={offered.disabled}
-                      onCheckedChange={offered.onChange}
-                      aria-label={`Offer ${item.label} when adding or publishing a project`}
-                    />
-                  }
-                />
-                <TooltipPopup side="top">Offer when adding or publishing a project</TooltipPopup>
-              </Tooltip>
+              <SharedTooltipTrigger
+                render={
+                  <Switch
+                    checked={offered.checked}
+                    disabled={offered.disabled}
+                    onCheckedChange={offered.onChange}
+                    aria-label={`Offer ${item.label} when adding or publishing a project`}
+                  />
+                }
+                label={<>Offer when adding or publishing a project</>}
+              />
             ) : !isVcsNotReady(item) ? (
               <Switch
                 checked={item.status === "available"}
@@ -474,22 +472,20 @@ export function SourceControlSettingsPanel() {
     );
   };
   const scanButton = (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            size="icon-xs"
-            variant="ghost-muted"
-            onClick={handleScan}
-            disabled={discovery.isPending}
-            aria-label="Rescan server environment"
-          >
-            <RefreshIcon refreshing={discovery.isPending} />
-          </Button>
-        }
-      />
-      <TooltipPopup side="top">Rescan Git and hosting integrations</TooltipPopup>
-    </Tooltip>
+    <SharedTooltipTrigger
+      render={
+        <Button
+          size="icon-xs"
+          variant="ghost-muted"
+          onClick={handleScan}
+          disabled={discovery.isPending}
+          aria-label="Rescan server environment"
+        >
+          <RefreshIcon refreshing={discovery.isPending} />
+        </Button>
+      }
+      label={<>Rescan Git and hosting integrations</>}
+    />
   );
 
   return (

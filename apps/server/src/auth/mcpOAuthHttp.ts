@@ -83,6 +83,7 @@ export const layer = HttpApiBuilder.group(
       )
       .handleRaw("register", ({ request }) =>
         request.text.pipe(
+          Effect.orDie,
           Effect.flatMap(decodeClientRegistration),
           Effect.mapError(
             () =>

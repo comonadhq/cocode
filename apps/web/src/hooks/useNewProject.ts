@@ -7,14 +7,14 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@cocode/client-runtime/state/runtime";
-import type { EnvironmentId } from "@cocode/contracts";
+import type { EnvironmentProject } from "@cocode/client-runtime/state/shell";
+import type { EnvironmentId, ScopedProjectRef } from "@cocode/contracts";
 
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { waitForProject } from "~/state/entities";
 import { projectEnvironment } from "~/state/projects";
 import { sourceControlEnvironment } from "~/state/sourceControl";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { useNewThreadHandler } from "./useHandleNewThread";
 
 function errorMessage(error: unknown): string {
   return error instanceof Error && error.message.trim().length > 0
@@ -27,7 +27,6 @@ export function useNewProject() {
   const publishRepository = useAtomCommand(sourceControlEnvironment.publishRepository, {
     reportFailure: false,
   });
-  const handleNewThread = useNewThreadHandler();
 
   const publishNewRepository = async (input: {
     readonly environmentId: EnvironmentId;
@@ -65,11 +64,14 @@ export function useNewProject() {
     );
   };
 
-  return async (input: {
-    readonly environmentId: EnvironmentId;
-    readonly name: string;
-    readonly publishTo: NewProjectPublishTarget | null;
-  }): Promise<boolean> => {
+  return async (
+    input: {
+      readonly environmentId: EnvironmentId;
+      readonly name: string;
+      readonly publishTo: NewProjectPublishTarget | null;
+    },
+    openProject: (projectRef: ScopedProjectRef, project: EnvironmentProject) => Promise<void>,
+  ): Promise<boolean> => {
     const result = await createNew({
       environmentId: input.environmentId,
       input: { name: input.name },
@@ -120,7 +122,7 @@ export function useNewProject() {
       return null;
     });
     if (project === null) return true;
-    await handleNewThread(projectRef).catch((error: unknown) => {
+    await openProject(projectRef, project).catch((error: unknown) => {
       toastManager.add(
         stackedThreadToast({
           type: "error",

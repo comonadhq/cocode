@@ -484,10 +484,13 @@ export function usePendingThreadRequests(input: {
           const attachmentId = uploaded[index]?.id;
           return attachmentId === undefined ? [] : [{ attachment, attachmentId }];
         });
-        providerAnswers[question.id] = projectPendingUserInputAnswer(
-          answers[question.id],
-          answerContextRecords(draft, threadDraft, bound),
-        );
+        // A skipped optional question has no entry and must not gain an undefined one.
+        if (Object.hasOwn(answers, question.id)) {
+          providerAnswers[question.id] = projectPendingUserInputAnswer(
+            answers[question.id],
+            answerContextRecords(draft, threadDraft, bound),
+          );
+        }
         if (uploaded.length > 0) attachmentsByQuestionId.set(question.id, uploaded);
       }
       const result = await respondToThreadUserInput({

@@ -140,9 +140,13 @@ shared access declarations, not tool by tool:
   threads and not another link's;
 - it cannot change projects, settings or scheduled tasks, nor use the receiving
   environment's own links;
-- its project setup scripts are skipped
+- its project setup scripts and worktree layout commands are skipped
   ([`ProjectSetupScriptRunner`](../../apps/server/src/project/ProjectSetupScriptRunner.ts)
-  checks every path that runs them).
+  checks every path that runs setup scripts; in a project declaring a worktree layout, a worktree
+  launch or handoff for such a thread fails, and restoring a missing folder brings back plain
+  checkouts). Full-access links are unfenced for who asked, but layout commands still require human
+  approval of their text and a calling thread in Full access, checked in
+  [`TaskFolders`](../../apps/server/src/workspace/TaskFolders.ts) at every run.
 
 Reads are not fenced, and a client's own `thread.create` can never carry
 `linkOrigin`.
@@ -193,10 +197,11 @@ undo by accident:
 - **Media tickets.** Desktop main opens the tunnel but holds no environment credentials. Media
   tickets are not DPoP-bound, so the renderer can hand one over. Main asks it for a tunnel URL per
   connection, which also makes the tunnel follow a route switch.
-- **Owner check, not auth.** Chromium can't authenticate to a SOCKS proxy, so any local process
-  can connect to the listener and ride this user's tunnel. On Linux the listener looks the client
-  up in `/proc/net/tcp` and refuses other users. macOS has no such check yet. The
-  mobile app's device preview has the same listener while it is open: iOS suspends other apps.
+- **Owner check, not auth.** Chromium can't authenticate to a SOCKS proxy and a forwarded port is
+  a plain local port, so on Linux and macOS both listeners serve only connections the system
+  attributes to the current OS user (`/proc/net/tcp` on Linux, `lsof` on macOS), and refuse any
+  connection whose owner cannot be read. The mobile app's device preview has the same listener while
+  it is open: iOS suspends other apps.
 - **Off stays routed.** `allowsPreviewTunnel` (the setting and the managed policy's
   `limits.previewTunnel`) gates the route and, from server config, the clients, which then stream. The partition keeps its tunnel proxy anyway, so a
   desktop tab left open fails instead of loading the reviewer's own localhost.

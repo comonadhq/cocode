@@ -1,4 +1,9 @@
-import { type AuthMcpClientAccess, mcpClientScopes } from "@cocode/contracts";
+import {
+  type AuthCreatePairingCredentialInput,
+  type AuthMcpClientAccess,
+  type AuthPairingCredentialResult,
+  mcpClientScopes,
+} from "@cocode/contracts";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -16,6 +21,7 @@ import { createEnvironmentCommand } from "./runtime.ts";
 
 const MINT_TIMEOUT_MS = 8_000;
 export const PEER_LINK_PAIRING_CODE_LABEL = "CoCode link";
+const MCP_APPROVAL_CODE_LABEL = "App sign-in";
 
 interface PairingCodeRequest {
   readonly access: AuthMcpClientAccess;
@@ -38,21 +44,15 @@ export class PeerPairingCodeError extends Schema.TaggedError<PeerPairingCodeErro
   }
 }
 
-const mintPeerPairingCode = Effect.fn("clientRuntime.state.mintPeerPairingCode")(function* (
+const mintPairingCredential = Effect.fn("clientRuntime.state.mintPairingCredential")(function* (
   prepared: PreparedConnection,
-  { access, label, purpose }: PairingCodeRequest,
-): Effect.fn.Return<string, PeerPairingCodeError, HttpClient.HttpClient> {
-  if (purpose === "peer-link" && prepared.descriptor?.capabilities.peerLinkPairingCodes !== true) {
-    return yield* new PeerPairingCodeError({
-      reason: "unavailable",
-      cause: "The environment does not issue peer-link pairing codes.",
-    });
-  }
+  payload: AuthCreatePairingCredentialInput,
+): Effect.fn.Return<AuthPairingCredentialResult, PeerPairingCodeError, HttpClient.HttpClient> {
   const signer = yield* Effect.serviceOption(ManagedRelay.ManagedRelayDpopSigner);
   const remoteAuthorization = yield* Effect.serviceOption(
     RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization,
   );
-  const minted = yield* executeAuthenticatedEnvironmentHttpRequest({
+  return yield* executeAuthenticatedEnvironmentHttpRequest({
     prepared,
     signer,
     remoteAuthorization,
@@ -60,14 +60,7 @@ const mintPeerPairingCode = Effect.fn("clientRuntime.state.mintPeerPairingCode")
     method: "POST",
     url: (urls) => urls.pairingCredential(),
     timeoutMs: MINT_TIMEOUT_MS,
-    request: ({ client, headers }) =>
-      client.pairingCredential({
-        headers,
-        payload:
-          purpose === "peer-link"
-            ? { label, purpose, access }
-            : { label, scopes: mcpClientScopes(access) },
-      }),
+    request: ({ client, headers }) => client.pairingCredential({ headers, payload }),
   }).pipe(
     Effect.mapError(
       (cause) =>
@@ -80,6 +73,24 @@ const mintPeerPairingCode = Effect.fn("clientRuntime.state.mintPeerPairingCode")
           cause,
         }),
     ),
+  );
+});
+
+const mintPeerPairingCode = Effect.fn("clientRuntime.state.mintPeerPairingCode")(function* (
+  prepared: PreparedConnection,
+  { access, label, purpose }: PairingCodeRequest,
+): Effect.fn.Return<string, PeerPairingCodeError, HttpClient.HttpClient> {
+  if (purpose === "peer-link" && prepared.descriptor?.capabilities.peerLinkPairingCodes !== true) {
+    return yield* new PeerPairingCodeError({
+      reason: "unavailable",
+      cause: "The environment does not issue peer-link pairing codes.",
+    });
+  }
+  const minted = yield* mintPairingCredential(
+    prepared,
+    purpose === "peer-link"
+      ? { label, purpose, access }
+      : { label, scopes: mcpClientScopes(access) },
   );
   if (purpose === "peer-link" && (minted.purpose !== purpose || minted.access !== access)) {
     return yield* new PeerPairingCodeError({
@@ -109,6 +120,32 @@ export function createPeerPairingCodeCommand<R, E>(
         });
       }
       return yield* mintPeerPairingCode(prepared.value, request);
+    }),
+  });
+}
+
+/**
+ * Mints a hidden code that approves one app's sign-in at `access`, and only that. Servers
+ * without `mcpApprovalCodes` ignore the level, so check the capability first.
+ */
+export function createMcpApprovalCodeCommand<R, E>(
+  runtime: Atom.AtomRuntime<EnvironmentRegistry | HttpClient.HttpClient | R, E>,
+) {
+  return createEnvironmentCommand(runtime, {
+    label: "environment-data:mcp-approval-code:mint",
+    execute: Effect.fn(function* (access: AuthMcpClientAccess) {
+      const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+      const prepared = yield* SubscriptionRef.get(supervisor.prepared);
+      if (Option.isNone(prepared)) {
+        return yield* new PeerPairingCodeError({
+          reason: "unavailable",
+          cause: "The environment is not connected.",
+        });
+      }
+      return yield* mintPairingCredential(prepared.value, {
+        label: MCP_APPROVAL_CODE_LABEL,
+        access,
+      });
     }),
   });
 }

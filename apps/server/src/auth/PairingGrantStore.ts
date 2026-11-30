@@ -7,7 +7,9 @@ import {
   type AuthMcpClientAccess,
   type AuthPairingLink,
   connectDeviceVerificationCode,
+  mcpApprovalCode,
   PAIRING_TOKEN_ALPHABET,
+  parseMcpApprovalCode,
   type ServerAuthBootstrapMethod,
 } from "@cocode/contracts";
 import {
@@ -272,6 +274,8 @@ export class PairingGrantStore extends Context.Service<
       readonly label?: string;
       readonly proofKeyThumbprint?: string;
       readonly purpose?: "startup";
+      /** Issues a hidden `<LEVEL>-` code that only an agent sign-in at this level can spend. */
+      readonly mcpApproval?: AuthMcpClientAccess;
       readonly peerLinkAccess?: AuthMcpClientAccess;
       readonly requiresConnectApproval?: boolean;
     }) => Effect.Effect<IssuedBootstrapCredential, BootstrapCredentialInternalError>;
@@ -315,6 +319,7 @@ export class PairingGrantStore extends Context.Service<
         readonly requestedScopes?: ReadonlyArray<AuthEnvironmentScope>;
         /** All scopes must be granted; requestedScopes only requires an overlap for OAuth. */
         readonly requiredScopes?: ReadonlyArray<AuthEnvironmentScope>;
+        readonly allowedSubject?: string;
         readonly peerLinkAccess?: AuthMcpClientAccess;
       },
     ) => Effect.Effect<BootstrapGrant, BootstrapCredentialError>;
@@ -503,7 +508,9 @@ const make = Effect.gen(function* () {
             new PairingCredentialRandomGenerationError({ operation: "generate-id", cause }),
         ),
       );
-    const credential = yield* generatePairingToken;
+    const token = yield* generatePairingToken;
+    const mcpApproval = input?.mcpApproval;
+    const credential = mcpApproval ? mcpApprovalCode(mcpApproval, token) : token;
     const isDevStartupToken = config.devUrl !== undefined && input?.purpose === "startup";
     const ttl =
       input?.ttl ??
@@ -517,7 +524,9 @@ const make = Effect.gen(function* () {
       ...(input?.proofKeyThumbprint ? { proofKeyThumbprint: input.proofKeyThumbprint } : {}),
       expiresAt,
     };
-    const subject = input?.subject ?? "one-time-token";
+    const subject = mcpApproval
+      ? `${AuthPairingLinks.MCP_APPROVAL_SUBJECT_PREFIX}${mcpApproval}`
+      : (input?.subject ?? "one-time-token");
     if (input?.peerLinkAccess !== undefined) {
       const peerLinkAccess = input.peerLinkAccess;
       yield* Ref.update(seededGrantsRef, (current) => {
@@ -563,21 +572,23 @@ const make = Effect.gen(function* () {
             }),
         ),
       );
-    yield* emitUpsert({
-      id,
-      scopes: input?.scopes ?? AuthStandardClientScopes,
-      subject: input?.subject ?? "one-time-token",
-      ...(input?.label ? { label: input.label } : {}),
-      createdAt: now,
-      expiresAt,
-      ...(input?.requiresConnectApproval === true && input.proofKeyThumbprint
-        ? {
-            connectDeviceRequest: {
-              verificationCode: connectDeviceVerificationCode(input.proofKeyThumbprint),
-            },
-          }
-        : {}),
-    });
+    if (!subject.startsWith(AuthPairingLinks.MCP_APPROVAL_SUBJECT_PREFIX)) {
+      yield* emitUpsert({
+        id,
+        scopes: input?.scopes ?? AuthStandardClientScopes,
+        subject,
+        ...(input?.label ? { label: input.label } : {}),
+        createdAt: now,
+        expiresAt,
+        ...(input?.requiresConnectApproval === true && input.proofKeyThumbprint
+          ? {
+              connectDeviceRequest: {
+                verificationCode: connectDeviceVerificationCode(input.proofKeyThumbprint),
+              },
+            }
+          : {}),
+      });
+    }
     return issued;
   });
 
@@ -708,7 +719,7 @@ const make = Effect.gen(function* () {
       const compactCredential = credential.replace(/[\s-]/g, "");
       const pairingCredential = PAIRING_TOKEN_PATTERN.test(compactCredential)
         ? compactCredential.toUpperCase()
-        : credential;
+        : (parseMcpApprovalCode(credential)?.code ?? credential);
 
       // Check scopes in the UPDATE so rejected requests cannot spend one-time links.
       const consumed = yield* pairingLinks
@@ -719,13 +730,16 @@ const make = Effect.gen(function* () {
             ? { requestedScopes: input.requestedScopes }
             : {}),
           ...(input?.requiredScopes !== undefined ? { requiredScopes: input.requiredScopes } : {}),
+          ...(input?.allowedSubject ? { allowedSubject: input.allowedSubject } : {}),
           consumedAt: now,
           now,
         })
         .pipe(Effect.mapError((cause) => new BootstrapCredentialConsumeAvailableError({ cause })));
 
       if (Option.isSome(consumed)) {
-        yield* emitRemoved(consumed.value.id);
+        if (!consumed.value.subject.startsWith(AuthPairingLinks.MCP_APPROVAL_SUBJECT_PREFIX)) {
+          yield* emitRemoved(consumed.value.id);
+        }
         return {
           method: consumed.value.method,
           scopes: consumed.value.scopes,

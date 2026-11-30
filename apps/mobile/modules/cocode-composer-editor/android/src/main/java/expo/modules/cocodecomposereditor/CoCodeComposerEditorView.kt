@@ -268,12 +268,14 @@ class CoCodeComposerEditorView(context: Context, appContext: AppContext) : ExpoV
   }
 
   fun setFontFamily(fontFamily: String) {
+    chipTypeface = CoCodeContextChip.typefaceFor()
     editor.typeface = if (fontFamily.contains("Mono", ignoreCase = true)) {
       Typeface.MONOSPACE
     } else {
       Typeface.DEFAULT
     }
     editor.applyPlaceholder()
+    applyTokenSpans()
   }
 
   fun setFontSize(fontSize: Float) {
@@ -443,6 +445,8 @@ class CoCodeComposerEditorView(context: Context, appContext: AppContext) : ExpoV
     )
   }
 
+  private var chipTypeface = CoCodeContextChip.typefaceFor()
+
   private fun applyTokenSpans() {
     val editable = editor.text ?: return
     editable.getSpans(
@@ -465,6 +469,7 @@ class CoCodeComposerEditorView(context: Context, appContext: AppContext) : ExpoV
               tintsIcon = token.tintsIcon
             ),
             fontSize = editor.textSize,
+            chipTypeface = chipTypeface,
             color = CoCodeContextChip.color(token.accent, editor.currentTextColor),
             maximumWidth = (
               editor.width.takeIf {
@@ -698,7 +703,8 @@ internal class SelectionAwareEditText(context: Context) : EditText(context) {
   private fun pasteContextOrImages(): Boolean {
     val payload = CoCodeComposerClipboard.read(context)
     return when {
-      payload["html"]?.contains("data-cocode-context-fragment=") == true -> pasteContext(payload)
+      !payload["fragment"].isNullOrEmpty() ||
+        payload["html"]?.contains("data-cocode-context-fragment=") == true -> pasteContext(payload)
       pasteImagesOrInterceptedText() -> true
       isSingleItemClip() && CoCodeComposerClipboard.hasThreadLink(payload["text"].orEmpty()) ->
         pasteContext(payload)

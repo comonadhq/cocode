@@ -288,7 +288,40 @@ export type AuthPairingCredentialResult = typeof AuthPairingCredentialResult.Typ
 /** The session and pairing link subject of a CoCode Connect device. */
 export const CLOUD_CONNECT_SUBJECT = "cloud-connect";
 
+/** The random part of a one-time pairing code: this many characters from this alphabet. */
 export const PAIRING_TOKEN_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+const PAIRING_CODE_LENGTH = 12;
+
+const MCP_APPROVAL_CODE_PREFIXES = {
+  "read-only": "READ",
+  "approval-required": "SUPERVISED",
+  "auto-accept-edits": "EDITS",
+  auto: "AUTO",
+  "full-access": "FULL",
+} as const satisfies Record<AuthMcpClientAccess, string>;
+
+const MCP_APPROVAL_CODE_PATTERN = new RegExp(
+  `^(${Object.values(MCP_APPROVAL_CODE_PREFIXES).join("|")})-([${PAIRING_TOKEN_ALPHABET}]{${PAIRING_CODE_LENGTH}})$`,
+  "i",
+);
+
+/** A pairing code that approves one agent sign-in at `access`, such as `AUTO-Q8RZ3NWD5KTC`. */
+export const mcpApprovalCode = (access: AuthMcpClientAccess, token: string): string =>
+  `${MCP_APPROVAL_CODE_PREFIXES[access]}-${token}`;
+
+/** The level a code approves and the code as issued, or undefined for any other code. */
+export function parseMcpApprovalCode(
+  code: string,
+): { readonly access: AuthMcpClientAccess; readonly code: string } | undefined {
+  const match = MCP_APPROVAL_CODE_PATTERN.exec(code.trim());
+  if (match === null) return undefined;
+  const prefix = match[1]!.toUpperCase();
+  const access = AuthMcpClientAccess.literals.find(
+    (level) => MCP_APPROVAL_CODE_PREFIXES[level] === prefix,
+  );
+  return access && { access, code: mcpApprovalCode(access, match[2]!.toUpperCase()) };
+}
+
 const BASE64URL_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
 /**
@@ -470,11 +503,12 @@ export const AuthCreatePairingCredentialInput = Schema.Union([
     label: PairingCredentialLabel,
     scopes: Schema.optionalKey(AuthGrantScopes),
     purpose: Schema.optionalKey(Schema.Undefined),
+    access: Schema.optionalKey(Schema.Undefined),
   }),
   Schema.Struct({
     label: PairingCredentialLabel,
     scopes: Schema.optionalKey(Schema.Undefined),
-    purpose: Schema.Literal("peer-link"),
+    purpose: Schema.optionalKey(Schema.Literal("peer-link")),
     access: AuthMcpClientAccess,
   }),
 ]);
@@ -486,6 +520,8 @@ export const AuthSessionState = Schema.Struct({
   scopes: Schema.optionalKey(AuthEnvironmentScopes),
   permissions: authScopeResponseFields.permissions,
   sessionMethod: Schema.optionalKey(ServerAuthSessionMethod),
+  /** This client's own session, so it can tell what it did from what another client did. */
+  sessionId: Schema.optionalKey(AuthSessionId),
   expiresAt: Schema.optionalKey(Schema.DateTimeUtc),
 });
 export type AuthSessionState = typeof AuthSessionState.Type;

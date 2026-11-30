@@ -6,6 +6,7 @@ import {
   holdIssuePages,
   issueFilterScopes,
   issueOrder,
+  createIssuePageRereader,
   type EnvironmentIssueEntry,
   type HeldIssuePage,
 } from "@cocode/client-runtime/issue-list";
@@ -13,13 +14,14 @@ import { squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 import {
   type EnvironmentId,
   IssueInvolvement,
+  IssueListCursors,
   type IssueListInput,
   IssueListSort,
   IssueListState,
 } from "@cocode/contracts";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { use, useRef, useState, type ReactNode } from "react";
+import { use, useEffect, useRef, useState, type ReactNode } from "react";
 import { Keyboard, Platform, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -48,7 +50,7 @@ import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { issueParamsKey } from "./issueParams";
 import { IssueListRow } from "./IssueListRow";
 import type { PullRequestFilterMenu } from "../pull-requests/PullRequestListFilters";
-import { issueListFiltersAtom } from "./issueListFilters";
+import { issueListFiltersAtom, issueSearchQuery } from "./issueListFilters";
 import { issueViewMatches } from "./issueSavedViews";
 import { SavedViewsMenu } from "../layout/workspace/SavedViewsMenu";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
@@ -130,7 +132,7 @@ export function IssuesScreen(
       animated: false,
     });
   });
-  const debouncedQuery = useDebouncedValue(tab.query.trim(), 300);
+  const debouncedQuery = useDebouncedValue(issueSearchQuery(tab.query), 300);
   const query = tab.searchMode === "resting" ? "" : debouncedQuery;
   const [state, setState] = useState<IssueListState>("open");
   const [involvement, setInvolvement] = useState<IssueInvolvement>("all");
@@ -158,33 +160,43 @@ export function IssuesScreen(
   const list = useIssueList(targets);
 
   const [pages, setPages] = useState<ReadonlyMap<EnvironmentId, HeldIssuePage>>(new Map());
-  const held = holdIssuePages(list.answers, pages);
+  const held = holdIssuePages(list.answers, pages, JSON.stringify(targets));
   const loadPage = useAtomCommand(issueEnvironment.listPage, { reportFailure: false });
+  const readPage = async (environmentId: EnvironmentId, cursors: IssueListCursors) => {
+    const result = await loadPage({ environmentId, input: { ...listInput, cursors } });
+    if (!AsyncResult.isFailure(result)) return result.value;
+    const failure = squashAtomCommandFailure(result);
+    return {
+      failure: failure instanceof Error ? failure.message : "The next page failed.",
+    };
+  };
+  const [rereadPages] = useState(createIssuePageRereader);
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- A refreshed first page reads the pages "Load more" had reached again from the server, so they show what changed.
+  useEffect(() => {
+    rereadPages(held, readPage, (environmentId, next) =>
+      setPages((current) => new Map(current).set(environmentId, next)),
+    );
+  });
   const [loadingMore, setLoadingMore] = useState(false);
   const loading = useRef(false);
-  const continuable = [...held].filter(([, page]) => Object.keys(page.nextCursors).length > 0);
+  const continuable = [...held].filter(
+    ([, page]) => page.rereading === null && Object.keys(page.nextCursors).length > 0,
+  );
   const moreFailure = [...held.values()].find((page) => page.moreFailure)?.moreFailure ?? null;
+  const needsRetry = continuable.some(([, page]) => page.moreFailed);
   const loadMore = async (retry = false) => {
-    if (loading.current || (moreFailure !== null && !retry)) return;
+    // With nothing to continue, the spinner and new pages would only re-fire onEndReached forever.
+    if (loading.current || continuable.length === 0 || (needsRetry && !retry)) return;
     loading.current = true;
     setLoadingMore(true);
     const loaded = await Promise.all(
-      continuable.map(async ([environmentId, page]) => {
-        const result = await loadPage({
-          environmentId,
-          input: { ...listInput, cursors: page.nextCursors },
-        });
-        const failure = AsyncResult.isFailure(result) ? squashAtomCommandFailure(result) : null;
-        return [
-          environmentId,
-          continueIssuePage(
-            page,
-            AsyncResult.isFailure(result)
-              ? { failure: failure instanceof Error ? failure.message : "The next page failed." }
-              : result.value,
-          ),
-        ] as const;
-      }),
+      continuable.map(
+        async ([environmentId, page]) =>
+          [
+            environmentId,
+            continueIssuePage(page, await readPage(environmentId, page.nextCursors)),
+          ] as const,
+      ),
     );
     loading.current = false;
     setLoadingMore(false);
@@ -445,9 +457,11 @@ export function IssuesScreen(
                 accessibilityLabel="Loading more issues"
               />
             </View>
-          ) : moreFailure ? (
+          ) : needsRetry ? (
             <View className="items-center gap-2 px-8 py-4">
-              <Text className="text-xs text-foreground-muted">{moreFailure}</Text>
+              {moreFailure ? (
+                <Text className="text-xs text-foreground-muted">{moreFailure}</Text>
+              ) : null}
               <Button
                 label="Try again"
                 accessibilityLabel="Retry loading more issues"

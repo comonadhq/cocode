@@ -21,7 +21,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { ContextChip, ContextChipLabel } from "../ContextChip";
 import { UnresolvedChip } from "../contextChipParts";
 import { ThreadContextChip } from "../ThreadContextChip";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 /** `label` is the link's written text; an autolink has none. */
 export function MarkdownThreadLink(props: {
@@ -44,6 +44,7 @@ export function MarkdownThreadLink(props: {
   // A thread on a machine this client is not connected to still reads through the one that links to it.
   const linkedLabel = useLinkedEnvironments(
     connected || writtenRef.environmentId === props.environmentId ? null : props.environmentId,
+    writtenRef.environmentId,
   ).get(writtenRef.environmentId);
   // A shell cached from an earlier connection does not make the thread open there now.
   const linked =
@@ -85,41 +86,40 @@ export function MarkdownThreadLink(props: {
     const knownTitle = props.label ?? written?.title ?? null;
     const title = knownTitle ?? `Thread on ${linkedLabel}`;
     return (
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <ContextChip
-              kind="thread"
-              render={
-                <button
-                  type="button"
-                  {...trigger(
-                    (intent) =>
-                      openLinkedThreadRead({
-                        panelRef,
-                        target: {
-                          viaEnvironmentId: props.environmentId,
-                          ...writtenRef,
-                          label: linkedLabel,
-                          title: knownTitle,
-                        },
-                        intent,
-                        navigate,
-                      }),
-                    // Outside a thread there is no panel to read it in.
-                    { panel: panelRef !== null },
-                  )}
-                />
-              }
-              aria-label={`Thread, ${title}`}
-            >
-              <MessagesSquareIcon />
-              <ContextChipLabel>{title}</ContextChipLabel>
-            </ContextChip>
-          }
-        />
-        <TooltipPopup side="top">{`Read the thread on ${linkedLabel}`}</TooltipPopup>
-      </Tooltip>
+      <SharedTooltipTrigger
+        render={
+          <ContextChip
+            kind="thread"
+            render={
+              <button
+                type="button"
+                {...trigger(
+                  (intent) =>
+                    openLinkedThreadRead({
+                      panelRef,
+                      target: {
+                        viaEnvironmentId: props.environmentId,
+                        ...writtenRef,
+                        label: linkedLabel,
+                        title: knownTitle,
+                      },
+                      intent,
+                      navigate,
+                    }),
+                  // Outside a thread there is no panel to read it in.
+                  { panel: panelRef !== null },
+                )}
+              />
+            }
+            aria-label={`Thread, ${title}`}
+            data-markdown-copy={formatHostedThreadLink(writtenRef, title, configuredHostedAppUrl())}
+          >
+            <MessagesSquareIcon />
+            <ContextChipLabel>{title}</ContextChipLabel>
+          </ContextChip>
+        }
+        label={`Read the thread on ${linkedLabel}`}
+      />
     );
   }
   if (missing && resolved === null) {

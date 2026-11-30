@@ -24,11 +24,13 @@ export function AddUsageLimitSourceDialog({
   environmentId,
   environmentLabel,
   sources,
+  kind = "cliproxy",
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
+  readonly kind?: "cliproxy" | "http";
   readonly sources: UnifiedSettings["usageLimitSources"];
 }) {
   const formId = useId();
@@ -40,7 +42,16 @@ export function AddUsageLimitSourceDialog({
   const [keyValid, setKeyValid] = useState(true);
   const managementKey = typeof keyDraft === "string" ? keyDraft.trim() : keyDraft;
   const trimmedUrl = url.trim();
-  const canSave = keyValid && trimmedUrl.length > 0 && managementKey !== "";
+  const http = kind === "http";
+  const endpoint = URL.parse(trimmedUrl);
+  const canSave =
+    keyValid &&
+    (http
+      ? endpoint !== null &&
+        /^https?:$/.test(endpoint.protocol) &&
+        !endpoint.username &&
+        !endpoint.password
+      : trimmedUrl.length > 0 && managementKey !== "");
 
   const reset = () => {
     setLabel("");
@@ -51,11 +62,11 @@ export function AddUsageLimitSourceDialog({
 
   const save = () => {
     if (!canSave) return;
-    const id = sourceIdFromUrl(trimmedUrl, sources);
+    const id = sourceIdFromUrl(trimmedUrl, sources, kind);
     updateSettings({
       usageLimitSources: {
         [id]: {
-          kind: "cliproxy",
+          kind,
           ...(label.trim() ? { label: label.trim() } : {}),
           url: trimmedUrl,
           managementKey,
@@ -77,10 +88,11 @@ export function AddUsageLimitSourceDialog({
     >
       <DialogPopup className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Add a CLIProxyAPI hub</DialogTitle>
+          <DialogTitle>{http ? "Add an HTTP quota source" : "Add a CLIProxyAPI hub"}</DialogTitle>
           <DialogDescription>
-            Show the quota of every account the hub pools, next to the providers on{" "}
-            {environmentLabel}. The key stays on that server.
+            {http
+              ? `Read quotas from an endpoint on ${environmentLabel}.`
+              : `Show the quota of every Codex, Claude, and Grok account the hub pools, next to the providers on ${environmentLabel}. The key stays on that server.`}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -93,7 +105,7 @@ export function AddUsageLimitSourceDialog({
             }}
           >
             <div className="grid gap-1.5">
-              <Label htmlFor="usage-source-url">Hub URL</Label>
+              <Label htmlFor="usage-source-url">{http ? "Endpoint URL" : "Hub URL"}</Label>
               <Input
                 id="usage-source-url"
                 placeholder="https://hub.example.ts.net:8318"
@@ -103,10 +115,12 @@ export function AddUsageLimitSourceDialog({
               />
             </div>
             <div className="grid gap-1.5">
-              <Label htmlFor="usage-source-key">Management key</Label>
+              <Label htmlFor="usage-source-key">
+                {http ? "Bearer token (optional)" : "Management key"}
+              </Label>
               <SecretSourceInput
                 id="usage-source-key"
-                aria-label="Management key"
+                aria-label={http ? "Bearer token (optional)" : "Management key"}
                 value={keyDraft}
                 sources={secretSources}
                 environmentId={environmentId}
@@ -137,7 +151,7 @@ export function AddUsageLimitSourceDialog({
             Cancel
           </Button>
           <Button type="submit" form={formId} disabled={!canSave}>
-            Add hub
+            {http ? "Add source" : "Add hub"}
           </Button>
         </DialogFooter>
       </DialogPopup>

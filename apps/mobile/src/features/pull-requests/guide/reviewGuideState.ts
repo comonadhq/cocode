@@ -21,7 +21,7 @@ export function guideNoticeState(state: {
   readonly error: string | null;
 }) {
   const { guide, stale, failure } = reviewGuideState(state.data);
-  if (state.running) {
+  if (state.running && !state.error) {
     return {
       kind: "writing" as const,
       title: "Rewriting guide",

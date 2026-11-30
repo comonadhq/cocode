@@ -1,15 +1,29 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeWS from "@effect/platform-node/NodeWS";
-import { test as base } from "@e2e-dev/web";
-import { expect } from "e2e";
-import { ORCHESTRATION_PROTOCOL_VERSION, WsRpcGroup } from "@cocode/contracts";
+import { test as base, type Cookie } from "@e2e-dev/web";
+import {
+  EnvironmentHttpApi,
+  ORCHESTRATION_PROTOCOL_VERSION,
+  ProjectId,
+  WsRpcGroup,
+} from "@cocode/contracts";
 import * as HostProcess from "@cocode/shared/HostProcess";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as HttpApiClient from "effect/http-api/HttpApiClient";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
-import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import {
+  Cookies,
+  FetchHttpClient,
+  HttpClient,
+  HttpClientError,
+  HttpClientRequest,
+  HttpClientResponse,
+} from "effect/http";
 import { RpcClient, RpcSerialization } from "effect/rpc";
 import { Socket } from "effect/socket";
 
@@ -35,6 +49,7 @@ export interface CoCodeThread {
 }
 
 export interface CoCode extends CoCodeState {
+  readonly trackProject: (id: string) => void;
   readonly open: (target?: string | CoCodeThread) => Promise<void>;
 }
 
@@ -109,6 +124,9 @@ export function makeState(home: string, env: NodeJS.ProcessEnv = {}) {
 
   return {
     cli,
+    trackProject: (id: string) => {
+      projects.track(ProjectId.make(id));
+    },
     state: {
       project: (title, files = {}) => runPromise(project(title, files)),
       thread: (input) => runPromise(thread(input)),
@@ -117,11 +135,55 @@ export function makeState(home: string, env: NodeJS.ProcessEnv = {}) {
   };
 }
 
-const readPairingPath = Effect.gen(function* () {
+const sameSite = { lax: "Lax", strict: "Strict", none: "None" } as const;
+
+/**
+ * Signs in the way the pairing page does and returns the session cookies. Opening the page
+ * instead races its reload after sign-in against the test's next `app.open`.
+ */
+const signIn = Effect.fn("scenario.signIn")(function* (baseUrl: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  return yield* fs.readFileString(path.join(COCODE_HOME, "pairing-path"));
-});
+  const credential = yield* fs.readFileString(path.join(COCODE_HOME, "browser-dev-token"));
+  const client = yield* HttpApiClient.make(EnvironmentHttpApi, { baseUrl });
+  // Only the cookies are read: a proof runs this against a base server whose body may differ.
+  const response = yield* client.auth
+    .browserSession({ payload: { credential }, responseMode: "response-only" })
+    .pipe(
+      Effect.flatMap(HttpClientResponse.filterStatusOk),
+      Effect.retry({
+        schedule: Schedule.spaced("500 millis"),
+        while: (error) => {
+          if (!HttpClientError.isHttpClientError(error)) return false;
+          const status = error.response?.status;
+          return (
+            error.reason._tag === "TransportError" ||
+            status === 502 ||
+            status === 503 ||
+            status === 504
+          );
+        },
+      }),
+      Effect.timeout("15 seconds"),
+    );
+  // Drops the expired cookies that only clear an older session.
+  const cookies = Cookies.mergeIntoArray(
+    [],
+    baseUrl,
+    response.cookies,
+    yield* Clock.currentTimeMillis,
+  );
+  return cookies.map(({ name, value, options = {} }): Cookie => ({
+    name,
+    value,
+    // The server sets no Domain and `Path=/`, which is what a cookie for the origin gets.
+    url: baseUrl,
+    ...(options.expires && { expires: Math.floor(options.expires.getTime() / 1000) }),
+    ...(options.httpOnly !== undefined && { httpOnly: options.httpOnly }),
+    ...(options.secure !== undefined && { secure: options.secure }),
+    ...(options.sameSite && { sameSite: sameSite[options.sameSite] }),
+  }));
+}, Effect.provide(FetchHttpClient.layer));
 
 export const environmentId = (baseUrl: string) =>
   HttpClient.get(`${baseUrl}/.well-known/cocode/environment`).pipe(
@@ -162,18 +224,18 @@ export const rpcClient = Effect.fn("scenario.rpcClient")(function* (home: string
 
 export const test = base.extend<{ cocode: CoCode }>({
   cocode: async ({ app, browser }, use) => {
-    const { state, cleanup } = makeState(COCODE_HOME);
+    const { state, cleanup, trackProject } = makeState(COCODE_HOME);
     await use({
       ...state,
+      trackProject,
       open: async (target = "/") => {
-        await app.open(await runPromise(readPairingPath));
-        // The pairing page signs in and then leaves itself. Going anywhere before it has done
-        // so cancels the sign-in, and the next page is the pairing page again.
-        await expect(browser).not.toHaveURL(/\/pair(?:[?#]|$)/, { timeout: 60_000 });
-        if (typeof target !== "string") {
-          const environment = await runPromise(environmentId(app.baseUrl ?? ""));
-          await app.open(`/${environment}/${target.threadId}`);
-        } else if (target !== "/") await app.open(target);
+        const baseUrl = app.baseUrl ?? "";
+        await browser.setCookies(await runPromise(signIn(baseUrl)));
+        await app.open(
+          typeof target === "string"
+            ? target
+            : `/${await runPromise(environmentId(baseUrl))}/${target.threadId}`,
+        );
       },
     }).finally(() => runPromise(cleanup));
   },

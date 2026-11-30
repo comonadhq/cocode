@@ -12,6 +12,7 @@ import type { ServerPairingLinkRecord } from "~/environments/primary";
 import { authEnvironment } from "~/state/auth";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { ManagedControl, ManagedNotice } from "../ManagedPolicy";
+import { useClientSettings } from "../../hooks/useSettings";
 import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import {
@@ -69,6 +70,7 @@ export function ConnectDeviceApprovalSettings({
   readonly managedReason: string | undefined;
   readonly requestRevoke: (title: string, revoke: () => Promise<void>) => void;
 }) {
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const approve = useAtomCommand(authEnvironment.approveConnectDevice, { reportFailure: false });
   const deny = useAtomCommand(authEnvironment.revokePairingLink, { reportFailure: false });
   const revoke = useAtomCommand(authEnvironment.revokeConnectDevice, { reportFailure: false });
@@ -159,7 +161,8 @@ export function ConnectDeviceApprovalSettings({
                 <p className="text-xs text-muted-foreground">
                   <span className="font-mono tabular-nums">{device.verificationCode}</span>
                   <span aria-hidden> · </span>
-                  Trusted since {formatAccessTimestamp(DateTime.formatIso(device.approvedAt))}
+                  Trusted since{" "}
+                  {formatAccessTimestamp(DateTime.formatIso(device.approvedAt), timestampFormat)}
                 </p>
               </div>
               <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto sm:justify-end">

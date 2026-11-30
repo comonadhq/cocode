@@ -1,9 +1,12 @@
 import { act, fakeTimers, render, type Screen } from "../../../test/render";
 import { RegistryProvider } from "@effect/atom-react";
 import { DEFAULT_SERVER_SETTINGS, type StorageCleanupReport } from "@cocode/contracts";
+import { getTranslationsSnapshot, GTProvider } from "gt-react";
 import { type ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
+
+import { initializeI18n } from "~/i18n/initializeI18n";
 
 import "~/index.css";
 
@@ -170,6 +173,18 @@ const withSavedAge = (days: number) => {
     storageCleanup: { ...state.settings.storageCleanup, browserArtifactsAfterDays: days },
   };
 };
+
+it("labels retention ages of 1 and 8 as day and days", async () => {
+  setup();
+  setRetentionValues([1], [8]);
+  await using screen = await render(panel());
+
+  const unitBesideAge = (age: string) =>
+    Array.from(screen.container.querySelectorAll("input")).find((input) => input.value === age)
+      ?.nextElementSibling?.textContent;
+  await expect.poll(() => unitBesideAge("1")).toBe("day");
+  expect(unitBesideAge("8")).toBe("days");
+});
 
 it("saves a newly enabled retention rule only once its age is committed", async () => {
   setup();

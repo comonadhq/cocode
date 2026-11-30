@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off
 // Windows cleanup must outlive this executable to delete its directory; scoped ChildProcess kills children on exit.
 import * as NodeChildProcess from "node:child_process";
+import * as NodePath from "node:path";
 
 import * as HostProcess from "@cocode/shared/HostProcess";
 import * as Console from "effect/Console";
@@ -23,6 +24,7 @@ import {
 import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
 import { awaitDetachedSpawn } from "../process/windowsVerbatimSpawn.ts";
 import * as CliService from "./service.ts";
+import { windowsSystem32Path } from "@cocode/shared/windowsSystem";
 import { findWindowsShim } from "./update.ts";
 
 export class CliUninstallError extends Schema.TaggedError<CliUninstallError>()(
@@ -37,6 +39,8 @@ export class CliUninstallError extends Schema.TaggedError<CliUninstallError>()(
 export interface UninstallPlan {
   readonly service: boolean;
   readonly otherHomeService: string | undefined;
+  /** The unit of an installed service whose CoCode home could not be read. */
+  readonly unknownHomeService: string | undefined;
   readonly versionsDir: string;
   readonly launchers: ReadonlyArray<string>;
   readonly runtimeDir: string | undefined;
@@ -114,6 +118,36 @@ export const findRecordedLaunchers = Effect.fn("cli.uninstall.find_recorded_laun
   return owned;
 });
 
+// cmd.exe needs verbatim quoting and literal paths, with delayed expansion disabled. The shell
+// starts in System32 and runs ping from there, whatever directory `cocode uninstall` was run in.
+// Detached, it has no console, so ping would open a window of its own without headless conhost.
+function spawnWindowsRemoval(environment: NodeJS.ProcessEnv, dir: string) {
+  const ping = windowsSystem32Path(environment, "ping.exe");
+  const conhost = windowsSystem32Path(environment, "conhost.exe");
+  return NodeChildProcess.spawn(
+    environment["ComSpec"] ?? environment["COMSPEC"] ?? windowsSystem32Path(environment, "cmd.exe"),
+    [
+      "/d",
+      "/v:off",
+      "/s",
+      "/c",
+      '"start "" /wait "%COCODE_UNINSTALL_CONHOST%" --headless "%COCODE_UNINSTALL_PING%" -n 3 127.0.0.1 >nul & rmdir /s /q "%COCODE_UNINSTALL_RUNTIME%""',
+    ],
+    {
+      cwd: NodePath.win32.dirname(ping),
+      env: {
+        ...process.env,
+        COCODE_UNINSTALL_CONHOST: conhost,
+        COCODE_UNINSTALL_PING: ping,
+        COCODE_UNINSTALL_RUNTIME: dir,
+      },
+      windowsVerbatimArguments: true,
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+    },
+  );
+}
 const planUninstall = Effect.fn("cli.uninstall.plan")(function* (input: {
   readonly baseDir: string;
 }) {
@@ -123,9 +157,7 @@ const planUninstall = Effect.fn("cli.uninstall.plan")(function* (input: {
   const status = yield* service.status;
   const installedBaseDir =
     status.supported && status.installed ? status.installedBaseDir : undefined;
-  const servesThisHome =
-    installedBaseDir !== undefined &&
-    path.resolve(installedBaseDir) === path.resolve(input.baseDir);
+  const servesThisHome = installedBaseDir !== undefined && status.otherBaseDir === undefined;
   const versionsDir = pinnedRuntimeVersionsDir(path, input.baseDir);
   const runtimeDir = path.dirname(versionsDir);
   const launchedAs = (yield* HostProcess.IsExecutable) ? yield* resolveLauncherPath : undefined;
@@ -133,6 +165,10 @@ const planUninstall = Effect.fn("cli.uninstall.plan")(function* (input: {
   const plan: UninstallPlan = {
     service: servesThisHome,
     otherHomeService: servesThisHome ? undefined : installedBaseDir,
+    unknownHomeService:
+      status.supported && status.installed && installedBaseDir === undefined
+        ? status.unitPath
+        : undefined,
     versionsDir,
     launchers: [
       ...new Set([
@@ -172,12 +208,16 @@ export const uninstallCommand = Command.make("uninstall", {
   ),
 );
 
-const logOtherHomeService = (plan: UninstallPlan) =>
-  plan.otherHomeService === undefined
-    ? Effect.void
-    : Console.log(
-        `The CoCode service serves ${plan.otherHomeService}, so it was not removed. Pass \`${BootService.formatBootServiceBaseDirOption(plan.otherHomeService)}\` to remove it.`,
-      );
+const logLeftService = (plan: UninstallPlan) =>
+  plan.unknownHomeService !== undefined
+    ? Console.log(
+        `A CoCode service definition was found, but its CoCode home could not be determined, so it was not removed. Check ${plan.unknownHomeService}.`,
+      )
+    : plan.otherHomeService === undefined
+      ? Effect.void
+      : Console.log(
+          `The CoCode service serves ${plan.otherHomeService}, so it was not removed. Pass \`${BootService.formatBootServiceBaseDirOption(plan.otherHomeService)}\` to remove it.`,
+        );
 
 const runUninstall = Effect.fn("cli.uninstall.run")(function* (input: {
   readonly baseDir: string;
@@ -196,7 +236,7 @@ const runUninstall = Effect.fn("cli.uninstall.run")(function* (input: {
         "  This cocode runs from a Node script, so it was installed by npm or built from source. Remove it the same way (`npm uninstall -g cocode`, or delete the checkout).",
       );
     }
-    yield* logOtherHomeService(plan);
+    yield* logLeftService(plan);
     return;
   }
 
@@ -226,12 +266,14 @@ const runUninstall = Effect.fn("cli.uninstall.run")(function* (input: {
     }
   }
 
-  if (plan.service) {
+  // The prompt can wait a long time; keep a service or launcher that changed hands meanwhile.
+  if (plan.service && (yield* service.status).otherBaseDir !== undefined) {
+    yield* Console.log("Left the background service: it now serves another CoCode home.");
+  } else if (plan.service) {
     yield* service.uninstall;
     yield* Console.log("Removed the background service.");
   }
   for (const launcher of plan.launchers) {
-    // The prompt can wait a long time; never delete a file that replaced the launcher meanwhile.
     if (!(yield* ownsLauncher(launcher, plan.versionsDir))) {
       yield* Console.log(`Left ${launcher}: it no longer runs this cocode.`);
       continue;
@@ -249,20 +291,12 @@ const runUninstall = Effect.fn("cli.uninstall.run")(function* (input: {
     // Windows refuses to unlink this running executable; a detached shell removes it after exit.
     if (platform === "win32") {
       const runtimeDir = plan.runtimeDir;
-      const comspec = environment["ComSpec"] ?? environment["COMSPEC"] ?? "cmd.exe";
-      yield* awaitDetachedSpawn(() =>
-        NodeChildProcess.spawn(
-          comspec,
-          ["/d", "/c", `ping -n 3 127.0.0.1 >nul & rmdir /s /q "${runtimeDir}"`],
-          { detached: true, stdio: "ignore", windowsHide: true },
-        ),
-      ).pipe(
-        Effect.mapError(
-          () =>
-            new CliUninstallError({
-              reason: `Could not schedule removal of ${runtimeDir}. Delete it yourself once this window is closed.`,
-            }),
-        ),
+      const notScheduled = () =>
+        new CliUninstallError({
+          reason: `Could not schedule removal of ${runtimeDir}. Delete it yourself once this window is closed.`,
+        });
+      yield* awaitDetachedSpawn(() => spawnWindowsRemoval(environment, runtimeDir)).pipe(
+        Effect.mapError(notScheduled),
       );
       yield* Console.log(`${runtimeDir} will be removed once cocode exits.`);
     } else {
@@ -278,5 +312,5 @@ const runUninstall = Effect.fn("cli.uninstall.run")(function* (input: {
   }
   yield* Console.log("");
   yield* Console.log("cocode is uninstalled. Thanks for trying CoCode.");
-  yield* logOtherHomeService(plan);
+  yield* logLeftService(plan);
 });

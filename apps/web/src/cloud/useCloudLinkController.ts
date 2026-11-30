@@ -1,14 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useAuth } from "../auth/AuthProvider";
 import { findErrorTraceId } from "@cocode/client-runtime/errors";
-import {
-  AuthRelayReadScope,
-  AuthRelayWriteScope,
-  type EnvironmentCloudLinkStateResult,
-  type EnvironmentId,
-} from "@cocode/contracts";
+import { AuthRelayReadScope, AuthRelayWriteScope, type EnvironmentId } from "@cocode/contracts";
 import { ManagedRelay } from "@cocode/client-runtime/relay";
-import type { RelayManagedEndpointProviderKind } from "@cocode/contracts/relay";
 import {
   isAtomCommandInterrupted,
   settlePromise,
@@ -35,41 +29,12 @@ import {
   updateEnvironmentPreferences as updateEnvironmentPreferencesAtom,
 } from "./linkEnvironmentAtoms";
 import { readCachedCloudLinkState, useCloudLinkState } from "./cloudLinkState";
+import { cloudChangeReplacesLink, isManagedTunnelActive } from "./cocodeConnectState";
 
 export interface CloudLinkDesiredState {
   readonly managedTunnel: boolean;
   readonly publish: boolean;
   readonly holdWebhooksWhileOffline?: boolean;
-}
-
-// Require managed discovery: stale tunnel config after a publish-only switch causes endpoint_provider_not_managed.
-function isManagedTunnelActive(
-  linkState: EnvironmentCloudLinkStateResult,
-  relayProviderKind: RelayManagedEndpointProviderKind | undefined,
-) {
-  const localManagedTunnel = linkState.managedTunnelActive ?? linkState.linked;
-  return (
-    linkState.linkRevoked !== true &&
-    localManagedTunnel &&
-    (relayProviderKind === undefined || relayProviderKind === "cloudflare_tunnel")
-  );
-}
-
-/**
- * Whether reaching `desired` links or relinks the environment, which needs `relay:configure`.
- * Unlinking and preference changes on the current link only need `relay:write`.
- */
-export function cloudChangeReplacesLink(
-  linkState: EnvironmentCloudLinkStateResult,
-  relayProviderKind: RelayManagedEndpointProviderKind | undefined,
-  desired: { readonly managedTunnel: boolean; readonly publish: boolean },
-) {
-  return (
-    (desired.managedTunnel || desired.publish) &&
-    (!linkState.linked ||
-      linkState.linkRevoked === true ||
-      isManagedTunnelActive(linkState, relayProviderKind) !== desired.managedTunnel)
-  );
 }
 
 const isManagedRelayRequestFailedError = Schema.is(ManagedRelay.ManagedRelayRequestFailedError);

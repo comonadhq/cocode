@@ -27,10 +27,14 @@ export const NO_TURN_DETAIL: TurnDetail = { activity: null, messages: [], tailId
 const ACTIVITY_MAX_LENGTH = 120;
 const MESSAGE_MAX_LENGTH = 2_000;
 
+/** Up to `maxLength` code points of `text` without splitting combining marks, or null when it fits. */
 function cutText(text: string, maxLength: number): string | null {
   if (text.length <= maxLength) return null;
   const characters = Array.from(text);
-  return characters.length > maxLength ? characters.slice(0, maxLength).join("") : null;
+  if (characters.length <= maxLength) return null;
+  let end = maxLength;
+  while (end > 0 && /\p{M}/u.test(characters[end] ?? "")) end -= 1;
+  return characters.slice(0, end).join("");
 }
 
 function withVerb(work: WorkLogEntry, label: string) {

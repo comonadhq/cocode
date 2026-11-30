@@ -68,7 +68,7 @@ class AttachmentTextReadError extends Schema.TaggedError<AttachmentTextReadError
 
 // Plain-object keys compare structurally (Effect `Equal`/`Hash`). Unmounting the
 // last reader interrupts the read, which aborts the fetch.
-const attachmentTextAtom = Atom.family((key: AttachmentTextKey) =>
+export const attachmentTextAtom = Atom.family((key: AttachmentTextKey) =>
   Atom.make(
     Effect.tryPromise({
       try: (signal) => readAttachmentText(key, signal),
@@ -81,7 +81,7 @@ const attachmentTextAtom = Atom.family((key: AttachmentTextKey) =>
   ).pipe(Atom.withLabel("attachment-text")),
 );
 
-const noAttachmentText = Atom.make(
+export const noAttachmentText = Atom.make(
   AsyncResult.initial<{ text: string; truncated: boolean }, AttachmentTextReadError>(),
 ).pipe(Atom.withLabel("attachment-text:none"));
 
@@ -94,7 +94,11 @@ export function useAttachmentDocument(input: {
   readonly environmentId: EnvironmentId | null;
   readonly attachment: FileBackedComposerAttachment | null;
 }) {
-  const kind = filePreviewKind(input, { richDocuments: false });
+  const richKind = filePreviewKind(input);
+  const kind =
+    richKind === "epub" && !input.attachment && input.environmentId
+      ? "epub"
+      : filePreviewKind(input, { richDocuments: false });
   const delimiter = filePreviewDelimiter(input);
   const shareController = useRef<AbortController | null>(null);
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- aborts the in-flight attachment share download when the component unmounts
@@ -135,7 +139,10 @@ export function useAttachmentDocument(input: {
   const contentError = AsyncResult.isFailure(text)
     ? (Option.getOrNull(AsyncResult.error(text))?.message ?? "Could not read this file.")
     : null;
-  const table = content && delimiter ? parseDelimitedPreview(content.text, delimiter) : null;
+  const table =
+    content && delimiter
+      ? parseDelimitedPreview(content.text, delimiter, { inputComplete: !content.truncated })
+      : null;
   const presentation = attachmentDocumentPresentation({
     kind,
     hasTable: table !== null,

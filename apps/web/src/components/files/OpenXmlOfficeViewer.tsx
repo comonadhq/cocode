@@ -1,12 +1,14 @@
+import { FilePasswordPrompt } from "./FilePasswordPrompt";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import type { OfficePreviewKind } from "@cocode/shared/filePreview";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   FileSurfaceLoading,
   FileSurfaceNotice,
   FILE_SURFACE_SUBHEADER_CLASS,
 } from "./fileSurfaceChrome";
 import { OFFICE_PREVIEW_MAX_BYTES, type OfficeWorkerResult } from "./officePreviewProtocol";
+import { previewErrorText, previewFailureText } from "./previewFailureMessages";
 const WordDocument = lazy(() => import("./office/WordDocument"));
 const Spreadsheet = lazy(() => import("./office/Spreadsheet"));
 const Presentation = lazy(() => import("./office/Presentation"));
@@ -39,11 +41,13 @@ export default function OfficeViewer(props: {
   readonly kind: Extract<OfficePreviewKind, "docx" | "xlsx" | "pptx">;
   readonly sizeBytes?: number;
 }) {
+  const [incorrectPassword, setIncorrectPassword] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [prepared, setPrepared] = useState<Extract<OfficeWorkerResult, { bytes: ArrayBuffer }>>();
+  const submitPassword = useRef<((password: string) => void) | null>(null);
   const [details, setDetails] = useState("");
   const fail = useStableCallback((cause: unknown) =>
-    setError(cause instanceof Error ? cause.message : "Could not render this Office document."),
+    setError(previewErrorText(cause, "Could not render this Office document.")),
   );
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Own the Open XML fetch, preparation worker, and timeout for this source and release them on cleanup.
   useEffect(() => {
@@ -62,10 +66,16 @@ export default function OfficeViewer(props: {
       controller.abort();
       worker.terminate();
     };
-    const timer = setTimeout(
-      () => failure(new Error("This document took too long to preview. Open it in another app.")),
-      30000,
-    );
+    const startTimeout = () =>
+      setTimeout(
+        () => failure(new Error("This document took too long to preview. Open it in another app.")),
+        30_000,
+      );
+    let timer = startTimeout();
+    submitPassword.current = (password) => {
+      timer = startTimeout();
+      worker.postMessage({ type: "unlock", password }, []);
+    };
     worker.addEventListener("error", () => failure(new Error("Could not load the Office viewer.")));
     worker.addEventListener("messageerror", () =>
       failure(new Error("Could not read the Office viewer response.")),
@@ -73,7 +83,8 @@ export default function OfficeViewer(props: {
     worker.addEventListener("message", (event: MessageEvent<OfficeWorkerResult>) => {
       if (controller.signal.aborted) return;
       clearTimeout(timer);
-      if (event.data.type === "error") failure(new Error(event.data.message));
+      if (event.data.type === "password") setIncorrectPassword(event.data.incorrect);
+      else if (event.data.type === "error") failure(new Error(previewFailureText(event.data)));
       else if ("bytes" in event.data) {
         setPrepared(event.data);
         worker.terminate();
@@ -86,6 +97,7 @@ export default function OfficeViewer(props: {
       })
       .catch(failure);
     return () => {
+      submitPassword.current = null;
       controller.abort();
       worker.terminate();
       clearTimeout(timer);
@@ -102,6 +114,16 @@ export default function OfficeViewer(props: {
           {error} Save it or open it in another app.
         </p>
       </div>
+    );
+  if (incorrectPassword !== null)
+    return (
+      <FilePasswordPrompt
+        incorrect={incorrectPassword}
+        onSubmit={(password) => {
+          setIncorrectPassword(null);
+          submitPassword.current?.(password);
+        }}
+      />
     );
   if (!prepared) return <FileSurfaceLoading />;
   const Viewer = props.kind === "docx" ? WordDocument : Presentation;

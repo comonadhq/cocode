@@ -1,124 +1,220 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- replace the native access with a stalled fixture.
+// @effect-diagnostics nodeBuiltinImport:off - the spawner's checks are node:fs/promises calls, which the test spies on.
 import * as NodeFSP from "node:fs/promises";
 
-import * as HostProcess from "@cocode/shared/HostProcess";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
+import * as HostProcess from "@cocode/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Stream from "effect/Stream";
-import * as TestClock from "effect/testing/TestClock";
+import * as Path from "effect/Path";
+import * as Redacted from "effect/Redacted";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import { vi } from "vite-plus/test";
 
-import * as ProcessRunner from "../processRunner.ts";
 import * as NonBlockingSpawner from "./NonBlockingSpawner.ts";
-import * as EnvTrampoline from "@cocode/shared/envTrampoline";
 
 vi.mock("node:fs/promises", { spy: true });
-vi.mock("@cocode/shared/envTrampoline", { spy: true });
 
-const linux = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.provideService(effect, HostProcess.Platform, "linux");
+const hostPath = process.env.PATH;
 
-const platform = NonBlockingSpawner.layer.pipe(Layer.provideMerge(NodeServices.layer));
-const processRunner = ProcessRunner.layer.pipe(Layer.provide(platform));
+const wrapped = NonBlockingSpawner.layer.pipe(Layer.provideMerge(NodeServices.layer));
 
-const text = <E>(stream: Stream.Stream<Uint8Array, E>) =>
-  stream.pipe(Stream.decodeText(), Stream.mkString);
-
-describe("Process launch", () => {
-  it.live.each(["linux", "win32"] as const)(
-    "keeps %s worker child stdio off the caller thread and preserves PID and cwd",
-    (host) =>
-      Effect.gen(function* () {
-        using _env = vi.spyOn(EnvTrampoline, "supportsEnvChdir").mockResolvedValue(false);
-        yield* Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem;
-          const cwd = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
-          const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-          const before = process
-            .getActiveResourcesInfo()
-            .filter((name) => name === "ProcessWrap").length;
-          const child = yield* spawner.spawn(
-            ChildProcess.make(
-              process.execPath,
-              [
-                "-e",
-                `
-          const fs = require('node:fs');
-          fs.writeSync(3, 'ready');
-          const input = fs.readFileSync(0, 'utf8');
-          fs.writeSync(1, JSON.stringify([process.pid, process.cwd(), input, process.argv[1]]));
-          fs.writeSync(2, 'diagnostic');
-        `,
-                "entry $HOME ' literal",
-              ],
-              { cwd, additionalFds: { fd3: { type: "output" } } },
-            ),
-          );
-          expect(yield* child.getOutputFd(3).pipe(Stream.take(1), text)).toBe("ready");
-          expect(
-            process.getActiveResourcesInfo().filter((name) => name === "ProcessWrap"),
-          ).toHaveLength(before);
-          yield* Stream.make("input").pipe(Stream.encodeText, Stream.run(child.stdin));
-          const [stdout, stderr, code] = yield* Effect.all([
-            text(child.stdout),
-            text(child.stderr),
-            child.exitCode,
-          ]);
-          expect(JSON.parse(stdout)).toEqual([child.pid, cwd, "input", "entry $HOME ' literal"]);
-          expect(stderr).toBe("diagnostic");
-          expect(code).toBe(0);
-        }).pipe(
-          Effect.scoped,
-          Effect.provide(platform),
-          Effect.provideService(HostProcess.Platform, host),
-        );
+/** What a caller sees of a command: its output, or the error of a spawn that failed. */
+const outcome = (command: ChildProcess.Command) =>
+  ChildProcessSpawner.ChildProcessSpawner.use((spawner) => spawner.string(command)).pipe(
+    Effect.match({
+      onSuccess: (output) => ({ output }),
+      onFailure: (error) => ({ reason: error.reason._tag, message: error.message }),
+    }),
+    Effect.catchDefect((defect) =>
+      Effect.succeed({
+        defect: defect instanceof Error ? { ...defect, message: defect.message } : defect,
       }),
+    ),
   );
 
-  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
-    "[control:int-native-cwd-isolation] times out stalled cwd checks without starting canceled work or holding unrelated launches",
-    () =>
-      Effect.gen(function* () {
-        using _env = vi.spyOn(EnvTrampoline, "supportsEnvChdir").mockResolvedValue(true);
-        const stalled = yield* Deferred.make<void>();
-        const release: Array<() => void> = [];
-        const original = NodeFSP.access;
-        const mounted = "/cocode-synthetic-stalled-dir";
-        let entered = 0;
-        using _access = vi.spyOn(NodeFSP, "access").mockImplementation((path, mode) => {
-          if (path !== mounted) return original(path, mode);
-          entered++;
-          Deferred.doneUnsafe(stalled, Effect.void);
-          return new Promise<void>((resolve) => release.push(resolve));
+describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("NonBlockingSpawner", () => {
+  it.live("gives callers what the native spawner gives them", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const root = yield* fileSystem.realPath(yield* fileSystem.makeTempDirectoryScoped());
+      for (const [file, mode] of [
+        ["stale/tool", 0o644],
+        ["fresh/tool", 0o755],
+        ["target/bin/tool", 0o755],
+        // GNU env reads a lone `-` as -i and `NAME=value` as an assignment, even after `--`.
+        ["fresh/-", 0o755],
+        ["fresh/launch=stable", 0o755],
+      ] as const) {
+        yield* fileSystem.makeDirectory(`${root}/${file.slice(0, file.lastIndexOf("/"))}`, {
+          recursive: true,
         });
-        yield* Effect.gen(function* () {
-          const runner = yield* ProcessRunner.ProcessRunner;
-          const onSpawn = vi.fn();
-          const input = { command: "/bin/true", args: [], cwd: mounted, onSpawn, timeout: 1_000 };
-          const first = yield* runner.run(input).pipe(Effect.flip, Effect.forkChild);
-          const firstMilestone = yield* Effect.raceFirst(
-            Deferred.await(stalled).pipe(Effect.as("checked")),
-            Fiber.join(first).pipe(Effect.as("finished first")),
-          );
-          expect(firstMilestone).toBe("checked");
-          const second = yield* runner.run(input).pipe(Effect.flip, Effect.forkChild);
-          expect(
-            (yield* runner.run({ command: "/bin/echo", args: ["other project"] })).stdout,
-          ).toBe("other project\n");
-          yield* TestClock.adjust("1 second");
-          expect((yield* Fiber.join(first))._tag).toBe("ProcessTimeoutError");
-          expect((yield* Fiber.join(second))._tag).toBe("ProcessTimeoutError");
-          expect(onSpawn).toHaveBeenCalledTimes(0);
-          for (const finish of release) finish();
-          expect(entered).toBe(1);
-        }).pipe(Effect.provide(processRunner), linux);
-      }),
+        yield* fileSystem.writeFileString(`${root}/${file}`, `#!/bin/sh\necho ${file} "$@"\n`);
+        yield* fileSystem.chmod(`${root}/${file}`, mode);
+      }
+      yield* fileSystem.makeDirectory(`${root}/target/subdir`);
+      yield* fileSystem.symlink(`${root}/target/subdir`, `${root}/link`);
+      const PATH = `${root}/stale:${root}/fresh`;
+
+      const commands = {
+        "enters the cwd": ChildProcess.make("pwd", ["-P"], { cwd: root }),
+        "keeps argv": ChildProcess.make(
+          "printf",
+          ["%s\\n", "-n", "--", "a b", `it's "quoted"`, "$HOME", "; exit 3", "", "A=b"],
+          { cwd: root },
+        ),
+        // dash would drop the exported function and add PWD and OLDPWD.
+        "keeps the environment": ChildProcess.make("env", [], {
+          cwd: root,
+          env: { PATH: hostPath, A: "1", "BASH_FUNC_x%%": "() {  echo exported\n}" },
+        }),
+        "skips a non-executable PATH entry": ChildProcess.make("tool", [], { env: { PATH } }),
+        "resolves `..` in PATH after a symlink": ChildProcess.make("tool", [], {
+          env: { PATH: `${root}/link/../bin` },
+        }),
+        "searches PATH relative to the cwd": ChildProcess.make("tool", [], {
+          cwd: root,
+          env: { PATH: "fresh" },
+        }),
+        "a command named -": ChildProcess.make("-", [], { cwd: root, env: { PATH } }),
+        "a command containing =": ChildProcess.make("launch=stable", [], { env: { PATH } }),
+        "shell mode": ChildProcess.make('pwd -P; echo "$0" "a  b"', [], { cwd: root, shell: true }),
+        "a pipeline": ChildProcess.make("printf", ["a\\nb\\n"], { cwd: root }).pipe(
+          ChildProcess.pipeTo(ChildProcess.make("tail", ["-n", "1"])),
+        ),
+        "a missing command": ChildProcess.make("cocode-missing-command", ["--version"]),
+        "a missing command with a regular file in PATH": ChildProcess.make("tool", [], {
+          env: { PATH: `${root}/fresh/tool:${root}/target` },
+        }),
+        "a missing command with a regular file last in PATH": ChildProcess.make("tool", [], {
+          env: { PATH: `${root}/target:${root}/fresh/tool` },
+        }),
+        "an explicit path through a regular file": ChildProcess.make(`${root}/fresh/tool/x`, []),
+        "a NUL argument takes precedence over ENOTDIR": ChildProcess.make(`${root}/fresh/tool/x`, [
+          "invalid\0argument",
+        ]),
+        "a redacted NUL argument takes precedence over ENOTDIR": ChildProcess.make(
+          `${root}/fresh/tool/x`,
+          [Redacted.make("invalid\0argument")],
+        ),
+        "a missing command in a cwd": ChildProcess.make("cocode-missing-command", [], {
+          cwd: root,
+        }),
+        "a non-executable command": ChildProcess.make("tool", [], {
+          env: { PATH: `${root}/stale` },
+        }),
+        "a missing explicit path": ChildProcess.make("./missing", [], { cwd: root }),
+        "a non-executable explicit path": ChildProcess.make(`${root}/stale/tool`, []),
+        "a missing cwd": ChildProcess.make("true", [], { cwd: `${root}/missing` }),
+        // The native check sees `missing`, although the path resolves to an existing directory.
+        "a cwd through a missing directory": ChildProcess.make("true", [], {
+          cwd: `${root}/missing/..`,
+        }),
+      };
+      for (const [name, command] of Object.entries(commands)) {
+        const native = yield* outcome(command).pipe(Effect.provide(NodeServices.layer));
+        expect(yield* outcome(command).pipe(Effect.provide(wrapped)), name).toEqual(native);
+      }
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("hands the native spawner only `env`, never a cwd or a command to look up", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const directory = yield* fileSystem.makeTempDirectoryScoped();
+      const received: Array<ChildProcess.StandardCommand> = [];
+      const record = (command: ChildProcess.Command): void => {
+        if (command._tag === "StandardCommand") received.push(command);
+        else [command.left, command.right].forEach(record);
+      };
+      const recording = Layer.effect(
+        ChildProcessSpawner.ChildProcessSpawner,
+        Effect.map(ChildProcessSpawner.ChildProcessSpawner, (native) =>
+          ChildProcessSpawner.make((command) => {
+            record(command);
+            return native.spawn(command);
+          }),
+        ),
+      ).pipe(Layer.provideMerge(NodeServices.layer));
+      const commands = [
+        ChildProcess.make("true", [], { cwd: directory }),
+        ChildProcess.make("true", []),
+        ChildProcess.make("/bin/true", []),
+        ChildProcess.make("cocode-missing-command", []),
+        ChildProcess.make("true", [], { cwd: directory, shell: true }),
+        ChildProcess.make("printf", ["a"], { cwd: directory }).pipe(
+          ChildProcess.pipeTo(ChildProcess.make("cat", [], { cwd: directory })),
+        ),
+      ];
+      yield* Effect.forEach(commands, (command) =>
+        ChildProcessSpawner.ChildProcessSpawner.use((spawner) => spawner.exitCode(command)).pipe(
+          Effect.exit,
+        ),
+      ).pipe(Effect.provide(NonBlockingSpawner.layer.pipe(Layer.provide(recording))));
+
+      expect(received.map((command) => [command.command, command.options.cwd])).toEqual(
+        Array.from({ length: 6 }, () => ["/usr/bin/env", undefined]),
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("checks at most two paths at once, however many directories hang", () =>
+    Effect.gen(function* () {
+      const allArrived = yield* Deferred.make<void>();
+      let arrivals = 0;
+      // Each spawn resolves its cwd, then starts its check within microtasks.
+      const arrivalPath = Layer.effect(
+        Path.Path,
+        Effect.map(Path.Path, (path) => ({
+          ...path,
+          resolve: (...segments: ReadonlyArray<string>) => {
+            if (++arrivals === 3) setImmediate(() => Deferred.doneUnsafe(allArrived, Effect.void));
+            return path.resolve(...segments);
+          },
+        })),
+      );
+      const hung: Array<() => void> = [];
+      let releasing = false;
+      let running = 0;
+      let mostRunning = 0;
+      using _access = vi.spyOn(NodeFSP, "access").mockImplementation(
+        () =>
+          new Promise<void>((_resolve, reject) => {
+            mostRunning = Math.max(mostRunning, ++running);
+            const fail = () => {
+              running--;
+              reject(Object.assign(new Error("ENOENT"), { code: "ENOENT" }));
+            };
+            if (releasing) fail();
+            else hung.push(fail);
+          }),
+      );
+      const spawns = yield* Effect.forEach(
+        ["a", "b", "c"],
+        (name) =>
+          ChildProcessSpawner.ChildProcessSpawner.use((spawner) =>
+            spawner.exitCode(ChildProcess.make("true", [], { cwd: `/cocode-hung/${name}` })),
+          ).pipe(Effect.flip),
+        { concurrency: "unbounded" },
+      ).pipe(
+        Effect.provide(
+          NonBlockingSpawner.layer.pipe(
+            Layer.provide(arrivalPath),
+            Layer.provide(NodeServices.layer),
+          ),
+        ),
+        Effect.forkChild,
+      );
+      yield* Deferred.await(allArrived);
+      expect(mostRunning).toBe(2);
+      releasing = true;
+      for (const fail of hung.splice(0)) fail();
+      yield* Fiber.join(spawns);
+      expect(mostRunning).toBe(2);
+    }),
   );
 });

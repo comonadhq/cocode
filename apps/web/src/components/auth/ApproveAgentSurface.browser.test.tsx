@@ -28,6 +28,7 @@ vi.mock("../../auth/AuthProvider", () => ({
 vi.mock("../../state/connectMcpApproval", () => ({ runConnectMcpApproval: fake.run }));
 
 import { ApproveAgentSurface } from "./ApproveAgentSurface";
+import { McpConsent } from "./ConnectAgentSurface";
 
 function setup({ signedIn = true, relayAccountId = "owner" } = {}) {
   fake.signedIn = signedIn;
@@ -213,3 +214,42 @@ it.each(["unavailable", "refused"] as const)(
     expect(fake.signOut).toHaveBeenCalledWith({ scope: "local" });
   },
 );
+
+it("locks access to the level named by a level-bound MCP approval code", async () => {
+  const decided = vi.fn().mockResolvedValue({ kind: "error", message: "Stop redirect" });
+  const authorization = {
+    response_type: "code",
+    client_id: "client-1",
+    redirect_uri: "https://agent.example.com/callback",
+    code_challenge: "a".repeat(43),
+    code_challenge_method: "S256",
+    resource: "https://box.relay.example.com/mcp",
+  };
+  const details: AuthMcpApprovalDetails = {
+    clientName: "Outside agent",
+    clientId: "client-1",
+    redirectHost: "agent.example.com",
+    environmentHost: "box.relay.example.com",
+    grantDays: 90,
+  };
+  await using screen = await render(
+    <McpConsent
+      authorization={authorization}
+      acceptsCode
+      transport={{
+        load: async () => ({ kind: "ok", value: details }),
+        decide: decided,
+      }}
+    />,
+  );
+  await expect.element(screen.getByRole("radiogroup")).toBeVisible();
+  await screen.getByRole("textbox", { name: "Pairing code" }).fill("SUPERVISED-ABCDEFGHJKLM");
+  await expect.element(screen.getByRole("radiogroup")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Supervised", { exact: true })).toBeVisible();
+  await screen.getByRole("button", { name: "Approve", exact: true }).click();
+  expect(decided).toHaveBeenCalledWith(authorization, {
+    _tag: "pairing-code",
+    access: "approval-required",
+    code: "SUPERVISED-ABCDEFGHJKLM",
+  });
+});

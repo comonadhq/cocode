@@ -114,6 +114,19 @@ Ownership is cached per instance and re-read immediately before an update runs. 
 changed since the advisory, and reports success only when the refreshed provider is still installed
 with a readable, current version.
 
+## Startup phases
+
+An adapter reports the step a starting turn is on as `startupPhase` on its provider session only
+when the protocol says so: a notification or an awaited request with one meaning, never a timer.
+Clear it the moment the provider can be doing something else. Clients show it until the run's first
+output. A session that serves several threads names the one it describes with `startupPhaseThreadId`.
+
+Before a turn opens, even before the server has the send, clients show "Starting" only when the
+session is not live or reports a phase. A live session with no process reports `launch` while no
+turn is open; an open turn, even one being stopped, would read it as starting. Nothing an adapter
+emits during `openSession` is visible because the session is not attached yet. Turn start
+republishes `runtime.providerSession`, so a phase that spans it must be on that record.
+
 ## Protocol traps
 
 Codex async questions arrive as notifications and are answered with a new user message. There is

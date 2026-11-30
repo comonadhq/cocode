@@ -16,8 +16,9 @@ client of a restarted server reconnects in the same second; with a short cap, a
 client that can never connect retries all day. Offline states and authentication
 failures wait for a wakeup instead of spending attempts on unchanged conditions.
 
-Foregrounding, a network change, an explicit retry, and an offline report probe
-the established session, and only a failed probe reconnects. Offline reports are
+Foregrounding, a network change, an explicit retry, an offline report, and a
+request the socket leaves unanswered probe the established session, and only a
+failed probe reconnects. Offline reports are
 often wrong, for example for a loopback server. The OS can kill a suspended
 socket without a close event, so a probe still unanswered after 500 ms asks the
 host for its public descriptor over a fresh request, again each second until it

@@ -23,7 +23,11 @@ import {
   pullRequestActionLabel,
   resolveMergeMethod,
 } from "./pullRequestActions";
-import { pullRequestStackMerge, singlePullRequestMergeAllowed } from "./pullRequestStack";
+import {
+  pullRequestStackMerge,
+  pullRequestStackMergeLabel,
+  singlePullRequestMergeAllowed,
+} from "./pullRequestStack";
 import { pullRequestTarget, type PullRequestParams } from "./usePullRequestDiff";
 import { usePullRequestAction } from "./usePullRequestAction";
 import { usePullRequestPermissions } from "./usePullRequestPermissions";
@@ -121,13 +125,23 @@ export function PullRequestMergeControls(props: {
                   ? { label: "Checking stack…", icon: PullRequestGlyph.merged }
                   : null;
   const autoAction = pr.autoMergeEnabled ? "disable-auto-merge" : "enable-auto-merge";
+  // A stack auto-merge request on this layer also covers the open layers below it.
+  const stackAutoMerge =
+    stack.stack !== null &&
+    stack.supportsStackActions &&
+    stack.isFresh &&
+    pr.capabilities.stackAutoMerge === true;
   const canAutoMerge =
     !busy &&
-    (autoAction === "disable-auto-merge" || (!stack.stack && canMergeSingle)) &&
+    (autoAction === "disable-auto-merge" ||
+      (stack.stack ? stackAutoMerge && scope !== null && !scope.reason : canMergeSingle)) &&
     permissions.canWrite &&
     canPerformPullRequestAction(pr, autoAction);
 
-  const perform = async (action: "merge" | "enable-auto-merge" | "disable-auto-merge") => {
+  const perform = async (
+    action: "merge" | "enable-auto-merge" | "disable-auto-merge",
+    shownHeadSha: string | undefined,
+  ) => {
     if (
       pending.current ||
       (action !== "disable-auto-merge" && !method) ||
@@ -141,26 +155,42 @@ export function PullRequestMergeControls(props: {
       input: {
         ...target.input,
         action,
-        ...(action === "merge" && method && stack.stack && scope
-          ? {
-              stackNumber: stack.stack.number,
-              expectedStackHeads: scope.heads,
-              mergeMethod: method,
-            }
-          : action === "merge" && method
+        // A merge lands the head on screen and refuses one that moved; a stack pins its other layers.
+        ...(action !== "disable-auto-merge" && shownHeadSha
+          ? { expectedHeadSha: shownHeadSha }
+          : {}),
+        // A cancel needs no pinned heads, so it keeps the stack scope even while the stack refreshes.
+        ...(stack.stack &&
+        ((action === "enable-auto-merge" && stackAutoMerge) ||
+          (action === "disable-auto-merge" &&
+            stack.supportsStackActions &&
+            pr.capabilities.stackAutoMerge === true))
+          ? { stackNumber: stack.stack.number }
+          : {}),
+        ...(action === "enable-auto-merge" && method && stackAutoMerge && scope
+          ? { expectedStackHeads: scope.heads, mergeMethod: method }
+          : action === "merge" && method && stack.stack && scope
             ? {
-                resolveMergeMethod: (fresh) => {
-                  if (
-                    !canPerformPullRequestAction(fresh, "merge") ||
-                    !allowedMergeMethods(fresh).includes(method)
-                  )
-                    throw new Error(`The ${terminology.singular} changed. Refresh before merging.`);
-                  return method;
-                },
+                stackNumber: stack.stack.number,
+                expectedStackHeads: scope.heads,
+                mergeMethod: method,
               }
-            : action === "enable-auto-merge" && method
-              ? { mergeMethod: method }
-              : {}),
+            : action === "merge" && method
+              ? {
+                  resolveMergeMethod: (fresh) => {
+                    if (
+                      !canPerformPullRequestAction(fresh, "merge") ||
+                      !allowedMergeMethods(fresh).includes(method)
+                    )
+                      throw new Error(
+                        `The ${terminology.singular} changed. Refresh before merging.`,
+                      );
+                    return method;
+                  },
+                }
+              : action === "enable-auto-merge" && method
+                ? { mergeMethod: method }
+                : {}),
       },
     });
     // A stack can partly merge before the provider reports a failure.
@@ -178,6 +208,8 @@ export function PullRequestMergeControls(props: {
     }
   };
   const confirm = (action: "merge" | "enable-auto-merge" | "disable-auto-merge") => {
+    // The overview refreshes on focus, so the alert merges the head it was opened on.
+    const shownHeadSha = pr.headSha;
     const title =
       action === "merge"
         ? scope && scope.layers.length > 1
@@ -189,16 +221,18 @@ export function PullRequestMergeControls(props: {
     const message =
       action === "merge" && scope
         ? `Merge ${scope.layers.map((layer) => `#${layer.number}`).join(" → ")} into ${stack.stack?.base} using ${method}. Layers above #${pr.number} stay open.`
-        : action === "enable-auto-merge"
-          ? `Merge #${pr.number} using ${method} when its requirements are met. This may happen immediately.`
-          : action === "disable-auto-merge"
-            ? `Stop the provider from automatically merging this ${terminology.singular}.`
-            : `Merge #${pr.number} into ${pr.baseBranch} using ${method}.`;
+        : action === "enable-auto-merge" && stackAutoMerge && scope
+          ? `Merge ${scope.layers.map((layer) => `#${layer.number}`).join(" → ")} into ${stack.stack?.base} using ${method} once their requirements are met. This may happen immediately.`
+          : action === "enable-auto-merge"
+            ? `Merge #${pr.number} using ${method} when its requirements are met. This may happen immediately.`
+            : action === "disable-auto-merge"
+              ? `Stop the provider from automatically merging this ${terminology.singular}.`
+              : `Merge #${pr.number} into ${pr.baseBranch} using ${method}.`;
     Dialog.alert(title, message, [
       { text: "Cancel", style: "cancel" },
       {
         text: action === "merge" ? label : title.replace("?", ""),
-        onPress: () => void perform(action),
+        onPress: () => void perform(action, shownHeadSha),
       },
     ]);
   };
@@ -216,7 +250,7 @@ export function PullRequestMergeControls(props: {
           status
             ? status.label
             : scope
-              ? `${label}, ${scope.layers.length} stack layers through #${pr.number}`
+              ? pullRequestStackMergeLabel(label, scope.layers.length, pr.number)
               : label
         }
         icon={status?.icon ?? PullRequestGlyph.merged}

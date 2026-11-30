@@ -46,6 +46,8 @@ export function useUpdateEverything(localUpdateVersion: string | null) {
     label: environment.label,
     serverConfig: environment.serverConfig,
     connected: environment.connection.phase === "connected",
+    connectionError: environment.connection.error,
+    turnedOff: !environment.entry.enabled,
     hostedByThisApp:
       isElectron &&
       (environment.entry.target._tag === "PrimaryConnectionTarget" ||
@@ -77,6 +79,7 @@ export function useUpdateEverything(localUpdateVersion: string | null) {
 
   return {
     hasUpdates: servers.length > 0 || providers.machines.length > 0,
+    machines,
     ...view,
     restarts,
     run: async ({

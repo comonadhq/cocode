@@ -27,7 +27,7 @@ describe("excluded upstream selection", () => {
     );
     expect(descriptor).toMatchObject({ platforms: ["apple"] });
     expect(
-      NodeFS.readFileSync(NodePath.join(root, "patches/expo-audio@58.0.11.patch"), "utf8"),
+      NodeFS.readFileSync(NodePath.join(root, "patches/expo-audio@58.0.12.patch"), "utf8"),
     ).not.toContain("class RecordingInputRoute");
     for (const path of [
       "voiceTranscription.android.ts",

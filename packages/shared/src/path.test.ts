@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+  fileBasename,
   workspaceRelativeFilePath,
   newProjectFolderName,
   normalizeProjectPathForComparison,
@@ -9,11 +10,25 @@ import {
 } from "./path.ts";
 
 describe("path helpers", () => {
+  it("splits basenames on backslashes only outside absolute POSIX paths", () => {
+    for (const [path, name] of [
+      ["/repo/build\\log.txt", "build\\log.txt"],
+      ["/repo/build\\/", "build\\"],
+      ["C:\\repo\\build\\log.txt\\", "log.txt"],
+      ["/C:/repo/build\\log.txt", "log.txt"],
+      ["//server/share/build\\log.txt", "log.txt"],
+      ["build\\log.txt", "log.txt"],
+    ] as const) {
+      expect(fileBasename(path)).toBe(name);
+    }
+  });
+
   // regression: #17923 literal colons in names are kept, not parsed as positions
   it.each([
     ["report:123", "/workspace", "/workspace/report:123"],
     ["src/file", "C:\\Workspace\\", "C:\\Workspace\\src\\file"],
     ["~/report:123", "/workspace", "~/report:123"],
+    ["note.txt", "/tmp/photos\\", "/tmp/photos\\/note.txt"],
   ])("resolves literal path %s within %s", (path, root, expected) => {
     expect(resolveWorkspaceFilePath(path, root)).toBe(expected);
   });
@@ -114,6 +129,8 @@ describe("workspaceRelativeFilePath", () => {
     ["/repo/project/docs/a/../b.md", "/repo/project", "docs/a/../b.md"],
     ["/repo/a\\b.txt", "/repo", "a\\b.txt"],
     ["/repo/a/b.txt", "/repo", "a/b.txt"],
+    ["/repo//src/app.ts", "/repo", "src/app.ts"],
+    ["C:\\repo\\\\src\\app.ts", "C:\\repo", "src/app.ts"],
     ["/repo/a\\", "/repo", "a\\"],
     ["/repo/..\\notes.md", "/repo", "..\\notes.md"],
     ["/repo/a\\/../../notes.md", "/repo", null],

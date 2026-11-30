@@ -1,6 +1,8 @@
 import {
   managedRuntimeModeDenial,
+  providerRuntimeModeLimitMessage,
   type ManagedPolicySummary,
+  type ProviderRuntimeModeLimit,
   type RuntimeMode,
 } from "@cocode/contracts";
 
@@ -40,6 +42,7 @@ export function runtimeModeChoicesForSupportedModes(
 }
 
 export type RuntimeModeChoice = (typeof RUNTIME_MODE_CHOICES)[number] & {
+  /** Set when a managed policy caps modes below this one, or the provider cannot run it here. */
   readonly disabledReason?: string;
 };
 
@@ -55,6 +58,26 @@ export function withManagedRuntimeModeLimits(
   });
 }
 
+/**
+ * Marks modes the provider cannot run in the thread's folder. They stay listed, and a thread
+ * already in one keeps it, with the reason in place of the description.
+ */
+export function withProviderRuntimeModeLimits(
+  choices: ReadonlyArray<RuntimeModeChoice>,
+  limits: ReadonlyArray<ProviderRuntimeModeLimit> | undefined,
+): ReadonlyArray<RuntimeModeChoice> {
+  if (limits === undefined || limits.length === 0) return choices;
+  return choices.map((choice) => {
+    if (choice.disabledReason !== undefined) return choice;
+    const reason = providerRuntimeModeLimitMessage(limits, choice.mode);
+    return reason === undefined ? choice : { ...choice, disabledReason: reason };
+  });
+}
+
+/**
+ * A new thread's mode: the draft's choice unless the managed ceiling refuses it, then the
+ * default, which the server already reads back at or below the ceiling.
+ */
 export function resolveNewThreadRuntimeMode(
   draftMode: RuntimeMode | undefined,
   defaultMode: RuntimeMode,

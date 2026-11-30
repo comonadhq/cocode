@@ -195,7 +195,7 @@ const keepServer = Command.make("keep-server", {
       }
       const platform = yield* HostProcess.Platform;
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      const proof = legacyOwnerStartTimeCommand(pid, platform);
+      const proof = legacyOwnerStartTimeCommand(pid, platform, yield* HostProcess.Environment);
       const output = yield* spawner
         .string(
           ChildProcess.make(proof.command, proof.args, {

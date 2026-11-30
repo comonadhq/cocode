@@ -27,6 +27,10 @@ import { createBitmapImageResolver } from "./word-images";
 import { layerFont, type WordPageSize, type WordSpan } from "./word-protocol";
 import { pageText, positionTarget, type TextMeasure } from "./word-text";
 
+const isBundledWordScript = Schema.is(
+  Schema.Literals(["cjk-sc", "cjk-tc", "cjk-jp", "cjk-kr", "arabic", "hebrew"]),
+);
+
 const FontRequirements = Schema.fromJsonString(
   Schema.Array(
     Schema.Struct({
@@ -34,9 +38,7 @@ const FontRequirements = Schema.fromJsonString(
       family: Schema.String,
       bold: Schema.Boolean,
       italic: Schema.Boolean,
-      scripts: Schema.optional(
-        Schema.Array(Schema.Literals(["cjk-sc", "cjk-tc", "cjk-jp", "cjk-kr", "arabic", "hebrew"])),
-      ),
+      scripts: Schema.optional(Schema.Array(Schema.String)),
     }),
   ),
 );
@@ -86,7 +88,7 @@ export async function openWordDocument(bytes: Uint8Array, fonts: FontFaceSet | u
     session.layoutFontRequirementsJson(JSON.stringify(request)),
   ).map(({ scripts, ...requirement }) => ({
     ...requirement,
-    ...(scripts ? { scripts: [...scripts] } : {}),
+    ...(scripts ? { scripts: scripts.filter(isBundledWordScript) } : {}),
   }));
 
   await Promise.all([

@@ -67,6 +67,27 @@ export function formatTerminalContextLabel(selection: {
   return `${selection.terminalLabel} ${formatTerminalContextRange(selection)}`;
 }
 
+export function terminalContextDisplayLabel({
+  terminalLabel,
+  lineStart,
+  lineEnd,
+}: Pick<TerminalContextSelection, "terminalLabel" | "lineStart" | "lineEnd">): string {
+  return lineStart === lineEnd
+    ? `${terminalLabel} line ${lineStart}`
+    : `${terminalLabel} lines ${lineStart}-${lineEnd}`;
+}
+
+export function terminalContextDisplayLabels(
+  contexts: ReadonlyArray<TerminalContextReferenceSource>,
+): ReadonlyMap<string, string> {
+  return new Map(
+    contexts.map((context) => [
+      toKindScopedComposerContextId("terminal", context.id),
+      terminalContextDisplayLabel(context),
+    ]),
+  );
+}
+
 export function migrateLegacyTerminalContextPlaceholders(
   prompt: string,
   contexts: ReadonlyArray<TerminalContextReferenceSource>,

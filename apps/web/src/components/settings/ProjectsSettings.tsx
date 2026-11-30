@@ -1,15 +1,17 @@
 import { EnvironmentId } from "@cocode/contracts";
+import { Link } from "@tanstack/react-router";
 import { LayersIcon } from "lucide-react";
 
 import { Button } from "../ui/button";
+import { ProjectActionsSettings } from "./ProjectActionsSettings";
 import { ProjectSettingsPanel } from "./ProjectSettingsPanel";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { SettingsScopeNotice } from "./SettingsScopeNotice";
-import { SettingsPageContainer } from "./settingsLayout";
+import { SettingsPageContainer, SettingsRow } from "./settingsLayout";
 import { ALL_ENVIRONMENTS_VALUE, selectEnvironmentAxis } from "./settingsScopeAxis";
 
 export function ProjectsSettings() {
-  const { search: value, scope, selectScope } = useSettingsScope();
+  const { search: value, scope, selectScope, environment } = useSettingsScope();
   const unavailable =
     scope.kind === "unavailable" ? (
       <SettingsPageContainer>
@@ -36,6 +38,23 @@ export function ProjectsSettings() {
       (scope.reason === "project-missing" || scope.reason === "checkout-missing"));
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      {environment ? (
+        <div className="shrink-0 border-b border-border/60 px-6 py-3">
+          <SettingsRow
+            title="Import projects and their threads"
+            description={environment.label}
+            control={
+              <Button
+                size="sm"
+                variant="outline"
+                render={<Link to="/welcome" hash={`projects:${environment.environmentId}`} />}
+              >
+                Open
+              </Button>
+            }
+          />
+        </div>
+      ) : null}
       {value.project && projectScope ? (
         <ProjectSettingsPanel
           projectKey={value.project}
@@ -46,9 +65,12 @@ export function ProjectsSettings() {
       ) : unavailable ? (
         unavailable
       ) : (
-        <SettingsScopeNotice target="project">
-          Choose a project to manage its name, icon, checkouts and actions.
-        </SettingsScopeNotice>
+        <SettingsPageContainer className="gap-6">
+          <ProjectActionsSettings />
+          <SettingsScopeNotice inline target="project">
+            Choose a project to manage its name, icon, checkouts and actions.
+          </SettingsScopeNotice>
+        </SettingsPageContainer>
       )}
     </div>
   );

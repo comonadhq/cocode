@@ -44,7 +44,7 @@
     "scripts/cocode-rename.test.mjs",
     "scripts/legacy-env.mjs",
     "scripts/sync-upstream.sh",
-    "patches/@cursor__sdk@1.4.2.patch",
+    "patches/@cursor__sdk@1.5.2.patch",
     "packages/issue-tracker-linear/schema/linear.graphql",
     "packages/shared/src/legacyIdentity.ts",
     "packages/shared/src/legacyIdentity.test.ts",
@@ -157,6 +157,11 @@
       "id": "integrity-hash",
       "reason": "npm and pnpm checksums are base64. A T3 substring inside one is not an identifier, and rewriting it breaks frozen installs.",
       "pattern": "sha(?:256|512)-[A-Za-z0-9+/=]+"
+    },
+    {
+      "id": "tab-escape-3",
+      "reason": "A tab escape followed by the digit 3 inside a string literal (\\t3) is a tab plus 3, not the t3 identifier; doubled backslashes (\\\\t3) stay rewritable.",
+      "pattern": "(?<!\\\\)\\\\t3(?![A-Za-z0-9_])"
     }
   ],
   "replacements": [

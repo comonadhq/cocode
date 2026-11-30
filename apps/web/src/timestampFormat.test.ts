@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   formatChatTimestampTooltip,
+  formatDateTimeTimestamp,
   formatDayAwareTimestamp,
   formatUpcomingTimestamp,
 } from "./timestampFormat";
@@ -50,4 +51,20 @@ describe("timestamps in an explicit time zone", () => {
       /^yesterday at /,
     );
   });
+});
+it("renders date and time labels in the new zone", () => {
+  using _reset = { [Symbol.dispose]: () => vi.unstubAllEnvs() };
+  const iso = "2026-11-07T04:45:00.000Z";
+  const dateTimeIn = (timeZone: string) =>
+    new Intl.DateTimeFormat(undefined, {
+      dateStyle: "medium",
+      timeStyle: "short",
+      hour12: true,
+      timeZone,
+    }).format(new Date(iso));
+  vi.stubEnv("TZ", "America/New_York");
+  expect(formatDateTimeTimestamp(iso, "12-hour")).toBe(dateTimeIn("America/New_York"));
+
+  vi.stubEnv("TZ", "Asia/Bangkok");
+  expect(formatDateTimeTimestamp(iso, "12-hour")).toBe(dateTimeIn("Asia/Bangkok"));
 });

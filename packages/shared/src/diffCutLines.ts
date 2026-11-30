@@ -5,8 +5,9 @@ export function cutLineNote(omittedCharacters: number): string {
 }
 
 export function cutLineNoteStart(line: string): number | null {
-  if (!line.endsWith("more characters]")) return null;
-  const note = CUT_LINE_NOTE.exec(line);
+  const content = line.endsWith("\r") ? line.slice(0, -1) : line;
+  if (!content.endsWith("more characters]")) return null;
+  const note = CUT_LINE_NOTE.exec(content);
   return note === null ? null : note.index + 1;
 }
 

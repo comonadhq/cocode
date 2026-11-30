@@ -4,6 +4,7 @@ import type {
   PreviewStreamControl,
   PreviewStreamDownload,
   PreviewStreamFileChooser,
+  PreviewStreamSelectMenu,
 } from "@cocode/client-runtime/preview/server-browser-stream";
 
 export interface PreviewStreamConfiguration {
@@ -30,6 +31,7 @@ export type PreviewStreamMessage =
   | { readonly type: "clipboard"; readonly text: string }
   | ({ readonly type: "download" } & PreviewStreamDownload)
   | { readonly type: "fileChooser"; readonly chooser: PreviewStreamFileChooser | null }
+  | { readonly type: "selectMenu"; readonly menu: PreviewStreamSelectMenu | null }
   | {
       readonly type: "pictureInPicture";
       readonly supported: boolean;

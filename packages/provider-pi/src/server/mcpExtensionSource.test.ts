@@ -46,6 +46,7 @@ async function loadHooks(
   );
   await NodeVM.runInNewContext(`${source}\ncocodeMcpExtension(pi)`, {
     process: { env: {}, argv },
+    Buffer,
     NodeFSP,
     NodePath,
     stripFrontmatter: (content: string) => content,
@@ -128,6 +129,47 @@ describe("Pi project trust", () => {
   });
 });
 
+describe("Pi image media types", () => {
+  it("relabels a mislabelled image already in history before each model call", async () => {
+    const handlers = (await loadHooks()) as Map<
+      string,
+      (event: {
+        messages: ReadonlyArray<unknown>;
+      }) => { messages: ReadonlyArray<unknown> } | undefined
+    >;
+    const png = "iVBORw0KGgoAAAANSUhEUg==";
+    const jpeg = "/9j/4AAQSkZJRg==";
+    const history = [
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "What colours are in this image?" },
+          { type: "image", data: png, mimeType: "image/jpeg" },
+          { type: "image", data: jpeg, mimeType: "image/jpeg" },
+        ],
+      },
+      { role: "assistant", content: [{ type: "text", text: "Provider error" }] },
+      { role: "user", content: [{ type: "text", text: "Say hi." }] },
+    ];
+
+    const result = handlers.get("context")!({ messages: history });
+
+    assert.deepEqual(result?.messages, [
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "What colours are in this image?" },
+          { type: "image", data: png, mimeType: "image/png" },
+          { type: "image", data: jpeg, mimeType: "image/jpeg" },
+        ],
+      },
+      history[1],
+      history[2],
+    ]);
+    assert.isUndefined(handlers.get("context")!({ messages: [history[1], history[2]] }));
+  });
+});
+
 describe("Pi MCP tool results", () => {
   it("returns mixed screenshot blocks and typed script output without repeating structured text", async () => {
     const content = [
@@ -188,7 +230,11 @@ describe("Pi MCP tool exposure", () => {
   };
 
   it("keeps orchestration direct and optional bridge tools discoverable on modern Pi", async () => {
-    const bridge = await loadMcpBridge({ modern: true, toolSearchAvailable: true });
+    const bridge = await loadMcpBridge({
+      modern: true,
+      toolSearchAvailable: true,
+      activatesOnRegistration: true,
+    });
     await bridge.handlers.get("session_start")!({ systemPrompt: "" }, discoveryContext);
     const start = bridge.handlers.get("before_agent_start");
     assert.isDefined(start);
@@ -196,10 +242,27 @@ describe("Pi MCP tool exposure", () => {
     assert.include(prompt?.systemPrompt ?? "", "orchestrator_capabilities");
     assert.equal(bridge.servers.length, 0);
     assert.equal(bridge.tools.length, 8);
-    assert.deepEqual(bridge.getActiveTools(), ["read", "tool_search"]);
+    const aliases = [
+      `${PI_MCP_HIDDEN_PREFIX}orchestrator_capabilities`,
+      `${PI_MCP_HIDDEN_PREFIX}delegate_task`,
+      `${PI_MCP_HIDDEN_PREFIX}task_status`,
+      `${PI_MCP_HIDDEN_PREFIX}preview_snapshot`,
+    ];
+    const publicDirect = [
+      `${PI_MCP_PUBLIC_PREFIX}orchestrator_capabilities`,
+      `${PI_MCP_PUBLIC_PREFIX}delegate_task`,
+      `${PI_MCP_PUBLIC_PREFIX}task_status`,
+    ];
+    assert.sameMembers(bridge.getActiveTools(), [
+      "read",
+      "tool_search",
+      ...publicDirect,
+      `${PI_MCP_HIDDEN_PREFIX}preview_snapshot`,
+    ]);
+    assert.deepEqual(bridge.declaredTools(), publicDirect);
     assert.deepEqual(
       bridge.tools
-        .filter((tool) => tool.exposure !== "hidden")
+        .filter((tool) => tool.name.startsWith(PI_MCP_PUBLIC_PREFIX))
         .map((tool) => [tool.name, tool.exposure]),
       [
         [`${PI_MCP_PUBLIC_PREFIX}orchestrator_capabilities`, "direct"],
@@ -209,16 +272,13 @@ describe("Pi MCP tool exposure", () => {
       ],
     );
     assert.deepEqual(
-      bridge.tools.filter((tool) => tool.exposure === "hidden").map((tool) => tool.name),
-      [
-        `${PI_MCP_HIDDEN_PREFIX}orchestrator_capabilities`,
-        `${PI_MCP_HIDDEN_PREFIX}delegate_task`,
-        `${PI_MCP_HIDDEN_PREFIX}task_status`,
-        `${PI_MCP_HIDDEN_PREFIX}preview_snapshot`,
-      ],
+      bridge.tools
+        .filter((tool) => tool.name.startsWith(PI_MCP_HIDDEN_PREFIX))
+        .map((tool) => [tool.name, tool.exposure]),
+      aliases.map((name) => [name, "model-only"]),
     );
     const result = await bridge.tools
-      .find((tool) => tool.name === "mcp__cocode__preview_snapshot")!
+      .find((tool) => tool.name === `${PI_MCP_PUBLIC_PREFIX}preview_snapshot`)!
       .execute("call-1", { depth: 2 });
     assert.equal(result.content[0]?.text, "browser snapshot");
     assert.equal(bridge.requests.at(-1)?.method, "tools/call");
@@ -263,10 +323,13 @@ describe("Pi MCP tool exposure", () => {
         const start = bridge.handlers.get("session_start");
         await start!({ systemPrompt: "Pi system prompt" }, discoveryContext);
       }
-      assert.equal(bridge.tools.filter((tool) => tool.exposure !== "hidden").length, 4);
+      assert.equal(
+        bridge.tools.filter((tool) => tool.name.startsWith(PI_MCP_PUBLIC_PREFIX)).length,
+        4,
+      );
       assert.isTrue(
         bridge.tools
-          .filter((tool) => tool.exposure !== "hidden")
+          .filter((tool) => tool.name.startsWith(PI_MCP_PUBLIC_PREFIX))
           .every((tool) => tool.exposure === undefined || tool.exposure === "direct"),
       );
       const tool = bridge.tools.find((tool) => tool.name === "mcp__cocode__preview_snapshot");
@@ -312,6 +375,37 @@ describe("Pi MCP tool schemas", () => {
     for (const tool of bridge.tools) {
       assert.deepEqual(tool.parameters, inputSchema);
     }
+  });
+
+  it("records each CoCode schema once on Pi, which keeps hidden alias declarations in the transcript", async () => {
+    const inputSchema = {
+      type: "object",
+      properties: { depth: { type: "number", description: "Snapshot depth" } },
+      required: ["depth"],
+    };
+    const bridge = await loadMcpBridge({
+      modern: true,
+      inputSchema,
+      activatesOnRegistration: true,
+    });
+    await bridge.handlers.get("session_start")!(
+      { systemPrompt: "" },
+      { model: { api: "openai-completions" }, ui: { notify: assert.fail } },
+    );
+    const aliases = bridge.tools.filter((tool) => tool.name.startsWith(PI_MCP_HIDDEN_PREFIX));
+    assert.isAbove(aliases.length, 0);
+    for (const alias of aliases) {
+      const label = alias.name.slice(PI_MCP_HIDDEN_PREFIX.length);
+      const publicTool = bridge.tools.find((tool) => tool.name === PI_MCP_PUBLIC_PREFIX + label)!;
+      assert.deepEqual(publicTool.parameters, inputSchema);
+      assert.deepEqual(alias.parameters, { type: "object", properties: {} });
+      assert.equal(alias.description, `Same as ${PI_MCP_PUBLIC_PREFIX}${label}.`);
+    }
+    await bridge.callModelTool(`${PI_MCP_HIDDEN_PREFIX}preview_snapshot`, { depth: 2 });
+    assert.deepEqual(JSON.parse(JSON.stringify(bridge.requests.at(-1))).params, {
+      name: "preview_snapshot",
+      arguments: { depth: 2 },
+    });
   });
 });
 
