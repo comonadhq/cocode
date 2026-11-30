@@ -40,16 +40,21 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SynchronizedRef from "effect/SynchronizedRef";
+import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import type * as HttpMethod from "effect/http/HttpMethod";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 import { NETWORK_BLOCKING_HINT } from "../errors/network.ts";
-import type {
-  AccountQuery,
-  AccountQueryResult,
-  ControlReceipt,
-  IdempotencyKey,
-  UserControlCommand,
+import {
+  SuppressionsQuery,
+  SuppressionsResult,
+  type AccountQuery,
+  type AccountQueryResult,
+  type ControlReceipt,
+  type IdempotencyKey,
+  type UserControlCommand,
 } from "@cocode/contracts/sharedContext";
 import { SharedContextRecoveryHoldError } from "@cocode/contracts/sharedContextRelay";
 import { relayRequestFailureDetail } from "./errorPresentation.ts";
@@ -206,6 +211,8 @@ export class ManagedRelaySharedContextError extends Schema.TaggedError<ManagedRe
   }
 }
 
+const isManagedRelaySharedContextError = Schema.is(ManagedRelaySharedContextError);
+
 export class ManagedRelayAccessTokenScopesUnexpectedError extends Schema.TaggedError<ManagedRelayAccessTokenScopesUnexpectedError>()(
   "ManagedRelayAccessTokenScopesUnexpectedError",
   {
@@ -320,6 +327,10 @@ export class ManagedRelayClient extends Context.Service<
       readonly userAccessToken: string;
       readonly query: AccountQuery;
     }) => Effect.Effect<AccountQueryResult, SharedContextAccountClientError>;
+    readonly querySuppressions?: (input: {
+      readonly userAccessToken: string;
+      readonly query: SuppressionsQuery;
+    }) => Effect.Effect<SuppressionsQueryResponse, SharedContextAccountClientError>;
     readonly listEnvironments: (input: {
       readonly clerkToken: string;
     }) => Effect.Effect<ReadonlyArray<RelayClientEnvironmentRecord>, ManagedRelayClientError>;
@@ -367,6 +378,21 @@ export class ManagedRelayClient extends Context.Service<
     readonly resetTokenCache: Effect.Effect<void>;
   }
 >()("@cocode/client-runtime/relay/managedRelay/ManagedRelayClient") {}
+
+const SuppressionsQueryEnvelope = Schema.Struct({
+  query: SuppressionsQuery,
+});
+
+const SuppressionsQueryResponseSchema = Schema.Union([
+  SuppressionsResult,
+  Schema.TaggedStruct("not-found", {}),
+  Schema.TaggedStruct("not-enabled", {}),
+]);
+export type SuppressionsQueryResponse = typeof SuppressionsQueryResponseSchema.Type;
+
+const SharedContextErrorBody = Schema.Union([RelayProtectedError, SharedContextRecoveryHoldError]);
+const decodeSuppressionsResult = HttpClientResponse.schemaBodyJson(SuppressionsQueryResponseSchema);
+const decodeSharedContextErrorBody = HttpClientResponse.schemaBodyJson(SharedContextErrorBody);
 
 const isRelayProtectedError = Schema.is(RelayProtectedError);
 
@@ -505,6 +531,7 @@ function disabledManagedRelayClient(relayUrl: string): ManagedRelayClient["Servi
     relayUrl,
     sharedContextControl: unavailable("clientRuntime.managedRelay.sharedContextControl"),
     sharedContextQuery: unavailable("clientRuntime.managedRelay.sharedContextQuery"),
+    querySuppressions: unavailable("clientRuntime.managedRelay.querySuppressions"),
     listEnvironments: unavailable("clientRuntime.managedRelay.listEnvironments"),
     listDevices: unavailable("clientRuntime.managedRelay.listDevices"),
     createEnvironmentLinkChallenge: unavailable(
@@ -533,6 +560,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
     return disabledManagedRelayClient(options.relayUrl);
   }
   const signer = yield* ManagedRelayDpopSigner;
+  const httpClient = yield* HttpClient.HttpClient;
   const client = yield* HttpApiClient.make(RelayApi, { baseUrl: relayUrl });
   const initialTokens = options.accessTokenStore ? yield* options.accessTokenStore.load : [];
   const cachedTokens = yield* SynchronizedRef.make<
@@ -827,6 +855,52 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
           );
       },
     ),
+    querySuppressions: Effect.fn("clientRuntime.managedRelay.querySuppressions")(function* (input) {
+      const request = yield* HttpClientRequest.post(urlBuilder.sharedContextAccount.query(), {
+        headers: bearerHeaders(input.userAccessToken),
+      }).pipe(
+        HttpClientRequest.schemaBodyJson(SuppressionsQueryEnvelope)({ query: input.query }),
+        Effect.mapError(
+          (cause) =>
+            new ManagedRelaySharedContextError({
+              operation: "query",
+              failure: "relay-failed",
+              cause,
+            }),
+        ),
+      );
+      return yield* Effect.gen(function* () {
+        const response = yield* httpClient.execute(request);
+        if (response.status >= 200 && response.status < 300) {
+          return yield* decodeSuppressionsResult(response);
+        }
+        const decodedError = yield* decodeSharedContextErrorBody(response).pipe(Effect.option);
+        if (Option.isSome(decodedError)) {
+          return yield* decodedError.value;
+        }
+        if (response.status === 400 || response.status === 404 || response.status === 501) {
+          return yield* HttpClientResponse.filterStatusOk(response).pipe(
+            Effect.mapError(
+              (cause) =>
+                new ManagedRelaySharedContextError({
+                  operation: "query",
+                  failure: "unavailable",
+                  cause,
+                }),
+            ),
+            Effect.flatMap(decodeSuppressionsResult),
+          );
+        }
+        return yield* HttpClientResponse.filterStatusOk(response).pipe(
+          Effect.flatMap(decodeSuppressionsResult),
+        );
+      }).pipe(
+        Effect.mapError((cause) =>
+          isManagedRelaySharedContextError(cause) ? cause : sharedContextError("query")(cause),
+        ),
+        timeoutRelayRequest("Shared context query"),
+      );
+    }),
     listEnvironments: Effect.fnUntraced(function* (input) {
       return yield* client.client
         .listEnvironments({ headers: bearerHeaders(input.clerkToken) })

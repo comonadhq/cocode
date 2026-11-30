@@ -41,6 +41,8 @@ const decodeCommand = Schema.decodeSync(UserControlCommand);
 const decodeStatus = Schema.decodeSync(SharedContextStatusResult);
 const decodeRecord = Schema.decodeSync(SharedRecord);
 const decodeRequest = Schema.decodeSync(ControlRequest);
+const decodeAccountOverview = Schema.decodeSync(AccountOverview);
+const encodeAccountOverview = Schema.encodeSync(AccountOverview);
 const project = Schema.decodeSync(SharedProject)({
   sharedProjectId: "project-a",
   name: "CoCode",
@@ -170,13 +172,18 @@ const targetA: CheckTarget = {
   accountId: AccountId.make("account-a"),
 };
 
+const decodeDeletionScope = Schema.decodeSync(DeletionScope);
+const decodeRecordRef = Schema.decodeSync(RecordRef);
+const archiveScope = decodeDeletionScope({ _tag: "account-archive" });
+const cachedExact1Ref = decodeRecordRef({ recordId: "rec-01", revision: 1 });
+
 describe("shared context flow", () => {
   it.each([
     {
       intent: { kind: "forget", label: "Forget", record },
       queries: [
         { _tag: "forget-preview", record },
-        { _tag: "record", recordId: "record-a" },
+        { _tag: "record-ids", recordIds: ["record-a"] },
       ],
       answer: {
         _tag: "forget-preview",
@@ -258,8 +265,8 @@ describe("shared context flow", () => {
       query: async (query) =>
         success(
           decodeResult(
-            query._tag === "record"
-              ? { _tag: "record", record: memory }
+            query._tag === "record-ids"
+              ? { _tag: "records", records: [memory], next: null }
               : {
                   _tag: "forget-preview",
                   preview: {
@@ -298,7 +305,7 @@ describe("shared context flow", () => {
     });
     expect(sent.queries).toEqual([
       { _tag: "forget-preview", record },
-      { _tag: "record", recordId: "record-a" },
+      { _tag: "record-ids", recordIds: ["record-a"] },
     ]);
   });
 
@@ -316,7 +323,7 @@ describe("shared context flow", () => {
         evidence: [],
       },
     });
-    const scope = Schema.decodeSync(DeletionScope)({
+    const scope = decodeDeletionScope({
       _tag: "source-units",
       sourceUnitIds: ["unit-a"],
     });
@@ -324,8 +331,8 @@ describe("shared context flow", () => {
       query: async (query) =>
         success(
           decodeResult(
-            query._tag === "record"
-              ? { _tag: "record", record: memory }
+            query._tag === "record-ids"
+              ? { _tag: "records", records: [memory], next: null }
               : {
                   _tag: "deletion-preview",
                   preview: {
@@ -347,7 +354,208 @@ describe("shared context flow", () => {
     });
     expect(sent.queries).toEqual([
       { _tag: "deletion-preview", scope },
-      { _tag: "record", recordId: "record-x" },
+      { _tag: "record-ids", recordIds: ["record-x"] },
+    ]);
+  });
+
+  it("[control:sco-s1-preview-witness-flow] batches preview lookups into one record-ids query, requires exact revision matches, enforces the 20-name budget, and discloses omitted.derived", async () => {
+    const memoryOf = (id: string, revision: number, claim: string) =>
+      decodeRecord({
+        recordId: id,
+        revision,
+        changedAt: revision,
+        author: { _tag: "routine", runId: "run-a", claimEpoch: 1 },
+        body: {
+          _tag: "memory",
+          scope: { _tag: "personal" },
+          claim,
+          basis: "owner-input",
+          evidence: [],
+        },
+      });
+
+    const cachedExact1 = memoryOf("rec-01", 1, "Exact cached memory 1");
+    const cachedExact2 = memoryOf("rec-02", 3, "Exact cached memory 2");
+    const cachedStale = memoryOf("rec-03", 1, "STALE CACHED TEXT MUST NOT SHOW");
+    const loadedData: SharedContextAccountData = {
+      ...data,
+      records: [cachedExact1, cachedExact2, cachedStale],
+    };
+
+    const derived = Array.from({ length: 22 }, (_, index) => {
+      const n = String(index + 1).padStart(2, "0");
+      return {
+        record: {
+          recordId: `rec-${n}`,
+          revision: index === 1 ? 3 : index === 2 ? 2 : 1,
+        },
+        outcome: "invalidated" as const,
+      };
+    });
+
+    const { flow, sent } = harness({
+      query: async (query) => {
+        if (query._tag === "deletion-preview") {
+          return success(
+            decodeResult({
+              _tag: "deletion-preview",
+              preview: {
+                scope: archiveScope,
+                unitCount: 5,
+                derived,
+                digest: "c".repeat(64),
+                omitted: { derived: 3 },
+              },
+            }),
+          );
+        }
+        if (query._tag === "record-ids") {
+          return success(
+            decodeResult({
+              _tag: "records",
+              records: query.recordIds.map((id) =>
+                id === "rec-03"
+                  ? memoryOf("rec-03", 2, "Fresh rev-2 memory 3")
+                  : memoryOf(id, 1, `Fetched ${id}`),
+              ),
+              next: null,
+            }),
+          );
+        }
+        return success(decodeResult({ _tag: "not-found" }));
+      },
+    });
+
+    await flow.run({ kind: "delete", label: "Delete archive", scope: archiveScope }, loadedData);
+    const step = flow.getSnapshot().step;
+    if (step?.kind !== "review") throw new Error("Expected review step");
+
+    // Exactly 1 deletion-preview (summary: true) + 1 batched record-ids (NOT 20 sequential record queries).
+    expect(sent.queries).toHaveLength(2);
+    expect(sent.queries[0]).toEqual({
+      _tag: "deletion-preview",
+      scope: archiveScope,
+      summary: true,
+    });
+    expect(sent.queries[1]).toEqual({
+      _tag: "record-ids",
+      recordIds: [
+        "rec-03",
+        ...Array.from({ length: 17 }, (_, i) => `rec-${String(i + 4).padStart(2, "0")}`),
+      ],
+    });
+    expect(step.text).toContain("Exact cached memory 1: Deleted, no evidence left");
+    expect(step.text).toContain("Exact cached memory 2: Deleted, no evidence left");
+    expect(step.text).toContain("Fresh rev-2 memory 3: Deleted, no evidence left");
+    expect(step.text).not.toContain("STALE CACHED TEXT MUST NOT SHOW");
+    expect(step.text).toContain("Fetched rec-20: Deleted, no evidence left");
+    // Past the 20-name budget: shows IDs / extra count instead of fetching rec-21 and rec-22.
+    expect(step.text).toContain("rec-21");
+    expect(step.text).toContain("rec-22");
+    // Discloses preview.omitted.derived.
+    expect(step.text).toContain("3 additional affected records are omitted from this preview");
+
+    // Rejects stale-revision reuse even when relay lookup returns an older revision or omits it.
+    const staleHarness = harness({
+      query: async (query) => {
+        if (query._tag === "deletion-preview") {
+          return success(
+            decodeResult({
+              _tag: "deletion-preview",
+              preview: {
+                scope: archiveScope,
+                unitCount: 1,
+                derived: [{ record: { recordId: "rec-03", revision: 2 }, outcome: "invalidated" }],
+                digest: "d".repeat(64),
+              },
+            }),
+          );
+        }
+        return success(
+          decodeResult({
+            _tag: "records",
+            records: [cachedStale],
+            next: null,
+          }),
+        );
+      },
+    });
+    await staleHarness.flow.run(
+      { kind: "delete", label: "Delete archive", scope: archiveScope },
+      loadedData,
+    );
+    const staleStep = staleHarness.flow.getSnapshot().step;
+    if (staleStep?.kind !== "review") throw new Error("Expected review step");
+    expect(staleStep.text).not.toContain("STALE CACHED TEXT MUST NOT SHOW");
+    expect(staleStep.text).toContain("Related shared record: Deleted, no evidence left");
+
+    // Forget preview batches unloaded subject + 19 collateral in a single record-ids query.
+    const collateral = Array.from({ length: 19 }, (_, index) => ({
+      record: { recordId: `col-${String(index + 1).padStart(2, "0")}`, revision: 1 },
+      outcome: "keeps-other-support" as const,
+    }));
+    const forgetHarness = harness({
+      query: async (query) => {
+        if (query._tag === "forget-preview") {
+          return success(
+            decodeResult({
+              _tag: "forget-preview",
+              preview: { record, units: [], collateral, digest: "e".repeat(64) },
+            }),
+          );
+        }
+        return success(
+          decodeResult({
+            _tag: "records",
+            records:
+              query._tag === "record-ids"
+                ? query.recordIds.map((id) => memoryOf(id, 1, `Memory ${id}`))
+                : [],
+            next: null,
+          }),
+        );
+      },
+    });
+    await forgetHarness.flow.run({ kind: "forget", label: "Forget", record }, data);
+    expect(forgetHarness.sent.queries).toEqual([
+      { _tag: "forget-preview", record },
+      {
+        _tag: "record-ids",
+        recordIds: ["record-a", ...collateral.map((item) => item.record.recordId)],
+      },
+    ]);
+    const forgetStep = forgetHarness.flow.getSnapshot().step;
+    if (forgetStep?.kind !== "review") throw new Error("Expected review step");
+    expect(forgetStep.text).toContain("Memory record-a");
+    expect(forgetStep.text).toContain("Memory col-19: Kept, has other evidence");
+
+    // Skips record-ids completely when subject and collateral are already cached at exact revision.
+    const cachedForget = harness({
+      query: async () =>
+        success(
+          decodeResult({
+            _tag: "forget-preview",
+            preview: {
+              record: { recordId: "rec-01", revision: 1 },
+              units: [],
+              collateral: [
+                { record: { recordId: "rec-02", revision: 3 }, outcome: "keeps-other-support" },
+              ],
+              digest: "f".repeat(64),
+            },
+          }),
+        ),
+    });
+    await cachedForget.flow.run(
+      {
+        kind: "forget",
+        label: "Forget",
+        record: cachedExact1Ref,
+      },
+      loadedData,
+    );
+    expect(cachedForget.sent.queries).toEqual([
+      { _tag: "forget-preview", record: { recordId: "rec-01", revision: 1 } },
     ]);
   });
 
@@ -468,8 +676,8 @@ describe("shared context flow", () => {
     const { flow, sent } = harness();
     const linked: SharedContextAccountData = {
       ...data,
-      overview: Schema.decodeSync(AccountOverview)({
-        ...Schema.encodeSync(AccountOverview)(data.overview),
+      overview: decodeAccountOverview({
+        ...encodeAccountOverview(data.overview),
         sharedProjects: [
           { sharedProjectId: "project-a", name: "CoCode", changedAt: 1 },
           { sharedProjectId: "project-b", name: "Relay", changedAt: 1 },

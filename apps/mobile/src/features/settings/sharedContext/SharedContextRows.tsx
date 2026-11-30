@@ -1,5 +1,5 @@
 import { SharedContextPage, type SharedContextFlow } from "@cocode/client-runtime/relay";
-import { useEffect, type ReactNode } from "react";
+import { memo, useEffect, type ReactNode } from "react";
 import { AccessibilityInfo, Platform, View } from "react-native";
 
 import { AppText } from "../../../components/ui/AppText";
@@ -18,13 +18,17 @@ const TONE_TEXT = {
   error: "text-danger-foreground",
 } as const satisfies Record<SharedContextPage.Tone, string>;
 
-export function StatusLabel({ status }: { readonly status: SharedContextPage.Status }) {
+export const StatusLabel = memo(function StatusLabel({
+  status,
+}: {
+  readonly status: SharedContextPage.Status;
+}) {
   return (
     <AppText textRole="footnote" className={cn("font-cocode-medium", TONE_TEXT[status.tone])}>
       {status.label}
     </AppText>
   );
-}
+});
 
 function useVoiceOverAnnouncement(text: string, live: boolean) {
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- announces live text to VoiceOver, which ignores accessibilityLiveRegion
@@ -33,24 +37,24 @@ function useVoiceOverAnnouncement(text: string, live: boolean) {
   }, [text, live]);
 }
 
-export function LiveNote({ text }: { readonly text: string }) {
+export const LiveNote = memo(function LiveNote({ text }: { readonly text: string }) {
   useVoiceOverAnnouncement(text, true);
   return (
     <AppText textRole="footnote" accessibilityLiveRegion="polite" className="text-foreground-muted">
       {text}
     </AppText>
   );
-}
+});
 
-export function StatusFootnote({ text }: { readonly text: string }) {
+export const StatusFootnote = memo(function StatusFootnote({ text }: { readonly text: string }) {
   return (
     <AppText textRole="footnote" className="px-2 text-foreground-muted">
       {text}
     </AppText>
   );
-}
+});
 
-export function DetailRow(props: {
+export const DetailRow = memo(function DetailRow(props: {
   readonly title: string;
   readonly description?: string | null;
   readonly status?: SharedContextPage.Status | null;
@@ -97,9 +101,9 @@ export function DetailRow(props: {
       {props.children ? <View className="flex-row flex-wrap gap-2">{props.children}</View> : null}
     </View>
   );
-}
+});
 
-export function IntentPill(props: {
+export const IntentPill = memo(function IntentPill(props: {
   readonly intent: SharedContextFlow.Intent;
   readonly name?: string;
   readonly primary?: boolean;
@@ -115,9 +119,9 @@ export function IntentPill(props: {
       onPress={() => props.onIntent(props.intent)}
     />
   );
-}
+});
 
-export function ToggleSwitch(props: {
+export const ToggleSwitch = memo(function ToggleSwitch(props: {
   readonly toggle: SharedContextPage.Toggle;
   readonly disabled: boolean;
   readonly onIntent: RunIntent;
@@ -130,9 +134,9 @@ export function ToggleSwitch(props: {
       onValueChange={() => props.onIntent(props.toggle.intent)}
     />
   );
-}
+});
 
-export function MoreMenu(props: {
+export const MoreMenu = memo(function MoreMenu(props: {
   readonly name: string;
   readonly actions: ReadonlyArray<SharedContextPage.RowAction>;
   readonly disabled: boolean;
@@ -156,9 +160,9 @@ export function MoreMenu(props: {
       <ControlPill icon="ellipsis" accessibilityLabel={props.name} disabled={props.disabled} />
     </Menu>
   );
-}
+});
 
-export function PagingRow(props: {
+export const PagingRow = memo(function PagingRow(props: {
   readonly paging: SharedContextPage.Paging<unknown>;
   readonly disabled: boolean;
   readonly onFirst: () => void;
@@ -187,4 +191,4 @@ export function PagingRow(props: {
       )}
     </View>
   );
-}
+});

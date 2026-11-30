@@ -48,6 +48,7 @@ import * as Schema from "effect/Schema";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Deferred from "effect/Deferred";
 import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Random from "effect/Random";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -81,6 +82,9 @@ const hydrated = Schema.decodeUnknownSync(HydratedEntity);
 const staged = Schema.decodeUnknownSync(StagedChunk);
 const publication = Schema.decodeUnknownSync(PublicationEnvelope);
 const recordId = Schema.decodeSync(RecordId);
+const decodeConnectionStamp = Schema.decodeEffect(Client.RelayConnectionStamp);
+const decodeBindingView = Schema.decodeEffect(BindingView);
+const decodeImportGrant = Schema.decodeEffect(ImportGrant);
 const modelReady = Effect.succeed<DayDreamReadiness>({
   _tag: "ready",
   provider: "Codex",
@@ -1555,7 +1559,7 @@ it.effect.each(["sync", "upload"] as const)(
       const release = yield* Deferred.make<void>();
       const environmentId = yield* (yield* ServerEnvironment.ServerEnvironmentIdentity)
         .getEnvironmentId;
-      const stamp = yield* Schema.decodeEffect(Client.RelayConnectionStamp)("a".repeat(64));
+      const stamp = yield* decodeConnectionStamp("a".repeat(64));
       let bindingReads = 0;
       const unexpected = Effect.die(new Error("Unexpected relay operation"));
       const remote = Client.SharedContextRelayClient.of({
@@ -1567,7 +1571,7 @@ it.effect.each(["sync", "upload"] as const)(
               yield* Deferred.succeed(started, undefined);
               yield* Deferred.await(release);
             }
-            return yield* Schema.decodeEffect(BindingView)({
+            return yield* decodeBindingView({
               accountId: "account-one",
               environmentId,
               bindingId: "binding-one",
@@ -1915,7 +1919,7 @@ it.effect.each(["provider-root", "project-link", "active", "capture-paused"] as 
       const store = yield* Store.SharedContextStore;
       const imports = yield* Effect.forEach(["revoked", "allowed"] as const, (label) =>
         Effect.gen(function* () {
-          const grant = yield* Schema.decodeEffect(ImportGrant)({
+          const grant = yield* decodeImportGrant({
             importGrantId: `grant-${label}`,
             environmentId,
             bindingId: "binding-one",
@@ -3029,8 +3033,8 @@ it.effect.each([
   },
   {
     failure: "policy",
-    stages: [605, 740, 980, 1220, 1700, 2660],
-    calls: { total: 33, operations: { binding: 21, stageChunk: 6, pull: 6 } },
+    stages: [605, 665, 785, 1025, 1505, 2465],
+    calls: { total: 27, operations: { binding: 21, stageChunk: 6 } },
   },
 ] as const)(
   "retries an upload that the relay holds or rejects for $failure only after a doubling delay, without waking the probe [control:sc-sync-held]",
@@ -3040,7 +3044,8 @@ it.effect.each([
         yield* runFor(600);
         const warm = relay.state.calls.length;
         relay.state.failOn.set("stageChunk", failure);
-        yield* (yield* Store.SharedContextStore).commitCapture({
+        const store = yield* Store.SharedContextStore;
+        yield* store.commitCapture({
           throughSequence: 1,
           units: [unit],
           gaps: [],
@@ -3049,6 +3054,11 @@ it.effect.each([
         const hour = relay.state.calls.slice(warm);
         expect(callTimes(hour, "stageChunk")).toEqual(stages);
         expect(countCalls(hour)).toEqual(calls);
+        const active = (yield* store.readPartitions).find((state) => state.kind === "active");
+        expect(active?.mode).toBe("current");
+        expect(yield* store.pendingUploads({ accountId: unit.accountId, limit: 10 })).toHaveLength(
+          1,
+        );
       }),
     ),
 );
@@ -3107,5 +3117,753 @@ it.effect(
         yield* runFor(5);
         expect(relay.state.calls.slice(warm)).toEqual([{ operation: "binding", atSeconds: 605 }]);
       }),
+    ),
+);
+
+it.effect(
+  "bounds pre-binding upload failures, no-model ticks, binding mismatches, and protects active gates from late failures [control:sco-s1-retry-transition]",
+  () =>
+    Effect.gen(function* () {
+      const environmentId = yield* (yield* ServerEnvironment.ServerEnvironmentIdentity)
+        .getEnvironmentId;
+      const store = yield* Store.SharedContextStore;
+      const unit = yield* initializeRoutine;
+      yield* store.commitCapture({ throughSequence: 1, units: [unit], gaps: [] });
+
+      let stamp: Client.RelayConnectionStamp = connectionStamp("a".repeat(64));
+      let currentBindingId = "binding-one";
+      let bindingFail: Client.RelayCallFailure | null = "relay-unreachable";
+      let bindingGate: Deferred.Deferred<void> | null = null;
+      let bindingEntered: Deferred.Deferred<void> | null = null;
+      let readiness: DayDreamReadiness = {
+        _tag: "unavailable",
+        reason: "not-ready",
+        provider: "Codex",
+      };
+      const calls: BackgroundCall[] = [];
+      const recordCall = Effect.fn("test.retryTransitionCall")(function* (operation: string) {
+        calls.push({ operation, atSeconds: (yield* Clock.currentTimeMillis) / 1000 });
+      });
+
+      const remote = Client.SharedContextRelayClient.of({
+        connection: Effect.sync(() => stamp),
+        binding: () =>
+          Effect.gen(function* () {
+            yield* recordCall("binding");
+            const entered = bindingEntered;
+            const gate = bindingGate;
+            if (entered !== null && gate !== null) {
+              bindingEntered = null;
+              bindingGate = null;
+              yield* Deferred.succeed(entered, undefined);
+              yield* Deferred.await(gate);
+              return yield* new Client.SharedContextRelayCallError({
+                operation: "binding",
+                failure: "relay-unreachable",
+              });
+            }
+            if (bindingFail !== null)
+              return yield* new Client.SharedContextRelayCallError({
+                operation: "binding",
+                failure: bindingFail,
+              });
+            return bindingView({
+              accountId: "account-one",
+              environmentId,
+              bindingId: currentBindingId,
+              enabled: true,
+              epoch: 1,
+              head: 1,
+              headChangeId: "change-one",
+            });
+          }),
+        pull: () =>
+          recordCall("pull").pipe(
+            Effect.as(
+              pullResult({
+                _tag: "changes",
+                epoch: 1,
+                through: 1,
+                throughChangeId: "change-one",
+                head: 1,
+                headChangeId: "change-one",
+                entries: [],
+              }),
+            ),
+          ),
+        hydrate: () =>
+          recordCall("hydrate").pipe(
+            Effect.as(
+              hydrateResult({
+                epoch: 1,
+                revision: 1,
+                changeId: "change-one",
+                entities: [
+                  {
+                    changedAt: 1,
+                    entity: hydrated({
+                      _tag: "controls",
+                      controls: {
+                        ...controls.controls,
+                        routine: { ...controls.controls.routine, enabled: true },
+                      },
+                    }),
+                  },
+                  {
+                    changedAt: 1,
+                    entity: hydrated(routineLink(environmentId, "active", 1).entity),
+                  },
+                ],
+              }),
+            ),
+          ),
+        snapshot: () =>
+          recordCall("snapshot").pipe(
+            Effect.as({
+              epoch: epoch(1),
+              revision: revision(1),
+              changeId: changeId("change-one"),
+              refs: [
+                { _tag: "controls" as const },
+                {
+                  _tag: "link" as const,
+                  environmentId,
+                  localProjectId: localProjectId("local-project"),
+                },
+              ],
+              nextAfter: null,
+            }),
+          ),
+        stageChunk: () => recordCall("stageChunk").pipe(Effect.as(true)),
+        publish: ({ batch }) =>
+          recordCall("publish").pipe(
+            Effect.as(
+              publicationReceipt({
+                accountRevision: 1,
+                replayed: false,
+                items:
+                  batch._tag === "captured"
+                    ? batch.items.map((item, index) => ({
+                        index,
+                        result: {
+                          _tag: "published",
+                          ref: { _tag: "source", sourceUnitId: item.sourceUnitId },
+                        },
+                      }))
+                    : [],
+              }),
+            ),
+          ),
+        claim: () =>
+          recordCall("claim").pipe(
+            Effect.as(claimResult({ _tag: "nothing-due", nextDueAt: "2099-01-01T00:00:00.000Z" })),
+          ),
+        renewClaim: () =>
+          recordCall("renewClaim").pipe(
+            Effect.as({ _tag: "renewed" as const, leaseExpiresAt: "2099-01-01T00:00:00.000Z" }),
+          ),
+      });
+
+      const runner = DistillRunner.DistillRunner.of({
+        status: Effect.sync(() => readiness),
+        distill: () => Effect.die("No generation expected in retry transition test"),
+      });
+
+      // 1. Direct pre-binding uploadOnce outage must hold via probe cadence (<= 15 calls/h after warm-up).
+      yield* Effect.gen(function* () {
+        const restoreCurrent = store.writePartitions([
+          {
+            kind: "active",
+            accountId: unit.accountId,
+            bindingId: bindingId("binding-one"),
+            epoch: epoch(1),
+            cursor: revision(1),
+            lastChangeId: changeId("change-one"),
+            mode: "current",
+          },
+        ]);
+        for (let elapsed = 0; elapsed < 600; elapsed += 5) {
+          yield* restoreCurrent;
+          yield* Workers.uploadOnce;
+          yield* TestClock.adjust("5 seconds");
+        }
+        const warmUploads = calls.length;
+        for (let elapsed = 0; elapsed < 3600; elapsed += 5) {
+          yield* restoreCurrent;
+          yield* Workers.uploadOnce;
+          yield* TestClock.adjust("5 seconds");
+        }
+        expect(calls.slice(warmUploads).length).toBeLessThanOrEqual(15);
+        expect(calls.slice(warmUploads).length).toBeGreaterThanOrEqual(10);
+
+        // 2. Drive both scheduler sources through outage, then no-model state, then readiness change.
+        const worker = backgroundWorker();
+        yield* Effect.gen(function* () {
+          // Outage with both scheduler sources
+          yield* worker.runFor(600);
+          const warmOutage = calls.length;
+          yield* worker.runFor(3600);
+          expect(calls.slice(warmOutage).length).toBeLessThanOrEqual(15);
+
+          // Relay recovers while runner is still not ready (no-model state)
+          bindingFail = null;
+          stamp = connectionStamp("b".repeat(64));
+          yield* worker.runFor(600);
+          const warmNoModel = calls.length;
+          yield* worker.runFor(3600);
+          const noModelWindow = calls.slice(warmNoModel);
+          expect(noModelWindow.length).toBeLessThanOrEqual(15);
+          expect(callTimes(noModelWindow, "claim")).toEqual([]);
+
+          // Model becomes ready -> next tick makes one claim attempt immediately
+          readiness = { _tag: "ready", provider: "Codex", model: "GPT-5", replaces: null };
+          const beforeReady = calls.length;
+          yield* worker.runFor(5);
+          expect(callTimes(calls.slice(beforeReady), "claim")).toHaveLength(1);
+
+          // Binding mismatch in routineOnce holds claim gate instead of hammering binding every 5s
+          currentBindingId = "binding-two";
+          yield* store.applySyncPage({
+            accountId: unit.accountId,
+            bindingId: bindingId("binding-one"),
+            through: { epoch: epoch(1), revision: revision(2), changeId: changeId("change-two") },
+            mode: "current",
+            replaceSnapshot: false,
+            entities: [
+              {
+                key: entityKey({ _tag: "controls" }),
+                changedAt: revision(2),
+                entity: hydrated({
+                  _tag: "controls",
+                  controls: {
+                    ...controls.controls,
+                    routine: { ...controls.controls.routine, enabled: true, changedAt: 2 },
+                  },
+                }),
+              },
+            ],
+          });
+          const beforeMismatch = calls.length;
+          yield* Workers.routineOnce;
+          yield* TestClock.adjust("5 seconds");
+          yield* Workers.routineOnce;
+          expect(callTimes(calls.slice(beforeMismatch), "binding")).toHaveLength(1);
+
+          // Late failure from an old request cannot close the active binding's gate
+          bindingEntered = yield* Deferred.make<void>();
+          bindingGate = yield* Deferred.make<void>();
+          const oldGate = bindingGate;
+          const oldEntered = bindingEntered;
+          yield* TestClock.adjust(Workers.CLAIM_RETRY_BASE_MS);
+          const lateFiber = yield* Effect.forkChild(Workers.routineOnce);
+          yield* Deferred.await(oldEntered);
+
+          // Rediscovery updates the active partition to binding-two while old request is in flight
+          stamp = connectionStamp("c".repeat(64));
+          yield* Workers.syncOnce;
+
+          // Now the old request fails late
+          yield* Deferred.succeed(oldGate, undefined);
+          yield* Fiber.join(lateFiber);
+
+          // Active binding's gate must stay open and make 1 claim attempt on the next eligible tick
+          const beforeActive = calls.length;
+          expect(yield* Workers.routineOnce).toEqual({ kind: "idle" });
+          expect(callTimes(calls.slice(beforeActive), "claim")).toHaveLength(1);
+        }).pipe(Effect.provide(worker.layer));
+      }).pipe(
+        Effect.provideService(Client.SharedContextRelayClient, remote),
+        Effect.provideService(DistillRunner.DistillRunner, runner),
+      );
+    }).pipe(
+      Effect.provideService(Random.Random, {
+        nextDoubleUnsafe: () => 0,
+        nextIntUnsafe: () => 0,
+      }),
+      Effect.provide(
+        workerLayer(() => Promise.reject(new Error("Transition test uses mock relay"))),
+      ),
+    ),
+);
+
+it.effect(
+  "retries transient renew failures inside the confirmed lease without cancelling generation and stops on expiry or takeover [control:sco-s1-renew-retry]",
+  () =>
+    Effect.gen(function* () {
+      const environmentId = yield* (yield* ServerEnvironment.ServerEnvironmentIdentity)
+        .getEnvironmentId;
+      const store = yield* Store.SharedContextStore;
+      const journalStore = yield* RoutineStore.SharedContextRoutineStore;
+      const unit = yield* initializeRoutine;
+      const stamp = connectionStamp("a".repeat(64));
+
+      // Case 1: Transient renew errors recover inside the original lease and commit one result
+      {
+        let renewAttempts = 0;
+        let modelCalls = 0;
+        let publications = 0;
+        let cancelledCount = 0;
+        const renewAtSeconds: number[] = [];
+        const started = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<DistillRunner.DistillOutput>();
+        const recovered = yield* Deferred.make<void>();
+
+        const remote = Client.SharedContextRelayClient.of({
+          connection: Effect.succeed(stamp),
+          binding: () =>
+            Effect.succeed(
+              bindingView({
+                accountId: "account-one",
+                environmentId,
+                bindingId: "binding-one",
+                enabled: true,
+                epoch: 1,
+                head: 1,
+                headChangeId: "change-one",
+              }),
+            ),
+          claim: () =>
+            Effect.succeed(
+              claimResult({
+                _tag: "claimed",
+                run: {
+                  runId: "run-recover",
+                  purpose: "day-dream",
+                  dueKey: "renew-recover",
+                  state: {
+                    _tag: "claimed",
+                    environmentId,
+                    claimEpoch: 1,
+                    leaseExpiresAt: "1970-01-01T00:03:00.000Z",
+                  },
+                  inputCount: 1,
+                  joinedRequests: 1,
+                },
+                claimEpoch: 1,
+                leaseExpiresAt: "1970-01-01T00:03:00.000Z",
+                inputs: [{ sourceUnitId: "source-one" }],
+                contextRecords: [],
+              }),
+            ),
+          hydrate: () =>
+            Effect.succeed(
+              hydrateResult({
+                epoch: 1,
+                revision: 1,
+                changeId: "change-one",
+                entities: [
+                  {
+                    changedAt: 1,
+                    entity: { _tag: "source", manifest: unit.manifest, maskedText: unit.body.text },
+                  },
+                ],
+              }),
+            ),
+          renewClaim: () =>
+            Effect.gen(function* () {
+              renewAttempts += 1;
+              renewAtSeconds.push((yield* Clock.currentTimeMillis) / 1000);
+              if (renewAttempts <= 2)
+                return yield* new Client.SharedContextRelayCallError({
+                  operation: "renewClaim",
+                  failure: "relay-unreachable",
+                });
+              if (renewAttempts === 3) yield* Deferred.succeed(recovered, undefined);
+              return { _tag: "renewed" as const, leaseExpiresAt: "1970-01-01T00:05:00.000Z" };
+            }),
+          publish: () =>
+            Effect.sync(() => {
+              publications += 1;
+              return publicationReceipt({ accountRevision: 2, replayed: false, items: [] });
+            }),
+          pull: () => Effect.die("Unexpected pull"),
+          snapshot: () => Effect.die("Unexpected snapshot"),
+          stageChunk: () => Effect.die("Unexpected stageChunk"),
+        });
+
+        const pending = yield* Workers.routineOnce.pipe(
+          Effect.provideService(Client.SharedContextRelayClient, remote),
+          Effect.provideService(DistillRunner.DistillRunner, {
+            status: modelReady,
+            distill: () =>
+              Effect.sync(() => {
+                modelCalls += 1;
+              }).pipe(
+                Effect.andThen(Deferred.succeed(started, undefined)),
+                Effect.andThen(Deferred.await(release)),
+                Effect.onInterrupt(() =>
+                  Effect.sync(() => {
+                    cancelledCount += 1;
+                  }),
+                ),
+              ),
+          }),
+          Effect.forkChild,
+        );
+        yield* Deferred.await(started);
+        // Heartbeat at 60s fails, retries at 65s (+5s) fail, retries at 75s (+10s) succeed!
+        yield* TestClock.adjust("60 seconds");
+        yield* TestClock.adjust("5 seconds");
+        yield* TestClock.adjust("10 seconds");
+        const outcome = yield* Effect.raceFirst(
+          Deferred.await(recovered).pipe(Effect.as({ kind: "recovered" as const })),
+          Fiber.join(pending).pipe(Effect.map((step) => ({ kind: "ended-early" as const, step }))),
+        );
+        expect(outcome).toEqual({ kind: "recovered" });
+        expect(cancelledCount).toBe(0);
+        expect(renewAtSeconds).toEqual([60, 65, 75]);
+        yield* Deferred.succeed(release, {
+          candidates: [],
+          outcomes: [{ input: { sourceUnitId: unit.manifest.sourceUnitId }, outcome: "processed" }],
+          failure: null,
+        });
+        expect(yield* Fiber.join(pending)).toEqual({ kind: "published", runId: "run-recover" });
+        expect(modelCalls).toBe(1);
+        expect(publications).toBe(1);
+        expect(yield* journalStore.read(unit.accountId)).toBeNull();
+      }
+
+      // Case 2: Every renew fails through lease expiry + takeover -> stops at expiry, zero stale publications, zero second model calls
+      {
+        const now = yield* Clock.currentTimeMillis;
+        const expiryIso = DateTime.formatIso(DateTime.makeUnsafe(now + 90_000));
+        let modelCalls = 0;
+        let publications = 0;
+        const started = yield* Deferred.make<void>();
+        const cancelled = yield* Deferred.make<void>();
+        const neverRelease = yield* Deferred.make<DistillRunner.DistillOutput>();
+
+        const remote = Client.SharedContextRelayClient.of({
+          connection: Effect.succeed(stamp),
+          binding: () =>
+            Effect.succeed(
+              bindingView({
+                accountId: "account-one",
+                environmentId,
+                bindingId: "binding-one",
+                enabled: true,
+                epoch: 1,
+                head: 1,
+                headChangeId: "change-one",
+              }),
+            ),
+          claim: () =>
+            Effect.succeed(
+              claimResult({
+                _tag: "claimed",
+                run: {
+                  runId: "run-expire",
+                  purpose: "day-dream",
+                  dueKey: "renew-expire",
+                  state: {
+                    _tag: "claimed",
+                    environmentId,
+                    claimEpoch: 1,
+                    leaseExpiresAt: expiryIso,
+                  },
+                  inputCount: 1,
+                  joinedRequests: 1,
+                },
+                claimEpoch: 1,
+                leaseExpiresAt: expiryIso,
+                inputs: [{ sourceUnitId: "source-one" }],
+                contextRecords: [],
+              }),
+            ),
+          hydrate: () =>
+            Effect.succeed(
+              hydrateResult({
+                epoch: 1,
+                revision: 1,
+                changeId: "change-one",
+                entities: [
+                  {
+                    changedAt: 1,
+                    entity: { _tag: "source", manifest: unit.manifest, maskedText: unit.body.text },
+                  },
+                ],
+              }),
+            ),
+          renewClaim: () =>
+            Effect.fail(
+              new Client.SharedContextRelayCallError({
+                operation: "renewClaim",
+                failure: "relay-unreachable",
+              }),
+            ),
+          publish: () =>
+            Effect.sync(() => {
+              publications += 1;
+              return publicationReceipt({
+                accountRevision: 2,
+                replayed: false,
+                items: [{ index: 0, result: { _tag: "rejected", reason: "stale-claim" } }],
+              });
+            }),
+          pull: () => Effect.die("Unexpected pull"),
+          snapshot: () => Effect.die("Unexpected snapshot"),
+          stageChunk: () => Effect.die("Unexpected stageChunk"),
+        });
+
+        const pending = yield* Workers.routineOnce.pipe(
+          Effect.provideService(Client.SharedContextRelayClient, remote),
+          Effect.provideService(DistillRunner.DistillRunner, {
+            status: modelReady,
+            distill: () =>
+              Effect.sync(() => {
+                modelCalls += 1;
+              }).pipe(
+                Effect.andThen(Deferred.succeed(started, undefined)),
+                Effect.andThen(Deferred.await(neverRelease)),
+                Effect.onInterrupt(() => Deferred.succeed(cancelled, undefined)),
+              ),
+          }),
+          Effect.forkChild,
+        );
+        yield* Deferred.await(started);
+        yield* TestClock.adjust("90 seconds");
+        yield* Deferred.await(cancelled);
+        expect(yield* Fiber.join(pending)).toEqual({ kind: "fenced", runId: "run-expire" });
+        expect(modelCalls).toBe(1);
+        expect(publications).toBe(0);
+        expect(yield* journalStore.read(unit.accountId)).toBeNull();
+
+        // After takeover at expiry, a subsequent tick publishes nothing under the old claim and makes no second model call.
+        const afterTakeover = Client.SharedContextRelayClient.of({
+          ...remote,
+          claim: () => Effect.succeed(claimResult({ _tag: "held-by-other", runId: "run-expire" })),
+        });
+        yield* store.writePartitions([
+          {
+            kind: "active",
+            accountId: unit.accountId,
+            bindingId: bindingId("binding-one"),
+            epoch: epoch(1),
+            cursor: revision(1),
+            lastChangeId: changeId("change-one"),
+            mode: "current",
+          },
+        ]);
+        expect(
+          yield* Workers.routineOnce.pipe(
+            Effect.provideService(Client.SharedContextRelayClient, afterTakeover),
+            Effect.provideService(DistillRunner.DistillRunner, {
+              status: modelReady,
+              distill: () => Effect.die("Takeover must not trigger a second model call"),
+            }),
+          ),
+        ).toEqual({ kind: "idle" });
+        expect(publications).toBe(0);
+        expect(modelCalls).toBe(1);
+      }
+
+      // Case 3: Environment clock +4 minutes ahead of relay (within 300s DPoP skew) still renews & publishes
+      // both with relayNow (S1+ relay) and without relayNow (pre-S1 relay); -4 minutes behind still fences at real TTL.
+      for (const includeRelayNow of [true, false]) {
+        yield* TestClock.adjust("10 minutes");
+        const localNowMs = yield* Clock.currentTimeMillis;
+        const relayOffsetMs = -240_000; // relay clock is 4 minutes behind local clock
+        const relayLeaseAt = (atLocalMs: number) => ({
+          leaseExpiresAt: DateTime.formatIso(
+            DateTime.makeUnsafe(atLocalMs + relayOffsetMs + 180_000),
+          ),
+          ...(includeRelayNow
+            ? { relayNow: DateTime.formatIso(DateTime.makeUnsafe(atLocalMs + relayOffsetMs)) }
+            : {}),
+        });
+        let renewCount = 0;
+        let publishedCount = 0;
+        const started = yield* Deferred.make<void>();
+        const renewed = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<DistillRunner.DistillOutput>();
+        const initialLease = relayLeaseAt(localNowMs);
+        const runId = includeRelayNow ? "run-skew-ahead-relay-now" : "run-skew-ahead-legacy";
+
+        const skewedRemote = Client.SharedContextRelayClient.of({
+          connection: Effect.succeed(stamp),
+          binding: () =>
+            Effect.succeed(
+              bindingView({
+                accountId: "account-one",
+                environmentId,
+                bindingId: "binding-one",
+                enabled: true,
+                epoch: 1,
+                head: 1,
+                headChangeId: "change-one",
+              }),
+            ),
+          claim: () =>
+            Effect.succeed(
+              claimResult({
+                _tag: "claimed",
+                run: {
+                  runId,
+                  purpose: "day-dream",
+                  dueKey: runId,
+                  state: {
+                    _tag: "claimed",
+                    environmentId,
+                    claimEpoch: 1,
+                    leaseExpiresAt: initialLease.leaseExpiresAt,
+                  },
+                  inputCount: 1,
+                  joinedRequests: 1,
+                },
+                claimEpoch: 1,
+                ...initialLease,
+                inputs: [{ sourceUnitId: "source-one" }],
+                contextRecords: [],
+              }),
+            ),
+          hydrate: () =>
+            Effect.succeed(
+              hydrateResult({
+                epoch: 1,
+                revision: 1,
+                changeId: "change-one",
+                entities: [
+                  {
+                    changedAt: 1,
+                    entity: { _tag: "source", manifest: unit.manifest, maskedText: unit.body.text },
+                  },
+                ],
+              }),
+            ),
+          renewClaim: () =>
+            Effect.gen(function* () {
+              renewCount += 1;
+              if (renewCount === 1) yield* Deferred.succeed(renewed, undefined);
+              const now = yield* Clock.currentTimeMillis;
+              return { _tag: "renewed" as const, ...relayLeaseAt(now) };
+            }),
+          publish: () =>
+            Effect.sync(() => {
+              publishedCount += 1;
+              return publicationReceipt({ accountRevision: 2, replayed: false, items: [] });
+            }),
+          pull: () => Effect.die("Unexpected pull"),
+          snapshot: () => Effect.die("Unexpected snapshot"),
+          stageChunk: () => Effect.die("Unexpected stageChunk"),
+        });
+
+        const pending = yield* Workers.routineOnce.pipe(
+          Effect.provideService(Client.SharedContextRelayClient, skewedRemote),
+          Effect.provideService(DistillRunner.DistillRunner, {
+            status: modelReady,
+            distill: () =>
+              Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(release))),
+          }),
+          Effect.forkChild,
+        );
+        yield* Deferred.await(started);
+        yield* TestClock.adjust("60 seconds");
+        yield* Deferred.await(renewed);
+        yield* Deferred.succeed(release, {
+          candidates: [],
+          outcomes: [{ input: { sourceUnitId: unit.manifest.sourceUnitId }, outcome: "processed" }],
+          failure: null,
+        });
+        expect(yield* Fiber.join(pending)).toEqual({ kind: "published", runId });
+        expect(renewCount).toBe(2);
+        expect(publishedCount).toBe(1);
+      }
+
+      // Case 4: Environment clock -4 minutes behind relay fences at real 180s lease TTL (does not overrun to 420s).
+      {
+        const localNowMs = yield* Clock.currentTimeMillis;
+        const relayNowMs = localNowMs + 240_000;
+        const leaseIso = DateTime.formatIso(DateTime.makeUnsafe(relayNowMs + 180_000));
+        const relayNowIso = DateTime.formatIso(DateTime.makeUnsafe(relayNowMs));
+        const started = yield* Deferred.make<void>();
+        const cancelled = yield* Deferred.make<void>();
+        const neverRelease = yield* Deferred.make<DistillRunner.DistillOutput>();
+
+        const behindRemote = Client.SharedContextRelayClient.of({
+          connection: Effect.succeed(stamp),
+          binding: () =>
+            Effect.succeed(
+              bindingView({
+                accountId: "account-one",
+                environmentId,
+                bindingId: "binding-one",
+                enabled: true,
+                epoch: 1,
+                head: 1,
+                headChangeId: "change-one",
+              }),
+            ),
+          claim: () =>
+            Effect.succeed(
+              claimResult({
+                _tag: "claimed",
+                run: {
+                  runId: "run-skew-behind",
+                  purpose: "day-dream",
+                  dueKey: "run-skew-behind",
+                  state: {
+                    _tag: "claimed",
+                    environmentId,
+                    claimEpoch: 1,
+                    leaseExpiresAt: leaseIso,
+                  },
+                  inputCount: 1,
+                  joinedRequests: 1,
+                },
+                claimEpoch: 1,
+                leaseExpiresAt: leaseIso,
+                relayNow: relayNowIso,
+                inputs: [{ sourceUnitId: "source-one" }],
+                contextRecords: [],
+              }),
+            ),
+          hydrate: () =>
+            Effect.succeed(
+              hydrateResult({
+                epoch: 1,
+                revision: 1,
+                changeId: "change-one",
+                entities: [
+                  {
+                    changedAt: 1,
+                    entity: { _tag: "source", manifest: unit.manifest, maskedText: unit.body.text },
+                  },
+                ],
+              }),
+            ),
+          renewClaim: () =>
+            Effect.fail(
+              new Client.SharedContextRelayCallError({
+                operation: "renewClaim",
+                failure: "relay-unreachable",
+              }),
+            ),
+          publish: () => Effect.die("Expired skewed lease must not publish"),
+          pull: () => Effect.die("Unexpected pull"),
+          snapshot: () => Effect.die("Unexpected snapshot"),
+          stageChunk: () => Effect.die("Unexpected stageChunk"),
+        });
+
+        const pending = yield* Workers.routineOnce.pipe(
+          Effect.provideService(Client.SharedContextRelayClient, behindRemote),
+          Effect.provideService(DistillRunner.DistillRunner, {
+            status: modelReady,
+            distill: () =>
+              Deferred.succeed(started, undefined).pipe(
+                Effect.andThen(Deferred.await(neverRelease)),
+                Effect.onInterrupt(() => Deferred.succeed(cancelled, undefined)),
+              ),
+          }),
+          Effect.forkChild,
+        );
+        yield* Deferred.await(started);
+        yield* TestClock.adjust("180 seconds");
+        yield* Deferred.await(cancelled);
+        expect(yield* Fiber.join(pending)).toEqual({ kind: "fenced", runId: "run-skew-behind" });
+      }
+    }).pipe(
+      Effect.provide(
+        workerLayer(() => Promise.reject(new Error("Renew retry test uses mock relay"))),
+      ),
     ),
 );

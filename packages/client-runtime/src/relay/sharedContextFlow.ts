@@ -1,11 +1,14 @@
 import type { EnvironmentId, ProjectId } from "@cocode/contracts";
-import type {
-  AccountId,
-  AccountQuery,
-  AccountQueryResult,
-  ProviderRootGrant,
-  RecordRef,
-  UserControlCommand,
+import {
+  RECORD_IDS_LIMIT,
+  type AccountId,
+  type AccountQuery,
+  type AccountQueryResult,
+  type ProviderRootGrant,
+  type RecordId,
+  type RecordRef,
+  type SharedRecord,
+  type UserControlCommand,
 } from "@cocode/contracts/sharedContext";
 import type {
   PartitionHoldReason,
@@ -385,42 +388,22 @@ async function runIntent(
     case "delete":
     case "query": {
       if (data === null) return { step: from, notice: null };
-      const query = previewQuery(intent);
-      const [result, subject] = await Promise.all([
-        ports.query(query),
-        query._tag === "forget-preview"
-          ? ports.query({ _tag: "record", recordId: query.record.recordId })
-          : null,
-      ]);
+      const result = await ports.query(previewQuery(intent));
       if (result._tag === "Failure")
         return { step: from, notice: failure(squashAtomCommandFailure(result)) };
-      if (subject?._tag === "Failure")
-        return { step: from, notice: failure(squashAtomCommandFailure(subject)) };
-      const known = [
-        ...(subject?.value._tag === "record" ? [subject.value.record] : []),
-        ...data.records,
-      ];
-      const missing = affectedRecords(result.value)
-        .filter((ref) => !known.some((record) => record.recordId === ref.recordId))
-        .slice(0, PREVIEW_LOOKUPS);
-      const looked = await Promise.all(
-        missing.map((ref) => ports.query({ _tag: "record", recordId: ref.recordId })),
-      );
+      const exactKnown = await resolvePreviewRecords(result.value, data, ports);
+      const { shown, extraLines } = displayPreviewResult(result.value);
       const preview = previewResult(
-        result.value,
+        shown,
         data,
         intent.kind === "query" ? intent.request : undefined,
-        [
-          ...known,
-          ...looked.flatMap((item) =>
-            item._tag === "Success" && item.value._tag === "record" ? [item.value.record] : [],
-          ),
-        ],
+        exactKnown,
       );
       return {
         step: {
           kind: "review",
           ...preview,
+          text: appendExtraLines(preview.text, extraLines),
           destructive: preview.confirm?.kind === "control" && preview.confirm.destructive === true,
         },
         notice: null,
@@ -434,11 +417,130 @@ async function runIntent(
 }
 
 const PREVIEW_LOOKUPS = 20;
+const LOCAL_HISTORY_FOOTER = "\n\nThis does not delete local provider history.";
 
-function affectedRecords(result: AccountQueryResult): ReadonlyArray<RecordRef> {
-  if (result._tag === "forget-preview") return result.preview.collateral.map((item) => item.record);
-  if (result._tag === "deletion-preview") return result.preview.derived.map((item) => item.record);
+const matchesRecordRef = (record: SharedRecord, ref: RecordRef): boolean =>
+  record.recordId === ref.recordId && record.revision === ref.revision;
+
+function previewTargetRefs(result: AccountQueryResult): ReadonlyArray<RecordRef> {
+  if (result._tag === "forget-preview") {
+    return [
+      result.preview.record,
+      ...result.preview.collateral.slice(0, PREVIEW_LOOKUPS).map((item) => item.record),
+    ];
+  }
+  if (result._tag === "deletion-preview") {
+    return result.preview.derived.slice(0, PREVIEW_LOOKUPS).map((item) => item.record);
+  }
   return [];
+}
+
+function chunkRecordIds(ids: ReadonlyArray<RecordId>): ReadonlyArray<ReadonlyArray<RecordId>> {
+  const chunks: Array<ReadonlyArray<RecordId>> = [];
+  for (let index = 0; index < ids.length; index += RECORD_IDS_LIMIT) {
+    chunks.push(ids.slice(index, index + RECORD_IDS_LIMIT));
+  }
+  return chunks;
+}
+
+async function resolvePreviewRecords(
+  result: AccountQueryResult,
+  data: SharedContextAccountData,
+  ports: FlowPorts,
+): Promise<ReadonlyArray<SharedRecord>> {
+  const targets = previewTargetRefs(result);
+  if (targets.length === 0) return [];
+  const loadedPool: ReadonlyArray<SharedRecord> = [
+    ...data.records,
+    ...(data.contestedRecords.kind === "loaded" ? data.contestedRecords.records : []),
+  ];
+  const exactKnown: Array<SharedRecord> = [];
+  const missingIds: Array<RecordId> = [];
+  const seenMissing = new Set<RecordId>();
+  for (const ref of targets) {
+    const cached = loadedPool.find((candidate) => matchesRecordRef(candidate, ref));
+    if (cached !== undefined) {
+      exactKnown.push(cached);
+    } else if (!seenMissing.has(ref.recordId)) {
+      seenMissing.add(ref.recordId);
+      missingIds.push(ref.recordId);
+    }
+  }
+  if (missingIds.length === 0) return exactKnown;
+  const looked = await Promise.all(
+    chunkRecordIds(missingIds).map((recordIds) => ports.query({ _tag: "record-ids", recordIds })),
+  );
+  for (const item of looked) {
+    if (item._tag !== "Success" || item.value._tag !== "records") continue;
+    for (const record of item.value.records) {
+      if (targets.some((ref) => matchesRecordRef(record, ref))) {
+        exactKnown.push(record);
+      }
+    }
+  }
+  return exactKnown;
+}
+
+function formatOverflowLine(refs: ReadonlyArray<RecordRef>): string {
+  const ids = refs.map((ref) => ref.recordId).join(", ");
+  return `${refs.length} more affected ${refs.length === 1 ? "record" : "records"}: ${ids}`;
+}
+
+function displayPreviewResult(result: AccountQueryResult): {
+  readonly shown: AccountQueryResult;
+  readonly extraLines: ReadonlyArray<string>;
+} {
+  if (result._tag === "forget-preview") {
+    const overflow = result.preview.collateral.slice(PREVIEW_LOOKUPS);
+    if (overflow.length === 0) return { shown: result, extraLines: [] };
+    return {
+      shown: {
+        _tag: "forget-preview",
+        preview: {
+          ...result.preview,
+          collateral: result.preview.collateral.slice(0, PREVIEW_LOOKUPS),
+        },
+      },
+      extraLines: [formatOverflowLine(overflow.map((item) => item.record))],
+    };
+  }
+  if (result._tag === "deletion-preview") {
+    const overflow = result.preview.derived.slice(PREVIEW_LOOKUPS);
+    const omitted = result.preview.omitted?.derived ?? 0;
+    if (overflow.length === 0 && omitted === 0) return { shown: result, extraLines: [] };
+    const extraLines: Array<string> = [];
+    if (overflow.length > 0) {
+      extraLines.push(formatOverflowLine(overflow.map((item) => item.record)));
+    }
+    if (omitted > 0) {
+      extraLines.push(
+        `${omitted} additional affected ${omitted === 1 ? "record is" : "records are"} omitted from this preview and will also be affected.`,
+      );
+    }
+    return {
+      shown:
+        overflow.length === 0
+          ? result
+          : {
+              _tag: "deletion-preview",
+              preview: {
+                ...result.preview,
+                derived: result.preview.derived.slice(0, PREVIEW_LOOKUPS),
+              },
+            },
+      extraLines,
+    };
+  }
+  return { shown: result, extraLines: [] };
+}
+
+function appendExtraLines(text: string, extraLines: ReadonlyArray<string>): string {
+  if (extraLines.length === 0) return text;
+  const block = `\n${extraLines.join("\n")}`;
+  const footerIndex = text.indexOf(LOCAL_HISTORY_FOOTER);
+  return footerIndex === -1
+    ? `${text}${block}`
+    : `${text.slice(0, footerIndex)}${block}${text.slice(footerIndex)}`;
 }
 
 function previewQuery(
@@ -448,9 +550,14 @@ function previewQuery(
     case "forget":
       return { _tag: "forget-preview", record: intent.record };
     case "delete":
-      return { _tag: "deletion-preview", scope: intent.scope };
+      return intent.scope._tag === "account-archive"
+        ? { _tag: "deletion-preview", scope: intent.scope, summary: true }
+        : { _tag: "deletion-preview", scope: intent.scope };
     case "query":
-      return intent.query;
+      return intent.query._tag === "deletion-preview" &&
+        intent.query.scope._tag === "account-archive"
+        ? { ...intent.query, summary: true }
+        : intent.query;
     default: {
       const unhandled: never = intent;
       return unhandled;

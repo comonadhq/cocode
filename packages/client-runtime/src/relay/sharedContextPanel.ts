@@ -356,12 +356,13 @@ const OUTCOME_WORDS = {
 const outcomeCount = (run: DayDreamRun, outcome: InputOutcome["outcome"]) =>
   run.inputOutcomes?.filter((item) => item.outcome === outcome).length ?? 0;
 
-export const runCounts = (run: DayDreamRun): PassOutcomeCounts => ({
-  processed: outcomeCount(run, "processed"),
-  failed: outcomeCount(run, "failed"),
-  ineligible: outcomeCount(run, "ineligible"),
-  cancelled: outcomeCount(run, "cancelled"),
-});
+export const runCounts = (run: DayDreamRun): PassOutcomeCounts =>
+  run.outcomeCounts ?? {
+    processed: outcomeCount(run, "processed"),
+    failed: outcomeCount(run, "failed"),
+    ineligible: outcomeCount(run, "ineligible"),
+    cancelled: outcomeCount(run, "cancelled"),
+  };
 
 export function outcomeText(counts: PassOutcomeCounts, inputCount: number): string {
   const parts = InputOutcome.fields.outcome.literals.flatMap((outcome) =>
@@ -814,6 +815,7 @@ function accountPreview(
     case "records":
     case "work-scopes":
     case "import-grants":
+    case "suppressions":
       return {
         title: "Shared context",
         text: "Refresh the account view to see these changes.",

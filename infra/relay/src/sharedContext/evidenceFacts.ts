@@ -1,7 +1,7 @@
 import type { EnvironmentId } from "@cocode/contracts";
 import * as Sc from "@cocode/contracts/sharedContext";
 import * as Authority from "@cocode/shared/sharedContext/authority";
-import { and, eq, inArray, lte, or, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, or, type SQL, sql } from "drizzle-orm";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
@@ -177,8 +177,8 @@ interface SuppressionKeys {
 const coveredPrefix = (cover: Sc.SourceRevisionRef) =>
   and(
     eq(Sources.streamKey, cover.streamKey),
-    lte(Sources.rangeFirst, cover.throughUnit),
-    lte(Sources.rangeLast, cover.throughUnit),
+    sql`${Sources.rangeFirst} <= ${String(cover.throughUnit)}::bigint`,
+    sql`${Sources.rangeLast} <= ${String(cover.throughUnit)}::bigint`,
   );
 
 const copyList = (field: "copiedSources" | "copiedFrom") =>
@@ -245,7 +245,8 @@ export const make = Effect.fn("EvidenceFacts.make")(function* (failed: Persisten
     const rows = yield* suppressed(
       "unit",
       keys.units,
-      (id) => sql`${Suppressions.unitIds} @> jsonb_build_array(${id})`,
+      (id) =>
+        sql`sc_account_json_keys(${Suppressions.accountId}, ${Suppressions.unitIds}, NULL) && ARRAY[${accountId} || chr(31) || ${id}]`,
     )
       .unionAll(suppressed("record", keys.records, (id) => eq(Suppressions.recordId, id)))
       .unionAll(suppressed("claim", keys.claims, (id) => eq(Suppressions.claimFingerprint, id)))

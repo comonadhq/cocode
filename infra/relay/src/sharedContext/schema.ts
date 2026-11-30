@@ -88,7 +88,16 @@ export const relayScSharedProjects = pgTable.withRLS(
     deletedAt: revision("deleted_at"),
     changedAt: revision("changed_at").notNull(),
   },
-  (table) => [primaryKey({ columns: [table.accountId, table.sharedProjectId] })],
+  (table) => [
+    primaryKey({ columns: [table.accountId, table.sharedProjectId] }),
+    index("idx_relay_sc_shared_projects_active")
+      .on(table.accountId, table.sharedProjectId)
+      .where(sql`${table.deletedAt} IS NULL`),
+    index("idx_relay_sc_snap_projects").on(
+      table.accountId,
+      sql`sc_json_id_key(${table.sharedProjectId})`,
+    ),
+  ],
 );
 
 export const relayScProjectLinks = pgTable.withRLS(
@@ -108,6 +117,11 @@ export const relayScProjectLinks = pgTable.withRLS(
     primaryKey({ columns: [table.accountId, table.environmentId, table.localProjectId] }),
     check("relay_sc_link_generation_positive", sql`${table.generation} > 0`),
     index("idx_relay_sc_project_links_shared").on(table.accountId, table.sharedProjectId),
+    index("idx_relay_sc_snap_links").on(
+      sql`sc_text_digest(${table.accountId})`,
+      sql`sc_json_id_key(${table.environmentId})`,
+      sql`sc_json_id_key(${table.localProjectId})`,
+    ),
   ],
 );
 
@@ -141,6 +155,66 @@ export const relayScSources = pgTable.withRLS(
     index("idx_relay_sc_sources_published_time")
       .on(table.accountId, table.publishedTime)
       .where(sql`${table.state} = 'published'`),
+    index("idx_relay_sc_sources_capture_thread")
+      .on(
+        table.accountId,
+        sql`(${table.origin}->>'environmentId')`,
+        sql`sc_text_digest(${table.origin}->>'threadId')`,
+        table.rangeFirst,
+        table.sourceUnitId,
+      )
+      .where(sql`${table.origin}->>'_tag' = 'capture' AND ${table.state} <> 'deleted'`),
+    index("idx_relay_sc_sources_project")
+      .on(table.accountId, table.sharedProjectId, table.sourceUnitId)
+      .where(sql`${table.state} <> 'deleted'`),
+    index("idx_relay_sc_sources_import_grant")
+      .on(table.accountId, sql`(${table.origin}->>'importGrantId')`)
+      .where(sql`${table.origin}->>'_tag' = 'import'`),
+    index("idx_relay_sc_sources_staging_environment")
+      .on(table.accountId, sql`(${table.origin}->>'environmentId')`)
+      .where(sql`${table.state} = 'staging'`),
+    index("idx_relay_sc_sources_copied_units")
+      .using(
+        "gin",
+        sql`sc_account_json_keys(${table.accountId}, ${table.manifest}->'copiedSources', 'sourceUnitId')`,
+      )
+      .with({ fastupdate: "off" })
+      .where(sql`${table.manifest} ? 'copiedSources'`),
+    index("idx_relay_sc_sources_copied_records")
+      .using(
+        "gin",
+        sql`sc_account_json_keys(${table.accountId}, ${table.manifest}->'copiedFrom', 'recordId')`,
+      )
+      .with({ fastupdate: "off" })
+      .where(sql`${table.manifest} ? 'copiedFrom'`),
+    index("idx_relay_sc_sources_fragment")
+      .on(
+        table.accountId,
+        table.sharedProjectId,
+        table.streamKey,
+        sql`(${table.manifest}->'fragment'->>'group')`,
+        table.sourceUnitId,
+      )
+      .where(sql`${table.manifest} ? 'fragment'`),
+    index("idx_relay_sc_sources_topic")
+      .on(
+        table.accountId,
+        table.sharedProjectId,
+        sql`sc_utf16_key(${table.manifest}->'workScope'->>'workScopeId')`,
+        table.publishedAt.desc(),
+        table.sourceUnitId,
+      )
+      .where(
+        sql`${table.state} = 'published' AND ${table.origin}->>'_tag' = 'capture' AND ${table.manifest} ? 'workScope' AND ${table.manifest}->>'sourceClass' NOT IN ('runtime-guidance','echo','unknown') AND COALESCE(${table.manifest}->'copiedFrom','[]'::jsonb) = '[]'::jsonb AND COALESCE(${table.manifest}->'copiedSources','[]'::jsonb) = '[]'::jsonb AND octet_length(${table.manifest}->'workScope'->>'workScopeId') <= 512`,
+      ),
+    index("idx_relay_sc_sources_topic_overflow")
+      .on(table.accountId, table.sharedProjectId, table.publishedAt.desc(), table.sourceUnitId)
+      .where(
+        sql`${table.state} = 'published' AND ${table.origin}->>'_tag' = 'capture' AND ${table.manifest} ? 'workScope' AND ${table.manifest}->>'sourceClass' NOT IN ('runtime-guidance','echo','unknown') AND COALESCE(${table.manifest}->'copiedFrom','[]'::jsonb) = '[]'::jsonb AND COALESCE(${table.manifest}->'copiedSources','[]'::jsonb) = '[]'::jsonb AND octet_length(${table.manifest}->'workScope'->>'workScopeId') > 512`,
+      ),
+    index("idx_relay_sc_snap_sources")
+      .on(table.accountId, sql`sc_json_id_key(${table.sourceUnitId})`)
+      .where(sql`${table.state} <> 'staging'`),
   ],
 );
 
@@ -161,6 +235,11 @@ export const relayScStagedChunks = pgTable.withRLS(
     check("relay_sc_chunk_index_nonnegative", sql`${table.chunkIndex} >= 0`),
     check("relay_sc_chunk_size_bounded", sql`octet_length(${table.body}) <= 262144`),
     index("idx_relay_sc_staged_chunks_age").on(table.stagedAt),
+    index("idx_relay_sc_staged_chunks_environment").on(
+      table.accountId,
+      table.environmentId,
+      table.stagedAt,
+    ),
   ],
 );
 
@@ -194,6 +273,42 @@ export const relayScRecords = pgTable.withRLS(
     index("idx_relay_sc_records_fingerprint")
       .on(table.accountId, table.claimFingerprint)
       .where(sql`${table.state} = 'active'`),
+    index("idx_relay_sc_records_active_kind")
+      .on(table.accountId, table.kind, table.recordId)
+      .where(sql`${table.state} = 'active'`),
+    index("idx_relay_sc_records_snapshot_topic")
+      .on(
+        table.accountId,
+        table.sharedProjectId,
+        sql`sc_utf16_key(${table.body}->'workScope'->>'workScopeId')`,
+        table.changedAt.desc(),
+        table.recordId,
+      )
+      .where(
+        sql`${table.kind} = 'working-snapshot' AND ${table.state} = 'active' AND octet_length(${table.body}->'workScope'->>'workScopeId') <= 512`,
+      ),
+    index("idx_relay_sc_records_snapshot_topic_overflow")
+      .on(table.accountId, table.sharedProjectId, table.changedAt.desc(), table.recordId)
+      .where(
+        sql`${table.kind} = 'working-snapshot' AND ${table.state} = 'active' AND octet_length(${table.body}->'workScope'->>'workScopeId') > 512`,
+      ),
+    index("idx_relay_sc_records_snapshot_covers")
+      .using(
+        "gin",
+        sql`sc_account_json_keys(${table.accountId}, ${table.body}->'covers', 'streamKey')`,
+      )
+      .with({ fastupdate: "off" })
+      .where(sql`${table.kind} = 'working-snapshot' AND ${table.body} IS NOT NULL`),
+    index("idx_relay_sc_records_snapshot_plan")
+      .on(table.accountId, sql`(${table.body}->'acceptedPlan'->>'recordId')`, table.recordId)
+      .where(sql`${table.kind} = 'working-snapshot' AND ${table.body} IS NOT NULL`),
+    index("idx_relay_sc_records_correction_target")
+      .on(table.accountId, sql`(${table.body}->>'supersedes')`)
+      .where(sql`${table.kind} = 'correction' AND ${table.state} = 'active'`),
+    index("idx_relay_sc_records_review_contests")
+      .on(table.accountId, sql`(${table.body}->'contests'->>'recordId')`, table.recordId)
+      .where(sql`${table.kind} = 'review-item' AND ${table.state} = 'active'`),
+    index("idx_relay_sc_snap_records").on(table.accountId, sql`sc_json_id_key(${table.recordId})`),
   ],
 );
 
@@ -227,6 +342,25 @@ export const relayScSuppressions = pgTable.withRLS(
     index("idx_relay_sc_suppressions_active_units")
       .using("gin", table.unitIds.op("jsonb_path_ops"))
       .where(sql`${table.state} = 'active'`),
+    index("idx_relay_sc_suppressions_recent").on(
+      table.accountId,
+      table.changedAt.desc(),
+      table.suppressionId,
+    ),
+    index("idx_relay_sc_suppressions_record")
+      .on(table.accountId, table.recordId, table.recordRevision, table.suppressionId)
+      .where(sql`${table.state} = 'active'`),
+    index("idx_relay_sc_suppressions_active_fingerprint")
+      .on(table.accountId, table.claimFingerprint)
+      .where(sql`${table.state} = 'active'`),
+    index("idx_relay_sc_suppressions_account_units")
+      .using("gin", sql`sc_account_json_keys(${table.accountId}, ${table.unitIds}, NULL)`)
+      .with({ fastupdate: "off" })
+      .where(sql`${table.state} = 'active'`),
+    index("idx_relay_sc_snap_suppressions").on(
+      table.accountId,
+      sql`sc_json_id_key(${table.suppressionId})`,
+    ),
   ],
 );
 
@@ -241,7 +375,31 @@ export const relayScDeletions = pgTable.withRLS(
       .$type<"accepted" | "active-store-removed" | "cleanup-pending" | "purged">(),
     changedAt: revision("changed_at").notNull(),
   },
-  (table) => [primaryKey({ columns: [table.accountId, table.deletionId] })],
+  (table) => [
+    primaryKey({ columns: [table.accountId, table.deletionId] }),
+    index("idx_relay_sc_deletions_recent").on(
+      table.accountId,
+      table.changedAt.desc(),
+      table.deletionId,
+    ),
+    index("idx_relay_sc_deletions_target").on(
+      table.accountId,
+      sql`(${table.scope}->>'_tag')`,
+      sql`sc_text_digest(COALESCE(${table.scope}->>'sharedProjectId', ${table.scope}->>'threadId', ${table.scope}->>'recordId', ''))`,
+      table.changedAt.desc(),
+    ),
+    index("idx_relay_sc_deletions_source_units")
+      .using(
+        "gin",
+        sql`sc_account_json_keys(${table.accountId}, ${table.scope}->'sourceUnitIds', NULL)`,
+      )
+      .with({ fastupdate: "off" })
+      .where(sql`${table.scope}->>'_tag' = 'source-units'`),
+    index("idx_relay_sc_snap_deletions").on(
+      table.accountId,
+      sql`sc_json_id_key(${table.deletionId})`,
+    ),
+  ],
 );
 
 export const relayScUnitTombstones = pgTable.withRLS(
@@ -258,6 +416,13 @@ export const relayScUnitTombstones = pgTable.withRLS(
     primaryKey({
       columns: [table.accountId, table.streamKey, table.rangeFirst, table.deletionId],
     }),
+    index("idx_relay_sc_unit_tombstones_range").on(
+      table.accountId,
+      table.streamKey,
+      table.rangeLast,
+      table.rangeFirst,
+      table.importGenerationFloor,
+    ),
   ],
 );
 
@@ -304,6 +469,16 @@ export const relayScRuns = pgTable.withRLS(
     index("idx_relay_sc_runs_open")
       .on(table.accountId)
       .where(sql`${table.state}->>'_tag' IN ('pending', 'claimed')`),
+    index("idx_relay_sc_runs_overview")
+      .on(
+        table.accountId,
+        table.requestedAt.desc().nullsLast(),
+        table.changedAt.desc(),
+        table.runId,
+        table.passId,
+      )
+      .where(sql`${table.passId} IS NULL OR (${table.state}->>'_tag') IS DISTINCT FROM 'pending'`),
+    index("idx_relay_sc_snap_runs").on(table.accountId, sql`sc_json_id_key(${table.runId})`),
   ],
 );
 
@@ -330,6 +505,11 @@ export const relayScPasses = pgTable.withRLS(
     uniqueIndex("idx_relay_sc_passes_running")
       .on(table.accountId)
       .where(sql`${table.state}->>'_tag' = 'running'`),
+    index("idx_relay_sc_passes_overview").on(
+      table.accountId,
+      table.requestedAt.desc(),
+      table.passId,
+    ),
     check("relay_sc_pass_total_nonnegative", sql`${table.total} >= 0`),
   ],
 );
@@ -383,7 +563,16 @@ export const relayScControlRequests = pgTable.withRLS(
     state: varchar("state", { length: 16 }).notNull().$type<"pending" | "accepted" | "rejected">(),
     changedAt: revision("changed_at").notNull(),
   },
-  (table) => [primaryKey({ columns: [table.accountId, table.requestId] })],
+  (table) => [
+    primaryKey({ columns: [table.accountId, table.requestId] }),
+    index("idx_relay_sc_control_requests_pending")
+      .on(table.accountId, table.changedAt, table.requestId)
+      .where(sql`${table.state} = 'pending'`),
+    index("idx_relay_sc_snap_requests").on(
+      table.accountId,
+      sql`sc_json_id_key(${table.requestId})`,
+    ),
+  ],
 );
 
 export const relayScImportGrants = pgTable.withRLS(
@@ -405,7 +594,24 @@ export const relayScImportGrants = pgTable.withRLS(
       .$type<"authorized" | "uploaded" | "revoked">(),
     changedAt: revision("changed_at").notNull(),
   },
-  (table) => [primaryKey({ columns: [table.accountId, table.importGrantId] })],
+  (table) => [
+    primaryKey({ columns: [table.accountId, table.importGrantId] }),
+    index("idx_relay_sc_import_grants_environment").on(
+      table.accountId,
+      table.environmentId,
+      table.importGrantId,
+    ),
+    index("idx_relay_sc_import_grants_preview").on(
+      table.accountId,
+      table.environmentId,
+      table.previewId,
+      table.importGrantId,
+    ),
+    index("idx_relay_sc_snap_grants").on(
+      table.accountId,
+      sql`sc_json_id_key(${table.importGrantId})`,
+    ),
+  ],
 );
 
 export const relayScEnvironmentSync = pgTable.withRLS(

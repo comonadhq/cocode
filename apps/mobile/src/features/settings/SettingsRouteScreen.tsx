@@ -121,7 +121,7 @@ function ConfiguredSettingsRouteScreen() {
   const { user } = useUser();
   const { savedConnectionsById } = useSavedRemoteConnections();
   const tabActive = use(NativeWorkspaceTabActivityContext)?.active ?? true;
-  useAtomMount(tabActive ? sharedContextAccount.currentOverviewAtom : IDLE_ATOM);
+  useAtomMount(tabActive ? sharedContextAccount.accountAtom : IDLE_ATOM);
   const accountLabel = !isLoaded
     ? "Checking"
     : !isSignedIn

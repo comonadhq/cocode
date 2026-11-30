@@ -546,6 +546,14 @@ export const InputOutcome = Schema.Struct({
 );
 export type InputOutcome = typeof InputOutcome.Type;
 
+export const PassOutcomeCounts = Schema.Struct({
+  processed: NonNegativeInt,
+  failed: NonNegativeInt,
+  ineligible: NonNegativeInt,
+  cancelled: NonNegativeInt,
+});
+export type PassOutcomeCounts = typeof PassOutcomeCounts.Type;
+
 export const DayDreamRun = Schema.Struct({
   runId: DayDreamRunId,
   purpose: RunPurpose,
@@ -554,6 +562,7 @@ export const DayDreamRun = Schema.Struct({
   inputCount: NonNegativeInt,
   joinedRequests: NonNegativeInt,
   inputOutcomes: Schema.optional(Schema.Array(InputOutcome)),
+  outcomeCounts: Schema.optionalKey(PassOutcomeCounts),
   changedAt: Schema.optionalKey(AccountRevision),
   requestedAt: Schema.optionalKey(IsoDateTime),
   passId: Schema.optionalKey(DayDreamPassId),
@@ -567,14 +576,6 @@ export const PassState = Schema.Union([
   Schema.TaggedStruct("cancelled", {}),
 ]);
 export type PassState = typeof PassState.Type;
-
-export const PassOutcomeCounts = Schema.Struct({
-  processed: NonNegativeInt,
-  failed: NonNegativeInt,
-  ineligible: NonNegativeInt,
-  cancelled: NonNegativeInt,
-});
-export type PassOutcomeCounts = typeof PassOutcomeCounts.Type;
 
 /** `total` counts only the captures that the pass can select at its start. */
 export const DayDreamPass = Schema.Struct({
@@ -810,12 +811,14 @@ export const DeletionPreview = Schema.Struct({
     }),
   ),
   digest: ContentDigest,
+  omitted: Schema.optionalKey(Schema.Struct({ derived: NonNegativeInt })),
 });
 export type DeletionPreview = typeof DeletionPreview.Type;
 
 export const EnvironmentBindingView = Schema.Struct({
   environmentId: EnvironmentId,
   state: Schema.Literals(["bound", "relink-required", "revoked"]),
+  bindingId: Schema.optionalKey(TrimmedNonEmptyString),
   lastSyncedRevision: Schema.NullOr(AccountRevision),
   sync: Schema.optionalKey(Schema.Struct({ revision: AccountRevision, receivedAt: IsoDateTime })),
 });
@@ -827,6 +830,15 @@ export const UsageView = Schema.Struct({
   state: Schema.Literals(["ok", "near-limit", "uploads-paused"]),
 });
 export type UsageView = typeof UsageView.Type;
+
+/** Sent by a relay that serves the matching feature. Absent keys mean the feature is unavailable there. */
+export const OverviewCapabilities = Schema.Struct({
+  summary: Schema.optionalKey(Schema.Boolean),
+  suppressionPages: Schema.optionalKey(Schema.Boolean),
+});
+export type OverviewCapabilities = typeof OverviewCapabilities.Type;
+
+export const OVERVIEW_SUPPRESSION_LIMIT = 50;
 
 export const AccountOverview = Schema.Struct({
   accountId: AccountId,
@@ -847,7 +859,14 @@ export const AccountOverview = Schema.Struct({
   reviewItems: NonNegativeInt,
   planProposals: Schema.optionalKey(NonNegativeInt),
   usage: UsageView,
-  omitted: Schema.optionalKey(Schema.Struct({ deletions: NonNegativeInt })),
+  omitted: Schema.optionalKey(
+    Schema.Struct({
+      deletions: NonNegativeInt,
+      suppressions: Schema.optionalKey(NonNegativeInt),
+      runInputs: Schema.optionalKey(NonNegativeInt),
+    }),
+  ),
+  capabilities: Schema.optionalKey(OverviewCapabilities),
 });
 export type AccountOverview = typeof AccountOverview.Type;
 
@@ -859,8 +878,21 @@ export type SourceBody = typeof SourceBody.Type;
 
 export const RECORD_IDS_LIMIT = 50;
 
+export const SuppressionsQuery = Schema.TaggedStruct("suppressions", {
+  after: Schema.NullOr(SuppressionId),
+  afterChangedAt: Schema.optionalKey(AccountRevision),
+  limit: PositiveInt.check(Schema.isLessThanOrEqualTo(OVERVIEW_SUPPRESSION_LIMIT)),
+});
+export type SuppressionsQuery = typeof SuppressionsQuery.Type;
+
+export const SuppressionsResult = Schema.TaggedStruct("suppressions", {
+  suppressions: Schema.Array(Suppression).check(Schema.isMaxLength(OVERVIEW_SUPPRESSION_LIMIT)),
+  next: Schema.NullOr(SuppressionId),
+});
+export type SuppressionsResult = typeof SuppressionsResult.Type;
+
 export const AccountQuery = Schema.Union([
-  Schema.TaggedStruct("overview", {}),
+  Schema.TaggedStruct("overview", { summary: Schema.optionalKey(Schema.Boolean) }),
   Schema.TaggedStruct("record", { recordId: RecordId }),
   Schema.TaggedStruct("run", { runId: DayDreamRunId }),
   Schema.TaggedStruct("pass", { passId: DayDreamPassId }),
@@ -890,8 +922,12 @@ export const AccountQuery = Schema.Union([
     limit: PositiveInt.check(Schema.isLessThanOrEqualTo(50)),
   }),
   Schema.TaggedStruct("forget-preview", { record: RecordRef }),
-  Schema.TaggedStruct("deletion-preview", { scope: DeletionScope }),
+  Schema.TaggedStruct("deletion-preview", {
+    scope: DeletionScope,
+    summary: Schema.optionalKey(Schema.Boolean),
+  }),
   Schema.TaggedStruct("source", { sourceUnitId: SourceUnitId }),
+  SuppressionsQuery,
 ]);
 export type AccountQuery = typeof AccountQuery.Type;
 
@@ -911,6 +947,8 @@ export const AccountQueryResult = Schema.Union([
   Schema.TaggedStruct("records", {
     records: Schema.Array(SharedRecord),
     next: Schema.NullOr(RecordId),
+    accountRevision: Schema.optionalKey(AccountRevision),
+    suppressions: Schema.optionalKey(Schema.Array(Suppression)),
   }),
   Schema.TaggedStruct("work-scopes", {
     link: ProjectLink,
@@ -920,6 +958,7 @@ export const AccountQueryResult = Schema.Union([
   Schema.TaggedStruct("forget-preview", { preview: ForgetPreview }),
   Schema.TaggedStruct("deletion-preview", { preview: DeletionPreview }),
   Schema.TaggedStruct("source", { source: SourceBody }),
+  SuppressionsResult,
   Schema.TaggedStruct("not-enabled", {}),
 ]);
 export type AccountQueryResult = typeof AccountQueryResult.Type;
@@ -1128,6 +1167,7 @@ export const ClaimResult = Schema.Union([
     run: DayDreamRun,
     claimEpoch: ClaimEpoch,
     leaseExpiresAt: IsoDateTime,
+    relayNow: Schema.optionalKey(IsoDateTime),
     inputs: Schema.Array(EvidenceRef),
     contextRecords: Schema.Array(SharedRecord),
   }),
@@ -1146,7 +1186,10 @@ export const RenewClaimRequest = Schema.Struct({
 export type RenewClaimRequest = typeof RenewClaimRequest.Type;
 
 export const RenewClaimResult = Schema.Union([
-  Schema.TaggedStruct("renewed", { leaseExpiresAt: IsoDateTime }),
+  Schema.TaggedStruct("renewed", {
+    leaseExpiresAt: IsoDateTime,
+    relayNow: Schema.optionalKey(IsoDateTime),
+  }),
   Schema.TaggedStruct("fenced", {
     reason: Schema.Literals(["reassigned", "expired", "routine-disabled", "cancelled"]),
   }),

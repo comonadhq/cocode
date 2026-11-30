@@ -1,10 +1,16 @@
-import { SharedContextPage, type SharedContextFlow } from "@cocode/client-runtime/relay";
+import {
+  SharedContextAccountCache,
+  SharedContextPage,
+  SharedContextPanel,
+  type SharedContextFlow,
+} from "@cocode/client-runtime/relay";
 import type { EnvironmentId } from "@cocode/contracts";
-import type { ImportGrantId, RecordId } from "@cocode/contracts/sharedContext";
-import { useState, type ReactNode } from "react";
-import { View } from "react-native";
+import type { ImportGrantId, RecordId, SuppressionId } from "@cocode/contracts/sharedContext";
+import { memo, type ReactNode } from "react";
+import { Platform, View } from "react-native";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
+import { AppText } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { ControlPill } from "../../../components/ui/ControlPill";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
@@ -13,7 +19,8 @@ import { Progress } from "../../../components/ui/Progress";
 import { RowPressable } from "../../../components/ui/RowPressable";
 import { SegmentedControl } from "../../../components/ui/SegmentedControl";
 import { ThemedSwitch } from "../../../components/ui/ThemedSwitch";
-import { SettingsSection } from "../components/SettingsSection";
+import { cn } from "../../../lib/cn";
+import { MOBILE_SHAPE } from "../../../lib/designTokens";
 import {
   DetailRow,
   IntentPill,
@@ -23,396 +30,64 @@ import {
   StatusLabel,
   ToggleSwitch,
 } from "./SharedContextRows";
-import { filterStatus, rowControls, type Controls } from "./screenState";
+import {
+  MOBILE_LOCK_POLICY,
+  type Controls,
+  type RetryListTarget,
+  type SharedContextListItem,
+} from "./screenState";
 
-function ActionRow(props: {
-  readonly label: string;
-  readonly disabled: boolean;
-  readonly onPress: () => void;
+const GROUP_RADIUS =
+  Platform.OS === "android" ? MOBILE_SHAPE.group.android : MOBILE_SHAPE.group.ios;
+
+const GroupedCardRow = memo(function GroupedCardRow(props: {
+  readonly isFirst: boolean;
+  readonly isLast: boolean;
+  readonly children: ReactNode;
 }) {
   return (
-    <View className="border-t border-border-subtle">
-      <ListActionRow
-        icon="plus"
-        label={props.label}
-        disabled={props.disabled}
-        onPress={props.onPress}
-      />
-    </View>
-  );
-}
-
-function EmptyRow({ text, separated }: { readonly text: string; readonly separated?: boolean }) {
-  return <DetailRow title={text} separated={separated} />;
-}
-
-function ListLoadRow({
-  list,
-  onRetry,
-}: {
-  readonly list: Exclude<SharedContextPage.ListView, { readonly kind: "loaded" }>;
-  readonly onRetry: () => void;
-}) {
-  return list.kind === "loading" ? (
-    <DetailRow separated title={list.title} />
-  ) : (
-    <DetailRow live separated title={list.title} description={list.detail}>
-      <Button label={list.retry} onPress={onRetry} />
-    </DetailRow>
-  );
-}
-
-function UsageMeter({
-  amount,
-  label,
-}: {
-  readonly amount: SharedContextPage.UsageAmount;
-  readonly label: string;
-}) {
-  return (
-    <View className="w-full gap-1.5">
-      {amount.kind === "limited" ? (
-        <Progress className="w-full" value={amount.usedBytes / amount.limitBytes} label={label} />
-      ) : null}
-      <StatusLabel status={{ label: amount.text, tone: amount.tone }} />
-    </View>
-  );
-}
-
-export function SummarySection({
-  summary,
-  ...controls
-}: Controls & { readonly summary: SharedContextPage.Summary }) {
-  const coverage = rowControls(controls, "summary:coverage");
-  const capture = rowControls(controls, "summary:capture");
-  const usage = rowControls(controls, "summary:usage");
-  return (
-    <SettingsSection title={summary.title} footer={summary.meaning}>
-      <DetailRow title={summary.coverage.label} description={summary.coverage.detail}>
-        {summary.coverage.next === null ? null : (
-          <IntentPill intent={summary.coverage.next} primary {...coverage} />
-        )}
-      </DetailRow>
-      <DetailRow
-        separated
-        title={summary.capture.title}
-        description={summary.capture.meaning}
-        status={summary.capture.status}
-        accessory={<ToggleSwitch toggle={summary.capture} {...capture} />}
-      />
-      <DetailRow
-        separated
-        title={summary.usage.title}
-        description={summary.usage.detail}
-        status={summary.usage.status}
-      >
-        <UsageMeter amount={summary.usage.amount} label={summary.usage.name} />
-        <IntentPill intent={summary.changeLimit} {...usage} />
-      </DetailRow>
-    </SettingsSection>
-  );
-}
-
-export function AttentionSection({
-  attention,
-  onFilter,
-  ...controls
-}: Controls & {
-  readonly attention: SharedContextPage.Attention;
-  readonly onFilter: (filter: SharedContextPage.RecordFilter) => void;
-}) {
-  const review = attention.review;
-  return (
-    <SettingsSection title={attention.title}>
-      {attention.requests.map((request, index) => {
-        const row = rowControls(controls, `attention:${request.key}`);
-        return (
-          <DetailRow
-            key={request.key}
-            separated={index > 0}
-            title={request.title}
-            description={request.description}
-            notes={[request.proposer, request.review?.blocked ?? null]}
-          >
-            {request.review === null ? null : (
-              <IntentPill
-                intent={request.review.intent}
-                name={request.review.name}
-                primary
-                disabled={row.disabled || request.review.blocked !== null}
-                onIntent={row.onIntent}
-              />
-            )}
-            {request.approve === null ? null : (
-              <IntentPill
-                intent={request.approve.intent}
-                name={request.approve.name}
-                primary
-                {...row}
-              />
-            )}
-            <IntentPill intent={request.reject.intent} name={request.reject.name} {...row} />
-          </DetailRow>
-        );
-      })}
-      {review === null ? null : (
-        <DetailRow separated={attention.requests.length > 0} title={review.label}>
-          <ControlPill
-            variant="pill"
-            label={review.action}
-            accessibilityLabel={`${review.action}: ${review.label}`}
-            onPress={() => onFilter(review.filter)}
-          />
-        </DetailRow>
-      )}
-      {attention.empty === null ? null : <EmptyRow text={attention.empty} />}
-    </SettingsSection>
-  );
-}
-
-export function RecordsSection({
-  records,
-  requested,
-  loading,
-  failure,
-  pageLoading,
-  onFilter,
-  onPage,
-  onRetry,
-  ...controls
-}: Controls & {
-  readonly records: SharedContextPage.Records;
-  readonly requested: SharedContextPage.RecordFilter;
-  readonly loading: string;
-  readonly failure: SharedContextPage.LoadFailure | null;
-  readonly pageLoading: boolean;
-  readonly onFilter: (filter: SharedContextPage.RecordFilter) => void;
-  readonly onPage: (after: RecordId | null) => void;
-  readonly onRetry: () => void;
-}) {
-  const filterState = filterStatus(records.filter, requested, failure);
-  const add = rowControls(controls, "records:add");
-  return (
-    <SettingsSection title={records.title}>
-      <View className="gap-2 px-4 py-3">
-        <SegmentedControl
-          variant="card"
-          options={records.filters.map((filter) => ({
-            value: filter.value,
-            label: filter.count === null ? filter.label : `${filter.label} (${filter.count})`,
-          }))}
-          selected={records.filter}
-          onSelect={(next) => {
-            if (next !== requested) onFilter(next);
-          }}
-        />
-        {filterState.kind === "loading" ? <LiveNote text={loading} /> : null}
-      </View>
-      {records.list.kind === "loaded" ? null : (
-        <ListLoadRow list={records.list} onRetry={onRetry} />
-      )}
-      {filterState.kind === "failed" ? (
-        <DetailRow live separated title={SharedContextPage.LABELS.filterFailed}>
-          <Button label={filterState.failure.retry} onPress={onRetry} />
-        </DetailRow>
-      ) : null}
-      {records.rows.map((row) => {
-        const rowState = rowControls(controls, `records:${row.key}`);
-        return (
-          <DetailRow
-            key={row.key}
-            separated
-            title={row.text}
-            status={{ label: row.kindLabel, tone: row.tone }}
-            notes={[
-              row.scopeLabel,
-              row.currentMemory?.kind === "loaded"
-                ? `${SharedContextPage.LABELS.currentMemory}: ${row.currentMemory.text}`
-                : (row.currentMemory?.text ?? null),
-              row.provenance,
-            ]}
-            accessory={
-              row.more.length === 0 ? null : (
-                <MoreMenu name={row.moreName} actions={row.more} {...rowState} />
-              )
-            }
-          >
-            {row.decisions.length === 0
-              ? null
-              : row.decisions.map((action, index) => (
-                  <IntentPill
-                    key={action.name}
-                    intent={action.intent}
-                    name={action.name}
-                    primary={index === 0}
-                    {...rowState}
-                  />
-                ))}
-          </DetailRow>
-        );
-      })}
-      {records.empty === null ? null : <EmptyRow text={records.empty} separated />}
-      {records.paging === null ? null : (
-        <PagingRow
-          paging={records.paging}
-          disabled={pageLoading || filterState.kind !== "settled"}
-          onFirst={() => onPage(null)}
-          onNext={() => {
-            if (records.paging?.next) onPage(records.paging.next.after);
-          }}
-        />
-      )}
-      <ActionRow
-        label={records.addMemory.label}
-        disabled={add.disabled}
-        onPress={() => add.onIntent(records.addMemory)}
-      />
-    </SettingsSection>
-  );
-}
-
-export function ProjectsSection({
-  projects,
-  ...controls
-}: Controls & { readonly projects: SharedContextPage.Projects }) {
-  const create = rowControls(controls, "projects:create");
-  const link = rowControls(controls, "projects:link");
-  return (
-    <SettingsSection title={projects.title} footer={projects.meaning}>
-      {projects.rows.map((project, index) => {
-        const row = rowControls(controls, `projects:${project.key}`);
-        return (
-          <View
-            key={project.key}
-            className={index > 0 ? "border-t border-border-subtle" : undefined}
-          >
-            <DetailRow
-              title={project.name}
-              description={project.summary}
-              accessory={
-                <MoreMenu name={project.moreName} actions={[project.deleteHistory]} {...row} />
-              }
-            >
-              <IntentPill
-                intent={project.addMemory.intent}
-                name={project.addMemory.name}
-                {...row}
-              />
-            </DetailRow>
-            {project.links.map((item) => (
-              <LinkRow key={item.key} link={item} {...controls} />
-            ))}
-          </View>
-        );
-      })}
-      {projects.empty === null ? null : <EmptyRow text={projects.empty} />}
-      <ActionRow
-        label={projects.create.label}
-        disabled={create.disabled}
-        onPress={() => create.onIntent(projects.create)}
-      />
-      {projects.link === null ? null : (
-        <ActionRow
-          label={projects.link.label}
-          disabled={link.disabled}
-          onPress={() => {
-            if (projects.link !== null) link.onIntent(projects.link);
-          }}
-        />
-      )}
-      {projects.linkHint === null || projects.empty !== null ? null : (
-        <EmptyRow text={projects.linkHint} separated />
-      )}
-    </SettingsSection>
-  );
-}
-
-function LinkRow({ link, ...controls }: Controls & { readonly link: SharedContextPage.LinkRow }) {
-  if (link.state !== "active")
-    return (
-      <DetailRow
-        separated
-        nested
-        title={link.checkout}
-        status={link.status}
-        notes={[link.environment, link.path, link.detail]}
-      />
-    );
-  const row = rowControls(controls, `links:${link.key}`);
-  return (
-    <DetailRow
-      separated
-      nested
-      title={link.checkout}
-      status={link.status}
-      notes={[link.environment, link.path, link.workScope.label, link.detail]}
-      accessory={<ToggleSwitch toggle={link.capture} {...row} />}
+    <View
+      className="overflow-hidden border-continuous bg-grouped-card"
+      style={{
+        borderTopLeftRadius: props.isFirst ? GROUP_RADIUS : 0,
+        borderTopRightRadius: props.isFirst ? GROUP_RADIUS : 0,
+        borderBottomLeftRadius: props.isLast ? GROUP_RADIUS : 0,
+        borderBottomRightRadius: props.isLast ? GROUP_RADIUS : 0,
+      }}
     >
-      <IntentPill
-        intent={link.workScope.choose.intent}
-        name={link.workScope.choose.name}
-        {...row}
-      />
-      {link.workScope.clear === null ? null : (
-        <IntentPill
-          intent={link.workScope.clear.intent}
-          name={link.workScope.clear.name}
-          {...row}
-        />
-      )}
-      <IntentPill intent={link.unlink.intent} name={link.unlink.name} {...row} />
-    </DetailRow>
+      {props.children}
+    </View>
   );
-}
+});
 
-export function DestinationsSection({
-  destinations,
-  chooser,
-  ...controls
-}: Controls & {
-  readonly destinations: SharedContextPage.Destinations;
-  readonly chooser: ReactNode;
+export const SharedContextSectionHeader = memo(function SharedContextSectionHeader(props: {
+  readonly title?: string;
+  readonly isFirstSection: boolean;
 }) {
-  const [choosing, setChoosing] = useState(false);
+  if (!props.title) return <View className={props.isFirstSection ? "pt-4" : "pt-6"} />;
   return (
-    <SettingsSection title={destinations.title} footer={destinations.meaning}>
-      {destinations.rows.map((row, index) => (
-        <DetailRow
-          key={row.key}
-          separated={index > 0}
-          title={row.label}
-          status={row.status}
-          notes={[row.kindLabel, row.environment]}
-          accessory={
-            <ToggleSwitch
-              toggle={row.sharing}
-              {...rowControls(controls, `destinations:${row.key}`)}
-            />
-          }
-        />
-      ))}
-      {destinations.empty === null ? null : <EmptyRow text={destinations.empty} />}
-      <View className="border-t border-border-subtle">
-        <RowPressable
-          accessibilityRole="button"
-          accessibilityLabel={destinations.add}
-          accessibilityState={{ expanded: choosing }}
-          onPress={() => setChoosing(!choosing)}
-          className="bg-grouped-card"
-        >
-          <ListRowLayout
-            icon="plus"
-            label={destinations.add}
-            accessory={<Chevron open={choosing} />}
-          />
-        </RowPressable>
+    <View className={cn("pb-2", props.isFirstSection ? "pt-4" : "pt-6")}>
+      <View className={Platform.OS === "android" ? "px-4" : "px-2"}>
+        <AppText textRole="footnote" className="font-cocode-medium text-foreground-muted">
+          {props.title}
+        </AppText>
       </View>
-      {choosing ? chooser : null}
-    </SettingsSection>
+    </View>
   );
-}
+});
 
-function Chevron({ open }: { readonly open: boolean }) {
+export const SharedContextSectionFooter = memo(function SharedContextSectionFooter(props: {
+  readonly footer?: string;
+}) {
+  if (!props.footer) return null;
+  return (
+    <AppText textRole="footnote" className="px-4 pt-2 text-foreground-muted">
+      {props.footer}
+    </AppText>
+  );
+});
+
+const Chevron = memo(function Chevron({ open }: { readonly open: boolean }) {
   return (
     <SymbolView
       name={open ? "chevron.up" : "chevron.down"}
@@ -422,249 +97,64 @@ function Chevron({ open }: { readonly open: boolean }) {
       weight="semibold"
     />
   );
-}
+});
 
-export function ImportsSection({
-  imports,
-  pageLoading,
-  onPage,
-  onRetry,
-  ...controls
-}: Controls & {
-  readonly imports: SharedContextPage.Imports;
-  readonly pageLoading: boolean;
-  readonly onPage: (after: ImportGrantId | null) => void;
+const ActionRow = memo(function ActionRow(props: {
+  readonly label: string;
+  readonly disabled: boolean;
+  readonly separated: boolean;
+  readonly onPress: () => void;
+}) {
+  return (
+    <View className={props.separated ? "border-t border-border-subtle" : undefined}>
+      <ListActionRow
+        icon="plus"
+        label={props.label}
+        disabled={props.disabled}
+        onPress={props.onPress}
+      />
+    </View>
+  );
+});
+
+const ListLoadRow = memo(function ListLoadRow(props: {
+  readonly list: Exclude<SharedContextPage.ListView, { readonly kind: "loaded" }>;
+  readonly separated: boolean;
   readonly onRetry: () => void;
 }) {
-  const add = rowControls(controls, "imports:add");
-  return (
-    <SettingsSection title={imports.title} footer={imports.meaning}>
-      {imports.folders.map((folder, index) => {
-        const row = rowControls(controls, `imports:folder:${folder.key}`);
-        return (
-          <DetailRow
-            key={folder.key}
-            separated={index > 0}
-            title={folder.label}
-            status={folder.status}
-            notes={[folder.environment, folder.path, folder.source, folder.review?.blocked ?? null]}
-          >
-            {folder.review === null ? null : (
-              <IntentPill
-                intent={folder.review.intent}
-                name={folder.review.name}
-                primary
-                disabled={row.disabled || folder.review.blocked !== null}
-                onIntent={row.onIntent}
-              />
-            )}
-            {folder.approveAgain === null ? null : (
-              <IntentPill
-                intent={folder.approveAgain.intent}
-                name={folder.approveAgain.name}
-                {...row}
-              />
-            )}
-            {folder.revoke === null ? null : (
-              <IntentPill intent={folder.revoke.intent} name={folder.revoke.name} {...row} />
-            )}
-          </DetailRow>
-        );
-      })}
-      {imports.empty === null ? null : <EmptyRow text={imports.empty} />}
-      {imports.list.kind === "loaded" ? null : (
-        <ListLoadRow list={imports.list} onRetry={onRetry} />
-      )}
-      {imports.grants.map((grant) => {
-        const row = rowControls(controls, `imports:grant:${grant.key}`);
-        return (
-          <DetailRow
-            key={grant.key}
-            separated
-            title={grant.project}
-            description={grant.detail}
-            status={grant.status}
-            notes={[grant.retry?.blocked ?? null]}
-          >
-            {grant.retry === null ? null : (
-              <IntentPill
-                intent={grant.retry.intent}
-                name={grant.retry.name}
-                disabled={row.disabled || grant.retry.blocked !== null}
-                onIntent={row.onIntent}
-              />
-            )}
-          </DetailRow>
-        );
-      })}
-      {imports.paging === null ? null : (
-        <PagingRow
-          paging={imports.paging}
-          disabled={pageLoading}
-          onFirst={() => onPage(null)}
-          onNext={() => {
-            if (imports.paging?.next) onPage(imports.paging.next.after);
-          }}
-        />
-      )}
-      {imports.addFolderHint === null ? null : <EmptyRow text={imports.addFolderHint} separated />}
-      {imports.addFolder.map((action) => (
-        <ActionRow
-          key={action.label}
-          label={action.label}
-          disabled={add.disabled}
-          onPress={() => add.onIntent(action)}
-        />
-      ))}
-      <DetailRow separated title={imports.detectionLimit} />
-    </SettingsSection>
+  return props.list.kind === "loading" ? (
+    <DetailRow separated={props.separated} title={props.list.title} />
+  ) : (
+    <DetailRow
+      live
+      separated={props.separated}
+      title={props.list.title}
+      description={props.list.detail}
+    >
+      <Button label={props.list.retry} onPress={props.onRetry} />
+    </DetailRow>
   );
-}
+});
 
-export function DayDreamSection({
-  dayDream,
-  running,
-  skipped,
-  onCheckModels,
-  ...controls
-}: Controls & {
-  readonly dayDream: SharedContextPage.DayDream;
-  readonly running: boolean;
-  readonly skipped: ReadonlyArray<string>;
-  readonly onCheckModels: () => void;
-}) {
-  const toggle = dayDream.status.enabled ? dayDream.disable : dayDream.enable;
-  const models = dayDream.models;
-  const status = rowControls(controls, "day-dream:status");
-  const schedule = rowControls(controls, "day-dream:schedule");
-  return (
-    <SettingsSection title={dayDream.title} footer={dayDream.meaning}>
-      <DetailRow
-        title={dayDream.status.label}
-        description={dayDream.status.blocker}
-        accessory={
-          <ThemedSwitch
-            accessibilityLabel={dayDream.title}
-            accessibilityHint={dayDream.status.blocker ?? undefined}
-            disabled={status.disabled || toggle === null}
-            value={dayDream.status.enabled}
-            onValueChange={() => {
-              if (toggle !== null) status.onIntent(toggle);
-            }}
-          />
-        }
-      >
-        {dayDream.running === null ? null : (
-          <ControlPill variant="pill" label={dayDream.running} disabled />
-        )}
-        {dayDream.runNow === null ? null : <IntentPill intent={dayDream.runNow} {...status} />}
-      </DetailRow>
-      <DetailRow separated title={dayDream.schedule}>
-        <IntentPill intent={dayDream.edit} {...schedule} />
-      </DetailRow>
-      <DetailRow
-        separated
-        title={
-          running
-            ? SharedContextPage.LABELS.checkingModels
-            : models.kind === "unchecked"
-              ? models.hint
-              : SharedContextPage.LABELS.checkedModels
-        }
-        description={SharedContextPage.LABELS.dayDreamModel.mobile}
-        notes={[
-          dayDream.checkModels.blocked,
-          ...(models.kind === "checked" ? models.rows.map((row) => row.text) : []),
-          ...skipped,
-        ]}
-      >
-        <ControlPill
-          variant="primary"
-          label={dayDream.checkModels.label}
-          disabled={running || dayDream.checkModels.blocked !== null}
-          onPress={onCheckModels}
-        />
-      </DetailRow>
-      {dayDream.due === null ? null : <EmptyRow text={dayDream.due} separated />}
-      {dayDream.runs.map((run) => (
-        <DetailRow
-          key={run.key}
-          separated
-          title={run.title}
-          description={run.detail}
-          status={run.status}
-        >
-          <IntentPill
-            intent={run.outcomes.intent}
-            name={run.outcomes.name}
-            {...rowControls(controls, `day-dream:run:${run.key}`)}
-          />
-        </DetailRow>
-      ))}
-      {dayDream.olderRuns === null ? null : <EmptyRow text={dayDream.olderRuns} separated />}
-    </SettingsSection>
-  );
-}
-
-export function EnvironmentsSection({
-  environments,
-  checking,
-  onCheck,
-  clearHeld,
-  ...controls
-}: Controls & {
-  readonly environments: SharedContextPage.Environments;
-  readonly checking: ReadonlySet<EnvironmentId>;
-  readonly onCheck: (target: SharedContextFlow.CheckTarget) => void;
-  readonly clearHeld: (environmentId: EnvironmentId) => SharedContextFlow.Intent | null;
+const UsageMeter = memo(function UsageMeter(props: {
+  readonly amount: SharedContextPage.UsageAmount;
+  readonly label: string;
 }) {
   return (
-    <SettingsSection title={environments.title} footer={environments.meaning}>
-      {environments.rows.map((row, index) => {
-        const rowState = rowControls(controls, `environments:${row.key}`);
-        return (
-          <View key={row.key} className={index > 0 ? "border-t border-border-subtle" : undefined}>
-            <DetailRow
-              title={row.name}
-              status={row.status}
-              notes={[
-                row.connection.label,
-                row.detail,
-                row.check.kind === "blocked" ? row.check.reason : null,
-                row.local.kind === "failed" ? row.local.text : null,
-                checking.has(row.key) ? SharedContextPage.LABELS.checking : null,
-              ]}
-            >
-              <ControlPill
-                variant="pill"
-                label={row.check.label}
-                accessibilityLabel={row.check.name}
-                disabled={rowState.busy || checking.has(row.key) || row.check.kind === "blocked"}
-                onPress={() => {
-                  if (row.check.kind === "ready") onCheck(row.check.target);
-                }}
-              />
-              {row.unlink.map((action) => (
-                <IntentPill
-                  key={action.name}
-                  intent={action.intent}
-                  name={action.name}
-                  {...rowState}
-                />
-              ))}
-            </DetailRow>
-            {row.local.kind !== "checked" ? null : (
-              <LocalCheckRow local={row.local} clear={clearHeld(row.key)} {...rowState} />
-            )}
-          </View>
-        );
-      })}
-      {environments.empty === null ? null : <EmptyRow text={environments.empty} />}
-    </SettingsSection>
+    <View className="w-full gap-1.5">
+      {props.amount.kind === "limited" ? (
+        <Progress
+          className="w-full"
+          value={props.amount.usedBytes / props.amount.limitBytes}
+          label={props.label}
+        />
+      ) : null}
+      <StatusLabel status={{ label: props.amount.text, tone: props.amount.tone }} />
+    </View>
   );
-}
+});
 
-function LocalCheckRow(props: {
+const LocalCheckRow = memo(function LocalCheckRow(props: {
   readonly local: Extract<SharedContextPage.LocalCheck, { readonly kind: "checked" }>;
   readonly clear: SharedContextFlow.Intent | null;
   readonly disabled: boolean;
@@ -695,68 +185,714 @@ function LocalCheckRow(props: {
       )}
     </DetailRow>
   );
+});
+
+export function itemRowKey(item: SharedContextListItem): string | null {
+  switch (item.kind) {
+    case "summary-coverage":
+      return "summary:coverage";
+    case "summary-capture":
+      return "summary:capture";
+    case "summary-usage":
+      return "summary:usage";
+    case "attention-request":
+      return `attention:${item.request.key}`;
+    case "record-row":
+      return `records:${item.row.key}`;
+    case "project-row":
+      return `projects:${item.project.key}`;
+    case "link-row":
+      return `links:${item.link.key}`;
+    case "destination-row":
+      return `destinations:${item.row.key}`;
+    case "import-folder":
+      return `imports:folder:${item.folder.key}`;
+    case "import-grant":
+      return `imports:grant:${item.grant.key}`;
+    case "day-dream-status":
+      return "day-dream:status";
+    case "day-dream-schedule":
+      return "day-dream:schedule";
+    case "day-dream-run":
+      return `day-dream:run:${item.run.key}`;
+    case "environment-row":
+      return `environments:${item.row.key}`;
+    case "history-suppression":
+      return `history:${item.row.key}`;
+    case "history-delete-archive":
+      return "history:delete-archive";
+    case "action":
+      return item.rowKey;
+    case "attention-review":
+    case "records-filter":
+    case "records-filter-failed":
+    case "records-paging":
+    case "destinations-toggle":
+    case "destinations-chooser":
+    case "imports-disclosure":
+    case "imports-paging":
+    case "day-dream-models":
+    case "history-toggle":
+    case "history-show-older-suppressions":
+    case "suppressions-paging":
+    case "history-deletion":
+    case "list-load":
+    case "empty":
+      return null;
+    default: {
+      const unhandled: never = item;
+      return unhandled;
+    }
+  }
 }
 
-export function HistorySection({
-  history,
-  ...controls
-}: Controls & { readonly history: SharedContextPage.History }) {
-  const [open, setOpen] = useState(false);
-  const deleteArchive = rowControls(controls, "history:delete-archive");
-  return (
-    <SettingsSection>
-      <RowPressable
-        accessibilityRole="button"
-        accessibilityLabel={`${history.title}, ${history.summary}`}
-        accessibilityState={{ expanded: open }}
-        onPress={() => setOpen(!open)}
-        className="bg-grouped-card"
-      >
-        <ListRowLayout
-          label={history.title}
-          description={history.summary}
-          accessory={<Chevron open={open} />}
-        />
-      </RowPressable>
-      {open ? (
-        <>
-          {history.suppressions.map((row) => {
-            const rowState = rowControls(controls, `history:${row.key}`);
-            return (
-              <DetailRow
-                key={row.key}
-                separated
-                title={row.title}
-                description={row.detail}
-                status={row.status}
-              >
-                <IntentPill intent={row.view.intent} name={row.view.name} {...rowState} />
-                {row.undo === null ? null : (
-                  <IntentPill intent={row.undo.intent} name={row.undo.name} {...rowState} />
-                )}
-              </DetailRow>
-            );
-          })}
-          {history.deletions.map((row) => (
-            <DetailRow key={row.key} separated title={row.scope} status={row.status} />
-          ))}
-          {history.moreDeletions === null ? null : (
-            <EmptyRow text={history.moreDeletions} separated />
+export interface SharedContextRowCallbacks {
+  readonly onIntent: (intent: SharedContextFlow.Intent, rowKey: string) => void;
+  readonly onFilter: (filter: SharedContextPage.RecordFilter) => void;
+  readonly onRetryFilter: () => void;
+  readonly onRetryList: (target: RetryListTarget) => void;
+  readonly onRecordsPage: (after: RecordId | null) => void;
+  readonly onImportsPage: (after: ImportGrantId | null) => void;
+  readonly onSuppressionsPage: (after: SuppressionId | null) => void;
+  readonly onToggleDestinations: () => void;
+  readonly onToggleImports: () => void;
+  readonly onToggleHistory: () => void;
+  readonly onShowOlderSuppressions: () => void;
+  readonly onCheckModels: () => void;
+  readonly onCheckEnvironment: (target: SharedContextFlow.CheckTarget) => void;
+  readonly clearHeld: (environmentId: EnvironmentId) => SharedContextFlow.Intent | null;
+  readonly renderDestinationChooser: () => ReactNode;
+}
+
+export function rowLockFlags(
+  controls: Controls,
+  rowKey: string | null,
+): { readonly busy: boolean; readonly disabled: boolean } {
+  if (rowKey === null) return { busy: false, disabled: false };
+  const locked = SharedContextAccountCache.flowControlLocked(
+    MOBILE_LOCK_POLICY,
+    controls.busy,
+    rowKey,
+  );
+  const busy =
+    SharedContextAccountCache.isRowBusy(controls.busy, rowKey) ||
+    controls.activeSheetRow === rowKey;
+  return { busy, disabled: locked || busy };
+}
+
+export const SharedContextListRow = memo(function SharedContextListRow(props: {
+  readonly item: SharedContextListItem;
+  readonly isFirst: boolean;
+  readonly isLast: boolean;
+  readonly busy: boolean;
+  readonly disabled: boolean;
+  readonly checkingEnvironment: boolean;
+  readonly callbacks: SharedContextRowCallbacks;
+}) {
+  const { item, isFirst, isLast, busy, disabled, checkingEnvironment, callbacks } = props;
+  const separated = !isFirst;
+  const rowKey = itemRowKey(item);
+  const fire = (intent: SharedContextFlow.Intent) => {
+    if (rowKey !== null) callbacks.onIntent(intent, rowKey);
+  };
+
+  let content: ReactNode;
+  switch (item.kind) {
+    case "summary-coverage":
+      content = (
+        <DetailRow
+          separated={separated}
+          title={item.coverage.label}
+          description={item.coverage.detail}
+        >
+          {item.coverage.next === null ? null : (
+            <IntentPill intent={item.coverage.next} primary disabled={disabled} onIntent={fire} />
           )}
+        </DetailRow>
+      );
+      break;
+    case "summary-capture":
+      content = (
+        <DetailRow
+          separated={separated}
+          title={item.capture.title}
+          description={item.capture.meaning}
+          status={item.capture.status}
+          accessory={<ToggleSwitch toggle={item.capture} disabled={disabled} onIntent={fire} />}
+        />
+      );
+      break;
+    case "summary-usage":
+      content = (
+        <DetailRow
+          separated={separated}
+          title={item.usage.title}
+          description={item.usage.detail}
+          status={item.usage.status}
+        >
+          <UsageMeter amount={item.usage.amount} label={item.usage.name} />
+          <IntentPill intent={item.changeLimit} disabled={disabled} onIntent={fire} />
+        </DetailRow>
+      );
+      break;
+    case "attention-request":
+      content = (
+        <DetailRow
+          separated={separated}
+          title={item.request.title}
+          description={item.request.description}
+          notes={[item.request.proposer, item.request.review?.blocked ?? null]}
+        >
+          {item.request.review === null ? null : (
+            <IntentPill
+              intent={item.request.review.intent}
+              name={item.request.review.name}
+              primary
+              disabled={disabled || item.request.review.blocked !== null}
+              onIntent={fire}
+            />
+          )}
+          {item.request.approve === null ? null : (
+            <IntentPill
+              intent={item.request.approve.intent}
+              name={item.request.approve.name}
+              primary
+              disabled={disabled}
+              onIntent={fire}
+            />
+          )}
+          <IntentPill
+            intent={item.request.reject.intent}
+            name={item.request.reject.name}
+            disabled={disabled}
+            onIntent={fire}
+          />
+        </DetailRow>
+      );
+      break;
+    case "attention-review":
+      content = (
+        <DetailRow separated={separated} title={item.review.label}>
+          <ControlPill
+            variant="pill"
+            label={item.review.action}
+            accessibilityLabel={`${item.review.action}: ${item.review.label}`}
+            onPress={() => callbacks.onFilter(item.review.filter)}
+          />
+        </DetailRow>
+      );
+      break;
+    case "records-filter":
+      content = (
+        <View className="gap-2 px-4 py-3">
+          <SegmentedControl
+            variant="card"
+            options={item.records.filters.map((filter) => ({
+              value: filter.value,
+              label: filter.count === null ? filter.label : `${filter.label} (${filter.count})`,
+            }))}
+            selected={item.records.filter}
+            onSelect={(next) => {
+              if (next !== item.requested) callbacks.onFilter(next);
+            }}
+          />
+          {item.filterState.kind === "loading" ? <LiveNote text={item.loadingText} /> : null}
+        </View>
+      );
+      break;
+    case "records-filter-failed":
+      content = (
+        <DetailRow live separated={separated} title={SharedContextPage.LABELS.filterFailed}>
+          <Button label={item.retryLabel} onPress={callbacks.onRetryFilter} />
+        </DetailRow>
+      );
+      break;
+    case "record-row":
+      content = (
+        <DetailRow
+          separated={separated}
+          title={item.row.text}
+          status={{ label: item.row.kindLabel, tone: item.row.tone }}
+          notes={[
+            item.row.scopeLabel,
+            item.row.currentMemory?.kind === "loaded"
+              ? `${SharedContextPage.LABELS.currentMemory}: ${item.row.currentMemory.text}`
+              : (item.row.currentMemory?.text ?? null),
+            item.row.provenance,
+          ]}
+          accessory={
+            item.row.more.length === 0 ? null : (
+              <MoreMenu
+                name={item.row.moreName}
+                actions={item.row.more}
+                disabled={disabled}
+                onIntent={fire}
+              />
+            )
+          }
+        >
+          {item.row.decisions.length === 0
+            ? null
+            : item.row.decisions.map((action, index) => (
+                <IntentPill
+                  key={action.name}
+                  intent={action.intent}
+                  name={action.name}
+                  primary={index === 0}
+                  disabled={disabled}
+                  onIntent={fire}
+                />
+              ))}
+        </DetailRow>
+      );
+      break;
+    case "records-paging":
+      content = (
+        <PagingRow
+          paging={item.paging}
+          disabled={item.disabled}
+          onFirst={() => callbacks.onRecordsPage(null)}
+          onNext={() => {
+            if (item.paging.next) callbacks.onRecordsPage(item.paging.next.after);
+          }}
+        />
+      );
+      break;
+    case "project-row":
+      content = (
+        <DetailRow
+          separated={separated}
+          title={item.project.name}
+          description={item.project.summary}
+          accessory={
+            <MoreMenu
+              name={item.project.moreName}
+              actions={[item.project.deleteHistory]}
+              disabled={disabled}
+              onIntent={fire}
+            />
+          }
+        >
+          <IntentPill
+            intent={item.project.addMemory.intent}
+            name={item.project.addMemory.name}
+            disabled={disabled}
+            onIntent={fire}
+          />
+        </DetailRow>
+      );
+      break;
+    case "link-row":
+      content =
+        item.link.state !== "active" ? (
           <DetailRow
             separated
-            title={history.deleteArchive.label}
-            description={history.deleteArchiveDetail}
+            nested
+            title={item.link.checkout}
+            status={item.link.status}
+            notes={[item.link.environment, item.link.path, item.link.detail]}
+          />
+        ) : (
+          <DetailRow
+            separated
+            nested
+            title={item.link.checkout}
+            status={item.link.status}
+            notes={[
+              item.link.environment,
+              item.link.path,
+              item.link.workScope.label,
+              item.link.detail,
+            ]}
+            accessory={
+              <ToggleSwitch toggle={item.link.capture} disabled={disabled} onIntent={fire} />
+            }
           >
-            <Button
-              label={history.deleteArchive.label}
-              tone="danger"
-              disabled={deleteArchive.disabled}
-              onPress={() => deleteArchive.onIntent(history.deleteArchive)}
+            <IntentPill
+              intent={item.link.workScope.choose.intent}
+              name={item.link.workScope.choose.name}
+              disabled={disabled}
+              onIntent={fire}
+            />
+            {item.link.workScope.clear === null ? null : (
+              <IntentPill
+                intent={item.link.workScope.clear.intent}
+                name={item.link.workScope.clear.name}
+                disabled={disabled}
+                onIntent={fire}
+              />
+            )}
+            <IntentPill
+              intent={item.link.unlink.intent}
+              name={item.link.unlink.name}
+              disabled={disabled}
+              onIntent={fire}
             />
           </DetailRow>
-        </>
-      ) : null}
-    </SettingsSection>
+        );
+      break;
+    case "destination-row":
+      content = (
+        <DetailRow
+          separated={separated}
+          title={item.row.label}
+          status={item.row.status}
+          notes={[item.row.kindLabel, item.row.environment]}
+          accessory={<ToggleSwitch toggle={item.row.sharing} disabled={disabled} onIntent={fire} />}
+        />
+      );
+      break;
+    case "destinations-toggle":
+      content = (
+        <View className={separated ? "border-t border-border-subtle" : undefined}>
+          <RowPressable
+            accessibilityRole="button"
+            accessibilityLabel={item.label}
+            accessibilityState={{ expanded: item.open }}
+            onPress={callbacks.onToggleDestinations}
+            className="bg-grouped-card"
+          >
+            <ListRowLayout
+              icon="plus"
+              label={item.label}
+              accessory={<Chevron open={item.open} />}
+            />
+          </RowPressable>
+        </View>
+      );
+      break;
+    case "destinations-chooser":
+      content = callbacks.renderDestinationChooser();
+      break;
+    case "import-folder":
+      content = (
+        <DetailRow
+          separated={separated}
+          title={item.folder.label}
+          status={item.folder.status}
+          notes={[
+            item.folder.environment,
+            item.folder.path,
+            item.folder.source,
+            item.folder.review?.blocked ?? null,
+          ]}
+        >
+          {item.folder.review === null ? null : (
+            <IntentPill
+              intent={item.folder.review.intent}
+              name={item.folder.review.name}
+              primary
+              disabled={disabled || item.folder.review.blocked !== null}
+              onIntent={fire}
+            />
+          )}
+          {item.folder.approveAgain === null ? null : (
+            <IntentPill
+              intent={item.folder.approveAgain.intent}
+              name={item.folder.approveAgain.name}
+              disabled={disabled}
+              onIntent={fire}
+            />
+          )}
+          {item.folder.revoke === null ? null : (
+            <IntentPill
+              intent={item.folder.revoke.intent}
+              name={item.folder.revoke.name}
+              disabled={disabled}
+              onIntent={fire}
+            />
+          )}
+        </DetailRow>
+      );
+      break;
+    case "imports-disclosure":
+      content = (
+        <View className={separated ? "border-t border-border-subtle" : undefined}>
+          <RowPressable
+            accessibilityRole="button"
+            accessibilityLabel="Import approvals"
+            accessibilityState={{ expanded: item.open }}
+            onPress={callbacks.onToggleImports}
+            className="bg-grouped-card"
+          >
+            <ListRowLayout label="Import approvals" accessory={<Chevron open={item.open} />} />
+          </RowPressable>
+        </View>
+      );
+      break;
+    case "import-grant":
+      content = (
+        <DetailRow
+          separated={separated}
+          title={item.grant.project}
+          description={item.grant.detail}
+          status={item.grant.status}
+          notes={[item.grant.retry?.blocked ?? null]}
+        >
+          {item.grant.retry === null ? null : (
+            <IntentPill
+              intent={item.grant.retry.intent}
+              name={item.grant.retry.name}
+              disabled={disabled || item.grant.retry.blocked !== null}
+              onIntent={fire}
+            />
+          )}
+        </DetailRow>
+      );
+      break;
+    case "imports-paging":
+      content = (
+        <PagingRow
+          paging={item.paging}
+          disabled={item.disabled}
+          onFirst={() => callbacks.onImportsPage(null)}
+          onNext={() => {
+            if (item.paging.next) callbacks.onImportsPage(item.paging.next.after);
+          }}
+        />
+      );
+      break;
+    case "day-dream-status": {
+      const toggle = item.dayDream.status.enabled ? item.dayDream.disable : item.dayDream.enable;
+      content = (
+        <DetailRow
+          separated={separated}
+          title={item.dayDream.status.label}
+          description={item.dayDream.status.blocker}
+          accessory={
+            <ThemedSwitch
+              accessibilityLabel={item.dayDream.title}
+              accessibilityHint={item.dayDream.status.blocker ?? undefined}
+              disabled={disabled || toggle === null}
+              value={item.dayDream.status.enabled}
+              onValueChange={() => {
+                if (toggle !== null) fire(toggle);
+              }}
+            />
+          }
+        >
+          {item.dayDream.running === null ? null : (
+            <ControlPill variant="pill" label={item.dayDream.running} disabled />
+          )}
+          {item.dayDream.runNow === null ? null : (
+            <IntentPill intent={item.dayDream.runNow} disabled={disabled} onIntent={fire} />
+          )}
+        </DetailRow>
+      );
+      break;
+    }
+    case "day-dream-schedule":
+      content = (
+        <DetailRow separated={separated} title={item.schedule}>
+          <IntentPill intent={item.edit} disabled={disabled} onIntent={fire} />
+        </DetailRow>
+      );
+      break;
+    case "day-dream-models": {
+      const models = item.dayDream.models;
+      content = (
+        <DetailRow
+          separated={separated}
+          title={
+            item.running
+              ? SharedContextPage.LABELS.checkingModels
+              : models.kind === "unchecked"
+                ? models.hint
+                : SharedContextPage.LABELS.checkedModels
+          }
+          description={SharedContextPage.LABELS.dayDreamModel.mobile}
+          notes={[
+            item.dayDream.checkModels.blocked,
+            ...(models.kind === "checked" ? models.rows.map((row) => row.text) : []),
+            ...item.dayDream.checkModels.skipped.map((skip) => skip.reason),
+          ]}
+        >
+          <ControlPill
+            variant="primary"
+            label={item.dayDream.checkModels.label}
+            disabled={item.running || item.dayDream.checkModels.blocked !== null}
+            onPress={callbacks.onCheckModels}
+          />
+        </DetailRow>
+      );
+      break;
+    }
+    case "day-dream-run":
+      content = (
+        <DetailRow
+          separated={separated}
+          title={item.run.title}
+          description={item.run.detail}
+          status={item.run.status}
+        >
+          <IntentPill
+            intent={item.run.outcomes.intent}
+            name={item.run.outcomes.name}
+            disabled={disabled}
+            onIntent={fire}
+          />
+        </DetailRow>
+      );
+      break;
+    case "environment-row":
+      content = (
+        <View className={separated ? "border-t border-border-subtle" : undefined}>
+          <DetailRow
+            title={item.row.name}
+            status={item.row.status}
+            notes={[
+              item.row.connection.label,
+              item.row.detail,
+              item.row.check.kind === "blocked" ? item.row.check.reason : null,
+              item.row.local.kind === "failed" ? item.row.local.text : null,
+              checkingEnvironment ? SharedContextPage.LABELS.checking : null,
+            ]}
+          >
+            <ControlPill
+              variant="pill"
+              label={item.row.check.label}
+              accessibilityLabel={item.row.check.name}
+              disabled={busy || checkingEnvironment || item.row.check.kind === "blocked"}
+              onPress={() => {
+                if (item.row.check.kind === "ready")
+                  callbacks.onCheckEnvironment(item.row.check.target);
+              }}
+            />
+            {item.row.unlink.map((action) => (
+              <IntentPill
+                key={action.name}
+                intent={action.intent}
+                name={action.name}
+                disabled={disabled}
+                onIntent={fire}
+              />
+            ))}
+          </DetailRow>
+          {item.row.local.kind !== "checked" ? null : (
+            <LocalCheckRow
+              local={item.row.local}
+              clear={callbacks.clearHeld(item.row.key)}
+              disabled={disabled}
+              onIntent={fire}
+            />
+          )}
+        </View>
+      );
+      break;
+    case "history-toggle":
+      content = (
+        <RowPressable
+          accessibilityRole="button"
+          accessibilityLabel={`${item.title}, ${item.summary}`}
+          accessibilityState={{ expanded: item.open }}
+          onPress={callbacks.onToggleHistory}
+          className="bg-grouped-card"
+        >
+          <ListRowLayout
+            label={item.title}
+            description={item.summary}
+            accessory={<Chevron open={item.open} />}
+          />
+        </RowPressable>
+      );
+      break;
+    case "history-suppression":
+      content = (
+        <DetailRow
+          separated={separated}
+          title={item.row.title}
+          description={item.row.detail}
+          status={item.row.status}
+        >
+          <IntentPill
+            intent={item.row.view.intent}
+            name={item.row.view.name}
+            disabled={disabled}
+            onIntent={fire}
+          />
+          {item.row.undo === null ? null : (
+            <IntentPill
+              intent={item.row.undo.intent}
+              name={item.row.undo.name}
+              disabled={disabled}
+              onIntent={fire}
+            />
+          )}
+        </DetailRow>
+      );
+      break;
+    case "history-show-older-suppressions":
+      content = (
+        <DetailRow
+          separated={separated}
+          title={`${SharedContextPanel.plural(item.omittedCount, "older forgotten memory is", "older forgotten memories are")} not shown.`}
+        >
+          <ControlPill
+            variant="pill"
+            label="Show older suppressions"
+            onPress={callbacks.onShowOlderSuppressions}
+          />
+        </DetailRow>
+      );
+      break;
+    case "suppressions-paging":
+      content = (
+        <PagingRow
+          paging={item.paging}
+          disabled={item.disabled}
+          onFirst={() => callbacks.onSuppressionsPage(null)}
+          onNext={() => {
+            if (item.paging.next) callbacks.onSuppressionsPage(item.paging.next.after);
+          }}
+        />
+      );
+      break;
+    case "history-deletion":
+      content = <DetailRow separated={separated} title={item.row.scope} status={item.row.status} />;
+      break;
+    case "history-delete-archive":
+      content = (
+        <DetailRow separated={separated} title={item.deleteArchive.label} description={item.detail}>
+          <Button
+            label={item.deleteArchive.label}
+            tone="danger"
+            disabled={disabled}
+            onPress={() => fire(item.deleteArchive)}
+          />
+        </DetailRow>
+      );
+      break;
+    case "list-load":
+      content = (
+        <ListLoadRow
+          list={item.list}
+          separated={separated}
+          onRetry={() => callbacks.onRetryList(item.retryTarget)}
+        />
+      );
+      break;
+    case "action":
+      content = (
+        <ActionRow
+          label={item.intent.label}
+          disabled={disabled}
+          separated={separated}
+          onPress={() => fire(item.intent)}
+        />
+      );
+      break;
+    case "empty":
+      content = <DetailRow separated={separated} title={item.text} />;
+      break;
+    default: {
+      const unhandled: never = item;
+      content = unhandled;
+    }
+  }
+
+  return (
+    <GroupedCardRow isFirst={isFirst} isLast={isLast}>
+      {content}
+    </GroupedCardRow>
   );
-}
+});

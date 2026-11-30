@@ -4,6 +4,7 @@ import {
   SharedContextPage,
   managedRelaySessionAtom,
   type ManagedRelaySession,
+  type SharedContextAccountCache,
   type SharedContextPanel,
 } from "@cocode/client-runtime/relay";
 import type { ProviderRootGrant, UnitRange } from "@cocode/contracts/sharedContext";
@@ -34,6 +35,7 @@ export function SharedContextImportReview({
   links,
   busy,
   onBusy,
+  busyScope,
 }: {
   readonly session: ManagedRelaySession;
   readonly root: ProviderRootGrant;
@@ -41,6 +43,7 @@ export function SharedContextImportReview({
   readonly links: Parameters<typeof SharedContextLocal.importTargets>[1];
   readonly busy: boolean;
   readonly onBusy: (busy: boolean) => void;
+  readonly busyScope?: SharedContextAccountCache.BusyScope;
 }) {
   const scan = useAtomCommand(sharedContextLocal.preview, { reportFailure: false });
   const read = useAtomCommand(sharedContextLocal.text, { reportFailure: false });
@@ -167,7 +170,14 @@ export function SharedContextImportReview({
   }
   async function approve() {
     if (preview === null || target === undefined) return;
+    const scope: SharedContextAccountCache.BusyScope = busyScope ?? { kind: "dialog" };
+    const token = sharedContextAccount.beginBusy(appAtomRegistry, scope);
+    if (token === null) return;
     begin("approve");
+    const finish = () => {
+      end();
+      sharedContextAccount.endBusy(appAtomRegistry, token, { keepReloading: true });
+    };
     const result = await SharedContextLocal.approveImport(
       {
         accountId: session.accountId,
@@ -182,12 +192,11 @@ export function SharedContextImportReview({
       },
       {
         isCurrent,
-        control: (command) => control({ session, command }),
+        control: (command) => control({ session, command, busyScope: scope }),
         query: (request) => query({ session, query: request }),
         enqueue: (input) => enqueue({ environmentId: root.environmentId, input }),
       },
-    );
-    end();
+    ).finally(finish);
     if (!isCurrent()) return;
     setNotice({ text: result.message, tone: result.queued ? "default" : "danger" });
     if (result.queued) setSelected({});

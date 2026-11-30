@@ -1,23 +1,23 @@
 import { useAtomValue } from "@effect/atom-react";
 import { SharedContextPage, type SharedContextFlow } from "@cocode/client-runtime/relay";
-import type { EnvironmentId } from "@cocode/contracts";
 import type {
   EnvironmentBindingView,
   ExposureGrant,
   ProjectLink,
 } from "@cocode/contracts/sharedContext";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useRef, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import { View, type TextInputInstance } from "react-native";
 
 import { AppText } from "../../../components/ui/AppText";
 import { SearchField } from "../../../components/ui/SearchField";
 import { useQuietThreadShells } from "../../../state/entities";
 import { serverEnvironment } from "../../../state/server";
+import { createEnvironmentSetAtomFamily } from "./environmentAtoms";
 import { DetailRow, ToggleSwitch } from "./SharedContextRows";
 import { rowControls, type Controls } from "./screenState";
 
-export const scheduledTaskCandidates = Atom.family((environmentIds: ReadonlyArray<EnvironmentId>) =>
+export const scheduledTaskCandidates = createEnvironmentSetAtomFamily((environmentIds) =>
   Atom.make((get) =>
     environmentIds.flatMap((environmentId) =>
       (
@@ -34,7 +34,7 @@ export const scheduledTaskCandidates = Atom.family((environmentIds: ReadonlyArra
   ),
 );
 
-export function SharedContextDestinationChooser(
+export const SharedContextDestinationChooser = memo(function SharedContextDestinationChooser(
   props: Controls & {
     readonly environments: ReadonlyArray<SharedContextFlow.EnvironmentAccess>;
     readonly accountEnvironments: ReadonlyArray<EnvironmentBindingView>;
@@ -49,22 +49,34 @@ export function SharedContextDestinationChooser(
     .filter((environment) => environment.connected)
     .map((environment) => environment.environmentId);
   const tasks = useAtomValue(scheduledTaskCandidates(connected));
-  const choices = SharedContextPage.chooseDestinations({
-    candidates: [
-      ...tasks,
-      ...threads.map((thread): SharedContextPage.DestinationCandidate => ({
-        target: { _tag: "thread", environmentId: thread.environmentId, threadId: thread.id },
-        title: thread.title,
-        localProjectId: thread.projectId,
-      })),
+  const choices = useMemo(
+    () =>
+      SharedContextPage.chooseDestinations({
+        candidates: [
+          ...tasks,
+          ...threads.map((thread): SharedContextPage.DestinationCandidate => ({
+            target: { _tag: "thread", environmentId: thread.environmentId, threadId: thread.id },
+            title: thread.title,
+            localProjectId: thread.projectId,
+          })),
+        ],
+        environments: props.environments,
+        accountEnvironments: props.accountEnvironments,
+        exposures: props.exposures,
+        links: props.links,
+        query,
+        cap: SharedContextPage.DESTINATION_CHOICE_CAP,
+      }),
+    [
+      tasks,
+      threads,
+      props.environments,
+      props.accountEnvironments,
+      props.exposures,
+      props.links,
+      query,
     ],
-    environments: props.environments,
-    accountEnvironments: props.accountEnvironments,
-    exposures: props.exposures,
-    links: props.links,
-    query,
-    cap: SharedContextPage.DESTINATION_CHOICE_CAP,
-  });
+  );
   return (
     <View className="border-t border-border-subtle">
       <View className="px-4 py-3">
@@ -106,4 +118,4 @@ export function SharedContextDestinationChooser(
       {choices.empty === null ? null : <DetailRow separated title={choices.empty} />}
     </View>
   );
-}
+});

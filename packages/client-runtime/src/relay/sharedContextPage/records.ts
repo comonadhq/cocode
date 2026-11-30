@@ -6,6 +6,7 @@ import type {
   SharedProjectId,
   SharedRecord,
   SharedRecordKind,
+  Suppression,
   UserControlCommand,
 } from "@cocode/contracts/sharedContext";
 import {
@@ -211,11 +212,12 @@ function currentMemory(recordId: RecordId, data: SharedContextAccountData): Curr
 
 function recordRow(record: SharedRecord, data: SharedContextAccountData, names: Names): RecordRow {
   const body = record.body;
-  const forgotten = data.overview.suppressions.find(
-    (suppression) =>
-      suppression.state === "active" &&
-      suppression.record.recordId === record.recordId &&
-      suppression.record.revision === record.revision,
+  const isActiveRecordSuppression = (suppression: Suppression) =>
+    suppression.state === "active" &&
+    suppression.record.recordId === record.recordId &&
+    suppression.record.revision === record.revision;
+  const forgotten = (data.recordSuppressions ?? data.overview.suppressions).find(
+    isActiveRecordSuppression,
   );
   const author = {
     user: "Added by you",

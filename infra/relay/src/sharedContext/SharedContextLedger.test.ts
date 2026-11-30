@@ -35,11 +35,20 @@ const testLayer = SharedContextLedger.layer.pipe(
   Layer.provideMerge(PgliteRelayDb.layerMigrated),
   Layer.provide(NodeCrypto.layer),
 );
+const quietTestLayer = SharedContextLedger.layerWith({ quietClaimRenewals: true }).pipe(
+  Layer.provideMerge(PgliteRelayDb.layerMigrated),
+  Layer.provide(NodeCrypto.layer),
+);
 
 const control = Schema.decodeSync(ControlEnvelope);
 const decodeRecord = Schema.decodeSync(Sc.SharedRecord);
 const decodeDeletionScope = Schema.decodeSync(Sc.DeletionScope);
 const decodeLinkGeneration = Schema.decodeSync(Sc.LinkGeneration);
+const decodeContentDigest = Schema.decodeSync(Sc.ContentDigest);
+const decodeProjectId = Schema.decodeSync(ProjectId);
+const decodeRecordId = Schema.decodeSync(Sc.RecordId);
+const decodeRecordRevision = Schema.decodeSync(Sc.RecordRevision);
+const decodeSuppressionId = Schema.decodeSync(Sc.SuppressionId);
 const decodeImportSelection = Schema.decodeEffect(Sc.ImportSelection);
 const decodeSharedProjectId = Schema.decodeEffect(Sc.SharedProjectId);
 const decodeCountRows = Schema.decodeUnknownEffect(
@@ -3581,11 +3590,19 @@ it.effect(
         revoked,
         relinkRequired,
       }).toEqual({
-        offHead: [{ environmentId: f.env.environmentId, state: "bound", lastSyncedRevision: null }],
+        offHead: [
+          {
+            environmentId: f.env.environmentId,
+            state: "bound",
+            bindingId: f.env.credentialId,
+            lastSyncedRevision: null,
+          },
+        ],
         stored: [
           {
             environmentId: f.env.environmentId,
             state: "bound",
+            bindingId: f.env.credentialId,
             lastSyncedRevision: null,
             sync: { revision: head.revision, receivedAt: expect.any(String) },
           },
@@ -4232,7 +4249,7 @@ it.effect(
             after: null,
             limit: 100,
           }),
-        ).toEqual({ _tag: "records", records: [], next: null });
+        ).toMatchObject({ _tag: "records", records: [], next: null });
         expect(yield* f.ledger.query(f.actor, { _tag: "run", runId: claimed.run.runId })).toEqual(
           beforeRun,
         );
@@ -4293,7 +4310,7 @@ it.effect(
           after: null,
           limit: 100,
         }),
-      ).toEqual({ _tag: "records", records: [], next: null });
+      ).toMatchObject({ _tag: "records", records: [], next: null });
       expect(
         yield* f.ledger.query(f.actor, { _tag: "record", recordId: proposal.recordId }),
       ).toEqual({ _tag: "record", record: proposal });
@@ -4526,7 +4543,7 @@ it.effect(
           after: null,
           limit: 100,
         }),
-      ).toEqual({ _tag: "records", records: [], next: null });
+      ).toMatchObject({ _tag: "records", records: [], next: null });
       const finished = yield* f.ledger.query(f.actor, { _tag: "overview" });
       if (finished._tag !== "overview") throw new Error("Expected persisted per-input outcomes");
       expect(
@@ -6283,7 +6300,7 @@ it.effect(
           after: null,
           limit: 50,
         }),
-      ).toEqual({ _tag: "records", records: [], next: null });
+      ).toMatchObject({ _tag: "records", records: [], next: null });
       const next = yield* f.ledger.query(f.actor, { ...query, after: page.next });
       expect(next).toMatchObject({
         _tag: "work-scopes",
@@ -6420,5 +6437,1650 @@ it.effect.each(["account", "thread-all", "thread-bound"] as const)(
       expect(
         yield* f.ledger.query(f.actor, { _tag: "source", sourceUnitId: f.manifest.sourceUnitId }),
       ).toEqual({ _tag: "not-found" });
+
+      if (kind === "thread-bound") {
+        const wideThreadId = "w".repeat(4096);
+        const wideBoundary = 2147483648;
+        const wideManifest = sourceManifest({
+          ...f.manifest,
+          sourceUnitId: "wide-thread-unit",
+          streamKey: "wide-thread-stream",
+          origin: {
+            ...origin,
+            threadId: wideThreadId,
+            policyRevision: deleted.accountRevision,
+          },
+        });
+        expect(yield* f.ledger.stageChunk(f.env, { ...f.chunk, manifest: wideManifest })).toBe(
+          true,
+        );
+        const widePub = yield* f.ledger.publish(
+          f.env,
+          publication({
+            idempotencyKey: "pub-wide-thread",
+            batch: { _tag: "captured", items: [wideManifest] },
+          }),
+        );
+        expect(widePub.items[0]?.result._tag).toBe("published");
+        const wideScope = decodeDeletionScope({
+          _tag: "thread-history",
+          environmentId: f.env.environmentId,
+          threadId: wideThreadId,
+          throughUnit: wideBoundary,
+        });
+        const widePreview = yield* f.ledger.query(f.actor, {
+          _tag: "deletion-preview",
+          scope: wideScope,
+        });
+        if (widePreview._tag !== "deletion-preview")
+          throw new Error("Expected wide thread deletion preview");
+        expect(widePreview.preview.unitCount).toBe(1);
+        const wideDeleted = yield* f.ledger.control(
+          f.actor,
+          control({
+            idempotencyKey: "delete-wide-thread",
+            command: {
+              _tag: "delete-scope",
+              scope: wideScope,
+              previewDigest: widePreview.preview.digest,
+            },
+          }),
+        );
+        expect(wideDeleted.outcome._tag).toBe("deletion-accepted");
+        const staleWide = sourceManifest({
+          ...wideManifest,
+          sourceUnitId: "wide-thread-stale-upload",
+          streamKey: "wide-thread-stale-stream",
+        });
+        expect(
+          yield* Effect.flip(f.ledger.stageChunk(f.env, { ...f.chunk, manifest: staleWide })),
+        ).toEqual(
+          new SharedContextLedger.SharedContextUploadRejected({
+            accountId: f.actor.accountId,
+            reason: "policy",
+          }),
+        );
+      }
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sco-s1-quiet-stage] staging keeps head and snapshot fixed, reflects fresh staged usage in overview, rolls back on failure, and invalidates pre-stage delete previews",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("quiet-stage");
+      const db = yield* RelayDb.RelayDb;
+      const smallLimit = f.manifest.byteLength * 2;
+      yield* db
+        .update(Tables.relayScUsage)
+        .set({ limitBytes: smallLimit })
+        .where(eq(Tables.relayScUsage.accountId, f.actor.accountId));
+
+      yield* f.ledger.stageChunk(f.env, f.chunk);
+      yield* f.ledger.publish(
+        f.env,
+        publication({ idempotencyKey: "pub-1", batch: { _tag: "captured", items: [f.manifest] } }),
+      );
+
+      const headBefore = yield* f.ledger.binding(f.env, null);
+      const snapPage1 = yield* f.ledger.snapshot(f.env, { after: null, limit: 1 });
+      if (snapPage1.nextAfter === null) throw new Error("Expected snapshot continuation");
+      const snapPosition = {
+        epoch: snapPage1.epoch,
+        revision: snapPage1.revision,
+        changeId: snapPage1.changeId,
+      };
+      const archivePreview = yield* f.ledger.query(f.actor, {
+        _tag: "deletion-preview",
+        scope: { _tag: "account-archive" },
+      });
+      if (archivePreview._tag !== "deletion-preview") throw new Error("Expected archive preview");
+      const overviewBefore = yield* f.ledger.query(f.actor, { _tag: "overview", summary: true });
+      if (overviewBefore._tag !== "overview") throw new Error("Expected overview before stage");
+      expect(overviewBefore.overview.usage.state).toBe("ok");
+
+      const stagedText = "X".repeat(f.manifest.byteLength);
+      const stagedBytes = new TextEncoder().encode(stagedText);
+      const stagedDigest = decodeContentDigest(Hex.encode(sha256(stagedBytes)));
+      const badManifest = sourceManifest({
+        ...f.manifest,
+        sourceUnitId: "quiet-stage-bad",
+        streamKey: "quiet-stage-bad-stream",
+        byteLength: stagedBytes.byteLength,
+        contentDigest: "0".repeat(64),
+        chunks: [{ index: 0, byteLength: stagedBytes.byteLength, digest: stagedDigest }],
+      });
+      expect(
+        yield* Effect.flip(
+          f.ledger.stageChunk(f.env, {
+            manifest: badManifest,
+            index: 0,
+            digest: stagedDigest,
+            base64: Base64.encode(stagedBytes),
+          }),
+        ),
+      ).toEqual(
+        new SharedContextLedger.SharedContextUploadRejected({
+          accountId: f.actor.accountId,
+          reason: "integrity",
+        }),
+      );
+      const usageAfterFail = yield* db
+        .select()
+        .from(Tables.relayScUsage)
+        .where(eq(Tables.relayScUsage.accountId, f.actor.accountId));
+      expect(usageAfterFail[0]?.stagedBytes).toBe(0);
+
+      const secondManifest = sourceManifest({
+        ...f.manifest,
+        sourceUnitId: "quiet-stage-second",
+        streamKey: "quiet-stage-second-stream",
+        byteLength: stagedBytes.byteLength,
+        contentDigest: stagedDigest,
+        chunks: [{ index: 0, byteLength: stagedBytes.byteLength, digest: stagedDigest }],
+      });
+      const secondChunk = {
+        manifest: secondManifest,
+        index: 0,
+        digest: stagedDigest,
+        base64: Base64.encode(stagedBytes),
+      };
+      // Inject a DB failure after relay_sc_staged_chunks insert so transaction rollback is proven end-to-end.
+      yield* db.$client.unsafe(
+        `CREATE OR REPLACE FUNCTION fail_usage_once() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN
+           RAISE EXCEPTION 'injected post-chunk usage failure';
+         END $$`,
+      );
+      yield* db.$client.unsafe(
+        `CREATE TRIGGER trg_fail_usage_once BEFORE UPDATE ON relay_sc_usage
+         FOR EACH ROW EXECUTE FUNCTION fail_usage_once()`,
+      );
+      const midTxFailure = yield* Effect.flip(f.ledger.stageChunk(f.env, secondChunk));
+      expect(midTxFailure._tag).toBe("SharedContextLedgerPersistenceError");
+      yield* db.$client.unsafe(`DROP TRIGGER trg_fail_usage_once ON relay_sc_usage`);
+      yield* db.$client.unsafe(`DROP FUNCTION fail_usage_once()`);
+      const chunksAfterMidTx = yield* db
+        .select()
+        .from(Tables.relayScStagedChunks)
+        .where(
+          and(
+            eq(Tables.relayScStagedChunks.accountId, f.actor.accountId),
+            eq(Tables.relayScStagedChunks.sourceUnitId, secondManifest.sourceUnitId),
+          ),
+        );
+      expect(chunksAfterMidTx).toEqual([]);
+      const usageAfterMidTx = yield* db
+        .select()
+        .from(Tables.relayScUsage)
+        .where(eq(Tables.relayScUsage.accountId, f.actor.accountId));
+      expect(usageAfterMidTx[0]?.stagedBytes).toBe(0);
+
+      expect(yield* f.ledger.stageChunk(f.env, secondChunk)).toBe(true);
+      expect(yield* f.ledger.stageChunk(f.env, secondChunk)).toBe(true);
+
+      const headAfter = yield* f.ledger.binding(f.env, null);
+      expect({ revision: headAfter.head, changeId: headAfter.headChangeId }).toEqual({
+        revision: headBefore.head,
+        changeId: headBefore.headChangeId,
+      });
+
+      const drainedRefs: Sc.EntityRef[] = [...snapPage1.refs];
+      let nextAfter: Sc.EntityRef | null = snapPage1.nextAfter;
+      while (nextAfter !== null) {
+        const page: Sc.SnapshotPage = yield* f.ledger.snapshot(f.env, {
+          after: nextAfter,
+          position: snapPosition,
+          limit: 100,
+        });
+        drainedRefs.push(...page.refs);
+        nextAfter = page.nextAfter;
+      }
+      expect(
+        drainedRefs.some(
+          (ref) => ref._tag === "source" && ref.sourceUnitId === secondManifest.sourceUnitId,
+        ),
+      ).toBe(false);
+
+      const overviewAfter = yield* f.ledger.query(f.actor, { _tag: "overview", summary: true });
+      if (overviewAfter._tag !== "overview") throw new Error("Expected overview after stage");
+      expect(overviewAfter.overview.revision).toBe(overviewBefore.overview.revision);
+      expect(overviewAfter.overview.usage).toEqual({
+        storedBytes: f.manifest.byteLength + stagedBytes.byteLength,
+        limitBytes: smallLimit,
+        state: "uploads-paused",
+      });
+
+      const staleDelete = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "delete-stale-after-stage",
+          command: {
+            _tag: "delete-scope",
+            scope: { _tag: "account-archive" },
+            previewDigest: archivePreview.preview.digest,
+          },
+        }),
+      );
+      expect(staleDelete.outcome).toEqual({ _tag: "rejected", reason: "stale-preview" });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sco-s1-quiet-lease] renewal keeps head and hydrated run fixed while authoritative lease_expires_at governs resume, takeover, publish and expiry",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("quiet-lease");
+      const db = yield* RelayDb.RelayDb;
+      const envB: SharedContextLedger.BoundEnvironment = {
+        accountId: f.actor.accountId,
+        environmentId: environmentId("quiet-lease-env-b"),
+        credentialId: "quiet-lease-credential-b",
+        environmentPublicKey: "quiet-lease-env-b-key",
+      };
+      yield* seedEnvironment(f.actor.accountId, envB.environmentId, envB.credentialId);
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "link-b",
+          command: {
+            _tag: "confirm-project-link",
+            environmentId: envB.environmentId,
+            localProjectId: "local-b",
+            sharedProjectId: f.projectId,
+            expectedGeneration: null,
+          },
+        }),
+      );
+      yield* f.ledger.stageChunk(f.env, f.chunk);
+      yield* f.ledger.publish(
+        f.env,
+        publication({ idempotencyKey: "pub-1", batch: { _tag: "captured", items: [f.manifest] } }),
+      );
+      yield* enableNightly(f);
+      yield* runNow(f, "run-1");
+
+      const claim = yield* claimedBy(f, f.env);
+      if (claim.run.state._tag !== "claimed") throw new Error("Expected claimed state");
+      const claimTimeLease = claim.run.state.leaseExpiresAt;
+      const headAtClaim = yield* f.ledger.binding(f.env, null);
+      const snapPage1 = yield* f.ledger.snapshot(f.env, { after: null, limit: 1 });
+      const hydratedBefore = yield* f.ledger.hydrate(f.env, {
+        refs: [{ _tag: "run", runId: claim.run.runId }],
+        sourceBodies: "none",
+      });
+      const runBefore = hydratedBefore.entities[0];
+      if (runBefore === undefined || runBefore.entity._tag !== "run")
+        throw new Error("Expected hydrated run");
+
+      const renewed = yield* f.ledger.renewClaim(f.env, {
+        runId: claim.run.runId,
+        claimEpoch: claim.claimEpoch,
+      });
+      if (renewed._tag !== "renewed") throw new Error(`Expected renewed, received ${renewed._tag}`);
+      const headAfterRenew = yield* f.ledger.binding(f.env, null);
+      expect({ revision: headAfterRenew.head, changeId: headAfterRenew.headChangeId }).toEqual({
+        revision: headAtClaim.head,
+        changeId: headAtClaim.headChangeId,
+      });
+      if (snapPage1.nextAfter !== null) {
+        const snapPage2 = yield* f.ledger.snapshot(f.env, {
+          after: snapPage1.nextAfter,
+          position: {
+            epoch: snapPage1.epoch,
+            revision: snapPage1.revision,
+            changeId: snapPage1.changeId,
+          },
+          limit: 100,
+        });
+        expect(snapPage2.revision).toBe(snapPage1.revision);
+      }
+      const hydratedAfter = yield* f.ledger.hydrate(f.env, {
+        refs: [{ _tag: "run", runId: claim.run.runId }],
+        sourceBodies: "none",
+      });
+      expect(hydratedAfter.entities).toEqual(hydratedBefore.entities);
+
+      const expiredClaimJson = "1970-01-01T00:00:00.000Z";
+      yield* db
+        .update(Tables.relayScRuns)
+        .set({ state: { ...claim.run.state, leaseExpiresAt: expiredClaimJson } })
+        .where(eq(Tables.relayScRuns.runId, claim.run.runId));
+
+      const queriedRun = yield* f.ledger.query(f.actor, {
+        _tag: "run",
+        runId: claim.run.runId,
+      });
+      if (queriedRun._tag !== "run" || queriedRun.run.state._tag !== "claimed")
+        throw new Error("Expected claimed run from query");
+      expect(queriedRun.run.state.leaseExpiresAt).toBe(renewed.leaseExpiresAt);
+
+      const overviewMid = yield* f.ledger.query(f.actor, { _tag: "overview", summary: true });
+      if (overviewMid._tag !== "overview") throw new Error("Expected overview");
+      const overviewRun = overviewMid.overview.runs.find((r) => r.runId === claim.run.runId);
+      if (overviewRun?.state._tag !== "claimed") throw new Error("Expected claimed overview run");
+      expect(overviewRun.state.leaseExpiresAt).toBe(renewed.leaseExpiresAt);
+
+      yield* allowNextBatch(f.actor.accountId);
+      expect(yield* f.ledger.claim(envB, claimRequest)).toEqual({
+        _tag: "held-by-other",
+        runId: claim.run.runId,
+      });
+      const resumed = yield* f.ledger.claim(f.env, claimRequest);
+      if (resumed._tag !== "claimed")
+        throw new Error(`Expected same-owner resume, received ${resumed._tag}`);
+      expect(resumed.run.runId).toBe(claim.run.runId);
+      expect(resumed.claimEpoch).toBe(claim.claimEpoch);
+      expect(resumed.run.state._tag === "claimed" ? resumed.run.state.leaseExpiresAt : null).toBe(
+        renewed.leaseExpiresAt,
+      );
+
+      yield* db
+        .update(Tables.relayScRuns)
+        .set({ leaseExpiresAt: expiredClaimJson })
+        .where(eq(Tables.relayScRuns.runId, claim.run.runId));
+      yield* allowNextBatch(f.actor.accountId);
+      const takeover = yield* f.ledger.claim(envB, claimRequest);
+      if (takeover._tag !== "claimed")
+        throw new Error(`Expected takeover after T2 expiry, received ${takeover._tag}`);
+      expect(takeover.run.runId).toBe(claim.run.runId);
+      expect(takeover.claimEpoch).toBe(claim.claimEpoch + 1);
+      expect(
+        yield* f.ledger.renewClaim(f.env, {
+          runId: claim.run.runId,
+          claimEpoch: claim.claimEpoch,
+        }),
+      ).toEqual({ _tag: "fenced", reason: "reassigned" });
+      const stalePublish = yield* publishOutcomes(f, claim, "processed", "stale-pub", f.env);
+      expect(stalePublish.items[0]?.result).toEqual({ _tag: "rejected", reason: "stale-claim" });
+
+      if (takeover.run.state._tag !== "claimed") throw new Error("Expected takeover claimed");
+      const takeoverRenewed = yield* f.ledger.renewClaim(envB, {
+        runId: takeover.run.runId,
+        claimEpoch: takeover.claimEpoch,
+      });
+      if (takeoverRenewed._tag !== "renewed") throw new Error("Expected takeover renewal");
+      yield* db
+        .update(Tables.relayScRuns)
+        .set({ state: { ...takeover.run.state, leaseExpiresAt: expiredClaimJson } })
+        .where(eq(Tables.relayScRuns.runId, takeover.run.runId));
+      const publishedBetween = yield* publishOutcomes(
+        f,
+        takeover,
+        "processed",
+        "valid-mid-window-pub",
+        envB,
+      );
+      expect(publishedBetween.items).toEqual([]);
+      const finalRun = yield* f.ledger.query(f.actor, { _tag: "run", runId: claim.run.runId });
+      expect(finalRun._tag === "run" ? finalRun.run.state._tag : null).toBe("published");
+      expect(claimTimeLease).not.toBe(expiredClaimJson);
+    }).pipe(Effect.provide(quietTestLayer)),
+);
+
+it.effect(
+  "[control:sco-s1-quiet-lease-compat] default phase-1 renewal dual-writes state.leaseExpiresAt so pre-S1 relays agree on claim authority during rolling deploy",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("quiet-lease-compat");
+      const db = yield* RelayDb.RelayDb;
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "enable-routine-compat",
+          command: {
+            _tag: "set-routine",
+            enabled: true,
+            schedule: { localTime: "02:00", timeZone: "UTC" },
+          },
+        }),
+      );
+      yield* f.ledger.stageChunk(f.env, f.chunk);
+      yield* f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "pub-compat",
+          batch: { _tag: "captured", items: [f.manifest] },
+        }),
+      );
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "run-now-compat",
+          command: { _tag: "request-run-now", purpose: "day-dream" },
+        }),
+      );
+      const claim = yield* f.ledger.claim(f.env, { purpose: "day-dream", claimGate: true });
+      if (claim._tag !== "claimed" || claim.run.state._tag !== "claimed")
+        throw new Error(`Expected claimed batch, received ${claim._tag}`);
+      const expiredJsonLease = "1970-01-01T00:00:00.000Z";
+      yield* db
+        .update(Tables.relayScRuns)
+        .set({ state: { ...claim.run.state, leaseExpiresAt: expiredJsonLease } })
+        .where(eq(Tables.relayScRuns.runId, claim.run.runId));
+
+      const renewed = yield* f.ledger.renewClaim(f.env, {
+        runId: claim.run.runId,
+        claimEpoch: claim.claimEpoch,
+      });
+      if (renewed._tag !== "renewed") throw new Error("Expected compat renewal");
+
+      const [persisted] = yield* db
+        .select({
+          state: Tables.relayScRuns.state,
+          leaseExpiresAt: Tables.relayScRuns.leaseExpiresAt,
+        })
+        .from(Tables.relayScRuns)
+        .where(eq(Tables.relayScRuns.runId, claim.run.runId));
+      expect(Date.parse(persisted?.leaseExpiresAt ?? "")).toBe(Date.parse(renewed.leaseExpiresAt));
+      expect(persisted?.state._tag === "claimed" ? persisted.state.leaseExpiresAt : null).toBe(
+        renewed.leaseExpiresAt,
+      );
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sco-s1-snapshot-resume] snapshot matches stableStringify across all 10 tags, special link IDs, tombstones and omitted staging rows, bounds identity reads and detects visible changes",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("snap-resume");
+      const db = yield* RelayDb.RelayDb;
+
+      yield* f.ledger.stageChunk(f.env, f.chunk);
+      yield* f.ledger.publish(
+        f.env,
+        publication({ idempotencyKey: "pub-1", batch: { _tag: "captured", items: [f.manifest] } }),
+      );
+      const deletedManifest = sourceManifest({
+        ...f.manifest,
+        sourceUnitId: "snap-tombstone-source",
+        streamKey: "snap-tombstone-stream",
+      });
+      yield* f.ledger.stageChunk(f.env, { ...f.chunk, manifest: deletedManifest });
+      yield* f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "pub-2",
+          batch: { _tag: "captured", items: [deletedManifest] },
+        }),
+      );
+      const stagingManifest = sourceManifest({
+        ...f.manifest,
+        sourceUnitId: "snap-staging-only",
+        streamKey: "snap-staging-only-stream",
+      });
+      yield* f.ledger.stageChunk(f.env, { ...f.chunk, manifest: stagingManifest });
+
+      const delPrev = yield* f.ledger.query(f.actor, {
+        _tag: "deletion-preview",
+        scope: { _tag: "source-units", sourceUnitIds: [deletedManifest.sourceUnitId] },
+      });
+      if (delPrev._tag !== "deletion-preview") throw new Error("Expected deletion preview");
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "del-1",
+          command: {
+            _tag: "delete-scope",
+            scope: { _tag: "source-units", sourceUnitIds: [deletedManifest.sourceUnitId] },
+            previewDigest: delPrev.preview.digest,
+          },
+        }),
+      );
+
+      for (const localId of [
+        "proj",
+        "proj-alpha",
+        'proj"quoted\\slash',
+        "proj-\u{1F680}-rocket",
+        "proj-\uE000-bmp",
+      ]) {
+        yield* f.ledger.control(
+          f.actor,
+          control({
+            idempotencyKey: `link-${localId}`,
+            command: {
+              _tag: "confirm-project-link",
+              environmentId: f.env.environmentId,
+              localProjectId: localId,
+              sharedProjectId: f.projectId,
+              expectedGeneration: null,
+            },
+          }),
+        );
+      }
+      yield* seedRecords(f.actor.accountId, [
+        seedRecord("rec-1", scopedBody("memory", f.projectId, "m1"), f.projectId, "active"),
+        seedRecord('rec-"quote"', scopedBody("memory", f.projectId, "m2"), f.projectId, "active"),
+        seedRecord("rec-\u{1F680}", scopedBody("memory", f.projectId, "m3"), f.projectId, "active"),
+      ]);
+      yield* db.insert(Tables.relayScSuppressions).values({
+        accountId: f.actor.accountId,
+        suppressionId: "sup-1",
+        recordId: "rec-1",
+        recordRevision: 1,
+        unitIds: [f.manifest.sourceUnitId],
+        claimFingerprint: "a".repeat(64),
+        state: "active",
+        changedAt: 1,
+      });
+      yield* db.insert(Tables.relayScImportGrants).values({
+        accountId: f.actor.accountId,
+        importGrantId: "grant-1",
+        previewId: "prev-1",
+        rootId: "root-1",
+        environmentId: f.env.environmentId,
+        bindingId: f.env.credentialId,
+        sharedProjectId: f.projectId,
+        generation: 1,
+        selections: [],
+        state: "authorized",
+        changedAt: 1,
+      });
+      yield* f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "prop-1",
+          batch: {
+            _tag: "propose-control",
+            proposer: { _tag: "thread-agent", threadId: "t1", driver: "codex" },
+            command: { _tag: "set-capture", target: { _tag: "account" }, enabled: false },
+          },
+        }),
+      );
+      yield* enableNightly(f);
+      yield* runNow(f, "snap-run");
+
+      const drain = (limit: number) =>
+        Effect.gen(function* () {
+          const all: Sc.EntityRef[] = [];
+          const first: Sc.SnapshotPage = yield* f.ledger.snapshot(f.env, { after: null, limit });
+          const position = {
+            epoch: first.epoch,
+            revision: first.revision,
+            changeId: first.changeId,
+          };
+          all.push(...first.refs);
+          let after: Sc.EntityRef | null = first.nextAfter;
+          while (after !== null) {
+            const page: Sc.SnapshotPage = yield* f.ledger.snapshot(f.env, {
+              after,
+              position,
+              limit,
+            });
+            all.push(...page.refs);
+            after = page.nextAfter;
+          }
+          return { refs: all, position };
+        });
+
+      const byOne = yield* drain(1);
+      const byHundred = yield* drain(100);
+      expect(byOne.refs).toEqual(byHundred.refs);
+
+      const sortedOracle = [...byHundred.refs].toSorted((a, b) => {
+        const left = stableStringify(a);
+        const right = stableStringify(b);
+        return left < right ? -1 : left > right ? 1 : 0;
+      });
+      expect(byHundred.refs).toEqual(sortedOracle);
+      expect(new Set(byHundred.refs.map(stableStringify)).size).toBe(byHundred.refs.length);
+      expect(new Set(byHundred.refs.map((ref) => ref._tag)).size).toBe(10);
+      expect(
+        byHundred.refs.some(
+          (ref) => ref._tag === "source" && ref.sourceUnitId === stagingManifest.sourceUnitId,
+        ),
+      ).toBe(false);
+      expect(
+        byHundred.refs.some(
+          (ref) => ref._tag === "source" && ref.sourceUnitId === deletedManifest.sourceUnitId,
+        ),
+      ).toBe(true);
+
+      yield* seedRecords(
+        f.actor.accountId,
+        Array.from({ length: 220 }, (_, index) =>
+          seedRecord(
+            `bulk-rec-${String(index).padStart(4, "0")}`,
+            scopedBody("memory", f.projectId, `bulk ${index}`),
+            f.projectId,
+            "active",
+          ),
+        ),
+      );
+      const page1Bounded = yield* dataRowsOf(f.ledger.snapshot(f.env, { after: null, limit: 100 }));
+      expect(page1Bounded.result.refs.length).toBe(100);
+      expect(page1Bounded.result.nextAfter).not.toBeNull();
+      const page2Bounded = yield* dataRowsOf(
+        f.ledger.snapshot(f.env, {
+          after: page1Bounded.result.nextAfter,
+          position: {
+            epoch: page1Bounded.result.epoch,
+            revision: page1Bounded.result.revision,
+            changeId: page1Bounded.result.changeId,
+          },
+          limit: 100,
+        }),
+      );
+      expect(page2Bounded.result.refs.length).toBe(100);
+      // 101 identity rows + small fixed head/controls/env check rows.
+      expect(page2Bounded.rows).toBeLessThanOrEqual(115);
+
+      const thirdManifest = sourceManifest({
+        ...f.manifest,
+        sourceUnitId: "snap-race-publish",
+        streamKey: "snap-race-stream",
+      });
+      yield* f.ledger.stageChunk(f.env, { ...f.chunk, manifest: thirdManifest });
+      yield* f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "pub-race",
+          batch: { _tag: "captured", items: [thirdManifest] },
+        }),
+      );
+      const changed = yield* Effect.flip(
+        f.ledger.snapshot(f.env, {
+          after: page1Bounded.result.nextAfter,
+          position: {
+            epoch: page1Bounded.result.epoch,
+            revision: page1Bounded.result.revision,
+            changeId: page1Bounded.result.changeId,
+          },
+          limit: 100,
+        }),
+      );
+      expect(changed).toEqual(
+        new SharedContextLedger.SharedContextSnapshotChanged({ accountId: f.actor.accountId }),
+      );
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sco-s1-suppression-cursor] suppression paging drains 101 tied rows identically to legacy overview, isolates cross-account boundary IDs, handles boundary reversal and returns not-found on missing cursor",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("sup-cursor");
+      const other = yield* setupCapture("sup-cursor-other");
+      const db = yield* RelayDb.RelayDb;
+
+      const supIds = Array.from({ length: 101 }, (_, i) => `sup-${String(i + 1).padStart(3, "0")}`);
+      yield* seedRecords(
+        f.actor.accountId,
+        supIds.map((id, i) =>
+          seedRecord(
+            `rec-${id}`,
+            scopedBody("memory", f.projectId, `mem ${i}`),
+            f.projectId,
+            "active",
+          ),
+        ),
+      );
+      yield* db.insert(Tables.relayScSuppressions).values(
+        supIds.map((suppressionId, i) => ({
+          accountId: f.actor.accountId,
+          suppressionId,
+          recordId: `rec-${suppressionId}`,
+          recordRevision: 1,
+          unitIds: [f.manifest.sourceUnitId],
+          claimFingerprint: String(i).padStart(64, "0"),
+          state: "active" as const,
+          changedAt: 3,
+        })),
+      );
+      // Same boundary suppressionId in another account must not affect account A's cursor lookup.
+      yield* db.insert(Tables.relayScSuppressions).values({
+        accountId: other.actor.accountId,
+        suppressionId: "sup-050",
+        recordId: "other-rec",
+        recordRevision: 1,
+        unitIds: [other.manifest.sourceUnitId],
+        claimFingerprint: "f".repeat(64),
+        state: "active",
+        changedAt: 1,
+      });
+
+      const legacy = yield* f.ledger.query(f.actor, { _tag: "overview", summary: false });
+      if (legacy._tag !== "overview") throw new Error("Expected legacy overview");
+      expect(legacy.overview.suppressions.length).toBe(101);
+      expect(legacy.overview.capabilities).toBeUndefined();
+      expect(legacy.overview.omitted?.suppressions).toBeUndefined();
+
+      const summary = yield* f.ledger.query(f.actor, { _tag: "overview", summary: true });
+      if (summary._tag !== "overview") throw new Error("Expected summary overview");
+      expect(summary.overview.capabilities).toEqual({ summary: true, suppressionPages: true });
+      expect(summary.overview.suppressions.length).toBe(50);
+      expect(summary.overview.omitted?.suppressions).toBe(51);
+
+      const drained: Sc.Suppression[] = [];
+      let after: Sc.SuppressionId | null = null;
+      const pageSizes: number[] = [];
+      for (;;) {
+        const page: Sc.AccountQueryResult = yield* f.ledger.query(f.actor, {
+          _tag: "suppressions",
+          after,
+          limit: Sc.OVERVIEW_SUPPRESSION_LIMIT,
+        });
+        if (page._tag !== "suppressions")
+          throw new Error(`Expected suppressions page, received ${page._tag}`);
+        drained.push(...page.suppressions);
+        pageSizes.push(page.suppressions.length);
+        if (page.next === null) break;
+        after = page.next;
+      }
+      expect(pageSizes).toEqual([50, 50, 1]);
+      expect(drained).toEqual(legacy.overview.suppressions);
+
+      const boundaryRow = summary.overview.suppressions.at(-1)!;
+      const boundaryId = boundaryRow.suppressionId;
+      expect(boundaryId).toBe("sup-050");
+      const reversed = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "reverse-boundary",
+          command: {
+            _tag: "reverse-suppression",
+            suppressionId: boundaryId,
+            expectedChangedAt: boundaryRow.changedAt,
+          },
+        }),
+      );
+      expect(reversed.outcome._tag).toBe("applied");
+
+      // Continuation with the boundary's original changedAt MUST reject with not-found rather than repeating sup-001..sup-049.
+      const movedBoundary = yield* f.ledger.query(f.actor, {
+        _tag: "suppressions",
+        after: boundaryId,
+        afterChangedAt: boundaryRow.changedAt,
+        limit: 50,
+      });
+      expect(movedBoundary).toEqual({ _tag: "not-found" });
+
+      const refreshedSummary = yield* f.ledger.query(f.actor, { _tag: "overview", summary: true });
+      if (refreshedSummary._tag !== "overview") throw new Error("Expected refreshed summary");
+      expect(refreshedSummary.overview.suppressions[0]?.suppressionId).toBe(boundaryId);
+      expect(refreshedSummary.overview.suppressions[0]?.state).toBe("reversed");
+      expect(refreshedSummary.overview.omitted?.suppressions).toBe(51);
+
+      const missingBoundary = yield* f.ledger.query(f.actor, {
+        _tag: "suppressions",
+        after: decodeSuppressionId("does-not-exist"),
+        limit: 50,
+      });
+      expect(missingBoundary).toEqual({ _tag: "not-found" });
+
+      const foreignOnlyBoundary = yield* f.ledger.query(other.actor, {
+        _tag: "suppressions",
+        after: decodeSuppressionId("sup-051"),
+        limit: 50,
+      });
+      expect(foreignOnlyBoundary).toEqual({ _tag: "not-found" });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sco-s1-summary-detail-ledger] overview preserves legacy and summary:false full details while summary:true omits run inputOutcomes and exposes full too-large detail via query(run)",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("summary-detail");
+      const db = yield* RelayDb.RelayDb;
+
+      const bigText = "B".repeat(DAY_DREAM_BOUNDS.maxInputBytes + 1);
+      const bigBytes = new TextEncoder().encode(bigText);
+      const bigDigest = decodeContentDigest(Hex.encode(sha256(bigBytes)));
+      const bigManifest = sourceManifest({
+        ...f.manifest,
+        sourceUnitId: "summary-too-large",
+        streamKey: "summary-too-large-stream",
+        byteLength: bigBytes.byteLength,
+        contentDigest: bigDigest,
+        chunks: [{ index: 0, byteLength: bigBytes.byteLength, digest: bigDigest }],
+      });
+      yield* f.ledger.stageChunk(f.env, {
+        manifest: bigManifest,
+        index: 0,
+        digest: bigDigest,
+        base64: Base64.encode(bigBytes),
+      });
+      yield* f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "pub-big",
+          batch: { _tag: "captured", items: [bigManifest] },
+        }),
+      );
+      yield* enableNightly(f);
+      yield* runNow(f, "run-big");
+      yield* f.ledger.claim(f.env, claimRequest);
+
+      yield* db.insert(Tables.relayScRuns).values({
+        accountId: f.actor.accountId,
+        runId: "legacy-failed-run",
+        purpose: "day-dream",
+        dueKey: "UTC:2026-11-29",
+        state: { _tag: "published", publishedAt: 2 },
+        joinedRequests: 0,
+        claimEpoch: 1,
+        claimPlanRefs: [],
+        changedAt: 2,
+        requestedAt: "2026-11-29T02:00:00.000Z",
+        passId: null,
+      });
+      yield* db.insert(Tables.relayScRunInputs).values([
+        {
+          accountId: f.actor.accountId,
+          runId: "legacy-failed-run",
+          sourceUnitId: "legacy-unit-ok",
+          outcome: "processed",
+          outcomeReason: null,
+          outcomeDetail: null,
+        },
+        {
+          accountId: f.actor.accountId,
+          runId: "legacy-failed-run",
+          sourceUnitId: "legacy-unit-fail",
+          outcome: "failed",
+          outcomeReason: "generation-failed",
+          outcomeDetail: null,
+        },
+      ]);
+
+      yield* db.insert(Tables.relayScRecords).values({
+        accountId: f.actor.accountId,
+        recordId: "sum-rec-50",
+        revision: 1,
+        kind: "memory",
+        sharedProjectId: null,
+        state: "active",
+        author: { _tag: "routine", runId: "legacy-failed-run", claimEpoch: 1 },
+        body: {
+          _tag: "memory",
+          scope: { _tag: "personal" },
+          claim: "Older forgotten memory outside 50-item summary window",
+          basis: "owner-input",
+          evidence: [],
+        },
+        changedAt: 10,
+      });
+
+      yield* db.insert(Tables.relayScSuppressions).values(
+        Array.from({ length: 51 }, (_, i) => ({
+          accountId: f.actor.accountId,
+          suppressionId: `sum-sup-${String(i + 1).padStart(3, "0")}`,
+          recordId: `sum-rec-${i}`,
+          recordRevision: 1,
+          unitIds: [bigManifest.sourceUnitId],
+          claimFingerprint: String(i).padStart(64, "0"),
+          state: "active" as const,
+          changedAt: 10,
+        })),
+      );
+
+      const defaultOverview = yield* f.ledger.query(f.actor, { _tag: "overview" });
+      const explicitLegacy = yield* f.ledger.query(f.actor, { _tag: "overview", summary: false });
+      const summaryOverview = yield* f.ledger.query(f.actor, { _tag: "overview", summary: true });
+      if (
+        defaultOverview._tag !== "overview" ||
+        explicitLegacy._tag !== "overview" ||
+        summaryOverview._tag !== "overview"
+      )
+        throw new Error("Expected all three overview modes");
+
+      expect(defaultOverview.overview.suppressions.length).toBe(51);
+      expect(explicitLegacy.overview.suppressions.length).toBe(51);
+      expect(defaultOverview.overview.capabilities).toBeUndefined();
+      expect(explicitLegacy.overview.capabilities).toBeUndefined();
+      expect(defaultOverview.overview.runs[0]?.inputOutcomes).toEqual([
+        {
+          input: { sourceUnitId: bigManifest.sourceUnitId },
+          outcome: "ineligible",
+          reason: "budget",
+          detail: "too-large",
+        },
+      ]);
+      expect(explicitLegacy.overview.runs[0]?.inputOutcomes).toEqual(
+        defaultOverview.overview.runs[0]?.inputOutcomes,
+      );
+
+      expect(summaryOverview.overview.capabilities).toEqual({
+        summary: true,
+        suppressionPages: true,
+      });
+      expect(summaryOverview.overview.suppressions.length).toBe(50);
+      expect(summaryOverview.overview.omitted?.suppressions).toBe(1);
+      expect(summaryOverview.overview.omitted?.runInputs).toBe(3);
+      const summaryRun = summaryOverview.overview.runs[0];
+      if (summaryRun === undefined) throw new Error("Expected summary run");
+      expect(summaryRun.inputOutcomes).toBeUndefined();
+      expect(summaryRun.inputCount).toBe(1);
+      expect(summaryRun.outcomeCounts).toEqual({
+        processed: 0,
+        failed: 0,
+        ineligible: 1,
+        cancelled: 0,
+      });
+      const legacySummaryRun = summaryOverview.overview.runs.find(
+        (run) => run.runId === "legacy-failed-run",
+      );
+      expect(legacySummaryRun?.inputOutcomes).toBeUndefined();
+      expect(legacySummaryRun?.outcomeCounts).toEqual({
+        processed: 1,
+        failed: 1,
+        ineligible: 0,
+        cancelled: 0,
+      });
+      expect(summaryOverview.overview.passes?.[0]?.outcomes).toEqual({
+        processed: 0,
+        failed: 0,
+        ineligible: 1,
+        cancelled: 0,
+      });
+
+      // Off-window suppression (sum-sup-051) is omitted from summaryOverview.suppressions
+      // yet returned alongside the displayed memory by query(records).
+      expect(
+        summaryOverview.overview.suppressions.some((s) => s.suppressionId === "sum-sup-051"),
+      ).toBe(false);
+      const recordsWithSuppression = yield* f.ledger.query(f.actor, {
+        _tag: "records",
+        sharedProjectId: null,
+        kinds: ["memory"],
+        after: null,
+        limit: 50,
+      });
+      if (recordsWithSuppression._tag !== "records") throw new Error("Expected records");
+      expect(recordsWithSuppression.suppressions?.map((s) => s.suppressionId)).toEqual([
+        "sum-sup-051",
+      ]);
+
+      const runDetail = yield* f.ledger.query(f.actor, { _tag: "run", runId: summaryRun.runId });
+      if (runDetail._tag !== "run") throw new Error("Expected run detail");
+      expect(runDetail.run.inputOutcomes).toEqual([
+        {
+          input: { sourceUnitId: bigManifest.sourceUnitId },
+          outcome: "ineligible",
+          reason: "budget",
+          detail: "too-large",
+        },
+      ]);
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sco-s1-preview-witness-ledger] account-archive preview caps display at 200 with omitted.derived while digest witnesses all 201 records and rejects tail replacement or legacy digests",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("preview-witness");
+      const db = yield* RelayDb.RelayDb;
+
+      yield* seedRecords(
+        f.actor.accountId,
+        Array.from({ length: 201 }, (_, i) =>
+          seedRecord(
+            `rec-${String(i).padStart(4, "0")}`,
+            scopedBody("memory", f.projectId, `mem ${i}`),
+            f.projectId,
+            "active",
+          ),
+        ),
+      );
+      yield* db
+        .update(Tables.relayScUsage)
+        .set({ storedBytes: 1_000_000 })
+        .where(eq(Tables.relayScUsage.accountId, f.actor.accountId));
+
+      // Legacy callers omitting summary receive complete disclosure (all 201 derived records, no omitted field).
+      const legacyPreview = yield* f.ledger.query(f.actor, {
+        _tag: "deletion-preview",
+        scope: { _tag: "account-archive" },
+      });
+      if (legacyPreview._tag !== "deletion-preview")
+        throw new Error("Expected legacy archive preview");
+      expect(legacyPreview.preview.derived.length).toBe(201);
+      expect(legacyPreview.preview.omitted).toBeUndefined();
+
+      // Capable clients passing summary: true receive the 200-record display cap with explicit omitted.derived and identical digest.
+      const preview1 = yield* f.ledger.query(f.actor, {
+        _tag: "deletion-preview",
+        scope: { _tag: "account-archive" },
+        summary: true,
+      });
+      if (preview1._tag !== "deletion-preview") throw new Error("Expected archive preview");
+      expect(preview1.preview.derived.length).toBe(200);
+      expect(preview1.preview.omitted).toEqual({ derived: 1 });
+      expect(preview1.preview.digest).toBe(legacyPreview.preview.digest);
+
+      // Legacy relay digest (without units array) must be rejected with zero deletions.
+      const legacyDigest = Hex.encode(
+        sha256(
+          new TextEncoder().encode(
+            stableStringify({
+              accountId: f.actor.accountId,
+              revision: 4,
+              scope: { _tag: "account-archive" },
+              unitCount: preview1.preview.unitCount,
+              derived: preview1.preview.derived,
+            }),
+          ),
+        ),
+      );
+      const rejectLegacy = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "reject-legacy-digest",
+          command: {
+            _tag: "delete-scope",
+            scope: { _tag: "account-archive" },
+            previewDigest: legacyDigest,
+          },
+        }),
+      );
+      expect(rejectLegacy.outcome).toEqual({ _tag: "rejected", reason: "stale-preview" });
+
+      // Replace the hidden 201st record keeping total derived count equal (201) at the same head revision.
+      yield* db
+        .delete(Tables.relayScRecords)
+        .where(
+          and(
+            eq(Tables.relayScRecords.accountId, f.actor.accountId),
+            eq(Tables.relayScRecords.recordId, "rec-0200"),
+          ),
+        );
+      yield* seedRecords(f.actor.accountId, [
+        seedRecord(
+          "rec-0200-replaced",
+          scopedBody("memory", f.projectId, "replacement"),
+          f.projectId,
+          "active",
+        ),
+      ]);
+
+      const rejectStaleTail = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "reject-stale-tail",
+          command: {
+            _tag: "delete-scope",
+            scope: { _tag: "account-archive" },
+            previewDigest: preview1.preview.digest,
+          },
+        }),
+      );
+      expect(rejectStaleTail.outcome).toEqual({ _tag: "rejected", reason: "stale-preview" });
+      const survivingAfterReject = yield* db
+        .select({ recordId: Tables.relayScRecords.recordId })
+        .from(Tables.relayScRecords)
+        .where(
+          and(
+            eq(Tables.relayScRecords.accountId, f.actor.accountId),
+            eq(Tables.relayScRecords.state, "active"),
+          ),
+        );
+      expect(survivingAfterReject.length).toBe(201);
+
+      const preview2 = yield* f.ledger.query(f.actor, {
+        _tag: "deletion-preview",
+        scope: { _tag: "account-archive" },
+      });
+      if (preview2._tag !== "deletion-preview") throw new Error("Expected fresh archive preview");
+      expect(preview2.preview.digest).not.toBe(preview1.preview.digest);
+      const accepted = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "accept-fresh-archive",
+          command: {
+            _tag: "delete-scope",
+            scope: { _tag: "account-archive" },
+            previewDigest: preview2.preview.digest,
+          },
+        }),
+      );
+      expect(accepted.outcome._tag).toBe("deletion-accepted");
+      const survivingAfterDelete = yield* db
+        .select({ recordId: Tables.relayScRecords.recordId })
+        .from(Tables.relayScRecords)
+        .where(
+          and(
+            eq(Tables.relayScRecords.accountId, f.actor.accountId),
+            eq(Tables.relayScRecords.state, "active"),
+          ),
+        );
+      expect(survivingAfterDelete.length).toBe(0);
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sco-s1-topic-overflow] Topic paging and set-work-scope preserve JS UTF-16 order and precedence across 511/512/513-byte BMP and supplementary IDs and ignore unrelated projects",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("topic-overflow");
+      const db = yield* RelayDb.RelayDb;
+
+      const id511 = `${"a".repeat(504)}\u{1F680}\uE000`; // 504 + 4 + 3 = 511 UTF-8 bytes
+      const id512 = `${"a".repeat(505)}\u{1F680}\uE000`; // 505 + 4 + 3 = 512 UTF-8 bytes
+      const id513 = `${"a".repeat(506)}\u{1F680}\uE000`; // 506 + 4 + 3 = 513 UTF-8 bytes
+      const idOverWins = `${"b".repeat(510)}\u{1F680}`; // 514 UTF-8 bytes (oversized snapshot beats source)
+      const idBmp = `z-\uE000-bmp`;
+      const idSupp = `z-\u{1F680}-supp`;
+      expect(new TextEncoder().encode(id511).byteLength).toBe(511);
+      expect(new TextEncoder().encode(id512).byteLength).toBe(512);
+      expect(new TextEncoder().encode(id513).byteLength).toBe(513);
+      expect(new TextEncoder().encode(idOverWins).byteLength).toBe(514);
+
+      const base = yield* encodeSourceManifest(f.manifest);
+      const sourceSpecs = [
+        { id: "src-511", stream: "st-511", scopeId: id511, label: "Source 511" },
+        { id: "src-512", stream: "st-512", scopeId: id512, label: "Source 512" },
+        { id: "src-513", stream: "st-513", scopeId: id513, label: "Source 513" },
+        { id: "src-over", stream: "st-over", scopeId: idOverWins, label: "Source Overridden" },
+        { id: "src-bmp", stream: "st-bmp", scopeId: idBmp, label: "BMP Topic" },
+        { id: "src-supp", stream: "st-supp", scopeId: idSupp, label: "Supp Topic" },
+      ] as const;
+      yield* db.insert(Tables.relayScSources).values(
+        sourceSpecs.map((spec, idx) => {
+          const origin =
+            base.origin._tag === "capture"
+              ? { ...base.origin, threadId: `th-${idx}` }
+              : base.origin;
+          const manifest = {
+            ...base,
+            sourceUnitId: spec.id,
+            streamKey: spec.stream,
+            origin,
+            workScopeId: spec.scopeId,
+            workScope: {
+              workScopeId: spec.scopeId,
+              sharedProjectId: f.projectId,
+              environmentId: f.env.environmentId,
+              threadId: `th-${idx}`,
+              branch: "main",
+              label: spec.label,
+            },
+          };
+          return {
+            accountId: f.actor.accountId,
+            sourceUnitId: spec.id,
+            sharedProjectId: f.projectId,
+            streamKey: spec.stream,
+            rangeFirst: 0,
+            rangeLast: 0,
+            origin: manifest.origin,
+            manifest,
+            state: "published" as const,
+            byteLength: manifest.byteLength,
+            publishedAt: 10 + idx,
+          };
+        }),
+      );
+
+      // Oversized covered working-snapshot beats the source candidate for idOverWins.
+      yield* seedRecords(f.actor.accountId, [
+        seedRecord(
+          "snap-over-wins",
+          {
+            _tag: "working-snapshot",
+            workScope: {
+              workScopeId: idOverWins,
+              sharedProjectId: f.projectId,
+              environmentId: f.env.environmentId,
+              threadId: "th-snap",
+              branch: "feat/over",
+              label: "Snapshot Wins Over Source",
+            },
+            summary: "Snapshot summary",
+            covers: [{ streamKey: "st-over", throughUnit: 0 }],
+            gaps: [],
+            acceptedPlan: null,
+          },
+          f.projectId,
+          "active",
+        ),
+      ]);
+
+      const drainTopics = Effect.gen(function* () {
+        const scopes: Sc.WorkScope[] = [];
+        let after: Sc.WorkScopeId | null = null;
+        for (;;) {
+          const page: Sc.AccountQueryResult = yield* f.ledger.query(f.actor, {
+            _tag: "work-scopes",
+            environmentId: f.env.environmentId,
+            localProjectId: decodeProjectId("local"),
+            expectedGeneration: decodeLinkGeneration(1),
+            after,
+            limit: 1,
+          });
+          if (page._tag !== "work-scopes")
+            throw new Error(`Expected work-scopes, got ${page._tag}`);
+          scopes.push(...page.scopes);
+          if (page.next === null) return scopes;
+          after = page.next;
+        }
+      });
+
+      const expectedIds = [id511, id512, id513, idOverWins, idBmp, idSupp].toSorted((a, b) =>
+        a < b ? -1 : a > b ? 1 : 0,
+      );
+      const drained = yield* drainTopics;
+      expect(drained.map((s) => s.workScopeId)).toEqual(expectedIds);
+      expect(drained.find((s) => s.workScopeId === idOverWins)?.label).toBe(
+        "Snapshot Wins Over Source",
+      );
+
+      for (const [idx, scopeId] of [id511, id512, id513, idOverWins].entries()) {
+        const setRes = yield* f.ledger.control(
+          f.actor,
+          control({
+            idempotencyKey: `set-scope-${idx}`,
+            command: {
+              _tag: "set-work-scope",
+              environmentId: f.env.environmentId,
+              localProjectId: "local",
+              expectedGeneration: 1,
+              workScopeId: scopeId,
+            },
+          }),
+        );
+        expect(setRes.outcome).toEqual({ _tag: "applied", refs: [{ _tag: "controls" }] });
+      }
+
+      // Unrelated project noise (50 vs 500 sources/snapshots) must add 0 WireDataRows to this project's Topic queries.
+      const otherProjCreated = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "other-proj",
+          command: { _tag: "create-shared-project", name: "Other Topic Project" },
+        }),
+      );
+      if (otherProjCreated.outcome._tag !== "applied") throw new Error("Expected other project");
+      const otherProjRef = otherProjCreated.outcome.refs.find((r) => r._tag === "shared-project");
+      if (otherProjRef === undefined || otherProjRef._tag !== "shared-project")
+        throw new Error("Expected other project ref");
+      const otherProjectId = otherProjRef.sharedProjectId;
+
+      const seedOtherNoise = (start: number, count: number) =>
+        db.insert(Tables.relayScSources).values(
+          Array.from({ length: count }, (_, idx) => {
+            const n = start + idx;
+            const wid = n % 5 === 0 ? `${"x".repeat(520)}-${n}` : `other-topic-${n}`;
+            const origin =
+              base.origin._tag === "capture"
+                ? { ...base.origin, threadId: `other-th-${n}` }
+                : base.origin;
+            const manifest = {
+              ...base,
+              sourceUnitId: `other-src-${n}`,
+              sharedProjectId: otherProjectId,
+              streamKey: `other-st-${n}`,
+              origin,
+              workScopeId: wid,
+              workScope: {
+                workScopeId: wid,
+                sharedProjectId: otherProjectId,
+                environmentId: f.env.environmentId,
+                threadId: `other-th-${n}`,
+                branch: "main",
+                label: `Other ${n}`,
+              },
+            };
+            return {
+              accountId: f.actor.accountId,
+              sourceUnitId: manifest.sourceUnitId,
+              sharedProjectId: otherProjectId,
+              streamKey: manifest.streamKey,
+              rangeFirst: 0,
+              rangeLast: 0,
+              origin: manifest.origin,
+              manifest,
+              state: "published" as const,
+              byteLength: manifest.byteLength,
+              publishedAt: 100 + n,
+            };
+          }),
+        );
+
+      yield* seedOtherNoise(0, 50);
+      const at50 = yield* dataRowsOf(
+        f.ledger.query(f.actor, {
+          _tag: "work-scopes",
+          environmentId: f.env.environmentId,
+          localProjectId: decodeProjectId("local"),
+          expectedGeneration: decodeLinkGeneration(1),
+          after: null,
+          limit: 50,
+        }),
+      );
+      const setAt50 = yield* dataRowsOf(
+        f.ledger.control(
+          f.actor,
+          control({
+            idempotencyKey: "set-at-50",
+            command: {
+              _tag: "set-work-scope",
+              environmentId: f.env.environmentId,
+              localProjectId: "local",
+              expectedGeneration: 1,
+              workScopeId: id513,
+            },
+          }),
+        ),
+      );
+
+      yield* seedOtherNoise(50, 450);
+      const at500 = yield* dataRowsOf(
+        f.ledger.query(f.actor, {
+          _tag: "work-scopes",
+          environmentId: f.env.environmentId,
+          localProjectId: decodeProjectId("local"),
+          expectedGeneration: decodeLinkGeneration(1),
+          after: null,
+          limit: 50,
+        }),
+      );
+      const setAt500 = yield* dataRowsOf(
+        f.ledger.control(
+          f.actor,
+          control({
+            idempotencyKey: "set-at-500",
+            command: {
+              _tag: "set-work-scope",
+              environmentId: f.env.environmentId,
+              localProjectId: "local",
+              expectedGeneration: 1,
+              workScopeId: id513,
+            },
+          }),
+        ),
+      );
+      expect(at500.rows).toBe(at50.rows);
+      expect(setAt500.rows).toBe(setAt50.rows);
+    }).pipe(Effect.provide(testLayer)),
+);
+
+const boundedPageActionsAt = Effect.fn("SharedContextLedgerTest.boundedPageActionsAt")(function* (
+  noiseCount: number,
+) {
+  const f = yield* setupCapture(`page-actions-${noiseCount}`);
+  const db = yield* RelayDb.RelayDb;
+
+  yield* f.ledger.stageChunk(f.env, f.chunk);
+  yield* f.ledger.publish(
+    f.env,
+    publication({ idempotencyKey: "pub-target", batch: { _tag: "captured", items: [f.manifest] } }),
+  );
+  const delManifest = sourceManifest({
+    ...f.manifest,
+    sourceUnitId: "target-del-src",
+    streamKey: "target-del-stream",
+  });
+  yield* f.ledger.stageChunk(f.env, { ...f.chunk, manifest: delManifest });
+  yield* f.ledger.publish(
+    f.env,
+    publication({
+      idempotencyKey: "pub-del-target",
+      batch: { _tag: "captured", items: [delManifest] },
+    }),
+  );
+
+  // Target records for each page action.
+  const targetMemory = seedRecord(
+    "target-mem",
+    {
+      _tag: "memory",
+      scope: { _tag: "project", sharedProjectId: f.projectId },
+      basis: "owner-input",
+      claim: "Target memory",
+      evidence: [{ sourceUnitId: f.manifest.sourceUnitId }],
+    },
+    f.projectId,
+    "active",
+  );
+  const targetForget = seedRecord(
+    "target-forget",
+    {
+      _tag: "memory",
+      scope: { _tag: "project", sharedProjectId: f.projectId },
+      basis: "owner-input",
+      claim: "Forgettable memory",
+      evidence: [{ sourceUnitId: f.manifest.sourceUnitId }],
+    },
+    f.projectId,
+    "active",
+  );
+  const targetProposal = seedRecord(
+    "target-proposal",
+    projectBody("plan-proposal", f.projectId, "Adopt bounded reads"),
+    f.projectId,
+    "active",
+  );
+  const targetReview = seedRecord(
+    "target-review",
+    {
+      _tag: "review-item",
+      reason: "uncertain-conflict",
+      scope: { _tag: "project", sharedProjectId: f.projectId },
+      candidate: "Review target memory",
+      sources: [{ sourceUnitId: f.manifest.sourceUnitId }],
+      contests: { recordId: "target-mem", revision: 1 },
+    },
+    f.projectId,
+    "active",
+  );
+  yield* seedRecords(f.actor.accountId, [targetMemory, targetForget, targetProposal, targetReview]);
+  yield* db.insert(Tables.relayScRecordEvidence).values([
+    {
+      accountId: f.actor.accountId,
+      recordId: "target-mem",
+      sourceUnitId: f.manifest.sourceUnitId,
+    },
+    {
+      accountId: f.actor.accountId,
+      recordId: "target-forget",
+      sourceUnitId: f.manifest.sourceUnitId,
+    },
+  ]);
+
+  // Seed unrelated noise in sources, records, suppressions, deletions, and links.
+  const base = yield* encodeSourceManifest(f.manifest);
+  yield* db.insert(Tables.relayScSources).values(
+    Array.from({ length: noiseCount }, (_, i) => {
+      const manifest = {
+        ...base,
+        sourceUnitId: `noise-src-${String(i).padStart(4, "0")}`,
+        streamKey: `noise-stream-${i}`,
+      };
+      return {
+        accountId: f.actor.accountId,
+        sourceUnitId: manifest.sourceUnitId,
+        sharedProjectId: f.projectId,
+        streamKey: manifest.streamKey,
+        rangeFirst: 0,
+        rangeLast: 0,
+        origin: manifest.origin,
+        manifest,
+        state: "published" as const,
+        byteLength: manifest.byteLength,
+        publishedAt: 1,
+      };
+    }),
+  );
+  yield* seedRecords(
+    f.actor.accountId,
+    Array.from({ length: noiseCount }, (_, i) =>
+      seedRecord(
+        `noise-rec-${String(i).padStart(4, "0")}`,
+        scopedBody("memory", f.projectId, `noise ${i}`),
+        f.projectId,
+        "active",
+      ),
+    ),
+  );
+  yield* db.insert(Tables.relayScSuppressions).values(
+    Array.from({ length: noiseCount }, (_, i) => ({
+      accountId: f.actor.accountId,
+      suppressionId: `noise-sup-${String(i).padStart(4, "0")}`,
+      recordId: `noise-rec-${String(i).padStart(4, "0")}`,
+      recordRevision: 1,
+      unitIds: [`noise-src-${String(i).padStart(4, "0")}`],
+      claimFingerprint: String(i).padStart(64, "0"),
+      state: "active" as const,
+      changedAt: 5,
+    })),
+  );
+  yield* db.insert(Tables.relayScDeletions).values(
+    Array.from({ length: noiseCount }, (_, i) => ({
+      accountId: f.actor.accountId,
+      deletionId: `noise-del-${String(i).padStart(4, "0")}`,
+      scope: { _tag: "source-units" as const, sourceUnitIds: [`noise-deleted-${i}`] },
+      state: "active-store-removed" as const,
+      changedAt: 2,
+    })),
+  );
+
+  const overview = yield* dataRowsOf(f.ledger.query(f.actor, { _tag: "overview", summary: true }));
+  const supPage1 = yield* f.ledger.query(f.actor, { _tag: "suppressions", after: null, limit: 20 });
+  if (supPage1._tag !== "suppressions" || supPage1.next === null)
+    throw new Error("Expected suppressions page 1");
+  const supPage2 = yield* dataRowsOf(
+    f.ledger.query(f.actor, { _tag: "suppressions", after: supPage1.next, limit: 20 }),
+  );
+  const snapPage1 = yield* dataRowsOf(f.ledger.snapshot(f.env, { after: null, limit: 25 }));
+  const snapPage2 = yield* dataRowsOf(
+    f.ledger.snapshot(f.env, {
+      after: snapPage1.result.nextAfter,
+      position: {
+        epoch: snapPage1.result.epoch,
+        revision: snapPage1.result.revision,
+        changeId: snapPage1.result.changeId,
+      },
+      limit: 25,
+    }),
+  );
+  const forgetPreview = yield* dataRowsOf(
+    f.ledger.query(f.actor, {
+      _tag: "forget-preview",
+      record: { recordId: decodeRecordId("target-forget"), revision: decodeRecordRevision(1) },
+    }),
+  );
+  if (forgetPreview.result._tag !== "forget-preview") throw new Error("Expected forget preview");
+  const forgetMemory = yield* dataRowsOf(
+    f.ledger.control(
+      f.actor,
+      control({
+        idempotencyKey: "forget-target",
+        command: {
+          _tag: "forget-memory",
+          record: { recordId: "target-forget", revision: 1 },
+          previewDigest: forgetPreview.result.preview.digest,
+        },
+      }),
+    ),
+  );
+  const reverseSup = yield* dataRowsOf(
+    f.ledger.control(
+      f.actor,
+      control({
+        idempotencyKey: "reverse-target",
+        command: {
+          _tag: "reverse-suppression",
+          suppressionId: "noise-sup-0000",
+          expectedChangedAt: 5,
+        },
+      }),
+    ),
+  );
+  const resolveReview = yield* dataRowsOf(
+    f.ledger.control(
+      f.actor,
+      control({
+        idempotencyKey: "resolve-target",
+        command: {
+          _tag: "resolve-review",
+          reviewItem: { recordId: "target-review", revision: 1 },
+          resolution: "keep-current",
+        },
+      }),
+    ),
+  );
+  const correctMemory = yield* dataRowsOf(
+    f.ledger.control(
+      f.actor,
+      control({
+        idempotencyKey: "correct-target",
+        command: {
+          _tag: "correct-memory",
+          scope: { _tag: "project", sharedProjectId: f.projectId },
+          supersedes: { recordId: "target-mem", revision: 1 },
+          statement: "Corrected target memory",
+        },
+      }),
+    ),
+  );
+  const decideProposal = yield* dataRowsOf(
+    f.ledger.control(
+      f.actor,
+      control({
+        idempotencyKey: "decide-target",
+        command: {
+          _tag: "decide-proposal",
+          proposal: { recordId: "target-proposal", revision: 1 },
+          sharedProjectId: f.projectId,
+          decision: "accept",
+        },
+      }),
+    ),
+  );
+  const delPreview = yield* dataRowsOf(
+    f.ledger.query(f.actor, {
+      _tag: "deletion-preview",
+      scope: { _tag: "source-units", sourceUnitIds: [delManifest.sourceUnitId] },
+    }),
+  );
+  if (delPreview.result._tag !== "deletion-preview") throw new Error("Expected deletion preview");
+  const delScope = yield* dataRowsOf(
+    f.ledger.control(
+      f.actor,
+      control({
+        idempotencyKey: "delete-target-unit",
+        command: {
+          _tag: "delete-scope",
+          scope: { _tag: "source-units", sourceUnitIds: [delManifest.sourceUnitId] },
+          previewDigest: delPreview.result.preview.digest,
+        },
+      }),
+    ),
+  );
+  const freshUpload = sourceManifest({
+    ...f.manifest,
+    sourceUnitId: "fresh-stage-check",
+    streamKey: "fresh-stage-stream",
+  });
+  const stageCheck = yield* dataRowsOf(
+    f.ledger.stageChunk(f.env, { ...f.chunk, manifest: freshUpload }),
+  );
+
+  return {
+    overview: overview.rows,
+    supPage2: supPage2.rows,
+    snapPage1: snapPage1.rows,
+    snapPage2: snapPage2.rows,
+    forgetPreview: forgetPreview.rows,
+    forgetMemory: forgetMemory.rows,
+    reverseSup: reverseSup.rows,
+    resolveReview: resolveReview.rows,
+    correctMemory: correctMemory.rows,
+    decideProposal: decideProposal.rows,
+    delPreview: delPreview.rows,
+    delScope: delScope.rows,
+    stageCheck: stageCheck.rows,
+  };
+});
+
+it.effect(
+  "[control:sco-s1-bounded-page-actions] every page action, overview, suppressions page, snapshot page and upload check reads equal WireDataRows for 50 and 500 unrelated entities",
+  () =>
+    Effect.gen(function* () {
+      const at50 = yield* boundedPageActionsAt(50);
+      const at500 = yield* boundedPageActionsAt(500);
+      expect(at500).toEqual(at50);
     }).pipe(Effect.provide(testLayer)),
 );

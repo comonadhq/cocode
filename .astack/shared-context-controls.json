@@ -3,7 +3,10 @@
   "specs": [
     ".astack/shared-context-contract.md",
     "docs/adr/0007-the-shared-context-page-keeps-no-state-in-the-url.md",
-    "docs/adr/0013-shared-context-relay-calls-read-and-write-bounded-rows.md"
+    "docs/adr/0013-shared-context-relay-calls-read-and-write-bounded-rows.md",
+    "docs/adr/0022-shared-context-bounded-reads-and-quiet-heads.md",
+    "docs/adr/0023-shared-context-utf16-keyset-order.md",
+    "docs/adr/0024-shared-context-summary-overview-and-suppression-pages.md"
   ],
   "tests": [
     "apps/mobile/src/features/home/useThreadListActions.test.ts",
@@ -24,6 +27,7 @@
     "apps/web/src/components/settings/ProjectSettingsPanel.logic.test.ts",
     "apps/web/src/components/settings/settingsSearch.test.ts",
     "apps/web/src/components/settings/sharedContext/SharedContextEntry.browser.test.tsx",
+    "apps/web/src/components/settings/sharedContext/SharedContextPerformance.browser.test.tsx",
     "apps/web/src/components/settings/sharedContext/SharedContextSettingsPage.browser.test.tsx",
     "apps/web/src/hooks/useThreadActions.permissions.test.ts",
     "apps/web/src/hooks/useThreadActions.undo.test.ts",
@@ -34,6 +38,7 @@
     "infra/relay/src/sharedContext/SharedContextLedger.test.ts",
     "infra/relay/src/sharedContext/http.test.ts",
     "packages/client-runtime/src/relay/managedRelay.test.ts",
+    "packages/client-runtime/src/relay/sharedContextAccountCache.test.ts",
     "packages/client-runtime/src/relay/sharedContextFlow.test.ts",
     "packages/client-runtime/src/relay/sharedContextLocal.test.ts",
     "packages/client-runtime/src/relay/sharedContextPage.test.ts",
@@ -996,6 +1001,109 @@
         "sc-pass-schedule-change",
         "sc-pass-turn-on-stale-runnow"
       ]
+    },
+    {
+      "criterion": "SCO-S1-CACHE-SESSION",
+      "controls": ["sco-s1-cache-session-unit", "sco-s1-cache-session"]
+    },
+    {
+      "criterion": "SCO-S1-REPLAY-REFRESH",
+      "controls": ["sco-s1-replay-refresh-unit", "sco-s1-replay-refresh"]
+    },
+    {
+      "criterion": "SCO-S1-CHECK-SCOPE",
+      "controls": [
+        "sco-s1-check-scope-unit",
+        "sco-s1-check-scope",
+        "sco-s1-check-scope-web",
+        "sco-s1-check-scope-mobile"
+      ]
+    },
+    {
+      "criterion": "SCO-S1-PARALLEL-LISTS",
+      "controls": [
+        "sco-s1-parallel-lists",
+        "sco-s1-parallel-lists-web",
+        "sco-s1-parallel-lists-mobile"
+      ]
+    },
+    {
+      "criterion": "SCO-S1-BROWSE-TARGET",
+      "controls": ["sco-s1-browse-target-web", "sco-s1-browse-target-mobile"]
+    },
+    {
+      "criterion": "SCO-S1-FRESH-VIEW-RACE",
+      "controls": ["sco-s1-fresh-view-race", "sco-s1-scoped-cache-race"]
+    },
+    {
+      "criterion": "SCO-S1-RETRY-TRANSITION",
+      "controls": ["sco-s1-retry-transition"]
+    },
+    {
+      "criterion": "SCO-S1-RENEW-RETRY",
+      "controls": ["sco-s1-renew-retry"]
+    },
+    {
+      "criterion": "SCO-S1-MIGRATION-RECOVERY",
+      "controls": ["sco-s1-migration-recovery"]
+    },
+    {
+      "criterion": "SCO-S1-MIGRATION-LOCKS",
+      "controls": ["sco-s1-migration-locks"]
+    },
+    {
+      "criterion": "SCO-S1-QUIET-STAGE",
+      "controls": ["sco-s1-quiet-stage"]
+    },
+    {
+      "criterion": "SCO-S1-QUIET-LEASE",
+      "controls": ["sco-s1-quiet-lease", "sco-s1-quiet-lease-compat"]
+    },
+    {
+      "criterion": "SCO-S1-SNAPSHOT-RESUME",
+      "controls": ["sco-s1-snapshot-resume", "sco-s1-bounded-page-actions"]
+    },
+    {
+      "criterion": "SCO-S1-SUPPRESSION-CURSOR",
+      "controls": [
+        "sco-s1-suppression-cursor-wire",
+        "sco-s1-suppression-cursor",
+        "sco-s1-suppression-cursor-http"
+      ]
+    },
+    {
+      "criterion": "SCO-S1-SUMMARY-DETAIL",
+      "controls": [
+        "sco-s1-summary-detail-wire",
+        "sco-s1-summary-detail-ledger",
+        "sco-s1-summary-detail-http",
+        "sco-s1-summary-detail-relay",
+        "sco-s1-summary-detail-state",
+        "sco-s1-summary-detail-web",
+        "sco-s1-summary-detail-mobile"
+      ]
+    },
+    {
+      "criterion": "SCO-S1-PREVIEW-WITNESS",
+      "controls": [
+        "sco-s1-preview-witness-wire",
+        "sco-s1-preview-witness-ledger",
+        "sco-s1-preview-witness-flow",
+        "sco-s1-preview-witness-web",
+        "sco-s1-preview-witness-mobile"
+      ]
+    },
+    {
+      "criterion": "SCO-S1-TOPIC-OVERFLOW",
+      "controls": ["sco-s1-utf16-key-parity", "sco-s1-topic-overflow", "sco-s1-topic-overflow-pg"]
+    },
+    {
+      "criterion": "SCO-S1-COPY-FANOUT",
+      "controls": ["sco-s1-copy-fanout-index", "sco-s1-copy-fanout"]
+    },
+    {
+      "criterion": "SCO-S1-OVERVIEW-COHERENCE",
+      "controls": ["sco-s1-overview-coherence", "sco-s1-bounded-page-actions"]
     }
   ],
   "exemptions": [
@@ -1003,6 +1111,41 @@
       "control": "sc-legacy-credential-backfill",
       "kind": "shared",
       "reason": "Belongs to the credential backfill matrix that ADR 0008 governs."
+    },
+    {
+      "control": "compat-undo",
+      "kind": "shared",
+      "reason": "Belongs to the upstream integration matrix that ADR 0004 governs."
+    },
+    {
+      "control": "int-mcp-list-clamps",
+      "kind": "shared",
+      "reason": "Belongs to the upstream integration matrix that ADR 0004 governs."
+    },
+    {
+      "control": "nightly-worktree-placement",
+      "kind": "shared",
+      "reason": "Belongs to the upstream integration matrix that ADR 0004 governs."
+    },
+    {
+      "control": "int-acp-stop-response",
+      "kind": "shared",
+      "reason": "Belongs to the upstream integration matrix that ADR 0004 governs."
+    },
+    {
+      "control": "int-grok-foreground-boundary",
+      "kind": "shared",
+      "reason": "Belongs to the upstream integration matrix that ADR 0004 governs."
+    },
+    {
+      "control": "int-native-stopped-resume",
+      "kind": "shared",
+      "reason": "Belongs to the upstream integration matrix that ADR 0004 governs."
+    },
+    {
+      "control": "int-start-attempt",
+      "kind": "shared",
+      "reason": "Belongs to the upstream integration matrix that ADR 0004 governs."
     }
   ]
 }
