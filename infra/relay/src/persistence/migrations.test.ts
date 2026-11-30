@@ -227,7 +227,7 @@ describe("relay migrations", () => {
             {
               name: "idx_relay_sc_deletions_target",
               definition:
-                "CREATE INDEX idx_relay_sc_deletions_target ON public.relay_sc_deletions USING btree (account_id, ((scope ->> '_tag'::text)), COALESCE((scope ->> 'sharedProjectId'::text), (scope ->> 'threadId'::text), (scope ->> 'recordId'::text), ''::text), changed_at DESC)",
+                "CREATE INDEX idx_relay_sc_deletions_target ON public.relay_sc_deletions USING btree (account_id, ((scope ->> '_tag'::text)), sc_text_digest(COALESCE((scope ->> 'sharedProjectId'::text), (scope ->> 'threadId'::text), (scope ->> 'recordId'::text), ''::text)), changed_at DESC)",
             },
             {
               name: "idx_relay_sc_import_grants_environment",
@@ -693,6 +693,23 @@ describe("relay migrations", () => {
         yield* exec(
           `INSERT INTO relay_sc_account_heads (account_id, enabled_at, updated_at)
            VALUES ('account-recover', '2026-11-30T00:00:00.000Z', '2026-11-30T00:00:00.000Z')`,
+        );
+        const wideThreadId = "t".repeat(4096);
+        yield* Effect.promise(() =>
+          pglite.query(
+            `INSERT INTO relay_sc_deletions (account_id, deletion_id, scope, state, changed_at)
+             VALUES ($1, $2, $3::jsonb, 'active-store-removed', 1)`,
+            [
+              "account-recover",
+              "del-wide-thread",
+              JSON.stringify({
+                _tag: "thread-history",
+                environmentId: "env-recover",
+                threadId: wideThreadId,
+                throughUnit: 2147483648,
+              }),
+            ],
+          ),
         );
 
         const s1Sql = yield* fs.readFileString(

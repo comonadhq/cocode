@@ -35,6 +35,10 @@ const testLayer = SharedContextLedger.layer.pipe(
   Layer.provideMerge(PgliteRelayDb.layerMigrated),
   Layer.provide(NodeCrypto.layer),
 );
+const quietTestLayer = SharedContextLedger.layerWith({ quietClaimRenewals: true }).pipe(
+  Layer.provideMerge(PgliteRelayDb.layerMigrated),
+  Layer.provide(NodeCrypto.layer),
+);
 
 const control = Schema.decodeSync(ControlEnvelope);
 const decodeRecord = Schema.decodeSync(Sc.SharedRecord);
@@ -3586,11 +3590,19 @@ it.effect(
         revoked,
         relinkRequired,
       }).toEqual({
-        offHead: [{ environmentId: f.env.environmentId, state: "bound", lastSyncedRevision: null }],
+        offHead: [
+          {
+            environmentId: f.env.environmentId,
+            state: "bound",
+            bindingId: f.env.credentialId,
+            lastSyncedRevision: null,
+          },
+        ],
         stored: [
           {
             environmentId: f.env.environmentId,
             state: "bound",
+            bindingId: f.env.credentialId,
             lastSyncedRevision: null,
             sync: { revision: head.revision, receivedAt: expect.any(String) },
           },
@@ -4237,7 +4249,7 @@ it.effect(
             after: null,
             limit: 100,
           }),
-        ).toEqual({ _tag: "records", records: [], next: null });
+        ).toMatchObject({ _tag: "records", records: [], next: null });
         expect(yield* f.ledger.query(f.actor, { _tag: "run", runId: claimed.run.runId })).toEqual(
           beforeRun,
         );
@@ -4298,7 +4310,7 @@ it.effect(
           after: null,
           limit: 100,
         }),
-      ).toEqual({ _tag: "records", records: [], next: null });
+      ).toMatchObject({ _tag: "records", records: [], next: null });
       expect(
         yield* f.ledger.query(f.actor, { _tag: "record", recordId: proposal.recordId }),
       ).toEqual({ _tag: "record", record: proposal });
@@ -4531,7 +4543,7 @@ it.effect(
           after: null,
           limit: 100,
         }),
-      ).toEqual({ _tag: "records", records: [], next: null });
+      ).toMatchObject({ _tag: "records", records: [], next: null });
       const finished = yield* f.ledger.query(f.actor, { _tag: "overview" });
       if (finished._tag !== "overview") throw new Error("Expected persisted per-input outcomes");
       expect(
@@ -6288,7 +6300,7 @@ it.effect(
           after: null,
           limit: 50,
         }),
-      ).toEqual({ _tag: "records", records: [], next: null });
+      ).toMatchObject({ _tag: "records", records: [], next: null });
       const next = yield* f.ledger.query(f.actor, { ...query, after: page.next });
       expect(next).toMatchObject({
         _tag: "work-scopes",
@@ -6425,6 +6437,70 @@ it.effect.each(["account", "thread-all", "thread-bound"] as const)(
       expect(
         yield* f.ledger.query(f.actor, { _tag: "source", sourceUnitId: f.manifest.sourceUnitId }),
       ).toEqual({ _tag: "not-found" });
+
+      if (kind === "thread-bound") {
+        const wideThreadId = "w".repeat(4096);
+        const wideBoundary = 2147483648;
+        const wideManifest = sourceManifest({
+          ...f.manifest,
+          sourceUnitId: "wide-thread-unit",
+          streamKey: "wide-thread-stream",
+          origin: {
+            ...origin,
+            threadId: wideThreadId,
+            policyRevision: deleted.accountRevision,
+          },
+        });
+        expect(yield* f.ledger.stageChunk(f.env, { ...f.chunk, manifest: wideManifest })).toBe(
+          true,
+        );
+        const widePub = yield* f.ledger.publish(
+          f.env,
+          publication({
+            idempotencyKey: "pub-wide-thread",
+            batch: { _tag: "captured", items: [wideManifest] },
+          }),
+        );
+        expect(widePub.items[0]?.result._tag).toBe("published");
+        const wideScope = decodeDeletionScope({
+          _tag: "thread-history",
+          environmentId: f.env.environmentId,
+          threadId: wideThreadId,
+          throughUnit: wideBoundary,
+        });
+        const widePreview = yield* f.ledger.query(f.actor, {
+          _tag: "deletion-preview",
+          scope: wideScope,
+        });
+        if (widePreview._tag !== "deletion-preview")
+          throw new Error("Expected wide thread deletion preview");
+        expect(widePreview.preview.unitCount).toBe(1);
+        const wideDeleted = yield* f.ledger.control(
+          f.actor,
+          control({
+            idempotencyKey: "delete-wide-thread",
+            command: {
+              _tag: "delete-scope",
+              scope: wideScope,
+              previewDigest: widePreview.preview.digest,
+            },
+          }),
+        );
+        expect(wideDeleted.outcome._tag).toBe("deletion-accepted");
+        const staleWide = sourceManifest({
+          ...wideManifest,
+          sourceUnitId: "wide-thread-stale-upload",
+          streamKey: "wide-thread-stale-stream",
+        });
+        expect(
+          yield* Effect.flip(f.ledger.stageChunk(f.env, { ...f.chunk, manifest: staleWide })),
+        ).toEqual(
+          new SharedContextLedger.SharedContextUploadRejected({
+            accountId: f.actor.accountId,
+            reason: "policy",
+          }),
+        );
+      }
     }).pipe(Effect.provide(testLayer)),
 );
 
@@ -6509,6 +6585,37 @@ it.effect(
         digest: stagedDigest,
         base64: Base64.encode(stagedBytes),
       };
+      // Inject a DB failure after relay_sc_staged_chunks insert so transaction rollback is proven end-to-end.
+      yield* db.$client.unsafe(
+        `CREATE OR REPLACE FUNCTION fail_usage_once() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN
+           RAISE EXCEPTION 'injected post-chunk usage failure';
+         END $$`,
+      );
+      yield* db.$client.unsafe(
+        `CREATE TRIGGER trg_fail_usage_once BEFORE UPDATE ON relay_sc_usage
+         FOR EACH ROW EXECUTE FUNCTION fail_usage_once()`,
+      );
+      const midTxFailure = yield* Effect.flip(f.ledger.stageChunk(f.env, secondChunk));
+      expect(midTxFailure._tag).toBe("SharedContextLedgerPersistenceError");
+      yield* db.$client.unsafe(`DROP TRIGGER trg_fail_usage_once ON relay_sc_usage`);
+      yield* db.$client.unsafe(`DROP FUNCTION fail_usage_once()`);
+      const chunksAfterMidTx = yield* db
+        .select()
+        .from(Tables.relayScStagedChunks)
+        .where(
+          and(
+            eq(Tables.relayScStagedChunks.accountId, f.actor.accountId),
+            eq(Tables.relayScStagedChunks.sourceUnitId, secondManifest.sourceUnitId),
+          ),
+        );
+      expect(chunksAfterMidTx).toEqual([]);
+      const usageAfterMidTx = yield* db
+        .select()
+        .from(Tables.relayScUsage)
+        .where(eq(Tables.relayScUsage.accountId, f.actor.accountId));
+      expect(usageAfterMidTx[0]?.stagedBytes).toBe(0);
+
       expect(yield* f.ledger.stageChunk(f.env, secondChunk)).toBe(true);
       expect(yield* f.ledger.stageChunk(f.env, secondChunk)).toBe(true);
 
@@ -6708,6 +6815,67 @@ it.effect(
       const finalRun = yield* f.ledger.query(f.actor, { _tag: "run", runId: claim.run.runId });
       expect(finalRun._tag === "run" ? finalRun.run.state._tag : null).toBe("published");
       expect(claimTimeLease).not.toBe(expiredClaimJson);
+    }).pipe(Effect.provide(quietTestLayer)),
+);
+
+it.effect(
+  "[control:sco-s1-quiet-lease-compat] default phase-1 renewal dual-writes state.leaseExpiresAt so pre-S1 relays agree on claim authority during rolling deploy",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("quiet-lease-compat");
+      const db = yield* RelayDb.RelayDb;
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "enable-routine-compat",
+          command: {
+            _tag: "set-routine",
+            enabled: true,
+            schedule: { localTime: "02:00", timeZone: "UTC" },
+          },
+        }),
+      );
+      yield* f.ledger.stageChunk(f.env, f.chunk);
+      yield* f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "pub-compat",
+          batch: { _tag: "captured", items: [f.manifest] },
+        }),
+      );
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "run-now-compat",
+          command: { _tag: "request-run-now", purpose: "day-dream" },
+        }),
+      );
+      const claim = yield* f.ledger.claim(f.env, { purpose: "day-dream", claimGate: true });
+      if (claim._tag !== "claimed" || claim.run.state._tag !== "claimed")
+        throw new Error(`Expected claimed batch, received ${claim._tag}`);
+      const expiredJsonLease = "1970-01-01T00:00:00.000Z";
+      yield* db
+        .update(Tables.relayScRuns)
+        .set({ state: { ...claim.run.state, leaseExpiresAt: expiredJsonLease } })
+        .where(eq(Tables.relayScRuns.runId, claim.run.runId));
+
+      const renewed = yield* f.ledger.renewClaim(f.env, {
+        runId: claim.run.runId,
+        claimEpoch: claim.claimEpoch,
+      });
+      if (renewed._tag !== "renewed") throw new Error("Expected compat renewal");
+
+      const [persisted] = yield* db
+        .select({
+          state: Tables.relayScRuns.state,
+          leaseExpiresAt: Tables.relayScRuns.leaseExpiresAt,
+        })
+        .from(Tables.relayScRuns)
+        .where(eq(Tables.relayScRuns.runId, claim.run.runId));
+      expect(Date.parse(persisted?.leaseExpiresAt ?? "")).toBe(Date.parse(renewed.leaseExpiresAt));
+      expect(persisted?.state._tag === "claimed" ? persisted.state.leaseExpiresAt : null).toBe(
+        renewed.leaseExpiresAt,
+      );
     }).pipe(Effect.provide(testLayer)),
 );
 
@@ -7003,7 +7171,8 @@ it.effect(
       expect(pageSizes).toEqual([50, 50, 1]);
       expect(drained).toEqual(legacy.overview.suppressions);
 
-      const boundaryId = summary.overview.suppressions.at(-1)!.suppressionId;
+      const boundaryRow = summary.overview.suppressions.at(-1)!;
+      const boundaryId = boundaryRow.suppressionId;
       expect(boundaryId).toBe("sup-050");
       const reversed = yield* f.ledger.control(
         f.actor,
@@ -7012,11 +7181,20 @@ it.effect(
           command: {
             _tag: "reverse-suppression",
             suppressionId: boundaryId,
-            expectedChangedAt: 3,
+            expectedChangedAt: boundaryRow.changedAt,
           },
         }),
       );
       expect(reversed.outcome._tag).toBe("applied");
+
+      // Continuation with the boundary's original changedAt MUST reject with not-found rather than repeating sup-001..sup-049.
+      const movedBoundary = yield* f.ledger.query(f.actor, {
+        _tag: "suppressions",
+        after: boundaryId,
+        afterChangedAt: boundaryRow.changedAt,
+        limit: 50,
+      });
+      expect(movedBoundary).toEqual({ _tag: "not-found" });
 
       const refreshedSummary = yield* f.ledger.query(f.actor, { _tag: "overview", summary: true });
       if (refreshedSummary._tag !== "overview") throw new Error("Expected refreshed summary");
@@ -7168,13 +7346,26 @@ it.effect(
         .set({ storedBytes: 1_000_000 })
         .where(eq(Tables.relayScUsage.accountId, f.actor.accountId));
 
+      // Legacy callers omitting summary receive complete disclosure (all 201 derived records, no omitted field).
+      const legacyPreview = yield* f.ledger.query(f.actor, {
+        _tag: "deletion-preview",
+        scope: { _tag: "account-archive" },
+      });
+      if (legacyPreview._tag !== "deletion-preview")
+        throw new Error("Expected legacy archive preview");
+      expect(legacyPreview.preview.derived.length).toBe(201);
+      expect(legacyPreview.preview.omitted).toBeUndefined();
+
+      // Capable clients passing summary: true receive the 200-record display cap with explicit omitted.derived and identical digest.
       const preview1 = yield* f.ledger.query(f.actor, {
         _tag: "deletion-preview",
         scope: { _tag: "account-archive" },
+        summary: true,
       });
       if (preview1._tag !== "deletion-preview") throw new Error("Expected archive preview");
       expect(preview1.preview.derived.length).toBe(200);
       expect(preview1.preview.omitted).toEqual({ derived: 1 });
+      expect(preview1.preview.digest).toBe(legacyPreview.preview.digest);
 
       // Legacy relay digest (without units array) must be rejected with zero deletions.
       const legacyDigest = Hex.encode(

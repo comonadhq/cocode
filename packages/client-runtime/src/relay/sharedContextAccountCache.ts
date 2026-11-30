@@ -182,7 +182,7 @@ export function invalidatedBy(receipt: ControlReceipt): ReadonlySet<AccountResou
     case "applied":
       return new Set<AccountResource>(["overview", ...outcome.refs.flatMap(resourcesOfRef)]);
     case "deletion-accepted":
-      return new Set<AccountResource>(["overview", "records", "suppressions"]);
+      return new Set<AccountResource>(ALL_ACCOUNT_RESOURCES);
     case "run-joined":
       return new Set<AccountResource>(["overview"]);
     case "replayed":
@@ -212,12 +212,14 @@ export interface CheckReference {
   readonly partition: CachePartition;
   readonly key: CheckKey;
   readonly readAt: DateTime.Utc | null;
+  readonly requestSeq?: number;
 }
 
 export interface CachedCheck {
   readonly partition: CachePartition;
   readonly key: CheckKey;
   readonly readAt: DateTime.Utc;
+  readonly requestSeq?: number;
   readonly outcome: CheckOutcome;
 }
 
@@ -254,12 +256,19 @@ export function checkWins(input: CheckWinsInput): boolean {
   if (!sameCheckKey(check.key, activeKey)) return false;
   if (
     previous != null &&
-    previous.readAt !== null &&
     samePartition(previous.partition, activePartition) &&
-    sameCheckKey(previous.key, activeKey) &&
-    !DateTime.isGreaterThan(check.readAt, previous.readAt)
+    sameCheckKey(previous.key, activeKey)
   ) {
-    return false;
+    if (
+      check.requestSeq !== undefined &&
+      previous.requestSeq !== undefined &&
+      check.requestSeq <= previous.requestSeq
+    ) {
+      return false;
+    }
+    if (previous.readAt !== null && !DateTime.isGreaterThan(check.readAt, previous.readAt)) {
+      return false;
+    }
   }
   if (stored !== null && !DateTime.isGreaterThan(check.readAt, receivedAtOnClientClock(stored))) {
     return false;

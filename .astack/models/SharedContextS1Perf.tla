@@ -30,6 +30,8 @@ VARIABLES
   idleObsEpoch,
   idleObsHead,
   idleSyncPhase,
+  idleSelEpoch,
+  idleSelCursor,
   idleDelivered,
   idleDueAt,
   idleQuiet,
@@ -67,6 +69,8 @@ Idle == INSTANCE SharedContextIdleSync WITH
   obsEpoch <- idleObsEpoch,
   obsHead <- idleObsHead,
   syncPhase <- idleSyncPhase,
+  selEpoch <- idleSelEpoch,
+  selCursor <- idleSelCursor,
   delivered <- idleDelivered,
   dueAt <- idleDueAt,
   quiet <- idleQuiet,
@@ -101,7 +105,7 @@ Relay == INSTANCE SharedContextRelayLoad WITH
   quietHeadMoves <- relayQuietHeadMoves
 
 idleVars ==
-  <<idleNow, idleEpoch, idleHead, idleCursor, idleObsEpoch, idleObsHead, idleSyncPhase, idleDelivered, idleDueAt, idleQuiet, idleTicks, idleCalls, idleBriefLag>>
+  <<idleNow, idleEpoch, idleHead, idleCursor, idleObsEpoch, idleObsHead, idleSyncPhase, idleSelEpoch, idleSelCursor, idleDelivered, idleDueAt, idleQuiet, idleTicks, idleCalls, idleBriefLag>>
 relayVars ==
   <<relayNow, relayCursor, relayPulledRows, relayClaimStatements, relayAskAfter, relayFailures, relayClaims, relayHeadRev, relayStagedBytes, relayLeaseExpires, relaySnapActive, relaySnapRev, relaySnapAborted, relayQuietHeadMoves>>
 s1Vars == <<s1Branch, idleVars, relayVars>>
@@ -110,7 +114,8 @@ S1Branches == {"idle", "relay"}
 
 IdleStub ==
   /\ idleNow = 0 /\ idleEpoch = 1 /\ idleHead = 0 /\ idleCursor = 0
-  /\ idleObsEpoch = 0 /\ idleObsHead = 0 /\ idleSyncPhase = "idle" /\ idleDelivered = "none"
+  /\ idleObsEpoch = 0 /\ idleObsHead = 0 /\ idleSyncPhase = "idle"
+  /\ idleSelEpoch = 0 /\ idleSelCursor = 0 /\ idleDelivered = "none"
   /\ idleDueAt = 1 /\ idleQuiet = 0 /\ idleTicks = 0 /\ idleCalls = 0 /\ idleBriefLag = 0
 
 RelayStub ==

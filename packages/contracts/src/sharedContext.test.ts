@@ -385,6 +385,44 @@ describe("S1 expand-only wire compatibility", () => {
       summaryOverview,
       { ...releasedOverview, omitted: { deletions: 0 } },
     ],
+    [
+      "environment binding view preserves optional bindingId",
+      AccountOverview,
+      {
+        ...releasedOverview,
+        environments: [
+          {
+            environmentId: "env-a",
+            state: "bound",
+            bindingId: "cred-1",
+            lastSyncedRevision: null,
+          },
+        ],
+      },
+      {
+        ...releasedOverview,
+        environments: [
+          {
+            environmentId: "env-a",
+            state: "bound",
+            bindingId: "cred-1",
+            lastSyncedRevision: null,
+          },
+        ],
+      },
+    ],
+    [
+      "records query result preserves optional accountRevision and decodes without it",
+      AccountQueryResult,
+      { _tag: "records", records: [], next: null, accountRevision: 4 },
+      { _tag: "records", records: [], next: null, accountRevision: 4 },
+    ],
+    [
+      "records query result without accountRevision decodes unchanged",
+      AccountQueryResult,
+      { _tag: "records", records: [], next: null },
+      { _tag: "records", records: [], next: null },
+    ],
   ])("[control:sco-s1-summary-detail-wire] %s", (_name, schema, payload, expected) => {
     const decoded = Schema.decodeUnknownOption(schema)(payload);
     expect(Option.getOrElse(decoded, () => "rejected")).toEqual(expected);
@@ -402,6 +440,28 @@ describe("S1 expand-only wire compatibility", () => {
       SuppressionsQuery,
       { _tag: "suppressions", after: "sup-50", limit: OVERVIEW_SUPPRESSION_LIMIT },
       { _tag: "suppressions", after: "sup-50", limit: OVERVIEW_SUPPRESSION_LIMIT },
+    ],
+    [
+      "cursor query with afterChangedAt preserves boundary revision",
+      SuppressionsQuery,
+      {
+        _tag: "suppressions",
+        after: "sup-50",
+        afterChangedAt: 3,
+        limit: OVERVIEW_SUPPRESSION_LIMIT,
+      },
+      {
+        _tag: "suppressions",
+        after: "sup-50",
+        afterChangedAt: 3,
+        limit: OVERVIEW_SUPPRESSION_LIMIT,
+      },
+    ],
+    [
+      "cursor query rejects non-integer afterChangedAt",
+      SuppressionsQuery,
+      { _tag: "suppressions", after: "sup-50", afterChangedAt: -1, limit: 10 },
+      "rejected",
     ],
     [
       "query rejects zero limit",
@@ -546,6 +606,18 @@ describe("S1 expand-only wire compatibility", () => {
       LegacyDeletionPreview,
       cappedDeletionPreview,
       legacyDeletionPreview,
+    ],
+    [
+      "deletion preview query accepts optional summary flag",
+      AccountQuery,
+      { _tag: "deletion-preview", scope: { _tag: "account-archive" }, summary: true },
+      { _tag: "deletion-preview", scope: { _tag: "account-archive" }, summary: true },
+    ],
+    [
+      "legacy deletion preview query without summary decodes unchanged",
+      AccountQuery,
+      { _tag: "deletion-preview", scope: { _tag: "account-archive" } },
+      { _tag: "deletion-preview", scope: { _tag: "account-archive" } },
     ],
   ])("[control:sco-s1-preview-witness-wire] %s", (_name, schema, payload, expected) => {
     const decoded = Schema.decodeUnknownOption(schema)(payload);

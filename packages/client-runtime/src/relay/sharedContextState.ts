@@ -7,6 +7,7 @@ import {
   UserControlCommand,
   type AccountOverview,
   type AccountQuery,
+  type AccountRevision,
   type ImportGrant,
   type ImportGrantId,
   type RecordId,
@@ -328,6 +329,7 @@ export interface RecordCheckInput {
   readonly partition: CachePartition;
   readonly key: CheckKey;
   readonly readAt: DateTime.Utc | null;
+  readonly requestSeq?: number;
   readonly outcome: CheckOutcome;
   readonly activeBindingStamp?: string;
   readonly stored?: StoredSyncTime | null;
@@ -384,6 +386,7 @@ interface RecordsCacheEntry {
   readonly request: RecordsRequest;
   readonly records: ReadonlyArray<SharedRecord>;
   readonly next: RecordId | null;
+  readonly accountRevision: AccountRevision | null;
   readonly contested: ContestedRecords;
   readonly loadedAt: DateTime.Utc;
   readonly wave: number;
@@ -424,6 +427,7 @@ interface PartitionState {
   readonly recordsRequest: RecordsRequest;
   readonly importsAfter: ImportGrantId | null;
   readonly suppressionsAfter: SuppressionId | null;
+  readonly suppressionsAfterChangedAt: AccountRevision | null;
   readonly pendingRequests: ReadonlyMap<string, IdempotencyKey>;
   readonly pendingControls: number;
   readonly checks: ReadonlyMap<string, CachedCheck>;
@@ -463,6 +467,7 @@ const initialPartitionState = (): PartitionState => ({
   recordsRequest: { kinds: SharedRecordKind.literals, after: null },
   importsAfter: null,
   suppressionsAfter: null,
+  suppressionsAfterChangedAt: null,
   pendingRequests: new Map(),
   pendingControls: 0,
   checks: new Map(),
@@ -525,10 +530,32 @@ const isEntryWaiting = (
 
 const isRecordsCoherent = (entry: RecordsCacheEntry, overview: ReadyOverviewEntry): boolean =>
   entry.wave === overview.wave &&
+  (entry.accountRevision === null || entry.accountRevision === overview.overview.revision) &&
   (entry.boundCounts === null || sameCounts(entry.boundCounts, countsOf(overview.overview)));
 
 const isSuppressionPagesSupported = (overview: OverviewCacheEntry | null): boolean =>
   overview?.kind === "ready" && overview.overview.capabilities?.suppressionPages === true;
+
+const suppressionChangedAtFor = (
+  state: PartitionState,
+  after: SuppressionId,
+): AccountRevision | undefined => {
+  if (state.overview?.kind === "ready") {
+    const match = state.overview.overview.suppressions.find((item) => item.suppressionId === after);
+    if (match !== undefined) return match.changedAt;
+  }
+  for (const entry of state.suppressionsByKey.values()) {
+    const match = entry.suppressions.find((item) => item.suppressionId === after);
+    if (match !== undefined) return match.changedAt;
+  }
+  if (state.fallbackSuppressions !== null) {
+    const match = state.fallbackSuppressions.suppressions.find(
+      (item) => item.suppressionId === after,
+    );
+    if (match !== undefined) return match.changedAt;
+  }
+  return undefined;
+};
 
 const reviewItemCount = (records: ReadonlyArray<SharedRecord>): number => {
   let count = 0;
@@ -538,9 +565,20 @@ const reviewItemCount = (records: ReadonlyArray<SharedRecord>): number => {
   return count;
 };
 
-const detectsColdStraddle = (overview: ReadyOverviewEntry, entry: RecordsCacheEntry): boolean => {
-  if (entry.wave !== overview.wave) return false;
-  if (entry.records.some((record) => record.changedAt > overview.overview.revision)) return true;
+const coldStraddleRetryResources = (
+  overview: ReadyOverviewEntry,
+  entry: RecordsCacheEntry,
+): ReadonlySet<AccountResource> | null => {
+  if (entry.wave !== overview.wave) return null;
+  if (entry.accountRevision !== null && entry.accountRevision !== overview.overview.revision) {
+    return entry.accountRevision < overview.overview.revision
+      ? new Set<AccountResource>(["records"])
+      : new Set<AccountResource>(["overview", "records"]);
+  }
+  if (!isRecordsCoherent(entry, overview)) return null;
+  if (entry.records.some((record) => record.changedAt > overview.overview.revision)) {
+    return new Set<AccountResource>(["overview", "records"]);
+  }
   if (
     entry.request.after === null &&
     entry.next === null &&
@@ -548,9 +586,9 @@ const detectsColdStraddle = (overview: ReadyOverviewEntry, entry: RecordsCacheEn
     entry.request.kinds.includes("review-item") &&
     reviewItemCount(entry.records) !== overview.overview.reviewItems
   ) {
-    return true;
+    return new Set<AccountResource>(["overview", "records"]);
   }
-  return false;
+  return null;
 };
 
 function isAtomObserved(registry: AtomRegistry.AtomRegistry, atom: Atom.Atom<unknown>): boolean {
@@ -969,7 +1007,7 @@ export function createSharedContextAccountManager(
             wave: fetchWave,
             generation: ticket.generation,
           };
-          let needsCoherenceRetry = false;
+          let coherenceRetry: ReadonlySet<AccountResource> | null = null;
           get.registry.update(partitionStateAtom(partitionId), (state) => {
             const staleKeys = new Set(state.staleKeys);
             staleKeys.delete(OVERVIEW_KEY);
@@ -985,16 +1023,14 @@ export function createSharedContextAccountManager(
             let nextFallback = state.fallbackRecords;
             if (activeRec !== undefined && isRecordsCoherent(activeRec, entry)) {
               nextFallback = activeRec;
-              if (
-                !state.coherenceRetriedWaves.has(fetchWave) &&
-                detectsColdStraddle(entry, activeRec)
-              ) {
-                needsCoherenceRetry = true;
-              }
             }
-            const nextRetried = needsCoherenceRetry
-              ? new Set([...state.coherenceRetriedWaves, fetchWave])
-              : state.coherenceRetriedWaves;
+            if (activeRec !== undefined && !state.coherenceRetriedWaves.has(fetchWave)) {
+              coherenceRetry = coldStraddleRetryResources(entry, activeRec);
+            }
+            const nextRetried =
+              coherenceRetry !== null
+                ? new Set([...state.coherenceRetriedWaves, fetchWave])
+                : state.coherenceRetriedWaves;
             return {
               ...state,
               overview: entry,
@@ -1004,14 +1040,10 @@ export function createSharedContextAccountManager(
               coherenceRetriedWaves: nextRetried,
             };
           });
-          if (needsCoherenceRetry) {
+          if (coherenceRetry !== null) {
             const stillLive = activeForPartition(get.registry, partition);
             if (stillLive !== null) {
-              invalidateResources(
-                get.registry,
-                stillLive,
-                new Set<AccountResource>(["overview", "records"]),
-              );
+              invalidateResources(get.registry, stillLive, coherenceRetry);
             }
           }
           return entry;
@@ -1093,7 +1125,7 @@ export function createSharedContextAccountManager(
             return latestState.recordsByKey.get(key) ?? null;
           }
           const loadedAt = yield* DateTime.now;
-          let needsCoherenceRetry = false;
+          let coherenceRetry: ReadonlySet<AccountResource> | null = null;
           let committed: RecordsCacheEntry | null = null;
           get.registry.update(partitionStateAtom(partitionId), (state) => {
             const ov = state.overview;
@@ -1104,6 +1136,7 @@ export function createSharedContextAccountManager(
               request,
               records: result.records,
               next: result.next,
+              accountRevision: result.accountRevision ?? null,
               contested,
               loadedAt,
               wave: fetchWave,
@@ -1131,15 +1164,14 @@ export function createSharedContextAccountManager(
             if (
               isCurrentRequest &&
               ov?.kind === "ready" &&
-              coherentWithCurrentOverview &&
-              !state.coherenceRetriedWaves.has(fetchWave) &&
-              detectsColdStraddle(ov, entry)
+              !state.coherenceRetriedWaves.has(fetchWave)
             ) {
-              needsCoherenceRetry = true;
+              coherenceRetry = coldStraddleRetryResources(ov, entry);
             }
-            const nextRetried = needsCoherenceRetry
-              ? new Set([...state.coherenceRetriedWaves, fetchWave])
-              : state.coherenceRetriedWaves;
+            const nextRetried =
+              coherenceRetry !== null
+                ? new Set([...state.coherenceRetriedWaves, fetchWave])
+                : state.coherenceRetriedWaves;
             return {
               ...state,
               recordsByKey,
@@ -1151,14 +1183,10 @@ export function createSharedContextAccountManager(
               coherenceRetriedWaves: nextRetried,
             };
           });
-          if (needsCoherenceRetry) {
+          if (coherenceRetry !== null) {
             const activeAfter = activeForPartition(get.registry, partition);
             if (activeAfter !== null) {
-              invalidateResources(
-                get.registry,
-                activeAfter,
-                new Set<AccountResource>(["overview", "records"]),
-              );
+              invalidateResources(get.registry, activeAfter, coherenceRetry);
             }
           }
           return committed;
@@ -1305,11 +1333,26 @@ export function createSharedContextAccountManager(
         const ticket = readTicket(partition, key, startState.generations.get(key) ?? 0);
 
         return Effect.gen(function* () {
+          const afterChangedAt =
+            after === null
+              ? undefined
+              : (startState.suppressionsAfterChangedAt ??
+                suppressionChangedAtFor(startState, after));
           const result = yield* querySharedContextSuppressions(get.registry, session, {
             _tag: "suppressions",
             after,
+            ...(afterChangedAt === undefined ? {} : { afterChangedAt }),
             limit: OVERVIEW_SUPPRESSION_LIMIT,
-          });
+          }).pipe(
+            Effect.catchIf(
+              (error) =>
+                error._tag === "ManagedRelaySharedContextError" &&
+                (error.failure === "unavailable" ||
+                  (HttpClientError.isHttpClientError(error.cause) &&
+                    error.cause.response?.status === RELAY_UNDECODABLE_PAYLOAD_STATUS)),
+              () => Effect.succeed({ _tag: "unsupported-query" as const }),
+            ),
+          );
           const live = activeForPartition(get.registry, partition);
           if (live === null) {
             return yield* new SharedContextSessionError({ reason: "session-changed" });
@@ -1318,6 +1361,49 @@ export function createSharedContextAccountManager(
           const currentTicket = readTicket(partition, key, latestState.generations.get(key) ?? 0);
           if (!acceptsRead(currentTicket, ticket)) {
             return latestState.suppressionsByKey.get(key) ?? null;
+          }
+          if (result._tag === "unsupported-query") {
+            yield* Effect.yieldNow;
+            const stillLive = activeForPartition(get.registry, partition);
+            if (stillLive !== null) {
+              Atom.batch(() => {
+                get.registry.update(partitionStateAtom(partitionId), (state) => {
+                  const staleKeys = new Set(state.staleKeys);
+                  staleKeys.delete(key);
+                  const nextOverview =
+                    state.overview?.kind === "ready"
+                      ? {
+                          ...state.overview,
+                          overview: {
+                            ...state.overview.overview,
+                            capabilities: {
+                              ...state.overview.overview.capabilities,
+                              suppressionPages: false,
+                            },
+                          },
+                        }
+                      : state.overview;
+                  return {
+                    ...state,
+                    overview: nextOverview,
+                    suppressionsAfter: null,
+                    suppressionsAfterChangedAt: null,
+                    suppressionsByKey: new Map(),
+                    staleKeys,
+                    fallbackSuppressions: null,
+                  };
+                });
+                if (after !== null) {
+                  get.registry.set(suppressionsAfterAtom(partitionId), null);
+                }
+                invalidateResources(
+                  get.registry,
+                  stillLive,
+                  new Set<AccountResource>(["overview"]),
+                );
+              });
+            }
+            return null;
           }
           if (result._tag === "not-found") {
             yield* Effect.yieldNow;
@@ -1330,6 +1416,7 @@ export function createSharedContextAccountManager(
                   return {
                     ...state,
                     suppressionsAfter: null,
+                    suppressionsAfterChangedAt: null,
                     suppressionsByKey: new Map(),
                     staleKeys,
                     fallbackSuppressions: null,
@@ -1939,10 +2026,12 @@ export function createSharedContextAccountManager(
     const state = registry.get(partitionStateAtom(partitionId));
     if (!isSuppressionPagesSupported(state.overview)) return;
     const current = registry.get(suppressionsAfterAtom(partitionId));
+    const afterChangedAt = after === null ? null : (suppressionChangedAtFor(state, after) ?? null);
     Atom.batch(() => {
       registry.update(partitionStateAtom(partitionId), (prev) => ({
         ...prev,
         suppressionsAfter: after,
+        suppressionsAfterChangedAt: afterChangedAt,
       }));
       reloadFailedOverview(registry, active, false);
       if (current !== after) {
@@ -1967,7 +2056,12 @@ export function createSharedContextAccountManager(
     const accepted = checkWins({
       activePartition: active.partition,
       activeKey,
-      check: { partition: input.partition, key: input.key, readAt: input.readAt },
+      check: {
+        partition: input.partition,
+        key: input.key,
+        readAt: input.readAt,
+        ...(input.requestSeq === undefined ? {} : { requestSeq: input.requestSeq }),
+      },
       stored: input.stored ?? null,
       previous: existing,
     });
@@ -1976,6 +2070,7 @@ export function createSharedContextAccountManager(
       partition: input.partition,
       key: input.key,
       readAt: input.readAt,
+      ...(input.requestSeq === undefined ? {} : { requestSeq: input.requestSeq }),
       outcome: input.outcome,
     };
     registry.update(partitionStateAtom(active.partitionId), (prev) => {

@@ -169,6 +169,20 @@ export type FreshStoreSnapshot =
       readonly cache: CacheSnapshot;
     };
 
+export interface DeliveryAuthorityFence {
+  readonly bindingId: BindingId;
+  readonly epoch: SyncEpoch | null;
+  readonly cursor: AccountRevision | null;
+}
+
+export type FencedDeliveryOutcome =
+  | { readonly kind: "committed" }
+  | {
+      readonly kind: "fenced";
+      readonly partition: PartitionState | null;
+      readonly observed: ObservedHead | null;
+    };
+
 export class SharedContextStore extends Context.Service<
   SharedContextStore,
   {
@@ -245,6 +259,10 @@ export class SharedContextStore extends Context.Service<
     readonly writeDelivery: (
       record: DeliveryRecord,
     ) => Effect.Effect<void, SharedContextStoreError>;
+    readonly commitFencedDelivery: (input: {
+      readonly record: DeliveryRecord;
+      readonly fence: DeliveryAuthorityFence;
+    }) => Effect.Effect<FencedDeliveryOutcome, SharedContextStoreError>;
     readonly savePreview: (preview: StoredPreview) => Effect.Effect<void, SharedContextStoreError>;
     readonly loadPreview: (input: {
       readonly accountId: AccountId;
@@ -1550,45 +1568,91 @@ const make = Effect.gen(function* () {
     },
     Effect.mapError((cause) => new SharedContextStoreError({ operation: "readDeliveries", cause })),
   );
+  const upsertDeliveryInTx = Effect.fn("SharedContextStore.upsertDeliveryInTx")(function* (
+    parsed: DeliveryRecord,
+  ) {
+    const existing = (yield* decodeDeliveryRows(
+      yield* sql`SELECT record_json FROM shared_context_deliveries
+          WHERE account_id = ${parsed.accountId} AND delivery_id = ${parsed.deliveryId}`,
+    ))[0]?.record_json;
+    if (
+      existing !== undefined &&
+      (yield* encodeProvenance(existing)) !== (yield* encodeProvenance(parsed)) &&
+      !(
+        existing.state === "pending" &&
+        existing.delivered.length === 0 &&
+        existing.atRevision === null &&
+        existing.threadId === parsed.threadId
+      )
+    )
+      return yield* new SharedContextStoreError({
+        operation: "writeDelivery",
+        cause: "Delivery provenance is immutable after selection.",
+      });
+    if (existing?.state === "delivered" && parsed.state !== "delivered" && parsed.state !== "stale")
+      return;
+    const encoded = yield* encodeDelivery(parsed);
+    yield* sql`INSERT INTO shared_context_deliveries (account_id, thread_id, delivery_id, record_json)
+          VALUES (${parsed.accountId}, ${parsed.threadId}, ${parsed.deliveryId}, ${encoded})
+          ON CONFLICT(account_id, delivery_id) DO UPDATE SET record_json = excluded.record_json`;
+  });
   const writeDelivery: SharedContextStore["Service"]["writeDelivery"] = Effect.fn(
     "SharedContextStore.writeDelivery",
   )(
     function* (record) {
       const parsed = yield* decodeDelivery(record);
-      yield* sql.withTransaction(
+      yield* sql.withTransaction(upsertDeliveryInTx(parsed));
+    },
+    Effect.mapError((cause) => new SharedContextStoreError({ operation: "writeDelivery", cause })),
+  );
+  const commitFencedDelivery: SharedContextStore["Service"]["commitFencedDelivery"] = Effect.fn(
+    "SharedContextStore.commitFencedDelivery",
+  )(
+    function* (input) {
+      const parsed = yield* decodeDelivery(input.record);
+      return yield* sql.withTransaction(
         Effect.gen(function* () {
-          const existing = (yield* decodeDeliveryRows(
-            yield* sql`SELECT record_json FROM shared_context_deliveries
-          WHERE account_id = ${parsed.accountId} AND delivery_id = ${parsed.deliveryId}`,
-          ))[0]?.record_json;
+          const stored = yield* readStoredPartitions;
+          const active = stored.filter((state) => state.kind === "active");
+          const only = active.length === 1 ? active[0] : undefined;
+          if (only === undefined || only.kind !== "active") {
+            const first = stored[0];
+            return {
+              kind: "fenced",
+              partition: first === undefined ? null : toPartitionState(first),
+              observed: null,
+            } satisfies FencedDeliveryOutcome;
+          }
+          const partition = toPartitionState(only);
+          const observed = only.observedHead ?? null;
           if (
-            existing !== undefined &&
-            (yield* encodeProvenance(existing)) !== (yield* encodeProvenance(parsed)) &&
-            !(
-              existing.state === "pending" &&
-              existing.delivered.length === 0 &&
-              existing.atRevision === null &&
-              existing.threadId === parsed.threadId
-            )
-          )
-            return yield* new SharedContextStoreError({
-              operation: "writeDelivery",
-              cause: "Delivery provenance is immutable after selection.",
-            });
-          if (
-            existing?.state === "delivered" &&
-            parsed.state !== "delivered" &&
-            parsed.state !== "stale"
-          )
-            return;
-          const encoded = yield* encodeDelivery(parsed);
-          yield* sql`INSERT INTO shared_context_deliveries (account_id, thread_id, delivery_id, record_json)
-          VALUES (${parsed.accountId}, ${parsed.threadId}, ${parsed.deliveryId}, ${encoded})
-          ON CONFLICT(account_id, delivery_id) DO UPDATE SET record_json = excluded.record_json`;
+            partition.kind !== "active" ||
+            partition.accountId !== parsed.accountId ||
+            partition.bindingId !== input.fence.bindingId ||
+            partition.epoch !== input.fence.epoch ||
+            partition.cursor !== input.fence.cursor ||
+            deliveryGate(partition).kind === "hold" ||
+            knownHeadAhead({
+              applied: partition.cursor,
+              bindingId: partition.bindingId,
+              epoch: partition.epoch,
+              observed,
+            })
+          ) {
+            return {
+              kind: "fenced",
+              partition,
+              observed,
+            } satisfies FencedDeliveryOutcome;
+          }
+          yield* upsertDeliveryInTx(parsed);
+          return { kind: "committed" } satisfies FencedDeliveryOutcome;
         }),
       );
     },
-    Effect.mapError((cause) => new SharedContextStoreError({ operation: "writeDelivery", cause })),
+    Effect.mapError(
+      (cause) => new SharedContextStoreError({ operation: "commitFencedDelivery", cause }),
+    ),
   );
   const savePreview: SharedContextStore["Service"]["savePreview"] = Effect.fn(
     "SharedContextStore.savePreview",
@@ -1775,6 +1839,7 @@ const make = Effect.gen(function* () {
     readDelivery,
     readDeliveries,
     writeDelivery,
+    commitFencedDelivery,
     savePreview,
     loadPreview,
     dropPartition,

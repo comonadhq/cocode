@@ -14,6 +14,7 @@ import { EnvironmentId, ProjectId } from "@cocode/contracts";
 import {
   AccountQueryEnvelope,
   AccountQueryResult,
+  AccountRevision,
   ControlReceipt,
   ImportGrantId,
   OVERVIEW_SUPPRESSION_LIMIT,
@@ -93,7 +94,8 @@ const enabled = Schema.decodeSync(UserControlCommand)({
   _tag: "enable-shared-context",
   limitBytes: 26_214_400,
 });
-const receipt = Schema.decodeSync(ControlReceipt)({
+const decodeReceipt = Schema.decodeSync(ControlReceipt);
+const receipt = decodeReceipt({
   actor: "account-a",
   accountRevision: 1,
   outcome: { _tag: "applied", refs: [{ _tag: "controls" }] },
@@ -1842,6 +1844,99 @@ describe("shared context account state", () => {
           Stream.runHead,
         );
         expect(sent).toEqual(["records"]);
+
+        // Real lost-reply deletion replay returns the stored deletion-accepted receipt and must invalidate imports too.
+        let deletionCalls = 0;
+        let grantsRevoked = false;
+        const storedDeletionReceipt = decodeReceipt({
+          actor: "account-a",
+          accountRevision: 9,
+          outcome: {
+            _tag: "deletion-accepted",
+            deletionId: "del-real-replay",
+            state: "active-store-removed",
+          },
+        });
+        const delRegistry = AtomRegistry.make();
+        yield* Effect.addFinalizer(() => Effect.sync(() => delRegistry.dispose()));
+        const delManager = accountManager(
+          client(
+            (input) => {
+              if (input.query._tag === "overview") return Effect.succeed(overviewResult);
+              if (input.query._tag === "import-grants") {
+                return Effect.succeed(
+                  decodeResult({
+                    _tag: "import-grants",
+                    grants: grantsRevoked
+                      ? []
+                      : [
+                          {
+                            importGrantId: "grant-live",
+                            environmentId: "env-a",
+                            bindingId: "bind-a",
+                            previewId: "preview-a",
+                            rootId: "root-a",
+                            sharedProjectId: "project-a",
+                            selections: [],
+                            generation: 1,
+                            state: "uploaded",
+                            grantedBy: "account-a",
+                          },
+                        ],
+                    next: null,
+                  }),
+                );
+              }
+              return Effect.succeed(correctionsResult("rec-a"));
+            },
+            () => {
+              deletionCalls += 1;
+              grantsRevoked = true;
+              if (deletionCalls === 1) return Effect.fail(unreachable);
+              return Effect.succeed(storedDeletionReceipt);
+            },
+          ),
+        );
+        const delSession = accountSession();
+        delRegistry.set(managedRelaySessionAtom, delSession);
+        const delPage = delManager.pageAtom({ records: false, imports: true });
+        const stopDel = delRegistry.mount(delPage);
+        yield* Effect.addFinalizer(() => Effect.sync(stopDel));
+        const beforeDel = yield* AtomRegistry.toStream(delRegistry, delPage).pipe(
+          Stream.filter(
+            (v): v is Extract<SharedContextPageView, { kind: "ready" }> =>
+              v.kind === "ready" && v.lists.imports.kind === "loaded",
+          ),
+          Stream.runHead,
+          Effect.flatMap(Effect.fromOption),
+        );
+        expect(beforeDel.data.importGrants.map((g) => g.importGrantId)).toEqual(["grant-live"]);
+        const deleteCommand = decodeCommand({
+          _tag: "delete-scope",
+          scope: { _tag: "account-archive" },
+          previewDigest: "a".repeat(64),
+        });
+        const delFirstAttempt = yield* Effect.exit(
+          delManager.control.run(delRegistry, { session: delSession, command: deleteCommand }),
+        );
+        expect(delFirstAttempt._tag).toBe("Failure");
+        const delReplayAttempt = yield* delManager.control.run(delRegistry, {
+          session: delSession,
+          command: deleteCommand,
+        });
+        expect(delReplayAttempt.outcome._tag).toBe("deletion-accepted");
+        const afterDel = yield* AtomRegistry.toStream(delRegistry, delPage).pipe(
+          Stream.filter(
+            (v): v is Extract<SharedContextPageView, { kind: "ready" }> =>
+              v.kind === "ready" &&
+              !v.refreshing &&
+              v.lists.imports.kind === "loaded" &&
+              v.data.importGrants.length === 0,
+          ),
+          Stream.runHead,
+          Effect.flatMap(Effect.fromOption),
+        );
+        expect(afterDel.data.importGrants).toEqual([]);
       }).pipe(Effect.scoped),
   );
 
@@ -2199,6 +2294,71 @@ describe("shared context account state", () => {
           Effect.flatMap(Effect.fromOption),
         );
         expect(recovered.data.records).toEqual([]);
+
+        // External same-count review replacement on parallel cold reads (no local mutation advancing wave):
+        // records at accountRevision 1 (["review-a"]) + overview at revision 2 (reviewItems: 1) MUST NOT pair.
+        {
+          const extRegistry = AtomRegistry.make();
+          yield* Effect.addFinalizer(() => Effect.sync(() => extRegistry.dispose()));
+          let extOverviewCalls = 0;
+          let extRecordsCalls = 0;
+          const extOverviewGate = Promise.withResolvers<AccountQueryResult>();
+          const extRecordsGate = Promise.withResolvers<AccountQueryResult>();
+          const extManager = accountManager(
+            client((input) => {
+              if (input.query._tag === "overview") {
+                extOverviewCalls += 1;
+                return extOverviewCalls === 1
+                  ? Effect.promise(() => extOverviewGate.promise)
+                  : Effect.succeed(overviewWith(1, 2));
+              }
+              if (input.query._tag === "records") {
+                extRecordsCalls += 1;
+                return extRecordsCalls === 1
+                  ? Effect.promise(() => extRecordsGate.promise)
+                  : Effect.succeed({
+                      ...(reviewResult(["review-b"]) as Extract<
+                        AccountQueryResult,
+                        { readonly _tag: "records" }
+                      >),
+                      accountRevision: AccountRevision.make(2),
+                    });
+              }
+              return Effect.succeed(notFound);
+            }),
+          );
+          extRegistry.set(managedRelaySessionAtom, accountSession());
+          const extPage = extManager.pageAtom({ records: true });
+          const stopExt = extRegistry.mount(extPage);
+          yield* Effect.addFinalizer(() => Effect.sync(stopExt));
+          // Old records (rev 1, review-a) and new overview (rev 2, reviewItems: 1) land in the same cold wave.
+          extRecordsGate.resolve({
+            ...(reviewResult(["review-a"]) as Extract<
+              AccountQueryResult,
+              { readonly _tag: "records" }
+            >),
+            accountRevision: AccountRevision.make(1),
+          });
+          extOverviewGate.resolve(overviewWith(1, 2));
+          const settled = yield* AtomRegistry.toStream(extRegistry, extPage).pipe(
+            Stream.filter((v): v is Extract<SharedContextPageView, { kind: "ready" }> => {
+              if (v.kind === "ready" && v.data.overview.revision === 2) {
+                // Must NEVER present rev-1 review-a alongside rev-2 overview!
+                expect(v.data.records.map((r) => r.recordId)).not.toContain("review-a");
+              }
+              return (
+                v.kind === "ready" &&
+                !v.refreshing &&
+                v.lists.records.kind === "loaded" &&
+                v.data.records.some((r) => r.recordId === "review-b")
+              );
+            }),
+            Stream.runHead,
+            Effect.flatMap(Effect.fromOption),
+          );
+          expect(settled.data.records.map((r) => r.recordId)).toEqual(["review-b"]);
+          expect(extRecordsCalls).toBe(2);
+        }
       }).pipe(Effect.scoped),
   );
 
@@ -2412,6 +2572,7 @@ describe("shared context account state", () => {
             {
               _tag: "suppressions",
               after: SuppressionId.make("sup-1"),
+              afterChangedAt: 2,
               limit: OVERVIEW_SUPPRESSION_LIMIT,
             },
           ]);
@@ -2524,6 +2685,108 @@ describe("shared context account state", () => {
           expect(recovered.suppressionsAfter).toBeNull();
           expect(recovered.suppressions.map((s) => s.suppressionId)).toEqual(["sup-fresh"]);
           expect(supCursors).toEqual([null, "sup-vanished", null]);
+        }
+
+        // Case 4: Relay rollback after caching capabilities.suppressionPages refreshes overview and restores full legacy suppressions.
+        {
+          const registry = AtomRegistry.make();
+          yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+          let rolledBack = false;
+          let overviewCalls = 0;
+          let suppressionsCalls = 0;
+          const manager = accountManager(
+            client(
+              (input) => {
+                if (input.query._tag === "overview") {
+                  overviewCalls += 1;
+                  return Effect.succeed(
+                    decodeResult({
+                      _tag: "overview",
+                      overview: {
+                        accountId: "account-a",
+                        revision: rolledBack ? 2 : 1,
+                        controls: {
+                          capturePaused: false,
+                          captureChangedAt: 1,
+                          routine: {
+                            enabled: false,
+                            schedule: { localTime: "02:00", timeZone: "Europe/London" },
+                            profile: null,
+                            changedAt: 1,
+                          },
+                          exposures: [],
+                          providerRoots: [],
+                        },
+                        sharedProjects: [],
+                        links: [],
+                        environments: [],
+                        runs: [],
+                        deletions: [],
+                        suppressions: rolledBack
+                          ? [suppression("sup-1", 2), suppression("sup-2", 1)]
+                          : [suppression("sup-1", 2)],
+                        pendingRequests: [],
+                        reviewItems: 0,
+                        usage: { storedBytes: 1, limitBytes: 26_214_400, state: "ok" },
+                        ...(rolledBack
+                          ? {}
+                          : {
+                              omitted: { deletions: 0, suppressions: 1, runInputs: 0 },
+                              capabilities: { summary: true, suppressionPages: true },
+                            }),
+                      },
+                    }),
+                  );
+                }
+                return Effect.succeed(correctionsResult("rec-a"));
+              },
+              undefined,
+              {
+                querySuppressions: () => {
+                  suppressionsCalls += 1;
+                  return Effect.fail(
+                    new ManagedRelay.ManagedRelaySharedContextError({
+                      operation: "query",
+                      failure: "unavailable",
+                      cause: "unsupported query tag after rollback",
+                    }),
+                  );
+                },
+              },
+            ),
+          );
+          const session = accountSession();
+          registry.set(managedRelaySessionAtom, session);
+          const defaultPage = manager.pageAtom({ records: false });
+          const stopDefault = registry.mount(defaultPage);
+          yield* AtomRegistry.toStream(registry, defaultPage).pipe(
+            Stream.filter(
+              (v): v is Extract<SharedContextPageView, { kind: "ready" }> =>
+                v.kind === "ready" && v.suppressionPagesSupported,
+            ),
+            Stream.runHead,
+          );
+          stopDefault();
+
+          // Relay rolls back while overview with capabilities is still cached; opening suppressions recovers cleanly.
+          rolledBack = true;
+          const supPage = manager.pageAtom({ records: false, suppressions: true });
+          const stopSup = registry.mount(supPage);
+          yield* Effect.addFinalizer(() => Effect.sync(stopSup));
+          const recovered = yield* AtomRegistry.toStream(registry, supPage).pipe(
+            Stream.filter(
+              (v): v is Extract<SharedContextPageView, { kind: "ready" }> =>
+                v.kind === "ready" &&
+                !v.refreshing &&
+                !v.suppressionPagesSupported &&
+                v.suppressions.length === 2,
+            ),
+            Stream.runHead,
+            Effect.flatMap(Effect.fromOption),
+          );
+          expect(recovered.suppressions.map((s) => s.suppressionId)).toEqual(["sup-1", "sup-2"]);
+          expect(overviewCalls).toBe(2);
+          expect(suppressionsCalls).toBe(1);
         }
       }).pipe(Effect.scoped),
   );

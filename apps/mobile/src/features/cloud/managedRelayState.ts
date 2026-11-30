@@ -67,3 +67,16 @@ export function refreshManagedRelayEnvironments(): void {
     managedRelayQueryManager.refreshEnvironments(appAtomRegistry, session.accountId);
   }
 }
+
+export function readManagedRelayLinkedAtByEnvironment(): ReadonlyMap<EnvironmentId, string> {
+  const session = appAtomRegistry.get(managedRelaySessionAtom);
+  if (!session) return new Map();
+  const snapshot = readManagedRelaySnapshotState(
+    appAtomRegistry.get(managedRelayQueryManager.environmentsAtom(session.accountId)),
+  );
+  const map = new Map<EnvironmentId, string>();
+  for (const record of snapshot.data ?? []) {
+    map.set(record.environmentId, record.linkedAt);
+  }
+  return map;
+}

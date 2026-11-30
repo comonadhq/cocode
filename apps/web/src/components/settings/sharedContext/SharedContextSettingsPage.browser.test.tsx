@@ -157,7 +157,12 @@ vi.mock(import("../../../cloud/sharedContextState"), async (importOriginal) => {
         const accepted = CacheMod.checkWins({
           activePartition: TEST_PARTITION,
           activeKey,
-          check: { partition: input.partition, key: input.key, readAt: input.readAt },
+          check: {
+            partition: input.partition,
+            key: input.key,
+            readAt: input.readAt,
+            ...(input.requestSeq === undefined ? {} : { requestSeq: input.requestSeq }),
+          },
           stored: input.stored ?? null,
           previous: current.get(key) ?? null,
         });
@@ -167,6 +172,7 @@ vi.mock(import("../../../cloud/sharedContextState"), async (importOriginal) => {
           partition: input.partition,
           key: input.key,
           readAt: input.readAt,
+          ...(input.requestSeq === undefined ? {} : { requestSeq: input.requestSeq }),
           outcome: input.outcome,
         });
         registry.set(checks, next);

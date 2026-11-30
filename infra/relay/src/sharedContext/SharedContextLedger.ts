@@ -6,6 +6,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlError from "effect/sql/SqlError";
 import {
@@ -52,6 +53,7 @@ import * as Routine from "@cocode/shared/sharedContext/routine";
 import * as Base64 from "effect/encoding/Base64";
 import * as Result from "effect/Result";
 import * as Hex from "effect/encoding/Hex";
+import * as RelayConfiguration from "../Config.ts";
 import * as RelayDb from "../db.ts";
 import * as AccountSelections from "./accountSelections.ts";
 import * as DayDreamPasses from "./dayDreamPasses.ts";
@@ -298,11 +300,24 @@ const inputOutcomeOf = (
         },
       ];
 
-const make = Effect.gen(function* () {
+export interface SharedContextLedgerOptions {
+  readonly quietClaimRenewals?: boolean;
+}
+
+const make = Effect.fn("SharedContextLedger.make")(function* (
+  options?: SharedContextLedgerOptions,
+) {
   const db = yield* RelayDb.RelayDb;
   const transactions = yield* RelayDb.RelayTransactions;
   const digests = yield* Digest.Digest;
   const random = yield* SecureRandom.SecureRandom;
+  const relayConfig = yield* Effect.serviceOption(RelayConfiguration.RelayConfiguration);
+  const quietClaimRenewals =
+    options?.quietClaimRenewals ??
+    Option.match(relayConfig, {
+      onNone: () => false,
+      onSome: (config) => config.sharedContextQuietClaimRenewals ?? false,
+    });
   const failed = (operation: string) => (cause: unknown) =>
     new SharedContextLedgerPersistenceError({ operation, cause });
   const digestValue = Effect.fn("relay.shared_context.digest")(function* (value: unknown) {
@@ -1047,6 +1062,7 @@ const make = Effect.gen(function* () {
   const deletionPreview = Effect.fn("relay.shared_context.deletion_preview")(function* (
     accountId: AccountId,
     scope: Sc.DeletionScope,
+    capDerived: boolean,
   ): Effect.fn.Return<Sc.DeletionPreview, SharedContextLedgerPersistenceError> {
     const head = yield* readHead(accountId);
     const headRevision =
@@ -1057,7 +1073,7 @@ const make = Effect.gen(function* () {
             new SharedContextLedgerPersistenceError({ operation: "deletion-head-revision", cause }),
         ),
       ));
-    const selection = yield* selections.deletion(accountId, scope, headRevision);
+    const selection = yield* selections.deletion(accountId, scope, headRevision, { capDerived });
     return {
       scope,
       unitCount: selection.unitCount,
@@ -3605,6 +3621,83 @@ const make = Effect.gen(function* () {
       if (query._tag === "suppressions") {
         return yield* overviews.suppressions(actor.accountId, query);
       }
+      if (query._tag === "records") {
+        const pageSize = Math.min(query.limit, 500);
+        return yield* transactions
+          .withTransaction(
+            Effect.gen(function* (): Effect.fn.Return<
+              Extract<Sc.AccountQueryResult, { readonly _tag: "records" | "not-enabled" }>,
+              AccountLedgerError | SqlError.SqlError
+            > {
+              yield* db.$client.unsafe("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+              const head = yield* readHead(actor.accountId);
+              if (head?.recoveryHold !== null && head?.recoveryHold !== undefined)
+                return yield* new SharedContextRecoveryHold({
+                  accountId: actor.accountId,
+                  reason: head.recoveryHold,
+                });
+              if (head === null || (yield* currentControls(actor.accountId)) === null)
+                return { _tag: "not-enabled" };
+              const rows = yield* db
+                .select()
+                .from(Tables.relayScRecords)
+                .where(
+                  and(
+                    eq(Tables.relayScRecords.accountId, actor.accountId),
+                    eq(Tables.relayScRecords.state, "active"),
+                    query.sharedProjectId === null
+                      ? undefined
+                      : or(
+                          isNull(Tables.relayScRecords.sharedProjectId),
+                          eq(Tables.relayScRecords.sharedProjectId, query.sharedProjectId),
+                        ),
+                    query.kinds.length === 0
+                      ? undefined
+                      : inArray(Tables.relayScRecords.kind, [...query.kinds]),
+                    query.after === null
+                      ? undefined
+                      : gt(Tables.relayScRecords.recordId, query.after),
+                  ),
+                )
+                .orderBy(Tables.relayScRecords.recordId)
+                .limit(pageSize + 1)
+                .pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new SharedContextLedgerPersistenceError({
+                        operation: "query-records",
+                        cause,
+                      }),
+                  ),
+                );
+              const records = yield* Effect.forEach(rows.slice(0, pageSize), (row) =>
+                decodeUnknownScSharedRecord(row).pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new SharedContextLedgerPersistenceError({ operation: "parse-record", cause }),
+                  ),
+                ),
+              );
+              return {
+                _tag: "records",
+                records,
+                next: rows.length > pageSize ? (records.at(-1)?.recordId ?? null) : null,
+                accountRevision: head.revision,
+              };
+            }),
+          )
+          .pipe(
+            Effect.catchTags({
+              SqlError: (cause) =>
+                Effect.fail(
+                  new SharedContextLedgerPersistenceError({
+                    operation: "query-records-transaction",
+                    cause,
+                  }),
+                ),
+            }),
+          );
+      }
       const currentHead = yield* readHead(actor.accountId);
       if (currentHead?.recoveryHold !== null && currentHead?.recoveryHold !== undefined)
         return yield* new SharedContextRecoveryHold({
@@ -3746,50 +3839,6 @@ const make = Effect.gen(function* () {
           next: page.next,
         };
       }
-      if (query._tag === "records") {
-        if ((yield* currentControls(actor.accountId)) === null) return { _tag: "not-enabled" };
-        const pageSize = Math.min(query.limit, 500);
-        const rows = yield* db
-          .select()
-          .from(Tables.relayScRecords)
-          .where(
-            and(
-              eq(Tables.relayScRecords.accountId, actor.accountId),
-              eq(Tables.relayScRecords.state, "active"),
-              query.sharedProjectId === null
-                ? undefined
-                : or(
-                    isNull(Tables.relayScRecords.sharedProjectId),
-                    eq(Tables.relayScRecords.sharedProjectId, query.sharedProjectId),
-                  ),
-              query.kinds.length === 0
-                ? undefined
-                : inArray(Tables.relayScRecords.kind, [...query.kinds]),
-              query.after === null ? undefined : gt(Tables.relayScRecords.recordId, query.after),
-            ),
-          )
-          .orderBy(Tables.relayScRecords.recordId)
-          .limit(pageSize + 1)
-          .pipe(
-            Effect.mapError(
-              (cause) =>
-                new SharedContextLedgerPersistenceError({ operation: "query-records", cause }),
-            ),
-          );
-        const records = yield* Effect.forEach(rows.slice(0, pageSize), (row) =>
-          decodeUnknownScSharedRecord(row).pipe(
-            Effect.mapError(
-              (cause) =>
-                new SharedContextLedgerPersistenceError({ operation: "parse-record", cause }),
-            ),
-          ),
-        );
-        return {
-          _tag: "records",
-          records,
-          next: rows.length > pageSize ? (records.at(-1)?.recordId ?? null) : null,
-        };
-      }
       if (query._tag === "record-ids") {
         if ((yield* currentControls(actor.accountId)) === null) return { _tag: "not-enabled" };
         const rows = yield* db
@@ -3823,7 +3872,7 @@ const make = Effect.gen(function* () {
         if ((yield* currentControls(actor.accountId)) === null) return { _tag: "not-enabled" };
         return {
           _tag: "deletion-preview",
-          preview: yield* deletionPreview(actor.accountId, query.scope),
+          preview: yield* deletionPreview(actor.accountId, query.scope, query.summary === true),
         };
       }
       if (query._tag === "source") {
@@ -4626,9 +4675,35 @@ const make = Effect.gen(function* () {
           const leaseExpiresAt = DateTime.formatIso(
             DateTime.makeUnsafe(Date.parse(write.relayNowIso) + Routine.DAY_DREAM_BOUNDS.timeoutMs),
           );
+          if (quietClaimRenewals) {
+            yield* db
+              .update(Tables.relayScRuns)
+              .set({ leaseExpiresAt })
+              .where(
+                and(
+                  eq(Tables.relayScRuns.accountId, env.accountId),
+                  eq(Tables.relayScRuns.runId, row.runId),
+                ),
+              )
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new SharedContextLedgerPersistenceError({ operation: "renew-claim", cause }),
+                ),
+              );
+            write.skipCommit();
+            return { _tag: "renewed", leaseExpiresAt };
+          }
+          const nextState: Sc.RunState =
+            row.state._tag === "claimed"
+              ? {
+                  ...row.state,
+                  leaseExpiresAt: leaseExpiresAt as typeof row.state.leaseExpiresAt,
+                }
+              : row.state;
           yield* db
             .update(Tables.relayScRuns)
-            .set({ leaseExpiresAt })
+            .set({ state: nextState, leaseExpiresAt, changedAt: write.revision })
             .where(
               and(
                 eq(Tables.relayScRuns.accountId, env.accountId),
@@ -4641,7 +4716,7 @@ const make = Effect.gen(function* () {
                   new SharedContextLedgerPersistenceError({ operation: "renew-claim", cause }),
               ),
             );
-          write.skipCommit();
+          yield* write.changed({ _tag: "run", runId: row.runId });
           return { _tag: "renewed", leaseExpiresAt };
         }),
       );
@@ -4901,4 +4976,7 @@ const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(SharedContextLedger, make);
+export const layerWith = (options: SharedContextLedgerOptions) =>
+  Layer.effect(SharedContextLedger, make(options));
+
+export const layer = Layer.effect(SharedContextLedger, make());

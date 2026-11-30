@@ -1057,7 +1057,7 @@
     },
     {
       "criterion": "SCO-S1-QUIET-LEASE",
-      "controls": ["sco-s1-quiet-lease"]
+      "controls": ["sco-s1-quiet-lease", "sco-s1-quiet-lease-compat"]
     },
     {
       "criterion": "SCO-S1-SNAPSHOT-RESUME",

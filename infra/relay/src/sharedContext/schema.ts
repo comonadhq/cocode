@@ -385,7 +385,7 @@ export const relayScDeletions = pgTable.withRLS(
     index("idx_relay_sc_deletions_target").on(
       table.accountId,
       sql`(${table.scope}->>'_tag')`,
-      sql`(COALESCE(${table.scope}->>'sharedProjectId', ${table.scope}->>'threadId', ${table.scope}->>'recordId', ''))`,
+      sql`sc_text_digest(COALESCE(${table.scope}->>'sharedProjectId', ${table.scope}->>'threadId', ${table.scope}->>'recordId', ''))`,
       table.changedAt.desc(),
     ),
     index("idx_relay_sc_deletions_source_units")

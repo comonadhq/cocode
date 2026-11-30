@@ -918,7 +918,65 @@ const make = Effect.gen(function* () {
         sameDelivered(previous.delivered, selected.delivered)
       )
         return { kind: "none", reason: "already-delivered" };
-      yield* save("selected", selected.delivered, partition.cursor);
+      const committed = yield* store.commitFencedDelivery({
+        record: {
+          accountId: fresh.accountId,
+          deliveryId,
+          threadId: request.threadId,
+          state: "selected",
+          delivered: selected.delivered,
+          atRevision: partition.cursor,
+          contextKey,
+        },
+        fence: {
+          bindingId: partition.bindingId,
+          epoch: partition.epoch,
+          cursor: partition.cursor,
+        },
+      });
+      if (committed.kind === "fenced") {
+        const fencedPartition = committed.partition;
+        const fencedObserved = committed.observed;
+        if (
+          fencedPartition?.kind === "active" &&
+          fencedPartition.accountId === fresh.accountId &&
+          fencedPartition.bindingId === partition.bindingId &&
+          fencedObserved !== null &&
+          Store.knownHeadAhead({
+            applied: fencedPartition.cursor,
+            bindingId: fencedPartition.bindingId,
+            epoch: fencedPartition.epoch,
+            observed: fencedObserved,
+          })
+        ) {
+          const withheld = selectWithheld(
+            {
+              sharedProjectId: fresh.link.sharedProjectId,
+              applied: fencedPartition.cursor,
+              observedHead: fencedObserved.head,
+            },
+            {
+              envelope: {
+                frame: (body) =>
+                  request.envelope.frame(
+                    `<cocode-shared-context-receipt delivery-id="${deliveryId}">\n${body}\n</cocode-shared-context-receipt>`,
+                  ),
+              },
+              maxBytes: request.maxBytes - (request.reservedBytes ?? 0),
+            },
+          );
+          if (withheld.kind === "unavailable") {
+            yield* save("unavailable", [], null);
+            return { kind: "unavailable", deliveryId, reason: withheld.reason };
+          }
+          yield* save("selected", [], null);
+          return { kind: "deliver", deliveryId, text: withheld.text, delivered: [] };
+        }
+        if (fencedPartition === null) return { kind: "none", reason: "signed-out" };
+        const reason = fencedPartition.kind === "held" ? "partition-held" : "sync-pending";
+        yield* save("unavailable", [], null);
+        return { kind: "unavailable", deliveryId, reason };
+      }
       return { kind: "deliver", deliveryId, text: selected.text, delivered: selected.delivered };
     }),
     recordDelivery: Effect.fn("SharedContext.recordDelivery")(function* (event) {
@@ -1004,6 +1062,31 @@ const make = Effect.gen(function* () {
         },
       });
       if (result.kind === "results") {
+        const committed = yield* store.commitFencedDelivery({
+          record: {
+            accountId: partition.accountId,
+            deliveryId,
+            threadId: caller.projection.thread.id,
+            state: "delivered",
+            delivered: result.delivered,
+            atRevision: partition.cursor,
+            contextKey: "retrieval",
+          },
+          fence: {
+            bindingId: partition.bindingId,
+            epoch: partition.epoch,
+            cursor: partition.cursor,
+          },
+        });
+        if (committed.kind === "fenced") {
+          return {
+            kind: "context-unavailable",
+            reason:
+              committed.partition === null || committed.partition.kind === "held"
+                ? "partition-held"
+                : "sync-pending",
+          };
+        }
         if (Option.isSome(capture))
           yield* capture.value
             .record({
@@ -1025,15 +1108,6 @@ const make = Effect.gen(function* () {
                 (cause) => new SharedContextStoreError({ operation: "retrievalProvenance", cause }),
               ),
             );
-        yield* store.writeDelivery({
-          accountId: partition.accountId,
-          deliveryId,
-          threadId: caller.projection.thread.id,
-          state: "delivered",
-          delivered: result.delivered,
-          atRevision: partition.cursor,
-          contextKey: "retrieval",
-        });
       }
       return result;
     }),

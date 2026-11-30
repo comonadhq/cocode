@@ -421,8 +421,15 @@ it("[control:sco-s1-parallel-lists-web] loads overview and records in parallel w
     }
     return Effect.die(`unexpected query ${query._tag}`);
   };
-  let finishControl = Promise.withResolvers<typeof appliedRecordReceipt>();
-  harness.sharedContextControl = () => Effect.promise(() => finishControl.promise);
+  const controlGates: Array<PromiseWithResolvers<typeof appliedRecordReceipt>> = [
+    Promise.withResolvers<typeof appliedRecordReceipt>(),
+  ];
+  const sentControlCommands: Array<string> = [];
+  harness.sharedContextControl = ({ command }) => {
+    sentControlCommands.push(command._tag);
+    const gate = controlGates.shift() ?? Promise.withResolvers<typeof appliedRecordReceipt>();
+    return Effect.promise(() => gate.promise);
+  };
 
   await using _screen = await renderPage();
 
@@ -441,9 +448,16 @@ it("[control:sco-s1-parallel-lists-web] loads overview and records in parallel w
   // Click Dismiss on row A: ONLY row A locks, sibling row B stays enabled!
   const dismissA = page.getByRole("button", { name: "Dismiss: Candidate A" });
   const dismissB = page.getByRole("button", { name: "Dismiss: Candidate B" });
+  const gateA = controlGates[0]!;
   await userEvent.click(dismissA);
   await expect.element(dismissA).toBeDisabled();
   await expect.element(dismissB).toBeEnabled();
+
+  // Clicking enabled row B while row A is in flight queues row B with disabled feedback instead of dropping it!
+  const gateB = Promise.withResolvers<typeof appliedRecordReceipt>();
+  controlGates.push(gateB);
+  await userEvent.click(dismissB);
+  await expect.element(dismissB).toBeDisabled();
 
   // Unchanged-count review change (2 -> 2): overview lands first while records is delayed.
   mode = "gated";
@@ -454,7 +468,11 @@ it("[control:sco-s1-parallel-lists-web] loads overview and records in parallel w
     reviewRecord("review-b", "Candidate B"),
     reviewRecord("review-c", "Candidate C"),
   ];
-  finishControl.resolve(appliedRecordReceipt);
+  gateA.resolve(appliedRecordReceipt);
+  await vi.waitFor(() => {
+    expect(sentControlCommands).toHaveLength(2);
+  });
+  gateB.resolve(appliedRecordReceipt);
 
   overviewGate.resolve(makeOverview({ revision: 2, reviewItems: 2 }));
   // Must NOT show stale Candidate A under revision 2; shows loading row until records lands.
@@ -469,9 +487,10 @@ it("[control:sco-s1-parallel-lists-web] loads overview and records in parallel w
   mode = "fail-records";
   currentRevision = 3;
   currentReviews = [];
-  finishControl = Promise.withResolvers<typeof appliedRecordReceipt>();
+  const gateFail = Promise.withResolvers<typeof appliedRecordReceipt>();
+  controlGates.push(gateFail);
   await userEvent.click(page.getByRole("button", { name: "Dismiss: Candidate B" }));
-  finishControl.resolve(appliedRecordReceipt);
+  gateFail.resolve(appliedRecordReceipt);
 
   await expect.element(page.getByText("Could not load memories and plans")).toBeVisible();
   expect(
@@ -737,7 +756,12 @@ it("[control:sco-s1-summary-detail-web] keeps import-grants lazy until disclosed
       .element(page.getByRole("button", { name: "Undo: Second older forgotten claim" }))
       .toBeVisible();
     expect(suppressionQueries).toEqual([
-      { _tag: "suppressions", after: "sup-1", limit: OVERVIEW_SUPPRESSION_LIMIT },
+      {
+        _tag: "suppressions",
+        after: "sup-1",
+        afterChangedAt: 2,
+        limit: OVERVIEW_SUPPRESSION_LIMIT,
+      },
     ]);
 
     // Paging back to First page of suppressions works cleanly.

@@ -736,12 +736,20 @@ export const make = Effect.fn("OverviewRead.make")(function* (failed: Persistenc
 
           const environments = yield* decodeEnvironments(
             core.environmentLinks.map((row) => {
-              const liveBindings = core.environmentCredentials.filter(
-                (credential) =>
-                  credential.environmentId === row.environmentId &&
-                  credential.environmentPublicKey === row.environmentPublicKey &&
-                  credential.revokedAt === null,
-              );
+              const liveBindings = core.environmentCredentials
+                .filter(
+                  (credential) =>
+                    credential.environmentId === row.environmentId &&
+                    credential.environmentPublicKey === row.environmentPublicKey &&
+                    credential.revokedAt === null,
+                )
+                .toSorted((left, right) =>
+                  left.credentialId < right.credentialId
+                    ? -1
+                    : left.credentialId > right.credentialId
+                      ? 1
+                      : 0,
+                );
               const synced =
                 row.revokedAt === null
                   ? core.environmentSync.find(
@@ -753,6 +761,10 @@ export const make = Effect.fn("OverviewRead.make")(function* (failed: Persistenc
                         ),
                     )
                   : undefined;
+              const activeBindingId =
+                row.revokedAt === null
+                  ? (synced?.bindingId ?? liveBindings[0]?.credentialId)
+                  : undefined;
               return {
                 environmentId: row.environmentId,
                 state:
@@ -761,6 +773,7 @@ export const make = Effect.fn("OverviewRead.make")(function* (failed: Persistenc
                     : liveBindings.length > 0
                       ? "bound"
                       : "relink-required",
+                ...(activeBindingId === undefined ? {} : { bindingId: activeBindingId }),
                 lastSyncedRevision: null,
                 ...(synced === undefined
                   ? {}
@@ -880,7 +893,11 @@ export const make = Effect.fn("OverviewRead.make")(function* (failed: Persistenc
               )
               .limit(1)
               .pipe(Effect.mapError(failed("read-suppression-cursor")));
-            if (cursorRow === undefined) return { _tag: "not-found" };
+            if (
+              cursorRow === undefined ||
+              (query.afterChangedAt !== undefined && cursorRow.changedAt !== query.afterChangedAt)
+            )
+              return { _tag: "not-found" };
             boundary = cursorRow;
           }
 

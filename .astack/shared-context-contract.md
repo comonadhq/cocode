@@ -324,8 +324,8 @@ Capture, link, and deletion states have distinct labels in words, not only disti
 [criterion:SCP-PAGE-OPEN-INSTANT] Settings > Shared context shows the last overview of the app session at once and refreshes it in the background.
 The client keeps each overview of a relay session in a session-partitioned cache with a 10-minute idle TTL, also one that only Settings read. A sign-out or a new relay session drops it.
 A page open and each refresh of an open page show the newest kept overview, also while a records or import read waits or fails.
-The kept records list shows beside it only when its overview matches the coherence wave and review and plan proposal counts. The kept import approvals show beside each overview once opened.
-The page shows no loading row. Opening Settings starts one overview read and no records or import read.
+The kept records list shows beside it only when its overview matches the coherence wave, `accountRevision` (when present) and review and plan proposal counts. The kept import approvals show beside each overview once opened.
+The page shows no loading row. Opening Settings root starts one overview read and no records or import read; opening the Shared context page starts overview and records in parallel with lazy import approvals.
 The page is ready from the overview alone. The records, import approvals and older suppressions load and fail inside their own sections.
 
 [criterion:SCP-PASS-ROW] The page shows one row per pass with "N of M processed" and the batches under Input outcomes.

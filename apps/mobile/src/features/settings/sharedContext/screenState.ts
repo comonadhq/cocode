@@ -116,7 +116,8 @@ export function environmentBindingStamp(
 ): string {
   const binding = overview.environments.find((item) => item.environmentId === environmentId);
   const state = binding?.state ?? "unbound";
-  return linkedAt ? `${overview.accountId}:${state}:${linkedAt}` : `${overview.accountId}:${state}`;
+  const identity = binding?.bindingId ?? linkedAt;
+  return identity ? `${overview.accountId}:${state}:${identity}` : `${overview.accountId}:${state}`;
 }
 
 export function storedSyncTimeForEnvironment(
@@ -225,6 +226,7 @@ export function createMobileFlowRunner(ports: MobileFlowRunnerPorts) {
   let activeScope: SharedContextAccountCache.BusyScope | null = null;
   let activeRow: ActiveRow | null = null;
   let checking: CheckingSnapshot = EMPTY_CHECKING;
+  let checkSeq = 0;
   const checkingListeners = new Set<() => void>();
 
   const notifyChecking = () => {
@@ -331,6 +333,7 @@ export function createMobileFlowRunner(ports: MobileFlowRunnerPorts) {
         readonly overview: AccountOverview;
         readonly overviewLoadedAt: DateTime.Utc;
         readonly linkedAtByEnvironment?: ReadonlyMap<EnvironmentId, string>;
+        readonly getLinkedAtByEnvironment?: () => ReadonlyMap<EnvironmentId, string>;
       },
     ) => {
       const activeSet = kind === "environment" ? checking.environments : checking.models;
@@ -345,10 +348,14 @@ export function createMobileFlowRunner(ports: MobileFlowRunnerPorts) {
 
       await Promise.all(
         fresh.map(async (target) => {
+          const requestSeq = (checkSeq += 1);
+          const startLinkedAt =
+            context.getLinkedAtByEnvironment?.().get(target.environmentId) ??
+            context.linkedAtByEnvironment?.get(target.environmentId);
           const capturedStamp = environmentBindingStamp(
             context.overview,
             target.environmentId,
-            context.linkedAtByEnvironment?.get(target.environmentId),
+            startLinkedAt,
           );
           const result = await ports
             .status(target.environmentId, {
@@ -362,10 +369,13 @@ export function createMobileFlowRunner(ports: MobileFlowRunnerPorts) {
             latestAccount.kind === "ready" ? latestAccount.overview : context.overview;
           const latestLoadedAt =
             latestAccount.kind === "ready" ? latestAccount.checkedAt : context.overviewLoadedAt;
+          const liveLinkedAt =
+            context.getLinkedAtByEnvironment?.().get(target.environmentId) ??
+            context.linkedAtByEnvironment?.get(target.environmentId);
           const activeBindingStamp = environmentBindingStamp(
             latestOverview,
             target.environmentId,
-            context.linkedAtByEnvironment?.get(target.environmentId),
+            liveLinkedAt,
           );
           const stored = storedSyncTimeForEnvironment(
             latestOverview,
@@ -381,6 +391,7 @@ export function createMobileFlowRunner(ports: MobileFlowRunnerPorts) {
             key: { kind, environmentId: target.environmentId, bindingStamp: capturedStamp },
             activeBindingStamp,
             readAt,
+            requestSeq,
             stored,
             outcome,
           });

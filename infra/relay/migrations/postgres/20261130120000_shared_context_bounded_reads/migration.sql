@@ -95,7 +95,7 @@ CREATE INDEX "idx_relay_sc_suppressions_record" ON "relay_sc_suppressions" ("acc
 CREATE INDEX "idx_relay_sc_suppressions_active_fingerprint" ON "relay_sc_suppressions" ("account_id","claim_fingerprint") WHERE "state" = 'active';--> statement-breakpoint
 CREATE INDEX "idx_relay_sc_suppressions_account_units" ON "relay_sc_suppressions" USING gin (sc_account_json_keys("account_id","unit_ids",NULL)) WITH (fastupdate = off) WHERE "state" = 'active';--> statement-breakpoint
 CREATE INDEX "idx_relay_sc_deletions_recent" ON "relay_sc_deletions" ("account_id","changed_at" DESC,"deletion_id");--> statement-breakpoint
-CREATE INDEX "idx_relay_sc_deletions_target" ON "relay_sc_deletions" ("account_id",("scope"->>'_tag'),(COALESCE("scope"->>'sharedProjectId',"scope"->>'threadId',"scope"->>'recordId','')),"changed_at" DESC);--> statement-breakpoint
+CREATE INDEX "idx_relay_sc_deletions_target" ON "relay_sc_deletions" ("account_id",("scope"->>'_tag'),sc_text_digest(COALESCE("scope"->>'sharedProjectId',"scope"->>'threadId',"scope"->>'recordId','')),"changed_at" DESC);--> statement-breakpoint
 CREATE INDEX "idx_relay_sc_deletions_source_units" ON "relay_sc_deletions" USING gin (sc_account_json_keys("account_id","scope"->'sourceUnitIds',NULL)) WITH (fastupdate = off) WHERE "scope"->>'_tag' = 'source-units';--> statement-breakpoint
 CREATE INDEX "idx_relay_sc_control_requests_pending" ON "relay_sc_control_requests" ("account_id","changed_at","request_id") WHERE "state" = 'pending';--> statement-breakpoint
 CREATE INDEX "idx_relay_sc_import_grants_environment" ON "relay_sc_import_grants" ("account_id","environment_id","import_grant_id");--> statement-breakpoint

@@ -26,6 +26,7 @@ The change deletes all nine legacy full-account scan helpers.
 `vite.config.ts` restricts imports of `accountSelections.ts` and `overviewRead.ts` to `SharedContextLedger.ts` and test files.
 
 The additive Postgres migration `20261130120000_shared_context_bounded_reads` adds helper functions and bounded-read indexes across ten `relay_sc_*` tables.
+`idx_relay_sc_deletions_target` indexes `sc_text_digest` of the deletion target so valid 4,096-byte thread IDs fit B-tree bounds.
 Account-scoped GIN expression indexes (`sc_account_json_keys`) isolate copy and cover closure lookups per account.
 Foreign accounts add no candidate rows or rechecks to those lookups.
 
@@ -69,9 +70,9 @@ The additive migration lives in [20261130120000_shared_context_bounded_reads](..
 `relay_sc_account_heads.revision` stays fixed, while fresh `overview` reads still expose current `stagedBytes`.
 Pre-stage deletion previews reject with `stale-preview` when staged selection changed.
 
-`renewClaim` writes only `relay_sc_runs.lease_expires_at` and calls `write.skipCommit()`.
-Synced run JSON keeps its claim-time lease.
-`claim`, `request-run-now`, `publishRun`, `overviewRead` and `dayDreamPasses.ts` read `lease_expires_at` as authoritative.
+`renewClaim` writes only `relay_sc_runs.lease_expires_at` and calls `write.skipCommit()` when `RELAY_SC_QUIET_CLAIM_RENEWALS` is true.
+During mixed-release rollout or pre-rollback drain, `RELAY_SC_QUIET_CLAIM_RENEWALS` defaults to false and dual-writes `state.leaseExpiresAt` so older relays share lease authority.
+`claim`, `request-run-now`, `publishRun`, `overviewRead` and `dayDreamPasses.ts` always read `lease_expires_at` as authoritative.
 
 [criterion:SCO-S1-QUIET-STAGE] `stageChunk` keeps the account head and active snapshots fixed and exposes live `stagedBytes` on overview. Failed writes roll back, and pre-stage delete previews go stale.
 
@@ -101,12 +102,14 @@ Mutating `StageChunk` to increment `headRev` violates `QuietWritesKeepHeadFixed`
 ### D3. Server worker gates bound retries and freshView withholds stale records behind observed heads
 
 `RetryGates` keys backoff by `(work, connectionStamp, accountId)`.
-Pre-binding failures, unready routine ticks and outages stay within 15 relay calls per hour after warm-up.
+Pre-binding failures, unready routine ticks and full outages stay within 15 relay calls per hour after warm-up.
+Partial outages where `binding` succeeds ahead of local cursor while `pull` fails stay within 15 probe cycles (31 calls) per hour under `SC-SYNC-BACKOFF`.
 Real readiness or binding changes reopen the gate at once.
 
 `renewClaim` retries transient errors inside the last confirmed lease without cancel of generation and stops at expiry or takeover.
 `freshView` enforces an 800 ms turn wait budget and a 2,000 ms budget for `retrieve` and `propose`.
 It persists observed `(epoch, head)` on the partition, serves scoped LRU cache reads, and withholds records when `observedHead > appliedCursor` in the active epoch.
+`commitFencedDelivery` re-verifies active binding, epoch, cursor and observed head inside the delivery receipt transaction before releasing selected text.
 
 [criterion:SCO-S1-FRESH-VIEW-RACE] `freshView` reads active binding, epoch, observed head and cache together. It withholds behind `observedHead` after the budget and isolates cancelled waiters.
 
@@ -116,9 +119,9 @@ It persists observed `(epoch, head)` on the partition, serves scoped LRU cache r
 
 #### Formal claim
 
-[SharedContextIdleSync.tla](../../.astack/models/SharedContextIdleSync.tla) splits `ConsumerSync` into `ConsumerObserve`, `ConsumerTimeout`, `ConsumerApply` and `ConsumerDeliver` under `epoch \in 1..MaxEpoch` with `RebindEpoch`.
-`IdleCallsBounded`, `NoStaleDelivery` and `EventuallyCurrent` hold across 14,469 distinct states.
-Replacing `CanServeCached` with `TRUE` in `ConsumerDeliver` violates `NoStaleDelivery` and `S1IdleSync`.
+[SharedContextIdleSync.tla](../../.astack/models/SharedContextIdleSync.tla) splits `ConsumerSync` into `ConsumerObserve`, `ConsumerTimeout`, `ConsumerApply`, `ConsumerSelect` and fenced `ConsumerDeliver` under `epoch \in 1..MaxEpoch` with `RebindEpoch`.
+`IdleCallsBounded`, `NoStaleDelivery` and `EventuallyCurrent` hold across 52,744 distinct states.
+Replacing `FenceMatches` with `TRUE` in `ConsumerDeliver` violates `NoStaleDelivery` and `S1IdleSync`.
 
 #### Category composition
 
@@ -139,9 +142,8 @@ Scoped LRU reads live in [SharedContextStore.ts](../../apps/server/src/sharedCon
 
 Client account state replaces `Atom.setIdleTTL(0)` and module `WeakMap` caches with `sharedContextAccountCache.ts`.
 The cache partitions by `(sessionEpoch, relayOrigin)` with a 10-minute idle TTL, 20-key LRU eviction and receipt-driven invalidation.
-A `replayed` receipt invalidates all four resource families.
-
-Cached Check results persist in `checksAtom` keyed by `(environmentId, kind, bindingStamp)` with `SCP-CHECK-WINS` clock skew conversion.
+A `replayed` or `deletion-accepted` receipt invalidates all four resource families, including `imports`.
+Cached Check results persist in `checksAtom` keyed by `(environmentId, kind, bindingStamp)` with monotonic `requestSeq` ordering and `SCP-CHECK-WINS` clock conversion.
 Web and Mobile Settings use `accountAtom`, `pageAtom`, `createPageCache`, row-level `busyAtom` locks and 250 ms debounced fenced folder browse.
 Web deletes `flushSync`, and Mobile uses windowed `SectionList` and real `useSharedContextEnvironments()`.
 

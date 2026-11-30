@@ -817,6 +817,7 @@ export type DeletionPreview = typeof DeletionPreview.Type;
 export const EnvironmentBindingView = Schema.Struct({
   environmentId: EnvironmentId,
   state: Schema.Literals(["bound", "relink-required", "revoked"]),
+  bindingId: Schema.optionalKey(TrimmedNonEmptyString),
   lastSyncedRevision: Schema.NullOr(AccountRevision),
   sync: Schema.optionalKey(Schema.Struct({ revision: AccountRevision, receivedAt: IsoDateTime })),
 });
@@ -878,6 +879,7 @@ export const RECORD_IDS_LIMIT = 50;
 
 export const SuppressionsQuery = Schema.TaggedStruct("suppressions", {
   after: Schema.NullOr(SuppressionId),
+  afterChangedAt: Schema.optionalKey(AccountRevision),
   limit: PositiveInt.check(Schema.isLessThanOrEqualTo(OVERVIEW_SUPPRESSION_LIMIT)),
 });
 export type SuppressionsQuery = typeof SuppressionsQuery.Type;
@@ -919,7 +921,10 @@ export const AccountQuery = Schema.Union([
     limit: PositiveInt.check(Schema.isLessThanOrEqualTo(50)),
   }),
   Schema.TaggedStruct("forget-preview", { record: RecordRef }),
-  Schema.TaggedStruct("deletion-preview", { scope: DeletionScope }),
+  Schema.TaggedStruct("deletion-preview", {
+    scope: DeletionScope,
+    summary: Schema.optionalKey(Schema.Boolean),
+  }),
   Schema.TaggedStruct("source", { sourceUnitId: SourceUnitId }),
   SuppressionsQuery,
 ]);
@@ -941,6 +946,7 @@ export const AccountQueryResult = Schema.Union([
   Schema.TaggedStruct("records", {
     records: Schema.Array(SharedRecord),
     next: Schema.NullOr(RecordId),
+    accountRevision: Schema.optionalKey(AccountRevision),
   }),
   Schema.TaggedStruct("work-scopes", {
     link: ProjectLink,

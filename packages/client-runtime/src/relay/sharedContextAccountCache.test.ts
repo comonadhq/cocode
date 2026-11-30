@@ -299,7 +299,7 @@ describe("sharedContextAccountCache", () => {
       ).toEqual(["imports", "overview", "records", "suppressions"]);
     });
 
-    it("invalidates overview, records, and suppressions on deletion-accepted and only overview on run-joined", () => {
+    it("invalidates all four resource families on deletion-accepted and only overview on run-joined", () => {
       expect(
         sortedResources(
           invalidatedBy(
@@ -310,7 +310,7 @@ describe("sharedContextAccountCache", () => {
             }),
           ),
         ),
-      ).toEqual(["overview", "records", "suppressions"]);
+      ).toEqual([...ALL_ACCOUNT_RESOURCES].sort());
 
       expect(
         sortedResources(
@@ -592,6 +592,16 @@ describe("sharedContextAccountCache", () => {
           existing: oldBindingPrevious,
         }),
       ).toBe(true);
+
+      // An older requestSeq arriving with a later completion timestamp must still be rejected.
+      expect(
+        acceptsCheck({
+          activePartition: session1,
+          activeKey,
+          incoming: { ...newest, requestSeq: 1 },
+          existing: { ...newer, requestSeq: 2 },
+        }),
+      ).toBe(false);
     });
   });
 

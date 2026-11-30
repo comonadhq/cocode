@@ -430,9 +430,13 @@ describe("shared context flow", () => {
     const step = flow.getSnapshot().step;
     if (step?.kind !== "review") throw new Error("Expected review step");
 
-    // Exactly 1 deletion-preview + 1 batched record-ids (NOT 20 sequential record queries).
+    // Exactly 1 deletion-preview (summary: true) + 1 batched record-ids (NOT 20 sequential record queries).
     expect(sent.queries).toHaveLength(2);
-    expect(sent.queries[0]).toEqual({ _tag: "deletion-preview", scope: archiveScope });
+    expect(sent.queries[0]).toEqual({
+      _tag: "deletion-preview",
+      scope: archiveScope,
+      summary: true,
+    });
     expect(sent.queries[1]).toEqual({
       _tag: "record-ids",
       recordIds: [

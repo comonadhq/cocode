@@ -211,6 +211,8 @@ export class ManagedRelaySharedContextError extends Schema.TaggedError<ManagedRe
   }
 }
 
+const isManagedRelaySharedContextError = Schema.is(ManagedRelaySharedContextError);
+
 export class ManagedRelayAccessTokenScopesUnexpectedError extends Schema.TaggedError<ManagedRelayAccessTokenScopesUnexpectedError>()(
   "ManagedRelayAccessTokenScopesUnexpectedError",
   {
@@ -876,11 +878,26 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
         if (Option.isSome(decodedError)) {
           return yield* decodedError.value;
         }
+        if (response.status === 400 || response.status === 404 || response.status === 501) {
+          return yield* HttpClientResponse.filterStatusOk(response).pipe(
+            Effect.mapError(
+              (cause) =>
+                new ManagedRelaySharedContextError({
+                  operation: "query",
+                  failure: "unavailable",
+                  cause,
+                }),
+            ),
+            Effect.flatMap(decodeSuppressionsResult),
+          );
+        }
         return yield* HttpClientResponse.filterStatusOk(response).pipe(
           Effect.flatMap(decodeSuppressionsResult),
         );
       }).pipe(
-        Effect.mapError(sharedContextError("query")),
+        Effect.mapError((cause) =>
+          isManagedRelaySharedContextError(cause) ? cause : sharedContextError("query")(cause),
+        ),
         timeoutRelayRequest("Shared context query"),
       );
     }),

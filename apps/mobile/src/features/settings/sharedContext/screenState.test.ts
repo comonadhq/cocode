@@ -675,6 +675,46 @@ describe("shared context screen controls", () => {
         });
         expect(projectedFromRunner.statuses.get(envA)).toEqual(statusOk);
 
+        // Live getLinkedAtByEnvironment changing mid-Check discards a delayed Check for the old binding.
+        let liveLinkedAt = new Map([[envA, "2026-11-14T12:00:00.000Z"]]);
+        const delayedCheck =
+          Promise.withResolvers<AsyncResult.Success<SharedContextStatusResult>>();
+        let clockIso = "2026-11-14T12:05:00.000Z";
+        const raceRunner = createMobileFlowRunner({
+          registry: page.registry,
+          manager: page.manager,
+          session: page.session,
+          now: () => DateTime.makeUnsafe(clockIso),
+          status: () => delayedCheck.promise,
+          removeHeld: async () => AsyncResult.success(undefined),
+          enqueue: () => Promise.reject(new Error("unused")),
+        });
+        const checkTarget = {
+          environmentId: envA,
+          name: "Mac",
+          projectId: ProjectId.make("proj-a"),
+          accountId: view.data.overview.accountId,
+        };
+        const stalePromise = raceRunner.checkEnvironments("environment", [checkTarget], {
+          partition: view.partition,
+          overview: view.data.overview,
+          overviewLoadedAt: DateTime.makeUnsafe("2026-11-14T12:01:00.000Z"),
+          linkedAtByEnvironment: liveLinkedAt,
+          getLinkedAtByEnvironment: () => liveLinkedAt,
+        });
+        liveLinkedAt = new Map([[envA, "2026-11-14T12:04:00.000Z"]]);
+        clockIso = "2026-11-14T12:06:00.000Z";
+        delayedCheck.resolve(AsyncResult.success(statusOk));
+        yield* Effect.promise(() => stalePromise);
+        expect(
+          projectCachedChecks({
+            partition: view.partition,
+            checks: page.registry.get(page.manager.checksAtom),
+            overview: view.data.overview,
+            linkedAtByEnvironment: liveLinkedAt,
+          }).statuses.size,
+        ).toBe(0);
+
         // Clearing held data removes stored checks for that environment.
         yield* Effect.promise(() =>
           checkRunner.runRow(
@@ -929,6 +969,7 @@ describe("shared context screen controls", () => {
             {
               _tag: "suppressions",
               after: SuppressionId.make("sup-1"),
+              afterChangedAt: 2,
               limit: OVERVIEW_SUPPRESSION_LIMIT,
             },
           ]);

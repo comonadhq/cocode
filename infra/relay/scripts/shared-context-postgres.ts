@@ -1774,8 +1774,52 @@ const runTopicOverflow = Effect.fn("SharedContextPostgres.topicOverflow")(functi
     supTiedPlan.totalScannedRows <= 51,
     `Expected <= 51 tied suppression rows, got ${supTiedPlan.totalScannedRows}`,
   );
+
+  // Verify 4,096-byte threadId deletion target + 64-bit throughUnit boundary (2147483648) on PG17 idx_relay_sc_deletions_target.
+  const wideThreadId = "p".repeat(4096);
+  yield* Kit.query(
+    admin,
+    `INSERT INTO relay_sc_deletions (account_id, deletion_id, scope, state, changed_at)
+     SELECT $1, 'bg-del-' || g,
+            jsonb_build_object('_tag', 'thread-history', 'environmentId', $2::text, 'threadId', 'other-thread-' || g, 'throughUnit', g),
+            'active-store-removed', 20
+     FROM generate_series(1, 500) AS g`,
+    [fixture.actor.accountId, fixture.envA.environmentId],
+  );
+  yield* Kit.query(
+    admin,
+    `INSERT INTO relay_sc_deletions (account_id, deletion_id, scope, state, changed_at)
+     VALUES (
+       $1,
+       'wide-thread-del-pg17',
+       jsonb_build_object('_tag', 'thread-history', 'environmentId', $2::text, 'threadId', $3::text, 'throughUnit', 2147483648),
+       'active-store-removed',
+       20
+     )`,
+    [fixture.actor.accountId, fixture.envA.environmentId, wideThreadId],
+  );
+  yield* Kit.query(admin, "ANALYZE relay_sc_deletions");
+  const wideDelPlan = yield* explainPlan(
+    admin,
+    `SELECT 1 AS hit FROM relay_sc_deletions
+     WHERE account_id = $1 AND scope->>'_tag' = 'thread-history'
+       AND sc_text_digest(COALESCE(scope->>'sharedProjectId', scope->>'threadId', scope->>'recordId', '')) = sc_text_digest($2)
+       AND COALESCE(scope->>'sharedProjectId', scope->>'threadId', scope->>'recordId', '') = $2
+       AND changed_at > 1
+       AND scope->>'environmentId' = $3
+       AND (scope->'throughUnit' = 'null'::jsonb OR (scope->>'throughUnit')::bigint >= $4::bigint)
+     LIMIT 1`,
+    [fixture.actor.accountId, wideThreadId, fixture.envA.environmentId, "2147483648"],
+  );
+  NodeAssert.ok(
+    wideDelPlan.indexNames.includes("idx_relay_sc_deletions_target"),
+    `Expected idx_relay_sc_deletions_target on 4096-byte threadId, got ${wideDelPlan.indexNames.join(", ")}`,
+  );
+  NodeAssert.equal(wideDelPlan.actualRows, 1);
+  NodeAssert.equal(wideDelPlan.seqScans, 0);
+
   yield* Console.log(
-    `  topic-overflow (50 Topics / 500 sources + overflow): scannedRows=${totalTopicRows} (<=1000), elapsed=${elapsedMs.toFixed(2)}ms (<=50ms), snapSeekRows=${snapCursorPlan.totalScannedRows}, tiedSupSeekRows=${supTiedPlan.totalScannedRows}`,
+    `  topic-overflow (50 Topics / 500 sources + overflow): scannedRows=${totalTopicRows} (<=1000), elapsed=${elapsedMs.toFixed(2)}ms (<=50ms), snapSeekRows=${snapCursorPlan.totalScannedRows}, tiedSupSeekRows=${supTiedPlan.totalScannedRows}, wideDelRows=${wideDelPlan.actualRows}`,
   );
 });
 

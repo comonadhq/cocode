@@ -133,7 +133,8 @@ It allows two publications and a horizon of 20 ticks.
 `ConsumerSync` is an on-demand sync. It pulls when the cursor is behind, and it resets the delay only when it applied changes.
 
 > Amended 2026-11-30: [ADR 0022](./0022-shared-context-bounded-reads-and-quiet-heads.md) D3 splits `ConsumerSync` in `SharedContextIdleSync.tla` into `ConsumerObserve`, `ConsumerTimeout`, `ConsumerApply` and `ConsumerDeliver` under an active epoch so `freshView` withholds records whenever an observed head is ahead of the applied cursor after the wait budget expires.
-> `Publish` moves the head of the account.
+
+`Publish` moves the head of the account.
 
 `IdleCallsBounded` states that the quiet calls since the last applied change are at most two plus one call for each shortest jittered delay.
 `NoStaleDelivery` states that an on-demand sync delivers no revision behind the head that it observed.
@@ -175,9 +176,10 @@ The row shows a time, such as "Received 4 min ago", as of `overview.readAt`.
 It shows no change count, because staged chunks also move the head and the user cannot see them.
 
 > Note 2026-11-30: [ADR 0022](./0022-shared-context-bounded-reads-and-quiet-heads.md) D2 keeps staged chunks and lease renewals off the account head, while `SCP-SYNC-COUNT` still hides raw revision deltas because internal account changes do not map one-to-one to visible user items.
-> The page model holds `EnvironmentSync` as a discriminated union of unknown, current, behind, held and unreachable.
-> Held and unreachable show only after a Check, with the time of that Check.
-> A Check that reads after the received time wins at any revision.
+
+The page model holds `EnvironmentSync` as a discriminated union of unknown, current, behind, held and unreachable.
+Held and unreachable show only after a Check, with the time of that Check.
+A Check that reads after the received time wins at any revision.
 
 #### Formal claim
 
@@ -335,4 +337,5 @@ Servers that send no marker get no day dream claim. A release must carry the mar
 The overview reads the input outcomes of 20 runs until old clients go.
 
 > Amended 2026-11-30: [ADR 0024](./0024-shared-context-summary-overview-and-suppression-pages.md) D1 and D3 keep legacy overviews intact for old clients while letting `summary: true` clients cap suppressions at 50, omit run input outcomes, load `overview` and `records` in parallel, and defer `import-grants` and older suppressions until disclosed.
-> Each local cache grows with the whole account, not with the projects that its environment links.
+
+Each local cache grows with the whole account, not with the projects that its environment links.

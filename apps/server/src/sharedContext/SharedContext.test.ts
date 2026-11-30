@@ -1093,6 +1093,8 @@ it.effect(
       });
 
       let readActiveDone: Deferred.Deferred<void> | null = null;
+      let readDeliveryStarted: Deferred.Deferred<void> | null = null;
+      let readDeliveryRelease: Deferred.Deferred<void> | null = null;
       const makeFreshLayer = (relayImpl: Relay.SharedContextRelayClient["Service"]) => {
         const observedStoreLayer = Layer.effect(
           Store.SharedContextStore,
@@ -1108,6 +1110,20 @@ it.effect(
                   return Deferred.succeed(gate, undefined);
                 }),
               ),
+              readDelivery: (input) =>
+                inner.readDelivery(input).pipe(
+                  Effect.tap(() =>
+                    Effect.gen(function* () {
+                      const started = readDeliveryStarted;
+                      const release = readDeliveryRelease;
+                      if (started === null || release === null) return;
+                      readDeliveryStarted = null;
+                      readDeliveryRelease = null;
+                      yield* Deferred.succeed(started, undefined);
+                      yield* Deferred.await(release);
+                    }),
+                  ),
+                ),
             });
           }),
         ).pipe(Layer.provide(Store.layer));
@@ -1596,6 +1612,69 @@ it.effect(
         if (otherTurn.kind === "deliver") {
           expect(otherTurn.text).toContain('"other-shared-project"');
           expect(otherTurn.text).not.toContain('"kind":"withheld"');
+        }
+
+        // Concurrent deletion head observed AFTER freshView snapshot selection while readDelivery awaits:
+        // commitFencedDelivery must refuse to deliver the stale selected text and withhold instead.
+        yield* store.applySyncPage({
+          accountId: otherAccount,
+          bindingId: otherBinding,
+          through: {
+            epoch: epoch2,
+            revision: revision(8),
+            changeId: ChangeId.make("other-change-8"),
+          },
+          mode: "current",
+          replaceSnapshot: false,
+          entities: [
+            {
+              key: entityKey({ _tag: "record", recordId: RecordId.make("other-mem-1") }),
+              changedAt: revision(8),
+              entity: entity({
+                _tag: "record",
+                record: {
+                  recordId: "other-mem-1",
+                  revision: 1,
+                  changedAt: 8,
+                  author: { _tag: "user", accountId: otherAccount },
+                  body: {
+                    _tag: "correction",
+                    scope: { _tag: "project", sharedProjectId: "other-shared-project" },
+                    statement: "Delete-raced secret memory.",
+                    supersedes: null,
+                  },
+                },
+              }),
+            },
+          ],
+        });
+        remoteBinding = decodeBindingView({
+          accountId: otherAccount,
+          environmentId,
+          bindingId: otherBinding,
+          enabled: true,
+          epoch: 2,
+          head: 8,
+          headChangeId: "other-change-8",
+        });
+        readDeliveryStarted = yield* Deferred.make<void>();
+        readDeliveryRelease = yield* Deferred.make<void>();
+        const startedFenced = readDeliveryStarted;
+        const releaseFenced = readDeliveryRelease;
+        const racedTurn = yield* Effect.forkChild(service.prepareTurnContext(request));
+        yield* Deferred.await(startedFenced);
+        // Concurrent sync observes head 9 (deletion) before commitFencedDelivery commits the selected receipt.
+        yield* store.recordObservedHead({
+          accountId: otherAccount,
+          observed: { bindingId: otherBinding, epoch: epoch2, head: revision(9) },
+        });
+        yield* Deferred.succeed(releaseFenced, undefined);
+        const racedDecision = yield* Fiber.join(racedTurn);
+        expect(racedDecision.kind).toBe("deliver");
+        if (racedDecision.kind === "deliver") {
+          expect(racedDecision.delivered).toEqual([]);
+          expect(racedDecision.text).toContain('"kind":"withheld"');
+          expect(racedDecision.text).not.toContain("Delete-raced secret memory.");
         }
 
         // Authority hold (binding disabled) immediately blocks delivery

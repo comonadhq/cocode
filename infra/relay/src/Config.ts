@@ -32,6 +32,7 @@ export const legacyManagedEndpointCleanupModeConfig = cleanupModeConfig(
 );
 
 const RELAY_LEGACY_TUNNEL_GRACE_MINUTES = "RELAY_LEGACY_TUNNEL_GRACE_MINUTES";
+const RELAY_SC_QUIET_CLAIM_RENEWALS = "RELAY_SC_QUIET_CLAIM_RENEWALS";
 
 export const legacyTunnelGraceMinutesConfig = Config.option(
   Config.schema(
@@ -39,6 +40,10 @@ export const legacyTunnelGraceMinutesConfig = Config.option(
     RELAY_LEGACY_TUNNEL_GRACE_MINUTES,
   ),
 );
+
+export const sharedContextQuietClaimRenewalsConfig = Config.Boolean(
+  RELAY_SC_QUIET_CLAIM_RENEWALS,
+).pipe(Config.withDefault(false));
 
 export interface ApnsCredentials {
   readonly teamId: string;
@@ -66,6 +71,7 @@ export class RelayConfiguration extends Context.Service<
     readonly managedEndpointCleanupMode?: ManagedEndpointCleanupMode;
     readonly legacyManagedEndpointCleanupMode?: ManagedEndpointCleanupMode;
     readonly legacyTunnelGraceMinutes?: number;
+    readonly sharedContextQuietClaimRenewals?: boolean;
   }
 >()("cocode-relay/Config/RelayConfiguration") {}
 

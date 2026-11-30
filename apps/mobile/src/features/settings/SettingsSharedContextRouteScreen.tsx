@@ -25,6 +25,7 @@ import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useQuietThreadShells } from "../../state/entities";
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
+import { readManagedRelayLinkedAtByEnvironment } from "../cloud/managedRelayState";
 import { sharedContextAccount } from "../cloud/sharedContextState";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
@@ -480,6 +481,7 @@ function ReadyPage({
         overview: view.data.overview,
         overviewLoadedAt: view.checkedAt,
         linkedAtByEnvironment: environments.linkedAtByEnvironment,
+        getLinkedAtByEnvironment: readManagedRelayLinkedAtByEnvironment,
       });
     },
     onCheckEnvironment: (target) => {
@@ -488,6 +490,7 @@ function ReadyPage({
         overview: view.data.overview,
         overviewLoadedAt: view.checkedAt,
         linkedAtByEnvironment: environments.linkedAtByEnvironment,
+        getLinkedAtByEnvironment: readManagedRelayLinkedAtByEnvironment,
       });
     },
     clearHeld,

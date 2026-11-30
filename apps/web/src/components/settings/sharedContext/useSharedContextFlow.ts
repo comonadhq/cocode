@@ -18,7 +18,10 @@ import { type Origin, returnFocus } from "./SharedContextFlowDialog";
 
 function bindingStampFor(overview: AccountOverview, environmentId: EnvironmentId): string {
   const binding = overview.environments.find((item) => item.environmentId === environmentId);
-  return binding === undefined ? "unlinked" : binding.state;
+  if (binding === undefined) return `${overview.accountId}:unlinked`;
+  return binding.bindingId === undefined
+    ? `${overview.accountId}:${binding.state}`
+    : `${overview.accountId}:${binding.state}:${binding.bindingId}`;
 }
 
 function storedSyncTimeFor(
@@ -65,7 +68,7 @@ export function projectCachedChecks(
 
   for (const binding of overview.environments) {
     const environmentId = binding.environmentId;
-    const stamp = binding.state;
+    const stamp = bindingStampFor(overview, environmentId);
     let winner: SharedContextAccountCache.CachedCheck | null = null;
     for (const kind of CHECK_KINDS) {
       const key: SharedContextAccountCache.CheckKey = {
@@ -102,6 +105,13 @@ interface PendingRefocus {
   readonly waitForCheck: boolean;
 }
 
+interface QueuedRowAct {
+  readonly intent: SharedContextFlow.Intent;
+  readonly opener: HTMLElement | null;
+  readonly data: SharedContextFlow.FlowData;
+  readonly rowKey: string;
+}
+
 export function useSharedContextFlow(session: ManagedRelaySession) {
   const registry = useContext(RegistryContext);
   const control = useAtomCommand(sharedContextAccount.control, { reportFailure: false });
@@ -118,9 +128,20 @@ export function useSharedContextFlow(session: ManagedRelaySession) {
   const pendingRefocus = useRef<PendingRefocus | null>(null);
 
   const checkingRef = useRef<Set<EnvironmentId>>(new Set());
+  const checkSeqRef = useRef(0);
   const modelsCheckCountRef = useRef(0);
+  const queuedActsRef = useRef<Array<QueuedRowAct>>([]);
+  const [queuedRowKeys, setQueuedRowKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [checking, setChecking] = useState<ReadonlySet<EnvironmentId>>(() => new Set());
   const [checkingModels, setCheckingModels] = useState(false);
+
+  const effectiveBusy: SharedContextAccountCache.BusyState =
+    queuedRowKeys.size === 0
+      ? busy
+      : {
+          inFlight: busy.inFlight,
+          reloading: new Set([...busy.reloading, ...queuedRowKeys]),
+        };
 
   const [flowController] = useState(() => {
     let activeControlScope: SharedContextAccountCache.BusyScope | null = null;
@@ -204,6 +225,32 @@ export function useSharedContextFlow(session: ManagedRelaySession) {
     pendingRefocus.current = { rowKey, waitForCheck: false };
   };
 
+  const drainQueuedAct = () => {
+    if (queuedActsRef.current.length === 0) return;
+    const currentAccount = registry.get(sharedContextAccount.accountAtom);
+    if (
+      currentAccount.kind === "signed-out" ||
+      currentAccount.session !== session ||
+      flow.getSnapshot().step !== null
+    ) {
+      queuedActsRef.current = [];
+      setQueuedRowKeys(new Set());
+      return;
+    }
+    if (
+      flow.getSnapshot().pending ||
+      registry.get(sharedContextAccount.busyAtom).inFlight !== null
+    ) {
+      return;
+    }
+    const next = queuedActsRef.current.shift();
+    if (next === undefined) return;
+    setQueuedRowKeys(new Set(queuedActsRef.current.map((entry) => entry.rowKey)));
+    remember(next.opener, next.rowKey);
+    const scope: SharedContextAccountCache.BusyScope = { kind: "row", key: next.rowKey };
+    void runWork(scope, scope, () => flow.run(next.intent, next.data));
+  };
+
   const runWork = async (
     scope: SharedContextAccountCache.BusyScope,
     controlScope: SharedContextAccountCache.BusyScope,
@@ -213,10 +260,13 @@ export function useSharedContextFlow(session: ManagedRelaySession) {
     const token = sharedContextAccount.beginBusy(registry, scope);
     if (token === null) return;
     flowController.beginScope(controlScope);
-    await work();
-    const keepReloading = flowController.finishScope();
-    settle(controlScope.kind === "row" ? controlScope.key : null);
-    sharedContextAccount.endBusy(registry, token, { keepReloading });
+    const finish = () => {
+      const keepReloading = flowController.finishScope();
+      settle(controlScope.kind === "row" ? controlScope.key : null);
+      sharedContextAccount.endBusy(registry, token, { keepReloading });
+    };
+    await work().finally(finish);
+    drainQueuedAct();
   };
 
   const run = async (intent: SharedContextFlow.Intent, data: SharedContextFlow.FlowData) => {
@@ -232,7 +282,19 @@ export function useSharedContextFlow(session: ManagedRelaySession) {
     data: SharedContextFlow.FlowData,
     rowKey: string,
   ) => {
-    if (flow.getSnapshot().pending) return;
+    if (flow.getSnapshot().step !== null) return;
+    const currentBusy = registry.get(sharedContextAccount.busyAtom);
+    if (flow.getSnapshot().pending || currentBusy.inFlight !== null) {
+      if (
+        (currentBusy.inFlight?.kind === "row" && currentBusy.inFlight.key === rowKey) ||
+        queuedActsRef.current.some((entry) => entry.rowKey === rowKey)
+      ) {
+        return;
+      }
+      queuedActsRef.current.push({ intent, opener, data, rowKey });
+      setQueuedRowKeys(new Set(queuedActsRef.current.map((entry) => entry.rowKey)));
+      return;
+    }
     remember(opener, rowKey);
     const scope: SharedContextAccountCache.BusyScope = { kind: "row", key: rowKey };
     void runWork(scope, scope, () => flow.run(intent, data));
@@ -260,6 +322,7 @@ export function useSharedContextFlow(session: ManagedRelaySession) {
     const captured = fresh.map((target) => ({
       target,
       bindingStamp: bindingStampFor(startAccount.overview, target.environmentId),
+      requestSeq: (checkSeqRef.current += 1),
     }));
 
     for (const item of fresh) checkingRef.current.add(item.environmentId);
@@ -270,7 +333,7 @@ export function useSharedContextFlow(session: ManagedRelaySession) {
     }
 
     await Promise.all(
-      captured.map(async ({ target, bindingStamp }) => {
+      captured.map(async ({ target, bindingStamp, requestSeq }) => {
         const result = await status({
           environmentId: target.environmentId,
           input: { projectId: target.projectId, accountId: target.accountId },
@@ -292,6 +355,7 @@ export function useSharedContextFlow(session: ManagedRelaySession) {
           key: { kind, environmentId: target.environmentId, bindingStamp },
           activeBindingStamp,
           readAt: DateTime.nowUnsafe(),
+          requestSeq,
           outcome,
           stored,
         });
@@ -310,7 +374,7 @@ export function useSharedContextFlow(session: ManagedRelaySession) {
   return {
     flow,
     state,
-    busy,
+    busy: effectiveBusy,
     checks,
     checking,
     checkingModels,

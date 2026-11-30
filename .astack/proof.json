@@ -49,6 +49,11 @@
       "modelRefs": ["S1IdleSync", "S1RelayLoad"]
     },
     {
+      "path": "apps/mobile/src/features/cloud/managedRelayState.ts",
+      "obligation": "SCO-S1-CACHE-SESSION",
+      "modelRefs": ["S1IdleSync"]
+    },
+    {
       "path": "apps/mobile/src/features/settings/SettingsRouteScreen.tsx",
       "obligation": "SCO-S1-PARALLEL-LISTS",
       "modelRefs": ["S1IdleSync"]
@@ -254,6 +259,11 @@
       "modelRefs": ["S1RelayLoad"]
     },
     {
+      "path": "infra/relay/src/Config.ts",
+      "obligation": "SCO-S1-QUIET-LEASE",
+      "modelRefs": ["S1RelayLoad"]
+    },
+    {
       "path": "infra/relay/src/persistence/migrations.test.ts",
       "obligation": "SCO-S1-MIGRATION-RECOVERY",
       "modelRefs": ["S1RelayLoad"]
@@ -296,6 +306,11 @@
     {
       "path": "infra/relay/src/sharedContext/schema.ts",
       "obligation": "SCO-S1-MIGRATION-RECOVERY",
+      "modelRefs": ["S1RelayLoad"]
+    },
+    {
+      "path": "infra/relay/src/worker.ts",
+      "obligation": "SCO-S1-QUIET-LEASE",
       "modelRefs": ["S1RelayLoad"]
     },
     {
@@ -654,7 +669,7 @@
       "Legacy overview callers receive full suppressions and run inputs, while summary: true clients receive 50 suppressions, capabilities and standalone suppression paging.",
       "Web and Mobile Settings mount accountAtom or pageAtom with 10-minute session-partitioned caching, lazy import approvals, row-level locks and 250 ms debounced fenced folder browse."
     ],
-    "deletionTest": "Removing the CanServeCached guard in SharedContextIdleSync.tla lets ConsumerDeliver serve stale cached records after a timeout behind an observed head, violating S1IdleSync. Removing write.skipCommit() from StageChunk in SharedContextRelayLoad.tla moves headRev on a quiet write and violates S1RelayLoad.",
+    "deletionTest": "Removing the FenceMatches guard in SharedContextIdleSync.tla lets ConsumerDeliver serve stale cached records after a concurrent observation or epoch rebind, violating S1IdleSync. Removing write.skipCommit() from StageChunk in SharedContextRelayLoad.tla moves headRev on a quiet write and violates S1RelayLoad.",
     "alternatives": [
       {
         "name": "Add write-maintained relay_sc_overview_counts and relay_sc_work_scopes tables upfront",
@@ -707,14 +722,14 @@
       },
       {
         "concrete": {
-          "path": "infra/relay/src/sharedContext/overviewRead.ts",
-          "symbol": "overviewMode"
+          "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
+          "symbol": "SharedContextLedger"
         },
         "modelAction": "Pull"
       }
     ],
     "omitted": [
-      "The finite TLA+ models check idle-sync withholding under active epochs and quiet-head preservation across snapshot continuations. Concrete SQL plans, UTF-16 parity, client cache isolation, Chromium DOM behavior and Mobile SectionList behavior are proven by focused unit, PGlite, PG17 and browser tests."
+      "The finite TLA+ models check idle-sync withholding and post-selection delivery fencing under active epochs, plus quiet-head preservation across snapshot continuations, as separate branches in SharedContextS1Perf. Concrete SQL plans, UTF-16 parity, client cache isolation, Chromium DOM behavior and Mobile SectionList behavior are proven by focused unit, PGlite, PG17 and browser tests."
     ]
   },
   "model": {
@@ -737,17 +752,17 @@
   "negative": {
     "file": ".astack/models/SharedContextIdleSync.tla",
     "action": "ConsumerDeliver",
-    "original": "IF CanServeCached",
+    "original": "IF FenceMatches",
     "replacement": "IF TRUE",
-    "defect": "ConsumerDeliver serves cached records after a timeout while obsHead is ahead of cursor in the active epoch, violating NoStaleDelivery.",
+    "defect": "ConsumerDeliver commits a previously selected snapshot after a concurrent observation or epoch rebind, violating NoStaleDelivery.",
     "expect": {
       "kind": "invariant",
       "name": "S1IdleSync"
     }
   },
   "limits": [
-    "Finite TLA+ models do not establish TypeScript or SQL source conformance. Focused PGlite, PG17, server, client-runtime, Chromium browser and Mobile unit controls cover the concrete code.",
-    "Hosted production migration lock timing is measured on a staging copy within the 2-second D28 cap before hosted rollout.",
+    "Finite TLA+ models do not establish TypeScript or SQL source conformance, and SharedContextS1Perf checks the idle-sync and relay-load state machines as separate branches. Focused PGlite, PG17, server, client-runtime, Chromium browser and Mobile unit controls cover the concrete code.",
+    "Hosted production migration lock timing is measured on a staging copy within the 2-second D28 cap before hosted rollout, and quiet claim renewals roll out via RELAY_SC_QUIET_CLAIM_RENEWALS only after pre-S1 relay binaries leave service.",
     "The live Web and iOS Simulator passes ran against isolated dev state without hosted Clerk/Relay credentials, so signed-in UI flows are verified by the 40 real-Chromium browser tests and 15 Mobile state controls."
   ]
 }

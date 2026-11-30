@@ -21,10 +21,11 @@ Legacy queries without `summary` and queries with `summary: false` return the fu
 Queries with `summary: true` return the newest 50 suppressions (`OVERVIEW_SUPPRESSION_LIMIT`) and count omitted rows in `omitted.suppressions`.
 They also omit run input detail arrays, count them in `omitted.runInputs`, and advertise `capabilities: { summary: true, suppressionPages: true }`.
 
-A standalone `suppressions` query (`_tag: "suppressions"`, `after`, `limit`) pages older rows by `(changed_at DESC, suppression_id ASC)` through a two-branch `UNION ALL` seek on `idx_relay_sc_suppressions_recent`.
-When a cursor boundary disappears between requests, the relay returns `{ _tag: "not-found" }`.
+A standalone `suppressions` query (`_tag: "suppressions"`, `after`, `afterChangedAt`, `limit`) pages older rows by `(changed_at DESC, suppression_id ASC)` through a two-branch `UNION ALL` seek on `idx_relay_sc_suppressions_recent`.
+When a cursor boundary disappears or moves via reversal (`changedAt` mismatch), the relay returns `{ _tag: "not-found" }`.
 The client then resets to page 1 and coherently refreshes `overview` and `suppressions`.
 Clients send `suppressions` queries only when `capabilities.suppressionPages === true`.
+On an unsupported-query response after a relay rollback, the client clears stale `suppressionPages` capability and reloads `overview` to restore the legacy list.
 Clients fetch full Day dream run input outcomes on demand through the existing `run` query.
 
 [criterion:SCO-S1-SUPPRESSION-CURSOR] Summary and older suppression pages share `(changed_at DESC, suppression_id ASC)` order and isolate cross-account boundary IDs. Boundary reversal and `{ _tag: "not-found" }` trigger coherent refresh, and every Undo stays reachable.
@@ -53,7 +54,8 @@ Client capability checks and cursor recovery live in [managedRelay.ts](../../pac
 
 ### D2. Account-archive previews cap displayed derived records at 200 while digesting the full selection
 
-`account-archive` deletion previews cap displayed `derived` items at 200 and report hidden derived items in `omitted.derived`.
+`account-archive` deletion previews cap displayed `derived` items at 200 with `omitted.derived` only when the client sends `summary: true`.
+Legacy callers omitting `summary` receive complete `derived` disclosure with the same full-selection `previewDigest`.
 The confirmation `previewDigest` still binds the full selection (every derived record and total).
 If a hidden 201st record changes at the same count, confirmation fails with `stale-preview` and deletes zero rows.
 Web and Mobile flows show `omitted.derived` on page 1 of multi-page preview text.
@@ -83,7 +85,7 @@ Client preview batching and disclosure live in [sharedContextFlow.ts](../../pack
 Opening `/settings/shared-context` starts `overview` and `records` in parallel instead of sequentially.
 It defers `import-grants` until the user opens `"Show import approvals"` and defers `suppressions` until `"Show older suppressions"` opens.
 Destination controls (`SharedContextDestinationControl`) and Settings entry links mount `accountAtom` alone with zero list queries.
-Wave coherence pairs `overview` with `records` and catches cold straddles.
+Wave and `accountRevision` coherence pairs `overview` with `records` and catches external same-count cold straddles.
 A failed reload releases the row lock and leaves a retry path on Web and Mobile.
 
 [criterion:SCO-S1-PARALLEL-LISTS] Settings loads `overview` and `records` in parallel with lazy `import-grants` and keeps counts and lists coherent across mutations. A failed reload releases the row lock and leaves a retry path on Web and Mobile.

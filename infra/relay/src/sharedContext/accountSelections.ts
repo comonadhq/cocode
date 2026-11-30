@@ -1,7 +1,7 @@
 import type { EnvironmentId, ProjectId } from "@cocode/contracts";
 import * as Sc from "@cocode/contracts/sharedContext";
 import * as Authority from "@cocode/shared/sharedContext/authority";
-import { and, asc, desc, eq, inArray, isNotNull, lte, ne, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, ne, sql, type SQL } from "drizzle-orm";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
 import * as Schema from "effect/Schema";
@@ -758,6 +758,7 @@ export const make = Effect.fn("AccountSelections.make")(function* (
     accountId: Sc.AccountId,
     scope: Sc.DeletionScope,
     head: Sc.AccountRevision,
+    options?: { readonly capDerived?: boolean },
   ): Effect.fn.Return<DeletionSelection, SharedContextLedgerPersistenceError> {
     const sourceMap = new Map<Sc.SourceUnitId, StoredSource>();
     const recordMap = new Map<Sc.RecordId, StoredRecord>();
@@ -837,7 +838,9 @@ export const make = Effect.fn("AccountSelections.make")(function* (
                 sql`${Sources.origin}->>'environmentId' = ${scope.environmentId}`,
                 sql`sc_text_digest(${Sources.origin}->>'threadId') = sc_text_digest(${scope.threadId})`,
                 sql`${Sources.origin}->>'threadId' = ${scope.threadId}`,
-                scope.throughUnit === null ? undefined : lte(Sources.rangeFirst, scope.throughUnit),
+                scope.throughUnit === null
+                  ? undefined
+                  : sql`${Sources.rangeFirst} <= ${String(scope.throughUnit)}::bigint`,
               ),
             )
             .orderBy(Sources.sourceUnitId)
@@ -1071,7 +1074,9 @@ export const make = Effect.fn("AccountSelections.make")(function* (
       }));
 
     const capDerived =
-      scope._tag === "account-archive" && allDerived.length > DELETION_DERIVED_LIMIT;
+      options?.capDerived === true &&
+      scope._tag === "account-archive" &&
+      allDerived.length > DELETION_DERIVED_LIMIT;
     const shownDerived = capDerived ? allDerived.slice(0, DELETION_DERIVED_LIMIT) : allDerived;
     const omittedDerived = allDerived.length - shownDerived.length;
 
@@ -1205,7 +1210,7 @@ export const make = Effect.fn("AccountSelections.make")(function* (
             and(
               eq(Sources.accountId, accountId),
               eq(Sources.streamKey, cover.streamKey),
-              lte(Sources.rangeFirst, cover.throughUnit),
+              sql`${Sources.rangeFirst} <= ${String(cover.throughUnit)}::bigint`,
             ),
           )
           .orderBy(Sources.rangeFirst, Sources.sourceUnitId)
@@ -1963,6 +1968,10 @@ export const make = Effect.fn("AccountSelections.make")(function* (
             and(
               eq(Deletions.accountId, accountId),
               sql`${Deletions.scope}->>'_tag' = 'record'`,
+              sql`sc_text_digest(COALESCE(${Deletions.scope}->>'sharedProjectId', ${Deletions.scope}->>'threadId', ${Deletions.scope}->>'recordId', '')) IN (${sql.join(
+                recordTargets.map((targetId) => sql`sc_text_digest(${targetId})`),
+                sql`, `,
+              )})`,
               inArray(
                 sql`COALESCE(${Deletions.scope}->>'sharedProjectId', ${Deletions.scope}->>'threadId', ${Deletions.scope}->>'recordId', '')`,
                 recordTargets,
@@ -1981,22 +1990,24 @@ export const make = Effect.fn("AccountSelections.make")(function* (
           .unsafe(
             `SELECT 1 AS hit FROM relay_sc_deletions
              WHERE account_id = $1 AND scope->>'_tag' = 'account-archive'
+               AND sc_text_digest(COALESCE(scope->>'sharedProjectId', scope->>'threadId', scope->>'recordId', '')) = sc_text_digest('')
                AND COALESCE(scope->>'sharedProjectId', scope->>'threadId', scope->>'recordId', '') = ''
                AND changed_at > $2
              UNION ALL
              SELECT 1 AS hit FROM relay_sc_deletions
              WHERE account_id = $1 AND scope->>'_tag' = 'thread-history'
+               AND sc_text_digest(COALESCE(scope->>'sharedProjectId', scope->>'threadId', scope->>'recordId', '')) = sc_text_digest($3)
                AND COALESCE(scope->>'sharedProjectId', scope->>'threadId', scope->>'recordId', '') = $3
                AND changed_at > $2
                AND scope->>'environmentId' = $4
-               AND (scope->'throughUnit' = 'null'::jsonb OR (scope->>'throughUnit')::int >= $5)
+               AND (scope->'throughUnit' = 'null'::jsonb OR (scope->>'throughUnit')::bigint >= $5::bigint)
              LIMIT 1`,
             [
               accountId,
               origin.policyRevision,
               origin.threadId,
               origin.environmentId,
-              manifest.range.first,
+              String(manifest.range.first),
             ],
           )
           .pipe(Effect.mapError(failed("read-upload-scope-deletions")));

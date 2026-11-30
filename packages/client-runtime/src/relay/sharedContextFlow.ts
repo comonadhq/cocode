@@ -550,9 +550,14 @@ function previewQuery(
     case "forget":
       return { _tag: "forget-preview", record: intent.record };
     case "delete":
-      return { _tag: "deletion-preview", scope: intent.scope };
+      return intent.scope._tag === "account-archive"
+        ? { _tag: "deletion-preview", scope: intent.scope, summary: true }
+        : { _tag: "deletion-preview", scope: intent.scope };
     case "query":
-      return intent.query;
+      return intent.query._tag === "deletion-preview" &&
+        intent.query.scope._tag === "account-archive"
+        ? { ...intent.query, summary: true }
+        : intent.query;
     default: {
       const unhandled: never = intent;
       return unhandled;
