@@ -1,8 +1,14 @@
 import { useAtomValue } from "@effect/atom-react";
-import { SharedContextPage, type SharedContextAccount } from "@cocode/client-runtime/relay";
+import {
+  SharedContextAccountCache,
+  SharedContextPage,
+  type SharedContextAccount,
+} from "@cocode/client-runtime/relay";
 import type { ProjectId } from "@cocode/contracts";
 import type { ExposureTarget } from "@cocode/contracts/sharedContext";
+import { useEffect, useMemo } from "react";
 
+import { appAtomRegistry } from "../../state/atom-registry";
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
 import { sharedContextAccount } from "../cloud/sharedContextState";
 import { SettingsRow } from "./components/SettingsRow";
@@ -11,6 +17,7 @@ import {
   SharedContextFlowSheet,
 } from "./sharedContext/SharedContextFlowSheet";
 import { DetailRow, ToggleSwitch } from "./sharedContext/SharedContextRows";
+import { MOBILE_LOCK_POLICY, overviewOnlyAccountData } from "./sharedContext/screenState";
 import { useSharedContextEnvironments } from "./sharedContext/useSharedContextEnvironments";
 import { useSharedContextFlow } from "./sharedContext/useSharedContextFlow";
 
@@ -19,17 +26,26 @@ export function SharedContextDestinationControl(props: {
   readonly label: string;
   readonly localProjectId: ProjectId | null;
 }) {
-  const view = useAtomValue(sharedContextAccount.viewAtom);
-  const state = SharedContextPage.describeView(view, hasCloudPublicConfig());
+  const view = useAtomValue(sharedContextAccount.accountAtom);
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- revalidates stale overview cache on mount
+  useEffect(() => {
+    sharedContextAccount.revalidate(appAtomRegistry);
+  }, []);
+  const nonReadyState =
+    view.kind === "ready" ? null : SharedContextPage.describeView(view, hasCloudPublicConfig());
   return (
     <>
       {view.kind === "ready" ? (
         <Destination key={view.sessionKey} {...props} view={view} />
-      ) : (
+      ) : nonReadyState === null ? null : (
         <DetailRow
           live
-          title={state.title}
-          description={state.kind === "failed" || state.kind === "signed-out" ? state.detail : null}
+          title={nonReadyState.title}
+          description={
+            nonReadyState.kind === "failed" || nonReadyState.kind === "signed-out"
+              ? nonReadyState.detail
+              : null
+          }
         />
       )}
       <SettingsRow
@@ -50,20 +66,26 @@ function Destination({
   readonly target: ExposureTarget;
   readonly label: string;
   readonly localProjectId: ProjectId | null;
-  readonly view: Extract<SharedContextAccount.SharedContextAccountView, { readonly kind: "ready" }>;
+  readonly view: Extract<
+    SharedContextAccount.SharedContextAccountOverview,
+    { readonly kind: "ready" }
+  >;
 }) {
-  const { flow, state } = useSharedContextFlow(view.session);
-  const environments = useSharedContextEnvironments([]);
+  const { runner, state, busy } = useSharedContextFlow(view.session);
+  const environments = useSharedContextEnvironments();
+  const data = useMemo(() => overviewOnlyAccountData(view.overview), [view.overview]);
   const row = SharedContextPage.chooseDestinations({
     candidates: [{ target, title: label, localProjectId }],
     environments: environments.access,
-    accountEnvironments: view.data.overview.environments,
-    exposures: view.data.overview.controls.exposures,
-    links: view.data.overview.links,
+    accountEnvironments: view.overview.environments,
+    exposures: view.overview.controls.exposures,
+    links: view.overview.links,
     query: "",
     cap: 1,
   }).groups[0]?.options[0];
   if (row === undefined) return <DetailRow title={SharedContextPage.LABELS.notOnAccount} />;
+  const rowKey = `destinations:${row.key}`;
+  const locked = SharedContextAccountCache.flowControlLocked(MOBILE_LOCK_POLICY, busy, rowKey);
   return (
     <>
       <DetailRow
@@ -73,16 +95,16 @@ function Destination({
         accessory={
           <ToggleSwitch
             toggle={row.sharing}
-            disabled={view.pending || view.refreshing || state.pending}
-            onIntent={(intent) => void flow.run(intent, view.data)}
+            disabled={view.pending || view.refreshing || state.pending || locked}
+            onIntent={(intent) => void runner.runRow(rowKey, intent, data)}
           />
         }
       />
-      <SharedContextFlowNotice state={state} flow={flow} inset />
+      <SharedContextFlowNotice state={state} runner={runner} inset />
       <SharedContextFlowSheet
         state={state}
-        flow={flow}
-        data={view.data}
+        runner={runner}
+        data={data}
         session={view.session}
         context={{ projects: environments.projects }}
         environments={environments.access}

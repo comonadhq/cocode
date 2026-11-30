@@ -6,7 +6,7 @@ import {
 } from "@cocode/client-runtime/relay";
 import type { EnvironmentId } from "@cocode/contracts";
 import { DateTimePicker } from "@expo/ui/community/datetime-picker";
-import { use, useEffect, useState } from "react";
+import { use, useEffect, useState, useSyncExternalStore } from "react";
 import { Platform, ScrollView, View } from "react-native";
 import Animated, { FadeIn, FadeOut, ReduceMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -22,16 +22,19 @@ import { Sheet } from "../../../components/ui/Sheet";
 import { Toast } from "../../../components/ui/Toast";
 import { MOBILE_MOTION } from "../../../lib/designTokens";
 import { filesystemEnvironment } from "../../../state/filesystem";
-import { useEnvironmentQuery } from "../../../state/query";
+import { formatEnvironmentQueryError } from "../../../state/query";
+import { useAtomQueryRunner } from "../../../state/use-atom-query-runner";
 import { SettingsSection } from "../components/SettingsSection";
 import { SharedContextImportReview } from "../SharedContextEnvironmentControls";
+import { createFolderBrowseController } from "./folderBrowse";
 import { DetailRow, IntentPill } from "./SharedContextRows";
+import { extractPreviewOmittedNotice, type MobileFlowRunner } from "./screenState";
 
 type Step = SharedContextFlow.Step;
 
 interface FlowHost {
   readonly state: SharedContextFlow.FlowState;
-  readonly flow: SharedContextFlow.Flow;
+  readonly runner: MobileFlowRunner;
   readonly data: SharedContextFlow.FlowData;
   readonly session: ManagedRelaySession;
   readonly context: SharedContextPanel.PanelContext;
@@ -44,7 +47,7 @@ export function SharedContextFlowSheet(props: FlowHost) {
 
 export function SharedContextFlowNotice(props: {
   readonly state: SharedContextFlow.FlowState;
-  readonly flow: SharedContextFlow.Flow;
+  readonly runner: MobileFlowRunner;
   readonly inset?: boolean;
 }) {
   const notice = props.state.notice;
@@ -53,7 +56,7 @@ export function SharedContextFlowNotice(props: {
       <Notice
         message={notice.text}
         tone={notice.tone === "error" ? "danger" : "default"}
-        onDismiss={props.flow.close}
+        onDismiss={props.runner.closeSheet}
       />
     </View>
   );
@@ -63,26 +66,26 @@ const SUCCESS_TOAST_MS = 4_000;
 
 export function SharedContextFlowToast(props: {
   readonly state: SharedContextFlow.FlowState;
-  readonly flow: SharedContextFlow.Flow;
+  readonly runner: MobileFlowRunner;
   readonly busy: string | null;
 }) {
   const insets = useSafeAreaInsets();
   const tabInset = use(ScreenScrollViewBottomInset);
   const notice = props.state.step === null ? props.state.notice : null;
   const busy = props.state.step === null && props.state.pending ? props.busy : null;
-  const { close } = props.flow;
+  const { closeSheet } = props.runner;
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- a timer hides a success toast after a few seconds
   useEffect(() => {
     if (notice?.tone !== "success") return;
-    const timer = setTimeout(close, SUCCESS_TOAST_MS);
+    const timer = setTimeout(closeSheet, SUCCESS_TOAST_MS);
     return () => clearTimeout(timer);
-  }, [notice, close]);
+  }, [notice, closeSheet]);
   const toast =
     notice !== null ? (
       <Toast
         message={notice.text}
         tone={notice.tone === "error" ? "danger" : "success"}
-        onDismiss={close}
+        onDismiss={closeSheet}
       />
     ) : busy !== null ? (
       <Toast message={busy} busy />
@@ -95,7 +98,7 @@ export function SharedContextFlowToast(props: {
       className="absolute inset-x-4 z-[100]"
       style={{ bottom: Math.max(insets.bottom, 12) + tabInset + 8 }}
       pointerEvents="box-none"
-      onAccessibilityEscape={close}
+      onAccessibilityEscape={closeSheet}
     >
       {toast}
     </Animated.View>
@@ -104,13 +107,13 @@ export function SharedContextFlowToast(props: {
 
 function FlowSheet(props: FlowHost & { readonly step: Step }) {
   const insets = useSafeAreaInsets();
-  const { step, state, flow } = props;
+  const { step, state, runner } = props;
   const [importing, setImporting] = useState(false);
-  const run = (intent: SharedContextFlow.Intent) => void flow.run(intent, props.data);
+  const run = (intent: SharedContextFlow.Intent) => void runner.runSheetIntent(intent, props.data);
   return (
     <Sheet
       title={stepTitle(step)}
-      onClose={flow.close}
+      onClose={runner.closeSheet}
       dismissDisabled={state.pending || importing}
     >
       <ScrollView
@@ -163,7 +166,7 @@ function StepBody(
           notice={state.notice}
           environments={props.environments}
           pending={state.pending}
-          onSubmit={(values) => void props.flow.submit(values)}
+          onSubmit={(values) => void props.runner.submitSheet(values)}
           onMore={props.run}
         />
       );
@@ -183,10 +186,14 @@ function StepBody(
           />
         </View>
       );
-    case "review":
+    case "review": {
+      const { body, omittedNotice } = extractPreviewOmittedNotice(step.text);
       return (
         <View className="gap-5">
-          <PagedText key={step.text} text={step.text} />
+          <PagedText key={body} text={body} />
+          {omittedNotice === null ? null : (
+            <Notice message={omittedNotice} tone="danger" icon="exclamationmark.triangle" />
+          )}
           {step.lines.length === 0 ? null : (
             <SettingsSection>
               {step.lines.map((line, index) => (
@@ -221,6 +228,7 @@ function StepBody(
           )}
         </View>
       );
+    }
     case "scan":
       return props.data === null ? null : (
         <SharedContextImportReview
@@ -230,6 +238,7 @@ function StepBody(
           links={props.data.overview.links}
           busy={props.importing}
           onBusy={props.onImporting}
+          busyScope={props.runner.getActiveScope()}
         />
       );
     default: {
@@ -359,21 +368,36 @@ function FolderSuggestions(props: {
   readonly disabled: boolean;
   readonly onChoose: (path: string) => void;
 }) {
-  const partialPath = props.path.trim() === "" ? "~/" : props.path.trim();
-  const browse = useEnvironmentQuery(
-    filesystemEnvironment.browse({ environmentId: props.environmentId, input: { partialPath } }),
+  const loadBrowse = useAtomQueryRunner(filesystemEnvironment.browse, { reportFailure: false });
+  const [controller] = useState(() =>
+    createFolderBrowseController(async ({ environmentId, partialPath, signal }) => {
+      const result = await loadBrowse({ environmentId, input: { partialPath } }, { signal });
+      return result._tag === "Success"
+        ? { ok: true, entries: result.value.entries }
+        : { ok: false, error: formatEnvironmentQueryError(result.cause) };
+    }),
   );
-  const entries = (browse.data?.entries ?? []).slice(0, 8);
+  const browse = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- fences debounced remote browse RPCs to sheet open lifecycle
+  useEffect(() => {
+    controller.open();
+    return () => controller.dismiss();
+  }, [controller]);
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- drives debounced remote browse RPC when target environment or path changes
+  useEffect(() => {
+    controller.update(props.environmentId, props.path);
+  }, [controller, props.environmentId, props.path]);
+
   if (browse.error !== null)
     return (
       <AppText textRole="footnote" className="px-2 text-foreground-muted">
         {browse.error}
       </AppText>
     );
-  if (entries.length === 0) return null;
+  if (browse.entries.length === 0) return null;
   return (
     <SettingsSection>
-      {entries.map((entry, index) => (
+      {browse.entries.map((entry, index) => (
         <View
           key={entry.fullPath}
           className={index > 0 ? "border-t border-border-subtle" : undefined}

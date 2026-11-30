@@ -1,28 +1,77 @@
+import { useAtomValue } from "@effect/atom-react";
 import { SharedContextFlow } from "@cocode/client-runtime/relay";
-import { AuthFilesystemReadScope, AuthSettingsWriteScope } from "@cocode/contracts";
+import {
+  AuthFilesystemReadScope,
+  AuthSettingsWriteScope,
+  type AuthEnvironmentScope,
+  type EnvironmentId,
+} from "@cocode/contracts";
 import type { RelayClientEnvironmentRecord } from "@cocode/contracts/relay";
+import { Atom } from "effect/reactivity";
+import { useMemo } from "react";
 
 import { useEnvironments } from "../../../state/environments";
 import { useProjects } from "../../../state/entities";
-import { useEnvironmentsWithScope } from "../../../state/session";
+import { environmentSession, sessionHasScope } from "../../../state/session";
+import { useManagedRelayEnvironments } from "../../cloud/managedRelayState";
+import { createEnvironmentSetAtomFamily } from "./environmentAtoms";
 
-export function useSharedContextEnvironments(linked: ReadonlyArray<RelayClientEnvironmentRecord>) {
-  const { environments } = useEnvironments();
-  const projects = useProjects();
-  const settingsWrite = useEnvironmentsWithScope(environments, AuthSettingsWriteScope);
-  const filesystemRead = useEnvironmentsWithScope(environments, AuthFilesystemReadScope);
-  return {
-    access: SharedContextFlow.environmentAccess({
-      paired: environments,
-      settingsWrite,
-      filesystemRead,
-      linked,
+const EMPTY_LINKED: ReadonlyArray<RelayClientEnvironmentRecord> = [];
+
+const createScopedEnvironmentsAtom = (scope: AuthEnvironmentScope) =>
+  createEnvironmentSetAtomFamily((environmentIds) =>
+    Atom.make((get): ReadonlySet<EnvironmentId> => {
+      const permitted = new Set<EnvironmentId>();
+      for (const environmentId of environmentIds) {
+        if (sessionHasScope(get(environmentSession.sessionStateAtom(environmentId)), scope)) {
+          permitted.add(environmentId);
+        }
+      }
+      return permitted;
     }),
-    projects: projects.map((project) => ({
-      environmentId: project.environmentId,
-      localProjectId: project.id,
-      name: project.title,
-      path: project.workspaceRoot,
-    })),
+  );
+
+const settingsWriteEnvironmentsAtom = createScopedEnvironmentsAtom(AuthSettingsWriteScope);
+const filesystemReadEnvironmentsAtom = createScopedEnvironmentsAtom(AuthFilesystemReadScope);
+
+export function useSharedContextEnvironments() {
+  const { environments } = useEnvironments();
+  const linked = useManagedRelayEnvironments();
+  const projects = useProjects();
+  const environmentIds = environments.map((environment) => environment.environmentId);
+  const settingsWrite = useAtomValue(settingsWriteEnvironmentsAtom(environmentIds));
+  const filesystemRead = useAtomValue(filesystemReadEnvironmentsAtom(environmentIds));
+  const linkedRecords = linked.data ?? EMPTY_LINKED;
+  const linkedAtByEnvironment = useMemo(() => {
+    const map = new Map<EnvironmentId, string>();
+    for (const record of linkedRecords) {
+      map.set(record.environmentId, record.linkedAt);
+    }
+    return map;
+  }, [linkedRecords]);
+  const access = useMemo(
+    () =>
+      SharedContextFlow.environmentAccess({
+        paired: environments,
+        settingsWrite,
+        filesystemRead,
+        linked: linkedRecords,
+      }),
+    [environments, settingsWrite, filesystemRead, linkedRecords],
+  );
+  const projectEntries = useMemo(
+    () =>
+      projects.map((project) => ({
+        environmentId: project.environmentId,
+        localProjectId: project.id,
+        name: project.title,
+        path: project.workspaceRoot,
+      })),
+    [projects],
+  );
+  return {
+    access,
+    projects: projectEntries,
+    linkedAtByEnvironment,
   };
 }

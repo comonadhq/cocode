@@ -4,6 +4,7 @@ import {
   SharedContextPage,
   managedRelaySessionAtom,
   type ManagedRelaySession,
+  type SharedContextAccountCache,
   type SharedContextPanel,
 } from "@cocode/client-runtime/relay";
 import type { ProviderRootGrant, UnitRange } from "@cocode/contracts/sharedContext";
@@ -34,6 +35,7 @@ export function SharedContextImportReview({
   links,
   busy,
   onBusy,
+  busyScope,
 }: {
   readonly session: ManagedRelaySession;
   readonly root: ProviderRootGrant;
@@ -41,6 +43,7 @@ export function SharedContextImportReview({
   readonly links: Parameters<typeof SharedContextLocal.importTargets>[1];
   readonly busy: boolean;
   readonly onBusy: (busy: boolean) => void;
+  readonly busyScope?: SharedContextAccountCache.BusyScope;
 }) {
   const scan = useAtomCommand(sharedContextLocal.preview, { reportFailure: false });
   const read = useAtomCommand(sharedContextLocal.text, { reportFailure: false });
@@ -167,30 +170,37 @@ export function SharedContextImportReview({
   }
   async function approve() {
     if (preview === null || target === undefined) return;
+    const scope: SharedContextAccountCache.BusyScope = busyScope ?? { kind: "dialog" };
+    const token = sharedContextAccount.beginBusy(appAtomRegistry, scope);
+    if (token === null) return;
     begin("approve");
-    const result = await SharedContextLocal.approveImport(
-      {
-        accountId: session.accountId,
-        environmentId: root.environmentId,
-        sharedProjectId: target.sharedProjectId,
-        rootId: root.rootId,
-        preview,
-        selected: Object.entries(selected).map(([artifactKey, ranges]) => ({
-          artifactKey,
-          ranges,
-        })),
-      },
-      {
-        isCurrent,
-        control: (command) => control({ session, command }),
-        query: (request) => query({ session, query: request }),
-        enqueue: (input) => enqueue({ environmentId: root.environmentId, input }),
-      },
-    );
-    end();
-    if (!isCurrent()) return;
-    setNotice({ text: result.message, tone: result.queued ? "default" : "danger" });
-    if (result.queued) setSelected({});
+    try {
+      const result = await SharedContextLocal.approveImport(
+        {
+          accountId: session.accountId,
+          environmentId: root.environmentId,
+          sharedProjectId: target.sharedProjectId,
+          rootId: root.rootId,
+          preview,
+          selected: Object.entries(selected).map(([artifactKey, ranges]) => ({
+            artifactKey,
+            ranges,
+          })),
+        },
+        {
+          isCurrent,
+          control: (command) => control({ session, command, busyScope: scope }),
+          query: (request) => query({ session, query: request }),
+          enqueue: (input) => enqueue({ environmentId: root.environmentId, input }),
+        },
+      );
+      if (!isCurrent()) return;
+      setNotice({ text: result.message, tone: result.queued ? "default" : "danger" });
+      if (result.queued) setSelected({});
+    } finally {
+      end();
+      sharedContextAccount.endBusy(appAtomRegistry, token, { keepReloading: true });
+    }
   }
   return (
     <SettingsSection title={TEXT.title(root.originLabel)} footer={TEXT.detail}>
