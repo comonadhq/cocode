@@ -37,18 +37,36 @@ vi.mock("../../../components/ui/ListSection", () => ({
     return props.children;
   },
 }));
-vi.mock("../../../components/ui/ListChoiceRow", () => ({
-  ListChoiceRow: (props: PressProps) => {
-    harness.rows.set(props.label, props);
-    return null;
-  },
-}));
-vi.mock("./gitSheetComponents", () => ({
-  SheetActionButton: (props: PressProps) => {
-    harness.buttons.set(props.label, props);
-    return null;
-  },
-}));
+vi.mock("../../../components/ui/ListChoiceRow", async () => {
+  const { useEffect } = await import("react");
+  return {
+    ListChoiceRow: (props: PressProps) => {
+      harness.rows.set(props.label, props);
+      useEffect(
+        () => () => {
+          harness.rows.delete(props.label);
+        },
+        [props.label],
+      );
+      return null;
+    },
+  };
+});
+vi.mock("./gitSheetComponents", async () => {
+  const { useEffect } = await import("react");
+  return {
+    SheetActionButton: (props: PressProps) => {
+      harness.buttons.set(props.label, props);
+      useEffect(
+        () => () => {
+          harness.buttons.delete(props.label);
+        },
+        [props.label],
+      );
+      return null;
+    },
+  };
+});
 vi.mock("../../../state/use-thread-selection", () => ({
   useThreadSelection: () => ({ selectedThread: { environmentId: "environment-1", branch: null } }),
 }));
@@ -145,8 +163,6 @@ function setup() {
   const registry = AtomRegistry.make();
   const root = createRoot(document.createElement("div"));
   const render = () => {
-    harness.rows.clear();
-    harness.buttons.clear();
     act(() =>
       root.render(
         <RegistryContext.Provider value={registry}>

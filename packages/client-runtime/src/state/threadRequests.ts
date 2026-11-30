@@ -91,12 +91,27 @@ const EMOJI_SELECTOR = 0xfe0f;
 const KEYCAP = 0x20e3;
 
 const isSkinTone = (codePoint: number) => codePoint >= 0x1f3fb && codePoint <= 0x1f3ff;
+const pictureCache = new Map<number, boolean>();
 // An emoji that is not a skin tone, which only colours the emoji before it.
 const isPicture = (codePoint: number) => {
   if (codePoint < 0 || isSkinTone(codePoint)) return false;
+  const cached = pictureCache.get(codePoint);
+  if (cached !== undefined) return cached;
   const character = String.fromCodePoint(codePoint);
-  return PICTOGRAPH.test(character) && EMOJI.test(character);
+  const result = PICTOGRAPH.test(character) && EMOJI.test(character);
+  if (pictureCache.size < 1024) pictureCache.set(codePoint, result);
+  return result;
 };
+const formattedUndrawnNames = new Map<number, string>();
+function formatUndrawnName(character: string, codePoint: number): string {
+  const named = UNDRAWN_NAMES[character];
+  if (named !== undefined) return named;
+  const cached = formattedUndrawnNames.get(codePoint);
+  if (cached !== undefined) return cached;
+  const formatted = `U+${codePoint.toString(16).toUpperCase().padStart(4, "0")}`;
+  if (formattedUndrawnNames.size < 256) formattedUndrawnNames.set(codePoint, formatted);
+  return formatted;
+}
 // A digit, # or *.
 const isKeycapBase = (codePoint: number) =>
   (codePoint >= 0x30 && codePoint <= 0x39) || codePoint === 0x23 || codePoint === 0x2a;
@@ -194,7 +209,8 @@ function scanApprovalText(shown: string, namedRuns: number) {
   let names = "";
   let namesStart = 0;
   let runs = 0;
-  for (const match of shown.matchAll(UNDRAWN)) {
+  const undrawn = new RegExp(UNDRAWN.source, UNDRAWN.flags);
+  for (let match = undrawn.exec(shown); match !== null; match = undrawn.exec(shown)) {
     const [character] = match;
     const codePoint = character.codePointAt(0) ?? 0;
     if (isInsideEmoji(shown, match.index, codePoint)) continue;
@@ -215,8 +231,7 @@ function scanApprovalText(shown: string, namedRuns: number) {
       namesStart = match.index;
       runs += 1;
     }
-    names +=
-      UNDRAWN_NAMES[character] ?? `U+${codePoint.toString(16).toUpperCase().padStart(4, "0")}`;
+    names += formatUndrawnName(character, codePoint);
     end = match.index + character.length;
   }
   if (names !== "") {

@@ -70,7 +70,7 @@ export async function boundedZip(
   let total = 0;
   let markup = 0;
   for (const entry of entries) {
-    if (entry.name.length > 1024) throw new Error("An archive path is too long to preview.");
+    if (entry.name.length > 1024) throw new ZipError({ code: "archive-path-too-long" });
     const chunks: Uint8Array<ArrayBuffer>[] = [];
     const isXmlEntry = entry.name.toLowerCase().endsWith(".xml");
     let length = 0;
@@ -96,11 +96,7 @@ export async function boundedZip(
             (isXmlEntry && length > (limits.xmlLimit ?? 8 * 1024 * 1024))
           ) {
             stream.pause();
-            reject(
-              new Error(
-                "The expanded archive exceeds the preview size or compression ratio limit.",
-              ),
-            );
+            reject(new ZipError({ code: "archive-expanded-too-large" }));
           } else chunks.push(chunk);
         })
         .on("error", reject)
