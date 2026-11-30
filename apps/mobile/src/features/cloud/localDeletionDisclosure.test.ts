@@ -49,7 +49,7 @@ describe("verified local deletion disclosure", () => {
     vi.useRealTimers();
   });
 
-  it("[control:sco-s2-localdelete-unknown] falls back to neutral disclosure without blocking on RPC failure, denial, timeout, or unverified reply", async () => {
+  it("[control:sco-s2-localdelete-unknown-mobile] falls back to neutral disclosure without blocking on RPC failure, denial, timeout, or unverified reply", async () => {
     vi.useFakeTimers();
 
     // RPC failure (e.g. permission denied or unsupported method) -> neutral notice, never throws.
@@ -113,7 +113,7 @@ describe("verified local deletion disclosure", () => {
     ).toBe("Remove project?\nCannot be undone.");
   });
 
-  it("[control:sco-s2-localdelete-target] drops stale cross-account replies, preserves exact multi-project scopes, and cancel leaves 0 relay mutations", async () => {
+  it("[control:sco-s2-localdelete-target-mobile] drops stale cross-account replies, preserves exact multi-project scopes, and cancel leaves 0 relay mutations", async () => {
     // 1. Account switches mid-flight -> late reply for account-a is discarded as stale neutral.
     let activeAccount: AccountId | null = accountA;
     const inflight = Promise.withResolvers<AsyncResult.Success<SharedContextLocalDeletionResult>>();

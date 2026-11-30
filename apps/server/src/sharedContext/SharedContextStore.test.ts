@@ -875,7 +875,7 @@ it.effect(
 );
 
 it.effect(
-  "persists thread capture policies atomically across sync/snapshot/recovery and excludes rejected outbox items from retainedHistory [control:sco-s2-capture-sync-server] [control:sco-s2-localdelete-server]",
+  "persists thread capture policies atomically across sync/snapshot/recovery and excludes rejected outbox items from retainedHistory [control:sco-s2-capture-sync-store] [control:sco-s2-localdelete-store]",
   () =>
     Effect.gen(function* () {
       const store = yield* SharedContextStore.SharedContextStore;

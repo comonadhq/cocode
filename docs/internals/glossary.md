@@ -111,6 +111,8 @@ See [composer context references](./composer-context-references.md) for the cont
 
 **Shared project**: An account-owned work identity that connects explicitly confirmed environment-local projects.
 
+**Topic**: A line of work inside a shared project, such as one thread's branch. _Avoid_: Task, ticket. _Code_: `workScope`.
+
 **Shared context binding**: The exact account grant that authorizes one environment to access shared context.
 The binding includes a generation that separates revoked access from later access.
 

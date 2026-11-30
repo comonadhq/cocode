@@ -773,7 +773,7 @@ describe("thread action undo", () => {
     expect(state.requests.map(({ action }) => action)).toEqual(["archive", "unarchive"]);
   });
 
-  it("[control:sco-s2-localdelete-unknown] [control:sco-s2-localdelete-target] omits verified zero disclosure, ignores stale target/account replies, and offers follow-up preview on retained history", async () => {
+  it("[control:sco-s2-localdelete-unknown-mobile-actions] [control:sco-s2-localdelete-target-mobile-actions] omits verified zero disclosure, ignores stale target/account replies, and offers follow-up preview on retained history", async () => {
     const actions = useThreadListActions();
     const threadA = makeThread({ id: ThreadId.make("thread-a"), title: "Thread A" });
     const threadB = makeThread({ id: ThreadId.make("thread-b"), title: "Thread B" });

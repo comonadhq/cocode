@@ -93,6 +93,7 @@ CoCode is an open-source control plane for coding agents. It gives the coding ag
 
 - [Remote access](./remote-access.md) — CoCode Connect, LAN/Tailscale pairing, desktop SSH, multi-route failover, load balancing, and linked environments.
 - [CoCode Connect troubleshooting](./cocode-connect-troubleshooting.md) — Diagnosing tunnel, port 7844, DNS, clock, and account errors.
+- [Shared context](./shared-context.md) — Account memories, Day dream, shared projects, Topics, per-thread capture, and deletion controls across devices.
 - [Mobile notifications](./mobile-notifications.md) — Push alerts and iOS Live Activities/widgets.
 - [Guest links](./guest-links.md) — Sharing a live thread with a teammate in their browser (no account needed).
 - [Outside agents](./outside-agents.md) — Connecting Claude Code, Codex, ChatGPT, or bots to CoCode over MCP, plus `cocode thread` host scripting.

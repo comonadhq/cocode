@@ -1,3 +1,8 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- client-runtime tests do not depend on @effect/platform-node.
+import * as NodeFS from "node:fs";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- client-runtime tests do not depend on @effect/platform-node.
+import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
 import { EnvironmentId, ProjectId, ScheduledTaskId, ThreadId } from "@cocode/contracts";
 import {
   AccountId,
@@ -3939,5 +3944,36 @@ describe("shared context page model", () => {
     expect(commands.map((item) => item.id)).toContain("shared-context:open:overview");
     expect(commands.map((item) => item.id)).toContain("shared-context:add-memory");
     expect(commands.map((item) => item.id)).toContain("shared-context:run-day-dream");
+  });
+
+  it("[control:scp-vocab-docs] keeps docs/user/shared-context.md, docs/user/README.md and glossary.md aligned with VOCABULARY and Topic", () => {
+    const repoRoot = NodePath.resolve(
+      NodeURL.fileURLToPath(new URL("../../../..", import.meta.url)),
+    );
+    const userDoc = NodeFS.readFileSync(
+      NodePath.resolve(repoRoot, "docs/user/shared-context.md"),
+      "utf8",
+    );
+    const userIndex = NodeFS.readFileSync(
+      NodePath.resolve(repoRoot, "docs/user/README.md"),
+      "utf8",
+    );
+    const glossary = NodeFS.readFileSync(
+      NodePath.resolve(repoRoot, "docs/internals/glossary.md"),
+      "utf8",
+    );
+
+    for (const entry of Object.values(Page.VOCABULARY)) {
+      expect(userDoc).toContain(entry.term);
+      expect(userDoc).toContain(entry.explainer);
+    }
+    for (const view of Object.values(Page.PAGE_VIEWS)) {
+      expect(userDoc).toContain(view.title);
+    }
+    expect(userDoc).not.toMatch(/\bTask\b/);
+    expect(userIndex).toContain("[Shared context](./shared-context.md)");
+    expect(glossary).toContain("**Topic**:");
+    expect(glossary).toContain("_Avoid_: Task, ticket.");
+    expect(glossary).toContain("_Code_: `workScope`.");
   });
 });

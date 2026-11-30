@@ -744,7 +744,7 @@ describe("skipUnchangedThreadShells", () => {
   );
 
   it.effect(
-    "emits shell updates when guestShareExpiresAt is created, extended, or revoked [control:sco-s2-guest-expiry-shell]",
+    "emits shell updates when guestShareExpiresAt is created, extended, or revoked [control:sco-s2-guest-expiry-stream]",
     () =>
       Effect.gen(function* () {
         const subagentIds = new Set<string>();

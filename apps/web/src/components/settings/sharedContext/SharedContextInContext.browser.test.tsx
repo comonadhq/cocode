@@ -313,7 +313,7 @@ function setup(
   return session;
 }
 
-it("[control:sco-s2-guest-expiry] flips guest notice and default delivery at exact expiry, renewal, revocation, visibilitychange resume, legacy undefined, and supports owner opt-in", async () => {
+it("[control:sco-s2-guest-expiry-web] flips guest notice and default delivery at exact expiry, renewal, revocation, visibilitychange resume, legacy undefined, and supports owner opt-in", async () => {
   const startMs = Date.parse("2026-11-10T12:00:00.000Z");
   const expiresAt = new Date(startMs + 60_000).toISOString();
   const renewedAt = new Date(startMs + 180_000).toISOString();
@@ -414,7 +414,7 @@ it("[control:sco-s2-guest-expiry] flips guest notice and default delivery at exa
   });
 });
 
-it("[control:sco-s2-inherited-capture] [control:sco-s2-capture-confirmation] separates brief delivery from capture, verifies local capture confirmation, and hides capture toggle on old relays", async () => {
+it("[control:sco-s2-inherited-capture-web] [control:sco-s2-capture-confirmation-web] separates brief delivery from capture, verifies local capture confirmation, and hides capture toggle on old relays", async () => {
   const sentCommands: Array<DirectAccountControlCommand> = [];
   const statusCalls: Array<Parameters<StatusRun>[1]> = [];
   let statusGate = Promise.withResolvers<SharedContextStatusResult>();
@@ -565,7 +565,7 @@ it("[control:sco-s2-inherited-capture] [control:sco-s2-capture-confirmation] sep
   }
 });
 
-it("[control:sco-s2-localdelete-unknown] [control:sco-s2-localdelete-target] falls back cleanly on RPC failure/unverified/cross-account replies, omits disclosure on verified zero, and opens fresh preview without mutating on Cancel", async () => {
+it("[control:sco-s2-localdelete-unknown-web] [control:sco-s2-localdelete-target-web] falls back cleanly on RPC failure/unverified/cross-account replies, omits disclosure on verified zero, and opens fresh preview without mutating on Cancel", async () => {
   const threadTarget: SharedContextPage.LocalDeletionTarget = {
     kind: "thread",
     environmentId: macbook,

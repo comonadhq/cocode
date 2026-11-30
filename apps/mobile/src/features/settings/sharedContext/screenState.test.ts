@@ -1394,7 +1394,7 @@ describe("mobile performance helpers and parity invariants", () => {
     }
   });
 
-  it("[control:sco-s2-focus-handoff] filters 3 views strictly, enforces one-shot/superseded/cancelled/session-scoped focus handoff, and gates project rename by capability", () => {
+  it("[control:sco-s2-focus-handoff-mobile] filters 3 views strictly, enforces one-shot/superseded/cancelled/session-scoped focus handoff, and gates project rename by capability", () => {
     const envA = EnvironmentId.make("env-a");
     const projA = ProjectId.make("proj-a");
     const builder = createSharedContextPageBuilder();
@@ -1546,7 +1546,7 @@ describe("mobile performance helpers and parity invariants", () => {
   });
 
   it.effect(
-    "[control:sco-s2-focus-handoff] mounts lazy list queries strictly per active 3-view tab",
+    "[control:sco-s2-focus-handoff-mobile-lazy] mounts lazy list queries strictly per active 3-view tab",
     () =>
       Effect.gen(function* () {
         let suppressionCalls = 0;

@@ -2,6 +2,7 @@
 
 Status: Accepted
 Date: 2026-11-07
+Amended by: 0025
 
 ## Context
 
@@ -24,20 +25,25 @@ A flow dialog renders only while the in-memory [flow](../../packages/client-runt
 Each outcome clears pending, and a change of account session drops the flow with its step.
 Web and iOS render one typed page model from [`buildPage`](../../packages/client-runtime/src/relay/sharedContextPage.ts), so both clients show the same sections and wording.
 
+> Amended 2026-11-30: [ADR 0025](./0025-shared-context-direct-controls-and-thread-capture.md) D4 organizes `/settings/shared-context` into three in-memory views (`Overview and memories`, `Sources and Day dream`, `Devices and sync`) built by [`buildView`](../../packages/client-runtime/src/relay/sharedContextPage/views.ts) and adds a one-shot session-scoped focus handoff (`requestFocus` / `consumeFocus` / `clearFocus`) for Settings search and Command Palette navigation, keeping zero view or flow state in the URL.
+
 [criterion:SCP-URL] The page takes its flow dialog open state only from the in-memory flow step. A URL hash never opens a dialog, and no dialog backdrop remains after a step closes.
 
 #### Formal claim
 
-[SharedContextPage.tla](../../.astack/models/SharedContextPage.tla) models the page entry, the URL hash, one flow step, one call at a time, the relay archive revision and the account session.
+[SharedContextPage.tla](../../.astack/models/SharedContextPage.tla) models the page entry, the URL hash, three in-memory views, one-shot session-scoped focus handoff, one flow step, one call at a time, the relay archive revision and the account session.
 The [config](../../.astack/models/SharedContextPage.cfg) gives three sessions and archive revisions 0 to 2.
 `Enter`, `FollowHash` and `ClearHash` change only the hash and start a fresh flow. Only `OpenForm` and `PreviewArrives` open a step.
+`SwitchView`, `RequestFocus`, `CancelFocus` and `ConsumeFocus` manage in-memory view selection and one-shot focus handoff without writing view state into the hash.
 
 `StepOwnsOpenState` says that the dialog is open exactly while a step is open. `BackdropOnlyWithStep` says that a backdrop exists only while a step is open.
 `DestroySendsFreshPreview` says that a destructive confirm sends the digest of the preview that the open step fetched.
 `FreshPreviewOnly` says that a stale rejection removes Confirm.
 `StepInCurrentSession` and `NoSendAfterSwitch` say that no step and no command outlives its account session.
+`ViewNeverInUrl`, `OffPageViewReset` and `NoStaleFocusMove` say that URL hashes never hold view state, leaving the page resets the view, and a stale cross-session focus handoff never moves the view.
+All ten invariants hold across 55,789 distinct states (686,740 generated, depth 25, 0 errors).
 
-The negative control makes `Enter` open the dialog from the `#shared-context` hash, as the old dialog did. It must violate `StepOwnsOpenState`.
+The negative controls make `Enter` open the dialog from the `#shared-context` hash (violating `StepOwnsOpenState`) and drop the session equality check in `ConsumeFocus` (violating `NoStaleFocusMove`).
 The safety model needs no fairness assumption.
 
 #### Category composition

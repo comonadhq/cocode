@@ -1,413 +1,654 @@
 {
   "version": 1,
-  "change": "Shared context S1 performance overhaul: bounded relay reads and quiet heads, SQL UTF-16 keyset order, summary-mode overview and suppression paging, server freshView withholding and retry gates, and session-partitioned client caches across Web and Mobile",
-  "base": "79ef46e3a5129729a2b1dcf3c18663fec157ddb2",
+  "change": "Shared context S2 clarity, direct controls, and cross-surface parity: direct-only project rename and per-thread capture exclusion with monotonic relay and server fence, rollback recovery hold, live guestShareExpiresAt projection, verified local deletion notices, three in-memory Settings views with one-shot focus handoff, Topic vocabulary, and user docs across Web, Desktop, and Mobile",
+  "base": "e5cc60e5601e550b6648d4848f50f921bca1d955",
   "scope": [
     {
-      "path": ".astack/models/SharedContextIdleSync.cfg",
-      "obligation": "SCO-S1-FRESH-VIEW-RACE",
-      "modelRefs": ["S1TypeOK", "S1IdleSync"]
+      "path": ".astack/models/SharedContextPage.cfg",
+      "obligation": "SCO-S2-FOCUS-HANDOFF",
+      "modelRefs": ["S2TypeOK", "S2Page"]
     },
     {
-      "path": ".astack/models/SharedContextIdleSync.tla",
-      "obligation": "SCO-S1-FRESH-VIEW-RACE",
-      "modelRefs": ["S1TypeOK", "S1IdleSync"]
+      "path": ".astack/models/SharedContextPage.tla",
+      "obligation": "SCO-S2-FOCUS-HANDOFF",
+      "modelRefs": ["S2TypeOK", "S2Page"]
     },
     {
-      "path": ".astack/models/SharedContextRelayLoad.cfg",
-      "obligation": "SCO-S1-QUIET-STAGE",
-      "modelRefs": ["S1TypeOK", "S1RelayLoad"]
+      "path": ".astack/models/SharedContextS2Clarity.cfg",
+      "obligation": "SCO-S2-CAPTURE-STAGE-RACE",
+      "modelRefs": ["S2TypeOK", "S2ThreadCapture", "S2Page"]
     },
     {
-      "path": ".astack/models/SharedContextRelayLoad.tla",
-      "obligation": "SCO-S1-QUIET-STAGE",
-      "modelRefs": ["S1TypeOK", "S1RelayLoad"]
+      "path": ".astack/models/SharedContextS2Clarity.tla",
+      "obligation": "SCO-S2-CAPTURE-STAGE-RACE",
+      "modelRefs": ["S2TypeOK", "S2ThreadCapture", "S2Page"]
     },
     {
-      "path": ".astack/models/SharedContextS1Perf.cfg",
-      "obligation": "SCO-S1-FRESH-VIEW-RACE",
-      "modelRefs": ["S1TypeOK", "S1IdleSync", "S1RelayLoad"]
+      "path": ".astack/models/SharedContextThreadCapture.cfg",
+      "obligation": "SCO-S2-CAPTURE-STAGE-RACE",
+      "modelRefs": ["S2TypeOK", "S2ThreadCapture"]
     },
     {
-      "path": ".astack/models/SharedContextS1Perf.tla",
-      "obligation": "SCO-S1-FRESH-VIEW-RACE",
-      "modelRefs": ["S1TypeOK", "S1IdleSync", "S1RelayLoad"]
+      "path": ".astack/models/SharedContextThreadCapture.tla",
+      "obligation": "SCO-S2-CAPTURE-STAGE-RACE",
+      "modelRefs": ["S2TypeOK", "S2ThreadCapture"]
     },
     {
       "path": ".astack/proof.json",
-      "obligation": "SCO-S1-FRESH-VIEW-RACE",
-      "modelRefs": ["S1TypeOK", "S1IdleSync", "S1RelayLoad"]
+      "obligation": "SCO-S2-CAPTURE-STAGE-RACE",
+      "modelRefs": ["S2TypeOK", "S2ThreadCapture", "S2Page"]
     },
     {
       "path": ".astack/shared-context-contract.md",
-      "obligation": "SCO-S1-PARALLEL-LISTS",
-      "modelRefs": ["S1IdleSync", "S1RelayLoad"]
+      "obligation": "SCO-S2-FOCUS-HANDOFF",
+      "modelRefs": ["S2ThreadCapture", "S2Page"]
     },
     {
       "path": ".astack/shared-context-controls.json",
-      "obligation": "SCO-S1-OVERVIEW-COHERENCE",
-      "modelRefs": ["S1IdleSync", "S1RelayLoad"]
+      "obligation": "SCO-S2-CAPTURE-STAGE-RACE",
+      "modelRefs": ["S2ThreadCapture", "S2Page"]
     },
     {
-      "path": "apps/mobile/src/features/cloud/managedRelayState.ts",
-      "obligation": "SCO-S1-CACHE-SESSION",
-      "modelRefs": ["S1IdleSync"]
+      "path": "apps/mobile/src/App.tsx",
+      "obligation": "SCO-S2-LOCALDELETE-TARGET",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "apps/mobile/src/features/cloud/localDeletionDisclosure.test.ts",
+      "obligation": "SCO-S2-LOCALDELETE-UNKNOWN",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "apps/mobile/src/features/cloud/localDeletionDisclosure.ts",
+      "obligation": "SCO-S2-LOCALDELETE-UNKNOWN",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "apps/mobile/src/features/home/ThreadUndoNotice.tsx",
+      "obligation": "SCO-S2-LOCALDELETE-TARGET",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "apps/mobile/src/features/home/thread-undo-notice.ts",
+      "obligation": "SCO-S2-LOCALDELETE-TARGET",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "apps/mobile/src/features/home/useThreadListActions.test.ts",
+      "obligation": "SCO-S2-LOCALDELETE-UNKNOWN",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "apps/mobile/src/features/home/useThreadListActions.ts",
+      "obligation": "SCO-S2-LOCALDELETE-UNKNOWN",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "apps/mobile/src/features/keyboard/CommandPalette.tsx",
+      "obligation": "SCO-S2-FOCUS-HANDOFF",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsEnvironmentDetailRouteScreen.tsx",
+      "obligation": "SCO-S2-INHERITED-CAPTURE",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsProjectOverviewRouteScreen.tsx",
+      "obligation": "SCO-S2-RENAME-CAS",
+      "modelRefs": ["S2Page"]
     },
     {
       "path": "apps/mobile/src/features/settings/SettingsRouteScreen.tsx",
-      "obligation": "SCO-S1-PARALLEL-LISTS",
-      "modelRefs": ["S1IdleSync"]
+      "obligation": "SCO-S2-FOCUS-HANDOFF",
+      "modelRefs": ["S2Page"]
     },
     {
       "path": "apps/mobile/src/features/settings/SettingsSharedContextRouteScreen.tsx",
-      "obligation": "SCO-S1-PARALLEL-LISTS",
-      "modelRefs": ["S1IdleSync"]
+      "obligation": "SCO-S2-FOCUS-HANDOFF",
+      "modelRefs": ["S2Page"]
     },
     {
       "path": "apps/mobile/src/features/settings/SharedContextDestinationControl.tsx",
-      "obligation": "SCO-S1-PARALLEL-LISTS",
-      "modelRefs": ["S1IdleSync"]
+      "obligation": "SCO-S2-INHERITED-CAPTURE",
+      "modelRefs": ["S2Page"]
     },
     {
-      "path": "apps/mobile/src/features/settings/SharedContextEnvironmentControls.tsx",
-      "obligation": "SCO-S1-PARALLEL-LISTS",
-      "modelRefs": ["S1IdleSync"]
+      "path": "apps/mobile/src/features/settings/settings-search.test.ts",
+      "obligation": "SCO-S2-FOCUS-HANDOFF",
+      "modelRefs": ["S2Page"]
     },
     {
-      "path": "apps/mobile/src/features/settings/sharedContext/SharedContextDestinationChooser.tsx",
-      "obligation": "SCO-S1-BROWSE-TARGET",
-      "modelRefs": ["S1IdleSync"]
+      "path": "apps/mobile/src/features/settings/settings-search.ts",
+      "obligation": "SCO-S2-FOCUS-HANDOFF",
+      "modelRefs": ["S2Page"]
     },
     {
-      "path": "apps/mobile/src/features/settings/sharedContext/SharedContextFlowSheet.tsx",
-      "obligation": "SCO-S1-BROWSE-TARGET",
-      "modelRefs": ["S1IdleSync"]
+      "path": "apps/mobile/src/features/settings/sharedContext/SharedContextEnvironmentSection.tsx",
+      "obligation": "SCO-S2-INHERITED-CAPTURE",
+      "modelRefs": ["S2Page"]
     },
     {
-      "path": "apps/mobile/src/features/settings/sharedContext/SharedContextRows.tsx",
-      "obligation": "SCO-S1-SUMMARY-DETAIL",
-      "modelRefs": ["S1RelayLoad"]
+      "path": "apps/mobile/src/features/settings/sharedContext/SharedContextGlobalFlowHost.tsx",
+      "obligation": "SCO-S2-LOCALDELETE-TARGET",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/sharedContext/SharedContextProjectSection.tsx",
+      "obligation": "SCO-S2-RENAME-CAS",
+      "modelRefs": ["S2Page"]
     },
     {
       "path": "apps/mobile/src/features/settings/sharedContext/SharedContextSections.tsx",
-      "obligation": "SCO-S1-SUMMARY-DETAIL",
-      "modelRefs": ["S1RelayLoad"]
+      "obligation": "SCO-S2-FOCUS-HANDOFF",
+      "modelRefs": ["S2Page"]
     },
     {
-      "path": "apps/mobile/src/features/settings/sharedContext/environmentAtoms.ts",
-      "obligation": "SCO-S1-CACHE-SESSION",
-      "modelRefs": ["S1IdleSync"]
+      "path": "apps/mobile/src/features/settings/sharedContext/SharedContextThreadSection.tsx",
+      "obligation": "SCO-S2-INHERITED-CAPTURE",
+      "modelRefs": ["S2ThreadCapture", "S2Page"]
     },
     {
-      "path": "apps/mobile/src/features/settings/sharedContext/folderBrowse.ts",
-      "obligation": "SCO-S1-BROWSE-TARGET",
-      "modelRefs": ["S1IdleSync"]
+      "path": "apps/mobile/src/features/settings/sharedContext/globalFlow.ts",
+      "obligation": "SCO-S2-LOCALDELETE-TARGET",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/sharedContext/guestShareExpiry.test.ts",
+      "obligation": "SCO-S2-GUEST-EXPIRY",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/sharedContext/guestShareExpiry.ts",
+      "obligation": "SCO-S2-GUEST-EXPIRY",
+      "modelRefs": ["S2Page"]
     },
     {
       "path": "apps/mobile/src/features/settings/sharedContext/screenState.test.ts",
-      "obligation": "SCO-S1-PARALLEL-LISTS",
-      "modelRefs": ["S1IdleSync", "S1RelayLoad"]
+      "obligation": "SCO-S2-FOCUS-HANDOFF",
+      "modelRefs": ["S2Page"]
     },
     {
       "path": "apps/mobile/src/features/settings/sharedContext/screenState.ts",
-      "obligation": "SCO-S1-PARALLEL-LISTS",
-      "modelRefs": ["S1IdleSync"]
+      "obligation": "SCO-S2-FOCUS-HANDOFF",
+      "modelRefs": ["S2Page"]
     },
     {
-      "path": "apps/mobile/src/features/settings/sharedContext/useSharedContextEnvironments.ts",
-      "obligation": "SCO-S1-BROWSE-TARGET",
-      "modelRefs": ["S1IdleSync"]
+      "path": "apps/mobile/src/features/threads/ThreadSettingsSheet.tsx",
+      "obligation": "SCO-S2-INHERITED-CAPTURE",
+      "modelRefs": ["S2ThreadCapture", "S2Page"]
     },
     {
-      "path": "apps/mobile/src/features/settings/sharedContext/useSharedContextFlow.ts",
-      "obligation": "SCO-S1-PARALLEL-LISTS",
-      "modelRefs": ["S1IdleSync"]
+      "path": "apps/server/src/orchestration-v2/ProjectionStore.test.ts",
+      "obligation": "SCO-S2-GUEST-EXPIRY",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProjectionStore.ts",
+      "obligation": "SCO-S2-GUEST-EXPIRY",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ShellStream.test.ts",
+      "obligation": "SCO-S2-GUEST-EXPIRY",
+      "modelRefs": ["S2Page"]
     },
     {
       "path": "apps/server/src/sharedContext/SharedContext.test.ts",
-      "obligation": "SCO-S1-FRESH-VIEW-RACE",
-      "modelRefs": ["S1IdleSync"]
+      "obligation": "SCO-S2-CAPTURE-SYNC",
+      "modelRefs": ["S2ThreadCapture"]
     },
     {
       "path": "apps/server/src/sharedContext/SharedContext.ts",
-      "obligation": "SCO-S1-FRESH-VIEW-RACE",
-      "modelRefs": ["S1IdleSync"]
+      "obligation": "SCO-S2-CAPTURE-SYNC",
+      "modelRefs": ["S2ThreadCapture"]
+    },
+    {
+      "path": "apps/server/src/sharedContext/SharedContextCapturePolicy.ts",
+      "obligation": "SCO-S2-CAPTURE-STAGE-RACE",
+      "modelRefs": ["S2ThreadCapture"]
     },
     {
       "path": "apps/server/src/sharedContext/SharedContextStore.test.ts",
-      "obligation": "SCO-S1-FRESH-VIEW-RACE",
-      "modelRefs": ["S1IdleSync"]
+      "obligation": "SCO-S2-CAPTURE-SYNC",
+      "modelRefs": ["S2ThreadCapture"]
     },
     {
       "path": "apps/server/src/sharedContext/SharedContextStore.ts",
-      "obligation": "SCO-S1-FRESH-VIEW-RACE",
-      "modelRefs": ["S1IdleSync"]
+      "obligation": "SCO-S2-CAPTURE-SYNC",
+      "modelRefs": ["S2ThreadCapture"]
     },
     {
       "path": "apps/server/src/sharedContext/SharedContextWorkers.sync-upload.test.ts",
-      "obligation": "SCO-S1-RETRY-TRANSITION",
-      "modelRefs": ["S1IdleSync", "S1RelayLoad"]
+      "obligation": "SCO-S2-CAPTURE-ROLLBACK",
+      "modelRefs": ["S2ThreadCapture"]
     },
     {
       "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
-      "obligation": "SCO-S1-RETRY-TRANSITION",
-      "modelRefs": ["S1IdleSync", "S1RelayLoad"]
+      "obligation": "SCO-S2-CAPTURE-ROLLBACK",
+      "modelRefs": ["S2ThreadCapture"]
     },
     {
       "path": "apps/server/src/sharedContext/brief.ts",
-      "obligation": "SCO-S1-FRESH-VIEW-RACE",
-      "modelRefs": ["S1IdleSync"]
+      "obligation": "SCO-S2-CAPTURE-SYNC",
+      "modelRefs": ["S2ThreadCapture"]
     },
     {
-      "path": "apps/web/src/components/settings/SharedContextDestinationControl.tsx",
-      "obligation": "SCO-S1-PARALLEL-LISTS",
-      "modelRefs": ["S1IdleSync"]
+      "path": "apps/web/src/cloud/localDeletionDisclosure.ts",
+      "obligation": "SCO-S2-LOCALDELETE-UNKNOWN",
+      "modelRefs": ["S2Page"]
     },
     {
-      "path": "apps/web/src/components/settings/sharedContext/SharedContextEntry.browser.test.tsx",
-      "obligation": "SCO-S1-PARALLEL-LISTS",
-      "modelRefs": ["S1IdleSync"]
+      "path": "apps/web/src/components/CommandPalette.tsx",
+      "obligation": "SCO-S2-FOCUS-HANDOFF",
+      "modelRefs": ["S2Page"]
     },
     {
-      "path": "apps/web/src/components/settings/sharedContext/SharedContextFlowDialog.tsx",
-      "obligation": "SCO-S1-BROWSE-TARGET",
-      "modelRefs": ["S1IdleSync"]
+      "path": "apps/web/src/components/CommandPaletteSettingsItems.tsx",
+      "obligation": "SCO-S2-FOCUS-HANDOFF",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "apps/web/src/components/CommandPaletteSharedContextItems.tsx",
+      "obligation": "SCO-S2-FOCUS-HANDOFF",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "apps/web/src/components/Sidebar.tsx",
+      "obligation": "SCO-S2-LOCALDELETE-UNKNOWN",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadDetailsPanel.tsx",
+      "obligation": "SCO-S2-INHERITED-CAPTURE",
+      "modelRefs": ["S2ThreadCapture", "S2Page"]
+    },
+    {
+      "path": "apps/web/src/components/chat/threadDetailsItems.test.ts",
+      "obligation": "SCO-S2-INHERITED-CAPTURE",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "apps/web/src/components/chat/threadDetailsItems.ts",
+      "obligation": "SCO-S2-INHERITED-CAPTURE",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "apps/web/src/components/settings/FoldedSettingsSection.tsx",
+      "obligation": "SCO-S2-FOCUS-HANDOFF",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "apps/web/src/components/settings/ProjectSettingsPanel.tsx",
+      "obligation": "SCO-S2-RENAME-CAS",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "apps/web/src/components/settings/SavedEnvironmentRows.tsx",
+      "obligation": "SCO-S2-INHERITED-CAPTURE",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "apps/web/src/components/settings/SettingsSidebarNav.tsx",
+      "obligation": "SCO-S2-FOCUS-HANDOFF",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "apps/web/src/components/settings/settingsLayout.tsx",
+      "obligation": "SCO-S2-FOCUS-HANDOFF",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "apps/web/src/components/settings/settingsSearch.test.ts",
+      "obligation": "SCO-S2-FOCUS-HANDOFF",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "apps/web/src/components/settings/settingsSearch.ts",
+      "obligation": "SCO-S2-FOCUS-HANDOFF",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "apps/web/src/components/settings/sharedContext/SharedContextActionHost.tsx",
+      "obligation": "SCO-S2-LOCALDELETE-TARGET",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "apps/web/src/components/settings/sharedContext/SharedContextEnvironmentSummary.tsx",
+      "obligation": "SCO-S2-INHERITED-CAPTURE",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "apps/web/src/components/settings/sharedContext/SharedContextInContext.browser.test.tsx",
+      "obligation": "SCO-S2-GUEST-EXPIRY",
+      "modelRefs": ["S2ThreadCapture", "S2Page"]
     },
     {
       "path": "apps/web/src/components/settings/sharedContext/SharedContextPerformance.browser.test.tsx",
-      "obligation": "SCO-S1-PARALLEL-LISTS",
-      "modelRefs": ["S1IdleSync", "S1RelayLoad"]
+      "obligation": "SCO-S2-FOCUS-HANDOFF",
+      "modelRefs": ["S2Page"]
     },
     {
-      "path": "apps/web/src/components/settings/sharedContext/SharedContextRow.tsx",
-      "obligation": "SCO-S1-PARALLEL-LISTS",
-      "modelRefs": ["S1IdleSync"]
+      "path": "apps/web/src/components/settings/sharedContext/SharedContextProjectSection.tsx",
+      "obligation": "SCO-S2-RENAME-CAS",
+      "modelRefs": ["S2Page"]
     },
     {
       "path": "apps/web/src/components/settings/sharedContext/SharedContextSections.tsx",
-      "obligation": "SCO-S1-SUMMARY-DETAIL",
-      "modelRefs": ["S1RelayLoad"]
+      "obligation": "SCO-S2-FOCUS-HANDOFF",
+      "modelRefs": ["S2Page"]
     },
     {
       "path": "apps/web/src/components/settings/sharedContext/SharedContextSettingsPage.browser.test.tsx",
-      "obligation": "SCO-S1-PARALLEL-LISTS",
-      "modelRefs": ["S1IdleSync"]
+      "obligation": "SCO-S2-FOCUS-HANDOFF",
+      "modelRefs": ["S2Page"]
     },
     {
       "path": "apps/web/src/components/settings/sharedContext/SharedContextSettingsPage.tsx",
-      "obligation": "SCO-S1-PARALLEL-LISTS",
-      "modelRefs": ["S1IdleSync"]
+      "obligation": "SCO-S2-FOCUS-HANDOFF",
+      "modelRefs": ["S2Page"]
     },
     {
-      "path": "apps/web/src/components/settings/sharedContext/useFocusFallback.ts",
-      "obligation": "SCO-S1-PARALLEL-LISTS",
-      "modelRefs": ["S1IdleSync"]
+      "path": "apps/web/src/components/settings/sharedContext/SharedContextThreadControls.tsx",
+      "obligation": "SCO-S2-INHERITED-CAPTURE",
+      "modelRefs": ["S2ThreadCapture", "S2Page"]
+    },
+    {
+      "path": "apps/web/src/components/settings/sharedContext/sharedContextActionState.ts",
+      "obligation": "SCO-S2-LOCALDELETE-TARGET",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "apps/web/src/components/settings/sharedContext/sharedContextFocus.ts",
+      "obligation": "SCO-S2-FOCUS-HANDOFF",
+      "modelRefs": ["S2Page"]
     },
     {
       "path": "apps/web/src/components/settings/sharedContext/useSharedContextFlow.ts",
-      "obligation": "SCO-S1-PARALLEL-LISTS",
-      "modelRefs": ["S1IdleSync"]
+      "obligation": "SCO-S2-FOCUS-HANDOFF",
+      "modelRefs": ["S2Page"]
     },
     {
-      "path": "apps/web/src/routes/_chat.settings.tsx",
-      "obligation": "SCO-S1-PARALLEL-LISTS",
-      "modelRefs": ["S1IdleSync"]
+      "path": "apps/web/src/hooks/useThreadActionMenu.test.ts",
+      "obligation": "SCO-S2-LOCALDELETE-UNKNOWN",
+      "modelRefs": ["S2Page"]
     },
     {
-      "path": "docs/adr/0013-shared-context-relay-calls-read-and-write-bounded-rows.md",
-      "obligation": "SCO-S1-QUIET-STAGE",
-      "modelRefs": ["S1RelayLoad"]
+      "path": "apps/web/src/hooks/useThreadActionMenu.ts",
+      "obligation": "SCO-S2-LOCALDELETE-UNKNOWN",
+      "modelRefs": ["S2Page"]
     },
     {
-      "path": "docs/adr/0014-idle-shared-context-sync-follows-change.md",
-      "obligation": "SCO-S1-FRESH-VIEW-RACE",
-      "modelRefs": ["S1IdleSync"]
+      "path": "apps/web/src/hooks/useThreadActions.permissions.test.ts",
+      "obligation": "SCO-S2-LOCALDELETE-UNKNOWN",
+      "modelRefs": ["S2Page"]
     },
     {
-      "path": "docs/adr/0022-shared-context-bounded-reads-and-quiet-heads.md",
-      "obligation": "SCO-S1-QUIET-STAGE",
-      "modelRefs": ["S1IdleSync", "S1RelayLoad"]
+      "path": "apps/web/src/hooks/useThreadActions.ts",
+      "obligation": "SCO-S2-LOCALDELETE-UNKNOWN",
+      "modelRefs": ["S2Page"]
     },
     {
-      "path": "docs/adr/0023-shared-context-utf16-keyset-order.md",
-      "obligation": "SCO-S1-SNAPSHOT-RESUME",
-      "modelRefs": ["S1RelayLoad"]
+      "path": "apps/web/src/hooks/useThreadActions.undo.test.ts",
+      "obligation": "SCO-S2-LOCALDELETE-TARGET",
+      "modelRefs": ["S2Page"]
     },
     {
-      "path": "docs/adr/0024-shared-context-summary-overview-and-suppression-pages.md",
-      "obligation": "SCO-S1-SUMMARY-DETAIL",
-      "modelRefs": ["S1RelayLoad"]
+      "path": "apps/web/src/routes/__root.tsx",
+      "obligation": "SCO-S2-LOCALDELETE-TARGET",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "docs/adr/0007-the-shared-context-page-keeps-no-state-in-the-url.md",
+      "obligation": "SCO-S2-FOCUS-HANDOFF",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "docs/adr/0025-shared-context-direct-controls-and-thread-capture.md",
+      "obligation": "SCO-S2-CAPTURE-STAGE-RACE",
+      "modelRefs": ["S2ThreadCapture", "S2Page"]
     },
     {
       "path": "docs/adr/README.md",
-      "obligation": "SCO-S1-QUIET-STAGE",
-      "modelRefs": ["S1IdleSync", "S1RelayLoad"]
+      "obligation": "SCO-S2-CAPTURE-STAGE-RACE",
+      "modelRefs": ["S2ThreadCapture", "S2Page"]
     },
     {
-      "path": "infra/relay/migrations/postgres/20261130120000_shared_context_bounded_reads/migration.sql",
-      "obligation": "SCO-S1-MIGRATION-RECOVERY",
-      "modelRefs": ["S1RelayLoad"]
+      "path": "docs/internals/glossary.md",
+      "obligation": "SCP-VOCAB",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "docs/user/README.md",
+      "obligation": "SCP-VOCAB",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "docs/user/shared-context.md",
+      "obligation": "SCP-VOCAB",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "infra/relay/migrations/postgres/20261130160000_shared_context_thread_capture_policies/migration.sql",
+      "obligation": "SCO-S2-CAPTURE-COMMIT",
+      "modelRefs": ["S2ThreadCapture"]
     },
     {
       "path": "infra/relay/scripts/shared-context-postgres.testkit.ts",
-      "obligation": "SCO-S1-OVERVIEW-COHERENCE",
-      "modelRefs": ["S1RelayLoad"]
+      "obligation": "SCO-S2-CAPTURE-STAGE-RACE",
+      "modelRefs": ["S2ThreadCapture"]
     },
     {
       "path": "infra/relay/scripts/shared-context-postgres.ts",
-      "obligation": "SCO-S1-OVERVIEW-COHERENCE",
-      "modelRefs": ["S1RelayLoad"]
+      "obligation": "SCO-S2-CAPTURE-STAGE-RACE",
+      "modelRefs": ["S2ThreadCapture"]
     },
     {
       "path": "infra/relay/src/Config.ts",
-      "obligation": "SCO-S1-QUIET-LEASE",
-      "modelRefs": ["S1RelayLoad"]
+      "obligation": "SCO-S2-CAPTURE-ROLLBACK",
+      "modelRefs": ["S2ThreadCapture"]
     },
     {
       "path": "infra/relay/src/persistence/migrations.test.ts",
-      "obligation": "SCO-S1-MIGRATION-RECOVERY",
-      "modelRefs": ["S1RelayLoad"]
+      "obligation": "SCO-S2-CAPTURE-COMMIT",
+      "modelRefs": ["S2ThreadCapture"]
     },
     {
       "path": "infra/relay/src/sharedContext/SharedContextLedger.test.ts",
-      "obligation": "SCO-S1-QUIET-STAGE",
-      "modelRefs": ["S1RelayLoad"]
+      "obligation": "SCO-S2-CAPTURE-STAGE-RACE",
+      "modelRefs": ["S2ThreadCapture"]
     },
     {
       "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
-      "obligation": "SCO-S1-QUIET-STAGE",
-      "modelRefs": ["S1RelayLoad"]
-    },
-    {
-      "path": "infra/relay/src/sharedContext/accountSelections.ts",
-      "obligation": "SCO-S1-SNAPSHOT-RESUME",
-      "modelRefs": ["S1RelayLoad"]
-    },
-    {
-      "path": "infra/relay/src/sharedContext/dayDreamPasses.ts",
-      "obligation": "SCO-S1-QUIET-LEASE",
-      "modelRefs": ["S1RelayLoad"]
-    },
-    {
-      "path": "infra/relay/src/sharedContext/evidenceFacts.ts",
-      "obligation": "SCO-S1-TOPIC-OVERFLOW",
-      "modelRefs": ["S1RelayLoad"]
+      "obligation": "SCO-S2-CAPTURE-STAGE-RACE",
+      "modelRefs": ["S2ThreadCapture"]
     },
     {
       "path": "infra/relay/src/sharedContext/http.test.ts",
-      "obligation": "SCO-S1-SUMMARY-DETAIL",
-      "modelRefs": ["S1RelayLoad"]
+      "obligation": "SCO-S2-DIRECT-AUTH",
+      "modelRefs": ["S2ThreadCapture"]
     },
     {
       "path": "infra/relay/src/sharedContext/overviewRead.ts",
-      "obligation": "SCO-S1-OVERVIEW-COHERENCE",
-      "modelRefs": ["S1RelayLoad"]
+      "obligation": "SCO-S2-CAPTURE-CONFIRMATION",
+      "modelRefs": ["S2ThreadCapture"]
     },
     {
       "path": "infra/relay/src/sharedContext/schema.ts",
-      "obligation": "SCO-S1-MIGRATION-RECOVERY",
-      "modelRefs": ["S1RelayLoad"]
+      "obligation": "SCO-S2-CAPTURE-COMMIT",
+      "modelRefs": ["S2ThreadCapture"]
+    },
+    {
+      "path": "infra/relay/src/sharedContext/threadCapture.ts",
+      "obligation": "SCO-S2-CAPTURE-STAGE-RACE",
+      "modelRefs": ["S2ThreadCapture"]
     },
     {
       "path": "infra/relay/src/worker.ts",
-      "obligation": "SCO-S1-QUIET-LEASE",
-      "modelRefs": ["S1RelayLoad"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/index.ts",
-      "obligation": "SCO-S1-CACHE-SESSION",
-      "modelRefs": ["S1IdleSync"]
+      "obligation": "SCO-S2-CAPTURE-ROLLBACK",
+      "modelRefs": ["S2ThreadCapture"]
     },
     {
       "path": "packages/client-runtime/src/relay/managedRelay.test.ts",
-      "obligation": "SCO-S1-SUMMARY-DETAIL",
-      "modelRefs": ["S1RelayLoad"]
+      "obligation": "SCO-S2-CAPTURE-CONFIRMATION",
+      "modelRefs": ["S2ThreadCapture"]
     },
     {
       "path": "packages/client-runtime/src/relay/managedRelay.ts",
-      "obligation": "SCO-S1-SUMMARY-DETAIL",
-      "modelRefs": ["S1RelayLoad"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextAccountCache.test.ts",
-      "obligation": "SCO-S1-CACHE-SESSION",
-      "modelRefs": ["S1IdleSync"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextAccountCache.ts",
-      "obligation": "SCO-S1-CACHE-SESSION",
-      "modelRefs": ["S1IdleSync"]
+      "obligation": "SCO-S2-CAPTURE-CONFIRMATION",
+      "modelRefs": ["S2ThreadCapture"]
     },
     {
       "path": "packages/client-runtime/src/relay/sharedContextFlow.test.ts",
-      "obligation": "SCO-S1-PREVIEW-WITNESS",
-      "modelRefs": ["S1RelayLoad"]
+      "obligation": "SCO-S2-RENAME-CAS",
+      "modelRefs": ["S2Page"]
     },
     {
       "path": "packages/client-runtime/src/relay/sharedContextFlow.ts",
-      "obligation": "SCO-S1-PREVIEW-WITNESS",
-      "modelRefs": ["S1RelayLoad"]
+      "obligation": "SCO-S2-RENAME-CAS",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextLocal.ts",
+      "obligation": "SCO-S2-LOCALDELETE-UNKNOWN",
+      "modelRefs": ["S2Page"]
     },
     {
       "path": "packages/client-runtime/src/relay/sharedContextPage.test.ts",
-      "obligation": "SCO-S1-SUMMARY-DETAIL",
-      "modelRefs": ["S1RelayLoad"]
+      "obligation": "SCO-S2-FOCUS-HANDOFF",
+      "modelRefs": ["S2ThreadCapture", "S2Page"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage.ts",
+      "obligation": "SCO-S2-FOCUS-HANDOFF",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage/account.ts",
+      "obligation": "SCP-VOCAB",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage/environments.ts",
+      "obligation": "SCP-VOCAB",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage/inContext.ts",
+      "obligation": "SCO-S2-INHERITED-CAPTURE",
+      "modelRefs": ["S2ThreadCapture", "S2Page"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage/model.ts",
+      "obligation": "SCO-S2-RENAME-CAS",
+      "modelRefs": ["S2Page"]
     },
     {
       "path": "packages/client-runtime/src/relay/sharedContextPage/pageCache.test.ts",
-      "obligation": "SCO-S1-CACHE-SESSION",
-      "modelRefs": ["S1IdleSync"]
+      "obligation": "SCO-S2-FOCUS-HANDOFF",
+      "modelRefs": ["S2Page"]
     },
     {
       "path": "packages/client-runtime/src/relay/sharedContextPage/pageCache.ts",
-      "obligation": "SCO-S1-CACHE-SESSION",
-      "modelRefs": ["S1IdleSync"]
+      "obligation": "SCO-S2-FOCUS-HANDOFF",
+      "modelRefs": ["S2Page"]
     },
     {
-      "path": "packages/client-runtime/src/relay/sharedContextPage/records.ts",
-      "obligation": "SCO-S1-SUMMARY-DETAIL",
-      "modelRefs": ["S1RelayLoad"]
+      "path": "packages/client-runtime/src/relay/sharedContextPage/projects.ts",
+      "obligation": "SCO-S2-RENAME-CAS",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage/shared.ts",
+      "obligation": "SCP-VOCAB",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage/views.ts",
+      "obligation": "SCO-S2-FOCUS-HANDOFF",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage/vocabulary.ts",
+      "obligation": "SCP-VOCAB",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPanel.test.ts",
+      "obligation": "SCP-VOCAB",
+      "modelRefs": ["S2Page"]
     },
     {
       "path": "packages/client-runtime/src/relay/sharedContextPanel.ts",
-      "obligation": "SCO-S1-SUMMARY-DETAIL",
-      "modelRefs": ["S1RelayLoad"]
+      "obligation": "SCO-S2-RENAME-CAS",
+      "modelRefs": ["S2Page"]
     },
     {
       "path": "packages/client-runtime/src/relay/sharedContextState.test.ts",
-      "obligation": "SCO-S1-CACHE-SESSION",
-      "modelRefs": ["S1IdleSync"]
+      "obligation": "SCO-S2-CAPTURE-CONFIRMATION",
+      "modelRefs": ["S2ThreadCapture"]
     },
     {
       "path": "packages/client-runtime/src/relay/sharedContextState.ts",
-      "obligation": "SCO-S1-CACHE-SESSION",
-      "modelRefs": ["S1IdleSync"]
+      "obligation": "SCO-S2-CAPTURE-CONFIRMATION",
+      "modelRefs": ["S2ThreadCapture"]
+    },
+    {
+      "path": "packages/client-runtime/src/state/models.ts",
+      "obligation": "SCO-S2-GUEST-EXPIRY",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "packages/client-runtime/src/state/projectRemoval.ts",
+      "obligation": "SCO-S2-LOCALDELETE-UNKNOWN",
+      "modelRefs": ["S2Page"]
+    },
+    {
+      "path": "packages/contracts/src/orchestrationV2.ts",
+      "obligation": "SCO-S2-GUEST-EXPIRY",
+      "modelRefs": ["S2Page"]
     },
     {
       "path": "packages/contracts/src/sharedContext.test.ts",
-      "obligation": "SCO-S1-SUMMARY-DETAIL",
-      "modelRefs": ["S1RelayLoad"]
+      "obligation": "SCO-S2-DIRECT-AUTH",
+      "modelRefs": ["S2ThreadCapture"]
     },
     {
       "path": "packages/contracts/src/sharedContext.ts",
-      "obligation": "SCO-S1-SUMMARY-DETAIL",
-      "modelRefs": ["S1RelayLoad"]
+      "obligation": "SCO-S2-DIRECT-AUTH",
+      "modelRefs": ["S2ThreadCapture"]
     },
     {
-      "path": "vite.config.ts",
-      "obligation": "SCO-S1-OVERVIEW-COHERENCE",
-      "modelRefs": ["S1RelayLoad"]
+      "path": "packages/contracts/src/sharedContextRelay.ts",
+      "obligation": "SCO-S2-DIRECT-AUTH",
+      "modelRefs": ["S2ThreadCapture"]
+    },
+    {
+      "path": "packages/contracts/src/sharedContextRpc.ts",
+      "obligation": "SCO-S2-CAPTURE-CONFIRMATION",
+      "modelRefs": ["S2ThreadCapture"]
+    },
+    {
+      "path": "packages/shared/src/sharedContext/capture.test.ts",
+      "obligation": "SCO-S2-CAPTURE-STAGE-RACE",
+      "modelRefs": ["S2ThreadCapture"]
+    },
+    {
+      "path": "packages/shared/src/sharedContext/capture.ts",
+      "obligation": "SCO-S2-CAPTURE-STAGE-RACE",
+      "modelRefs": ["S2ThreadCapture"]
     }
   ],
   "domain": {
     "context": "Shared context",
     "glossary": "docs/internals/glossary.md",
     "aggregate": {
-      "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
-      "symbol": "SharedContextLedger"
+      "path": "infra/relay/src/sharedContext/threadCapture.ts",
+      "symbol": "ThreadCapture"
     },
     "terms": [
       "Shared project",
+      "Topic",
       "Shared context binding",
       "Source unit",
       "Memory record",
@@ -415,364 +656,374 @@
       "Working snapshot",
       "Shared brief",
       "Day dream",
-      "Day dream batch",
-      "Publication claim",
       "Sync state",
       "Archive usage"
     ],
     "invariants": [
       {
-        "name": "freshView never delivers cached records behind an observed head in the active epoch and idle sync calls stay bounded",
-        "modelRef": "S1IdleSync"
+        "name": "Excluded threads and legacy excluded-interval units never stage or publish, active exclusions stay within 500, and recovery hold blocks current-server uploads until verified snapshot sync",
+        "modelRef": "S2ThreadCapture"
       },
       {
-        "name": "Pull reads, claim statements, retry cadence and quiet stage or lease renewals leave the account head fixed while active snapshots span quiet writes",
-        "modelRef": "S1RelayLoad"
+        "name": "Three-view in-memory navigation and one-shot session-scoped focus handoff keep view and flow state out of the URL and isolate account sessions",
+        "modelRef": "S2Page"
       }
     ],
     "adrs": [
       {
-        "file": "docs/adr/0013-shared-context-relay-calls-read-and-write-bounded-rows.md",
+        "file": "docs/adr/0007-the-shared-context-page-keeps-no-state-in-the-url.md",
         "decision": "D1"
       },
       {
-        "file": "docs/adr/0014-idle-shared-context-sync-follows-change.md",
-        "decision": "D2"
-      },
-      {
-        "file": "docs/adr/0022-shared-context-bounded-reads-and-quiet-heads.md",
+        "file": "docs/adr/0025-shared-context-direct-controls-and-thread-capture.md",
         "decision": "D1"
       },
       {
-        "file": "docs/adr/0022-shared-context-bounded-reads-and-quiet-heads.md",
+        "file": "docs/adr/0025-shared-context-direct-controls-and-thread-capture.md",
         "decision": "D2"
       },
       {
-        "file": "docs/adr/0022-shared-context-bounded-reads-and-quiet-heads.md",
+        "file": "docs/adr/0025-shared-context-direct-controls-and-thread-capture.md",
         "decision": "D3"
       },
       {
-        "file": "docs/adr/0023-shared-context-utf16-keyset-order.md",
-        "decision": "D1"
-      },
-      {
-        "file": "docs/adr/0024-shared-context-summary-overview-and-suppression-pages.md",
-        "decision": "D1"
+        "file": "docs/adr/0025-shared-context-direct-controls-and-thread-capture.md",
+        "decision": "D4"
       }
     ],
     "controls": {
       "matrix": ".astack/shared-context-controls.json",
       "criteria": [
-        "SCO-S1-CACHE-SESSION",
-        "SCO-S1-REPLAY-REFRESH",
-        "SCO-S1-CHECK-SCOPE",
-        "SCO-S1-PARALLEL-LISTS",
-        "SCO-S1-BROWSE-TARGET",
-        "SCO-S1-FRESH-VIEW-RACE",
-        "SCO-S1-RETRY-TRANSITION",
-        "SCO-S1-RENEW-RETRY",
-        "SCO-S1-MIGRATION-RECOVERY",
-        "SCO-S1-MIGRATION-LOCKS",
-        "SCO-S1-QUIET-STAGE",
-        "SCO-S1-QUIET-LEASE",
-        "SCO-S1-SNAPSHOT-RESUME",
-        "SCO-S1-SUPPRESSION-CURSOR",
-        "SCO-S1-SUMMARY-DETAIL",
-        "SCO-S1-PREVIEW-WITNESS",
-        "SCO-S1-TOPIC-OVERFLOW",
-        "SCO-S1-COPY-FANOUT",
-        "SCO-S1-OVERVIEW-COHERENCE"
+        "SCO-S2-DIRECT-AUTH",
+        "SCO-S2-RENAME-CAS",
+        "SCO-S2-CAPTURE-COMMIT",
+        "SCO-S2-CAPTURE-SYNC",
+        "SCO-S2-CAPTURE-STAGE-RACE",
+        "SCO-S2-CAPTURE-ROLLBACK",
+        "SCO-S2-CAPTURE-HISTORY-SIZE",
+        "SCO-S2-CAPTURE-CONFIRMATION",
+        "SCO-S2-INHERITED-CAPTURE",
+        "SCO-S2-GUEST-EXPIRY",
+        "SCO-S2-LOCALDELETE-UNKNOWN",
+        "SCO-S2-LOCALDELETE-TARGET",
+        "SCO-S2-FOCUS-HANDOFF",
+        "SCP-VOCAB"
       ]
     }
   },
   "category": {
     "carrier": {
       "kind": "artifact",
-      "contract": "Each S1 boundary keeps its own typed arrow: overviewMode selects summary or legacy overview reads, jsonIdKey maps Unicode IDs into UTF-16 order-preserving key bytes, authoritativeRunState projects the live lease column onto run state, syncOnce reconciles an active partition against the relay, and nextPartition and invalidatedBy govern session isolation and receipt invalidation in the client cache."
+      "contract": "Each S2 boundary exposes a pure typed arrow: acceptsThreadCapturedUnit and fenceRejection enforce the monotonic thread capture fence, threadCaptureState computes capability-gated local confirmation, isGuestShareActive computes live guest-share expiry, localDeletionNotice classifies verified vs unknown retention disclosure, buildView partitions sections across three in-memory views, and consumeFocus enforces one-shot session-scoped focus handoff."
     },
     "objects": [
       {
-        "name": "AccountQuery",
+        "name": "ThreadCaptureFence",
         "link": {
-          "path": "packages/contracts/src/sharedContext.ts",
-          "symbol": "AccountQuery"
+          "path": "packages/shared/src/sharedContext/capture.ts",
+          "symbol": "ThreadCaptureFence"
         }
       },
       {
-        "name": "OverviewMode",
+        "name": "CapturePolicyView",
         "link": {
-          "path": "infra/relay/src/sharedContext/overviewRead.ts",
-          "symbol": "OverviewMode"
+          "path": "packages/shared/src/sharedContext/capture.ts",
+          "symbol": "CapturePolicyView"
         }
       },
       {
-        "name": "SnapshotCursor",
+        "name": "CaptureDecision",
         "link": {
-          "path": "infra/relay/src/sharedContext/accountSelections.ts",
-          "symbol": "SnapshotCursor"
+          "path": "packages/shared/src/sharedContext/capture.ts",
+          "symbol": "CaptureDecision"
         }
       },
       {
-        "name": "SnapshotSlice",
+        "name": "ThreadCaptureState",
         "link": {
-          "path": "infra/relay/src/sharedContext/accountSelections.ts",
-          "symbol": "SnapshotSlice"
+          "path": "packages/client-runtime/src/relay/sharedContextPage/inContext.ts",
+          "symbol": "ThreadCaptureState"
         }
       },
       {
-        "name": "AuthoritativeRunState",
+        "name": "GuestShareState",
         "link": {
-          "path": "infra/relay/src/sharedContext/dayDreamPasses.ts",
-          "symbol": "authoritativeRunState"
+          "path": "packages/client-runtime/src/relay/sharedContextPage/inContext.ts",
+          "symbol": "GuestShareState"
         }
       },
       {
-        "name": "SyncStep",
+        "name": "LocalDeletionTarget",
         "link": {
-          "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
-          "symbol": "SyncStep"
+          "path": "packages/client-runtime/src/relay/sharedContextPage/inContext.ts",
+          "symbol": "LocalDeletionTarget"
         }
       },
       {
-        "name": "FreshView",
+        "name": "LocalDeletionNotice",
         "link": {
-          "path": "apps/server/src/sharedContext/SharedContext.ts",
-          "symbol": "FreshView"
+          "path": "packages/client-runtime/src/relay/sharedContextPage/inContext.ts",
+          "symbol": "LocalDeletionNotice"
         }
       },
       {
-        "name": "CachePartition",
+        "name": "ViewInputs",
         "link": {
-          "path": "packages/client-runtime/src/relay/sharedContextAccountCache.ts",
-          "symbol": "CachePartition"
+          "path": "packages/client-runtime/src/relay/sharedContextPage/views.ts",
+          "symbol": "ViewInputs"
         }
       },
       {
-        "name": "ControlReceipt",
+        "name": "PageModel",
         "link": {
-          "path": "packages/contracts/src/sharedContext.ts",
-          "symbol": "ControlReceipt"
+          "path": "packages/client-runtime/src/relay/sharedContextPage/views.ts",
+          "symbol": "PageModel"
         }
       },
       {
-        "name": "AccountResource",
+        "name": "SectionFocus",
         "link": {
-          "path": "packages/client-runtime/src/relay/sharedContextAccountCache.ts",
-          "symbol": "AccountResource"
+          "path": "packages/client-runtime/src/relay/sharedContextPage/views.ts",
+          "symbol": "SectionFocus"
         }
       }
     ],
     "arrows": [
       {
-        "name": "overviewMode",
-        "from": "AccountQuery",
-        "to": "OverviewMode",
+        "name": "acceptsThreadCapturedUnit",
+        "from": "ThreadCaptureFence",
+        "to": "CaptureDecision",
         "link": {
-          "path": "infra/relay/src/sharedContext/overviewRead.ts",
-          "symbol": "overviewMode"
+          "path": "packages/shared/src/sharedContext/capture.ts",
+          "symbol": "acceptsThreadCapturedUnit"
         },
         "effects": []
       },
       {
-        "name": "jsonIdKey",
-        "from": "SnapshotCursor",
-        "to": "SnapshotSlice",
+        "name": "decideCapture",
+        "from": "CapturePolicyView",
+        "to": "CaptureDecision",
         "link": {
-          "path": "infra/relay/src/sharedContext/accountSelections.ts",
-          "symbol": "jsonIdKey"
+          "path": "packages/shared/src/sharedContext/capture.ts",
+          "symbol": "decideCapture"
         },
         "effects": []
       },
       {
-        "name": "authoritativeRunState",
-        "from": "AuthoritativeRunState",
-        "to": "AuthoritativeRunState",
+        "name": "fenceRejection",
+        "from": "ThreadCaptureFence",
+        "to": "CaptureDecision",
         "link": {
-          "path": "infra/relay/src/sharedContext/dayDreamPasses.ts",
-          "symbol": "authoritativeRunState"
+          "path": "infra/relay/src/sharedContext/threadCapture.ts",
+          "symbol": "fenceRejection"
         },
         "effects": []
       },
       {
-        "name": "syncOnce",
-        "from": "SyncStep",
-        "to": "FreshView",
+        "name": "threadCaptureState",
+        "from": "ThreadCaptureFence",
+        "to": "ThreadCaptureState",
         "link": {
-          "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
-          "symbol": "syncOnce"
-        },
-        "effects": ["network", "clock"]
-      },
-      {
-        "name": "nextPartition",
-        "from": "CachePartition",
-        "to": "CachePartition",
-        "link": {
-          "path": "packages/client-runtime/src/relay/sharedContextAccountCache.ts",
-          "symbol": "nextPartition"
+          "path": "packages/client-runtime/src/relay/sharedContextPage/inContext.ts",
+          "symbol": "threadCaptureState"
         },
         "effects": []
       },
       {
-        "name": "invalidatedBy",
-        "from": "ControlReceipt",
-        "to": "AccountResource",
+        "name": "isGuestShareActive",
+        "from": "LocalDeletionTarget",
+        "to": "GuestShareState",
         "link": {
-          "path": "packages/client-runtime/src/relay/sharedContextAccountCache.ts",
-          "symbol": "invalidatedBy"
+          "path": "packages/client-runtime/src/relay/sharedContextPage/inContext.ts",
+          "symbol": "isGuestShareActive"
+        },
+        "effects": []
+      },
+      {
+        "name": "localDeletionNotice",
+        "from": "LocalDeletionTarget",
+        "to": "LocalDeletionNotice",
+        "link": {
+          "path": "packages/client-runtime/src/relay/sharedContextPage/inContext.ts",
+          "symbol": "localDeletionNotice"
+        },
+        "effects": []
+      },
+      {
+        "name": "buildView",
+        "from": "ViewInputs",
+        "to": "PageModel",
+        "link": {
+          "path": "packages/client-runtime/src/relay/sharedContextPage/views.ts",
+          "symbol": "buildView"
+        },
+        "effects": []
+      },
+      {
+        "name": "consumeFocus",
+        "from": "SectionFocus",
+        "to": "SectionFocus",
+        "link": {
+          "path": "packages/client-runtime/src/relay/sharedContextPage/views.ts",
+          "symbol": "consumeFocus"
         },
         "effects": []
       }
     ],
     "composites": [],
-    "equality": "Overview modes are equal by tag. UTF-16 key bytes are equal byte for byte. Run states are equal by authoritative lease and status. Fresh views are equal by disposition and applied cursor. Cache partitions are equal by sessionEpoch and relayOrigin. Invalidation sets are equal as sets of AccountResource.",
+    "equality": "Capture decisions, fence verdicts, guest-share states, local deletion notices, view bodies, and focus handoffs compare structurally by value and tag.",
     "laws": [
       {
         "law": "id-left",
         "status": "not_applicable",
-        "reason": "The S1 proof declares independent boundary arrows across relay, server and client packages. It declares no composite, functor or monad."
+        "reason": "The S2 proof declares independent boundary arrows across contracts, shared, relay, server, and client packages. It declares no composite, functor, or monad."
       },
       {
         "law": "id-right",
         "status": "not_applicable",
-        "reason": "The S1 proof declares independent boundary arrows across relay, server and client packages. It declares no composite, functor or monad."
+        "reason": "The S2 proof declares independent boundary arrows across contracts, shared, relay, server, and client packages. It declares no composite, functor, or monad."
       },
       {
         "law": "assoc",
         "status": "not_applicable",
-        "reason": "The S1 proof declares independent boundary arrows across relay, server and client packages. It declares no composite, functor or monad."
+        "reason": "The S2 proof declares independent boundary arrows across contracts, shared, relay, server, and client packages. It declares no composite, functor, or monad."
       },
       {
         "law": "functor-id",
         "status": "not_applicable",
-        "reason": "The S1 proof declares independent boundary arrows across relay, server and client packages. It declares no composite, functor or monad."
+        "reason": "The S2 proof declares independent boundary arrows across contracts, shared, relay, server, and client packages. It declares no composite, functor, or monad."
       },
       {
         "law": "functor-comp",
         "status": "not_applicable",
-        "reason": "The S1 proof declares independent boundary arrows across relay, server and client packages. It declares no composite, functor or monad."
+        "reason": "The S2 proof declares independent boundary arrows across contracts, shared, relay, server, and client packages. It declares no composite, functor, or monad."
       },
       {
         "law": "monad-left",
         "status": "not_applicable",
-        "reason": "The S1 proof declares independent boundary arrows across relay, server and client packages. It declares no composite, functor or monad."
+        "reason": "The S2 proof declares independent boundary arrows across contracts, shared, relay, server, and client packages. It declares no composite, functor, or monad."
       },
       {
         "law": "monad-right",
         "status": "not_applicable",
-        "reason": "The S1 proof declares independent boundary arrows across relay, server and client packages. It declares no composite, functor or monad."
+        "reason": "The S2 proof declares independent boundary arrows across contracts, shared, relay, server, and client packages. It declares no composite, functor, or monad."
       },
       {
         "law": "monad-assoc",
         "status": "not_applicable",
-        "reason": "The S1 proof declares independent boundary arrows across relay, server and client packages. It declares no composite, functor or monad."
+        "reason": "The S2 proof declares independent boundary arrows across contracts, shared, relay, server, and client packages. It declares no composite, functor, or monad."
       }
     ],
-    "typedWitness": "docs/adr/0022-shared-context-bounded-reads-and-quiet-heads.md"
+    "typedWitness": "docs/adr/0025-shared-context-direct-controls-and-thread-capture.md"
   },
   "abstraction": {
-    "hides": "accountSelections and overviewRead hide bounded Postgres UTF-16 keyset seeks, account-scoped GIN closure queries, and single-snapshot overview transactions behind SharedContextLedger; SharedContextWorkers hides RetryGates and lease-bounded renewal behind the sync and routine workers; sharedContextAccountCache and pageCache hide partition epochs, generation tickets and LRU eviction behind sharedContextState.",
+    "hides": "threadCapture.ts hides SHA-256 thread keys, 500-cap enforcement, and bounded per-environment re-enable hydration behind SharedContextLedger; SharedContextCapturePolicy and SharedContextStore hide local policy caching and rollback recovery holds behind SharedContext; views.ts, vocabulary.ts, and inContext.ts hide 3-view partitioning, one-shot session focus handoff, guest expiry calculation, and verified local deletion classification behind SharedContextPage.",
     "callersKnow": [
-      "SharedContextLedger page actions, overview, snapshot and workScopes read bounded rows independent of unrelated account history or foreign copy fanout.",
-      "stageChunk and renewClaim leave the account head fixed so active snapshots continue across quiet writes while lease_expires_at governs run authority.",
-      "freshView enforces 800 ms turn and 2,000 ms retrieve/propose wait budgets and withholds cached records whenever observedHead is ahead of appliedCursor in the active epoch.",
-      "Legacy overview callers receive full suppressions and run inputs, while summary: true clients receive 50 suppressions, capabilities and standalone suppression paging.",
-      "Web and Mobile Settings mount accountAtom or pageAtom with 10-minute session-partitioned caching, lazy import approvals, row-level locks and 250 ms debounced fenced folder browse."
+      "DirectControlCommand tags (rename-shared-project, set-thread-capture) require trusted user authority on the direct control route and never enter ProposableControlCommand, ControlRequest, or pendingRequests.",
+      "Both relay stageChunk and publish plus local uploadRejection enforce acceptsThreadCapturedUnit (!excluded && policyRevision > lastExcludedAt && policyRevision >= changedAt), blocking excluded and legacy excluded-interval units.",
+      "OrchestrationV2ThreadShell projects optional guestShareExpiresAt so clients flip active guest-share state at exact expiry and on foreground resume while server execution remains authoritative.",
+      "localDeletionNotice suppresses disclosure only on a verified no-shared-history reply for the active account and never blocks authorized local archiving or deletion.",
+      "/settings/shared-context partitions all nine sections across three in-memory views with zero URL view state and one-shot session-scoped focus handoff across Web, Desktop, and Mobile."
     ],
-    "deletionTest": "Removing the FenceMatches guard in SharedContextIdleSync.tla lets ConsumerDeliver serve stale cached records after a concurrent observation or epoch rebind, violating S1IdleSync. Removing write.skipCommit() from StageChunk in SharedContextRelayLoad.tla moves headRev on a quiet write and violates S1RelayLoad.",
+    "deletionTest": "Removing the policyRev >= changedAt guard from LegacyStage in SharedContextThreadCapture.tla lets a legacy producer that captured during an exclusion window stage that unit after re-enable, violating NoExcludedIntervalLeak and S2ThreadCapture. Removing the session equality guard in ConsumeFocus in SharedContextPage.tla lets a cross-session focus handoff move the view, violating NoStaleFocusMove and S2Page.",
     "alternatives": [
       {
-        "name": "Add write-maintained relay_sc_overview_counts and relay_sc_work_scopes tables upfront",
-        "rejectedBecause": "Indexed reads and REPEATABLE READ overviews stayed at 166 rows and 6.00 ms on PG17 without extra write amplification."
+        "name": "Reuse Candidate A's policyRevision > lastExcludedAt fence without policyRevision >= changedAt",
+        "rejectedBecause": "Legacy servers ignore thread exclusions and could upload units stamped during an excluded interval after re-enable."
       },
       {
-        "name": "Serve stale local cache records marked stale when freshView times out behind an observed head",
-        "rejectedBecause": "Serving known-stale records violates NoStaleDelivery and can resurface forgotten or deleted memories."
+        "name": "Put Settings view tabs in URL sub-routes under /settings/shared-context/*",
+        "rejectedBecause": "ADR 0007 keeps Shared context page state out of the URL so navigation and dialogs never leak stale URL state."
       },
       {
-        "name": "Cap overview suppressions unconditionally for all clients",
-        "rejectedBecause": "Older clients without suppression paging would lose reachable Undo controls and break SCP-CAP-REACH."
+        "name": "Delete retained shared-project memories automatically on unlink-project",
+        "rejectedBecause": "Unlinking a local folder is reversible while archive deletion requires explicit preview confirmation."
       }
     ],
     "relation": [
       {
         "concrete": {
-          "path": "apps/server/src/sharedContext/SharedContext.ts",
-          "symbol": "SharedContext"
+          "path": "infra/relay/src/sharedContext/threadCapture.ts",
+          "symbol": "fenceRejection"
         },
-        "modelAction": "ConsumerDeliver"
+        "modelAction": "LegacyPublish"
+      },
+      {
+        "concrete": {
+          "path": "packages/shared/src/sharedContext/capture.ts",
+          "symbol": "acceptsThreadCapturedUnit"
+        },
+        "modelAction": "CurrentPublish"
       },
       {
         "concrete": {
           "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
           "symbol": "syncOnce"
         },
-        "modelAction": "ConsumerApply"
+        "modelAction": "SyncCurrentServer"
       },
       {
         "concrete": {
-          "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
-          "symbol": "SharedContextLedger"
+          "path": "apps/server/src/sharedContext/SharedContextStore.ts",
+          "symbol": "SharedContextStore"
         },
-        "modelAction": "StageChunk"
+        "modelAction": "RestoreRollback"
       },
       {
         "concrete": {
-          "path": "infra/relay/src/sharedContext/dayDreamPasses.ts",
-          "symbol": "authoritativeRunState"
+          "path": "packages/client-runtime/src/relay/sharedContextPage/views.ts",
+          "symbol": "buildView"
         },
-        "modelAction": "RenewClaim"
+        "modelAction": "SwitchView"
       },
       {
         "concrete": {
-          "path": "infra/relay/src/sharedContext/accountSelections.ts",
-          "symbol": "jsonIdKey"
+          "path": "packages/client-runtime/src/relay/sharedContextPage/views.ts",
+          "symbol": "requestFocus"
         },
-        "modelAction": "SnapshotContinue"
+        "modelAction": "RequestFocus"
       },
       {
         "concrete": {
-          "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
-          "symbol": "SharedContextLedger"
+          "path": "packages/client-runtime/src/relay/sharedContextPage/views.ts",
+          "symbol": "consumeFocus"
         },
-        "modelAction": "Pull"
+        "modelAction": "ConsumeFocus"
       }
     ],
     "omitted": [
-      "The finite TLA+ models check idle-sync withholding and post-selection delivery fencing under active epochs, plus quiet-head preservation across snapshot continuations, as separate branches in SharedContextS1Perf. Concrete SQL plans, UTF-16 parity, client cache isolation, Chromium DOM behavior and Mobile SectionList behavior are proven by focused unit, PGlite, PG17 and browser tests."
+      "The finite TLA+ models verify the per-thread capture fence, cap, legacy excluded-interval rejection, rollback hold, three-view URL isolation, and one-shot session-scoped focus handoff as separate branches in SharedContextS2Clarity. Concrete SQL DDL, RLS, PG17 concurrency, server SQLite transactions, client cache downgrades, Chromium browser DOM behavior, and Mobile SectionList behavior are proven by focused unit, PGlite, PG17, and browser tests."
     ]
   },
   "model": {
-    "module": ".astack/models/SharedContextS1Perf.tla",
-    "config": ".astack/models/SharedContextS1Perf.cfg",
+    "module": ".astack/models/SharedContextS2Clarity.tla",
+    "config": ".astack/models/SharedContextS2Clarity.cfg",
     "dependencies": [
-      ".astack/models/SharedContextIdleSync.tla",
-      ".astack/models/SharedContextRelayLoad.tla"
+      ".astack/models/SharedContextThreadCapture.tla",
+      ".astack/models/SharedContextPage.tla"
     ],
     "bounds": [
-      "IdleSync branch uses MaxHead 2, MaxEpoch 2, MinDelay 1, MaxDelay 5, JitterPct 20, QuietCap 3, WarmCalls 2 and Horizon 14.",
-      "RelayLoad branch uses LogRows 7, Limit 2, Backlog 5, BatchSize 5, RetryBase 1, RetryMax 4, Horizon 8, MaxClaims 4, MaxVisRev 2 and MaxQuietOps 2."
+      "Capture branch uses Threads {\"t1\", \"t2\"}, CaptureMaxRev 4, and CaptureMaxExclusions 1.",
+      "Page branch uses PageMaxSession 3 and PageMaxRevision 2."
     ],
-    "fairness": [
-      "WF_vars(Tick) in SharedContextIdleSync.tla proves standalone liveness EventuallyCurrent; S1Spec checks safety invariants only."
-    ],
-    "invariants": ["S1TypeOK", "S1IdleSync", "S1RelayLoad"],
+    "fairness": [],
+    "invariants": ["S2TypeOK", "S2ThreadCapture", "S2Page"],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/SharedContextIdleSync.tla",
-    "action": "ConsumerDeliver",
-    "original": "IF FenceMatches",
-    "replacement": "IF TRUE",
-    "defect": "ConsumerDeliver commits a previously selected snapshot after a concurrent observation or epoch rebind, violating NoStaleDelivery.",
+    "file": ".astack/models/SharedContextThreadCapture.tla",
+    "action": "LegacyStage",
+    "original": "/\\ (policy[legacyUnit.thread].state = \"reenabled\" => legacyUnit.policyRev >= policy[legacyUnit.thread].changedAt)",
+    "replacement": "/\\ TRUE",
+    "defect": "Removing policyRev >= changedAt from LegacyStage lets a legacy producer that captured during an exclusion window stage that unit after re-enable, violating NoExcludedIntervalLeak and S2ThreadCapture.",
     "expect": {
       "kind": "invariant",
-      "name": "S1IdleSync"
+      "name": "S2ThreadCapture"
     }
   },
   "limits": [
-    "Finite TLA+ models do not establish TypeScript or SQL source conformance, and SharedContextS1Perf checks the idle-sync and relay-load state machines as separate branches. Focused PGlite, PG17, server, client-runtime, Chromium browser and Mobile unit controls cover the concrete code.",
-    "Hosted production migration lock timing is measured on a staging copy within the 2-second D28 cap before hosted rollout, and quiet claim renewals roll out via RELAY_SC_QUIET_CLAIM_RENEWALS only after pre-S1 relay binaries leave service.",
-    "The live Web and iOS Simulator passes ran against isolated dev state without hosted Clerk/Relay credentials, so signed-in UI flows are verified by the 40 real-Chromium browser tests and 15 Mobile state controls."
+    "Finite TLA+ models do not establish TypeScript or SQL source conformance, and SharedContextS2Clarity checks the thread-capture fence and three-view page state machines as separate branches. Focused PGlite, PG17, server, client-runtime, Chromium browser, and Mobile unit controls cover the concrete implementation.",
+    "The live Web and iOS Simulator passes ran against isolated dev state without hosted Clerk/Relay credentials; signed-in in-context controls, live guest expiry timers, and local deletion disclosure flows are verified by real-Chromium browser tests and Mobile unit tests.",
+    "The hosted Postgres migration 20261130160000_shared_context_thread_capture_policies and RELAY_SC_THREAD_CAPTURE_EXCLUSION rollout flag follow the owner-approved one-way deployment gate."
   ]
 }

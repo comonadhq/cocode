@@ -122,7 +122,7 @@ function makeReadyAccount(options?: { readonly ownerOptIn?: boolean }) {
   };
 }
 
-describe("[control:sco-s2-guest-expiry] mobile guest share expiry subscription", () => {
+describe("[control:sco-s2-guest-expiry-mobile] mobile guest share expiry subscription", () => {
   afterEach(() => {
     vi.useRealTimers();
   });

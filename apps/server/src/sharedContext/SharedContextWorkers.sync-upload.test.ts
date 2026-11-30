@@ -3899,7 +3899,7 @@ it.effect(
 );
 
 it.effect(
-  "syncs per-thread capture policies, enforces capture/upload fences, clears policy retry gates on sync, and holds fresh rollbacks until verified snapshot recovery [control:sco-s2-capture-sync-server]",
+  "syncs per-thread capture policies, enforces capture/upload fences, clears policy retry gates on sync, and holds fresh rollbacks until verified snapshot recovery [control:sco-s2-capture-sync-workers]",
   () => {
     let remoteEpoch = 1;
     let remoteHead = 1;

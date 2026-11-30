@@ -418,13 +418,14 @@ Archive usage with no limit shows its sentence once and no meter.
 
 [criterion:SCP-CONFIRM-ROLE] On the web page, a destructive confirm or preview step opens as an alert dialog with a destructive confirm button.
 
-[criterion:SCP-COPY-RECEIVE] The Environments section states that each environment on the account keeps a local copy of all shared context.
+[criterion:SCP-COPY-RECEIVE] The Environments section under Devices and sync states that each environment on the account keeps a local copy of all shared context.
 It also states that agents there read only the projects linked on that environment.
 
 [criterion:SCP-CAP-REACH] Every item that a control acts on stays reachable on the page. Control lists stay uncapped until paging exists.
 
-[criterion:SCP-PERF] The page mounts with two parallel relay queries (`overview` with `summary: true` and `records`) and no status call, plus the `record-ids` query of SCP-REVIEW-CURRENT when it applies.
-Import approvals stay lazy until disclosed, and older suppressions stay lazy until disclosed on relays that advertise `capabilities.suppressionPages`.
+[criterion:SCP-PERF] The page opens on Overview and memories with two parallel relay queries (`overview` with `summary: true` and `records`) and no status call, plus the `record-ids` query of SCP-REVIEW-CURRENT when it applies.
+Import approvals stay lazy until Sources and Day dream opens, and older suppressions stay lazy until disclosed under Devices and sync on relays that advertise `capabilities.suppressionPages`.
+In-context thread, project, and environment controls read the cached overview only and start no list queries.
 After the overview loads, a filter or a records page sends one `records` query and that `record-ids` query, and an imports page sends one query. The page never polls.
 The destination chooser shows a capped list grouped by environment, and a search narrows it.
 
@@ -433,6 +434,10 @@ The destination chooser shows a capped list grouped by environment, and a search
 [ADR 0022](../docs/adr/0022-shared-context-bounded-reads-and-quiet-heads.md) records the bounded relay reads, quiet heads, worker retry gates, `freshView` withholding, session-partitioned client caches, row-level locks and debounced fenced folder browse (`SCO-S1-MIGRATION-RECOVERY`, `SCO-S1-MIGRATION-LOCKS`, `SCO-S1-COPY-FANOUT`, `SCO-S1-OVERVIEW-COHERENCE`, `SCO-S1-QUIET-STAGE`, `SCO-S1-QUIET-LEASE`, `SCO-S1-FRESH-VIEW-RACE`, `SCO-S1-RETRY-TRANSITION`, `SCO-S1-RENEW-RETRY`, `SCO-S1-CACHE-SESSION`, `SCO-S1-REPLAY-REFRESH`, `SCO-S1-CHECK-SCOPE`, `SCO-S1-BROWSE-TARGET`).
 [ADR 0023](../docs/adr/0023-shared-context-utf16-keyset-order.md) records SQL UTF-16 keyset order for `snapshot` and `workScopes` (`SCO-S1-SNAPSHOT-RESUME`, `SCO-S1-TOPIC-OVERFLOW`).
 [ADR 0024](../docs/adr/0024-shared-context-summary-overview-and-suppression-pages.md) records opt-in `summary: true` overview mode, suppression paging, full-selection `account-archive` preview digests and parallel page loading (`SCO-S1-SUPPRESSION-CURSOR`, `SCO-S1-SUMMARY-DETAIL`, `SCO-S1-PREVIEW-WITNESS`, `SCO-S1-PARALLEL-LISTS`).
+
+## S2 clarity, direct controls and cross-surface parity (ADR 0025 & ADR 0007 amendment)
+
+[ADR 0025](../docs/adr/0025-shared-context-direct-controls-and-thread-capture.md) and the [ADR 0007](../docs/adr/0007-the-shared-context-page-keeps-no-state-in-the-url.md) amendment record direct-only controls (`rename-shared-project`, `set-thread-capture`), per-thread capture exclusion with its monotonic relay/server fence and rollback hold, live `guestShareExpiresAt` projection, verified local deletion notices, three in-memory Settings views with one-shot session-scoped focus handoff, and Topic vocabulary and user docs parity (`SCO-S2-DIRECT-AUTH`, `SCO-S2-RENAME-CAS`, `SCO-S2-CAPTURE-COMMIT`, `SCO-S2-CAPTURE-SYNC`, `SCO-S2-CAPTURE-STAGE-RACE`, `SCO-S2-CAPTURE-ROLLBACK`, `SCO-S2-CAPTURE-HISTORY-SIZE`, `SCO-S2-CAPTURE-CONFIRMATION`, `SCO-S2-INHERITED-CAPTURE`, `SCO-S2-GUEST-EXPIRY`, `SCO-S2-LOCALDELETE-UNKNOWN`, `SCO-S2-LOCALDELETE-TARGET`, `SCO-S2-FOCUS-HANDOFF`, `SCP-VOCAB`).
 
 [criterion:SC-RECORDS-BOUNDED] A `records` query reads at most `min(limit, 500) + 1` record rows.
 

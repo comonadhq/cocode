@@ -1347,7 +1347,7 @@ it("[control:sc-web-check-wins] SCP-CHECK-WINS shows the relay received time on 
   await expect.element(page.getByText(/^Sync held\. Checked .+\.$/)).toBeVisible();
 });
 
-it("[control:sco-s2-focus-handoff] switches 3 views with zero URL view state, consumes focus handoff once, and discards stale or cross-session handoffs", async () => {
+it("[control:sco-s2-focus-handoff-web] switches 3 views with zero URL view state, consumes focus handoff once, and discards stale or cross-session handoffs", async () => {
   setup({
     overview: {
       sharedProjects: [{ sharedProjectId: "project-a", name: "CoCode", changedAt: 1 }],
