@@ -1,4 +1,5 @@
 import { makeThreadShellFixture } from "../../test-fixtures";
+import { managedRelaySessionAtom } from "@cocode/client-runtime/relay";
 import type { EnvironmentThreadShell } from "@cocode/client-runtime/state/shell";
 import {
   AuthOrchestrationOperateScope,
@@ -9,9 +10,14 @@ import {
   ThreadId,
   type ThreadTitleRegenerationOutcome,
 } from "@cocode/contracts";
+import { AccountId, type DeletionScope } from "@cocode/contracts/sharedContext";
+import { SharedContextLocalDeletionResult } from "@cocode/contracts/sharedContextRpc";
 import * as Cause from "effect/Cause";
+import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+
+const decodeLocalDeletion = Schema.decodeSync(SharedContextLocalDeletionResult);
 
 const state = vi.hoisted(() => ({
   connectedEnvironmentIds: [] as EnvironmentId[],
@@ -29,7 +35,12 @@ const state = vi.hoisted(() => ({
     environmentId: string;
     input: { threadId: string; orderKey?: string; snoozedUntil?: string; reason?: string };
   }[],
-  dialogs: [] as { message: string; onConfirm: () => void }[],
+  dialogs: [] as {
+    title?: string;
+    message: string;
+    onConfirm: () => void;
+    onCancel?: () => void;
+  }[],
   alerts: [] as {
     title: string;
     buttons?: { text: string; onPress?: () => void }[];
@@ -37,6 +48,21 @@ const state = vi.hoisted(() => ({
   afterRequest: undefined as (() => void) | undefined,
   unsettleValue: undefined as unknown,
   heldActions: new Map<string, Promise<void>>(),
+  activeAccountId: null as AccountId | null,
+  localDeletionHandler: (async () =>
+    AsyncResult.failure(Cause.fail(new Error("unavailable")))) as (request: {
+    readonly environmentId: EnvironmentId;
+    readonly input: {
+      readonly kind: "thread" | "project";
+      readonly threadId?: ThreadId;
+      readonly projectId?: ProjectId;
+      readonly accountId?: AccountId;
+    };
+  }) => Promise<AsyncResult.AsyncResult<SharedContextLocalDeletionResult, unknown>>,
+  followUpPreviews: [] as {
+    readonly accountId: AccountId;
+    readonly scopes: ReadonlyArray<DeletionScope>;
+  }[],
 }));
 
 vi.mock("react", () => ({
@@ -81,38 +107,56 @@ vi.mock("../../state/presentation", () => ({
 vi.mock("../../state/server", () => ({
   environmentServerConfigsAtom: "server-configs",
 }));
+vi.mock("../cloud/sharedContextState", () => ({
+  sharedContextLocal: {
+    localDeletion: (request: Parameters<typeof state.localDeletionHandler>[0]) =>
+      state.localDeletionHandler(request),
+  },
+}));
+vi.mock("../settings/sharedContext/globalFlow", () => ({
+  openSharedContextDeleteHistoryFollowUp: (request: {
+    readonly accountId: AccountId;
+    readonly scopes: ReadonlyArray<DeletionScope>;
+  }) => {
+    state.followUpPreviews.push(request);
+  },
+}));
 vi.mock("../../state/atom-registry", () => ({
   appAtomRegistry: {
     set: (_atom: string, value: boolean) => {
       state.dropBusy = value;
     },
-    get: (atom: string) =>
-      atom === "connected-environments"
-        ? state.connectedEnvironmentIds
-        : atom === "thread-drop-busy"
-          ? state.dropBusy
-          : atom === "steady-shells-holding"
-            ? state.holdingRows
-            : atom === "thread-shells"
-              ? state.shells
-              : atom === "queued-thread-keys" || atom === "pending-sync"
-                ? new Set<string>()
-                : new Map(
-                    [...state.scopes.keys()].map((environmentId) => [
-                      environmentId,
-                      {
-                        environment: {
-                          capabilities: {
-                            threadSettlement: true,
-                            threadSnooze: true,
-                            threadPinning: true,
-                            threadPinReorder: true,
-                            threadTitleRegeneration: true,
+    get: (atom: unknown) =>
+      atom === managedRelaySessionAtom
+        ? state.activeAccountId === null
+          ? null
+          : { accountId: state.activeAccountId }
+        : atom === "connected-environments"
+          ? state.connectedEnvironmentIds
+          : atom === "thread-drop-busy"
+            ? state.dropBusy
+            : atom === "steady-shells-holding"
+              ? state.holdingRows
+              : atom === "thread-shells"
+                ? state.shells
+                : atom === "queued-thread-keys" || atom === "pending-sync"
+                  ? new Set<string>()
+                  : new Map(
+                      [...state.scopes.keys()].map((environmentId) => [
+                        environmentId,
+                        {
+                          environment: {
+                            capabilities: {
+                              threadSettlement: true,
+                              threadSnooze: true,
+                              threadPinning: true,
+                              threadPinReorder: true,
+                              threadTitleRegeneration: true,
+                            },
                           },
                         },
-                      },
-                    ]),
-                  ),
+                      ]),
+                    ),
   },
 }));
 vi.mock("../../state/use-atom-command", () => ({
@@ -231,6 +275,10 @@ beforeEach(() => {
   state.afterRequest = undefined;
   state.unsettleValue = undefined;
   state.heldActions = new Map();
+  state.activeAccountId = AccountId.make("account-a");
+  state.localDeletionHandler = async () =>
+    AsyncResult.failure(Cause.fail(new Error("unavailable")));
+  state.followUpPreviews = [];
 });
 
 afterEach(() => {
@@ -272,10 +320,10 @@ describe("thread list operation permissions", () => {
   });
 
   it("[control:sc-localdelete-mobile-entry] rechecks permission after a retained delete confirmation", async () => {
-    useThreadListActions().confirmDeleteThread(makeThread());
+    await useThreadListActions().confirmDeleteThread(makeThread());
     const confirm = state.dialogs[0]?.onConfirm;
     expect(state.dialogs[0]?.message).toContain(
-      "Local deletion does not remove shared history. Manage any shared copy in Settings > Shared context.",
+      "Shared history can stay in your account archive. Manage it under Devices and sync, History.",
     );
     if (confirm === undefined) throw new Error("Delete confirmation is missing");
     state.scopes.get(primaryEnvironmentId)?.clear();
@@ -510,7 +558,7 @@ describe("thread action undo", () => {
     if (previous === null) throw new Error("Archive Undo is missing");
 
     const confirmDelete = async (target: EnvironmentThreadShell) => {
-      actions.confirmDeleteThread(target);
+      await actions.confirmDeleteThread(target);
       const confirm = state.dialogs.at(-1)?.onConfirm;
       if (confirm === undefined) throw new Error("Delete confirmation is missing");
       const completed = Promise.withResolvers<"failed" | "refreshed">();
@@ -718,11 +766,108 @@ describe("thread action undo", () => {
     expect(notice).toMatchObject({
       action: "Archived",
       description:
-        "Archiving does not remove shared history. Delete any shared copy from your account in Settings > Shared context.",
+        "Shared history can stay in your account archive. Manage it under Devices and sync, History.",
     });
     if (notice === null) throw new Error("Archive result notice is missing");
     await notice.undo();
     expect(state.requests.map(({ action }) => action)).toEqual(["archive", "unarchive"]);
+  });
+
+  it("[control:sco-s2-localdelete-unknown] [control:sco-s2-localdelete-target] omits verified zero disclosure, ignores stale target/account replies, and offers follow-up preview on retained history", async () => {
+    const actions = useThreadListActions();
+    const threadA = makeThread({ id: ThreadId.make("thread-a"), title: "Thread A" });
+    const threadB = makeThread({ id: ThreadId.make("thread-b"), title: "Thread B" });
+
+    // Verified no-shared-history omits disclosure on archive and delete.
+    state.localDeletionHandler = async () =>
+      AsyncResult.success(
+        decodeLocalDeletion({
+          kind: "no-shared-history",
+          verified: true,
+          accountId: AccountId.make("account-a"),
+        }),
+      );
+    expect(await actions.archiveThread(threadA)).toBe(true);
+    expect(readThreadUndoNotice()?.description).toBeUndefined();
+    await actions.confirmDeleteThread(threadA);
+    expect(state.dialogs.at(-1)?.message).toBe(
+      "“Thread A” will be permanently deleted, including its terminal history.",
+    );
+
+    // Target switch mid-flight drops the superseded thread's late dialog.
+    state.dialogs = [];
+    const replyA = Promise.withResolvers<AsyncResult.Success<SharedContextLocalDeletionResult>>();
+    const replyB = Promise.withResolvers<AsyncResult.Success<SharedContextLocalDeletionResult>>();
+    state.localDeletionHandler = ({ input }) =>
+      input.threadId === threadA.id ? replyA.promise : replyB.promise;
+    const pendingA = actions.confirmDeleteThread(threadA);
+    const pendingB = actions.confirmDeleteThread(threadB);
+    replyB.resolve(
+      AsyncResult.success(
+        decodeLocalDeletion({
+          kind: "no-shared-history",
+          verified: true,
+          accountId: AccountId.make("account-a"),
+        }),
+      ),
+    );
+    replyA.resolve(
+      AsyncResult.success(
+        decodeLocalDeletion({
+          kind: "shared-history-retained",
+          deletionControl: "account-controls",
+          accountId: AccountId.make("account-a"),
+          projects: [],
+        }),
+      ),
+    );
+    await Promise.all([pendingA, pendingB]);
+    expect(state.dialogs).toHaveLength(1);
+    expect(state.dialogs[0]?.message).toContain("Thread B");
+
+    // Retained history: shows retained copy, never auto-deletes shared history, cancel = 0 previews, confirm = exact thread scope preview.
+    state.dialogs = [];
+    state.localDeletionHandler = async () =>
+      AsyncResult.success(
+        decodeLocalDeletion({
+          kind: "shared-history-retained",
+          deletionControl: "account-controls",
+          accountId: AccountId.make("account-a"),
+          projects: [],
+        }),
+      );
+    await actions.confirmDeleteThread(threadA);
+    expect(state.dialogs).toHaveLength(1);
+    expect(state.dialogs[0]?.message).toContain(
+      "This shared history stays in your account archive.",
+    );
+    const completed = Promise.withResolvers<void>();
+    const onRefreshed = () => completed.resolve();
+    state.archiveActionCompleted.add(onRefreshed);
+    state.dialogs[0]!.onConfirm();
+    await completed.promise;
+    state.archiveActionCompleted.delete(onRefreshed);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(state.followUpPreviews).toEqual([]);
+    expect(state.dialogs).toHaveLength(2);
+    expect(state.dialogs[1]?.title).toBe("Shared history kept");
+    state.dialogs[1]?.onCancel?.();
+    expect(state.followUpPreviews).toEqual([]);
+    state.dialogs[1]!.onConfirm();
+    expect(state.followUpPreviews).toEqual([
+      {
+        accountId: AccountId.make("account-a"),
+        scopes: [
+          {
+            _tag: "thread-history",
+            environmentId: primaryEnvironmentId,
+            threadId: threadA.id,
+            throughUnit: null,
+          },
+        ],
+      },
+    ]);
   });
 });
 

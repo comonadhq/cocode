@@ -479,6 +479,14 @@ export const SharedContextListRow = memo(function SharedContextListRow(props: {
             disabled={disabled}
             onIntent={fire}
           />
+          {item.project.rename === null ? null : (
+            <IntentPill
+              intent={item.project.rename.intent}
+              name={item.project.rename.name}
+              disabled={disabled}
+              onIntent={fire}
+            />
+          )}
         </DetailRow>
       );
       break;

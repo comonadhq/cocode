@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 type UndoNotice = {
   readonly action: "Settled" | "Snoozed" | "Unpinned" | "Archived";
   readonly description?: string;
+  readonly followUp?: { readonly label: string; readonly onPress: () => void };
   readonly claim: ReturnType<typeof ThreadUndo.begin>;
   readonly undo: () => Promise<void>;
 };

@@ -10,6 +10,9 @@ import * as DateTime from "effect/DateTime";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import {
   useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
   useState,
   type ComponentProps,
   type ReactElement,
@@ -18,10 +21,12 @@ import {
 import { Platform, SectionList, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { AppText } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useQuietThreadShells } from "../../state/entities";
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
@@ -39,10 +44,14 @@ import {
 } from "./sharedContext/SharedContextFlowSheet";
 import { DetailRow, StatusFootnote } from "./sharedContext/SharedContextRows";
 import {
+  INITIAL_FOCUS_HANDOFF_STATE,
   createSharedContextPageBuilder,
   createSharedContextSectionCache,
   pageControls,
   projectCachedChecks,
+  sharedContextSessionKey,
+  subscribeSharedContextFocus,
+  type FocusHandoffState,
   type RetryListTarget,
   type SharedContextListItem,
   type SharedContextListSection,
@@ -90,7 +99,7 @@ const extractItemKey = (item: SharedContextListItem) => item.key;
 const renderSectionHeader = ({ section }: { readonly section: SharedContextListSection }) => (
   <SharedContextSectionHeader
     title={section.title}
-    isFirstSection={section.key === SharedContextPage.SECTION_ORDER[0]}
+    isFirstSection={section.isFirst ?? section.key === SharedContextPage.SECTION_ORDER[0]}
   />
 );
 
@@ -105,23 +114,55 @@ interface UserRefresh {
 
 export function SettingsSharedContextRouteScreen() {
   const session = useAtomValue(managedRelaySessionAtom);
-  return <SharedContextSessionScreen key={session?.accountId ?? "signed-out"} />;
+  const sessionKey = sharedContextSessionKey(session);
+  return <SharedContextSessionScreen key={sessionKey ?? "signed-out"} sessionKey={sessionKey} />;
 }
 
-function SharedContextSessionScreen() {
+function SharedContextSessionScreen({ sessionKey }: { readonly sessionKey: string | null }) {
+  const [initialFocus] = useState(() => SharedContextPage.consumeFocus(sessionKey));
+  const [focusState, setFocusState] = useState<FocusHandoffState>(() =>
+    initialFocus === null
+      ? INITIAL_FOCUS_HANDOFF_STATE
+      : {
+          activeView: initialFocus.view,
+          pendingSection: initialFocus.section,
+          focusSequence: 1,
+        },
+  );
   const [importsOpen, setImportsOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(() => initialFocus?.section === "history");
   const [suppressionsOpen, setSuppressionsOpen] = useState(false);
+  const activeView = focusState.activeView;
   const view = useAtomValue(
     sharedContextAccount.pageAtom({
-      records: true,
-      imports: importsOpen,
-      suppressions: suppressionsOpen,
+      records: activeView === "overview",
+      imports: activeView === "sources",
+      suppressions: activeView === "devices" && suppressionsOpen,
     }),
   );
   useFocusEffect(
     useCallback(() => {
       sharedContextAccount.revalidate(appAtomRegistry);
-    }, []),
+      const consume = () => {
+        const focus = SharedContextPage.consumeFocus(sessionKey);
+        if (focus === null) return;
+        setFocusState((current) => ({
+          activeView: focus.view,
+          pendingSection: focus.section,
+          focusSequence: current.focusSequence + 1,
+        }));
+        if (focus.section === "history") setHistoryOpen(true);
+      };
+      consume();
+      const unsubscribe = subscribeSharedContextFocus(consume);
+      return () => {
+        unsubscribe();
+        SharedContextPage.clearFocus();
+        setFocusState((current) =>
+          current.pendingSection === null ? current : { ...current, pendingSection: null },
+        );
+      };
+    }, [sessionKey]),
   );
   const [requested, setRequested] = useState(false);
   const refreshing = view.kind === "ready" && view.refreshing;
@@ -149,8 +190,27 @@ function SharedContextSessionScreen() {
       <AccountState
         view={view}
         refresh={refresh}
+        activeView={activeView}
+        pendingSection={focusState.pendingSection}
+        focusSequence={focusState.focusSequence}
+        onSelectView={(nextView) =>
+          setFocusState((current) => ({
+            activeView: nextView,
+            pendingSection: null,
+            focusSequence: current.focusSequence,
+          }))
+        }
+        onConsumePendingSection={(sequence) =>
+          setFocusState((current) =>
+            current.focusSequence === sequence && current.pendingSection !== null
+              ? { ...current, pendingSection: null }
+              : current,
+          )
+        }
         importsOpen={importsOpen}
         onToggleImports={() => setImportsOpen((open) => !open)}
+        historyOpen={historyOpen}
+        onToggleHistory={() => setHistoryOpen((open) => !open)}
         suppressionsOpen={suppressionsOpen}
         onShowOlderSuppressions={() => setSuppressionsOpen(true)}
       />
@@ -182,15 +242,29 @@ function PageScroll(props: {
 function AccountState({
   view,
   refresh,
+  activeView,
+  pendingSection,
+  focusSequence,
+  onSelectView,
+  onConsumePendingSection,
   importsOpen,
   onToggleImports,
+  historyOpen,
+  onToggleHistory,
   suppressionsOpen,
   onShowOlderSuppressions,
 }: {
   readonly view: PageView;
   readonly refresh: UserRefresh;
+  readonly activeView: SharedContextPage.PageView;
+  readonly pendingSection: SharedContextPage.SectionKey | null;
+  readonly focusSequence: number;
+  readonly onSelectView: (view: SharedContextPage.PageView) => void;
+  readonly onConsumePendingSection: (sequence: number) => void;
   readonly importsOpen: boolean;
   readonly onToggleImports: () => void;
+  readonly historyOpen: boolean;
+  readonly onToggleHistory: () => void;
   readonly suppressionsOpen: boolean;
   readonly onShowOlderSuppressions: () => void;
 }) {
@@ -235,8 +309,15 @@ function AccountState({
           key={view.sessionKey}
           view={view}
           userRefresh={refresh}
+          activeView={activeView}
+          pendingSection={pendingSection}
+          focusSequence={focusSequence}
+          onSelectView={onSelectView}
+          onConsumePendingSection={onConsumePendingSection}
           importsOpen={importsOpen}
           onToggleImports={onToggleImports}
+          historyOpen={historyOpen}
+          onToggleHistory={onToggleHistory}
           suppressionsOpen={suppressionsOpen}
           onShowOlderSuppressions={onShowOlderSuppressions}
         />
@@ -307,19 +388,34 @@ function EnableState({
 function ReadyPage({
   view,
   userRefresh,
+  activeView,
+  pendingSection,
+  focusSequence,
+  onSelectView,
+  onConsumePendingSection,
   importsOpen,
   onToggleImports,
+  historyOpen,
+  onToggleHistory,
   suppressionsOpen,
   onShowOlderSuppressions,
 }: {
   readonly view: ReadyView;
   readonly userRefresh: UserRefresh;
+  readonly activeView: SharedContextPage.PageView;
+  readonly pendingSection: SharedContextPage.SectionKey | null;
+  readonly focusSequence: number;
+  readonly onSelectView: (view: SharedContextPage.PageView) => void;
+  readonly onConsumePendingSection: (sequence: number) => void;
   readonly importsOpen: boolean;
   readonly onToggleImports: () => void;
+  readonly historyOpen: boolean;
+  readonly onToggleHistory: () => void;
   readonly suppressionsOpen: boolean;
   readonly onShowOlderSuppressions: () => void;
 }) {
   const insets = useSafeAreaInsets();
+  const sectionListRef = useRef<SectionList<SharedContextListItem, SharedContextListSection>>(null);
   const { runner, state, checking, busy } = useSharedContextFlow(view.session);
   const cachedChecks = useAtomValue(sharedContextAccount.checksAtom);
   const environments = useSharedContextEnvironments();
@@ -341,7 +437,6 @@ function ReadyPage({
     null,
   );
   const [choosingDestinations, setChoosingDestinations] = useState(false);
-  const [historyOpen, setHistoryOpen] = useState(false);
 
   const projectedChecks = projectCachedChecks({
     partition: view.partition,
@@ -351,7 +446,8 @@ function ReadyPage({
   });
 
   const loaded = SharedContextPage.loadedFilter(view.recordKinds);
-  const page = pageBuilder.build({
+  const model = pageBuilder.buildView({
+    view: activeView,
     data: view.data,
     environments: environments.access,
     projects: environments.projects,
@@ -429,11 +525,14 @@ function ReadyPage({
   };
 
   const checkingModels =
-    page.dayDream.checkModels.targets.length > 0 &&
-    page.dayDream.checkModels.targets.every((target) => checking.models.has(target.environmentId));
+    model.body.view === "sources" &&
+    model.body.dayDream.checkModels.targets.length > 0 &&
+    model.body.dayDream.checkModels.targets.every((target) =>
+      checking.models.has(target.environmentId),
+    );
 
   const sections = sectionCache.build({
-    page,
+    body: model.body,
     requestedFilter: activeFilter,
     filterFailure: failure,
     loadingText: refreshingView.title,
@@ -451,6 +550,23 @@ function ReadyPage({
     records: view.data.records,
     checkingModels,
   });
+
+  const pendingSectionIndex =
+    pendingSection === null ? -1 : sections.findIndex((section) => section.key === pendingSection);
+  const markPendingSectionConsumed = useEffectEvent((sequence: number) => {
+    onConsumePendingSection(sequence);
+  });
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- scrolls SectionList once to a consumed focus handoff target
+  useEffect(() => {
+    if (pendingSectionIndex < 0) return;
+    sectionListRef.current?.scrollToLocation({
+      sectionIndex: pendingSectionIndex,
+      itemIndex: 0,
+      animated: true,
+      viewPosition: 0,
+    });
+    markPendingSectionConsumed(focusSequence);
+  }, [focusSequence, pendingSectionIndex, sectionListRef]);
 
   const clearHeld = (environmentId: EnvironmentId) => {
     const access = environments.access.find((item) => item.environmentId === environmentId);
@@ -473,10 +589,11 @@ function ReadyPage({
       sharedContextAccount.suppressionsPage(appAtomRegistry, view.session, after),
     onToggleDestinations: () => setChoosingDestinations((open) => !open),
     onToggleImports,
-    onToggleHistory: () => setHistoryOpen((open) => !open),
+    onToggleHistory,
     onShowOlderSuppressions,
     onCheckModels: () => {
-      void runner.checkEnvironments("models", page.dayDream.checkModels.targets, {
+      if (model.body.view !== "sources") return;
+      void runner.checkEnvironments("models", model.body.dayDream.checkModels.targets, {
         partition: view.partition,
         overview: view.data.overview,
         overviewLoadedAt: view.checkedAt,
@@ -530,8 +647,27 @@ function ReadyPage({
     );
   };
 
+  const activeTab = model.tabs.find((tab) => tab.view === activeView) ?? model.tabs[0];
   const listHeader = (
-    <View className="gap-4">
+    <View className="gap-3">
+      <SegmentedControl
+        role="tab"
+        options={model.tabs.map((tab) => ({
+          value: tab.view,
+          label: tab.badge === null ? tab.title : `${tab.title} (${tab.badge.count})`,
+          accessibilityLabel:
+            tab.badge === null
+              ? tab.title
+              : `${tab.title}, ${tab.badge.count} ${tab.badge.count === 1 ? "item" : "items"} needing attention`,
+        }))}
+        selected={activeView}
+        onSelect={onSelectView}
+      />
+      {activeTab === undefined ? null : (
+        <AppText textRole="footnote" className="px-2 text-foreground-muted">
+          {activeTab.explainer}
+        </AppText>
+      )}
       <StatusFootnote text={SharedContextPage.checkedStatus(view, checkedTime)} />
       {failure === null ? null : (
         <SettingsSection>
@@ -546,6 +682,7 @@ function ReadyPage({
   return (
     <>
       <SectionList<SharedContextListItem, SharedContextListSection>
+        ref={sectionListRef}
         sections={sections}
         keyExtractor={extractItemKey}
         renderItem={renderItem}
@@ -553,12 +690,18 @@ function ReadyPage({
         renderSectionFooter={renderSectionFooter}
         renderScrollComponent={renderSectionScrollComponent}
         ListHeaderComponent={listHeader}
-        extraData={{ busy, activeSheetRow: controls.activeSheetRow, checking }}
+        extraData={{ busy, activeSheetRow: controls.activeSheetRow, checking, activeView }}
         stickySectionHeadersEnabled={false}
         removeClippedSubviews={Platform.OS === "android"}
         initialNumToRender={12}
         maxToRenderPerBatch={10}
         windowSize={7}
+        onScrollToIndexFailed={(info) => {
+          sectionListRef.current?.getScrollResponder()?.scrollTo({
+            y: info.averageItemLength * info.index,
+            animated: false,
+          });
+        }}
         className="flex-1"
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"

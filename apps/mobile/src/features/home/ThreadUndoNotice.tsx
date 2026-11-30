@@ -2,6 +2,7 @@ import { use, useState } from "react";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Button } from "../../components/ui/Button";
 import { Toast } from "../../components/ui/Toast";
 import {
   useDeviceType,
@@ -96,12 +97,28 @@ export function ThreadUndoNotice(props: {
               void notice.undo();
             },
           }}
+          expanded={notice.followUp !== undefined}
           dismissMode="swipe"
           onDismiss={() => {
             // A newer action can replace the notice while the swipe is animating out.
             if (readThreadUndoNotice() === notice) dismissThreadUndoNotice();
           }}
-        />
+        >
+          {notice.followUp === undefined ? null : (
+            <View className="flex-row justify-end">
+              <Button
+                label={notice.followUp.label}
+                tone="danger"
+                size="compact"
+                onPress={() => {
+                  const followUp = notice.followUp;
+                  if (readThreadUndoNotice() === notice) dismissThreadUndoNotice();
+                  followUp?.onPress();
+                }}
+              />
+            </View>
+          )}
+        </Toast>
       )}
     </View>
   );

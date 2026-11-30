@@ -121,6 +121,10 @@ import {
   visibleCatalogModels,
 } from "./thread-settings-sheet-state";
 import { formatProviderUpdateRequiredNotice } from "@cocode/client-runtime/providerUpdateRequiredModels";
+import type { SharedContextPage } from "@cocode/client-runtime/relay";
+import { openSettings } from "../settings/settings-navigation";
+import { SharedContextThreadSection } from "../settings/sharedContext/SharedContextThreadSection";
+import { requestSharedContextFocus } from "../settings/sharedContext/screenState";
 
 const PRIMARY_PROVIDER_DRIVERS: ReadonlySet<string> = new Set([
   "claudeAgent",
@@ -291,6 +295,8 @@ type ThreadSettingsSessionProps = {
   readonly onUpdateOptionSelections: (selections: ReadonlyArray<ProviderOptionSelection>) => void;
   readonly runtimeMode: RuntimeMode;
   readonly onUpdateRuntimeMode: (mode: RuntimeMode) => void;
+  readonly sharedContextThread?: SharedContextPage.ThreadTarget;
+  readonly onManageSharedContext?: (focus: SharedContextPage.SectionFocus) => void;
 };
 
 /** The composer draft the sheet edits: the thread's own, or a queued message being edited. */
@@ -336,6 +342,8 @@ type ThreadSettingsSessionValue = {
   readonly setShowLegacy: (showLegacy: boolean) => void;
   readonly toggleProvider: (providerKey: string) => void;
   readonly workspaceScan: { readonly instanceId: ProviderInstanceId; readonly cwd: string } | null;
+  readonly sharedContextThread?: SharedContextPage.ThreadTarget;
+  readonly onManageSharedContext?: (focus: SharedContextPage.SectionFocus) => void;
 };
 
 const ThreadSettingsSessionContext = createContext<ThreadSettingsSessionValue | null>(null);
@@ -668,6 +676,12 @@ function ThreadSettingsSessionProvider(
     toggleProvider,
     toggleFavorite,
     workspaceScan,
+    ...(props.sharedContextThread === undefined
+      ? {}
+      : { sharedContextThread: props.sharedContextThread }),
+    ...(props.onManageSharedContext === undefined
+      ? {}
+      : { onManageSharedContext: props.onManageSharedContext }),
   } satisfies ThreadSettingsSessionValue;
 
   return (
@@ -1036,6 +1050,13 @@ function ThreadSettingsOptionsItem(props: {
           isLast
         />
       </View>
+
+      {session.sharedContextThread !== undefined && session.onManageSharedContext !== undefined ? (
+        <SharedContextThreadSection
+          thread={session.sharedContextThread}
+          onManageSharedContext={session.onManageSharedContext}
+        />
+      ) : null}
     </View>
   );
 }
@@ -1464,7 +1485,7 @@ export function ThreadSettingsPickerScreen(
 export function ExistingThreadSettingsRouteScreen({
   route,
 }: StaticScreenProps<ExistingThreadSettingsRouteParams>) {
-  const navigation = useNavigation<NativeStackNavigationProp<Record<string, object | undefined>>>();
+  const navigation = useNavigation();
   // Reads the same environmentId/threadId params as the Thread route beneath it.
   const { selectedThread, selectedThreadDetailRef, selectedEnvironmentRuntime } =
     useThreadSelection();
@@ -1539,6 +1560,16 @@ export function ExistingThreadSettingsRouteScreen({
       }}
       runtimeMode={threadDraftSettings.runtimeMode ?? selectedThread.runtimeMode}
       onUpdateRuntimeMode={(runtimeMode) => updateComposerDraftSettings(threadKey, { runtimeMode })}
+      sharedContextThread={{
+        environmentId: selectedThread.environmentId,
+        threadId: selectedThread.id,
+        projectId: selectedThread.projectId,
+        guestShareExpiresAt: selectedThread.guestShareExpiresAt,
+      }}
+      onManageSharedContext={(focus) => {
+        requestSharedContextFocus(focus);
+        openSettings(navigation, "SettingsSharedContext");
+      }}
       onClose={() => navigation.goBack()}
     />
   );
