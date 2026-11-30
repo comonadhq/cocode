@@ -408,6 +408,7 @@ export const captureOnce: Effect.Effect<
   | SqlClient.SqlClient
   | ServerEnvironment.ServerEnvironmentIdentity
   | Digest.Digest
+  | ReconciliationGate
 > = Effect.gen(function* () {
   const store = yield* SharedContextStore.SharedContextStore;
   const eventStore = yield* EventStore.EventStoreV2;
@@ -438,6 +439,7 @@ export const captureOnce: Effect.Effect<
   }
   return { kind: "captured", throughSequence: last.sequence, units } as const;
 }).pipe(
+  (program) => Effect.flatMap(ReconciliationGate, (gate) => gate.withPermit(program)),
   Effect.mapError((cause) => new SharedContextStoreError({ operation: "captureOnce", cause })),
   Effect.withSpan("SharedContextWorkers.captureOnce"),
 );

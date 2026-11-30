@@ -42,7 +42,7 @@ import { capture } from "./SharedContextCapture.ts";
 import { readCaptureHeader, stampCaptureHeader } from "./SharedContextCapturePolicy.ts";
 import { SharedContextStoreError, DeliveryId } from "./SharedContextTypes.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
-import { captureOnce } from "./SharedContextWorkers.ts";
+import { captureOnce, layerReconciliation } from "./SharedContextWorkers.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as RuntimeLayer from "../orchestration-v2/runtimeLayer.ts";
 
@@ -63,6 +63,7 @@ const testLayer = Layer.mergeAll(
   SharedContextStore.layer,
   EventStore.layer,
   RuntimeLayer.layerEventSink,
+  layerReconciliation,
 ).pipe(
   Layer.provideMerge(Sqlite.layerMemory),
   Layer.provideMerge(

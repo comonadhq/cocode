@@ -4289,7 +4289,7 @@ it.effect(
         bindingId: bindingId("binding-one"),
         through: { epoch: epoch(2), revision: revision(4), changeId: changeId("epoch2-change-4") },
         mode: "current",
-        replaceSnapshot: false,
+        replaceSnapshot: true,
         entities: [
           {
             key: entityKey({ _tag: "controls" }),
@@ -4338,7 +4338,11 @@ it.effect(
             manifest: manifest({
               ...unit.manifest,
               sourceUnitId: "e-evicted-fence-stale",
-              origin: { ...baseOrigin, threadId: excludedThread, policyRevision: 1 },
+              origin: {
+                ...baseOrigin,
+                threadId: ThreadId.make("thread-evicted-remotely"),
+                policyRevision: 1,
+              },
             }),
           },
           {
@@ -4354,6 +4358,7 @@ it.effect(
       failStagePolicyFor = "e-evicted-fence-stale";
       failStagePolicyRejection = "capture-disabled-after-capture";
       expect(yield* Workers.uploadOnce).toEqual({ kind: "published", items: 1 });
+      expect(stagedUnits).toContain("e-evicted-fence-stale");
       expect(publishedUnits).toEqual([
         "b-allowed-thread",
         "d-reenabled-rev-4",
@@ -4445,7 +4450,7 @@ it.effect(
       expect(recoveredWithFence?.partition.kind).toBe("active");
       expect(recoveredWithFence?.threadCapturePolicies).toEqual(remotePolicies);
 
-      // Re-enable fence at rev 6 with a stale queued capture (policyRevision 4) and unread stale header followed by recovery on epoch 4.
+      // Re-enable fence at rev 6 with a pre-existing stale queued capture (policyRevision 4), unread stale header, and in-flight already-read header followed by recovery on epoch 4.
       remoteHead = 6;
       remoteChangeId = "epoch3-change-6";
       remotePolicies = [
@@ -4466,22 +4471,22 @@ it.effect(
             ...unit,
             manifest: manifest({
               ...unit.manifest,
-              sourceUnitId: "g-stale-before-recovery",
-              origin: { ...baseOrigin, threadId: excludedThread, policyRevision: 4 },
-            }),
-          },
-          {
-            ...unit,
-            manifest: manifest({
-              ...unit.manifest,
               sourceUnitId: "h-valid-after-reenable",
               origin: { ...baseOrigin, threadId: excludedThread, policyRevision: 6 },
             }),
           },
         ],
       });
-      // Seed an unread pre-fence capture header (sequence 15 > cursor 14) stamped at policyRevision 4 before recovery evicts the fence.
+      // Seed a pre-existing unsettled outbox capture (as if queued before rev 5) and an unread pre-fence capture header (sequence 15 > cursor 14).
       const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO shared_context_outbox (account_id, item_id, manifest_json, masked_text)
+        VALUES (${unit.accountId}, 'g-stale-before-recovery', ${JSON.stringify(
+          manifest({
+            ...unit.manifest,
+            sourceUnitId: "g-stale-before-recovery",
+            origin: { ...baseOrigin, threadId: excludedThread, policyRevision: 4 },
+          }),
+        )}, ${unit.body.text})`;
       yield* sql`INSERT INTO shared_context_capture_headers (sequence, account_id, header_json)
         VALUES (15, ${unit.accountId}, ${JSON.stringify({
           sequence: 15,
@@ -4495,6 +4500,8 @@ it.effect(
             origin: { ...baseOrigin, threadId: excludedThread, policyRevision: 4 },
           },
         })})`;
+      const inflightHeader = yield* readCaptureHeader(15);
+      expect(inflightHeader).not.toBeNull();
       remoteEpoch = 4;
       remoteHead = 1;
       remoteChangeId = "epoch4-change-1";
@@ -4527,15 +4534,32 @@ it.effect(
       }));
       expect(yield* Workers.syncOnce).toEqual({ kind: "snapshot-page", refs: 2, done: true });
       expect(yield* readCaptureHeader(15)).toBeNull();
-      // Subsequent ordinary controls sync clears cached re-enables, yet g-stale-before-recovery stays permanently rejected while valid post-reenable h-valid-after-reenable still publishes.
+      // Subsequent ordinary controls sync clears cached re-enables, and a late in-flight capture holding the pre-recovery header still settles rejected in commitCapture while valid h-valid-after-reenable publishes.
       remoteHead = 211;
       remoteChangeId = "epoch4-change-211";
       remotePolicies = [];
       expect(yield* Workers.syncOnce).toEqual({ kind: "applied", through: 211, caughtUp: true });
+      if (inflightHeader === null) throw new Error("Expected in-flight header fixture");
+      yield* capture({
+        projectId: localProject,
+        threadId: excludedThread,
+        driver: ProviderDriverKind.make("codex"),
+        sourceKey: "inflight-pre-recovery",
+        sourceClass: "owner-input",
+        text: "Late in-flight capture from pre-recovery header",
+        ordinal: 15,
+        header: inflightHeader,
+        throughSequence: 15,
+      });
       expect(yield* Workers.uploadOnce).toEqual({ kind: "published", items: 1 });
       expect(stagedUnits).not.toContain("g-stale-before-recovery");
       expect(publishedUnits).not.toContain("g-stale-before-recovery");
-      expect(publishedUnits).toContain("h-valid-after-reenable");
+      expect(publishedUnits).toEqual([
+        "b-allowed-thread",
+        "d-reenabled-rev-4",
+        "f-unrelated-eligible",
+        "h-valid-after-reenable",
+      ]);
     }).pipe(Effect.provide(layer));
   },
 );

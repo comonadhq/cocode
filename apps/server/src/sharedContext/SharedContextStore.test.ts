@@ -984,22 +984,41 @@ it.effect(
       expect(recovered?.controlsChangedAt).toBe(2);
       expect(recovered?.threadCapturePolicies).toEqual([]);
 
-      // retainedHistory includes pending/held/published outbox items and excludes settled rejected items.
+      // retainedHistory includes pending/held/published outbox items and excludes settled rejected items; dropped fences also reject late pre-fence captures on commitCapture.
+      const captureOrigin = unit.manifest.origin;
+      if (captureOrigin._tag !== "capture") never();
+      const retainedOrigin = { ...captureOrigin, threadId: ThreadId.make("thread-retained") };
       const pendingUnit = {
         ...unit,
-        manifest: sourceManifest({ ...unit.manifest, sourceUnitId: "source-pending" }),
+        manifest: sourceManifest({
+          ...unit.manifest,
+          sourceUnitId: "source-pending",
+          origin: retainedOrigin,
+        }),
       };
       const heldUnit = {
         ...unit,
-        manifest: sourceManifest({ ...unit.manifest, sourceUnitId: "source-held" }),
+        manifest: sourceManifest({
+          ...unit.manifest,
+          sourceUnitId: "source-held",
+          origin: retainedOrigin,
+        }),
       };
       const rejectedUnit = {
         ...unit,
-        manifest: sourceManifest({ ...unit.manifest, sourceUnitId: "source-rejected" }),
+        manifest: sourceManifest({
+          ...unit.manifest,
+          sourceUnitId: "source-rejected",
+          origin: retainedOrigin,
+        }),
+      };
+      const lateFencedUnit = {
+        ...unit,
+        manifest: sourceManifest({ ...unit.manifest, sourceUnitId: "source-late-fenced" }),
       };
       yield* store.commitCapture({
         throughSequence: 3,
-        units: [pendingUnit, heldUnit, rejectedUnit],
+        units: [pendingUnit, heldUnit, rejectedUnit, lateFencedUnit],
         gaps: [],
       });
       yield* store.settleUploads({

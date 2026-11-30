@@ -576,10 +576,99 @@ const USER_ACTION_REJECTIONS: ReadonlySet<PublicationRejection> = new Set([
   "suppressed-evidence",
 ]);
 
+const DROPPED_FENCE_MAX_PER_ACCOUNT = 2048;
+
+const mergeDroppedFence = (
+  prev: ThreadCapturePolicy | undefined,
+  next: ThreadCapturePolicy,
+): ThreadCapturePolicy => {
+  if (prev === undefined) return next;
+  const lastExcludedAt =
+    prev.lastExcludedAt >= next.lastExcludedAt ? prev.lastExcludedAt : next.lastExcludedAt;
+  const changedAt = prev.changedAt >= next.changedAt ? prev.changedAt : next.changedAt;
+  const excluded =
+    prev.changedAt > next.changedAt
+      ? prev.excluded
+      : next.changedAt > prev.changedAt
+        ? next.excluded
+        : prev.excluded || next.excluded;
+  return {
+    environmentId: next.environmentId,
+    threadId: next.threadId,
+    excluded,
+    changedAt,
+    lastExcludedAt,
+  };
+};
+
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const digests = yield* Digest.Digest;
   const bodyEpochs = new Map<AccountId, number>();
+  const droppedThreadFences = new Map<
+    AccountId,
+    {
+      readonly byThread: Map<string, ThreadCapturePolicy>;
+      evictedFloor: number;
+    }
+  >();
+  const updateDroppedThreadFences = (
+    accountId: AccountId,
+    droppedFences: ReadonlyMap<string, ThreadCapturePolicy>,
+    livePolicies: ReadonlyArray<ThreadCapturePolicy>,
+  ): (() => void) => {
+    const previous = droppedThreadFences.get(accountId);
+    const previousEntries = previous === undefined ? undefined : new Map(previous.byThread);
+    const previousFloor = previous?.evictedFloor ?? 0;
+    const state =
+      previous ??
+      (() => {
+        const created = { byThread: new Map<string, ThreadCapturePolicy>(), evictedFloor: 0 };
+        droppedThreadFences.set(accountId, created);
+        return created;
+      })();
+    for (const [key, fence] of droppedFences) {
+      const merged = mergeDroppedFence(state.byThread.get(key), fence);
+      state.byThread.delete(key);
+      state.byThread.set(key, merged);
+    }
+    for (const live of livePolicies) {
+      const key = `${live.environmentId}:${live.threadId}`;
+      const prev = state.byThread.get(key);
+      if (
+        prev !== undefined &&
+        live.lastExcludedAt >= prev.lastExcludedAt &&
+        live.changedAt >= prev.changedAt &&
+        (live.excluded || live.changedAt > prev.lastExcludedAt)
+      ) {
+        state.byThread.delete(key);
+      }
+    }
+    while (state.byThread.size > DROPPED_FENCE_MAX_PER_ACCOUNT) {
+      const oldest = state.byThread.entries().next().value;
+      if (oldest === undefined) break;
+      const [oldestKey, evicted] = oldest;
+      state.byThread.delete(oldestKey);
+      state.evictedFloor = Math.max(
+        state.evictedFloor,
+        evicted.changedAt,
+        evicted.lastExcludedAt + 1,
+      );
+    }
+    if (state.byThread.size === 0 && state.evictedFloor === 0) {
+      droppedThreadFences.delete(accountId);
+    }
+    return () => {
+      if (previousEntries === undefined) {
+        droppedThreadFences.delete(accountId);
+      } else {
+        droppedThreadFences.set(accountId, {
+          byThread: previousEntries,
+          evictedFloor: previousFloor,
+        });
+      }
+    };
+  };
   const snapshotLru = new Map<
     string,
     {
@@ -833,6 +922,25 @@ const make = Effect.gen(function* () {
       const gapAccounts = new Set<AccountId>();
       yield* sql.withTransaction(
         Effect.gen(function* () {
+          const cachedPoliciesByAccount = new Map<AccountId, Map<string, ThreadCapturePolicy>>();
+          let rejectedOutcome: string | undefined;
+          const loadCachedPolicies = Effect.fnUntraced(function* (accountId: AccountId) {
+            const cached = cachedPoliciesByAccount.get(accountId);
+            if (cached !== undefined) return cached;
+            const controlKey = entityKey({ _tag: "controls" });
+            const rows = yield* decodeCacheRows(
+              yield* sql`SELECT entity_key, changed_at, entity_json FROM shared_context_cache
+              WHERE account_id = ${accountId} AND entity_key = ${controlKey} LIMIT 1`,
+            );
+            const entry = rows[0]?.entity_json;
+            const map = new Map(
+              (entry?._tag === "controls" ? (entry.threadCapturePolicies ?? []) : []).map(
+                (policy) => [`${policy.environmentId}:${policy.threadId}`, policy],
+              ),
+            );
+            cachedPoliciesByAccount.set(accountId, map);
+            return map;
+          });
           for (const [index, unit] of parsed.units.entries()) {
             const tombstone = (yield* decodeSourceTombstoneRows(
               yield* sql`SELECT changed_at FROM shared_context_source_tombstones
@@ -883,6 +991,25 @@ const make = Effect.gen(function* () {
                 cause: "Captured manifest does not match its masked body.",
               });
             const manifestJson = yield* encodeManifest(unit.manifest);
+            let rejectedByFence = false;
+            if (unit.manifest.origin._tag === "capture") {
+              const origin = unit.manifest.origin;
+              const threadKey = `${origin.environmentId}:${origin.threadId}`;
+              const cachedFence =
+                (yield* loadCachedPolicies(unit.accountId)).get(threadKey) ?? null;
+              const droppedState = droppedThreadFences.get(unit.accountId);
+              const droppedFence = droppedState?.byThread.get(threadKey) ?? null;
+              rejectedByFence =
+                !acceptsThreadCapturedUnit({
+                  policyRevision: origin.policyRevision,
+                  fence: cachedFence,
+                }) ||
+                !acceptsThreadCapturedUnit({
+                  policyRevision: origin.policyRevision,
+                  fence: droppedFence,
+                }) ||
+                origin.policyRevision < (droppedState?.evictedFloor ?? 0);
+            }
             const existing = (yield* decodeStoredUpload(
               yield* sql`SELECT manifest_json, masked_text FROM shared_context_outbox
             WHERE account_id = ${unit.accountId} AND item_id = ${unit.manifest.sourceUnitId}`,
@@ -896,6 +1023,22 @@ const make = Effect.gen(function* () {
                   operation: "commitCapture",
                   cause: "Captured identity already has different immutable content.",
                 });
+              if (rejectedByFence) {
+                rejectedOutcome ??= yield* encodeOutcome({
+                  _tag: "rejected",
+                  reason: "capture-disabled-after-capture",
+                });
+                yield* sql`UPDATE shared_context_outbox SET outcome_json = ${rejectedOutcome}
+                WHERE account_id = ${unit.accountId} AND item_id = ${unit.manifest.sourceUnitId}
+                  AND (outcome_json IS NULL OR json_extract(outcome_json, '$._tag') = 'held')`;
+              }
+            } else if (rejectedByFence) {
+              rejectedOutcome ??= yield* encodeOutcome({
+                _tag: "rejected",
+                reason: "capture-disabled-after-capture",
+              });
+              yield* sql`INSERT INTO shared_context_outbox (account_id, item_id, manifest_json, masked_text, outcome_json)
+              VALUES (${unit.accountId}, ${unit.manifest.sourceUnitId}, ${manifestJson}, ${original.body.text}, ${rejectedOutcome})`;
             } else {
               yield* sql`INSERT INTO shared_context_outbox (account_id, item_id, manifest_json, masked_text)
               VALUES (${unit.accountId}, ${unit.manifest.sourceUnitId}, ${manifestJson}, ${original.body.text})`;
@@ -945,297 +1088,314 @@ const make = Effect.gen(function* () {
   )(
     function* (input) {
       const parsed = yield* decodeSync(input);
-      yield* sql.withTransaction(
-        Effect.gen(function* () {
-          const allStored = yield* readStoredPartitions;
-          const stored = allStored.find((state) => state.accountId === parsed.accountId);
-          const releasingRecoveryHold =
-            parsed.replaceSnapshot &&
-            parsed.releaseRecoveryHold === true &&
-            stored?.kind === "held" &&
-            stored.reason === "recovery-hold" &&
-            !allStored.some((state) => state.kind === "active");
-          if (
-            stored === undefined ||
-            (!releasingRecoveryHold &&
-              (stored.kind !== "active" || stored.bindingId !== parsed.bindingId))
-          )
-            return yield* new SharedContextStoreError({
-              operation: "applySyncPage",
-              cause: "Partition binding is unavailable or held.",
-            });
-          const partition: ActivePartitionState | null = releasingRecoveryHold
-            ? {
-                kind: "active",
-                accountId: parsed.accountId,
-                bindingId: parsed.bindingId,
-                epoch: null,
-                cursor: null,
-                lastChangeId: null,
-                mode: "snapshot-needed",
-              }
-            : (() => {
-                const state = toPartitionState(stored);
-                return state.kind === "active" ? state : null;
-              })();
-          if (partition === null)
-            return yield* new SharedContextStoreError({
-              operation: "applySyncPage",
-              cause: "Partition binding is unavailable or held.",
-            });
-          if (
-            (partition.epoch !== null && partition.epoch !== parsed.through.epoch) ||
-            (partition.cursor !== null && parsed.through.revision < partition.cursor) ||
-            (partition.cursor === parsed.through.revision &&
-              partition.lastChangeId !== null &&
-              partition.lastChangeId !== parsed.through.changeId)
-          )
-            return yield* new SharedContextStoreError({
-              operation: "applySyncPage",
-              cause: "Sync cursor conflicts with the current lineage.",
-            });
-          if (parsed.entities.some((value) => value.changedAt > parsed.through.revision))
-            return yield* new SharedContextStoreError({
-              operation: "applySyncPage",
-              cause: "Entity exceeds the declared sync cursor.",
-            });
-          const incomingControlsEntity = parsed.entities.find(
-            (entry) => entry.entity._tag === "controls",
-          )?.entity;
-          const replacesControls =
-            parsed.replaceSnapshot ||
-            incomingControlsEntity !== undefined ||
-            parsed.entities.some(
-              (entry) => entry.entity._tag === "tombstone" && entry.entity.ref._tag === "controls",
-            );
-          if (replacesControls) {
-            const controlKey = entityKey({ _tag: "controls" });
-            const priorControlRows = yield* decodeCacheRows(
-              yield* sql`SELECT entity_key, changed_at, entity_json FROM shared_context_cache
-              WHERE account_id = ${parsed.accountId} AND entity_key = ${controlKey} LIMIT 1`,
-            );
-            const priorEntry = priorControlRows[0]?.entity_json;
-            const priorPolicies =
-              priorEntry?._tag === "controls" ? (priorEntry.threadCapturePolicies ?? []) : [];
-            const incomingKeys = new Set(
-              (incomingControlsEntity?._tag === "controls"
-                ? (incomingControlsEntity.threadCapturePolicies ?? [])
-                : []
-              ).map((policy) => `${policy.environmentId}:${policy.threadId}`),
-            );
-            const droppedFences = new Map(
-              priorPolicies
-                .filter((policy) => !incomingKeys.has(`${policy.environmentId}:${policy.threadId}`))
-                .map((policy) => [`${policy.environmentId}:${policy.threadId}`, policy]),
-            );
-            if (droppedFences.size > 0) {
-              // Settle queued captures and unread capture headers rejected by fences leaving the cache.
-              const queuedCaptures = yield* decodeUploadRows(
-                yield* sql`SELECT item_id, manifest_json, masked_text FROM shared_context_outbox
-                WHERE account_id = ${parsed.accountId}
-                  AND (outcome_json IS NULL OR json_extract(outcome_json, '$._tag') = 'held')
-                  AND json_extract(manifest_json, '$.origin._tag') = 'capture'`,
-              );
-              const rejectedOutcome = yield* encodeOutcome({
-                _tag: "rejected",
-                reason: "capture-disabled-after-capture",
-              });
-              for (const queued of queuedCaptures) {
-                const origin = queued.manifest_json.origin;
-                if (origin._tag !== "capture") continue;
-                const fence = droppedFences.get(`${origin.environmentId}:${origin.threadId}`);
-                if (
-                  fence !== undefined &&
-                  !acceptsThreadCapturedUnit({ policyRevision: origin.policyRevision, fence })
-                ) {
-                  yield* sql`UPDATE shared_context_outbox SET outcome_json = ${rejectedOutcome}
-                  WHERE account_id = ${parsed.accountId} AND item_id = ${queued.item_id}`;
-                }
-              }
-              const pendingHeaders = yield* decodeCaptureHeaderRows(
-                yield* sql`SELECT sequence, header_json FROM shared_context_capture_headers
-                WHERE account_id = ${parsed.accountId}
-                  AND sequence > COALESCE((SELECT sequence FROM shared_context_capture_cursor WHERE singleton = 1), 0)
-                  AND json_extract(header_json, '$.stamp._tag') = 'capture'`,
-              );
-              for (const header of pendingHeaders) {
-                const origin = header.header_json.stamp.origin;
-                const fence = droppedFences.get(`${origin.environmentId}:${origin.threadId}`);
-                if (
-                  fence !== undefined &&
-                  !acceptsThreadCapturedUnit({ policyRevision: origin.policyRevision, fence })
-                ) {
-                  yield* sql`DELETE FROM shared_context_capture_headers WHERE sequence = ${header.sequence}`;
-                }
-              }
-            }
-          }
-          if (parsed.replaceSnapshot)
-            yield* sql`DELETE FROM shared_context_cache WHERE account_id = ${parsed.accountId}`;
-          for (const incoming of parsed.entities) {
-            let entity = incoming.entity;
-            let expectedRef: EntityRef;
-            switch (entity._tag) {
-              case "record":
-                expectedRef = { _tag: "record", recordId: entity.record.recordId };
-                break;
-              case "source":
-                expectedRef = { _tag: "source", sourceUnitId: entity.manifest.sourceUnitId };
-                break;
-              case "shared-project":
-                expectedRef = {
-                  _tag: "shared-project",
-                  sharedProjectId: entity.project.sharedProjectId,
-                };
-                break;
-              case "link":
-                expectedRef = {
-                  _tag: "link",
-                  environmentId: entity.link.environmentId,
-                  localProjectId: entity.link.localProjectId,
-                };
-                break;
-              case "controls":
-                expectedRef = { _tag: "controls" };
-                break;
-              case "suppression":
-                expectedRef = {
-                  _tag: "suppression",
-                  suppressionId: entity.suppression.suppressionId,
-                };
-                break;
-              case "deletion":
-                expectedRef = { _tag: "deletion", deletionId: entity.deletion.deletionId };
-                break;
-              case "run":
-                expectedRef = { _tag: "run", runId: entity.run.runId };
-                break;
-              case "import-grant":
-                expectedRef = { _tag: "import-grant", importGrantId: entity.grant.importGrantId };
-                break;
-              case "control-request":
-                expectedRef = { _tag: "control-request", requestId: entity.request.requestId };
-                break;
-              case "tombstone":
-                expectedRef = entity.ref;
-                break;
-              default: {
-                const unhandled: never = entity;
-                return unhandled;
-              }
-            }
-            if (entityKey(expectedRef) !== incoming.key)
+      let rollbackDroppedFences: (() => void) | undefined;
+      yield* sql
+        .withTransaction(
+          Effect.gen(function* () {
+            const allStored = yield* readStoredPartitions;
+            const stored = allStored.find((state) => state.accountId === parsed.accountId);
+            const releasingRecoveryHold =
+              parsed.replaceSnapshot &&
+              parsed.releaseRecoveryHold === true &&
+              stored?.kind === "held" &&
+              stored.reason === "recovery-hold" &&
+              !allStored.some((state) => state.kind === "active");
+            if (
+              stored === undefined ||
+              (!releasingRecoveryHold &&
+                (stored.kind !== "active" || stored.bindingId !== parsed.bindingId))
+            )
               return yield* new SharedContextStoreError({
                 operation: "applySyncPage",
-                cause: "Cache key does not identify its entity.",
+                cause: "Partition binding is unavailable or held.",
               });
-            if (entity._tag === "source") {
-              const tombstone = (yield* decodeSourceTombstoneRows(
-                yield* sql`SELECT changed_at FROM shared_context_source_tombstones
-                WHERE account_id = ${parsed.accountId} AND source_unit_id = ${entity.manifest.sourceUnitId}`,
-              ))[0];
-              if (tombstone !== undefined && tombstone.changed_at >= incoming.changedAt) {
-                entity = { _tag: "tombstone", ref: expectedRef, changedAt: tombstone.changed_at };
-              }
+            const partition: ActivePartitionState | null = releasingRecoveryHold
+              ? {
+                  kind: "active",
+                  accountId: parsed.accountId,
+                  bindingId: parsed.bindingId,
+                  epoch: null,
+                  cursor: null,
+                  lastChangeId: null,
+                  mode: "snapshot-needed",
+                }
+              : (() => {
+                  const state = toPartitionState(stored);
+                  return state.kind === "active" ? state : null;
+                })();
+            if (partition === null)
+              return yield* new SharedContextStoreError({
+                operation: "applySyncPage",
+                cause: "Partition binding is unavailable or held.",
+              });
+            if (
+              (partition.epoch !== null && partition.epoch !== parsed.through.epoch) ||
+              (partition.cursor !== null && parsed.through.revision < partition.cursor) ||
+              (partition.cursor === parsed.through.revision &&
+                partition.lastChangeId !== null &&
+                partition.lastChangeId !== parsed.through.changeId)
+            )
+              return yield* new SharedContextStoreError({
+                operation: "applySyncPage",
+                cause: "Sync cursor conflicts with the current lineage.",
+              });
+            if (parsed.entities.some((value) => value.changedAt > parsed.through.revision))
+              return yield* new SharedContextStoreError({
+                operation: "applySyncPage",
+                cause: "Entity exceeds the declared sync cursor.",
+              });
+            const replacesControls =
+              parsed.replaceSnapshot ||
+              parsed.entities.some(
+                (entry) =>
+                  entry.entity._tag === "controls" ||
+                  (entry.entity._tag === "tombstone" && entry.entity.ref._tag === "controls"),
+              );
+            const controlKey = entityKey({ _tag: "controls" });
+            let priorPolicies: ReadonlyArray<ThreadCapturePolicy> = [];
+            if (replacesControls) {
+              const priorControlRows = yield* decodeCacheRows(
+                yield* sql`SELECT entity_key, changed_at, entity_json FROM shared_context_cache
+                WHERE account_id = ${parsed.accountId} AND entity_key = ${controlKey} LIMIT 1`,
+              );
+              const priorEntry = priorControlRows[0]?.entity_json;
+              priorPolicies =
+                priorEntry?._tag === "controls" ? (priorEntry.threadCapturePolicies ?? []) : [];
             }
-            if (entity._tag === "source" && entity.maskedText !== null)
-              entity = {
-                ...entity,
-                maskedText: maskCredentials(entity.maskedText, { detectors: [], marks: [] }).text,
-              };
-            if (entity._tag === "record") {
-              const record = entity.record;
-              let body = record.body;
-              switch (body._tag) {
-                case "memory":
-                  body = {
-                    ...body,
-                    claim: maskCredentials(body.claim, { detectors: [], marks: [] }).text,
+            if (parsed.replaceSnapshot)
+              yield* sql`DELETE FROM shared_context_cache WHERE account_id = ${parsed.accountId}`;
+            for (const incoming of parsed.entities) {
+              let entity = incoming.entity;
+              let expectedRef: EntityRef;
+              switch (entity._tag) {
+                case "record":
+                  expectedRef = { _tag: "record", recordId: entity.record.recordId };
+                  break;
+                case "source":
+                  expectedRef = { _tag: "source", sourceUnitId: entity.manifest.sourceUnitId };
+                  break;
+                case "shared-project":
+                  expectedRef = {
+                    _tag: "shared-project",
+                    sharedProjectId: entity.project.sharedProjectId,
                   };
                   break;
-                case "correction":
-                  body = {
-                    ...body,
-                    statement: maskCredentials(body.statement, { detectors: [], marks: [] }).text,
+                case "link":
+                  expectedRef = {
+                    _tag: "link",
+                    environmentId: entity.link.environmentId,
+                    localProjectId: entity.link.localProjectId,
                   };
                   break;
-                case "working-snapshot":
-                  body = {
-                    ...body,
-                    summary: maskCredentials(body.summary, { detectors: [], marks: [] }).text,
+                case "controls":
+                  expectedRef = { _tag: "controls" };
+                  break;
+                case "suppression":
+                  expectedRef = {
+                    _tag: "suppression",
+                    suppressionId: entity.suppression.suppressionId,
                   };
                   break;
-                case "review-item":
-                  body = {
-                    ...body,
-                    candidate: maskCredentials(body.candidate, { detectors: [], marks: [] }).text,
-                  };
+                case "deletion":
+                  expectedRef = { _tag: "deletion", deletionId: entity.deletion.deletionId };
                   break;
-                case "accepted-plan":
-                case "plan-proposal":
-                  body = {
-                    ...body,
-                    items: body.items.map((item) => ({
-                      ...item,
-                      text: maskCredentials(item.text, { detectors: [], marks: [] }).text,
-                    })),
-                  };
+                case "run":
+                  expectedRef = { _tag: "run", runId: entity.run.runId };
                   break;
-                case "progress":
+                case "import-grant":
+                  expectedRef = { _tag: "import-grant", importGrantId: entity.grant.importGrantId };
+                  break;
+                case "control-request":
+                  expectedRef = { _tag: "control-request", requestId: entity.request.requestId };
+                  break;
+                case "tombstone":
+                  expectedRef = entity.ref;
                   break;
                 default: {
-                  const unhandled: never = body;
+                  const unhandled: never = entity;
                   return unhandled;
                 }
               }
-              entity = { ...entity, record: { ...record, body } };
-            }
-            const existing = (yield* decodeCacheRows(
-              yield* sql`SELECT entity_key, changed_at, entity_json FROM shared_context_cache
+              if (entityKey(expectedRef) !== incoming.key)
+                return yield* new SharedContextStoreError({
+                  operation: "applySyncPage",
+                  cause: "Cache key does not identify its entity.",
+                });
+              if (entity._tag === "source") {
+                const tombstone = (yield* decodeSourceTombstoneRows(
+                  yield* sql`SELECT changed_at FROM shared_context_source_tombstones
+                WHERE account_id = ${parsed.accountId} AND source_unit_id = ${entity.manifest.sourceUnitId}`,
+                ))[0];
+                if (tombstone !== undefined && tombstone.changed_at >= incoming.changedAt) {
+                  entity = { _tag: "tombstone", ref: expectedRef, changedAt: tombstone.changed_at };
+                }
+              }
+              if (entity._tag === "source" && entity.maskedText !== null)
+                entity = {
+                  ...entity,
+                  maskedText: maskCredentials(entity.maskedText, { detectors: [], marks: [] }).text,
+                };
+              if (entity._tag === "record") {
+                const record = entity.record;
+                let body = record.body;
+                switch (body._tag) {
+                  case "memory":
+                    body = {
+                      ...body,
+                      claim: maskCredentials(body.claim, { detectors: [], marks: [] }).text,
+                    };
+                    break;
+                  case "correction":
+                    body = {
+                      ...body,
+                      statement: maskCredentials(body.statement, { detectors: [], marks: [] }).text,
+                    };
+                    break;
+                  case "working-snapshot":
+                    body = {
+                      ...body,
+                      summary: maskCredentials(body.summary, { detectors: [], marks: [] }).text,
+                    };
+                    break;
+                  case "review-item":
+                    body = {
+                      ...body,
+                      candidate: maskCredentials(body.candidate, { detectors: [], marks: [] }).text,
+                    };
+                    break;
+                  case "accepted-plan":
+                  case "plan-proposal":
+                    body = {
+                      ...body,
+                      items: body.items.map((item) => ({
+                        ...item,
+                        text: maskCredentials(item.text, { detectors: [], marks: [] }).text,
+                      })),
+                    };
+                    break;
+                  case "progress":
+                    break;
+                  default: {
+                    const unhandled: never = body;
+                    return unhandled;
+                  }
+                }
+                entity = { ...entity, record: { ...record, body } };
+              }
+              const existing = (yield* decodeCacheRows(
+                yield* sql`SELECT entity_key, changed_at, entity_json FROM shared_context_cache
             WHERE account_id = ${parsed.accountId} AND entity_key = ${incoming.key}`,
-            ))[0];
-            const selected = mergeEntity(
-              existing === undefined
-                ? undefined
-                : {
-                    key: existing.entity_key,
-                    changedAt: existing.changed_at,
-                    entity: existing.entity_json,
-                  },
-              { ...incoming, entity },
-            );
-            if (selected.entity._tag === "tombstone" && selected.entity.ref._tag === "source") {
-              const sourceUnitId = selected.entity.ref.sourceUnitId;
-              yield* sql`INSERT INTO shared_context_source_tombstones (account_id, source_unit_id, changed_at)
+              ))[0];
+              const selected = mergeEntity(
+                existing === undefined
+                  ? undefined
+                  : {
+                      key: existing.entity_key,
+                      changedAt: existing.changed_at,
+                      entity: existing.entity_json,
+                    },
+                { ...incoming, entity },
+              );
+              if (selected.entity._tag === "tombstone" && selected.entity.ref._tag === "source") {
+                const sourceUnitId = selected.entity.ref.sourceUnitId;
+                yield* sql`INSERT INTO shared_context_source_tombstones (account_id, source_unit_id, changed_at)
                 VALUES (${parsed.accountId}, ${sourceUnitId}, ${selected.changedAt})
                 ON CONFLICT(account_id, source_unit_id) DO UPDATE SET changed_at = MAX(changed_at, excluded.changed_at)`;
-              yield* sql`DELETE FROM shared_context_outbox WHERE account_id = ${parsed.accountId} AND item_id = ${sourceUnitId}`;
-            }
-            const encoded = yield* encodeEntity(selected.entity);
-            yield* sql`INSERT INTO shared_context_cache (account_id, entity_key, changed_at, entity_json)
+                yield* sql`DELETE FROM shared_context_outbox WHERE account_id = ${parsed.accountId} AND item_id = ${sourceUnitId}`;
+              }
+              const encoded = yield* encodeEntity(selected.entity);
+              yield* sql`INSERT INTO shared_context_cache (account_id, entity_key, changed_at, entity_json)
             VALUES (${parsed.accountId}, ${selected.key}, ${selected.changedAt}, ${encoded})
             ON CONFLICT(account_id, entity_key) DO UPDATE SET changed_at = excluded.changed_at, entity_json = excluded.entity_json`;
-          }
-          const nextState: ActivePartitionState = {
-            ...partition,
-            epoch: parsed.through.epoch,
-            cursor: parsed.through.revision,
-            lastChangeId: parsed.through.changeId,
-            mode: parsed.mode,
-          };
-          const prevObserved = stored.kind === "active" ? (stored.observedHead ?? null) : null;
-          const nextObserved =
-            prevObserved !== null &&
-            prevObserved.bindingId === parsed.bindingId &&
-            prevObserved.epoch === parsed.through.epoch
-              ? prevObserved.head > parsed.through.revision
-                ? prevObserved
-                : { ...prevObserved, head: parsed.through.revision }
-              : undefined;
-          const encoded = yield* encodeStoredPartition(withObservedHead(nextState, nextObserved));
-          yield* sql`UPDATE shared_context_partitions SET state_json = ${encoded} WHERE account_id = ${parsed.accountId}`;
-        }),
-      );
+            }
+            const nextState: ActivePartitionState = {
+              ...partition,
+              epoch: parsed.through.epoch,
+              cursor: parsed.through.revision,
+              lastChangeId: parsed.through.changeId,
+              mode: parsed.mode,
+            };
+            const prevObserved = stored.kind === "active" ? (stored.observedHead ?? null) : null;
+            const nextObserved =
+              prevObserved !== null &&
+              prevObserved.bindingId === parsed.bindingId &&
+              prevObserved.epoch === parsed.through.epoch
+                ? prevObserved.head > parsed.through.revision
+                  ? prevObserved
+                  : { ...prevObserved, head: parsed.through.revision }
+                : undefined;
+            const encoded = yield* encodeStoredPartition(withObservedHead(nextState, nextObserved));
+            yield* sql`UPDATE shared_context_partitions SET state_json = ${encoded} WHERE account_id = ${parsed.accountId}`;
+            if (
+              replacesControls &&
+              (priorPolicies.length > 0 || droppedThreadFences.has(parsed.accountId))
+            ) {
+              const afterControlRows = yield* decodeCacheRows(
+                yield* sql`SELECT entity_key, changed_at, entity_json FROM shared_context_cache
+              WHERE account_id = ${parsed.accountId} AND entity_key = ${controlKey} LIMIT 1`,
+              );
+              const afterEntry = afterControlRows[0]?.entity_json;
+              const afterPolicies =
+                afterEntry?._tag === "controls" ? (afterEntry.threadCapturePolicies ?? []) : [];
+              const afterKeys = new Set(
+                afterPolicies.map((policy) => `${policy.environmentId}:${policy.threadId}`),
+              );
+              const droppedFences = new Map(
+                priorPolicies
+                  .filter((policy) => !afterKeys.has(`${policy.environmentId}:${policy.threadId}`))
+                  .map((policy) => [`${policy.environmentId}:${policy.threadId}`, policy]),
+              );
+              if (droppedFences.size > 0) {
+                // Settle queued captures and unread capture headers rejected by fences leaving the cache.
+                const queuedCaptures = yield* decodeUploadRows(
+                  yield* sql`SELECT item_id, manifest_json, masked_text FROM shared_context_outbox
+                WHERE account_id = ${parsed.accountId}
+                  AND (outcome_json IS NULL OR json_extract(outcome_json, '$._tag') = 'held')
+                  AND json_extract(manifest_json, '$.origin._tag') = 'capture'`,
+                );
+                const rejectedOutcome = yield* encodeOutcome({
+                  _tag: "rejected",
+                  reason: "capture-disabled-after-capture",
+                });
+                for (const queued of queuedCaptures) {
+                  const origin = queued.manifest_json.origin;
+                  if (origin._tag !== "capture") continue;
+                  const fence = droppedFences.get(`${origin.environmentId}:${origin.threadId}`);
+                  if (
+                    fence !== undefined &&
+                    !acceptsThreadCapturedUnit({ policyRevision: origin.policyRevision, fence })
+                  ) {
+                    yield* sql`UPDATE shared_context_outbox SET outcome_json = ${rejectedOutcome}
+                  WHERE account_id = ${parsed.accountId} AND item_id = ${queued.item_id}`;
+                  }
+                }
+                const pendingHeaders = yield* decodeCaptureHeaderRows(
+                  yield* sql`SELECT sequence, header_json FROM shared_context_capture_headers
+                WHERE account_id = ${parsed.accountId}
+                  AND sequence > COALESCE((SELECT sequence FROM shared_context_capture_cursor WHERE singleton = 1), 0)
+                  AND json_extract(header_json, '$.stamp._tag') = 'capture'`,
+                );
+                for (const header of pendingHeaders) {
+                  const origin = header.header_json.stamp.origin;
+                  const fence = droppedFences.get(`${origin.environmentId}:${origin.threadId}`);
+                  if (
+                    fence !== undefined &&
+                    !acceptsThreadCapturedUnit({ policyRevision: origin.policyRevision, fence })
+                  ) {
+                    yield* sql`DELETE FROM shared_context_capture_headers WHERE sequence = ${header.sequence}`;
+                  }
+                }
+              }
+              // Record dropped fences before transaction commit so concurrent commitCapture sees zero gap.
+              rollbackDroppedFences = updateDroppedThreadFences(
+                parsed.accountId,
+                droppedFences,
+                afterPolicies,
+              );
+            }
+          }),
+        )
+        .pipe(Effect.onError(() => Effect.sync(() => rollbackDroppedFences?.())));
       bumpBodyEpoch(parsed.accountId);
     },
     Effect.mapError((cause) => new SharedContextStoreError({ operation: "applySyncPage", cause })),
@@ -1980,6 +2140,7 @@ const make = Effect.gen(function* () {
     function* (accountId) {
       const parsed = yield* decodeAccount(accountId);
       yield* sql`DELETE FROM shared_context_partitions WHERE account_id = ${parsed}`;
+      droppedThreadFences.delete(parsed);
       bumpBodyEpoch(parsed);
     },
     Effect.mapError((cause) => new SharedContextStoreError({ operation: "dropPartition", cause })),

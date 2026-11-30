@@ -209,6 +209,11 @@
       "modelRefs": ["S2ThreadCapture"]
     },
     {
+      "path": "apps/server/src/sharedContext/SharedContextCapture.test.ts",
+      "obligation": "SCO-S2-CAPTURE-STAGE-RACE",
+      "modelRefs": ["S2ThreadCapture"]
+    },
+    {
       "path": "apps/server/src/sharedContext/SharedContextCapturePolicy.ts",
       "obligation": "SCO-S2-CAPTURE-STAGE-RACE",
       "modelRefs": ["S2ThreadCapture"]
