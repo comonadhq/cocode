@@ -7253,6 +7253,56 @@ it.effect(
       yield* runNow(f, "run-big");
       yield* f.ledger.claim(f.env, claimRequest);
 
+      yield* db.insert(Tables.relayScRuns).values({
+        accountId: f.actor.accountId,
+        runId: "legacy-failed-run",
+        purpose: "day-dream",
+        dueKey: "UTC:2026-11-29",
+        state: { _tag: "published", publishedAt: 2 },
+        joinedRequests: 0,
+        claimEpoch: 1,
+        claimPlanRefs: [],
+        changedAt: 2,
+        requestedAt: "2026-11-29T02:00:00.000Z",
+        passId: null,
+      });
+      yield* db.insert(Tables.relayScRunInputs).values([
+        {
+          accountId: f.actor.accountId,
+          runId: "legacy-failed-run",
+          sourceUnitId: "legacy-unit-ok",
+          outcome: "processed",
+          outcomeReason: null,
+          outcomeDetail: null,
+        },
+        {
+          accountId: f.actor.accountId,
+          runId: "legacy-failed-run",
+          sourceUnitId: "legacy-unit-fail",
+          outcome: "failed",
+          outcomeReason: "generation-failed",
+          outcomeDetail: null,
+        },
+      ]);
+
+      yield* db.insert(Tables.relayScRecords).values({
+        accountId: f.actor.accountId,
+        recordId: "sum-rec-50",
+        revision: 1,
+        kind: "memory",
+        sharedProjectId: null,
+        state: "active",
+        author: { _tag: "routine", runId: "legacy-failed-run", claimEpoch: 1 },
+        body: {
+          _tag: "memory",
+          scope: { _tag: "personal" },
+          claim: "Older forgotten memory outside 50-item summary window",
+          basis: "owner-input",
+          evidence: [],
+        },
+        changedAt: 10,
+      });
+
       yield* db.insert(Tables.relayScSuppressions).values(
         Array.from({ length: 51 }, (_, i) => ({
           accountId: f.actor.accountId,
@@ -7298,17 +7348,50 @@ it.effect(
       });
       expect(summaryOverview.overview.suppressions.length).toBe(50);
       expect(summaryOverview.overview.omitted?.suppressions).toBe(1);
-      expect(summaryOverview.overview.omitted?.runInputs).toBe(1);
+      expect(summaryOverview.overview.omitted?.runInputs).toBe(3);
       const summaryRun = summaryOverview.overview.runs[0];
       if (summaryRun === undefined) throw new Error("Expected summary run");
       expect(summaryRun.inputOutcomes).toBeUndefined();
       expect(summaryRun.inputCount).toBe(1);
+      expect(summaryRun.outcomeCounts).toEqual({
+        processed: 0,
+        failed: 0,
+        ineligible: 1,
+        cancelled: 0,
+      });
+      const legacySummaryRun = summaryOverview.overview.runs.find(
+        (run) => run.runId === "legacy-failed-run",
+      );
+      expect(legacySummaryRun?.inputOutcomes).toBeUndefined();
+      expect(legacySummaryRun?.outcomeCounts).toEqual({
+        processed: 1,
+        failed: 1,
+        ineligible: 0,
+        cancelled: 0,
+      });
       expect(summaryOverview.overview.passes?.[0]?.outcomes).toEqual({
         processed: 0,
         failed: 0,
         ineligible: 1,
         cancelled: 0,
       });
+
+      // Off-window suppression (sum-sup-051) is omitted from summaryOverview.suppressions
+      // yet returned alongside the displayed memory by query(records).
+      expect(
+        summaryOverview.overview.suppressions.some((s) => s.suppressionId === "sum-sup-051"),
+      ).toBe(false);
+      const recordsWithSuppression = yield* f.ledger.query(f.actor, {
+        _tag: "records",
+        sharedProjectId: null,
+        kinds: ["memory"],
+        after: null,
+        limit: 50,
+      });
+      if (recordsWithSuppression._tag !== "records") throw new Error("Expected records");
+      expect(recordsWithSuppression.suppressions?.map((s) => s.suppressionId)).toEqual([
+        "sum-sup-051",
+      ]);
 
       const runDetail = yield* f.ledger.query(f.actor, { _tag: "run", runId: summaryRun.runId });
       if (runDetail._tag !== "run") throw new Error("Expected run detail");

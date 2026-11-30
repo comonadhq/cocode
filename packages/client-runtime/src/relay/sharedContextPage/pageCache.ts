@@ -540,6 +540,7 @@ export function createPageCache(): PageCache {
           overview.controls.workScopeSelections,
           data.records,
           data.nextRecords,
+          data.recordSuppressions,
           stableContested,
           filter,
           lists.recordsAfter,

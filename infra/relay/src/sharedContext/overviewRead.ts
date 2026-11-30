@@ -133,7 +133,16 @@ const RunsPayload = Schema.Struct({
   runs: Schema.Array(StoredRunRow),
   runsTotal: Schema.Number,
   runsTotalWithoutPass: Schema.Number,
-  inputCounts: Schema.Array(Schema.Struct({ runId: Schema.String, total: Schema.Number })),
+  inputCounts: Schema.Array(
+    Schema.Struct({
+      runId: Schema.String,
+      total: Schema.Number,
+      processed: Schema.Number,
+      failed: Schema.Number,
+      ineligible: Schema.Number,
+      cancelled: Schema.Number,
+    }),
+  ),
   resolvedInputCount: Schema.Number,
   resolvedInputs: Schema.Array(ResolvedRunInputRow),
 });
@@ -459,9 +468,22 @@ export const make = Effect.fn("OverviewRead.make")(function* (failed: Persistenc
                 'runsTotal', (SELECT total FROM totals),
                 'runsTotalWithoutPass', (SELECT total_without_pass FROM totals),
                 'inputCounts', COALESCE((
-                  SELECT jsonb_agg(jsonb_build_object('runId', ri.run_id, 'total', ri.total))
+                  SELECT jsonb_agg(jsonb_build_object(
+                    'runId', ri.run_id,
+                    'total', ri.total,
+                    'processed', ri.processed,
+                    'failed', ri.failed,
+                    'ineligible', ri.ineligible,
+                    'cancelled', ri.cancelled
+                  ))
                   FROM (
-                    SELECT run_id, count(*)::int AS total
+                    SELECT
+                      run_id,
+                      count(*)::int AS total,
+                      (count(*) FILTER (WHERE outcome = 'processed'))::int AS processed,
+                      (count(*) FILTER (WHERE outcome = 'failed'))::int AS failed,
+                      (count(*) FILTER (WHERE outcome = 'ineligible'))::int AS ineligible,
+                      (count(*) FILTER (WHERE outcome = 'cancelled'))::int AS cancelled
                     FROM relay_sc_run_inputs
                     WHERE account_id = $1 AND run_id IN (SELECT run_id FROM listed_runs)
                     GROUP BY run_id
@@ -645,14 +667,15 @@ export const make = Effect.fn("OverviewRead.make")(function* (failed: Persistenc
             })),
           ).pipe(Effect.mapError(failed("parse-suppressions")));
 
-          const inputCountByRun = new Map(
-            runsData.inputCounts.map((entry) => [entry.runId, entry.total]),
+          const inputSummaryByRun = new Map(
+            runsData.inputCounts.map((entry) => [entry.runId, entry]),
           );
           const runs = yield* Effect.forEach(runsData.runs, (row) => {
             const state = withPendingReason(
               authoritativeRunState({ state: row.state, leaseExpiresAt: row.leaseExpiresAt }),
               pendingReason,
             );
+            const summary = inputSummaryByRun.get(row.runId);
             return decodeDayDreamRun({
               runId: row.runId,
               purpose: row.purpose,
@@ -662,9 +685,16 @@ export const make = Effect.fn("OverviewRead.make")(function* (failed: Persistenc
               changedAt: row.changedAt,
               ...(row.requestedAt === null ? {} : { requestedAt: row.requestedAt }),
               ...(row.passId === null ? {} : { passId: row.passId }),
-              inputCount: inputCountByRun.get(row.runId) ?? 0,
+              inputCount: summary?.total ?? 0,
               ...(isSummary
-                ? {}
+                ? {
+                    outcomeCounts: {
+                      processed: summary?.processed ?? 0,
+                      failed: summary?.failed ?? 0,
+                      ineligible: summary?.ineligible ?? 0,
+                      cancelled: summary?.cancelled ?? 0,
+                    },
+                  }
                 : {
                     inputOutcomes: runsData.resolvedInputs.flatMap((input) =>
                       input.runId === row.runId ? inputOutcomeOf(input) : [],

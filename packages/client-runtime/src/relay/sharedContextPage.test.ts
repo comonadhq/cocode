@@ -11,6 +11,7 @@ import {
   RecordId,
   SharedRecord,
   SharedRecordKind,
+  Suppression,
   type ExposureTarget,
 } from "@cocode/contracts/sharedContext";
 import {
@@ -33,6 +34,7 @@ import type {
 
 const decodeOverview = Schema.decodeSync(AccountOverview);
 const decodeRecord = Schema.decodeSync(SharedRecord);
+const decodeSuppression = Schema.decodeSync(Suppression);
 const encodeRecord = Schema.encodeSync(SharedRecord);
 const decodeRequest = Schema.decodeSync(ControlRequest);
 const decodeGrant = Schema.decodeSync(ImportGrant);
@@ -1494,6 +1496,20 @@ describe("shared context page model", () => {
     const [row] = Page.buildPage(data, context(), "memories", firstPages).dayDream.runs;
     expect([row?.status, row?.detail.split(" · ")[0]]).toEqual([status, counts]);
     expect(runOutcomesHeading(data)).toBe(status.label);
+
+    // Summary mode omits per-input inputOutcomes and supplies aggregate outcomeCounts instead.
+    const summaryData = account({
+      runs: [
+        dayDreamRun(
+          "run-a",
+          { _tag: "published", publishedAt: 5 },
+          { outcomeCounts: { ...outcomes, cancelled: 0 } },
+        ),
+      ],
+    });
+    const [summaryRow] = Page.buildPage(summaryData, context(), "memories", firstPages).dayDream
+      .runs;
+    expect([summaryRow?.status, summaryRow?.detail.split(" · ")[0]]).toEqual([status, counts]);
   });
 
   it("titles day dream runs by what started them and says how many older runs are hidden", () => {
@@ -2615,6 +2631,41 @@ describe("shared context page model", () => {
       destructive: false,
     });
     expect(row?.more.some((action) => action.intent.kind === "forget")).toBe(false);
+
+    // Summary overview omits suppressions past 50; recordSuppressions from query(records) still marks the memory forgotten.
+    const offWindowSuppression = decodeSuppression({
+      suppressionId: "suppression-off-window",
+      record: { recordId: "memory-a", revision: 3 },
+      units: [],
+      claimFingerprint: "a".repeat(64),
+      state: "active",
+      changedAt: 9,
+    });
+    const offWindowRow = Page.buildPage(
+      {
+        ...account({ suppressions: [] }, [memory]),
+        recordSuppressions: [offWindowSuppression],
+      },
+      context(),
+      "memories",
+      firstPages,
+    ).records.rows[0];
+    expect(offWindowRow).toMatchObject({
+      kindLabel: "Forgotten memory",
+      tone: "warning",
+      provenance: "From day dream · Not used automatically",
+    });
+    expect(offWindowRow?.more.map((action) => action.intent)).toContainEqual({
+      kind: "control",
+      label: "Undo forgetting",
+      command: {
+        _tag: "reverse-suppression",
+        suppressionId: "suppression-off-window",
+        expectedChangedAt: 9,
+      },
+      destructive: false,
+    });
+    expect(offWindowRow?.more.some((action) => action.intent.kind === "forget")).toBe(false);
   });
 
   it("labels a selected task from the account controls, whatever the records filter", () => {

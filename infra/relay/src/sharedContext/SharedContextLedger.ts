@@ -3678,11 +3678,48 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
                   ),
                 ),
               );
+              const memoryRevisions = new Map<string, number>(
+                records.flatMap((record) =>
+                  record.body._tag === "memory"
+                    ? [[record.recordId, record.revision] as const]
+                    : [],
+                ),
+              );
+              const memoryRecordIds = [...memoryRevisions.keys()];
+              const suppressionRows =
+                memoryRecordIds.length === 0
+                  ? []
+                  : yield* db
+                      .select()
+                      .from(Tables.relayScSuppressions)
+                      .where(
+                        and(
+                          eq(Tables.relayScSuppressions.accountId, actor.accountId),
+                          eq(Tables.relayScSuppressions.state, "active"),
+                          inArray(Tables.relayScSuppressions.recordId, memoryRecordIds),
+                        ),
+                      )
+                      .pipe(
+                        Effect.mapError(
+                          (cause) =>
+                            new SharedContextLedgerPersistenceError({
+                              operation: "query-record-suppressions",
+                              cause,
+                            }),
+                        ),
+                      );
+              const suppressions = yield* Effect.forEach(
+                suppressionRows.filter(
+                  (row) => memoryRevisions.get(row.recordId) === row.recordRevision,
+                ),
+                parseStoredSuppression,
+              );
               return {
                 _tag: "records",
                 records,
                 next: rows.length > pageSize ? (records.at(-1)?.recordId ?? null) : null,
                 accountRevision: head.revision,
+                suppressions,
               };
             }),
           )
@@ -4640,6 +4677,7 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
           const view = yield* runView(env.accountId, storedRun);
           return {
             ...claimed,
+            relayNow: write.relayNowIso,
             run: { ...view, state: DayDreamPasses.authoritativeRunState(storedRun) },
           };
         }),
@@ -4692,7 +4730,7 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
                 ),
               );
             write.skipCommit();
-            return { _tag: "renewed", leaseExpiresAt };
+            return { _tag: "renewed", leaseExpiresAt, relayNow: write.relayNowIso };
           }
           const nextState: Sc.RunState =
             row.state._tag === "claimed"
@@ -4717,7 +4755,7 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
               ),
             );
           yield* write.changed({ _tag: "run", runId: row.runId });
-          return { _tag: "renewed", leaseExpiresAt };
+          return { _tag: "renewed", leaseExpiresAt, relayNow: write.relayNowIso };
         }),
       );
     }),

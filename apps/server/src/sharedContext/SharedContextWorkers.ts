@@ -325,6 +325,26 @@ const nextClaimAskMs = (
   }
 };
 
+const localLeaseDeadlineMs = (
+  leaseExpiresAt: string,
+  relayNow: string | undefined,
+  callStartedAtMs: number,
+): number => {
+  const parsedLeaseMs = Date.parse(leaseExpiresAt);
+  if (!Number.isFinite(parsedLeaseMs)) return callStartedAtMs + DAY_DREAM_BOUNDS.timeoutMs;
+  if (relayNow !== undefined) {
+    const parsedRelayNowMs = Date.parse(relayNow);
+    if (Number.isFinite(parsedRelayNowMs)) {
+      return callStartedAtMs + Math.max(0, parsedLeaseMs - parsedRelayNowMs);
+    }
+  }
+  // Pre-S1 relays omit relayNow; keep shorter same-clock leases while falling back to a conservative relative budget under clock skew.
+  const rawRemainingMs = parsedLeaseMs - callStartedAtMs;
+  return rawRemainingMs > 0 && rawRemainingMs <= DAY_DREAM_BOUNDS.timeoutMs
+    ? callStartedAtMs + rawRemainingMs
+    : callStartedAtMs + DAY_DREAM_BOUNDS.timeoutMs;
+};
+
 const waitingRuns = (input: {
   readonly runs: ReadonlyArray<DayDreamRun>;
   readonly environmentId: EnvironmentId;
@@ -1405,6 +1425,7 @@ export const routineOnce: Effect.Effect<
         yield* holdClaims(nowMs + claimRetryDelayMs(failures), failures);
         return { kind: "ineligible", reason: "binding-changed" } satisfies RoutineStep;
       }
+      const claimStartedAtMs = yield* Clock.currentTimeMillis;
       const claim = yield* relay
         .claim({ purpose: "day-dream", claimGate: true }, stamp)
         .pipe(Effect.tapError(() => holdClaims(nowMs + claimRetryDelayMs(failures), failures)));
@@ -1441,33 +1462,36 @@ export const routineOnce: Effect.Effect<
           ? [{ manifest: entity.manifest, maskedText: entity.maskedText }]
           : [],
       );
-      const parsedClaimLeaseMs = Date.parse(claim.leaseExpiresAt);
-      let leaseExpiresAtMs = Number.isFinite(parsedClaimLeaseMs)
-        ? parsedClaimLeaseMs
-        : (yield* Clock.currentTimeMillis) + DAY_DREAM_BOUNDS.timeoutMs;
+      let leaseExpiresAtMs = localLeaseDeadlineMs(
+        claim.leaseExpiresAt,
+        claim.relayNow,
+        claimStartedAtMs,
+      );
       const fatalRenewFailure = (failure: SharedContextRelayClient.RelayCallFailure): boolean =>
         failure === "connection-changed" ||
         failure === "authority-revoked" ||
         failure === "relink-required" ||
         failure === "recovery-hold" ||
         failure === "not-enabled";
-      const attemptRenew = (remainingMs: number) => {
+      // Runs inside routineOnce's span on each renewal heartbeat/retry.
+      const attemptRenew = Effect.fnUntraced(function* (remainingMs: number) {
+        const startedAtMs = yield* Clock.currentTimeMillis;
         const call = relay
           .renewClaim({ runId: claim.run.runId, claimEpoch: claim.claimEpoch }, stamp)
           .pipe(
-            Effect.map((result) => ({ kind: "ok" as const, result })),
+            Effect.map((result) => ({ kind: "ok" as const, result, startedAtMs })),
             Effect.catchTags({
               SharedContextRelayCallError: (error) =>
                 Effect.succeed({ kind: "error" as const, error }),
             }),
           );
         return remainingMs <= 2_147_483_647
-          ? call.pipe(
+          ? yield* call.pipe(
               Effect.timeoutOption(remainingMs),
               Effect.map(Option.getOrElse(() => ({ kind: "expired" as const }))),
             )
-          : call;
-      };
+          : yield* call;
+      });
       const heartbeatIntervalMs = Math.floor(DAY_DREAM_BOUNDS.timeoutMs / 3);
       const generate = runner
         .distill({ inputs, contextRecords: claim.contextRecords })
@@ -1495,9 +1519,12 @@ export const routineOnce: Effect.Effect<
             continue;
           }
           if (attempt.result._tag === "fenced") return { kind: "fenced" as const };
-          const nextLeaseMs = Date.parse(attempt.result.leaseExpiresAt);
-          if (Number.isFinite(nextLeaseMs) && nextLeaseMs > leaseExpiresAtMs)
-            leaseExpiresAtMs = nextLeaseMs;
+          const nextLeaseMs = localLeaseDeadlineMs(
+            attempt.result.leaseExpiresAt,
+            attempt.result.relayNow,
+            attempt.startedAtMs,
+          );
+          if (nextLeaseMs > leaseExpiresAtMs) leaseExpiresAtMs = nextLeaseMs;
           retryAttempt = 0;
         }
       });
@@ -1559,9 +1586,12 @@ export const routineOnce: Effect.Effect<
             continue;
           }
           if (attempt.result._tag === "fenced") return { kind: "fenced" as const };
-          const nextLeaseMs = Date.parse(attempt.result.leaseExpiresAt);
-          if (Number.isFinite(nextLeaseMs) && nextLeaseMs > leaseExpiresAtMs)
-            leaseExpiresAtMs = nextLeaseMs;
+          const nextLeaseMs = localLeaseDeadlineMs(
+            attempt.result.leaseExpiresAt,
+            attempt.result.relayNow,
+            attempt.startedAtMs,
+          );
+          if (nextLeaseMs > leaseExpiresAtMs) leaseExpiresAtMs = nextLeaseMs;
           return { kind: "renewed" as const };
         }
       });

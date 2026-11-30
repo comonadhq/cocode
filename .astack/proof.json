@@ -349,6 +349,11 @@
       "modelRefs": ["S1RelayLoad"]
     },
     {
+      "path": "packages/client-runtime/src/relay/sharedContextPage.test.ts",
+      "obligation": "SCO-S1-SUMMARY-DETAIL",
+      "modelRefs": ["S1RelayLoad"]
+    },
+    {
       "path": "packages/client-runtime/src/relay/sharedContextPage/pageCache.test.ts",
       "obligation": "SCO-S1-CACHE-SESSION",
       "modelRefs": ["S1IdleSync"]
@@ -357,6 +362,11 @@
       "path": "packages/client-runtime/src/relay/sharedContextPage/pageCache.ts",
       "obligation": "SCO-S1-CACHE-SESSION",
       "modelRefs": ["S1IdleSync"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage/records.ts",
+      "obligation": "SCO-S1-SUMMARY-DETAIL",
+      "modelRefs": ["S1RelayLoad"]
     },
     {
       "path": "packages/client-runtime/src/relay/sharedContextPanel.ts",

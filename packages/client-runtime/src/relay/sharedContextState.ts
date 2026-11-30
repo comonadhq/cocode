@@ -225,6 +225,7 @@ export interface SharedContextAccountData {
   readonly overview: AccountOverview;
   readonly records: ReadonlyArray<SharedRecord>;
   readonly nextRecords: RecordId | null;
+  readonly recordSuppressions?: ReadonlyArray<Suppression>;
   readonly contestedRecords: ContestedRecords;
   readonly importGrants: ReadonlyArray<ImportGrant>;
   readonly nextImportGrants: ImportGrantId | null;
@@ -387,6 +388,7 @@ interface RecordsCacheEntry {
   readonly records: ReadonlyArray<SharedRecord>;
   readonly next: RecordId | null;
   readonly accountRevision: AccountRevision | null;
+  readonly suppressions: ReadonlyArray<Suppression> | undefined;
   readonly contested: ContestedRecords;
   readonly loadedAt: DateTime.Utc;
   readonly wave: number;
@@ -1137,6 +1139,7 @@ export function createSharedContextAccountManager(
               records: result.records,
               next: result.next,
               accountRevision: result.accountRevision ?? null,
+              suppressions: result.suppressions,
               contested,
               loadedAt,
               wave: fetchWave,
@@ -1728,6 +1731,7 @@ export function createSharedContextAccountManager(
       request: state.recordsRequest,
       records: [],
       next: null,
+      suppressions: undefined,
       contested: NO_CONTESTED_RECORDS,
     };
     const imports = shownImports ?? {
@@ -1797,6 +1801,7 @@ export function createSharedContextAccountManager(
         overview: overviewEntry.overview,
         records: records.records,
         nextRecords: records.next,
+        ...(records.suppressions === undefined ? {} : { recordSuppressions: records.suppressions }),
         contestedRecords: records.contested,
         importGrants: imports.grants,
         nextImportGrants: imports.next,

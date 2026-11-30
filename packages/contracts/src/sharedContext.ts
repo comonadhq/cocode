@@ -546,6 +546,14 @@ export const InputOutcome = Schema.Struct({
 );
 export type InputOutcome = typeof InputOutcome.Type;
 
+export const PassOutcomeCounts = Schema.Struct({
+  processed: NonNegativeInt,
+  failed: NonNegativeInt,
+  ineligible: NonNegativeInt,
+  cancelled: NonNegativeInt,
+});
+export type PassOutcomeCounts = typeof PassOutcomeCounts.Type;
+
 export const DayDreamRun = Schema.Struct({
   runId: DayDreamRunId,
   purpose: RunPurpose,
@@ -554,6 +562,7 @@ export const DayDreamRun = Schema.Struct({
   inputCount: NonNegativeInt,
   joinedRequests: NonNegativeInt,
   inputOutcomes: Schema.optional(Schema.Array(InputOutcome)),
+  outcomeCounts: Schema.optionalKey(PassOutcomeCounts),
   changedAt: Schema.optionalKey(AccountRevision),
   requestedAt: Schema.optionalKey(IsoDateTime),
   passId: Schema.optionalKey(DayDreamPassId),
@@ -567,14 +576,6 @@ export const PassState = Schema.Union([
   Schema.TaggedStruct("cancelled", {}),
 ]);
 export type PassState = typeof PassState.Type;
-
-export const PassOutcomeCounts = Schema.Struct({
-  processed: NonNegativeInt,
-  failed: NonNegativeInt,
-  ineligible: NonNegativeInt,
-  cancelled: NonNegativeInt,
-});
-export type PassOutcomeCounts = typeof PassOutcomeCounts.Type;
 
 /** `total` counts only the captures that the pass can select at its start. */
 export const DayDreamPass = Schema.Struct({
@@ -947,6 +948,7 @@ export const AccountQueryResult = Schema.Union([
     records: Schema.Array(SharedRecord),
     next: Schema.NullOr(RecordId),
     accountRevision: Schema.optionalKey(AccountRevision),
+    suppressions: Schema.optionalKey(Schema.Array(Suppression)),
   }),
   Schema.TaggedStruct("work-scopes", {
     link: ProjectLink,
@@ -1165,6 +1167,7 @@ export const ClaimResult = Schema.Union([
     run: DayDreamRun,
     claimEpoch: ClaimEpoch,
     leaseExpiresAt: IsoDateTime,
+    relayNow: Schema.optionalKey(IsoDateTime),
     inputs: Schema.Array(EvidenceRef),
     contextRecords: Schema.Array(SharedRecord),
   }),
@@ -1183,7 +1186,10 @@ export const RenewClaimRequest = Schema.Struct({
 export type RenewClaimRequest = typeof RenewClaimRequest.Type;
 
 export const RenewClaimResult = Schema.Union([
-  Schema.TaggedStruct("renewed", { leaseExpiresAt: IsoDateTime }),
+  Schema.TaggedStruct("renewed", {
+    leaseExpiresAt: IsoDateTime,
+    relayNow: Schema.optionalKey(IsoDateTime),
+  }),
   Schema.TaggedStruct("fenced", {
     reason: Schema.Literals(["reassigned", "expired", "routine-disabled", "cancelled"]),
   }),
