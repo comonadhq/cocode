@@ -217,6 +217,8 @@ export function itemRowKey(item: SharedContextListItem): string | null {
       return `day-dream:run:${item.run.key}`;
     case "environment-row":
       return `environments:${item.row.key}`;
+    case "history-excluded-thread":
+      return `history:excluded-thread:${item.row.key}`;
     case "history-suppression":
       return `history:${item.row.key}`;
     case "history-delete-archive":
@@ -802,6 +804,25 @@ export const SharedContextListRow = memo(function SharedContextListRow(props: {
             accessory={<Chevron open={item.open} />}
           />
         </RowPressable>
+      );
+      break;
+    case "history-excluded-thread":
+      content = (
+        <DetailRow
+          separated={separated}
+          title={item.row.title}
+          description={item.row.detail}
+          status={item.row.status}
+        >
+          {item.row.enable === null ? null : (
+            <IntentPill
+              intent={item.row.enable.intent}
+              name={item.row.enable.name}
+              disabled={disabled}
+              onIntent={fire}
+            />
+          )}
+        </DetailRow>
       );
       break;
     case "history-suppression":

@@ -80,7 +80,15 @@ OtherAccountControl ==
 
 SyncCurrentServer ==
   /\ ~(recoveryHold /\ \E t \in Threads :
-         serverPolicy[t].state # "absent" /\ policy[t].state = "absent")
+         \/ (serverPolicy[t].state # "absent" /\ policy[t].state = "absent")
+         \/ (serverPolicy[t].state = "excluded" /\
+             policy[t].state = "reenabled" /\
+             (policy[t].lastExcludedAt < serverPolicy[t].lastExcludedAt \/
+              policy[t].changedAt <= serverPolicy[t].lastExcludedAt))
+         \/ (serverPolicy[t].state = "reenabled" /\
+             policy[t].state = "reenabled" /\
+             (policy[t].lastExcludedAt < serverPolicy[t].lastExcludedAt \/
+              policy[t].changedAt < serverPolicy[t].changedAt)))
   /\ serverSyncedRev' = rev
   /\ serverPolicy' = policy
   /\ recoveryHold' = FALSE
@@ -106,6 +114,22 @@ RestorePrePolicyBackup ==
   /\ relayFenceDropped' = TRUE
   /\ savedPolicy' = policy
   /\ policy' = InitPolicies
+  /\ UNCHANGED <<rev, serverPolicy, currentUnit, legacyUnit, badStage,
+                 badPublish, badHoldUpload, leakedExcludedUnit>>
+
+RestoreOlderReenableBackup(t) ==
+  /\ ~recoveryHold
+  /\ ~relayFenceDropped
+  /\ policy[t].state = "excluded"
+  /\ serverPolicy[t].state = "excluded"
+  /\ serverPolicy[t].lastExcludedAt >= 3
+  /\ recoveryHold' = TRUE
+  /\ serverSyncedRev' = 0
+  /\ relayFenceDropped' = TRUE
+  /\ savedPolicy' = policy
+  /\ policy' = [policy EXCEPT ![t] = [state |-> "reenabled",
+                                      changedAt |-> 2,
+                                      lastExcludedAt |-> 1]]
   /\ UNCHANGED <<rev, serverPolicy, currentUnit, legacyUnit, badStage,
                  badPublish, badHoldUpload, leakedExcludedUnit>>
 
@@ -217,6 +241,7 @@ Next ==
   \/ SyncCurrentServer
   \/ RestoreRollback
   \/ RestorePrePolicyBackup
+  \/ \E t \in Threads : RestoreOlderReenableBackup(t)
   \/ ReconcileRestoredFences
   \/ \E t \in Threads : CurrentCapture(t)
   \/ CurrentStage

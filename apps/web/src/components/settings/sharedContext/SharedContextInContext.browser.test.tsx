@@ -816,6 +816,7 @@ it("renders compact Project Settings, Environment Connections, and Command Palet
 
   await using screen = await render(
     <RegistryContext.Provider value={appAtomRegistry}>
+      <SharedContextActionHost />
       <SharedContextProjectSection members={[memberCheckout]} />
       <SharedContextEnvironmentSummary
         environmentId={macbook}
@@ -855,6 +856,22 @@ it("renders compact Project Settings, Environment Connections, and Command Palet
     section: "environments",
     sessionKey: activeSessionKey,
   });
+
+  // Palette command selected while another flow holds the shared busy lock waits for release instead of stalling permanently.
+  const externalToken = harness.manager!.beginBusy(appAtomRegistry, {
+    kind: "row",
+    key: "other:in-flight",
+  });
+  expect(externalToken).not.toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: /Add memory/ }));
+  expect(page.getByRole("dialog", { name: "Add a memory" }).query()).toBeNull();
+  await act(() => {
+    harness.manager!.endBusy(appAtomRegistry, externalToken!, { keepReloading: false });
+  });
+  const addMemoryDialog = page.getByRole("dialog", { name: "Add a memory" });
+  await expect.element(addMemoryDialog).toBeVisible();
+  await userEvent.click(addMemoryDialog.getByRole("button", { name: "Cancel" }));
+  await expect.element(addMemoryDialog).not.toBeInTheDocument();
 
   // Zero list queries and zero pageAtom mounts across ALL in-context surfaces!
   expect(queries).toEqual(["overview"]);

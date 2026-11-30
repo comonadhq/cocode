@@ -4348,6 +4348,20 @@ it.effect(
       expect(yield* store.readPartitions).toEqual([
         { kind: "held", accountId: "account-one", reason: "recovery-hold" },
       ]);
+      // Restoring an older re-enabled row for a locally excluded thread also stays in recovery-hold instead of reopening uploads.
+      remotePolicies = [
+        {
+          environmentId,
+          threadId: excludedThread,
+          excluded: false,
+          changedAt: 2,
+          lastExcludedAt: 1,
+        },
+      ];
+      expect(yield* Workers.syncOnce).toEqual({ kind: "relay-failed", failure: "recovery-hold" });
+      expect(yield* store.readPartitions).toEqual([
+        { kind: "held", accountId: "account-one", reason: "recovery-hold" },
+      ]);
       // Once the restored relay restores the exclusion row, snapshot recovery releases recovery-hold safely.
       remotePolicies = [
         {

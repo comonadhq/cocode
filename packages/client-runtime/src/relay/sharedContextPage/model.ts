@@ -459,11 +459,20 @@ export interface ClearHeld {
 export interface History {
   readonly title: string;
   readonly summary: string;
+  readonly excludedThreads: ReadonlyArray<ExcludedThreadRow>;
   readonly suppressions: ReadonlyArray<SuppressionRow>;
   readonly deletions: ReadonlyArray<DeletionRow>;
   readonly moreDeletions: string | null;
   readonly deleteArchive: PanelAction;
   readonly deleteArchiveDetail: string;
+}
+
+export interface ExcludedThreadRow {
+  readonly key: string;
+  readonly title: string;
+  readonly detail: string;
+  readonly status: Status;
+  readonly enable: RowAction | null;
 }
 
 export interface SuppressionRow {

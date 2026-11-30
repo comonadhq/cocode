@@ -296,6 +296,27 @@ export function useSharedContextFlow(session: ManagedRelaySession) {
     drainQueuedAct();
   };
 
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Drains queued actions when an externally owned flow releases the shared account busy lock.
+  useEffect(() => {
+    if (queuedRowKeys.size === 0) return;
+    let cancelled = false;
+    const scheduleDrain = () => {
+      queueMicrotask(() => {
+        if (!cancelled) drainQueuedAct();
+      });
+    };
+    if (registry.get(sharedContextAccount.busyAtom).inFlight === null) {
+      scheduleDrain();
+    }
+    const unsubscribe = registry.subscribe(sharedContextAccount.busyAtom, (nextBusy) => {
+      if (nextBusy.inFlight === null) scheduleDrain();
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [drainQueuedAct, queuedRowKeys.size, registry]);
+
   const run = async (intent: SharedContextFlow.Intent, data: SharedContextFlow.FlowData) => {
     const scope: SharedContextAccountCache.BusyScope = { kind: "dialog" };
     const controlScope: SharedContextAccountCache.BusyScope =

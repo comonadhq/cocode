@@ -4055,6 +4055,46 @@ describe("shared context page model", () => {
     expect(commands.map((item) => item.id)).toContain("shared-context:open:overview");
     expect(commands.map((item) => item.id)).toContain("shared-context:add-memory");
     expect(commands.map((item) => item.id)).toContain("shared-context:run-day-dream");
+
+    // Account-level History exposes excluded threads (including deleted threads) with a capability-gated re-enable action.
+    const devicesWithExcluded = Page.buildView({
+      view: "devices",
+      data: account({
+        capabilities: { threadCaptureExclusion: true },
+        excludedThreads: [{ environmentId: "env-a", threadId: "deleted-thread-1", excludedAt: 8 }],
+      }),
+      context: context({ environments: [envA] }),
+      filter: "all",
+      lists: firstPages,
+    });
+    expect(devicesWithExcluded.body.view).toBe("devices");
+    if (devicesWithExcluded.body.view === "devices") {
+      expect(devicesWithExcluded.body.history.summary).toContain("1 thread with capture off");
+      expect(devicesWithExcluded.body.history.excludedThreads).toHaveLength(1);
+      expect(devicesWithExcluded.body.history.excludedThreads[0]?.enable?.intent).toMatchObject({
+        kind: "control",
+        command: {
+          _tag: "set-thread-capture",
+          environmentId: "env-a",
+          threadId: "deleted-thread-1",
+          enabled: true,
+        },
+      });
+    }
+    const devicesFlagOff = Page.buildView({
+      view: "devices",
+      data: account({
+        capabilities: { threadCaptureExclusion: false },
+        excludedThreads: [{ environmentId: "env-a", threadId: "deleted-thread-1", excludedAt: 8 }],
+      }),
+      context: context({ environments: [envA] }),
+      filter: "all",
+      lists: firstPages,
+    });
+    if (devicesFlagOff.body.view === "devices") {
+      expect(devicesFlagOff.body.history.excludedThreads).toHaveLength(1);
+      expect(devicesFlagOff.body.history.excludedThreads[0]?.enable).toBeNull();
+    }
   });
 
   it("[control:scp-vocab-docs] keeps docs/user/shared-context.md, docs/user/README.md and glossary.md aligned with VOCABULARY and Topic", () => {

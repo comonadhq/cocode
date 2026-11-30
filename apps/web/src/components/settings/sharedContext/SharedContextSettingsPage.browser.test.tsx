@@ -1492,4 +1492,44 @@ it("shows Rename for shared projects only when capabilities.renameSharedProject 
       },
     ]);
   }
+
+  // Devices and sync -> History lists excluded threads (including deleted ones) and lets users turn capture back on to free the slot.
+  sent.length = 0;
+  setup({
+    overview: {
+      ...projectOverview,
+      capabilities: { threadCaptureExclusion: true },
+      excludedThreads: [{ environmentId: macbook, threadId: "deleted-thread-42", excludedAt: 7 }],
+    },
+    environments: [macbookAccess],
+    projects: [checkout],
+  });
+  relay.control = (input) => {
+    sent.push(input);
+    return Effect.succeed(applied);
+  };
+  {
+    await using _screen = await renderPage();
+    await openView("Devices and sync");
+    await userEvent.click(page.getByRole("button", { name: /History/ }));
+    await userEvent.click(
+      page.getByRole("button", { name: /Turn capture on: Unknown thread · MacBook Pro/ }),
+    );
+    const confirm = page.getByRole("dialog", { name: "Turn capture on" });
+    await expect.element(confirm).toBeVisible();
+    await userEvent.click(confirm.getByRole("button", { name: "Turn capture on" }));
+    await expect.element(confirm).not.toBeInTheDocument();
+    expect(sent).toEqual([
+      {
+        session,
+        command: {
+          _tag: "set-thread-capture",
+          environmentId: macbook,
+          threadId: "deleted-thread-42",
+          enabled: true,
+        },
+        busyScope: { kind: "row", key: `excluded-thread:${macbook}:deleted-thread-42` },
+      },
+    ]);
+  }
 });

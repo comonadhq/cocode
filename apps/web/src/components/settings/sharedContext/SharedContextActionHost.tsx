@@ -58,6 +58,7 @@ function ActiveSharedContextAction({ pending }: { readonly pending: PendingShare
       return;
     }
     if (!startedRef.current) {
+      if (shared.busy.inFlight !== null) return;
       startedRef.current = true;
       shared.act(pending.intent, null, overviewFlowData(account.overview), pending.rowKey);
       return;

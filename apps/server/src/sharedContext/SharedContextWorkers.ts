@@ -933,15 +933,30 @@ const losesKnownThreadCaptureFence = (input: {
   // Pre-fence relay downgrade omits threadCapturePolicies after fences were already enforced.
   if (incoming === undefined) return true;
   if (!input.recoveringFromHold) return false;
-  // Pre-policy backup restore empties the policy table or drops an active exclusion instead of re-enabling it.
+  // Backup restore cannot drop an exclusion, regress it to an older re-enable, or roll back a known fence lineage.
   if (incoming.length === 0) return true;
-  return input.existingPolicies.some(
-    (policy) =>
-      policy.excluded &&
-      !incoming.some(
-        (next) => next.environmentId === policy.environmentId && next.threadId === policy.threadId,
-      ),
+  const incomingByKey = new Map(
+    incoming.map((policy) => [`${policy.environmentId}:${policy.threadId}`, policy]),
   );
+  for (const existing of input.existingPolicies) {
+    const next = incomingByKey.get(`${existing.environmentId}:${existing.threadId}`);
+    if (existing.excluded) {
+      if (next === undefined) return true;
+      if (
+        !next.excluded &&
+        (next.lastExcludedAt < existing.lastExcludedAt || next.changedAt <= existing.lastExcludedAt)
+      ) {
+        return true;
+      }
+    } else if (
+      next !== undefined &&
+      !next.excluded &&
+      (next.lastExcludedAt < existing.lastExcludedAt || next.changedAt < existing.changedAt)
+    ) {
+      return true;
+    }
+  }
+  return false;
 };
 
 const extractControlsEntity = (

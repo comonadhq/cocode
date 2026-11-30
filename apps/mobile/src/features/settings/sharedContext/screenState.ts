@@ -792,6 +792,11 @@ export type SharedContextListItem =
       readonly open: boolean;
     }
   | {
+      readonly kind: "history-excluded-thread";
+      readonly key: string;
+      readonly row: SharedContextPage.ExcludedThreadRow;
+    }
+  | {
       readonly kind: "history-suppression";
       readonly key: string;
       readonly row: SharedContextPage.SuppressionRow;
@@ -1244,6 +1249,11 @@ function buildHistorySection(
       },
       ...(input.historyOpen
         ? [
+            ...history.excludedThreads.map((row): SharedContextListItem => ({
+              kind: "history-excluded-thread",
+              key: `history:excluded-thread:${row.key}`,
+              row,
+            })),
             ...(input.suppressionPagesSupported &&
             input.suppressionsOpen &&
             suppressionsListView.kind !== "loaded"

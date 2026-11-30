@@ -1365,6 +1365,27 @@ const SuppressionRowView = memo(function SuppressionRowView({
   );
 });
 
+const ExcludedThreadRowView = memo(function ExcludedThreadRowView({
+  row,
+  locked,
+  rowKey,
+  onIntent,
+}: RowControls & { readonly row: SharedContextPage.ExcludedThreadRow }) {
+  return (
+    <SharedContextRow
+      virtualize="compact"
+      title={row.title}
+      description={row.detail}
+      status={<StatusBadge status={row.status} />}
+      control={
+        row.enable === null ? null : (
+          <RowButton action={row.enable} locked={locked} rowKey={rowKey} onIntent={onIntent} />
+        )
+      }
+    />
+  );
+});
+
 const DeletionRowView = memo(function DeletionRowView({
   row,
 }: {
@@ -1417,6 +1438,18 @@ export const HistorySection = memo(function HistorySection({
       summary={history.summary}
       openRequest={openRequest}
     >
+      {history.excludedThreads.map((row) => {
+        const key = `excluded-thread:${row.key}`;
+        return (
+          <ExcludedThreadRowView
+            key={row.key}
+            row={row}
+            locked={rowLocked(busy, key)}
+            rowKey={key}
+            onIntent={onIntent}
+          />
+        );
+      })}
       {showPaged && suppressionsList.kind !== "loaded" ? (
         <ListLoadRow list={suppressionsList} onRetry={onRetrySuppressions} />
       ) : (

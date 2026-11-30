@@ -92,7 +92,7 @@ function ActiveGlobalFlow(props: {
   const { runner, state, busy } = useSharedContextFlow(view.session);
   const environments = useSharedContextEnvironments();
   const data = useMemo(() => overviewOnlyAccountData(view.overview), [view.overview]);
-  const [started, setStarted] = useState(false);
+  const [settled, setSettled] = useState(false);
   const startedRef = useRef(false);
 
   const singleIntent: {
@@ -108,21 +108,27 @@ function ActiveGlobalFlow(props: {
           }
         : null;
 
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- starts a one-shot global flow request once its overview session is ready
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- starts a one-shot global flow request once its overview session is ready and any other account mutation finishes
   useEffect(() => {
     if (singleIntent === null || startedRef.current) return;
+    if (
+      SharedContextAccountCache.flowControlLocked(MOBILE_LOCK_POLICY, busy, singleIntent.rowKey)
+    ) {
+      return;
+    }
     startedRef.current = true;
-    setStarted(true);
-    void runner.runRow(singleIntent.rowKey, singleIntent.intent, data);
-  }, [data, runner, singleIntent]);
+    void runner.runRow(singleIntent.rowKey, singleIntent.intent, data).finally(() => {
+      setSettled(true);
+    });
+  }, [busy, data, runner, singleIntent]);
 
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- unmounts the global flow host once a single-intent flow settles with no open sheet or toast
   useEffect(() => {
-    if (singleIntent === null || !started) return;
+    if (singleIntent === null || !settled) return;
     if (!state.pending && state.step === null && state.notice === null) {
       onDone();
     }
-  }, [onDone, singleIntent, started, state.notice, state.pending, state.step]);
+  }, [onDone, settled, singleIntent, state.notice, state.pending, state.step]);
 
   const active = runner.getActiveRow();
   const busyText = active === null ? null : SharedContextPage.busyLabel(active.intent);

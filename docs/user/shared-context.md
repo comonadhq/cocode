@@ -39,7 +39,7 @@ Open **Settings → Shared context** (or jump to any section from Settings searc
 
 You can control shared context per thread from thread details (desktop/web) or thread settings (mobile):
 
-- **Save this thread to shared context (Capture)**: Turns capture on or off for this single thread independently of **Brief delivery**. Pausing stops new uploads right away; new messages stay out of shared context once your devices sync. Saved history stays until you delete it.
+- **Save this thread to shared context (Capture)**: Turns capture on or off for this single thread independently of **Brief delivery**. Pausing stops new uploads right away; new messages stay out of shared context once your devices sync. Saved history stays until you delete it. You can also view paused threads (including deleted threads) and turn capture back on under **Settings → Shared context → Devices and sync → History**.
 - **Inherited pause**: If account capture or the project's link capture is paused, re-enabling capture on one thread updates only that thread's policy; actual capture resumes only when the account and project link are also capturing.
 - **Brief delivery**: Enables or disables automatic briefs for this thread without changing whether its history is captured.
 - **Guest links**: When a thread has an active [guest link](./guest-links.md), guests in this shared thread get no personal memories, and automatic briefs stay off unless you explicitly opt in for that thread.
