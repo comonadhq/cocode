@@ -166,6 +166,7 @@ export class SharedContextUploadRejected extends Schema.TaggedError<SharedContex
   {
     accountId: AccountId,
     reason: Schema.Literals(["capacity", "integrity", "policy"]),
+    rejection: Schema.optionalKey(Sc.PublicationRejection),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {}
@@ -4085,6 +4086,7 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
             return yield* new SharedContextUploadRejected({
               accountId: env.accountId,
               reason: rejection === "integrity-mismatch" ? "integrity" : "policy",
+              ...(rejection === "capture-disabled-after-capture" ? { rejection } : {}),
             });
           const decoded = Base64.decode(chunk.base64);
           const expected = manifest.chunks[chunk.index];

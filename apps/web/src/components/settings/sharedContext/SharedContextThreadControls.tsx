@@ -135,12 +135,9 @@ function ReadyThreadControls({
     return () => document.removeEventListener("visibilitychange", onVisibilityChange);
   }, [deadlineMs]);
 
-  const exclusion =
-    view.overview.capabilities?.threadCaptureExclusion === true
-      ? view.overview.excludedThreads?.find(
-          (row) => row.environmentId === environmentId && row.threadId === threadId,
-        )
-      : undefined;
+  const exclusion = view.overview.excludedThreads?.find(
+    (row) => row.environmentId === environmentId && row.threadId === threadId,
+  );
   const envBinding = view.overview.environments.find(
     (item) => item.environmentId === environmentId,
   );
@@ -197,7 +194,9 @@ function ReadyThreadControls({
     confirmation !== null &&
     confirmation.environmentId === environmentId &&
     confirmation.threadId === threadId &&
-    confirmation.accountId === accountId
+    confirmation.accountId === accountId &&
+    confirmation.bindingId === bindingId &&
+    confirmation.exclusionRevision === exclusionRevision
       ? confirmation
       : null;
 
@@ -212,7 +211,6 @@ function ReadyThreadControls({
     environments,
     status: matchingConfirmation?.status ?? null,
     now: DateTime.makeUnsafe(nowMs),
-    ...(matchingConfirmation === null ? {} : { bindingId: matchingConfirmation.bindingId }),
   });
 
   const flowData = overviewFlowData(view.overview);

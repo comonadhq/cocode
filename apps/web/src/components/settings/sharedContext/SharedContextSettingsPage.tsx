@@ -65,7 +65,7 @@ import {
   SharedContextViewTabs,
   SummarySection,
 } from "./SharedContextSections";
-import { sharedContextFocusTickAtom } from "./sharedContextFocus";
+import { currentSharedContextSessionKey, sharedContextFocusTickAtom } from "./sharedContextFocus";
 import { useFocusFallback } from "./useFocusFallback";
 import { useSharedContextEnvironments } from "./useSharedContextEnvironments";
 import { projectCachedChecks, useSharedContextFlow } from "./useSharedContextFlow";
@@ -270,12 +270,23 @@ function SharedContextSettingsContent() {
   const searchTargetId = useSettingsSearchTargetId();
   const onTargetHandled = useSettingsSearchTargetHandled();
 
-  const [viewSelection, setViewSelection] = useState<ViewSelectionState>({
-    view: "overview",
-    session: activeSession,
-    targetSection: null,
-    targetSessionKey: null,
-    focusRequestId: 0,
+  const [viewSelection, setViewSelection] = useState<ViewSelectionState>(() => {
+    const initialSessionKey = currentSharedContextSessionKey(registry);
+    const initialHandoff = SharedContextPage.peekFocus(initialSessionKey);
+    const initialSearch = SharedContextPage.sectionForTargetId(searchTargetId);
+    const initialView: SharedContextPage.PageView =
+      initialHandoff !== null
+        ? SharedContextPage.sectionView(initialHandoff.section)
+        : initialSearch !== null
+          ? SharedContextPage.sectionView(initialSearch.section)
+          : "overview";
+    return {
+      view: initialView,
+      session: activeSession,
+      targetSection: null,
+      targetSessionKey: null,
+      focusRequestId: 0,
+    };
   });
   const [suppressionsDisclosure, setSuppressionsDisclosure] = useState<{
     readonly open: boolean;

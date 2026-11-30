@@ -67,6 +67,7 @@ const relay = await vi.hoisted(async () => {
     preview: (input: Parameters<PreviewRun>[1]) => ReturnType<PreviewRun>;
     environments: ReadonlyArray<SharedContextFlow.EnvironmentAccess>;
     projects: ReadonlyArray<EnvironmentProject>;
+    pageAtomOptions: Array<Parameters<Manager["pageAtom"]>[0]>;
   } = {
     view: undefined,
     busy: undefined,
@@ -79,6 +80,7 @@ const relay = await vi.hoisted(async () => {
     preview: () => never,
     environments: [],
     projects: [],
+    pageAtomOptions: [],
   };
   return state;
 });
@@ -121,7 +123,10 @@ vi.mock(import("../../../cloud/sharedContextState"), async (importOriginal) => {
     sharedContextAccount: {
       ...actual.sharedContextAccount,
       accountAtom,
-      pageAtom: () => view,
+      pageAtom: (options) => {
+        relay.pageAtomOptions.push(options);
+        return view;
+      },
       busyAtom: busy,
       checksAtom: checks,
       revalidate: () => undefined,
@@ -412,6 +417,7 @@ function setup(
   appAtomRegistry.set(managedRelaySessionAtom, null);
   relay.environments = patch.environments ?? [];
   relay.projects = patch.projects ?? [];
+  relay.pageAtomOptions = [];
 }
 
 const openView = (label: "Overview and memories" | "Sources and Day dream" | "Devices and sync") =>
@@ -1376,7 +1382,8 @@ it("[control:sco-s2-focus-handoff-web] switches 3 views with zero URL view state
     expect(window.location.href).toBe(startHref);
   }
 
-  // 2. Focus handoff opens Devices & expands folded History once, focuses it, and leaves 0 URL state.
+  // 2. Cold focus handoff opens Devices & expands folded History once without mounting records first, focuses it, and leaves 0 URL state.
+  relay.pageAtomOptions = [];
   requestSharedContextFocus(
     { view: "devices", section: "history", sessionKey: "session-a" },
     appAtomRegistry,
@@ -1390,6 +1397,8 @@ it("[control:sco-s2-focus-handoff-web] switches 3 views with zero URL view state
     await expect
       .element(page.getByRole("button", { name: "Delete account archive" }))
       .toBeVisible();
+    expect(relay.pageAtomOptions.length).toBeGreaterThan(0);
+    expect(relay.pageAtomOptions.every((options) => !options?.records)).toBe(true);
     expect(window.location.href).toBe(startHref);
   }
 

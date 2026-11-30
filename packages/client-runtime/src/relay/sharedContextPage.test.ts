@@ -3392,7 +3392,12 @@ describe("shared context page model", () => {
     });
     const staleStatus = decodeStatus({
       ...oldServerStatus,
-      threadCapture: { threadId: "thread-shared-id", excluded: true, appliedAt: 44 },
+      threadCapture: {
+        threadId: "thread-shared-id",
+        excluded: true,
+        appliedAt: 44,
+        bindingId: "bind-a2",
+      },
     });
     const wrongAccountStatus = decodeStatus({
       ...oldServerStatus,
@@ -3402,11 +3407,34 @@ describe("shared context page model", () => {
         mode: "current",
         lastSyncedRevision: 45,
       },
+      threadCapture: {
+        threadId: "thread-shared-id",
+        excluded: true,
+        appliedAt: 45,
+        bindingId: "bind-a2",
+      },
+    });
+    const unattestedBindingStatus = decodeStatus({
+      ...oldServerStatus,
       threadCapture: { threadId: "thread-shared-id", excluded: true, appliedAt: 45 },
+    });
+    const wrongBindingStatus = decodeStatus({
+      ...oldServerStatus,
+      threadCapture: {
+        threadId: "thread-shared-id",
+        excluded: true,
+        appliedAt: 45,
+        bindingId: "bind-a1-old",
+      },
     });
     const currentStatus = decodeStatus({
       ...oldServerStatus,
-      threadCapture: { threadId: "thread-shared-id", excluded: true, appliedAt: 45 },
+      threadCapture: {
+        threadId: "thread-shared-id",
+        excluded: true,
+        appliedAt: 45,
+        bindingId: "bind-a2",
+      },
     });
 
     expect(
@@ -3430,6 +3458,23 @@ describe("shared context page model", () => {
         status: wrongAccountStatus,
       }),
     ).toEqual({ kind: "off", local: "unconfirmed" });
+    // Missing or mismatched server-attested bindingId cannot confirm even if caller passes overview bindingId.
+    expect(
+      Page.threadCaptureState({
+        overview: excludedOverview,
+        thread: { environmentId: envA, threadId: threadA },
+        status: unattestedBindingStatus,
+        bindingId: "bind-a2",
+      }),
+    ).toEqual({ kind: "off", local: "unconfirmed" });
+    expect(
+      Page.threadCaptureState({
+        overview: excludedOverview,
+        thread: { environmentId: envA, threadId: threadA },
+        status: wrongBindingStatus,
+        bindingId: "bind-a2",
+      }),
+    ).toEqual({ kind: "off", local: "unconfirmed" });
     expect(
       Page.threadCaptureState({
         overview: excludedOverview,
@@ -3443,9 +3488,52 @@ describe("shared context page model", () => {
         overview: excludedOverview,
         thread: { environmentId: envA, threadId: threadA },
         status: currentStatus,
-        bindingId: "bind-a2",
       }),
     ).toEqual({ kind: "off", local: "confirmed" });
+
+    // Flag rollback (capability omitted while exclusion remains enforced): status stays off and toggle hides.
+    const rolledBackOverview = account({
+      capabilities: { summary: true, suppressionPages: true },
+      environments: [
+        { environmentId: "env-a", state: "bound", bindingId: "bind-a2", lastSyncedRevision: 45 },
+      ],
+      links: [{ ...link("checkout-a", "active"), captureEnabled: true }],
+      excludedThreads: [{ environmentId: "env-a", threadId: "thread-shared-id", excludedAt: 45 }],
+    }).overview;
+    expect(
+      Page.threadCaptureState({
+        overview: rolledBackOverview,
+        thread: { environmentId: envA, threadId: threadA },
+        status: currentStatus,
+      }),
+    ).toEqual({ kind: "off", local: "confirmed" });
+    const controlsRolledBack = Page.threadControls({
+      account: {
+        kind: "ready",
+        session: createManagedRelaySession({
+          accountId: "account-a",
+          readClerkToken: () => Promise.resolve(null),
+        }),
+        sessionKey: "session-1",
+        partition: { relayOrigin: "https://relay.example.test", sessionEpoch: 1 },
+        overview: rolledBackOverview,
+        checkedAt: now,
+        refreshing: false,
+        refreshError: null,
+        pending: false,
+      },
+      thread: {
+        environmentId: envA,
+        threadId: threadA,
+        projectId: projectA,
+        guestShareExpiresAt: null,
+      },
+      environments: [place(envA, "MacBook Pro")],
+      status: currentStatus,
+      now,
+    });
+    expect(controlsRolledBack.status.label).toBe("Capture off for this thread");
+    expect(controlsRolledBack.capture).toBeNull();
 
     const readyOldRelay: Extract<SharedContextAccountOverview, { kind: "ready" }> = {
       kind: "ready",
@@ -3755,6 +3843,22 @@ describe("shared context page model", () => {
       ).kind,
     ).toBe("neutral");
 
+    // Legacy server omitting accountId on retained reply -> neutral (cannot target colliding IDs in active account).
+    expect(
+      Page.localDeletionNotice(
+        projectTarget,
+        {
+          kind: "answered",
+          result: decodeLocalDeletion({
+            kind: "shared-history-retained",
+            deletionControl: "account-controls",
+            projects: [{ sharedProjectId: "sp-legacy-ambiguous", sourceUnits: 2 }],
+          }),
+        },
+        activeAccount,
+      ).kind,
+    ).toBe("neutral");
+
     // Authoritative verified zero for active account -> no notice.
     expect(
       Page.localDeletionNotice(
@@ -3822,11 +3926,18 @@ describe("shared context page model", () => {
     expect(Page.consumeFocus("s1")).toBeNull();
 
     Page.requestFocus({ view: "sources", section: "projects", sessionKey: "s1" });
+    expect(Page.peekFocus("s2")).toBeNull();
+    expect(Page.peekFocus("s1")).toEqual({
+      view: "sources",
+      section: "projects",
+      sessionKey: "s1",
+    });
     expect(Page.consumeFocus("s1")).toEqual({
       view: "sources",
       section: "projects",
       sessionKey: "s1",
     });
+    expect(Page.peekFocus("s1")).toBeNull();
     expect(Page.consumeFocus("s1")).toBeNull();
 
     // Search entries cover every section across all 3 views.

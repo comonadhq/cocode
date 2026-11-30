@@ -489,7 +489,7 @@ it("[control:sco-s2-inherited-capture-web] [control:sco-s2-capture-confirmation-
       ]);
     });
 
-    // Stale appliedAt (< excludedAt) keeps unconfirmed copy!
+    // Stale appliedAt (< excludedAt) or mismatched bindingId keeps unconfirmed copy!
     statusGate.resolve(
       decodeStatus({
         projectId: checkoutId,
@@ -503,14 +503,19 @@ it("[control:sco-s2-inherited-capture-web] [control:sco-s2-capture-confirmation-
         },
         link: { kind: "unlinked" },
         uploads: { pending: 0, rejected: 0, held: [] },
-        threadCapture: { threadId: threadA, excluded: true, appliedAt: 4 },
+        threadCapture: {
+          threadId: threadA,
+          excluded: true,
+          appliedAt: 5,
+          bindingId: "binding-old",
+        },
       }),
     );
     await expect
       .element(page.getByText(SharedContextPage.THREAD_CAPTURE_COPY.unconfirmed))
       .toBeVisible();
 
-    // Confirmed status (matching account + threadId + excluded + appliedAt >= excludedAt) switches to confirmed copy!
+    // Confirmed status (matching account + bindingId + threadId + excluded + appliedAt >= excludedAt) switches to confirmed copy!
     statusGate = Promise.withResolvers<SharedContextStatusResult>();
     currentOverview = {
       revision: 6,
@@ -531,7 +536,7 @@ it("[control:sco-s2-inherited-capture-web] [control:sco-s2-capture-confirmation-
         },
         link: { kind: "unlinked" },
         uploads: { pending: 0, rejected: 0, held: [] },
-        threadCapture: { threadId: threadA, excluded: true, appliedAt: 5 },
+        threadCapture: { threadId: threadA, excluded: true, appliedAt: 5, bindingId: "binding-a" },
       }),
     );
     await expect.element(page.getByText(SharedContextPage.THREAD_CAPTURE_COPY.off)).toBeVisible();
@@ -540,7 +545,48 @@ it("[control:sco-s2-inherited-capture-web] [control:sco-s2-capture-confirmation-
       .not.toBeInTheDocument();
   }
 
-  // Part 2: Old relay without capabilities.threadCaptureExclusion hides the capture switch.
+  // Part 2: Flag rollback (capability omitted while exclusion stays enforced) shows Capture off and hides toggle.
+  setup({
+    guestShareExpiresAt: null,
+    overview: {
+      capabilities: { summary: true, suppressionPages: true },
+      excludedThreads: [{ environmentId: macbook, threadId: threadA, excludedAt: 5 }],
+    },
+  });
+  harness.status = () =>
+    Effect.succeed(
+      decodeStatus({
+        projectId: checkoutId,
+        localProjects: [],
+        distillOffers: [],
+        availability: {
+          kind: "active",
+          accountId: "account-a",
+          mode: "current",
+          lastSyncedRevision: 6,
+        },
+        link: { kind: "unlinked" },
+        uploads: { pending: 0, rejected: 0, held: [] },
+        threadCapture: { threadId: threadA, excluded: true, appliedAt: 5, bindingId: "binding-a" },
+      }),
+    );
+  {
+    await using _screen = await render(
+      <RegistryContext.Provider value={appAtomRegistry}>
+        <SharedContextThreadControls
+          environmentId={macbook}
+          threadId={threadA}
+          projectId={checkoutId}
+        />
+      </RegistryContext.Provider>,
+    );
+    await expect.element(page.getByText("Capture off for this thread")).toBeVisible();
+    await expect
+      .element(page.getByRole("switch", { name: SharedContextPage.THREAD_CAPTURE_COPY.toggle }))
+      .not.toBeInTheDocument();
+  }
+
+  // Part 3: Old relay without capabilities.threadCaptureExclusion hides the capture switch.
   setup({
     guestShareExpiresAt: null,
     overview: { capabilities: { summary: true, suppressionPages: true } },
@@ -723,6 +769,18 @@ it("[control:sco-s2-localdelete-unknown-web] [control:sco-s2-localdelete-target-
   await userEvent.click(confirm.getByRole("button", { name: "Cancel" }));
   await expect.element(confirm).not.toBeInTheDocument();
   expect(controls).toEqual([]);
+
+  // 6. Navigating away from Shared context clears any pending focus handoff (P1 #8 / SCO-S2-FOCUS-HANDOFF).
+  const activeSessionKey = currentSharedContextSessionKey(appAtomRegistry);
+  expect(activeSessionKey).not.toBeNull();
+  SharedContextPage.requestFocus({
+    view: "devices",
+    section: "history",
+    sessionKey: activeSessionKey!,
+  });
+  expect(SharedContextPage.peekFocus(activeSessionKey)).not.toBeNull();
+  await act(() => _screen.router!.navigate({ to: "/settings/general" }));
+  expect(SharedContextPage.peekFocus(activeSessionKey)).toBeNull();
 });
 
 it("renders compact Project Settings, Environment Connections, and Command Palette controls using accountAtom only", async () => {

@@ -3904,14 +3904,17 @@ it.effect(
     let remoteEpoch = 1;
     let remoteHead = 1;
     let remoteChangeId = "change-one";
-    let remotePolicies: Array<{
-      readonly environmentId: string;
-      readonly threadId: string;
-      readonly excluded: boolean;
-      readonly changedAt: number;
-      readonly lastExcludedAt: number;
-    }> = [];
+    let remotePolicies:
+      | Array<{
+          readonly environmentId: string;
+          readonly threadId: string;
+          readonly excluded: boolean;
+          readonly changedAt: number;
+          readonly lastExcludedAt: number;
+        }>
+      | undefined = [];
     let failStagePolicyFor: string | null = null;
+    let failStagePolicyRejection: string | undefined;
     let failSnapshot = false;
     const stagedUnits: string[] = [];
     const publishedUnits: string[] = [];
@@ -3972,7 +3975,9 @@ it.effect(
                 changedAt: remoteHead,
                 entity: {
                   ...controls,
-                  threadCapturePolicies: remotePolicies,
+                  ...(remotePolicies === undefined
+                    ? {}
+                    : { threadCapturePolicies: remotePolicies }),
                 },
               },
             ],
@@ -3989,6 +3994,9 @@ it.effect(
                 _tag: "SharedContextUploadRejectedError",
                 code: "upload_rejected",
                 reason: "policy",
+                ...(failStagePolicyRejection === undefined
+                  ? {}
+                  : { rejection: failStagePolicyRejection }),
                 traceId: "trace-policy",
               },
               { status: 409 },
@@ -4199,10 +4207,20 @@ it.effect(
       expect(stagedUnits).not.toContain("c-legacy-rev-3");
 
       // Rollback detection (epoch 1 -> epoch 2): first sync holds recovery-hold without fetching snapshot.
+      const preservedFenceThread = ThreadId.make("thread-preserved-fence");
+      const epoch2Policies = [
+        {
+          environmentId,
+          threadId: preservedFenceThread,
+          excluded: false,
+          changedAt: 3,
+          lastExcludedAt: 2,
+        },
+      ];
       remoteEpoch = 2;
       remoteHead = 3;
       remoteChangeId = "epoch2-change-3";
-      remotePolicies = [];
+      remotePolicies = epoch2Policies;
       expect(yield* Workers.syncOnce).toEqual({ kind: "held", reason: "recovery-hold" });
       expect(snapshotCalls).toBe(0);
       expect(yield* store.readPartitions).toEqual([
@@ -4234,7 +4252,142 @@ it.effect(
         mode: "current",
       });
       expect(recovered?.controlsChangedAt).toBe(3);
-      expect(recovered?.threadCapturePolicies).toEqual([]);
+      expect(recovered?.threadCapturePolicies).toEqual(epoch2Policies);
+
+      // Evicted re-enable fence: relay returns terminal rejection on stageChunk -> item settles rejected while unrelated upload publishes in same batch.
+      yield* store.applySyncPage({
+        accountId: unit.accountId,
+        bindingId: bindingId("binding-one"),
+        through: { epoch: epoch(2), revision: revision(3), changeId: changeId("epoch2-change-3") },
+        mode: "current",
+        replaceSnapshot: false,
+        entities: [
+          {
+            key: entityKey({ _tag: "link", environmentId, localProjectId: localProject }),
+            changedAt: revision(3),
+            entity: hydrated({
+              _tag: "link",
+              link: {
+                environmentId,
+                localProjectId: localProject,
+                sharedProjectId: "project-one",
+                generation: 1,
+                state: "active",
+                captureEnabled: true,
+                captureChangedAt: 3,
+              },
+            }),
+          },
+        ],
+      });
+      yield* store.commitCapture({
+        throughSequence: 13,
+        gaps: [],
+        units: [
+          {
+            ...unit,
+            manifest: manifest({
+              ...unit.manifest,
+              sourceUnitId: "e-evicted-fence-stale",
+              origin: { ...baseOrigin, threadId: excludedThread, policyRevision: 1 },
+            }),
+          },
+          {
+            ...unit,
+            manifest: manifest({
+              ...unit.manifest,
+              sourceUnitId: "f-unrelated-eligible",
+              origin: { ...baseOrigin, threadId: allowedThread, policyRevision: 3 },
+            }),
+          },
+        ],
+      });
+      failStagePolicyFor = "e-evicted-fence-stale";
+      failStagePolicyRejection = "capture-disabled-after-capture";
+      expect(yield* Workers.uploadOnce).toEqual({ kind: "published", items: 1 });
+      expect(publishedUnits).toEqual([
+        "b-allowed-thread",
+        "d-reenabled-rev-4",
+        "f-unrelated-eligible",
+      ]);
+      expect(
+        (yield* store.retainedHistory({ accountId: unit.accountId })).sources.find(
+          (source) => source.sourceUnitId === "e-evicted-fence-stale",
+        ),
+      ).toBeUndefined();
+      failStagePolicyFor = null;
+      failStagePolicyRejection = undefined;
+
+      // Active exclusion synced at epoch 2 rev 4; pre-fence relay downgrade (omitting threadCapturePolicies) enters recovery-hold instead of clearing fences.
+      remoteHead = 4;
+      remoteChangeId = "epoch2-change-4";
+      remotePolicies = [
+        {
+          environmentId,
+          threadId: excludedThread,
+          excluded: true,
+          changedAt: 4,
+          lastExcludedAt: 4,
+        },
+      ];
+      expect(yield* Workers.syncOnce).toEqual({ kind: "applied", through: 4, caughtUp: true });
+      remoteHead = 5;
+      remoteChangeId = "epoch2-change-5";
+      remotePolicies = undefined;
+      expect(yield* Workers.syncOnce).toEqual({ kind: "relay-failed", failure: "recovery-hold" });
+      expect(yield* store.readPartitions).toEqual([
+        { kind: "held", accountId: "account-one", reason: "recovery-hold" },
+      ]);
+
+      // Pre-policy backup restore (epoch 2 -> epoch 3 with empty threadCapturePolicies dropping an active exclusion) stays in recovery-hold until fences return.
+      remoteEpoch = 3;
+      remoteHead = 2;
+      remoteChangeId = "epoch3-change-2";
+      remotePolicies = [];
+      expect(yield* Workers.syncOnce).toEqual({ kind: "relay-failed", failure: "recovery-hold" });
+      expect(yield* store.readPartitions).toEqual([
+        { kind: "held", accountId: "account-one", reason: "recovery-hold" },
+      ]);
+      // Once the restored relay restores the exclusion row, snapshot recovery releases recovery-hold safely.
+      remotePolicies = [
+        {
+          environmentId,
+          threadId: excludedThread,
+          excluded: true,
+          changedAt: 2,
+          lastExcludedAt: 2,
+        },
+      ];
+      expect(yield* Workers.syncOnce).toEqual({ kind: "snapshot-page", refs: 1, done: true });
+      const recoveredWithFence = yield* store.cacheSnapshot({
+        accountId: unit.accountId,
+        sharedProjectId: null,
+      });
+      expect(recoveredWithFence?.partition.kind).toBe("active");
+      expect(recoveredWithFence?.threadCapturePolicies).toEqual(remotePolicies);
+
+      // Re-enable fence followed by an empty pre-policy restore also stays in recovery-hold until durable fences return.
+      remoteHead = 3;
+      remoteChangeId = "epoch3-change-3";
+      remotePolicies = [
+        {
+          environmentId,
+          threadId: excludedThread,
+          excluded: false,
+          changedAt: 3,
+          lastExcludedAt: 2,
+        },
+      ];
+      expect(yield* Workers.syncOnce).toEqual({ kind: "applied", through: 3, caughtUp: true });
+      remoteEpoch = 4;
+      remoteHead = 1;
+      remoteChangeId = "epoch4-change-1";
+      remotePolicies = [];
+      expect(yield* Workers.syncOnce).toEqual({ kind: "held", reason: "recovery-hold" });
+      expect(yield* Workers.syncOnce).toEqual({ kind: "relay-failed", failure: "recovery-hold" });
+      expect(yield* store.readPartitions).toEqual([
+        { kind: "held", accountId: "account-one", reason: "recovery-hold" },
+      ]);
     }).pipe(Effect.provide(layer));
   },
 );

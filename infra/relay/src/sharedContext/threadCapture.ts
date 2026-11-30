@@ -13,6 +13,8 @@ import type { SharedContextLedgerPersistenceError } from "./SharedContextLedger.
 type Read<A> = Effect.Effect<A, SharedContextLedgerPersistenceError>;
 
 export const THREAD_CAPTURE_RECENT_REENABLES_LIMIT = 200;
+export const THREAD_CAPTURE_REENABLES_MAX_BYTES = 256 * 1024;
+const utf8Encoder = new TextEncoder();
 
 export interface ThreadCaptureWrite {
   readonly accountId: Sc.AccountId;
@@ -125,7 +127,7 @@ export const make = Effect.fn("ThreadCapture.make")(function* (failed: Persisten
       ReadonlyArray<Sc.ThreadCapturePolicy>,
       SharedContextLedgerPersistenceError
     > {
-      return yield* db.$client
+      const rows = yield* db.$client
         .unsafe(
           `(
              SELECT
@@ -165,6 +167,23 @@ export const make = Effect.fn("ThreadCapture.make")(function* (failed: Persisten
             decodePolicies(raw).pipe(Effect.mapError(failed("parse-thread-capture-env-policies"))),
           ),
         );
+      // Active exclusions always stay intact; cap historical re-enables to a bounded UTF-8 wire budget.
+      const kept: Array<Sc.ThreadCapturePolicy> = [];
+      let reenableBytes = 0;
+      for (const row of rows) {
+        if (row.excluded) {
+          kept.push(row);
+          continue;
+        }
+        const entryBytes =
+          utf8Encoder.encode(row.environmentId).byteLength +
+          utf8Encoder.encode(row.threadId).byteLength +
+          96;
+        if (reenableBytes + entryBytes > THREAD_CAPTURE_REENABLES_MAX_BYTES) continue;
+        reenableBytes += entryBytes;
+        kept.push(row);
+      }
+      return kept;
     },
   );
 
@@ -177,25 +196,26 @@ export const make = Effect.fn("ThreadCapture.make")(function* (failed: Persisten
       threadId: command.threadId,
     });
     if (!command.enabled) {
-      if (existing === null || !existing.excluded) {
-        const [counted] = yield* db.$client
-          .unsafe(
-            `SELECT count(*)::int AS count
-             FROM relay_sc_thread_capture_policies
-             WHERE account_id = $1 AND excluded`,
-            [write.accountId],
-          )
-          .pipe(
-            Effect.mapError(failed("count-thread-capture-exclusions")),
-            Effect.flatMap((raw) =>
-              decodeCountRows(raw).pipe(
-                Effect.mapError(failed("parse-thread-capture-exclusion-count")),
-              ),
+      if (existing !== null && existing.excluded) {
+        return { _tag: "applied", refs: [] };
+      }
+      const [counted] = yield* db.$client
+        .unsafe(
+          `SELECT count(*)::int AS count
+           FROM relay_sc_thread_capture_policies
+           WHERE account_id = $1 AND excluded`,
+          [write.accountId],
+        )
+        .pipe(
+          Effect.mapError(failed("count-thread-capture-exclusions")),
+          Effect.flatMap((raw) =>
+            decodeCountRows(raw).pipe(
+              Effect.mapError(failed("parse-thread-capture-exclusion-count")),
             ),
-          );
-        if (exclusionCapacityReached(counted.count)) {
-          return { _tag: "rejected", reason: "capacity" };
-        }
+          ),
+        );
+      if (exclusionCapacityReached(counted.count)) {
+        return { _tag: "rejected", reason: "capacity" };
       }
       yield* db.$client
         .unsafe(
@@ -217,7 +237,10 @@ export const make = Effect.fn("ThreadCapture.make")(function* (failed: Persisten
           [write.accountId, command.environmentId, command.threadId, write.revision],
         )
         .pipe(Effect.mapError(failed("disable-thread-capture")));
-    } else if (existing !== null) {
+    } else {
+      if (existing === null || !existing.excluded) {
+        return { _tag: "applied", refs: [] };
+      }
       yield* db.$client
         .unsafe(
           `UPDATE relay_sc_thread_capture_policies

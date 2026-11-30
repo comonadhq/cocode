@@ -21,7 +21,7 @@ import {
 } from "@cocode/contracts/sharedContextRelay";
 import { RelayAuthInvalidError, RelayInternalError } from "@cocode/contracts/relay";
 import { EnvironmentId, TrimmedNonEmptyString } from "@cocode/contracts";
-import { ContentDigest } from "@cocode/contracts/sharedContext";
+import { ContentDigest, PublicationRejection } from "@cocode/contracts/sharedContext";
 import type {
   BindingView,
   ClaimRequest,
@@ -74,6 +74,7 @@ export class SharedContextRelayCallError extends Schema.TaggedError<SharedContex
   {
     operation: Schema.String,
     failure: RelayCallFailure,
+    rejection: Schema.optional(PublicationRejection),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
@@ -167,6 +168,12 @@ const classifyFailure = (cause: unknown): RelayCallFailure => {
     (cause.reason._tag === "TransportError" || (cause.response?.status ?? 0) >= 500)
     ? "relay-unreachable"
     : "protocol-error";
+};
+const classifyRejection = (cause: unknown): PublicationRejection | undefined => {
+  if (!isRelayError(cause)) return undefined;
+  if (cause._tag === "SharedContextUploadRejectedError") return cause.rejection;
+  if (cause._tag === "SharedContextRelayCallError") return cause.rejection;
+  return undefined;
 };
 const Connection = Schema.Struct({
   url: TrimmedNonEmptyString.check(
@@ -275,6 +282,7 @@ const make = Effect.gen(function* () {
         onFailure: (cause) => ({
           kind: "failure" as const,
           failure: classifyFailure(cause),
+          rejection: classifyRejection(cause),
           cause,
         }),
       }),
@@ -284,6 +292,7 @@ const make = Effect.gen(function* () {
           Effect.succeed({
             kind: "failure" as const,
             failure: "relay-unreachable" as const,
+            rejection: undefined,
             cause: new Error("The shared-context relay request exceeded its deadline."),
           }),
       }),
@@ -295,6 +304,7 @@ const make = Effect.gen(function* () {
       return yield* new SharedContextRelayCallError({
         operation,
         failure: outcome.failure,
+        ...(outcome.rejection === undefined ? {} : { rejection: outcome.rejection }),
         cause: outcome.cause,
       });
     return outcome.value;

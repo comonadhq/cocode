@@ -243,6 +243,19 @@ export const clearFocus = (): void => {
   pendingFocus = null;
 };
 
+export const peekFocus = (expectedSessionKey?: string | null): SectionFocus | null => {
+  const next = pendingFocus;
+  if (next === null) return null;
+  if (
+    expectedSessionKey !== undefined &&
+    next.sessionKey !== undefined &&
+    next.sessionKey !== expectedSessionKey
+  ) {
+    return null;
+  }
+  return next;
+};
+
 export const consumeFocus = (expectedSessionKey?: string | null): SectionFocus | null => {
   const next = pendingFocus;
   pendingFocus = null;

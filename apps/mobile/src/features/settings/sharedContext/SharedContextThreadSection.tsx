@@ -184,7 +184,7 @@ function ReadyThreadControls(props: {
       },
     }).then((result) => {
       if (!active || seq !== statusSeqRef.current) return;
-      setConfirmResult((prev) => ({
+      setConfirmResult({
         key: confirmKey,
         captured:
           result._tag === "Success"
@@ -195,8 +195,8 @@ function ReadyThreadControls(props: {
                 bindingId: currentBindingId,
                 status: result.value,
               }
-            : (prev?.captured ?? null),
-      }));
+            : null,
+      });
     });
     return () => {
       active = false;
@@ -211,7 +211,8 @@ function ReadyThreadControls(props: {
     thread.threadId,
   ]);
 
-  const capturedStatus = confirmResult?.captured ?? null;
+  const capturedStatus =
+    confirmKey !== null && confirmResult?.key === confirmKey ? confirmResult.captured : null;
   const matchedStatus =
     capturedStatus !== null &&
     capturedStatus.environmentId === thread.environmentId &&
@@ -227,7 +228,6 @@ function ReadyThreadControls(props: {
     environments: environments.access,
     status: matchedStatus?.status ?? null,
     now,
-    bindingId: matchedStatus?.bindingId ?? currentBindingId,
   });
 
   const baseKey = `thread:${thread.environmentId}:${thread.threadId}`;

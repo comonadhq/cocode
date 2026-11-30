@@ -4,12 +4,12 @@ EXTENDS Integers, FiniteSets
 CONSTANTS Threads, MaxRev, MaxExclusions
 
 VARIABLES rev, policy, serverSyncedRev, serverPolicy, recoveryHold,
-          currentUnit, legacyUnit, badStage, badPublish, badHoldUpload,
-          leakedExcludedUnit
+          relayFenceDropped, savedPolicy, currentUnit, legacyUnit, badStage,
+          badPublish, badHoldUpload, leakedExcludedUnit
 
 vars == <<rev, policy, serverSyncedRev, serverPolicy, recoveryHold,
-          currentUnit, legacyUnit, badStage, badPublish, badHoldUpload,
-          leakedExcludedUnit>>
+          relayFenceDropped, savedPolicy, currentUnit, legacyUnit, badStage,
+          badPublish, badHoldUpload, leakedExcludedUnit>>
 
 Revs == 0..MaxRev
 PolicyStates == {"absent", "excluded", "reenabled"}
@@ -36,6 +36,8 @@ Init ==
   /\ serverSyncedRev = 0
   /\ serverPolicy = InitPolicies
   /\ recoveryHold = FALSE
+  /\ relayFenceDropped = FALSE
+  /\ savedPolicy = InitPolicies
   /\ currentUnit = NoUnit
   /\ legacyUnit = NoUnit
   /\ badStage = FALSE
@@ -44,6 +46,7 @@ Init ==
   /\ leakedExcludedUnit = FALSE
 
 DisableThread(t) ==
+  /\ ~relayFenceDropped
   /\ rev < MaxRev
   /\ policy[t].state # "excluded"
   /\ ActiveExcludedCount < MaxExclusions
@@ -51,42 +54,69 @@ DisableThread(t) ==
   /\ policy' = [policy EXCEPT ![t] = [state |-> "excluded",
                                       changedAt |-> rev + 1,
                                       lastExcludedAt |-> rev + 1]]
-  /\ UNCHANGED <<serverSyncedRev, serverPolicy, recoveryHold, currentUnit,
-                 legacyUnit, badStage, badPublish, badHoldUpload,
-                 leakedExcludedUnit>>
+  /\ UNCHANGED <<serverSyncedRev, serverPolicy, recoveryHold,
+                 relayFenceDropped, savedPolicy, currentUnit, legacyUnit,
+                 badStage, badPublish, badHoldUpload, leakedExcludedUnit>>
 
 EnableThread(t) ==
+  /\ ~relayFenceDropped
   /\ rev < MaxRev
   /\ policy[t].state = "excluded"
   /\ rev' = rev + 1
   /\ policy' = [policy EXCEPT ![t] = [state |-> "reenabled",
                                       changedAt |-> rev + 1,
                                       lastExcludedAt |-> policy[t].lastExcludedAt]]
-  /\ UNCHANGED <<serverSyncedRev, serverPolicy, recoveryHold, currentUnit,
-                 legacyUnit, badStage, badPublish, badHoldUpload,
-                 leakedExcludedUnit>>
+  /\ UNCHANGED <<serverSyncedRev, serverPolicy, recoveryHold,
+                 relayFenceDropped, savedPolicy, currentUnit, legacyUnit,
+                 badStage, badPublish, badHoldUpload, leakedExcludedUnit>>
 
 OtherAccountControl ==
+  /\ ~relayFenceDropped
   /\ rev < MaxRev
   /\ rev' = rev + 1
   /\ UNCHANGED <<policy, serverSyncedRev, serverPolicy, recoveryHold,
-                 currentUnit, legacyUnit, badStage, badPublish, badHoldUpload,
-                 leakedExcludedUnit>>
+                 relayFenceDropped, savedPolicy, currentUnit, legacyUnit,
+                 badStage, badPublish, badHoldUpload, leakedExcludedUnit>>
 
 SyncCurrentServer ==
+  /\ ~(recoveryHold /\ \E t \in Threads :
+         serverPolicy[t].state # "absent" /\ policy[t].state = "absent")
   /\ serverSyncedRev' = rev
   /\ serverPolicy' = policy
   /\ recoveryHold' = FALSE
-  /\ UNCHANGED <<rev, policy, currentUnit, legacyUnit, badStage, badPublish,
-                 badHoldUpload, leakedExcludedUnit>>
+  /\ UNCHANGED <<rev, policy, relayFenceDropped, savedPolicy, currentUnit,
+                 legacyUnit, badStage, badPublish, badHoldUpload,
+                 leakedExcludedUnit>>
 
 RestoreRollback ==
   /\ ~recoveryHold
+  /\ ~relayFenceDropped
   /\ recoveryHold' = TRUE
   /\ serverSyncedRev' = 0
-  /\ serverPolicy' = InitPolicies
-  /\ UNCHANGED <<rev, policy, currentUnit, legacyUnit, badStage, badPublish,
-                 badHoldUpload, leakedExcludedUnit>>
+  /\ UNCHANGED <<rev, policy, serverPolicy, relayFenceDropped, savedPolicy,
+                 currentUnit, legacyUnit, badStage, badPublish, badHoldUpload,
+                 leakedExcludedUnit>>
+
+RestorePrePolicyBackup ==
+  /\ ~recoveryHold
+  /\ ~relayFenceDropped
+  /\ \E t \in Threads : serverPolicy[t].state # "absent"
+  /\ recoveryHold' = TRUE
+  /\ serverSyncedRev' = 0
+  /\ relayFenceDropped' = TRUE
+  /\ savedPolicy' = policy
+  /\ policy' = InitPolicies
+  /\ UNCHANGED <<rev, serverPolicy, currentUnit, legacyUnit, badStage,
+                 badPublish, badHoldUpload, leakedExcludedUnit>>
+
+ReconcileRestoredFences ==
+  /\ relayFenceDropped
+  /\ policy' = savedPolicy
+  /\ savedPolicy' = InitPolicies
+  /\ relayFenceDropped' = FALSE
+  /\ UNCHANGED <<rev, serverSyncedRev, serverPolicy, recoveryHold, currentUnit,
+                 legacyUnit, badStage, badPublish, badHoldUpload,
+                 leakedExcludedUnit>>
 
 CurrentCapture(t) ==
   /\ ~currentUnit.present
@@ -95,11 +125,11 @@ CurrentCapture(t) ==
   /\ currentUnit' = [present |-> TRUE,
                      thread |-> t,
                      policyRev |-> serverSyncedRev,
-                     excludedAtCapture |-> (policy[t].state = "excluded"),
+                     excludedAtCapture |-> (policy[t].state = "excluded" \/ (relayFenceDropped /\ savedPolicy[t].state = "excluded")),
                      phase |-> "queued"]
   /\ UNCHANGED <<rev, policy, serverSyncedRev, serverPolicy, recoveryHold,
-                 legacyUnit, badStage, badPublish, badHoldUpload,
-                 leakedExcludedUnit>>
+                 relayFenceDropped, savedPolicy, legacyUnit, badStage,
+                 badPublish, badHoldUpload, leakedExcludedUnit>>
 
 CurrentStage ==
   /\ currentUnit.present
@@ -108,10 +138,12 @@ CurrentStage ==
   /\ FenceAllows(serverPolicy[currentUnit.thread], currentUnit.policyRev)
   /\ FenceAllows(policy[currentUnit.thread], currentUnit.policyRev)
   /\ currentUnit' = [currentUnit EXCEPT !.phase = "staged"]
-  /\ badStage' = (badStage \/ policy[currentUnit.thread].state = "excluded")
-  /\ badHoldUpload' = (badHoldUpload \/ recoveryHold)
+  /\ badStage' = (badStage \/ policy[currentUnit.thread].state = "excluded"
+                  \/ (relayFenceDropped /\ savedPolicy[currentUnit.thread].state = "excluded"))
+  /\ badHoldUpload' = (badHoldUpload \/ recoveryHold \/ relayFenceDropped)
   /\ UNCHANGED <<rev, policy, serverSyncedRev, serverPolicy, recoveryHold,
-                 legacyUnit, badPublish, leakedExcludedUnit>>
+                 relayFenceDropped, savedPolicy, legacyUnit, badPublish,
+                 leakedExcludedUnit>>
 
 CurrentPublish ==
   /\ currentUnit.present
@@ -120,18 +152,19 @@ CurrentPublish ==
   /\ FenceAllows(serverPolicy[currentUnit.thread], currentUnit.policyRev)
   /\ FenceAllows(policy[currentUnit.thread], currentUnit.policyRev)
   /\ currentUnit' = NoUnit
-  /\ badPublish' = (badPublish \/ policy[currentUnit.thread].state = "excluded")
-  /\ badHoldUpload' = (badHoldUpload \/ recoveryHold)
+  /\ badPublish' = (badPublish \/ policy[currentUnit.thread].state = "excluded"
+                    \/ (relayFenceDropped /\ savedPolicy[currentUnit.thread].state = "excluded"))
+  /\ badHoldUpload' = (badHoldUpload \/ recoveryHold \/ relayFenceDropped)
   /\ leakedExcludedUnit' = (leakedExcludedUnit \/ currentUnit.excludedAtCapture)
   /\ UNCHANGED <<rev, policy, serverSyncedRev, serverPolicy, recoveryHold,
-                 legacyUnit, badStage>>
+                 relayFenceDropped, savedPolicy, legacyUnit, badStage>>
 
 CurrentDrop ==
   /\ currentUnit.present
   /\ currentUnit' = NoUnit
   /\ UNCHANGED <<rev, policy, serverSyncedRev, serverPolicy, recoveryHold,
-                 legacyUnit, badStage, badPublish, badHoldUpload,
-                 leakedExcludedUnit>>
+                 relayFenceDropped, savedPolicy, legacyUnit, badStage,
+                 badPublish, badHoldUpload, leakedExcludedUnit>>
 
 LegacyCapture(t, r) ==
   /\ ~legacyUnit.present
@@ -139,39 +172,43 @@ LegacyCapture(t, r) ==
   /\ legacyUnit' = [present |-> TRUE,
                     thread |-> t,
                     policyRev |-> r,
-                    excludedAtCapture |-> (policy[t].state = "excluded"),
+                    excludedAtCapture |-> (policy[t].state = "excluded" \/ (relayFenceDropped /\ savedPolicy[t].state = "excluded")),
                     phase |-> "queued"]
   /\ UNCHANGED <<rev, policy, serverSyncedRev, serverPolicy, recoveryHold,
-                 currentUnit, badStage, badPublish, badHoldUpload,
-                 leakedExcludedUnit>>
+                 relayFenceDropped, savedPolicy, currentUnit, badStage,
+                 badPublish, badHoldUpload, leakedExcludedUnit>>
 
 LegacyStage ==
   /\ legacyUnit.present
   /\ legacyUnit.phase = "queued"
+  /\ ~relayFenceDropped
   /\ FenceBaseAllows(policy[legacyUnit.thread], legacyUnit.policyRev)
   /\ (policy[legacyUnit.thread].state = "reenabled" => legacyUnit.policyRev >= policy[legacyUnit.thread].changedAt)
   /\ legacyUnit' = [legacyUnit EXCEPT !.phase = "staged"]
   /\ badStage' = (badStage \/ policy[legacyUnit.thread].state = "excluded")
   /\ leakedExcludedUnit' = (leakedExcludedUnit \/ legacyUnit.excludedAtCapture)
   /\ UNCHANGED <<rev, policy, serverSyncedRev, serverPolicy, recoveryHold,
-                 currentUnit, badPublish, badHoldUpload>>
+                 relayFenceDropped, savedPolicy, currentUnit, badPublish,
+                 badHoldUpload>>
 
 LegacyPublish ==
   /\ legacyUnit.present
   /\ legacyUnit.phase = "staged"
+  /\ ~relayFenceDropped
   /\ FenceAllows(policy[legacyUnit.thread], legacyUnit.policyRev)
   /\ legacyUnit' = NoUnit
   /\ badPublish' = (badPublish \/ policy[legacyUnit.thread].state = "excluded")
   /\ leakedExcludedUnit' = (leakedExcludedUnit \/ legacyUnit.excludedAtCapture)
   /\ UNCHANGED <<rev, policy, serverSyncedRev, serverPolicy, recoveryHold,
-                 currentUnit, badStage, badHoldUpload>>
+                 relayFenceDropped, savedPolicy, currentUnit, badStage,
+                 badHoldUpload>>
 
 LegacyDrop ==
   /\ legacyUnit.present
   /\ legacyUnit' = NoUnit
   /\ UNCHANGED <<rev, policy, serverSyncedRev, serverPolicy, recoveryHold,
-                 currentUnit, badStage, badPublish, badHoldUpload,
-                 leakedExcludedUnit>>
+                 relayFenceDropped, savedPolicy, currentUnit, badStage,
+                 badPublish, badHoldUpload, leakedExcludedUnit>>
 
 Next ==
   \/ \E t \in Threads : DisableThread(t)
@@ -179,6 +216,8 @@ Next ==
   \/ OtherAccountControl
   \/ SyncCurrentServer
   \/ RestoreRollback
+  \/ RestorePrePolicyBackup
+  \/ ReconcileRestoredFences
   \/ \E t \in Threads : CurrentCapture(t)
   \/ CurrentStage
   \/ CurrentPublish
@@ -200,6 +239,8 @@ TypeOK ==
   /\ serverSyncedRev \in Revs
   /\ serverPolicy \in [Threads -> PolicyRecord]
   /\ recoveryHold \in BOOLEAN
+  /\ relayFenceDropped \in BOOLEAN
+  /\ savedPolicy \in [Threads -> PolicyRecord]
   /\ currentUnit \in UnitRecord
   /\ legacyUnit \in UnitRecord
   /\ badStage \in BOOLEAN

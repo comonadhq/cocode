@@ -119,14 +119,14 @@ export function SettingsSharedContextRouteScreen() {
 }
 
 function SharedContextSessionScreen({ sessionKey }: { readonly sessionKey: string | null }) {
-  const [initialFocus] = useState(() => SharedContextPage.consumeFocus(sessionKey));
+  const [initialFocus] = useState(() => SharedContextPage.peekFocus(sessionKey));
   const [focusState, setFocusState] = useState<FocusHandoffState>(() =>
     initialFocus === null
       ? INITIAL_FOCUS_HANDOFF_STATE
       : {
           activeView: initialFocus.view,
-          pendingSection: initialFocus.section,
-          focusSequence: 1,
+          pendingSection: null,
+          focusSequence: 0,
         },
   );
   const [importsOpen, setImportsOpen] = useState(false);

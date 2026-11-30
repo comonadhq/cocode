@@ -23,6 +23,7 @@ import {
   PublicationReceipt,
   UserControlCommand,
   ProviderRootId,
+  SourceUnitId,
   SourceUnitManifest,
   RecordId,
   RecordRevision,
@@ -1845,6 +1846,8 @@ it.effect(
         threadId,
         excluded: true,
         appliedAt: 3,
+        bindingId,
+        epoch,
       });
       expect(
         (yield* service.status({ projectId, threadId: otherThread, accountId })).threadCapture,
@@ -1852,6 +1855,8 @@ it.effect(
         threadId: otherThread,
         excluded: false,
         appliedAt: 3,
+        bindingId,
+        epoch,
       });
 
       // Wrong accountId omits threadCapture even though active partition is synced.
@@ -1903,6 +1908,8 @@ it.effect(
         threadId,
         excluded: false,
         appliedAt: 5,
+        bindingId,
+        epoch,
       });
 
       // Unsynced (relay-unreachable) omits threadCapture.
@@ -1942,19 +1949,20 @@ it.effect(
   "verifies localDeletionEffect sync freshness, excludes rejected outbox uploads, and isolates target accountId [control:sco-s2-localdelete-server]",
   () => {
     let currentStamp: Relay.RelayConnectionStamp | null = stamp;
+    let currentBinding: BindingView = binding;
     const layer = Service.layer.pipe(
       Layer.provideMerge(
         Layer.mock(Relay.SharedContextRelayClient)({
           connection: Effect.sync(() => currentStamp),
-          binding: () => Effect.succeed(binding),
+          binding: () => Effect.sync(() => currentBinding),
           pull: (request) =>
             Effect.succeed({
               _tag: "changes",
               epoch,
-              through: request.cursor?.revision ?? binding.head,
-              throughChangeId: request.cursor?.changeId ?? binding.headChangeId,
-              head: request.cursor?.revision ?? binding.head,
-              headChangeId: request.cursor?.changeId ?? binding.headChangeId,
+              through: request.cursor?.revision ?? currentBinding.head,
+              throughChangeId: request.cursor?.changeId ?? currentBinding.headChangeId,
+              head: request.cursor?.revision ?? currentBinding.head,
+              headChangeId: request.cursor?.changeId ?? currentBinding.headChangeId,
               entries: [],
             }),
         }),
@@ -2079,7 +2087,16 @@ it.effect(
         accountId,
       });
 
-      // Catch up cursor to 5 so accountA is verified again.
+      // Catch up cursor to 5 and match live relay head so accountA is verified again.
+      currentBinding = decodeBindingView({
+        accountId,
+        environmentId,
+        bindingId,
+        enabled: true,
+        epoch: 1,
+        head: 5,
+        headChangeId: "service-change-5",
+      });
       yield* store.applySyncPage({
         accountId,
         bindingId,
@@ -2094,7 +2111,85 @@ it.effect(
         accountId,
       });
 
-      // 6. Isolate target.accountId so colliding projectId/threadId in another held account do not leak.
+      // Live relay head advancing ahead of local cache without prior observation -> verified: false.
+      currentBinding = decodeBindingView({
+        accountId,
+        environmentId,
+        bindingId,
+        enabled: true,
+        epoch: 1,
+        head: 6,
+        headChangeId: "service-change-6",
+      });
+      expect(yield* service.localDeletionEffect({ kind: "thread", threadId, accountId })).toEqual({
+        kind: "no-shared-history",
+        verified: false,
+        accountId,
+      });
+      currentBinding = decodeBindingView({
+        accountId,
+        environmentId,
+        bindingId,
+        enabled: true,
+        epoch: 1,
+        head: 5,
+        headChangeId: "service-change-5",
+      });
+
+      // Colliding projectId/threadId captured on ANOTHER environment in the same account does not match this environment.
+      const foreignEnv = EnvironmentId.make("foreign-environment");
+      yield* store.applySyncPage({
+        accountId,
+        bindingId,
+        through: { epoch, revision: revision(5), changeId: ChangeId.make("service-change-5") },
+        mode: "current",
+        replaceSnapshot: false,
+        entities: [
+          {
+            key: entityKey({ _tag: "source", sourceUnitId: SourceUnitId.make("foreign-env-unit") }),
+            changedAt: revision(5),
+            entity: entity({
+              _tag: "source",
+              manifest: {
+                sourceUnitId: "foreign-env-unit",
+                sharedProjectId: "foreign-shared-project",
+                streamKey: "foreign-stream",
+                range: { first: 0, last: 0 },
+                origin: {
+                  _tag: "capture",
+                  environmentId: foreignEnv,
+                  bindingId: "foreign-binding",
+                  localProjectId: projectId,
+                  threadId,
+                  linkGeneration: 1,
+                  policyRevision: 2,
+                },
+                sourceClass: "owner-input",
+                gaps: [],
+                masking: body.ranges,
+                byteLength: bytes.length,
+                contentDigest: digest,
+                chunks: [{ index: 0, digest, byteLength: bytes.length }],
+              },
+              maskedText: body.text,
+            }),
+          },
+        ],
+      });
+      expect(yield* service.localDeletionEffect({ kind: "thread", threadId, accountId })).toEqual({
+        kind: "no-shared-history",
+        verified: true,
+        accountId,
+      });
+      expect(yield* service.localDeletionEffect({ kind: "project", projectId, accountId })).toEqual(
+        {
+          kind: "no-shared-history",
+          verified: true,
+          accountId,
+        },
+      );
+
+      // 6. Another held account partition keeps verified: false on account-scoped zero so retained history in another account is never hidden.
       const otherAccount = AccountId.make("other-account");
       const otherBinding = BindingId.make("other-binding");
       yield* store.writePartitions([
@@ -2134,13 +2229,13 @@ it.effect(
       expect(yield* service.localDeletionEffect({ kind: "project", projectId, accountId })).toEqual(
         {
           kind: "no-shared-history",
-          verified: true,
+          verified: false,
           accountId,
         },
       );
       expect(yield* service.localDeletionEffect({ kind: "thread", threadId, accountId })).toEqual({
         kind: "no-shared-history",
-        verified: true,
+        verified: false,
         accountId,
       });
       expect(

@@ -47,6 +47,7 @@ import type {
   ClaimResult,
   DayDreamRun,
   SharedProjectId,
+  ThreadCapturePolicy,
 } from "@cocode/contracts/sharedContext";
 import {
   appliedCursor,
@@ -731,6 +732,18 @@ export const syncOnce: Effect.Effect<
           });
         }
         const entities = yield* hydrate(refs, position);
+        const existingPolicies = yield* store.readThreadCapturePolicies(binding.accountId);
+        if (
+          losesKnownThreadCaptureFence({
+            existingPolicies,
+            incomingControls: extractControlsEntity(entities),
+            recoveringFromHold: false,
+          })
+        )
+          return yield* new SharedContextRelayClient.SharedContextRelayCallError({
+            operation: "syncOnce",
+            failure: "recovery-hold",
+          });
         yield* ensureSameActivePartition(position.epoch);
         const caughtUp =
           pulled.through === pulled.head && pulled.throughChangeId === pulled.headChangeId;
@@ -798,10 +811,23 @@ export const syncOnce: Effect.Effect<
       for (const ref of page.refs) refs.set(entityKey(ref), ref);
       if (page.nextAfter === null) {
         const entities = yield* hydrate([...refs.values()], position);
-        if (!entities.some((entry) => entry.entity._tag === "controls"))
+        const incomingControls = extractControlsEntity(entities);
+        if (incomingControls === undefined)
           return yield* new SharedContextRelayClient.SharedContextRelayCallError({
             operation: "syncOnce",
             failure: "protocol-error",
+          });
+        const existingPolicies = yield* store.readThreadCapturePolicies(binding.accountId);
+        if (
+          losesKnownThreadCaptureFence({
+            existingPolicies,
+            incomingControls,
+            recoveringFromHold,
+          })
+        )
+          return yield* new SharedContextRelayClient.SharedContextRelayCallError({
+            operation: "syncOnce",
+            failure: "recovery-hold",
           });
         if ((yield* relay.connection) !== stamp)
           return yield* new SharedContextRelayClient.SharedContextRelayCallError({
@@ -896,6 +922,36 @@ export const syncOnce: Effect.Effect<
   (program) => Effect.flatMap(ReconciliationGate, (gate) => gate.withPermit(program)),
   Effect.withSpan("SharedContextWorkers.syncOnce"),
 );
+
+const losesKnownThreadCaptureFence = (input: {
+  readonly existingPolicies: ReadonlyArray<ThreadCapturePolicy>;
+  readonly incomingControls: Extract<HydratedEntity, { readonly _tag: "controls" }> | undefined;
+  readonly recoveringFromHold: boolean;
+}): boolean => {
+  if (input.incomingControls === undefined || input.existingPolicies.length === 0) return false;
+  const incoming = input.incomingControls.threadCapturePolicies;
+  // Pre-fence relay downgrade omits threadCapturePolicies after fences were already enforced.
+  if (incoming === undefined) return true;
+  if (!input.recoveringFromHold) return false;
+  // Pre-policy backup restore empties the policy table or drops an active exclusion instead of re-enabling it.
+  if (incoming.length === 0) return true;
+  return input.existingPolicies.some(
+    (policy) =>
+      policy.excluded &&
+      !incoming.some(
+        (next) => next.environmentId === policy.environmentId && next.threadId === policy.threadId,
+      ),
+  );
+};
+
+const extractControlsEntity = (
+  entities: ReadonlyArray<CachedEntity>,
+): Extract<HydratedEntity, { readonly _tag: "controls" }> | undefined => {
+  for (const entry of entities) {
+    if (entry.entity._tag === "controls") return entry.entity;
+  }
+  return undefined;
+};
 
 const uploadRejection = (
   manifest: SourceUnitManifest,
@@ -1083,7 +1139,10 @@ export const uploadOnce: Effect.Effect<
       connectionStamp: stamp,
       accountId: binding.accountId,
     };
+    const stagedItems: Array<(typeof selected)[number]> = [];
+    const stageRejections: Array<{ readonly itemId: string; readonly result: ItemResult }> = [];
     for (const item of selected) {
+      let itemRejected = false;
       for (const chunk of item.chunks) {
         const expected = item.manifest.chunks[chunk.index];
         const digest = yield* digests.digest(Digest.sha256, chunk.bytes).pipe(
@@ -1128,33 +1187,76 @@ export const uploadOnce: Effect.Effect<
                     ? ({ _tag: "held", reason: "capacity" } satisfies ItemResult)
                     : error.failure === "integrity"
                       ? ({ _tag: "rejected", reason: "integrity-mismatch" } satisfies ItemResult)
-                      : ({ kind: "policy-held" } as const),
+                      : error.rejection !== undefined
+                        ? ({ kind: "policy-rejected", reason: error.rejection } as const)
+                        : ({ kind: "policy-held" } as const),
                 ),
             ),
           );
         if (typeof staged !== "boolean") {
           if ("kind" in staged) {
+            if (staged.kind === "policy-rejected") {
+              stageRejections.push({
+                itemId: item.itemId,
+                result: { _tag: "rejected", reason: staged.reason },
+              });
+              itemRejected = true;
+              break;
+            }
+            if (stageRejections.length > 0) {
+              yield* store.settleUploads({
+                accountId: binding.accountId,
+                results: stageRejections,
+              });
+            }
             yield* holdRetry(uploadGateKey, "policy", "claim", startedSeq);
             return { kind: "held", reason: "policy" } satisfies UploadStep;
           }
+          const rejectedIds = new Set(stageRejections.map((entry) => entry.itemId));
           yield* store.settleUploads({
             accountId: binding.accountId,
-            results: (staged._tag === "held" ? selected : [item]).map((upload) => ({
-              itemId: upload.itemId,
-              result: staged,
-            })),
+            results: [
+              ...stageRejections,
+              ...(staged._tag === "held"
+                ? selected.filter((upload) => !rejectedIds.has(upload.itemId))
+                : [item]
+              ).map((upload) => ({
+                itemId: upload.itemId,
+                result: staged,
+              })),
+            ],
           });
           if (staged._tag === "held")
             yield* holdRetry(uploadGateKey, staged.reason, "claim", startedSeq);
           return { kind: "held", reason: staged.reason } satisfies UploadStep;
         }
         if (!staged) {
+          if (stageRejections.length > 0) {
+            yield* store.settleUploads({
+              accountId: binding.accountId,
+              results: stageRejections,
+            });
+          }
           yield* holdRetry(uploadGateKey, "incomplete-upload", "claim", startedSeq);
           return { kind: "held", reason: "incomplete-upload" } satisfies UploadStep;
         }
       }
+      if (!itemRejected) stagedItems.push(item);
     }
-    const items = selected.map((item) => item.manifest);
+    if (stageRejections.length > 0) {
+      yield* store.settleUploads({
+        accountId: binding.accountId,
+        results: stageRejections,
+      });
+    }
+    if (stagedItems.length === 0) {
+      const firstRejected = stageRejections[0]?.result;
+      return {
+        kind: "held",
+        reason: firstRejected?._tag === "rejected" ? firstRejected.reason : "policy",
+      } satisfies UploadStep;
+    }
+    const items = stagedItems.map((item) => item.manifest);
     const identity = yield* encodeUploadIdentity({ bindingId: binding.bindingId, items }).pipe(
       Effect.mapError(
         (cause) =>
@@ -1196,13 +1298,13 @@ export const uploadOnce: Effect.Effect<
         failure: "connection-changed",
       });
     const results = new Map<number, ItemResult>();
-    if (receipt.items.length !== selected.length)
+    if (receipt.items.length !== stagedItems.length)
       return yield* new SharedContextRelayClient.SharedContextRelayCallError({
         operation: "uploadOnce",
         failure: "protocol-error",
       });
     for (const item of receipt.items) {
-      const upload = selected[item.index];
+      const upload = stagedItems[item.index];
       if (
         upload === undefined ||
         results.has(item.index) ||
@@ -1229,7 +1331,7 @@ export const uploadOnce: Effect.Effect<
     yield* store.settleUploads({
       accountId: binding.accountId,
       results: receipt.items.flatMap((item) => {
-        const upload = selected[item.index];
+        const upload = stagedItems[item.index];
         return upload === undefined ? [] : [{ itemId: upload.itemId, result: item.result }];
       }),
     });

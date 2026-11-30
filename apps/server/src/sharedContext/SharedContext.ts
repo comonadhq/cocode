@@ -736,12 +736,16 @@ const make = Effect.gen(function* () {
             threadId: input.threadId,
             excluded: policy.excluded,
             appliedAt: policy.changedAt,
+            bindingId: partition.bindingId,
+            ...(partition.epoch === null ? {} : { epoch: partition.epoch }),
           };
         } else if (cache.controlsChangedAt !== undefined && cache.controlsChangedAt > 0) {
           threadCapture = {
             threadId: input.threadId,
             excluded: false,
             appliedAt: cache.controlsChangedAt,
+            bindingId: partition.bindingId,
+            ...(partition.epoch === null ? {} : { epoch: partition.epoch }),
           };
         }
       }
@@ -1502,6 +1506,7 @@ const make = Effect.gen(function* () {
           } as const);
     }),
     localDeletionEffect: Effect.fn("SharedContext.localDeletionEffect")(function* (target) {
+      const environmentId = yield* identity.getEnvironmentId;
       const allPartitions = yield* store.readPartitionsWithObservedHead;
       const scopedPartitions =
         target.accountId === undefined
@@ -1515,11 +1520,15 @@ const make = Effect.gen(function* () {
           const origin = source.origin;
           const applies =
             target.kind === "thread"
-              ? origin._tag === "capture" && origin.threadId === target.threadId
+              ? origin._tag === "capture" &&
+                origin.environmentId === environmentId &&
+                origin.threadId === target.threadId
               : origin._tag === "capture"
-                ? origin.localProjectId === target.projectId
+                ? origin.environmentId === environmentId &&
+                  origin.localProjectId === target.projectId
                 : history.links.some(
                     (link) =>
+                      link.environmentId === environmentId &&
                       link.localProjectId === target.projectId &&
                       link.sharedProjectId === source.sharedProjectId,
                   );
@@ -1553,12 +1562,44 @@ const make = Effect.gen(function* () {
           epoch: entry.partition.epoch,
           observed: entry.observedHead,
         });
+      const hasUnresolvedOtherPartition = allPartitions.length > scopedPartitions.length;
       let verified: boolean;
-      if (target.accountId !== undefined) {
-        verified =
-          scopedPartitions.length > 0 && scopedPartitions.every(isVerifiedCurrentPartition);
+      if (hasUnresolvedOtherPartition) {
+        verified = false;
       } else if (scopedPartitions.length > 0) {
-        verified = scopedPartitions.every(isVerifiedCurrentPartition);
+        if (scopedPartitions.every(isVerifiedCurrentPartition)) {
+          // Confirm the live relay head so publishes after the last probe cannot hide retained history.
+          const currentEntry = scopedPartitions.length === 1 ? scopedPartitions[0] : undefined;
+          if (currentEntry?.partition.kind !== "active") {
+            verified = false;
+          } else {
+            const p = currentEntry.partition;
+            const liveBinding = yield* relay
+              .binding(
+                p.epoch !== null && p.cursor !== null && p.lastChangeId !== null
+                  ? { epoch: p.epoch, revision: p.cursor, changeId: p.lastChangeId }
+                  : null,
+              )
+              .pipe(
+                Effect.timeoutOption(FRESH_VIEW_BUDGET_MS.turn),
+                Effect.catchTags({
+                  SharedContextRelayCallError: () => Effect.succeedNone,
+                }),
+              );
+            verified =
+              Option.isSome(liveBinding) &&
+              liveBinding.value.enabled &&
+              liveBinding.value.accountId === p.accountId &&
+              liveBinding.value.bindingId === p.bindingId &&
+              liveBinding.value.epoch === p.epoch &&
+              liveBinding.value.head === p.cursor &&
+              liveBinding.value.headChangeId === p.lastChangeId;
+          }
+        } else {
+          verified = false;
+        }
+      } else if (target.accountId !== undefined) {
+        verified = false;
       } else {
         verified = yield* relay.connection.pipe(
           Effect.map((stamp) => stamp === null),

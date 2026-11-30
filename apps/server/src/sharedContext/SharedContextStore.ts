@@ -254,6 +254,9 @@ export class SharedContextStore extends Context.Service<
       readonly accountId: AccountId;
       readonly sharedProjectId: SharedProjectId | null;
     }) => Effect.Effect<CacheSnapshot | null, SharedContextStoreError>;
+    readonly readThreadCapturePolicies: (
+      accountId: AccountId,
+    ) => Effect.Effect<ReadonlyArray<ThreadCapturePolicy>, SharedContextStoreError>;
     readonly readFreshSnapshot: (input: {
       readonly environmentId: EnvironmentId;
       readonly localProjectId: ProjectId;
@@ -1334,6 +1337,22 @@ const make = Effect.gen(function* () {
     },
     Effect.mapError((cause) => new SharedContextStoreError({ operation: "cacheSnapshot", cause })),
   );
+  const readThreadCapturePolicies: SharedContextStore["Service"]["readThreadCapturePolicies"] =
+    Effect.fn("SharedContextStore.readThreadCapturePolicies")(
+      function* (accountId) {
+        const parsed = yield* decodeAccount(accountId);
+        const controlKey = entityKey({ _tag: "controls" });
+        const rows = yield* decodeCacheRows(
+          yield* sql`SELECT entity_key, changed_at, entity_json FROM shared_context_cache
+            WHERE account_id = ${parsed} AND entity_key = ${controlKey} LIMIT 1`,
+        );
+        const entry = rows[0]?.entity_json;
+        return entry?._tag === "controls" ? (entry.threadCapturePolicies ?? []) : [];
+      },
+      Effect.mapError(
+        (cause) => new SharedContextStoreError({ operation: "readThreadCapturePolicies", cause }),
+      ),
+    );
   const readLinkAndControls = Effect.fn("SharedContextStore.readLinkAndControls")(function* (
     accountId: AccountId,
     environmentId: EnvironmentId,
@@ -1888,6 +1907,7 @@ const make = Effect.gen(function* () {
     retainedHistory,
     applySyncPage,
     cacheSnapshot,
+    readThreadCapturePolicies,
     readFreshSnapshot,
     readDelivery,
     readDeliveries,

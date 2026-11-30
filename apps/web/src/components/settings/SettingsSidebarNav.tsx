@@ -212,6 +212,9 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   }, [compactSearchOpen]);
 
   const handleSectionClick = (to: SettingsPath) => {
+    if (to !== "/settings/shared-context") {
+      SharedContextPage.clearFocus();
+    }
     void navigate({
       to,
       hash: "",
@@ -241,9 +244,12 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
         hash: "",
         replace: true,
         hashScrollIntoView: false,
+      }).catch(() => {
+        SharedContextPage.clearFocus();
       });
       return;
     }
+    SharedContextPage.clearFocus();
     revealSettingsSearchTarget(targetId);
     if (pathname === item.to && currentHash.replace(/^#/, "") === targetId) {
       scrollToSettingsTarget(targetId);

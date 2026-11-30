@@ -4,6 +4,7 @@ import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { EnvironmentId, ProjectId } from "@cocode/contracts";
+import { stableStringify } from "@cocode/shared/relaySigning";
 import {
   AccountControlState,
   type BindingView,
@@ -1925,6 +1926,35 @@ const runThreadCapture = Effect.fn("SharedContextPostgres.threadCapture")(functi
   });
   if (hydratedB.entities[0]?.entity._tag !== "controls") throw new Error("Expected controls B");
   NodeAssert.equal(hydratedB.entities[0].entity.threadCapturePolicies, undefined);
+
+  // Verify max-width 4,096-byte historical re-enables stay inside the 256 KiB re-enable wire budget on PG17.
+  yield* Kit.query(
+    admin,
+    `INSERT INTO relay_sc_thread_capture_policies (
+       account_id, environment_id, thread_key, thread_id, excluded, changed_at, last_excluded_at
+     )
+     SELECT $1, $2, sc_text_digest('pg-wide-' || lpad(g::text, 4, '0') || '-' || repeat('z', 4083)),
+            'pg-wide-' || lpad(g::text, 4, '0') || '-' || repeat('z', 4083), false, 3000 + g, 2500 + g
+     FROM generate_series(1, 100) AS g`,
+    [fixture.actor.accountId, fixture.envA.environmentId],
+  );
+  const hydratedWide = yield* sessionA.ledger.hydrate(fixture.envA, {
+    refs: [{ _tag: "controls" }],
+    sourceBodies: "none",
+  });
+  if (hydratedWide.entities[0]?.entity._tag !== "controls")
+    throw new Error("Expected wide controls A");
+  const widePolicies = hydratedWide.entities[0].entity.threadCapturePolicies ?? [];
+  const wideReenables = widePolicies.filter((row) => !row.excluded);
+  NodeAssert.equal(widePolicies.filter((row) => row.excluded).length, 500);
+  NodeAssert.ok(
+    wideReenables.length < 100,
+    `Expected re-enable byte cap to bound 4 KiB rows, got ${wideReenables.length}`,
+  );
+  NodeAssert.ok(
+    new TextEncoder().encode(stableStringify(wideReenables)).byteLength <= 256 * 1024,
+    "Expected hydrated re-enable slice to fit within 256 KiB",
+  );
 
   // Seed foreign-account rows so PG17 exercises selective index plans alongside account A's 2,000 rows.
   yield* Kit.query(

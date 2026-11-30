@@ -747,10 +747,21 @@ export type UserControlCommand = typeof UserControlCommand.Type;
 export const ProposableControlCommand = UserControlCommand;
 export type ProposableControlCommand = UserControlCommand;
 
+export const THREAD_CAPTURE_EXCLUSION_LIMIT = 500;
+export const THREAD_CAPTURE_MAX_THREAD_ID_BYTES = 4_096;
+
+const utf8Encoder = new TextEncoder();
+const BoundedCaptureThreadId = ThreadId.check(
+  Schema.makeFilter(
+    (value) => utf8Encoder.encode(value).byteLength <= THREAD_CAPTURE_MAX_THREAD_ID_BYTES,
+    { title: "ThreadCaptureThreadId" },
+  ),
+);
+
 /** Controls only the signed-in user sends directly. They never enter `ControlRequest.command`. */
 export const SetThreadCapture = Schema.TaggedStruct("set-thread-capture", {
   environmentId: EnvironmentId,
-  threadId: ThreadId,
+  threadId: BoundedCaptureThreadId,
   enabled: Schema.Boolean,
 });
 export const RenameSharedProject = Schema.TaggedStruct("rename-shared-project", {
@@ -766,8 +777,6 @@ export const DirectAccountControlCommand = Schema.Union([
   ...DirectControlCommand.members,
 ]);
 export type DirectAccountControlCommand = typeof DirectAccountControlCommand.Type;
-
-export const THREAD_CAPTURE_EXCLUSION_LIMIT = 500;
 
 /** Relay-owned fence row. A row exists only after the first exclusion and stays after re-enable. */
 export const ThreadCapturePolicy = Schema.Struct({

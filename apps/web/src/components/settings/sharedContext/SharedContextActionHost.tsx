@@ -1,4 +1,6 @@
+import { SharedContextPage } from "@cocode/client-runtime/relay";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { useRouter } from "@tanstack/react-router";
 import { useContext, useEffect, useRef } from "react";
 
 import { sharedContextAccount } from "../../../cloud/sharedContextState";
@@ -13,6 +15,17 @@ import { useSharedContextEnvironments } from "./useSharedContextEnvironments";
 import { overviewFlowData, useSharedContextFlow } from "./useSharedContextFlow";
 
 export function SharedContextActionHost() {
+  const router = useRouter();
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Clears any abandoned Shared context focus handoff whenever navigation resolves to another route (SCO-S2-FOCUS-HANDOFF).
+  useEffect(
+    () =>
+      router.subscribe("onResolved", ({ toLocation }) => {
+        if (toLocation.pathname !== "/settings/shared-context") {
+          SharedContextPage.clearFocus();
+        }
+      }),
+    [router],
+  );
   const pending = useAtomValue(sharedContextActionAtom);
   if (pending === null) return null;
   return <ActiveSharedContextAction key={pending.requestId} pending={pending} />;

@@ -15,6 +15,8 @@ VARIABLES
   capServerSyncedRev,
   capServerPolicy,
   capRecoveryHold,
+  capRelayFenceDropped,
+  capSavedPolicy,
   capCurrentUnit,
   capLegacyUnit,
   capBadStage,
@@ -47,6 +49,8 @@ Capture == INSTANCE SharedContextThreadCapture WITH
   serverSyncedRev <- capServerSyncedRev,
   serverPolicy <- capServerPolicy,
   recoveryHold <- capRecoveryHold,
+  relayFenceDropped <- capRelayFenceDropped,
+  savedPolicy <- capSavedPolicy,
   currentUnit <- capCurrentUnit,
   legacyUnit <- capLegacyUnit,
   badStage <- capBadStage,
@@ -76,8 +80,8 @@ Page == INSTANCE SharedContextPage WITH
 
 captureVars ==
   <<capRev, capPolicy, capServerSyncedRev, capServerPolicy, capRecoveryHold,
-    capCurrentUnit, capLegacyUnit, capBadStage, capBadPublish, capBadHoldUpload,
-    capLeakedExcludedUnit>>
+    capRelayFenceDropped, capSavedPolicy, capCurrentUnit, capLegacyUnit,
+    capBadStage, capBadPublish, capBadHoldUpload, capLeakedExcludedUnit>>
 
 pageVars ==
   <<pageOnPage, pageHash, pageSession, pageStep, pageStepSession, pagePreview,

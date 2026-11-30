@@ -85,26 +85,31 @@ export const threadCaptureState = (input: {
   readonly status: SharedContextStatusResult | null;
   readonly bindingId?: string | null;
 }): ThreadCaptureState => {
-  if (input.overview.capabilities?.threadCaptureExclusion !== true) return { kind: "unsupported" };
+  // Check active exclusions before capabilities so flag rollback never reports "Capture on" for an excluded thread.
   const exclusion = input.overview.excludedThreads?.find(
     (row) =>
       row.environmentId === input.thread.environmentId && row.threadId === input.thread.threadId,
   );
-  if (exclusion === undefined) return { kind: "on" };
+  if (exclusion === undefined) {
+    return input.overview.capabilities?.threadCaptureExclusion === true
+      ? { kind: "on" }
+      : { kind: "unsupported" };
+  }
   const binding = input.overview.environments.find(
     (item) => item.environmentId === input.thread.environmentId,
   );
   if (binding?.state !== "bound") return { kind: "off", local: "unconfirmed" };
-  if (
-    input.bindingId !== undefined &&
-    input.bindingId !== null &&
-    binding.bindingId !== undefined &&
-    input.bindingId !== binding.bindingId
-  ) {
-    return { kind: "off", local: "unconfirmed" };
-  }
   const status = input.status;
   const applied = status?.threadCapture;
+  const bindingMatches =
+    binding.bindingId === undefined
+      ? true
+      : applied?.bindingId !== undefined
+        ? applied.bindingId === binding.bindingId &&
+          (input.bindingId === undefined ||
+            input.bindingId === null ||
+            input.bindingId === binding.bindingId)
+        : false;
   const confirmed =
     status !== null &&
     status.availability.kind === "active" &&
@@ -112,7 +117,8 @@ export const threadCaptureState = (input: {
     applied !== undefined &&
     applied.threadId === input.thread.threadId &&
     applied.excluded &&
-    applied.appliedAt >= exclusion.excludedAt;
+    applied.appliedAt >= exclusion.excludedAt &&
+    bindingMatches;
   return { kind: "off", local: confirmed ? "confirmed" : "unconfirmed" };
 };
 
@@ -148,26 +154,15 @@ export const localDeletionNotice = (
 ): LocalDeletionNotice => {
   if (answer.kind === "unavailable") return { kind: "neutral", text: NEUTRAL_TEXT };
   const result = answer.result;
-  if (
-    expectedAccountId !== undefined &&
-    expectedAccountId !== null &&
-    result.accountId !== undefined &&
-    result.accountId !== expectedAccountId
-  ) {
-    return { kind: "neutral", text: NEUTRAL_TEXT };
+  if (expectedAccountId !== undefined) {
+    if (expectedAccountId === null || result.accountId !== expectedAccountId) {
+      return { kind: "neutral", text: NEUTRAL_TEXT };
+    }
   }
   switch (result.kind) {
     case "no-shared-history":
       // Only an authoritative, verified zero answer suppresses the neutral disclosure (SCO-S2-LOCALDELETE-UNKNOWN).
       if (result.verified !== true) return { kind: "neutral", text: NEUTRAL_TEXT };
-      if (
-        expectedAccountId !== undefined &&
-        expectedAccountId !== null &&
-        result.accountId !== undefined &&
-        result.accountId !== expectedAccountId
-      ) {
-        return { kind: "neutral", text: NEUTRAL_TEXT };
-      }
       return { kind: "none" };
     case "shared-history-retained": {
       if (target.kind === "project" && result.projects.length === 0) {
@@ -393,8 +388,9 @@ export const threadControls = (input: {
             ? "Allowed for this thread, but capture is turned off for this project."
             : "New messages in this thread save to your account archive.";
 
+  const canToggleThreadCapture = overview.capabilities?.threadCaptureExclusion === true;
   const capture =
-    captureState.kind === "unsupported"
+    !canToggleThreadCapture || captureState.kind === "unsupported"
       ? null
       : {
           checked: captureState.kind === "on",

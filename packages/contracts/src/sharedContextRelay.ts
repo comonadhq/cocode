@@ -28,6 +28,7 @@ import {
   HydrateResult,
   PublicationEnvelope,
   PublicationReceipt,
+  PublicationRejection,
   PullRequest,
   PullResult,
   RenewClaimRequest,
@@ -96,6 +97,7 @@ export class SharedContextUploadRejectedError extends Schema.TaggedError<SharedC
   {
     code: Schema.Literal("upload_rejected"),
     reason: Schema.Literals(["capacity", "integrity", "policy"]),
+    rejection: Schema.optionalKey(PublicationRejection),
     traceId: TrimmedNonEmptyString,
   },
   { httpApiStatus: 409 },

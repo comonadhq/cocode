@@ -8696,6 +8696,7 @@ it.effect(
         new SharedContextLedger.SharedContextUploadRejected({
           accountId: f.actor.accountId,
           reason: "policy",
+          rejection: "capture-disabled-after-capture",
         }),
       );
 
@@ -8741,6 +8742,7 @@ it.effect(
           new SharedContextLedger.SharedContextUploadRejected({
             accountId: f.actor.accountId,
             reason: "policy",
+            rejection: "capture-disabled-after-capture",
           }),
         );
         const pubRes = yield* f.ledger.publish(
@@ -8755,7 +8757,22 @@ it.effect(
         ]);
       }
 
-      // Positive control: a new unit stamped at the enable revision succeeds.
+      // Duplicate enable with a new idempotencyKey preserves changedAt so queued post-first-enable captures stay valid.
+      const duplicateEnable = yield* f.ledger.control(
+        f.actor,
+        directControl({
+          idempotencyKey: "reenable-fence-thread-again",
+          command: {
+            _tag: "set-thread-capture",
+            environmentId: f.env.environmentId,
+            threadId: fenceThread,
+            enabled: true,
+          },
+        }),
+      );
+      expect(duplicateEnable.outcome).toEqual({ _tag: "applied", refs: [] });
+
+      // Positive control: a new unit stamped at the first enable revision succeeds even after the second enable.
       const freshAfterEnable = manifestAtRevision(f.manifest, {
         sourceUnitId: "fresh-after-enable",
         threadId: fenceThread,
@@ -8905,6 +8922,7 @@ it.effect(
             new SharedContextLedger.SharedContextUploadRejected({
               accountId: f.actor.accountId,
               reason: "policy",
+              rejection: "capture-disabled-after-capture",
             }),
           );
           const pub = yield* rolledBackLedger.value.publish(
@@ -9028,6 +9046,7 @@ it.effect(
         new SharedContextLedger.SharedContextUploadRejected({
           accountId: f.actor.accountId,
           reason: "policy",
+          rejection: "capture-disabled-after-capture",
         }),
       );
 
@@ -9047,5 +9066,29 @@ it.effect(
           base64: Base64.encode(bytes),
         }),
       ).toBe(true);
+
+      // Max-width 4,096-byte historical re-enables stay bounded inside the 256 KiB re-enable wire budget.
+      yield* db.$client.unsafe(
+        `INSERT INTO relay_sc_thread_capture_policies (
+           account_id, environment_id, thread_key, thread_id, excluded, changed_at, last_excluded_at
+         )
+         SELECT $1, $2, sc_text_digest('wide-' || lpad(g::text, 4, '0') || '-' || repeat('x', 4086)),
+                'wide-' || lpad(g::text, 4, '0') || '-' || repeat('x', 4086), false, 3000 + g, 2500 + g
+         FROM generate_series(1, 100) AS g`,
+        [f.actor.accountId, f.env.environmentId],
+      );
+      const hydratedWide = yield* f.ledger.hydrate(f.env, {
+        refs: [{ _tag: "controls" }],
+        sourceBodies: "none",
+      });
+      if (hydratedWide.entities[0]?.entity._tag !== "controls")
+        throw new Error("Expected wide controls");
+      const wideReenables = (hydratedWide.entities[0].entity.threadCapturePolicies ?? []).filter(
+        (row) => !row.excluded,
+      );
+      expect(wideReenables.length).toBeLessThan(100);
+      expect(
+        new TextEncoder().encode(stableStringify(wideReenables)).byteLength,
+      ).toBeLessThanOrEqual(256 * 1024);
     }).pipe(Effect.provide(threadCaptureTestLayer)),
 );

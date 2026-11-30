@@ -15,6 +15,7 @@ import {
   PublicationHold,
   PublicationRejection,
   SharedProjectId,
+  SyncEpoch,
   UnitRange,
 } from "./sharedContext.ts";
 
@@ -62,7 +63,13 @@ export const SharedContextStatusResult = Schema.Struct({
     }),
   ]),
   threadCapture: Schema.optionalKey(
-    Schema.Struct({ threadId: ThreadId, excluded: Schema.Boolean, appliedAt: AccountRevision }),
+    Schema.Struct({
+      threadId: ThreadId,
+      excluded: Schema.Boolean,
+      appliedAt: AccountRevision,
+      bindingId: Schema.optionalKey(BindingId),
+      epoch: Schema.optionalKey(SyncEpoch),
+    }),
   ),
   uploads: Schema.Struct({
     pending: NonNegativeInt,

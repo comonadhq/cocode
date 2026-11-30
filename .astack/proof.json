@@ -114,6 +114,11 @@
       "modelRefs": ["S2Page"]
     },
     {
+      "path": "apps/mobile/src/features/settings/settings-navigation.ts",
+      "obligation": "SCO-S2-FOCUS-HANDOFF",
+      "modelRefs": ["S2Page"]
+    },
+    {
       "path": "apps/mobile/src/features/settings/settings-search.test.ts",
       "obligation": "SCO-S2-FOCUS-HANDOFF",
       "modelRefs": ["S2Page"]
@@ -205,6 +210,11 @@
     },
     {
       "path": "apps/server/src/sharedContext/SharedContextCapturePolicy.ts",
+      "obligation": "SCO-S2-CAPTURE-STAGE-RACE",
+      "modelRefs": ["S2ThreadCapture"]
+    },
+    {
+      "path": "apps/server/src/sharedContext/SharedContextRelayClient.ts",
       "obligation": "SCO-S2-CAPTURE-STAGE-RACE",
       "modelRefs": ["S2ThreadCapture"]
     },
@@ -466,6 +476,11 @@
     {
       "path": "infra/relay/src/sharedContext/http.test.ts",
       "obligation": "SCO-S2-DIRECT-AUTH",
+      "modelRefs": ["S2ThreadCapture"]
+    },
+    {
+      "path": "infra/relay/src/sharedContext/http.ts",
+      "obligation": "SCO-S2-CAPTURE-STAGE-RACE",
       "modelRefs": ["S2ThreadCapture"]
     },
     {
@@ -925,7 +940,7 @@
       "localDeletionNotice suppresses disclosure only on a verified no-shared-history reply for the active account and never blocks authorized local archiving or deletion.",
       "/settings/shared-context partitions all nine sections across three in-memory views with zero URL view state and one-shot session-scoped focus handoff across Web, Desktop, and Mobile."
     ],
-    "deletionTest": "Removing the policyRev >= changedAt guard from LegacyStage in SharedContextThreadCapture.tla lets a legacy producer that captured during an exclusion window stage that unit after re-enable, violating NoExcludedIntervalLeak and S2ThreadCapture. Removing the session equality guard in ConsumeFocus in SharedContextPage.tla lets a cross-session focus handoff move the view, violating NoStaleFocusMove and S2Page.",
+    "deletionTest": "Removing the policyRev >= changedAt guard from LegacyStage in SharedContextThreadCapture.tla lets a legacy producer that captured during an exclusion window stage that unit after re-enable, violating NoExcludedIntervalLeak and S2ThreadCapture. Removing the recoveryHold fence-loss guard from SyncCurrentServer lets a pre-policy backup restore reopen uploads for an excluded thread, violating NoStageWhileExcluded and S2ThreadCapture. Removing the session equality guard in ConsumeFocus in SharedContextPage.tla lets a cross-session focus handoff move the view, violating NoStaleFocusMove and S2Page.",
     "alternatives": [
       {
         "name": "Reuse Candidate A's policyRevision > lastExcludedAt fence without policyRevision >= changedAt",

@@ -48,20 +48,22 @@ Relay decoding and command execution live in [http.ts](../../infra/relay/src/sha
 
 ### D2. Per-thread capture exclusion enforces a monotonic fence across stage, publish, sync and rollback
 
-The additive Postgres migration `20261130160000_shared_context_thread_capture_policies` adds `relay_sc_thread_capture_policies` with row-level security enabled, a SHA-256 `thread_key` (`sc_text_digest(thread_id)`) supporting 4,096-byte thread IDs, monotonic revision checks (`last_excluded_at > 0`, `changed_at >= last_excluded_at`, `NOT excluded OR changed_at = last_excluded_at`), a partial active-exclusion index, and a 500 active-exclusion cap (`THREAD_CAPTURE_EXCLUSION_LIMIT`).
+The additive Postgres migration `20261130160000_shared_context_thread_capture_policies` adds `relay_sc_thread_capture_policies` with row-level security enabled, a SHA-256 `thread_key` (`sc_text_digest(thread_id)`) supporting 4,096-byte thread IDs (`THREAD_CAPTURE_MAX_THREAD_ID_BYTES = 4_096`), monotonic revision checks (`last_excluded_at > 0`, `changed_at >= last_excluded_at`, `NOT excluded OR changed_at = last_excluded_at`), a partial active-exclusion index, and a 500 active-exclusion cap (`THREAD_CAPTURE_EXCLUSION_LIMIT`).
 Disabling a thread records `excluded = true` with `changed_at = last_excluded_at = revision`.
-Re-enabling sets `excluded = false` and advances `changed_at = revision` while keeping the row as a durable fence.
+Re-enabling sets `excluded = false` and advances `changed_at = revision` while keeping the row as a durable fence; duplicate same-state commands (`set-thread-capture` for an already-enabled or already-excluded thread) are no-ops that do not advance `changed_at`.
 
 Relay `stageChunk`, relay `publish`, and server `uploadRejection` share one predicate (`acceptsThreadCapturedUnit`):
 
 `policy is absent OR (NOT excluded AND policyRevision > lastExcludedAt AND policyRevision >= changedAt)`
 
 The `policyRevision >= changedAt` term blocks legacy producers that do not read `threadCapturePolicies` from uploading units captured during an exclusion window after the thread is re-enabled.
-Hydrating `controls` returns only the authenticated environment's active exclusions plus at most 200 recent re-enables (`THREAD_CAPTURE_RECENT_REENABLES_LIMIT`), while relay upload checks always query the full policy table by primary key so historical fences never expire.
-Policy-only mutations advance `controlsChangedAt` so synced environments observe them immediately, and pre-policy restore/rollback holds local uploads in `recovery-hold` until a verified full snapshot releases the hold.
+When `stageChunk` rejects an item whose historical fence rolled out of the server's hydrated slice, the relay returns a terminal per-item `rejection: "capture-disabled-after-capture"` so the server settles that item without stalling unrelated uploads in the same batch.
+Hydrating `controls` returns only the authenticated environment's active exclusions plus at most 200 recent re-enables (`THREAD_CAPTURE_RECENT_REENABLES_LIMIT`) within a 256 KiB UTF-8 byte budget (`THREAD_CAPTURE_REENABLES_MAX_BYTES`), while relay upload checks always query the full policy table by primary key so historical fences never expire.
+Policy-only mutations advance `controlsChangedAt` so synced environments observe them immediately.
+`RELAY_SC_THREAD_CAPTURE_EXCLUSION=false` is the supported rollback path once any exclusion exists (never downgrade to a pre-fence relay or admit uploads on an empty pre-policy backup without reconciling fences first); as defense in depth, servers keep `recovery-hold` active whenever a pre-fence relay omits `threadCapturePolicies` or a pre-policy restored backup drops locally known active exclusions or empties the policy table.
 
-`RELAY_SC_THREAD_CAPTURE_EXCLUSION` gates new writes and the `overview.capabilities.threadCaptureExclusion` flag during staged rollout, while existing policy rows stay enforced on all uploads even if the flag is rolled back.
-`SharedContextStatusInput.threadId` asks a server for `threadCapture` proof; clients show local capture confirmed stopped only when the current environment, binding, account and applied revision match the exclusion revision.
+`RELAY_SC_THREAD_CAPTURE_EXCLUSION` gates new writes and the `overview.capabilities.threadCaptureExclusion` flag during staged rollout, while existing policy rows stay enforced on all uploads and already-excluded threads keep rendering as paused even if the flag is rolled back.
+`SharedContextStatusInput.threadId` asks a server for server-attested `threadCapture` proof (including `bindingId` and `epoch`); clients show local capture confirmed stopped only when the current environment, server-attested binding, account and applied revision match the exclusion revision.
 On an unsupported response after a relay downgrade, clients clear stale `threadCaptureExclusion` and `renameSharedProject` capabilities.
 
 [criterion:SCO-S2-CAPTURE-COMMIT] Disabling at 499 active exclusions commits at most 500 exclusions with exact capacity, replay, rollback, and re-enable slot release.
@@ -78,11 +80,12 @@ On an unsupported response after a relay downgrade, clients clear stale `threadC
 
 #### Formal claim
 
-[SharedContextThreadCapture.tla](../../.astack/models/SharedContextThreadCapture.tla) models two threads, `MaxRev = 4`, `MaxExclusions = 1`, current and legacy producers, both relay checks (`Stage` and `Publish`), `RestoreRollback` recovery hold, and `SyncCurrentServer` recovery.
-`PolicyMonotonic`, `ExclusionCapHolds`, `NoStageWhileExcluded`, `NoPublishWhileExcluded`, `NoUploadDuringRecoveryHold` and `NoExcludedIntervalLeak` hold across 86,534 distinct states (481,508 generated, depth 11, 0 errors).
-In [SharedContextS2Clarity.tla](../../.astack/models/SharedContextS2Clarity.tla), `S2ThreadCapture` and `S2Page` hold across 142,323 distinct states (1,310,571 generated, depth 25, 0 errors).
+[SharedContextThreadCapture.tla](../../.astack/models/SharedContextThreadCapture.tla) models two threads, `MaxRev = 4`, `MaxExclusions = 1`, current and legacy producers, both relay checks (`Stage` and `Publish`), `RestoreRollback`, `RestorePrePolicyBackup` (relay policy loss), `ReconcileRestoredFences`, and `SyncCurrentServer` recovery guarded against fence loss.
+`PolicyMonotonic`, `ExclusionCapHolds`, `NoStageWhileExcluded`, `NoPublishWhileExcluded`, `NoUploadDuringRecoveryHold` and `NoExcludedIntervalLeak` hold across 153,282 distinct states (785,570 generated, depth 12, 0 errors).
+In [SharedContextS2Clarity.tla](../../.astack/models/SharedContextS2Clarity.tla), `S2ThreadCapture` and `S2Page` hold across 209,071 distinct states (1,681,381 generated, depth 25, 0 errors).
 
 Removing the `policyRev >= changedAt` guard in `LegacyStage` in `SharedContextThreadCapture.tla` produces a counterexample where a legacy producer captures during an exclusion window and stages that unit after re-enable, violating `NoExcludedIntervalLeak` and `S2ThreadCapture`.
+Removing the `recoveryHold` fence-loss guard in `SyncCurrentServer` lets a pre-policy backup restore reopen uploads for an excluded thread, violating `NoStageWhileExcluded` and `S2ThreadCapture`.
 
 #### Category composition
 
@@ -113,8 +116,8 @@ Web, Desktop, and Mobile compute active guest-share state from `guestShareExpire
 Legacy shells omitting `guestShareExpiresAt` render neutral unknown state instead of falsely claiming no guest share.
 
 `SharedContextLocalDeletionResult` adds optional `verified: boolean` and `accountId`.
-`localDeletionEffect` reports `verified: true` only when the local cache partition for the active binding has completed a verified sync, and excludes rejected outbox uploads from retained history.
-`localDeletionNotice` suppresses disclosure only on a verified `no-shared-history` reply for the active account; RPC denial, timeout, unsupported methods, or unverified replies fall back to a neutral disclosure without blocking local deletion, and follow-up shared deletion always opens a fresh confirmed preview for the displayed target in the active account.
+`localDeletionEffect` filters cached origins and links by this server's `environmentId`, excludes rejected outbox uploads from retained history, and reports `verified: true` only when no other unresolved account partition exists and a bounded live `relay.binding` check confirms the active partition is at the current `epoch`, `head`, and `headChangeId`.
+`localDeletionNotice` suppresses disclosure only on a verified `no-shared-history` reply for the active account and requires a matching `accountId` before offering follow-up shared deletion; RPC denial, timeout, unsupported methods, or unverified/legacy replies fall back to a neutral disclosure without blocking local deletion, and follow-up shared deletion always opens a fresh confirmed preview for the displayed target in the active account.
 
 [criterion:SCO-S2-INHERITED-CAPTURE] Thread and project surfaces distinguish effective capture from thread exclusion and independent brief delivery; re-enabling a thread changes only that thread's policy while account or link pause remains in effect.
 
