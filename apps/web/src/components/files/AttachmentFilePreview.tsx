@@ -23,6 +23,7 @@ import {
   Table2Icon,
 } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 
 import { useAssetUrlRefresh } from "~/assets/assetUrls";
 import ChatMarkdown from "~/components/ChatMarkdown";
@@ -44,6 +45,7 @@ import {
   FileSurfaceFailure,
   FileSurfaceLoading,
   FileSurfaceNotice,
+  selectRenderedContentOnSelectAll,
 } from "./fileSurfaceChrome";
 
 const LargeTextViewer = lazy(() => import("./LargeTextViewer"));
@@ -123,6 +125,7 @@ export function AttachmentFilePreview(props: {
             : null;
   const attachmentId =
     props.asset && "attachmentId" in props.asset ? props.asset.attachmentId : undefined;
+  const sizeFormat = new Intl.NumberFormat(useFormattingLocale());
   const { copyToClipboard, isCopied } = useCopyToClipboard({ target: props.name });
   // useAssetUrlRefresh keys its callback on these objects, so they must stay cached. Parents
   // rebuild `asset` on every render, so the attachment resource derives only from its fields.
@@ -274,6 +277,11 @@ export function AttachmentFilePreview(props: {
     });
   };
 
+  const basename = props.name.split(/[\\/]/).at(-1) ?? "";
+  const dotIndex = basename.lastIndexOf(".");
+  const extension =
+    dotIndex > 0 && dotIndex < basename.length - 1 ? basename.slice(dotIndex + 1) : null;
+
   const body = failure ? (
     <FileSurfaceFailure
       message={failure}
@@ -299,13 +307,18 @@ export function AttachmentFilePreview(props: {
     <FileSurfaceLoading />
   ) : needsText && content ? (
     delimiter && rendered ? (
-      <DelimitedTablePreview name={props.name} text={content.text} delimiter={delimiter} />
+      <DelimitedTablePreview
+        name={props.name}
+        text={content.text}
+        truncated={content.truncated}
+        delimiter={delimiter}
+      />
     ) : kind === "mermaid" && rendered ? (
       <Suspense fallback={<FileSurfaceLoading />}>
         <MermaidFilePreview text={content.text} />
       </Suspense>
     ) : kind === "markdown" && rendered ? (
-      <ScrollArea className="min-h-0 flex-1">
+      <ScrollArea className="min-h-0 flex-1" onKeyDown={selectRenderedContentOnSelectAll}>
         <ChatMarkdown
           text={maskMarkdownFrontmatter(content.text)}
           cwd={undefined}
@@ -378,8 +391,9 @@ export function AttachmentFilePreview(props: {
     <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 px-6 text-center">
       <p className="text-sm font-medium">No preview for this file</p>
       <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
-        Save it to open in an app that supports {props.name.split(".").at(-1) || "this format"}{" "}
-        files.
+        {extension
+          ? `Save it to open in an app that supports ${extension} files.`
+          : "Save it to open in an app that supports this format."}
       </p>
     </div>
   );
@@ -425,7 +439,7 @@ export function AttachmentFilePreview(props: {
             <WrapTextIcon className="size-3.5" />
           </FileSurfaceAction>
         ) : null}
-        {content || streamsText ? (
+        {failure === null && (content || streamsText) ? (
           <FileSurfaceAction
             label={isCopied ? "Copied" : content?.truncated ? "Copy preview" : "Copy contents"}
             onPress={() => {
@@ -479,7 +493,7 @@ export function AttachmentFilePreview(props: {
       {content?.truncated ? (
         <FileSurfaceNotice>
           Preview limited to the first 1 MB
-          {props.sizeBytes > 0 ? ` of a ${props.sizeBytes.toLocaleString()} byte file` : ""}. Save
+          {props.sizeBytes > 0 ? ` of a ${sizeFormat.format(props.sizeBytes)} byte file` : ""}. Save
           the file to read it in full.
         </FileSurfaceNotice>
       ) : null}

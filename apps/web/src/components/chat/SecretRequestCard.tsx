@@ -18,10 +18,11 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@cocode/client-runtime/state/runtime";
-import type {
-  EnvironmentId,
-  OrchestrationV2ProjectedTurnItem,
-  SecretProviderId,
+import {
+  AuthProvidersManageScope,
+  type EnvironmentId,
+  type OrchestrationV2ProjectedTurnItem,
+  type SecretProviderId,
 } from "@cocode/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { hasFeatureFlag } from "@cocode/client-runtime/state/server";
@@ -35,8 +36,10 @@ import {
   ShieldCheckIcon,
 } from "lucide-react";
 import { useId, useRef, useState, type FormEvent } from "react";
+import { flushSync } from "react-dom";
 
 import { serverEnvironment } from "../../state/server";
+import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -77,7 +80,9 @@ const NO_SOURCES: ReadonlyArray<SecretRequestSource> = [];
 
 function useSecretRequestSources(environmentId: EnvironmentId) {
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
-  return hasFeatureFlag(config, "secretProviders")
+  // The server accepts a reference answer only with this scope; without it the card is typed.
+  const canUseReferences = useEnvironmentScope(environmentId, AuthProvidersManageScope);
+  return canUseReferences && hasFeatureFlag(config, "secretProviders")
     ? secretRequestSources(config, config?.settings.secretProviders ?? {})
     : NO_SOURCES;
 }
@@ -301,10 +306,22 @@ function SecretRequestField(props: {
 }) {
   const { input } = props;
   const [revealed, setRevealed] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
   const masked = input.secret && !revealed;
+  const toggleRevealed = () => {
+    const field = inputRef.current;
+    const start = field?.selectionStart ?? null;
+    const end = field?.selectionEnd ?? null;
+    flushSync(() => setRevealed((current) => !current));
+    // After a click changes a focused input's type, Chromium moves the caret to the
+    // start unless the new type is laid out before the selection is restored.
+    field?.getBoundingClientRect();
+    field?.setSelectionRange(start, end);
+  };
   const control = (
     <InputGroup>
       <InputGroupInput
+        ref={inputRef}
         id={props.id}
         // A CSS-masked text field still exposes its value to screen readers.
         type={masked ? "password" : "text"}
@@ -333,7 +350,7 @@ function SecretRequestField(props: {
             disabled={props.disabled}
             // Keep focus, and the caret, in the input.
             onMouseDown={(event) => event.preventDefault()}
-            onClick={() => setRevealed((current) => !current)}
+            onClick={toggleRevealed}
           >
             {revealed ? <EyeOffIcon aria-hidden /> : <EyeIcon aria-hidden />}
           </Button>

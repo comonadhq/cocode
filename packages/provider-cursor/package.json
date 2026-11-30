@@ -56,7 +56,7 @@
     "@cocode/contracts": "workspace:*",
     "@cocode/provider-core": "workspace:*",
     "@cocode/shared": "workspace:*",
-    "@cursor/sdk": "1.4.2",
+    "@cursor/sdk": "1.5.2",
     "effect": "catalog:",
     "jsonc-parser": "3.3.1",
     "yaml": "catalog:"

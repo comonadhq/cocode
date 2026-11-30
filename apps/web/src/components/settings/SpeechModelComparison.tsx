@@ -1,6 +1,6 @@
 import type { EnvironmentSpeechModel, SpeechBenchmarkTier } from "@cocode/contracts";
 
-import { languageLabel } from "./SpeechLanguageSelect";
+import { compareLanguageLabels, languageLabel } from "./SpeechLanguageSelect";
 
 const commonLanguages = [
   "en",
@@ -39,7 +39,7 @@ export function orderSpeechLanguages(languages: readonly string[], preferred: re
   return languages.toSorted(
     (left, right) =>
       (rank.get(left) ?? order.length) - (rank.get(right) ?? order.length) ||
-      languageLabel(left).localeCompare(languageLabel(right)),
+      compareLanguageLabels(left, right, "en"),
   );
 }
 

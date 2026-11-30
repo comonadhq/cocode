@@ -1,3 +1,4 @@
+import { mediaReferenceFileName } from "@cocode/client-runtime/media-reference";
 import type { PullRequestBodySegment } from "@cocode/client-runtime/pull-request-markdown";
 import type { MarkdownNode } from "../../lib/markdownDocument";
 
@@ -43,10 +44,10 @@ export function pullRequestDescriptionContent(
       return;
     }
     if (segment.kind === "attachment" && !attachments.has(segment.url)) {
-      const name = new URL(segment.url).pathname.split("/").pop();
+      const name = mediaReferenceFileName({ kind: "url", url: segment.url });
       attachments.set(segment.url, {
         uri: segment.url,
-        caption: segment.media === "video" ? "Video" : name || "Image",
+        caption: segment.label || (segment.media === "video" ? "Video" : name || "Image"),
         kind: segment.media,
       });
     }

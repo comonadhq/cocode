@@ -12,7 +12,7 @@ import {
   type AndroidHomeFabLayout as SharedAndroidHomeFabLayout,
 } from "./AndroidHomeFab.shared";
 import { useWorkspaceState } from "../../state/workspace";
-import { FabScrollContext } from "./FabScrollContext";
+import { FabScrollContext, FabTopContext } from "./FabScrollContext";
 import { updateFabScroll } from "./fab-scroll";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 
@@ -35,18 +35,24 @@ export function AndroidHomeFabLayout(props: ComponentProps<typeof SharedAndroidH
     scrollState.current = next;
   };
 
+  const showFab = !props.disabled && !props.sidebar && state.hasConnections && layoutWidth !== null;
+  const fabPosition = androidHomeFabPosition(insets.bottom, props.sidebar);
+  const fabTop = showFab ? fabPosition.bottom + 56 : undefined;
+
   // Remount only the FAB when its font or pane changes to clear the cached expanded width.
   return (
     <View className="flex-1" onLayout={(event) => setLayoutWidth(event.nativeEvent.layout.width)}>
-      <FabScrollContext value={onScroll}>{props.children}</FabScrollContext>
-      {!props.disabled && !props.sidebar && state.hasConnections && layoutWidth !== null ? (
+      <FabScrollContext value={onScroll}>
+        <FabTopContext value={fabTop}>{props.children}</FabTopContext>
+      </FabScrollContext>
+      {showFab ? (
         <NewThreadButton
           key={`${appearance.baseFontSize}:${fontScale}:${layoutWidth}`}
           extended
           expanded={expanded}
           onPress={props.onStartNewTask}
           className="absolute"
-          style={androidHomeFabPosition(insets.bottom, props.sidebar)}
+          style={fabPosition}
         />
       ) : null}
     </View>

@@ -64,4 +64,10 @@ describe("formatMessageTimestamp", () => {
       }).format(Date.parse(crossing)),
     );
   });
+
+  it("writes an earlier day's date in the given locale, not the system's", () => {
+    const formatGerman = createMessageTimeFormatter(true, "de");
+    const marchFifth = new Date(2026, 2, 5, 15, 7).toISOString();
+    expect(formatGerman(marchFifth, new Date(2026, 10, 8, 20, 0).getTime())).toBe("5.3. 15:07");
+  });
 });

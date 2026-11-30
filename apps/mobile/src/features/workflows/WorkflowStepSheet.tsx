@@ -2,9 +2,8 @@ import {
   allWorkflowRunNodes,
   groupWorkflowRuns,
   workflowResultLines,
-  type WorkflowBeat,
 } from "@cocode/client-runtime/workflows";
-import { EnvironmentId, ThreadId } from "@cocode/contracts";
+import { EnvironmentId } from "@cocode/contracts";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -14,7 +13,14 @@ import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
-import { BeatCard, Card, Facts, useCanOpenThread, workflowRunFeedOf } from "./WorkflowStepCard";
+import { useEnvironmentSessionId } from "../../state/session";
+import {
+  BeatCard,
+  Card,
+  Facts,
+  useWorkflowThreadOpener,
+  workflowRunFeedOf,
+} from "./WorkflowStepCard";
 
 export type WorkflowStepParams = {
   readonly environmentId: string;
@@ -27,6 +33,7 @@ export function WorkflowStepSheet({ route }: StaticScreenProps<WorkflowStepParam
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const environmentId = EnvironmentId.make(route.params.environmentId);
+  const sessionId = useEnvironmentSessionId(environmentId);
   const live = useEnvironmentQuery(serverEnvironment.workflowsLive({ environmentId, input: {} }));
   const detail = useEnvironmentQuery(
     serverEnvironment.workflowRun({ environmentId, input: { runId: route.params.runId } }),
@@ -48,14 +55,11 @@ export function WorkflowStepSheet({ route }: StaticScreenProps<WorkflowStepParam
   );
   const quickSteps = quick?.kind === "quick" ? quick.steps : [];
   // A thread or a run replaces the leaf sheet so workspace back navigation still works.
-  const openThread = (thread: NonNullable<WorkflowBeat["thread"]>) =>
-    navigation.dispatch(
-      StackActions.replace("Thread", {
-        environmentId: thread.environmentId ?? environmentId,
-        threadId: ThreadId.make(thread.threadId),
-      }),
-    );
-  const canOpenThread = useCanOpenThread(environmentId);
+  const threadOpener = useWorkflowThreadOpener(
+    environmentId,
+    (thread) => navigation.dispatch(StackActions.replace("Thread", thread)),
+    { replace: true },
+  );
   const openRun = (runId: string) =>
     navigation.dispatch(StackActions.replace("WorkflowRun", { environmentId, runId }));
   return (
@@ -106,7 +110,8 @@ export function WorkflowStepSheet({ route }: StaticScreenProps<WorkflowStepParam
           ) : (
             <BeatCard
               beat={beat}
-              onOpenThread={beat.thread !== null && canOpenThread(beat.thread) ? openThread : null}
+              sessionId={sessionId}
+              onOpenThread={beat.thread === null ? null : threadOpener(beat.thread)}
               onOpenRun={openRun}
             />
           )}

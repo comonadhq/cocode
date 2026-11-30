@@ -51,7 +51,10 @@ export function useForceStopThread(environmentId: EnvironmentId) {
       toastManager.add({
         type: "info",
         title: "Turn stopped; the agent process kept running",
-        description: `It is shared with ${others === 0 ? "other" : others} working ${others === 1 ? "thread" : "threads"}. Stop those to free it.`,
+        description:
+          others === 1
+            ? "It is shared with 1 working thread. Stop that thread to free it."
+            : `It is shared with ${others === 0 ? "other" : others} working threads. Stop those to free it.`,
       });
     }
   };

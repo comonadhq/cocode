@@ -1,6 +1,7 @@
 import {
   AuthStandardClientScopes,
   EnvironmentId,
+  EventId,
   ExecutionEnvironmentDescriptor,
   MessageId,
   OrchestrationV2DispatchCommandError,
@@ -232,6 +233,7 @@ export interface FakeThread {
   readonly modelSelection?: ModelSelection;
   readonly providerThreads?: ReadonlyArray<OrchestrationV2ProviderThread>;
   readonly issues?: OrchestrationV2ThreadShell["issues"];
+  readonly pullRequests?: OrchestrationV2ThreadShell["pullRequests"];
   readonly runs: ReadonlyArray<OrchestrationV2Run>;
   readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
 }
@@ -278,6 +280,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     worktreePath: null,
     activeProviderThreadId: thread.providerThreads?.[0]?.id ?? null,
     ...(thread.issues === undefined ? {} : { issues: thread.issues }),
+    ...(thread.pullRequests === undefined ? {} : { pullRequests: thread.pullRequests }),
     lineage: {
       rootThreadId: parentOf(thread) ?? thread.id,
       parentThreadId: parentOf(thread) ?? null,
@@ -503,6 +506,7 @@ const session: EnvironmentConnectionLease["session"] = {
   ready: Effect.void,
   probe: Effect.void,
   inboundFrames: Effect.succeed(0),
+  awaitingReply: Effect.succeed(false),
   closed: Effect.never,
 };
 
@@ -604,4 +608,23 @@ export function answerRpc(method: string, handler: (input: never) => unknown): D
 
 export function dispatchedCommands(): ReadonlyArray<OrchestrationV2Command> {
   return dispatched;
+}
+
+type ThreadEvent = Extract<OrchestrationV2ThreadStreamItem, { readonly kind: "event" }>["event"];
+
+/** Delivers one domain event, such as a run or turn-item update, to the thread's subscription. */
+export async function emitThreadEvent(
+  threadId: ThreadId,
+  event: Pick<ThreadEvent, "type" | "payload">,
+): Promise<void> {
+  const queue = threadSubscribers.get(threadId);
+  if (!queue) throw new Error(`No live subscription for ${threadId}`);
+  sequence += 1;
+  await Effect.runPromise(
+    Queue.offer(queue, {
+      kind: "event",
+      sequence,
+      event: { ...event, id: EventId.make(`event-${sequence}`), threadId, occurredAt: AT },
+    } as OrchestrationV2ThreadStreamItem),
+  );
 }

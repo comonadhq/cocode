@@ -1,6 +1,7 @@
 import type { RepositoryIdentity, SourceControlProviderError } from "@cocode/contracts";
 import { parseGitRemoteHost } from "@cocode/source-control-core/shared/definition";
 import { repositoryPathFromRemoteUrl } from "@cocode/source-control-core/server/SourceControlProvider";
+import { withoutRemoteUrlCredentials } from "@cocode/shared/cloneUrl";
 import { canonicalRepositoryPath, normalizeGitRemoteUrl } from "@cocode/shared/git";
 import { isSshRemoteUrl } from "@cocode/shared/sourceControl";
 import * as Cache from "effect/Cache";
@@ -88,7 +89,8 @@ function parseRemoteFetchUrls(
     ) {
       continue;
     }
-    remotes.set(remoteName, remoteUrl);
+    // The identity names the remote, not the login used to reach it.
+    remotes.set(remoteName, withoutRemoteUrlCredentials(remoteUrl));
   }
   return remotes;
 }

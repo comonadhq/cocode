@@ -31,7 +31,7 @@ import { ThreadLinkPicker } from "../ThreadLinkPicker";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
 import { toastManager } from "../ui/toast";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 /**
  * The threads an issue is linked to, and the control that links it to one more: the thread it is
@@ -120,61 +120,57 @@ export function IssueThreadLinks({
   return (
     <>
       {linkedThreads.length > 0 || (!relationsKnown && relations.error !== null) ? (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                size="xs"
-                variant="ghost"
-                aria-label={linkedThreadsLabel}
-                onClick={() =>
-                  openCommandPalette({
-                    query: issue.url,
-                    ...(relationsKnown
-                      ? { linkedThreads: { environmentId, threads: linkedThreads } }
-                      : {}),
-                  })
-                }
-              >
-                <MessageSquareIcon aria-hidden className="size-3.5" />
-                <span aria-hidden>{linkedThreads.length || "?"}</span>
-              </Button>
-            }
-          />
-          <TooltipPopup>{linkedThreadsLabel}. Search in the command palette.</TooltipPopup>
-        </Tooltip>
+        <SharedTooltipTrigger
+          render={
+            <Button
+              size="xs"
+              variant="ghost"
+              aria-label={linkedThreadsLabel}
+              onClick={() =>
+                openCommandPalette({
+                  query: issue.url,
+                  ...(relationsKnown
+                    ? { linkedThreads: { environmentId, threads: linkedThreads } }
+                    : {}),
+                })
+              }
+            >
+              <MessageSquareIcon aria-hidden className="size-3.5" />
+              <span aria-hidden>{linkedThreads.length || "?"}</span>
+            </Button>
+          }
+          label={`${linkedThreadsLabel}. Search in the command palette.`}
+        />
       ) : null}
       {canOperate ? (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                aria-label={linkedHere ? "Unlink from thread" : "Link to thread"}
-                aria-pressed={thread === null ? undefined : linkedHere}
-                disabled={pending}
-                onClick={() => {
-                  if (thread === null) setPickerOpen(true);
-                  else void changeLink(thread.id, linkedHere);
-                }}
-              />
-            }
-          >
-            {linkedHere ? (
-              <Link2OffIcon aria-hidden className="size-3.5" />
-            ) : (
-              <Link2Icon aria-hidden className="size-3.5" />
-            )}
-          </TooltipTrigger>
-          <TooltipPopup>
-            {linkedHere
+        <SharedTooltipTrigger
+          render={
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              aria-label={linkedHere ? "Unlink from thread" : "Link to thread"}
+              aria-pressed={thread === null ? undefined : linkedHere}
+              disabled={pending}
+              onClick={() => {
+                if (thread === null) setPickerOpen(true);
+                else void changeLink(thread.id, linkedHere);
+              }}
+            />
+          }
+          label={
+            linkedHere
               ? "Unlink from this thread"
               : thread === null
                 ? "Link to thread"
-                : "Link to this thread"}
-          </TooltipPopup>
-        </Tooltip>
+                : "Link to this thread"
+          }
+        >
+          {linkedHere ? (
+            <Link2OffIcon aria-hidden className="size-3.5" />
+          ) : (
+            <Link2Icon aria-hidden className="size-3.5" />
+          )}
+        </SharedTooltipTrigger>
       ) : null}
       {pickerOpen ? (
         <Dialog open onOpenChange={setPickerOpen}>

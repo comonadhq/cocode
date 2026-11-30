@@ -2,6 +2,7 @@
 import "./src/features/development/render-counter-entry";
 import { SENTRY_DSN } from "@cocode/shared/sentry";
 import * as Sentry from "@sentry/react-native";
+import "./src/features/files/text-decoder-polyfill";
 import { registerRootComponent } from "expo";
 import Constants from "expo-constants";
 import "react-native-gesture-handler";

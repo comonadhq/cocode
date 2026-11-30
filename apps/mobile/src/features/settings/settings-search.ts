@@ -52,6 +52,14 @@ const SETTINGS_SEARCH_TERMS = {
     "zen",
     "final answers only",
   ],
+  SettingsThreadRows: [
+    "thread list",
+    "layout",
+    "branch",
+    "project name",
+    "environment",
+    "row height",
+  ],
   SettingsNavigation: ["tabs", "tab order", "reorder", "hide tabs"],
   SettingsKeyboard: ["return key", "send message", "new line", "hardware keyboard"],
   SettingsVoice: [
@@ -69,7 +77,14 @@ const SETTINGS_SEARCH_TERMS = {
     "bluetooth",
   ],
   SettingsScheduledTasks: ["automations", "schedule", "cron", "recurring", "webhook"],
-  SettingsProjectOverview: ["project", "overview", "checkouts", "delete project"],
+  SettingsProjectOverview: [
+    "project",
+    "overview",
+    "checkouts",
+    "delete project",
+    "pin",
+    "pinned projects",
+  ],
   SettingsOrganization: [
     "language",
     "locale",

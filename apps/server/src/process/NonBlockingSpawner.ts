@@ -1,92 +1,66 @@
-// @effect-diagnostics nodeBuiltinImport:off -- these primitives prepare the Node process boundary.
-import * as NodeChildProcess from "node:child_process";
+// @effect-diagnostics nodeBuiltinImport:off - execvp's X_OK test has no Effect FileSystem equivalent.
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 
 import { envTrampoline, supportsEnvChdir } from "@cocode/shared/envTrampoline";
 import * as HostProcess from "@cocode/shared/HostProcess";
-import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChildProcessSpawner";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Redacted from "effect/Redacted";
 import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as CommandLine from "effect/process/CommandLine";
 
-import { SpawnWorkerPool } from "./SpawnWorker.ts";
+// libuv's _PATH_DEFPATH, searched when the child environment has no PATH.
+const DEFAULT_PATH = "/usr/bin:/bin";
 
-const MAX_ACCESS_CHECKS = 2;
+// A check on a hung mount holds a libuv threadpool thread until the mount answers, and the
+// pool's four threads also compress every WebSocket frame. Checks therefore run one at a time
+// per directory and two at a time overall; the rest wait without holding a thread.
+const CHECK_LIMIT = 2;
+const directoryTails = new Map<string, Promise<unknown>>();
+const waiting: Array<() => void> = [];
+let running = 0;
 
-const activeDirectories = new Set<string>();
-const pendingChecks = new Set<{ readonly directory: string; readonly start: () => void }>();
-
-const drainChecks = () => {
-  for (const check of pendingChecks) {
-    if (activeDirectories.size >= MAX_ACCESS_CHECKS) return;
-    if (activeDirectories.has(check.directory)) continue;
-    pendingChecks.delete(check);
-    activeDirectories.add(check.directory);
-    check.start();
+const access = async (path: string, mode: number) => {
+  if (running < CHECK_LIMIT) running++;
+  else await new Promise<void>((resume) => waiting.push(resume));
+  try {
+    await NodeFSP.access(path, mode);
+    return undefined;
+  } catch (error) {
+    return error as NodeJS.ErrnoException;
+  } finally {
+    // A waiter takes over the slot.
+    const next = waiting.shift();
+    if (next === undefined) running--;
+    else next();
   }
 };
 
-const checkAccess = <A>(directory: string, access: () => Promise<A>) =>
-  Effect.callback<A>((resume) => {
-    const check = {
-      directory,
-      start: () => {
-        void access()
-          .then(
-            (value) => resume(Effect.succeed(value)),
-            (cause) => resume(Effect.die(cause)),
-          )
-          .finally(() => {
-            activeDirectories.delete(directory);
-            drainChecks();
-          });
-      },
-    };
-    pendingChecks.add(check);
-    drainChecks();
-    // Cancel waiters without giving away a slot while the OS still holds its I/O thread.
-    return Effect.sync(() => pendingChecks.delete(check));
-  }).pipe(Effect.interruptible);
+/** The errno error of `access(path, mode)`, or undefined when it passes. */
+const check = (directory: string, path: string, mode: number) => {
+  const result = (directoryTails.get(directory) ?? Promise.resolve()).then(() =>
+    access(path, mode),
+  );
+  directoryTails.set(directory, result);
+  void result.then(() => {
+    if (directoryTails.get(directory) === result) directoryTails.delete(directory);
+  });
+  return Effect.promise(() => result);
+};
 
-const errno = (cause: unknown): string | undefined =>
-  cause instanceof Error && "code" in cause && typeof cause.code === "string"
-    ? cause.code
-    : undefined;
+// The PATH the child searches, from the environment Effect's Node spawner gives it.
+const childPath = ({ env, extendEnv }: ChildProcess.CommandOptions) => {
+  if (env === undefined) return process.env.PATH;
+  if (!Object.hasOwn(env, "PATH")) return extendEnv === true ? process.env.PATH : undefined;
+  const value = env.PATH;
+  return value === undefined || !Redacted.isRedacted(value) ? value : Redacted.value(value);
+};
 
-const accessCwd = (cwd: string) =>
-  checkAccess(cwd, async () => {
-    try {
-      await NodeFSP.access(cwd, NodeFS.constants.F_OK);
-      return undefined;
-    } catch (cause) {
-      return PlatformError.systemError({
-        _tag: (() => {
-          switch (errno(cause)) {
-            case "ENOENT":
-              return "NotFound";
-            case "EACCES":
-            case "EPERM":
-              return "PermissionDenied";
-            case "ENOTDIR":
-            case "ELOOP":
-              return "BadResource";
-            default:
-              return "Unknown";
-          }
-        })(),
-        module: "FileSystem",
-        method: "access",
-        pathOrDescriptor: cwd,
-        syscall: "access",
-        cause,
-      });
-    }
-  }).pipe(Effect.flatMap((error) => (error === undefined ? Effect.void : Effect.fail(error))));
-
+// The spawn error Effect's Node spawner reports when execvp fails with `code`.
 const spawnFailure = (command: ChildProcess.StandardCommand, code: "ENOENT" | "EACCES") => {
   const syscall = `spawn ${command.command}`;
   return PlatformError.systemError({
@@ -96,6 +70,7 @@ const spawnFailure = (command: ChildProcess.StandardCommand, code: "ENOENT" | "E
     pathOrDescriptor: CommandLine.display([command.command, ...command.args], { format: "posix" }),
     syscall,
     cause: Object.assign(new Error(`${syscall} ${code}`), {
+      errno: code === "ENOENT" ? -2 : -13,
       code,
       syscall,
       path: command.command,
@@ -104,91 +79,114 @@ const spawnFailure = (command: ChildProcess.StandardCommand, code: "ENOENT" | "E
   });
 };
 
-const canExec = Effect.fn("NonBlockingSpawner.canExec")(function* (
-  original: ChildProcess.StandardCommand,
-  executable: string,
-  cwd: string | undefined,
-  path: string | undefined,
-) {
-  const fromCwd = (entry: string) =>
-    cwd === undefined || entry.startsWith("/") ? entry : `${cwd}/${entry}`;
-  // The kernel resolves `..` after symbolic links in PATH.
-  const candidates = executable.includes("/")
-    ? [fromCwd(executable)]
-    : path?.split(":").map((entry) => `${fromCwd(entry || ".")}/${executable}`);
-  if (candidates === undefined) return false;
-  let denied = false;
-  for (const candidate of candidates) {
-    const code = yield* checkAccess(
-      candidate.slice(0, candidate.lastIndexOf("/")) || "/",
-      async () => {
-        try {
-          await NodeFSP.access(candidate, NodeFS.constants.X_OK);
-          return (await NodeFSP.stat(candidate)).isDirectory() ? "EACCES" : undefined;
-        } catch (cause) {
-          return errno(cause) ?? "UNKNOWN";
-        }
-      },
-    );
-    if (code === undefined) return true;
-    if (code !== "ENOENT" && code !== "EACCES") return false;
-    denied ||= code === "EACCES";
-  }
-  return yield* spawnFailure(original, denied ? "EACCES" : "ENOENT");
-});
-
-const usableCwd = (cwd: string) =>
-  checkAccess(cwd, async () => {
-    try {
-      await NodeFSP.access(cwd, NodeFS.constants.X_OK);
-      return (await NodeFSP.stat(cwd)).isDirectory();
-    } catch {
-      return false;
-    }
+// The error of the `FileSystem.access(cwd)` Effect's Node spawner runs before it spawns.
+const cwdFailure = (cwd: string, cause: NodeJS.ErrnoException) =>
+  PlatformError.systemError({
+    _tag:
+      cause.code === "ENOENT"
+        ? "NotFound"
+        : cause.code === "EACCES" || cause.code === "EPERM"
+          ? "PermissionDenied"
+          : cause.code === "ENOTDIR" || cause.code === "ELOOP"
+            ? "BadResource"
+            : "Unknown",
+    module: "FileSystem",
+    method: "access",
+    pathOrDescriptor: cwd,
+    syscall: cause.syscall,
+    cause,
   });
 
-export const layer = Layer.unwrap(
-  Effect.gen(function* () {
-    const platform = yield* HostProcess.Platform;
-    if (platform !== "linux" && platform !== "win32") return NodeChildProcessSpawner.layer;
-    const hasTrampoline = platform === "linux" && (yield* Effect.promise(supportsEnvChdir));
-    const hostEnvironment = yield* HostProcess.Environment;
-    const workers = yield* Effect.acquireRelease(
-      Effect.sync(() => new SpawnWorkerPool(platform)),
-      (pool) => Effect.sync(() => pool.close()),
+/**
+ * Fails as a native spawn does when the command is missing or not executable: callers read
+ * that error to tell a CLI that is not installed from one that failed. When PATH is exhausted,
+ * execvp reports EACCES if any candidate was denied, or the last lookup error otherwise.
+ */
+const findExecutable = Effect.fnUntraced(function* (
+  command: ChildProcess.StandardCommand,
+  cwd: string | undefined,
+) {
+  // Joined as text: the kernel resolves `..` after a symlink differently from a normalized path.
+  const fromCwd = (path: string) =>
+    cwd === undefined || path.startsWith("/") ? path : `${cwd}/${path}`;
+  const candidates = command.command.includes("/")
+    ? [fromCwd(command.command)]
+    : (childPath(command.options) ?? DEFAULT_PATH)
+        .split(":")
+        .map((entry) => `${fromCwd(entry || ".")}/${command.command}`);
+  let failure: "ENOENT" | "EACCES" | "ENOTDIR" = "ENOENT";
+  for (const candidate of candidates) {
+    const error = yield* check(
+      candidate.slice(0, candidate.lastIndexOf("/")) || "/",
+      candidate,
+      NodeFS.constants.X_OK,
     );
-    return NodeChildProcessSpawner.layerWithLaunch({
-      accessCwd,
-      ...(platform === "win32" ? { killWindowsTree: workers.killWindowsTree } : {}),
-      prepare: Effect.fn("NonBlockingSpawner.prepare")(function* (command, options) {
-        const args = command.args.map((arg) =>
-          Redacted.isRedacted(arg) ? Redacted.value(arg) : arg,
+    const code = error?.code;
+    // Any other errno is left for `env` to report through its exit code.
+    if (code !== "ENOENT" && code !== "EACCES" && code !== "ENOTDIR") return;
+    if (failure !== "EACCES") failure = code;
+  }
+  if (failure === "ENOTDIR") {
+    // Node throws synchronously here, and callers recognize ENOTDIR on the defect itself.
+    return yield* Effect.die(
+      Object.assign(new Error("spawn ENOTDIR"), { errno: -20, code: "ENOTDIR", syscall: "spawn" }),
+    );
+  }
+  return yield* spawnFailure(command, failure);
+});
+
+const make = Effect.gen(function* () {
+  const native = yield* ChildProcessSpawner.ChildProcessSpawner;
+  if ((yield* HostProcess.Platform) !== "linux") return native;
+  if (!(yield* Effect.promise(supportsEnvChdir))) return native;
+  const path = yield* Path.Path;
+
+  // Runs inside the NonBlockingSpawner.spawn span.
+  const prepareStandard = Effect.fnUntraced(function* (input: ChildProcess.StandardCommand) {
+    const { cwd: givenCwd, shell, ...options } = input.options;
+    // Effect rejects a shell command with arguments, and a NUL, itself.
+    if (
+      (shell && input.args.length > 0) ||
+      [input.command, ...input.args].some((arg) =>
+        (Redacted.isRedacted(arg) ? Redacted.value(arg) : arg).includes("\0"),
+      )
+    ) {
+      return input;
+    }
+    // Node's shell mode on Unix, spelled out so the trampoline can run it.
+    const command = shell
+      ? ChildProcess.make(typeof shell === "string" ? shell : "/bin/sh", ["-c", input.command])
+      : input;
+    // Checked as given and entered resolved, as Effect's Node spawner does.
+    const cwd = givenCwd === undefined ? undefined : path.resolve(givenCwd);
+    const trampoline = envTrampoline(command.command, command.args, cwd);
+    if (trampoline === undefined) return input;
+    if (givenCwd !== undefined && cwd !== undefined) {
+      const error = yield* check(cwd, givenCwd, NodeFS.constants.F_OK);
+      if (error !== undefined) return yield* cwdFailure(givenCwd, error);
+    }
+    yield* findExecutable(ChildProcess.make(command.command, command.args, options), cwd);
+    return ChildProcess.make(trampoline.command, trampoline.args, options);
+  });
+
+  const prepare = (
+    command: ChildProcess.Command,
+  ): Effect.Effect<ChildProcess.Command, PlatformError.PlatformError> =>
+    command._tag === "StandardCommand"
+      ? prepareStandard(command)
+      : Effect.map(Effect.all([prepare(command.left), prepare(command.right)]), ([left, right]) =>
+          ChildProcess.pipeTo(left, right, command.options),
         );
-        const { cwd, shell, ...rest } = options;
-        if (hasTrampoline && (cwd === undefined || typeof cwd === "string")) {
-          const executable = shell
-            ? typeof shell === "string"
-              ? shell
-              : "/bin/sh"
-            : command.command;
-          const argv = shell ? ["-c", command.command] : args;
-          const launch = envTrampoline(executable, argv, cwd);
-          if (
-            launch !== undefined &&
-            (cwd === undefined || (yield* usableCwd(cwd))) &&
-            (yield* canExec(command, executable, cwd, (options.env ?? hostEnvironment).PATH))
-          ) {
-            return {
-              start: () => NodeChildProcess.spawn(launch.command, launch.args, rest),
-              interruptible: false,
-            };
-          }
-        }
-        return {
-          start: () => workers.spawn(command.command, args, options),
-          interruptible: true,
-        };
-      }),
-    });
-  }),
-);
+
+  return ChildProcessSpawner.make(
+    Effect.fn("NonBlockingSpawner.spawn")(function* (command) {
+      return yield* native.spawn(yield* prepare(command));
+    }),
+  );
+});
+
+/**
+ * On Linux with GNU `env`, replaces the provided `ChildProcessSpawner` with one that never
+ * hands libuv a cwd or a PATH search; elsewhere it passes the provided one through.
+ */
+export const layer = Layer.effect(ChildProcessSpawner.ChildProcessSpawner, make);

@@ -35,7 +35,7 @@ describe("CoCode device instructions", () => {
     // agent-device's DEVICE_IN_USE advice is to rerun with the owner's --session or close it first.
     assert.include(
       COCODE_DEVICE_TOOL_INSTRUCTIONS,
-      "follow its advice once, but never reuse or close another session; if it still fails,",
+      "follow its advice once, but never reuse or close another session unless the user explicitly asked; if it still fails,",
     );
   });
 
@@ -103,5 +103,12 @@ describe("CoCode device instructions", () => {
       cocodeAcpPromptWithInstructions({ prompt: "Hi.", state }),
       "## CoCode devices",
     );
+    const withProxy = cocodeAcpPromptWithInstructions({
+      prompt: "Render a chart.",
+      state: { ...state, toolExposure: "deferred-proxy" },
+    });
+    assert.include(withProxy, "including `delegate_task`");
+    assert.include(withProxy, "tool_call({ name, arguments })");
+    assert.notInclude(cocodeAcpPromptWithInstructions({ prompt: "Hi.", state }), "tool_call(");
   });
 });

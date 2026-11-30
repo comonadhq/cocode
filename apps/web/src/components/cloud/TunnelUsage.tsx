@@ -3,6 +3,19 @@ import { TriangleAlertIcon } from "lucide-react";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Meter } from "../ui/meter";
+import { Skeleton } from "../ui/skeleton";
+
+/** Holds the meter's height while usage loads, so the rows below it stay put. */
+export function TunnelUsageMeterSkeleton() {
+  return (
+    <div aria-hidden className="flex max-w-sm flex-col gap-1.5">
+      <div className="flex h-4 items-center">
+        <Skeleton shape="pill" className="h-3 w-32" />
+      </div>
+      <Skeleton shape="pill" className="h-1.5 w-full" />
+    </div>
+  );
+}
 
 /** "2 of 3 tunnels in use" with one bar slot per tunnel. */
 export function TunnelUsageMeter({

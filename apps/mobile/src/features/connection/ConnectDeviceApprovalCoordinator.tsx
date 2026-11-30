@@ -1,13 +1,16 @@
+import { unseenConnectDevices } from "@cocode/client-runtime/connect-device-notices";
 import { connectDeviceApprovalSetting } from "@cocode/client-runtime/state/auth";
 import {
   AuthAccessWriteScope,
+  type AuthConnectDevice,
   type AuthPairingLink,
   type EnvironmentId,
   managedCapabilityDenial,
 } from "@cocode/contracts";
-import { useEffect, useEffectEvent } from "react";
+import { Fragment, useEffect, useEffectEvent } from "react";
 
 import * as Dialog from "../../components/ui/Dialog";
+import { loadPreferences, updatePreferences } from "../../persistence/imperative";
 import { authEnvironment } from "../../state/auth";
 import { useEnvironments } from "../../state/environments";
 import { useEnvironmentQuery } from "../../state/query";
@@ -17,33 +20,145 @@ import {
   type ConnectDeviceApprovalPrompt,
   connectDeviceApprovalPrompts,
   createApprovalPromptQueue,
+  describeConnectDevice,
 } from "./connectDeviceApproval";
 
+/**
+ * Asks to approve CoCode Connect devices waiting on hosts that require it and this phone manages,
+ * and tells it about devices that got in on hosts that do not.
+ */
 export function ConnectDeviceApprovalCoordinator() {
   const { environments } = useEnvironments();
-  const requiring = environments.filter(
+  const connected = environments.filter(
     (environment) =>
-      environment.connection.phase === "connected" &&
-      connectDeviceApprovalSetting(environment.serverConfig) === true,
+      environment.connection.phase === "connected" && environment.serverConfig !== undefined,
   );
-  const managed = useEnvironmentsWithScope(requiring, AuthAccessWriteScope);
+  const managed = useEnvironmentsWithScope(connected, AuthAccessWriteScope);
   return (
     <>
-      {requiring
+      {connected
         .filter((environment) => managed.has(environment.environmentId))
-        .map((environment) => (
-          <EnvironmentApprovalWatcher
-            key={environment.environmentId}
-            environmentId={environment.environmentId}
-            environmentLabel={environment.label}
-            managedReason={managedCapabilityDenial(
-              environment.serverConfig?.managedPolicy,
-              "connect",
-            )}
-          />
-        ))}
+        .map((environment) => {
+          const approvalRequired = connectDeviceApprovalSetting(environment.serverConfig) === true;
+          return (
+            <Fragment key={environment.environmentId}>
+              {approvalRequired ? (
+                <EnvironmentApprovalWatcher
+                  environmentId={environment.environmentId}
+                  environmentLabel={environment.label}
+                  managedReason={managedCapabilityDenial(
+                    environment.serverConfig?.managedPolicy,
+                    "connect",
+                  )}
+                />
+              ) : null}
+              <NewConnectDeviceWatcher
+                environmentId={environment.environmentId}
+                environmentLabel={environment.label}
+                announce={!approvalRequired}
+              />
+            </Fragment>
+          );
+        })}
     </>
   );
+}
+
+interface NewDeviceNotice {
+  /** Keys the queue; a later notice for the same host carries a newer watermark. */
+  readonly pairingLinkId: string;
+  readonly environmentId: EnvironmentId;
+}
+
+/** The latest device list per watched host, read when a notice shows so it names only unseen devices. */
+const announcedHosts = new Map<
+  EnvironmentId,
+  { readonly label: string; readonly devices: ReadonlyArray<AuthConnectDevice> }
+>();
+
+const loadSeenThrough = async (environmentId: EnvironmentId) => {
+  const preferences = await loadPreferences().catch(() => null);
+  return preferences === null
+    ? null
+    : { seenThrough: preferences.connectDevicesSeenThrough?.[environmentId] };
+};
+
+const markConnectDevicesSeen = (environmentId: EnvironmentId, newest: number) =>
+  updatePreferences((current) => ({
+    connectDevicesSeenThrough: {
+      ...current.connectDevicesSeenThrough,
+      [environmentId]: Math.max(current.connectDevicesSeenThrough?.[environmentId] ?? 0, newest),
+    },
+  })).catch(() => undefined);
+
+const newDeviceNotices = createApprovalPromptQueue<NewDeviceNotice>((notice, answer) => {
+  void (async () => {
+    const host = announcedHosts.get(notice.environmentId);
+    const seen = host ? await loadSeenThrough(notice.environmentId) : null;
+    const current = announcedHosts.get(notice.environmentId);
+    if (!current || seen === null || seen.seenThrough === undefined) return answer("done");
+    const { unseen, newest } = unseenConnectDevices(current.devices, seen.seenThrough);
+    if (unseen.length === 0) return answer("done");
+    const [firstDevice = ""] = unseen.map(({ client: device }) => describeConnectDevice(device));
+    Dialog.alert(
+      `New device signed in to ${current.label}`,
+      unseen.length === 1
+        ? `${firstDevice} connected through CoCode Connect. If this was not you, remove it in Settings → Access in CoCode on that computer.`
+        : `${unseen.length} devices connected through CoCode Connect. If this was not you, remove them in Settings → Access in CoCode on that computer.`,
+      [
+        {
+          text: "OK",
+          onPress: () => {
+            void markConnectDevicesSeen(notice.environmentId, newest).then(() => answer("done"));
+          },
+        },
+      ],
+      // Another dialog took the screen; the notice shows again on the next update.
+      { onDismiss: () => answer("later") },
+    );
+  })();
+});
+
+/** Devices approved by hand are already known, so only `announce` hosts that skip approval. */
+function NewConnectDeviceWatcher(props: {
+  readonly environmentId: EnvironmentId;
+  readonly environmentLabel: string;
+  readonly announce: boolean;
+}) {
+  const access = useEnvironmentQuery(
+    authEnvironment.accessChanges({ environmentId: props.environmentId, input: null }),
+  );
+  // Older servers omit the list.
+  const devices = access.data?.type === "snapshot" ? access.data.payload.connectDevices : undefined;
+
+  const check = useEffectEvent(async (current: ReadonlyArray<AuthConnectDevice>) => {
+    announcedHosts.set(props.environmentId, { label: props.environmentLabel, devices: current });
+    const seen = await loadSeenThrough(props.environmentId);
+    // The host went away while preferences loaded.
+    if (seen === null || announcedHosts.get(props.environmentId)?.devices !== current) return;
+    const { unseen, newest } = unseenConnectDevices(current, seen.seenThrough);
+    if (!props.announce || unseen.length === 0) {
+      if (seen.seenThrough !== newest) await markConnectDevicesSeen(props.environmentId, newest);
+      return;
+    }
+    newDeviceNotices.offer([
+      { pairingLinkId: `${props.environmentId}:${newest}`, environmentId: props.environmentId },
+    ]);
+  });
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- a device this phone has not announced opens a native alert
+  useEffect(() => {
+    if (devices !== undefined) void check(devices);
+  }, [devices]);
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- forgets this host and drops its queued notice when it goes away
+  useEffect(() => {
+    const environmentId = props.environmentId;
+    return () => {
+      announcedHosts.delete(environmentId);
+      newDeviceNotices.drop((notice) => notice.environmentId === environmentId);
+    };
+  }, [props.environmentId]);
+
+  return null;
 }
 
 type ApprovalAnswer = "done" | "failed" | "expiredOrAnswered";

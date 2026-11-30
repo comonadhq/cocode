@@ -38,10 +38,13 @@ function readAppliedGeneration(storageKey: string): string | null {
   }
 }
 
-function writeAppliedGeneration(storageKey: string, generation: string): void {
+function writeAppliedGeneration(storageKey: string, generation: string): boolean {
   try {
     window.localStorage.setItem(storageKey, generation);
-  } catch {}
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function adoptDefaultTheme(): void {

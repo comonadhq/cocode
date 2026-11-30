@@ -10,14 +10,20 @@ import { Kbd, KbdGroup } from "./ui/kbd";
  * behind the modal. On first open the dialog's own initial focus handles it.
  */
 function claimFocusInOpenDialog(input: HTMLInputElement) {
+  const dialog = input.closest('[role="dialog"]');
   const active = input.ownerDocument.activeElement;
-  if (
-    active === null ||
-    active === input.ownerDocument.body ||
-    input.closest('[role="dialog"]')?.contains(active)
-  ) {
+  if (active === null || active === input.ownerDocument.body || dialog?.contains(active)) {
     input.focus();
   }
+  if (!dialog) return undefined;
+  // Base UI's Dialog restoreFocus="popup" schedules a rAF to focus the dialog container when an
+  // unmounted child input loses focus; reclaim focus if that frame lands after our mount.
+  const frame = requestAnimationFrame(() => {
+    if (input.isConnected && input.ownerDocument.activeElement === dialog) {
+      input.focus();
+    }
+  });
+  return () => cancelAnimationFrame(frame);
 }
 
 export interface PendingInputSelection {
@@ -74,7 +80,7 @@ export function CommandPaletteContent({
             ref={(input) => {
               if (!input) return;
               restorePendingSelection(input, pendingSelectionRef);
-              claimFocusInOpenDialog(input);
+              return claimFocusInOpenDialog(input);
             }}
           />
           {inputAccessory}

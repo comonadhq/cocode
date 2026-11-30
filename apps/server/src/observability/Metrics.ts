@@ -9,6 +9,7 @@ import { compactMetricAttributes, outcomeFromExit } from "./Attributes.ts";
 
 export const rpcRequestsTotal = Metric.counter("cocode_rpc_requests_total", {
   description: "Total RPC requests handled by the websocket RPC server.",
+  incremental: true,
 });
 
 export const rpcRequestDuration = Metric.timer("cocode_rpc_request_duration", {
@@ -17,6 +18,7 @@ export const rpcRequestDuration = Metric.timer("cocode_rpc_request_duration", {
 
 export const orchestrationCommandsTotal = Metric.counter("cocode_orchestration_commands_total", {
   description: "Total orchestration commands dispatched, by outcome.",
+  incremental: true,
 });
 
 export const orchestrationCommandDuration = Metric.timer("cocode_orchestration_command_duration", {
@@ -27,6 +29,7 @@ export const orchestrationEffectClaimsTotal = Metric.counter(
   "cocode_orchestration_effect_claims_total",
   {
     description: "Total completed orchestration effect outbox claim attempts by result.",
+    incremental: true,
   },
 );
 
@@ -46,10 +49,12 @@ export const otlpExportAttemptFailuresTotal = Metric.counter(
 
 export const providerSessionsTotal = Metric.counter("cocode_provider_sessions_total", {
   description: "Total provider session lifecycle operations.",
+  incremental: true,
 });
 
 export const providerTurnsTotal = Metric.counter("cocode_provider_turns_total", {
   description: "Total provider turn lifecycle operations.",
+  incremental: true,
 });
 
 export const providerTurnDuration = Metric.timer("cocode_provider_turn_duration", {
@@ -82,6 +87,7 @@ export const serverEventLoopDelayMax = Metric.gauge("cocode_server_event_loop_de
 
 export const runsTotal = Metric.counter("cocode_runs_total", {
   description: "Runs that finished, by outcome. A later rollback does not count again.",
+  incremental: true,
 });
 
 export const runDuration = Metric.timer("cocode_run_duration", {
@@ -94,6 +100,7 @@ export const runQueueWait = Metric.timer("cocode_run_queue_wait", {
 
 export const gitCommandsTotal = Metric.counter("cocode_git_commands_total", {
   description: "Total git commands executed by the server runtime.",
+  incremental: true,
 });
 
 export const gitCommandDuration = Metric.timer("cocode_git_command_duration", {
@@ -102,10 +109,12 @@ export const gitCommandDuration = Metric.timer("cocode_git_command_duration", {
 
 export const terminalSessionsTotal = Metric.counter("cocode_terminal_sessions_total", {
   description: "Total terminal sessions started.",
+  incremental: true,
 });
 
 export const webhookDeliveriesTotal = Metric.counter("cocode_webhook_deliveries_total", {
   description: "Webhook requests handled, by outcome and source.",
+  incremental: true,
 });
 
 export const webhookDeliveryDuration = Metric.timer("cocode_webhook_delivery_duration", {
@@ -119,14 +128,17 @@ export const webhookHeldDelay = Metric.timer("cocode_webhook_held_delay", {
 
 export const webhookRunsTotal = Metric.counter("cocode_webhook_runs_total", {
   description: "Runs started from webhook deliveries, by outcome.",
+  incremental: true,
 });
 
 export const secretRequestsTotal = Metric.counter("cocode_secret_requests_total", {
   description: "Secrets agents asked users for, by how each request ended.",
+  incremental: true,
 });
 
 export const secretRefsConsumedTotal = Metric.counter("cocode_secret_refs_consumed_total", {
   description: "Secret refs tools tried to use, by result.",
+  incremental: true,
 });
 
 export const metricAttributes = (

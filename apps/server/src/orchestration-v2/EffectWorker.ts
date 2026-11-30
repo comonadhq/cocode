@@ -21,6 +21,8 @@ import {
 import * as RunFinalizationService from "./RunFinalizationService.ts";
 import * as ResourceCleanupService from "./ResourceCleanupService.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
+import * as ProjectionMaintenance from "./ProjectionMaintenance.ts";
+import * as ProjectionStore from "./ProjectionStore.ts";
 import * as CheckpointRollbackService from "./CheckpointRollbackService.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as ProviderTurnControlService from "./ProviderTurnControlService.ts";
@@ -84,6 +86,8 @@ export const layerExecutor: Layer.Layer<
   | RuntimeRequestService.RuntimeRequestServiceV2
   | ThreadTitleRegenerationService.ThreadTitleRegenerationService
   | ThreadManagementService.ThreadManagementService
+  | ProjectionStore.ProjectionStoreV2
+  | ProjectionMaintenance.ProjectionMaintenanceV2
   | ServerSettings.ServerSettingsService
 > = Layer.effect(
   OrchestrationEffectExecutorV2,
@@ -98,6 +102,8 @@ export const layerExecutor: Layer.Layer<
     const threadTitleRegeneration =
       yield* ThreadTitleRegenerationService.ThreadTitleRegenerationService;
     const threads = yield* ThreadManagementService.ThreadManagementService;
+    const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+    const projectionMaintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
     const settings = yield* ServerSettings.ServerSettingsService;
     return OrchestrationEffectExecutorV2.of({
       execute: Effect.fn("OrchestrationEffectExecutorV2.execute")(function (effect, options) {
@@ -149,26 +155,57 @@ export const layerExecutor: Layer.Layer<
               ),
             );
           }
-          case "provider-session.detach":
-            return providerSessions
-              .detach({
-                providerSessionId: effect.request.providerSessionId,
-                threadId: effect.threadId,
-                ...(effect.request.detail === undefined ? {} : { detail: effect.request.detail }),
-                ...(effect.request.revokeMcpCredential === undefined
-                  ? {}
-                  : { revokeMcpCredential: effect.request.revokeMcpCredential }),
-              })
-              .pipe(
-                Effect.mapError(
-                  (cause) =>
-                    new OrchestrationEffectExecutionError({
-                      effectId: effect.id,
-                      effectType: effect.request.type,
+          case "provider-session.detach": {
+            const { handoffRunId } = effect.request;
+            const detach = providerSessions.detach({
+              providerSessionId: effect.request.providerSessionId,
+              threadId: effect.threadId,
+              ...(effect.request.detail === undefined ? {} : { detail: effect.request.detail }),
+              ...(effect.request.revokeMcpCredential === undefined
+                ? {}
+                : { revokeMcpCredential: effect.request.revokeMcpCredential }),
+              ...(effect.request.handoffProviderThread === undefined
+                ? {}
+                : { handoffProviderThread: effect.request.handoffProviderThread }),
+            });
+            return Effect.gen(function* () {
+              if (handoffRunId === undefined) return yield* detach;
+              const run = yield* projectionStore.getRun(effect.threadId, handoffRunId);
+              const attemptId = run?.activeAttemptId;
+              const rootNodeId = run?.rootNodeId;
+              if (run?.status !== "starting" || attemptId == null || rootNodeId == null) return;
+              yield* detach.pipe(
+                Effect.catch((cause) =>
+                  Effect.logWarning(
+                    "Provider account handoff could not release the source thread",
+                    {
+                      runId: handoffRunId,
                       cause,
-                    }),
+                    },
+                  ).pipe(
+                    Effect.andThen(
+                      providerTurnStart.failStartingRun({
+                        threadId: effect.threadId,
+                        runId: handoffRunId,
+                        targetAttemptId: attemptId,
+                        message:
+                          "The previous provider did not release this conversation. Wait a moment and try again.",
+                      }),
+                    ),
+                  ),
                 ),
               );
+            }).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new OrchestrationEffectExecutionError({
+                    effectId: effect.id,
+                    effectType: effect.request.type,
+                    cause,
+                  }),
+              ),
+            );
+          }
           case "provider-session.apply-model-selection":
             return providerTurnControl
               .applyModelSelection({
@@ -626,6 +663,18 @@ export const layerExecutor: Layer.Layer<
                     }),
                 ),
               );
+          case "thread-content.purge":
+            return projectionMaintenance.purgeDeletedThread(effect.threadId).pipe(
+              Effect.asVoid,
+              Effect.mapError(
+                (cause) =>
+                  new OrchestrationEffectExecutionError({
+                    effectId: effect.id,
+                    effectType: effect.request.type,
+                    cause,
+                  }),
+              ),
+            );
           case "thread-title.generate":
             return threadTitleRegeneration
               .execute({
@@ -965,9 +1014,11 @@ export const layerWithOptions = (
         const startPhase = isProviderTurnStartError(failure) ? failure.phase : undefined;
         const needsStartSettlement =
           startPhase === "settlement" &&
-          (effect.request.type === "provider-turn.start" ||
+          (((effect.request.type === "provider-turn.start" ||
             effect.request.type === "provider-turn.restart") &&
-          effect.request.targetAttemptId !== undefined;
+            effect.request.targetAttemptId !== undefined) ||
+            (effect.request.type === "provider-session.detach" &&
+              effect.request.handoffRunId !== undefined));
         const canRetry =
           executionFailure?.deliveryUnconfirmed !== true &&
           (needsStartSettlement ||

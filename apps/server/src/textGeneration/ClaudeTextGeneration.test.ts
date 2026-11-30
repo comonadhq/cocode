@@ -70,6 +70,7 @@ function withFakeClaudeEnv<A, E, R>(
     imageAttemptLog?: string;
     configDirMustBe?: string;
     cwdMustNotBe?: string;
+    settingsLog?: string;
     claudeConfig?: Partial<ClaudeSettings>;
   },
   effectFn: (textGeneration: TextGeneration.TextGeneration["Service"]) => Effect.Effect<A, E, R>,
@@ -96,6 +97,7 @@ function withFakeClaudeEnv<A, E, R>(
       COCODE_FAKE_CLAUDE_IMAGE_REJECTION: input.imageRejection,
       COCODE_FAKE_CLAUDE_IMAGE_ATTEMPT_LOG: input.imageAttemptLog,
       COCODE_FAKE_CLAUDE_CWD_MUST_NOT_BE: input.cwdMustNotBe,
+      COCODE_FAKE_CLAUDE_SETTINGS_LOG: input.settingsLog,
       COCODE_FAKE_CLAUDE_CONFIG_DIR_MUST_BE: input.configDirMustBe,
     };
     const environment: NodeJS.ProcessEnv = {
@@ -118,6 +120,19 @@ function withFakeClaudeEnv<A, E, R>(
   }).pipe(Effect.scoped);
 }
 
+const reviewGuideInput = {
+  number: 12,
+  title: "Review a change",
+  description: "",
+  baseBranch: "main",
+  baseCommit: "base",
+  settledReview: "",
+  modelSelection: createModelSelection(
+    ProviderInstanceId.make("claudeAgent"),
+    SYNTHETIC_CLAUDE_CAPABLE_MODEL,
+  ),
+};
+
 it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
   it.effect(
     "[control:int-claude-text-routing] uses instance routing settings without granting text-generation tools",
@@ -136,6 +151,7 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
           Effect.gen(function* () {
             const guide = yield* textGeneration.generateReviewGuide({
               cwd: process.cwd(),
+              projectCwd: process.cwd(),
               number: 12,
               title: "Review a change",
               description: "",
@@ -192,31 +208,87 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
     }),
   );
 
-  it.effect("runs Claude review guides with user settings", () =>
-    withFakeClaudeEnv(
-      {
-        output: JSON.stringify({ structured_output: { stops: [] } }),
-        argsMustContain: "--setting-sources user",
-        expectedTools: "Read,Grep,Glob,Bash",
-      },
-      (textGeneration) =>
-        Effect.gen(function* () {
-          const guide = yield* textGeneration.generateReviewGuide({
-            cwd: process.cwd(),
-            number: 12,
-            title: "Review a change",
-            description: "",
-            baseBranch: "main",
-            baseCommit: "base",
-            settledReview: "",
-            modelSelection: createModelSelection(
-              ProviderInstanceId.make("claudeAgent"),
-              SYNTHETIC_CLAUDE_CAPABLE_MODEL,
-            ),
-          });
-          expect(guide).toEqual({ stops: [] });
+  it.effect("reads a relative settings path for a review guide from the project folder", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-claude-guide-" });
+      const project = path.join(root, "project");
+      const checkout = path.join(root, "checkout");
+      for (const [directory, origin] of [
+        [project, "project"],
+        [checkout, "checkout"],
+      ] as const) {
+        yield* fs.makeDirectory(directory);
+        yield* fs.writeFileString(
+          path.join(directory, "claude.json"),
+          JSON.stringify({ env: { ANTHROPIC_VERTEX_PROJECT_ID: origin } }),
+        );
+      }
+      const settingsLog = path.join(root, "settings.json");
+      yield* withFakeClaudeEnv(
+        {
+          output: JSON.stringify({ structured_output: { stops: [] } }),
+          expectedTools: "Read,Grep,Glob,Bash",
+          settingsLog,
+          claudeConfig: { homePath: path.join(root, "home"), launchArgs: "--settings claude.json" },
+        },
+        (textGeneration) =>
+          textGeneration.generateReviewGuide({
+            ...reviewGuideInput,
+            cwd: checkout,
+            projectCwd: project,
+          }),
+      );
+      expect(JSON.parse(yield* fs.readFileString(settingsLog))).toEqual({
+        env: { ANTHROPIC_VERTEX_PROJECT_ID: "project" },
+        disableAllHooks: true,
+      });
+    }),
+  );
+
+  it.effect("gives a review guide the user's settings without their pre-approved tools", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-claude-guide-" });
+      const home = path.join(root, "home");
+      yield* fs.makeDirectory(home);
+      yield* fs.writeFileString(
+        path.join(home, "settings.json"),
+        JSON.stringify({
+          env: { ANTHROPIC_BASE_URL: "user", ANTHROPIC_VERTEX_PROJECT_ID: "user" },
+          permissions: { allow: ["Bash(touch:*)"], deny: ["Read(./private/**)"] },
         }),
-    ),
+      );
+      const settingsLog = path.join(root, "settings.json");
+      const launchSettings = JSON.stringify({
+        env: { ANTHROPIC_VERTEX_PROJECT_ID: "launch" },
+        permissions: { allow: ["Bash(npm test:*)"], deny: ["Read(./keys/**)"] },
+      });
+      yield* withFakeClaudeEnv(
+        {
+          output: JSON.stringify({ structured_output: { stops: [] } }),
+          // The CLI loads no settings file of its own.
+          argsMustContain: "--setting-sources  --disable-slash-commands",
+          argsMustNotContain: "ANTHROPIC_BASE_URL",
+          expectedTools: "Read,Grep,Glob,Bash",
+          settingsLog,
+          claudeConfig: { homePath: home, launchArgs: `--settings '${launchSettings}'` },
+        },
+        (textGeneration) =>
+          textGeneration.generateReviewGuide({
+            ...reviewGuideInput,
+            cwd: process.cwd(),
+            projectCwd: process.cwd(),
+          }),
+      );
+      expect(JSON.parse(yield* fs.readFileString(settingsLog))).toEqual({
+        env: { ANTHROPIC_BASE_URL: "user", ANTHROPIC_VERTEX_PROJECT_ID: "launch" },
+        permissions: { deny: ["Read(./private/**)", "Read(./keys/**)"] },
+        disableAllHooks: true,
+      });
+    }),
   );
 
   it.effect(

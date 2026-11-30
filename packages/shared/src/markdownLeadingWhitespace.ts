@@ -11,6 +11,7 @@ interface MarkdownPoint {
 
 export interface MarkdownNode {
   readonly type: string;
+  readonly identifier?: unknown;
   value?: string;
   position?: { readonly start: MarkdownPoint; readonly end: MarkdownPoint } | undefined;
   children?: MarkdownNode[];

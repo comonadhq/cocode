@@ -222,15 +222,11 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
         command === "systemctl --user stop cocode.service" ||
         command === "systemctl --user disable --now cocode.service" ||
         command === "systemctl --user restart --no-block cocode.service" ||
-        command.startsWith("launchctl bootout --wait ") ||
-        (input.command === "schtasks" && input.args[0] === "/End")
+        command.startsWith("launchctl bootout --wait ")
       ) {
         markersAtStop.push(yield* fs.exists(marker));
       }
-      if (
-        command === "systemctl --user daemon-reload" ||
-        (input.command === "schtasks" && input.args[0] === "/Create")
-      ) {
+      if (command === "systemctl --user daemon-reload") {
         markersAtPreparation.push(yield* fs.exists(marker));
       }
       if (command === control.interruptCommand) return yield* Effect.interrupt;
@@ -246,15 +242,32 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
         control.linger = "yes";
         control.managerReachable ||= control.lingerStartsManager;
       }
-      if (!failed && command === "systemctl --user enable cocode.service") control.enabled = true;
-      if (!refusedStart && !failed && command.startsWith("systemctl --user restart "))
+      if (
+        !failed &&
+        (command === "systemctl --user enable cocode.service" ||
+          command.startsWith("launchctl enable "))
+      ) {
+        control.enabled = true;
+      }
+      if (
+        !refusedStart &&
+        !failed &&
+        (command.startsWith("systemctl --user restart ") ||
+          command.startsWith("launchctl bootstrap "))
+      ) {
         control.active = true;
+      }
       // The manager loads units only from its own unit directory.
       const unitOutsideManager =
         command === "systemctl --user enable cocode.service" &&
         !(yield* fs.exists(path.join(managerUnitDir, "cocode.service")));
       // A timed-out stop may still stop the service.
-      if (command === "systemctl --user stop cocode.service") control.active = false;
+      if (
+        command === "systemctl --user stop cocode.service" ||
+        command.startsWith("launchctl bootout --wait ")
+      ) {
+        control.active = false;
+      }
       if (
         control.stateAfterStop !== undefined &&
         (command === "systemctl --user stop cocode.service" ||
@@ -279,11 +292,13 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
               ? `cocode v${/versions\/([^/]+)\//.exec(input.command)?.[1] ?? "1.2.3"}\n`
               : input.command === "loginctl" && input.args[0] === "show-user"
                 ? `${control.linger ?? ""}\n`
-                : input.args[1] === "is-enabled"
-                  ? control.enabled
-                    ? "enabled\n"
-                    : "disabled\n"
-                  : "",
+                : input.command === "launchctl" && input.args[0] === "print-disabled"
+                  ? `disabled services = {\n\t"${BootService.BOOT_SERVICE_LAUNCHD_LABEL}" => ${control.enabled ? "enabled" : "disabled"}\n}\n`
+                  : input.args[1] === "is-enabled"
+                    ? control.enabled
+                      ? "enabled\n"
+                      : "disabled\n"
+                    : "",
         stderr: "",
         code: ChildProcessSpawner.ExitCode(
           failed ||
@@ -295,6 +310,7 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
               input.args[0] === "show-user" &&
               control.linger === undefined) ||
             (input.args[1] === "is-active" && !control.active) ||
+            (input.command === "launchctl" && input.args[0] === "print" && !control.active) ||
             (input.args[1] === "is-enabled" && !control.enabled)
             ? 1
             : 0,
@@ -1244,6 +1260,28 @@ process.disconnect();
     }),
   );
 
+  it.effect("treats a symlinked CoCode home path as the same home", () =>
+    Effect.gen(function* () {
+      const { service, fs, baseDir, commands, makeService } = yield* makeHarness();
+      yield* service.install();
+      const path = yield* Path.Path;
+      const linkDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-symlink-home-" });
+      const aliasDir = path.join(linkDir, "a$$b");
+      yield* fs.symlink(baseDir, aliasDir);
+
+      const alias = yield* makeService(undefined, "1.2.3", aliasDir);
+      expect(yield* alias.status).toMatchObject({ current: true });
+      expect((yield* alias.status).otherBaseDir).toBeUndefined();
+      expect(yield* alias.restart).toBe("restarted");
+      commands.length = 0;
+      yield* alias.withStopped(Effect.void);
+      expect(commands).toContain("systemctl --user stop cocode.service");
+      expect((yield* alias.install()).baseDir).toBe(aliasDir);
+      expect(yield* service.status).toMatchObject({ current: true });
+      expect((yield* service.status).otherBaseDir).toBeUndefined();
+    }),
+  );
+
   it.effect("hands the whole install to systemd without changing the running service", () =>
     Effect.gen(function* () {
       const { fs, commands, invocations, control, makeService } = yield* makeHarness();
@@ -1434,7 +1472,7 @@ process.disconnect();
 
   it.effect("installs, reports current state, and uninstalls on macOS", () =>
     Effect.gen(function* () {
-      const { service, fs, statePath, commands, timeouts, runtime, markersAtStop } =
+      const { service, fs, statePath, commands, timeouts, runtime, markersAtStop, control } =
         yield* makeHarness("darwin");
       const path = yield* Path.Path;
       const plan = yield* service.install();
@@ -1457,6 +1495,13 @@ process.disconnect();
       expect(yield* service.status).toMatchObject({
         current: true,
         installedVersion: "1.2.3",
+        problems: [],
+      });
+      control.active = false;
+      control.enabled = false;
+      expect(yield* service.status).toMatchObject({
+        current: false,
+        problems: ["service-disabled", "service-stopped"],
       });
       const relayMarker = path.join(plan.baseDir, "runtime", DESKTOP_UPDATE_RESTART_MARKER_FILE);
       expect(yield* service.restart).toBe("restarted");
@@ -1570,7 +1615,7 @@ process.disconnect();
       expect((yield* service.install().pipe(Effect.flip))._tag).toBe("BootServiceCommandError");
       expect(yield* service.status).toMatchObject({
         current: false,
-        problems: ["restart-pending"],
+        problems: ["service-stopped", "restart-pending"],
       });
       expect(yield* fs.readFileString(markerPath)).toBe("1.2.3\n");
 

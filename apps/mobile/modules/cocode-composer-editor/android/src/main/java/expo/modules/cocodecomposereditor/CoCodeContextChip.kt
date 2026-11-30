@@ -15,6 +15,7 @@ import kotlin.math.min
 class CoCodeContextChip(
   content: Content,
   fontSize: Float,
+  chipTypeface: Typeface,
   private val color: Int,
   maximumWidth: Float,
   density: Float
@@ -29,14 +30,14 @@ class CoCodeContextChip(
 
   private val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
     textSize = fontSize
-    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    typeface = chipTypeface
     color = this@CoCodeContextChip.color
   }
   private val em = fontSize
 
   private val detailPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
     textSize = fontSize * 0.84f
-    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    typeface = chipTypeface
     color = this@CoCodeContextChip.color
   }
   private val detailText = if (content.detail.isEmpty()) "" else " ${content.detail}"
@@ -86,6 +87,8 @@ class CoCodeContextChip(
   }
 
   companion object {
+    fun typefaceFor(): Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+
     fun color(
       value: String,
       fallback: Int

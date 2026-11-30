@@ -12,6 +12,8 @@ import {
   latestProviderTurnForAttempt,
   PROVIDER_DISPLAY_NAMES,
   type ModelSelection,
+  type ProviderDriverKind,
+  type ProviderInstanceId,
   type OrchestrationV2NotificationSource,
   type OrchestrationV2PendingBackgroundTask,
   type OrchestrationV2ProviderGoal,
@@ -56,6 +58,23 @@ import { formatSubagentDisplayTitle } from "./subagentDisplay.ts";
 const ACTIVITY_RUN_STATUSES = new Set(["preparing", "starting", "running", "waiting"]);
 const INTERRUPTIBLE_RUN_STATUSES = new Set(["preparing", "starting", "running"]);
 const PROVIDER_STARTING_RUN_STATUSES = new Set(["starting", "running"]);
+const LIVE_PROVIDER_SESSION_STATUSES = new Set(["ready", "running", "waiting"]);
+
+/** The startup a send to this instance waits on, or null when its session is live and idle. */
+export function pendingProviderStartup(
+  projection: ThreadStructure | null,
+  instanceId: ProviderInstanceId,
+): { readonly phase: string | undefined } | null {
+  const session = projection?.providerSessions.findLast(
+    (candidate) => candidate.providerInstanceId === instanceId,
+  );
+  const phase = projection === null ? undefined : startupPhaseFor(projection, session);
+  return phase !== undefined || sessionNeedsLaunch(session) ? { phase } : null;
+}
+
+function sessionNeedsLaunch(session: Pick<OrchestrationV2ProviderSession, "status"> | undefined) {
+  return session === undefined || !LIVE_PROVIDER_SESSION_STATUSES.has(session.status);
+}
 
 const EMPTY_EXTENSION_STATUSES: NonNullable<OrchestrationV2ProviderSession["extensionStatuses"]> =
   [];
@@ -120,6 +139,8 @@ function providerStartingPhase(phase: string | undefined, provider: string): str
       return `Loading ${provider} hooks`;
     case "skills":
       return `Loading ${provider} rules and skills`;
+    case "resume":
+      return `Resuming ${provider} session`;
     case "connecting":
       return `Connecting to ${provider}`;
     default:
@@ -127,31 +148,70 @@ function providerStartingPhase(phase: string | undefined, provider: string): str
   }
 }
 
-function providerStarting(
-  projection: ThreadStructure,
-  run: OrchestrationV2ThreadProjection["runs"][number],
-): Pick<ThreadRunSummary, "providerStartingLabel" | "providerStarting"> {
-  const session = projection.providerSessions.findLast(
-    (session) => session.providerInstanceId === run.providerInstanceId,
-  );
-  const name = session === undefined ? undefined : PROVIDER_DISPLAY_NAMES[session.driver];
-  const label =
-    name === undefined ? "Starting" : providerStartingPhase(session?.startupPhase, name);
+/** The instances a client knows, so a run names its provider before the provider session exists. */
+export type ProviderDrivers = ReadonlyArray<Pick<ServerProvider, "instanceId" | "driver">>;
+
+/** A provider that has not produced output yet: its logo, and the step it reports. */
+export function presentProviderStarting(input: {
+  readonly instanceId: ProviderInstanceId;
+  readonly driver: ProviderDriverKind | undefined;
+  readonly phase?: string | undefined;
+}): Pick<ThreadRunSummary, "providerStartingLabel" | "providerStarting"> {
+  const name = input.driver === undefined ? undefined : PROVIDER_DISPLAY_NAMES[input.driver];
+  const label = name === undefined ? "Starting" : providerStartingPhase(input.phase, name);
   return {
     providerStartingLabel: label,
-    ...(session === undefined
+    ...(input.driver === undefined
       ? {}
-      : { providerStarting: { instanceId: run.providerInstanceId, driver: session.driver } }),
+      : { providerStarting: { instanceId: input.instanceId, driver: input.driver } }),
   };
+}
+
+// A session shared by several threads names the one thread its phase describes.
+function startupPhaseFor(
+  projection: ThreadStructure,
+  session: OrchestrationV2ProviderSession | undefined,
+) {
+  return session?.startupPhaseThreadId === undefined ||
+    session.startupPhaseThreadId === projection.thread.id
+    ? session?.startupPhase
+    : undefined;
+}
+
+function providerStarting(
+  run: OrchestrationV2ThreadProjection["runs"][number],
+  session: OrchestrationV2ProviderSession | undefined,
+  phase: string | undefined,
+  providers: ProviderDrivers | undefined,
+) {
+  return presentProviderStarting({
+    instanceId: run.providerInstanceId,
+    driver:
+      session?.driver ??
+      providers?.find((provider) => provider.instanceId === run.providerInstanceId)?.driver,
+    phase,
+  });
+}
+
+// A phase only describes a run that has not answered yet.
+function runHasProviderOutput(projection: ThreadStructure, runId: RunId) {
+  return projection.turnItems.some(
+    (item) => item.runId === runId && item.providerTurnId !== null && item.type !== "user_message",
+  );
 }
 
 function summarizeThreadRun(
   projection: ThreadStructure,
   run: OrchestrationV2ThreadProjection["runs"][number],
+  providers?: ProviderDrivers,
 ): ThreadRunSummary {
   const turnStatus = ACTIVITY_RUN_STATUSES.has(run.status)
     ? latestProviderTurnForAttempt(projection.providerTurns, run.activeAttemptId)?.status
     : undefined;
+  const session = projection.providerSessions.findLast(
+    (candidate) => candidate.providerInstanceId === run.providerInstanceId,
+  );
+  const phase = startupPhaseFor(projection, session);
   return {
     runId: run.id,
     status: run.status,
@@ -162,12 +222,18 @@ function summarizeThreadRun(
       projection.messages.findLast(
         (message) => message.runId === run.id && message.role === "assistant",
       )?.id ?? null,
+    // A run counts as running before its provider opens, which can take minutes. A live
+    // session reaches its turn at once unless it reports a slow step, and some providers
+    // keep reporting that step after their turn opens, until the first output.
     ...(turnStatus === undefined
-      ? PROVIDER_STARTING_RUN_STATUSES.has(run.status)
-        ? providerStarting(projection, run)
+      ? PROVIDER_STARTING_RUN_STATUSES.has(run.status) &&
+        (phase !== undefined || sessionNeedsLaunch(session))
+        ? providerStarting(run, session, phase, providers)
         : {}
       : turnStatus === "pending" || turnStatus === "running"
-        ? {}
+        ? phase === undefined || runHasProviderOutput(projection, run.id)
+          ? {}
+          : providerStarting(run, session, phase, providers)
         : { turnEnded: true }),
     ...(run.sourcePlanRef === undefined ? {} : { sourcePlanRef: run.sourcePlanRef }),
   };
@@ -197,11 +263,14 @@ export function deriveLatestThreadRun(projection: ThreadStructure): ThreadRunSum
   return run === null ? null : summarizeThreadRun(projection, run);
 }
 
-export function deriveThreadActivityRun(projection: ThreadStructure): ThreadRunSummary | null {
+export function deriveThreadActivityRun(
+  projection: ThreadStructure,
+  providers?: ProviderDrivers,
+): ThreadRunSummary | null {
   const run =
     latestMatchingRun(projection, (candidate) => ACTIVITY_RUN_STATUSES.has(candidate.status)) ??
     presentedLatestRun(projection);
-  return run === null ? null : summarizeThreadRun(projection, run);
+  return run === null ? null : summarizeThreadRun(projection, run, providers);
 }
 
 /**

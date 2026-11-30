@@ -6,9 +6,12 @@ import {
   type EnvironmentId,
   managedCapabilityDenial,
 } from "@cocode/contracts";
+import { unseenConnectDevices } from "@cocode/client-runtime/connect-device-notices";
 import * as DateTime from "effect/DateTime";
+import * as Schema from "effect/Schema";
 import { useEffect, useRef, useState } from "react";
 
+import { readLocalStorageValue, writeLocalStorageValue } from "../hooks/useLocalStorage";
 import { authEnvironment } from "../state/auth";
 import { useEnvironments } from "../state/environments";
 import { useManagedPolicy } from "../state/managedPolicy";
@@ -20,26 +23,135 @@ import { describeConnectDeviceClient } from "./settings/ConnectionsSettings.logi
 import { toastManager } from "./ui/toast";
 import { stackedThreadToast } from "./ui/toastHelpers";
 
+/**
+ * Asks whoever can approve to look at CoCode Connect devices waiting on an environment, and tells
+ * them about devices that got in without approval.
+ */
 export function ConnectDeviceApprovalCoordinator() {
   const { environments } = useEnvironments();
   return environments.map((environment) =>
-    environment.connection.phase === "connected" &&
-    connectDeviceApprovalSetting(environment.serverConfig) === true ? (
-      <EnvironmentConnectDeviceRequests
+    environment.connection.phase === "connected" && environment.serverConfig ? (
+      <EnvironmentConnectDevices
         key={environment.environmentId}
         environmentId={environment.environmentId}
         environmentLabel={environment.label}
+        approvalRequired={connectDeviceApprovalSetting(environment.serverConfig) === true}
       />
     ) : null,
   );
 }
 
-function EnvironmentConnectDeviceRequests(props: {
+function EnvironmentConnectDevices({
+  approvalRequired,
+  ...props
+}: {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
+  readonly approvalRequired: boolean;
 }) {
   const canApprove = useEnvironmentScope(props.environmentId, AuthAccessWriteScope);
-  return canApprove ? <ConnectDeviceRequestToasts {...props} /> : null;
+  if (!canApprove) return null;
+  return (
+    <>
+      {approvalRequired ? <ConnectDeviceRequestToasts {...props} /> : null}
+      <NewConnectDeviceToast {...props} announce={!approvalRequired} />
+    </>
+  );
+}
+
+const CONNECT_DEVICES_SEEN_KEY = "cocode:connect-devices-seen-through";
+const ConnectDevicesSeenThrough = Schema.Record(Schema.String, Schema.Number);
+
+/** Devices approved by hand are already known, so only `announce` hosts that skip approval. */
+function NewConnectDeviceToast({
+  environmentId,
+  environmentLabel,
+  announce,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly environmentLabel: string;
+  readonly announce: boolean;
+}) {
+  const navigate = useNavigate();
+  const access = useEnvironmentQuery(authEnvironment.accessChanges({ environmentId, input: null }));
+  // Older servers omit the list.
+  const devices =
+    access.data?.type === "snapshot" ? (access.data.payload.connectDevices ?? null) : null;
+  const shown = useRef<{ toastId: string; renderedKey: string } | null>(null);
+
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- opens, updates and closes an imperative toastManager toast to match devices this client has not announced
+  useEffect(() => {
+    if (devices === null) return;
+    const seenThrough = readLocalStorageValue(
+      CONNECT_DEVICES_SEEN_KEY,
+      {},
+      ConnectDevicesSeenThrough,
+    )[environmentId];
+    const { unseen, newest } = unseenConnectDevices(devices, seenThrough);
+    const markSeen = () =>
+      writeLocalStorageValue(
+        CONNECT_DEVICES_SEEN_KEY,
+        (current) => ({
+          ...current,
+          [environmentId]: Math.max(current[environmentId] ?? 0, newest),
+        }),
+        {},
+        ConnectDevicesSeenThrough,
+      );
+    const close = () => {
+      if (shown.current) toastManager.close(shown.current.toastId);
+      shown.current = null;
+    };
+    if (!announce || unseen.length === 0) {
+      close();
+      if (seenThrough !== newest) markSeen();
+      return;
+    }
+    const renderedKey = unseen.map((device) => device.proofKeyThumbprint).join(",");
+    if (shown.current?.renderedKey === renderedKey) return;
+    const [first] = unseen;
+    const options = stackedThreadToast({
+      type: "warning",
+      title: `New device signed in to ${environmentLabel}`,
+      description:
+        unseen.length === 1 && first
+          ? `${describeConnectDeviceClient(first)} connected through CoCode Connect. Not you? Review it.`
+          : `${unseen.length} ${unseen.length === 1 ? "device" : "devices"} connected through CoCode Connect. Not you? Review them.`,
+      timeout: 0,
+      actionProps: {
+        children: "Review",
+        onClick: () => {
+          markSeen();
+          close();
+          void navigate({ to: "/settings/access", search: { machine: environmentId } });
+        },
+      },
+      data: {
+        hideCopyButton: true,
+        onClose: () => {
+          markSeen();
+          // A dismissed toast is gone, so the next unseen device needs a new one.
+          if (shown.current?.renderedKey === renderedKey) shown.current = null;
+        },
+      },
+    });
+    if (shown.current) {
+      toastManager.update(shown.current.toastId, options);
+      shown.current = { toastId: shown.current.toastId, renderedKey };
+    } else {
+      shown.current = { toastId: toastManager.add(options), renderedKey };
+    }
+  });
+
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- closes this environment's imperative toast when it goes away
+  useEffect(
+    () => () => {
+      if (shown.current) toastManager.close(shown.current.toastId);
+    },
+    [],
+  );
+
+  return null;
 }
 
 function ConnectDeviceRequestToasts({

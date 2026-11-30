@@ -12,10 +12,21 @@ management: `terminal:operate` is a shell as the server's user and
 `orchestration:operate` can start a full-access agent, and either can mint a
 session with every scope through `cocode auth session issue`, so withholding
 management from the default would not be a boundary. A narrower client gets
-explicit scopes. Creating another pairing link requires both `access:write` and
-every scope being delegated. The
+explicit scopes. Every route that returns a credential to the caller requires both `access:write`
+and every scope that credential carries: a pairing link, an MCP sign-in approval, a personal access
+token, a link code from a linked environment, and a guest link (which reads a thread). Revoking is
+not capped by the caller's scopes. The
 [auth handlers](../../apps/server/src/auth/http.ts) enforce this at issuance;
 client labels and device metadata have no authorization role.
+
+Two extra scope checks prevent indirect privilege escalation:
+
+- **Secret references need `providers:manage`.** Any request naming a secret reference for the
+  server to read (saved in settings or answering a secret request once) requires `providers:manage`
+  on top of its method's scope; typed values need only the method's scope.
+- **Project scripts need `orchestration:operate`.** Because the host runs saved project scripts on
+  worktree creation and on settle, saving one requires `orchestration:operate` on top of
+  `settings:write` in both settings patches and project updates.
 
 The access read model contains pairing metadata, never recoverable pairing
 secrets. Only the creation response returns the raw credential. Otherwise read
@@ -132,7 +143,30 @@ the client's scopes on the linking environment intersected with a normal
 pairing's. A person starts it: the linking environment exposes it as a WebSocket
 RPC behind `access:write`, and the linked side as an HTTP route that accepts only
 a link's session. It is not an MCP tool, because a tool is reachable by whatever
-holds a thread credential, and hiding one from tool listings is only discovery.
+holds a thread credential, and hiding one from tool listings is only discovery. The same route
+mints a code that links another environment at a chosen access level, and the linking side's RPC
+requires the caller to hold that level's scopes.
+
+Three additional execution boundaries live on the server:
+
+- **Workflow runs require the broadest allowed mode.** Because a workflow run picks its own modes,
+  only a caller at the environment's broadest mode (full access, or a managed policy's ceiling
+  below it) may start or mutate runs, write workflow stores, or read webhook paths; narrower
+  callers may only read runs.
+- **Worktree layout commands require exact-text human approval.** `cocode.json` `worktreeLayout`
+  commands run as the server's OS user only through
+  [`TaskFolders`](../../apps/server/src/workspace/TaskFolders.ts), which checks exact-text approval
+  (recorded only by a client session holding `terminal:operate`; enforced by
+  `cocode/no-layout-command-approval-writes`), managed policy, and the asking thread's live mode at
+  every run (rechecked after waiting on another command). Agents below Full access get neither
+  layout commands nor project setup scripts, approved or not.
+- **Repository push hooks below Full access require digest approval.** When an agent below Full
+  access pushes via `pull_request_create`, Git runs with hooks disabled (`-c core.hooksPath=/dev/null`
+  and `hook.<name>.enabled=false` via `GitVcsDriver.RepositoryHooks`) unless a person approved the
+  discovered hooks by content digest via [`McpClientInput`](../../apps/server/src/mcp/McpClientInput.ts)
+  elicitation. Hooks are re-read immediately before pushing and launched through a temporary
+  launcher directory under `push-hooks` in the server's state directory; unreadable hooks fail
+  closed, and Claude/Codex adapters never auto-approve CoCode's own elicitation prompts.
 
 Issuer and resource URLs come from the request's Host and
 `X-Forwarded-Proto`, so one server answers over loopback, Tailscale Serve and a

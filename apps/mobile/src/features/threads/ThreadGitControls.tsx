@@ -26,20 +26,7 @@ import {
   type TerminalMenuSession,
 } from "../terminal/terminalMenu";
 import { projectScriptMenuLabel } from "@cocode/shared/projectScripts";
-
-function truncateMiddle(value: string, maxLength: number): string {
-  if (value.length <= maxLength) {
-    return value;
-  }
-
-  const headLength = Math.ceil((maxLength - 1) / 2);
-  const tailLength = Math.floor((maxLength - 1) / 2);
-  return `${value.slice(0, headLength)}…${value.slice(value.length - tailLength)}`;
-}
-
-function compactMenuBranchLabel(branch: string): string {
-  return truncateMiddle(branch, 24);
-}
+import { compactMenuBranchLabel } from "./ThreadGitControls.logic";
 
 function compactMenuStatus(gitStatus: VcsStatusResult | null): string {
   if (!gitStatus) {
@@ -196,8 +183,6 @@ function useThreadGitControlModel(props: ThreadGitMenuProps) {
         environmentId: String(environmentId),
         threadId: String(threadId),
         confirmAction: confirmableAction,
-        branchName,
-        includesCommit: String(input.action === "commit_push" || input.action === "commit_push_pr"),
       });
       return;
     }

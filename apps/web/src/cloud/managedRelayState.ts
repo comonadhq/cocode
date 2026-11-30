@@ -114,5 +114,7 @@ export function useManagedTunnelUsage() {
       : (environments.data?.filter(
           (environment) => environment.endpoint.providerKind === "cloudflare_tunnel",
         ).length ?? null);
-  return { used, limit: DEFAULT_MANAGED_TUNNEL_LIMIT };
+  const loading =
+    environments.accountId !== null && environments.data === null && environments.isPending;
+  return { used, limit: DEFAULT_MANAGED_TUNNEL_LIMIT, loading };
 }

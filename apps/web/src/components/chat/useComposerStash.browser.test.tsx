@@ -16,6 +16,7 @@ import {
   countPreparingComposerImages,
   removePreparingComposerImages,
 } from "./preparingComposerImages";
+import { BackgroundThreadContext } from "./backgroundThread";
 import { useComposerStash } from "./useComposerStash";
 import { useComposerContextImport } from "./useComposerContextImport";
 
@@ -30,13 +31,10 @@ function Harness({ input }: { input: StashInput }) {
     composerDraftTarget: input.composerDraftTarget,
     attachmentDraftTarget: input.composerDraftTarget,
     attachmentTargetKey: input.attachmentTargetKey,
-    attachmentTargetKeyRef: { current: input.attachmentTargetKey },
     questionAttachmentTarget: input.pendingUserInputs.length ? DraftId.make("stash-answer") : null,
     pendingUserInputs: input.pendingUserInputs,
     composerContextRecords: new Map(),
     composerImages: [],
-    composerFilesRef: { current: [] },
-    promptRef: input.promptRef,
     pendingThreadImportsRef: input.pendingThreadImportsRef,
     addComposerFilesToDraft: () => [],
   });
@@ -170,4 +168,101 @@ it("[control:stash-machine-owner] retains the machine stash through a blocked an
     .poll(() => drafts.getComposerDraft(destination)?.environmentContexts)
     .toEqual([machine]);
   expect(usePromptStashStore.getState().entries).toEqual([]);
+});
+
+it("stashes a side chat's prompt when Mod+S is pressed inside its pane", async () => {
+  const target = DraftId.make("stash-side-chat");
+  using _draft = {
+    [Symbol.dispose]: () => useComposerDraftStore.getState().clearComposerContent(target),
+  };
+  using _stash = cleanStash();
+  const environmentId = EnvironmentId.make("stash-env");
+  const promptRef = { current: "Side chat question" };
+  const input = {
+    ...stashInput(target, promptRef),
+    routeThreadRef: { environmentId, threadId: ThreadId.make("stash-side-thread") },
+  } satisfies StashInput;
+  // SideThreadPane renders an on-screen side chat this way.
+  await using screen = await render(
+    <BackgroundThreadContext value>
+      <div data-side-chat-pane="stash-side-thread">
+        <textarea aria-label="Side chat composer" />
+        <Harness input={input} />
+      </div>
+    </BackgroundThreadContext>,
+  );
+
+  const composer = screen.container.querySelector("textarea")!;
+  composer.focus();
+  const mod = isMacPlatform(navigator.platform) ? { metaKey: true } : { ctrlKey: true };
+  const event = new KeyboardEvent("keydown", { key: "s", ...mod, bubbles: true, cancelable: true });
+  await act(() => {
+    composer.dispatchEvent(event);
+  });
+
+  expect(event.defaultPrevented).toBe(true);
+  await vi.waitFor(() => {
+    expect(usePromptStashStore.getState().entries.map((entry) => entry.prompt)).toEqual([
+      "Side chat question",
+    ]);
+  });
+});
+
+function queuedEditInput(
+  target: ReturnType<typeof DraftId.make>,
+  promptRef: { current: string },
+  editingQueuedMessage: NonNullable<StashInput["editingQueuedMessage"]>,
+): StashInput {
+  const environmentId = EnvironmentId.make("stash-env");
+  return {
+    ...stashInput(target, promptRef),
+    routeThreadRef: { environmentId, threadId: ThreadId.make("stash-queued-thread") },
+    editingQueuedMessage,
+  };
+}
+
+it("moves an edited queued message to the stash and ends the edit", async () => {
+  const target = DraftId.make("stash-queued-edit");
+  using _draft = {
+    [Symbol.dispose]: () => useComposerDraftStore.getState().clearComposerContent(target),
+  };
+  using _stash = cleanStash();
+  const promptRef = { current: "Queued follow-up, edited" };
+  const onMovedToStash = vi.fn();
+  await using _screen = await render(
+    <Harness
+      input={queuedEditInput(target, promptRef, { canMoveToStash: true, onMovedToStash })}
+    />,
+  );
+
+  await pressStashShortcut();
+
+  await vi.waitFor(() => {
+    expect(usePromptStashStore.getState().entries.map((entry) => entry.prompt)).toEqual([
+      "Queued follow-up, edited",
+    ]);
+  });
+  expect(onMovedToStash).toHaveBeenCalledTimes(1);
+  expect(promptRef.current).toBe("");
+});
+
+it("leaves an edited queued message alone when the stash cannot hold all of it", async () => {
+  const target = DraftId.make("stash-queued-edit-attachments");
+  using _draft = {
+    [Symbol.dispose]: () => useComposerDraftStore.getState().clearComposerContent(target),
+  };
+  using _stash = cleanStash();
+  const promptRef = { current: "Queued follow-up with a screenshot" };
+  const onMovedToStash = vi.fn();
+  await using _screen = await render(
+    <Harness
+      input={queuedEditInput(target, promptRef, { canMoveToStash: false, onMovedToStash })}
+    />,
+  );
+
+  await pressStashShortcut();
+
+  expect(usePromptStashStore.getState().entries).toEqual([]);
+  expect(onMovedToStash).not.toHaveBeenCalled();
+  expect(promptRef.current).toBe("Queued follow-up with a screenshot");
 });

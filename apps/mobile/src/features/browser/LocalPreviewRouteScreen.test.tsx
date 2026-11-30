@@ -7,11 +7,12 @@ import { expect, it, vi } from "vite-plus/test";
 
 import type { TunnelWebView } from "./TunnelWebView";
 
-const { Children, tunnel } = vi.hoisted(() => {
+const { Children, tunnel, loaded } = vi.hoisted(() => {
   const tunnel: { props: ComponentProps<typeof TunnelWebView> | null } = { props: null };
   return {
     Children: ({ children }: { children?: ReactNode }) => <>{children}</>,
     tunnel,
+    loaded: [] as string[],
   };
 });
 
@@ -20,7 +21,9 @@ vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: Children,
   useSafeAreaInsets: () => ({ bottom: 0 }),
 }));
-vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ navigate: vi.fn() }) }));
+vi.mock("@react-navigation/native", () => ({
+  useNavigation: () => ({ navigate: vi.fn(), goBack: vi.fn() }),
+}));
 vi.mock("../../components/ui/AppText", () => ({ AppText: Children }));
 vi.mock("../../components/ui/Button", () => ({
   Button: ({ label }: { label: string }) => <button>{label}</button>,
@@ -51,11 +54,12 @@ vi.mock("./BrowserBar", () => ({
 vi.mock("./TunnelWebView", () => ({
   TunnelWebView: (props: ComponentProps<typeof TunnelWebView>) => {
     tunnel.props = props;
+    loaded.push(props.url);
     return null;
   },
 }));
 
-import { LocalPreviewScreen } from "./LocalPreviewRouteScreen";
+import { LocalPreviewRouteScreen, LocalPreviewScreen } from "./LocalPreviewRouteScreen";
 
 it("drops a page's unroutable notice when the next page commits, so that page's report shows", () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -90,4 +94,26 @@ it("drops a page's unroutable notice when the next page commits, so that page's 
   expect(container.textContent).toContain("This page needs a secure connection");
   expect(container.textContent).not.toContain("This page also loads");
   act(() => root.unmount());
+});
+
+it("gives the webview only web addresses from the route, on open and on a later link", () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const root = createRoot(document.createElement("div"));
+  const show = (url: string) => {
+    loaded.length = 0;
+    act(() =>
+      root.render(<LocalPreviewRouteScreen route={{ params: { environmentId: "env-1", url } }} />),
+    );
+    return loaded.at(-1);
+  };
+
+  try {
+    expect(show("http://0.0.0.0:5173/app")).toBe("http://localhost:5173/app");
+    expect(show("javascript:document.title='x'")).toBe("");
+    expect(show("https://example.com/docs")).toBe("https://example.com/docs");
+    expect(show("file:///data/local/tmp/a.html")).toBe("");
+    expect(show("intent://example.com#Intent;scheme=http;end")).toBe("");
+  } finally {
+    act(() => root.unmount());
+  }
 });

@@ -147,6 +147,9 @@ export function makeScenarioProjects<R>(home: string, cli: ScenarioCli<R>) {
 
   return {
     add,
+    track: (id: ProjectId) => {
+      projects.push({ via: "api", id });
+    },
     cleanup: Effect.suspend(() => Effect.forEach(projects, remove, { discard: true })),
   };
 }

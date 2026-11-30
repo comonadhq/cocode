@@ -1,7 +1,9 @@
 import type { EnvironmentId, UsageModelFilter, UsageSummaryInput } from "@cocode/contracts";
+import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import type { AtomRegistry } from "effect/reactivity";
 
+import { errorDisplayMessage } from "../errors/errorTrace.ts";
 import { EnvironmentRpcUnavailableError } from "../rpc/client.ts";
 import type { createEnvironmentPresentationAtoms } from "./presentation.ts";
 import { executeAtomQuery, runAtomCommand, squashAtomCommandFailure } from "./runtime.ts";
@@ -15,6 +17,22 @@ export function usageSummaryInput(
   modelFilter: UsageModelFilter | undefined,
 ): UsageSummaryInput {
   return modelFilter === undefined ? input : { ...input, modelFilter };
+}
+
+/** The server's reason a reset credit could not be used, or a generic line when it gave none. */
+export function resetCreditFailureText(result: { readonly cause: Cause.Cause<unknown> }): string {
+  // Squashing an interrupt-only cause invents Effect's own "All fibers interrupted" text.
+  const failed = Cause.hasFails(result.cause) || Cause.hasDies(result.cause);
+  return (
+    (failed ? errorDisplayMessage(squashAtomCommandFailure(result)) : null) ??
+    "Could not use the reset credit."
+  );
+}
+
+/** One key per environment selection; JSON keeps an id containing a comma whole. */
+export function environmentIdsKey(environmentIds: Iterable<EnvironmentId>): string {
+  const sorted = [...environmentIds].sort();
+  return sorted.length === 0 ? "" : JSON.stringify(sorted);
 }
 
 const limitsRefreshAfter = new Map<EnvironmentId, number>();

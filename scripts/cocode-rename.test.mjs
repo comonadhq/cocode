@@ -37,6 +37,8 @@ it("rewrites identifiers and keeps the allow-listed exceptions", () => {
     "const extensions = 'sha256-+v8ntounVLrYFu5whiqOiF5wsCM8sIM8cT3HaXVONag=';",
     '"bin": { "cocode": "./dist/bin.mjs", "t3": "./dist/bin.mjs" }',
     "await run(`${source}\\nt3McpExtension(pi)`);",
+    'const tsv = "Apples green\\t3\\t";',
+    'const win = "C:\\\\Users\\\\me\\\\t3";',
   ].join("\n");
 
   const once = rewriteText(source, rules);
@@ -74,6 +76,8 @@ it("rewrites identifiers and keeps the allow-listed exceptions", () => {
   NodeAssert.equal(once.match(/"cocode": "\.\/dist\/bin\.mjs"/g)?.length, 1);
   NodeAssert.match(once, /\\ncocodeMcpExtension\(pi\)/);
   NodeAssert.equal(once.includes("t3McpExtension"), false);
+  NodeAssert.match(once, /"Apples green\\t3\\t"/);
+  NodeAssert.match(once, /"C:\\\\Users\\\\me\\\\cocode"/);
 });
 
 it("renames files and is idempotent on a fixture tree", () => {
@@ -90,7 +94,7 @@ it("renames files and is idempotent on a fixture tree", () => {
     );
     NodeFS.writeFileSync(NodePath.join(root, "t3.json"), '{ "bin": "t3" }\n');
     NodeFS.mkdirSync(NodePath.join(root, "patches"));
-    const cursorPatch = NodePath.join(root, "patches", "@cursor__sdk@1.4.2.patch");
+    const cursorPatch = NodePath.join(root, "patches", "@cursor__sdk@1.5.2.patch");
     NodeFS.writeFileSync(cursorPatch, "-const t3=false;\n+const t3=options.enabled;\n");
     NodeFS.mkdirSync(NodePath.join(root, ".repos", "effect"), { recursive: true });
     NodeFS.writeFileSync(

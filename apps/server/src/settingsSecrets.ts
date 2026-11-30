@@ -5,14 +5,17 @@ import {
   CodexSettings,
   EasDeviceHostConfig,
   type ProviderInstanceConfig,
+  type ProviderInstanceId,
   type ServerSettings,
   type SettingsSecretValue,
   SimlockDeviceHostConfig,
   TextGeneratorConfig,
   UsageLimitSourceConfig,
+  type UsageLimitSourceId,
   isSecretReference,
   secretSettingsFields,
 } from "@cocode/contracts";
+import * as Predicate from "effect/Predicate";
 import { acpRegistryClient } from "@cocode/provider-acp-registry/client";
 import { cursorClient } from "@cocode/provider-cursor/client";
 import { grokClient } from "@cocode/provider-grok/client";
@@ -25,7 +28,6 @@ import {
   sourceControlHostSecretName,
   writeSecretFieldValues,
 } from "./sourceControl/sourceControlHostSecrets.ts";
-import { sameCredentialOrigin } from "./secrets/settingsSecretValue.ts";
 
 export const SECRET_REDACTED = "\u2022\u2022\u2022\u2022\u2022\u2022";
 
@@ -289,35 +291,86 @@ export function isKeptSettingsSecret(
   );
 }
 
+/** A URL in the form two spellings of one address share: `URL` normalization, no trailing slash on the path. */
+const destination = (url: unknown) => {
+  if (typeof url !== "string" || !URL.canParse(url)) return url;
+  const parsed = new URL(url);
+  parsed.pathname = parsed.pathname.replace(/\/+$/, "");
+  return parsed.href;
+};
+
+/** Per provider driver, the config field holding a secret and the one naming where it is sent. */
+const providerSecretDestinations = new Map<string, readonly [secret: string, url: string]>([
+  [openCodeClient.driverKind, ["serverPassword", "serverUrl"]],
+]);
+
 export function isSameTextGeneratorEndpoint(
   saved: TextGeneratorConfig,
   next: TextGeneratorConfig,
 ): boolean {
-  return (
-    saved.kind === next.kind &&
-    saved.baseUrl.replace(/\/+$/, "") === next.baseUrl.replace(/\/+$/, "")
-  );
+  return saved.kind === next.kind && destination(saved.baseUrl) === destination(next.baseUrl);
 }
 
-export function withoutRedirectedSettingsCredentials(
+/**
+ * `next` with a kept secret cleared when the address it is sent to changed: a saved secret goes
+ * only to the address it was saved for. A newly entered secret stays.
+ */
+export function withoutRedirectedSecrets(
   current: ServerSettings,
   next: ServerSettings,
 ): ServerSettings {
-  const savedHosts = new Map(current.simlockDeviceHosts.map((host) => [host.id, host]));
-  const savedGenerators = new Map(Object.entries(current.textGenerators));
+  const kept = (secret: unknown, saved: unknown) =>
+    secret === SECRET_REDACTED ||
+    (isSecretReference(secret) &&
+      isSecretReference(saved) &&
+      secret.provider === saved.provider &&
+      secret.reference === saved.reference);
+  const rebound = <T extends object>(
+    entry: T,
+    previous: object | null | undefined,
+    secret: string,
+    url: string,
+  ): T => {
+    if (previous === null || previous === undefined) return entry;
+    const fields = entry as Readonly<Record<string, unknown>>;
+    const saved = previous as Readonly<Record<string, unknown>>;
+    return destination(saved[url]) !== destination(fields[url]) &&
+      kept(fields[secret], saved[secret])
+      ? { ...entry, [secret]: "" }
+      : entry;
+  };
+  const simlockHosts = new Map(current.simlockDeviceHosts.map((host) => [host.id, host]));
   return {
     ...next,
-    simlockDeviceHosts: next.simlockDeviceHosts.map((host) => {
-      const saved = savedHosts.get(host.id);
-      return saved !== undefined &&
-        !sameCredentialOrigin(saved.gatewayUrl, host.gatewayUrl) &&
-        isKeptSettingsSecret(host.agentToken, saved.agentToken)
-        ? { ...host, agentToken: "" }
-        : host;
-    }),
+    providerInstances: Object.fromEntries(
+      Object.entries(next.providerInstances).map(([instanceId, instance]) => {
+        const fields = providerSecretDestinations.get(instance.driver);
+        const previous = current.providerInstances[instanceId as ProviderInstanceId];
+        return [
+          instanceId,
+          fields !== undefined &&
+          previous?.driver === instance.driver &&
+          Predicate.isObject(instance.config) &&
+          Predicate.isObject(previous.config)
+            ? { ...instance, config: rebound(instance.config, previous.config, ...fields) }
+            : instance,
+        ];
+      }),
+    ) as ServerSettings["providerInstances"],
+    usageLimitSources: Object.fromEntries(
+      Object.entries(next.usageLimitSources).map(([id, source]) => [
+        id,
+        rebound(
+          source,
+          current.usageLimitSources[id as UsageLimitSourceId],
+          "managementKey",
+          "url",
+        ),
+      ]),
+    ) as ServerSettings["usageLimitSources"],
     textGenerators: Object.fromEntries(
       Object.entries(next.textGenerators).map(([id, generator]) => {
-        const saved = savedGenerators.get(id);
+        const saved = current.textGenerators[id as ProviderInstanceId];
         return [
           id,
           saved !== undefined &&
@@ -327,6 +380,9 @@ export function withoutRedirectedSettingsCredentials(
             : generator,
         ];
       }),
+    ) as ServerSettings["textGenerators"],
+    simlockDeviceHosts: next.simlockDeviceHosts.map((host) =>
+      rebound(host, simlockHosts.get(host.id), "agentToken", "gatewayUrl"),
     ),
   };
 }

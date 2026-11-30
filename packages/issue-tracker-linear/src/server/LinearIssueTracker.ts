@@ -410,7 +410,7 @@ export const make: Effect.Effect<
     standalone: DESCRIPTOR,
     parseIssueUrl: parseLinearIssueUrl,
 
-    probeCredential: (token) =>
+    probeCredential: ({ token }) =>
       linear.viewer(token).pipe(
         Effect.map((data) => ({
           account: userName(data.viewer),

@@ -1,6 +1,7 @@
 import { requireOptionalNativeModule } from "expo";
 import { useEffect, useMemo, useState } from "react";
 import { AppState, Platform } from "react-native";
+import { useFormattingLocale } from "../../i18n/formattingLocale";
 import {
   createMessageTimeFormatter,
   currentMessageTimeZone,
@@ -15,6 +16,7 @@ function readClockPreference() {
 }
 
 export function useMessageTimeFormatter() {
+  const locale = useFormattingLocale();
   const [settings, setSettings] = useState(() => ({
     is24Hour: readClockPreference(),
     timeZone: currentMessageTimeZone(),
@@ -30,5 +32,5 @@ export function useMessageTimeFormatter() {
     });
     return () => subscription.remove();
   }, []);
-  return useMemo(() => createMessageTimeFormatter(settings.is24Hour), [settings]);
+  return useMemo(() => createMessageTimeFormatter(settings.is24Hour, locale), [settings, locale]);
 }

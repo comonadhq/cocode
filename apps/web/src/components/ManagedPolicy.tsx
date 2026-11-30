@@ -1,8 +1,7 @@
 import type { ManagedPolicySummary } from "@cocode/contracts";
 import { BuildingIcon } from "lucide-react";
 import type { ReactNode } from "react";
-
-import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
+import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 export function ManagedControl({
   reason,
@@ -13,24 +12,22 @@ export function ManagedControl({
 }) {
   if (reason === undefined) return children;
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <span
-            tabIndex={0}
-            role="group"
-            aria-disabled="true"
-            aria-label={reason}
-            className="inline-flex rounded-md outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-          />
-        }
-      >
-        <span inert className="inline-flex opacity-50">
-          {children}
-        </span>
-      </TooltipTrigger>
-      <TooltipPopup side="top">{reason}</TooltipPopup>
-    </Tooltip>
+    <SharedTooltipTrigger
+      render={
+        <span
+          tabIndex={0}
+          role="group"
+          aria-disabled="true"
+          aria-label={reason}
+          className="inline-flex rounded-md outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        />
+      }
+      label={reason}
+    >
+      <span inert className="inline-flex opacity-50">
+        {children}
+      </span>
+    </SharedTooltipTrigger>
   );
 }
 

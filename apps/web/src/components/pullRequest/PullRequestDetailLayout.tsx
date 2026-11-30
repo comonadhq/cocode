@@ -5,19 +5,17 @@ import { cn } from "~/lib/utils";
 
 import { Badge } from "../ui/badge";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { PullRequestMetaLine } from "./pullRequestPresentation";
 import { useDelayedPullRequestIntent } from "./usePullRequestIntentPrefetch";
 
 export function PullRequestPrivateMark({ className }: { className?: string }) {
   const label = "Private";
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={<LockIcon role="img" aria-label={label} className={cn("shrink-0", className)} />}
-      />
-      <TooltipPopup side="top">{label}</TooltipPopup>
-    </Tooltip>
+    <SharedTooltipTrigger
+      render={<LockIcon role="img" aria-label={label} className={cn("shrink-0", className)} />}
+      label={label}
+    />
   );
 }
 

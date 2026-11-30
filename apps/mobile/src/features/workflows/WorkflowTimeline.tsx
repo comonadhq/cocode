@@ -1,6 +1,8 @@
 import {
   workflowAgentSummary,
+  isOwnWorkflowAnswer,
   workflowAnswer,
+  workflowWithdrawal,
   workflowOneLine,
   workflowResultLines,
   workflowRunNow,
@@ -287,6 +289,8 @@ const styles = StyleSheet.create({
 export function WorkflowTimeline(props: {
   readonly rows: ReadonlyArray<WorkflowFeedRow>;
   readonly node: WorkflowRunNode;
+  /** This device's session on the run's environment: an answer it gave reads as yours. */
+  readonly sessionId: string | null;
   /** The question a step waits on a person for. */
   readonly question: (beat: WorkflowBeat) => WorkflowQuestion | null;
   readonly loose: ReadonlyArray<WorkflowQuestion>;
@@ -309,7 +313,7 @@ export function WorkflowTimeline(props: {
       : asks(beat)
         ? "input"
         : beat.status === "running"
-          ? beat.kind === "sleep" || beat.kind === "wait"
+          ? beat.kind === "sleep" || beat.kind === "wait" || beat.kind === "queue"
             ? "quiet"
             : "working"
           : "done";
@@ -323,6 +327,10 @@ export function WorkflowTimeline(props: {
         return "sleeping";
       case "wait":
         return "waiting";
+      case "queue":
+        return beat.ahead === undefined || beat.ahead === 0
+          ? "queued, next in line"
+          : `queued, ${beat.ahead} ahead`;
       default:
         return "under way";
     }
@@ -337,7 +345,14 @@ export function WorkflowTimeline(props: {
       }
       case "ask": {
         const answer = workflowAnswer(beat.result);
-        return answer === null ? "nobody answered" : `Answered ${answer.choice}`;
+        if (answer !== null)
+          return isOwnWorkflowAnswer(answer, props.sessionId)
+            ? `You answered ${answer.choice}`
+            : answer.answeredBy === null
+              ? `Answered ${answer.choice}`
+              : `${answer.answeredBy} answered ${answer.choice}`;
+        const withdrawal = workflowWithdrawal(beat.result);
+        return withdrawal === null ? "nobody answered" : `withdrawn by ${withdrawal.by}`;
       }
       case "run": {
         const child = node.children.find(
@@ -372,7 +387,11 @@ export function WorkflowTimeline(props: {
       asideFailed={beat.status === "failed"}
       verb={verbOf(beat)}
       verbTone={
-        asks(beat) ? "input" : beat.kind === "sleep" || beat.kind === "wait" ? "quiet" : "working"
+        asks(beat)
+          ? "input"
+          : beat.kind === "sleep" || beat.kind === "wait" || beat.kind === "queue"
+            ? "quiet"
+            : "working"
       }
       time={timeOf(beat)}
       sub={sub}
@@ -424,7 +443,11 @@ export function WorkflowTimeline(props: {
     if (row.kind === "together") {
       const running = row.beats.filter((beat) => beat.status === "running").length;
       const working = row.beats.some(
-        (beat) => beat.status === "running" && beat.kind !== "sleep" && beat.kind !== "wait",
+        (beat) =>
+          beat.status === "running" &&
+          beat.kind !== "sleep" &&
+          beat.kind !== "wait" &&
+          beat.kind !== "queue",
       );
       const startMs = Math.min(...row.beats.map((beat) => beat.startMs));
       const endMs = Math.max(...row.beats.map((beat) => beat.endMs));

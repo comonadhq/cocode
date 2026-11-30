@@ -60,8 +60,8 @@ export function assertGrokBackgroundBashOutput(
   );
   const rootTurnEndedAt = result.domainEvents.findIndex(
     (event) =>
-      event.type === "provider-turn.updated" &&
-      event.runId === rootRun?.id &&
+      event.type === "run.updated" &&
+      event.payload.id === rootRun?.id &&
       event.payload.status === "completed",
   );
   assert.isAtLeast(rootTurnEndedAt, 0);

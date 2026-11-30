@@ -2,6 +2,17 @@ import * as Cause from "effect/Cause";
 
 const MAX_ERROR_TRACE_NODES = 128;
 
+export function errorDisplayMessage(error: unknown): string | null {
+  if (typeof error !== "object" || error === null || !("message" in error)) return null;
+  return typeof error.message === "string" && error.message.trim().length > 0
+    ? error.message
+    : null;
+}
+
+export function thrownErrorMessage(error: unknown): string | null {
+  return error instanceof Error ? error.message : null;
+}
+
 export function findErrorTraceId(error: unknown): string | null {
   const seen = new Set<object>();
   const pending: Array<unknown> = [error];

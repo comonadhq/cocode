@@ -45,10 +45,15 @@ function settingsProjectGroups(
   if (!byMode) groupsCache.set(projects, (byMode = new Map()));
   let groups = byMode.get(groupingMode);
   if (!groups) {
-    groups = buildProjectGroups({
-      projects,
-      settings: { sidebarProjectGroupingMode: groupingMode, sidebarProjectGroupingOverrides: {} },
-    });
+    groups = [
+      ...buildProjectGroups({
+        projects,
+        settings: {
+          sidebarProjectGroupingMode: groupingMode,
+          sidebarProjectGroupingOverrides: {},
+        },
+      }),
+    ].sort((left, right) => left.label.localeCompare(right.label));
     byMode.set(groupingMode, groups);
   }
   return groups;

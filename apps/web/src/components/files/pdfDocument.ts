@@ -60,6 +60,12 @@ export function openPdf(bytes: ArrayBuffer, sharedWorker?: RefObject<SharedPdfWo
   shared?.openTasks.add(task);
   return {
     promise: task.promise,
+    get onPassword() {
+      return task.onPassword;
+    },
+    set onPassword(handler: PDFDocumentLoadingTask["onPassword"]) {
+      task.onPassword = handler;
+    },
     destroy: () => task.destroy().finally(() => shared?.openTasks.delete(task)),
   };
 }

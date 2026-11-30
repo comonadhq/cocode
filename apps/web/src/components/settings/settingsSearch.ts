@@ -279,6 +279,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/worktrees",
     scope: "project-defaults",
     searchTerms: [
+      "Delete worktrees with deleted threads",
       "disk storage automatic delete deleted archived threads old inactive merged settled unchanged worktrees retention days project inherit off custom",
     ],
   },
@@ -309,7 +310,11 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "project-overview",
     title: "Project overview",
     to: "/settings/projects",
-    searchTerms: ["name icon emoji image checkout remove delete"],
+    searchTerms: [
+      "Pin",
+      "Pinned projects come first in project pickers.",
+      "name icon emoji image checkout remove delete",
+    ],
   },
   {
     id: "default-model",
@@ -376,11 +381,25 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["wide full width column layout messages composer monitor"],
   },
   {
+    id: "html-preview-width",
+    title: "HTML preview width",
+    to: "/settings/appearance",
+    searchTerms: ["wide full width inline page render chart dashboard artifact centered"],
+  },
+  {
     id: "thread-details-items",
     title: "Thread details",
     to: "/settings/appearance",
     searchTerms: [
       "customize show hide panel card environment editor scripts branch pull request git changes servers automations lineage usage limits 5 hour weekly quota tokens context window",
+    ],
+  },
+  {
+    id: "sidebar-row-layout",
+    title: "Sidebar thread rows",
+    to: "/settings/appearance",
+    searchTerms: [
+      "customize layout sidebar thread row card line branch worktree environment machine project pull request issues terminals agents hide move",
     ],
   },
   {
@@ -540,6 +559,15 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["beta workflow durable runs automation steps schedule webhook folder"],
   },
   {
+    id: "workflow-skipped-runs",
+    title: "Skipped runs kept",
+    to: "/settings/labs",
+    // Shown only while workflows are on, so search lands on the switch that turns them on.
+    targetId: "workflows-beta",
+    scope: "environment",
+    searchTerms: ["workflow history retention delete old skipped runs webhook"],
+  },
+  {
     id: "prompt-suggestions-beta",
     title: "Suggest next prompt",
     to: "/settings/labs",
@@ -593,7 +621,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "speech-dictionary",
     title: "Dictionary",
     to: "/settings/voice",
-    searchTerms: ["speech voice transcription vocabulary names glossary alias"],
+    searchTerms: ["Your dictionary", "speech voice transcription vocabulary names glossary alias"],
   },
   {
     id: "speech-project-dictionary",
@@ -939,12 +967,20 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "diagnostics",
     title: "Diagnostics",
     to: "/settings/maintenance",
-    searchTerms: ["logs traces processes resource history failures spans cpu memory"],
+    searchTerms: [
+      "logs traces processes resource history failures spans cpu memory",
+      "Live Processes",
+      "Latest Failures",
+      "Most Common Failures",
+      "Slowest Spans",
+      "Top Span Names",
+    ],
   },
   {
     id: "open-source-licenses",
     title: "Open source licenses",
     to: "/settings/about",
+    searchTerms: ["Third-party notices"],
   },
   {
     id: "keybindings",
@@ -997,6 +1033,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: "Providers",
     to: "/settings/providers",
     searchTerms: [
+      "ChatGPT account",
       "agents cli codex claude cursor grok fx opencode antigravity google sign in sign out install subscription instances authentication api key models configuration binary path config directory codex_home shadow home endpoint arguments environment variables display name accent color custom favorite hidden auto compact native sessions import resume",
     ],
   },
@@ -1255,6 +1292,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "project-actions",
     title: "Actions",
     to: "/settings/projects",
+    scope: "project-defaults",
     searchTerms: ["commands scripts setup run dev server checkout worktree cocode.json import"],
   },
   {
@@ -1315,6 +1353,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["managed tunnel cloud other devices remote tunnels limit"],
     desktopOnly: true,
     cloudOnly: true,
+  },
+  {
+    id: "mcp-url",
+    localEnvironmentOnly: true,
+    title: "MCP URL",
+    to: "/settings/access",
+    targetId: "connections-environment",
+    searchTerms: ["outside agents chatgpt claude codex hosted bot oauth server address copy"],
   },
   {
     id: "hold-webhooks-while-offline",
@@ -1605,6 +1651,13 @@ export function settingsForThisPlatform(
   );
 }
 
+function titleMatchRank(title: string, query: string, queryTokens: ReadonlyArray<string>): number {
+  if (title === query) return 5;
+  if (title.startsWith(query)) return 4;
+  if (title.includes(query)) return 3;
+  return queryTokens.every((token) => title.includes(token)) ? 2 : 0;
+}
+
 export function searchSettings(
   query: string,
   items: ReadonlyArray<SettingsSearchItem> = SETTINGS_SEARCH_ITEMS,
@@ -1623,19 +1676,10 @@ export function searchSettings(
       ];
       if (!queryTokens.every((token) => fields.some((field) => field.includes(token)))) return [];
 
-      const exactPhraseField = fields.findIndex((field) => field.includes(normalizedQuery));
-      const rank =
-        title === normalizedQuery
-          ? 5
-          : title.startsWith(normalizedQuery)
-            ? 4
-            : title.includes(normalizedQuery)
-              ? 3
-              : queryTokens.every((token) => title.includes(token))
-                ? 2
-                : exactPhraseField >= 0
-                  ? 1
-                  : 0;
+      const rank = Math.max(
+        titleMatchRank(title, normalizedQuery, queryTokens),
+        fields.some((field) => field.includes(normalizedQuery)) ? 1 : 0,
+      );
       return [{ item, index, rank }];
     })
     .toSorted(

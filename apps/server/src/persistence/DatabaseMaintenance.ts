@@ -1,5 +1,6 @@
 import * as HostProcess from "@cocode/shared/HostProcess";
 import * as NodeSqliteClient from "@cocode/shared/nodeSqliteClient";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -284,7 +285,12 @@ const make = Effect.gen(function* () {
       }).pipe(
         Effect.provide(
           ProjectionMaintenance.layer.pipe(
-            Layer.provide(Layer.merge(EventStore.layer, ProjectionStore.layer)),
+            Layer.provide(
+              Layer.merge(
+                EventStore.layer,
+                ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
+              ),
+            ),
             Layer.provideMerge(NodeSqliteClient.layer({ filename: databasePath })),
           ),
         ),

@@ -249,7 +249,7 @@ describe("installed migration identities", () => {
   });
 
   it("[control:int8-migration-ids] places round 8 upstream migrations at 107 to 113, after 106", () => {
-    expect(readRegistry(registrySource).filter(({ id }) => id > 106)).toEqual([
+    expect(readRegistry(registrySource).filter(({ id }) => id >= 107 && id <= 113)).toEqual([
       { id: 107, name: "IssueTrackerAdditionalScopes" },
       { id: 108, name: "ProjectionProjectsTrackedFolders" },
       { id: 109, name: "TaskFolders" },
@@ -257,6 +257,21 @@ describe("installed migration identities", () => {
       { id: 111, name: "DeferredSlashCommandIndex" },
       { id: 112, name: "IssueTrackerAccounts" },
       { id: 113, name: "Workflows" },
+    ]);
+  });
+
+  it("[control:int9-migration-ids] places round 9 upstream migrations at 114 to 123, after 113", () => {
+    expect(readRegistry(registrySource).filter(({ id }) => id > 113)).toEqual([
+      { id: 114, name: "SupersededRunAttemptIndex" },
+      { id: 115, name: "LayoutCommandApprovals" },
+      { id: 116, name: "WorkflowSkippedRuns" },
+      { id: 117, name: "WorkflowRunIndexes" },
+      { id: 118, name: "WorkflowRunTags" },
+      { id: 119, name: "ForkHistoryMembership" },
+      { id: 120, name: "WorkflowMailSender" },
+      { id: 121, name: "WorkflowPools" },
+      { id: 122, name: "WorkflowRunSubject" },
+      { id: 123, name: "PeerLinkReachabilityErrors" },
     ]);
   });
 });

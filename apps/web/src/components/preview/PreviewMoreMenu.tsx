@@ -17,7 +17,7 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from "~/components/ui/menu";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 
 const COLOR_SCHEME_OPTIONS: ReadonlyArray<{
   value: DesktopPreviewColorScheme;
@@ -55,18 +55,16 @@ interface Props {
 }
 
 const MenuTriggerButton = () => (
-  <Tooltip>
-    <TooltipTrigger
-      render={
-        <MenuTrigger
-          render={<Button variant="ghost" size="icon-xs" type="button" aria-label="Preview menu" />}
-        />
-      }
-    >
-      <MoreVertical />
-    </TooltipTrigger>
-    <TooltipPopup>More</TooltipPopup>
-  </Tooltip>
+  <SharedTooltipTrigger
+    render={
+      <MenuTrigger
+        render={<Button variant="ghost" size="icon-xs" type="button" aria-label="Preview menu" />}
+      />
+    }
+    label="More"
+  >
+    <MoreVertical />
+  </SharedTooltipTrigger>
 );
 
 export function PreviewMoreMenu({

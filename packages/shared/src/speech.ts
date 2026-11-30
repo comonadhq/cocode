@@ -104,6 +104,11 @@ export function effectiveSpeechLanguage(
   return model.languages.find((language) => language === "en") ?? model.languages[0] ?? "auto";
 }
 
+/** The final byte count can arrive before the download finishes writing to disk. */
+export function speechModelDownloadPercent(downloaded: number, size: number) {
+  return Math.min(99, Math.floor((downloaded * 100) / size));
+}
+
 /**
  * Offer the selected or benchmarked model that can transcribe the preferred language.
  * Without a language hint, offer the selected model if it is still available.

@@ -1,3 +1,13 @@
+!ifndef BUILD_UNINSTALLER
+  Var cocodeAppWasRunning
+!endif
+
+!macro customAppRunningMessages
+  !ifndef BUILD_UNINSTALLER
+    StrCpy $cocodeAppWasRunning 1
+  !endif
+!macroend
+
 !macro customInstall
   !ifndef DO_NOT_CREATE_START_MENU_SHORTCUT
     ${IfNot} ${FileExists} "$newStartMenuLink"
@@ -7,4 +17,12 @@
       WinShell::SetLnkAUMI "$newStartMenuLink" "${APP_ID}"
     ${EndIf}
   !endif
+
+  # The template relaunches after a silent install only with --force-run, which WinGet does not pass.
+  ${If} ${Silent}
+  ${AndIfNot} ${isForceRun}
+  ${AndIf} $cocodeAppWasRunning == 1
+    HideWindow
+    ${StdUtils.ExecShellAsUser} $0 "$launchLink" "open" ""
+  ${EndIf}
 !macroend

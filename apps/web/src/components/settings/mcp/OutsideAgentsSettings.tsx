@@ -37,6 +37,7 @@ import { type ReactNode, useId, useState } from "react";
 
 import { requestConfirmDialog } from "../../../confirmDialog";
 import { useCopyToClipboard, writeTextToClipboard } from "../../../hooks/useCopyToClipboard";
+import { useClientSettings } from "../../../hooks/useSettings";
 import { isElectron } from "../../../env";
 import { readLocalApi } from "../../../localApi";
 import { useNowMinute } from "../../../hooks/useNowMinute";
@@ -810,6 +811,7 @@ function McpClientRow({
   readonly children: ReactNode;
 }) {
   const nowMinute = useNowMinute();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const lastUsed =
     client.lastUsedAt === null
       ? "No use recorded"
@@ -822,7 +824,8 @@ function McpClientRow({
           {client.access === null ? "Access not recorded" : accessConfig[client.access].label}
         </p>
         <p className="text-muted-foreground">
-          {lastUsed} · Expires {formatAccessTimestamp(DateTime.formatIso(client.expiresAt))}
+          {lastUsed} · Expires{" "}
+          {formatAccessTimestamp(DateTime.formatIso(client.expiresAt), timestampFormat)}
         </p>
       </div>
       {children}

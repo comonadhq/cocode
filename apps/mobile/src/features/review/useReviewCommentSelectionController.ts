@@ -12,6 +12,7 @@ import {
   clearReviewCommentTarget,
   completeReviewCommentRange,
   formatReviewSelectedRangeLabel,
+  reviewCommentRangeText,
   getSelectedReviewCommentLines,
   nextReviewSheetId,
   reviewCommentSelectionScope,
@@ -72,7 +73,9 @@ export function useReviewCommentSelectionController(input: {
 
   const selectionAction = hasRangeTarget
     ? {
-        title: `Comment on ${formatReviewSelectedRangeLabel(activeCommentTarget)}`,
+        title: `Comment on ${reviewCommentRangeText(
+          formatReviewSelectedRangeLabel(activeCommentTarget),
+        )}`,
         onOpenComment: openReviewCommentSheet,
       }
     : pendingRange

@@ -1,5 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as HostProcess from "@cocode/shared/HostProcess";
 import * as NetService from "@cocode/shared/Net";
 import { ManagedPolicyFileError } from "@cocode/shared/managedPolicyFile";
 import { PersistedServerRuntimeState } from "@cocode/shared/serverRuntimeState";
@@ -110,6 +111,27 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
         assert.include(yield* running(null, null), "runs without a policy, as installed");
         assert.include(yield* running(undefined), "does not report which policy it loaded");
       }).pipe(Effect.scoped),
+    );
+
+    it.effect("check reads a ~/ policy file from the home directory", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-policy-check-" });
+        const file = path.join(home, "policy.json");
+        yield* fs.writeFileString(
+          file,
+          JSON.stringify({ schemaVersion: 1, organization: "Tilde Corp" }),
+        );
+
+        yield* Command.runWith(makeCli(), { version: "0.0.0" })([
+          "policy",
+          "check",
+          "~/policy.json",
+        ]).pipe(Effect.provideService(HostProcess.HomeDirectory, home));
+
+        assert.include((yield* TestConsole.logLines).join("\n"), `Managed by Tilde Corp (${file}`);
+      }).pipe(Effect.scoped, Effect.provide(Layer.fresh(TestConsole.layer))),
     );
   },
 );
