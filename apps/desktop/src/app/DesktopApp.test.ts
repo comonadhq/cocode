@@ -14,7 +14,6 @@ import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
-import * as TestClock from "effect/testing/TestClock";
 import { vi } from "vite-plus/test";
 
 vi.mock("electron", () => ({}));
@@ -115,7 +114,9 @@ it.effect.each([
       const activationStarted = yield* Deferred.make<void>();
       const urlRegistrationStarted = yield* Deferred.make<void>();
       const releaseUrlRegistration = yield* Deferred.make<void>();
+      const snapshotStarted = yield* Deferred.make<void>();
       const releaseSnapshot = yield* Deferred.make<void>();
+      const exposureStarted = yield* Deferred.make<void>();
       const firstStopStarted = yield* Deferred.make<void>();
       const secondStopStarted = yield* Deferred.make<void>();
       const releaseStops = yield* Deferred.make<void>();
@@ -145,6 +146,7 @@ it.effect.each([
             platform: "linux",
             isDevelopment: false,
             isPackaged: true,
+            appDataDirectory: baseDir,
             stateDir,
             baseDir,
             path,
@@ -204,6 +206,7 @@ it.effect.each([
           } as unknown as DesktopLegacyLocalStorage.DesktopLegacyLocalStorage["Service"]),
           Effect.provideService(DesktopSnapShot.DesktopSnapShot, {
             initialize: record("snapshot start").pipe(
+              Effect.andThen(Deferred.succeed(snapshotStarted, undefined)),
               Effect.andThen(Deferred.await(releaseSnapshot)),
               Effect.andThen(record("snapshot ready")),
             ),
@@ -241,7 +244,11 @@ it.effect.each([
             ]),
           } as unknown as DesktopBackendPool.DesktopBackendPool["Service"]),
           Effect.provideService(DesktopServerExposure.DesktopServerExposure, {
-            configureFromSettings: () => record("exposure").pipe(Effect.as({ mode: "local-only" })),
+            configureFromSettings: () =>
+              record("exposure").pipe(
+                Effect.andThen(Deferred.succeed(exposureStarted, undefined)),
+                Effect.as({ mode: "local-only" }),
+              ),
             backendConfig: Effect.succeed({ httpBaseUrl: new URL("http://127.0.0.1:3773") }),
           } as unknown as DesktopServerExposure.DesktopServerExposure["Service"]),
           Effect.provideService(DesktopWslBackend.DesktopWslBackend, {
@@ -301,14 +308,13 @@ it.effect.each([
         Effect.forkScoped,
       );
       yield* Deferred.await(urlRegistrationStarted);
-      yield* TestClock.adjust("1 millis");
+      yield* Deferred.await(snapshotStarted);
+      if (localEnvironmentEnabled) yield* Deferred.await(exposureStarted);
       const beforeSnapshot = [...events];
       yield* Deferred.succeed(releaseSnapshot, undefined);
-      yield* TestClock.adjust("1 millis");
-      if (!localEnvironmentEnabled) yield* Deferred.await(windowStarted);
+      yield* Deferred.await(windowStarted);
       const openedDuringUrlRegistration = yield* Deferred.isDone(windowStarted);
       yield* Deferred.succeed(releaseUrlRegistration, undefined);
-      yield* Deferred.await(windowStarted);
       const shutdown = yield* DesktopShutdown.DesktopShutdown;
       yield* shutdown.request;
       yield* Deferred.await(firstStopStarted);

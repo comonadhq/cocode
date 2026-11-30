@@ -588,6 +588,8 @@ it("readThread includes completed user input answers in activity text", async ()
           },
           getThreadRecords: () => Effect.succeed(projection),
           getProjectThreadRecords: () => Effect.succeed(projection),
+          getProjectThreadRunSummary: () =>
+            Effect.succeed({ ...projection, runCount: projection.runs.length }),
           getThreadShell: () =>
             Effect.succeed(projection.thread as unknown as OrchestrationV2ThreadShell),
         } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
