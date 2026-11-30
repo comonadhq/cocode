@@ -18,10 +18,12 @@ import {
 import * as Config from "effect/Config";
 import * as Cause from "effect/Cause";
 import * as Console from "effect/Console";
+import * as Deferred from "effect/Deferred";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Reactivity from "effect/reactivity/Reactivity";
 import * as Schema from "effect/Schema";
@@ -41,13 +43,24 @@ const decodePublication = Schema.decodeSync(PublicationEnvelope);
 const decodeManifest = Schema.decodeSync(SourceUnitManifest);
 const decodeChunk = Schema.decodeSync(StagedChunk);
 const decodeClaim = Schema.decodeSync(ClaimRequest);
+const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const isSqlError = Schema.is(SqlError);
 const isRecoveryHold = Schema.is(Ledger.SharedContextRecoveryHold);
 const decodeEnvironmentId = Schema.decodeSync(EnvironmentId);
 const decodeProjectId = Schema.decodeSync(ProjectId);
 const decodeControls = Schema.decodeUnknownSync(AccountControlState);
 const decodeSelection = Schema.decodeUnknownEffect(
-  Schema.Literals(["all", "cursor", "claim", "restore", "rls", "synced"]),
+  Schema.Literals([
+    "all",
+    "cursor",
+    "claim",
+    "restore",
+    "rls",
+    "synced",
+    "overview-coherence",
+    "copy-fanout",
+    "topic-overflow",
+  ]),
 );
 const decodeCounts = Schema.decodeUnknownSync(
   Schema.Array(Schema.Struct({ count: Schema.Number })),
@@ -1027,6 +1040,745 @@ const runRls = Effect.fn("SharedContextPostgres.affectedRoles")(function* (
   NodeAssert.deepEqual(decodeCounts(after.rows), [{ count: 1 }]);
 });
 
+interface ExplainPlanNode {
+  readonly "Node Type": string;
+  readonly "Index Name"?: string;
+  readonly "Actual Rows"?: number;
+  readonly "Actual Loops"?: number;
+  readonly "Rows Removed by Filter"?: number;
+  readonly "Rows Removed by Index Recheck"?: number;
+  readonly "Shared Hit Blocks"?: number;
+  readonly "Shared Read Blocks"?: number;
+  readonly Plans?: ReadonlyArray<ExplainPlanNode>;
+}
+
+const walkPlan = (node: ExplainPlanNode, visit: (current: ExplainPlanNode) => void): void => {
+  visit(node);
+  for (const child of node.Plans ?? []) walkPlan(child, visit);
+};
+
+type AdminClient = Effect.Success<ReturnType<typeof Kit.makeAdminClient>>;
+
+const explainPlan = Effect.fn("SharedContextPostgres.explainPlan")(function* (
+  admin: AdminClient,
+  sqlText: string,
+  params: ReadonlyArray<unknown>,
+) {
+  const res = yield* Kit.query(admin, `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${sqlText}`, params);
+  const root = (
+    res.rows[0] as {
+      readonly "QUERY PLAN": ReadonlyArray<{
+        readonly Plan: ExplainPlanNode;
+        readonly "Execution Time": number;
+      }>;
+    }
+  )["QUERY PLAN"][0];
+  if (root === undefined) throw new Error("Missing EXPLAIN plan root");
+  const indexNames: string[] = [];
+  let seqScans = 0;
+  let removedByFilter = 0;
+  let removedByRecheck = 0;
+  let totalRows = 0;
+  walkPlan(root.Plan, (node) => {
+    if (node["Node Type"] === "Seq Scan") seqScans += 1;
+    if (node["Index Name"] !== undefined) indexNames.push(node["Index Name"]);
+    removedByFilter += (node["Rows Removed by Filter"] ?? 0) * (node["Actual Loops"] ?? 1);
+    removedByRecheck += (node["Rows Removed by Index Recheck"] ?? 0) * (node["Actual Loops"] ?? 1);
+    if (node["Node Type"].includes("Scan")) {
+      totalRows += (node["Actual Rows"] ?? 0) * (node["Actual Loops"] ?? 1);
+    }
+  });
+  return {
+    root: root.Plan,
+    executionTimeMs: root["Execution Time"],
+    actualRows: root.Plan["Actual Rows"] ?? 0,
+    sharedHit: root.Plan["Shared Hit Blocks"] ?? 0,
+    sharedRead: root.Plan["Shared Read Blocks"] ?? 0,
+    indexNames,
+    seqScans,
+    removedByFilter,
+    removedByRecheck,
+    totalScannedRows: totalRows,
+  };
+});
+
+const runOverviewCoherence = Effect.fn("SharedContextPostgres.overviewCoherence")(function* (
+  postgres: OwnedPostgres,
+) {
+  const database = yield* postgres.makeDatabase("sc_overview_coherence");
+  const writer = yield* Kit.makeLedgerSession(database, "sc-overview-writer");
+  const fixture = yield* seedAccount(writer, "coherence");
+
+  const manifest = yield* prepareSource(
+    writer.ledger,
+    fixture,
+    fixture.envA,
+    "coherence-source-1",
+    "Coherence control captured source.",
+  );
+  yield* writer.ledger.publish(
+    fixture.envA,
+    decodePublication({
+      idempotencyKey: "coherence-pub-1",
+      batch: { _tag: "captured", items: [manifest] },
+    }),
+  );
+  yield* writer.ledger.publish(
+    fixture.envA,
+    decodePublication({
+      idempotencyKey: "coherence-propose-1",
+      batch: {
+        _tag: "propose-control",
+        proposer: { _tag: "thread-agent", threadId: "coherence-t1", driver: "codex" },
+        command: { _tag: "set-capture", target: { _tag: "account" }, enabled: false },
+      },
+    }),
+  );
+  const beforeOverview = yield* writer.ledger.query(fixture.actor, {
+    _tag: "overview",
+    summary: true,
+  });
+  if (beforeOverview._tag !== "overview") throw new Error("Expected initial overview");
+  const pendingReq = beforeOverview.overview.pendingRequests[0];
+  if (pendingReq === undefined) throw new Error("Expected pending request");
+  const beforeBinding = yield* writer.ledger.binding(fixture.envA, null);
+
+  const statementLog = yield* Ref.make<Array<string>>([]);
+  const pausedAfterCore = yield* Deferred.make<void>();
+  const resumeReader = yield* Deferred.make<void>();
+  const pauseEnabled = yield* Ref.make(true);
+
+  const reader = yield* Kit.makeLedgerSession(
+    database,
+    "sc-overview-reader",
+    undefined,
+    (sqlText) =>
+      Effect.gen(function* () {
+        yield* Ref.update(statementLog, (items) => [...items, sqlText]);
+        const shouldPause = yield* Ref.get(pauseEnabled);
+        if (shouldPause && sqlText.includes("head_row AS")) {
+          yield* Ref.set(pauseEnabled, false);
+          yield* Deferred.succeed(pausedAfterCore, undefined);
+          yield* Deferred.await(resumeReader);
+        }
+      }),
+  );
+
+  const readerFiber = yield* Effect.forkScoped(
+    reader.ledger.query(fixture.actor, { _tag: "overview", summary: true }),
+  );
+  yield* Deferred.await(pausedAfterCore);
+
+  // Interleave mutations across pending request, shared project, env sync, and run/pass while reader is mid-transaction.
+  const decided = yield* control(writer.ledger, fixture.actor, "coherence-decide", {
+    _tag: "decide-control-request",
+    requestId: pendingReq.requestId,
+    decision: "reject",
+  });
+  NodeAssert.equal(decided.outcome._tag, "applied");
+  const secondProject = yield* control(writer.ledger, fixture.actor, "coherence-proj-2", {
+    _tag: "create-shared-project",
+    name: "Interleaved Project",
+  });
+  NodeAssert.equal(secondProject.outcome._tag, "applied");
+  yield* control(writer.ledger, fixture.actor, "coherence-routine-on", {
+    _tag: "set-routine",
+    enabled: true,
+    schedule: { localTime: "00:00", timeZone: "UTC" },
+  });
+  const runJoined = yield* control(writer.ledger, fixture.actor, "coherence-run-now", {
+    _tag: "request-run-now",
+    purpose: "day-dream",
+  });
+  NodeAssert.equal(runJoined.outcome._tag, "run-joined");
+  const claimed = yield* writer.ledger.claim(
+    fixture.envA,
+    decodeClaim({ purpose: "day-dream", claimGate: true }),
+  );
+  NodeAssert.equal(claimed._tag, "claimed");
+  const afterBinding = yield* writer.ledger.binding(fixture.envA, null);
+  yield* writer.ledger.binding(fixture.envA, {
+    epoch: afterBinding.epoch,
+    revision: afterBinding.head,
+    changeId: afterBinding.headChangeId,
+  });
+
+  yield* Deferred.succeed(resumeReader, undefined);
+  const coherent = yield* Fiber.join(readerFiber);
+  if (coherent._tag !== "overview") throw new Error("Expected coherent overview");
+
+  const statements = yield* Ref.get(statementLog);
+  const isolationStatements = statements.filter((s) =>
+    s.startsWith("SET TRANSACTION ISOLATION LEVEL"),
+  );
+  const readStatements = statements.filter((s) => !s.startsWith("SET TRANSACTION ISOLATION LEVEL"));
+  NodeAssert.equal(isolationStatements.length, 1, "Expected 1 REPEATABLE READ setup statement");
+  NodeAssert.ok(
+    readStatements.length <= 4,
+    `Expected <= 4 overview read statements, saw ${readStatements.length}`,
+  );
+
+  // Coherent snapshot MUST match pre-mutation state across all statements (no mixed runs/passes with old head).
+  NodeAssert.equal(coherent.overview.revision, beforeOverview.overview.revision);
+  NodeAssert.equal(coherent.overview.pendingRequests.length, 1);
+  NodeAssert.equal(coherent.overview.sharedProjects.length, 1);
+  NodeAssert.equal(coherent.overview.runs.length, 0);
+  NodeAssert.equal(coherent.overview.passes?.length ?? 0, 0);
+  const coherentEnvA = coherent.overview.environments.find(
+    (e) => e.environmentId === fixture.envA.environmentId,
+  );
+  NodeAssert.equal(coherentEnvA?.sync, undefined);
+  NodeAssert.ok(afterBinding.head > beforeBinding.head);
+
+  // Subsequent overview (now with due nightly routine) sees all post-mutation state together within <= 4 statements.
+  yield* Ref.set(statementLog, []);
+  const fresh = yield* reader.ledger.query(fixture.actor, { _tag: "overview", summary: true });
+  if (fresh._tag !== "overview") throw new Error("Expected post-mutation overview");
+  const freshStatements = (yield* Ref.get(statementLog)).filter(
+    (s) => !s.startsWith("SET TRANSACTION ISOLATION LEVEL"),
+  );
+  NodeAssert.ok(
+    freshStatements.length <= 4,
+    `Expected <= 4 overview read statements with routine enabled, saw ${freshStatements.length}`,
+  );
+  NodeAssert.equal(fresh.overview.pendingRequests.length, 0);
+  NodeAssert.equal(fresh.overview.sharedProjects.length, 2);
+  NodeAssert.equal(fresh.overview.runs.length, 1);
+  NodeAssert.equal(fresh.overview.passes?.length ?? 0, 1);
+  const freshEnvA = fresh.overview.environments.find(
+    (e) => e.environmentId === fixture.envA.environmentId,
+  );
+  NodeAssert.equal(freshEnvA?.sync?.revision, afterBinding.head);
+  yield* Console.log(
+    `  overview-coherence: isolation=${isolationStatements.length}, reads(idle)=${readStatements.length}, reads(active)=${freshStatements.length}`,
+  );
+});
+
+const runCopyFanout = Effect.fn("SharedContextPostgres.copyFanout")(function* (
+  postgres: OwnedPostgres,
+) {
+  const database = yield* postgres.makeDatabase("sc_copy_fanout");
+  const session = yield* Kit.makeLedgerSession(database, "sc-copy-fanout");
+  const fixture = yield* seedAccount(session, "fanout");
+  const admin = yield* Kit.makeAdminClient(database.connectionString);
+
+  const targetUnitId = "fanout-target-unit";
+  const targetRecordId = "fanout-target-record";
+  const targetManifest = yield* prepareSource(
+    session.ledger,
+    fixture,
+    fixture.envA,
+    targetUnitId,
+    "Target source for copy fanout control.",
+  );
+  yield* session.ledger.publish(
+    fixture.envA,
+    decodePublication({
+      idempotencyKey: "fanout-pub-target",
+      batch: { _tag: "captured", items: [targetManifest] },
+    }),
+  );
+
+  // Seed 1 local copy-by-unit, 1 local copy-by-record, 1 local suppression, 1 local deletion.
+  const baseManifestJson = encodeJson(targetManifest);
+  const baseOriginJson = encodeJson(targetManifest.origin);
+  yield* Kit.query(
+    admin,
+    `INSERT INTO relay_sc_sources (account_id, source_unit_id, shared_project_id, stream_key, range_first, range_last, origin, manifest, state, byte_length, published_at)
+     VALUES
+       ($1, 'local-copy-unit', $2, 'st-lcu', 0, 0, $3::jsonb, jsonb_set($4::jsonb, '{copiedSources}', jsonb_build_array(jsonb_build_object('sourceUnitId', $5::text))), 'published', 32, 1),
+       ($1, 'local-copy-rec', $2, 'st-lcr', 0, 0, $3::jsonb, jsonb_set($4::jsonb, '{copiedFrom}', jsonb_build_array(jsonb_build_object('recordId', $6::text, 'revision', 1))), 'published', 32, 1)`,
+    [
+      fixture.actor.accountId,
+      fixture.sharedProjectId,
+      baseOriginJson,
+      baseManifestJson,
+      targetUnitId,
+      targetRecordId,
+    ],
+  );
+  yield* Kit.query(
+    admin,
+    `INSERT INTO relay_sc_suppressions (account_id, suppression_id, record_id, record_revision, unit_ids, claim_fingerprint, state, changed_at)
+     VALUES ($1, 'local-sup-1', $2, 1, jsonb_build_array($3::text), $4, 'active', 1)`,
+    [fixture.actor.accountId, targetRecordId, targetUnitId, "a".repeat(64)],
+  );
+  yield* Kit.query(
+    admin,
+    `INSERT INTO relay_sc_deletions (account_id, deletion_id, scope, state, changed_at)
+     VALUES ($1, 'local-del-1', jsonb_build_object('_tag', 'source-units', 'sourceUnitIds', jsonb_build_array($2::text)), 'active-store-removed', 1)`,
+    [fixture.actor.accountId, targetUnitId],
+  );
+
+  const seedForeign = Effect.fn("SharedContextPostgres.seedForeignCopies")(function* (
+    start: number,
+    count: number,
+  ) {
+    yield* Kit.query(
+      admin,
+      `INSERT INTO relay_sc_account_heads (account_id, revision, epoch, log_floor, enabled_at, updated_at)
+       SELECT 'foreign-acct-' || g, 1, 1, 0, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'
+       FROM generate_series($1::int, $2::int) AS g
+       ON CONFLICT DO NOTHING`,
+      [start, start + count - 1],
+    );
+    yield* Kit.query(
+      admin,
+      `INSERT INTO relay_sc_sources (account_id, source_unit_id, shared_project_id, stream_key, range_first, range_last, origin, manifest, state, byte_length, published_at)
+       SELECT
+         'foreign-acct-' || g,
+         'foreign-src-' || g,
+         'foreign-proj',
+         'foreign-st-' || g,
+         0, 0,
+         $3::jsonb,
+         jsonb_set(
+           jsonb_set($4::jsonb, '{copiedSources}', jsonb_build_array(jsonb_build_object('sourceUnitId', $5::text))),
+           '{copiedFrom}', jsonb_build_array(jsonb_build_object('recordId', $6::text, 'revision', 1))
+         ),
+         'published', 32, 1
+       FROM generate_series($1::int, $2::int) AS g`,
+      [start, start + count - 1, baseOriginJson, baseManifestJson, targetUnitId, targetRecordId],
+    );
+    yield* Kit.query(
+      admin,
+      `INSERT INTO relay_sc_suppressions (account_id, suppression_id, record_id, record_revision, unit_ids, claim_fingerprint, state, changed_at)
+       SELECT
+         'foreign-acct-' || g,
+         'foreign-sup-' || g,
+         $3, 1,
+         jsonb_build_array($4::text),
+         repeat('b', 64), 'active', 1
+       FROM generate_series($1::int, $2::int) AS g`,
+      [start, start + count - 1, targetRecordId, targetUnitId],
+    );
+    yield* Kit.query(
+      admin,
+      `INSERT INTO relay_sc_deletions (account_id, deletion_id, scope, state, changed_at)
+       SELECT
+         'foreign-acct-' || g,
+         'foreign-del-' || g,
+         jsonb_build_object('_tag', 'source-units', 'sourceUnitIds', jsonb_build_array($3::text)),
+         'active-store-removed', 1
+       FROM generate_series($1::int, $2::int) AS g`,
+      [start, start + count - 1, targetUnitId],
+    );
+  });
+
+  const scopedUnitKey = `${fixture.actor.accountId}\u001f${targetUnitId}`;
+  const scopedRecKey = `${fixture.actor.accountId}\u001f${targetRecordId}`;
+  const measureAll = Effect.fn("SharedContextPostgres.measureFanout")(function* () {
+    const copiedUnits = yield* explainPlan(
+      admin,
+      `SELECT source_unit_id FROM relay_sc_sources
+       WHERE manifest ? 'copiedSources'
+         AND sc_account_json_keys(account_id, manifest->'copiedSources', 'sourceUnitId') && ARRAY[$1::text]
+         AND account_id || '' = $2`,
+      [scopedUnitKey, fixture.actor.accountId],
+    );
+    const copiedRecs = yield* explainPlan(
+      admin,
+      `SELECT source_unit_id FROM relay_sc_sources
+       WHERE manifest ? 'copiedFrom'
+         AND sc_account_json_keys(account_id, manifest->'copiedFrom', 'recordId') && ARRAY[$1::text]
+         AND account_id || '' = $2`,
+      [scopedRecKey, fixture.actor.accountId],
+    );
+    const supUnits = yield* explainPlan(
+      admin,
+      `SELECT suppression_id FROM relay_sc_suppressions
+       WHERE state = 'active'
+         AND sc_account_json_keys(account_id, unit_ids, NULL) && ARRAY[$1::text]
+         AND account_id || '' = $2`,
+      [scopedUnitKey, fixture.actor.accountId],
+    );
+    const delUnits = yield* explainPlan(
+      admin,
+      `SELECT deletion_id FROM relay_sc_deletions
+       WHERE scope->>'_tag' = 'source-units'
+         AND sc_account_json_keys(account_id, scope->'sourceUnitIds', NULL) && ARRAY[$1::text]
+         AND account_id || '' = $2`,
+      [scopedUnitKey, fixture.actor.accountId],
+    );
+    return { copiedUnits, copiedRecs, supUnits, delUnits };
+  });
+
+  yield* seedForeign(1, 50);
+  yield* Kit.query(admin, "ANALYZE relay_sc_sources, relay_sc_suppressions, relay_sc_deletions");
+  const at50 = yield* measureAll();
+
+  // Grow foreign rows 100x to 5,000 WITHOUT VACUUM to prove fastupdate=off prevents pending-list fanout.
+  yield* seedForeign(51, 4950);
+  const at5000 = yield* measureAll();
+
+  for (const [label, expectedIndex, small, large] of [
+    ["copiedUnits", "idx_relay_sc_sources_copied_units", at50.copiedUnits, at5000.copiedUnits],
+    ["copiedRecs", "idx_relay_sc_sources_copied_records", at50.copiedRecs, at5000.copiedRecs],
+    ["supUnits", "idx_relay_sc_suppressions_account_units", at50.supUnits, at5000.supUnits],
+    ["delUnits", "idx_relay_sc_deletions_source_units", at50.delUnits, at5000.delUnits],
+  ] as const) {
+    NodeAssert.ok(
+      large.indexNames.includes(expectedIndex),
+      `${label}: expected index ${expectedIndex}, got ${large.indexNames.join(", ")}`,
+    );
+    NodeAssert.equal(large.actualRows, 1, `${label}: expected 1 local row`);
+    NodeAssert.equal(large.removedByFilter, 0, `${label}: expected 0 filtered foreign rows`);
+    NodeAssert.equal(large.removedByRecheck, 0, `${label}: expected 0 rechecked rows`);
+    const smallBuffers = small.sharedHit + small.sharedRead;
+    const largeBuffers = large.sharedHit + large.sharedRead;
+    NodeAssert.ok(
+      largeBuffers <= smallBuffers + 2,
+      `${label}: buffers grew beyond O(log N) B-tree height (${smallBuffers} at 50 vs ${largeBuffers} at 5000)`,
+    );
+  }
+  yield* Console.log(
+    `  copy-fanout (50 vs 5000 foreign, no VACUUM): copiedUnits=${at50.copiedUnits.sharedHit}/${at5000.copiedUnits.sharedHit} hit, supUnits=${at50.supUnits.sharedHit}/${at5000.supUnits.sharedHit} hit, delUnits=${at50.delUnits.sharedHit}/${at5000.delUnits.sharedHit} hit`,
+  );
+});
+
+const runTopicOverflow = Effect.fn("SharedContextPostgres.topicOverflow")(function* (
+  postgres: OwnedPostgres,
+) {
+  const database = yield* postgres.makeDatabase("sc_topic_overflow");
+  const session = yield* Kit.makeLedgerSession(database, "sc-topic-overflow");
+  const fixture = yield* seedAccount(session, "topic");
+  const admin = yield* Kit.makeAdminClient(database.connectionString);
+
+  const seedManifest = yield* prepareSource(
+    session.ledger,
+    fixture,
+    fixture.envA,
+    "topic-seed-src",
+    "Seed source for Topic overflow control.",
+  );
+  const baseOrigin =
+    seedManifest.origin._tag === "capture"
+      ? seedManifest.origin
+      : (() => {
+          throw new Error("Expected capture origin");
+        })();
+
+  // 50 Topics (46 normal + 511B, 512B, 513B BMP+supplementary + 514B snapshot-wins), 10 sources each = 500 sources.
+  const id511 = `${"t".repeat(504)}\u{1F680}\uE000`;
+  const id512 = `${"t".repeat(505)}\u{1F680}\uE000`;
+  const id513 = `${"t".repeat(506)}\u{1F680}\uE000`;
+  const idOverWins = `${"u".repeat(510)}\u{1F680}`;
+  const topicIds = [
+    ...Array.from({ length: 46 }, (_, i) => `topic-${String(i).padStart(2, "0")}`),
+    id511,
+    id512,
+    id513,
+    idOverWins,
+  ];
+  NodeAssert.equal(topicIds.length, 50);
+
+  const sourceValues: Array<Record<string, unknown>> = [];
+  for (let t = 0; t < topicIds.length; t += 1) {
+    const scopeId = topicIds[t]!;
+    for (let s = 0; s < 10; s += 1) {
+      const unitId = `topic-src-${t}-${s}`;
+      const streamKey = `topic-st-${t}-${s}`;
+      const threadId = `topic-th-${t}-${s}`;
+      const origin = { ...baseOrigin, threadId };
+      const manifest = {
+        ...seedManifest,
+        sourceUnitId: unitId,
+        streamKey,
+        origin,
+        workScopeId: scopeId,
+        workScope: {
+          workScopeId: scopeId,
+          sharedProjectId: fixture.sharedProjectId,
+          environmentId: fixture.envA.environmentId,
+          threadId,
+          branch: "main",
+          label: `Topic ${t}`,
+        },
+      };
+      sourceValues.push({
+        accountId: fixture.actor.accountId,
+        sourceUnitId: unitId,
+        sharedProjectId: fixture.sharedProjectId,
+        streamKey,
+        rangeFirst: 0,
+        rangeLast: 0,
+        origin,
+        manifest,
+        state: "published",
+        byteLength: seedManifest.byteLength,
+        publishedAt: t * 10 + s + 1,
+      });
+    }
+  }
+  // Add 200 unrelated-project sources and 200 foreign-account sources.
+  for (let n = 0; n < 200; n += 1) {
+    const wid = n % 4 === 0 ? `${"z".repeat(520)}-${n}` : `other-topic-${n}`;
+    const origin = { ...baseOrigin, threadId: `other-th-${n}` };
+    const manifest = {
+      ...seedManifest,
+      sourceUnitId: `other-proj-src-${n}`,
+      sharedProjectId: "other-shared-project",
+      streamKey: `other-st-${n}`,
+      origin,
+      workScopeId: wid,
+      workScope: {
+        workScopeId: wid,
+        sharedProjectId: "other-shared-project",
+        environmentId: fixture.envA.environmentId,
+        threadId: `other-th-${n}`,
+        branch: "main",
+        label: `Other ${n}`,
+      },
+    };
+    sourceValues.push(
+      {
+        accountId: fixture.actor.accountId,
+        sourceUnitId: `other-proj-src-${n}`,
+        sharedProjectId: "other-shared-project",
+        streamKey: `other-st-${n}`,
+        rangeFirst: 0,
+        rangeLast: 0,
+        origin,
+        manifest,
+        state: "published",
+        byteLength: seedManifest.byteLength,
+        publishedAt: n + 1,
+      },
+      {
+        accountId: "foreign-topic-acct",
+        sourceUnitId: `foreign-topic-src-${n}`,
+        sharedProjectId: fixture.sharedProjectId,
+        streamKey: `foreign-st-${n}`,
+        rangeFirst: 0,
+        rangeLast: 0,
+        origin,
+        manifest,
+        state: "published",
+        byteLength: seedManifest.byteLength,
+        publishedAt: n + 1,
+      },
+    );
+  }
+  yield* Kit.query(
+    admin,
+    `INSERT INTO relay_sc_account_heads (account_id, revision, epoch, log_floor, enabled_at, updated_at)
+     VALUES ('foreign-topic-acct', 1, 1, 0, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')
+     ON CONFLICT DO NOTHING`,
+  );
+  for (const row of sourceValues) {
+    yield* Kit.query(
+      admin,
+      `INSERT INTO relay_sc_sources (account_id, source_unit_id, shared_project_id, stream_key, range_first, range_last, origin, manifest, state, byte_length, published_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9, $10, $11)`,
+      [
+        row.accountId,
+        row.sourceUnitId,
+        row.sharedProjectId,
+        row.streamKey,
+        row.rangeFirst,
+        row.rangeLast,
+        encodeJson(row.origin),
+        encodeJson(row.manifest),
+        row.state,
+        row.byteLength,
+        row.publishedAt,
+      ],
+    );
+  }
+  // Oversized covered snapshot beats source candidate for idOverWins.
+  yield* Kit.query(
+    admin,
+    `INSERT INTO relay_sc_records (account_id, record_id, kind, revision, shared_project_id, body, author, state, changed_at)
+     VALUES ($1, 'over-snap-1', 'working-snapshot', 1, $2, $3::jsonb, $4::jsonb, 'active', 10)`,
+    [
+      fixture.actor.accountId,
+      fixture.sharedProjectId,
+      encodeJson({
+        _tag: "working-snapshot",
+        workScope: {
+          workScopeId: idOverWins,
+          sharedProjectId: fixture.sharedProjectId,
+          environmentId: fixture.envA.environmentId,
+          threadId: "snap-th",
+          branch: "feat/over",
+          label: "Snapshot Wins",
+        },
+        summary: "Snapshot wins over source",
+        covers: [{ streamKey: "topic-st-49-0", throughUnit: 0 }],
+        gaps: [],
+        acceptedPlan: null,
+      }),
+      encodeJson({ _tag: "routine", runId: "seed-run", claimEpoch: 1 }),
+    ],
+  );
+  // Seed 500 tied suppressions and 250 records for B-tree seek verification on snapshot & suppressions.
+  yield* Kit.query(
+    admin,
+    `INSERT INTO relay_sc_suppressions (account_id, suppression_id, record_id, record_revision, unit_ids, claim_fingerprint, state, changed_at)
+     SELECT $1, 'tied-sup-' || lpad(g::text, 4, '0'), 'rec-' || g, 1, '[]'::jsonb, repeat('c', 64), 'active', 10
+     FROM generate_series(1, 500) AS g`,
+    [fixture.actor.accountId],
+  );
+  yield* Kit.query(admin, `ANALYZE relay_sc_sources, relay_sc_records, relay_sc_suppressions`);
+
+  // Measure PG17 scanned rows for the recursive skip-scan + overflow queries (D29 <= 1,000 rows).
+  const skipSourcesPlan = yield* explainPlan(
+    admin,
+    `WITH RECURSIVE next_scope AS (
+       (
+         SELECT sc_utf16_key(manifest->'workScope'->>'workScopeId') AS k, source_unit_id
+         FROM relay_sc_sources
+         WHERE account_id = $1 AND shared_project_id = $2
+           AND state = 'published' AND origin->>'_tag' = 'capture'
+           AND manifest ? 'workScope'
+           AND manifest->>'sourceClass' NOT IN ('runtime-guidance','echo','unknown')
+           AND COALESCE(manifest->'copiedFrom','[]'::jsonb) = '[]'::jsonb
+           AND COALESCE(manifest->'copiedSources','[]'::jsonb) = '[]'::jsonb
+           AND octet_length(manifest->'workScope'->>'workScopeId') <= 512
+         ORDER BY sc_utf16_key(manifest->'workScope'->>'workScopeId') ASC, published_at DESC, source_unit_id ASC
+         LIMIT 1
+       )
+       UNION ALL
+       SELECT s.k, s.source_unit_id
+       FROM next_scope prev
+       CROSS JOIN LATERAL (
+         SELECT sc_utf16_key(manifest->'workScope'->>'workScopeId') AS k, source_unit_id
+         FROM relay_sc_sources
+         WHERE account_id = $1 AND shared_project_id = $2
+           AND state = 'published' AND origin->>'_tag' = 'capture'
+           AND manifest ? 'workScope'
+           AND manifest->>'sourceClass' NOT IN ('runtime-guidance','echo','unknown')
+           AND COALESCE(manifest->'copiedFrom','[]'::jsonb) = '[]'::jsonb
+           AND COALESCE(manifest->'copiedSources','[]'::jsonb) = '[]'::jsonb
+           AND octet_length(manifest->'workScope'->>'workScopeId') <= 512
+           AND sc_utf16_key(manifest->'workScope'->>'workScopeId') > prev.k
+         ORDER BY sc_utf16_key(manifest->'workScope'->>'workScopeId') ASC, published_at DESC, source_unit_id ASC
+         LIMIT 1
+       ) AS s
+     )
+     SELECT source_unit_id FROM next_scope LIMIT 51`,
+    [fixture.actor.accountId, fixture.sharedProjectId],
+  );
+  const overflowSourcesPlan = yield* explainPlan(
+    admin,
+    `SELECT source_unit_id FROM relay_sc_sources
+     WHERE account_id = $1 AND shared_project_id = $2
+       AND state = 'published' AND origin->>'_tag' = 'capture'
+       AND manifest ? 'workScope'
+       AND manifest->>'sourceClass' NOT IN ('runtime-guidance','echo','unknown')
+       AND COALESCE(manifest->'copiedFrom','[]'::jsonb) = '[]'::jsonb
+       AND COALESCE(manifest->'copiedSources','[]'::jsonb) = '[]'::jsonb
+       AND octet_length(manifest->'workScope'->>'workScopeId') > 512
+     ORDER BY published_at DESC, source_unit_id ASC`,
+    [fixture.actor.accountId, fixture.sharedProjectId],
+  );
+  NodeAssert.ok(
+    skipSourcesPlan.indexNames.includes("idx_relay_sc_sources_topic"),
+    `Expected idx_relay_sc_sources_topic, got ${skipSourcesPlan.indexNames.join(", ")}`,
+  );
+  NodeAssert.ok(
+    overflowSourcesPlan.indexNames.includes("idx_relay_sc_sources_topic_overflow"),
+    `Expected idx_relay_sc_sources_topic_overflow, got ${overflowSourcesPlan.indexNames.join(", ")}`,
+  );
+  const totalTopicRows = skipSourcesPlan.totalScannedRows + overflowSourcesPlan.totalScannedRows;
+  NodeAssert.ok(
+    totalTopicRows <= 1000,
+    `D29 row budget exceeded: scanned ${totalTopicRows} rows (limit 1,000)`,
+  );
+
+  // Warm once, then measure actual 50-Topic page end-to-end latency on PG17 (D29 <= 50 ms).
+  const overview = yield* session.ledger.query(fixture.actor, { _tag: "overview", summary: true });
+  if (overview._tag !== "overview") throw new Error("Expected overview");
+  const link = overview.overview.links.find(
+    (item) =>
+      item.environmentId === fixture.envA.environmentId &&
+      item.localProjectId === fixture.localProjectId,
+  );
+  if (link === undefined) throw new Error("Expected active link");
+  const pageQuery = {
+    _tag: "work-scopes" as const,
+    environmentId: fixture.envA.environmentId,
+    localProjectId: fixture.localProjectId,
+    expectedGeneration: link.generation,
+    after: null,
+    limit: 50,
+  };
+  const warmup = yield* session.ledger.query(fixture.actor, pageQuery);
+  if (warmup._tag !== "work-scopes") throw new Error("Expected work-scopes warmup");
+  const startedMs = performance.now();
+  const measured = yield* session.ledger.query(fixture.actor, pageQuery);
+  const elapsedMs = performance.now() - startedMs;
+  if (measured._tag !== "work-scopes") throw new Error("Expected work-scopes result");
+
+  const expectedOrder = [...topicIds].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  NodeAssert.deepEqual(
+    measured.scopes.map((s) => s.workScopeId),
+    expectedOrder,
+  );
+  NodeAssert.equal(
+    measured.scopes.find((s) => s.workScopeId === idOverWins)?.label,
+    "Snapshot Wins",
+  );
+  NodeAssert.ok(
+    elapsedMs <= 50,
+    `D29 latency budget exceeded: ${elapsedMs.toFixed(2)} ms (limit 50 ms)`,
+  );
+
+  // Verify exact B-tree index seeks (no Seq Scan, no Filter) on cursor-based snapshotPage and tied suppressions page 2.
+  const snapCursorPlan = yield* explainPlan(
+    admin,
+    `SELECT source_unit_id FROM relay_sc_sources
+     WHERE account_id = $1 AND state <> 'staging'
+       AND sc_json_id_key(source_unit_id) > sc_json_id_key('topic-src-25-0')
+     ORDER BY sc_json_id_key(source_unit_id) ASC
+     LIMIT 101`,
+    [fixture.actor.accountId],
+  );
+  NodeAssert.ok(
+    snapCursorPlan.indexNames.includes("idx_relay_sc_snap_sources"),
+    `Expected idx_relay_sc_snap_sources, got ${snapCursorPlan.indexNames.join(", ")}`,
+  );
+  NodeAssert.equal(snapCursorPlan.seqScans, 0);
+  NodeAssert.equal(snapCursorPlan.removedByFilter, 0);
+
+  const supTiedPlan = yield* explainPlan(
+    admin,
+    `SELECT * FROM (
+       (
+         SELECT suppression_id, changed_at
+         FROM relay_sc_suppressions
+         WHERE account_id = $1 AND changed_at = 10 AND suppression_id > 'tied-sup-0250'
+         ORDER BY suppression_id ASC
+         LIMIT 51
+       )
+       UNION ALL
+       (
+         SELECT suppression_id, changed_at
+         FROM relay_sc_suppressions
+         WHERE account_id = $1 AND changed_at < 10
+         ORDER BY changed_at DESC, suppression_id ASC
+         LIMIT 51
+       )
+     ) AS page
+     ORDER BY changed_at DESC, suppression_id ASC
+     LIMIT 51`,
+    [fixture.actor.accountId],
+  );
+  NodeAssert.ok(
+    supTiedPlan.indexNames.includes("idx_relay_sc_suppressions_recent"),
+    `Expected idx_relay_sc_suppressions_recent, got ${supTiedPlan.indexNames.join(", ")}`,
+  );
+  NodeAssert.equal(supTiedPlan.seqScans, 0);
+  NodeAssert.equal(supTiedPlan.removedByFilter, 0);
+  NodeAssert.ok(
+    supTiedPlan.totalScannedRows <= 51,
+    `Expected <= 51 tied suppression rows, got ${supTiedPlan.totalScannedRows}`,
+  );
+  yield* Console.log(
+    `  topic-overflow (50 Topics / 500 sources + overflow): scannedRows=${totalTopicRows} (<=1000), elapsed=${elapsedMs.toFixed(2)}ms (<=50ms), snapSeekRows=${snapCursorPlan.totalScannedRows}, tiedSupSeekRows=${supTiedPlan.totalScannedRows}`,
+  );
+});
+
 const main = Effect.gen(function* () {
   const binaryDirectory = yield* Config.String("COCODE_TEST_PG_BIN").pipe(
     Config.withDefault("/opt/homebrew/opt/postgresql@17/bin"),
@@ -1042,6 +1794,13 @@ const main = Effect.gen(function* () {
     { name: "restore", label: "[control:sc-restore-lineage]", run: runRestore },
     { name: "rls", label: "[control:sc-postgres-affected-roles]", run: runRls },
     { name: "synced", label: "[control:sc-synced-commit-order]", run: runSynced },
+    {
+      name: "overview-coherence",
+      label: "[control:sco-s1-overview-coherence]",
+      run: runOverviewCoherence,
+    },
+    { name: "copy-fanout", label: "[control:sco-s1-copy-fanout]", run: runCopyFanout },
+    { name: "topic-overflow", label: "[control:sco-s1-topic-overflow]", run: runTopicOverflow },
   ].filter((test) => selection === "all" || selection === test.name);
   let passed = 0;
   for (const test of cases) {

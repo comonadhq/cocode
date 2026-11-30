@@ -29,7 +29,15 @@ export class PostgresHarnessFailure extends Schema.TaggedError<PostgresHarnessFa
 }
 
 export interface OwnedDatabase {
-  readonly name: "sc_cursor" | "sc_claim" | "sc_restore" | "sc_rls" | "sc_synced";
+  readonly name:
+    | "sc_cursor"
+    | "sc_claim"
+    | "sc_restore"
+    | "sc_rls"
+    | "sc_synced"
+    | "sc_overview_coherence"
+    | "sc_copy_fanout"
+    | "sc_topic_overflow";
   readonly connectionString: string;
   readonly socketDirectory: string;
 }
@@ -324,8 +332,9 @@ export const makeLedgerSession = Effect.fn("SharedContextPostgres.makeLedgerSess
   database: OwnedDatabase,
   applicationName: string,
   lockTimeout?: "100ms",
+  observeUnsafe?: (sqlText: string) => Effect.Effect<void>,
 ) {
-  const client = yield* PgClient.makeClient({
+  const rawClient = yield* PgClient.makeClient({
     host: database.socketDirectory,
     port: 5432,
     database: database.name,
@@ -335,6 +344,18 @@ export const makeLedgerSession = Effect.fn("SharedContextPostgres.makeLedgerSess
     applicationName,
     ...(lockTimeout === undefined ? {} : { startupParameters: { lock_timeout: lockTimeout } }),
   });
+  const client =
+    observeUnsafe === undefined
+      ? rawClient
+      : new Proxy(rawClient, {
+          get(target, prop, receiver) {
+            if (prop === "unsafe") {
+              return (sqlText: string, params?: ReadonlyArray<unknown>) =>
+                Effect.tap(target.unsafe(sqlText, params), () => observeUnsafe(sqlText));
+            }
+            return Reflect.get(target, prop, receiver);
+          },
+        });
   const db = yield* PgDrizzle.makeWithDefaults().pipe(
     Effect.provideService(PgClient.PgClient, client),
   );

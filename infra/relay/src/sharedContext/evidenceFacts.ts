@@ -245,7 +245,8 @@ export const make = Effect.fn("EvidenceFacts.make")(function* (failed: Persisten
     const rows = yield* suppressed(
       "unit",
       keys.units,
-      (id) => sql`${Suppressions.unitIds} @> jsonb_build_array(${id})`,
+      (id) =>
+        sql`sc_account_json_keys(${Suppressions.accountId}, ${Suppressions.unitIds}, NULL) && ARRAY[${accountId} || chr(31) || ${id}]`,
     )
       .unionAll(suppressed("record", keys.records, (id) => eq(Suppressions.recordId, id)))
       .unionAll(suppressed("claim", keys.claims, (id) => eq(Suppressions.claimFingerprint, id)))

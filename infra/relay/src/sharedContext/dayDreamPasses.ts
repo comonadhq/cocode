@@ -175,9 +175,37 @@ const decodePassTallies = Schema.decodeUnknownEffect(
   ),
 );
 const decodeOpenBatches = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ runId: Sc.DayDreamRunId, state: Sc.RunState })),
+  Schema.Array(
+    Schema.Struct({
+      runId: Sc.DayDreamRunId,
+      state: Sc.RunState,
+      leaseExpiresAt: Schema.NullOr(Schema.String),
+    }),
+  ),
 );
 const decodeBatchLines = Schema.decodeUnknownEffect(Schema.Array(Sc.DayDreamBatchLine));
+
+const formatIsoLease = (value: string): string => {
+  const parsed = Date.parse(value);
+  return Number.isNaN(parsed) ? value : DateTime.formatIso(DateTime.makeUnsafe(parsed));
+};
+
+export const authoritativeLease = (
+  leaseColumn: string | null | undefined,
+  stateLease: string,
+): string =>
+  leaseColumn === null || leaseColumn === undefined ? stateLease : formatIsoLease(leaseColumn);
+
+export const authoritativeRunState = (row: {
+  readonly state: Sc.RunState;
+  readonly leaseExpiresAt: string | null | undefined;
+}): Sc.RunState =>
+  row.state._tag === "claimed" && row.leaseExpiresAt !== null && row.leaseExpiresAt !== undefined
+    ? {
+        ...row.state,
+        leaseExpiresAt: formatIsoLease(row.leaseExpiresAt) as typeof row.state.leaseExpiresAt,
+      }
+    : row.state;
 
 const tallyOf = (outcome: keyof Sc.PassOutcomeCounts) =>
   sql`(count(*) FILTER (WHERE ${RunInputs.outcome} = ${outcome}))::int`;
@@ -220,7 +248,7 @@ const nothingDue = (nextDueAtEpochMs: number | null): PassClaim =>
     ? { _tag: "nothing-due" }
     : { _tag: "nothing-due", nextDueAt: isoAt(nextDueAtEpochMs) };
 
-const suppressedSource = sql`EXISTS (SELECT 1 FROM ${Suppressions} WHERE ${Suppressions.accountId} = ${Sources.accountId} AND ${Suppressions.state} = 'active' AND ${Suppressions.unitIds} @> jsonb_build_array(${Sources.sourceUnitId}))`;
+const suppressedSource = sql`EXISTS (SELECT 1 FROM ${Suppressions} WHERE ${Suppressions.state} = 'active' AND sc_account_json_keys(${Suppressions.accountId}, ${Suppressions.unitIds}, NULL) && ARRAY[${Sources.accountId} || chr(31) || ${Sources.sourceUnitId}] AND ${Suppressions.accountId} || '' = ${Sources.accountId})`;
 const settledSource = sql`EXISTS (SELECT 1 FROM ${RunInputs} WHERE ${RunInputs.accountId} = ${Sources.accountId} AND ${RunInputs.sourceUnitId} = ${Sources.sourceUnitId} AND (${RunInputs.outcome} = 'processed' OR (${RunInputs.outcome} = 'ineligible' AND (${RunInputs.outcomeReason} IN ('runtime-origin', 'echo-origin') OR ${RunInputs.outcomeDetail} = 'too-large'))))`;
 const attemptedSource = sql`EXISTS (SELECT 1 FROM ${RunInputs} WHERE ${RunInputs.accountId} = ${Sources.accountId} AND ${RunInputs.sourceUnitId} = ${Sources.sourceUnitId} AND ${RunInputs.outcome} IN ('failed', 'ineligible'))`;
 const attemptedOnNight = (nightKey: string) =>
@@ -827,7 +855,7 @@ export const make = Effect.fn("DayDreamPasses.make")(function* (
       inputs,
       contextRecords: plans.records,
       claimEpoch: state.claimEpoch,
-      leaseExpiresAt: state.leaseExpiresAt,
+      leaseExpiresAt: authoritativeLease(batch.row.leaseExpiresAt, state.leaseExpiresAt),
     } satisfies PassClaim;
   });
 
@@ -848,7 +876,8 @@ export const make = Effect.fn("DayDreamPasses.make")(function* (
       live !== undefined &&
       live !== null &&
       live.view.state._tag === "claimed" &&
-      Date.parse(live.view.state.leaseExpiresAt) > nowEpochMs
+      Date.parse(authoritativeLease(live.row.leaseExpiresAt, live.view.state.leaseExpiresAt)) >
+        nowEpochMs
     )
       return live.view.state.environmentId !== scope.environmentId ||
         live.view.claimCredentialId !== scope.credentialId
@@ -905,7 +934,7 @@ export const make = Effect.fn("DayDreamPasses.make")(function* (
     pendingReason: Sc.RunPendingReason,
   ) {
     const [open] = yield* db
-      .select({ runId: Runs.runId, state: Runs.state })
+      .select({ runId: Runs.runId, state: Runs.state, leaseExpiresAt: Runs.leaseExpiresAt })
       .from(Runs)
       .where(
         and(
@@ -924,7 +953,12 @@ export const make = Effect.fn("DayDreamPasses.make")(function* (
     const openBatch =
       open === undefined
         ? {}
-        : { openBatch: { runId: open.runId, state: withPendingReason(open.state, pendingReason) } };
+        : {
+            openBatch: {
+              runId: open.runId,
+              state: withPendingReason(authoritativeRunState(open), pendingReason),
+            },
+          };
     if (pendingReason === "routine-disabled") return openBatch;
     const { starts, nowMs } = yield* readBatchStarts(accountId, now);
     const pace = Routine.paceGate(starts, nowMs);
@@ -1168,6 +1202,7 @@ export const make = Effect.fn("DayDreamPasses.make")(function* (
           dueKey: Runs.dueKey,
           requestedAt: Runs.requestedAt,
           state: Runs.state,
+          leaseExpiresAt: Runs.leaseExpiresAt,
           inputCount: sql`count(${RunInputs.sourceUnitId})::int`,
           outcomes: outcomeTally,
         })
@@ -1183,9 +1218,14 @@ export const make = Effect.fn("DayDreamPasses.make")(function* (
           Effect.mapError(failed("read-pass-batches")),
           Effect.flatMap((rows) =>
             decodeBatchLines(
-              rows.map(({ requestedAt, ...line }) =>
-                requestedAt === null ? line : { ...line, requestedAt },
-              ),
+              rows.map(({ requestedAt, leaseExpiresAt, state, ...line }) => ({
+                ...line,
+                state:
+                  state._tag === "claimed" && leaseExpiresAt !== null
+                    ? { ...state, leaseExpiresAt: formatIsoLease(leaseExpiresAt) }
+                    : state,
+                ...(requestedAt === null ? {} : { requestedAt }),
+              })),
             ).pipe(Effect.mapError(failed("parse-pass-batches"))),
           ),
         );

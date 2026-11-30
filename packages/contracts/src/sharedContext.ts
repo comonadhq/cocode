@@ -876,6 +876,18 @@ export type SourceBody = typeof SourceBody.Type;
 
 export const RECORD_IDS_LIMIT = 50;
 
+export const SuppressionsQuery = Schema.TaggedStruct("suppressions", {
+  after: Schema.NullOr(SuppressionId),
+  limit: PositiveInt.check(Schema.isLessThanOrEqualTo(OVERVIEW_SUPPRESSION_LIMIT)),
+});
+export type SuppressionsQuery = typeof SuppressionsQuery.Type;
+
+export const SuppressionsResult = Schema.TaggedStruct("suppressions", {
+  suppressions: Schema.Array(Suppression).check(Schema.isMaxLength(OVERVIEW_SUPPRESSION_LIMIT)),
+  next: Schema.NullOr(SuppressionId),
+});
+export type SuppressionsResult = typeof SuppressionsResult.Type;
+
 export const AccountQuery = Schema.Union([
   Schema.TaggedStruct("overview", { summary: Schema.optionalKey(Schema.Boolean) }),
   Schema.TaggedStruct("record", { recordId: RecordId }),
@@ -909,20 +921,9 @@ export const AccountQuery = Schema.Union([
   Schema.TaggedStruct("forget-preview", { record: RecordRef }),
   Schema.TaggedStruct("deletion-preview", { scope: DeletionScope }),
   Schema.TaggedStruct("source", { sourceUnitId: SourceUnitId }),
+  SuppressionsQuery,
 ]);
 export type AccountQuery = typeof AccountQuery.Type;
-
-export const SuppressionsQuery = Schema.TaggedStruct("suppressions", {
-  after: Schema.NullOr(SuppressionId),
-  limit: PositiveInt.check(Schema.isLessThanOrEqualTo(OVERVIEW_SUPPRESSION_LIMIT)),
-});
-export type SuppressionsQuery = typeof SuppressionsQuery.Type;
-
-export const SuppressionsResult = Schema.TaggedStruct("suppressions", {
-  suppressions: Schema.Array(Suppression).check(Schema.isMaxLength(OVERVIEW_SUPPRESSION_LIMIT)),
-  next: Schema.NullOr(SuppressionId),
-});
-export type SuppressionsResult = typeof SuppressionsResult.Type;
 
 export const AccountQueryEnvelope = Schema.Struct({ query: AccountQuery });
 export type AccountQueryEnvelope = typeof AccountQueryEnvelope.Type;
@@ -949,6 +950,7 @@ export const AccountQueryResult = Schema.Union([
   Schema.TaggedStruct("forget-preview", { preview: ForgetPreview }),
   Schema.TaggedStruct("deletion-preview", { preview: DeletionPreview }),
   Schema.TaggedStruct("source", { source: SourceBody }),
+  SuppressionsResult,
   Schema.TaggedStruct("not-enabled", {}),
 ]);
 export type AccountQueryResult = typeof AccountQueryResult.Type;

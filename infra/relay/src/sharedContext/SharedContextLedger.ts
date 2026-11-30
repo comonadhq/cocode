@@ -43,20 +43,7 @@ import {
 import type { SharedContextEnvironmentPrincipal } from "@cocode/contracts/sharedContextRelay";
 import * as Sc from "@cocode/contracts/sharedContext";
 import { stableStringify } from "@cocode/shared/relaySigning";
-import {
-  and,
-  count,
-  desc,
-  eq,
-  getColumns,
-  gt,
-  inArray,
-  isNotNull,
-  isNull,
-  lte,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import * as Legacy from "../persistence/schema.ts";
 import * as Capture from "@cocode/shared/sharedContext/capture";
 import * as Imports from "@cocode/shared/sharedContext/importArtifacts";
@@ -66,14 +53,15 @@ import * as Base64 from "effect/encoding/Base64";
 import * as Result from "effect/Result";
 import * as Hex from "effect/encoding/Hex";
 import * as RelayDb from "../db.ts";
+import * as AccountSelections from "./accountSelections.ts";
 import * as DayDreamPasses from "./dayDreamPasses.ts";
 import * as EvidenceFacts from "./evidenceFacts.ts";
+import * as OverviewRead from "./overviewRead.ts";
 import * as RecordFacts from "./recordFacts.ts";
 import * as Tables from "./schema.ts";
 
 const decodeScAccountControlState = Schema.decodeEffect(Sc.AccountControlState);
 const decodeScWorkScopeSelection = Schema.decodeEffect(Sc.WorkScopeSelection);
-const decodeScAccountOverview = Schema.decodeEffect(Sc.AccountOverview);
 const decodeScAccountRevision = Schema.decodeEffect(Sc.AccountRevision);
 const decodeScBindingId = Schema.decodeEffect(Sc.BindingId);
 const decodeScChangeEntryArray = Schema.decodeEffect(Schema.Array(Sc.ChangeEntry));
@@ -86,12 +74,10 @@ const decodeStoredReceipt = Schema.decodeUnknownEffect(
   ]),
 );
 const decodeScControlRequest = Schema.decodeEffect(Sc.ControlRequest);
-const decodeScControlRequestArray = Schema.decodeEffect(Schema.Array(Sc.ControlRequest));
 const decodeScControlRequestId = Schema.decodeEffect(Sc.ControlRequestId);
 const decodeScDayDreamRun = Schema.decodeEffect(Sc.DayDreamRun);
 const decodeScDayDreamRunId = Schema.decodeEffect(Sc.DayDreamRunId);
 const decodeScDeletion = Schema.decodeEffect(Sc.Deletion);
-const decodeScDeletionArray = Schema.decodeEffect(Schema.Array(Sc.Deletion));
 const decodeScDeletionId = Schema.decodeEffect(Sc.DeletionId);
 const decodeScImportGeneration = Schema.decodeEffect(Sc.ImportGeneration);
 const decodeScImportGrant = Schema.decodeEffect(Sc.ImportGrant);
@@ -102,13 +88,11 @@ const decodeScProviderRootId = Schema.decodeEffect(Sc.ProviderRootId);
 const decodeScRecordId = Schema.decodeEffect(Sc.RecordId);
 const decodeScRecordRevision = Schema.decodeEffect(Sc.RecordRevision);
 const decodeScSharedProject = Schema.decodeEffect(Sc.SharedProject);
-const decodeScSharedProjectArray = Schema.decodeEffect(Schema.Array(Sc.SharedProject));
 const decodeScSharedProjectId = Schema.decodeEffect(Sc.SharedProjectId);
 const decodeScSourceUnitIdArray = Schema.decodeEffect(Schema.Array(Sc.SourceUnitId));
 const decodeScSourceUnitManifest = Schema.decodeEffect(Sc.SourceUnitManifest);
 const decodeScSuppression = Schema.decodeEffect(Sc.Suppression);
 const decodeScSuppressionId = Schema.decodeEffect(Sc.SuppressionId);
-const decodeUnknownScEntityRefArray = Schema.decodeUnknownEffect(Schema.Array(Sc.EntityRef));
 const decodeUnknownScSharedRecord = Schema.decodeUnknownEffect(Sc.SharedRecord);
 const decodeUnknownScWorkScope = Schema.decodeUnknownEffect(Sc.WorkScope);
 const PersistedRun = Schema.Struct({
@@ -127,9 +111,6 @@ const PersistedRun = Schema.Struct({
   requestedAt: Schema.NullOr(IsoDateTime),
 });
 const decodePersistedRun = Schema.decodeUnknownEffect(PersistedRun);
-const decodeUnknownScEnvironmentBindingViewArray = Schema.decodeUnknownEffect(
-  Schema.Array(Sc.EnvironmentBindingView),
-);
 const encodeScAccountControlState = Schema.encodeEffect(Sc.AccountControlState);
 const encodeScAgentProposer = Schema.encodeEffect(Sc.AgentProposer);
 const encodeScControlEnvelope = Schema.encodeEffect(Sc.ControlEnvelope);
@@ -275,8 +256,6 @@ type WithAccountWrite = <A, E, R>(
   body: (write: AccountWrite) => Effect.Effect<A, E, R>,
 ) => Effect.Effect<A, E | AccountLedgerError, R>;
 
-const OVERVIEW_RUN_LIMIT = 20;
-const OVERVIEW_DELETION_LIMIT = 50;
 const RELAY_NOW_ISO = `to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
 
 interface SyncPosition {
@@ -326,9 +305,22 @@ const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const failed = (operation: string) => (cause: unknown) =>
     new SharedContextLedgerPersistenceError({ operation, cause });
+  const digestValue = Effect.fn("relay.shared_context.digest")(function* (value: unknown) {
+    return yield* digests
+      .digest(Digest.sha256, new TextEncoder().encode(stableStringify(value)))
+      .pipe(
+        Effect.map(Hex.encode),
+        Effect.flatMap(decodeScContentDigest),
+        Effect.mapError(
+          (cause) => new SharedContextLedgerPersistenceError({ operation: "digest-value", cause }),
+        ),
+      );
+  });
   const recordFacts = yield* RecordFacts.make(failed);
   const evidenceFacts = yield* EvidenceFacts.make(failed);
   const passes = yield* DayDreamPasses.make(failed, recordFacts);
+  const selections = yield* AccountSelections.make(failed, digestValue);
+  const overviews = yield* OverviewRead.make(failed);
   const Head = Schema.Struct({
     accountId: Sc.AccountId,
     revision: Sc.AccountRevision,
@@ -690,26 +682,6 @@ const make = Effect.gen(function* () {
         ),
       );
   });
-  const allSources = Effect.fn("relay.shared_context.sources")(function* (accountId: AccountId) {
-    const rows = yield* db
-      .select()
-      .from(Tables.relayScSources)
-      .where(eq(Tables.relayScSources.accountId, accountId))
-      .orderBy(Tables.relayScSources.sourceUnitId)
-      .pipe(
-        Effect.mapError(
-          (cause) => new SharedContextLedgerPersistenceError({ operation: "read-sources", cause }),
-        ),
-      );
-    return yield* Effect.forEach(rows, (row) =>
-      decodeScSourceUnitManifest(row.manifest).pipe(
-        Effect.map((manifest) => ({ ...row, manifest })),
-        Effect.mapError(
-          (cause) => new SharedContextLedgerPersistenceError({ operation: "parse-source", cause }),
-        ),
-      ),
-    );
-  });
   const sourceFor = Effect.fn("relay.shared_context.source")(function* (
     accountId: AccountId,
     sourceUnitId: Sc.SourceUnitId,
@@ -814,82 +786,18 @@ const make = Effect.gen(function* () {
       if ((yield* sourceFor(env.accountId, copy.sourceUnitId))?.state === "deleted")
         return "deleted-source";
     }
-    const deletions = yield* db
-      .select()
-      .from(Tables.relayScDeletions)
-      .where(eq(Tables.relayScDeletions.accountId, env.accountId))
-      .pipe(
-        Effect.mapError(
-          (cause) =>
-            new SharedContextLedgerPersistenceError({ operation: "read-upload-deletions", cause }),
-        ),
-      );
-    for (const row of deletions) {
-      const deletion = yield* decodeScDeletion(row).pipe(
-        Effect.mapError(
-          (cause) =>
-            new SharedContextLedgerPersistenceError({ operation: "parse-upload-deletion", cause }),
-        ),
-      );
-      const scope = deletion.scope;
-      if (scope._tag === "source-units" && scope.sourceUnitIds.includes(manifest.sourceUnitId))
-        return "deleted-source";
-      if (
-        scope._tag === "source-units" &&
-        manifest.copiedSources?.some((copy) => scope.sourceUnitIds.includes(copy.sourceUnitId))
-      )
-        return "deleted-source";
-      if (
-        scope._tag === "record" &&
-        manifest.copiedFrom?.some((copy) => copy.recordId === scope.recordId)
-      )
-        return "deleted-source";
-      if (
-        manifest.origin._tag !== "capture" ||
-        manifest.origin.policyRevision >= deletion.changedAt
-      )
-        continue;
-      if (
-        scope._tag === "account-archive" ||
-        (scope._tag === "thread-history" &&
-          scope.environmentId === manifest.origin.environmentId &&
-          scope.threadId === manifest.origin.threadId &&
-          (scope.throughUnit === null || manifest.range.first <= scope.throughUnit))
-      )
-        return "deleted-source";
-    }
-    const tombstones = yield* db
-      .select()
-      .from(Tables.relayScUnitTombstones)
-      .where(eq(Tables.relayScUnitTombstones.accountId, env.accountId))
-      .pipe(
-        Effect.mapError(
-          (cause) =>
-            new SharedContextLedgerPersistenceError({ operation: "read-source-tombstones", cause }),
-        ),
-      );
-    const generation = manifest.origin._tag === "import" ? manifest.origin.importGeneration : 0;
-    if (
-      tombstones.some(
-        (row) =>
-          row.streamKey === manifest.streamKey &&
-          row.rangeFirst <= manifest.range.last &&
-          row.rangeLast >= manifest.range.first &&
-          generation <= row.importGenerationFloor,
-      )
-    )
-      return "deleted-source";
-    const links = yield* projectLinks(env.accountId);
+    if (yield* selections.uploadDeletionConflict(env.accountId, manifest)) return "deleted-source";
     if (manifest.origin._tag === "capture") {
       const origin = manifest.origin;
       if (origin.environmentId !== env.environmentId || origin.bindingId !== live.bindingId)
         return "grant-mismatch";
-      const link = links.find(
-        (item) =>
-          item.environmentId === env.environmentId && item.localProjectId === origin.localProjectId,
+      const link = yield* selections.projectLink(
+        env.accountId,
+        env.environmentId,
+        origin.localProjectId,
       );
       if (
-        link === undefined ||
+        link === null ||
         link.state !== "active" ||
         link.sharedProjectId !== manifest.sharedProjectId
       )
@@ -975,6 +883,11 @@ const make = Effect.gen(function* () {
             new SharedContextLedgerPersistenceError({ operation: "parse-import-grant", cause }),
         ),
       );
+      const hasActiveLink = yield* selections.hasActiveProjectLink(
+        env.accountId,
+        env.environmentId,
+        manifest.sharedProjectId,
+      );
       if (
         grant.bindingId !== live.bindingId ||
         grant.environmentId !== env.environmentId ||
@@ -985,12 +898,7 @@ const make = Effect.gen(function* () {
             root.environmentId === env.environmentId &&
             root.state === "active",
         ) ||
-        !links.some(
-          (link) =>
-            link.environmentId === env.environmentId &&
-            link.sharedProjectId === manifest.sharedProjectId &&
-            link.state === "active",
-        )
+        !hasActiveLink
       )
         return "grant-mismatch";
     }
@@ -1134,186 +1042,29 @@ const make = Effect.gen(function* () {
     return { _tag: "published", ref };
   });
 
-  const allRecords = Effect.fn("relay.shared_context.records")(function* (accountId: AccountId) {
-    const rows = yield* db
-      .select()
-      .from(Tables.relayScRecords)
-      .where(eq(Tables.relayScRecords.accountId, accountId))
-      .orderBy(Tables.relayScRecords.recordId)
-      .pipe(
-        Effect.mapError(
-          (cause) => new SharedContextLedgerPersistenceError({ operation: "read-records", cause }),
-        ),
-      );
-    return yield* Effect.forEach(
-      rows.filter((row) => row.body !== null),
-      (row) =>
-        decodeUnknownScSharedRecord(row).pipe(
-          Effect.map((record) => ({ record, state: row.state, fingerprint: row.claimFingerprint })),
-          Effect.mapError(
-            (cause) =>
-              new SharedContextLedgerPersistenceError({ operation: "parse-record", cause }),
-          ),
-        ),
-    );
-  });
-  const recordProject = (body: Sc.SharedRecordBody): Sc.SharedProjectId | null => {
-    switch (body._tag) {
-      case "memory":
-      case "correction":
-      case "review-item":
-        return body.scope._tag === "personal" ? null : body.scope.sharedProjectId;
-      case "working-snapshot":
-        return body.workScope.sharedProjectId;
-      case "accepted-plan":
-      case "plan-proposal":
-      case "progress":
-        return body.sharedProjectId;
-      default: {
-        const unhandled: never = body;
-        return unhandled;
-      }
-    }
-  };
-  const evidenceOf = (body: Sc.SharedRecordBody): ReadonlyArray<Sc.EvidenceRef> => {
-    switch (body._tag) {
-      case "memory":
-      case "progress":
-      case "plan-proposal":
-        return body.evidence;
-      case "review-item":
-        return body.sources;
-      case "correction":
-      case "accepted-plan":
-      case "working-snapshot":
-        return [];
-      default: {
-        const unhandled: never = body;
-        return unhandled;
-      }
-    }
-  };
-  const digestValue = Effect.fn("relay.shared_context.digest")(function* (value: unknown) {
-    return yield* digests
-      .digest(Digest.sha256, new TextEncoder().encode(stableStringify(value)))
-      .pipe(
-        Effect.map(Hex.encode),
-        Effect.flatMap(decodeScContentDigest),
-        Effect.mapError(
-          (cause) => new SharedContextLedgerPersistenceError({ operation: "digest-value", cause }),
-        ),
-      );
-  });
-  const deletionSelection = Effect.fn("relay.shared_context.deletion_selection")(function* (
-    accountId: AccountId,
-    scope: Sc.DeletionScope,
-  ) {
-    const sources = yield* allSources(accountId);
-    const records = yield* allRecords(accountId);
-    const units = new Set<Sc.SourceUnitId>();
-    const recordIds = new Set<Sc.RecordId>();
-    for (const source of sources) {
-      if (source.state === "deleted") continue;
-      const manifest = source.manifest;
-      switch (scope._tag) {
-        case "account-archive":
-          units.add(manifest.sourceUnitId);
-          break;
-        case "shared-project":
-          if (manifest.sharedProjectId === scope.sharedProjectId) units.add(manifest.sourceUnitId);
-          break;
-        case "source-units":
-          if (scope.sourceUnitIds.includes(manifest.sourceUnitId)) units.add(manifest.sourceUnitId);
-          break;
-        case "thread-history": {
-          const origin = manifest.origin;
-          if (
-            origin._tag === "capture" &&
-            origin.environmentId === scope.environmentId &&
-            origin.threadId === scope.threadId &&
-            (scope.throughUnit === null || manifest.range.first <= scope.throughUnit)
-          )
-            units.add(manifest.sourceUnitId);
-          break;
-        }
-        case "record":
-          break;
-        default: {
-          const unhandled: never = scope;
-          return unhandled;
-        }
-      }
-    }
-    for (const { record } of records) {
-      if (
-        scope._tag === "account-archive" ||
-        (scope._tag === "record" && scope.recordId === record.recordId) ||
-        (scope._tag === "shared-project" && recordProject(record.body) === scope.sharedProjectId)
-      )
-        recordIds.add(record.recordId);
-    }
-    let previousSize = -1;
-    while (previousSize !== units.size + recordIds.size) {
-      previousSize = units.size + recordIds.size;
-      for (const id of EvidenceFacts.sourceCopyClosure(
-        sources.map((source) => source.manifest),
-        units,
-        recordIds,
-      ))
-        units.add(id);
-      for (const { record } of records) {
-        const body = record.body;
-        const evidence = evidenceOf(body);
-        if (
-          evidence.length > 0 &&
-          evidence.every(
-            (ref) =>
-              units.has(ref.sourceUnitId) ||
-              sources.some(
-                (source) =>
-                  source.manifest.sourceUnitId === ref.sourceUnitId && source.state === "deleted",
-              ),
-          )
-        )
-          recordIds.add(record.recordId);
-        if (
-          body._tag === "working-snapshot" &&
-          (body.covers.some((cover) =>
-            sources.some(
-              (source) =>
-                units.has(source.manifest.sourceUnitId) &&
-                source.manifest.streamKey === cover.streamKey &&
-                source.manifest.range.first <= cover.throughUnit,
-            ),
-          ) ||
-            (body.acceptedPlan !== null && recordIds.has(body.acceptedPlan.recordId)))
-        )
-          recordIds.add(record.recordId);
-      }
-    }
-    const derived = records
-      .filter(
-        ({ record }) =>
-          recordIds.has(record.recordId) ||
-          evidenceOf(record.body).some((ref) => units.has(ref.sourceUnitId)),
-      )
-      .map(({ record }) => ({
-        record: { recordId: record.recordId, revision: record.revision },
-        outcome: recordIds.has(record.recordId)
-          ? ("invalidated" as const)
-          : ("keeps-other-support" as const),
-      }));
-    return { sources, records, units, recordIds, derived };
-  });
+  const recordProject = AccountSelections.recordProject;
+  const evidenceOf = AccountSelections.evidenceOf;
   const deletionPreview = Effect.fn("relay.shared_context.deletion_preview")(function* (
     accountId: AccountId,
     scope: Sc.DeletionScope,
-  ) {
-    const selection = yield* deletionSelection(accountId, scope);
+  ): Effect.fn.Return<Sc.DeletionPreview, SharedContextLedgerPersistenceError> {
     const head = yield* readHead(accountId);
-    const view = { scope, unitCount: selection.units.size, derived: selection.derived };
-    const digest = yield* digestValue({ accountId, revision: head?.revision, ...view });
-    return { ...view, digest };
+    const headRevision =
+      head?.revision ??
+      (yield* decodeScAccountRevision(0).pipe(
+        Effect.mapError(
+          (cause) =>
+            new SharedContextLedgerPersistenceError({ operation: "deletion-head-revision", cause }),
+        ),
+      ));
+    const selection = yield* selections.deletion(accountId, scope, headRevision);
+    return {
+      scope,
+      unitCount: selection.unitCount,
+      derived: selection.derived,
+      ...(selection.omittedDerived > 0 ? { omitted: { derived: selection.omittedDerived } } : {}),
+      digest: selection.digest,
+    };
   });
   const supersedeContesting = Effect.fn("relay.shared_context.supersede_contesting")(function* (
     write: AccountWrite,
@@ -1352,9 +1103,14 @@ const make = Effect.gen(function* () {
     scope: Sc.DeletionScope,
     previewDigest: Sc.ContentDigest,
   ): Effect.fn.Return<Sc.ControlOutcome, AccountLedgerError> {
-    const preview = yield* deletionPreview(write.accountId, scope);
-    if (preview.digest !== previewDigest) return { _tag: "rejected", reason: "stale-preview" };
-    const selection = yield* deletionSelection(write.accountId, scope);
+    const currentRevision = yield* decodeScAccountRevision(write.revision - 1).pipe(
+      Effect.mapError(
+        (cause) =>
+          new SharedContextLedgerPersistenceError({ operation: "deletion-head-revision", cause }),
+      ),
+    );
+    const selection = yield* selections.deletion(write.accountId, scope, currentRevision);
+    if (selection.digest !== previewDigest) return { _tag: "rejected", reason: "stale-preview" };
     const id = yield* random.uuidV4().pipe(
       Effect.flatMap(decodeScDeletionId),
       Effect.mapError(
@@ -1457,8 +1213,14 @@ const make = Effect.gen(function* () {
           ),
         );
       for (const runId of new Set(cancelledInputs.map((input) => input.runId))) {
-        const runRow = (yield* runsFor(write.accountId)).find((run) => run.runId === runId);
-        if (runRow === undefined)
+        const parsedRunId = yield* decodeScDayDreamRunId(runId).pipe(
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({ operation: "parse-deleted-run-id", cause }),
+          ),
+        );
+        const runRow = yield* runById(write.accountId, parsedRunId);
+        if (runRow === null)
           return yield* new SharedContextLedgerPersistenceError({
             operation: "cancel-deleted-input",
             cause: "run missing",
@@ -1618,8 +1380,11 @@ const make = Effect.gen(function* () {
               new SharedContextLedgerPersistenceError({ operation: "delete-project", cause }),
           ),
         );
-      const links = yield* projectLinks(write.accountId);
-      for (const link of links.filter((link) => link.sharedProjectId === scope.sharedProjectId)) {
+      const links = yield* selections.projectLinksBySharedProject(
+        write.accountId,
+        scope.sharedProjectId,
+      );
+      for (const link of links) {
         yield* db
           .update(Tables.relayScProjectLinks)
           .set({
@@ -1738,35 +1503,6 @@ const make = Effect.gen(function* () {
       (cause) => new SharedContextLedgerPersistenceError({ operation: "parse-suppression", cause }),
     ),
   );
-  const suppressionsFor = Effect.fn("relay.shared_context.suppressions")(function* (
-    accountId: AccountId,
-  ) {
-    const rows = yield* db
-      .select()
-      .from(Tables.relayScSuppressions)
-      .where(eq(Tables.relayScSuppressions.accountId, accountId))
-      .orderBy(Tables.relayScSuppressions.suppressionId)
-      .pipe(
-        Effect.mapError(
-          (cause) =>
-            new SharedContextLedgerPersistenceError({ operation: "read-suppressions", cause }),
-        ),
-      );
-    return yield* Effect.forEach(rows, parseStoredSuppression);
-  });
-  const runsFor = Effect.fn("relay.shared_context.runs")(function* (accountId: AccountId) {
-    const rows = yield* db
-      .select()
-      .from(Tables.relayScRuns)
-      .where(eq(Tables.relayScRuns.accountId, accountId))
-      .orderBy(Tables.relayScRuns.runId)
-      .pipe(
-        Effect.mapError(
-          (cause) => new SharedContextLedgerPersistenceError({ operation: "read-runs", cause }),
-        ),
-      );
-    return yield* Effect.forEach(rows, parseStoredRun);
-  });
   const runById = Effect.fn("relay.shared_context.run")(function* (
     accountId: AccountId,
     runId: Sc.DayDreamRunId,
@@ -1803,39 +1539,6 @@ const make = Effect.gen(function* () {
             new SharedContextLedgerPersistenceError({ operation: "read-run-inputs", cause }),
         ),
       );
-  });
-  const sourceFacts = Effect.fn("relay.shared_context.source_facts")(function* (
-    accountId: AccountId,
-  ) {
-    const sources = yield* allSources(accountId);
-    const suppressions = (yield* suppressionsFor(accountId)).filter(
-      (item) => item.state === "active",
-    );
-    const suppressedRecords = new Set(suppressions.map((item) => item.record.recordId));
-    const suppressed: EvidenceFacts.Suppressed = {
-      records: suppressedRecords,
-      units: EvidenceFacts.sourceCopyClosure(
-        sources.map((source) => source.manifest),
-        new Set(suppressions.flatMap((item) => item.units.map((ref) => ref.sourceUnitId))),
-        suppressedRecords,
-      ),
-    };
-    const writableProjects = new Set(
-      (yield* projectLinks(accountId))
-        .filter((link) => link.state === "active")
-        .map((link) => link.sharedProjectId),
-    );
-    const facts = new Map<Sc.SourceUnitId, Authority.EvidenceFact>();
-    for (const source of sources) {
-      const fact = yield* EvidenceFacts.evidenceFact(source, suppressed, writableProjects).pipe(
-        Effect.mapError(
-          (cause) =>
-            new SharedContextLedgerPersistenceError({ operation: "parse-source-fact", cause }),
-        ),
-      );
-      facts.set(fact.sourceUnitId, fact);
-    }
-    return { sources, facts, writableProjects, suppressions };
   });
   const hydrateOne = Effect.fn("relay.shared_context.hydrate_one")(function* (
     accountId: AccountId,
@@ -1967,11 +1670,12 @@ const make = Effect.gen(function* () {
         };
       }
       case "link": {
-        const link = (yield* projectLinks(accountId)).find(
-          (item) =>
-            item.environmentId === ref.environmentId && item.localProjectId === ref.localProjectId,
+        const link = yield* selections.projectLink(
+          accountId,
+          ref.environmentId,
+          ref.localProjectId,
         );
-        return link === undefined ? missing() : { _tag: "link", link };
+        return link === null ? missing() : { _tag: "link", link };
       }
       case "deletion": {
         const rows = yield* db
@@ -2244,114 +1948,6 @@ const make = Effect.gen(function* () {
     }
   });
 
-  const snapshotRefs = Effect.fn("relay.shared_context.snapshot_refs")(function* (
-    accountId: AccountId,
-  ) {
-    const records = yield* db
-      .select({ recordId: Tables.relayScRecords.recordId })
-      .from(Tables.relayScRecords)
-      .where(eq(Tables.relayScRecords.accountId, accountId))
-      .pipe(
-        Effect.mapError(
-          (cause) =>
-            new SharedContextLedgerPersistenceError({ operation: "snapshot-records", cause }),
-        ),
-      );
-    const sources = yield* allSources(accountId);
-    const projects = yield* db
-      .select()
-      .from(Tables.relayScSharedProjects)
-      .where(eq(Tables.relayScSharedProjects.accountId, accountId))
-      .pipe(
-        Effect.mapError(
-          (cause) =>
-            new SharedContextLedgerPersistenceError({ operation: "snapshot-projects", cause }),
-        ),
-      );
-    const links = yield* projectLinks(accountId);
-    const suppressions = yield* db
-      .select()
-      .from(Tables.relayScSuppressions)
-      .where(eq(Tables.relayScSuppressions.accountId, accountId))
-      .pipe(
-        Effect.mapError(
-          (cause) =>
-            new SharedContextLedgerPersistenceError({ operation: "snapshot-suppressions", cause }),
-        ),
-      );
-    const deletions = yield* db
-      .select()
-      .from(Tables.relayScDeletions)
-      .where(eq(Tables.relayScDeletions.accountId, accountId))
-      .pipe(
-        Effect.mapError(
-          (cause) =>
-            new SharedContextLedgerPersistenceError({ operation: "snapshot-deletions", cause }),
-        ),
-      );
-    const grants = yield* db
-      .select()
-      .from(Tables.relayScImportGrants)
-      .where(eq(Tables.relayScImportGrants.accountId, accountId))
-      .pipe(
-        Effect.mapError(
-          (cause) =>
-            new SharedContextLedgerPersistenceError({ operation: "snapshot-grants", cause }),
-        ),
-      );
-    const requests = yield* db
-      .select()
-      .from(Tables.relayScControlRequests)
-      .where(eq(Tables.relayScControlRequests.accountId, accountId))
-      .pipe(
-        Effect.mapError(
-          (cause) =>
-            new SharedContextLedgerPersistenceError({ operation: "snapshot-requests", cause }),
-        ),
-      );
-    const runs = yield* db
-      .select({ runId: Tables.relayScRuns.runId })
-      .from(Tables.relayScRuns)
-      .where(eq(Tables.relayScRuns.accountId, accountId))
-      .pipe(
-        Effect.mapError(
-          (cause) => new SharedContextLedgerPersistenceError({ operation: "snapshot-runs", cause }),
-        ),
-      );
-    return yield* decodeUnknownScEntityRefArray([
-      { _tag: "controls" },
-      ...records.map((row) => ({ _tag: "record", recordId: row.recordId })),
-      ...sources
-        .filter((row) => row.state !== "staging")
-        .map((row) => ({ _tag: "source", sourceUnitId: row.sourceUnitId })),
-      ...projects.map((row) => ({ _tag: "shared-project", sharedProjectId: row.sharedProjectId })),
-      ...links.map((row) => ({
-        _tag: "link",
-        environmentId: row.environmentId,
-        localProjectId: row.localProjectId,
-      })),
-      ...suppressions.map((row) => ({ _tag: "suppression", suppressionId: row.suppressionId })),
-      ...deletions.map((row) => ({ _tag: "deletion", deletionId: row.deletionId })),
-      ...grants.map((row) => ({ _tag: "import-grant", importGrantId: row.importGrantId })),
-      ...requests.map((row) => ({ _tag: "control-request", requestId: row.requestId })),
-      ...runs.map((row) => ({ _tag: "run", runId: row.runId })),
-    ]).pipe(
-      Effect.map((refs) =>
-        [...refs].sort((a, b) =>
-          stableStringify(a) < stableStringify(b)
-            ? -1
-            : stableStringify(a) > stableStringify(b)
-              ? 1
-              : 0,
-        ),
-      ),
-      Effect.mapError(
-        (cause) =>
-          new SharedContextLedgerPersistenceError({ operation: "parse-snapshot-refs", cause }),
-      ),
-    );
-  });
-
   const sanitizedBody = (body: Sc.SharedRecordBody): Sc.SharedRecordBody => {
     switch (body._tag) {
       case "memory":
@@ -2512,41 +2108,6 @@ const make = Effect.gen(function* () {
     yield* write.changed({ _tag: "record", recordId });
     yield* supersedeContesting(write, recordId);
   });
-  const forgetPreview = Effect.fn("relay.shared_context.forget_preview")(function* (
-    accountId: AccountId,
-    ref: Sc.RecordRef,
-  ) {
-    const records = yield* allRecords(accountId);
-    const target = records.find(
-      (item) =>
-        item.state === "active" &&
-        item.record.recordId === ref.recordId &&
-        item.record.revision === ref.revision,
-    );
-    if (target === undefined || target.record.body._tag !== "memory") return null;
-    const units = EvidenceFacts.sourceCopyClosure(
-      (yield* allSources(accountId)).map((source) => source.manifest),
-      new Set(target.record.body.evidence.map((evidence) => evidence.sourceUnitId)),
-      new Set([ref.recordId]),
-    );
-    const plan = Authority.planForget(
-      { ref, evidence: [...units].map((sourceUnitId) => ({ sourceUnitId })) },
-      records
-        .filter((item) => item.state === "active")
-        .map(({ record }) => ({
-          ref: { recordId: record.recordId, revision: record.revision },
-          evidence: evidenceOf(record.body),
-        })),
-    );
-    const head = yield* readHead(accountId);
-    const digest = yield* digestValue({
-      accountId,
-      revision: head?.revision,
-      record: ref,
-      ...plan,
-    });
-    return { record: ref, ...plan, digest };
-  });
   const claimFingerprint = (scope: Sc.RecordScope, claim: string) =>
     digestValue({ scope, claim: masked(claim).trim().replace(/\s+/g, " ") });
   const candidateScope = (candidate: Sc.ModelCandidate): Sc.RecordScope => {
@@ -2625,7 +2186,10 @@ const make = Effect.gen(function* () {
       return rejected("stale-claim");
     const run = yield* runView(write.accountId, row);
     const fence = Routine.fencePublication(
-      { state: run.state, routineEnabled: controls.routine.enabled },
+      {
+        state: DayDreamPasses.authoritativeRunState(row),
+        routineEnabled: controls.routine.enabled,
+      },
       { environmentId: env.environmentId, claimEpoch: batch.claimEpoch },
       Date.parse(write.relayNowIso),
     );
@@ -3017,96 +2581,6 @@ const make = Effect.gen(function* () {
     yield* passes.settle(write, run.runId);
     return items;
   });
-  const selectWorkScopes = (
-    accountId: AccountId,
-    sharedProjectId: Sc.SharedProjectId,
-    facts: Effect.Success<ReturnType<typeof sourceFacts>>,
-    records: Effect.Success<ReturnType<typeof allRecords>>,
-  ): ReadonlyArray<Sc.WorkScope> => {
-    const available = facts.sources.filter((source) => {
-      const fact = facts.facts.get(source.manifest.sourceUnitId);
-      return (
-        source.manifest.sharedProjectId === sharedProjectId &&
-        fact?.eligibility === "eligible" &&
-        fact.sourceClass !== "runtime-guidance" &&
-        fact.sourceClass !== "echo" &&
-        fact.sourceClass !== "unknown" &&
-        (source.manifest.copiedFrom?.length ?? 0) === 0 &&
-        (source.manifest.copiedSources?.length ?? 0) === 0
-      );
-    });
-    const groups = new Map<Sc.ContentDigest, Sc.SourceUnitManifest[]>();
-    for (const source of available) {
-      const fragment = source.manifest.fragment;
-      if (fragment === undefined) continue;
-      const group = groups.get(fragment.group) ?? [];
-      group.push(source.manifest);
-      groups.set(fragment.group, group);
-    }
-    const complete = new Set(
-      [...groups].filter(([, manifests]) => completeFragments(manifests)).map(([group]) => group),
-    );
-    const sources = available.filter(
-      (source) =>
-        source.manifest.fragment === undefined || complete.has(source.manifest.fragment.group),
-    );
-    const eligible = new Set(sources.map((source) => source.manifest.sourceUnitId));
-    const scopes = new Map<Sc.WorkScopeId, Sc.WorkScope>();
-    for (const item of [...records].sort(
-      (left, right) => right.record.changedAt - left.record.changedAt,
-    )) {
-      const record = item.record;
-      const body = record.body;
-      if (
-        item.state !== "active" ||
-        record.author._tag === "import" ||
-        (record.author._tag === "user" && record.author.accountId !== accountId) ||
-        body._tag !== "working-snapshot" ||
-        body.workScope.sharedProjectId !== sharedProjectId ||
-        scopes.has(body.workScope.workScopeId)
-      )
-        continue;
-      const covered = body.covers.every((cover) => {
-        const support = facts.sources.filter(
-          (source) =>
-            source.manifest.streamKey === cover.streamKey &&
-            source.manifest.range.first <= cover.throughUnit,
-        );
-        return (
-          support.length > 0 &&
-          support.every(
-            (source) =>
-              eligible.has(source.manifest.sourceUnitId) &&
-              (source.manifest.workScopeId === undefined ||
-                source.manifest.workScopeId === body.workScope.workScopeId),
-          )
-        );
-      });
-      if (covered) scopes.set(body.workScope.workScopeId, body.workScope);
-    }
-    for (const source of [...sources].sort(
-      (left, right) => (right.publishedAt ?? 0) - (left.publishedAt ?? 0),
-    )) {
-      const scope = source.manifest.workScope;
-      if (
-        source.manifest.origin._tag === "capture" &&
-        scope !== undefined &&
-        !scopes.has(scope.workScopeId)
-      )
-        scopes.set(scope.workScopeId, scope);
-    }
-    return [...scopes.values()].sort((left, right) =>
-      left.workScopeId < right.workScopeId ? -1 : left.workScopeId > right.workScopeId ? 1 : 0,
-    );
-  };
-  const workScopesFor = Effect.fn("relay.shared_context.work_scopes")(function* (
-    accountId: AccountId,
-    sharedProjectId: Sc.SharedProjectId,
-  ) {
-    const facts = yield* sourceFacts(accountId);
-    const records = yield* allRecords(accountId);
-    return selectWorkScopes(accountId, sharedProjectId, facts, records);
-  });
 
   const sanitizedCommand = (command: Sc.UserControlCommand): Sc.UserControlCommand => {
     switch (command._tag) {
@@ -3200,13 +2674,14 @@ const make = Effect.gen(function* () {
         const current =
           command.supersedes === null
             ? undefined
-            : (yield* allRecords(write.accountId)).find(
-                (item) =>
-                  item.state === "active" && item.record.recordId === command.supersedes?.recordId,
+            : (yield* selections.records(write.accountId, [command.supersedes.recordId])).get(
+                command.supersedes.recordId,
               );
         if (
           command.supersedes !== null &&
-          (current === undefined || current.record.revision !== command.supersedes.revision)
+          (current === undefined ||
+            current.state !== "active" ||
+            current.record.revision !== command.supersedes.revision)
         )
           return { _tag: "rejected", reason: "stale-revision" };
         const ref = yield* storeRecord(write, {
@@ -3248,8 +2723,12 @@ const make = Effect.gen(function* () {
           ),
           pendingReason: existing.routine.enabled ? "no-eligible-environment" : "routine-disabled",
         });
+        const storedRun = yield* parseStoredRun(requested.row);
         const run = withCurrentPendingReason(
-          yield* runView(write.accountId, yield* parseStoredRun(requested.row)),
+          {
+            ...(yield* runView(write.accountId, storedRun)),
+            state: DayDreamPasses.authoritativeRunState(storedRun),
+          },
           existing,
         );
         return {
@@ -3260,27 +2739,25 @@ const make = Effect.gen(function* () {
         };
       }
       case "forget-memory": {
-        const preview = yield* forgetPreview(write.accountId, command.record);
+        const currentRevision = yield* decodeScAccountRevision(write.revision - 1).pipe(
+          Effect.mapError(
+            (cause) =>
+              new SharedContextLedgerPersistenceError({ operation: "forget-head-revision", cause }),
+          ),
+        );
+        const selected = yield* selections.forget(write.accountId, command.record, currentRevision);
         if (
-          preview === null ||
-          (yield* suppressionsFor(write.accountId)).some(
-            (item) =>
-              item.state === "active" &&
-              item.record.recordId === command.record.recordId &&
-              item.record.revision === command.record.revision,
-          )
+          selected === null ||
+          (yield* selections.activeSuppressionForRecord(write.accountId, command.record))
         )
           return { _tag: "rejected", reason: "stale-revision" };
-        if (preview.digest !== command.previewDigest)
+        if (selected.digest !== command.previewDigest)
           return { _tag: "rejected", reason: "stale-preview" };
-        const target = (yield* allRecords(write.accountId)).find(
-          ({ record }) => record.recordId === command.record.recordId,
-        );
-        if (target === undefined || target.record.body._tag !== "memory")
+        if (selected.target.record.body._tag !== "memory")
           return { _tag: "rejected", reason: "not-found" };
         const fingerprint = yield* claimFingerprint(
-          target.record.body.scope,
-          target.record.body.claim,
+          selected.target.record.body.scope,
+          selected.target.record.body.claim,
         );
         const suppressionId = yield* random.uuidV4().pipe(
           Effect.flatMap(decodeScSuppressionId),
@@ -3296,7 +2773,7 @@ const make = Effect.gen(function* () {
             suppressionId,
             recordId: command.record.recordId,
             recordRevision: command.record.revision,
-            unitIds: preview.units.map((ref) => ref.sourceUnitId),
+            unitIds: selected.plan.units.map((ref) => ref.sourceUnitId),
             claimFingerprint: fingerprint,
             state: "active",
             changedAt: write.revision,
@@ -3311,11 +2788,12 @@ const make = Effect.gen(function* () {
         return { _tag: "applied", refs: [{ _tag: "suppression", suppressionId }] };
       }
       case "reverse-suppression": {
-        const suppression = (yield* suppressionsFor(write.accountId)).find(
-          (item) => item.suppressionId === command.suppressionId,
+        const suppression = yield* selections.suppressionById(
+          write.accountId,
+          command.suppressionId,
         );
         if (
-          suppression === undefined ||
+          suppression === null ||
           suppression.state !== "active" ||
           suppression.changedAt !== command.expectedChangedAt
         )
@@ -3345,15 +2823,13 @@ const make = Effect.gen(function* () {
         };
       }
       case "decide-proposal": {
-        const records = yield* allRecords(write.accountId);
-        const target = records.find(
-          (item) =>
-            item.state === "active" &&
-            item.record.recordId === command.proposal.recordId &&
-            item.record.revision === command.proposal.revision,
-        );
+        const target = (yield* selections.records(write.accountId, [
+          command.proposal.recordId,
+        ])).get(command.proposal.recordId);
         if (
           target === undefined ||
+          target.state !== "active" ||
+          target.record.revision !== command.proposal.revision ||
           target.record.body._tag !== "plan-proposal" ||
           target.record.body.sharedProjectId !== command.sharedProjectId
         )
@@ -3362,17 +2838,19 @@ const make = Effect.gen(function* () {
           yield* supersede(write, target.record.recordId);
           return { _tag: "applied", refs: [{ _tag: "record", recordId: target.record.recordId }] };
         }
-        const accepted = records.find(
-          (item) =>
-            item.state === "active" &&
-            item.record.body._tag === "accepted-plan" &&
-            item.record.body.sharedProjectId === command.sharedProjectId,
-        );
+        const [accepted] = yield* selections.projectRecords(write.accountId, {
+          sharedProjectId: command.sharedProjectId,
+          kind: "accepted-plan",
+        });
         if (
           target.record.body.baseAccepted?.recordId !== accepted?.record.recordId ||
           target.record.body.baseAccepted?.revision !== accepted?.record.revision
         )
           return { _tag: "rejected", reason: "proposal-superseded" };
+        const proposals = yield* selections.projectRecords(write.accountId, {
+          sharedProjectId: command.sharedProjectId,
+          kind: "plan-proposal",
+        });
         const ref = yield* storeRecord(write, {
           body: {
             _tag: "accepted-plan",
@@ -3385,47 +2863,48 @@ const make = Effect.gen(function* () {
         });
         if (ref === null) return { _tag: "rejected", reason: "capacity" };
         if (accepted !== undefined) yield* supersede(write, accepted.record.recordId);
-        for (const item of records)
-          if (
-            item.state === "active" &&
-            item.record.body._tag === "plan-proposal" &&
-            item.record.body.sharedProjectId === command.sharedProjectId
-          )
-            yield* supersede(write, item.record.recordId);
+        for (const item of proposals) yield* supersede(write, item.record.recordId);
         return { _tag: "applied", refs: [{ _tag: "record", recordId: ref.recordId }] };
       }
       case "resolve-review": {
-        const records = yield* allRecords(write.accountId);
-        const target = records.find(
-          (item) =>
-            item.state === "active" &&
-            item.record.recordId === command.reviewItem.recordId &&
-            item.record.revision === command.reviewItem.revision,
-        );
-        if (target === undefined || target.record.body._tag !== "review-item")
+        const target = (yield* selections.records(write.accountId, [
+          command.reviewItem.recordId,
+        ])).get(command.reviewItem.recordId);
+        if (
+          target === undefined ||
+          target.state !== "active" ||
+          target.record.revision !== command.reviewItem.revision ||
+          target.record.body._tag !== "review-item"
+        )
           return { _tag: "rejected", reason: "stale-revision" };
         const body = target.record.body;
         const contested =
           body.contests === null
             ? undefined
-            : records.find(
-                (item) =>
-                  item.state === "active" &&
-                  item.record.recordId === body.contests?.recordId &&
-                  item.record.revision === body.contests.revision,
+            : (yield* selections.records(write.accountId, [body.contests.recordId])).get(
+                body.contests.recordId,
               );
+        const validContested =
+          contested !== undefined &&
+          contested.state === "active" &&
+          contested.record.revision === body.contests?.revision
+            ? contested
+            : undefined;
         if (
           command.resolution === "accept-candidate" &&
           body.contests !== null &&
-          contested === undefined
+          validContested === undefined
         )
           return { _tag: "rejected", reason: "stale-revision" };
         const refs: Sc.EntityRef[] = [{ _tag: "record", recordId: target.record.recordId }];
         if (command.resolution === "accept-candidate") {
-          const facts = yield* sourceFacts(write.accountId);
+          const facts = yield* selections.evidenceFacts(
+            write.accountId,
+            new Set(body.sources.map((source) => source.sourceUnitId)),
+          );
           if (
             body.sources.some(
-              (ref) => facts.facts.get(ref.sourceUnitId)?.eligibility !== "eligible",
+              (source) => facts.get(source.sourceUnitId)?.eligibility !== "eligible",
             )
           )
             return { _tag: "rejected", reason: "stale-revision" };
@@ -3442,7 +2921,7 @@ const make = Effect.gen(function* () {
             fingerprint: yield* claimFingerprint(body.scope, body.candidate),
           });
           if (ref === null) return { _tag: "rejected", reason: "capacity" };
-          if (contested !== undefined) yield* supersede(write, contested.record.recordId);
+          if (validContested !== undefined) yield* supersede(write, validContested.record.recordId);
           refs.push({ _tag: "record", recordId: ref.recordId });
         }
         yield* supersede(write, target.record.recordId);
@@ -3452,20 +2931,24 @@ const make = Effect.gen(function* () {
         if (existing === null) return { _tag: "rejected", reason: "not-enabled" };
         if ((yield* ownedEnvironment(actor.accountId, command.environmentId)) === undefined)
           return { _tag: "rejected", reason: "unknown-environment" };
-        const link = (yield* projectLinks(actor.accountId)).find(
-          (item) =>
-            item.environmentId === command.environmentId &&
-            item.localProjectId === command.localProjectId &&
-            item.state === "active" &&
-            item.generation === command.expectedGeneration,
+        const link = yield* selections.projectLink(
+          actor.accountId,
+          command.environmentId,
+          command.localProjectId,
         );
-        if (link === undefined) return { _tag: "rejected", reason: "link-conflict" };
+        if (
+          link === null ||
+          link.state !== "active" ||
+          link.generation !== command.expectedGeneration
+        )
+          return { _tag: "rejected", reason: "link-conflict" };
         const chosen =
           command.workScopeId === null
             ? null
-            : (yield* workScopesFor(actor.accountId, link.sharedProjectId)).find(
-                (scope) => scope.workScopeId === command.workScopeId,
-              );
+            : (yield* selections.workScope(actor.accountId, {
+                sharedProjectId: link.sharedProjectId,
+                id: command.workScopeId,
+              }))?.scope;
         if (chosen === undefined) return { _tag: "rejected", reason: "not-found" };
         const selection = yield* decodeScWorkScopeSelection({
           environmentId: command.environmentId,
@@ -3611,12 +3094,11 @@ const make = Effect.gen(function* () {
         )
           return { _tag: "rejected", reason: "root-not-granted" };
         if (
-          !(yield* projectLinks(write.accountId)).some(
-            (link) =>
-              link.state === "active" &&
-              link.environmentId === command.environmentId &&
-              link.sharedProjectId === command.sharedProjectId,
-          )
+          !(yield* selections.hasActiveProjectLink(
+            write.accountId,
+            command.environmentId,
+            command.sharedProjectId,
+          ))
         )
           return { _tag: "rejected", reason: "link-conflict" };
         const credentials = yield* db
@@ -3842,11 +3324,10 @@ const make = Effect.gen(function* () {
             ),
           );
         if (projects.length === 0) return { _tag: "rejected", reason: "not-found" };
-        const links = yield* projectLinks(actor.accountId);
-        const previous = links.find(
-          (link) =>
-            link.environmentId === command.environmentId &&
-            link.localProjectId === command.localProjectId,
+        const previous = yield* selections.projectLink(
+          actor.accountId,
+          command.environmentId,
+          command.localProjectId,
         );
         if ((previous?.generation ?? null) !== command.expectedGeneration)
           return { _tag: "rejected", reason: "link-conflict" };
@@ -3898,13 +3379,12 @@ const make = Effect.gen(function* () {
         return { _tag: "applied", refs: [ref] };
       }
       case "unlink-project": {
-        const links = yield* projectLinks(actor.accountId);
-        const previous = links.find(
-          (link) =>
-            link.environmentId === command.environmentId &&
-            link.localProjectId === command.localProjectId,
+        const previous = yield* selections.projectLink(
+          actor.accountId,
+          command.environmentId,
+          command.localProjectId,
         );
-        if (previous === undefined || previous.generation !== command.expectedGeneration)
+        if (previous === null || previous.generation !== command.expectedGeneration)
           return { _tag: "rejected", reason: "link-conflict" };
         yield* db
           .update(Tables.relayScProjectLinks)
@@ -3965,15 +3445,12 @@ const make = Effect.gen(function* () {
           return { _tag: "applied", refs: [{ _tag: "controls" }] };
         }
         const target = command.target;
-        const links = yield* projectLinks(actor.accountId);
-        if (
-          !links.some(
-            (link) =>
-              link.environmentId === target.environmentId &&
-              link.localProjectId === target.localProjectId &&
-              link.state === "active",
-          )
-        )
+        const link = yield* selections.projectLink(
+          actor.accountId,
+          target.environmentId,
+          target.localProjectId,
+        );
+        if (link === null || link.state !== "active")
           return { _tag: "rejected", reason: "not-found" };
         yield* db
           .update(Tables.relayScProjectLinks)
@@ -4122,6 +3599,12 @@ const make = Effect.gen(function* () {
       );
     }),
     query: Effect.fn("relay.shared_context.query")(function* (actor, query) {
+      if (query._tag === "overview") {
+        return yield* overviews.read(actor.accountId, OverviewRead.overviewMode(query));
+      }
+      if (query._tag === "suppressions") {
+        return yield* overviews.suppressions(actor.accountId, query);
+      }
       const currentHead = yield* readHead(actor.accountId);
       if (currentHead?.recoveryHold !== null && currentHead?.recoveryHold !== undefined)
         return yield* new SharedContextRecoveryHold({
@@ -4181,12 +3664,15 @@ const make = Effect.gen(function* () {
             ),
             Effect.flatMap((rows) => Effect.forEach(rows, parseStoredRun)),
           );
-        return rows[0] === undefined
-          ? { _tag: "not-found" }
-          : {
-              _tag: "run",
-              run: withCurrentPendingReason(yield* runView(actor.accountId, rows[0]), controls),
-            };
+        if (rows[0] === undefined) return { _tag: "not-found" };
+        const view = yield* runView(actor.accountId, rows[0]);
+        return {
+          _tag: "run",
+          run: withCurrentPendingReason(
+            { ...view, state: DayDreamPasses.authoritativeRunState(rows[0]) },
+            controls,
+          ),
+        };
       }
       if (query._tag === "import-grants") {
         if ((yield* currentControls(actor.accountId)) === null) return { _tag: "not-enabled" };
@@ -4237,23 +3723,27 @@ const make = Effect.gen(function* () {
         if ((yield* currentControls(actor.accountId)) === null) return { _tag: "not-enabled" };
         if ((yield* ownedEnvironment(actor.accountId, query.environmentId)) === undefined)
           return { _tag: "not-found" };
-        const link = (yield* projectLinks(actor.accountId)).find(
-          (item) =>
-            item.environmentId === query.environmentId &&
-            item.localProjectId === query.localProjectId &&
-            item.generation === query.expectedGeneration &&
-            item.state === "active",
+        const link = yield* selections.projectLink(
+          actor.accountId,
+          query.environmentId,
+          query.localProjectId,
         );
-        if (link === undefined) return { _tag: "not-found" };
-        const scopes = (yield* workScopesFor(actor.accountId, link.sharedProjectId)).filter(
-          (scope) => query.after === null || scope.workScopeId > query.after,
-        );
-        const page = scopes.slice(0, Math.min(query.limit, 50));
+        if (
+          link === null ||
+          link.generation !== query.expectedGeneration ||
+          link.state !== "active"
+        )
+          return { _tag: "not-found" };
+        const page = yield* selections.workScopes(actor.accountId, {
+          sharedProjectId: link.sharedProjectId,
+          after: query.after,
+          limit: Math.min(query.limit, 50),
+        });
         return {
           _tag: "work-scopes",
           link,
-          scopes: page,
-          next: scopes.length > page.length ? (page.at(-1)?.workScopeId ?? null) : null,
+          scopes: page.scopes,
+          next: page.next,
         };
       }
       if (query._tag === "records") {
@@ -4354,8 +3844,29 @@ const make = Effect.gen(function* () {
       }
       if (query._tag === "forget-preview") {
         if ((yield* currentControls(actor.accountId)) === null) return { _tag: "not-enabled" };
-        const preview = yield* forgetPreview(actor.accountId, query.record);
-        return preview === null ? { _tag: "not-found" } : { _tag: "forget-preview", preview };
+        const headRevision =
+          currentHead?.revision ??
+          (yield* decodeScAccountRevision(0).pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({
+                  operation: "forget-head-revision",
+                  cause,
+                }),
+            ),
+          ));
+        const selected = yield* selections.forget(actor.accountId, query.record, headRevision);
+        return selected === null
+          ? { _tag: "not-found" }
+          : {
+              _tag: "forget-preview",
+              preview: {
+                record: query.record,
+                units: selected.plan.units,
+                collateral: selected.plan.collateral,
+                digest: selected.digest,
+              },
+            };
       }
       if (query._tag === "pass") {
         const controls = yield* currentControls(actor.accountId);
@@ -4367,449 +3878,8 @@ const make = Effect.gen(function* () {
         );
         return detail === null ? { _tag: "not-found" } : { _tag: "pass", ...detail };
       }
-      if (query._tag !== "overview") {
-        const unhandled: never = query;
-        return unhandled;
-      }
-      const rows = yield* db
-        .select()
-        .from(Tables.relayScAccountHeads)
-        .where(eq(Tables.relayScAccountHeads.accountId, actor.accountId))
-        .limit(1)
-        .pipe(
-          Effect.mapError(
-            (cause) => new SharedContextLedgerPersistenceError({ operation: "read-head", cause }),
-          ),
-        );
-      const storedHead = rows[0];
-      if (storedHead === undefined) return { _tag: "not-enabled" };
-      const head = yield* decodeHead(storedHead).pipe(
-        Effect.mapError(
-          (cause) => new SharedContextLedgerPersistenceError({ operation: "parse-head", cause }),
-        ),
-      );
-      const rowsControls = yield* db
-        .select()
-        .from(Tables.relayScAccountControls)
-        .where(eq(Tables.relayScAccountControls.accountId, actor.accountId))
-        .limit(1)
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new SharedContextLedgerPersistenceError({ operation: "read-controls", cause }),
-          ),
-        );
-      const storedControls = rowsControls[0];
-      if (storedControls === undefined) return { _tag: "not-enabled" };
-      const controls = yield* decodeControls(storedControls.controls).pipe(
-        Effect.mapError(
-          (cause) =>
-            new SharedContextLedgerPersistenceError({ operation: "parse-controls", cause }),
-        ),
-      );
-      const usage = yield* db
-        .select()
-        .from(Tables.relayScUsage)
-        .where(eq(Tables.relayScUsage.accountId, actor.accountId))
-        .limit(1)
-        .pipe(
-          Effect.mapError(
-            (cause) => new SharedContextLedgerPersistenceError({ operation: "read-usage", cause }),
-          ),
-        );
-      const measured = usage[0];
-      if (measured === undefined)
-        return yield* new SharedContextLedgerPersistenceError({
-          operation: "read-usage",
-          cause: "usage missing",
-        });
-      const projectRows = yield* db
-        .select()
-        .from(Tables.relayScSharedProjects)
-        .where(
-          and(
-            eq(Tables.relayScSharedProjects.accountId, actor.accountId),
-            isNull(Tables.relayScSharedProjects.deletedAt),
-          ),
-        )
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new SharedContextLedgerPersistenceError({ operation: "read-projects", cause }),
-          ),
-        );
-      const sharedProjects = yield* decodeScSharedProjectArray(projectRows).pipe(
-        Effect.mapError(
-          (cause) =>
-            new SharedContextLedgerPersistenceError({ operation: "parse-projects", cause }),
-        ),
-      );
-      const links = yield* projectLinks(actor.accountId);
-      const pendingRows = yield* db
-        .select()
-        .from(Tables.relayScControlRequests)
-        .where(
-          and(
-            eq(Tables.relayScControlRequests.accountId, actor.accountId),
-            eq(Tables.relayScControlRequests.state, "pending"),
-          ),
-        )
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new SharedContextLedgerPersistenceError({
-                operation: "read-pending-requests",
-                cause,
-              }),
-          ),
-        );
-      const pendingRequests = yield* decodeScControlRequestArray(pendingRows).pipe(
-        Effect.mapError(
-          (cause) =>
-            new SharedContextLedgerPersistenceError({ operation: "parse-pending-requests", cause }),
-        ),
-      );
-      const suppressions = yield* suppressionsFor(actor.accountId);
-      const deletionRows = yield* db
-        .select({
-          deletionId: Tables.relayScDeletions.deletionId,
-          scope: Tables.relayScDeletions.scope,
-          state: Tables.relayScDeletions.state,
-          changedAt: Tables.relayScDeletions.changedAt,
-          total: sql<number>`count(*) over ()`.mapWith(Number),
-        })
-        .from(Tables.relayScDeletions)
-        .where(eq(Tables.relayScDeletions.accountId, actor.accountId))
-        .orderBy(desc(Tables.relayScDeletions.changedAt), Tables.relayScDeletions.deletionId)
-        .limit(OVERVIEW_DELETION_LIMIT)
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new SharedContextLedgerPersistenceError({ operation: "read-deletions", cause }),
-          ),
-        );
-      const deletions = yield* decodeScDeletionArray(deletionRows).pipe(
-        Effect.mapError(
-          (cause) =>
-            new SharedContextLedgerPersistenceError({ operation: "parse-deletions", cause }),
-        ),
-      );
-      const deletionProjectIds = deletions.flatMap((deletion) =>
-        deletion.scope._tag === "shared-project" ? [deletion.scope.sharedProjectId] : [],
-      );
-      const deletionProjectNames =
-        deletionProjectIds.length === 0
-          ? []
-          : yield* db
-              .select({
-                sharedProjectId: Tables.relayScSharedProjects.sharedProjectId,
-                name: Tables.relayScSharedProjects.name,
-              })
-              .from(Tables.relayScSharedProjects)
-              .where(
-                and(
-                  eq(Tables.relayScSharedProjects.accountId, actor.accountId),
-                  inArray(Tables.relayScSharedProjects.sharedProjectId, deletionProjectIds),
-                ),
-              )
-              .pipe(
-                Effect.mapError(
-                  (cause) =>
-                    new SharedContextLedgerPersistenceError({
-                      operation: "read-deletion-project-names",
-                      cause,
-                    }),
-                ),
-              );
-      const runRows = yield* db
-        .select({
-          ...getColumns(Tables.relayScRuns),
-          total: sql<number>`count(*) over ()`.mapWith(Number),
-          totalWithoutPass:
-            sql<number>`count(*) FILTER (WHERE ${Tables.relayScRuns.passId} IS NULL) over ()`.mapWith(
-              Number,
-            ),
-        })
-        .from(Tables.relayScRuns)
-        .where(
-          and(
-            eq(Tables.relayScRuns.accountId, actor.accountId),
-            or(
-              isNull(Tables.relayScRuns.passId),
-              sql`${Tables.relayScRuns.state}->>'_tag' IS DISTINCT FROM 'pending'`,
-            ),
-          ),
-        )
-        .orderBy(
-          sql`${Tables.relayScRuns.requestedAt} desc nulls last`,
-          desc(Tables.relayScRuns.changedAt),
-          Tables.relayScRuns.runId,
-        )
-        .limit(OVERVIEW_RUN_LIMIT)
-        .pipe(
-          Effect.mapError(
-            (cause) => new SharedContextLedgerPersistenceError({ operation: "read-runs", cause }),
-          ),
-        );
-      const runIds = runRows.map((row) => row.runId);
-      const runInputCounts =
-        runIds.length === 0
-          ? []
-          : yield* db
-              .select({ runId: Tables.relayScRunInputs.runId, total: count() })
-              .from(Tables.relayScRunInputs)
-              .where(
-                and(
-                  eq(Tables.relayScRunInputs.accountId, actor.accountId),
-                  inArray(Tables.relayScRunInputs.runId, runIds),
-                ),
-              )
-              .groupBy(Tables.relayScRunInputs.runId)
-              .pipe(
-                Effect.mapError(
-                  (cause) =>
-                    new SharedContextLedgerPersistenceError({
-                      operation: "count-run-inputs",
-                      cause,
-                    }),
-                ),
-              );
-      const resolvedRunInputs =
-        runIds.length === 0
-          ? []
-          : yield* db
-              .select({
-                runId: Tables.relayScRunInputs.runId,
-                sourceUnitId: Tables.relayScRunInputs.sourceUnitId,
-                outcome: Tables.relayScRunInputs.outcome,
-                outcomeReason: Tables.relayScRunInputs.outcomeReason,
-                outcomeDetail: Tables.relayScRunInputs.outcomeDetail,
-              })
-              .from(Tables.relayScRunInputs)
-              .where(
-                and(
-                  eq(Tables.relayScRunInputs.accountId, actor.accountId),
-                  inArray(Tables.relayScRunInputs.runId, runIds),
-                  isNotNull(Tables.relayScRunInputs.outcome),
-                ),
-              )
-              .orderBy(Tables.relayScRunInputs.sourceUnitId)
-              .pipe(
-                Effect.mapError(
-                  (cause) =>
-                    new SharedContextLedgerPersistenceError({
-                      operation: "read-run-outcomes",
-                      cause,
-                    }),
-                ),
-              );
-      const runs = yield* Effect.forEach(runRows, (row) =>
-        parseStoredRun(row).pipe(
-          Effect.flatMap(({ requestedAt, ...stored }) =>
-            decodeScDayDreamRun({
-              ...stored,
-              ...(requestedAt === null ? {} : { requestedAt }),
-              ...(row.passId === null ? {} : { passId: row.passId }),
-              inputCount: runInputCounts.find((entry) => entry.runId === stored.runId)?.total ?? 0,
-              inputOutcomes: resolvedRunInputs.flatMap((input) =>
-                input.runId === stored.runId ? inputOutcomeOf(input) : [],
-              ),
-            }).pipe(
-              Effect.mapError(
-                (cause) =>
-                  new SharedContextLedgerPersistenceError({ operation: "parse-run", cause }),
-              ),
-            ),
-          ),
-          Effect.map((run) => withCurrentPendingReason(run, controls)),
-        ),
-      );
-      const readAt = yield* readClock("read-overview-clock");
-      const passViews = yield* passes.list(actor.accountId, {
-        readAt,
-        pendingReason: currentPendingReason(controls),
-      });
-      const due = controls.routine.enabled
-        ? Routine.nightlyDue(controls.routine.schedule, {
-            nowEpochMs: Date.parse(readAt),
-            lastDueKey: storedControls.lastNightlyDueKey,
-          })
-        : null;
-      const dueRuns =
-        due?.kind === "due"
-          ? yield* db
-              .select({ runId: Tables.relayScRuns.runId })
-              .from(Tables.relayScRuns)
-              .where(
-                and(
-                  eq(Tables.relayScRuns.accountId, actor.accountId),
-                  eq(Tables.relayScRuns.dueKey, due.dueKey),
-                ),
-              )
-              .limit(1)
-              .pipe(
-                Effect.mapError(
-                  (cause) =>
-                    new SharedContextLedgerPersistenceError({ operation: "read-due-run", cause }),
-                ),
-              )
-          : [];
-      const dueNow =
-        due?.kind === "due" &&
-        dueRuns.length === 0 &&
-        !(yield* passes.nightlyStartHeld(actor.accountId, { readAt, passes: passViews }))
-          ? {
-              dueNow: {
-                dueKey: due.dueKey,
-                dueAt: DateTime.formatIso(DateTime.makeUnsafe(due.dueAtEpochMs)),
-              },
-            }
-          : {};
-      const environmentRows = yield* db
-        .select()
-        .from(Legacy.relayEnvironmentLinks)
-        .where(eq(Legacy.relayEnvironmentLinks.userId, actor.accountId))
-        .orderBy(Legacy.relayEnvironmentLinks.environmentId)
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new SharedContextLedgerPersistenceError({
-                operation: "read-account-environments",
-                cause,
-              }),
-          ),
-        );
-      const credentialRows = yield* db
-        .select()
-        .from(Legacy.relayEnvironmentCredentials)
-        .where(eq(Legacy.relayEnvironmentCredentials.userId, actor.accountId))
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new SharedContextLedgerPersistenceError({
-                operation: "read-account-bindings",
-                cause,
-              }),
-          ),
-        );
-      const syncRows = yield* db
-        .select()
-        .from(Tables.relayScEnvironmentSync)
-        .where(eq(Tables.relayScEnvironmentSync.accountId, actor.accountId))
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new SharedContextLedgerPersistenceError({
-                operation: "read-environment-sync",
-                cause,
-              }),
-          ),
-        );
-      const environments = yield* decodeUnknownScEnvironmentBindingViewArray(
-        environmentRows.map((row) => {
-          const liveBindings = credentialRows.filter(
-            (credential) =>
-              credential.environmentId === row.environmentId &&
-              credential.environmentPublicKey === row.environmentPublicKey &&
-              credential.revokedAt === null,
-          );
-          const synced =
-            row.revokedAt === null
-              ? syncRows.find(
-                  (sync) =>
-                    sync.environmentId === row.environmentId &&
-                    sync.epoch === head.epoch &&
-                    liveBindings.some((credential) => credential.credentialId === sync.bindingId),
-                )
-              : undefined;
-          return {
-            environmentId: row.environmentId,
-            state:
-              row.revokedAt !== null
-                ? "revoked"
-                : liveBindings.length > 0
-                  ? "bound"
-                  : "relink-required",
-            lastSyncedRevision: null,
-            ...(synced === undefined
-              ? {}
-              : { sync: { revision: synced.revision, receivedAt: synced.receivedAt } }),
-          };
-        }),
-      ).pipe(
-        Effect.mapError(
-          (cause) =>
-            new SharedContextLedgerPersistenceError({
-              operation: "parse-account-environments",
-              cause,
-            }),
-        ),
-      );
-      const kindCounts = yield* db
-        .select({ kind: Tables.relayScRecords.kind, total: count() })
-        .from(Tables.relayScRecords)
-        .where(
-          and(
-            eq(Tables.relayScRecords.accountId, actor.accountId),
-            eq(Tables.relayScRecords.state, "active"),
-            inArray(Tables.relayScRecords.kind, ["review-item", "plan-proposal"]),
-          ),
-        )
-        .groupBy(Tables.relayScRecords.kind)
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new SharedContextLedgerPersistenceError({ operation: "count-records", cause }),
-          ),
-        );
-      const activeCount = (kind: Sc.SharedRecordKind) =>
-        kindCounts.find((row) => row.kind === kind)?.total ?? 0;
-      const overview = yield* decodeScAccountOverview({
-        accountId: actor.accountId,
-        revision: head.revision,
-        controls,
-        sharedProjects,
-        links,
-        environments,
-        runs,
-        passes: passViews,
-        olderRunCount: (runRows[0]?.total ?? 0) - runRows.length,
-        olderRunCountWithoutPass:
-          (runRows[0]?.totalWithoutPass ?? 0) - runRows.filter((row) => row.passId === null).length,
-        ...dueNow,
-        readAt,
-        deletions: deletions.map((deletion) => {
-          const scope = deletion.scope;
-          const name =
-            scope._tag === "shared-project"
-              ? deletionProjectNames.find((row) => row.sharedProjectId === scope.sharedProjectId)
-                  ?.name
-              : undefined;
-          return name === undefined ? deletion : { ...deletion, label: name };
-        }),
-        omitted: { deletions: (deletionRows[0]?.total ?? 0) - deletionRows.length },
-        suppressions,
-        pendingRequests,
-        reviewItems: activeCount("review-item"),
-        planProposals: activeCount("plan-proposal"),
-        usage: {
-          storedBytes: measured.storedBytes + measured.stagedBytes,
-          limitBytes: measured.limitBytes,
-          state:
-            measured.limitBytes === null ||
-            measured.storedBytes + measured.stagedBytes >= measured.limitBytes
-              ? "uploads-paused"
-              : measured.storedBytes + measured.stagedBytes >= measured.limitBytes * 0.8
-                ? "near-limit"
-                : "ok",
-        },
-      }).pipe(
-        Effect.mapError(
-          (cause) =>
-            new SharedContextLedgerPersistenceError({ operation: "parse-overview", cause }),
-        ),
-      );
-      return { _tag: "overview", overview };
+      const unhandled: never = query;
+      return unhandled;
     }),
     binding: Effect.fn("relay.shared_context.binding")(function* (env, cursor) {
       return yield* transactions
@@ -4987,6 +4057,7 @@ const make = Effect.gen(function* () {
                   new SharedContextLedgerPersistenceError({ operation: "stage-capacity", cause }),
               ),
             );
+          write.skipCommit();
           return true;
         }),
       );
@@ -5173,10 +4244,11 @@ const make = Effect.gen(function* () {
                         }),
                     ),
                   );
-                  const sources = (yield* allSources(env.accountId)).filter(
-                    (source) =>
-                      source.state === "published" &&
-                      Imports.verifyImportManifest(grant, source.manifest) === "matches",
+                  const sources = (yield* selections.sourcesByImportGrant(
+                    env.accountId,
+                    grant.importGrantId,
+                  )).filter(
+                    (source) => Imports.verifyImportManifest(grant, source.manifest) === "matches",
                   );
                   if (
                     grant.selections.every((selection) =>
@@ -5401,17 +4473,16 @@ const make = Effect.gen(function* () {
                 position.changeId !== head.headChangeId)
             )
               return yield* new SharedContextSnapshotChanged({ accountId: env.accountId });
-            const refs = yield* snapshotRefs(env.accountId);
-            const key = request.after === null ? null : stableStringify(request.after);
-            const later = refs.filter((ref) => key === null || stableStringify(ref) > key);
-            const limit = Math.min(request.limit, 500);
-            const page = later.slice(0, limit);
+            const page = yield* selections.snapshotPage(env.accountId, {
+              after: request.after,
+              limit: Math.min(request.limit, 500),
+            });
             return {
               epoch: head.epoch,
               revision: head.revision,
               changeId: head.headChangeId,
-              refs: page,
-              nextAfter: later.length > limit ? (page.at(-1) ?? null) : null,
+              refs: page.refs,
+              nextAfter: page.nextAfter,
             };
           }),
         )
@@ -5516,7 +4587,12 @@ const make = Effect.gen(function* () {
           });
           if (claim._tag !== "claimed") return claim;
           const { row, ...claimed } = claim;
-          return { ...claimed, run: yield* runView(env.accountId, yield* parseStoredRun(row)) };
+          const storedRun = yield* parseStoredRun(row);
+          const view = yield* runView(env.accountId, storedRun);
+          return {
+            ...claimed,
+            run: { ...view, state: DayDreamPasses.authoritativeRunState(storedRun) },
+          };
         }),
       );
     }),
@@ -5529,9 +4605,11 @@ const make = Effect.gen(function* () {
             write.skipCommit();
             return { _tag: "fenced", reason: "reassigned" };
           }
-          const run = yield* runView(env.accountId, row);
           const fence = Routine.fencePublication(
-            { state: run.state, routineEnabled: live.controls.routine.enabled },
+            {
+              state: DayDreamPasses.authoritativeRunState(row),
+              routineEnabled: live.controls.routine.enabled,
+            },
             { environmentId: env.environmentId, claimEpoch: request.claimEpoch },
             Date.parse(write.relayNowIso),
           );
@@ -5550,20 +4628,11 @@ const make = Effect.gen(function* () {
           );
           yield* db
             .update(Tables.relayScRuns)
-            .set({
-              state: {
-                _tag: "claimed",
-                environmentId: env.environmentId,
-                claimEpoch: request.claimEpoch,
-                leaseExpiresAt,
-              },
-              leaseExpiresAt,
-              changedAt: write.revision,
-            })
+            .set({ leaseExpiresAt })
             .where(
               and(
                 eq(Tables.relayScRuns.accountId, env.accountId),
-                eq(Tables.relayScRuns.runId, run.runId),
+                eq(Tables.relayScRuns.runId, row.runId),
               ),
             )
             .pipe(
@@ -5572,7 +4641,7 @@ const make = Effect.gen(function* () {
                   new SharedContextLedgerPersistenceError({ operation: "renew-claim", cause }),
               ),
             );
-          yield* write.changed({ _tag: "run", runId: run.runId });
+          write.skipCommit();
           return { _tag: "renewed", leaseExpiresAt };
         }),
       );
@@ -5584,8 +4653,9 @@ const make = Effect.gen(function* () {
             write.skipCommit();
             return;
           }
-          const links = (yield* projectLinks(input.accountId)).filter(
-            (link) => link.environmentId === input.environmentId,
+          const links = yield* selections.projectLinksByEnvironment(
+            input.accountId,
+            input.environmentId,
           );
           for (const link of links) {
             yield* db
@@ -5668,10 +4738,9 @@ const make = Effect.gen(function* () {
               ),
             });
           }
-          const sources = (yield* allSources(input.accountId)).filter(
-            (source) =>
-              source.state === "staging" &&
-              source.manifest.origin.environmentId === input.environmentId,
+          const sources = yield* selections.stagingSourcesByEnvironment(
+            input.accountId,
+            input.environmentId,
           );
           let removedBytes = 0;
           for (const source of sources) {

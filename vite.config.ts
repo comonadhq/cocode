@@ -440,6 +440,34 @@ export default defineConfig({
         },
       },
       {
+        files: ["infra/relay/src/**"],
+        excludeFiles: ["infra/relay/src/sharedContext/SharedContextLedger.ts", "**/*.test.ts"],
+        rules: {
+          "eslint/no-restricted-imports": [
+            "error",
+            {
+              paths: [...RESTRICTED_IMPORT_PATHS, RESTRICTED_PULL_REQUEST_GLYPH_IMPORTS],
+              patterns: [
+                {
+                  group: [
+                    "./accountSelections",
+                    "./accountSelections.ts",
+                    "**/accountSelections",
+                    "**/accountSelections.ts",
+                    "./overviewRead",
+                    "./overviewRead.ts",
+                    "**/overviewRead",
+                    "**/overviewRead.ts",
+                  ],
+                  message:
+                    "Only SharedContextLedger.ts and tests may import accountSelections or overviewRead directly.",
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
         files: ["apps/server/src/**", "packages/source-control-*/src/server/**"],
         rules: {
           "eslint/no-restricted-imports": [

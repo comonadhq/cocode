@@ -487,6 +487,18 @@ describe("S1 expand-only wire compatibility", () => {
       { _tag: "suppressions", suppressions: [], next: "" },
       "rejected",
     ],
+    [
+      "AccountQuery union accepts suppressions query",
+      AccountQuery,
+      { _tag: "suppressions", after: "sup-50", limit: OVERVIEW_SUPPRESSION_LIMIT },
+      { _tag: "suppressions", after: "sup-50", limit: OVERVIEW_SUPPRESSION_LIMIT },
+    ],
+    [
+      "AccountQueryResult union accepts suppressions result",
+      AccountQueryResult,
+      { _tag: "suppressions", suppressions: [suppressionAt(1)], next: "sup-1" },
+      { _tag: "suppressions", suppressions: [suppressionAt(1)], next: "sup-1" },
+    ],
   ])("[control:sco-s1-suppression-cursor-wire] %s", (_name, schema, payload, expected) => {
     const decoded = Schema.decodeUnknownOption(schema)(payload);
     expect(Option.getOrElse(decoded, () => "rejected")).toEqual(expected);

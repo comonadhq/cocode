@@ -814,6 +814,7 @@ function accountPreview(
     case "records":
     case "work-scopes":
     case "import-grants":
+    case "suppressions":
       return {
         title: "Shared context",
         text: "Refresh the account view to see these changes.",
