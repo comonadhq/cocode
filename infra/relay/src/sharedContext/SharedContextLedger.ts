@@ -24,8 +24,8 @@ import {
   type BindingView,
   type ClaimRequest,
   type ClaimResult,
-  type ControlEnvelope,
   type ControlReceipt,
+  type DirectAccountControlEnvelope,
   type EntityRef,
   type HydrateRequest,
   type HydrateResult,
@@ -61,6 +61,7 @@ import * as EvidenceFacts from "./evidenceFacts.ts";
 import * as OverviewRead from "./overviewRead.ts";
 import * as RecordFacts from "./recordFacts.ts";
 import * as Tables from "./schema.ts";
+import * as ThreadCapture from "./threadCapture.ts";
 
 const decodeScAccountControlState = Schema.decodeEffect(Sc.AccountControlState);
 const decodeScWorkScopeSelection = Schema.decodeEffect(Sc.WorkScopeSelection);
@@ -115,7 +116,7 @@ const PersistedRun = Schema.Struct({
 const decodePersistedRun = Schema.decodeUnknownEffect(PersistedRun);
 const encodeScAccountControlState = Schema.encodeEffect(Sc.AccountControlState);
 const encodeScAgentProposer = Schema.encodeEffect(Sc.AgentProposer);
-const encodeScControlEnvelope = Schema.encodeEffect(Sc.ControlEnvelope);
+const encodeScDirectAccountControlEnvelope = Schema.encodeEffect(Sc.DirectAccountControlEnvelope);
 const encodeScControlReceipt = Schema.encodeEffect(Sc.ControlReceipt);
 const encodeScDeletionScope = Schema.encodeEffect(Sc.DeletionScope);
 const encodeScImportGrant = Schema.encodeEffect(Sc.ImportGrant);
@@ -196,7 +197,7 @@ export class SharedContextLedger extends Context.Service<
   {
     readonly control: (
       actor: ControlActor,
-      envelope: ControlEnvelope,
+      envelope: DirectAccountControlEnvelope,
     ) => Effect.Effect<ControlReceipt, AccountLedgerError>;
     readonly query: (
       actor: ControlActor,
@@ -302,6 +303,7 @@ const inputOutcomeOf = (
 
 export interface SharedContextLedgerOptions {
   readonly quietClaimRenewals?: boolean;
+  readonly threadCaptureExclusion?: boolean;
 }
 
 const make = Effect.fn("SharedContextLedger.make")(function* (
@@ -317,6 +319,12 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
     Option.match(relayConfig, {
       onNone: () => false,
       onSome: (config) => config.sharedContextQuietClaimRenewals ?? false,
+    });
+  const threadCaptureExclusion =
+    options?.threadCaptureExclusion ??
+    Option.match(relayConfig, {
+      onNone: () => false,
+      onSome: (config) => config.sharedContextThreadCaptureExclusion ?? false,
     });
   const failed = (operation: string) => (cause: unknown) =>
     new SharedContextLedgerPersistenceError({ operation, cause });
@@ -335,7 +343,8 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
   const evidenceFacts = yield* EvidenceFacts.make(failed);
   const passes = yield* DayDreamPasses.make(failed, recordFacts);
   const selections = yield* AccountSelections.make(failed, digestValue);
-  const overviews = yield* OverviewRead.make(failed);
+  const threadCapture = yield* ThreadCapture.make(failed);
+  const overviews = yield* OverviewRead.make(failed, { threadCaptureExclusion });
   const Head = Schema.Struct({
     accountId: Sc.AccountId,
     revision: Sc.AccountRevision,
@@ -855,6 +864,10 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
             new SharedContextLedgerPersistenceError({ operation: "parse-capture-fence", cause }),
         ),
       );
+      const threadPolicy = yield* threadCapture.policy(env.accountId, {
+        environmentId: env.environmentId,
+        threadId: origin.threadId,
+      });
       if (
         origin.policyRevision > live.head.revision ||
         live.controls.capturePaused ||
@@ -866,7 +879,8 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
         !Capture.acceptsCapturedUnit({
           policyRevision: origin.policyRevision,
           lastCaptureDisabledAt: fence.link,
-        })
+        }) ||
+        ThreadCapture.fenceRejection(threadPolicy, origin) !== null
       )
         return "capture-disabled-after-capture";
     } else {
@@ -1558,6 +1572,7 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
   });
   const hydrateOne = Effect.fn("relay.shared_context.hydrate_one")(function* (
     accountId: AccountId,
+    environmentId: EnvironmentId,
     ref: Sc.EntityRef,
     maxBodyBytes: number,
     revision: Sc.AccountRevision,
@@ -1570,7 +1585,16 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
     switch (ref._tag) {
       case "controls": {
         const controls = yield* currentControls(accountId);
-        return controls === null ? missing() : { _tag: "controls", controls };
+        if (controls === null) return missing();
+        const threadCapturePolicies = yield* threadCapture.environmentPolicies(
+          accountId,
+          environmentId,
+        );
+        return {
+          _tag: "controls",
+          controls,
+          ...(threadCapturePolicies.length > 0 ? { threadCapturePolicies } : {}),
+        };
       }
       case "record": {
         const rows = yield* db
@@ -2598,7 +2622,7 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
     return items;
   });
 
-  const sanitizedCommand = (command: Sc.UserControlCommand): Sc.UserControlCommand => {
+  const sanitizedCommand = (command: Sc.ProposableControlCommand): Sc.ProposableControlCommand => {
     switch (command._tag) {
       case "create-shared-project":
         return { ...command, name: masked(command.name) };
@@ -2632,7 +2656,7 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
 
   const applyControl = Effect.fn("relay.shared_context.apply_control")(function* (
     actor: ControlActor,
-    command: Sc.UserControlCommand,
+    command: Sc.DirectAccountControlCommand,
     write: AccountWrite,
   ): Effect.fn.Return<Sc.ControlOutcome, AccountLedgerError> {
     const existing = yield* currentControls(actor.accountId);
@@ -3496,6 +3520,58 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
         yield* write.changed(ref);
         return { _tag: "applied", refs: [ref] };
       }
+      case "rename-shared-project": {
+        const rows = yield* db
+          .select()
+          .from(Tables.relayScSharedProjects)
+          .where(
+            and(
+              eq(Tables.relayScSharedProjects.accountId, actor.accountId),
+              eq(Tables.relayScSharedProjects.sharedProjectId, command.sharedProjectId),
+            ),
+          )
+          .limit(1)
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({ operation: "read-project", cause }),
+            ),
+          );
+        const project = rows[0];
+        if (project === undefined || project.deletedAt !== null) {
+          return { _tag: "rejected", reason: "not-found" };
+        }
+        if (project.changedAt !== command.expectedChangedAt) {
+          return { _tag: "rejected", reason: "stale-revision" };
+        }
+        yield* db
+          .update(Tables.relayScSharedProjects)
+          .set({ name: masked(command.name), changedAt: write.revision })
+          .where(
+            and(
+              eq(Tables.relayScSharedProjects.accountId, actor.accountId),
+              eq(Tables.relayScSharedProjects.sharedProjectId, command.sharedProjectId),
+            ),
+          )
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({ operation: "rename-project", cause }),
+            ),
+          );
+        const ref: Sc.EntityRef = {
+          _tag: "shared-project",
+          sharedProjectId: command.sharedProjectId,
+        };
+        yield* write.changed(ref);
+        return { _tag: "applied", refs: [ref] };
+      }
+      case "set-thread-capture": {
+        if (!threadCaptureExclusion) return { _tag: "rejected", reason: "not-enabled" };
+        if ((yield* ownedEnvironment(actor.accountId, command.environmentId)) === undefined)
+          return { _tag: "rejected", reason: "unknown-environment" };
+        return yield* threadCapture.set(write, command);
+      }
       default: {
         const unhandled: never = command;
         return unhandled;
@@ -3505,7 +3581,7 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
 
   return SharedContextLedger.of({
     control: Effect.fn("relay.shared_context.control")(function* (actor, envelope) {
-      const encoded = yield* encodeScControlEnvelope(envelope).pipe(
+      const encoded = yield* encodeScDirectAccountControlEnvelope(envelope).pipe(
         Effect.mapError(
           (cause) =>
             new SharedContextLedgerPersistenceError({ operation: "encode-control", cause }),
@@ -4605,7 +4681,13 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
               ...new Map(request.refs.map((ref) => [stableStringify(ref), ref])).values(),
             ];
             for (const ref of refs) {
-              const entity = yield* hydrateOne(env.accountId, ref, remainingBytes, head.revision);
+              const entity = yield* hydrateOne(
+                env.accountId,
+                env.environmentId,
+                ref,
+                remainingBytes,
+                head.revision,
+              );
               if (entity._tag === "source" && entity.maskedText !== null)
                 remainingBytes -= entity.manifest.byteLength;
               entities.push(yield* stampEntity(env.accountId, entity));

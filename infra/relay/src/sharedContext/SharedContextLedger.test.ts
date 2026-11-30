@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { describe, expect, it } from "@effect/vitest";
 import {
   ControlEnvelope,
+  DirectAccountControlEnvelope,
   PublicationEnvelope,
   SourceUnitManifest,
 } from "@cocode/contracts/sharedContext";
@@ -21,7 +22,7 @@ import * as SharedContextLedger from "./SharedContextLedger.ts";
 import * as RelayDb from "../db.ts";
 import { relayEnvironmentLinks, relayEnvironmentCredentials } from "../persistence/schema.ts";
 import * as Sc from "@cocode/contracts/sharedContext";
-import { EnvironmentId, ProjectId } from "@cocode/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts";
 import { sha256 } from "@noble/hashes/sha2.js";
 import * as Hex from "effect/encoding/Hex";
 import * as Base64 from "effect/encoding/Base64";
@@ -29,6 +30,7 @@ import * as Imports from "@cocode/shared/sharedContext/importArtifacts";
 import { stableStringify } from "@cocode/shared/relaySigning";
 import { DAY_DREAM_BOUNDS, DAY_DREAM_PACE } from "@cocode/shared/sharedContext/routine";
 import * as Tables from "./schema.ts";
+import { THREAD_CAPTURE_RECENT_REENABLES_LIMIT } from "./threadCapture.ts";
 import { and, eq, getTableName, sql } from "drizzle-orm";
 
 const testLayer = SharedContextLedger.layer.pipe(
@@ -39,13 +41,18 @@ const quietTestLayer = SharedContextLedger.layerWith({ quietClaimRenewals: true 
   Layer.provideMerge(PgliteRelayDb.layerMigrated),
   Layer.provide(NodeCrypto.layer),
 );
+const threadCaptureTestLayer = SharedContextLedger.layerWith({
+  threadCaptureExclusion: true,
+}).pipe(Layer.provideMerge(PgliteRelayDb.layerMigrated), Layer.provide(NodeCrypto.layer));
 
 const control = Schema.decodeSync(ControlEnvelope);
+const directControl = Schema.decodeSync(DirectAccountControlEnvelope);
 const decodeRecord = Schema.decodeSync(Sc.SharedRecord);
 const decodeDeletionScope = Schema.decodeSync(Sc.DeletionScope);
 const decodeLinkGeneration = Schema.decodeSync(Sc.LinkGeneration);
 const decodeContentDigest = Schema.decodeSync(Sc.ContentDigest);
 const decodeProjectId = Schema.decodeSync(ProjectId);
+const decodeThreadId = Schema.decodeSync(ThreadId);
 const decodeRecordId = Schema.decodeSync(Sc.RecordId);
 const decodeRecordRevision = Schema.decodeSync(Sc.RecordRevision);
 const decodeSuppressionId = Schema.decodeSync(Sc.SuppressionId);
@@ -7148,7 +7155,11 @@ it.effect(
 
       const summary = yield* f.ledger.query(f.actor, { _tag: "overview", summary: true });
       if (summary._tag !== "overview") throw new Error("Expected summary overview");
-      expect(summary.overview.capabilities).toEqual({ summary: true, suppressionPages: true });
+      expect(summary.overview.capabilities).toEqual({
+        summary: true,
+        suppressionPages: true,
+        renameSharedProject: true,
+      });
       expect(summary.overview.suppressions.length).toBe(50);
       expect(summary.overview.omitted?.suppressions).toBe(51);
 
@@ -7345,6 +7356,7 @@ it.effect(
       expect(summaryOverview.overview.capabilities).toEqual({
         summary: true,
         suppressionPages: true,
+        renameSharedProject: true,
       });
       expect(summaryOverview.overview.suppressions.length).toBe(50);
       expect(summaryOverview.overview.omitted?.suppressions).toBe(1);
@@ -8083,4 +8095,957 @@ it.effect(
       const at500 = yield* boundedPageActionsAt(500);
       expect(at500).toEqual(at50);
     }).pipe(Effect.provide(testLayer)),
+);
+
+const manifestAtRevision = (
+  base: Sc.SourceUnitManifest,
+  input: {
+    readonly sourceUnitId: string;
+    readonly threadId: string;
+    readonly policyRevision: number;
+    readonly bytes: Uint8Array;
+    readonly digest: string;
+  },
+) => {
+  if (base.origin._tag !== "capture") throw new Error("Expected capture manifest");
+  return sourceManifest({
+    ...base,
+    sourceUnitId: input.sourceUnitId,
+    streamKey: `${input.sourceUnitId}-stream`,
+    origin: {
+      ...base.origin,
+      threadId: input.threadId,
+      policyRevision: input.policyRevision,
+    },
+    chunks: [{ index: 0, digest: input.digest, byteLength: input.bytes.byteLength }],
+    contentDigest: input.digest,
+    byteLength: input.bytes.byteLength,
+  });
+};
+
+it.effect(
+  "[control:sco-s2-direct-auth-ledger] direct-only controls enforce account ownership and never enter pendingRequests",
+  () =>
+    Effect.gen(function* () {
+      const a = yield* setupCapture("direct-auth-a");
+      const b = yield* setupCapture("direct-auth-b");
+
+      const overviewA = yield* a.ledger.query(a.actor, { _tag: "overview", summary: true });
+      if (overviewA._tag !== "overview") throw new Error("Expected overview for account A");
+      const projectA = overviewA.overview.sharedProjects[0];
+      if (projectA === undefined) throw new Error("Expected project A");
+      expect(overviewA.overview.capabilities).toEqual({
+        summary: true,
+        suppressionPages: true,
+        renameSharedProject: true,
+        threadCaptureExclusion: true,
+      });
+
+      const crossAccountRename = yield* b.ledger.control(
+        b.actor,
+        directControl({
+          idempotencyKey: "cross-rename",
+          command: {
+            _tag: "rename-shared-project",
+            sharedProjectId: projectA.sharedProjectId,
+            name: "Hijacked",
+            expectedChangedAt: projectA.changedAt,
+          },
+        }),
+      );
+      expect(crossAccountRename.outcome).toEqual({ _tag: "rejected", reason: "not-found" });
+
+      const crossAccountThreadCapture = yield* b.ledger.control(
+        b.actor,
+        directControl({
+          idempotencyKey: "cross-capture",
+          command: {
+            _tag: "set-thread-capture",
+            environmentId: a.env.environmentId,
+            threadId: "thread",
+            enabled: false,
+          },
+        }),
+      );
+      expect(crossAccountThreadCapture.outcome).toEqual({
+        _tag: "rejected",
+        reason: "unknown-environment",
+      });
+
+      const validRename = yield* a.ledger.control(
+        a.actor,
+        directControl({
+          idempotencyKey: "valid-rename",
+          command: {
+            _tag: "rename-shared-project",
+            sharedProjectId: projectA.sharedProjectId,
+            name: "Owned rename",
+            expectedChangedAt: projectA.changedAt,
+          },
+        }),
+      );
+      expect(validRename.outcome).toEqual({
+        _tag: "applied",
+        refs: [{ _tag: "shared-project", sharedProjectId: projectA.sharedProjectId }],
+      });
+
+      const validDisable = yield* a.ledger.control(
+        a.actor,
+        directControl({
+          idempotencyKey: "valid-disable",
+          command: {
+            _tag: "set-thread-capture",
+            environmentId: a.env.environmentId,
+            threadId: "thread",
+            enabled: false,
+          },
+        }),
+      );
+      expect(validDisable.outcome).toEqual({ _tag: "applied", refs: [{ _tag: "controls" }] });
+
+      const afterA = yield* a.ledger.query(a.actor, { _tag: "overview", summary: true });
+      if (afterA._tag !== "overview") throw new Error("Expected updated overview A");
+      expect(afterA.overview.sharedProjects[0]?.name).toBe("Owned rename");
+      expect(afterA.overview.pendingRequests).toEqual([]);
+      expect(afterA.overview.excludedThreads).toEqual([
+        {
+          environmentId: a.env.environmentId,
+          threadId: "thread",
+          excludedAt: validDisable.accountRevision,
+        },
+      ]);
+    }).pipe(Effect.provide(threadCaptureTestLayer)),
+);
+
+it.effect(
+  "[control:sco-s2-rename-cas] rename enforces CAS, masks secrets, preserves idempotency and never resurrects deleted projects",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("rename-cas");
+      const before = yield* f.ledger.query(f.actor, { _tag: "overview", summary: true });
+      if (before._tag !== "overview") throw new Error("Expected overview");
+      const project = before.overview.sharedProjects[0];
+      if (project === undefined) throw new Error("Expected project");
+
+      const secret = ["ghp", "123456789012345678901234567890123456"].join("_");
+      const [first, second] = yield* Effect.all(
+        [
+          f.ledger.control(
+            f.actor,
+            directControl({
+              idempotencyKey: "rename-race-1",
+              command: {
+                _tag: "rename-shared-project",
+                sharedProjectId: project.sharedProjectId,
+                name: `Alpha ${secret}`,
+                expectedChangedAt: project.changedAt,
+              },
+            }),
+          ),
+          f.ledger.control(
+            f.actor,
+            directControl({
+              idempotencyKey: "rename-race-2",
+              command: {
+                _tag: "rename-shared-project",
+                sharedProjectId: project.sharedProjectId,
+                name: "Beta",
+                expectedChangedAt: project.changedAt,
+              },
+            }),
+          ),
+        ],
+        { concurrency: 2 },
+      );
+
+      const outcomes = [first, second];
+      const applied = outcomes.filter((item) => item.outcome._tag === "applied");
+      const stale = outcomes.filter(
+        (item) => item.outcome._tag === "rejected" && item.outcome.reason === "stale-revision",
+      );
+      expect(applied.length).toBe(1);
+      expect(stale.length).toBe(1);
+
+      const winner = applied[0]!;
+      const winnerKey = winner === first ? "rename-race-1" : "rename-race-2";
+      const winnerName = winner === first ? `Alpha ${secret}` : "Beta";
+      const afterRace = yield* f.ledger.query(f.actor, { _tag: "overview", summary: true });
+      if (afterRace._tag !== "overview") throw new Error("Expected post-race overview");
+      const renamedProject = afterRace.overview.sharedProjects[0]!;
+      expect(renamedProject.name).not.toContain(secret);
+      expect(renamedProject.changedAt).toBe(winner.accountRevision);
+
+      const replay = yield* f.ledger.control(
+        f.actor,
+        directControl({
+          idempotencyKey: winnerKey,
+          command: {
+            _tag: "rename-shared-project",
+            sharedProjectId: project.sharedProjectId,
+            name: winnerName,
+            expectedChangedAt: project.changedAt,
+          },
+        }),
+      );
+      expect(replay).toEqual(winner);
+
+      const conflict = yield* f.ledger.control(
+        f.actor,
+        directControl({
+          idempotencyKey: winnerKey,
+          command: {
+            _tag: "rename-shared-project",
+            sharedProjectId: project.sharedProjectId,
+            name: "Different name with winner key",
+            expectedChangedAt: project.changedAt,
+          },
+        }),
+      );
+      expect(conflict.outcome).toEqual({ _tag: "rejected", reason: "idempotency-conflict" });
+
+      const preview = yield* f.ledger.query(f.actor, {
+        _tag: "deletion-preview",
+        scope: { _tag: "shared-project", sharedProjectId: project.sharedProjectId },
+      });
+      if (preview._tag !== "deletion-preview") throw new Error("Expected deletion preview");
+      const deleted = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "delete-project",
+          command: {
+            _tag: "delete-scope",
+            scope: { _tag: "shared-project", sharedProjectId: project.sharedProjectId },
+            previewDigest: preview.preview.digest,
+          },
+        }),
+      );
+      expect(deleted.outcome._tag).toBe("deletion-accepted");
+
+      const afterDelete = yield* f.ledger.control(
+        f.actor,
+        directControl({
+          idempotencyKey: "rename-deleted",
+          command: {
+            _tag: "rename-shared-project",
+            sharedProjectId: project.sharedProjectId,
+            name: "Should not resurrect",
+            expectedChangedAt: renamedProject.changedAt,
+          },
+        }),
+      );
+      expect(afterDelete.outcome).toEqual({ _tag: "rejected", reason: "not-found" });
+
+      const finalOverview = yield* f.ledger.query(f.actor, { _tag: "overview", summary: true });
+      if (finalOverview._tag !== "overview") throw new Error("Expected final overview");
+      expect(finalOverview.overview.sharedProjects).toEqual([]);
+    }).pipe(Effect.provide(threadCaptureTestLayer)),
+);
+
+it.effect(
+  "[control:sco-s2-capture-commit] enforces the 500 exclusion cap under race, replay, transaction rollback and re-enable slot release",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("capture-commit");
+      const db = yield* RelayDb.RelayDb;
+
+      yield* db.$client.unsafe(
+        `INSERT INTO relay_sc_thread_capture_policies (
+           account_id, environment_id, thread_key, thread_id, excluded, changed_at, last_excluded_at
+         )
+         SELECT $1, $2, sc_text_digest('seed-thread-' || g), 'seed-thread-' || g, true, 1, 1
+         FROM generate_series(1, 499) AS g`,
+        [f.actor.accountId, f.env.environmentId],
+      );
+
+      const [r1, r2] = yield* Effect.all(
+        [
+          f.ledger.control(
+            f.actor,
+            directControl({
+              idempotencyKey: "slot-500-a",
+              command: {
+                _tag: "set-thread-capture",
+                environmentId: f.env.environmentId,
+                threadId: "race-thread-a",
+                enabled: false,
+              },
+            }),
+          ),
+          f.ledger.control(
+            f.actor,
+            directControl({
+              idempotencyKey: "slot-500-b",
+              command: {
+                _tag: "set-thread-capture",
+                environmentId: f.env.environmentId,
+                threadId: "race-thread-b",
+                enabled: false,
+              },
+            }),
+          ),
+        ],
+        { concurrency: 2 },
+      );
+
+      const applied = [r1, r2].filter((r) => r.outcome._tag === "applied");
+      const capacity = [r1, r2].filter(
+        (r) => r.outcome._tag === "rejected" && r.outcome.reason === "capacity",
+      );
+      expect(applied.length).toBe(1);
+      expect(capacity.length).toBe(1);
+
+      const winner = applied[0]!;
+      const winnerKey = winner === r1 ? "slot-500-a" : "slot-500-b";
+      const winnerThread = winner === r1 ? "race-thread-a" : "race-thread-b";
+      const replayed = yield* f.ledger.control(
+        f.actor,
+        directControl({
+          idempotencyKey: winnerKey,
+          command: {
+            _tag: "set-thread-capture",
+            environmentId: f.env.environmentId,
+            threadId: winnerThread,
+            enabled: false,
+          },
+        }),
+      );
+      expect(replayed).toEqual(winner);
+
+      const overviewAt500 = yield* f.ledger.query(f.actor, { _tag: "overview", summary: true });
+      if (overviewAt500._tag !== "overview") throw new Error("Expected overview at 500");
+      expect(overviewAt500.overview.excludedThreads?.length).toBe(500);
+
+      // Re-enable one thread so a slot opens, then fail mid-transaction on change-log append.
+      const freed = yield* f.ledger.control(
+        f.actor,
+        directControl({
+          idempotencyKey: "free-one-slot",
+          command: {
+            _tag: "set-thread-capture",
+            environmentId: f.env.environmentId,
+            threadId: "seed-thread-1",
+            enabled: true,
+          },
+        }),
+      );
+      expect(freed.outcome._tag).toBe("applied");
+
+      const headBeforeFail = freed.accountRevision;
+      yield* db.$client.unsafe(
+        `CREATE OR REPLACE FUNCTION fail_sc_changes_for_commit_test() RETURNS trigger
+         LANGUAGE plpgsql AS $$
+         BEGIN
+           IF NEW.account_id = '${f.actor.accountId}' AND NEW.revision = ${headBeforeFail + 1} THEN
+             RAISE EXCEPTION 'injected change-log failure';
+           END IF;
+           RETURN NEW;
+         END $$`,
+      );
+      yield* db.$client.unsafe(
+        `CREATE TRIGGER trg_fail_sc_changes_for_commit_test
+         BEFORE INSERT ON relay_sc_changes
+         FOR EACH ROW EXECUTE FUNCTION fail_sc_changes_for_commit_test()`,
+      );
+
+      const failedWrite = yield* Effect.flip(
+        f.ledger.control(
+          f.actor,
+          directControl({
+            idempotencyKey: "slot-500-after-free",
+            command: {
+              _tag: "set-thread-capture",
+              environmentId: f.env.environmentId,
+              threadId: "post-free-thread",
+              enabled: false,
+            },
+          }),
+        ),
+      );
+      expect(failedWrite._tag).toBe("SharedContextLedgerPersistenceError");
+
+      yield* db.$client.unsafe(
+        `DROP TRIGGER trg_fail_sc_changes_for_commit_test ON relay_sc_changes`,
+      );
+      yield* db.$client.unsafe(`DROP FUNCTION fail_sc_changes_for_commit_test()`);
+
+      const afterRollback = yield* f.ledger.query(f.actor, { _tag: "overview", summary: true });
+      if (afterRollback._tag !== "overview") throw new Error("Expected post-rollback overview");
+      expect(afterRollback.overview.revision).toBe(headBeforeFail);
+      expect(afterRollback.overview.excludedThreads?.length).toBe(499);
+      expect(
+        afterRollback.overview.excludedThreads?.some((row) => row.threadId === "post-free-thread"),
+      ).toBe(false);
+
+      // Same idempotencyKey now succeeds because the failed attempt rolled back its receipt too.
+      const retried = yield* f.ledger.control(
+        f.actor,
+        directControl({
+          idempotencyKey: "slot-500-after-free",
+          command: {
+            _tag: "set-thread-capture",
+            environmentId: f.env.environmentId,
+            threadId: "post-free-thread",
+            enabled: false,
+          },
+        }),
+      );
+      expect(retried.outcome._tag).toBe("applied");
+      const finalOverview = yield* f.ledger.query(f.actor, { _tag: "overview", summary: true });
+      if (finalOverview._tag !== "overview") throw new Error("Expected final overview");
+      expect(finalOverview.overview.excludedThreads?.length).toBe(500);
+      expect(
+        finalOverview.overview.excludedThreads?.some((row) => row.threadId === "post-free-thread"),
+      ).toBe(true);
+    }).pipe(Effect.provide(threadCaptureTestLayer)),
+);
+
+it.effect(
+  "[control:sco-s2-capture-sync] thread-policy-only changes advance the controls revision stamp and hydrate only to the target environment",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("capture-sync");
+      const envB: SharedContextLedger.BoundEnvironment = {
+        accountId: f.actor.accountId,
+        environmentId: environmentId("capture-sync-env-b"),
+        credentialId: "capture-sync-credential-b",
+        environmentPublicKey: "capture-sync-env-b-key",
+      };
+      yield* seedEnvironment(f.actor.accountId, envB.environmentId, envB.credentialId);
+
+      const beforeBinding = yield* f.ledger.binding(f.env, null);
+      const beforeHydrate = yield* f.ledger.hydrate(f.env, {
+        refs: [{ _tag: "controls" }],
+        sourceBodies: "none",
+      });
+      const beforeControlsRev = beforeHydrate.entities[0]!.changedAt;
+
+      const disabled = yield* f.ledger.control(
+        f.actor,
+        directControl({
+          idempotencyKey: "disable-shared-thread-id",
+          command: {
+            _tag: "set-thread-capture",
+            environmentId: f.env.environmentId,
+            threadId: "shared-thread-id",
+            enabled: false,
+          },
+        }),
+      );
+      expect(disabled.outcome).toEqual({ _tag: "applied", refs: [{ _tag: "controls" }] });
+      expect(disabled.accountRevision).toBeGreaterThan(beforeControlsRev);
+
+      const pulled = yield* f.ledger.pull(f.env, {
+        cursor: {
+          epoch: beforeBinding.epoch,
+          revision: beforeBinding.head,
+          changeId: beforeBinding.headChangeId!,
+        },
+        limit: 10,
+      });
+      if (pulled._tag !== "changes") throw new Error("Expected changes");
+      expect(pulled.entries.some((entry) => entry.ref._tag === "controls")).toBe(true);
+
+      const hydratedA = yield* f.ledger.hydrate(f.env, {
+        refs: [{ _tag: "controls" }],
+        sourceBodies: "none",
+      });
+      const hydratedB = yield* f.ledger.hydrate(envB, {
+        refs: [{ _tag: "controls" }],
+        sourceBodies: "none",
+      });
+
+      expect(hydratedA.entities[0]?.changedAt).toBe(disabled.accountRevision);
+      expect(hydratedA.entities[0]?.entity._tag).toBe("controls");
+      if (hydratedA.entities[0]?.entity._tag !== "controls") throw new Error("Expected controls A");
+      expect(hydratedA.entities[0].entity.threadCapturePolicies).toEqual([
+        {
+          environmentId: f.env.environmentId,
+          threadId: "shared-thread-id",
+          excluded: true,
+          changedAt: disabled.accountRevision,
+          lastExcludedAt: disabled.accountRevision,
+        },
+      ]);
+
+      expect(hydratedB.entities[0]?.changedAt).toBe(disabled.accountRevision);
+      if (hydratedB.entities[0]?.entity._tag !== "controls") throw new Error("Expected controls B");
+      expect(hydratedB.entities[0].entity.threadCapturePolicies).toBeUndefined();
+    }).pipe(Effect.provide(threadCaptureTestLayer)),
+);
+
+it.effect(
+  "[control:sco-s2-capture-stage-race] relay enforces thread fence on both stageChunk and publish across disable, excluded interval and re-enable",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("capture-stage-race");
+      const bytes = new TextEncoder().encode(f.text);
+      const digest = Hex.encode(sha256(bytes));
+      const beforeDisableRev =
+        f.manifest.origin._tag === "capture" ? f.manifest.origin.policyRevision : 1;
+
+      // Stage a unit while enabled, then disable thread capture before publish.
+      expect(yield* f.ledger.stageChunk(f.env, f.chunk)).toBe(true);
+      const disabled = yield* f.ledger.control(
+        f.actor,
+        directControl({
+          idempotencyKey: "disable-race-thread",
+          command: {
+            _tag: "set-thread-capture",
+            environmentId: f.env.environmentId,
+            threadId: "thread",
+            enabled: false,
+          },
+        }),
+      );
+      expect(disabled.outcome._tag).toBe("applied");
+
+      const rejectedPublish = yield* f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "pub-staged-before-disable",
+          batch: { _tag: "captured", items: [f.manifest] },
+        }),
+      );
+      expect(rejectedPublish.items).toEqual([
+        { index: 0, result: { _tag: "rejected", reason: "capture-disabled-after-capture" } },
+      ]);
+      // Replaying the lost reply returns the same rejection without publishing.
+      const replayedRejectedPublish = yield* f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "pub-staged-before-disable",
+          batch: { _tag: "captured", items: [f.manifest] },
+        }),
+      );
+      expect(replayedRejectedPublish.replayed).toBe(true);
+      expect(replayedRejectedPublish.items).toEqual(rejectedPublish.items);
+
+      // Snapshot must never expose the rejected staged source.
+      const snap = yield* f.ledger.snapshot(f.env, { after: null, limit: 100 });
+      expect(
+        snap.refs.some(
+          (ref) => ref._tag === "source" && ref.sourceUnitId === f.manifest.sourceUnitId,
+        ),
+      ).toBe(false);
+
+      // Staged bytes settle cleanly through the existing thread-history cleanup path.
+      const preview = yield* f.ledger.query(f.actor, {
+        _tag: "deletion-preview",
+        scope: {
+          _tag: "thread-history",
+          environmentId: f.env.environmentId,
+          threadId: decodeThreadId("thread"),
+          throughUnit: null,
+        },
+      });
+      if (preview._tag !== "deletion-preview") throw new Error("Expected thread cleanup preview");
+      const cleaned = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "cleanup-staged-thread",
+          command: {
+            _tag: "delete-scope",
+            scope: {
+              _tag: "thread-history",
+              environmentId: f.env.environmentId,
+              threadId: "thread",
+              throughUnit: null,
+            },
+            previewDigest: preview.preview.digest,
+          },
+        }),
+      );
+      expect(cleaned.outcome._tag).toBe("deletion-accepted");
+      const usageAfterClean = yield* f.ledger.query(f.actor, { _tag: "overview", summary: true });
+      if (usageAfterClean._tag !== "overview") throw new Error("Expected cleaned overview");
+      expect(usageAfterClean.overview.usage.storedBytes).toBe(0);
+
+      // Exercise disable -> excluded interval -> re-enable on a fresh thread with no deletion tombstone.
+      const fenceThread = "thread-reenable-fence";
+      const fenceDisabled = yield* f.ledger.control(
+        f.actor,
+        directControl({
+          idempotencyKey: "disable-fence-thread",
+          command: {
+            _tag: "set-thread-capture",
+            environmentId: f.env.environmentId,
+            threadId: fenceThread,
+            enabled: false,
+          },
+        }),
+      );
+      expect(fenceDisabled.outcome._tag).toBe("applied");
+
+      // Stage while excluded is rejected immediately.
+      const duringExcludedManifest = manifestAtRevision(f.manifest, {
+        sourceUnitId: "during-excluded",
+        threadId: fenceThread,
+        policyRevision: fenceDisabled.accountRevision,
+        bytes,
+        digest,
+      });
+      const stageDuringExcluded = yield* Effect.flip(
+        f.ledger.stageChunk(f.env, {
+          manifest: duringExcludedManifest,
+          index: 0,
+          digest: duringExcludedManifest.contentDigest,
+          base64: Base64.encode(bytes),
+        }),
+      );
+      expect(stageDuringExcluded).toEqual(
+        new SharedContextLedger.SharedContextUploadRejected({
+          accountId: f.actor.accountId,
+          reason: "policy",
+        }),
+      );
+
+      // Re-enable the thread at R2; stamps from before exclusion (R0) and during exclusion (R1) still fail.
+      const reenabled = yield* f.ledger.control(
+        f.actor,
+        directControl({
+          idempotencyKey: "reenable-fence-thread",
+          command: {
+            _tag: "set-thread-capture",
+            environmentId: f.env.environmentId,
+            threadId: fenceThread,
+            enabled: true,
+          },
+        }),
+      );
+      expect(reenabled.outcome._tag).toBe("applied");
+
+      const preExclusionLate = manifestAtRevision(f.manifest, {
+        sourceUnitId: "pre-exclusion-late",
+        threadId: fenceThread,
+        policyRevision: beforeDisableRev,
+        bytes,
+        digest,
+      });
+      const excludedIntervalLate = manifestAtRevision(f.manifest, {
+        sourceUnitId: "excluded-interval-late",
+        threadId: fenceThread,
+        policyRevision: fenceDisabled.accountRevision,
+        bytes,
+        digest,
+      });
+      for (const staleManifest of [preExclusionLate, excludedIntervalLate]) {
+        const stageErr = yield* Effect.flip(
+          f.ledger.stageChunk(f.env, {
+            manifest: staleManifest,
+            index: 0,
+            digest: staleManifest.contentDigest,
+            base64: Base64.encode(bytes),
+          }),
+        );
+        expect(stageErr).toEqual(
+          new SharedContextLedger.SharedContextUploadRejected({
+            accountId: f.actor.accountId,
+            reason: "policy",
+          }),
+        );
+        const pubRes = yield* f.ledger.publish(
+          f.env,
+          publication({
+            idempotencyKey: `pub-${staleManifest.sourceUnitId}`,
+            batch: { _tag: "captured", items: [staleManifest] },
+          }),
+        );
+        expect(pubRes.items).toEqual([
+          { index: 0, result: { _tag: "rejected", reason: "capture-disabled-after-capture" } },
+        ]);
+      }
+
+      // Positive control: a new unit stamped at the enable revision succeeds.
+      const freshAfterEnable = manifestAtRevision(f.manifest, {
+        sourceUnitId: "fresh-after-enable",
+        threadId: fenceThread,
+        policyRevision: reenabled.accountRevision,
+        bytes,
+        digest,
+      });
+      expect(
+        yield* f.ledger.stageChunk(f.env, {
+          manifest: freshAfterEnable,
+          index: 0,
+          digest: freshAfterEnable.contentDigest,
+          base64: Base64.encode(bytes),
+        }),
+      ).toBe(true);
+      const publishedFresh = yield* f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "pub-fresh-after-enable",
+          batch: { _tag: "captured", items: [freshAfterEnable] },
+        }),
+      );
+      expect(publishedFresh.items).toEqual([
+        {
+          index: 0,
+          result: {
+            _tag: "published",
+            ref: { _tag: "source", sourceUnitId: freshAfterEnable.sourceUnitId },
+          },
+        },
+      ]);
+    }).pipe(Effect.provide(threadCaptureTestLayer)),
+);
+
+it.effect(
+  "[control:sco-s2-capture-rollback] rolling back the capability flag hides new writes while keeping existing fences and restore hold enforced",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const activeServices = yield* Layer.build(
+          SharedContextLedger.layerWith({ threadCaptureExclusion: true }),
+        );
+        const rolledBackServices = yield* Layer.build(
+          SharedContextLedger.layerWith({ threadCaptureExclusion: false }),
+        );
+        const activeLedger = yield* Effect.serviceOption(
+          SharedContextLedger.SharedContextLedger,
+        ).pipe(Effect.provide(activeServices));
+        const rolledBackLedger = yield* Effect.serviceOption(
+          SharedContextLedger.SharedContextLedger,
+        ).pipe(Effect.provide(rolledBackServices));
+        if (activeLedger._tag !== "Some" || rolledBackLedger._tag !== "Some") {
+          throw new Error("Expected both ledger instances");
+        }
+        const f = yield* setupCapture("capture-rollback").pipe(Effect.provide(activeServices));
+        const bytes = new TextEncoder().encode(f.text);
+        const digest = Hex.encode(sha256(bytes));
+
+        const disabledActive = yield* activeLedger.value.control(
+          f.actor,
+          directControl({
+            idempotencyKey: "rollback-disable-t1",
+            command: {
+              _tag: "set-thread-capture",
+              environmentId: f.env.environmentId,
+              threadId: "thread-active",
+              enabled: false,
+            },
+          }),
+        );
+        const disabledThenEnabled = yield* activeLedger.value.control(
+          f.actor,
+          directControl({
+            idempotencyKey: "rollback-disable-t2",
+            command: {
+              _tag: "set-thread-capture",
+              environmentId: f.env.environmentId,
+              threadId: "thread-reenabled",
+              enabled: false,
+            },
+          }),
+        );
+        yield* activeLedger.value.control(
+          f.actor,
+          directControl({
+            idempotencyKey: "rollback-enable-t2",
+            command: {
+              _tag: "set-thread-capture",
+              environmentId: f.env.environmentId,
+              threadId: "thread-reenabled",
+              enabled: true,
+            },
+          }),
+        );
+
+        // After rolling back the write capability flag on the relay:
+        const rolledBackOverview = yield* rolledBackLedger.value.query(f.actor, {
+          _tag: "overview",
+          summary: true,
+        });
+        if (rolledBackOverview._tag !== "overview")
+          throw new Error("Expected rolled-back overview");
+        expect(rolledBackOverview.overview.capabilities?.threadCaptureExclusion).toBeUndefined();
+        expect(rolledBackOverview.overview.excludedThreads).toEqual([
+          {
+            environmentId: f.env.environmentId,
+            threadId: "thread-active",
+            excludedAt: disabledActive.accountRevision,
+          },
+        ]);
+
+        const blockedWrite = yield* rolledBackLedger.value.control(
+          f.actor,
+          directControl({
+            idempotencyKey: "rollback-new-disable",
+            command: {
+              _tag: "set-thread-capture",
+              environmentId: f.env.environmentId,
+              threadId: "thread-new",
+              enabled: false,
+            },
+          }),
+        );
+        expect(blockedWrite.outcome).toEqual({ _tag: "rejected", reason: "not-enabled" });
+
+        // Both active exclusion and historical re-enabled fence stay enforced on upload.
+        for (const [id, threadId, rev] of [
+          ["rb-active", "thread-active", disabledActive.accountRevision] as const,
+          ["rb-reenabled", "thread-reenabled", disabledThenEnabled.accountRevision] as const,
+        ]) {
+          const manifest = manifestAtRevision(f.manifest, {
+            sourceUnitId: id,
+            threadId,
+            policyRevision: rev,
+            bytes,
+            digest,
+          });
+          const stageErr = yield* Effect.flip(
+            rolledBackLedger.value.stageChunk(f.env, {
+              manifest,
+              index: 0,
+              digest: manifest.contentDigest,
+              base64: Base64.encode(bytes),
+            }),
+          );
+          expect(stageErr).toEqual(
+            new SharedContextLedger.SharedContextUploadRejected({
+              accountId: f.actor.accountId,
+              reason: "policy",
+            }),
+          );
+          const pub = yield* rolledBackLedger.value.publish(
+            f.env,
+            publication({
+              idempotencyKey: `pub-${id}`,
+              batch: { _tag: "captured", items: [manifest] },
+            }),
+          );
+          expect(pub.items).toEqual([
+            { index: 0, result: { _tag: "rejected", reason: "capture-disabled-after-capture" } },
+          ]);
+        }
+
+        // Hydrate still carries the existing fences so servers keep local capture stopped.
+        const hydrated = yield* rolledBackLedger.value.hydrate(f.env, {
+          refs: [{ _tag: "controls" }],
+          sourceBodies: "none",
+        });
+        if (hydrated.entities[0]?.entity._tag !== "controls") throw new Error("Expected controls");
+        expect(hydrated.entities[0].entity.threadCapturePolicies?.length).toBe(2);
+
+        // Pre-policy backup restore sets recoveryHold, holding uploads before traffic resumes.
+        const db = yield* RelayDb.RelayDb;
+        yield* db
+          .update(Tables.relayScAccountHeads)
+          .set({ recoveryHold: "restore-epoch-unverified" })
+          .where(eq(Tables.relayScAccountHeads.accountId, f.actor.accountId));
+        const holdErr = yield* Effect.flip(rolledBackLedger.value.stageChunk(f.env, f.chunk));
+        expect(holdErr).toEqual(
+          new SharedContextLedger.SharedContextRecoveryHold({
+            accountId: f.actor.accountId,
+            reason: "restore-epoch-unverified",
+          }),
+        );
+      }),
+    ).pipe(Effect.provide(Layer.merge(PgliteRelayDb.layerMigrated, NodeCrypto.layer))),
+);
+
+it.effect(
+  "[control:sco-s2-capture-history-size] bounds hydrated controls policies across 1500 historical re-enable cycles while keeping DB fence enforcement complete",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("capture-history-size");
+      const db = yield* RelayDb.RelayDb;
+      const envB: SharedContextLedger.BoundEnvironment = {
+        accountId: f.actor.accountId,
+        environmentId: environmentId("capture-history-env-b"),
+        credentialId: "capture-history-credential-b",
+        environmentPublicKey: "capture-history-env-b-key",
+      };
+      yield* seedEnvironment(f.actor.accountId, envB.environmentId, envB.credentialId);
+
+      // Seed 3 cycles x 500 distinct historical re-enabled threads (1,500 rows) + 1 active exclusion in env A.
+      yield* db.$client.unsafe(
+        `INSERT INTO relay_sc_thread_capture_policies (
+           account_id, environment_id, thread_key, thread_id, excluded, changed_at, last_excluded_at
+         )
+         SELECT $1, $2, sc_text_digest('hist-thread-' || g), 'hist-thread-' || g, false, g + 10, g + 5
+         FROM generate_series(1, 1500) AS g`,
+        [f.actor.accountId, f.env.environmentId],
+      );
+      yield* db
+        .update(Tables.relayScAccountHeads)
+        .set({ revision: 2000 })
+        .where(eq(Tables.relayScAccountHeads.accountId, f.actor.accountId));
+
+      const activeDisable = yield* f.ledger.control(
+        f.actor,
+        directControl({
+          idempotencyKey: "hist-active-1",
+          command: {
+            _tag: "set-thread-capture",
+            environmentId: f.env.environmentId,
+            threadId: "active-excluded-thread",
+            enabled: false,
+          },
+        }),
+      );
+      expect(activeDisable.outcome._tag).toBe("applied");
+
+      // Hydrate on env A is bounded: 1 active + THREAD_CAPTURE_RECENT_REENABLES_LIMIT (200) newest re-enables.
+      const hydratedA = yield* f.ledger.hydrate(f.env, {
+        refs: [{ _tag: "controls" }],
+        sourceBodies: "none",
+      });
+      if (hydratedA.entities[0]?.entity._tag !== "controls") throw new Error("Expected controls A");
+      const policiesA = hydratedA.entities[0].entity.threadCapturePolicies ?? [];
+      expect(policiesA.length).toBe(1 + THREAD_CAPTURE_RECENT_REENABLES_LIMIT);
+      expect(policiesA.filter((row) => row.excluded).length).toBe(1);
+      expect(policiesA.some((row) => row.threadId === "hist-thread-1")).toBe(false);
+      expect(policiesA.some((row) => row.threadId === "hist-thread-1500")).toBe(true);
+
+      // Env B receives zero policies.
+      const hydratedB = yield* f.ledger.hydrate(envB, {
+        refs: [{ _tag: "controls" }],
+        sourceBodies: "none",
+      });
+      if (hydratedB.entities[0]?.entity._tag !== "controls") throw new Error("Expected controls B");
+      expect(hydratedB.entities[0].entity.threadCapturePolicies).toBeUndefined();
+
+      // Oldest historical thread (hist-thread-1, outside hydrated window) still rejects stale stamp (changed_at=11, last_excluded_at=6).
+      const bytes = new TextEncoder().encode(f.text);
+      const digest = Hex.encode(sha256(bytes));
+      const staleOldest = manifestAtRevision(f.manifest, {
+        sourceUnitId: "stale-oldest-hist",
+        threadId: "hist-thread-1",
+        policyRevision: 10,
+        bytes,
+        digest,
+      });
+      const staleErr = yield* Effect.flip(
+        f.ledger.stageChunk(f.env, {
+          manifest: staleOldest,
+          index: 0,
+          digest: staleOldest.contentDigest,
+          base64: Base64.encode(bytes),
+        }),
+      );
+      expect(staleErr).toEqual(
+        new SharedContextLedger.SharedContextUploadRejected({
+          accountId: f.actor.accountId,
+          reason: "policy",
+        }),
+      );
+
+      // Fresh stamp at >= changed_at (11) succeeds for hist-thread-1.
+      const freshOldest = manifestAtRevision(f.manifest, {
+        sourceUnitId: "fresh-oldest-hist",
+        threadId: "hist-thread-1",
+        policyRevision: 11,
+        bytes,
+        digest,
+      });
+      expect(
+        yield* f.ledger.stageChunk(f.env, {
+          manifest: freshOldest,
+          index: 0,
+          digest: freshOldest.contentDigest,
+          base64: Base64.encode(bytes),
+        }),
+      ).toBe(true);
+    }).pipe(Effect.provide(threadCaptureTestLayer)),
 );

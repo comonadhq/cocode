@@ -37,7 +37,8 @@ export interface OwnedDatabase {
     | "sc_synced"
     | "sc_overview_coherence"
     | "sc_copy_fanout"
-    | "sc_topic_overflow";
+    | "sc_topic_overflow"
+    | "sc_thread_capture";
   readonly connectionString: string;
   readonly socketDirectory: string;
 }
@@ -333,6 +334,7 @@ export const makeLedgerSession = Effect.fn("SharedContextPostgres.makeLedgerSess
   applicationName: string,
   lockTimeout?: "100ms",
   observeUnsafe?: (sqlText: string) => Effect.Effect<void>,
+  ledgerOptions?: SharedContextLedger.SharedContextLedgerOptions,
 ) {
   const rawClient = yield* PgClient.makeClient({
     host: database.socketDirectory,
@@ -362,6 +364,10 @@ export const makeLedgerSession = Effect.fn("SharedContextPostgres.makeLedgerSess
   const dependencies = RelayDb.RelayTransactions.layer.pipe(
     Layer.provideMerge(Layer.succeed(RelayDb.RelayDb, db)),
   );
-  const services = yield* Layer.build(SharedContextLedger.layer.pipe(Layer.provide(dependencies)));
+  const ledgerLayer =
+    ledgerOptions === undefined
+      ? SharedContextLedger.layer
+      : SharedContextLedger.layerWith(ledgerOptions);
+  const services = yield* Layer.build(ledgerLayer.pipe(Layer.provide(dependencies)));
   return { client, db, ledger: Context.get(services, SharedContextLedger.SharedContextLedger) };
 });

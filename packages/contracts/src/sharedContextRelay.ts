@@ -22,8 +22,8 @@ import {
   BindingView,
   ClaimRequest,
   ClaimResult,
-  ControlEnvelope,
   ControlReceipt,
+  DirectAccountControlEnvelope,
   HydrateRequest,
   HydrateResult,
   PublicationEnvelope,
@@ -137,7 +137,7 @@ export const SharedContextAccountGroup = HttpApiGroup.make("sharedContextAccount
   .add(
     HttpApiEndpoint.post("control", "/v1/shared-context/controls", {
       headers: RelayBearerRequestHeaders,
-      payload: ControlEnvelope,
+      payload: DirectAccountControlEnvelope,
       success: ControlReceipt,
       error: AccountErrors,
     }).annotate(
