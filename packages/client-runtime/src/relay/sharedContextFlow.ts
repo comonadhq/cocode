@@ -1,14 +1,14 @@
-import type { EnvironmentId, ProjectId } from "@cocode/contracts";
+import type { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts";
 import {
   RECORD_IDS_LIMIT,
   type AccountId,
   type AccountQuery,
   type AccountQueryResult,
+  type DirectAccountControlCommand,
   type ProviderRootGrant,
   type RecordId,
   type RecordRef,
   type SharedRecord,
-  type UserControlCommand,
 } from "@cocode/contracts/sharedContext";
 import type {
   PartitionHoldReason,
@@ -115,7 +115,11 @@ export interface FlowPorts extends Pick<ImportApprovalPorts, "isCurrent" | "cont
   readonly now: () => DateTime.Utc;
   readonly status: (
     environmentId: EnvironmentId,
-    input: { readonly projectId: ProjectId; readonly accountId: AccountId },
+    input: {
+      readonly projectId: ProjectId;
+      readonly accountId: AccountId;
+      readonly threadId?: ThreadId;
+    },
   ) => Promise<AtomCommandResult<SharedContextStatusResult, unknown>>;
   readonly removeHeld: (
     environmentId: EnvironmentId,
@@ -589,14 +593,14 @@ async function submitForm(
 }
 
 async function save(
-  command: UserControlCommand,
+  command: DirectAccountControlCommand,
   ports: FlowPorts,
   from: Step | null,
 ): Promise<Outcome> {
   const result = await ports.control(command);
   if (result._tag === "Failure")
     return { step: from, notice: failure(squashAtomCommandFailure(result)) };
-  const text = receiptMessage(result.value);
+  const text = receiptMessage(result.value, command);
   const outcome = result.value.outcome;
   if (outcome._tag !== "rejected") return { step: null, notice: { tone: "success", text } };
   return {

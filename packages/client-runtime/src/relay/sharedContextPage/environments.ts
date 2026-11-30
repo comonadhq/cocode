@@ -751,7 +751,7 @@ function checkedSync(
   }
 }
 
-function deriveEnvironmentSync(
+export function deriveEnvironmentSync(
   binding: EnvironmentBindingView,
   overview: AccountOverview,
   status: SharedContextStatusResult | undefined,

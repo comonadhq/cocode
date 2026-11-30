@@ -21,6 +21,9 @@ import {
 } from "./sharedContextPage/environments.ts";
 
 export * from "./sharedContextPage/model.ts";
+export * from "./sharedContextPage/views.ts";
+export * from "./sharedContextPage/vocabulary.ts";
+export * from "./sharedContextPage/inContext.ts";
 export { LABELS, SECTION_ORDER } from "./sharedContextPage/shared.ts";
 export { DESTINATION_CHOICE_CAP, chooseDestinations } from "./sharedContextPage/projects.ts";
 export { loadedFilter } from "./sharedContextPage/records.ts";
@@ -50,7 +53,7 @@ export function busyLabel(intent: Intent): string | null {
     case "query":
       return "Loading preview…";
     case "work-scope":
-      return "Loading tasks…";
+      return "Loading topics…";
     case "form":
     case "scan":
       return null;

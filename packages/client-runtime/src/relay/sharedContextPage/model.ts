@@ -261,6 +261,7 @@ export interface SharedProjectRow {
   readonly summary: string;
   readonly moreName: string;
   readonly links: ReadonlyArray<LinkRow>;
+  readonly rename: RowAction | null;
   readonly addMemory: RowAction;
   readonly deleteHistory: RowAction;
 }

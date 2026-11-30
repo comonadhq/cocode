@@ -7,7 +7,7 @@ import type {
   UsageView,
   UserControlCommand,
 } from "@cocode/contracts/sharedContext";
-import { capacityForm, control, taskLabel } from "../sharedContextPanel.ts";
+import { capacityForm, control, topicLabel } from "../sharedContextPanel.ts";
 import {
   DEFAULT_SHARED_CONTEXT_LIMIT_BYTES,
   type SharedContextAccountData,
@@ -48,7 +48,7 @@ const CONTROL_TITLES = {
   "set-storage-limit": "Change archive limit",
   "create-shared-project": "Create shared project",
   "confirm-project-link": "Link project",
-  "set-work-scope": "Choose task",
+  "set-work-scope": "Choose topic",
   "unlink-project": "Unlink project",
   "set-capture": "Change capture",
   "correct-memory": "Add memory",
@@ -419,8 +419,8 @@ function describeCommand(
     case "set-work-scope": {
       const checkout = `${names.checkout(command.environmentId, command.localProjectId)} on ${names.environment(command.environmentId)}`;
       if (command.workScopeId === null)
-        return `Clear the task for ${checkout}. Automatic matching by branch returns.`;
-      return `Choose the task ${taskLabel(data, command.workScopeId) ?? "that the agent picked"} for ${checkout}.`;
+        return `Clear the topic for ${checkout}. Automatic matching by branch returns.`;
+      return `Choose the topic ${topicLabel(data, command.workScopeId) ?? "that the agent picked"} for ${checkout}.`;
     }
     case "unlink-project":
       return `Unlink ${names.checkout(command.environmentId, command.localProjectId)} on ${names.environment(command.environmentId)}. New capture and brief delivery stop. Retained history stays until you delete it.`;

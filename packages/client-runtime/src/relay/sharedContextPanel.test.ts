@@ -12,6 +12,7 @@ import * as Panel from "./sharedContextPanel.ts";
 import { buildPage, type PageContext, type PageLists } from "./sharedContextPage.ts";
 import type { SharedContextAccountData } from "./sharedContextState.ts";
 
+const encodeOverview = Schema.encodeSync(AccountOverview);
 const overview = Schema.decodeSync(AccountOverview)({
   accountId: "account-a",
   revision: 1,
@@ -171,7 +172,7 @@ describe("shared context account controls", () => {
     const loaded = {
       ...data,
       overview: decodeOverview({
-        ...Schema.encodeSync(AccountOverview)(overview),
+        ...encodeOverview(overview),
         sharedProjects: [{ sharedProjectId: "project-a", name: "CoCode", changedAt: 1 }],
       }),
       records: [memory, snapshot],
@@ -313,7 +314,7 @@ describe("shared context account controls", () => {
     };
     expect(activeLink(linked).workScope.choose.intent).toEqual({
       kind: "work-scope",
-      label: "Choose task",
+      label: "Choose topic",
       link,
       after: null,
     });
@@ -336,20 +337,20 @@ describe("shared context account controls", () => {
     const offPage = { ...linked, overview: selectedOverview, records: [] };
     const offPageRow = activeLink(offPage);
     expect(offPageRow.status.label).toBe("Capture off");
-    expect(offPageRow.workScope.label).toBe("Task: a chosen task");
+    expect(offPageRow.workScope.label).toBe("Topic: a chosen topic");
     expect(offPageRow.workScope.clear?.intent).toMatchObject({
       kind: "control",
-      label: "Clear task",
+      label: "Clear topic",
       command: { _tag: "set-work-scope", expectedGeneration: 2, workScopeId: null },
     });
     expect(activeLink(linked).workScope).toMatchObject({
-      label: "Task: automatic (matches branch)",
+      label: "Topic: automatic (matches branch)",
       clear: null,
     });
-    expect(activeLink({ ...offPage, records: snapshots }).workScope.label).toBe("Task: work-b");
+    expect(activeLink({ ...offPage, records: snapshots }).workScope.label).toBe("Topic: work-b");
     const action = {
       kind: "work-scope",
-      label: "Choose task",
+      label: "Choose topic",
       link,
       after: null,
     } satisfies Extract<Panel.PanelAction, { readonly kind: "work-scope" }>;
@@ -400,7 +401,7 @@ describe("shared context account controls", () => {
     expect(firstPage).toMatchObject({
       _tag: "Success",
       success: {
-        pages: [{ kind: "work-scope", label: "Next page of tasks", after: "work-b" }],
+        pages: [{ kind: "work-scope", label: "Next page of topics", after: "work-b" }],
       },
     });
     const [workA] = scopes;
@@ -412,12 +413,12 @@ describe("shared context account controls", () => {
     );
     if (secondPage._tag !== "Success") throw new Error("The second page was rejected");
     expect(secondPage.success.pages).toEqual([
-      { ...action, label: "First page of tasks", after: null },
+      { ...action, label: "First page of topics", after: null },
     ]);
     const kept = secondPage.success.form;
     expect(kept.fields[0]?.choices?.map((item) => item.label)).toEqual([
       "Automatic (matches branch)",
-      "Current: a chosen task",
+      "Current: a chosen topic",
       "work-a · main",
     ]);
     expect(Panel.initialValues(kept)).toEqual({ workScope: '"work-b"' });

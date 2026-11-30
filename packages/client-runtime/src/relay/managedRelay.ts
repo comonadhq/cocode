@@ -53,8 +53,8 @@ import {
   type AccountQuery,
   type AccountQueryResult,
   type ControlReceipt,
+  type DirectAccountControlCommand,
   type IdempotencyKey,
-  type UserControlCommand,
 } from "@cocode/contracts/sharedContext";
 import { SharedContextRecoveryHoldError } from "@cocode/contracts/sharedContextRelay";
 import { relayRequestFailureDetail } from "./errorPresentation.ts";
@@ -321,7 +321,7 @@ export class ManagedRelayClient extends Context.Service<
     readonly sharedContextControl: (input: {
       readonly userAccessToken: string;
       readonly idempotencyKey: IdempotencyKey;
-      readonly command: UserControlCommand;
+      readonly command: DirectAccountControlCommand;
     }) => Effect.Effect<ControlReceipt, SharedContextAccountClientError>;
     readonly sharedContextQuery: (input: {
       readonly userAccessToken: string;
@@ -397,17 +397,18 @@ const decodeSharedContextErrorBody = HttpClientResponse.schemaBodyJson(SharedCon
 const isRelayProtectedError = Schema.is(RelayProtectedError);
 
 const sharedContextError =
-  (operation: "control" | "query") =>
+  (operation: "control" | "query", directOnlyControl = false) =>
   (
     cause: RelayHttpRequestError | SharedContextRecoveryHoldError,
   ): ManagedRelaySharedContextError => {
+    const status = HttpClientError.isHttpClientError(cause) ? cause.response?.status : undefined;
     const failure =
       cause._tag === "RelayAuthInvalidError"
         ? "sign-in-required"
         : cause._tag === "SharedContextRecoveryHoldError"
           ? "recovery-hold"
           : HttpClientError.isHttpClientError(cause)
-            ? cause.response?.status === 404 || cause.response?.status === 501
+            ? status === 404 || status === 501 || (directOnlyControl && status === 400)
               ? "unavailable"
               : cause.reason._tag === "TransportError"
                 ? "relay-unreachable"
@@ -834,13 +835,16 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
     relayUrl,
     sharedContextControl: Effect.fn("clientRuntime.managedRelay.sharedContextControl")(
       function* (input) {
+        const directOnly =
+          input.command._tag === "set-thread-capture" ||
+          input.command._tag === "rename-shared-project";
         return yield* client.sharedContextAccount
           .control({
             headers: bearerHeaders(input.userAccessToken),
             payload: { idempotencyKey: input.idempotencyKey, command: input.command },
           })
           .pipe(
-            Effect.mapError(sharedContextError("control")),
+            Effect.mapError(sharedContextError("control", directOnly)),
             timeoutRelayRequest("Shared context control"),
           );
       },

@@ -9,7 +9,7 @@ import * as DateTime from "effect/DateTime";
 import * as Equal from "effect/Equal";
 import * as Hash from "effect/Hash";
 import type { EnvironmentAccess } from "../sharedContextFlow.ts";
-import { currentWorkSelection, taskLabel, type PanelContext } from "../sharedContextPanel.ts";
+import { currentWorkSelection, topicLabel, type PanelContext } from "../sharedContextPanel.ts";
 import type {
   ContestedRecords,
   ListState,
@@ -21,6 +21,7 @@ import type { DestinationCandidate, Page, PageContext, PageLists, RecordFilter }
 import { buildDestinations, buildProjects } from "./projects.ts";
 import { buildRecords } from "./records.ts";
 import { knownProjects, namesFor, type Names } from "./shared.ts";
+import { buildViewTabs, type PageModel, type ViewInputs } from "./views.ts";
 
 export interface ThreadIndexInput {
   readonly environmentId: EnvironmentId;
@@ -254,6 +255,7 @@ export interface PageCacheInputs {
 
 export interface PageCache {
   readonly build: (inputs: PageCacheInputs) => Page;
+  readonly buildView: (inputs: ViewInputs) => PageModel;
   readonly clear: () => void;
 }
 
@@ -429,6 +431,19 @@ export function createPageCache(): PageCache {
   );
 
   let previousPage: Page | null = null;
+  let previousViewModel: PageModel | null = null;
+  const stabilizeTabs = createStabilizer<PageModel["tabs"]>((l, r) =>
+    arraysEqualBy(
+      l,
+      r,
+      (a, b) =>
+        a.view === b.view &&
+        a.title === b.title &&
+        a.explainer === b.explainer &&
+        a.badge?.count === b.badge?.count &&
+        a.badge?.tone === b.badge?.tone,
+    ),
+  );
 
   return {
     build({ data, context, filter, lists }: PageCacheInputs): Page {
@@ -461,7 +476,7 @@ export function createPageCache(): PageCache {
       const projectWorkScopeLabels = stabilizeProjectWorkScopeLabels(
         activeLinks.map((link) => {
           const selected = currentWorkSelection(data, link)?.workScopeId ?? null;
-          return selected === null ? null : taskLabel(data, selected);
+          return selected === null ? null : topicLabel(data, selected);
         }),
       );
 
@@ -473,6 +488,7 @@ export function createPageCache(): PageCache {
           overview.links,
           overview.controls.capturePaused,
           overview.controls.workScopeSelections,
+          overview.capabilities?.renameSharedProject,
           projectWorkScopeLabels,
           stableEnvironments,
           resolvedKnownProjects,
@@ -510,7 +526,7 @@ export function createPageCache(): PageCache {
         : null;
       const resolvedAttentionWorkScopeLabels = hasPendingRequests
         ? stabilizeAttentionWorkScopeLabels(
-            attentionWorkScopeIds(pendingRequests).map((id) => taskLabel(data, id)),
+            attentionWorkScopeIds(pendingRequests).map((id) => topicLabel(data, id)),
           )
         : null;
       const attention = sections.get(
@@ -694,9 +710,76 @@ export function createPageCache(): PageCache {
       };
       return previousPage;
     },
+    buildView(inputs: ViewInputs): PageModel {
+      const page = this.build(inputs);
+      const tabs = stabilizeTabs(buildViewTabs(inputs.data, inputs.context));
+      const sameBody =
+        previousViewModel !== null &&
+        previousViewModel.tabs === tabs &&
+        previousViewModel.body.view === inputs.view &&
+        ((inputs.view === "overview" &&
+          previousViewModel.body.view === "overview" &&
+          previousViewModel.body.summary === page.summary &&
+          previousViewModel.body.attention === page.attention &&
+          previousViewModel.body.records === page.records) ||
+          (inputs.view === "sources" &&
+            previousViewModel.body.view === "sources" &&
+            previousViewModel.body.projects === page.projects &&
+            previousViewModel.body.imports === page.imports &&
+            previousViewModel.body.dayDream === page.dayDream) ||
+          (inputs.view === "devices" &&
+            previousViewModel.body.view === "devices" &&
+            previousViewModel.body.environments === page.environments &&
+            previousViewModel.body.destinations === page.destinations &&
+            previousViewModel.body.history === page.history));
+      if (sameBody && previousViewModel !== null) return previousViewModel;
+      let next: PageModel;
+      switch (inputs.view) {
+        case "overview":
+          next = {
+            tabs,
+            body: {
+              view: "overview",
+              summary: page.summary,
+              attention: page.attention,
+              records: page.records,
+            },
+          };
+          break;
+        case "sources":
+          next = {
+            tabs,
+            body: {
+              view: "sources",
+              projects: page.projects,
+              imports: page.imports,
+              dayDream: page.dayDream,
+            },
+          };
+          break;
+        case "devices":
+          next = {
+            tabs,
+            body: {
+              view: "devices",
+              environments: page.environments,
+              destinations: page.destinations,
+              history: page.history,
+            },
+          };
+          break;
+        default: {
+          const unhandled: never = inputs.view;
+          return unhandled;
+        }
+      }
+      previousViewModel = next;
+      return next;
+    },
     clear() {
       sections.clear();
       previousPage = null;
+      previousViewModel = null;
     },
   };
 }

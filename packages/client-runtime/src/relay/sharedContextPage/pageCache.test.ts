@@ -799,7 +799,7 @@ describe("createPageCache", () => {
     expect(withSnapshot.projects).not.toBe(updatedClaim.projects);
     expect(withSnapshot.projects.rows[0]?.links[0]).toMatchObject({
       state: "active",
-      workScope: { label: "Task: Cache overhaul" },
+      workScope: { label: "Topic: Cache overhaul" },
     });
     expect(withSnapshot.destinations).toBe(updatedClaim.destinations);
     expect(withSnapshot.imports).toBe(updatedClaim.imports);
@@ -877,5 +877,35 @@ describe("createPageCache", () => {
         expect(reviewUpdated[section]).toBe(first[section]);
       }
     }
+  });
+
+  it("memoizes buildView across unchanged inputs and updates only when active view or data changes", () => {
+    const data = makeData();
+    const cache = createPageCache();
+    const first = cache.buildView({
+      view: "overview",
+      data,
+      context: makeContext(),
+      filter: "all",
+      lists: makeLists(),
+    });
+    const second = cache.buildView({
+      view: "overview",
+      data,
+      context: makeContext(),
+      filter: "all",
+      lists: makeLists(),
+    });
+    expect(second).toBe(first);
+
+    const switched = cache.buildView({
+      view: "devices",
+      data,
+      context: makeContext(),
+      filter: "all",
+      lists: makeLists(),
+    });
+    expect(switched.body.view).toBe("devices");
+    expect(switched.tabs).toBe(first.tabs);
   });
 });

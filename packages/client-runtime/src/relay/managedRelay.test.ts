@@ -1,5 +1,6 @@
-import { EnvironmentId } from "@cocode/contracts";
+import { EnvironmentId, ThreadId } from "@cocode/contracts";
 import {
+  DirectAccountControlCommand,
   IdempotencyKey,
   OVERVIEW_SUPPRESSION_LIMIT,
   SuppressionId,
@@ -46,6 +47,12 @@ function clerkToken(subject: string, nonce: string): string {
 const enableSharedContext = Schema.decodeSync(UserControlCommand)({
   _tag: "enable-shared-context",
   limitBytes: 26_214_400,
+});
+const disableThreadCapture = Schema.decodeSync(DirectAccountControlCommand)({
+  _tag: "set-thread-capture",
+  environmentId: Schema.decodeSync(EnvironmentId)("env-1"),
+  threadId: Schema.decodeSync(ThreadId)("thread-1"),
+  enabled: false,
 });
 const sharedContextRequestId = Schema.decodeSync(IdempotencyKey)("settings-enable-1");
 
@@ -675,4 +682,29 @@ describe("ManagedRelayClient", () => {
       }
     }).pipe(Effect.provide(layerManagedRelayTest(fetchFn)));
   });
+
+  it.effect(
+    "[control:sco-s2-direct-control-unavailable] maps HTTP 400 from pre-S2 relays on direct-only controls to failure: unavailable",
+    () => {
+      const fetchFn = (() =>
+        Promise.resolve(
+          new Response("Bad Request", { status: 400 }),
+        )) satisfies typeof globalThis.fetch;
+      return Effect.gen(function* () {
+        const relay = yield* ManagedRelay.ManagedRelayClient;
+        const error = yield* relay
+          .sharedContextControl({
+            userAccessToken: "supabase-user-session",
+            idempotencyKey: sharedContextRequestId,
+            command: disableThreadCapture,
+          })
+          .pipe(Effect.flip);
+        expect(error).toMatchObject({
+          _tag: "ManagedRelaySharedContextError",
+          operation: "control",
+          failure: "unavailable",
+        });
+      }).pipe(Effect.provide(layerManagedRelayTest(fetchFn)));
+    },
+  );
 });

@@ -5,6 +5,7 @@ import {
   type AccountQuery,
   type AccountQueryResult,
   type ControlReceipt,
+  type DirectAccountControlCommand,
   type ImportGrant,
   type ProjectLink,
   type ProviderRootId,
@@ -283,7 +284,7 @@ export function checkedText(
 export interface ImportApprovalPorts {
   readonly isCurrent: () => boolean;
   readonly control: (
-    command: UserControlCommand,
+    command: DirectAccountControlCommand,
   ) => Promise<AtomCommandResult<ControlReceipt, unknown>>;
   readonly query: (query: AccountQuery) => Promise<AtomCommandResult<AccountQueryResult, unknown>>;
   readonly enqueue: (input: {
