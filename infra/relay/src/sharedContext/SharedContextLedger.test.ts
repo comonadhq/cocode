@@ -9090,5 +9090,70 @@ it.effect(
       expect(
         new TextEncoder().encode(stableStringify(wideReenables)).byteLength,
       ).toBeLessThanOrEqual(256 * 1024);
+
+      // Revoking/unlinking an environment still lets the owner release its existing active exclusion (preserving the durable fence) while blocking new exclusions or unknown threads.
+      yield* db
+        .update(relayEnvironmentLinks)
+        .set({ revokedAt: "2026-11-30T12:00:00.000Z" })
+        .where(
+          and(
+            eq(relayEnvironmentLinks.userId, f.actor.accountId),
+            eq(relayEnvironmentLinks.environmentId, f.env.environmentId),
+          ),
+        );
+      const excludeRevoked = yield* f.ledger.control(
+        f.actor,
+        directControl({
+          idempotencyKey: "exclude-revoked-env",
+          command: {
+            _tag: "set-thread-capture",
+            environmentId: f.env.environmentId,
+            threadId: "new-thread-on-revoked-env",
+            enabled: false,
+          },
+        }),
+      );
+      expect(excludeRevoked.outcome).toEqual({ _tag: "rejected", reason: "unknown-environment" });
+      const enableUnknownRevoked = yield* f.ledger.control(
+        f.actor,
+        directControl({
+          idempotencyKey: "enable-unknown-revoked-env",
+          command: {
+            _tag: "set-thread-capture",
+            environmentId: f.env.environmentId,
+            threadId: "never-excluded-thread",
+            enabled: true,
+          },
+        }),
+      );
+      expect(enableUnknownRevoked.outcome).toEqual({
+        _tag: "rejected",
+        reason: "unknown-environment",
+      });
+      const releaseRevoked = yield* f.ledger.control(
+        f.actor,
+        directControl({
+          idempotencyKey: "release-revoked-env-exclusion",
+          command: {
+            _tag: "set-thread-capture",
+            environmentId: f.env.environmentId,
+            threadId: "active-excluded-thread",
+            enabled: true,
+          },
+        }),
+      );
+      expect(releaseRevoked.outcome).toEqual({ _tag: "applied", refs: [{ _tag: "controls" }] });
+      const overviewAfterRelease = yield* f.ledger.query(f.actor, { _tag: "overview" });
+      if (overviewAfterRelease._tag !== "overview") throw new Error("Expected overview");
+      expect(overviewAfterRelease.overview.excludedThreads ?? []).toEqual([]);
+      // Durable fence row remains in the table with excluded = false.
+      const remainingRows = yield* db.$client.unsafe(
+        `SELECT excluded, last_excluded_at, changed_at
+         FROM relay_sc_thread_capture_policies
+         WHERE account_id = $1 AND environment_id = $2 AND thread_id = $3`,
+        [f.actor.accountId, f.env.environmentId, "active-excluded-thread"],
+      );
+      expect(remainingRows).toHaveLength(1);
+      expect(remainingRows[0]).toMatchObject({ excluded: false });
     }).pipe(Effect.provide(threadCaptureTestLayer)),
 );

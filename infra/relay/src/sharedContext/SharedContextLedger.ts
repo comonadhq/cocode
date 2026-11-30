@@ -3569,8 +3569,17 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
       }
       case "set-thread-capture": {
         if (!threadCaptureExclusion) return { _tag: "rejected", reason: "not-enabled" };
-        if ((yield* ownedEnvironment(actor.accountId, command.environmentId)) === undefined)
-          return { _tag: "rejected", reason: "unknown-environment" };
+        if ((yield* ownedEnvironment(actor.accountId, command.environmentId)) === undefined) {
+          if (!command.enabled) return { _tag: "rejected", reason: "unknown-environment" };
+          // Allow releasing an existing active exclusion on a revoked environment while preserving its historical fence.
+          const existing = yield* threadCapture.policy(actor.accountId, {
+            environmentId: command.environmentId,
+            threadId: command.threadId,
+          });
+          if (existing === null || !existing.excluded) {
+            return { _tag: "rejected", reason: "unknown-environment" };
+          }
+        }
         return yield* threadCapture.set(write, command);
       }
       default: {
