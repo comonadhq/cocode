@@ -1,5 +1,10 @@
 import { EnvironmentId } from "@cocode/contracts";
-import { IdempotencyKey, UserControlCommand } from "@cocode/contracts/sharedContext";
+import {
+  IdempotencyKey,
+  OVERVIEW_SUPPRESSION_LIMIT,
+  SuppressionId,
+  UserControlCommand,
+} from "@cocode/contracts/sharedContext";
 import { RelayEnvironmentConnectScope, RelayEnvironmentStatusScope } from "@cocode/contracts/relay";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -135,6 +140,108 @@ describe("ManagedRelayClient", () => {
             body: { query: { _tag: "overview" } },
           },
         ]);
+      }).pipe(Effect.provide(layerManagedRelayTest(fetchFn)));
+    },
+  );
+  it.effect(
+    "[control:sco-s1-summary-detail] sends standalone suppressions queries and maps errors consistently",
+    () => {
+      const requests: Array<{
+        readonly url: string;
+        readonly authorization: string | null;
+        readonly body: unknown;
+      }> = [];
+      let mode: "ok" | "recovery-hold" | "not-found" = "ok";
+      const fetchFn = ((url, init) => {
+        const headers = new Headers(init?.headers);
+        requests.push({
+          url: String(url),
+          authorization: headers.get("authorization"),
+          body: JSON.parse(String(init?.body)),
+        });
+        if (mode === "recovery-hold") {
+          return Promise.resolve(
+            Response.json(
+              {
+                _tag: "SharedContextRecoveryHoldError",
+                code: "recovery_hold",
+                reason: "deletion-state-unverified",
+                traceId: "trace-sup",
+              },
+              { status: 503 },
+            ),
+          );
+        }
+        if (mode === "not-found") {
+          return Promise.resolve(new Response("Not found", { status: 404 }));
+        }
+        return Promise.resolve(
+          Response.json({
+            _tag: "suppressions",
+            suppressions: [
+              {
+                suppressionId: "sup-1",
+                record: { recordId: "rec-1", revision: 1 },
+                units: [],
+                claimFingerprint: "a".repeat(64),
+                state: "active",
+                changedAt: 4,
+              },
+            ],
+            next: "sup-1",
+          }),
+        );
+      }) satisfies typeof globalThis.fetch;
+
+      return Effect.gen(function* () {
+        const relay = yield* ManagedRelay.ManagedRelayClient;
+        expect(relay.querySuppressions).toBeDefined();
+        const page = yield* relay.querySuppressions!({
+          userAccessToken: "supabase-user-session",
+          query: {
+            _tag: "suppressions",
+            after: SuppressionId.make("sup-0"),
+            limit: OVERVIEW_SUPPRESSION_LIMIT,
+          },
+        });
+        expect(page._tag).toBe("suppressions");
+        expect(page.suppressions.map((item) => item.suppressionId)).toEqual(["sup-1"]);
+        expect(page.next).toBe("sup-1");
+        expect(requests).toEqual([
+          {
+            url: "https://relay.example.test/v1/shared-context/queries",
+            authorization: "Bearer supabase-user-session",
+            body: {
+              query: {
+                _tag: "suppressions",
+                after: "sup-0",
+                limit: OVERVIEW_SUPPRESSION_LIMIT,
+              },
+            },
+          },
+        ]);
+
+        mode = "recovery-hold";
+        const held = yield* relay.querySuppressions!({
+          userAccessToken: "supabase-user-session",
+          query: { _tag: "suppressions", after: null, limit: OVERVIEW_SUPPRESSION_LIMIT },
+        }).pipe(Effect.flip);
+        expect(held).toMatchObject({
+          _tag: "ManagedRelaySharedContextError",
+          operation: "query",
+          failure: "recovery-hold",
+        });
+
+        mode = "not-found";
+        const unavailable = yield* relay.querySuppressions!({
+          userAccessToken: "supabase-user-session",
+          query: { _tag: "suppressions", after: null, limit: OVERVIEW_SUPPRESSION_LIMIT },
+        }).pipe(Effect.flip);
+        expect(unavailable).toMatchObject({
+          _tag: "ManagedRelaySharedContextError",
+          operation: "query",
+          failure: "unavailable",
+        });
       }).pipe(Effect.provide(layerManagedRelayTest(fetchFn)));
     },
   );

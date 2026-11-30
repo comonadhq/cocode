@@ -8,21 +8,39 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { Atom, AsyncResult, AtomRegistry } from "effect/reactivity";
+import { Atom, AtomRegistry } from "effect/reactivity";
 import { TestClock } from "effect/testing";
+import { EnvironmentId, ProjectId } from "@cocode/contracts";
 import {
   AccountQueryEnvelope,
   AccountQueryResult,
   ControlReceipt,
   ImportGrantId,
+  OVERVIEW_SUPPRESSION_LIMIT,
   RecordId,
   SharedRecordKind,
+  Suppression,
+  SuppressionId,
+  SuppressionsResult,
   UserControlCommand,
   type AccountQuery,
   type SharedRecord,
+  type SuppressionsQuery,
 } from "@cocode/contracts/sharedContext";
+import { SharedContextStatusResult } from "@cocode/contracts/sharedContextRpc";
 import * as ManagedRelay from "./managedRelay.ts";
-import { createManagedRelaySession, managedRelaySessionAtom } from "./managedRelayState.ts";
+import {
+  createManagedRelaySession,
+  managedRelaySessionAtom,
+  setManagedRelaySession,
+} from "./managedRelayState.ts";
+import {
+  checkKey,
+  flowControlLocked,
+  IDLE_BUSY_STATE,
+  type CheckKey,
+  type StoredSyncTime,
+} from "./sharedContextAccountCache.ts";
 import { describeView } from "./sharedContextPage.ts";
 import { RECORD_FILTERS } from "./sharedContextPage/model.ts";
 import * as RpcHttp from "../rpc/http.ts";
@@ -31,6 +49,7 @@ import {
   querySharedContextAccount,
   type SharedContextAccountManager,
   type SharedContextAccountView,
+  type SharedContextPageView,
 } from "./sharedContextState.ts";
 
 const userToken = (sub: string, role = "authenticated", aud = "authenticated") => {
@@ -43,11 +62,20 @@ const client = (
   query: ManagedRelay.ManagedRelayClient["Service"]["sharedContextQuery"],
   control: ManagedRelay.ManagedRelayClient["Service"]["sharedContextControl"] = () =>
     Effect.die("unused"),
+  options: {
+    readonly relayUrl?: string;
+    readonly querySuppressions?: NonNullable<
+      ManagedRelay.ManagedRelayClient["Service"]["querySuppressions"]
+    >;
+  } = {},
 ) =>
   ManagedRelay.ManagedRelayClient.of({
-    relayUrl: "https://relay.example.test",
+    relayUrl: options.relayUrl ?? "https://relay.example.test",
     sharedContextQuery: query,
     sharedContextControl: control,
+    ...(options.querySuppressions === undefined
+      ? {}
+      : { querySuppressions: options.querySuppressions }),
     listEnvironments: () => Effect.die("unused"),
     listDevices: () => Effect.die("unused"),
     createEnvironmentLinkChallenge: () => Effect.die("unused"),
@@ -72,6 +100,15 @@ const receipt = Schema.decodeSync(ControlReceipt)({
   outcome: { _tag: "applied", refs: [{ _tag: "controls" }] },
 });
 const decodeResult = Schema.decodeSync(AccountQueryResult);
+const decodeRecordId = Schema.decodeSync(RecordId);
+const decodeSuppression = Schema.decodeSync(Suppression);
+const decodeSuppressionsResult = Schema.decodeSync(SuppressionsResult);
+const decodeStatus = Schema.decodeSync(SharedContextStatusResult);
+const replayedReceipt = Schema.decodeSync(ControlReceipt)({
+  actor: "account-a",
+  accountRevision: 2,
+  outcome: { _tag: "replayed", originalRevision: 2 },
+});
 const overviewWith = (reviewItems: number, revision = 1) =>
   decodeResult({
     _tag: "overview",
@@ -318,10 +355,8 @@ const settledOverview = (
   registry: AtomRegistry.AtomRegistry,
   manager: SharedContextAccountManager,
 ) =>
-  AtomRegistry.toStream(registry, manager.currentOverviewAtom).pipe(
-    Stream.filter(
-      (overview) => overview !== null && AsyncResult.isSuccess(overview) && !overview.waiting,
-    ),
+  AtomRegistry.toStream(registry, manager.accountAtom).pipe(
+    Stream.filter((overview) => overview.kind === "ready" && !overview.refreshing),
     Stream.runHead,
   );
 
@@ -693,14 +728,14 @@ describe("shared context account state", () => {
           acceptedReview.outcome,
         );
         yield* openRecordAfterEarlierQueries();
-        expect(queries.slice(mounted)).toEqual(["overview", "record"]);
+        // Parallel reload: both overview and records start without waiting on overview; 0 import-grants.
+        expect(queries.slice(mounted).toSorted()).toEqual(["overview", "record", "records"]);
         overviewHeld.resolve();
         const refreshed = yield* settledView(registry, manager);
         expect([refreshed.data.overview.reviewItems, shownIds(refreshed)]).toEqual([
           1,
           ["review-b"],
         ]);
-        expect(queries.slice(mounted + 2).toSorted()).toEqual(["import-grants", "records"]);
 
         overview = "fail";
         const failedAt = queries.length;
@@ -709,7 +744,7 @@ describe("shared context account state", () => {
         );
         const failed = yield* failedRefresh(registry, manager);
         yield* openRecordAfterEarlierQueries();
-        expect(queries.slice(failedAt)).toEqual(["overview", "record"]);
+        expect(queries.slice(failedAt).toSorted()).toEqual(["overview", "record", "records"]);
         expect([failed.refreshError, failed.data.overview.reviewItems, shownIds(failed)]).toEqual([
           unreachable.message,
           1,
@@ -730,10 +765,7 @@ describe("shared context account state", () => {
           retried.data.overview.reviewItems,
           shownIds(retried),
         ]).toEqual([null, REVIEW_KINDS, 0, []]);
-        expect([queries[retriedAt], queries.slice(retriedAt + 1).toSorted()]).toEqual([
-          "overview",
-          ["import-grants", "records"],
-        ]);
+        expect(queries.slice(retriedAt).toSorted()).toEqual(["overview", "records"]);
         expect(pairs.filter(([count, length]) => count !== length)).toEqual([]);
       }).pipe(Effect.scoped),
   );
@@ -795,7 +827,7 @@ describe("shared context account state", () => {
   );
 
   it.effect(
-    "[control:sc-perf-mount-queries] mounts with three relay queries, sends one query for a records page or an imports page, never polls, and stamps a new check time when a rejected control refreshes",
+    "[control:sc-perf-mount-queries] mounts with two relay queries (lazy import-grants), sends one query for a records page or an imports page, never polls, and refreshes only overview when a stale-revision control rejects",
     () =>
       Effect.gen(function* () {
         const registry = AtomRegistry.make();
@@ -819,14 +851,14 @@ describe("shared context account state", () => {
         const unmount = registry.mount(manager.viewAtom);
         yield* Effect.addFinalizer(() => Effect.sync(unmount));
         const mounted = yield* settledView(registry, manager);
-        expect(queries.toSorted()).toEqual(["import-grants", "overview", "records"]);
+        expect(queries.toSorted()).toEqual(["overview", "records"]);
         expect(DateTime.toEpochMillis(mounted.checkedAt)).toBe(0);
 
         manager.recordsPage(registry, session, oldCursor);
         const recordsPage = yield* settledView(registry, manager);
         manager.importsPage(registry, session, oldGrantCursor);
         const importsPage = yield* settledView(registry, manager);
-        expect([recordsPage.recordsAfter, importsPage.importsAfter, queries.slice(3)]).toEqual([
+        expect([recordsPage.recordsAfter, importsPage.importsAfter, queries.slice(2)]).toEqual([
           "old-cursor",
           "old-grant-cursor",
           ["records", "import-grants"],
@@ -840,7 +872,8 @@ describe("shared context account state", () => {
           staleRevision.outcome,
         );
         const refreshed = yield* settledView(registry, manager);
-        expect(queries.slice(5).toSorted()).toEqual(["import-grants", "overview", "records"]);
+        // invalidatedBy(stale-revision) refreshes only overview, keeping warm lists untouched.
+        expect(queries.slice(4)).toEqual(["overview"]);
         expect(DateTime.toEpochMillis(refreshed.checkedAt)).toBe(3_600_000);
       }).pipe(Effect.scoped),
   );
@@ -945,6 +978,7 @@ describe("shared context account state", () => {
                 return Effect.succeed(noGrants);
             }
           }),
+          Layer.succeed(Clock.Clock, yield* Clock.Clock),
         );
         const opened: Array<SharedContextAccountView> = [];
         const openPage = Effect.gen(function* () {
@@ -959,11 +993,13 @@ describe("shared context account state", () => {
         else yield* settledView(registry, manager);
         yield* idle;
         if (thenSettingsReviews !== null) {
+          yield* TestClock.adjust("31 seconds");
           reviews = [...thenSettingsReviews];
           yield* settledOverview(registry, manager);
           yield* idle;
         }
 
+        if (visit !== "open page") yield* TestClock.adjust("31 seconds");
         reviews = ["review-a", "review-b"];
         mode = relay;
         if (newSession) registry.set(managedRelaySessionAtom, accountSession());
@@ -973,7 +1009,14 @@ describe("shared context account state", () => {
         const reopened: SharedContextAccountView =
           relay === "holds records"
             ? yield* Effect.promise(() => recordsAsked.promise).pipe(
-                Effect.map(() => registry.get(manager.viewAtom)),
+                Effect.andThen(
+                  viewWhere(
+                    registry,
+                    manager,
+                    (view): view is ReadyView =>
+                      view.kind === "ready" && view.data.overview.revision === 2,
+                  ),
+                ),
               )
             : yield* viewWhere(
                 registry,
@@ -997,7 +1040,7 @@ describe("shared context account state", () => {
   );
 
   it.effect(
-    "[control:sc-settings-open-overview-only] SCP-PAGE-OPEN-INSTANT a Settings open reads only the overview, and a page open in that visit reads no second overview",
+    "[control:sc-settings-open-overview-only] SCP-PAGE-OPEN-INSTANT a Settings open reads only the overview, and a page open in that visit reads no second overview or eager import-grants",
     () =>
       Effect.gen(function* () {
         const registry = AtomRegistry.make();
@@ -1030,7 +1073,7 @@ describe("shared context account state", () => {
 
         expect({ settingsOpen, pageOpen: queries.slice(settingsOpen.length) }).toEqual({
           settingsOpen: ["overview"],
-          pageOpen: ["records", "import-grants"],
+          pageOpen: ["records"],
         });
       }).pipe(Effect.scoped),
   );
@@ -1057,18 +1100,20 @@ describe("shared context account state", () => {
           }),
         );
         registry.set(managedRelaySessionAtom, accountSession());
-        const closeSettings = registry.mount(manager.currentOverviewAtom);
+        const closeSettings = registry.mount(manager.accountAtom);
         yield* Effect.addFinalizer(() => Effect.sync(closeSettings));
         yield* settledOverview(registry, manager);
-        const shown = (view: ReadyView) => [
+        const pageWithImports = manager.pageAtom({ records: true, imports: true });
+        type ReadyPageView = Extract<SharedContextPageView, { readonly kind: "ready" }>;
+        const shown = (view: ReadyPageView) => [
           describeView(view, true).kind,
-          view.lists,
+          { records: view.lists.records, imports: view.lists.imports },
           view.data.overview.reviewItems,
           shownIds(view),
           view.refreshError,
         ];
-        const opened: Array<SharedContextAccountView> = [];
-        const unmount = registry.subscribe(manager.viewAtom, (view) => opened.push(view), {
+        const opened: Array<SharedContextPageView> = [];
+        const unmount = registry.subscribe(pageWithImports, (view) => opened.push(view), {
           immediate: true,
         });
         yield* Effect.addFinalizer(() => Effect.sync(unmount));
@@ -1082,18 +1127,22 @@ describe("shared context account state", () => {
         ]);
 
         records.resolve(Effect.succeed(reviewResult(["review-a"])));
-        const listed = yield* viewWhere(
-          registry,
-          manager,
-          (view): view is ReadyView =>
-            view.kind === "ready" && view.lists.records.kind === "loaded",
+        const listed = yield* AtomRegistry.toStream(registry, pageWithImports).pipe(
+          Stream.filter(
+            (view): view is ReadyPageView =>
+              view.kind === "ready" && view.lists.records.kind === "loaded",
+          ),
+          Stream.runHead,
+          Effect.flatMap(Effect.fromOption),
         );
         imports.resolve(Effect.fail(unreachable));
-        const failed = yield* viewWhere(
-          registry,
-          manager,
-          (view): view is ReadyView =>
-            view.kind === "ready" && view.lists.imports.kind === "failed",
+        const failed = yield* AtomRegistry.toStream(registry, pageWithImports).pipe(
+          Stream.filter(
+            (view): view is ReadyPageView =>
+              view.kind === "ready" && view.lists.imports.kind === "failed",
+          ),
+          Stream.runHead,
+          Effect.flatMap(Effect.fromOption),
         );
 
         expect({ listed: shown(listed), failed: shown(failed) }).toEqual({
@@ -1181,7 +1230,7 @@ describe("shared context account state", () => {
           memoriesQueries: sent,
           contested: [mounted, review, memories].map(contestedIds),
         }).toEqual({
-          mountQueries: ["import-grants", "overview", "record-ids memory-off-page", "records"],
+          mountQueries: ["overview", "record-ids memory-off-page", "records"],
           reviewQueries: ["records", "record-ids memory-x memory-on-page"],
           memoriesQueries: ["records"],
           contested: [["memory-off-page"], ["memory-x", "memory-on-page"], []],
@@ -1259,12 +1308,1097 @@ describe("shared context account state", () => {
           );
         }
         expect(outcomes).toEqual(
-          rows.map(([name, , view]) => [
-            name,
-            ["import-grants", "overview", "record-ids", "records"],
-            view,
-          ]),
+          rows.map(([name, , view]) => [name, ["overview", "record-ids", "records"], view]),
         );
       }),
+  );
+
+  it.effect(
+    "[control:sco-s1-cache-session] isolates cache, late replies, and busy releases across A -> B -> A and origin switches while keeping same-session token refresh alive",
+    () =>
+      Effect.gen(function* () {
+        const registry = AtomRegistry.make();
+        yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+
+        const overviewFor = (accountId: string, revision: number) =>
+          decodeResult({
+            _tag: "overview",
+            overview: {
+              accountId,
+              revision,
+              controls: {
+                capturePaused: false,
+                captureChangedAt: 1,
+                routine: {
+                  enabled: false,
+                  schedule: { localTime: "02:00", timeZone: "Europe/London" },
+                  profile: null,
+                  changedAt: 1,
+                },
+                exposures: [],
+                providerRoots: [],
+              },
+              sharedProjects: [],
+              links: [],
+              environments: [],
+              runs: [],
+              deletions: [],
+              suppressions: [],
+              pendingRequests: [],
+              reviewItems: 0,
+              usage: { storedBytes: 1, limitBytes: 26_214_400, state: "ok" },
+            },
+          });
+
+        const deferred = {
+          a1Overview: Promise.withResolvers<AccountQueryResult>(),
+          a1Records: Promise.withResolvers<AccountQueryResult>(),
+          a1Control: Promise.withResolvers<ControlReceipt>(),
+          a1OverviewStarted: Promise.withResolvers<void>(),
+          a1RecordsStarted: Promise.withResolvers<void>(),
+          a1ControlStarted: Promise.withResolvers<void>(),
+          a3Overview: Promise.withResolvers<AccountQueryResult>(),
+          a3Records: Promise.withResolvers<AccountQueryResult>(),
+          a3OverviewStarted: Promise.withResolvers<void>(),
+        };
+
+        let aOverviewCalls = 0;
+        let aRecordsCalls = 0;
+        const relayA = client(
+          (input) => {
+            const sub = input.userAccessToken;
+            const isAccountB = sub === userToken("account-b");
+            if (input.query._tag === "overview") {
+              if (isAccountB) return Effect.succeed(overviewFor("account-b", 10));
+              aOverviewCalls += 1;
+              if (aOverviewCalls === 1) {
+                deferred.a1OverviewStarted.resolve();
+                return Effect.promise(() => deferred.a1Overview.promise);
+              }
+              if (aOverviewCalls === 2) {
+                deferred.a3OverviewStarted.resolve();
+                return Effect.promise(() => deferred.a3Overview.promise);
+              }
+              return Effect.succeed(overviewFor("account-a", 99));
+            }
+            if (input.query._tag === "records") {
+              if (isAccountB) return Effect.succeed(correctionsResult("rec-b"));
+              aRecordsCalls += 1;
+              if (aRecordsCalls === 1) {
+                deferred.a1RecordsStarted.resolve();
+                return Effect.promise(() => deferred.a1Records.promise);
+              }
+              if (aRecordsCalls === 2) {
+                return Effect.promise(() => deferred.a3Records.promise);
+              }
+              return Effect.succeed(correctionsResult("rec-a-fresh"));
+            }
+            return Effect.succeed(noGrants);
+          },
+          () => {
+            deferred.a1ControlStarted.resolve();
+            return Effect.promise(() => deferred.a1Control.promise);
+          },
+          { relayUrl: "https://relay-a.example.test" },
+        );
+
+        const relayB = client(
+          (input) =>
+            input.query._tag === "overview"
+              ? Effect.succeed(overviewFor("account-a", 40))
+              : input.query._tag === "records"
+                ? Effect.succeed(correctionsResult("rec-origin-b"))
+                : Effect.succeed(noGrants),
+          () => Effect.succeed(receipt),
+          { relayUrl: "https://relay-b.example.test" },
+        );
+
+        const activeRelayAtom = Atom.make(relayA).pipe(Atom.keepAlive);
+        const testClock = yield* Clock.Clock;
+        const runtime = Atom.runtime((get) =>
+          Layer.mergeAll(
+            Layer.succeed(ManagedRelay.ManagedRelayClient, get(activeRelayAtom)),
+            Layer.succeed(
+              SecureRandom.SecureRandom,
+              SecureRandom.make((size) => new Uint8Array(size)),
+            ),
+            Layer.succeed(Clock.Clock, testClock),
+          ),
+        );
+        const manager = createSharedContextAccountManager(runtime);
+        const pageAtom = manager.pageAtom({ records: true });
+
+        // Session A1 starts overview, records, control, and a busy row lock.
+        setManagedRelaySession(registry, {
+          accountId: "account-a",
+          readClerkToken: async () => userToken("account-a"),
+        });
+        const sessionA1 = registry.get(managedRelaySessionAtom)!;
+        const unmount = registry.mount(pageAtom);
+        yield* Effect.addFinalizer(() => Effect.sync(unmount));
+
+        yield* Effect.promise(() => deferred.a1OverviewStarted.promise);
+        yield* Effect.promise(() => deferred.a1RecordsStarted.promise);
+        const busyTokenA1 = manager.beginBusy(registry, { kind: "row", key: "row-a1" });
+        expect(busyTokenA1).not.toBeNull();
+        expect(registry.get(manager.busyAtom).inFlight).toEqual({ kind: "row", key: "row-a1" });
+
+        const a1ControlFiber = yield* manager.control
+          .run(registry, { session: sessionA1, command: enabled })
+          .pipe(Effect.flip, Effect.forkChild);
+        yield* Effect.promise(() => deferred.a1ControlStarted.promise);
+
+        // Switch A -> B -> A.
+        setManagedRelaySession(registry, {
+          accountId: "account-b",
+          readClerkToken: async () => userToken("account-b"),
+        });
+        const pageB = yield* AtomRegistry.toStream(registry, pageAtom).pipe(
+          Stream.filter(
+            (v): v is Extract<SharedContextPageView, { kind: "ready" }> =>
+              v.kind === "ready" && v.lists.records.kind === "loaded",
+          ),
+          Stream.runHead,
+          Effect.flatMap(Effect.fromOption),
+        );
+        expect(pageB.data.overview.accountId).toBe("account-b");
+        expect(pageB.data.records.map((r) => r.recordId)).toEqual(["rec-b"]);
+        expect(registry.get(manager.busyAtom)).toEqual(IDLE_BUSY_STATE);
+
+        // Switch B -> A (epoch 3) and hold A3 reads across a same-session token refresh.
+        setManagedRelaySession(registry, {
+          accountId: "account-a",
+          readClerkToken: async () => userToken("account-a"),
+        });
+        yield* Effect.promise(() => deferred.a3OverviewStarted.promise);
+        const busyTokenA3 = manager.beginBusy(registry, { kind: "row", key: "row-a3" });
+        const partitionBeforeRefresh = registry.get(manager.accountAtom);
+        if (partitionBeforeRefresh.kind === "signed-out") throw new Error("expected signed-in");
+
+        // Same-session token refresh preserves active partition, in-flight reads, and busy lock.
+        setManagedRelaySession(registry, {
+          accountId: "account-a",
+          readClerkToken: async () => userToken("account-a"),
+        });
+        const partitionAfterRefresh = registry.get(manager.accountAtom);
+        if (partitionAfterRefresh.kind === "signed-out") throw new Error("expected signed-in");
+        expect(partitionAfterRefresh.partition).toEqual(partitionBeforeRefresh.partition);
+        expect(registry.get(manager.busyAtom).inFlight).toEqual({ kind: "row", key: "row-a3" });
+
+        // Resolve A3 first, then release old A1 replies in reverse order (control, list, overview) + old busy release.
+        deferred.a3Overview.resolve(overviewFor("account-a", 30));
+        deferred.a3Records.resolve(correctionsResult("rec-a3"));
+        const pageA3 = yield* AtomRegistry.toStream(registry, pageAtom).pipe(
+          Stream.filter(
+            (v): v is Extract<SharedContextPageView, { kind: "ready" }> =>
+              v.kind === "ready" &&
+              v.data.overview.revision === 30 &&
+              v.lists.records.kind === "loaded",
+          ),
+          Stream.runHead,
+          Effect.flatMap(Effect.fromOption),
+        );
+        expect(pageA3.data.records.map((r) => r.recordId)).toEqual(["rec-a3"]);
+        expect(pageA3.partition.sessionEpoch).toBeGreaterThan(pageB.partition.sessionEpoch);
+
+        deferred.a1Control.resolve(receipt);
+        deferred.a1Records.resolve(correctionsResult("rec-a1-late"));
+        deferred.a1Overview.resolve(overviewFor("account-a", 1));
+        manager.endBusy(registry, busyTokenA1);
+
+        const a1ControlError = yield* Fiber.join(a1ControlFiber);
+        expect(a1ControlError).toMatchObject({
+          _tag: "SharedContextSessionError",
+          reason: "session-changed",
+        });
+
+        const stillA3 = registry.get(pageAtom);
+        if (stillA3.kind !== "ready") throw new Error("expected ready A3");
+        expect(stillA3.data.overview.revision).toBe(30);
+        expect(stillA3.data.records.map((r) => r.recordId)).toEqual(["rec-a3"]);
+        // Old A1 busy release could NOT unlock A3's busy lock.
+        expect(registry.get(manager.busyAtom).inFlight).toEqual({ kind: "row", key: "row-a3" });
+        manager.endBusy(registry, busyTokenA3);
+        expect(registry.get(manager.busyAtom)).toEqual(IDLE_BUSY_STATE);
+
+        // Origin change switches to a fresh partition on relayB and ignores old origin data.
+        registry.set(activeRelayAtom, relayB);
+        const pageOriginB = yield* AtomRegistry.toStream(registry, pageAtom).pipe(
+          Stream.filter(
+            (v): v is Extract<SharedContextPageView, { kind: "ready" }> =>
+              v.kind === "ready" &&
+              v.partition.relayOrigin === "https://relay-b.example.test" &&
+              v.lists.records.kind === "loaded",
+          ),
+          Stream.runHead,
+          Effect.flatMap(Effect.fromOption),
+        );
+        expect(pageOriginB.partition.sessionEpoch).toBeGreaterThan(pageA3.partition.sessionEpoch);
+        expect(pageOriginB.data.overview.revision).toBe(40);
+        expect(pageOriginB.data.records.map((r) => r.recordId)).toEqual(["rec-origin-b"]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "[control:sco-s1-replay-refresh] replayed receipt invalidates all 4 families, fences pre-replay late reads, fetches zero unmounted lists, and enforces 20-key LRU eviction",
+    () =>
+      Effect.gen(function* () {
+        const registry = AtomRegistry.make();
+        yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+
+        let generation = 1;
+        const sent: Array<string> = [];
+        let holdNextRecords = false;
+        const preReplayRecords = Promise.withResolvers<AccountQueryResult>();
+        const preReplayStarted = Promise.withResolvers<void>();
+        let controlCalls = 0;
+
+        const capableOverview = (rev: number) =>
+          decodeResult({
+            _tag: "overview",
+            overview: {
+              accountId: "account-a",
+              revision: rev,
+              controls: {
+                capturePaused: false,
+                captureChangedAt: 1,
+                routine: {
+                  enabled: false,
+                  schedule: { localTime: "02:00", timeZone: "Europe/London" },
+                  profile: null,
+                  changedAt: 1,
+                },
+                exposures: [],
+                providerRoots: [],
+              },
+              sharedProjects: [],
+              links: [],
+              environments: [],
+              runs: [],
+              deletions: [],
+              suppressions: [],
+              pendingRequests: [],
+              reviewItems: 0,
+              usage: { storedBytes: 1, limitBytes: 26_214_400, state: "ok" },
+              capabilities: { summary: true, suppressionPages: true },
+            },
+          });
+
+        const relay = client(
+          (input) => {
+            sent.push(input.query._tag);
+            switch (input.query._tag) {
+              case "overview":
+                return Effect.succeed(capableOverview(generation));
+              case "records":
+                if (holdNextRecords) {
+                  holdNextRecords = false;
+                  preReplayStarted.resolve();
+                  return Effect.promise(() => preReplayRecords.promise);
+                }
+                return Effect.succeed(
+                  correctionsResult(
+                    `gen-${generation}-${input.query.after ?? "first"}-${input.query.kinds.length}`,
+                  ),
+                );
+              case "import-grants":
+                return Effect.succeed(
+                  decodeResult({
+                    _tag: "import-grants",
+                    grants: [
+                      {
+                        importGrantId: `grant-gen-${generation}`,
+                        environmentId: "env-a",
+                        bindingId: "bind-a",
+                        previewId: "prev-a",
+                        rootId: "root-a",
+                        sharedProjectId: "proj-a",
+                        selections: [],
+                        generation,
+                        state: "authorized",
+                        grantedBy: "account-a",
+                      },
+                    ],
+                    next: null,
+                  }),
+                );
+              default:
+                return Effect.succeed(notFound);
+            }
+          },
+          () => {
+            controlCalls += 1;
+            if (controlCalls === 1) {
+              generation = 2;
+              return Effect.fail(unreachable);
+            }
+            return Effect.succeed(replayedReceipt);
+          },
+          {
+            querySuppressions: () => {
+              sent.push("suppressions");
+              return Effect.succeed(
+                decodeSuppressionsResult({
+                  _tag: "suppressions",
+                  suppressions: [
+                    decodeSuppression({
+                      suppressionId: `sup-gen-${generation}`,
+                      record: { recordId: "rec-1", revision: 1 },
+                      units: [],
+                      claimFingerprint: "a".repeat(64),
+                      state: "active",
+                      changedAt: generation,
+                    }),
+                  ],
+                  next: null,
+                }),
+              );
+            },
+          },
+        );
+
+        const manager = accountManager(relay, Layer.succeed(Clock.Clock, yield* Clock.Clock));
+        const session = accountSession();
+        registry.set(managedRelaySessionAtom, session);
+
+        // Prime records (2 filters), imports, and suppressions.
+        const allMounted = manager.pageAtom({
+          records: true,
+          imports: true,
+          suppressions: true,
+        });
+        const stopAll = registry.mount(allMounted);
+        const initial = yield* AtomRegistry.toStream(registry, allMounted).pipe(
+          Stream.filter(
+            (v): v is Extract<SharedContextPageView, { kind: "ready" }> =>
+              v.kind === "ready" &&
+              v.lists.records.kind === "loaded" &&
+              v.lists.imports.kind === "loaded" &&
+              v.lists.suppressions.kind === "loaded",
+          ),
+          Stream.runHead,
+          Effect.flatMap(Effect.fromOption),
+        );
+        expect(initial.data.records.map((r) => r.recordId)).toEqual(["gen-1-first-7"]);
+        expect(initial.data.importGrants.map((g) => g.importGrantId)).toEqual(["grant-gen-1"]);
+        expect(initial.suppressions.map((s) => s.suppressionId)).toEqual(["sup-gen-1"]);
+
+        // Prime second records filter (memories), then switch back to all.
+        manager.recordsPage(registry, session, null, MEMORY_KINDS);
+        yield* AtomRegistry.toStream(registry, allMounted).pipe(
+          Stream.filter(
+            (v): v is Extract<SharedContextPageView, { kind: "ready" }> =>
+              v.kind === "ready" && v.recordKinds.length === MEMORY_KINDS.length && !v.refreshing,
+          ),
+          Stream.runHead,
+        );
+        manager.recordsPage(registry, session, null, SharedRecordKind.literals);
+        // Switching back to cached fresh `all` filter hits cache with 0 queries!
+        const beforeHit = sent.length;
+        yield* AtomRegistry.toStream(registry, allMounted).pipe(
+          Stream.filter(
+            (v): v is Extract<SharedContextPageView, { kind: "ready" }> =>
+              v.kind === "ready" &&
+              v.recordKinds.length === SharedRecordKind.literals.length &&
+              !v.refreshing,
+          ),
+          Stream.runHead,
+        );
+        expect(sent.slice(beforeHit)).toEqual([]);
+
+        // Unmount imports & suppressions, keeping ONLY records mounted.
+        stopAll();
+        const recordsOnly = manager.pageAtom({
+          records: true,
+          imports: false,
+          suppressions: false,
+        });
+        const stopRecordsOnly = registry.mount(recordsOnly);
+        yield* Effect.addFinalizer(() => Effect.sync(stopRecordsOnly));
+
+        // Start a pre-replay records read (page cursor) and hold it across a lost-reply + replayed retry.
+        holdNextRecords = true;
+        manager.recordsPage(registry, session, oldCursor);
+        yield* Effect.promise(() => preReplayStarted.promise);
+
+        sent.length = 0;
+        const firstAttempt = yield* Effect.exit(
+          manager.control.run(registry, { session, command: enabled }),
+        );
+        expect(firstAttempt._tag).toBe("Failure");
+        const replayAttempt = yield* Effect.exit(
+          manager.control.run(registry, { session, command: enabled }),
+        );
+        expect(replayAttempt._tag).toBe("Success");
+
+        // Post-replay reload lands for mounted overview + records; ZERO requests for unmounted lists!
+        const postReplay = yield* AtomRegistry.toStream(registry, recordsOnly).pipe(
+          Stream.filter(
+            (v): v is Extract<SharedContextPageView, { kind: "ready" }> =>
+              v.kind === "ready" &&
+              v.data.overview.revision === 2 &&
+              !v.refreshing &&
+              v.lists.records.kind === "loaded",
+          ),
+          Stream.runHead,
+          Effect.flatMap(Effect.fromOption),
+        );
+        expect(postReplay.data.records.map((r) => r.recordId)).toEqual(["gen-2-old-cursor-7"]);
+        expect(sent.toSorted()).toEqual(["overview", "records"]);
+
+        // Finish pre-replay read LAST: must be rejected and NEVER overwrite post-replay state.
+        preReplayRecords.resolve(correctionsResult("stale-pre-replay"));
+        yield* Effect.promise(() => preReplayRecords.promise);
+        const afterLate = registry.get(recordsOnly);
+        if (afterLate.kind !== "ready") throw new Error("expected ready");
+        expect(afterLate.data.records.map((r) => r.recordId)).toEqual(["gen-2-old-cursor-7"]);
+
+        // Now switch to the previously primed unmounted memories filter -> MUST fetch post-replay gen-2!
+        sent.length = 0;
+        manager.recordsPage(registry, session, null, MEMORY_KINDS);
+        const postMemories = yield* AtomRegistry.toStream(registry, recordsOnly).pipe(
+          Stream.filter(
+            (v): v is Extract<SharedContextPageView, { kind: "ready" }> =>
+              v.kind === "ready" &&
+              v.recordKinds.length === MEMORY_KINDS.length &&
+              !v.refreshing &&
+              v.lists.records.kind === "loaded",
+          ),
+          Stream.runHead,
+          Effect.flatMap(Effect.fromOption),
+        );
+        expect(postMemories.data.records.map((r) => r.recordId)).toEqual(["gen-2-first-2"]);
+        expect(sent).toEqual(["records"]);
+
+        // Now mount imports and suppressions -> MUST fetch fresh gen-2 post-replay values!
+        sent.length = 0;
+        const stopRemount = registry.mount(allMounted);
+        yield* Effect.addFinalizer(() => Effect.sync(stopRemount));
+        const postAll = yield* AtomRegistry.toStream(registry, allMounted).pipe(
+          Stream.filter(
+            (v): v is Extract<SharedContextPageView, { kind: "ready" }> =>
+              v.kind === "ready" &&
+              !v.refreshing &&
+              v.data.importGrants[0]?.importGrantId === "grant-gen-2" &&
+              v.suppressions[0]?.suppressionId === "sup-gen-2",
+          ),
+          Stream.runHead,
+          Effect.flatMap(Effect.fromOption),
+        );
+        expect(postAll.data.importGrants.map((g) => g.importGrantId)).toEqual(["grant-gen-2"]);
+        expect(postAll.suppressions.map((s) => s.suppressionId)).toEqual(["sup-gen-2"]);
+        expect(sent.toSorted()).toEqual(["import-grants", "suppressions"]);
+
+        // Verify 20-key LRU eviction: load 22 distinct records pages, confirm oldest unmounted key evicted.
+        sent.length = 0;
+        for (let i = 1; i <= 22; i += 1) {
+          const cursor = decodeRecordId(`lru-${i}`);
+          manager.recordsPage(registry, session, cursor, SharedRecordKind.literals);
+          yield* AtomRegistry.toStream(registry, recordsOnly).pipe(
+            Stream.filter(
+              (v): v is Extract<SharedContextPageView, { kind: "ready" }> =>
+                v.kind === "ready" && v.recordsAfter === cursor && !v.refreshing,
+            ),
+            Stream.runHead,
+          );
+        }
+        // Returning to a recent key (lru-10) hits cache with 0 queries; oldest evicted key (lru-1) refetches.
+        sent.length = 0;
+        const recentCursor = decodeRecordId("lru-10");
+        manager.recordsPage(registry, session, recentCursor, SharedRecordKind.literals);
+        yield* AtomRegistry.toStream(registry, recordsOnly).pipe(
+          Stream.filter(
+            (v): v is Extract<SharedContextPageView, { kind: "ready" }> =>
+              v.kind === "ready" && v.recordsAfter === recentCursor && !v.refreshing,
+          ),
+          Stream.runHead,
+        );
+        expect(sent).toEqual([]);
+
+        const evictedCursor = decodeRecordId("lru-1");
+        manager.recordsPage(registry, session, evictedCursor, SharedRecordKind.literals);
+        yield* AtomRegistry.toStream(registry, recordsOnly).pipe(
+          Stream.filter(
+            (v): v is Extract<SharedContextPageView, { kind: "ready" }> =>
+              v.kind === "ready" && v.recordsAfter === evictedCursor && !v.refreshing,
+          ),
+          Stream.runHead,
+        );
+        expect(sent).toEqual(["records"]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "[control:sco-s1-check-scope] stores checks keyed by bindingStamp across navigation, rejects stale bindings and out-of-order checks, and honors SCP-CHECK-WINS clock skew",
+    () =>
+      Effect.gen(function* () {
+        const registry = AtomRegistry.make();
+        yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+        const manager = accountManager(
+          client((input) =>
+            input.query._tag === "overview"
+              ? Effect.succeed(overviewResult)
+              : Effect.succeed(correctionsResult("rec-a")),
+          ),
+          Layer.succeed(Clock.Clock, yield* Clock.Clock),
+        );
+        const session = accountSession();
+        registry.set(managedRelaySessionAtom, session);
+        const pageAtom = manager.pageAtom({ records: true });
+        const unmount = registry.mount(pageAtom);
+        yield* AtomRegistry.toStream(registry, pageAtom).pipe(
+          Stream.filter((v) => v.kind === "ready" && !v.refreshing),
+          Stream.runHead,
+        );
+        const account = registry.get(manager.accountAtom);
+        if (account.kind !== "ready") throw new Error("expected ready");
+
+        const envA = EnvironmentId.make("env-a");
+        const statusOk = decodeStatus({
+          projectId: ProjectId.make("proj-a"),
+          localProjects: [],
+          distillOffers: [],
+          availability: {
+            kind: "active",
+            accountId: "account-a",
+            mode: "current",
+            lastSyncedRevision: 1,
+          },
+          link: { kind: "unlinked" },
+          uploads: { pending: 0, rejected: 0, held: [] },
+        });
+        const keyBinding1: CheckKey = {
+          kind: "environment",
+          environmentId: envA,
+          bindingStamp: "binding-1",
+        };
+        const keyBinding2: CheckKey = {
+          kind: "environment",
+          environmentId: envA,
+          bindingStamp: "binding-2",
+        };
+
+        // Record valid check for binding-2 at 10:28.
+        expect(
+          manager.recordCheck(registry, {
+            partition: account.partition,
+            key: keyBinding2,
+            activeBindingStamp: "binding-2",
+            readAt: DateTime.makeUnsafe("2026-11-14T10:28:00.000Z"),
+            outcome: { kind: "ok", status: statusOk },
+          }),
+        ).toBe(true);
+
+        // Late check from old binding-1 at a newer timestamp is rejected against active binding-2.
+        expect(
+          manager.recordCheck(registry, {
+            partition: account.partition,
+            key: keyBinding1,
+            activeBindingStamp: "binding-2",
+            readAt: DateTime.makeUnsafe("2026-11-14T10:45:00.000Z"),
+            outcome: { kind: "failed", message: "stale binding" },
+          }),
+        ).toBe(false);
+
+        // Out-of-order older (10:27) and equal-time (10:28) checks for binding-2 are rejected.
+        expect(
+          manager.recordCheck(registry, {
+            partition: account.partition,
+            key: keyBinding2,
+            activeBindingStamp: "binding-2",
+            readAt: DateTime.makeUnsafe("2026-11-14T10:27:00.000Z"),
+            outcome: { kind: "failed", message: "older check" },
+          }),
+        ).toBe(false);
+        expect(
+          manager.recordCheck(registry, {
+            partition: account.partition,
+            key: keyBinding2,
+            activeBindingStamp: "binding-2",
+            readAt: DateTime.makeUnsafe("2026-11-14T10:28:00.000Z"),
+            outcome: { kind: "failed", message: "equal check" },
+          }),
+        ).toBe(false);
+
+        // Missing-time check is rejected.
+        expect(
+          manager.recordCheck(registry, {
+            partition: account.partition,
+            key: keyBinding2,
+            activeBindingStamp: "binding-2",
+            readAt: null,
+            outcome: { kind: "failed", message: "missing time" },
+          }),
+        ).toBe(false);
+
+        // SCP-CHECK-WINS clock skew: client clock 10 minutes ahead of relay -> receivedAtOnClient = 10:36:00.
+        const aheadClock: StoredSyncTime = {
+          receivedAt: DateTime.makeUnsafe("2026-11-14T10:26:00.000Z"),
+          asOf: DateTime.makeUnsafe("2026-11-14T10:30:00.000Z"),
+          overviewLoadedAt: DateTime.makeUnsafe("2026-11-14T10:40:00.000Z"),
+        };
+        expect(
+          manager.recordCheck(registry, {
+            partition: account.partition,
+            key: keyBinding2,
+            activeBindingStamp: "binding-2",
+            readAt: DateTime.makeUnsafe("2026-11-14T10:36:00.000Z"),
+            stored: aheadClock,
+            outcome: { kind: "failed", message: "equal skewed" },
+          }),
+        ).toBe(false);
+        expect(
+          manager.recordCheck(registry, {
+            partition: account.partition,
+            key: keyBinding2,
+            activeBindingStamp: "binding-2",
+            readAt: DateTime.makeUnsafe("2026-11-14T10:36:00.001Z"),
+            stored: aheadClock,
+            outcome: { kind: "ok", status: statusOk },
+          }),
+        ).toBe(true);
+
+        // Survives navigation (unmount and remount within 10-minute idle TTL).
+        unmount();
+        const remount = registry.mount(pageAtom);
+        yield* Effect.addFinalizer(() => Effect.sync(remount));
+        const storedAfterNav = registry.get(manager.checksAtom).get(checkKey(keyBinding2));
+        expect(storedAfterNav?.outcome).toEqual({ kind: "ok", status: statusOk });
+        expect(DateTime.formatIso(storedAfterNav!.readAt)).toBe("2026-11-14T10:36:00.001Z");
+
+        // Explicit refresh clears stored checks.
+        manager.refresh(registry);
+        expect(registry.get(manager.checksAtom).size).toBe(0);
+
+        // Re-record and verify session change isolates checks and rejects late check from old partition.
+        expect(
+          manager.recordCheck(registry, {
+            partition: account.partition,
+            key: keyBinding2,
+            readAt: DateTime.makeUnsafe("2026-11-14T10:40:00.000Z"),
+            outcome: { kind: "ok", status: statusOk },
+          }),
+        ).toBe(true);
+        registry.set(managedRelaySessionAtom, accountSession());
+        expect(registry.get(manager.checksAtom).size).toBe(0);
+        expect(
+          manager.recordCheck(registry, {
+            partition: account.partition,
+            key: keyBinding2,
+            readAt: DateTime.makeUnsafe("2026-11-14T10:50:00.000Z"),
+            outcome: { kind: "ok", status: statusOk },
+          }),
+        ).toBe(false);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "[control:sco-s1-parallel-lists] starts overview and records in parallel with lazy imports, reuses warm cache, stays coherent across unchanged-count review changes, and releases row lock on failed reload",
+    () =>
+      Effect.gen(function* () {
+        const registry = AtomRegistry.make();
+        yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+
+        const queries: Array<AccountQuery["_tag"]> = [];
+        let overviewGate = Promise.withResolvers<AccountQueryResult>();
+        let recordsGate = Promise.withResolvers<AccountQueryResult>();
+        const overviewRequested = Promise.withResolvers<void>();
+        const recordsRequested = Promise.withResolvers<void>();
+        let gatedRecordsStarted: PromiseWithResolvers<void> | null = null;
+        let mode: "cold" | "gated" | "answer" | "fail-records" = "cold";
+        let currentReviews = ["review-a", "review-b"];
+        let currentRevision = 1;
+
+        const relay = client(
+          (input) => {
+            queries.push(input.query._tag);
+            if (input.query._tag === "overview") {
+              if (mode === "cold") {
+                overviewRequested.resolve();
+                return Effect.promise(() => overviewGate.promise);
+              }
+              if (mode === "gated") return Effect.promise(() => overviewGate.promise);
+              return Effect.succeed(overviewWith(currentReviews.length, currentRevision));
+            }
+            if (input.query._tag === "records") {
+              if (mode === "cold") {
+                recordsRequested.resolve();
+                return Effect.promise(() => recordsGate.promise);
+              }
+              if (mode === "gated") {
+                gatedRecordsStarted?.resolve();
+                return Effect.promise(() => recordsGate.promise);
+              }
+              if (mode === "fail-records") return Effect.fail(unreachable);
+              return Effect.succeed(reviewResult(currentReviews));
+            }
+            return Effect.succeed(noGrants);
+          },
+          () => Effect.succeed(acceptedReview),
+        );
+
+        const manager = accountManager(relay, Layer.succeed(Clock.Clock, yield* Clock.Clock));
+        const session = accountSession();
+        registry.set(managedRelaySessionAtom, session);
+        const pageAtom = manager.pageAtom({ records: true });
+
+        // Cold mount: overview AND records start in parallel before overview resolves, 0 import-grants!
+        const unmount1 = registry.mount(pageAtom);
+        yield* Effect.promise(() => overviewRequested.promise);
+        yield* Effect.promise(() => recordsRequested.promise);
+        expect(queries.toSorted()).toEqual(["overview", "records"]);
+
+        overviewGate.resolve(overviewWith(2, 1));
+        recordsGate.resolve(reviewResult(["review-a", "review-b"]));
+        const coldSettled = yield* AtomRegistry.toStream(registry, pageAtom).pipe(
+          Stream.filter(
+            (v): v is Extract<SharedContextPageView, { kind: "ready" }> =>
+              v.kind === "ready" && !v.refreshing && v.lists.records.kind === "loaded",
+          ),
+          Stream.runHead,
+          Effect.flatMap(Effect.fromOption),
+        );
+        expect(coldSettled.data.records.map((r) => r.recordId)).toEqual(["review-a", "review-b"]);
+
+        // Warm remount within 30s reuses cache with 0 IdleTTL(0) drops and 0 relay queries.
+        unmount1();
+        queries.length = 0;
+        const unmount2 = registry.mount(pageAtom);
+        yield* Effect.addFinalizer(() => Effect.sync(unmount2));
+        const warm = registry.get(pageAtom);
+        expect(warm.kind).toBe("ready");
+        if (warm.kind !== "ready") throw new Error("expected warm ready");
+        expect([warm.refreshing, warm.data.records.map((r) => r.recordId)]).toEqual([
+          false,
+          ["review-a", "review-b"],
+        ]);
+        expect(queries).toEqual([]);
+
+        // Delay opposite halves across a review change WITH UNCHANGED COUNTS (2 -> 2: review-a,review-b -> review-b,review-c).
+        mode = "gated";
+        overviewGate = Promise.withResolvers<AccountQueryResult>();
+        recordsGate = Promise.withResolvers<AccountQueryResult>();
+        yield* manager.control.run(registry, { session, command: acceptReview("review-a") });
+
+        // Half A: overview lands first (rev 2, count 2) while records (wave 1) is still held -> MUST NOT show stale review-a!
+        overviewGate.resolve(overviewWith(2, 2));
+        const halfA = yield* AtomRegistry.toStream(registry, pageAtom).pipe(
+          Stream.filter(
+            (v): v is Extract<SharedContextPageView, { kind: "ready" }> =>
+              v.kind === "ready" && v.data.overview.revision === 2,
+          ),
+          Stream.runHead,
+          Effect.flatMap(Effect.fromOption),
+        );
+        expect(halfA.lists.records.kind).toBe("loading");
+        expect(halfA.data.records).toEqual([]);
+        recordsGate.resolve(reviewResult(["review-b", "review-c"]));
+        const afterHalfA = yield* AtomRegistry.toStream(registry, pageAtom).pipe(
+          Stream.filter(
+            (v): v is Extract<SharedContextPageView, { kind: "ready" }> =>
+              v.kind === "ready" && !v.refreshing && v.lists.records.kind === "loaded",
+          ),
+          Stream.runHead,
+          Effect.flatMap(Effect.fromOption),
+        );
+        expect(afterHalfA.data.records.map((r) => r.recordId)).toEqual(["review-b", "review-c"]);
+
+        // Half B: records lands first (["review-c"]) while overview (rev 3, count 1) is still held -> MUST NOT show 1 item under count 2!
+        overviewGate = Promise.withResolvers<AccountQueryResult>();
+        recordsGate = Promise.withResolvers<AccountQueryResult>();
+        gatedRecordsStarted = Promise.withResolvers<void>();
+        yield* manager.control.run(registry, { session, command: acceptReview("review-b") });
+        yield* Effect.promise(() => gatedRecordsStarted.promise);
+        recordsGate.resolve(reviewResult(["review-c"]));
+        // Wait for records fetch to settle while overview is still held.
+        yield* Effect.callback<void>((resume) => {
+          registry.schedulerAsync.makeDispatcher().scheduleTask(() => resume(Effect.void), 0);
+        });
+        const duringHalfB = registry.get(pageAtom);
+        if (duringHalfB.kind !== "ready") throw new Error("expected ready");
+        expect(duringHalfB.data.overview.reviewItems).toBe(2);
+        expect(duringHalfB.data.records.map((r) => r.recordId)).toEqual(["review-b", "review-c"]);
+        overviewGate.resolve(overviewWith(1, 3));
+        const afterHalfB = yield* AtomRegistry.toStream(registry, pageAtom).pipe(
+          Stream.filter(
+            (v): v is Extract<SharedContextPageView, { kind: "ready" }> =>
+              v.kind === "ready" &&
+              !v.refreshing &&
+              v.data.overview.revision === 3 &&
+              v.lists.records.kind === "loaded",
+          ),
+          Stream.runHead,
+          Effect.flatMap(Effect.fromOption),
+        );
+        expect([
+          afterHalfB.data.overview.reviewItems,
+          afterHalfB.data.records.map((r) => r.recordId),
+        ]).toEqual([1, ["review-c"]]);
+
+        // Inject a records reload failure after an applied receipt with a row busy lock.
+        mode = "fail-records";
+        currentReviews = [];
+        currentRevision = 4;
+        const rowKey = "records:review-c";
+        const token = manager.beginBusy(registry, { kind: "row", key: rowKey });
+        yield* manager.control.run(registry, {
+          session,
+          command: acceptReview("review-c"),
+          busyScope: { kind: "row", key: rowKey },
+        });
+        manager.endBusy(registry, token, { keepReloading: true });
+        const failedReload = yield* AtomRegistry.toStream(registry, pageAtom).pipe(
+          Stream.filter(
+            (v): v is Extract<SharedContextPageView, { kind: "ready" }> =>
+              v.kind === "ready" &&
+              v.data.overview.revision === 4 &&
+              v.lists.records.kind === "failed",
+          ),
+          Stream.runHead,
+          Effect.flatMap(Effect.fromOption),
+        );
+        // Overview stays usable, records shows error row, and row busy lock is released!
+        expect(failedReload.data.overview.reviewItems).toBe(0);
+        expect(failedReload.lists.records).toEqual({
+          kind: "failed",
+          message: unreachable.message,
+        });
+        expect(flowControlLocked("initiating-row", registry.get(manager.busyAtom), rowKey)).toBe(
+          false,
+        );
+        expect(flowControlLocked("every-flow-row", registry.get(manager.busyAtom), rowKey)).toBe(
+          false,
+        );
+
+        // Retry path succeeds cleanly.
+        mode = "answer";
+        manager.recordsPage(registry, session, null);
+        const recovered = yield* AtomRegistry.toStream(registry, pageAtom).pipe(
+          Stream.filter(
+            (v): v is Extract<SharedContextPageView, { kind: "ready" }> =>
+              v.kind === "ready" && !v.refreshing && v.lists.records.kind === "loaded",
+          ),
+          Stream.runHead,
+          Effect.flatMap(Effect.fromOption),
+        );
+        expect(recovered.data.records).toEqual([]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "[control:sco-s1-summary-detail] sends summary: true, sends zero suppressions queries to old relays, and pages suppressions when supported",
+    () =>
+      Effect.gen(function* () {
+        const suppression = (id: string, changedAt = 1) =>
+          decodeSuppression({
+            suppressionId: id,
+            record: { recordId: `rec-${id}`, revision: 1 },
+            units: [],
+            claimFingerprint: "a".repeat(64),
+            state: "active",
+            changedAt,
+          });
+
+        // 1. Old relay (no capabilities): receives summary: true on overview and ZERO suppressions queries.
+        {
+          const registry = AtomRegistry.make();
+          yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+          const overviewQueries: Array<AccountQuery> = [];
+          let suppressionCalls = 0;
+          const legacyOverview = decodeResult({
+            _tag: "overview",
+            overview: {
+              accountId: "account-a",
+              revision: 1,
+              controls: {
+                capturePaused: false,
+                captureChangedAt: 1,
+                routine: {
+                  enabled: false,
+                  schedule: { localTime: "02:00", timeZone: "Europe/London" },
+                  profile: null,
+                  changedAt: 1,
+                },
+                exposures: [],
+                providerRoots: [],
+              },
+              sharedProjects: [],
+              links: [],
+              environments: [],
+              runs: [],
+              deletions: [],
+              suppressions: [suppression("legacy-1"), suppression("legacy-2")],
+              pendingRequests: [],
+              reviewItems: 0,
+              usage: { storedBytes: 1, limitBytes: 26_214_400, state: "ok" },
+            },
+          });
+          const manager = accountManager(
+            client(
+              (input) => {
+                if (input.query._tag === "overview") {
+                  overviewQueries.push(input.query);
+                  return Effect.succeed(legacyOverview);
+                }
+                return Effect.succeed(correctionsResult("rec-a"));
+              },
+              undefined,
+              {
+                querySuppressions: () => {
+                  suppressionCalls += 1;
+                  return Effect.die("old relay must never receive suppressions query");
+                },
+              },
+            ),
+          );
+          const session = accountSession();
+          registry.set(managedRelaySessionAtom, session);
+          const withSuppressions = manager.pageAtom({ records: false, suppressions: true });
+          const unmount = registry.mount(withSuppressions);
+          yield* Effect.addFinalizer(() => Effect.sync(unmount));
+          const settled = yield* AtomRegistry.toStream(registry, withSuppressions).pipe(
+            Stream.filter(
+              (v): v is Extract<SharedContextPageView, { kind: "ready" }> =>
+                v.kind === "ready" && !v.refreshing && v.lists.suppressions.kind === "loaded",
+            ),
+            Stream.runHead,
+            Effect.flatMap(Effect.fromOption),
+          );
+          manager.suppressionsPage(registry, session, SuppressionId.make("legacy-1"));
+          expect(overviewQueries).toEqual([{ _tag: "overview", summary: true }]);
+          expect(suppressionCalls).toBe(0);
+          expect(settled.suppressionPagesSupported).toBe(false);
+          expect(settled.suppressions.map((s) => s.suppressionId)).toEqual([
+            "legacy-1",
+            "legacy-2",
+          ]);
+          expect(settled.nextSuppressions).toBeNull();
+        }
+
+        // 2. Capable relay (capabilities.suppressionPages: true): lazy on default mount, pages when opened.
+        {
+          const registry = AtomRegistry.make();
+          yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+          const suppressionQueries: Array<SuppressionsQuery> = [];
+          const capableOverview = decodeResult({
+            _tag: "overview",
+            overview: {
+              accountId: "account-a",
+              revision: 2,
+              controls: {
+                capturePaused: false,
+                captureChangedAt: 1,
+                routine: {
+                  enabled: false,
+                  schedule: { localTime: "02:00", timeZone: "Europe/London" },
+                  profile: null,
+                  changedAt: 1,
+                },
+                exposures: [],
+                providerRoots: [],
+              },
+              sharedProjects: [],
+              links: [],
+              environments: [],
+              runs: [],
+              deletions: [],
+              suppressions: [suppression("sup-1", 2)],
+              pendingRequests: [],
+              reviewItems: 0,
+              usage: { storedBytes: 1, limitBytes: 26_214_400, state: "ok" },
+              omitted: { deletions: 0, suppressions: 1, runInputs: 2 },
+              capabilities: { summary: true, suppressionPages: true },
+            },
+          });
+          const manager = accountManager(
+            client(
+              (input) =>
+                input.query._tag === "overview"
+                  ? Effect.succeed(capableOverview)
+                  : Effect.succeed(correctionsResult("rec-a")),
+              undefined,
+              {
+                querySuppressions: ({ query }) => {
+                  suppressionQueries.push(query);
+                  return Effect.succeed(
+                    decodeSuppressionsResult(
+                      query.after === null
+                        ? {
+                            _tag: "suppressions",
+                            suppressions: [suppression("sup-1", 2)],
+                            next: "sup-1",
+                          }
+                        : {
+                            _tag: "suppressions",
+                            suppressions: [suppression("sup-2", 1)],
+                            next: null,
+                          },
+                    ),
+                  );
+                },
+              },
+            ),
+          );
+          const session = accountSession();
+          registry.set(managedRelaySessionAtom, session);
+
+          // Default pageAtom does NOT fetch suppressions.
+          const defaultPage = manager.pageAtom({ records: true });
+          const unmountDefault = registry.mount(defaultPage);
+          yield* AtomRegistry.toStream(registry, defaultPage).pipe(
+            Stream.filter(
+              (v): v is Extract<SharedContextPageView, { kind: "ready" }> =>
+                v.kind === "ready" && !v.refreshing && v.lists.records.kind === "loaded",
+            ),
+            Stream.runHead,
+          );
+          expect(suppressionQueries).toEqual([]);
+          unmountDefault();
+
+          // Opening suppressions view fetches page 1 and supports paging to page 2.
+          const supPage = manager.pageAtom({ records: false, suppressions: true });
+          const unmountSup = registry.mount(supPage);
+          yield* Effect.addFinalizer(() => Effect.sync(unmountSup));
+          const page1 = yield* AtomRegistry.toStream(registry, supPage).pipe(
+            Stream.filter(
+              (v): v is Extract<SharedContextPageView, { kind: "ready" }> =>
+                v.kind === "ready" &&
+                !v.refreshing &&
+                v.lists.suppressions.kind === "loaded" &&
+                v.nextSuppressions === "sup-1",
+            ),
+            Stream.runHead,
+            Effect.flatMap(Effect.fromOption),
+          );
+          expect(page1.suppressionPagesSupported).toBe(true);
+          expect(page1.suppressions.map((s) => s.suppressionId)).toEqual(["sup-1"]);
+          expect(suppressionQueries).toEqual([
+            { _tag: "suppressions", after: null, limit: OVERVIEW_SUPPRESSION_LIMIT },
+          ]);
+
+          manager.suppressionsPage(registry, session, SuppressionId.make("sup-1"));
+          const page2 = yield* AtomRegistry.toStream(registry, supPage).pipe(
+            Stream.filter(
+              (v): v is Extract<SharedContextPageView, { kind: "ready" }> =>
+                v.kind === "ready" &&
+                !v.refreshing &&
+                v.suppressionsAfter === "sup-1" &&
+                v.lists.suppressions.kind === "loaded",
+            ),
+            Stream.runHead,
+            Effect.flatMap(Effect.fromOption),
+          );
+          expect(page2.suppressions.map((s) => s.suppressionId)).toEqual(["sup-2"]);
+          expect(page2.nextSuppressions).toBeNull();
+          expect(suppressionQueries).toEqual([
+            { _tag: "suppressions", after: null, limit: OVERVIEW_SUPPRESSION_LIMIT },
+            {
+              _tag: "suppressions",
+              after: SuppressionId.make("sup-1"),
+              limit: OVERVIEW_SUPPRESSION_LIMIT,
+            },
+          ]);
+        }
+      }).pipe(Effect.scoped),
   );
 });
