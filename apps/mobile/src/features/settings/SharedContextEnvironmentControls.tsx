@@ -174,33 +174,32 @@ export function SharedContextImportReview({
     const token = sharedContextAccount.beginBusy(appAtomRegistry, scope);
     if (token === null) return;
     begin("approve");
-    try {
-      const result = await SharedContextLocal.approveImport(
-        {
-          accountId: session.accountId,
-          environmentId: root.environmentId,
-          sharedProjectId: target.sharedProjectId,
-          rootId: root.rootId,
-          preview,
-          selected: Object.entries(selected).map(([artifactKey, ranges]) => ({
-            artifactKey,
-            ranges,
-          })),
-        },
-        {
-          isCurrent,
-          control: (command) => control({ session, command, busyScope: scope }),
-          query: (request) => query({ session, query: request }),
-          enqueue: (input) => enqueue({ environmentId: root.environmentId, input }),
-        },
-      );
-      if (!isCurrent()) return;
-      setNotice({ text: result.message, tone: result.queued ? "default" : "danger" });
-      if (result.queued) setSelected({});
-    } finally {
+    const finish = () => {
       end();
       sharedContextAccount.endBusy(appAtomRegistry, token, { keepReloading: true });
-    }
+    };
+    const result = await SharedContextLocal.approveImport(
+      {
+        accountId: session.accountId,
+        environmentId: root.environmentId,
+        sharedProjectId: target.sharedProjectId,
+        rootId: root.rootId,
+        preview,
+        selected: Object.entries(selected).map(([artifactKey, ranges]) => ({
+          artifactKey,
+          ranges,
+        })),
+      },
+      {
+        isCurrent,
+        control: (command) => control({ session, command, busyScope: scope }),
+        query: (request) => query({ session, query: request }),
+        enqueue: (input) => enqueue({ environmentId: root.environmentId, input }),
+      },
+    ).finally(finish);
+    if (!isCurrent()) return;
+    setNotice({ text: result.message, tone: result.queued ? "default" : "danger" });
+    if (result.queued) setSelected({});
   }
   return (
     <SettingsSection title={TEXT.title(root.originLabel)} footer={TEXT.detail}>

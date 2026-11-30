@@ -41,6 +41,8 @@ const decodeCommand = Schema.decodeSync(UserControlCommand);
 const decodeStatus = Schema.decodeSync(SharedContextStatusResult);
 const decodeRecord = Schema.decodeSync(SharedRecord);
 const decodeRequest = Schema.decodeSync(ControlRequest);
+const decodeAccountOverview = Schema.decodeSync(AccountOverview);
+const encodeAccountOverview = Schema.encodeSync(AccountOverview);
 const project = Schema.decodeSync(SharedProject)({
   sharedProjectId: "project-a",
   name: "CoCode",
@@ -321,7 +323,7 @@ describe("shared context flow", () => {
         evidence: [],
       },
     });
-    const scope = Schema.decodeSync(DeletionScope)({
+    const scope = decodeDeletionScope({
       _tag: "source-units",
       sourceUnitIds: ["unit-a"],
     });
@@ -670,8 +672,8 @@ describe("shared context flow", () => {
     const { flow, sent } = harness();
     const linked: SharedContextAccountData = {
       ...data,
-      overview: Schema.decodeSync(AccountOverview)({
-        ...Schema.encodeSync(AccountOverview)(data.overview),
+      overview: decodeAccountOverview({
+        ...encodeAccountOverview(data.overview),
         sharedProjects: [
           { sharedProjectId: "project-a", name: "CoCode", changedAt: 1 },
           { sharedProjectId: "project-b", name: "Relay", changedAt: 1 },

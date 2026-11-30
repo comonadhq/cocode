@@ -509,31 +509,38 @@ it("[control:sco-s1-browse-target] debounces remote folder browse by 250ms, canc
   await using _screen = await renderPage();
   await expect.element(page.getByRole("button", { name: "Approve folder" })).toBeVisible();
 
-  using _timers = fakeTimers();
-  const advanceTime = (ms: number) => act(() => vi.advanceTimersByTime(ms));
-
-  // Open "Approve a Claude folder" dialog.
+  // Open "Approve a Claude folder" dialog before installing fake timers so Playwright clicks
+  // do not pump fake setTimeout ticks inside the 250ms debounce window.
   await userEvent.click(page.getByRole("button", { name: "Approve folder" }));
   await userEvent.click(page.getByRole("menuitem", { name: "Claude folder" }));
   const dialog = page.getByRole("dialog", { name: "Approve a Claude folder" });
-  expect(dialog.element()).toBeVisible();
+  await expect.element(dialog).toBeVisible();
+
+  using _timers = fakeTimers();
+  const advanceTime = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+  const clickDom = (element: Element) =>
+    act(() => {
+      if (element instanceof HTMLElement) element.click();
+    });
+  const selectEnv = async (
+    targetDialog: ReturnType<typeof page.getByRole>,
+    optionLabel: string,
+  ) => {
+    await clickDom(targetDialog.getByRole("combobox", { name: "Environment" }).element());
+    await clickDom(page.getByRole("option", { name: optionLabel }).element());
+    expect(targetDialog.getByRole("combobox", { name: "Environment" }).element()).toHaveTextContent(
+      optionLabel,
+    );
+  };
 
   // Select MacBook Pro: must NOT fire before 250ms!
-  await userEvent.click(dialog.getByRole("combobox", { name: "Environment" }));
-  await userEvent.click(page.getByRole("option", { name: "MacBook Pro" }));
-  expect(dialog.getByRole("combobox", { name: "Environment" }).element()).toHaveTextContent(
-    "MacBook Pro",
-  );
+  await selectEnv(dialog, "MacBook Pro");
   expect(harness.browseRequests).toHaveLength(0);
 
   // Advance 100ms then switch environment BEFORE 250ms fires -> MacBook Pro timer cancelled!
   await advanceTime(100);
   expect(harness.browseRequests).toHaveLength(0);
-  await userEvent.click(dialog.getByRole("combobox", { name: "Environment" }));
-  await userEvent.click(page.getByRole("option", { name: "Mac mini" }));
-  expect(dialog.getByRole("combobox", { name: "Environment" }).element()).toHaveTextContent(
-    "Mac mini",
-  );
+  await selectEnv(dialog, "Mac mini");
 
   await advanceTime(249);
   expect(harness.browseRequests).toHaveLength(0);
@@ -543,11 +550,7 @@ it("[control:sco-s1-browse-target] debounces remote folder browse by 250ms, canc
 
   // Switch environment AFTER send (Mac mini request is in-flight).
   const inFlightMini = harness.browseRequests[0]!;
-  await userEvent.click(dialog.getByRole("combobox", { name: "Environment" }));
-  await userEvent.click(page.getByRole("option", { name: "MacBook Pro" }));
-  expect(dialog.getByRole("combobox", { name: "Environment" }).element()).toHaveTextContent(
-    "MacBook Pro",
-  );
+  await selectEnv(dialog, "MacBook Pro");
   await advanceTime(250);
   expect(harness.browseRequests).toHaveLength(2);
   const activeMacbook = harness.browseRequests[1]!;
@@ -568,26 +571,32 @@ it("[control:sco-s1-browse-target] debounces remote folder browse by 250ms, canc
   expect(dialog.getByText("/macbook-active/.claude").element()).toBeVisible();
 
   // Start another request on MacBook Pro by typing, then close & reopen dialog while in-flight!
-  const pathInput = dialog.getByRole("textbox", { name: "Folder path" });
-  await userEvent.fill(pathInput, "/work/");
+  const setInputValue = (input: HTMLInputElement, value: string) =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  await setInputValue(
+    dialog.getByRole("textbox", { name: "Folder path" }).element() as HTMLInputElement,
+    "/work/",
+  );
   await advanceTime(250);
   expect(harness.browseRequests).toHaveLength(3);
   const session1InFlight = harness.browseRequests[2]!;
 
   // Close dialog and reopen (new openSessionId).
-  await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+  await clickDom(dialog.getByRole("button", { name: "Cancel" }).element());
   expect(dialog.query()).toBeNull();
 
-  await userEvent.click(page.getByRole("button", { name: "Approve folder" }));
-  await userEvent.click(page.getByRole("menuitem", { name: "Claude folder" }));
+  await clickDom(page.getByRole("button", { name: "Approve folder" }).element());
+  await clickDom(page.getByRole("menuitem", { name: "Claude folder" }).element());
   const reopened = page.getByRole("dialog", { name: "Approve a Claude folder" });
   expect(reopened.element()).toBeVisible();
-  await userEvent.click(reopened.getByRole("combobox", { name: "Environment" }));
-  await userEvent.click(page.getByRole("option", { name: "MacBook Pro" }));
-  expect(reopened.getByRole("combobox", { name: "Environment" }).element()).toHaveTextContent(
-    "MacBook Pro",
+  await selectEnv(reopened, "MacBook Pro");
+  await setInputValue(
+    reopened.getByRole("textbox", { name: "Folder path" }).element() as HTMLInputElement,
+    "/work/",
   );
-  await userEvent.fill(reopened.getByRole("textbox", { name: "Folder path" }), "/work/");
   await advanceTime(250);
   expect(harness.browseRequests).toHaveLength(4);
   const session2InFlight = harness.browseRequests[3]!;

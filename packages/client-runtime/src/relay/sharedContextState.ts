@@ -29,7 +29,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import { Atom, AsyncResult, type AtomRegistry } from "effect/reactivity";
 import { type ManagedRelaySession, managedRelaySessionAtom } from "./managedRelayState.ts";
-import { ManagedRelayClient, ManagedRelaySharedContextError } from "./managedRelay.ts";
+import { ManagedRelayClient, type SuppressionsQueryResponse } from "./managedRelay.ts";
 import {
   ALL_ACCOUNT_RESOURCES,
   IDLE_BUSY_STATE,
@@ -129,17 +129,25 @@ const querySharedContextSuppressions = Effect.fn("SharedContextAccount.querySupp
     query: SuppressionsQuery,
   ) {
     const relay = yield* ManagedRelayClient;
-    if (relay.querySuppressions === undefined) {
-      return yield* new ManagedRelaySharedContextError({
-        operation: "query",
-        failure: "unavailable",
-        cause: "Suppressions query is unavailable on this relay client.",
-      });
-    }
     const userAccessToken = yield* userToken(registry, session);
-    const result = yield* relay.querySuppressions({ userAccessToken, query });
+    if (relay.querySuppressions !== undefined) {
+      const result: SuppressionsQueryResponse = yield* relay.querySuppressions({
+        userAccessToken,
+        query,
+      });
+      yield* requireCurrent(registry, session);
+      return result;
+    }
+    const result = yield* relay.sharedContextQuery({ userAccessToken, query });
     yield* requireCurrent(registry, session);
-    return result;
+    if (
+      result._tag === "suppressions" ||
+      result._tag === "not-found" ||
+      result._tag === "not-enabled"
+    ) {
+      return result as SuppressionsQueryResponse;
+    }
+    return yield* new SharedContextSessionError({ reason: "unexpected-response" });
   },
 );
 
@@ -416,7 +424,6 @@ interface PartitionState {
   readonly recordsRequest: RecordsRequest;
   readonly importsAfter: ImportGrantId | null;
   readonly suppressionsAfter: SuppressionId | null;
-  readonly importsActivated: boolean;
   readonly pendingRequests: ReadonlyMap<string, IdempotencyKey>;
   readonly pendingControls: number;
   readonly checks: ReadonlyMap<string, CachedCheck>;
@@ -456,7 +463,6 @@ const initialPartitionState = (): PartitionState => ({
   recordsRequest: { kinds: SharedRecordKind.literals, after: null },
   importsAfter: null,
   suppressionsAfter: null,
-  importsActivated: false,
   pendingRequests: new Map(),
   pendingControls: 0,
   checks: new Map(),
@@ -1313,6 +1319,42 @@ export function createSharedContextAccountManager(
           if (!acceptsRead(currentTicket, ticket)) {
             return latestState.suppressionsByKey.get(key) ?? null;
           }
+          if (result._tag === "not-found") {
+            yield* Effect.yieldNow;
+            const stillLive = activeForPartition(get.registry, partition);
+            if (stillLive !== null) {
+              Atom.batch(() => {
+                get.registry.update(partitionStateAtom(partitionId), (state) => {
+                  const staleKeys = new Set(state.staleKeys);
+                  staleKeys.delete(key);
+                  return {
+                    ...state,
+                    suppressionsAfter: null,
+                    suppressionsByKey: new Map(),
+                    staleKeys,
+                    fallbackSuppressions: null,
+                  };
+                });
+                if (after !== null) {
+                  get.registry.set(suppressionsAfterAtom(partitionId), null);
+                }
+                invalidateResources(
+                  get.registry,
+                  stillLive,
+                  new Set<AccountResource>(["overview", "suppressions"]),
+                );
+              });
+            }
+            return null;
+          }
+          if (result._tag === "not-enabled") {
+            yield* Effect.yieldNow;
+            const stillLive = activeForPartition(get.registry, partition);
+            if (stillLive !== null) {
+              invalidateResources(get.registry, stillLive, new Set<AccountResource>(["overview"]));
+            }
+            return null;
+          }
           const loadedAt = yield* DateTime.now;
           const entry: SuppressionsCacheEntry = {
             key,
@@ -1513,7 +1555,6 @@ export function createSharedContextAccountManager(
       readonly imports: boolean;
       readonly suppressions: boolean;
     },
-    useCompatImportsActivation: boolean,
   ): SharedContextPageView => {
     const tracker = get(sessionTrackerAtom);
     const session = get(managedRelaySessionAtom);
@@ -1530,21 +1571,16 @@ export function createSharedContextAccountManager(
       };
     }
     const { partition, partitionId, sessionKey } = active;
-    const peekState = get.once(partitionStateAtom(partitionId));
-    const importsMounted =
-      mounted.imports || (useCompatImportsActivation && peekState.importsActivated);
 
     if (Option.isNone(get.self())) {
       revalidateOnMount(get.registry, active, nowUtcFromRuntime(rt), {
         records: mounted.records,
-        imports: importsMounted,
+        imports: mounted.imports,
         suppressions: mounted.suppressions,
       });
     }
 
     const state = get(partitionStateAtom(partitionId));
-    const effectiveImportsMounted =
-      mounted.imports || (useCompatImportsActivation && state.importsActivated);
     const overviewResult = get(overviewFetchAtom(partitionId));
     const base: SharedContextPartitionSessionView = {
       session,
@@ -1558,9 +1594,7 @@ export function createSharedContextAccountManager(
 
     // Parallel cold mount: records and explicitly mounted imports start without waiting on overview.
     const recordsResult = mounted.records ? get(recordsFetchAtom(partitionId)) : IDLE_RESULT;
-    const importsResult = effectiveImportsMounted
-      ? get(importsFetchAtom(partitionId))
-      : IDLE_RESULT;
+    const importsResult = mounted.imports ? get(importsFetchAtom(partitionId)) : IDLE_RESULT;
     // Suppressions wait for overview capability advertisement so old relays receive zero queries.
     const suppressionPagesSupported = isSuppressionPagesSupported(state.overview);
     const suppressionsResult =
@@ -1627,7 +1661,7 @@ export function createSharedContextAccountManager(
       : shownRecords === undefined
         ? unloadedList(recordsResult, overviewResult)
         : LOADED;
-    const importsListState: ListState = !effectiveImportsMounted
+    const importsListState: ListState = !mounted.imports
       ? LOADED
       : shownImports === undefined
         ? unloadedList(importsResult, overviewResult)
@@ -1655,7 +1689,7 @@ export function createSharedContextAccountManager(
       overviewWaiting ||
       (overviewHasSuccess &&
         ((mounted.records && shownRecords !== undefined && recordsWaiting) ||
-          (effectiveImportsMounted && shownImports !== undefined && importsWaiting) ||
+          (mounted.imports && shownImports !== undefined && importsWaiting) ||
           (mounted.suppressions &&
             suppressionPagesSupported &&
             shownSuppressions !== undefined &&
@@ -1664,9 +1698,7 @@ export function createSharedContextAccountManager(
     const refreshError =
       currentFailure(overviewResult) ??
       (mounted.records && shownRecords !== undefined ? currentFailure(recordsResult) : null) ??
-      (effectiveImportsMounted && shownImports !== undefined
-        ? currentFailure(importsResult)
-        : null) ??
+      (mounted.imports && shownImports !== undefined ? currentFailure(importsResult) : null) ??
       (mounted.suppressions && suppressionPagesSupported && shownSuppressions !== undefined
         ? currentFailure(suppressionsResult)
         : null);
@@ -1703,27 +1735,11 @@ export function createSharedContextAccountManager(
   const pageAtomFamily = Atom.family((key: string) => {
     const [r, i, s] = key.split(":");
     const mounted = { records: r === "1", imports: i === "1", suppressions: s === "1" };
-    return Atom.make((get): SharedContextPageView => buildPageView(get, mounted, false));
+    return Atom.make((get): SharedContextPageView => buildPageView(get, mounted));
   });
 
   const pageAtom = (options?: PageMountOptions): Atom.Atom<SharedContextPageView> =>
     pageAtomFamily(pageOptionsKey(normalizePageOptions(options)));
-
-  /** @deprecated Remove after W3 Web/Mobile migration */
-  const viewAtom = Atom.make((get): SharedContextAccountView => {
-    const page = buildPageView(get, { records: true, imports: false, suppressions: false }, true);
-    if (page.kind !== "ready") return page;
-    return {
-      ...page,
-      lists: {
-        records: page.lists.records,
-        imports: page.lists.imports,
-      },
-    };
-  });
-
-  /** @deprecated Remove after W3 Web/Mobile migration */
-  const currentOverviewAtom = accountAtom;
 
   const checksAtom = Atom.make((get): ReadonlyMap<string, CachedCheck> => {
     const active = get(sessionTrackerAtom).active;
@@ -1901,7 +1917,6 @@ export function createSharedContextAccountManager(
       registry.update(partitionStateAtom(partitionId), (state) => ({
         ...state,
         importsAfter: after,
-        importsActivated: true,
       }));
       reloadFailedOverview(registry, active, false);
       if (current !== after) {
@@ -2075,18 +2090,6 @@ export function createSharedContextAccountManager(
     busyAtom,
     beginBusy,
     endBusy,
-    /** @deprecated Remove after W3 Web/Mobile migration */
-    viewAtom,
-    /** @deprecated Remove after W3 Web/Mobile migration */
-    currentOverviewAtom,
-    /** @deprecated Remove after W3 Web/Mobile migration */
-    filterRecords(
-      registry: AtomRegistry.AtomRegistry,
-      session: ManagedRelaySession,
-      kinds: ReadonlyArray<SharedRecordKind>,
-    ) {
-      recordsPage(registry, session, null, kinds);
-    },
   };
 }
 

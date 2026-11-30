@@ -82,6 +82,9 @@ const hydrated = Schema.decodeUnknownSync(HydratedEntity);
 const staged = Schema.decodeUnknownSync(StagedChunk);
 const publication = Schema.decodeUnknownSync(PublicationEnvelope);
 const recordId = Schema.decodeSync(RecordId);
+const decodeConnectionStamp = Schema.decodeEffect(Client.RelayConnectionStamp);
+const decodeBindingView = Schema.decodeEffect(BindingView);
+const decodeImportGrant = Schema.decodeEffect(ImportGrant);
 const modelReady = Effect.succeed<DayDreamReadiness>({
   _tag: "ready",
   provider: "Codex",
@@ -1556,7 +1559,7 @@ it.effect.each(["sync", "upload"] as const)(
       const release = yield* Deferred.make<void>();
       const environmentId = yield* (yield* ServerEnvironment.ServerEnvironmentIdentity)
         .getEnvironmentId;
-      const stamp = yield* Schema.decodeEffect(Client.RelayConnectionStamp)("a".repeat(64));
+      const stamp = yield* decodeConnectionStamp("a".repeat(64));
       let bindingReads = 0;
       const unexpected = Effect.die(new Error("Unexpected relay operation"));
       const remote = Client.SharedContextRelayClient.of({
@@ -1568,7 +1571,7 @@ it.effect.each(["sync", "upload"] as const)(
               yield* Deferred.succeed(started, undefined);
               yield* Deferred.await(release);
             }
-            return yield* Schema.decodeEffect(BindingView)({
+            return yield* decodeBindingView({
               accountId: "account-one",
               environmentId,
               bindingId: "binding-one",
@@ -1916,7 +1919,7 @@ it.effect.each(["provider-root", "project-link", "active", "capture-paused"] as 
       const store = yield* Store.SharedContextStore;
       const imports = yield* Effect.forEach(["revoked", "allowed"] as const, (label) =>
         Effect.gen(function* () {
-          const grant = yield* Schema.decodeEffect(ImportGrant)({
+          const grant = yield* decodeImportGrant({
             importGrantId: `grant-${label}`,
             environmentId,
             bindingId: "binding-one",

@@ -328,7 +328,7 @@ export class ManagedRelayClient extends Context.Service<
     readonly querySuppressions?: (input: {
       readonly userAccessToken: string;
       readonly query: SuppressionsQuery;
-    }) => Effect.Effect<SuppressionsResult, SharedContextAccountClientError>;
+    }) => Effect.Effect<SuppressionsQueryResponse, SharedContextAccountClientError>;
     readonly listEnvironments: (input: {
       readonly clerkToken: string;
     }) => Effect.Effect<ReadonlyArray<RelayClientEnvironmentRecord>, ManagedRelayClientError>;
@@ -381,8 +381,15 @@ const SuppressionsQueryEnvelope = Schema.Struct({
   query: SuppressionsQuery,
 });
 
+const SuppressionsQueryResponseSchema = Schema.Union([
+  SuppressionsResult,
+  Schema.TaggedStruct("not-found", {}),
+  Schema.TaggedStruct("not-enabled", {}),
+]);
+export type SuppressionsQueryResponse = typeof SuppressionsQueryResponseSchema.Type;
+
 const SharedContextErrorBody = Schema.Union([RelayProtectedError, SharedContextRecoveryHoldError]);
-const decodeSuppressionsResult = HttpClientResponse.schemaBodyJson(SuppressionsResult);
+const decodeSuppressionsResult = HttpClientResponse.schemaBodyJson(SuppressionsQueryResponseSchema);
 const decodeSharedContextErrorBody = HttpClientResponse.schemaBodyJson(SharedContextErrorBody);
 
 const isRelayProtectedError = Schema.is(RelayProtectedError);

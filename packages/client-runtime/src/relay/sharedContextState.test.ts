@@ -48,7 +48,6 @@ import {
   createSharedContextAccountManager,
   querySharedContextAccount,
   type SharedContextAccountManager,
-  type SharedContextAccountView,
   type SharedContextPageView,
 } from "./sharedContextState.ts";
 
@@ -144,8 +143,9 @@ const notFound = decodeResult({ _tag: "not-found" });
 const openedRecord = Schema.decodeSync(RecordId)("review-b");
 const oldCursor = Schema.decodeSync(RecordId)("old-cursor");
 const oldGrantCursor = Schema.decodeSync(ImportGrantId)("old-grant-cursor");
+const decodeCommand = Schema.decodeSync(UserControlCommand);
 const acceptReview = (recordId: string) =>
-  Schema.decodeSync(UserControlCommand)({
+  decodeCommand({
     _tag: "resolve-review",
     reviewItem: { recordId, revision: 1 },
     resolution: "accept-candidate",
@@ -250,7 +250,7 @@ const httpRelay = (fetchFn: typeof globalThis.fetch) =>
     ),
   ).pipe(Effect.map((context) => Context.get(context, ManagedRelay.ManagedRelayClient)));
 type RecordsQuery = Extract<AccountQuery, { readonly _tag: "records" }>;
-type ReadyView = Extract<SharedContextAccountView, { readonly kind: "ready" }>;
+type ReadyView = Extract<SharedContextPageView, { readonly kind: "ready" }>;
 const MEMORY_KINDS = ["memory", "correction"] as const satisfies ReadonlyArray<SharedRecordKind>;
 const REVIEW_KINDS = RECORD_FILTERS.review.kinds;
 
@@ -331,18 +331,21 @@ const contestedIds = (view: ReadyView) => {
     : contested?.kind;
 };
 
-const viewWhere = <View extends SharedContextAccountView>(
+const defaultPageAtom = (manager: SharedContextAccountManager) =>
+  manager.pageAtom({ records: true, imports: false, suppressions: false });
+
+const viewWhere = <View extends SharedContextPageView>(
   registry: AtomRegistry.AtomRegistry,
   manager: SharedContextAccountManager,
-  match: (view: SharedContextAccountView) => view is View,
+  match: (view: SharedContextPageView) => view is View,
 ) =>
-  AtomRegistry.toStream(registry, manager.viewAtom).pipe(
+  AtomRegistry.toStream(registry, defaultPageAtom(manager)).pipe(
     Stream.filter(match),
     Stream.runHead,
     Effect.flatMap(Effect.fromOption),
   );
 
-const settledPage = (view: SharedContextAccountView): view is ReadyView =>
+const settledPage = (view: SharedContextPageView): view is ReadyView =>
   view.kind === "ready" &&
   !view.refreshing &&
   view.lists.records.kind !== "loading" &&
@@ -503,7 +506,7 @@ describe("shared context account state", () => {
         expect(keys[0]).toBe(keys[1]);
         expect(keys[2]).not.toBe(keys[1]);
         registry.set(managedRelaySessionAtom, null);
-        expect(registry.get(manager.viewAtom)).toEqual({ kind: "signed-out" });
+        expect(registry.get(defaultPageAtom(manager))).toEqual({ kind: "signed-out" });
       }).pipe(Effect.scoped),
   );
   it.effect(
@@ -561,15 +564,15 @@ describe("shared context account state", () => {
         const manager = accountManager(relay);
         const session = accountSession();
         registry.set(managedRelaySessionAtom, session);
-        const seen: Array<SharedContextAccountView> = [];
-        const unmount = registry.subscribe(manager.viewAtom, (view) => seen.push(view), {
+        const seen: Array<SharedContextPageView> = [];
+        const unmount = registry.subscribe(defaultPageAtom(manager), (view) => seen.push(view), {
           immediate: true,
         });
         yield* Effect.addFinalizer(() => Effect.sync(unmount));
         yield* requested(1);
         manager.recordsPage(registry, session, oldCursor);
         yield* requested(2);
-        manager.filterRecords(registry, session, MEMORY_KINDS);
+        manager.recordsPage(registry, session, null, MEMORY_KINDS);
         requests[0]?.answer.resolve(correctionsResult("old-filter"));
         requests[1]?.answer.resolve(correctionsResult("old-filter-page"));
         yield* requested(3);
@@ -612,7 +615,7 @@ describe("shared context account state", () => {
         registry.set(managedRelaySessionAtom, session);
         const shown = new Set<string>();
         const unmount = registry.subscribe(
-          manager.viewAtom,
+          defaultPageAtom(manager),
           (view) => {
             if (view.kind === "ready") for (const id of shownIds(view)) shown.add(id);
           },
@@ -624,16 +627,16 @@ describe("shared context account state", () => {
         yield* settledView(registry, manager);
         const mounted = queries.length;
 
-        manager.filterRecords(registry, session, MEMORY_KINDS);
+        manager.recordsPage(registry, session, null, MEMORY_KINDS);
         yield* requested(2);
-        const busy = registry.get(manager.viewAtom);
+        const busy = registry.get(defaultPageAtom(manager));
         expect(
           busy.kind === "ready"
             ? [busy.kind, busy.refreshing, busy.recordKinds, shownIds(busy)]
             : [busy.kind],
         ).toEqual(["ready", true, SharedRecordKind.literals, ["loaded"]]);
 
-        manager.filterRecords(registry, session, REVIEW_KINDS);
+        manager.recordsPage(registry, session, null, REVIEW_KINDS);
         yield* requested(3);
         const [, late, latest] = held;
         latest?.answer.resolve(reviewResult(["review-new"]));
@@ -709,7 +712,7 @@ describe("shared context account state", () => {
           );
         const pairs: Array<readonly [number, number]> = [];
         const unmount = registry.subscribe(
-          manager.viewAtom,
+          defaultPageAtom(manager),
           (view) => {
             if (view.kind === "ready" && view.lists.records.kind === "loaded")
               pairs.push([view.data.overview.reviewItems, view.data.records.length]);
@@ -753,8 +756,8 @@ describe("shared context account state", () => {
 
         overview = "answer";
         const retriedAt = queries.length;
-        manager.filterRecords(registry, session, REVIEW_KINDS);
-        const busy = registry.get(manager.viewAtom);
+        manager.recordsPage(registry, session, null, REVIEW_KINDS);
+        const busy = registry.get(defaultPageAtom(manager));
         expect(
           busy.kind === "ready" ? [busy.refreshing, busy.recordKinds, shownIds(busy)] : [busy.kind],
         ).toEqual([true, SharedRecordKind.literals, ["review-b"]]);
@@ -788,7 +791,7 @@ describe("shared context account state", () => {
         const manager = accountManager(relay);
         const session = accountSession();
         registry.set(managedRelaySessionAtom, session);
-        const unmount = registry.mount(manager.viewAtom);
+        const unmount = registry.mount(defaultPageAtom(manager));
         yield* Effect.addFinalizer(() => Effect.sync(unmount));
         const failed = yield* viewWhere(
           registry,
@@ -799,6 +802,7 @@ describe("shared context account state", () => {
           {
             records: { kind: "failed", message: unreachable.message },
             imports: { kind: "loaded" },
+            suppressions: { kind: "loaded" },
           },
           false,
           null,
@@ -807,7 +811,7 @@ describe("shared context account state", () => {
         const answer = Promise.withResolvers<AccountQueryResult>();
         records = Effect.promise(() => answer.promise);
         manager.refresh(registry);
-        expect(registry.get(manager.viewAtom)).toMatchObject({
+        expect(registry.get(defaultPageAtom(manager))).toMatchObject({
           kind: "ready",
           refreshing: true,
           lists: { records: { kind: "loading" } },
@@ -816,7 +820,7 @@ describe("shared context account state", () => {
         yield* settledView(registry, manager);
 
         records = Effect.fail(unreachable);
-        manager.filterRecords(registry, session, MEMORY_KINDS);
+        manager.recordsPage(registry, session, null, MEMORY_KINDS);
         const kept = yield* failedRefresh(registry, manager);
         expect([
           kept.refreshError,
@@ -848,7 +852,7 @@ describe("shared context account state", () => {
         const manager = accountManager(relay, Layer.succeed(Clock.Clock, yield* Clock.Clock));
         const session = accountSession();
         registry.set(managedRelaySessionAtom, session);
-        const unmount = registry.mount(manager.viewAtom);
+        const unmount = registry.mount(defaultPageAtom(manager));
         yield* Effect.addFinalizer(() => Effect.sync(unmount));
         const mounted = yield* settledView(registry, manager);
         expect(queries.toSorted()).toEqual(["overview", "records"]);
@@ -856,8 +860,19 @@ describe("shared context account state", () => {
 
         manager.recordsPage(registry, session, oldCursor);
         const recordsPage = yield* settledView(registry, manager);
+        const importsViewAtom = manager.pageAtom({
+          records: true,
+          imports: true,
+          suppressions: false,
+        });
         manager.importsPage(registry, session, oldGrantCursor);
-        const importsPage = yield* settledView(registry, manager);
+        const unmountImports = registry.mount(importsViewAtom);
+        yield* Effect.addFinalizer(() => Effect.sync(unmountImports));
+        const importsPage = yield* AtomRegistry.toStream(registry, importsViewAtom).pipe(
+          Stream.filter(settledPage),
+          Stream.runHead,
+          Effect.flatMap(Effect.fromOption),
+        );
         expect([recordsPage.recordsAfter, importsPage.importsAfter, queries.slice(2)]).toEqual([
           "old-cursor",
           "old-grant-cursor",
@@ -980,11 +995,13 @@ describe("shared context account state", () => {
           }),
           Layer.succeed(Clock.Clock, yield* Clock.Clock),
         );
-        const opened: Array<SharedContextAccountView> = [];
+        const opened: Array<SharedContextPageView> = [];
         const openPage = Effect.gen(function* () {
-          const unmount = registry.subscribe(manager.viewAtom, (view) => opened.push(view), {
-            immediate: true,
-          });
+          const unmount = registry.subscribe(
+            defaultPageAtom(manager),
+            (view) => opened.push(view),
+            { immediate: true },
+          );
           yield* Effect.addFinalizer(() => Effect.sync(unmount));
         });
         registry.set(managedRelaySessionAtom, accountSession());
@@ -1006,7 +1023,7 @@ describe("shared context account state", () => {
         const shownFrom = opened.length;
         if (visit === "open page") manager.refresh(registry);
         else yield* openPage;
-        const reopened: SharedContextAccountView =
+        const reopened: SharedContextPageView =
           relay === "holds records"
             ? yield* Effect.promise(() => recordsAsked.promise).pipe(
                 Effect.andThen(
@@ -1021,7 +1038,7 @@ describe("shared context account state", () => {
             : yield* viewWhere(
                 registry,
                 manager,
-                (view): view is Extract<SharedContextAccountView, { kind: "ready" | "failed" }> =>
+                (view): view is Extract<SharedContextPageView, { kind: "ready" | "failed" }> =>
                   settledPage(view) || (view.kind === "failed" && !view.retrying),
               );
 
@@ -1063,7 +1080,7 @@ describe("shared context account state", () => {
           }),
         );
         registry.set(managedRelaySessionAtom, accountSession());
-        const closeSettings = registry.mount(manager.currentOverviewAtom);
+        const closeSettings = registry.mount(manager.accountAtom);
         yield* Effect.addFinalizer(() => Effect.sync(closeSettings));
         yield* settledOverview(registry, manager);
         yield* idle;
@@ -1206,7 +1223,7 @@ describe("shared context account state", () => {
         const manager = accountManager(relay);
         const session = accountSession();
         registry.set(managedRelaySessionAtom, session);
-        const unmount = registry.mount(manager.viewAtom);
+        const unmount = registry.mount(defaultPageAtom(manager));
         yield* Effect.addFinalizer(() => Effect.sync(unmount));
         const mounted = yield* settledView(registry, manager);
         const mountQueries = sent.splice(0);
@@ -1216,12 +1233,12 @@ describe("shared context account state", () => {
           contesting("review-c", "memory-on-page"),
           contesting("review-e", "memory-x"),
         ]);
-        manager.filterRecords(registry, session, REVIEW_KINDS);
+        manager.recordsPage(registry, session, null, REVIEW_KINDS);
         const review = yield* settledView(registry, manager);
         const reviewQueries = sent.splice(0);
 
         page = recordsOf([memoryRecord("memory-y"), contesting("review-f", null)]);
-        manager.filterRecords(registry, session, MEMORY_KINDS);
+        manager.recordsPage(registry, session, null, MEMORY_KINDS);
         const memories = yield* settledView(registry, manager);
 
         expect({
@@ -1289,12 +1306,12 @@ describe("shared context account state", () => {
               const manager = accountManager(yield* httpRelay(fetchFn));
               const session = accountSession();
               registry.set(managedRelaySessionAtom, session);
-              const unmount = registry.mount(manager.viewAtom);
+              const unmount = registry.mount(defaultPageAtom(manager));
               yield* Effect.addFinalizer(() => Effect.sync(unmount));
               const settled = yield* viewWhere(
                 registry,
                 manager,
-                (view): view is Extract<SharedContextAccountView, { kind: "ready" | "failed" }> =>
+                (view): view is Extract<SharedContextPageView, { kind: "ready" | "failed" }> =>
                   settledPage(view) || (view.kind === "failed" && !view.retrying),
               );
               return [
@@ -2398,6 +2415,115 @@ describe("shared context account state", () => {
               limit: OVERVIEW_SUPPRESSION_LIMIT,
             },
           ]);
+        }
+
+        // Case 3: Missing suppression cursor boundary (`not-found`) resets to page 1 and coherently refreshes overview + suppressions.
+        {
+          const registry = AtomRegistry.make();
+          yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+          let boundaryVanished = false;
+          let overviewCalls = 0;
+          const supCursors: Array<string | null> = [];
+          const capableAt = (rev: number, firstId: string) =>
+            decodeResult({
+              _tag: "overview",
+              overview: {
+                accountId: "account-a",
+                revision: rev,
+                controls: {
+                  capturePaused: false,
+                  captureChangedAt: 1,
+                  routine: {
+                    enabled: false,
+                    schedule: { localTime: "02:00", timeZone: "Europe/London" },
+                    profile: null,
+                    changedAt: 1,
+                  },
+                  exposures: [],
+                  providerRoots: [],
+                },
+                sharedProjects: [],
+                links: [],
+                environments: [],
+                runs: [],
+                deletions: [],
+                suppressions: [suppression(firstId, rev)],
+                pendingRequests: [],
+                reviewItems: 0,
+                usage: { storedBytes: 1, limitBytes: 26_214_400, state: "ok" },
+                omitted: { deletions: 0, suppressions: 1, runInputs: 0 },
+                capabilities: { summary: true, suppressionPages: true },
+              },
+            });
+          const manager = accountManager(
+            client(
+              (input) => {
+                if (input.query._tag === "overview") {
+                  overviewCalls += 1;
+                  return Effect.succeed(
+                    capableAt(
+                      boundaryVanished ? 2 : 1,
+                      boundaryVanished ? "sup-fresh" : "sup-vanished",
+                    ),
+                  );
+                }
+                return Effect.succeed(correctionsResult("rec-a"));
+              },
+              undefined,
+              {
+                querySuppressions: ({ query }) => {
+                  supCursors.push(query.after);
+                  if (boundaryVanished && query.after === "sup-vanished") {
+                    return Effect.succeed({ _tag: "not-found" as const });
+                  }
+                  return Effect.succeed(
+                    decodeSuppressionsResult({
+                      _tag: "suppressions",
+                      suppressions: [
+                        suppression(
+                          boundaryVanished ? "sup-fresh" : "sup-vanished",
+                          boundaryVanished ? 2 : 1,
+                        ),
+                      ],
+                      next: boundaryVanished ? null : "sup-vanished",
+                    }),
+                  );
+                },
+              },
+            ),
+          );
+          const session = accountSession();
+          registry.set(managedRelaySessionAtom, session);
+          const supPage = manager.pageAtom({ records: false, suppressions: true });
+          const unmount = registry.mount(supPage);
+          yield* Effect.addFinalizer(() => Effect.sync(unmount));
+
+          yield* AtomRegistry.toStream(registry, supPage).pipe(
+            Stream.filter(
+              (v): v is Extract<SharedContextPageView, { kind: "ready" }> =>
+                v.kind === "ready" && !v.refreshing && v.nextSuppressions === "sup-vanished",
+            ),
+            Stream.runHead,
+          );
+          boundaryVanished = true;
+          manager.suppressionsPage(registry, session, SuppressionId.make("sup-vanished"));
+          const recovered = yield* AtomRegistry.toStream(registry, supPage).pipe(
+            Stream.filter(
+              (v): v is Extract<SharedContextPageView, { kind: "ready" }> =>
+                v.kind === "ready" &&
+                !v.refreshing &&
+                v.data.overview.revision === 2 &&
+                v.suppressionsAfter === null &&
+                v.suppressions[0]?.suppressionId === "sup-fresh",
+            ),
+            Stream.runHead,
+            Effect.flatMap(Effect.fromOption),
+          );
+          expect(overviewCalls).toBe(2);
+          expect(recovered.data.overview.revision).toBe(2);
+          expect(recovered.suppressionsAfter).toBeNull();
+          expect(recovered.suppressions.map((s) => s.suppressionId)).toEqual(["sup-fresh"]);
+          expect(supCursors).toEqual([null, "sup-vanished", null]);
         }
       }).pipe(Effect.scoped),
   );

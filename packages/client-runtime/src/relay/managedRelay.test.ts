@@ -151,7 +151,7 @@ describe("ManagedRelayClient", () => {
         readonly authorization: string | null;
         readonly body: unknown;
       }> = [];
-      let mode: "ok" | "recovery-hold" | "not-found" = "ok";
+      let mode: "ok" | "missing-cursor" | "recovery-hold" | "not-found" = "ok";
       const fetchFn = ((url, init) => {
         const headers = new Headers(init?.headers);
         requests.push({
@@ -159,6 +159,9 @@ describe("ManagedRelayClient", () => {
           authorization: headers.get("authorization"),
           body: JSON.parse(String(init?.body)),
         });
+        if (mode === "missing-cursor") {
+          return Promise.resolve(Response.json({ _tag: "not-found" }));
+        }
         if (mode === "recovery-hold") {
           return Promise.resolve(
             Response.json(
@@ -205,6 +208,7 @@ describe("ManagedRelayClient", () => {
           },
         });
         expect(page._tag).toBe("suppressions");
+        if (page._tag !== "suppressions") throw new Error("Expected suppressions page");
         expect(page.suppressions.map((item) => item.suppressionId)).toEqual(["sup-1"]);
         expect(page.next).toBe("sup-1");
         expect(requests).toEqual([
@@ -220,6 +224,17 @@ describe("ManagedRelayClient", () => {
             },
           },
         ]);
+
+        mode = "missing-cursor";
+        const missingCursor = yield* relay.querySuppressions!({
+          userAccessToken: "supabase-user-session",
+          query: {
+            _tag: "suppressions",
+            after: SuppressionId.make("sup-vanished"),
+            limit: OVERVIEW_SUPPRESSION_LIMIT,
+          },
+        });
+        expect(missingCursor).toEqual({ _tag: "not-found" });
 
         mode = "recovery-hold";
         const held = yield* relay.querySuppressions!({
