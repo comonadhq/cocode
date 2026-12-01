@@ -43,7 +43,9 @@ import * as TestClock from "effect/testing/TestClock";
 import { maskCredentials, SOURCE_CHUNK_BYTES } from "@cocode/shared/sharedContext/capture";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 import { McpServer, McpSchema } from "effect/ai";
+import * as SourceCapture from "@cocode/provider-core/server/SourceCapture";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -336,12 +338,15 @@ it.effect(
       expect(switched.kind).toBe("deliver");
       expect(bindingChecks).toBe(4);
       for (const driver of ["fx", "muse", "pi", "acpRegistry"]) {
-        expect(
-          yield* service.prepareTurnContext({
-            ...request,
-            driver: ProviderDriverKind.make(driver),
-          }),
-        ).toMatchObject({ kind: "unavailable", reason: "provider-unsupported" });
+        const providerRequest = { ...request, driver: ProviderDriverKind.make(driver) };
+        const delivered = yield* service.prepareTurnContext(providerRequest);
+        expect(delivered.kind).toBe("deliver");
+        if (delivered.kind !== "deliver") return;
+        yield* service.recordDelivery({ kind: "sent", deliveryId: delivered.deliveryId });
+        expect(yield* service.prepareTurnContext(providerRequest)).toEqual({
+          kind: "none",
+          reason: "already-delivered",
+        });
       }
     }).pipe(Effect.provide(serviceLayer(lookup)));
   },
@@ -965,7 +970,7 @@ it.effect(
                 sharedProjectId: "service-shared-project",
                 environmentId,
                 threadId: null,
-                branch: "main",
+                branch: "feature/work",
                 label: id,
               },
               summary: `Snapshot ${id}`,
@@ -991,7 +996,7 @@ it.effect(
           };
         }),
       });
-      const ordinary = { ...request, branch: "main" };
+      const ordinary = { ...request, branch: "feature/work", defaultBranch: "main" };
       const ambiguous = yield* service.prepareTurnContext(ordinary);
       if (ambiguous.kind !== "deliver") throw new Error("Expected project context");
       expect(ambiguous.text).toContain("ambiguous-branch");
@@ -1118,8 +1123,8 @@ it.effect(
                   return Deferred.succeed(gate, undefined);
                 }),
               ),
-              readDelivery: (input) =>
-                inner.readDelivery(input).pipe(
+              readLatestSentForContext: (input) =>
+                inner.readLatestSentForContext(input).pipe(
                   Effect.tap(() =>
                     Effect.gen(function* () {
                       const started = readDeliveryStarted;
@@ -2838,4 +2843,246 @@ it.effect(
         }
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect(
+  "enforces Topic default-branch authority and updates delivery context on relink [control:sco-s3-topic-authority-service]",
+  () => {
+    let currentBinding = binding;
+    return Effect.gen(function* () {
+      const store = yield* initialize;
+      const service = yield* Service.SharedContext;
+      const foreignEnv = EnvironmentId.make("foreign-environment");
+      const foreignThread = ThreadId.make("foreign-thread");
+      const foreignTopic = entity({
+        _tag: "record",
+        record: {
+          recordId: "foreign-topic-snap",
+          revision: 1,
+          changedAt: 3,
+          author: { _tag: "routine", runId: "fixture-run", claimEpoch: 1 },
+          body: {
+            _tag: "working-snapshot",
+            workScope: {
+              workScopeId: "topic-foreign",
+              sharedProjectId: "service-shared-project",
+              environmentId: foreignEnv,
+              threadId: foreignThread,
+              branch: "feat/topic-auth",
+              label: "Foreign topic",
+            },
+            summary: "Foreign branch snapshot body",
+            covers: [],
+            gaps: [],
+            acceptedPlan: null,
+          },
+        },
+      });
+      yield* store.applySyncPage({
+        accountId,
+        bindingId,
+        through: { epoch, revision: revision(3), changeId: ChangeId.make("service-change-3") },
+        mode: "current",
+        replaceSnapshot: false,
+        entities: [
+          {
+            key: entityKey({ _tag: "record", recordId: RecordId.make("foreign-topic-snap") }),
+            changedAt: revision(3),
+            entity: foreignTopic,
+          },
+        ],
+      });
+      currentBinding = {
+        ...binding,
+        head: revision(3),
+        headChangeId: ChangeId.make("service-change-3"),
+      };
+
+      // Missing defaultBranch refuses automatic foreign branch attachment.
+      const withoutDefault = yield* service.prepareTurnContext({
+        ...request,
+        branch: "feat/topic-auth",
+        defaultBranch: null,
+      });
+      expect(withoutDefault.kind).toBe("deliver");
+      if (withoutDefault.kind !== "deliver") return;
+      expect(withoutDefault.text).toContain('"reason":"shared-branch"');
+      expect(withoutDefault.text).not.toContain("Foreign branch snapshot body");
+      yield* service.recordDelivery({ kind: "sent", deliveryId: withoutDefault.deliveryId });
+
+      // Providing a proven non-default branch changes the resolved Topic and delivery context.
+      const withDefault = yield* service.prepareTurnContext({
+        ...request,
+        branch: "feat/topic-auth",
+        defaultBranch: "main",
+      });
+      expect(withDefault.kind).toBe("deliver");
+      if (withDefault.kind !== "deliver") return;
+      expect(withDefault.text).toContain('"via":"exact-branch"');
+      expect(withDefault.text).toContain("Foreign branch snapshot body");
+      yield* service.recordDelivery({ kind: "sent", deliveryId: withDefault.deliveryId });
+
+      // Relinking to a new shared project before dispatch updates contextKey and prevents old Topic leak.
+      const newProjectCorrection = entity({
+        _tag: "record",
+        record: {
+          recordId: "relinked-correction",
+          revision: 1,
+          changedAt: 4,
+          author: { _tag: "user", accountId },
+          body: {
+            _tag: "correction",
+            scope: { _tag: "project", sharedProjectId: "relinked-shared-project" },
+            statement: "Relinked project rule.",
+            supersedes: null,
+          },
+        },
+      });
+      yield* store.applySyncPage({
+        accountId,
+        bindingId,
+        through: { epoch, revision: revision(4), changeId: ChangeId.make("service-change-4") },
+        mode: "current",
+        replaceSnapshot: false,
+        entities: [
+          {
+            key: entityKey({ _tag: "link", environmentId, localProjectId: projectId }),
+            changedAt: revision(4),
+            entity: entity({
+              _tag: "link",
+              link: {
+                environmentId,
+                localProjectId: projectId,
+                sharedProjectId: "relinked-shared-project",
+                generation: 2,
+                state: "active",
+                captureEnabled: true,
+                captureChangedAt: 4,
+              },
+            }),
+          },
+          {
+            key: entityKey({ _tag: "record", recordId: RecordId.make("relinked-correction") }),
+            changedAt: revision(4),
+            entity: newProjectCorrection,
+          },
+        ],
+      });
+      currentBinding = {
+        ...binding,
+        head: revision(4),
+        headChangeId: ChangeId.make("service-change-4"),
+      };
+      const afterRelink = yield* service.prepareTurnContext({
+        ...request,
+        branch: "feat/topic-auth",
+        defaultBranch: "main",
+      });
+      expect(afterRelink.kind).toBe("deliver");
+      if (afterRelink.kind !== "deliver") return;
+      expect(afterRelink.text).toContain('"relinked-shared-project"');
+      expect(afterRelink.text).toContain("Relinked project rule.");
+      expect(afterRelink.text).not.toContain("Foreign branch snapshot body");
+      expect(afterRelink.text).not.toContain("Use pnpm for this project.");
+    }).pipe(Effect.provide(serviceLayer(Effect.sync(() => currentBinding))));
+  },
+);
+
+it.effect(
+  "isolates retrieval from turn delivery, enforces monotonic stale reset barriers, and emits zero echo captures across all newly enabled providers [control:sco-s3-delivery-reset-race]",
+  () => {
+    const echoCaptures: Array<SourceCapture.SourceObservation> = [];
+    const captureProbe = Layer.succeed(SourceCapture.SourceCapture, {
+      record: (observation) =>
+        Effect.sync(() => {
+          echoCaptures.push(observation);
+          return { kind: "captured", units: 1 } as const;
+        }),
+    });
+    const scope: McpInvocationScope = {
+      environmentId,
+      capabilities: new Set(["orchestration"]),
+      issuedAt: 0,
+      requestNamespace: "delivery-reset-race",
+      client: undefined,
+      thread: {
+        threadId,
+        providerSessionId: "service-provider-session",
+        providerInstanceId: ProviderInstanceId.make("codex"),
+      },
+    };
+    return Effect.gen(function* () {
+      const store = yield* initialize;
+      const service = yield* Service.SharedContext;
+      const sql = yield* SqlClient.SqlClient;
+
+      for (const driver of ["pi", "muse", "fx", "acpRegistry"]) {
+        const turnRequest: Service.TurnContextRequest = {
+          ...request,
+          driver: ProviderDriverKind.make(driver),
+        };
+        const first = yield* service.prepareTurnContext(turnRequest);
+        expect(first.kind).toBe("deliver");
+        if (first.kind !== "deliver") return;
+
+        // Retrieval writes its own channel and produces zero echo captures.
+        const retrieved = yield* service.retrieve(scope, {
+          kind: "record",
+          ref: { recordId: RecordId.make("service-correction"), revision: recordRevision(1) },
+        });
+        expect(retrieved.kind).toBe("results");
+        expect(echoCaptures).toEqual([]);
+
+        // Provider reset occurs BEFORE the delayed 'sent' callback for `first` arrives.
+        yield* service.recordDelivery({ kind: "provider-reset", threadId });
+        yield* service.recordDelivery({ kind: "sent", deliveryId: first.deliveryId });
+
+        // The stale barrier must stay terminal: `first` cannot flip back to 'delivered'.
+        const firstRow = yield* store.readDelivery({ accountId, deliveryId: first.deliveryId });
+        expect(firstRow?.state).toBe("stale");
+
+        // Next ordinary turn gets a fresh brief at the first post-reset boundary.
+        const postReset = yield* service.prepareTurnContext(turnRequest);
+        expect(postReset.kind).toBe("deliver");
+        if (postReset.kind !== "deliver") return;
+        expect(postReset.deliveryId).not.toBe(first.deliveryId);
+        yield* service.recordDelivery({ kind: "sent", deliveryId: postReset.deliveryId });
+
+        // A retrieval after `postReset` must NOT break dedup for the following turn.
+        const secondRetrieved = yield* service.retrieve(scope, {
+          kind: "search",
+          text: "pnpm",
+          limit: 5,
+        });
+        expect(secondRetrieved.kind).toBe("results");
+        expect(echoCaptures).toEqual([]);
+
+        // Second post-reset turn deduplicates once cleanly.
+        expect(yield* service.prepareTurnContext(turnRequest)).toEqual({
+          kind: "none",
+          reason: "already-delivered",
+        });
+
+        // A subsequent provider reset invalidates `postReset` even though `secondRetrieved` is newer.
+        yield* service.recordDelivery({ kind: "provider-reset", threadId });
+        const postSecondReset = yield* service.prepareTurnContext(turnRequest);
+        expect(postSecondReset.kind).toBe("deliver");
+      }
+
+      // Verify SQLite uses the partial sent-context index for turn dedup lookups.
+      const plan = yield* sql<{ readonly detail: string }>`
+        EXPLAIN QUERY PLAN
+        SELECT record_json FROM shared_context_deliveries
+        WHERE account_id = ${accountId}
+          AND thread_id = ${threadId}
+          AND json_extract(record_json, '$.contextKey') = 'k'
+          AND json_extract(record_json, '$.state') IN ('delivered', 'stale')
+        ORDER BY sequence DESC LIMIT 1`;
+      expect(
+        plan.some((row) => row.detail.includes("shared_context_deliveries_sent_context")),
+      ).toBe(true);
+    }).pipe(
+      Effect.provide(serviceLayer(Effect.succeed(binding)).pipe(Layer.provide(captureProbe))),
+    );
+  },
 );

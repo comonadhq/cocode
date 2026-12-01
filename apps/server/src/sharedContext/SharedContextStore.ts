@@ -91,6 +91,8 @@ const Delivered = Schema.Union([
     sourceUnitId: SourceUnitManifest.fields.sourceUnitId,
   }),
 ]);
+export const DeliveryChannel = Schema.Literals(["turn", "retrieval"]);
+export type DeliveryChannel = typeof DeliveryChannel.Type;
 export const DeliveryRecord = Schema.Struct({
   accountId: AccountId,
   deliveryId: DeliveryId,
@@ -99,6 +101,7 @@ export const DeliveryRecord = Schema.Struct({
   delivered: Schema.Array(Delivered),
   atRevision: Schema.NullOr(AccountRevision),
   contextKey: Schema.optionalKey(Schema.String),
+  channel: Schema.optionalKey(DeliveryChannel),
 });
 export type DeliveryRecord = typeof DeliveryRecord.Type;
 export const UploadSummary = Schema.Struct({
@@ -406,6 +409,15 @@ export class SharedContextStore extends Context.Service<
         | { readonly accountId: AccountId; readonly threadId: ThreadId }
         | { readonly accountId: AccountId; readonly deliveryId: DeliveryId },
     ) => Effect.Effect<DeliveryRecord | null, SharedContextStoreError>;
+    readonly readLatestSentForContext: (input: {
+      readonly accountId: AccountId;
+      readonly threadId: ThreadId;
+      readonly contextKey: string;
+    }) => Effect.Effect<DeliveryRecord | null, SharedContextStoreError>;
+    readonly markThreadDeliveriesStale: (input: {
+      readonly accountId: AccountId;
+      readonly threadId: ThreadId;
+    }) => Effect.Effect<void, SharedContextStoreError>;
     readonly readDeliveries: (input: {
       readonly accountId: AccountId;
       readonly deliveryIds: ReadonlyArray<DeliveryId>;
@@ -689,6 +701,20 @@ const decodeDeliveryRequest = Schema.decodeUnknownEffect(
     Schema.Struct({ accountId: AccountId, deliveryId: DeliveryId }),
   ]),
 );
+const decodeSentContextLookup = Schema.decodeUnknownEffect(
+  Schema.Struct({ accountId: AccountId, threadId: ThreadId, contextKey: Schema.String }),
+);
+const decodeMarkStaleInput = Schema.decodeUnknownEffect(
+  Schema.Struct({ accountId: AccountId, threadId: ThreadId }),
+);
+const decodeStaleCandidateRows = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      delivery_id: DeliveryId,
+      record_json: Schema.fromJsonString(DeliveryRecord),
+    }),
+  ),
+);
 const encodeProvenance = Schema.encodeEffect(
   Schema.fromJsonString(
     Schema.Struct({
@@ -696,6 +722,7 @@ const encodeProvenance = Schema.encodeEffect(
       delivered: Schema.Array(Delivered),
       atRevision: Schema.NullOr(AccountRevision),
       contextKey: Schema.optionalKey(Schema.String),
+      channel: Schema.optionalKey(DeliveryChannel),
     }),
   ),
 );
@@ -2258,6 +2285,61 @@ const make = Effect.gen(function* () {
     },
     Effect.mapError((cause) => new SharedContextStoreError({ operation: "readDelivery", cause })),
   );
+  const readLatestSentForContext: SharedContextStore["Service"]["readLatestSentForContext"] =
+    Effect.fn("SharedContextStore.readLatestSentForContext")(
+      function* (input) {
+        const parsed = yield* decodeSentContextLookup(input);
+        const row = (yield* decodeDeliveryRows(
+          yield* sql`SELECT record_json FROM shared_context_deliveries
+            WHERE account_id = ${parsed.accountId}
+              AND thread_id = ${parsed.threadId}
+              AND json_extract(record_json, '$.contextKey') = ${parsed.contextKey}
+              AND json_extract(record_json, '$.state') IN ('delivered', 'stale')
+            ORDER BY sequence DESC LIMIT 1`,
+        ))[0];
+        if (row === undefined) return null;
+        if (
+          row.record_json.accountId !== parsed.accountId ||
+          row.record_json.threadId !== parsed.threadId ||
+          row.record_json.contextKey !== parsed.contextKey
+        )
+          return yield* new SharedContextStoreError({
+            operation: "readLatestSentForContext",
+            cause: "Delivery scope does not match its storage key.",
+          });
+        return row.record_json;
+      },
+      Effect.mapError(
+        (cause) => new SharedContextStoreError({ operation: "readLatestSentForContext", cause }),
+      ),
+    );
+  const markThreadDeliveriesStale: SharedContextStore["Service"]["markThreadDeliveriesStale"] =
+    Effect.fn("SharedContextStore.markThreadDeliveriesStale")(
+      function* (input) {
+        const parsed = yield* decodeMarkStaleInput(input);
+        yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const rows = yield* decodeStaleCandidateRows(
+              yield* sql`SELECT delivery_id, record_json FROM shared_context_deliveries
+                WHERE account_id = ${parsed.accountId}
+                  AND thread_id = ${parsed.threadId}
+                  AND json_extract(record_json, '$.state') IN ('selected', 'pending', 'delivered')
+                  AND COALESCE(json_extract(record_json, '$.channel'), 'turn') != 'retrieval'
+                  AND COALESCE(json_extract(record_json, '$.contextKey'), '') != 'retrieval'`,
+            );
+            for (const row of rows) {
+              const encoded = yield* encodeDelivery({ ...row.record_json, state: "stale" });
+              yield* sql`UPDATE shared_context_deliveries
+                SET record_json = ${encoded}
+                WHERE account_id = ${parsed.accountId} AND delivery_id = ${row.delivery_id}`;
+            }
+          }),
+        );
+      },
+      Effect.mapError(
+        (cause) => new SharedContextStoreError({ operation: "markThreadDeliveriesStale", cause }),
+      ),
+    );
   const readDeliveries: SharedContextStore["Service"]["readDeliveries"] = Effect.fn(
     "SharedContextStore.readDeliveries",
   )(
@@ -2302,6 +2384,8 @@ const make = Effect.gen(function* () {
         operation: "writeDelivery",
         cause: "Delivery provenance is immutable after selection.",
       });
+    // Provider-reset stale barriers are terminal so late sent callbacks cannot reinstate old briefs.
+    if (existing?.state === "stale") return;
     if (existing?.state === "delivered" && parsed.state !== "delivered" && parsed.state !== "stale")
       return;
     const encoded = yield* encodeDelivery(parsed);
@@ -2555,6 +2639,8 @@ const make = Effect.gen(function* () {
     readThreadCapturePolicies,
     readFreshSnapshot,
     readDelivery,
+    readLatestSentForContext,
+    markThreadDeliveriesStale,
     readDeliveries,
     writeDelivery,
     commitFencedDelivery,
