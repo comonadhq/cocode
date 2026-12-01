@@ -1,5 +1,10 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Exercises real POSIX directory lock semantics in temp directories without adding @effect/platform-node to @cocode/tailscale.
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import { assert, describe, it } from "@effect/vitest";
 import * as ByteSize from "effect/ByteSize";
+import * as Clock from "effect/Clock";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -260,85 +265,129 @@ describe("tailscale", () => {
     });
   });
 
-  function makeMemoryFs() {
-    const files = new Map<string, string>();
-    const dirs = new Set<string>(["/"]);
-    const normalize = (p: string) => p.replace(/\/+$/u, "") || "/";
-    const fsError = (reason: "AlreadyExists" | "NotFound", method: string, path: string) =>
-      PlatformError.systemError({
-        _tag: reason,
-        module: "FileSystem",
-        method,
-        pathOrDescriptor: path,
-      });
+  const mapNodeFsError = (method: string, path: string, cause: unknown) => {
+    const code = (cause as NodeJS.ErrnoException | undefined)?.code;
+    const tag =
+      code === "ENOENT"
+        ? "NotFound"
+        : code === "EEXIST" || code === "ENOTEMPTY"
+          ? "AlreadyExists"
+          : code === "EACCES" || code === "EPERM"
+            ? "PermissionDenied"
+            : "Unknown";
+    return PlatformError.systemError({
+      _tag: tag,
+      module: "FileSystem",
+      method,
+      pathOrDescriptor: path,
+      cause,
+    });
+  };
+
+  const makeTempFs = Effect.gen(function* () {
+    const root = yield* Effect.acquireRelease(
+      Effect.tryPromise({
+        try: () => NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "cocode-tailscale-test-")),
+        catch: (cause) => mapNodeFsError("makeTempDirectory", NodeOS.tmpdir(), cause),
+      }),
+      (dir) =>
+        Effect.tryPromise({
+          try: () => NodeFSP.rm(dir, { recursive: true, force: true }),
+          catch: () => undefined,
+        }).pipe(Effect.ignore),
+    );
 
     const fsLayer = FileSystem.layerNoop({
-      exists: (path) => {
-        const key = normalize(path);
-        return Effect.succeed(files.has(key) || dirs.has(key));
-      },
-      makeDirectory: (path, options) => {
-        const key = normalize(path);
-        if (dirs.has(key)) {
-          return options?.recursive
-            ? Effect.void
-            : Effect.fail(fsError("AlreadyExists", "makeDirectory", path));
-        }
-        dirs.add(key);
-        return Effect.void;
-      },
-      readFileString: (path) => {
-        const value = files.get(normalize(path));
-        return value === undefined
-          ? Effect.fail(fsError("NotFound", "readFileString", path))
-          : Effect.succeed(value);
-      },
-      writeFileString: (path, data) => {
-        files.set(normalize(path), data);
-        return Effect.void;
-      },
-      rename: (oldPath, newPath) => {
-        const from = normalize(oldPath);
-        const to = normalize(newPath);
-        const value = files.get(from);
-        if (value === undefined) return Effect.fail(fsError("NotFound", "rename", oldPath));
-        files.delete(from);
-        files.set(to, value);
-        return Effect.void;
-      },
-      remove: (path, options) => {
-        const key = normalize(path);
-        const existed = files.delete(key) || dirs.delete(key);
-        return existed || options?.force
-          ? Effect.void
-          : Effect.fail(fsError("NotFound", "remove", path));
-      },
-      stat: (path) => {
-        const key = normalize(path);
-        if (!dirs.has(key) && !files.has(key)) {
-          return Effect.fail(fsError("NotFound", "stat", path));
-        }
-        return Effect.succeed({
-          type: dirs.has(key) ? "Directory" : "File",
-          mtime: Option.none(),
-          atime: Option.none(),
-          birthtime: Option.none(),
-          dev: 0n,
-          ino: Option.none(),
-          mode: 0,
-          nlink: Option.none(),
-          uid: Option.none(),
-          gid: Option.none(),
-          rdev: Option.none(),
-          size: ByteSize.bytes(0),
-          blksize: Option.none(),
-          blocks: Option.none(),
-        });
-      },
+      exists: (path) =>
+        Effect.tryPromise({
+          try: () => NodeFSP.access(path).then(() => true),
+          catch: () => false,
+        }).pipe(Effect.orElseSucceed(() => false)),
+      makeDirectory: (path, options) =>
+        Effect.tryPromise({
+          try: () => NodeFSP.mkdir(path, { recursive: options?.recursive ?? false }).then(() => {}),
+          catch: (cause) => mapNodeFsError("makeDirectory", path, cause),
+        }),
+      readDirectory: (path) =>
+        Effect.tryPromise({
+          try: () => NodeFSP.readdir(path),
+          catch: (cause) => mapNodeFsError("readDirectory", path, cause),
+        }),
+      readFileString: (path) =>
+        Effect.tryPromise({
+          try: () => NodeFSP.readFile(path, "utf8"),
+          catch: (cause) => mapNodeFsError("readFileString", path, cause),
+        }),
+      writeFileString: (path, data) =>
+        Effect.tryPromise({
+          try: () => NodeFSP.writeFile(path, data, "utf8"),
+          catch: (cause) => mapNodeFsError("writeFileString", path, cause),
+        }),
+      rename: (oldPath, newPath) =>
+        Effect.tryPromise({
+          try: () => NodeFSP.rename(oldPath, newPath),
+          catch: (cause) => mapNodeFsError("rename", oldPath, cause),
+        }),
+      remove: (path, options) =>
+        Effect.tryPromise({
+          try: () =>
+            NodeFSP.rm(path, {
+              recursive: options?.recursive ?? false,
+              force: options?.force ?? false,
+            }),
+          catch: (cause) => mapNodeFsError("remove", path, cause),
+        }),
+      stat: (path) =>
+        Effect.tryPromise({
+          try: async () => {
+            const info = await NodeFSP.stat(path);
+            return {
+              type: info.isDirectory() ? ("Directory" as const) : ("File" as const),
+              mtime: Option.some(info.mtime),
+              atime: Option.some(info.atime),
+              birthtime: Option.some(info.birthtime),
+              dev: BigInt(info.dev),
+              ino: Option.none(),
+              mode: info.mode,
+              nlink: Option.none(),
+              uid: Option.none(),
+              gid: Option.none(),
+              rdev: Option.none(),
+              size: ByteSize.bytes(info.size),
+              blksize: Option.none(),
+              blocks: Option.none(),
+            };
+          },
+          catch: (cause) => mapNodeFsError("stat", path, cause),
+        }),
     });
 
-    return { files, dirs, layer: Layer.mergeAll(fsLayer, Path.layer, SecureRandom.layerWebCrypto) };
-  }
+    const readText = (path: string) =>
+      Effect.tryPromise({
+        try: () => NodeFSP.readFile(path, "utf8"),
+        catch: () => undefined,
+      }).pipe(Effect.orElseSucceed(() => undefined));
+
+    const removePath = (path: string) =>
+      Effect.tryPromise({
+        try: () => NodeFSP.rm(path, { recursive: true, force: true }),
+        catch: () => undefined,
+      }).pipe(Effect.ignore);
+
+    const readDir = (path: string) =>
+      Effect.tryPromise({
+        try: () => NodeFSP.readdir(path),
+        catch: () => [] as Array<string>,
+      }).pipe(Effect.orElseSucceed(() => [] as Array<string>));
+
+    return {
+      root,
+      readText,
+      removePath,
+      readDir,
+      layer: Layer.mergeAll(fsLayer, Path.layer, SecureRandom.layerWebCrypto),
+    };
+  });
 
   const statusJsonFor = (host: string) =>
     JSON.stringify({
@@ -376,9 +425,9 @@ describe("tailscale", () => {
       assert.equal(statusError.subcommand, "status");
       assert.strictEqual(statusError.cause, defect);
 
-      const mem = makeMemoryFs();
-      const ownership = yield* makeTailscaleServeOwnership("/state").pipe(
-        Effect.provide(Layer.merge(mem.layer, serveDefectLayer)),
+      const tempFs = yield* makeTempFs;
+      const ownership = yield* makeTailscaleServeOwnership(tempFs.root).pipe(
+        Effect.provide(Layer.merge(tempFs.layer, serveDefectLayer)),
       );
       const serveError = yield* ownership
         .publish({ servePort: 8443, mount: "/", localHost: "127.0.0.1", localPort: 13773 })
@@ -392,7 +441,7 @@ describe("tailscale", () => {
         Effect.provide(layer),
       );
       assert.equal(degraded, null);
-    });
+    }).pipe(Effect.scoped);
   });
 
   it.effect("keeps nonzero exit diagnostics structured", () => {
@@ -458,9 +507,9 @@ describe("tailscale", () => {
         }),
       );
 
-      const mem = makeMemoryFs();
-      const ownership = yield* makeTailscaleServeOwnership("/state").pipe(
-        Effect.provide(Layer.merge(mem.layer, layer)),
+      const tempFs = yield* makeTempFs;
+      const ownership = yield* makeTailscaleServeOwnership(tempFs.root).pipe(
+        Effect.provide(Layer.merge(tempFs.layer, layer)),
       );
       const fiber = yield* ownership
         .publish({ servePort: 443, mount: "/", localHost: "127.0.0.1", localPort: 3773 })
@@ -468,7 +517,7 @@ describe("tailscale", () => {
       yield* TestClock.adjust("11 seconds");
       const exit = yield* Fiber.join(fiber);
       assert.isTrue(Exit.isSuccess(exit), String(exit));
-    }),
+    }).pipe(Effect.scoped),
   );
 
   // regression: #35510 - without the https capability `tailscale serve` prints an
@@ -486,15 +535,15 @@ describe("tailscale", () => {
     });
 
     return Effect.gen(function* () {
-      const mem = makeMemoryFs();
-      const ownership = yield* makeTailscaleServeOwnership("/state").pipe(
-        Effect.provide(Layer.merge(mem.layer, layer)),
+      const tempFs = yield* makeTempFs;
+      const ownership = yield* makeTailscaleServeOwnership(tempFs.root).pipe(
+        Effect.provide(Layer.merge(tempFs.layer, layer)),
       );
       const error = yield* ownership
         .publish({ servePort: 443, mount: "/", localHost: "127.0.0.1", localPort: 3773 })
         .pipe(Effect.flip);
       assert.instanceOf(error, TailscaleServeHttpsDisabledError);
-    });
+    }).pipe(Effect.scoped);
   });
 
   // regression: #21609 - without forceKillAfter a timed-out probe only gets
@@ -521,9 +570,9 @@ describe("tailscale", () => {
     return Effect.gen(function* () {
       yield* readTailscaleStatus.pipe(Effect.provide(layer));
       yield* readTailscaleSshEnabled.pipe(Effect.provide(layer));
-      const mem = makeMemoryFs();
-      const ownership = yield* makeTailscaleServeOwnership("/state").pipe(
-        Effect.provide(Layer.merge(mem.layer, layer)),
+      const tempFs = yield* makeTempFs;
+      const ownership = yield* makeTailscaleServeOwnership(tempFs.root).pipe(
+        Effect.provide(Layer.merge(tempFs.layer, layer)),
       );
       yield* ownership.publish({
         servePort: 443,
@@ -532,7 +581,7 @@ describe("tailscale", () => {
         localPort: 45_678,
       });
       assert.deepEqual(killGraces, [500, 500, 500, 500, 500]);
-    });
+    }).pipe(Effect.scoped);
   });
 
   describe("TailscaleServeOwnership", () => {
@@ -593,8 +642,8 @@ describe("tailscale", () => {
       "[control:s2-serve-recovery] handles borrowed manual routes, interrupted publish intent, ambiguous live matches, and confirmed sweeps",
       () =>
         Effect.gen(function* () {
-          const mem = makeMemoryFs();
-          const stateDir = "/state";
+          const tempFs = yield* makeTempFs;
+          const stateDir = tempFs.root;
           const routesFile = `${stateDir}/${TAILSCALE_SERVE_ROUTES_FILENAME}`;
           const calls: Array<ReadonlyArray<string>> = [];
           let liveRoutes: Array<{
@@ -649,7 +698,7 @@ describe("tailscale", () => {
             return Effect.succeed(mockHandle({ stdout: "" }));
           });
 
-          const env = Layer.merge(mem.layer, layerSpawner(spawner));
+          const env = Layer.merge(tempFs.layer, layerSpawner(spawner));
           const ownership = yield* makeTailscaleServeOwnership(stateDir).pipe(Effect.provide(env));
 
           // 1. Pre-existing identical manual route is borrowed; no provenance written and no serve --bg or off calls.
@@ -659,7 +708,7 @@ describe("tailscale", () => {
             localPort: 3773,
           });
           assert.equal(borrowed.kind, "borrowed");
-          assert.isUndefined(mem.files.get(routesFile));
+          assert.isUndefined(yield* tempFs.readText(routesFile));
           assert.isFalse(calls.some((a) => a[1] === "--bg"));
           assert.equal(yield* ownership.release(borrowed), "held-by-other");
           assert.isFalse(calls.some((a) => a[a.length - 1] === "off"));
@@ -677,7 +726,7 @@ describe("tailscale", () => {
             .publish({ servePort: 443, localHost: "127.0.0.1", localPort: 3773 })
             .pipe(Effect.forkChild);
           yield* Deferred.await(gateBefore.started);
-          assert.include(mem.files.get(routesFile) ?? "", '"state":"publishing"');
+          assert.include((yield* tempFs.readText(routesFile)) ?? "", '"state":"publishing"');
           yield* Fiber.interrupt(fiber1);
           blockServeBg = null;
 
@@ -688,7 +737,7 @@ describe("tailscale", () => {
             retained: 0,
             skippedNoRecord: false,
           });
-          assert.isUndefined(mem.files.get(routesFile));
+          assert.isUndefined(yield* tempFs.readText(routesFile));
           assert.isFalse(calls.some((a) => a[a.length - 1] === "off"));
 
           // 3. Interrupt publish after Serve creates a route (or manual route appears after intent) -> sweep retains record, zero off calls.
@@ -714,11 +763,11 @@ describe("tailscale", () => {
             retained: 1,
             skippedNoRecord: false,
           });
-          assert.isDefined(mem.files.get(routesFile));
+          assert.isDefined(yield* tempFs.readText(routesFile));
           assert.isFalse(calls.some((a) => a[a.length - 1] === "off"));
 
           // 4. Confirmed owned publish -> restart sweep closes it and removes the provenance file.
-          mem.files.delete(routesFile);
+          yield* tempFs.removePath(routesFile);
           liveRoutes = [];
           calls.length = 0;
           const owned = yield* ownership.publish({
@@ -727,7 +776,7 @@ describe("tailscale", () => {
             localPort: 3773,
           });
           assert.equal(owned.kind, "owned");
-          assert.include(mem.files.get(routesFile) ?? "", '"state":"owned"');
+          assert.include((yield* tempFs.readText(routesFile)) ?? "", '"state":"owned"');
 
           const sweepOwned = yield* ownership.sweepRecorded;
           assert.deepEqual(sweepOwned, {
@@ -737,17 +786,17 @@ describe("tailscale", () => {
             skippedNoRecord: false,
           });
           assert.deepEqual(liveRoutes, []);
-          assert.isUndefined(mem.files.get(routesFile));
+          assert.isUndefined(yield* tempFs.readText(routesFile));
           assert.isTrue(calls.some((a) => a[a.length - 1] === "off"));
-        }),
+        }).pipe(Effect.scoped),
     );
 
     it.effect(
       "[control:s2-serve-concurrency] serializes writers, preserves separate ports, and rejects stale shutdown releases",
       () =>
         Effect.gen(function* () {
-          const mem = makeMemoryFs();
-          const stateDir = "/state-concurrent";
+          const tempFs = yield* makeTempFs;
+          const stateDir = tempFs.root;
           const routesFile = `${stateDir}/${TAILSCALE_SERVE_ROUTES_FILENAME}`;
           const offCalls: Array<ReadonlyArray<string>> = [];
           let liveRoutes: Array<{ host: string; servePort: number; proxy: string }> = [];
@@ -778,7 +827,7 @@ describe("tailscale", () => {
             return Effect.succeed(mockHandle({ stdout: "" }));
           });
 
-          const env = Layer.merge(mem.layer, layerSpawner(spawner));
+          const env = Layer.merge(tempFs.layer, layerSpawner(spawner));
           const serverOwner = yield* makeTailscaleServeOwnership(stateDir).pipe(
             Effect.provide(env),
           );
@@ -821,36 +870,44 @@ describe("tailscale", () => {
           ];
           assert.equal(yield* cliOwner.release(lease8443), "held-by-other");
           assert.equal(offCalls.length, 1);
-          assert.isUndefined(mem.files.get(routesFile));
+          assert.isUndefined(yield* tempFs.readText(routesFile));
 
-          // Contended directory lock timeout refuses publish, sweep, and release without touching routes or spawning tailscale.
+          // Live owner older than 30s is never evicted; contended publish, sweep, and release time out without mutating routes or spawning tailscale.
           const activeLease = yield* serverOwner.publish({
             servePort: 443,
             localHost: "127.0.0.1",
             localPort: 3773,
           });
-          const routesBeforeContention = mem.files.get(routesFile);
+          const routesBeforeContention = yield* tempFs.readText(routesFile);
           assert.isDefined(routesBeforeContention);
           const lockDir = `${stateDir}/tailscale-serve-routes.lock`;
-          mem.dirs.add(lockDir);
+          const liveOwnerEntry = `${process.pid}-active-sweep`;
+          const baseFs = yield* FileSystem.FileSystem.pipe(Effect.provide(tempFs.layer));
+          yield* baseFs.makeDirectory(lockDir);
+          yield* baseFs.writeFileString(`${lockDir}/${liveOwnerEntry}`, "");
+          const lockStat = yield* baseFs.stat(lockDir);
+          const baseClock = yield* Clock.Clock;
+          const agedFastClock = {
+            ...baseClock,
+            currentTimeMillis: Effect.succeed(
+              Option.getOrThrow(lockStat.mtime).getTime() + 3_600_000,
+            ),
+            sleep: () => Effect.void,
+          };
           const offCountBefore = offCalls.length;
           const liveBefore = [...liveRoutes];
 
-          const publishFiber = yield* Effect.forkChild(
-            cliOwner
-              .publish({ servePort: 9443, localHost: "127.0.0.1", localPort: 3776 })
-              .pipe(Effect.flip),
-          );
-          yield* TestClock.adjust(Duration.seconds(25));
-          const lockTimeoutError = yield* Fiber.join(publishFiber);
+          const lockTimeoutError = yield* cliOwner
+            .publish({ servePort: 9443, localHost: "127.0.0.1", localPort: 3776 })
+            .pipe(Effect.flip, Effect.provideService(Clock.Clock, agedFastClock));
           assert.instanceOf(lockTimeoutError, TailscaleStatusParseError);
-          assert.equal(mem.files.get(routesFile), routesBeforeContention);
+          assert.equal(yield* tempFs.readText(routesFile), routesBeforeContention);
           assert.deepEqual(liveRoutes, liveBefore);
-          assert.isTrue(mem.dirs.has(lockDir));
+          assert.deepEqual(yield* tempFs.readDir(lockDir), [liveOwnerEntry]);
 
-          const sweepFiber = yield* Effect.forkChild(cliOwner.sweepRecorded);
-          yield* TestClock.adjust(Duration.seconds(25));
-          const contendedSweep = yield* Fiber.join(sweepFiber);
+          const contendedSweep = yield* cliOwner.sweepRecorded.pipe(
+            Effect.provideService(Clock.Clock, agedFastClock),
+          );
           assert.deepEqual(contendedSweep, {
             closed: 0,
             cleared: 0,
@@ -858,24 +915,82 @@ describe("tailscale", () => {
             skippedNoRecord: false,
           });
           assert.equal(offCalls.length, offCountBefore);
-          assert.equal(mem.files.get(routesFile), routesBeforeContention);
-          assert.isTrue(mem.dirs.has(lockDir));
+          assert.equal(yield* tempFs.readText(routesFile), routesBeforeContention);
+          assert.deepEqual(yield* tempFs.readDir(lockDir), [liveOwnerEntry]);
 
-          const releaseFiber = yield* Effect.forkChild(serverOwner.release(activeLease));
-          yield* TestClock.adjust(Duration.seconds(25));
-          assert.equal(yield* Fiber.join(releaseFiber), "error");
+          assert.equal(
+            yield* serverOwner
+              .release(activeLease)
+              .pipe(Effect.provideService(Clock.Clock, agedFastClock)),
+            "error",
+          );
           assert.equal(offCalls.length, offCountBefore);
-          assert.equal(mem.files.get(routesFile), routesBeforeContention);
-          assert.isTrue(mem.dirs.has(lockDir));
-        }),
+          assert.equal(yield* tempFs.readText(routesFile), routesBeforeContention);
+          assert.deepEqual(yield* tempFs.readDir(lockDir), [liveOwnerEntry]);
+
+          // Stale lock from an exited PID is recovered without waiting on age, and never evicts a replacement lock.
+          yield* baseFs.remove(`${lockDir}/${liveOwnerEntry}`);
+          yield* baseFs.writeFileString(`${lockDir}/2147483647-exited-owner`, "");
+          const recoveredLease = yield* cliOwner.publish({
+            servePort: 9443,
+            localHost: "127.0.0.1",
+            localPort: 3776,
+          });
+          assert.equal(recoveredLease.kind, "owned");
+          assert.isTrue(liveRoutes.some((r) => r.servePort === 9443));
+          assert.deepEqual(yield* tempFs.readDir(lockDir), []);
+
+          // Replacement lock preservation: if another live owner replaces a dead lock mid-recovery, contender cleanup leaves the replacement intact.
+          const abandoned = "2147483647-abandoned";
+          const replacement = `${process.pid}-replacement`;
+          yield* baseFs.makeDirectory(lockDir);
+          yield* baseFs.writeFileString(`${lockDir}/${abandoned}`, "");
+          let swapped = false;
+          const observedReplacement = yield* Deferred.make<void>();
+          const racingFsLayer = Layer.mergeAll(
+            Layer.succeed(FileSystem.FileSystem, {
+              ...baseFs,
+              readDirectory: (dir) =>
+                baseFs.readDirectory(dir).pipe(
+                  Effect.tap((entries) =>
+                    Effect.gen(function* () {
+                      if (dir !== lockDir) return;
+                      if (swapped) {
+                        assert.deepEqual(entries, [replacement]);
+                        yield* Deferred.succeed(observedReplacement, undefined);
+                        return;
+                      }
+                      swapped = true;
+                      yield* baseFs.remove(lockDir, { recursive: true });
+                      yield* baseFs.makeDirectory(lockDir);
+                      yield* baseFs.writeFileString(`${lockDir}/${replacement}`, "");
+                    }),
+                  ),
+                ),
+            }),
+            Path.layer,
+            SecureRandom.layerWebCrypto,
+          );
+          const racingOwner = yield* makeTailscaleServeOwnership(stateDir).pipe(
+            Effect.provide(Layer.merge(racingFsLayer, layerSpawner(spawner))),
+          );
+          const racingFiber = yield* Effect.forkChild(
+            racingOwner
+              .publish({ servePort: 9444, localHost: "127.0.0.1", localPort: 3777 })
+              .pipe(Effect.provideService(Clock.Clock, agedFastClock)),
+          );
+          yield* Deferred.await(observedReplacement);
+          yield* Fiber.interrupt(racingFiber);
+          assert.deepEqual(yield* tempFs.readDir(lockDir), [replacement]);
+        }).pipe(Effect.scoped),
     );
 
     it.effect(
       "[control:s2-serve-verification] spawns zero processes without a record, blocks MagicDNS mismatch and status errors, and cleans up once host matches",
       () =>
         Effect.gen(function* () {
-          const mem = makeMemoryFs();
-          const stateDir = "/state-verify";
+          const tempFs = yield* makeTempFs;
+          const stateDir = tempFs.root;
           const routesFile = `${stateDir}/${TAILSCALE_SERVE_ROUTES_FILENAME}`;
           const calls: Array<ReadonlyArray<string>> = [];
           let activeHost = "old.tail.ts.net";
@@ -913,7 +1028,7 @@ describe("tailscale", () => {
             return Effect.succeed(mockHandle({ stdout: "" }));
           });
 
-          const env = Layer.merge(mem.layer, layerSpawner(spawner));
+          const env = Layer.merge(tempFs.layer, layerSpawner(spawner));
           const ownership = yield* makeTailscaleServeOwnership(stateDir).pipe(Effect.provide(env));
 
           // 1. With no provenance record, sweep spawns ZERO tailscale subprocesses.
@@ -944,7 +1059,7 @@ describe("tailscale", () => {
             skippedNoRecord: false,
           });
           assert.isFalse(calls.some((a) => a[a.length - 1] === "off"));
-          assert.isDefined(mem.files.get(routesFile));
+          assert.isDefined(yield* tempFs.readText(routesFile));
 
           // 3. Status/permission error retains the record with zero off calls.
           statusError = true;
@@ -969,12 +1084,12 @@ describe("tailscale", () => {
             retained: 0,
             skippedNoRecord: false,
           });
-          assert.isUndefined(mem.files.get(routesFile));
+          assert.isUndefined(yield* tempFs.readText(routesFile));
           assert.deepEqual(
             liveRoutes.map((r) => r.host),
             ["new.tail.ts.net"],
           );
-        }),
+        }).pipe(Effect.scoped),
     );
   });
 });

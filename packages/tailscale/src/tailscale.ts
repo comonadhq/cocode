@@ -1,7 +1,11 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- FileSystem.remove cannot remove an empty directory nonrecursively.
+import * as NodeFSP from "node:fs/promises";
 import { ExecutionEnvironmentDescriptor } from "@cocode/contracts";
+import { isWindowsRenameLock } from "@cocode/shared/atomicWrite";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import * as NetService from "@cocode/shared/Net";
 import { isLocalLoopbackHost, normalizeHostname } from "@cocode/shared/hostClassification";
+import { isProcessAlive } from "@cocode/shared/serverRuntimeState";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -11,6 +15,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import type * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
@@ -834,6 +839,24 @@ const ensureTailscaleServeMount = Effect.fn("tailscale.ensureTailscaleServeMount
   },
 );
 
+const parseServeLockOwnerPid = (entry: string): number | null => {
+  const separator = entry.indexOf("-");
+  if (separator <= 0) return null;
+  const pid = Number(entry.slice(0, separator));
+  return Number.isSafeInteger(pid) && pid > 0 ? pid : null;
+};
+
+const isServeLockContention = (error: PlatformError.PlatformError): boolean => {
+  const code = (error.reason.cause as NodeJS.ErrnoException | undefined)?.code;
+  return (
+    error.reason._tag === "AlreadyExists" ||
+    error.reason._tag === "BadResource" ||
+    code === "EEXIST" ||
+    code === "ENOTEMPTY" ||
+    isWindowsRenameLock(error)
+  );
+};
+
 export const makeTailscaleServeOwnership = Effect.fn("tailscale.makeTailscaleServeOwnership")(
   function* (stateDir: string) {
     const fs = yield* FileSystem.FileSystem;
@@ -850,44 +873,97 @@ export const makeTailscaleServeOwnership = Effect.fn("tailscale.makeTailscaleSer
     const lockDir = path.join(stateDir, TAILSCALE_SERVE_LOCK_DIRNAME);
     const inProcessLock = yield* Semaphore.make(1);
 
-    const acquireDirLock = Effect.gen(function* () {
+    const removeEmptyLock = Effect.tryPromise({
+      try: () => NodeFSP.rmdir(lockDir),
+      catch: () => undefined,
+    }).pipe(Effect.ignore);
+
+    const releaseOwnedLock = (owner: string) =>
+      fs
+        .remove(path.join(lockDir, owner), { force: true })
+        .pipe(Effect.ignore, Effect.andThen(removeEmptyLock));
+
+    const acquireOwnedLock = Effect.gen(function* () {
       yield* fs.makeDirectory(stateDir, { recursive: true }).pipe(Effect.ignore);
+      const owner = `${process.pid}-${yield* nextOwnerId}`;
+      const candidate = path.join(stateDir, `.${TAILSCALE_SERVE_LOCK_DIRNAME}.${owner}`);
+      yield* Effect.acquireRelease(
+        fs
+          .makeDirectory(candidate, { recursive: false })
+          .pipe(Effect.andThen(fs.writeFileString(path.join(candidate, owner), ""))),
+        () => fs.remove(candidate, { recursive: true, force: true }).pipe(Effect.ignore),
+      );
+
       for (let attempt = 0; attempt < TAILSCALE_SERVE_LOCK_MAX_ATTEMPTS; attempt += 1) {
-        const created = yield* fs.makeDirectory(lockDir, { recursive: false }).pipe(
+        const acquired = yield* Effect.acquireRelease(
+          // Publish a populated directory atomically, with no ownerless acquisition window.
+          fs.rename(candidate, lockDir),
+          () => releaseOwnedLock(owner),
+        ).pipe(
           Effect.as(true),
-          Effect.orElseSucceed(() => false),
+          Effect.catchIf(isServeLockContention, () => Effect.succeed(false)),
         );
-        if (created) return true;
-        const info = yield* fs.stat(lockDir).pipe(Effect.option);
-        const nowMs = yield* Clock.currentTimeMillis;
-        const mtimeMs = Option.isSome(info)
-          ? Option.map(info.value.mtime, (date) => date.getTime())
-          : Option.none();
-        if (Option.isSome(mtimeMs) && nowMs - mtimeMs.value > TAILSCALE_SERVE_LOCK_STALE_MS) {
-          yield* fs.remove(lockDir, { recursive: true, force: true }).pipe(Effect.ignore);
-          continue;
+        if (acquired) return true;
+
+        const lockInfo = yield* fs.stat(lockDir).pipe(Effect.option);
+        if (Option.isNone(lockInfo)) continue;
+        if (lockInfo.value.type === "Directory") {
+          const owners = yield* fs.readDirectory(lockDir).pipe(Effect.option);
+          if (Option.isSome(owners)) {
+            if (owners.value.length === 0) {
+              yield* removeEmptyLock;
+              const stillExists = yield* fs.exists(lockDir).pipe(Effect.orElseSucceed(() => true));
+              if (!stillExists) continue;
+            } else {
+              let recovered = false;
+              for (const entry of owners.value) {
+                const pid = parseServeLockOwnerPid(entry);
+                if (pid !== null && !isProcessAlive(pid)) {
+                  yield* releaseOwnedLock(entry);
+                  recovered = true;
+                }
+              }
+              if (recovered) {
+                yield* removeEmptyLock;
+                continue;
+              }
+            }
+          }
+        } else {
+          const nowMs = yield* Clock.currentTimeMillis;
+          const mtimeMs = Option.map(lockInfo.value.mtime, (date) => date.getTime());
+          if (Option.isSome(mtimeMs) && nowMs - mtimeMs.value > TAILSCALE_SERVE_LOCK_STALE_MS) {
+            yield* fs.remove(lockDir, { force: true }).pipe(Effect.ignore);
+            continue;
+          }
         }
         yield* Effect.sleep(TAILSCALE_SERVE_LOCK_RETRY_DELAY);
       }
+
       yield* Effect.logWarning(
         "Timed out waiting for Tailscale Serve ownership lock; refusing to mutate Serve ownership without the lock.",
         { lockDir },
       );
       return false;
-    });
-
-    const releaseDirLock = (held: boolean) =>
-      held ? fs.remove(lockDir, { recursive: true, force: true }).pipe(Effect.ignore) : Effect.void;
+    }).pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning(
+          "Could not acquire Tailscale Serve ownership lock; refusing to mutate Serve ownership without the lock.",
+          { lockDir, cause },
+        ).pipe(Effect.as(false)),
+      ),
+    );
 
     const withLock = <A, E, R>(
       effect: Effect.Effect<A, E, R>,
       onLockTimeout: Effect.Effect<A, E, R>,
     ): Effect.Effect<A, E, R> =>
       inProcessLock.withPermits(1)(
-        Effect.acquireUseRelease(
-          acquireDirLock,
-          (held) => (held ? effect : onLockTimeout),
-          releaseDirLock,
+        Effect.scoped(
+          Effect.gen(function* () {
+            const held = yield* acquireOwnedLock;
+            return held ? yield* effect : yield* onLockTimeout;
+          }),
         ),
       );
 
