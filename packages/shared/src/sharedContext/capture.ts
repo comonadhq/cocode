@@ -7,6 +7,7 @@ import type {
   ProjectLink,
   SharedProjectId,
   SourceClass,
+  SourceUnitManifest,
 } from "@cocode/contracts/sharedContext";
 
 export interface DispatchFacts {
@@ -331,7 +332,60 @@ export const maskCredentials = (
   } satisfies MaskedText);
 };
 
+export type TypedToolResult =
+  | { readonly kind: "file-read" }
+  | { readonly kind: "check"; readonly passed: boolean }
+  | { readonly kind: "repository-state" }
+  | { readonly kind: "pull-request"; readonly confirmed: boolean }
+  | { readonly kind: "untyped" };
+
+export const observationOf = (
+  result: TypedToolResult,
+): NonNullable<SourceUnitManifest["observation"]> => {
+  switch (result.kind) {
+    case "file-read":
+      return "file-content";
+    case "check":
+      return result.passed ? "check-passed" : "unknown";
+    case "repository-state":
+      return "repository-state";
+    case "pull-request":
+      return result.confirmed ? "pull-request-state" : "unknown";
+    case "untyped":
+      return "unknown";
+    default: {
+      const unhandled: never = result;
+      return unhandled;
+    }
+  }
+};
+
+export type DispatchSegment =
+  | { readonly kind: "authored"; readonly text: string }
+  | {
+      readonly kind: "injected";
+      readonly source: "runtime-guidance" | "retrieval-echo" | "shared-context-brief";
+      readonly text: string;
+    };
+
+export const segmentClass = (
+  dispatchClass: SourceClass,
+  segment: DispatchSegment,
+): SourceClass | "skip" => {
+  switch (segment.kind) {
+    case "authored":
+      return dispatchClass;
+    case "injected":
+      return segment.source === "runtime-guidance" ? "runtime-guidance" : "skip";
+    default: {
+      const unhandled: never = segment;
+      return unhandled;
+    }
+  }
+};
+
 export const SOURCE_CHUNK_BYTES = 262_144;
+export const CAPTURE_MAX_FRAGMENTS = 8;
 
 export const sliceMaskedText = (source: MaskedText, start: number, end: number): MaskedText =>
   Object.freeze({
@@ -349,6 +403,57 @@ export const sliceMaskedText = (source: MaskedText, start: number, end: number):
         ),
     ),
   } satisfies MaskedText);
+
+/** Splits masked text at UTF-8 byte boundaries, never inside a surrogate pair, so each fragment fits one chunk. */
+export const planFragments = (
+  masked: MaskedText,
+  maxBytes: number = SOURCE_CHUNK_BYTES,
+): ReadonlyArray<MaskedText> => {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 4) {
+    throw new RangeError("Fragment byte limit must be a safe integer of at least 4 bytes.");
+  }
+  const text = masked.text;
+  if (text.length === 0) return [masked];
+  const fragments: Array<MaskedText> = [];
+  let start = 0;
+  let bytes = 0;
+  for (let index = 0; index < text.length;) {
+    const code = text.charCodeAt(index);
+    let step = 1;
+    let charBytes = 3;
+    if (code <= 0x7f) {
+      charBytes = 1;
+    } else if (code <= 0x7ff) {
+      charBytes = 2;
+    } else if (code >= 0xd800 && code <= 0xdbff && index + 1 < text.length) {
+      const next = text.charCodeAt(index + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        step = 2;
+        charBytes = 4;
+      }
+    }
+    if (bytes + charBytes > maxBytes && index > start) {
+      fragments.push(sliceMaskedText(masked, start, index));
+      start = index;
+      bytes = 0;
+    }
+    bytes += charBytes;
+    index += step;
+  }
+  fragments.push(sliceMaskedText(masked, start, text.length));
+  return fragments;
+};
+
+export const captureFragments = (
+  masked: MaskedText,
+  maxBytes: number = SOURCE_CHUNK_BYTES,
+): { readonly kept: ReadonlyArray<MaskedText>; readonly droppedFragments: number } => {
+  const fragments = planFragments(masked, maxBytes);
+  return {
+    kept: fragments.slice(0, CAPTURE_MAX_FRAGMENTS),
+    droppedFragments: Math.max(0, fragments.length - CAPTURE_MAX_FRAGMENTS),
+  };
+};
 
 export interface ChunkPlan {
   readonly index: number;

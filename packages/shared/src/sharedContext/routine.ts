@@ -22,6 +22,11 @@ export const DAY_DREAM_BOUNDS = Object.freeze({
   maxInputsPerRun: 32,
 });
 
+export const DAY_DREAM_CONTEXT_BOUNDS = Object.freeze({
+  maxRecords: 48,
+  maxBytes: 16_384,
+});
+
 export const DAY_DREAM_PACE = Object.freeze({
   minBatchGapMs: 60_000,
   maxBatchesPerDay: 60,
@@ -211,8 +216,22 @@ export const witnessAtTurnOn = (schedule: RoutineSchedule, nowEpochMs: number): 
   return today !== null && nowEpochMs >= today.atEpochMs ? today.dueKey : null;
 };
 
+/** A batch advances its pass when any selected input settled terminally; cancelled inputs remain eligible and do not count as progress. */
+export const batchAdvancedPass = (outcomes: {
+  readonly processed: number;
+  readonly failed?: number;
+  readonly ineligible?: number;
+  readonly cancelled?: number;
+}): boolean => outcomes.processed + (outcomes.failed ?? 0) + (outcomes.ineligible ?? 0) > 0;
+
 export type PassEvent =
-  | { readonly kind: "batch-published"; readonly processed: number }
+  | {
+      readonly kind: "batch-published";
+      readonly processed: number;
+      readonly failed?: number;
+      readonly ineligible?: number;
+      readonly cancelled?: number;
+    }
   | { readonly kind: "pool-empty" }
   | { readonly kind: "next-night" }
   | { readonly kind: "routine-disabled" };
@@ -220,7 +239,7 @@ export type PassEvent =
 const passEndAfter = (event: PassEvent): PassState | null => {
   switch (event.kind) {
     case "batch-published":
-      return event.processed === 0 ? { _tag: "stopped", reason: "no-progress" } : null;
+      return batchAdvancedPass(event) ? null : { _tag: "stopped", reason: "no-progress" };
     case "pool-empty":
       return { _tag: "done" };
     case "next-night":
