@@ -164,6 +164,7 @@ function linkedIssue(overrides: Partial<ThreadIssueLink> = {}): ThreadIssueLink 
 const disconnectedTracker = Layer.mock(IssueService.IssueService)({
   resolveUrl: () => Effect.fail(new IssueUnavailableError({ reason: "tracker-unsupported" })),
   projectScope: () => Effect.fail(new IssueUnavailableError({ reason: "tracker-unsupported" })),
+  newIssueScope: () => Effect.fail(new IssueUnavailableError({ reason: "tracker-unsupported" })),
 });
 
 const projectLayer = Layer.mock(ProjectService.ProjectService)({
@@ -191,6 +192,13 @@ const makeHarness = Effect.fn("makeIssuesToolkitHarness")(function* (
         detail: () => Effect.succeed(detail),
         linkMetadata: () => Effect.succeed(detail),
         projectScope: (projectId) =>
+          Effect.succeed({
+            projectId,
+            tracker: GITHUB,
+            host: "github.com",
+            scope: "cocode/cocode",
+          }),
+        newIssueScope: (projectId) =>
           Effect.succeed({
             projectId,
             tracker: GITHUB,
@@ -392,6 +400,150 @@ describe("issue toolkit handlers", () => {
           detail: expect.stringContaining("me/web, acme/web"),
         });
         expect(filed).toEqual(["me/web", "acme/web"]);
+      }),
+  );
+
+  it.effect(
+    "[control:s3-issue-mcp-cross-server] refuses unscoped create_issue on a cross-server fork while honoring explicit upstream scope, Settings bindings, and key-only reads",
+    () =>
+      Effect.gen(function* () {
+        const filed: Array<{ readonly tracker: string; readonly scope: string }> = [];
+        const crossServerFork: OrchestrationProjectShell = {
+          ...project,
+          repositoryIdentity: {
+            canonicalKey: "github.com/acme/web",
+            locator: {
+              source: "git-remote",
+              remoteName: "upstream",
+              remoteUrl: "https://github.com/acme/web.git",
+            },
+            provider: SourceControlProviderKind.make("github"),
+            displayName: "acme/web",
+            origin: {
+              canonicalKey: "gitlab.example.com/me/web",
+              remoteUrl: "https://gitlab.example.com/me/web.git",
+            },
+          },
+        };
+        const github: IssueTrackerApi = {
+          kind: GITHUB,
+          capabilities: detail.capabilities,
+          getViewer: () => Effect.succeed("fixture"),
+          listIssues: () => Effect.succeed({ items: [], nextCursor: null }),
+          getIssue: ({ key }) => Effect.succeed({ ...detail, reactions: [], key }),
+          getComments: () => Effect.succeed({ comments: [], nextCursor: null }),
+          create: ({ scope }) =>
+            Effect.sync(() => {
+              filed.push({ tracker: "github", scope });
+              const key = String(filed.length);
+              return {
+                key,
+                displayKey: `#${key}`,
+                url: `https://github.com/${scope}/issues/${key}`,
+              };
+            }),
+        };
+        const makeIssueLayer = (
+          bindings: ReadonlyMap<
+            ProjectId,
+            { readonly tracker: IssueTrackerKind; readonly scope: string }
+          > = new Map(),
+          extraTrackers: ReadonlyArray<IssueTrackerApi | StandaloneIssueTrackerApi> = [],
+        ) =>
+          IssueService.layer.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                Layer.mock(ProjectService.ProjectService)({
+                  getShell: (id) =>
+                    Effect.succeed(
+                      id === PROJECT_ID ? Option.some(crossServerFork) : Option.none(),
+                    ),
+                  listShells: () => Effect.succeed([crossServerFork]),
+                }),
+                Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
+                Layer.mock(IssueTrackerBindings.IssueTrackerBindingsRepository)({
+                  list: () => Effect.succeed(bindings),
+                }),
+                Layer.succeed(
+                  IssueTrackerRegistry.IssueTrackerRegistry,
+                  IssueTrackerRegistry.fromTrackers([github, ...extraTrackers]),
+                ),
+              ),
+            ),
+          );
+
+        const harness = yield* makeHarness([], makeIssueLayer());
+        const refused = yield* harness
+          .call("create_issue", { title: "Local fork task" })
+          .pipe(Effect.flip);
+        expect(refused).toMatchObject({
+          _tag: "IssueOperationError",
+          reason: "scope-required",
+          detail: expect.stringContaining("acme/web"),
+        });
+        expect(filed).toEqual([]);
+
+        const invalid = yield* harness
+          .call("create_issue", { title: "Bad scope", scope: "me/web" })
+          .pipe(Effect.flip);
+        expect(invalid).toMatchObject({
+          _tag: "IssueOperationError",
+          reason: "not-found",
+          detail: expect.stringContaining("acme/web"),
+        });
+        expect(filed).toEqual([]);
+
+        expect(
+          yield* harness.call("create_issue", { title: "Upstream bug", scope: "acme/web" }),
+        ).toMatchObject({ scope: "acme/web", url: "https://github.com/acme/web/issues/1" });
+        expect(filed).toEqual([{ tracker: "github", scope: "acme/web" }]);
+
+        // Key-only read and link still resolve upstream via projectScope.
+        expect(yield* harness.call("read_issue", { key: "42" })).toMatchObject({
+          scope: "acme/web",
+          key: "42",
+        });
+
+        // With an explicit Settings binding, omitted scope files into the bound tracker.
+        const linearKind = IssueTrackerKind.make("linear");
+        const linear: StandaloneIssueTrackerApi = {
+          kind: linearKind,
+          capabilities: detail.capabilities,
+          standalone: {
+            tracker: linearKind,
+            displayName: "Linear",
+            host: "linear.app",
+            scopeNoun: "team",
+            credential: { label: "API key", helpUrl: null },
+          },
+          parseIssueUrl: () => null,
+          probeCredential: () => Effect.succeed({ account: "user", scopes: [] }),
+          getViewer: () => Effect.succeed("user"),
+          listIssues: () => Effect.succeed({ items: [], nextCursor: null }),
+          getComments: () => Effect.succeed({ comments: [], nextCursor: null }),
+          getIssue: () => Effect.die("unused"),
+          create: ({ scope }) =>
+            Effect.sync(() => {
+              filed.push({ tracker: "linear", scope });
+              return {
+                key: `${scope}-1`,
+                displayKey: `${scope}-1`,
+                url: `https://linear.app/acme/issue/${scope}-1`,
+              };
+            }),
+        };
+        const boundHarness = yield* makeHarness(
+          [],
+          makeIssueLayer(new Map([[PROJECT_ID, { tracker: linearKind, scope: "ENG" }]]), [linear]),
+        );
+        expect(yield* boundHarness.call("create_issue", { title: "Settings wins" })).toMatchObject({
+          tracker: linearKind,
+          scope: "ENG",
+        });
+        expect(filed).toEqual([
+          { tracker: "github", scope: "acme/web" },
+          { tracker: "linear", scope: "ENG" },
+        ]);
       }),
   );
 

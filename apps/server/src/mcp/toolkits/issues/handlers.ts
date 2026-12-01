@@ -105,6 +105,21 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const requireNewIssueScope = Effect.fn("IssuesToolkit.requireNewIssueScope")(function* (
+    requested: ProjectId | undefined,
+    scope: string | undefined,
+  ) {
+    yield* McpInvocationContext.requireMcpCapability("issues");
+    const projectId = requested ?? (yield* callerThread())?.projectId;
+    if (projectId === undefined) return yield* new IssueProjectRequiredError();
+    return yield* issues.newIssueScope(projectId, scope).pipe(
+      Effect.catchTags({
+        IssueUnavailableError: () =>
+          Effect.fail(new IssueService.IssueProjectNotFoundError({ projectId })),
+      }),
+    );
+  });
+
   const resolveTarget = Effect.fn("IssuesToolkit.resolveTarget")(function* (
     input: IssueTargetInput,
   ) {
@@ -225,7 +240,7 @@ const make = Effect.gen(function* () {
     ),
     create_issue: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
-        const scope = yield* requireProjectScope(input.projectId, { scope: input.scope });
+        const scope = yield* requireNewIssueScope(input.projectId, input.scope);
         const created = yield* issues.create({
           ...scope,
           title: input.title,

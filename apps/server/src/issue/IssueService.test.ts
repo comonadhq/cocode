@@ -1069,4 +1069,185 @@ describe("IssueService with a standalone tracker", () => {
       ]);
     }),
   );
+
+  it.effect(
+    "[control:s3-issue-fork-scope] requires an explicit scope for cross-server or unproven forks while honoring Settings bindings and proven same-server origins",
+    () =>
+      Effect.gen(function* () {
+        const makeFork = (input: {
+          readonly id: string;
+          readonly provider?: string;
+          readonly canonicalKey: string;
+          readonly remoteUrl: string;
+          readonly webUrl?: string;
+          readonly displayName: string;
+          readonly origin: {
+            readonly canonicalKey: string;
+            readonly remoteUrl?: string;
+            readonly displayName?: string;
+          };
+        }): OrchestrationProjectShell => ({
+          id: ProjectId.make(input.id),
+          title: input.id,
+          workspaceRoot: `/w/${input.id}`,
+          repositoryIdentity: {
+            canonicalKey: input.canonicalKey,
+            locator: {
+              source: "git-remote",
+              remoteName: "upstream",
+              remoteUrl: input.remoteUrl,
+            },
+            ...(input.webUrl === undefined ? {} : { webUrl: input.webUrl }),
+            provider: SourceControlProviderKind.make(input.provider ?? "github"),
+            displayName: input.displayName,
+            origin: input.origin,
+          },
+          defaultModelSelection: null,
+          scripts: [],
+          createdAt: "2026-07-01T00:00:00Z",
+          updatedAt: "2026-07-01T00:00:00Z",
+        });
+
+        const distinctHost = makeFork({
+          id: "distinct-host",
+          canonicalKey: "github.com/acme/web",
+          remoteUrl: "https://github.com/acme/web.git",
+          displayName: "acme/web",
+          origin: {
+            canonicalKey: "gitlab.com/me/web",
+            remoteUrl: "https://gitlab.com/me/web.git",
+          },
+        });
+        const diffScheme = makeFork({
+          id: "diff-scheme",
+          canonicalKey: "github.com/acme/web",
+          remoteUrl: "https://github.com/acme/web.git",
+          displayName: "acme/web",
+          origin: {
+            canonicalKey: "github.com/me/web",
+            remoteUrl: "http://github.com/me/web.git",
+          },
+        });
+        const diffPort = makeFork({
+          id: "diff-port",
+          canonicalKey: "github.com/acme/web",
+          remoteUrl: "https://github.com/acme/web.git",
+          displayName: "acme/web",
+          origin: {
+            canonicalKey: "github.com/me/web",
+            remoteUrl: "https://github.com:8443/me/web.git",
+          },
+        });
+        const diffWebOrigin = makeFork({
+          id: "diff-web-origin",
+          provider: "gitlab",
+          canonicalKey: "git.example.com/acme/web",
+          remoteUrl: "git@git.example.com:acme/web.git",
+          webUrl: "https://git.example.com:8443/acme/web",
+          displayName: "acme/web",
+          origin: {
+            canonicalKey: "git.example.com/me/web",
+            remoteUrl: "https://git.example.com/me/web.git",
+          },
+        });
+        const missingAuthority = makeFork({
+          id: "missing-authority",
+          canonicalKey: "github.com/acme/web",
+          remoteUrl: "https://github.com/acme/web.git",
+          displayName: "acme/web",
+          origin: { canonicalKey: "me/web" },
+        });
+        const unparseableRemote = makeFork({
+          id: "unparseable-remote",
+          canonicalKey: "github.com/acme/web",
+          remoteUrl: "https://github.com/acme/web.git",
+          displayName: "acme/web",
+          origin: {
+            canonicalKey: "github.com/me/web",
+            remoteUrl: "file:///tmp/local-fork",
+          },
+        });
+        const selfHostedNoRemote = makeFork({
+          id: "self-hosted-no-remote",
+          provider: "gitlab",
+          canonicalKey: "git.example.com/acme/web",
+          remoteUrl: "https://git.example.com/acme/web.git",
+          displayName: "acme/web",
+          origin: { canonicalKey: "git.example.com/me/web" },
+        });
+        const provenSameServer = makeFork({
+          id: "proven-same",
+          canonicalKey: "github.com/acme/web",
+          remoteUrl: "https://github.com/acme/web.git",
+          displayName: "acme/web",
+          origin: {
+            canonicalKey: "github.com/me/web",
+            remoteUrl: "https://github.com/me/web.git",
+          },
+        });
+
+        const gitlab = IssueTrackerKind.make("gitlab");
+        const service = yield* makeService({
+          projects: [
+            distinctHost,
+            diffScheme,
+            diffPort,
+            diffWebOrigin,
+            missingAuthority,
+            unparseableRemote,
+            selfHostedNoRemote,
+            provenSameServer,
+          ],
+          trackers: [fakeTracker(), fakeTracker({ kind: gitlab })],
+        });
+
+        for (const id of [
+          "distinct-host",
+          "diff-scheme",
+          "diff-port",
+          "diff-web-origin",
+          "missing-authority",
+          "unparseable-remote",
+          "self-hosted-no-remote",
+        ]) {
+          const failure = yield* service.newIssueScope(ProjectId.make(id)).pipe(Effect.flip);
+          expect(failure, id).toMatchObject({
+            _tag: "IssueOperationError",
+            operation: "newIssueScope",
+            reason: "scope-required",
+            detail: expect.stringContaining("acme/web"),
+          });
+          // Explicit upstream scope succeeds; blank scope refuses without falling back to upstream.
+          expect(yield* service.newIssueScope(ProjectId.make(id), "acme/web")).toMatchObject({
+            scope: "acme/web",
+          });
+          const blank = yield* service.newIssueScope(ProjectId.make(id), "   ").pipe(Effect.flip);
+          expect(blank, id).toMatchObject({ _tag: "IssueOperationError", reason: "not-found" });
+          // Existing projectScope keeps resolving upstream for reads and key-only links.
+          expect(yield* service.projectScope(ProjectId.make(id))).toMatchObject({
+            scope: "acme/web",
+          });
+        }
+
+        // Proven same-server fork still defaults to origin.
+        expect(yield* service.newIssueScope(ProjectId.make("proven-same"))).toMatchObject({
+          scope: "me/web",
+        });
+
+        // Explicit Settings binding leads over cross-server fork ambiguity.
+        const boundService = yield* makeService({
+          projects: [distinctHost],
+          trackers: [fakeTracker(), fakeStandaloneTracker()],
+          bindings: { [distinctHost.id]: { tracker: LINEAR, scope: "ENG" } },
+        });
+        expect(yield* boundService.newIssueScope(distinctHost.id)).toMatchObject({
+          tracker: LINEAR,
+          scope: "ENG",
+        });
+        expect(yield* boundService.newIssueScope(distinctHost.id, "acme/web")).toMatchObject({
+          tracker: GITHUB,
+          scope: "acme/web",
+        });
+      }),
+  );
 });
