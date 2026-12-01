@@ -5,7 +5,14 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { EnvironmentId, ProjectId, ThreadId, NonNegativeInt, PositiveInt } from "@cocode/contracts";
+import {
+  EnvironmentId,
+  ProjectId,
+  ThreadId,
+  TurnItemId,
+  NonNegativeInt,
+  PositiveInt,
+} from "@cocode/contracts";
 import {
   AccountId,
   AccountRevision,
@@ -26,10 +33,12 @@ import {
   CoverageGap,
   ImportPreviewId,
   ItemResult,
+  LinkGeneration,
   ProviderRootId,
   RecordRef,
   SharedProjectId,
   SourceOrigin,
+  SourceUnitId,
   SourceUnitManifest,
   ProjectLink,
   PublicationHold,
@@ -37,11 +46,12 @@ import {
   WorkScopeId,
 } from "@cocode/contracts/sharedContext";
 import { PartitionHoldReason } from "@cocode/contracts/sharedContextRpc";
-import type { CachedSource, CacheSnapshot } from "./brief.ts";
+import { sourceDeletedBy, type CachedSource, type CacheSnapshot } from "./brief.ts";
 import {
   acceptsThreadCapturedUnit,
   maskCredentials,
   planChunks,
+  SOURCE_CHUNK_BYTES,
   type MaskedText,
 } from "@cocode/shared/sharedContext/capture";
 import {
@@ -81,6 +91,12 @@ const Delivered = Schema.Union([
     sourceUnitId: SourceUnitManifest.fields.sourceUnitId,
   }),
 ]);
+export const DeliveryChannel = Schema.Literals(["turn", "retrieval"]);
+export type DeliveryChannel = typeof DeliveryChannel.Type;
+const SourceCitationBindingSchema = Schema.Struct({
+  citation: Schema.String,
+  sourceUnitId: SourceUnitManifest.fields.sourceUnitId,
+});
 export const DeliveryRecord = Schema.Struct({
   accountId: AccountId,
   deliveryId: DeliveryId,
@@ -89,6 +105,8 @@ export const DeliveryRecord = Schema.Struct({
   delivered: Schema.Array(Delivered),
   atRevision: Schema.NullOr(AccountRevision),
   contextKey: Schema.optionalKey(Schema.String),
+  channel: Schema.optionalKey(DeliveryChannel),
+  sourceCitations: Schema.optionalKey(Schema.Array(SourceCitationBindingSchema)),
 });
 export type DeliveryRecord = typeof DeliveryRecord.Type;
 export const UploadSummary = Schema.Struct({
@@ -181,6 +199,113 @@ export type FreshStoreSnapshot =
       readonly cache: CacheSnapshot;
     };
 
+export interface BodyFetchLinkWitness {
+  readonly environmentId: EnvironmentId;
+  readonly localProjectId: ProjectId;
+  readonly sharedProjectId: SharedProjectId;
+  readonly generation: LinkGeneration;
+}
+
+export interface BodyFetchWitness {
+  readonly bindingId: BindingId;
+  readonly accountId: AccountId;
+  readonly epoch: SyncEpoch;
+  readonly sourceUnitId: SourceUnitId;
+  readonly changedAt: AccountRevision;
+  readonly contentDigest: ContentDigest;
+  readonly byteLength: number;
+  readonly link?: BodyFetchLinkWitness;
+}
+
+export type BodyFetchAnswer =
+  | { readonly kind: "tombstone"; readonly responseEpoch?: SyncEpoch }
+  | {
+      readonly kind: "body";
+      readonly sourceUnitId: SourceUnitId;
+      readonly changedAt: AccountRevision;
+      readonly responseEpoch?: SyncEpoch;
+      readonly maskedText: string | null;
+      readonly bodyDigest: ContentDigest | null;
+      readonly bodyByteLength: number | null;
+    };
+
+export type BodyFetchVerdict =
+  | { readonly kind: "store"; readonly maskedText: string }
+  | {
+      readonly kind: "discard";
+      readonly reason:
+        | "tombstone"
+        | "row-changed"
+        | "suppressed"
+        | "deleted"
+        | "link-changed"
+        | "binding-changed"
+        | "account-changed"
+        | "epoch-changed"
+        | "partition-held"
+        | "head-ahead"
+        | "other-source"
+        | "revision-changed"
+        | "not-returned"
+        | "digest-mismatch"
+        | "length-mismatch"
+        | "too-large";
+    };
+
+export const checkFetchedBody = (input: {
+  readonly requested: BodyFetchWitness;
+  readonly current: BodyFetchWitness | null;
+  readonly answer: BodyFetchAnswer;
+  readonly blocked?: "tombstone" | "suppressed" | "deleted" | null;
+}): BodyFetchVerdict => {
+  const { requested, current, answer, blocked = null } = input;
+  if (answer.kind === "tombstone") return { kind: "discard", reason: "tombstone" };
+  if (blocked !== null) return { kind: "discard", reason: blocked };
+  if (current === null) return { kind: "discard", reason: "row-changed" };
+  if (current.accountId !== requested.accountId)
+    return { kind: "discard", reason: "account-changed" };
+  if (current.bindingId !== requested.bindingId)
+    return { kind: "discard", reason: "binding-changed" };
+  if (current.epoch !== requested.epoch) return { kind: "discard", reason: "epoch-changed" };
+  if (answer.responseEpoch !== undefined && answer.responseEpoch !== requested.epoch)
+    return { kind: "discard", reason: "epoch-changed" };
+  if (requested.link !== undefined) {
+    if (
+      current.link === undefined ||
+      current.link.environmentId !== requested.link.environmentId ||
+      current.link.localProjectId !== requested.link.localProjectId ||
+      current.link.sharedProjectId !== requested.link.sharedProjectId ||
+      current.link.generation !== requested.link.generation
+    )
+      return { kind: "discard", reason: "link-changed" };
+  }
+  if (
+    current.sourceUnitId !== requested.sourceUnitId ||
+    current.changedAt !== requested.changedAt ||
+    current.contentDigest !== requested.contentDigest ||
+    current.byteLength !== requested.byteLength
+  )
+    return { kind: "discard", reason: "row-changed" };
+  if (answer.sourceUnitId !== requested.sourceUnitId)
+    return { kind: "discard", reason: "other-source" };
+  if (answer.changedAt !== requested.changedAt)
+    return { kind: "discard", reason: "revision-changed" };
+  if (answer.maskedText === null) return { kind: "discard", reason: "not-returned" };
+  if (requested.byteLength > SOURCE_CHUNK_BYTES) return { kind: "discard", reason: "too-large" };
+  if (answer.bodyByteLength !== requested.byteLength)
+    return { kind: "discard", reason: "length-mismatch" };
+  if (answer.bodyDigest !== requested.contentDigest)
+    return { kind: "discard", reason: "digest-mismatch" };
+  return { kind: "store", maskedText: answer.maskedText };
+};
+
+export interface StoreHydratedBodyInput {
+  readonly witness: BodyFetchWitness;
+  readonly responseEpoch: SyncEpoch;
+  readonly entity: HydratedEntity;
+  readonly changedAt: AccountRevision;
+}
+
 export interface DeliveryAuthorityFence {
   readonly bindingId: BindingId;
   readonly epoch: SyncEpoch | null;
@@ -231,7 +356,23 @@ export class SharedContextStore extends Context.Service<
         readonly workScopeId: WorkScopeId | null;
         readonly gap: CoverageGap;
       }>;
-    }) => Effect.Effect<void, SharedContextStoreError>;
+      readonly nativeCapture?: {
+        readonly accountId: AccountId;
+        readonly threadId: ThreadId;
+        readonly turnItemId: TurnItemId;
+        readonly sequenceFloor?: number;
+      };
+      readonly settlePending?: {
+        readonly accountId: AccountId;
+        readonly threadId: ThreadId;
+        readonly logicalKey: string;
+      };
+    }) => Effect.Effect<boolean, SharedContextStoreError>;
+    readonly hasNativeCapture: (input: {
+      readonly accountId: AccountId;
+      readonly threadId: ThreadId;
+      readonly turnItemId: TurnItemId;
+    }) => Effect.Effect<boolean, SharedContextStoreError>;
     readonly pendingUploads: (input: {
       readonly accountId: AccountId;
       readonly limit: number;
@@ -256,6 +397,9 @@ export class SharedContextStore extends Context.Service<
       readonly replaceSnapshot: boolean;
       readonly releaseRecoveryHold?: boolean;
     }) => Effect.Effect<void, SharedContextStoreError>;
+    readonly storeHydratedBody: (
+      input: StoreHydratedBodyInput,
+    ) => Effect.Effect<BodyFetchVerdict, SharedContextStoreError>;
     readonly cacheSnapshot: (input: {
       readonly accountId: AccountId;
       readonly sharedProjectId: SharedProjectId | null;
@@ -272,9 +416,22 @@ export class SharedContextStore extends Context.Service<
         | { readonly accountId: AccountId; readonly threadId: ThreadId }
         | { readonly accountId: AccountId; readonly deliveryId: DeliveryId },
     ) => Effect.Effect<DeliveryRecord | null, SharedContextStoreError>;
+    readonly readLatestSentForContext: (input: {
+      readonly accountId: AccountId;
+      readonly threadId: ThreadId;
+      readonly contextKey: string;
+    }) => Effect.Effect<DeliveryRecord | null, SharedContextStoreError>;
+    readonly markThreadDeliveriesStale: (input: {
+      readonly accountId: AccountId;
+      readonly threadId: ThreadId;
+    }) => Effect.Effect<void, SharedContextStoreError>;
     readonly readDeliveries: (input: {
       readonly accountId: AccountId;
       readonly deliveryIds: ReadonlyArray<DeliveryId>;
+    }) => Effect.Effect<ReadonlyArray<DeliveryRecord>, SharedContextStoreError>;
+    readonly readThreadDeliveries: (input: {
+      readonly accountId: AccountId;
+      readonly threadId: ThreadId;
     }) => Effect.Effect<ReadonlyArray<DeliveryRecord>, SharedContextStoreError>;
     readonly writeDelivery: (
       record: DeliveryRecord,
@@ -380,7 +537,36 @@ const decodeCapture = Schema.decodeUnknownEffect(
     throughSequence: Schema.NullOr(NonNegativeInt),
     units: Schema.Array(Schema.Struct({ accountId: AccountId, manifest: SourceUnitManifest })),
     gaps: Schema.Array(GapEntry),
+    nativeCapture: Schema.optionalKey(
+      Schema.Struct({
+        accountId: AccountId,
+        threadId: ThreadId,
+        turnItemId: TurnItemId,
+        sequenceFloor: Schema.optionalKey(NonNegativeInt),
+      }),
+    ),
+    settlePending: Schema.optionalKey(
+      Schema.Struct({
+        accountId: AccountId,
+        threadId: ThreadId,
+        logicalKey: Schema.String,
+      }),
+    ),
   }),
+);
+const decodeNativeCaptureLookup = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    accountId: AccountId,
+    threadId: ThreadId,
+    turnItemId: TurnItemId,
+  }),
+);
+const decodePendingBoundaryRows = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      boundary: Schema.NullOr(Schema.Literals(["settled", "interrupted"])),
+    }),
+  ),
 );
 const encodeManifest = Schema.encodeEffect(Schema.fromJsonString(SourceUnitManifest));
 const encodeGapEntry = Schema.encodeEffect(Schema.fromJsonString(GapEntry));
@@ -427,6 +613,30 @@ const decodeSync = Schema.decodeUnknownEffect(
     mode: Partition.members[0].fields.mode,
     replaceSnapshot: Schema.Boolean,
     releaseRecoveryHold: Schema.optionalKey(Schema.Boolean),
+  }),
+);
+const decodeStoreHydratedBody = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    witness: Schema.Struct({
+      bindingId: BindingId,
+      accountId: AccountId,
+      epoch: SyncEpoch,
+      sourceUnitId: SourceUnitId,
+      changedAt: AccountRevision,
+      contentDigest: ContentDigest,
+      byteLength: NonNegativeInt,
+      link: Schema.optionalKey(
+        Schema.Struct({
+          environmentId: EnvironmentId,
+          localProjectId: ProjectId,
+          sharedProjectId: SharedProjectId,
+          generation: LinkGeneration,
+        }),
+      ),
+    }),
+    responseEpoch: SyncEpoch,
+    entity: HydratedEntity,
+    changedAt: AccountRevision,
   }),
 );
 const decodeCacheRows = Schema.decodeUnknownEffect(
@@ -509,6 +719,20 @@ const decodeDeliveryRequest = Schema.decodeUnknownEffect(
     Schema.Struct({ accountId: AccountId, deliveryId: DeliveryId }),
   ]),
 );
+const decodeSentContextLookup = Schema.decodeUnknownEffect(
+  Schema.Struct({ accountId: AccountId, threadId: ThreadId, contextKey: Schema.String }),
+);
+const decodeMarkStaleInput = Schema.decodeUnknownEffect(
+  Schema.Struct({ accountId: AccountId, threadId: ThreadId }),
+);
+const decodeStaleCandidateRows = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      delivery_id: DeliveryId,
+      record_json: Schema.fromJsonString(DeliveryRecord),
+    }),
+  ),
+);
 const encodeProvenance = Schema.encodeEffect(
   Schema.fromJsonString(
     Schema.Struct({
@@ -516,6 +740,8 @@ const encodeProvenance = Schema.encodeEffect(
       delivered: Schema.Array(Delivered),
       atRevision: Schema.NullOr(AccountRevision),
       contextKey: Schema.optionalKey(Schema.String),
+      channel: Schema.optionalKey(DeliveryChannel),
+      sourceCitations: Schema.optionalKey(Schema.Array(SourceCitationBindingSchema)),
     }),
   ),
 );
@@ -920,8 +1146,71 @@ const make = Effect.gen(function* () {
     function* (input) {
       const parsed = yield* decodeCapture(input);
       const gapAccounts = new Set<AccountId>();
+      let committed = false;
       yield* sql.withTransaction(
         Effect.gen(function* () {
+          if (parsed.settlePending !== undefined) {
+            const pendingRow = (yield* decodePendingBoundaryRows(
+              yield* sql`SELECT boundary FROM shared_context_pending_captures
+                WHERE account_id = ${parsed.settlePending.accountId}
+                  AND thread_id = ${parsed.settlePending.threadId}
+                  AND logical_key = ${parsed.settlePending.logicalKey}
+                LIMIT 1`,
+            ))[0];
+            if (pendingRow?.boundary !== "interrupted") {
+              if (parsed.throughSequence !== null) {
+                yield* sql`UPDATE shared_context_capture_cursor SET sequence = MAX(sequence, ${parsed.throughSequence}) WHERE singleton = 1`;
+              }
+              return;
+            }
+            if (parsed.nativeCapture !== undefined) {
+              const existingNative =
+                yield* sql`SELECT 1 AS present FROM shared_context_native_captures
+                WHERE account_id = ${parsed.nativeCapture.accountId}
+                  AND thread_id = ${parsed.nativeCapture.threadId}
+                  AND turn_item_id = ${parsed.nativeCapture.turnItemId}
+                LIMIT 1`;
+              if (existingNative.length > 0) {
+                yield* sql`UPDATE shared_context_pending_captures SET boundary = 'settled', event_json = '{}', header_json = '{}'
+                  WHERE account_id = ${parsed.settlePending.accountId}
+                    AND thread_id = ${parsed.settlePending.threadId}
+                    AND logical_key = ${parsed.settlePending.logicalKey}
+                    AND boundary = 'interrupted'`;
+                if (parsed.throughSequence !== null) {
+                  yield* sql`UPDATE shared_context_capture_cursor SET sequence = MAX(sequence, ${parsed.throughSequence}) WHERE singleton = 1`;
+                }
+                return;
+              }
+            }
+          } else if (parsed.nativeCapture !== undefined) {
+            const existingNative =
+              yield* sql`SELECT 1 AS present FROM shared_context_native_captures
+              WHERE account_id = ${parsed.nativeCapture.accountId}
+                AND thread_id = ${parsed.nativeCapture.threadId}
+                AND turn_item_id = ${parsed.nativeCapture.turnItemId}
+              LIMIT 1`;
+            const interruptedPending = (yield* decodePendingBoundaryRows(
+              yield* sql`SELECT boundary FROM shared_context_pending_captures
+                WHERE account_id = ${parsed.nativeCapture.accountId}
+                  AND thread_id = ${parsed.nativeCapture.threadId}
+                  AND logical_key = ${`turn-item:${parsed.nativeCapture.turnItemId}`}
+                  AND boundary = 'interrupted'
+                LIMIT 1`,
+            ))[0];
+            if (existingNative.length > 0 || interruptedPending !== undefined) {
+              if (existingNative.length > 0) {
+                yield* sql`UPDATE shared_context_pending_captures SET boundary = 'settled', event_json = '{}', header_json = '{}'
+                  WHERE account_id = ${parsed.nativeCapture.accountId}
+                    AND thread_id = ${parsed.nativeCapture.threadId}
+                    AND logical_key = ${`turn-item:${parsed.nativeCapture.turnItemId}`}
+                    AND boundary IS NULL`;
+              }
+              if (parsed.throughSequence !== null) {
+                yield* sql`UPDATE shared_context_capture_cursor SET sequence = MAX(sequence, ${parsed.throughSequence}) WHERE singleton = 1`;
+              }
+              return;
+            }
+          }
           const cachedPoliciesByAccount = new Map<AccountId, Map<string, ThreadCapturePolicy>>();
           let rejectedOutcome: string | undefined;
           const loadCachedPolicies = Effect.fnUntraced(function* (accountId: AccountId) {
@@ -1048,14 +1337,55 @@ const make = Effect.gen(function* () {
             gapAccounts.add(entry.accountId);
             yield* saveGap(entry);
           }
+          if (parsed.nativeCapture !== undefined) {
+            const floor =
+              parsed.nativeCapture.sequenceFloor ??
+              (yield* decodeCursorRows(
+                yield* sql`SELECT sequence FROM shared_context_capture_cursor WHERE singleton = 1`,
+              ))[0]?.sequence ??
+              0;
+            yield* sql`INSERT INTO shared_context_native_captures (account_id, thread_id, turn_item_id, sequence_floor)
+              VALUES (${parsed.nativeCapture.accountId}, ${parsed.nativeCapture.threadId}, ${parsed.nativeCapture.turnItemId}, ${floor})
+              ON CONFLICT(account_id, thread_id, turn_item_id) DO NOTHING`;
+            yield* sql`UPDATE shared_context_pending_captures SET boundary = 'settled', event_json = '{}', header_json = '{}'
+              WHERE account_id = ${parsed.nativeCapture.accountId}
+                AND thread_id = ${parsed.nativeCapture.threadId}
+                AND logical_key = ${`turn-item:${parsed.nativeCapture.turnItemId}`}
+                AND boundary IS NULL`;
+          }
+          if (parsed.settlePending !== undefined) {
+            yield* sql`UPDATE shared_context_pending_captures SET boundary = 'settled', event_json = '{}', header_json = '{}'
+              WHERE account_id = ${parsed.settlePending.accountId}
+                AND thread_id = ${parsed.settlePending.threadId}
+                AND logical_key = ${parsed.settlePending.logicalKey}
+                AND boundary = 'interrupted'`;
+          }
           if (parsed.throughSequence !== null) {
             yield* sql`UPDATE shared_context_capture_cursor SET sequence = MAX(sequence, ${parsed.throughSequence}) WHERE singleton = 1`;
           }
+          committed = true;
         }),
       );
       for (const accountId of gapAccounts) bumpBodyEpoch(accountId);
+      return committed;
     },
     Effect.mapError((cause) => new SharedContextStoreError({ operation: "commitCapture", cause })),
+  );
+  const hasNativeCapture: SharedContextStore["Service"]["hasNativeCapture"] = Effect.fn(
+    "SharedContextStore.hasNativeCapture",
+  )(
+    function* (input) {
+      const parsed = yield* decodeNativeCaptureLookup(input);
+      const rows = yield* sql`SELECT 1 AS present FROM shared_context_native_captures
+        WHERE account_id = ${parsed.accountId}
+          AND thread_id = ${parsed.threadId}
+          AND turn_item_id = ${parsed.turnItemId}
+        LIMIT 1`;
+      return rows.length > 0;
+    },
+    Effect.mapError(
+      (cause) => new SharedContextStoreError({ operation: "hasNativeCapture", cause }),
+    ),
   );
   const pendingUploads: SharedContextStore["Service"]["pendingUploads"] = Effect.fn(
     "SharedContextStore.pendingUploads",
@@ -1399,6 +1729,175 @@ const make = Effect.gen(function* () {
       bumpBodyEpoch(parsed.accountId);
     },
     Effect.mapError((cause) => new SharedContextStoreError({ operation: "applySyncPage", cause })),
+  );
+  const storeHydratedBody: SharedContextStore["Service"]["storeHydratedBody"] = Effect.fn(
+    "SharedContextStore.storeHydratedBody",
+  )(
+    function* (input) {
+      const parsed = yield* decodeStoreHydratedBody(input);
+      const { witness } = parsed;
+      let answer: BodyFetchAnswer;
+      if (parsed.entity._tag === "tombstone") {
+        answer = { kind: "tombstone", responseEpoch: parsed.responseEpoch };
+      } else if (parsed.entity._tag === "source") {
+        const bytes =
+          parsed.entity.maskedText === null
+            ? null
+            : new TextEncoder().encode(parsed.entity.maskedText);
+        const bodyDigest = bytes === null ? null : ContentDigest.make(yield* digestBytes(bytes));
+        answer = {
+          kind: "body",
+          sourceUnitId: parsed.entity.manifest.sourceUnitId,
+          changedAt: parsed.changedAt,
+          responseEpoch: parsed.responseEpoch,
+          maskedText: parsed.entity.maskedText,
+          bodyDigest,
+          bodyByteLength: bytes === null ? null : bytes.byteLength,
+        };
+      } else {
+        return { kind: "discard", reason: "other-source" } satisfies BodyFetchVerdict;
+      }
+      const verdict = yield* sql.withTransaction(
+        Effect.gen(function* () {
+          if (answer.kind === "tombstone")
+            return { kind: "discard", reason: "tombstone" } satisfies BodyFetchVerdict;
+          const storedPartitions = yield* readStoredPartitions;
+          const activePartitions = storedPartitions.filter((state) => state.kind === "active");
+          const onlyActive = activePartitions.length === 1 ? activePartitions[0] : undefined;
+          if (onlyActive === undefined || onlyActive.kind !== "active")
+            return { kind: "discard", reason: "binding-changed" } satisfies BodyFetchVerdict;
+          if (onlyActive.accountId !== witness.accountId)
+            return { kind: "discard", reason: "account-changed" } satisfies BodyFetchVerdict;
+          if (onlyActive.bindingId !== witness.bindingId)
+            return { kind: "discard", reason: "binding-changed" } satisfies BodyFetchVerdict;
+          if (onlyActive.epoch === null || onlyActive.epoch !== witness.epoch)
+            return { kind: "discard", reason: "epoch-changed" } satisfies BodyFetchVerdict;
+          const activePartition = toPartitionState(onlyActive);
+          if (activePartition.kind !== "active")
+            return { kind: "discard", reason: "binding-changed" } satisfies BodyFetchVerdict;
+          if (deliveryGate(activePartition).kind === "hold")
+            return { kind: "discard", reason: "partition-held" } satisfies BodyFetchVerdict;
+          if (
+            knownHeadAhead({
+              applied: activePartition.cursor,
+              bindingId: activePartition.bindingId,
+              epoch: activePartition.epoch,
+              observed: onlyActive.observedHead ?? null,
+            })
+          )
+            return { kind: "discard", reason: "head-ahead" } satisfies BodyFetchVerdict;
+          let blocked: "tombstone" | "suppressed" | "deleted" | null = null;
+          const tombstone = (yield* decodeSourceTombstoneRows(
+            yield* sql`SELECT changed_at FROM shared_context_source_tombstones
+              WHERE account_id = ${witness.accountId} AND source_unit_id = ${witness.sourceUnitId}
+              LIMIT 1`,
+          ))[0];
+          if (tombstone !== undefined) blocked = "tombstone";
+          const sourceKey = entityKey({ _tag: "source", sourceUnitId: witness.sourceUnitId });
+          const currentRow = (yield* decodeCacheRows(
+            yield* sql`SELECT entity_key, changed_at, entity_json FROM shared_context_cache
+              WHERE account_id = ${witness.accountId} AND entity_key = ${sourceKey}
+              LIMIT 1`,
+          ))[0];
+          if (currentRow?.entity_json._tag === "tombstone") blocked = "tombstone";
+          const currentSource =
+            currentRow !== undefined && currentRow.entity_json._tag === "source"
+              ? currentRow.entity_json
+              : undefined;
+          if (blocked === null && currentSource !== undefined && currentRow !== undefined) {
+            const blockRows = yield* decodeCacheRows(
+              yield* sql`SELECT entity_key, changed_at, entity_json FROM shared_context_cache
+                WHERE account_id = ${witness.accountId}
+                  AND json_extract(entity_json, '$._tag') IN ('suppression', 'deletion')`,
+            );
+            const deletions: CacheSnapshot["deletions"][number][] = [];
+            for (const row of blockRows) {
+              if (row.entity_json._tag === "deletion") deletions.push(row.entity_json.deletion);
+              else if (
+                row.entity_json._tag === "suppression" &&
+                row.entity_json.suppression.state === "active" &&
+                row.entity_json.suppression.units.some(
+                  (ref) => ref.sourceUnitId === witness.sourceUnitId,
+                )
+              ) {
+                blocked = "suppressed";
+              }
+            }
+            if (
+              sourceDeletedBy(
+                { manifest: currentSource.manifest, changedAt: currentRow.changed_at },
+                deletions,
+              )
+            )
+              blocked = "deleted";
+          }
+          let currentLink: BodyFetchLinkWitness | undefined;
+          if (witness.link !== undefined) {
+            const linkKey = entityKey({
+              _tag: "link",
+              environmentId: witness.link.environmentId,
+              localProjectId: witness.link.localProjectId,
+            });
+            const linkRow = (yield* decodeCacheRows(
+              yield* sql`SELECT entity_key, changed_at, entity_json FROM shared_context_cache
+                WHERE account_id = ${witness.accountId} AND entity_key = ${linkKey}
+                LIMIT 1`,
+            ))[0];
+            if (
+              linkRow?.entity_json._tag === "link" &&
+              linkRow.entity_json.link.state === "active"
+            ) {
+              const link = linkRow.entity_json.link;
+              if (
+                currentSource === undefined ||
+                currentSource.manifest.sharedProjectId === link.sharedProjectId
+              ) {
+                currentLink = {
+                  environmentId: link.environmentId,
+                  localProjectId: link.localProjectId,
+                  sharedProjectId: link.sharedProjectId,
+                  generation: link.generation,
+                };
+              }
+            }
+          }
+          const current: BodyFetchWitness | null =
+            currentSource === undefined || currentRow === undefined
+              ? null
+              : {
+                  bindingId: onlyActive.bindingId,
+                  accountId: onlyActive.accountId,
+                  epoch: onlyActive.epoch,
+                  sourceUnitId: currentSource.manifest.sourceUnitId,
+                  changedAt: currentRow.changed_at,
+                  contentDigest: currentSource.manifest.contentDigest,
+                  byteLength: currentSource.manifest.byteLength,
+                  ...(currentLink === undefined ? {} : { link: currentLink }),
+                };
+          const checked = checkFetchedBody({
+            requested: witness,
+            current,
+            answer,
+            blocked,
+          });
+          if (checked.kind !== "store" || currentSource === undefined) return checked;
+          const storedText = maskCredentials(checked.maskedText, { detectors: [], marks: [] }).text;
+          const encoded = yield* encodeEntity({
+            _tag: "source",
+            manifest: currentSource.manifest,
+            maskedText: storedText,
+          });
+          yield* sql`UPDATE shared_context_cache SET entity_json = ${encoded}
+            WHERE account_id = ${witness.accountId} AND entity_key = ${sourceKey}`;
+          return { kind: "store", maskedText: storedText } satisfies BodyFetchVerdict;
+        }),
+      );
+      if (verdict.kind === "store") bumpBodyEpoch(parsed.witness.accountId);
+      return verdict;
+    },
+    Effect.mapError(
+      (cause) => new SharedContextStoreError({ operation: "storeHydratedBody", cause }),
+    ),
   );
   const readScopedCache = Effect.fn("SharedContextStore.readScopedCache")(function* (
     partition: ActivePartitionState,
@@ -1868,6 +2367,61 @@ const make = Effect.gen(function* () {
     },
     Effect.mapError((cause) => new SharedContextStoreError({ operation: "readDelivery", cause })),
   );
+  const readLatestSentForContext: SharedContextStore["Service"]["readLatestSentForContext"] =
+    Effect.fn("SharedContextStore.readLatestSentForContext")(
+      function* (input) {
+        const parsed = yield* decodeSentContextLookup(input);
+        const row = (yield* decodeDeliveryRows(
+          yield* sql`SELECT record_json FROM shared_context_deliveries
+            WHERE account_id = ${parsed.accountId}
+              AND thread_id = ${parsed.threadId}
+              AND json_extract(record_json, '$.contextKey') = ${parsed.contextKey}
+              AND json_extract(record_json, '$.state') IN ('delivered', 'stale')
+            ORDER BY sequence DESC LIMIT 1`,
+        ))[0];
+        if (row === undefined) return null;
+        if (
+          row.record_json.accountId !== parsed.accountId ||
+          row.record_json.threadId !== parsed.threadId ||
+          row.record_json.contextKey !== parsed.contextKey
+        )
+          return yield* new SharedContextStoreError({
+            operation: "readLatestSentForContext",
+            cause: "Delivery scope does not match its storage key.",
+          });
+        return row.record_json;
+      },
+      Effect.mapError(
+        (cause) => new SharedContextStoreError({ operation: "readLatestSentForContext", cause }),
+      ),
+    );
+  const markThreadDeliveriesStale: SharedContextStore["Service"]["markThreadDeliveriesStale"] =
+    Effect.fn("SharedContextStore.markThreadDeliveriesStale")(
+      function* (input) {
+        const parsed = yield* decodeMarkStaleInput(input);
+        yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const rows = yield* decodeStaleCandidateRows(
+              yield* sql`SELECT delivery_id, record_json FROM shared_context_deliveries
+                WHERE account_id = ${parsed.accountId}
+                  AND thread_id = ${parsed.threadId}
+                  AND json_extract(record_json, '$.state') IN ('selected', 'pending', 'delivered')
+                  AND COALESCE(json_extract(record_json, '$.channel'), 'turn') != 'retrieval'
+                  AND COALESCE(json_extract(record_json, '$.contextKey'), '') != 'retrieval'`,
+            );
+            for (const row of rows) {
+              const encoded = yield* encodeDelivery({ ...row.record_json, state: "stale" });
+              yield* sql`UPDATE shared_context_deliveries
+                SET record_json = ${encoded}
+                WHERE account_id = ${parsed.accountId} AND delivery_id = ${row.delivery_id}`;
+            }
+          }),
+        );
+      },
+      Effect.mapError(
+        (cause) => new SharedContextStoreError({ operation: "markThreadDeliveriesStale", cause }),
+      ),
+    );
   const readDeliveries: SharedContextStore["Service"]["readDeliveries"] = Effect.fn(
     "SharedContextStore.readDeliveries",
   )(
@@ -1891,6 +2445,36 @@ const make = Effect.gen(function* () {
     },
     Effect.mapError((cause) => new SharedContextStoreError({ operation: "readDeliveries", cause })),
   );
+  const readThreadDeliveries: SharedContextStore["Service"]["readThreadDeliveries"] = Effect.fn(
+    "SharedContextStore.readThreadDeliveries",
+  )(
+    function* (input) {
+      const parsed = yield* decodeMarkStaleInput(input);
+      const rows = yield* decodeDeliveryRows(
+        yield* sql`SELECT record_json FROM shared_context_deliveries
+            WHERE account_id = ${parsed.accountId}
+              AND thread_id = ${parsed.threadId}
+              AND json_extract(record_json, '$.state') IN ('selected', 'delivered', 'stale')
+            ORDER BY sequence DESC
+            LIMIT 64`,
+      );
+      if (
+        rows.some(
+          (row) =>
+            row.record_json.accountId !== parsed.accountId ||
+            row.record_json.threadId !== parsed.threadId,
+        )
+      )
+        return yield* new SharedContextStoreError({
+          operation: "readThreadDeliveries",
+          cause: "Delivery scope does not match its storage key.",
+        });
+      return rows.map((row) => row.record_json);
+    },
+    Effect.mapError(
+      (cause) => new SharedContextStoreError({ operation: "readThreadDeliveries", cause }),
+    ),
+  );
   const upsertDeliveryInTx = Effect.fn("SharedContextStore.upsertDeliveryInTx")(function* (
     parsed: DeliveryRecord,
   ) {
@@ -1912,6 +2496,8 @@ const make = Effect.gen(function* () {
         operation: "writeDelivery",
         cause: "Delivery provenance is immutable after selection.",
       });
+    // Provider-reset stale barriers are terminal so late sent callbacks cannot reinstate old briefs.
+    if (existing?.state === "stale") return;
     if (existing?.state === "delivered" && parsed.state !== "delivered" && parsed.state !== "stale")
       return;
     const encoded = yield* encodeDelivery(parsed);
@@ -2154,16 +2740,21 @@ const make = Effect.gen(function* () {
     releaseRecoveryHold,
     captureCursor,
     commitCapture,
+    hasNativeCapture,
     pendingUploads,
     settleUploads,
     uploadSummary,
     retainedHistory,
     applySyncPage,
+    storeHydratedBody,
     cacheSnapshot,
     readThreadCapturePolicies,
     readFreshSnapshot,
     readDelivery,
+    readLatestSentForContext,
+    markThreadDeliveriesStale,
     readDeliveries,
+    readThreadDeliveries,
     writeDelivery,
     commitFencedDelivery,
     savePreview,

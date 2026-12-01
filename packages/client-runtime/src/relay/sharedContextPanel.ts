@@ -5,6 +5,7 @@ import {
   type AccountOverview,
   type AccountQuery,
   type AccountQueryResult,
+  type ContentDigest,
   type ControlReceipt,
   type ControlRequest,
   type DayDreamBatchLine,
@@ -66,6 +67,7 @@ export type PanelAction =
       readonly command: DirectAccountControlCommand;
       readonly confirmation?: string;
       readonly destructive?: boolean;
+      readonly reviewedPreviewDigest?: ContentDigest;
     }
   | { readonly kind: "form"; readonly label: string; readonly form: PanelForm }
   | { readonly kind: "forget"; readonly label: string; readonly record: RecordRef }
@@ -133,16 +135,25 @@ export const control = (
   command: DirectAccountControlCommand,
   confirmation?: string,
   destructive = false,
+  reviewedPreviewDigest?: ContentDigest,
 ): PanelAction => ({
   kind: "control",
   label,
   command,
   ...(confirmation === undefined ? {} : { confirmation }),
   destructive,
+  ...(reviewedPreviewDigest === undefined ? {} : { reviewedPreviewDigest }),
 });
 export const confirmed = (
   action: Extract<PanelAction, { readonly kind: "control" }>,
-): PanelAction => control(action.label, action.command, undefined, action.destructive ?? false);
+): PanelAction =>
+  control(
+    action.label,
+    action.command,
+    undefined,
+    action.destructive ?? false,
+    action.reviewedPreviewDigest,
+  );
 
 export const buildControl = (form: PanelForm, values: Readonly<Record<string, string>>) => {
   for (const item of form.fields) {
@@ -562,19 +573,33 @@ export function previewResult(
   const command = request.command;
   const sameRef = (left: RecordRef, right: RecordRef) =>
     left.recordId === right.recordId && left.revision === right.revision;
+  const supportsReviewedDigest = data.overview.capabilities?.reviewedPreviewDigest === true;
   let current = false;
+  let staleOnLegacyRelay = false;
+  let reviewedPreviewDigest: ContentDigest | undefined;
   switch (command._tag) {
     case "delete-scope":
-      current =
+      if (
         result._tag === "deletion-preview" &&
-        result.preview.digest === command.previewDigest &&
-        deletionIdentity(result.preview.scope) === deletionIdentity(command.scope);
+        deletionIdentity(result.preview.scope) === deletionIdentity(command.scope)
+      ) {
+        if (result.preview.digest === command.previewDigest || supportsReviewedDigest) {
+          current = true;
+          if (supportsReviewedDigest) reviewedPreviewDigest = result.preview.digest;
+        } else {
+          staleOnLegacyRelay = true;
+        }
+      }
       break;
     case "forget-memory":
-      current =
-        result._tag === "forget-preview" &&
-        result.preview.digest === command.previewDigest &&
-        sameRef(result.preview.record, command.record);
+      if (result._tag === "forget-preview" && sameRef(result.preview.record, command.record)) {
+        if (result.preview.digest === command.previewDigest || supportsReviewedDigest) {
+          current = true;
+          if (supportsReviewedDigest) reviewedPreviewDigest = result.preview.digest;
+        } else {
+          staleOnLegacyRelay = true;
+        }
+      }
       break;
     case "decide-proposal":
       current =
@@ -601,7 +626,9 @@ export function previewResult(
   if (!current || request.state !== "pending")
     return {
       ...preview,
-      text: `${text}\n\nThis request changed. Reject it or review a new request.`,
+      text: staleOnLegacyRelay
+        ? `${text}\n\nThis preview changed since the request was created, and this relay cannot approve it against the new preview. Reject this request or update CoCode Connect, then review a new request.`
+        : `${text}\n\nThis request changed. Reject it or review a new request.`,
       confirm: null,
     };
   return {
@@ -612,6 +639,7 @@ export function previewResult(
       { _tag: "decide-control-request", requestId: request.requestId, decision: "accept" },
       undefined,
       command._tag === "delete-scope" || command._tag === "forget-memory",
+      reviewedPreviewDigest,
     ),
   };
 }

@@ -94,6 +94,8 @@ export type CoCodeMcpToolSummaryAction =
   | "device"
   | "html-preview"
   | "html-render"
+  | "shared-context-retrieve"
+  | "shared-context-propose"
   | "send-to-user";
 
 export interface CoCodeMcpToolDefinition {
@@ -478,6 +480,14 @@ const COCODE_MCP_TOOLS: Readonly<Record<string, CoCodeMcpToolDefinition>> = {
   ),
   html_preview: tool(["Preview", "Previewing", "Previewed", "an HTML page"], "html-preview"),
   html_render: tool(["Render", "Rendering", "Rendered", "an HTML page"], "html-render"),
+  cocode_shared_context_retrieve: tool(
+    ["Read", "Reading", "Read", "shared context"],
+    "shared-context-retrieve",
+  ),
+  cocode_shared_context_propose: tool(
+    ["Propose", "Proposing", "Proposed", "a shared-context change"],
+    "shared-context-propose",
+  ),
   [SEND_TO_USER_TOOL_NAME]: tool(["Send", "Sending", "Sent", "a message"], "send-to-user"),
 };
 

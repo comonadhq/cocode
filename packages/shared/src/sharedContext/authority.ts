@@ -8,6 +8,7 @@ import {
   type PlanItem,
   type PlanItemKey,
   type ProgressEvidenceClass,
+  type RecordId,
   type RecordRef,
   type RecordRevision,
   type RecordScope,
@@ -20,6 +21,8 @@ import {
   type WorkScopeId,
 } from "@cocode/contracts/sharedContext";
 import * as Schema from "effect/Schema";
+import { stableStringify } from "../relaySigning.ts";
+import { maskCredentials } from "./capture.ts";
 
 export const EvidenceEligibility = Schema.Literals([
   "eligible",
@@ -444,5 +447,137 @@ export const planForget = (
           ? "keeps-other-support"
           : "remains-without-evidence",
       })),
+  };
+};
+
+const normalizeClaimText = (text: string): string =>
+  maskCredentials(text, { detectors: [], marks: [] }).text.trim().replace(/\s+/g, " ");
+
+export const claimFingerprintText = (scope: RecordScope, claim: string): string =>
+  stableStringify({ scope, claim: normalizeClaimText(claim) });
+
+const candidateScope = (candidate: ModelCandidate): RecordScope => {
+  switch (candidate._tag) {
+    case "memory":
+      return candidate.scope;
+    case "working-snapshot":
+      return {
+        _tag: "work",
+        sharedProjectId: candidate.workScope.sharedProjectId,
+        workScopeId: candidate.workScope.workScopeId,
+      };
+    case "progress":
+    case "plan-change":
+      return { _tag: "project", sharedProjectId: candidate.sharedProjectId };
+    default: {
+      const unhandled: never = candidate;
+      return unhandled;
+    }
+  }
+};
+
+const candidateClaimText = (candidate: ModelCandidate): string => {
+  switch (candidate._tag) {
+    case "memory":
+      return maskCredentials(candidate.claim, { detectors: [], marks: [] }).text;
+    case "working-snapshot":
+      return maskCredentials(candidate.summary, { detectors: [], marks: [] }).text;
+    case "plan-change":
+      return (
+        candidate.items
+          .map((item) => maskCredentials(item.text, { detectors: [], marks: [] }).text)
+          .join("\n") || "Proposed plan change"
+      );
+    case "progress":
+      return `${candidate.planItemKey}: ${candidate.state}`;
+    default: {
+      const unhandled: never = candidate;
+      return unhandled;
+    }
+  }
+};
+
+export const candidateFingerprintText = (candidate: ModelCandidate): string =>
+  claimFingerprintText(candidateScope(candidate), candidateClaimText(candidate));
+
+const scopeCovers = (broader: RecordScope, target: RecordScope): boolean => {
+  switch (broader._tag) {
+    case "personal":
+      return true;
+    case "project":
+      return target._tag !== "personal" && target.sharedProjectId === broader.sharedProjectId;
+    case "work":
+      return (
+        target._tag === "work" &&
+        target.sharedProjectId === broader.sharedProjectId &&
+        target.workScopeId === broader.workScopeId
+      );
+    default: {
+      const unhandled: never = broader;
+      return unhandled;
+    }
+  }
+};
+
+export interface CorrectionMatchCandidate {
+  readonly ref: RecordRef;
+  readonly scope: RecordScope;
+  readonly changedAt: AccountRevision;
+  readonly statement: string;
+  readonly claimFingerprint: ContentDigest | null;
+  readonly supersedes: RecordId | null;
+  readonly supersededClaimFingerprint: ContentDigest | null;
+  readonly sources?: ReadonlyArray<EvidenceRef>;
+}
+
+/** Matches a memory candidate against active corrections in covering scope by fingerprint, superseded-memory fingerprint, or same `supersedes` id. */
+export const correctionFor = (
+  candidate: {
+    readonly scope: RecordScope;
+    readonly claim: string;
+    readonly claimFingerprint: ContentDigest;
+    readonly supersedes: RecordId | null;
+  },
+  corrections: ReadonlyArray<CorrectionMatchCandidate>,
+): CorrectionView | null => {
+  const matched = corrections.filter((correction) => {
+    if (!scopeCovers(correction.scope, candidate.scope)) return false;
+    if (
+      correction.claimFingerprint !== null &&
+      correction.claimFingerprint === candidate.claimFingerprint
+    ) {
+      return true;
+    }
+    if (
+      correction.supersededClaimFingerprint !== null &&
+      correction.supersededClaimFingerprint === candidate.claimFingerprint
+    ) {
+      return true;
+    }
+    return (
+      candidate.supersedes !== null &&
+      correction.supersedes !== null &&
+      correction.supersedes === candidate.supersedes
+    );
+  });
+  if (matched.length === 0) return null;
+  matched.sort((left, right) =>
+    left.changedAt !== right.changedAt
+      ? right.changedAt - left.changedAt
+      : left.ref.recordId < right.ref.recordId
+        ? -1
+        : left.ref.recordId > right.ref.recordId
+          ? 1
+          : 0,
+  );
+  const chosen = matched[0];
+  if (chosen === undefined) return null;
+  const contradicts = normalizeClaimText(candidate.claim) !== normalizeClaimText(chosen.statement);
+  return {
+    ref: chosen.ref,
+    scope: chosen.scope,
+    changedAt: chosen.changedAt,
+    relation: contradicts ? "contradicts" : "unknown",
+    ...(chosen.sources === undefined ? {} : { sources: chosen.sources }),
   };
 };

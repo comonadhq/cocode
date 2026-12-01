@@ -90,5 +90,11 @@ describe("resolveCoCodeMcpSummaryAction", () => {
       "schedule-update",
     );
     expect(resolveCoCodeMcpSummaryAction("delegate_task", { task: "x" })).toBe("delegate");
+    expect(resolveCoCodeMcpSummaryAction("cocode_shared_context_retrieve", {})).toBe(
+      "shared-context-retrieve",
+    );
+    expect(resolveCoCodeMcpSummaryAction("cocode_shared_context_propose", {})).toBe(
+      "shared-context-propose",
+    );
   });
 });

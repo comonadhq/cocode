@@ -30,10 +30,12 @@ import type {
   UnitRange,
   ProviderRootId,
   SharedProjectId,
-  UserControlCommand,
+  SourceUnitId,
+  WorkScope,
   WorkScopeId,
 } from "@cocode/contracts/sharedContext";
 import {
+  AgentProposalCommand,
   IdempotencyKey,
   ControlRequestId,
   ImportPreviewId,
@@ -45,6 +47,7 @@ import {
 import type {
   BriefAudience,
   CacheSnapshot,
+  CachedSource,
   DeliveredRef,
   EnvelopeSpec,
   Freshness,
@@ -54,10 +57,14 @@ import type {
 } from "./brief.ts";
 import {
   authorizeView,
+  bodyStateOf,
+  boundSourceCitations,
   exposureAllowed,
-  select,
+  resolveSourceCitation,
+  selectLines,
   selectRetrieval,
   selectWithheld,
+  sourceBlockReason,
 } from "./brief.ts";
 import type { PreviewEntry } from "@cocode/shared/sharedContext/importArtifacts";
 import { bindGrant } from "@cocode/shared/sharedContext/importArtifacts";
@@ -70,10 +77,11 @@ import type { PartitionHoldReason, PartitionMode } from "./sync.ts";
 
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as GitWorkflowService from "../git/GitWorkflowService.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as DistillRunner from "./DistillRunner.ts";
-import * as SourceCapture from "@cocode/provider-core/server/SourceCapture";
 import * as Store from "./SharedContextStore.ts";
 import * as SharedContextWorkers from "./SharedContextWorkers.ts";
 import * as Relay from "./SharedContextRelayClient.ts";
@@ -103,6 +111,7 @@ export interface TurnContextRequest {
   readonly turnKind: "ordinary" | "native-command";
   readonly audience: BriefAudience;
   readonly branch: string | null;
+  readonly defaultBranch?: string | null;
   readonly explicitWorkScope: WorkScopeId | null;
   readonly envelope: EnvelopeSpec;
   readonly maxBytes: number;
@@ -158,7 +167,6 @@ export type TurnContextDecision =
         | Extract<SelectedBrief, { kind: "unavailable" }>["reason"]
         | "no-cache"
         | "partition-held"
-        | "provider-unsupported"
         | "sync-pending";
     };
 
@@ -167,6 +175,14 @@ export type DeliveryEvent =
   | { readonly kind: "send-refused"; readonly deliveryId: DeliveryId }
   | { readonly kind: "budget-refused"; readonly deliveryId: DeliveryId }
   | { readonly kind: "provider-reset"; readonly threadId: ThreadId };
+
+export type BodyRead =
+  | { readonly kind: "available"; readonly manifest: SourceUnitManifest; readonly text: string }
+  | { readonly kind: "too-large"; readonly byteLength: number }
+  | {
+      readonly kind: "unavailable";
+      readonly reason: "deleted" | "stale" | "held" | "offline";
+    };
 
 export type RetrievalOutcome =
   | RetrievalResult
@@ -228,13 +244,17 @@ export class SharedContext extends Context.Service<
       request: TurnContextRequest,
     ) => Effect.Effect<TurnContextDecision, SharedContextStoreError>;
     readonly recordDelivery: (event: DeliveryEvent) => Effect.Effect<void, SharedContextStoreError>;
+    readonly sourceBody: (input: {
+      readonly projectId: ProjectId;
+      readonly sourceUnitId: SourceUnitId;
+    }) => Effect.Effect<BodyRead, SharedContextStoreError>;
     readonly retrieve: (
       scope: McpInvocationScope,
       query: RetrievalQuery,
     ) => Effect.Effect<RetrievalOutcome, SharedContextStoreError>;
     readonly propose: (
       scope: McpInvocationScope,
-      command: UserControlCommand,
+      command: AgentProposalCommand,
     ) => Effect.Effect<ProposalOutcome, SharedContextStoreError>;
     readonly previewImport: (input: {
       readonly rootId: ProviderRootId;
@@ -297,10 +317,46 @@ const contextKeyFor = Schema.encodeSync(
       driver: Schema.String,
       providerContext: Schema.NullOr(Schema.String),
       branch: Schema.NullOr(Schema.String),
+      sharedProjectId: Schema.NullOr(Schema.String),
+      linkGeneration: Schema.NullOr(Schema.Number),
       scope: Schema.NullOr(Schema.String),
     }),
   ),
 );
+
+const candidateHasForeignBranchMatch = (
+  cache: CacheSnapshot,
+  input: {
+    readonly sharedProjectId: SharedProjectId;
+    readonly environmentId: EnvironmentId;
+    readonly threadId: ThreadId;
+    readonly branch: string;
+  },
+): boolean => {
+  const scopes = new Map<WorkScopeId, WorkScope>();
+  for (const record of cache.records) {
+    if (
+      record.body._tag === "working-snapshot" &&
+      record.body.workScope.sharedProjectId === input.sharedProjectId &&
+      !scopes.has(record.body.workScope.workScopeId)
+    )
+      scopes.set(record.body.workScope.workScopeId, record.body.workScope);
+  }
+  for (const source of cache.sources) {
+    const scope = source.manifest.workScope;
+    if (
+      scope !== undefined &&
+      scope.sharedProjectId === input.sharedProjectId &&
+      !scopes.has(scope.workScopeId)
+    )
+      scopes.set(scope.workScopeId, scope);
+  }
+  const own = [...scopes.values()].filter(
+    (scope) => scope.environmentId === input.environmentId && scope.threadId === input.threadId,
+  );
+  if (own.length === 1) return false;
+  return [...scopes.values()].some((scope) => scope.branch === input.branch);
+};
 const sameDelivered = (
   left: ReadonlyArray<DeliveredRef>,
   right: ReadonlyArray<DeliveredRef>,
@@ -314,6 +370,8 @@ const sameDelivered = (
           ref.ref.revision === other.ref.revision
       : other?.kind === "source" && ref.sourceUnitId === other.sourceUnitId;
   });
+
+const isAgentProposalCommand = Schema.is(AgentProposalCommand);
 
 const IMPORT_PREVIEW_RESPONSE_MAX_BYTES = 131_072;
 const encodePreviewResponse = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -378,8 +436,48 @@ const make = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const scanner = yield* Scanner.ProviderArtifactScanner;
   const projects = yield* Effect.serviceOption(ProjectService.ProjectService);
+  const projectStore = yield* Effect.serviceOption(ProjectStore.ProjectStoreV2);
+  const gitWorkflow = yield* Effect.serviceOption(GitWorkflowService.GitWorkflowService);
   const runner = yield* Effect.serviceOption(DistillRunner.DistillRunner);
-  const capture = yield* Effect.serviceOption(SourceCapture.SourceCapture);
+  const resolveDefaultBranch = Effect.fn("SharedContext.resolveDefaultBranch")(function* (input: {
+    readonly explicit: string | null | undefined;
+    readonly cache: CacheSnapshot;
+    readonly sharedProjectId: SharedProjectId;
+    readonly environmentId: EnvironmentId;
+    readonly localProjectId: ProjectId;
+    readonly threadId: ThreadId;
+    readonly branch: string | null;
+    readonly explicitWorkScope: WorkScopeId | null;
+    readonly worktreePath?: string | null;
+  }) {
+    if (input.explicit !== undefined) return input.explicit;
+    if (input.branch === null || input.explicitWorkScope !== null) return null;
+    if (Option.isNone(gitWorkflow)) return null;
+    if (
+      !candidateHasForeignBranchMatch(input.cache, {
+        sharedProjectId: input.sharedProjectId,
+        environmentId: input.environmentId,
+        threadId: input.threadId,
+        branch: input.branch,
+      })
+    )
+      return null;
+    let cwd = input.worktreePath ?? null;
+    if (cwd === null && Option.isSome(projectStore)) {
+      const project = yield* projectStore.value
+        .get(input.localProjectId)
+        .pipe(Effect.catchCause(() => Effect.succeedNone));
+      cwd = Option.isSome(project) ? project.value.workspaceRoot : null;
+    }
+    if (cwd === null) return null;
+    const resolved = cwd;
+    return yield* gitWorkflow.value.resolvePrimaryRemoteName(resolved).pipe(
+      Effect.flatMap((remoteName) =>
+        gitWorkflow.value.resolveDefaultBranchName(resolved, remoteName),
+      ),
+      Effect.catchCause(() => Effect.succeed(null)),
+    );
+  });
   const scope = yield* Effect.scope;
   const services = yield* Effect.context<Effect.Services<typeof SharedContextWorkers.syncOnce>>();
   const synchronize = SharedContextWorkers.syncOnce.pipe(Effect.provide(services));
@@ -640,6 +738,126 @@ const make = Effect.gen(function* () {
           : { kind: "private-thread", threadId: projection.thread.id };
     return { kind: "principal", projection, driver: host.driver, audience } as const;
   });
+  const hydrateSourceBody = Effect.fn("SharedContext.hydrateSourceBody")(function* (input: {
+    readonly partition: Store.ActivePartitionState;
+    readonly link: ProjectLink;
+    readonly source: CachedSource;
+  }) {
+    const { partition, link, source } = input;
+    const state = bodyStateOf(source);
+    if (state.kind === "cached")
+      return {
+        kind: "available",
+        manifest: source.manifest,
+        text: state.maskedText,
+      } satisfies BodyRead;
+    if (state.kind === "too-large")
+      return { kind: "too-large", byteLength: state.byteLength } satisfies BodyRead;
+    if (partition.epoch === null) return { kind: "unavailable", reason: "held" } satisfies BodyRead;
+    const stamp = yield* relay.connection.pipe(
+      Effect.catchTags({ SharedContextRelayCallError: () => Effect.succeed(null) }),
+    );
+    if (stamp === null) return { kind: "unavailable", reason: "offline" } satisfies BodyRead;
+    const witness: Store.BodyFetchWitness = {
+      bindingId: partition.bindingId,
+      accountId: partition.accountId,
+      epoch: partition.epoch,
+      sourceUnitId: source.manifest.sourceUnitId,
+      changedAt: source.changedAt,
+      contentDigest: source.manifest.contentDigest,
+      byteLength: source.manifest.byteLength,
+      link: {
+        environmentId: link.environmentId,
+        localProjectId: link.localProjectId,
+        sharedProjectId: link.sharedProjectId,
+        generation: link.generation,
+      },
+    };
+    const fetched = yield* relay
+      .hydrate(
+        {
+          refs: [{ _tag: "source", sourceUnitId: source.manifest.sourceUnitId }],
+          sourceBodies: "bounded",
+        },
+        stamp,
+      )
+      .pipe(
+        Effect.map((result) => ({ kind: "ok" as const, result })),
+        Effect.catchTags({
+          SharedContextRelayCallError: (error) =>
+            SharedContextWorkers.recordRelayFailure(error.failure).pipe(
+              Effect.provide(services),
+              Effect.as({ kind: "error" as const, failure: error.failure }),
+            ),
+        }),
+      );
+    if (fetched.kind === "error") {
+      const held =
+        fetched.failure === "authority-revoked" ||
+        fetched.failure === "relink-required" ||
+        fetched.failure === "recovery-hold" ||
+        fetched.failure === "not-enabled";
+      return { kind: "unavailable", reason: held ? "held" : "offline" } satisfies BodyRead;
+    }
+    const hydrated = fetched.result;
+    const entry =
+      hydrated.entities.find(
+        ({ entity }) =>
+          entity._tag === "tombstone" &&
+          entity.ref._tag === "source" &&
+          entity.ref.sourceUnitId === source.manifest.sourceUnitId,
+      ) ??
+      hydrated.entities.find(
+        ({ entity }) =>
+          entity._tag === "source" && entity.manifest.sourceUnitId === source.manifest.sourceUnitId,
+      ) ??
+      hydrated.entities[0];
+    if (entry === undefined) return { kind: "unavailable", reason: "stale" } satisfies BodyRead;
+    const verdict = yield* store.storeHydratedBody({
+      witness,
+      responseEpoch: hydrated.epoch,
+      entity: entry.entity,
+      changedAt: entry.changedAt,
+    });
+    if (verdict.kind === "store")
+      return {
+        kind: "available",
+        manifest: source.manifest,
+        text: verdict.maskedText,
+      } satisfies BodyRead;
+    if (entry.entity._tag === "tombstone") {
+      yield* startOrJoinSync(partitionKey(partition, stamp), stamp);
+      return { kind: "unavailable", reason: "deleted" } satisfies BodyRead;
+    }
+    switch (verdict.reason) {
+      case "tombstone":
+      case "deleted":
+        return { kind: "unavailable", reason: "deleted" } satisfies BodyRead;
+      case "too-large":
+        return { kind: "too-large", byteLength: source.manifest.byteLength } satisfies BodyRead;
+      case "binding-changed":
+      case "account-changed":
+      case "partition-held":
+        return { kind: "unavailable", reason: "held" } satisfies BodyRead;
+      case "head-ahead":
+        yield* startOrJoinSync(partitionKey(partition, stamp), stamp);
+        return { kind: "unavailable", reason: "stale" } satisfies BodyRead;
+      case "row-changed":
+      case "suppressed":
+      case "link-changed":
+      case "epoch-changed":
+      case "other-source":
+      case "revision-changed":
+      case "not-returned":
+      case "digest-mismatch":
+      case "length-mismatch":
+        return { kind: "unavailable", reason: "stale" } satisfies BodyRead;
+      default: {
+        const unhandled: never = verdict.reason;
+        return unhandled;
+      }
+    }
+  });
   const importContext = Effect.fn("SharedContext.importContext")(function* (
     requireOnline: boolean,
   ) {
@@ -805,10 +1023,13 @@ const make = Effect.gen(function* () {
                 state: "unavailable",
                 delivered: [],
                 atRevision: fresh.partition?.cursor ?? null,
+                channel: "turn",
                 contextKey: contextKeyFor({
                   driver: request.driver,
                   providerContext: request.providerContext ?? null,
                   branch: request.branch,
+                  sharedProjectId: null,
+                  linkGeneration: null,
                   scope: request.explicitWorkScope,
                 }),
               });
@@ -831,13 +1052,8 @@ const make = Effect.gen(function* () {
               request.explicitWorkScope,
             )
           : request.explicitWorkScope;
-      const contextKey = contextKeyFor({
-        driver: request.driver,
-        providerContext: request.providerContext ?? null,
-        branch: request.branch,
-        scope: explicitWorkScope,
-      });
       const save = (
+        contextKey: string,
         state: Store.DeliveryState,
         delivered: ReadonlyArray<DeliveredRef>,
         atRevision: AccountRevision | null,
@@ -849,30 +1065,27 @@ const make = Effect.gen(function* () {
           state,
           delivered,
           atRevision,
+          channel: "turn",
           contextKey,
         });
-      const supportedDriver = [
-        "claudeAgent",
-        "codex",
-        "cursor",
-        "grok",
-        "opencode",
-        "antigravity",
-      ].includes(request.driver);
       if (fresh.kind === "withheld") {
+        const withheldContextKey = contextKeyFor({
+          driver: request.driver,
+          providerContext: request.providerContext ?? null,
+          branch: request.branch,
+          sharedProjectId: fresh.link?.sharedProjectId ?? null,
+          linkGeneration: fresh.link?.generation ?? null,
+          scope: explicitWorkScope,
+        });
         if (fresh.controls === null) {
-          yield* save("unavailable", [], fresh.applied);
+          yield* save(withheldContextKey, "unavailable", [], fresh.applied);
           return { kind: "unavailable", deliveryId, reason: "sync-pending" };
         }
         if (fresh.link === null) return { kind: "none", reason: "not-linked" };
         if (!exposureAllowed(fresh.controls, { environmentId, audience: request.audience }))
           return { kind: "none", reason: "exposure-off" };
-        if (!supportedDriver) {
-          yield* save("unavailable", [], null);
-          return { kind: "unavailable", deliveryId, reason: "provider-unsupported" };
-        }
         if (request.turnKind === "native-command") {
-          yield* save("pending", [], null);
+          yield* save(withheldContextKey, "pending", [], null);
           return { kind: "defer", deliveryId, reason: "native-command" };
         }
         const selected = selectWithheld(
@@ -892,13 +1105,23 @@ const make = Effect.gen(function* () {
           },
         );
         if (selected.kind === "unavailable") {
-          yield* save("unavailable", [], null);
+          yield* save(withheldContextKey, "unavailable", [], null);
           return { kind: "unavailable", deliveryId, reason: selected.reason };
         }
-        yield* save("selected", [], null);
+        yield* save(withheldContextKey, "selected", [], null);
         return { kind: "deliver", deliveryId, text: selected.text, delivered: [] };
       }
       const partition = fresh.partition;
+      const defaultBranch = yield* resolveDefaultBranch({
+        explicit: request.defaultBranch,
+        cache: fresh.cache,
+        sharedProjectId: fresh.link.sharedProjectId,
+        environmentId,
+        localProjectId: request.projectId,
+        threadId: request.threadId,
+        branch: request.branch,
+        explicitWorkScope,
+      });
       const view = authorizeView(fresh.cache, {
         accountId: partition.accountId,
         bindingId: partition.bindingId,
@@ -907,9 +1130,18 @@ const make = Effect.gen(function* () {
         localProjectId: request.projectId,
         audience: request.audience,
         branch: request.branch,
+        defaultBranch,
         explicitWorkScope,
       });
       if (view.kind === "unavailable") {
+        const unavailableContextKey = contextKeyFor({
+          driver: request.driver,
+          providerContext: request.providerContext ?? null,
+          branch: request.branch,
+          sharedProjectId: fresh.link.sharedProjectId,
+          linkGeneration: fresh.link.generation,
+          scope: explicitWorkScope,
+        });
         switch (view.reason) {
           case "no-active-link":
             return { kind: "none", reason: "not-linked" };
@@ -917,7 +1149,7 @@ const make = Effect.gen(function* () {
             return { kind: "none", reason: "exposure-off" };
           case "no-cache":
           case "partition-held":
-            yield* save("unavailable", [], partition.cursor);
+            yield* save(unavailableContextKey, "unavailable", [], partition.cursor);
             return { kind: "unavailable", deliveryId, reason: view.reason };
           case "external-caller":
             return { kind: "none", reason: "exposure-off" };
@@ -927,15 +1159,21 @@ const make = Effect.gen(function* () {
           }
         }
       }
-      if (!supportedDriver) {
-        yield* save("unavailable", [], partition.cursor);
-        return { kind: "unavailable", deliveryId, reason: "provider-unsupported" };
-      }
+      const resolvedTopicId =
+        view.view.workScope.kind === "attached" ? view.view.workScope.scope.workScopeId : null;
+      const contextKey = contextKeyFor({
+        driver: request.driver,
+        providerContext: request.providerContext ?? null,
+        branch: request.branch,
+        sharedProjectId: fresh.link.sharedProjectId,
+        linkGeneration: fresh.link.generation,
+        scope: resolvedTopicId,
+      });
       if (request.turnKind === "native-command") {
-        yield* save("pending", [], null);
+        yield* save(contextKey, "pending", [], null);
         return { kind: "defer", deliveryId, reason: "native-command" };
       }
-      const selected = select(view.view, {
+      const selected = selectLines(view.view, {
         envelope: {
           frame: (body) =>
             request.envelope.frame(
@@ -945,12 +1183,13 @@ const make = Effect.gen(function* () {
         maxBytes: request.maxBytes - (request.reservedBytes ?? 0),
       });
       if (selected.kind === "unavailable") {
-        yield* save("unavailable", [], partition.cursor);
+        yield* save(contextKey, "unavailable", [], partition.cursor);
         return { kind: "unavailable", deliveryId, reason: selected.reason };
       }
-      const previous = yield* store.readDelivery({
+      const previous = yield* store.readLatestSentForContext({
         accountId: partition.accountId,
         threadId: request.threadId,
+        contextKey,
       });
       if (
         previous?.state === "delivered" &&
@@ -967,7 +1206,11 @@ const make = Effect.gen(function* () {
           state: "selected",
           delivered: selected.delivered,
           atRevision: partition.cursor,
+          channel: "turn",
           contextKey,
+          ...(selected.sourceCitations === undefined
+            ? {}
+            : { sourceCitations: selected.sourceCitations }),
         },
         fence: {
           bindingId: partition.bindingId,
@@ -1007,38 +1250,78 @@ const make = Effect.gen(function* () {
             },
           );
           if (withheld.kind === "unavailable") {
-            yield* save("unavailable", [], null);
+            yield* save(contextKey, "unavailable", [], null);
             return { kind: "unavailable", deliveryId, reason: withheld.reason };
           }
-          yield* save("selected", [], null);
+          yield* save(contextKey, "selected", [], null);
           return { kind: "deliver", deliveryId, text: withheld.text, delivered: [] };
         }
         if (fencedPartition === null) return { kind: "none", reason: "signed-out" };
         const reason = fencedPartition.kind === "held" ? "partition-held" : "sync-pending";
-        yield* save("unavailable", [], null);
+        yield* save(contextKey, "unavailable", [], null);
         return { kind: "unavailable", deliveryId, reason };
       }
       return { kind: "deliver", deliveryId, text: selected.text, delivered: selected.delivered };
     }),
     recordDelivery: Effect.fn("SharedContext.recordDelivery")(function* (event) {
       for (const partition of yield* store.readPartitions) {
-        const record = yield* store.readDelivery(
-          event.kind === "provider-reset"
-            ? { accountId: partition.accountId, threadId: event.threadId }
-            : { accountId: partition.accountId, deliveryId: event.deliveryId },
-        );
-        if (record === null) continue;
+        if (event.kind === "provider-reset") {
+          yield* store.markThreadDeliveriesStale({
+            accountId: partition.accountId,
+            threadId: event.threadId,
+          });
+          continue;
+        }
+        const record = yield* store.readDelivery({
+          accountId: partition.accountId,
+          deliveryId: event.deliveryId,
+        });
+        if (record === null || record.state === "stale") continue;
         yield* store.writeDelivery({
           ...record,
           state:
             event.kind === "sent"
               ? "delivered"
-              : event.kind === "provider-reset"
-                ? "stale"
-                : event.kind === "budget-refused"
-                  ? "unavailable"
-                  : "pending",
+              : event.kind === "budget-refused"
+                ? "unavailable"
+                : "pending",
         });
+      }
+    }),
+    sourceBody: Effect.fn("SharedContext.sourceBody")(function* (input) {
+      const environmentId = yield* identity.getEnvironmentId;
+      const snapshot = yield* store.readFreshSnapshot({
+        environmentId,
+        localProjectId: input.projectId,
+      });
+      switch (snapshot.kind) {
+        case "signed-out":
+        case "partition-held":
+        case "no-cache":
+        case "not-linked":
+          return { kind: "unavailable", reason: "held" } satisfies BodyRead;
+        case "withheld":
+          return { kind: "unavailable", reason: "stale" } satisfies BodyRead;
+        case "view": {
+          const source = snapshot.cache.sources.find(
+            (candidate) => candidate.manifest.sourceUnitId === input.sourceUnitId,
+          );
+          if (source === undefined)
+            return { kind: "unavailable", reason: "deleted" } satisfies BodyRead;
+          const blocked = sourceBlockReason(snapshot.cache, source);
+          if (blocked === "deleted")
+            return { kind: "unavailable", reason: "deleted" } satisfies BodyRead;
+          if (blocked !== null) return { kind: "unavailable", reason: "stale" } satisfies BodyRead;
+          return yield* hydrateSourceBody({
+            partition: snapshot.partition,
+            link: snapshot.link,
+            source,
+          });
+        }
+        default: {
+          const unhandled: never = snapshot;
+          return unhandled;
+        }
       }
     }),
     retrieve: Effect.fn("SharedContext.retrieve")(function* (scope, query) {
@@ -1068,21 +1351,34 @@ const make = Effect.gen(function* () {
           return { kind: "context-unavailable", reason: "exposure-off" };
         return { kind: "context-unavailable", reason: "sync-pending" };
       }
-      const partition = fresh.partition;
-      const view = authorizeView(fresh.cache, {
-        accountId: partition.accountId,
-        bindingId: partition.bindingId,
+      let activeFresh = fresh;
+      const retrieveExplicitScope = selectedWorkScope(
+        activeFresh.cache,
+        scope.environmentId,
+        caller.projection.thread.projectId,
+        null,
+      );
+      const defaultBranch = yield* resolveDefaultBranch({
+        explicit: undefined,
+        cache: activeFresh.cache,
+        sharedProjectId: activeFresh.link.sharedProjectId,
+        environmentId: scope.environmentId,
+        localProjectId: caller.projection.thread.projectId,
+        threadId: caller.projection.thread.id,
+        branch: caller.projection.thread.branch,
+        explicitWorkScope: retrieveExplicitScope,
+        worktreePath: caller.projection.thread.worktreePath,
+      });
+      const view = authorizeView(activeFresh.cache, {
+        accountId: activeFresh.partition.accountId,
+        bindingId: activeFresh.partition.bindingId,
         environmentId: scope.environmentId,
         localProjectId: caller.projection.thread.projectId,
         caller: "thread",
         audience: caller.audience,
         branch: caller.projection.thread.branch,
-        explicitWorkScope: selectedWorkScope(
-          fresh.cache,
-          scope.environmentId,
-          caller.projection.thread.projectId,
-          null,
-        ),
+        defaultBranch,
+        explicitWorkScope: retrieveExplicitScope,
       });
       if (view.kind === "unavailable")
         return {
@@ -1094,8 +1390,132 @@ const make = Effect.gen(function* () {
                 ? "exposure-off"
                 : view.reason,
         };
+      let activeView = view.view;
+      let effectiveQuery = query;
+      if (query.kind === "source") {
+        const threadDeliveries = yield* store.readThreadDeliveries({
+          accountId: activeFresh.partition.accountId,
+          threadId: caller.projection.thread.id,
+        });
+        const bound = boundSourceCitations(threadDeliveries);
+        const allKnown = [
+          ...activeFresh.cache.sources.map((item) => item.manifest.sourceUnitId),
+          ...activeFresh.cache.suppressions.flatMap((suppression) =>
+            suppression.units.map((unit) => unit.sourceUnitId),
+          ),
+        ];
+        const resolution = resolveSourceCitation(
+          query.sourceUnitId,
+          activeView.retrievalSources.map((item) => item.manifest.sourceUnitId),
+          { bound, allKnown },
+        );
+        if (resolution.kind === "ambiguous")
+          return { kind: "unavailable", reason: "ambiguous-source" };
+        if (resolution.kind === "not-found") return { kind: "not-found" };
+        if (resolution.kind === "bound-ineligible") {
+          const cached = activeFresh.cache.sources.find(
+            (item) => item.manifest.sourceUnitId === resolution.sourceUnitId,
+          );
+          if (cached === undefined || sourceBlockReason(activeFresh.cache, cached) === "deleted")
+            return { kind: "unavailable", reason: "deleted" };
+          return { kind: "not-found" };
+        }
+        effectiveQuery = { ...query, sourceUnitId: resolution.sourceUnitId };
+        const candidate = activeView.retrievalSources.find(
+          (item) => item.manifest.sourceUnitId === resolution.sourceUnitId,
+        );
+        if (candidate !== undefined) {
+          const state = bodyStateOf(candidate);
+          if (state.kind === "too-large") return { kind: "unavailable", reason: "body-too-large" };
+          if (
+            state.kind === "missing" &&
+            (query.range === null ||
+              (query.range.first === candidate.manifest.range.first &&
+                query.range.last === candidate.manifest.range.last))
+          ) {
+            const hydratedBody = yield* hydrateSourceBody({
+              partition: activeFresh.partition,
+              link: activeFresh.link,
+              source: candidate,
+            });
+            if (hydratedBody.kind === "too-large")
+              return { kind: "unavailable", reason: "body-too-large" };
+            if (hydratedBody.kind === "unavailable") {
+              if (hydratedBody.reason === "deleted")
+                return { kind: "unavailable", reason: "deleted" };
+              if (hydratedBody.reason === "held")
+                return { kind: "context-unavailable", reason: "partition-held" };
+              return { kind: "unavailable", reason: "body-not-cached" };
+            }
+            const refreshed = yield* store.readFreshSnapshot({
+              environmentId: scope.environmentId,
+              localProjectId: caller.projection.thread.projectId,
+            });
+            if (refreshed.kind !== "view")
+              return {
+                kind: "context-unavailable",
+                reason:
+                  refreshed.kind === "signed-out" || refreshed.kind === "partition-held"
+                    ? "partition-held"
+                    : refreshed.kind === "not-linked"
+                      ? "not-linked"
+                      : refreshed.kind === "withheld"
+                        ? "sync-pending"
+                        : "no-cache",
+              };
+            const refreshedExplicitScope = selectedWorkScope(
+              refreshed.cache,
+              scope.environmentId,
+              caller.projection.thread.projectId,
+              null,
+            );
+            const refreshedDefaultBranch = yield* resolveDefaultBranch({
+              explicit: undefined,
+              cache: refreshed.cache,
+              sharedProjectId: refreshed.link.sharedProjectId,
+              environmentId: scope.environmentId,
+              localProjectId: caller.projection.thread.projectId,
+              threadId: caller.projection.thread.id,
+              branch: caller.projection.thread.branch,
+              explicitWorkScope: refreshedExplicitScope,
+              worktreePath: caller.projection.thread.worktreePath,
+            });
+            const refreshedView = authorizeView(refreshed.cache, {
+              accountId: refreshed.partition.accountId,
+              bindingId: refreshed.partition.bindingId,
+              environmentId: scope.environmentId,
+              localProjectId: caller.projection.thread.projectId,
+              caller: "thread",
+              audience: caller.audience,
+              branch: caller.projection.thread.branch,
+              defaultBranch: refreshedDefaultBranch,
+              explicitWorkScope: refreshedExplicitScope,
+            });
+            if (refreshedView.kind === "unavailable")
+              return {
+                kind: "context-unavailable",
+                reason:
+                  refreshedView.reason === "no-active-link"
+                    ? "not-linked"
+                    : refreshedView.reason === "external-caller"
+                      ? "exposure-off"
+                      : refreshedView.reason,
+              };
+            activeFresh = {
+              kind: "view",
+              accountId: refreshed.accountId,
+              partition: refreshed.partition,
+              link: refreshed.link,
+              cache: refreshed.cache,
+              freshness: activeFresh.freshness,
+            };
+            activeView = refreshedView.view;
+          }
+        }
+      }
+      const partition = activeFresh.partition;
       const deliveryId = yield* newDeliveryId;
-      const result = selectRetrieval(view.view, query, {
+      const result = selectRetrieval(activeView, effectiveQuery, {
         maxBytes: 16_000,
         envelope: {
           frame: (body) =>
@@ -1111,7 +1531,11 @@ const make = Effect.gen(function* () {
             state: "delivered",
             delivered: result.delivered,
             atRevision: partition.cursor,
+            channel: "retrieval",
             contextKey: "retrieval",
+            ...(result.sourceCitations === undefined
+              ? {}
+              : { sourceCitations: result.sourceCitations }),
           },
           fence: {
             bindingId: partition.bindingId,
@@ -1128,27 +1552,6 @@ const make = Effect.gen(function* () {
                 : "sync-pending",
           };
         }
-        if (Option.isSome(capture))
-          yield* capture.value
-            .record({
-              threadId: caller.projection.thread.id,
-              driver: caller.driver,
-              sourceKey: `shared-context-retrieval:${scope.requestNamespace}:${deliveryId}`,
-              ordinal: 0,
-              text: result.text,
-              sourceClass: "echo",
-              copiedFrom: result.delivered.flatMap((ref) =>
-                ref.kind === "record" ? [ref.ref] : [],
-              ),
-              copiedSources: result.delivered.flatMap((ref) =>
-                ref.kind === "source" ? [{ sourceUnitId: ref.sourceUnitId }] : [],
-              ),
-            })
-            .pipe(
-              Effect.mapError(
-                (cause) => new SharedContextStoreError({ operation: "retrievalProvenance", cause }),
-              ),
-            );
       }
       return result;
     }),
@@ -1156,6 +1559,8 @@ const make = Effect.gen(function* () {
       function* (scope, command) {
         const caller = yield* principal(scope);
         if (caller.kind === "unavailable-for-caller") return caller;
+        if (!isAgentProposalCommand(command))
+          return { kind: "unavailable", reason: "protocol-error" } as const;
         const { view: fresh } = yield* resolveFreshView({
           caller: "propose",
           environmentId: scope.environmentId,
@@ -1215,6 +1620,7 @@ const make = Effect.gen(function* () {
                 threadId: caller.projection.thread.id,
                 driver: caller.driver,
               },
+              localProjectId: caller.projection.thread.projectId,
               command,
             },
           },

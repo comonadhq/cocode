@@ -10,6 +10,7 @@ import {
   AccountQuery,
   AccountQueryResult,
   AccountRevision,
+  AgentProposalCommand,
   ClaimResult,
   ContentDigest,
   ControlOutcome,
@@ -1050,6 +1051,161 @@ describe("S1 expand-only wire compatibility", () => {
       },
     ],
   ])("[control:sco-s2-direct-auth-wire] %s", (_name, schema, payload, expected) => {
+    const decoded = Schema.decodeUnknownOption(schema)(payload);
+    expect(Option.getOrElse(decoded, () => "rejected")).toEqual(expected);
+  });
+
+  const digest = "a".repeat(64);
+  it.each<readonly [string, Schema.ConstraintDecoder<unknown>, unknown, unknown]>([
+    [
+      "AgentProposalCommand accepts correct-memory",
+      AgentProposalCommand,
+      {
+        _tag: "correct-memory",
+        scope: { _tag: "project", sharedProjectId: "project-a" },
+        statement: "Use pnpm.",
+        supersedes: null,
+      },
+      {
+        _tag: "correct-memory",
+        scope: { _tag: "project", sharedProjectId: "project-a" },
+        statement: "Use pnpm.",
+        supersedes: null,
+      },
+    ],
+    [
+      "AgentProposalCommand accepts forget-memory",
+      AgentProposalCommand,
+      { _tag: "forget-memory", record: { recordId: "rec-1", revision: 1 }, previewDigest: digest },
+      { _tag: "forget-memory", record: { recordId: "rec-1", revision: 1 }, previewDigest: digest },
+    ],
+    [
+      "AgentProposalCommand accepts resolve-review",
+      AgentProposalCommand,
+      {
+        _tag: "resolve-review",
+        reviewItem: { recordId: "rev-1", revision: 1 },
+        resolution: "dismiss",
+      },
+      {
+        _tag: "resolve-review",
+        reviewItem: { recordId: "rev-1", revision: 1 },
+        resolution: "dismiss",
+      },
+    ],
+    [
+      "AgentProposalCommand accepts decide-proposal",
+      AgentProposalCommand,
+      {
+        _tag: "decide-proposal",
+        proposal: { recordId: "prop-1", revision: 1 },
+        sharedProjectId: "project-a",
+        decision: "accept",
+      },
+      {
+        _tag: "decide-proposal",
+        proposal: { recordId: "prop-1", revision: 1 },
+        sharedProjectId: "project-a",
+        decision: "accept",
+      },
+    ],
+    [
+      "AgentProposalCommand accepts set-work-scope",
+      AgentProposalCommand,
+      {
+        _tag: "set-work-scope",
+        environmentId: "env-a",
+        localProjectId: "local-a",
+        expectedGeneration: 1,
+        workScopeId: null,
+      },
+      {
+        _tag: "set-work-scope",
+        environmentId: "env-a",
+        localProjectId: "local-a",
+        expectedGeneration: 1,
+        workScopeId: null,
+      },
+    ],
+    [
+      "AgentProposalCommand accepts non-archive delete-scope",
+      AgentProposalCommand,
+      {
+        _tag: "delete-scope",
+        scope: { _tag: "shared-project", sharedProjectId: "project-a" },
+        previewDigest: digest,
+      },
+      {
+        _tag: "delete-scope",
+        scope: { _tag: "shared-project", sharedProjectId: "project-a" },
+        previewDigest: digest,
+      },
+    ],
+    [
+      "AgentProposalCommand rejects account-archive delete-scope",
+      AgentProposalCommand,
+      { _tag: "delete-scope", scope: { _tag: "account-archive" }, previewDigest: digest },
+      "rejected",
+    ],
+    [
+      "AgentProposalCommand rejects self-approval decide-control-request",
+      AgentProposalCommand,
+      { _tag: "decide-control-request", requestId: "req-1", decision: "accept" },
+      "rejected",
+    ],
+    [
+      "AgentProposalCommand rejects direct-only commands",
+      AgentProposalCommand,
+      directRename,
+      "rejected",
+    ],
+    [
+      "DirectAccountControlEnvelope preserves optional reviewedPreviewDigest",
+      DirectAccountControlEnvelope,
+      {
+        idempotencyKey: "k-review",
+        command: { _tag: "decide-control-request", requestId: "req-1", decision: "accept" },
+        reviewedPreviewDigest: digest,
+      },
+      {
+        idempotencyKey: "k-review",
+        command: { _tag: "decide-control-request", requestId: "req-1", decision: "accept" },
+        reviewedPreviewDigest: digest,
+      },
+    ],
+    [
+      "OverviewCapabilities accepts reviewedPreviewDigest",
+      OverviewCapabilities,
+      { reviewedPreviewDigest: true },
+      { reviewedPreviewDigest: true },
+    ],
+    [
+      "EnvironmentBatch propose-control preserves optional localProjectId",
+      EnvironmentBatch,
+      {
+        _tag: "propose-control",
+        proposer: { _tag: "thread-agent", threadId: "thread-a", driver: "codex" },
+        command: {
+          _tag: "correct-memory",
+          scope: { _tag: "project", sharedProjectId: "project-a" },
+          statement: "Use pnpm.",
+          supersedes: null,
+        },
+        localProjectId: "local-a",
+      },
+      {
+        _tag: "propose-control",
+        proposer: { _tag: "thread-agent", threadId: "thread-a", driver: "codex" },
+        command: {
+          _tag: "correct-memory",
+          scope: { _tag: "project", sharedProjectId: "project-a" },
+          statement: "Use pnpm.",
+          supersedes: null,
+        },
+        localProjectId: "local-a",
+      },
+    ],
+  ])("[control:sco-s3-wire] %s", (_name, schema, payload, expected) => {
     const decoded = Schema.decodeUnknownOption(schema)(payload);
     expect(Option.getOrElse(decoded, () => "rejected")).toEqual(expected);
   });

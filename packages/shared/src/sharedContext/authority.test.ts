@@ -15,9 +15,13 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   assemble,
+  candidateFingerprintText,
+  claimFingerprintText,
+  correctionFor,
   decide,
   deriveProgressClass,
   planForget,
+  type CorrectionMatchCandidate,
   type CurrentAuthority,
   type CorrectionView,
   type EvidenceEligibility,
@@ -843,5 +847,98 @@ describe("shared context publication", () => {
         },
       ],
     });
+  });
+
+  it("matches corrections by scoped fingerprint, superseded fingerprint, or supersedes id without blocking unrelated memories [control:sco-s3-legacy-correction]", () => {
+    const projectA = {
+      _tag: "project" as const,
+      sharedProjectId: decodeSharedProjectId("project-a"),
+    };
+    const projectB = {
+      _tag: "project" as const,
+      sharedProjectId: decodeSharedProjectId("project-b"),
+    };
+    const fpA = decodeContentDigest("1".repeat(64));
+    const fpB = decodeContentDigest("2".repeat(64));
+    const fpUnrelated = decodeContentDigest("3".repeat(64));
+
+    expect(
+      candidateFingerprintText(
+        decodeCandidate({
+          _tag: "memory",
+          scope: projectA,
+          claim: "  Use   pnpm  ",
+          certainty: "clear",
+          evidence: [{ sourceUnitId: "source-one" }],
+          supersedes: null,
+        }),
+      ),
+    ).toBe(claimFingerprintText(projectA, "Use pnpm"));
+    expect(claimFingerprintText(projectA, "Use pnpm")).not.toBe(
+      claimFingerprintText(projectB, "Use pnpm"),
+    );
+
+    const legacyTombstoned: CorrectionMatchCandidate = {
+      ref: decodeRecordRef({ recordId: "corr-legacy", revision: 1 }),
+      scope: projectA,
+      changedAt: decodeAccountRevision(2),
+      statement: "Use pnpm instead of npm.",
+      claimFingerprint: null,
+      supersedes: decodeRecordRef({ recordId: "mem-tombstoned", revision: 1 }).recordId,
+      supersededClaimFingerprint: null,
+    };
+    const otherScopeCorrection: CorrectionMatchCandidate = {
+      ref: decodeRecordRef({ recordId: "corr-other-project", revision: 1 }),
+      scope: projectB,
+      changedAt: decodeAccountRevision(5),
+      statement: "Use bun.",
+      claimFingerprint: fpB,
+      supersedes: null,
+      supersededClaimFingerprint: null,
+    };
+    const unrelatedSameScope: CorrectionMatchCandidate = {
+      ref: decodeRecordRef({ recordId: "corr-unrelated", revision: 1 }),
+      scope: projectA,
+      changedAt: decodeAccountRevision(4),
+      statement: "Keep migrations additive.",
+      claimFingerprint: fpUnrelated,
+      supersedes: null,
+      supersededClaimFingerprint: null,
+    };
+    const all = [legacyTombstoned, otherScopeCorrection, unrelatedSameScope];
+
+    // Legacy null-fingerprint correction still matches by supersedes even when superseded record is tombstoned.
+    expect(
+      correctionFor(
+        {
+          scope: projectA,
+          claim: "Use npm.",
+          claimFingerprint: fpA,
+          supersedes: legacyTombstoned.supersedes,
+        },
+        all,
+      ),
+    ).toEqual({
+      ref: legacyTombstoned.ref,
+      scope: projectA,
+      changedAt: decodeAccountRevision(2),
+      relation: "contradicts",
+    });
+
+    // Unrelated candidate in projectA is NOT blocked by unrelatedSameScope or otherScopeCorrection.
+    expect(
+      correctionFor(
+        { scope: projectA, claim: "Run tests with vp.", claimFingerprint: fpA, supersedes: null },
+        all,
+      ),
+    ).toBeNull();
+
+    // Equal claim text in another scope does not cross project boundaries.
+    expect(
+      correctionFor(
+        { scope: projectA, claim: "Use bun.", claimFingerprint: fpB, supersedes: null },
+        all,
+      ),
+    ).toBeNull();
   });
 });

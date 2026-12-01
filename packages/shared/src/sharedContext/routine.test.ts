@@ -15,7 +15,9 @@ import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  batchAdvancedPass,
   DAY_DREAM_BOUNDS,
+  DAY_DREAM_CONTEXT_BOUNDS,
   DAY_DREAM_PACE,
   EMPTY_BATCH_LOAD,
   fencePublication,
@@ -595,6 +597,18 @@ describe("day dream pass rules", () => {
       expected: { _tag: "cancelled" },
     },
     {
+      name: "keeps a running pass open when failed or ineligible inputs settled terminally",
+      state: { _tag: "running" },
+      event: { kind: "batch-published", processed: 0, failed: 2, ineligible: 0, cancelled: 0 },
+      expected: { _tag: "running" },
+    },
+    {
+      name: "stops a running pass when only cancelled inputs were reported",
+      state: { _tag: "running" },
+      event: { kind: "batch-published", processed: 0, failed: 0, ineligible: 0, cancelled: 3 },
+      expected: { _tag: "stopped", reason: "no-progress" },
+    },
+    {
       name: "keeps a stopped pass stopped when Day dream turns off",
       state: { _tag: "stopped", reason: "no-progress" },
       event: { kind: "routine-disabled" },
@@ -602,5 +616,16 @@ describe("day dream pass rules", () => {
     },
   ])("nextPassState $name", ({ state, event, expected }) => {
     expect(nextPassState(state, event)).toEqual(expected);
+  });
+
+  it("batchAdvancedPass counts terminal outcomes without letting cancellations spin a pass [control:sco-s3-pass-atomic-advance]", () => {
+    expect(DAY_DREAM_CONTEXT_BOUNDS).toEqual({ maxRecords: 48, maxBytes: 16_384 });
+    expect([
+      batchAdvancedPass({ processed: 1, failed: 0, ineligible: 0, cancelled: 0 }),
+      batchAdvancedPass({ processed: 0, failed: 1, ineligible: 0, cancelled: 0 }),
+      batchAdvancedPass({ processed: 0, failed: 0, ineligible: 1, cancelled: 0 }),
+      batchAdvancedPass({ processed: 0, failed: 0, ineligible: 0, cancelled: 2 }),
+      batchAdvancedPass({ processed: 0, failed: 0, ineligible: 0, cancelled: 0 }),
+    ]).toEqual([true, true, true, false, false]);
   });
 });

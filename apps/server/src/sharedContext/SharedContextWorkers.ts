@@ -21,6 +21,7 @@ import {
   type EnvironmentId,
   OrchestrationV2DomainEventJson,
   ProviderDriverKind,
+  TurnItemId,
 } from "@cocode/contracts";
 import {
   BindingId,
@@ -70,7 +71,12 @@ import { SharedContextStoreError } from "./SharedContextTypes.ts";
 import * as SharedContextRelayClient from "./SharedContextRelayClient.ts";
 import * as SharedContextStore from "./SharedContextStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import { readCaptureHeader } from "./SharedContextCapturePolicy.ts";
+import {
+  committedSegmentKind,
+  committedSegmentsFor,
+  readCaptureHeader,
+  readInterruptedPendingCaptures,
+} from "./SharedContextCapturePolicy.ts";
 import { capture } from "./SharedContextCapture.ts";
 import * as RoutineStore from "./SharedContextRoutineStore.ts";
 import type { CacheSnapshot } from "./brief.ts";
@@ -400,6 +406,10 @@ const claimMayBeDue = (input: {
   input.nowMs >= input.gate.askAfterMs ||
   (input.waiting.length > 0 && input.observed !== input.gate.observed);
 
+const encodeDomainEvent = Schema.encodeEffect(
+  Schema.fromJsonString(OrchestrationV2DomainEventJson),
+);
+
 export const captureOnce: Effect.Effect<
   CaptureStep,
   SharedContextStoreError | EventStore.EventStoreV2Error,
@@ -413,31 +423,76 @@ export const captureOnce: Effect.Effect<
   const store = yield* SharedContextStore.SharedContextStore;
   const eventStore = yield* EventStore.EventStoreV2;
   const afterSequence = yield* store.captureCursor;
+  const interrupted = yield* readInterruptedPendingCaptures(64);
   const committed = yield* eventStore.read({ afterSequence, limit: 64 }).pipe(Stream.runCollect);
   const last = committed.at(-1);
-  if (last === undefined) return { kind: "idle" } as const;
-  const encode = Schema.encodeEffect(Schema.fromJsonString(OrchestrationV2DomainEventJson));
+  if (interrupted.length === 0 && last === undefined) return { kind: "idle" } as const;
   let units = 0;
+  for (const pending of interrupted) {
+    const turnItemId = pending.logicalKey.startsWith("turn-item:")
+      ? TurnItemId.make(pending.logicalKey.slice("turn-item:".length))
+      : undefined;
+    const segmentKind =
+      pending.header.segmentKind ?? committedSegmentKind(pending.header.sourceClass);
+    const result = yield* capture({
+      projectId: pending.header.projectId,
+      threadId: pending.header.threadId,
+      driver: pending.driver,
+      sourceKey: `${pending.logicalKey}:interrupted`,
+      sourceClass: pending.header.sourceClass,
+      text: pending.eventJson,
+      ...(pending.header.maskedSegments !== undefined
+        ? { maskedSegments: pending.header.maskedSegments }
+        : {
+            segments: committedSegmentsFor(segmentKind, pending.eventJson),
+            ...(pending.preMasked === undefined ? {} : { preMasked: pending.preMasked }),
+          }),
+      ordinal: pending.lastSequence,
+      header: pending.header,
+      ...(turnItemId === undefined ? {} : { turnItemId }),
+      settlePending: { logicalKey: pending.logicalKey },
+    });
+    if (result.kind === "captured") units += result.units;
+  }
   for (const stored of committed) {
     const header = yield* readCaptureHeader(stored.sequence);
     if (header === null) {
       yield* store.commitCapture({ throughSequence: stored.sequence, units: [], gaps: [] });
       continue;
     }
+    const turnItemId =
+      stored.event.type === "turn-item.updated" ? stored.event.payload.id : undefined;
+    if (
+      turnItemId !== undefined &&
+      (yield* store.hasNativeCapture({
+        accountId: header.stamp.accountId,
+        threadId: header.threadId,
+        turnItemId,
+      }))
+    ) {
+      yield* store.commitCapture({ throughSequence: stored.sequence, units: [], gaps: [] });
+      continue;
+    }
+    const text = yield* encodeDomainEvent(stored.event);
+    const segmentKind = header.segmentKind ?? committedSegmentKind(header.sourceClass);
     const result = yield* capture({
       projectId: header.projectId,
       threadId: header.threadId,
       driver: stored.event.driver ?? ProviderDriverKind.make("cocode"),
       sourceKey: stored.event.id,
       sourceClass: header.sourceClass,
-      text: yield* encode(stored.event),
+      text,
+      ...(header.maskedSegments !== undefined
+        ? { maskedSegments: header.maskedSegments }
+        : { segments: committedSegmentsFor(segmentKind, text) }),
       ordinal: stored.sequence,
       header,
+      ...(turnItemId === undefined ? {} : { turnItemId }),
       throughSequence: stored.sequence,
     });
     if (result.kind === "captured") units += result.units;
   }
-  return { kind: "captured", throughSequence: last.sequence, units } as const;
+  return { kind: "captured", throughSequence: last?.sequence ?? afterSequence, units } as const;
 }).pipe(
   (program) => Effect.flatMap(ReconciliationGate, (gate) => gate.withPermit(program)),
   Effect.mapError((cause) => new SharedContextStoreError({ operation: "captureOnce", cause })),
@@ -1646,6 +1701,8 @@ export const routineOnce: Effect.Effect<
         result: null,
       };
       if (!(yield* journalStore.begin(journal))) return { kind: "idle" } satisfies RoutineStep;
+      const isTooLargeForDayDream = (manifest: SourceUnitManifest): boolean =>
+        manifest.byteLength > DAY_DREAM_BOUNDS.maxInputBytes || (manifest.fragment?.count ?? 1) > 1;
       const hydrated = yield* relay.hydrate(
         {
           refs: claim.inputs.map((input) => ({ _tag: "source", sourceUnitId: input.sourceUnitId })),
@@ -1653,24 +1710,150 @@ export const routineOnce: Effect.Effect<
         },
         stamp,
       );
-      const inputs = hydrated.entities.flatMap(({ entity }) =>
-        entity._tag === "source" &&
-        entity.maskedText !== null &&
-        claim.inputs.some((ref) => ref.sourceUnitId === entity.manifest.sourceUnitId)
-          ? [{ manifest: entity.manifest, maskedText: entity.maskedText }]
-          : [],
-      );
-      let leaseExpiresAtMs = localLeaseDeadlineMs(
-        claim.leaseExpiresAt,
-        claim.relayNow,
-        claimStartedAtMs,
-      );
+      const tombstones = new Set<string>();
+      const batchSources = new Map<
+        string,
+        { readonly manifest: SourceUnitManifest; readonly maskedText: string | null }
+      >();
+      for (const { entity } of hydrated.entities) {
+        if (entity._tag === "tombstone" && entity.ref._tag === "source")
+          tombstones.add(entity.ref.sourceUnitId);
+        else if (entity._tag === "source")
+          batchSources.set(entity.manifest.sourceUnitId, {
+            manifest: entity.manifest,
+            maskedText: entity.maskedText,
+          });
+      }
+      const inputs: DistillRunner.DistillInput[] = [];
+      const preOutcomes = new Map<string, InputOutcome>();
+      const needsSingleRef: (typeof claim.inputs)[number][] = [];
+      for (const ref of claim.inputs) {
+        if (preOutcomes.has(ref.sourceUnitId)) continue;
+        if (tombstones.has(ref.sourceUnitId)) {
+          preOutcomes.set(ref.sourceUnitId, {
+            input: ref,
+            outcome: "cancelled",
+            reason: "deleted",
+          });
+          continue;
+        }
+        const source = batchSources.get(ref.sourceUnitId);
+        if (source !== undefined) {
+          if (isTooLargeForDayDream(source.manifest)) {
+            preOutcomes.set(ref.sourceUnitId, {
+              input: ref,
+              outcome: "ineligible",
+              reason: "budget",
+              detail: "too-large",
+            });
+          } else if (source.maskedText !== null) {
+            inputs.push({ manifest: source.manifest, maskedText: source.maskedText });
+          } else {
+            needsSingleRef.push(ref);
+          }
+        } else {
+          needsSingleRef.push(ref);
+        }
+      }
       const fatalRenewFailure = (failure: SharedContextRelayClient.RelayCallFailure): boolean =>
         failure === "connection-changed" ||
         failure === "authority-revoked" ||
         failure === "relink-required" ||
         failure === "recovery-hold" ||
         failure === "not-enabled";
+      const backfillGateKey: RetryGateKey = {
+        work: "body-backfill",
+        connectionStamp: stamp,
+        accountId,
+      };
+      for (const ref of needsSingleRef) {
+        if ((yield* waitingRetry(backfillGateKey)) !== undefined) {
+          preOutcomes.set(ref.sourceUnitId, {
+            input: ref,
+            outcome: "failed",
+            reason: "unavailable",
+          });
+          continue;
+        }
+        const single = yield* relay
+          .hydrate(
+            {
+              refs: [{ _tag: "source", sourceUnitId: ref.sourceUnitId }],
+              sourceBodies: "bounded",
+            },
+            stamp,
+          )
+          .pipe(
+            Effect.map((result) => ({ kind: "ok" as const, result })),
+            Effect.catchTags({
+              SharedContextRelayCallError: (error) =>
+                fatalRenewFailure(error.failure)
+                  ? Effect.succeed({ kind: "fatal" as const, error })
+                  : holdRetry(backfillGateKey, error.failure, "probe", startedSeq).pipe(
+                      Effect.as({ kind: "error" as const }),
+                    ),
+            }),
+          );
+        if (single.kind === "fatal") {
+          yield* journalStore.clear(journal);
+          return yield* single.error;
+        }
+        if (single.kind === "error") {
+          preOutcomes.set(ref.sourceUnitId, {
+            input: ref,
+            outcome: "failed",
+            reason: "unavailable",
+          });
+          continue;
+        }
+        yield* clearRetry(backfillGateKey);
+        const entry =
+          single.result.entities.find(
+            ({ entity }) =>
+              entity._tag === "tombstone" &&
+              entity.ref._tag === "source" &&
+              entity.ref.sourceUnitId === ref.sourceUnitId,
+          ) ??
+          single.result.entities.find(
+            ({ entity }) =>
+              entity._tag === "source" && entity.manifest.sourceUnitId === ref.sourceUnitId,
+          );
+        if (entry?.entity._tag === "tombstone") {
+          preOutcomes.set(ref.sourceUnitId, {
+            input: ref,
+            outcome: "cancelled",
+            reason: "deleted",
+          });
+        } else if (entry?.entity._tag === "source") {
+          if (isTooLargeForDayDream(entry.entity.manifest)) {
+            preOutcomes.set(ref.sourceUnitId, {
+              input: ref,
+              outcome: "ineligible",
+              reason: "budget",
+              detail: "too-large",
+            });
+          } else if (entry.entity.maskedText !== null) {
+            inputs.push({ manifest: entry.entity.manifest, maskedText: entry.entity.maskedText });
+          } else {
+            preOutcomes.set(ref.sourceUnitId, {
+              input: ref,
+              outcome: "failed",
+              reason: "unavailable",
+            });
+          }
+        } else {
+          preOutcomes.set(ref.sourceUnitId, {
+            input: ref,
+            outcome: "failed",
+            reason: "unavailable",
+          });
+        }
+      }
+      let leaseExpiresAtMs = localLeaseDeadlineMs(
+        claim.leaseExpiresAt,
+        claim.relayNow,
+        claimStartedAtMs,
+      );
       // Runs inside routineOnce's span on each renewal heartbeat/retry.
       const attemptRenew = Effect.fnUntraced(function* (remainingMs: number) {
         const startedAtMs = yield* Clock.currentTimeMillis;
@@ -1690,10 +1873,188 @@ export const routineOnce: Effect.Effect<
             )
           : yield* call;
       });
+      const { partition: livePartition } = yield* store.readActivePartition;
+      const currentCache = yield* store.cacheSnapshot({ accountId, sharedProjectId: null });
+      if (
+        livePartition === null ||
+        livePartition.accountId !== accountId ||
+        livePartition.bindingId !== expectedBindingId ||
+        livePartition.mode !== "current" ||
+        livePartition.epoch === null ||
+        livePartition.epoch !== hydrated.epoch ||
+        currentCache === null
+      ) {
+        yield* journalStore.clear(journal);
+        return { kind: "ineligible", reason: "authority-unavailable" } satisfies RoutineStep;
+      }
+      if (!currentCache.controls.routine.enabled) {
+        yield* journalStore.clear(journal);
+        return { kind: "ineligible", reason: "routine-disabled" } satisfies RoutineStep;
+      }
+      const activeLocalLinks = currentCache.links.filter(
+        (link) => link.environmentId === environmentId && link.state === "active",
+      );
+      const authorizedProjects = new Set(activeLocalLinks.map((link) => link.sharedProjectId));
+      const suppressedRecordIds = new Set(
+        currentCache.suppressions
+          .filter((suppression) => suppression.state === "active")
+          .map((suppression) => suppression.record.recordId),
+      );
+      const deletedRecordIds = new Set(
+        currentCache.deletions.flatMap((deletion) =>
+          deletion.scope._tag === "record" ? [deletion.scope.recordId] : [],
+        ),
+      );
+      const locallyAuthorizedInputs: DistillRunner.DistillInput[] = [];
+      for (const item of inputs) {
+        if (!authorizedProjects.has(item.manifest.sharedProjectId)) {
+          preOutcomes.set(item.manifest.sourceUnitId, {
+            input: { sourceUnitId: item.manifest.sourceUnitId },
+            outcome: "cancelled",
+            reason: "link-revoked",
+          });
+          continue;
+        }
+        locallyAuthorizedInputs.push(item);
+      }
+      const locallySelectedProjects = new Set(
+        locallyAuthorizedInputs.map((item) => item.manifest.sharedProjectId),
+      );
+      if (locallyAuthorizedInputs.length > 0) {
+        const linksToCheck = activeLocalLinks.filter((link) =>
+          locallySelectedProjects.has(link.sharedProjectId),
+        );
+        const authorityRefs: EntityRef[] = [
+          { _tag: "controls" },
+          { _tag: "run", runId: claim.run.runId },
+          ...linksToCheck.map((link) => ({
+            _tag: "link" as const,
+            environmentId: link.environmentId,
+            localProjectId: link.localProjectId,
+          })),
+        ];
+        const authorityCheck = yield* relay
+          .hydrate({ refs: authorityRefs, sourceBodies: "none" }, stamp)
+          .pipe(
+            Effect.map((result) => ({ kind: "ok" as const, result })),
+            Effect.catchTags({
+              SharedContextRelayCallError: (error) =>
+                Effect.succeed({ kind: "error" as const, error }),
+            }),
+          );
+        if (authorityCheck.kind === "error") {
+          yield* journalStore.clear(journal);
+          if (fatalRenewFailure(authorityCheck.error.failure)) return yield* authorityCheck.error;
+          return { kind: "ineligible", reason: "authority-unavailable" } satisfies RoutineStep;
+        }
+        if (authorityCheck.result.epoch !== livePartition.epoch) {
+          yield* journalStore.clear(journal);
+          return { kind: "fenced", runId: journal.runId } satisfies RoutineStep;
+        }
+        const liveControls = authorityCheck.result.entities.find(
+          ({ entity }) => entity._tag === "controls",
+        )?.entity;
+        if (liveControls?._tag !== "controls" || !liveControls.controls.routine.enabled) {
+          yield* journalStore.clear(journal);
+          return {
+            kind: "ineligible",
+            reason:
+              liveControls?._tag === "controls" ? "routine-disabled" : "authority-unavailable",
+          } satisfies RoutineStep;
+        }
+        const liveRun = authorityCheck.result.entities.find(
+          ({ entity }) => entity._tag === "run" && entity.run.runId === claim.run.runId,
+        )?.entity;
+        if (
+          liveRun?._tag !== "run" ||
+          liveRun.run.state._tag !== "claimed" ||
+          liveRun.run.state.environmentId !== environmentId ||
+          liveRun.run.state.claimEpoch !== claim.claimEpoch
+        ) {
+          yield* journalStore.clear(journal);
+          return { kind: "fenced", runId: journal.runId } satisfies RoutineStep;
+        }
+        const verifiedProjects = new Set<SharedProjectId>();
+        for (const { entity } of authorityCheck.result.entities) {
+          if (
+            entity._tag === "link" &&
+            entity.link.environmentId === environmentId &&
+            entity.link.state === "active"
+          ) {
+            verifiedProjects.add(entity.link.sharedProjectId);
+          }
+        }
+        for (const sharedProjectId of locallySelectedProjects) {
+          if (!verifiedProjects.has(sharedProjectId)) {
+            authorizedProjects.delete(sharedProjectId);
+          }
+        }
+      }
+      const authorizedInputs: DistillRunner.DistillInput[] = [];
+      for (const item of locallyAuthorizedInputs) {
+        if (!authorizedProjects.has(item.manifest.sharedProjectId)) {
+          preOutcomes.set(item.manifest.sourceUnitId, {
+            input: { sourceUnitId: item.manifest.sourceUnitId },
+            outcome: "cancelled",
+            reason: "link-revoked",
+          });
+          continue;
+        }
+        authorizedInputs.push(item);
+      }
+      const selectedProjects = new Set(
+        authorizedInputs.map((item) => item.manifest.sharedProjectId),
+      );
+      const selectedTopics = new Set(
+        authorizedInputs.flatMap((item) =>
+          item.manifest.workScopeId === undefined
+            ? []
+            : [`${item.manifest.sharedProjectId}:${item.manifest.workScopeId}`],
+        ),
+      );
+      const authorizedContextRecords = claim.contextRecords.filter((record) => {
+        if (suppressedRecordIds.has(record.recordId) || deletedRecordIds.has(record.recordId))
+          return false;
+        switch (record.body._tag) {
+          case "accepted-plan":
+            return selectedProjects.has(record.body.sharedProjectId);
+          case "working-snapshot":
+            return selectedTopics.has(
+              `${record.body.workScope.sharedProjectId}:${record.body.workScope.workScopeId}`,
+            );
+          case "memory":
+          case "correction":
+            return record.body.scope._tag === "personal"
+              ? true
+              : record.body.scope._tag === "project"
+                ? selectedProjects.has(record.body.scope.sharedProjectId)
+                : selectedTopics.has(
+                    `${record.body.scope.sharedProjectId}:${record.body.scope.workScopeId}`,
+                  );
+          case "plan-proposal":
+          case "progress":
+          case "review-item":
+            return false;
+          default: {
+            const unhandled: never = record.body;
+            return unhandled;
+          }
+        }
+      });
       const heartbeatIntervalMs = Math.floor(DAY_DREAM_BOUNDS.timeoutMs / 3);
-      const generate = runner
-        .distill({ inputs, contextRecords: claim.contextRecords })
-        .pipe(Effect.map((output) => ({ kind: "generated" as const, output })));
+      const generate =
+        authorizedInputs.length === 0
+          ? Effect.succeed({
+              kind: "generated" as const,
+              output: { candidates: [], outcomes: [], failure: null },
+            })
+          : runner
+              .distill({
+                inputs: authorizedInputs,
+                contextRecords: authorizedContextRecords,
+                authorizedProjects,
+              })
+              .pipe(Effect.map((output) => ({ kind: "generated" as const, output })));
       const renewWhileRunning = Effect.gen(function* () {
         let retryAttempt = 0;
         while (true) {
@@ -1736,12 +2097,18 @@ export const routineOnce: Effect.Effect<
         return yield* generated.error;
       }
       const output = generated.output;
-      const outcomes: InputOutcome[] = [
-        ...output.outcomes,
-        ...claim.inputs
-          .filter((ref) => !inputs.some((item) => item.manifest.sourceUnitId === ref.sourceUnitId))
-          .map((input): InputOutcome => ({ input, outcome: "cancelled", reason: "deleted" })),
-      ];
+      const runnerOutcomes = new Map(
+        output.outcomes.map((outcome) => [outcome.input.sourceUnitId, outcome]),
+      );
+      const outcomes: InputOutcome[] = claim.inputs.map(
+        (input): InputOutcome =>
+          runnerOutcomes.get(input.sourceUnitId) ??
+          preOutcomes.get(input.sourceUnitId) ?? {
+            input,
+            outcome: "failed",
+            reason: "unavailable",
+          },
+      );
       journal = {
         ...journal,
         result: {

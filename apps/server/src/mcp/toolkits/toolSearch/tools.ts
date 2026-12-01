@@ -24,6 +24,7 @@ const ToolSearchTool = Tool.make(McpToolExposure.TOOL_SEARCH, {
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients)
+  .annotate(McpToolExposure.DirectTool, true);
 
 export const ToolSearchToolkit = Toolkit.make(ToolSearchTool);

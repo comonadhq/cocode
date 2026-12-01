@@ -15,6 +15,7 @@ import {
   AccountQueryEnvelope,
   AccountQueryResult,
   AccountRevision,
+  ContentDigest,
   ControlReceipt,
   DirectAccountControlCommand,
   ImportGrantId,
@@ -2950,6 +2951,100 @@ describe("shared context account state", () => {
             ? afterCapture.data.overview.capabilities?.threadCaptureExclusion
             : null,
         ).toBe(false);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "[control:sco-s3-reviewed-digest-state] plumbs reviewedPreviewDigest and scopes idempotency keys per reviewed digest",
+    () =>
+      Effect.gen(function* () {
+        const digestB = ContentDigest.make("b".repeat(64));
+        const digestC = ContentDigest.make("c".repeat(64));
+        const sent: Array<{
+          readonly idempotencyKey: string;
+          readonly reviewedPreviewDigest: string | undefined;
+        }> = [];
+        let failFirst = true;
+        const registry = AtomRegistry.make();
+        yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+        let uuidSeq = 0;
+        const distinctRandom = Layer.succeed(
+          SecureRandom.SecureRandom,
+          SecureRandom.make((size) => new Uint8Array(size).fill(++uuidSeq)),
+        );
+        const manager = accountManager(
+          client(
+            () => Effect.succeed(overviewResult),
+            (input) => {
+              sent.push({
+                idempotencyKey: input.idempotencyKey,
+                reviewedPreviewDigest: input.reviewedPreviewDigest,
+              });
+              if (failFirst) {
+                failFirst = false;
+                return Effect.fail(
+                  new ManagedRelay.ManagedRelaySharedContextError({
+                    operation: "control",
+                    failure: "relay-unreachable",
+                    cause: "dropped reply",
+                  }),
+                );
+              }
+              return Effect.succeed(
+                decodeReceipt({
+                  actor: "account-a",
+                  accountRevision: 2,
+                  outcome:
+                    input.reviewedPreviewDigest === digestC
+                      ? { _tag: "deletion-accepted", deletionId: "del-c", state: "accepted" }
+                      : { _tag: "rejected", reason: "stale-preview" },
+                }),
+              );
+            },
+          ),
+          distinctRandom,
+        );
+        const session = accountSession();
+        registry.set(managedRelaySessionAtom, session);
+        const approveCmd = decodeDirectCommand({
+          _tag: "decide-control-request",
+          requestId: "req-1",
+          decision: "accept",
+        });
+
+        // 1. First submit fails (lost reply); retry with same reviewedPreviewDigest B reuses the same idempotencyKey.
+        const firstExit = yield* Effect.exit(
+          manager.control.run(registry, {
+            session,
+            command: approveCmd,
+            reviewedPreviewDigest: digestB,
+          }),
+        );
+        expect(firstExit._tag).toBe("Failure");
+        const staleReceipt = yield* manager.control.run(registry, {
+          session,
+          command: approveCmd,
+          reviewedPreviewDigest: digestB,
+        });
+        expect(staleReceipt.outcome).toEqual({ _tag: "rejected", reason: "stale-preview" });
+        expect(sent).toHaveLength(2);
+        expect(sent[0]?.reviewedPreviewDigest).toBe(digestB);
+        expect(sent[1]?.reviewedPreviewDigest).toBe(digestB);
+        expect(sent[1]?.idempotencyKey).toBe(sent[0]?.idempotencyKey);
+
+        // 2. Fresh review with digest C uses a distinct idempotencyKey and sends reviewedPreviewDigest C.
+        const accepted = yield* manager.control.run(registry, {
+          session,
+          command: approveCmd,
+          reviewedPreviewDigest: digestC,
+        });
+        expect(accepted.outcome).toEqual({
+          _tag: "deletion-accepted",
+          deletionId: "del-c",
+          state: "accepted",
+        });
+        expect(sent[2]?.reviewedPreviewDigest).toBe(digestC);
+        expect(sent[2]?.idempotencyKey).not.toBe(sent[1]?.idempotencyKey);
       }).pipe(Effect.scoped),
   );
 });

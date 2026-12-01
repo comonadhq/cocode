@@ -65,6 +65,8 @@ import * as ThreadCapture from "./threadCapture.ts";
 
 const decodeScAccountControlState = Schema.decodeEffect(Sc.AccountControlState);
 const decodeScWorkScopeSelection = Schema.decodeEffect(Sc.WorkScopeSelection);
+const isAgentProposalCommand = Schema.is(Sc.AgentProposalCommand);
+
 const decodeScAccountRevision = Schema.decodeEffect(Sc.AccountRevision);
 const decodeScBindingId = Schema.decodeEffect(Sc.BindingId);
 const decodeScChangeEntryArray = Schema.decodeEffect(Schema.Array(Sc.ChangeEntry));
@@ -329,16 +331,17 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
     });
   const failed = (operation: string) => (cause: unknown) =>
     new SharedContextLedgerPersistenceError({ operation, cause });
+  const digestText = Effect.fn("relay.shared_context.digest_text")(function* (text: string) {
+    return yield* digests.digest(Digest.sha256, new TextEncoder().encode(text)).pipe(
+      Effect.map(Hex.encode),
+      Effect.flatMap(decodeScContentDigest),
+      Effect.mapError(
+        (cause) => new SharedContextLedgerPersistenceError({ operation: "digest-value", cause }),
+      ),
+    );
+  });
   const digestValue = Effect.fn("relay.shared_context.digest")(function* (value: unknown) {
-    return yield* digests
-      .digest(Digest.sha256, new TextEncoder().encode(stableStringify(value)))
-      .pipe(
-        Effect.map(Hex.encode),
-        Effect.flatMap(decodeScContentDigest),
-        Effect.mapError(
-          (cause) => new SharedContextLedgerPersistenceError({ operation: "digest-value", cause }),
-        ),
-      );
+    return yield* digestText(stableStringify(value));
   });
   const recordFacts = yield* RecordFacts.make(failed);
   const evidenceFacts = yield* EvidenceFacts.make(failed);
@@ -1577,6 +1580,7 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
     ref: Sc.EntityRef,
     maxBodyBytes: number,
     revision: Sc.AccountRevision,
+    authorizedBodyProjects?: ReadonlySet<Sc.SharedProjectId>,
   ): Effect.fn.Return<Sc.HydratedEntity, AccountLedgerError> {
     const missing = (changedAt = revision): Sc.HydratedEntity => ({
       _tag: "tombstone",
@@ -1654,7 +1658,9 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
             ),
           );
         const maskedText =
-          source.byteLength <= maxBodyBytes
+          source.byteLength <= maxBodyBytes &&
+          (authorizedBodyProjects === undefined ||
+            authorizedBodyProjects.has(source.manifest.sharedProjectId))
             ? yield* bodyFor(accountId, source.manifest).pipe(
                 Effect.catchTags({
                   SharedContextUploadRejected: (cause) =>
@@ -2150,7 +2156,7 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
     yield* supersedeContesting(write, recordId);
   });
   const claimFingerprint = (scope: Sc.RecordScope, claim: string) =>
-    digestValue({ scope, claim: masked(claim).trim().replace(/\s+/g, " ") });
+    digestText(Authority.claimFingerprintText(scope, claim));
   const candidateScope = (candidate: Sc.ModelCandidate): Sc.RecordScope => {
     switch (candidate._tag) {
       case "memory":
@@ -2263,7 +2269,7 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
       return rejected("integrity-mismatch");
     const offers = yield* Effect.forEach(batch.candidates, (offered) => {
       const scope = candidateScope(offered);
-      return Effect.map(claimFingerprint(scope, candidateText(offered)), (fingerprint) => ({
+      return Effect.map(digestText(Authority.candidateFingerprintText(offered)), (fingerprint) => ({
         offered,
         scope,
         fingerprint,
@@ -2304,23 +2310,18 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
         fingerprint,
         supersedes: candidate._tag === "memory" ? (candidate.supersedes?.recordId ?? null) : null,
       });
-      let contestedCorrection: Authority.CorrectionView | null = null;
-      if (related.correction?.body._tag === "correction") {
-        const correction = related.correction;
-        const body = related.correction.body;
-        const oldMemory = related.correctedMemory;
-        const contradicts =
-          candidate._tag === "memory" &&
-          oldMemory?.body._tag === "memory" &&
-          masked(oldMemory.body.claim) === masked(candidate.claim) &&
-          masked(body.statement) !== masked(candidate.claim);
-        contestedCorrection = {
-          ref: { recordId: correction.recordId, revision: correction.revision },
-          scope: body.scope,
-          changedAt: correction.changedAt,
-          relation: contradicts ? "contradicts" : "unknown",
-        };
-      }
+      const contestedCorrection: Authority.CorrectionView | null =
+        candidate._tag === "memory"
+          ? Authority.correctionFor(
+              {
+                scope,
+                claim: candidate.claim,
+                claimFingerprint: fingerprint,
+                supersedes: candidate.supersedes?.recordId ?? null,
+              },
+              related.corrections,
+            )
+          : null;
       const accepted = related.acceptedPlan;
       if (candidate._tag === "progress" || candidate._tag === "working-snapshot") {
         const baseline = planBaseline.find((entry) => entry.sharedProjectId === project);
@@ -2557,6 +2558,7 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
           : candidate.evidence;
       for (const ref of refs) invalidInputs.add(ref.sourceUnitId);
     }
+    const committedOutcomes = { processed: 0, failed: 0, ineligible: 0, cancelled: 0 };
     for (const input of inputs) {
       if (input.outcome !== null) continue;
       const offered = batch.outcomes.find(
@@ -2573,13 +2575,16 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
           ? { ...offered, outcome: "cancelled", reason: "deleted" }
           : fact?.eligibility === "suppressed"
             ? { ...offered, outcome: "ineligible", reason: "suppressed" }
-            : fact?.eligibility !== "eligible"
-              ? { ...offered, outcome: "failed", reason: "unavailable" }
-              : !facts.writableProjects.has(fact.sharedProjectId)
-                ? { ...offered, outcome: "cancelled", reason: "link-revoked" }
+            : fact !== undefined && !facts.writableProjects.has(fact.sharedProjectId)
+              ? { ...offered, outcome: "cancelled", reason: "link-revoked" }
+              : fact?.eligibility !== "eligible"
+                ? { ...offered, outcome: "failed", reason: "unavailable" }
                 : invalidInputs.has(offered.input.sourceUnitId) && offered.outcome === "processed"
                   ? { ...offered, outcome: "failed", reason: "invalid-output" }
-                  : offered;
+                  : offered.outcome === "cancelled" && offered.reason === "deleted"
+                    ? { input: offered.input, outcome: "failed", reason: "invalid-output" }
+                    : offered;
+      committedOutcomes[outcome.outcome] += 1;
       yield* db
         .update(Tables.relayScRunInputs)
         .set({ outcome: outcome.outcome, outcomeReason: outcome.reason ?? null })
@@ -2619,7 +2624,7 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
         ),
       );
     yield* write.changed({ _tag: "run", runId: run.runId });
-    yield* passes.settle(write, run.runId);
+    yield* passes.settle(write, run.runId, committedOutcomes);
     return items;
   });
 
@@ -2659,6 +2664,7 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
     actor: ControlActor,
     command: Sc.DirectAccountControlCommand,
     write: AccountWrite,
+    reviewedPreviewDigest?: Sc.ContentDigest,
   ): Effect.fn.Return<Sc.ControlOutcome, AccountLedgerError> {
     const existing = yield* currentControls(actor.accountId);
     if (command._tag !== "enable-shared-context" && existing === null)
@@ -2725,6 +2731,29 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
             current.record.revision !== command.supersedes.revision)
         )
           return { _tag: "rejected", reason: "stale-revision" };
+        let fingerprint: Sc.ContentDigest | null = null;
+        let target = current;
+        for (let depth = 0; depth < 8 && target !== undefined && fingerprint === null; depth += 1) {
+          if (target.fingerprint !== null) {
+            fingerprint = target.fingerprint;
+            break;
+          }
+          if (target.record.body._tag === "memory") {
+            fingerprint = yield* claimFingerprint(
+              target.record.body.scope,
+              target.record.body.claim,
+            );
+            break;
+          }
+          if (target.record.body._tag === "correction" && target.record.body.supersedes !== null) {
+            const nextId = target.record.body.supersedes;
+            target = (yield* selections.records(write.accountId, [nextId])).get(nextId);
+          } else {
+            break;
+          }
+        }
+        const resolvedFingerprint =
+          fingerprint ?? (yield* claimFingerprint(command.scope, command.statement));
         const ref = yield* storeRecord(write, {
           body: {
             _tag: "correction",
@@ -2734,6 +2763,7 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
           },
           author: { _tag: "user", accountId: actor.accountId },
           evidence: [],
+          fingerprint: resolvedFingerprint,
         });
         if (ref === null) return { _tag: "rejected", reason: "capacity" };
         if (current !== undefined) yield* supersede(write, current.record.recordId);
@@ -3293,14 +3323,24 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
               ),
             );
         yield* resolveRequest(command.decision === "accept" ? "accepted" : "rejected");
-        yield* write.changed({ _tag: "control-request", requestId: command.requestId });
-        if (command.decision === "reject")
+        if (command.decision === "reject") {
+          yield* write.changed({ _tag: "control-request", requestId: command.requestId });
           return {
             _tag: "applied",
             refs: [{ _tag: "control-request", requestId: command.requestId }],
           };
-        const outcome = yield* applyControl(actor, request.command, write);
-        if (outcome._tag === "rejected") yield* resolveRequest("pending");
+        }
+        const delegatedCommand =
+          reviewedPreviewDigest !== undefined &&
+          (request.command._tag === "delete-scope" || request.command._tag === "forget-memory")
+            ? { ...request.command, previewDigest: reviewedPreviewDigest }
+            : request.command;
+        const outcome = yield* applyControl(actor, delegatedCommand, write);
+        if (outcome._tag === "rejected") {
+          yield* resolveRequest("pending");
+          return outcome;
+        }
+        yield* write.changed({ _tag: "control-request", requestId: command.requestId });
         return outcome;
       }
       case "delete-scope":
@@ -3663,7 +3703,12 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
             }
             return storedReceipt.receipt;
           }
-          const outcome = yield* applyControl(actor, envelope.command, write);
+          const outcome = yield* applyControl(
+            actor,
+            envelope.command,
+            write,
+            envelope.reviewedPreviewDigest,
+          );
           const receipt: Sc.ControlReceipt = {
             actor: actor.accountId,
             accountRevision: write.revision,
@@ -4313,6 +4358,139 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
               items.push(...(yield* publishRun(write, env, envelope.batch, previous)));
               break;
             case "propose-control": {
+              if (!isAgentProposalCommand(envelope.batch.command)) {
+                items.push({ index: 0, result: { _tag: "rejected", reason: "out-of-scope" } });
+                break;
+              }
+              if (envelope.batch.localProjectId !== undefined) {
+                const link = yield* selections.projectLink(
+                  env.accountId,
+                  env.environmentId,
+                  envelope.batch.localProjectId,
+                );
+                if (link === null || link.state !== "active") {
+                  items.push({ index: 0, result: { _tag: "rejected", reason: "link-inactive" } });
+                  break;
+                }
+                const proposed = envelope.batch.command;
+                let rejectReason: Sc.PublicationRejection | null = null;
+                switch (proposed._tag) {
+                  case "correct-memory":
+                    if (
+                      proposed.scope._tag !== "personal" &&
+                      proposed.scope.sharedProjectId !== link.sharedProjectId
+                    ) {
+                      rejectReason = "out-of-scope";
+                    }
+                    break;
+                  case "set-work-scope":
+                    if (
+                      proposed.environmentId !== env.environmentId ||
+                      proposed.localProjectId !== envelope.batch.localProjectId
+                    ) {
+                      rejectReason = "out-of-scope";
+                    } else if (proposed.expectedGeneration !== link.generation) {
+                      rejectReason = "link-generation-stale";
+                    }
+                    break;
+                  case "delete-scope": {
+                    switch (proposed.scope._tag) {
+                      case "shared-project":
+                        if (proposed.scope.sharedProjectId !== link.sharedProjectId) {
+                          rejectReason = "out-of-scope";
+                        }
+                        break;
+                      case "thread-history":
+                        if (proposed.scope.environmentId !== env.environmentId) {
+                          rejectReason = "out-of-scope";
+                        }
+                        break;
+                      case "record": {
+                        const target = (yield* selections.records(env.accountId, [
+                          proposed.scope.recordId,
+                        ])).get(proposed.scope.recordId);
+                        if (target !== undefined) {
+                          const projectId = recordProject(target.record.body);
+                          if (projectId !== null && projectId !== link.sharedProjectId) {
+                            rejectReason = "out-of-scope";
+                          }
+                        }
+                        break;
+                      }
+                      case "source-units": {
+                        if (proposed.scope.sourceUnitIds.length > 0) {
+                          const sourceRows = yield* db
+                            .select({ sharedProjectId: Tables.relayScSources.sharedProjectId })
+                            .from(Tables.relayScSources)
+                            .where(
+                              and(
+                                eq(Tables.relayScSources.accountId, env.accountId),
+                                inArray(Tables.relayScSources.sourceUnitId, [
+                                  ...proposed.scope.sourceUnitIds,
+                                ]),
+                              ),
+                            )
+                            .pipe(
+                              Effect.mapError(
+                                (cause) =>
+                                  new SharedContextLedgerPersistenceError({
+                                    operation: "propose-control-sources",
+                                    cause,
+                                  }),
+                              ),
+                            );
+                          if (
+                            sourceRows.some((row) => row.sharedProjectId !== link.sharedProjectId)
+                          ) {
+                            rejectReason = "out-of-scope";
+                          }
+                        }
+                        break;
+                      }
+                      default: {
+                        const unhandled: never = proposed.scope;
+                        rejectReason = unhandled;
+                      }
+                    }
+                    break;
+                  }
+                  case "forget-memory":
+                  case "resolve-review":
+                  case "decide-proposal": {
+                    if (
+                      proposed._tag === "decide-proposal" &&
+                      proposed.sharedProjectId !== link.sharedProjectId
+                    ) {
+                      rejectReason = "out-of-scope";
+                      break;
+                    }
+                    const targetId =
+                      proposed._tag === "forget-memory"
+                        ? proposed.record.recordId
+                        : proposed._tag === "resolve-review"
+                          ? proposed.reviewItem.recordId
+                          : proposed.proposal.recordId;
+                    const target = (yield* selections.records(env.accountId, [targetId])).get(
+                      targetId,
+                    );
+                    if (target !== undefined) {
+                      const projectId = recordProject(target.record.body);
+                      if (projectId !== null && projectId !== link.sharedProjectId) {
+                        rejectReason = "out-of-scope";
+                      }
+                    }
+                    break;
+                  }
+                  default: {
+                    const unhandled: never = proposed;
+                    rejectReason = unhandled;
+                  }
+                }
+                if (rejectReason !== null) {
+                  items.push({ index: 0, result: { _tag: "rejected", reason: rejectReason } });
+                  break;
+                }
+              }
               const requestId = yield* random.uuidV4().pipe(
                 Effect.flatMap(decodeScControlRequestId),
                 Effect.mapError(
@@ -4691,6 +4869,17 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
             const refs = [
               ...new Map(request.refs.map((ref) => [stableStringify(ref), ref])).values(),
             ];
+            const authorizedBodyProjects =
+              remainingBytes >= 0 && refs.some((ref) => ref._tag === "source")
+                ? new Set(
+                    (yield* projectLinks(env.accountId))
+                      .filter(
+                        (link) =>
+                          link.environmentId === env.environmentId && link.state === "active",
+                      )
+                      .map((link) => link.sharedProjectId),
+                  )
+                : undefined;
             for (const ref of refs) {
               const entity = yield* hydrateOne(
                 env.accountId,
@@ -4698,6 +4887,7 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
                 ref,
                 remainingBytes,
                 head.revision,
+                authorizedBodyProjects,
               );
               if (entity._tag === "source" && entity.maskedText !== null)
                 remainingBytes -= entity.manifest.byteLength;

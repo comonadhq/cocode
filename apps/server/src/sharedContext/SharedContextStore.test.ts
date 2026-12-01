@@ -1,7 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
-import { EnvironmentId, ThreadId } from "@cocode/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts";
 import {
   AccountId,
   AccountRevision,
@@ -9,6 +9,7 @@ import {
   ChangeId,
   EntityRef,
   HydratedEntity,
+  LinkGeneration,
   SharedProjectId,
   ArtifactKey,
   ContentDigest,
@@ -16,6 +17,7 @@ import {
   ImportPreviewId,
   ProviderRootId,
   RecordRef,
+  SourceUnitId,
   SourceUnitManifest,
   SyncEpoch,
 } from "@cocode/contracts/sharedContext";
@@ -34,7 +36,7 @@ import { expect } from "vite-plus/test";
 
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as SharedContextStore from "./SharedContextStore.ts";
-import { DeliveryId } from "./SharedContext.ts";
+import { DeliveryId, SharedContextStoreError } from "./SharedContext.ts";
 
 const accountId = Schema.decodeSync(AccountId);
 const revision = Schema.decodeSync(AccountRevision);
@@ -52,8 +54,11 @@ const previewId = Schema.decodeSync(ImportPreviewId);
 const rootId = Schema.decodeSync(ProviderRootId);
 const recordRef = Schema.decodeSync(RecordRef);
 const environmentId = Schema.decodeSync(EnvironmentId);
+const localProjectId = Schema.decodeSync(ProjectId);
 const threadId = Schema.decodeSync(ThreadId);
 const deliveryId = Schema.decodeSync(DeliveryId);
+const linkGeneration = Schema.decodeSync(LinkGeneration);
+const sourceUnitId = Schema.decodeSync(SourceUnitId);
 const controls: CachedEntity = {
   key: entityKey(ref({ _tag: "controls" })),
   changedAt: revision(1),
@@ -1044,6 +1049,337 @@ it.effect(
         ),
       ),
     ),
+);
+
+it.effect(
+  "enforces CAS authority on storeHydratedBody across tombstone, suppression, link-generation, restore epoch, and account switches without advancing cursor [control:sco-s3-hydrate-authority]",
+  () =>
+    Effect.gen(function* () {
+      const accountA = accountId("account-a");
+      const accountB = accountId("account-b");
+      const bindingA = bindingId("binding-a");
+      const bindingB = bindingId("binding-b");
+      const envId = environmentId("environment-one");
+      const localProj = localProjectId("local-project");
+      const sharedProj1 = projectId("project-one");
+      const sharedProj2 = projectId("project-two");
+      const unit = yield* capturedUnit;
+      const missingSource = {
+        key: entityKey(ref({ _tag: "source", sourceUnitId: unit.manifest.sourceUnitId })),
+        changedAt: revision(2),
+        entity: hydrated({ _tag: "source", manifest: unit.manifest, maskedText: null }),
+      };
+      const linkAt = (
+        sharedProjectId: SharedProjectId,
+        generation: number,
+        state: "active" | "unlinked",
+        at: number,
+      ): CachedEntity => ({
+        key: entityKey(ref({ _tag: "link", environmentId: envId, localProjectId: localProj })),
+        changedAt: revision(at),
+        entity: hydrated({
+          _tag: "link",
+          link: {
+            environmentId: envId,
+            localProjectId: localProj,
+            sharedProjectId,
+            generation,
+            state,
+            captureEnabled: true,
+            captureChangedAt: at,
+          },
+        }),
+      });
+      const witness: SharedContextStore.BodyFetchWitness = {
+        bindingId: bindingA,
+        accountId: accountA,
+        epoch: epoch(1),
+        sourceUnitId: unit.manifest.sourceUnitId,
+        changedAt: revision(2),
+        contentDigest: unit.manifest.contentDigest,
+        byteLength: unit.manifest.byteLength,
+        link: {
+          environmentId: envId,
+          localProjectId: localProj,
+          sharedProjectId: sharedProj1,
+          generation: linkGeneration(1),
+        },
+      };
+      const validReply = {
+        witness,
+        responseEpoch: epoch(1),
+        changedAt: revision(2),
+        entity: hydrated({ _tag: "source", manifest: unit.manifest, maskedText: unit.body.text }),
+      };
+
+      const runScenario = (
+        mutateBeforeRelease: (
+          store: SharedContextStore.SharedContextStore["Service"],
+        ) => Effect.Effect<void, SharedContextStoreError>,
+      ) =>
+        Effect.gen(function* () {
+          const store = yield* SharedContextStore.SharedContextStore;
+          yield* store.writePartitions([
+            {
+              kind: "active",
+              accountId: accountA,
+              bindingId: bindingA,
+              epoch: null,
+              cursor: null,
+              lastChangeId: null,
+              mode: "snapshot-needed",
+            },
+          ]);
+          yield* store.applySyncPage({
+            accountId: accountA,
+            bindingId: bindingA,
+            through: { epoch: epoch(1), revision: revision(2), changeId: changeId("c-2") },
+            entities: [controls, linkAt(sharedProj1, 1, "active", 2), missingSource],
+            mode: "current",
+            replaceSnapshot: true,
+          });
+          // Prime scoped LRU so any successful store must invalidate it via bodyEpoch.
+          const primed = yield* store.cacheSnapshot({
+            accountId: accountA,
+            sharedProjectId: sharedProj1,
+          });
+          expect(primed?.sources[0]?.maskedText).toBeNull();
+          yield* mutateBeforeRelease(store);
+          const beforePartitions = yield* store.readPartitions;
+          const verdict = yield* store.storeHydratedBody(validReply);
+          const afterPartitions = yield* store.readPartitions;
+          expect(afterPartitions).toEqual(beforePartitions);
+          const snapA = yield* store.cacheSnapshot({
+            accountId: accountA,
+            sharedProjectId: sharedProj1,
+          });
+          const snapB = yield* store.cacheSnapshot({
+            accountId: accountB,
+            sharedProjectId: sharedProj1,
+          });
+          return { verdict, snapA, snapB };
+        }).pipe(
+          Effect.provide(
+            SharedContextStore.layer.pipe(
+              Layer.provideMerge(Sqlite.layerMemory),
+              Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+            ),
+          ),
+        );
+
+      // 1. Tombstone committed while fetch was in flight.
+      const tombstoned = yield* runScenario((store) =>
+        store.applySyncPage({
+          accountId: accountA,
+          bindingId: bindingA,
+          through: { epoch: epoch(1), revision: revision(3), changeId: changeId("c-3") },
+          entities: [
+            {
+              key: entityKey(ref({ _tag: "source", sourceUnitId: unit.manifest.sourceUnitId })),
+              changedAt: revision(3),
+              entity: hydrated({
+                _tag: "tombstone",
+                ref: { _tag: "source", sourceUnitId: unit.manifest.sourceUnitId },
+                changedAt: 3,
+              }),
+            },
+          ],
+          mode: "current",
+          replaceSnapshot: false,
+        }),
+      );
+      expect(tombstoned.verdict).toEqual({ kind: "discard", reason: "tombstone" });
+      expect(tombstoned.snapA?.sources).toEqual([]);
+
+      // 2. Active suppression committed while fetch was in flight.
+      const suppressed = yield* runScenario((store) =>
+        store.applySyncPage({
+          accountId: accountA,
+          bindingId: bindingA,
+          through: { epoch: epoch(1), revision: revision(3), changeId: changeId("c-3") },
+          entities: [
+            {
+              key: entityKey(ref({ _tag: "suppression", suppressionId: "sup-1" })),
+              changedAt: revision(3),
+              entity: hydrated({
+                _tag: "suppression",
+                suppression: {
+                  suppressionId: "sup-1",
+                  record: { recordId: "rec-1", revision: 1 },
+                  units: [{ sourceUnitId: unit.manifest.sourceUnitId }],
+                  claimFingerprint: "a".repeat(64),
+                  state: "active",
+                  changedAt: 3,
+                },
+              }),
+            },
+          ],
+          mode: "current",
+          replaceSnapshot: false,
+        }),
+      );
+      expect(suppressed.verdict).toEqual({ kind: "discard", reason: "suppressed" });
+      expect(suppressed.snapA?.sources[0]?.maskedText).toBeNull();
+
+      // 3. Unlink committed while fetch was in flight.
+      const unlinked = yield* runScenario((store) =>
+        store.applySyncPage({
+          accountId: accountA,
+          bindingId: bindingA,
+          through: { epoch: epoch(1), revision: revision(3), changeId: changeId("c-3") },
+          entities: [linkAt(sharedProj1, 1, "unlinked", 3)],
+          mode: "current",
+          replaceSnapshot: false,
+        }),
+      );
+      expect(unlinked.verdict).toEqual({ kind: "discard", reason: "link-changed" });
+      expect(unlinked.snapA?.sources[0]?.maskedText).toBeNull();
+
+      // 4. Relink to another shared project while fetch was in flight.
+      const relinkedOther = yield* runScenario((store) =>
+        store.applySyncPage({
+          accountId: accountA,
+          bindingId: bindingA,
+          through: { epoch: epoch(1), revision: revision(3), changeId: changeId("c-3") },
+          entities: [linkAt(sharedProj2, 2, "active", 3)],
+          mode: "current",
+          replaceSnapshot: false,
+        }),
+      );
+      expect(relinkedOther.verdict).toEqual({ kind: "discard", reason: "link-changed" });
+      expect(relinkedOther.snapA?.sources[0]?.maskedText).toBeNull();
+
+      // 5. Same-row link-generation bump (source row itself untouched).
+      const relinkedSameRow = yield* runScenario((store) =>
+        store.applySyncPage({
+          accountId: accountA,
+          bindingId: bindingA,
+          through: { epoch: epoch(1), revision: revision(3), changeId: changeId("c-3") },
+          entities: [linkAt(sharedProj1, 2, "active", 3)],
+          mode: "current",
+          replaceSnapshot: false,
+        }),
+      );
+      expect(relinkedSameRow.verdict).toEqual({ kind: "discard", reason: "link-changed" });
+      expect(relinkedSameRow.snapA?.sources[0]?.maskedText).toBeNull();
+
+      // 6. Restore changing sync epoch (1 -> 2) with the same source row.
+      const restored = yield* runScenario((store) =>
+        Effect.gen(function* () {
+          yield* store.writePartitions([
+            {
+              kind: "active",
+              accountId: accountA,
+              bindingId: bindingA,
+              epoch: null,
+              cursor: null,
+              lastChangeId: null,
+              mode: "snapshot-needed",
+            },
+          ]);
+          yield* store.applySyncPage({
+            accountId: accountA,
+            bindingId: bindingA,
+            through: { epoch: epoch(2), revision: revision(2), changeId: changeId("e2-2") },
+            entities: [controls, linkAt(sharedProj1, 1, "active", 2), missingSource],
+            mode: "current",
+            replaceSnapshot: true,
+          });
+        }),
+      );
+      expect(restored.verdict).toEqual({ kind: "discard", reason: "epoch-changed" });
+      expect(restored.snapA?.sources[0]?.maskedText).toBeNull();
+
+      // 7. Same sourceUnitId active in another account (account switch while fetch in flight).
+      const switchedAccount = yield* runScenario((store) =>
+        Effect.gen(function* () {
+          yield* store.writePartitions([
+            { kind: "held", accountId: accountA, reason: "account-switched" },
+            {
+              kind: "active",
+              accountId: accountB,
+              bindingId: bindingB,
+              epoch: null,
+              cursor: null,
+              lastChangeId: null,
+              mode: "snapshot-needed",
+            },
+          ]);
+          yield* store.applySyncPage({
+            accountId: accountB,
+            bindingId: bindingB,
+            through: { epoch: epoch(1), revision: revision(2), changeId: changeId("b-2") },
+            entities: [controls, linkAt(sharedProj1, 1, "active", 2), missingSource],
+            mode: "current",
+            replaceSnapshot: true,
+          });
+        }),
+      );
+      expect(switchedAccount.verdict).toEqual({ kind: "discard", reason: "account-changed" });
+      expect(switchedAccount.snapB?.sources[0]?.maskedText).toBeNull();
+
+      // 8. Partition enters reconciling (delivery held) while fetch was in flight.
+      const heldPartition = yield* runScenario((store) =>
+        store.writePartitions([
+          {
+            kind: "active",
+            accountId: accountA,
+            bindingId: bindingA,
+            epoch: epoch(1),
+            cursor: revision(2),
+            lastChangeId: changeId("c-2"),
+            mode: "reconciling",
+          },
+        ]),
+      );
+      expect(heldPartition.verdict).toEqual({ kind: "discard", reason: "partition-held" });
+      expect(heldPartition.snapA?.sources[0]?.maskedText).toBeNull();
+
+      // 9. Newer observed relay head recorded while fetch was in flight.
+      const headAhead = yield* runScenario((store) =>
+        store.recordObservedHead({
+          accountId: accountA,
+          observed: {
+            bindingId: bindingA,
+            epoch: epoch(1),
+            head: revision(3),
+          },
+        }),
+      );
+      expect(headAhead.verdict).toEqual({ kind: "discard", reason: "head-ahead" });
+      expect(headAhead.snapA?.sources[0]?.maskedText).toBeNull();
+
+      // 10. Positive control: matching authority stores verified text and refreshes LRU without advancing cursor.
+      const stored = yield* runScenario(() => Effect.void);
+      expect(stored.verdict).toEqual({ kind: "store", maskedText: unit.body.text });
+      expect(stored.snapA?.sources[0]?.maskedText).toBe(unit.body.text);
+      expect(stored.snapA?.partition).toEqual({
+        kind: "active",
+        accountId: accountA,
+        bindingId: bindingA,
+        epoch: 1,
+        cursor: 2,
+        lastChangeId: "c-2",
+        mode: "current",
+      });
+
+      // Pure checkFetchedBody rejects unrelated source IDs directly.
+      expect(
+        SharedContextStore.checkFetchedBody({
+          requested: witness,
+          current: witness,
+          answer: {
+            kind: "body",
+            sourceUnitId: sourceUnitId("other-source"),
+            changedAt: revision(2),
+            responseEpoch: epoch(1),
+            maskedText: unit.body.text,
+            bodyDigest: unit.manifest.contentDigest,
+            bodyByteLength: unit.manifest.byteLength,
+          },
+        }),
+      ).toEqual({ kind: "discard", reason: "other-source" });
+    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
 function never(): never {

@@ -4,6 +4,7 @@ import {
   UserControlCommand,
   type AccountQuery,
   type AccountQueryResult,
+  type ContentDigest,
   type ControlReceipt,
   type DirectAccountControlCommand,
   type ImportGrant,
@@ -285,6 +286,7 @@ export interface ImportApprovalPorts {
   readonly isCurrent: () => boolean;
   readonly control: (
     command: DirectAccountControlCommand,
+    options?: { readonly reviewedPreviewDigest?: ContentDigest },
   ) => Promise<AtomCommandResult<ControlReceipt, unknown>>;
   readonly query: (query: AccountQuery) => Promise<AtomCommandResult<AccountQueryResult, unknown>>;
   readonly enqueue: (input: {

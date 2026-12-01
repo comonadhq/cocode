@@ -1135,7 +1135,13 @@ const runOverviewCoherence = Effect.fn("SharedContextPostgres.overviewCoherence"
       batch: {
         _tag: "propose-control",
         proposer: { _tag: "thread-agent", threadId: "coherence-t1", driver: "codex" },
-        command: { _tag: "set-capture", target: { _tag: "account" }, enabled: false },
+        localProjectId: fixture.localProjectId,
+        command: {
+          _tag: "correct-memory",
+          scope: { _tag: "project", sharedProjectId: fixture.sharedProjectId },
+          statement: "Coherence control correction proposal.",
+          supersedes: null,
+        },
       },
     }),
   );

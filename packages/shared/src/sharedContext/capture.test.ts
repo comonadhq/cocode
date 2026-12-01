@@ -6,11 +6,16 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   acceptsCapturedUnit,
   acceptsThreadCapturedUnit,
+  CAPTURE_MAX_FRAGMENTS,
+  captureFragments,
   classifyDispatch,
   classifySegment,
   decideCapture,
   maskCredentials,
+  observationOf,
   planChunks,
+  planFragments,
+  segmentClass,
   SOURCE_CHUNK_BYTES,
   type DispatchFacts,
 } from "./capture.ts";
@@ -278,5 +283,83 @@ describe("shared context capture", () => {
     ]) {
       expect(classifySegment("owner-input", { kind: "dispatch-text", text })).toBe("unknown");
     }
+  });
+
+  it("[control:sco-s3-provenance-boundary-unit] separates authored marker text from injected guidance and maps typed observations only", () => {
+    expect([
+      segmentClass("owner-input", {
+        kind: "authored",
+        text: "Fix <system-reminder> and <cocode-shared-context-data> handling",
+      }),
+      segmentClass("repository-observation", {
+        kind: "authored",
+        text: "# CoCode orchestration",
+      }),
+      segmentClass("owner-input", {
+        kind: "injected",
+        source: "runtime-guidance",
+        text: "Follow instructions",
+      }),
+      segmentClass("owner-input", {
+        kind: "injected",
+        source: "retrieval-echo",
+        text: "Retrieved memory",
+      }),
+      segmentClass("owner-input", {
+        kind: "injected",
+        source: "shared-context-brief",
+        text: "Turn brief",
+      }),
+    ]).toEqual(["owner-input", "repository-observation", "runtime-guidance", "skip", "skip"]);
+
+    expect([
+      observationOf({ kind: "file-read" }),
+      observationOf({ kind: "check", passed: true }),
+      observationOf({ kind: "check", passed: false }),
+      observationOf({ kind: "repository-state" }),
+      observationOf({ kind: "pull-request", confirmed: true }),
+      observationOf({ kind: "pull-request", confirmed: false }),
+      observationOf({ kind: "untyped" }),
+    ]).toEqual([
+      "file-content",
+      "check-passed",
+      "unknown",
+      "repository-state",
+      "pull-request-state",
+      "unknown",
+      "unknown",
+    ]);
+  });
+
+  it("[control:sco-s3-fragment-integrity-unit] splits masked UTF-8 on code-point boundaries, preserves clipped mask ranges, and caps kept fragments at 8", () => {
+    const token = "ghp_123456789012345678901234567890123456";
+    // Prefix puts a 4-byte emoji surrogate pair and the masked token across the 20-byte split boundary.
+    const raw = `123456789012345678😀${token}tail`;
+    const masked = maskCredentials(raw, { detectors: [], marks: [] });
+    const fragments = planFragments(masked, 20);
+    const encoder = new TextEncoder();
+
+    expect(fragments.length).toBeGreaterThan(2);
+    expect(fragments.map((fragment) => fragment.text).join("")).toBe(masked.text);
+    for (const fragment of fragments) {
+      expect(encoder.encode(fragment.text).byteLength).toBeLessThanOrEqual(20);
+      expect(fragment.text).not.toMatch(
+        /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u,
+      );
+      for (const range of fragment.ranges) {
+        expect(range.start).toBeGreaterThanOrEqual(0);
+        expect(range.end).toBeLessThanOrEqual(fragment.text.length);
+        expect(fragment.text.slice(range.start, range.end)).toBe(
+          "*".repeat(range.end - range.start),
+        );
+      }
+    }
+    expect(fragments.some((fragment) => fragment.ranges.length > 0)).toBe(true);
+
+    const nineFragments = maskCredentials("a".repeat(9 * 10), { detectors: [], marks: [] });
+    const capped = captureFragments(nineFragments, 10);
+    expect(capped.kept).toHaveLength(CAPTURE_MAX_FRAGMENTS);
+    expect(capped.droppedFragments).toBe(1);
+    expect(capped.kept.map((fragment) => fragment.text).join("")).toBe("a".repeat(80));
   });
 });

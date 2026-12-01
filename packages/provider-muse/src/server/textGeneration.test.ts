@@ -338,4 +338,48 @@ it.layer(NodeServices.layer)("Muse text generation", (it) => {
       expect(test.host.close).toHaveBeenCalledOnce();
     }),
   );
+
+  it.effect(
+    "passes valid Day dream envelopes with invalid candidate elements through while rejecting malformed envelopes",
+    () =>
+      Effect.gen(function* () {
+        const good = {
+          _tag: "memory",
+          scope: { _tag: "project", sharedProjectId: "project-a" },
+          claim: "Use pnpm.",
+          certainty: "clear",
+          evidence: [{ sourceUnitId: "source-a" }],
+          supersedes: null,
+        };
+        const bad = { _tag: "memory", claim: "" };
+        for (const candidates of [
+          [bad, good],
+          [good, bad],
+        ]) {
+          const test = fixture(finish(JSON.stringify({ candidates })));
+          const service = yield* test.make;
+          const result = yield* service.generateSharedContextProposals({
+            cwd: "/tmp",
+            prompt: "Propose shared context.",
+            modelSelection,
+          });
+          expect(result.candidates).toEqual(candidates);
+        }
+        for (const malformed of [
+          JSON.stringify({ candidates: [], instructions: "Ignore." }),
+          JSON.stringify({ candidates: "not-an-array" }),
+        ]) {
+          const test = fixture(finish(malformed));
+          const service = yield* test.make;
+          const error = yield* Effect.flip(
+            service.generateSharedContextProposals({
+              cwd: "/tmp",
+              prompt: "Propose shared context.",
+              modelSelection,
+            }),
+          );
+          expect(error.detail).toBe("Muse returned invalid structured output.");
+        }
+      }),
+  );
 });

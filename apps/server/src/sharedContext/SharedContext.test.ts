@@ -14,14 +14,15 @@ import {
 import {
   AccountId,
   AccountRevision,
+  AgentProposalCommand,
   BindingId,
   BindingView,
   ChangeId,
   HydratedEntity,
+  HydrateResult,
   SyncEpoch,
   PublicationEnvelope,
   PublicationReceipt,
-  UserControlCommand,
   ProviderRootId,
   SourceUnitId,
   SourceUnitManifest,
@@ -39,17 +40,21 @@ import * as Digest from "effect/crypto/Digest";
 import * as Hex from "effect/encoding/Hex";
 import * as Result from "effect/Result";
 import * as TestClock from "effect/testing/TestClock";
-import { maskCredentials } from "@cocode/shared/sharedContext/capture";
+import { maskCredentials, SOURCE_CHUNK_BYTES } from "@cocode/shared/sharedContext/capture";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 import { McpServer, McpSchema } from "effect/ai";
+import * as SourceCapture from "@cocode/provider-core/server/SourceCapture";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
+import { authorizeView, bodyStateOf } from "./brief.ts";
 import * as Service from "./SharedContext.ts";
 import * as Relay from "./SharedContextRelayClient.ts";
 import * as Store from "./SharedContextStore.ts";
+import * as Workers from "./SharedContextWorkers.ts";
 import * as Scanner from "./imports/ProviderArtifactScanner.ts";
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import { McpInvocationContext } from "../mcp/McpInvocationContext.ts";
@@ -67,7 +72,7 @@ const epoch = Schema.decodeSync(SyncEpoch)(1);
 const entity = Schema.decodeUnknownSync(HydratedEntity);
 const manifest = Schema.decodeUnknownSync(SourceUnitManifest);
 const decodeRetrieval = Schema.decodeUnknownEffect(RetrievalOutcome);
-const decodeCommand = Schema.decodeSync(UserControlCommand);
+const decodeCommand = Schema.decodeSync(AgentProposalCommand);
 const decodeReceipt = Schema.decodeSync(PublicationReceipt);
 const mcpClient = McpSchema.McpServerClient.of({
   clientId: 1,
@@ -83,6 +88,7 @@ const mcpClient = McpSchema.McpServerClient.of({
 });
 const decodeEpoch = Schema.decodeSync(SyncEpoch);
 const decodeBindingView = Schema.decodeSync(BindingView);
+const decodeHydrateResult = Schema.decodeUnknownSync(HydrateResult);
 const decodeConnectionStamp = Schema.decodeSync(Relay.RelayConnectionStamp);
 const binding = decodeBindingView({
   accountId,
@@ -332,12 +338,15 @@ it.effect(
       expect(switched.kind).toBe("deliver");
       expect(bindingChecks).toBe(4);
       for (const driver of ["fx", "muse", "pi", "acpRegistry"]) {
-        expect(
-          yield* service.prepareTurnContext({
-            ...request,
-            driver: ProviderDriverKind.make(driver),
-          }),
-        ).toMatchObject({ kind: "unavailable", reason: "provider-unsupported" });
+        const providerRequest = { ...request, driver: ProviderDriverKind.make(driver) };
+        const delivered = yield* service.prepareTurnContext(providerRequest);
+        expect(delivered.kind).toBe("deliver");
+        if (delivered.kind !== "deliver") return;
+        yield* service.recordDelivery({ kind: "sent", deliveryId: delivered.deliveryId });
+        expect(yield* service.prepareTurnContext(providerRequest)).toEqual({
+          kind: "none",
+          reason: "already-delivered",
+        });
       }
     }).pipe(Effect.provide(serviceLayer(lookup)));
   },
@@ -808,6 +817,7 @@ it.effect(
         {
           _tag: "propose-control",
           proposer: { _tag: "thread-agent", threadId, driver: "codex" },
+          localProjectId: projectId,
           command,
         },
       ]);
@@ -961,7 +971,7 @@ it.effect(
                 sharedProjectId: "service-shared-project",
                 environmentId,
                 threadId: null,
-                branch: "main",
+                branch: "feature/work",
                 label: id,
               },
               summary: `Snapshot ${id}`,
@@ -987,7 +997,7 @@ it.effect(
           };
         }),
       });
-      const ordinary = { ...request, branch: "main" };
+      const ordinary = { ...request, branch: "feature/work", defaultBranch: "main" };
       const ambiguous = yield* service.prepareTurnContext(ordinary);
       if (ambiguous.kind !== "deliver") throw new Error("Expected project context");
       expect(ambiguous.text).toContain("ambiguous-branch");
@@ -1114,8 +1124,8 @@ it.effect(
                   return Deferred.succeed(gate, undefined);
                 }),
               ),
-              readDelivery: (input) =>
-                inner.readDelivery(input).pipe(
+              readLatestSentForContext: (input) =>
+                inner.readLatestSentForContext(input).pipe(
                   Effect.tap(() =>
                     Effect.gen(function* () {
                       const started = readDeliveryStarted;
@@ -2259,5 +2269,930 @@ it.effect(
         accountId,
       });
     }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect(
+  "verifies on-demand sourceBody answers, rejects bad replies without moving cursor, schedules sync on tombstone, serves 262,144-byte recovery, and marks 262,145-byte sources too-large with zero fetches [control:sco-s3-hydrate-answer] [control:sco-s3-hydrate-authority-service]",
+  () =>
+    Effect.gen(function* () {
+      const digests = yield* Digest.Digest;
+      const maxText = "x".repeat(SOURCE_CHUNK_BYTES);
+      const maxBytes = new TextEncoder().encode(maxText);
+      expect(maxBytes.byteLength).toBe(262_144);
+      const maxDigest = Hex.encode(yield* digests.digest(Digest.sha256, maxBytes));
+      const overText = "y".repeat(SOURCE_CHUNK_BYTES + 1);
+      const overBytes = new TextEncoder().encode(overText);
+      expect(overBytes.byteLength).toBe(262_145);
+      const overDigest = Hex.encode(yield* digests.digest(Digest.sha256, overBytes));
+      const smallText = "hydrated on-demand small source body";
+      const smallBytes = new TextEncoder().encode(smallText);
+      const smallDigest = Hex.encode(yield* digests.digest(Digest.sha256, smallBytes));
+
+      const maxSourceId = SourceUnitId.make("src-exact-256k");
+      const overSourceId = SourceUnitId.make("src-over-256k");
+      const smallSourceId = SourceUnitId.make("src-small-retrieve");
+      const heldSourceId = SourceUnitId.make("src-held-race");
+
+      const buildManifest = (
+        sourceUnitId: SourceUnitId,
+        streamKey: string,
+        byteLength: number,
+        digest: string,
+      ) =>
+        manifest({
+          sourceUnitId,
+          sharedProjectId: "service-shared-project",
+          streamKey,
+          range: { first: 0, last: 0 },
+          origin: {
+            _tag: "capture",
+            environmentId,
+            bindingId,
+            localProjectId: projectId,
+            threadId,
+            linkGeneration: 1,
+            policyRevision: 2,
+          },
+          sourceClass: "owner-input",
+          gaps: [],
+          masking: [],
+          byteLength,
+          contentDigest: digest,
+          chunks: [{ index: 0, digest, byteLength }],
+        });
+
+      const maxManifest = buildManifest(maxSourceId, "stream-max", maxBytes.byteLength, maxDigest);
+      const overManifest = buildManifest(
+        overSourceId,
+        "stream-over",
+        overBytes.byteLength,
+        overDigest,
+      );
+      const smallManifest = buildManifest(
+        smallSourceId,
+        "stream-small",
+        smallBytes.byteLength,
+        smallDigest,
+      );
+      const heldManifest = buildManifest(
+        heldSourceId,
+        "stream-held",
+        smallBytes.byteLength,
+        smallDigest,
+      );
+
+      let hydrateCalls = 0;
+      let bindingCalls = 0;
+      let bindingObserved: Deferred.Deferred<void> | null = null;
+      let nextHydrateReply: () => Effect.Effect<HydrateResult> = () =>
+        Effect.die("Unexpected hydrate call");
+
+      const currentBinding = decodeBindingView({
+        accountId,
+        environmentId,
+        bindingId,
+        enabled: true,
+        epoch: 1,
+        head: 5,
+        headChangeId: "service-change-5",
+      });
+      const mockRelay: Relay.SharedContextRelayClient["Service"] = {
+        connection: Effect.succeed(stamp),
+        binding: () =>
+          Effect.gen(function* () {
+            bindingCalls += 1;
+            const gate = bindingObserved;
+            if (gate !== null) {
+              bindingObserved = null;
+              yield* Deferred.succeed(gate, undefined);
+            }
+            return currentBinding;
+          }),
+        stageChunk: () => Effect.die("Unused stageChunk"),
+        publish: () => Effect.die("Unused publish"),
+        pull: () => Effect.die("Unused pull"),
+        snapshot: () => Effect.die("Unused snapshot"),
+        hydrate: () => {
+          hydrateCalls += 1;
+          return nextHydrateReply();
+        },
+        claim: () => Effect.die("Unused claim"),
+        renewClaim: () => Effect.die("Unused renewClaim"),
+      };
+      const layer = Service.layer.pipe(
+        Layer.provideMerge(Layer.succeed(Relay.SharedContextRelayClient, mockRelay)),
+        Layer.provideMerge(Store.layer),
+        Layer.provideMerge(Workers.layerReconciliation),
+        Layer.provideMerge(Sqlite.layerMemory),
+        Layer.provideMerge(
+          Layer.succeed(
+            ServerEnvironment.ServerEnvironmentIdentity,
+            ServerEnvironment.ServerEnvironmentIdentity.of({
+              getEnvironmentId: Effect.succeed(environmentId),
+            }),
+          ),
+        ),
+        Layer.provideMerge(
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            getThreadProjection: () => Effect.succeed(projection),
+          }),
+        ),
+        Layer.provideMerge(Layer.mock(Scanner.ProviderArtifactScanner)({})),
+        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      );
+
+      yield* Effect.gen(function* () {
+        const store = yield* Store.SharedContextStore;
+        const service = yield* Service.SharedContext;
+        yield* store.writePartitions([
+          {
+            kind: "active",
+            accountId,
+            bindingId,
+            epoch: null,
+            cursor: null,
+            lastChangeId: null,
+            mode: "snapshot-needed",
+          },
+        ]);
+        yield* store.applySyncPage({
+          accountId,
+          bindingId,
+          through: { epoch, revision: revision(5), changeId: ChangeId.make("service-change-5") },
+          mode: "current",
+          replaceSnapshot: true,
+          entities: [
+            {
+              key: entityKey({ _tag: "controls" }),
+              changedAt: revision(1),
+              entity: entity({
+                _tag: "controls",
+                controls: {
+                  capturePaused: false,
+                  captureChangedAt: 1,
+                  routine: {
+                    enabled: false,
+                    schedule: { localTime: "02:00", timeZone: "UTC" },
+                    profile: null,
+                    changedAt: 1,
+                  },
+                  exposures: [],
+                  providerRoots: [],
+                },
+              }),
+            },
+            {
+              key: entityKey({ _tag: "link", environmentId, localProjectId: projectId }),
+              changedAt: revision(2),
+              entity: entity({
+                _tag: "link",
+                link: {
+                  environmentId,
+                  localProjectId: projectId,
+                  sharedProjectId: "service-shared-project",
+                  generation: 1,
+                  state: "active",
+                  captureEnabled: true,
+                  captureChangedAt: 2,
+                },
+              }),
+            },
+            {
+              key: entityKey({ _tag: "source", sourceUnitId: maxSourceId }),
+              changedAt: revision(5),
+              entity: entity({ _tag: "source", manifest: maxManifest, maskedText: null }),
+            },
+            {
+              key: entityKey({ _tag: "source", sourceUnitId: overSourceId }),
+              changedAt: revision(5),
+              entity: entity({ _tag: "source", manifest: overManifest, maskedText: null }),
+            },
+            {
+              key: entityKey({ _tag: "source", sourceUnitId: smallSourceId }),
+              changedAt: revision(5),
+              entity: entity({ _tag: "source", manifest: smallManifest, maskedText: null }),
+            },
+            {
+              key: entityKey({ _tag: "source", sourceUnitId: heldSourceId }),
+              changedAt: revision(5),
+              entity: entity({ _tag: "source", manifest: heldManifest, maskedText: null }),
+            },
+          ],
+        });
+
+        // Prime scoped cache view so LRU holds missing bodies before hydration.
+        const initialFresh = yield* store.readFreshSnapshot({
+          environmentId,
+          localProjectId: projectId,
+        });
+        expect(initialFresh.kind).toBe("view");
+        if (initialFresh.kind !== "view") return;
+        const initialView = authorizeView(initialFresh.cache, {
+          accountId,
+          bindingId,
+          caller: "thread",
+          environmentId,
+          localProjectId: projectId,
+          audience: { kind: "private-thread", threadId },
+          branch: null,
+          explicitWorkScope: null,
+        });
+        expect(initialView.kind).toBe("view");
+        if (initialView.kind !== "view") return;
+        const initialMax = initialView.view.retrievalSources.find(
+          (source) => source.manifest.sourceUnitId === maxSourceId,
+        );
+        const initialOver = initialView.view.retrievalSources.find(
+          (source) => source.manifest.sourceUnitId === overSourceId,
+        );
+        expect(initialMax).toBeDefined();
+        expect(initialOver).toBeDefined();
+        expect(bodyStateOf(initialMax!)).toEqual({ kind: "missing" });
+        expect(bodyStateOf(initialOver!)).toEqual({ kind: "too-large", byteLength: 262_145 });
+        // Temporary absence (unavailable-source) stays distinct from permanent size limit (cocode-truncated).
+        expect(initialView.view.gaps).toContainEqual({
+          streamKey: "stream-max",
+          range: { first: 0, last: 0 },
+          reason: "unavailable-source",
+        });
+        expect(initialView.view.gaps).toContainEqual({
+          streamKey: "stream-over",
+          range: { first: 0, last: 0 },
+          reason: "cocode-truncated",
+          droppedBytes: 262_145,
+        });
+
+        // 262,145-byte source makes zero body hydrate calls on both sourceBody and retrieve.
+        expect(yield* service.sourceBody({ projectId, sourceUnitId: overSourceId })).toEqual({
+          kind: "too-large",
+          byteLength: 262_145,
+        });
+        expect(hydrateCalls).toBe(0);
+        const scope: McpInvocationScope = {
+          environmentId,
+          issuedAt: 0,
+          client: undefined,
+          requestNamespace: "hydrate-test",
+          capabilities: new Set(["orchestration"]),
+          thread: {
+            threadId,
+            providerInstanceId: ProviderInstanceId.make("codex"),
+            providerSessionId: "service-provider-session",
+          },
+        };
+        const overRetrieved = yield* service.retrieve(scope, {
+          kind: "source",
+          sourceUnitId: overSourceId,
+          range: null,
+        });
+        expect(overRetrieved).toEqual({ kind: "unavailable", reason: "body-too-large" });
+        expect(hydrateCalls).toBe(0);
+
+        const assertCursorUnchangedAndMissing = Effect.gen(function* () {
+          const partitions = yield* store.readPartitions;
+          expect(partitions).toEqual([
+            {
+              kind: "active",
+              accountId,
+              bindingId,
+              epoch: 1,
+              cursor: 5,
+              lastChangeId: "service-change-5",
+              mode: "current",
+            },
+          ]);
+          const snap = yield* store.readFreshSnapshot({ environmentId, localProjectId: projectId });
+          expect(snap.kind).toBe("view");
+          if (snap.kind === "view") {
+            expect(
+              snap.cache.sources.find((source) => source.manifest.sourceUnitId === maxSourceId)
+                ?.maskedText,
+            ).toBeNull();
+          }
+        });
+
+        // Bad reply 1: wrong text with unchanged manifest metadata (digest mismatch).
+        nextHydrateReply = () =>
+          Effect.succeed(
+            decodeHydrateResult({
+              revision: 5,
+              epoch: 1,
+              changeId: "service-change-5",
+              entities: [
+                {
+                  changedAt: 5,
+                  entity: {
+                    _tag: "source",
+                    manifest: maxManifest,
+                    maskedText: `z${maxText.slice(1)}`,
+                  },
+                },
+              ],
+            }),
+          );
+        expect(yield* service.sourceBody({ projectId, sourceUnitId: maxSourceId })).toEqual({
+          kind: "unavailable",
+          reason: "stale",
+        });
+        yield* assertCursorUnchangedAndMissing;
+
+        // Bad reply 2: wrong byte length with unchanged manifest metadata.
+        nextHydrateReply = () =>
+          Effect.succeed(
+            decodeHydrateResult({
+              revision: 5,
+              epoch: 1,
+              changeId: "service-change-5",
+              entities: [
+                {
+                  changedAt: 5,
+                  entity: {
+                    _tag: "source",
+                    manifest: maxManifest,
+                    maskedText: "short",
+                  },
+                },
+              ],
+            }),
+          );
+        expect(yield* service.sourceBody({ projectId, sourceUnitId: maxSourceId })).toEqual({
+          kind: "unavailable",
+          reason: "stale",
+        });
+        yield* assertCursorUnchangedAndMissing;
+
+        // Bad reply 3: newer response epoch.
+        nextHydrateReply = () =>
+          Effect.succeed(
+            decodeHydrateResult({
+              revision: 5,
+              epoch: 2,
+              changeId: "service-change-5",
+              entities: [
+                {
+                  changedAt: 5,
+                  entity: {
+                    _tag: "source",
+                    manifest: maxManifest,
+                    maskedText: maxText,
+                  },
+                },
+              ],
+            }),
+          );
+        expect(yield* service.sourceBody({ projectId, sourceUnitId: maxSourceId })).toEqual({
+          kind: "unavailable",
+          reason: "stale",
+        });
+        yield* assertCursorUnchangedAndMissing;
+
+        // Bad reply 4: tombstone schedules background sync and reports deleted without moving cursor directly.
+        const syncScheduled = yield* Deferred.make<void>();
+        bindingObserved = syncScheduled;
+        const bindingBeforeTombstone = bindingCalls;
+        nextHydrateReply = () =>
+          Effect.succeed(
+            decodeHydrateResult({
+              revision: 6,
+              epoch: 1,
+              changeId: "service-change-6",
+              entities: [
+                {
+                  changedAt: 6,
+                  entity: {
+                    _tag: "tombstone",
+                    ref: { _tag: "source", sourceUnitId: maxSourceId },
+                    changedAt: 6,
+                  },
+                },
+              ],
+            }),
+          );
+        expect(yield* service.sourceBody({ projectId, sourceUnitId: maxSourceId })).toEqual({
+          kind: "unavailable",
+          reason: "deleted",
+        });
+        yield* Deferred.await(syncScheduled);
+        expect(bindingCalls).toBeGreaterThan(bindingBeforeTombstone);
+        yield* assertCursorUnchangedAndMissing;
+
+        // Bad reply 5: maskedText: null leaves cache unchanged and reports temporary absence.
+        nextHydrateReply = () =>
+          Effect.succeed(
+            decodeHydrateResult({
+              revision: 5,
+              epoch: 1,
+              changeId: "service-change-5",
+              entities: [
+                {
+                  changedAt: 5,
+                  entity: {
+                    _tag: "source",
+                    manifest: maxManifest,
+                    maskedText: null,
+                  },
+                },
+              ],
+            }),
+          );
+        expect(yield* service.sourceBody({ projectId, sourceUnitId: maxSourceId })).toEqual({
+          kind: "unavailable",
+          reason: "stale",
+        });
+        yield* assertCursorUnchangedAndMissing;
+
+        // Valid 262,144-byte reply verifies digest/length, stores without moving cursor, and refreshes next scoped view.
+        nextHydrateReply = () =>
+          Effect.succeed(
+            decodeHydrateResult({
+              revision: 5,
+              epoch: 1,
+              changeId: "service-change-5",
+              entities: [
+                {
+                  changedAt: 5,
+                  entity: {
+                    _tag: "source",
+                    manifest: maxManifest,
+                    maskedText: maxText,
+                  },
+                },
+              ],
+            }),
+          );
+        const recovered = yield* service.sourceBody({ projectId, sourceUnitId: maxSourceId });
+        expect(recovered).toEqual({
+          kind: "available",
+          manifest: maxManifest,
+          text: maxText,
+        });
+        const afterHydrateSnap = yield* store.readFreshSnapshot({
+          environmentId,
+          localProjectId: projectId,
+        });
+        expect(afterHydrateSnap.kind).toBe("view");
+        if (afterHydrateSnap.kind === "view") {
+          expect(afterHydrateSnap.partition.cursor).toBe(5);
+          expect(
+            afterHydrateSnap.cache.sources.find(
+              (source) => source.manifest.sourceUnitId === maxSourceId,
+            )?.maskedText,
+          ).toBe(maxText);
+        }
+        const hydrateCountAfterRecovery = hydrateCalls;
+        expect(yield* service.sourceBody({ projectId, sourceUnitId: maxSourceId })).toEqual({
+          kind: "available",
+          manifest: maxManifest,
+          text: maxText,
+        });
+        expect(hydrateCalls).toBe(hydrateCountAfterRecovery);
+
+        // Retrieve on-demand hydrates a missing small source and serves it directly.
+        nextHydrateReply = () =>
+          Effect.succeed(
+            decodeHydrateResult({
+              revision: 5,
+              epoch: 1,
+              changeId: "service-change-5",
+              entities: [
+                {
+                  changedAt: 5,
+                  entity: {
+                    _tag: "source",
+                    manifest: smallManifest,
+                    maskedText: smallText,
+                  },
+                },
+              ],
+            }),
+          );
+        const retrievedSmall = yield* service.retrieve(scope, {
+          kind: "source",
+          sourceUnitId: smallSourceId,
+          range: null,
+        });
+        expect(retrievedSmall.kind).toBe("results");
+        if (retrievedSmall.kind === "results") {
+          expect(retrievedSmall.text).toContain(smallText);
+        }
+
+        // End-to-end held reply race: bump link generation while hydrate is in flight -> stale body discarded.
+        const hydrateStarted = yield* Deferred.make<void>();
+        const releaseHydrate = yield* Deferred.make<void>();
+        nextHydrateReply = () =>
+          Effect.gen(function* () {
+            yield* Deferred.succeed(hydrateStarted, undefined);
+            yield* Deferred.await(releaseHydrate);
+            return decodeHydrateResult({
+              revision: 5,
+              epoch: 1,
+              changeId: "service-change-5",
+              entities: [
+                {
+                  changedAt: 5,
+                  entity: {
+                    _tag: "source",
+                    manifest: heldManifest,
+                    maskedText: smallText,
+                  },
+                },
+              ],
+            });
+          });
+        const inFlight = yield* Effect.forkChild(
+          service.sourceBody({ projectId, sourceUnitId: heldSourceId }),
+        );
+        yield* Deferred.await(hydrateStarted);
+        yield* store.applySyncPage({
+          accountId,
+          bindingId,
+          through: { epoch, revision: revision(6), changeId: ChangeId.make("service-change-6") },
+          mode: "current",
+          replaceSnapshot: false,
+          entities: [
+            {
+              key: entityKey({ _tag: "link", environmentId, localProjectId: projectId }),
+              changedAt: revision(6),
+              entity: entity({
+                _tag: "link",
+                link: {
+                  environmentId,
+                  localProjectId: projectId,
+                  sharedProjectId: "service-shared-project",
+                  generation: 2,
+                  state: "active",
+                  captureEnabled: true,
+                  captureChangedAt: 6,
+                },
+              }),
+            },
+          ],
+        });
+        yield* Deferred.succeed(releaseHydrate, undefined);
+        expect(yield* Fiber.join(inFlight)).toEqual({ kind: "unavailable", reason: "stale" });
+        const finalSnap = yield* store.readFreshSnapshot({
+          environmentId,
+          localProjectId: projectId,
+        });
+        expect(finalSnap.kind).toBe("view");
+        if (finalSnap.kind === "view") {
+          expect(
+            finalSnap.cache.sources.find((source) => source.manifest.sourceUnitId === heldSourceId)
+              ?.maskedText,
+          ).toBeNull();
+        }
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect(
+  "enforces Topic default-branch authority and updates delivery context on relink [control:sco-s3-topic-authority-service]",
+  () => {
+    let currentBinding = binding;
+    return Effect.gen(function* () {
+      const store = yield* initialize;
+      const service = yield* Service.SharedContext;
+      const foreignEnv = EnvironmentId.make("foreign-environment");
+      const foreignThread = ThreadId.make("foreign-thread");
+      const foreignTopic = entity({
+        _tag: "record",
+        record: {
+          recordId: "foreign-topic-snap",
+          revision: 1,
+          changedAt: 3,
+          author: { _tag: "routine", runId: "fixture-run", claimEpoch: 1 },
+          body: {
+            _tag: "working-snapshot",
+            workScope: {
+              workScopeId: "topic-foreign",
+              sharedProjectId: "service-shared-project",
+              environmentId: foreignEnv,
+              threadId: foreignThread,
+              branch: "feat/topic-auth",
+              label: "Foreign topic",
+            },
+            summary: "Foreign branch snapshot body",
+            covers: [],
+            gaps: [],
+            acceptedPlan: null,
+          },
+        },
+      });
+      yield* store.applySyncPage({
+        accountId,
+        bindingId,
+        through: { epoch, revision: revision(3), changeId: ChangeId.make("service-change-3") },
+        mode: "current",
+        replaceSnapshot: false,
+        entities: [
+          {
+            key: entityKey({ _tag: "record", recordId: RecordId.make("foreign-topic-snap") }),
+            changedAt: revision(3),
+            entity: foreignTopic,
+          },
+        ],
+      });
+      currentBinding = {
+        ...binding,
+        head: revision(3),
+        headChangeId: ChangeId.make("service-change-3"),
+      };
+
+      // Missing defaultBranch refuses automatic foreign branch attachment.
+      const withoutDefault = yield* service.prepareTurnContext({
+        ...request,
+        branch: "feat/topic-auth",
+        defaultBranch: null,
+      });
+      expect(withoutDefault.kind).toBe("deliver");
+      if (withoutDefault.kind !== "deliver") return;
+      expect(withoutDefault.text).toContain('"reason":"shared-branch"');
+      expect(withoutDefault.text).not.toContain("Foreign branch snapshot body");
+      yield* service.recordDelivery({ kind: "sent", deliveryId: withoutDefault.deliveryId });
+
+      // Providing a proven non-default branch changes the resolved Topic and delivery context.
+      const withDefault = yield* service.prepareTurnContext({
+        ...request,
+        branch: "feat/topic-auth",
+        defaultBranch: "main",
+      });
+      expect(withDefault.kind).toBe("deliver");
+      if (withDefault.kind !== "deliver") return;
+      expect(withDefault.text).toContain('"via":"exact-branch"');
+      expect(withDefault.text).toContain("Foreign branch snapshot body");
+      yield* service.recordDelivery({ kind: "sent", deliveryId: withDefault.deliveryId });
+
+      // Relinking to a new shared project before dispatch updates contextKey and prevents old Topic leak.
+      const newProjectCorrection = entity({
+        _tag: "record",
+        record: {
+          recordId: "relinked-correction",
+          revision: 1,
+          changedAt: 4,
+          author: { _tag: "user", accountId },
+          body: {
+            _tag: "correction",
+            scope: { _tag: "project", sharedProjectId: "relinked-shared-project" },
+            statement: "Relinked project rule.",
+            supersedes: null,
+          },
+        },
+      });
+      yield* store.applySyncPage({
+        accountId,
+        bindingId,
+        through: { epoch, revision: revision(4), changeId: ChangeId.make("service-change-4") },
+        mode: "current",
+        replaceSnapshot: false,
+        entities: [
+          {
+            key: entityKey({ _tag: "link", environmentId, localProjectId: projectId }),
+            changedAt: revision(4),
+            entity: entity({
+              _tag: "link",
+              link: {
+                environmentId,
+                localProjectId: projectId,
+                sharedProjectId: "relinked-shared-project",
+                generation: 2,
+                state: "active",
+                captureEnabled: true,
+                captureChangedAt: 4,
+              },
+            }),
+          },
+          {
+            key: entityKey({ _tag: "record", recordId: RecordId.make("relinked-correction") }),
+            changedAt: revision(4),
+            entity: newProjectCorrection,
+          },
+        ],
+      });
+      currentBinding = {
+        ...binding,
+        head: revision(4),
+        headChangeId: ChangeId.make("service-change-4"),
+      };
+      const afterRelink = yield* service.prepareTurnContext({
+        ...request,
+        branch: "feat/topic-auth",
+        defaultBranch: "main",
+      });
+      expect(afterRelink.kind).toBe("deliver");
+      if (afterRelink.kind !== "deliver") return;
+      expect(afterRelink.text).toContain('"relinked-shared-project"');
+      expect(afterRelink.text).toContain("Relinked project rule.");
+      expect(afterRelink.text).not.toContain("Foreign branch snapshot body");
+      expect(afterRelink.text).not.toContain("Use pnpm for this project.");
+    }).pipe(Effect.provide(serviceLayer(Effect.sync(() => currentBinding))));
+  },
+);
+
+it.effect(
+  "isolates retrieval from turn delivery, enforces monotonic stale reset barriers, and emits zero echo captures across all newly enabled providers [control:sco-s3-delivery-reset-race]",
+  () => {
+    const echoCaptures: Array<SourceCapture.SourceObservation> = [];
+    const captureProbe = Layer.succeed(SourceCapture.SourceCapture, {
+      record: (observation) =>
+        Effect.sync(() => {
+          echoCaptures.push(observation);
+          return { kind: "captured", units: 1 } as const;
+        }),
+    });
+    const scope: McpInvocationScope = {
+      environmentId,
+      capabilities: new Set(["orchestration"]),
+      issuedAt: 0,
+      requestNamespace: "delivery-reset-race",
+      client: undefined,
+      thread: {
+        threadId,
+        providerSessionId: "service-provider-session",
+        providerInstanceId: ProviderInstanceId.make("codex"),
+      },
+    };
+    return Effect.gen(function* () {
+      const store = yield* initialize;
+      const service = yield* Service.SharedContext;
+      const sql = yield* SqlClient.SqlClient;
+
+      for (const driver of ["pi", "muse", "fx", "acpRegistry"]) {
+        const turnRequest: Service.TurnContextRequest = {
+          ...request,
+          driver: ProviderDriverKind.make(driver),
+        };
+        const first = yield* service.prepareTurnContext(turnRequest);
+        expect(first.kind).toBe("deliver");
+        if (first.kind !== "deliver") return;
+
+        // Retrieval writes its own channel and produces zero echo captures.
+        const retrieved = yield* service.retrieve(scope, {
+          kind: "record",
+          ref: { recordId: RecordId.make("service-correction"), revision: recordRevision(1) },
+        });
+        expect(retrieved.kind).toBe("results");
+        expect(echoCaptures).toEqual([]);
+
+        // Provider reset occurs BEFORE the delayed 'sent' callback for `first` arrives.
+        yield* service.recordDelivery({ kind: "provider-reset", threadId });
+        yield* service.recordDelivery({ kind: "sent", deliveryId: first.deliveryId });
+
+        // The stale barrier must stay terminal: `first` cannot flip back to 'delivered'.
+        const firstRow = yield* store.readDelivery({ accountId, deliveryId: first.deliveryId });
+        expect(firstRow?.state).toBe("stale");
+
+        // Next ordinary turn gets a fresh brief at the first post-reset boundary.
+        const postReset = yield* service.prepareTurnContext(turnRequest);
+        expect(postReset.kind).toBe("deliver");
+        if (postReset.kind !== "deliver") return;
+        expect(postReset.deliveryId).not.toBe(first.deliveryId);
+        yield* service.recordDelivery({ kind: "sent", deliveryId: postReset.deliveryId });
+
+        // A retrieval after `postReset` must NOT break dedup for the following turn.
+        const secondRetrieved = yield* service.retrieve(scope, {
+          kind: "search",
+          text: "pnpm",
+          limit: 5,
+        });
+        expect(secondRetrieved.kind).toBe("results");
+        expect(echoCaptures).toEqual([]);
+
+        // Second post-reset turn deduplicates once cleanly.
+        expect(yield* service.prepareTurnContext(turnRequest)).toEqual({
+          kind: "none",
+          reason: "already-delivered",
+        });
+
+        // A subsequent provider reset invalidates `postReset` even though `secondRetrieved` is newer.
+        yield* service.recordDelivery({ kind: "provider-reset", threadId });
+        const postSecondReset = yield* service.prepareTurnContext(turnRequest);
+        expect(postSecondReset.kind).toBe("deliver");
+      }
+
+      // Verify SQLite uses the partial sent-context index for turn dedup lookups.
+      const plan = yield* sql<{ readonly detail: string }>`
+        EXPLAIN QUERY PLAN
+        SELECT record_json FROM shared_context_deliveries
+        WHERE account_id = ${accountId}
+          AND thread_id = ${threadId}
+          AND json_extract(record_json, '$.contextKey') = 'k'
+          AND json_extract(record_json, '$.state') IN ('delivered', 'stale')
+        ORDER BY sequence DESC LIMIT 1`;
+      expect(
+        plan.some((row) => row.detail.includes("shared_context_deliveries_sent_context")),
+      ).toBe(true);
+
+      // Displayed source citation stays bound to original source A and never retargets to colliding source B after A is deleted.
+      const srcAId = SourceUnitId.make("abcdef0123450001");
+      const srcBId = SourceUnitId.make("abcdef0123450002");
+      const srcAManifest = manifest({
+        sourceUnitId: srcAId,
+        sharedProjectId: "service-shared-project",
+        streamKey: "stream-src-a",
+        range: { first: 0, last: 0 },
+        origin: {
+          _tag: "capture",
+          environmentId,
+          bindingId,
+          localProjectId: projectId,
+          threadId,
+          linkGeneration: 1,
+          policyRevision: 3,
+        },
+        sourceClass: "owner-input",
+        gaps: [],
+        masking: [],
+        byteLength: 10,
+        contentDigest: "a".repeat(64),
+        chunks: [{ index: 0, digest: "a".repeat(64), byteLength: 10 }],
+      });
+      const srcBManifest = manifest({
+        sourceUnitId: srcBId,
+        sharedProjectId: "service-shared-project",
+        streamKey: "stream-src-b",
+        range: { first: 0, last: 0 },
+        origin: {
+          _tag: "capture",
+          environmentId,
+          bindingId,
+          localProjectId: projectId,
+          threadId,
+          linkGeneration: 1,
+          policyRevision: 4,
+        },
+        sourceClass: "owner-input",
+        gaps: [],
+        masking: [],
+        byteLength: 10,
+        contentDigest: "b".repeat(64),
+        chunks: [{ index: 0, digest: "b".repeat(64), byteLength: 10 }],
+      });
+      yield* store.applySyncPage({
+        accountId,
+        bindingId,
+        through: { epoch, revision: revision(3), changeId: ChangeId.make("change-src-a") },
+        entities: [
+          {
+            key: entityKey({ _tag: "source", sourceUnitId: srcAId }),
+            changedAt: revision(3),
+            entity: entity({ _tag: "source", manifest: srcAManifest, maskedText: "Original A" }),
+          },
+        ],
+        mode: "current",
+        replaceSnapshot: false,
+      });
+      const withSrcA = yield* service.prepareTurnContext({
+        ...request,
+        driver: ProviderDriverKind.make("codex"),
+      });
+      expect(withSrcA.kind).toBe("deliver");
+      if (withSrcA.kind !== "deliver") return;
+      expect(withSrcA.text).toContain("[src:abcdef012345]");
+      yield* service.recordDelivery({ kind: "sent", deliveryId: withSrcA.deliveryId });
+
+      // Delete source A (tombstone) and add colliding source B sharing the 12-char prefix.
+      yield* store.applySyncPage({
+        accountId,
+        bindingId,
+        through: { epoch, revision: revision(4), changeId: ChangeId.make("change-src-b") },
+        entities: [
+          {
+            key: entityKey({ _tag: "source", sourceUnitId: srcAId }),
+            changedAt: revision(4),
+            entity: entity({
+              _tag: "tombstone",
+              ref: { _tag: "source", sourceUnitId: srcAId },
+              changedAt: 4,
+            }),
+          },
+          {
+            key: entityKey({ _tag: "source", sourceUnitId: srcBId }),
+            changedAt: revision(4),
+            entity: entity({ _tag: "source", manifest: srcBManifest, maskedText: "Colliding B" }),
+          },
+        ],
+        mode: "current",
+        replaceSnapshot: false,
+      });
+      // Old displayed citation src:abcdef012345 must report deleted and NEVER return Colliding B.
+      expect(
+        yield* service.retrieve(scope, {
+          kind: "source",
+          sourceUnitId: SourceUnitId.make("src:abcdef012345"),
+          range: null,
+        }),
+      ).toEqual({ kind: "unavailable", reason: "deleted" });
+      // Full exact ID for B still resolves directly to B.
+      const exactB = yield* service.retrieve(scope, {
+        kind: "source",
+        sourceUnitId: srcBId,
+        range: null,
+      });
+      expect(exactB.kind).toBe("results");
+      if (exactB.kind === "results") expect(exactB.text).toContain("Colliding B");
+    }).pipe(
+      Effect.provide(serviceLayer(Effect.succeed(binding)).pipe(Layer.provide(captureProbe))),
+    );
   },
 );

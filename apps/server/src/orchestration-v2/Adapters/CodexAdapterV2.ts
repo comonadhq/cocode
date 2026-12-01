@@ -146,6 +146,7 @@ import { mergeProviderInstanceEnvironment } from "@cocode/provider-core/server/i
 import * as McpProviderSession from "@cocode/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@cocode/provider-core/server/McpProviderSessions";
 import * as SourceCapture from "@cocode/provider-core/server/SourceCapture";
+import { observationOf } from "@cocode/shared/sharedContext/capture";
 import {
   MCP_APP_EXTENSION_ID,
   MCP_APP_MIME_TYPE,
@@ -6217,24 +6218,42 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             }
 
             if (payload.item.type === "fileChange") {
-              if (Option.isSome(sourceCapture)) {
-                yield* sourceCapture.value.record({
-                  threadId: context.projectionThreadId,
+              if (Option.isSome(sourceCapture) && payload.item.status !== "declined") {
+                const nativeText = yield* encodeCompletedNotificationJson(payload);
+                const turnItemId = idAllocator.derive.turnItemFromProviderItem({
                   driver: CODEX_PROVIDER,
-                  sourceKey: encodeSourceKey([
-                    "item/completed",
-                    payload.threadId,
-                    payload.turnId,
-                    payload.item.id,
-                  ]),
-                  ordinal: 0,
-                  text: yield* encodeCompletedNotificationJson(payload),
-                  sourceClass:
-                    context.projectionAppThread.lineage.relationshipToParent === "subagent"
-                      ? "provider-subagent"
-                      : "repository-observation",
-                  observation: "file-content",
+                  nativeItemId: payload.item.id,
                 });
+                yield* sourceCapture.value
+                  .record({
+                    threadId: context.projectionThreadId,
+                    driver: CODEX_PROVIDER,
+                    sourceKey: encodeSourceKey([
+                      "item/completed",
+                      payload.threadId,
+                      payload.turnId,
+                      payload.item.id,
+                    ]),
+                    ordinal: 0,
+                    text: nativeText,
+                    segments: [{ kind: "authored", text: nativeText }],
+                    sourceClass: "repository-observation",
+                    observation: observationOf(
+                      payload.item.status === "completed"
+                        ? { kind: "file-read" }
+                        : { kind: "untyped" },
+                    ),
+                    turnItemId,
+                  })
+                  .pipe(
+                    Effect.catchTags({
+                      SourceCaptureError: (error) =>
+                        Effect.logWarning(
+                          "Failed to capture native Codex file change; falling back to committed turn item.",
+                          { error },
+                        ),
+                    }),
+                  );
               }
               context.fileChangeKindsByItem.delete(payload.item.id);
               const artifacts = yield* buildFileChangeArtifacts(context, payload.item);

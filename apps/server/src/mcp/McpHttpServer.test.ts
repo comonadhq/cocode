@@ -60,6 +60,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
+import * as McpToolExposure from "./McpToolExposure.ts";
 import * as McpToolAccessTestkit from "./McpToolAccess.testkit.ts";
 import * as McpClientInput from "./McpClientInput.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
@@ -72,12 +73,21 @@ import { PreviewToolkit } from "./toolkits/preview/tools.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import * as CoCodeProjectFileLoader from "../project/CoCodeProjectFileLoader.ts";
 import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
+import { SharedContextToolkit } from "./toolkits/sharedContext/tools.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
+import { ToolSearchToolkit } from "./toolkits/toolSearch/tools.ts";
+import * as SharedContext from "../sharedContext/SharedContext.ts";
+import {
+  ControlRequestId,
+  PublicationEnvelope,
+  type AgentProposalCommand,
+} from "@cocode/contracts/sharedContext";
 
 const environmentId = EnvironmentId.make("environment-mcp-test");
 const threadId = ThreadId.make("thread-mcp-test");
 const alternateTabId = PreviewTabId.make("tab-mcp-alternate");
 const decodeJsonText = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
+const decodePublicationEnvelope = Schema.decodeUnknownSync(PublicationEnvelope);
 const invocation = {
   environmentId,
   requestNamespace: "provider-session-mcp-test",
@@ -2474,10 +2484,9 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
         failureMode: "return",
       });
       const OptionalToolkit = Toolkit.make(
-        tool("delegate_task", "Delegates a task.").annotate(
-          McpSchema.EnabledWhen,
-          McpInvocationContext.hiddenFromOutsideClients,
-        ),
+        tool("delegate_task", "Delegates a task.")
+          .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients)
+          .annotate(McpToolExposure.DirectTool, true),
         tool("preview_open", "Opens a browser preview.").annotate(
           McpSchema.EnabledWhen,
           McpInvocationContext.hiddenFromOutsideClients,
@@ -2774,4 +2783,392 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       ]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect(
+  "derives direct shared-context tools from DirectTool annotations, enforces thread-only auth, and narrows proposals to six commands [control:sco-s3-mcp-exposure-auth]",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const directNames = McpToolExposure.directToolNames(
+          [OrchestratorToolkit, ToolSearchToolkit, SharedContextToolkit].flatMap((toolkit) =>
+            Object.values(toolkit.tools).map((tool) => ({
+              name: tool.name,
+              annotations: tool.annotations,
+            })),
+          ),
+        );
+        expect([...directNames].sort()).toEqual([
+          "cocode_shared_context_propose",
+          "cocode_shared_context_retrieve",
+          "delegate_task",
+          "orchestrator_capabilities",
+          "task_status",
+          "tool_search",
+        ]);
+
+        const scopeFor = (
+          token: string,
+          overrides: Partial<McpInvocationContext.McpThreadInvocationScope> = {},
+        ): McpInvocationContext.McpThreadInvocationScope => ({
+          environmentId,
+          requestNamespace: token,
+          thread: {
+            threadId: ThreadId.make(`thread-${token}`),
+            providerSessionId: token,
+            providerInstanceId: ProviderInstanceId.make("codex"),
+          },
+          client: undefined,
+          capabilities: new Set(["orchestration"]),
+          issuedAt: 1,
+          ...overrides,
+        });
+        const externalScope = (linked: boolean): McpInvocationContext.McpInvocationScope => ({
+          environmentId,
+          requestNamespace: linked ? "client:linked" : "client:outside",
+          thread: undefined,
+          client: {
+            sessionId: linked ? "linked" : "outside",
+            label: linked ? "Linked CoCode" : "Outside client",
+            access: "full-access",
+            linked,
+          },
+          capabilities: new Set(["orchestration"]),
+          issuedAt: 1,
+        });
+        const threadScopes = new Map([
+          ["deferringToken", scopeFor("deferringToken")],
+          ["proxyToken", scopeFor("proxyToken")],
+          ["webhookToken", scopeFor("webhookToken")],
+          ["detachedToken", scopeFor("detachedToken")],
+        ]);
+        const recordedProposals: Array<{
+          readonly caller: string;
+          readonly command: AgentProposalCommand;
+        }> = [];
+        const recordedRetrievals: Array<string> = [];
+
+        const mockSharedContext = Layer.mock(SharedContext.SharedContext)({
+          retrieve: (scope, _query) => {
+            if (scope.thread?.providerSessionId === "webhookToken") {
+              return Effect.succeed({ kind: "context-unavailable", reason: "exposure-off" });
+            }
+            if (scope.thread?.providerSessionId === "detachedToken") {
+              return Effect.succeed({ kind: "unavailable-for-caller", reason: "no-thread" });
+            }
+            recordedRetrievals.push(scope.requestNamespace);
+            return Effect.succeed({ kind: "not-found" });
+          },
+          propose: (scope, command) => {
+            if (scope.thread?.providerSessionId === "webhookToken") {
+              return Effect.succeed({ kind: "unavailable", reason: "exposure-off" });
+            }
+            if (scope.thread?.providerSessionId === "detachedToken") {
+              return Effect.succeed({ kind: "unavailable-for-caller", reason: "no-thread" });
+            }
+            recordedProposals.push({ caller: scope.requestNamespace, command });
+            return Effect.succeed({
+              kind: "pending-user-decision",
+              requestId: ControlRequestId.make(`req-${recordedProposals.length}`),
+            });
+          },
+        });
+
+        const serverLayer = McpHttpServer.layerMcpTransport(
+          Layer.mergeAll(McpHttpServer.layerSharedContextToolkit, McpHttpServer.layerToolSearch),
+        ).pipe(
+          Layer.provide(mockSharedContext),
+          Layer.provide(ServerSettings.layerTest({ linkedEnvironmentsEnabled: true })),
+          Layer.provide(
+            Layer.succeed(McpHttpServer.McpClientAuthenticator, {
+              authenticate: (request) =>
+                Effect.succeed(
+                  request.headers.authorization === "Bearer outside.token"
+                    ? externalScope(false)
+                    : request.headers.authorization === "Bearer linked.token"
+                      ? externalScope(true)
+                      : undefined,
+                ),
+            }),
+          ),
+          Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+          Layer.provide(Layer.mock(ProjectService.ProjectService)({})),
+          Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "cocode-mcp-sc-test-" })),
+          Layer.provide(
+            Layer.mock(McpSessionRegistry.McpSessionRegistry)({
+              resolve: (token) => Effect.succeed(threadScopes.get(token)),
+            }),
+          ),
+          Layer.provide(
+            Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
+              getEnvironmentId: Effect.succeed(environmentId),
+            }),
+          ),
+        );
+
+        yield* HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
+          Layer.build,
+        );
+        const http = yield* HttpClient.HttpClient;
+
+        const session = Effect.fn("McpExposureAuthTest.session")(function* (
+          token: string,
+          exposure?: "deferred" | "deferred-proxy",
+        ) {
+          const headers = {
+            authorization: `Bearer ${token}`,
+            accept: "application/json, text/event-stream",
+            "content-type": "application/json",
+            ...(exposure === undefined ? {} : { "cocode-tool-exposure": exposure }),
+          };
+          const init = yield* http.post("/mcp", {
+            headers,
+            body: HttpBody.text(
+              JSON.stringify({
+                jsonrpc: "2.0",
+                id: 1,
+                method: "initialize",
+                params: {
+                  protocolVersion: "2025-06-18",
+                  capabilities: {},
+                  clientInfo: { name: "test", version: "1" },
+                },
+              }),
+              "application/json",
+            ),
+          });
+          const sessionId = requirePresent(init.headers["mcp-session-id"]);
+          let nextId = 2;
+          const rpc = (method: string, params: unknown) => {
+            const id = nextId++;
+            return http
+              .post("/mcp", {
+                headers: {
+                  ...headers,
+                  "mcp-session-id": sessionId,
+                  "mcp-protocol-version": "2025-06-18",
+                },
+                body: HttpBody.text(
+                  JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+                  "application/json",
+                ),
+              })
+              .pipe(
+                Effect.flatMap((response) => response.text),
+                Effect.map((text) => {
+                  const message = text
+                    .split("\n")
+                    .filter((line) => line.startsWith("data: ") || line.startsWith("{"))
+                    .map((line) => decodeJsonText(line.replace(/^data: /u, "")) as { id?: number })
+                    .find((entry) => entry.id === id);
+                  return message as {
+                    readonly result?: {
+                      readonly isError?: boolean;
+                      readonly structuredContent?: unknown;
+                      readonly tools?: ReadonlyArray<{ readonly name: string }>;
+                    };
+                    readonly error?: { readonly message: string };
+                  };
+                }),
+              );
+          };
+          return {
+            listed: rpc("tools/list", {}).pipe(
+              Effect.map((res) => (res.result?.tools ?? []).map((t) => t.name).sort()),
+            ),
+            call: (name: string, args: unknown) => rpc("tools/call", { name, arguments: args }),
+          };
+        });
+
+        const deferring = yield* session("deferringToken", "deferred");
+        const proxying = yield* session("proxyToken", "deferred-proxy");
+        const webhook = yield* session("webhookToken", "deferred");
+        const detached = yield* session("detachedToken", "deferred");
+        const outside = yield* session("outside.token");
+        const linked = yield* session("linked.token");
+
+        // DirectTool exposes retrieve & propose in deferred and deferred-proxy thread listings.
+        expect(yield* deferring.listed).toEqual([
+          "cocode_shared_context_propose",
+          "cocode_shared_context_retrieve",
+          "tool_search",
+        ]);
+        expect(yield* proxying.listed).toEqual([
+          "cocode_shared_context_propose",
+          "cocode_shared_context_retrieve",
+          "tool_call",
+          "tool_search",
+        ]);
+        // Outside OAuth and peer-link callers never see either tool and cannot invoke them directly or via tool_call.
+        expect(yield* outside.listed).toEqual([]);
+        expect(yield* linked.listed).toEqual([]);
+        for (const external of [outside, linked]) {
+          const directRetrieve = yield* external.call("cocode_shared_context_retrieve", {
+            query: { kind: "search", text: "pnpm", limit: 5 },
+          });
+          expect(directRetrieve.error?.message).toContain("not found");
+          const directPropose = yield* external.call("cocode_shared_context_propose", {
+            command: {
+              _tag: "correct-memory",
+              scope: { _tag: "project", sharedProjectId: "p-1" },
+              statement: "nope",
+              supersedes: null,
+            },
+          });
+          expect(directPropose.error?.message).toContain("not found");
+          const viaToolCall = yield* external.call("tool_call", {
+            name: "cocode_shared_context_propose",
+            arguments: {
+              command: {
+                _tag: "correct-memory",
+                scope: { _tag: "project", sharedProjectId: "p-1" },
+                statement: "nope",
+                supersedes: null,
+              },
+            },
+          });
+          expect(viaToolCall.error?.message).toContain("not found");
+        }
+
+        // Webhook-task (exposure off) and detached sessions fail closed with 0 writes.
+        expect(
+          (yield* webhook.call("cocode_shared_context_retrieve", {
+            query: { kind: "search", text: "pnpm", limit: 5 },
+          })).result?.structuredContent,
+        ).toEqual({ kind: "context-unavailable", reason: "exposure-off" });
+        expect(
+          (yield* webhook.call("cocode_shared_context_propose", {
+            command: {
+              _tag: "correct-memory",
+              scope: { _tag: "project", sharedProjectId: "p-1" },
+              statement: "blocked",
+              supersedes: null,
+            },
+          })).result?.structuredContent,
+        ).toEqual({ kind: "unavailable", reason: "exposure-off" });
+        expect(
+          (yield* detached.call("cocode_shared_context_propose", {
+            command: {
+              _tag: "correct-memory",
+              scope: { _tag: "project", sharedProjectId: "p-1" },
+              statement: "blocked",
+              supersedes: null,
+            },
+          })).result?.structuredContent,
+        ).toEqual({ kind: "unavailable-for-caller", reason: "no-thread" });
+        expect(recordedProposals).toEqual([]);
+        expect(recordedRetrievals).toEqual([]);
+
+        // Eligible thread caller can submit all 6 allowed variants directly and via tool_call.
+        const allowedCommands = [
+          {
+            _tag: "correct-memory",
+            scope: { _tag: "project", sharedProjectId: "p-1" },
+            statement: "Use pnpm.",
+            supersedes: null,
+          },
+          {
+            _tag: "forget-memory",
+            record: { recordId: "rec-1", revision: 1 },
+            previewDigest: "a".repeat(64),
+          },
+          {
+            _tag: "resolve-review",
+            reviewItem: { recordId: "rev-1", revision: 1 },
+            resolution: "accept-candidate",
+          },
+          {
+            _tag: "decide-proposal",
+            sharedProjectId: "p-1",
+            proposal: { recordId: "prop-1", revision: 1 },
+            decision: "accept",
+          },
+          {
+            _tag: "set-work-scope",
+            environmentId: "env-1",
+            localProjectId: "proj-1",
+            expectedGeneration: 1,
+            workScopeId: "scope-1",
+          },
+          {
+            _tag: "delete-scope",
+            scope: { _tag: "shared-project", sharedProjectId: "p-1" },
+            previewDigest: "b".repeat(64),
+          },
+        ] as const;
+
+        for (const [index, command] of allowedCommands.entries()) {
+          const response =
+            index % 2 === 0
+              ? yield* deferring.call("cocode_shared_context_propose", { command })
+              : yield* proxying.call("tool_call", {
+                  name: "cocode_shared_context_propose",
+                  arguments: { command },
+                });
+          expect(response.result?.isError).not.toBe(true);
+          expect(response.result?.structuredContent).toEqual({
+            kind: "pending-user-decision",
+            requestId: `req-${index + 1}`,
+          });
+        }
+        expect(recordedProposals).toHaveLength(6);
+
+        // Forbidden commands (account-archive, direct-only rename/thread-capture, self-approval, set-capture) are rejected on BOTH direct call and tool_call with 0 writes.
+        const forbiddenCommands = [
+          {
+            _tag: "delete-scope",
+            scope: { _tag: "account-archive" },
+            previewDigest: "c".repeat(64),
+          },
+          {
+            _tag: "rename-shared-project",
+            sharedProjectId: "p-1",
+            name: "Renamed",
+            expectedChangedAt: 1,
+          },
+          {
+            _tag: "set-thread-capture",
+            environmentId: "env-1",
+            threadId: "t-1",
+            enabled: false,
+          },
+          {
+            _tag: "decide-control-request",
+            requestId: "req-1",
+            decision: "accept",
+          },
+          {
+            _tag: "set-capture",
+            target: { _tag: "account" },
+            enabled: false,
+          },
+        ] as const;
+
+        for (const command of forbiddenCommands) {
+          const directDenied = yield* deferring.call("cocode_shared_context_propose", { command });
+          expect(directDenied.error !== undefined || directDenied.result?.isError === true).toBe(
+            true,
+          );
+          const proxyDenied = yield* proxying.call("tool_call", {
+            name: "cocode_shared_context_propose",
+            arguments: { command },
+          });
+          expect(proxyDenied.error !== undefined || proxyDenied.result?.isError === true).toBe(
+            true,
+          );
+        }
+        expect(recordedProposals).toHaveLength(6);
+
+        // Legacy server wire shape (propose-control with set-capture and without localProjectId) remains decodable for relay backwards compatibility.
+        const legacyEnvelope = decodePublicationEnvelope({
+          idempotencyKey: "legacy-proposal-1",
+          batch: {
+            _tag: "propose-control",
+            proposer: { _tag: "thread-agent", threadId: "t-legacy", driver: "codex" },
+            command: { _tag: "set-capture", target: { _tag: "account" }, enabled: false },
+          },
+        });
+        expect(legacyEnvelope.batch._tag).toBe("propose-control");
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

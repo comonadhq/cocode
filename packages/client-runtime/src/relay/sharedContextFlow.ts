@@ -4,6 +4,7 @@ import {
   type AccountId,
   type AccountQuery,
   type AccountQueryResult,
+  type ContentDigest,
   type DirectAccountControlCommand,
   type ProviderRootGrant,
   type RecordId,
@@ -339,7 +340,7 @@ async function runIntent(
       return { step: { kind: "scan", root: intent.root }, notice: null };
     case "control":
       return intent.confirmation === undefined
-        ? save(intent.command, ports, from)
+        ? save(intent.command, ports, from, intent.reviewedPreviewDigest)
         : {
             step: {
               kind: "confirm",
@@ -596,8 +597,12 @@ async function save(
   command: DirectAccountControlCommand,
   ports: FlowPorts,
   from: Step | null,
+  reviewedPreviewDigest?: ContentDigest,
 ): Promise<Outcome> {
-  const result = await ports.control(command);
+  const result = await ports.control(
+    command,
+    reviewedPreviewDigest === undefined ? undefined : { reviewedPreviewDigest },
+  );
   if (result._tag === "Failure")
     return { step: from, notice: failure(squashAtomCommandFailure(result)) };
   const text = receiptMessage(result.value, command);

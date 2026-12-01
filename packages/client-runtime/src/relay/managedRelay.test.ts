@@ -1,5 +1,6 @@
 import { EnvironmentId, ThreadId } from "@cocode/contracts";
 import {
+  ContentDigest,
   DirectAccountControlCommand,
   IdempotencyKey,
   OVERVIEW_SUPPRESSION_LIMIT,
@@ -133,6 +134,13 @@ describe("ManagedRelayClient", () => {
             query: { _tag: "overview" },
           }),
         ).toEqual({ _tag: "not-enabled" });
+        const reviewedDigest = ContentDigest.make("d".repeat(64));
+        yield* relay.sharedContextControl({
+          userAccessToken: "supabase-user-session",
+          idempotencyKey: sharedContextRequestId,
+          command: enableSharedContext,
+          reviewedPreviewDigest: reviewedDigest,
+        });
         expect(requests).toEqual([
           {
             url: "https://relay.example.test/v1/shared-context/controls",
@@ -145,6 +153,16 @@ describe("ManagedRelayClient", () => {
             authorization: "Bearer supabase-user-session",
             dpop: null,
             body: { query: { _tag: "overview" } },
+          },
+          {
+            url: "https://relay.example.test/v1/shared-context/controls",
+            authorization: "Bearer supabase-user-session",
+            dpop: null,
+            body: {
+              idempotencyKey: sharedContextRequestId,
+              command: enableSharedContext,
+              reviewedPreviewDigest: reviewedDigest,
+            },
           },
         ]);
       }).pipe(Effect.provide(layerManagedRelayTest(fetchFn)));

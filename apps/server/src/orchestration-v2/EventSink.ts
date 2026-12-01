@@ -6,6 +6,7 @@ import {
   type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
   OrchestrationV2StoredEvent,
+  ProviderDriverKind,
   ProviderThreadId,
   RunAttemptId,
   RunId,
@@ -41,9 +42,14 @@ import * as EventStore from "./EventStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
+import { AccountId } from "@cocode/contracts/sharedContext";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import {
-  classifyCommittedSource,
+  claimTerminalPendingSlot,
+  committedCaptureDecision,
+  hasNativeCaptureRow,
+  recordPendingCapture,
+  sealPendingCaptures,
   stampCaptureHeader,
 } from "../sharedContext/SharedContextCapturePolicy.ts";
 
@@ -546,35 +552,90 @@ const layerBase: Layer.Layer<
           concurrency: 1,
         });
         const activeCapture = Option.isSome(identity)
-          ? yield* sql`SELECT account_id FROM shared_context_partitions WHERE json_extract(state_json, '$.kind') = 'active' LIMIT 1`
+          ? yield* sql<{
+              readonly account_id: string;
+            }>`SELECT account_id FROM shared_context_partitions WHERE json_extract(state_json, '$.kind') = 'active' LIMIT 1`
           : [];
-        if (Option.isSome(identity) && activeCapture.length > 0) {
+        const activeAccount = activeCapture[0];
+        if (Option.isSome(identity) && activeAccount !== undefined) {
+          const activeAccountId = AccountId.make(activeAccount.account_id);
           for (const stored of storedEvents) {
-            const sourceClass = classifyCommittedSource(stored.event);
-            if (sourceClass === null) continue;
+            const decision = committedCaptureDecision(stored.event);
+            if (decision.kind === "skip") continue;
+            if (decision.kind === "seal-run") {
+              yield* sealPendingCaptures({
+                threadId: decision.threadId,
+                runId: decision.runId,
+                scope: decision.scope,
+              }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+              continue;
+            }
             const thread = yield* projectionStore.getThread(stored.event.threadId).pipe(
               Effect.catchTags({
                 ProjectionStoreThreadNotFoundError: () => Effect.succeed(null),
               }),
             );
             if (thread === null) continue;
+            const driver = stored.event.driver ?? ProviderDriverKind.make("cocode");
+            if (decision.kind === "pending") {
+              yield* recordPendingCapture({
+                sequence: stored.sequence,
+                projectId: thread.projectId,
+                threadId: thread.id,
+                logicalKey: decision.logicalKey,
+                runId: decision.runId,
+                driver,
+                sourceClass:
+                  thread.lineage.relationshipToParent === "subagent" && decision.subagentPrompt
+                    ? "provider-subagent"
+                    : decision.sourceClass,
+                observation: decision.observation,
+                hostScope: { branch: thread.branch, label: thread.title },
+                event: stored.event,
+              }).pipe(
+                Effect.provideService(ServerEnvironment.ServerEnvironmentIdentity, identity.value),
+                Effect.provideService(SqlClient.SqlClient, sql),
+              );
+              continue;
+            }
+            if (decision.turnItemId !== null) {
+              const capturedNatively = yield* hasNativeCaptureRow({
+                accountId: activeAccountId,
+                threadId: thread.id,
+                turnItemId: decision.turnItemId,
+              }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+              if (capturedNatively) {
+                if (decision.logicalKey !== null) {
+                  yield* claimTerminalPendingSlot({
+                    accountId: activeAccountId,
+                    threadId: thread.id,
+                    logicalKey: decision.logicalKey,
+                    sequence: stored.sequence,
+                  }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+                }
+                continue;
+              }
+            }
+            if (decision.logicalKey !== null) {
+              const allowed = yield* claimTerminalPendingSlot({
+                accountId: activeAccountId,
+                threadId: thread.id,
+                logicalKey: decision.logicalKey,
+                sequence: stored.sequence,
+              }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+              if (!allowed) continue;
+            }
             yield* stampCaptureHeader({
               sequence: stored.sequence,
               projectId: thread.projectId,
               threadId: thread.id,
               sourceClass:
-                thread.lineage.relationshipToParent === "subagent"
+                thread.lineage.relationshipToParent === "subagent" && decision.subagentPrompt
                   ? "provider-subagent"
-                  : sourceClass,
+                  : decision.sourceClass,
               hostScope: { branch: thread.branch, label: thread.title },
-              observation:
-                stored.event.type === "checkpoint.captured"
-                  ? "repository-state"
-                  : stored.event.type === "turn-item.updated" &&
-                      (stored.event.payload.type === "file_change" ||
-                        stored.event.payload.type === "file_search")
-                    ? "file-content"
-                    : "unknown",
+              observation: decision.observation,
+              event: stored.event,
             }).pipe(
               Effect.provideService(ServerEnvironment.ServerEnvironmentIdentity, identity.value),
               Effect.provideService(SqlClient.SqlClient, sql),

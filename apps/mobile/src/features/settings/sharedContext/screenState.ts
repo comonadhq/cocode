@@ -331,13 +331,16 @@ export function createMobileFlowRunner(ports: MobileFlowRunnerPorts) {
   const flow = SharedContextFlow.createFlow({
     isCurrent: () => ports.registry.get(managedRelaySessionAtom) === ports.session,
     now: ports.now,
-    control: (command) =>
+    control: (command, options) =>
       runAtomCommand(
         ports.registry,
         ports.manager.control,
         {
           session: ports.session,
           command,
+          ...(options?.reviewedPreviewDigest === undefined
+            ? {}
+            : { reviewedPreviewDigest: options.reviewedPreviewDigest }),
           ...(activeScope === null ? {} : { busyScope: activeScope }),
         },
         { reportFailure: false },

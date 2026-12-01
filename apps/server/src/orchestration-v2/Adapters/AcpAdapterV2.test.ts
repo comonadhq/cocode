@@ -261,6 +261,26 @@ it.effect(
                       rawOutput: { memory: "Use pnpm" },
                     },
                   });
+                  yield* handler({
+                    sessionId: "mock-session-1",
+                    update: {
+                      sessionUpdate: "tool_call",
+                      toolCallId: "denied-tool",
+                      kind: "execute",
+                      title: "Denied command",
+                      status: "in_progress",
+                      rawInput: { command: "rm -rf /" },
+                    },
+                  });
+                  yield* handler({
+                    sessionId: "mock-session-1",
+                    update: {
+                      sessionUpdate: "tool_call_update",
+                      toolCallId: "denied-tool",
+                      status: "cancelled",
+                      rawOutput: { output: "user denied" },
+                    },
+                  });
                   return { stopReason: "end_turn" as const };
                 }),
             }),
@@ -306,14 +326,28 @@ it.effect(
         Stream.takeUntil((event) => event.type === "turn.terminal"),
         Stream.runCollect,
       );
+      // Start frames and denied/cancelled calls must not create native captures.
+      assert.equal(archived.length, 2);
       const available = archived.filter((entry) => entry.text.includes(output));
       assert.equal(available.length, 1);
       assert.equal(available[0]?.sourceClass, "repository-observation");
       assert.equal(available[0]?.observation, "file-content");
       assert.equal(available[0]?.threadId, threadId);
+      assert.equal(available[0]?.ordinal, 0);
+      const matchingTurnItem = events.find(
+        (event) =>
+          event.type === "turn_item.updated" &&
+          event.turnItem.nativeItemRef?.nativeId === "archive-tool" &&
+          event.turnItem.status === "completed",
+      );
+      assert.equal(
+        available[0]?.turnItemId,
+        matchingTurnItem?.type === "turn_item.updated" ? matchingTurnItem.turnItem.id : undefined,
+      );
       const retrieval = archived.filter((entry) => entry.text.includes('"memory":"Use pnpm"'));
       assert.equal(retrieval.length, 1);
       assert.equal(retrieval[0]?.sourceClass, "echo");
+      assert.isFalse(archived.some((entry) => entry.text.includes("user denied")));
       const encodedDisplay = yield* Schema.encodeEffect(
         Schema.fromJsonString(Schema.Array(ProviderAdapter.ProviderAdapterV2Event)),
       )(events);

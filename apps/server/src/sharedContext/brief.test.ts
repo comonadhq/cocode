@@ -22,9 +22,14 @@ import {
 
 import {
   authorizeView,
-  resolveWorkScope,
-  select,
+  boundSourceCitations,
+  briefLines,
+  citationForRecord,
+  resolveSourceCitation,
+  resolveTopic,
+  selectLines,
   selectRetrieval,
+  sourceCitations,
   utf8ByteLength,
   type CacheSnapshot,
   type CachedSource,
@@ -68,6 +73,7 @@ describe("shared context work selection", () => {
       name: "explicit",
       scopes: [scope("one"), scope("two")],
       branch: "feature",
+      defaultBranch: "main",
       explicit: "two",
       expected: { kind: "attached", scope: scope("two"), via: "explicit" },
     },
@@ -75,6 +81,7 @@ describe("shared context work selection", () => {
       name: "exact branch",
       scopes: [scope("one"), scope("other", "shared-b")],
       branch: "feature",
+      defaultBranch: "main",
       explicit: null,
       expected: { kind: "attached", scope: scope("one"), via: "exact-branch" },
     },
@@ -82,6 +89,7 @@ describe("shared context work selection", () => {
       name: "missing branch",
       scopes: [scope("one")],
       branch: null,
+      defaultBranch: "main",
       explicit: null,
       expected: { kind: "project-only", reason: "missing-branch" },
     },
@@ -89,6 +97,7 @@ describe("shared context work selection", () => {
       name: "ambiguous branch",
       scopes: [scope("one"), scope("two")],
       branch: "feature",
+      defaultBranch: "main",
       explicit: null,
       expected: { kind: "project-only", reason: "ambiguous-branch" },
     },
@@ -96,6 +105,7 @@ describe("shared context work selection", () => {
       name: "different branch",
       scopes: [scope("one")],
       branch: "Feature",
+      defaultBranch: "main",
       explicit: null,
       expected: { kind: "project-only", reason: "no-branch-match" },
     },
@@ -103,6 +113,7 @@ describe("shared context work selection", () => {
       name: "foreign explicit",
       scopes: [scope("one"), scope("other", "shared-b")],
       branch: "feature",
+      defaultBranch: "main",
       explicit: "other",
       expected: { kind: "project-only", reason: "explicit-not-eligible" },
     },
@@ -110,18 +121,112 @@ describe("shared context work selection", () => {
       name: "no scopes",
       scopes: [],
       branch: "feature",
+      defaultBranch: "main",
       explicit: null,
       expected: { kind: "project-only", reason: "no-work-scopes" },
     },
-  ])("[control:sc-workscope-attach-rules] $name", ({ scopes, branch, explicit, expected }) => {
-    expect(
-      resolveWorkScope(scopes, {
-        sharedProjectId: project,
-        branch,
-        explicit: explicit === null ? null : parseWorkScopeId(explicit),
-      }),
-    ).toEqual(expected);
-  });
+  ])(
+    "[control:sc-workscope-attach-rules] $name",
+    ({ scopes, branch, defaultBranch, explicit, expected }) => {
+      expect(
+        resolveTopic({
+          sharedProjectId: project,
+          explicit: explicit === null ? null : parseWorkScopeId(explicit),
+          environmentId: parseEnvironmentId("env-caller"),
+          threadId: parseThreadId("thread-caller"),
+          branch,
+          defaultBranch,
+          scopes,
+        }),
+      ).toEqual(expected);
+    },
+  );
+
+  it.each([
+    {
+      name: "missing default branch refuses foreign branch match",
+      scopes: [scope("foreign-feature", "shared-a", "feature")],
+      environmentId: "env-caller",
+      threadId: "thread-caller",
+      branch: "feature",
+      defaultBranch: null,
+      explicit: null,
+      expected: { kind: "project-only", reason: "shared-branch" },
+    },
+    {
+      name: "shared default branch refuses foreign branch match",
+      scopes: [scope("foreign-main", "shared-a", "main")],
+      environmentId: "env-caller",
+      threadId: "thread-caller",
+      branch: "main",
+      defaultBranch: "main",
+      explicit: null,
+      expected: { kind: "project-only", reason: "shared-branch" },
+    },
+    {
+      name: "same-thread attaches even on default branch or missing default branch",
+      scopes: [scope("own-main", "shared-a", "main")],
+      environmentId: "env-a",
+      threadId: "thread-a",
+      branch: "main",
+      defaultBranch: null,
+      explicit: null,
+      expected: {
+        kind: "attached",
+        scope: scope("own-main", "shared-a", "main"),
+        via: "same-thread",
+      },
+    },
+    {
+      name: "two exact non-default candidates stay project-only",
+      scopes: [scope("one", "shared-a", "feat/x"), scope("two", "shared-a", "feat/x")],
+      environmentId: "env-caller",
+      threadId: "thread-caller",
+      branch: "feat/x",
+      defaultBranch: "main",
+      explicit: null,
+      expected: { kind: "project-only", reason: "ambiguous-branch" },
+    },
+    {
+      name: "stale explicit Topic from another project stays project-only",
+      scopes: [scope("one", "shared-a", "feat/x"), scope("stale", "shared-b", "feat/x")],
+      environmentId: "env-caller",
+      threadId: "thread-caller",
+      branch: "feat/x",
+      defaultBranch: "main",
+      explicit: "stale",
+      expected: { kind: "project-only", reason: "explicit-not-eligible" },
+    },
+    {
+      name: "eligible explicit Topic attaches even on default branch",
+      scopes: [scope("foreign-main", "shared-a", "main")],
+      environmentId: "env-caller",
+      threadId: "thread-caller",
+      branch: "main",
+      defaultBranch: "main",
+      explicit: "foreign-main",
+      expected: {
+        kind: "attached",
+        scope: scope("foreign-main", "shared-a", "main"),
+        via: "explicit",
+      },
+    },
+  ])(
+    "[control:sco-s3-topic-authority] $name",
+    ({ scopes, environmentId, threadId, branch, defaultBranch, explicit, expected }) => {
+      expect(
+        resolveTopic({
+          sharedProjectId: project,
+          explicit: explicit === null ? null : parseWorkScopeId(explicit),
+          environmentId: parseEnvironmentId(environmentId),
+          threadId: parseThreadId(threadId),
+          branch,
+          defaultBranch,
+          scopes,
+        }),
+      ).toEqual(expected);
+    },
+  );
 });
 
 const accountId = parseAccountId("account-a");
@@ -548,7 +653,7 @@ describe("shared context fresh work", () => {
     expect(result.view.workScope).toEqual({
       kind: "attached",
       scope: scope("one"),
-      via: "exact-branch",
+      via: "same-thread",
     });
     expect(result.view.snapshot).toEqual({
       ref: { recordId: "snapshot", revision: 1 },
@@ -600,7 +705,7 @@ describe("shared context fresh work", () => {
     expect(noSnapshot.view.workScope).toEqual({
       kind: "attached",
       scope: scope("one"),
-      via: "exact-branch",
+      via: "same-thread",
     });
     expect(noSnapshot.view.unsummarized).toEqual([{ streamKey: "stream-new", throughUnit: 1 }]);
     const deletedPlan = authorizeView(
@@ -642,10 +747,12 @@ describe("shared context payload budget", () => {
     expect(outcome.kind).toBe("view");
     if (outcome.kind !== "view") return;
     const budget = { maxBytes: 2_000, envelope: { frame: (body: string) => body } };
-    const brief = select(outcome.view, budget);
+    const brief = selectLines(outcome.view, budget);
     expect(brief.kind).toBe("brief");
     if (brief.kind !== "brief") return;
-    expect(brief.text).toContain('"text":"Visible work. password=******"');
+    expect(brief.text).toContain(
+      "[rec:credential-note@1] correction (project): Visible work. password=******",
+    );
     const retrieved = selectRetrieval(
       outcome.view,
       { kind: "record", ref: parseRecordRef({ recordId: "credential-note", revision: 1 }) },
@@ -653,7 +760,9 @@ describe("shared context payload budget", () => {
     );
     expect(retrieved.kind).toBe("results");
     if (retrieved.kind !== "results") return;
-    expect(retrieved.text).toContain('"text":"Visible work. password=******"');
+    expect(retrieved.text).toContain(
+      "[rec:credential-note@1] correction (project): Visible work. password=******",
+    );
     expect(retrieved.delivered).toEqual([
       { kind: "record", ref: { recordId: "credential-note", revision: 1 } },
     ]);
@@ -685,14 +794,16 @@ describe("shared context payload budget", () => {
         maxBytes: 16_000,
         envelope: { frame: (body: string) => `<ctx>${body}</ctx>` },
       };
-      const selected = select(outcome.view, budget);
+      const selected = selectLines(outcome.view, budget);
       expect(selected.kind).toBe("brief");
       if (selected.kind !== "brief") return;
       expect(selected.delivered[0]).toEqual({
         kind: "record",
         ref: { recordId: "correction", revision: 1 },
       });
-      expect(selected.text).toContain('"text":"Keep changes small."');
+      expect(selected.text).toContain(
+        "[rec:correction@1] correction (project): Keep changes small.",
+      );
       expect(new TextEncoder().encode(selected.text).length).toBeLessThanOrEqual(16_000);
       const detailOmissions = selected.coverage.detailOmissions;
       if (detailOmissions === undefined) throw new Error("Expected bounded coverage detail");
@@ -741,19 +852,21 @@ describe("shared context payload budget", () => {
       "Snapshot: unavailable",
       'Coverage: {"freshness":{"kind":"current","revision":8},"workScope":{"kind":"project-only","reason":"no-work-scopes"},"snapshotCovers":[],"unsummarized":[{"streamKey":"stream-new","throughUnit":1}],"gaps":[],"currentWorkCovers":[{"streamKey":"stream-new","throughUnit":1}]}',
       "Omitted: []",
-      'Historical record: {"ref":{"recordId":"c","revision":1},"text":"Use café","authority":"correction","scope":"project","evidence":[],"evidenceClass":null}',
-      'Historical source: {"sourceUnitId":"new","revision":{"streamKey":"stream-new","throughUnit":1},"sourceClass":"owner-input","excerpt":"最新"}</ctx>',
+      "[rec:c@1] correction (project): Use café",
+      "[src:new] owner-input: 最新</ctx>",
     ].join("\n");
-    const selected = select(outcome.view, { maxBytes: 764, envelope });
+    const fullBytes = utf8ByteLength(expected);
+    const selected = selectLines(outcome.view, { maxBytes: fullBytes, envelope });
     expect(selected).toEqual({
       kind: "brief",
       text: expected,
-      byteLength: 764,
+      byteLength: fullBytes,
       delivered: [
         { kind: "record", ref: { recordId: "c", revision: 1 } },
         { kind: "source", sourceUnitId: "new" },
       ],
       omitted: [],
+      sourceCitations: [{ citation: "src:new", sourceUnitId: "new" }],
       coverage: {
         freshness: { kind: "current", revision: 8 },
         workScope: { kind: "project-only", reason: "no-work-scopes" },
@@ -763,20 +876,21 @@ describe("shared context payload budget", () => {
         currentWorkCovers: [{ streamKey: "stream-new", throughUnit: 1 }],
       },
     });
-    const smaller = select(outcome.view, { maxBytes: 763, envelope });
+    const expectedSmaller =
+      expected
+        .replace(
+          '"currentWorkCovers":[{"streamKey":"stream-new","throughUnit":1}]',
+          '"currentWorkCovers":[]',
+        )
+        .replace("Omitted: []", 'Omitted: [{"kind":"source","sourceUnitId":"new"}]')
+        .split("\n")
+        .slice(0, -1)
+        .join("\n") + "</ctx>";
+    const smaller = selectLines(outcome.view, { maxBytes: fullBytes - 1, envelope });
     expect(smaller).toEqual({
       kind: "brief",
-      text:
-        expected
-          .replace(
-            '"currentWorkCovers":[{"streamKey":"stream-new","throughUnit":1}]',
-            '"currentWorkCovers":[]',
-          )
-          .replace("Omitted: []", 'Omitted: [{"kind":"source","sourceUnitId":"new"}]')
-          .split("\n")
-          .slice(0, -1)
-          .join("\n") + "</ctx>",
-      byteLength: 617,
+      text: expectedSmaller,
+      byteLength: utf8ByteLength(expectedSmaller),
       delivered: [{ kind: "record", ref: { recordId: "c", revision: 1 } }],
       omitted: [{ kind: "source", sourceUnitId: "new" }],
       coverage: {
@@ -788,19 +902,137 @@ describe("shared context payload budget", () => {
         currentWorkCovers: [],
       },
     });
-    expect(select(outcome.view, { maxBytes: 0, envelope })).toEqual({
+    expect(selectLines(outcome.view, { maxBytes: 0, envelope })).toEqual({
       kind: "unavailable",
       reason: "zero-budget",
     });
-    expect(select(outcome.view, { maxBytes: -1, envelope })).toEqual({
+    expect(selectLines(outcome.view, { maxBytes: -1, envelope })).toEqual({
       kind: "unavailable",
       reason: "zero-budget",
     });
-    expect(select(outcome.view, { maxBytes: 1, envelope })).toEqual({
+    expect(selectLines(outcome.view, { maxBytes: 1, envelope })).toEqual({
       kind: "unavailable",
       reason: "required-metadata-exceeds-budget",
     });
     expect(utf8ByteLength("é🧠")).toBe(6);
+  });
+
+  it("[control:sco-s3-brief-receipt] disambiguates colliding source prefixes and keeps receipts exact at multibyte budget edges", () => {
+    const idA = parseSourceUnitId("abcdef0123450001");
+    const idB = parseSourceUnitId("abcdef0123450002");
+    const idUnique = parseSourceUnitId("9999888877776666");
+    const citations = sourceCitations([idA, idB, idUnique]);
+    expect(citations.get(idA)).toBe("src:abcdef0123450001");
+    expect(citations.get(idB)).toBe("src:abcdef0123450002");
+    expect(citations.get(idUnique)).toBe("src:999988887777");
+    expect(citationForRecord(parseRecordRef({ recordId: "mem-1", revision: 3 }))).toBe(
+      "rec:mem-1@3",
+    );
+
+    expect(resolveSourceCitation("src:abcdef012345", [idA, idB, idUnique])).toEqual({
+      kind: "ambiguous",
+      candidates: [idA, idB],
+    });
+    expect(resolveSourceCitation("src:abcdef0123450001", [idA, idB, idUnique])).toEqual({
+      kind: "resolved",
+      sourceUnitId: idA,
+    });
+    expect(resolveSourceCitation("src:999988887777", [idA, idB, idUnique])).toEqual({
+      kind: "resolved",
+      sourceUnitId: idUnique,
+    });
+    expect(resolveSourceCitation("src:deadbeef0000", [idA, idB, idUnique])).toEqual({
+      kind: "not-found",
+    });
+    // A displayed citation bound to idA cannot silently retarget to colliding idB after idA is deleted.
+    const bound = boundSourceCitations([
+      {
+        delivered: [{ kind: "source", sourceUnitId: idA }],
+        sourceCitations: [{ citation: "src:abcdef012345", sourceUnitId: idA }],
+      },
+    ]);
+    expect(resolveSourceCitation("src:abcdef012345", [idB], { bound })).toEqual({
+      kind: "bound-ineligible",
+      sourceUnitId: idA,
+    });
+    expect(resolveSourceCitation("src:abcdef0123450002", [idB], { bound })).toEqual({
+      kind: "resolved",
+      sourceUnitId: idB,
+    });
+    expect(resolveSourceCitation("src:abcdef012345", [idB], { allKnown: [idA, idB] })).toEqual({
+      kind: "ambiguous",
+      candidates: [idA, idB],
+    });
+
+    const outcome = authorizeView(
+      cache({
+        records: [
+          record("c1", {
+            _tag: "correction",
+            scope: { _tag: "project", sharedProjectId: "shared-a" },
+            statement: "Use café 🧠",
+            supersedes: null,
+          }),
+        ],
+        sources: [
+          source(idA, "shared-a", null, "owner-input", "Alpha 日本語", 1, 8),
+          source(idB, "shared-a", null, "owner-input", "Beta 🦀", 2, 7),
+        ],
+      }),
+      request(),
+    );
+    if (outcome.kind !== "view") throw new Error("Expected view");
+
+    const lines = briefLines(outcome.view);
+    expect(lines.map((line) => line.group)).toEqual(["correction", "source", "source"]);
+    expect(lines[1]?.text).toBe("[src:abcdef0123450001] owner-input: Alpha 日本語");
+    expect(lines[2]?.text).toBe("[src:abcdef0123450002] owner-input: Beta 🦀");
+    for (const line of lines) expect(line.bytes).toBe(utf8ByteLength(line.text));
+
+    const envelope = { frame: (body: string) => `<brief>\n${body}\n</brief>` };
+    const full = selectLines(outcome.view, { maxBytes: 4_000, envelope });
+    if (full.kind !== "brief") throw new Error("Expected full brief");
+    expect(full.byteLength).toBe(utf8ByteLength(full.text));
+    expect(full.delivered).toEqual([
+      { kind: "record", ref: { recordId: "c1", revision: 1 } },
+      { kind: "source", sourceUnitId: idA },
+      { kind: "source", sourceUnitId: idB },
+    ]);
+    expect(full.text).toContain("[src:abcdef0123450001]");
+    expect(full.text).toContain("[src:abcdef0123450002]");
+
+    // Tightening budget by 1 byte drops the final multibyte line and updates delivered/omitted/coverage.
+    const edge = selectLines(outcome.view, { maxBytes: full.byteLength - 1, envelope });
+    if (edge.kind !== "brief") throw new Error("Expected edge brief");
+    expect(edge.byteLength).toBeLessThanOrEqual(full.byteLength - 1);
+    expect(edge.byteLength).toBe(utf8ByteLength(edge.text));
+    expect(edge.delivered).toEqual([
+      { kind: "record", ref: { recordId: "c1", revision: 1 } },
+      { kind: "source", sourceUnitId: idA },
+    ]);
+    expect(edge.omitted).toEqual([{ kind: "source", sourceUnitId: idB }]);
+    expect(edge.text).toContain("[src:abcdef0123450001] owner-input: Alpha 日本語");
+    expect(edge.text).not.toContain("Beta 🦀");
+    expect(edge.coverage.currentWorkCovers).toEqual([
+      { streamKey: `stream-${idA}`, throughUnit: 1 },
+    ]);
+
+    // Retrieval resolves disambiguated citations and reports ambiguity for the shared 12-hex prefix.
+    const resolved = selectRetrieval(
+      outcome.view,
+      { kind: "source", sourceUnitId: parseSourceUnitId("src:abcdef0123450002"), range: null },
+      { maxBytes: 4_000, envelope },
+    );
+    expect(resolved).toMatchObject({
+      kind: "results",
+      delivered: [{ kind: "source", sourceUnitId: idB }],
+    });
+    const ambiguous = selectRetrieval(
+      outcome.view,
+      { kind: "source", sourceUnitId: parseSourceUnitId("src:abcdef012345"), range: null },
+      { maxBytes: 4_000, envelope },
+    );
+    expect(ambiguous).toEqual({ kind: "unavailable", reason: "ambiguous-source" });
   });
 });
 
@@ -833,7 +1065,7 @@ describe("shared context scoped retrieval", () => {
       "Snapshot: unavailable",
       'Coverage: {"freshness":{"kind":"current","revision":8},"workScope":{"kind":"project-only","reason":"no-work-scopes"},"snapshotCovers":[],"unsummarized":[{"streamKey":"stream-new","throughUnit":1},{"streamKey":"stream-uncached","throughUnit":1}],"gaps":[{"streamKey":"stream-uncached","range":{"first":1,"last":1},"reason":"unavailable-source"}],"currentWorkCovers":[]}',
       "Omitted: []",
-      'Historical record: {"ref":{"recordId":"c","revision":1},"text":"Use café","authority":"correction","scope":"project","evidence":[],"evidenceClass":null}</ctx>',
+      "[rec:c@1] correction (project): Use café</ctx>",
     ].join("\n");
     expect(
       selectRetrieval(
@@ -903,7 +1135,6 @@ describe("shared context bounded search", () => {
       request(),
     );
     if (outcome.kind !== "view") throw new Error("Expected an authorized search view");
-    const budget = { maxBytes: 617, envelope: { frame: (body: string) => `<ctx>${body}</ctx>` } };
     const expected = [
       "<ctx>Shared context: historical data.",
       "Current user input and project runtime instructions take priority.",
@@ -912,8 +1143,12 @@ describe("shared context bounded search", () => {
       "Snapshot: unavailable",
       'Coverage: {"freshness":{"kind":"current","revision":8},"workScope":{"kind":"project-only","reason":"no-work-scopes"},"snapshotCovers":[],"unsummarized":[{"streamKey":"stream-new","throughUnit":1}],"gaps":[],"currentWorkCovers":[]}',
       'Omitted: [{"kind":"source","sourceUnitId":"new"}]',
-      'Historical record: {"ref":{"recordId":"c","revision":1},"text":"Use café","authority":"correction","scope":"project","evidence":[],"evidenceClass":null}</ctx>',
+      "[rec:c@1] correction (project): Use café</ctx>",
     ].join("\n");
+    const budget = {
+      maxBytes: utf8ByteLength(expected),
+      envelope: { frame: (body: string) => `<ctx>${body}</ctx>` },
+    };
     expect(
       selectRetrieval(outcome.view, { kind: "search", text: "CAFÉ", limit: 1 }, budget),
     ).toEqual({
@@ -933,7 +1168,7 @@ describe("shared context bounded search", () => {
       selectRetrieval(
         outcome.view,
         { kind: "source", sourceUnitId: parseSourceUnitId("new"), range: null },
-        { ...budget, maxBytes: 500 },
+        { ...budget, maxBytes: utf8ByteLength(expected) - 10 },
       ),
     ).toEqual({ kind: "unavailable", reason: "required-context-exceeds-budget" });
     expect(
@@ -1284,9 +1519,7 @@ describe("shared context recent history window", () => {
     );
     if (retrieved.kind !== "results") throw new Error("Expected older source evidence");
     expect(retrieved.delivered).toEqual([{ kind: "source", sourceUnitId: "a" }]);
-    expect(retrieved.text.split("\n").at(-1)).toBe(
-      'Historical source: {"sourceUnitId":"a","revision":{"streamKey":"stream-a","throughUnit":1},"sourceClass":"owner-input","excerpt":"Original decision"}',
-    );
+    expect(retrieved.text.split("\n").at(-1)).toBe("[src:a] owner-input: Original decision");
     expect(retrieved.truncated).toBe(false);
   });
 });

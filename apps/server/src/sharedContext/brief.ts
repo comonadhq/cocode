@@ -28,7 +28,7 @@ import type {
 
 import { deliveryGate, type PartitionState } from "./sync.ts";
 import { deriveProgressClass } from "@cocode/shared/sharedContext/authority";
-import { maskCredentials } from "@cocode/shared/sharedContext/capture";
+import { maskCredentials, SOURCE_CHUNK_BYTES } from "@cocode/shared/sharedContext/capture";
 
 export type Freshness =
   | { readonly kind: "current"; readonly revision: AccountRevision }
@@ -50,6 +50,18 @@ export interface CachedSource {
   readonly maskedText: string | null;
   readonly changedAt: AccountRevision;
 }
+
+export type BodyState =
+  | { readonly kind: "cached"; readonly maskedText: string }
+  | { readonly kind: "missing" }
+  | { readonly kind: "too-large"; readonly byteLength: number };
+
+export const bodyStateOf = (source: CachedSource): BodyState =>
+  source.maskedText !== null
+    ? { kind: "cached", maskedText: source.maskedText }
+    : source.manifest.byteLength > SOURCE_CHUNK_BYTES
+      ? { kind: "too-large", byteLength: source.manifest.byteLength }
+      : { kind: "missing" };
 
 export interface CacheSnapshot {
   readonly accountId: AccountId;
@@ -87,24 +99,40 @@ export interface ViewRequest {
   readonly localProjectId: ProjectId;
   readonly audience: BriefAudience;
   readonly branch: string | null;
+  readonly defaultBranch?: string | null;
   readonly explicitWorkScope: WorkScopeId | null;
 }
 
-export type WorkScopeAttachment =
+export type ProjectOnlyReason =
+  | "no-work-scopes"
+  | "missing-branch"
+  | "shared-branch"
+  | "no-branch-match"
+  | "ambiguous-branch"
+  | "explicit-not-eligible";
+
+export type TopicAttachment =
   | {
       readonly kind: "attached";
       readonly scope: WorkScope;
-      readonly via: "explicit" | "exact-branch";
+      readonly via: "explicit" | "same-thread" | "exact-branch";
     }
   | {
       readonly kind: "project-only";
-      readonly reason:
-        | "no-work-scopes"
-        | "missing-branch"
-        | "no-branch-match"
-        | "ambiguous-branch"
-        | "explicit-not-eligible";
+      readonly reason: ProjectOnlyReason;
     };
+
+export type WorkScopeAttachment = TopicAttachment;
+
+export interface TopicRequest {
+  readonly sharedProjectId?: SharedProjectId;
+  readonly explicit: WorkScopeId | null;
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly branch: string | null;
+  readonly defaultBranch: string | null;
+  readonly scopes: ReadonlyArray<WorkScope>;
+}
 
 export type RecordAuthorityLabel =
   | "correction"
@@ -206,12 +234,11 @@ const revisionFor = (source: CachedSource): SourceRevisionRef => ({
   throughUnit: source.manifest.range.last,
 });
 
-const sourceBlockReason = (
-  cache: CacheSnapshot,
-  source: CachedSource,
-  ancestors: ReadonlySet<SourceUnitId> = new Set(),
-): "deleted" | "unavailable-source" | null => {
-  for (const deletion of cache.deletions) {
+export const sourceDeletedBy = (
+  source: Pick<CachedSource, "manifest" | "changedAt">,
+  deletions: ReadonlyArray<Deletion>,
+): boolean => {
+  for (const deletion of deletions) {
     const scope = deletion.scope;
     switch (scope._tag) {
       case "account-archive":
@@ -220,13 +247,13 @@ const sourceBlockReason = (
           (source.manifest.origin._tag === "capture" &&
             source.manifest.origin.policyRevision < deletion.changedAt)
         )
-          return "deleted";
+          return true;
         break;
       case "shared-project":
-        if (scope.sharedProjectId === source.manifest.sharedProjectId) return "deleted";
+        if (scope.sharedProjectId === source.manifest.sharedProjectId) return true;
         break;
       case "source-units":
-        if (scope.sourceUnitIds.includes(source.manifest.sourceUnitId)) return "deleted";
+        if (scope.sourceUnitIds.includes(source.manifest.sourceUnitId)) return true;
         break;
       case "thread-history": {
         const origin = source.manifest.origin;
@@ -237,7 +264,7 @@ const sourceBlockReason = (
           (source.changedAt <= deletion.changedAt || origin.policyRevision < deletion.changedAt) &&
           (scope.throughUnit === null || source.manifest.range.first <= scope.throughUnit)
         )
-          return "deleted";
+          return true;
         break;
       }
       case "record":
@@ -248,6 +275,15 @@ const sourceBlockReason = (
       }
     }
   }
+  return false;
+};
+
+export const sourceBlockReason = (
+  cache: CacheSnapshot,
+  source: CachedSource,
+  ancestors: ReadonlySet<SourceUnitId> = new Set(),
+): "deleted" | "unavailable-source" | null => {
+  if (sourceDeletedBy(source, cache.deletions)) return "deleted";
   if (
     cache.suppressions.some(
       (suppression) =>
@@ -484,10 +520,14 @@ export const authorizeView = (cache: CacheSnapshot | null, request: ViewRequest)
     )
       scopes.set(scope.workScopeId, scope);
   }
-  const workScope = resolveWorkScope([...scopes.values()], {
+  const workScope = resolveTopic({
     sharedProjectId: link.sharedProjectId,
-    branch: request.branch,
     explicit: request.explicitWorkScope,
+    environmentId: request.environmentId,
+    threadId: request.audience.threadId,
+    branch: request.branch,
+    defaultBranch: request.defaultBranch ?? null,
+    scopes: [...scopes.values()],
   });
   const snapshotRecord = snapshots.find(
     (record) =>
@@ -681,45 +721,62 @@ export const authorizeView = (cache: CacheSnapshot | null, request: ViewRequest)
         ...cache.sources
           .filter((source) => sourceInScope(source, link.sharedProjectId, workScope))
           .flatMap((source) => {
-            const reason =
-              sourceBlockReason(cache, source) ??
-              (source.maskedText === null ? "unavailable-source" : null);
-            return [
-              ...source.manifest.gaps,
-              ...(reason === null
-                ? []
-                : [{ streamKey: source.manifest.streamKey, range: source.manifest.range, reason }]),
-            ];
+            const blocked = sourceBlockReason(cache, source);
+            const state = blocked === null ? bodyStateOf(source) : null;
+            const gap: CoverageGap | null =
+              blocked !== null
+                ? {
+                    streamKey: source.manifest.streamKey,
+                    range: source.manifest.range,
+                    reason: blocked,
+                  }
+                : state?.kind === "too-large"
+                  ? {
+                      streamKey: source.manifest.streamKey,
+                      range: source.manifest.range,
+                      reason: "cocode-truncated",
+                      droppedBytes: state.byteLength,
+                    }
+                  : state?.kind === "missing"
+                    ? {
+                        streamKey: source.manifest.streamKey,
+                        range: source.manifest.range,
+                        reason: "unavailable-source",
+                      }
+                    : null;
+            return [...source.manifest.gaps, ...(gap === null ? [] : [gap])];
           }),
       ]),
     },
   };
 };
 
-export const resolveWorkScope = (
-  candidates: ReadonlyArray<WorkScope>,
-  destination: {
-    readonly sharedProjectId: SharedProjectId;
-    readonly branch: string | null;
-    readonly explicit: WorkScopeId | null;
-  },
-): WorkScopeAttachment => {
-  const eligible = candidates.filter(
-    (scope) => scope.sharedProjectId === destination.sharedProjectId,
-  );
-  if (destination.explicit !== null) {
-    const chosen = eligible.find((scope) => scope.workScopeId === destination.explicit);
+export const resolveTopic = (request: TopicRequest): TopicAttachment => {
+  const eligible =
+    request.sharedProjectId === undefined
+      ? request.scopes
+      : request.scopes.filter((scope) => scope.sharedProjectId === request.sharedProjectId);
+  if (request.explicit !== null) {
+    const chosen = eligible.find((scope) => scope.workScopeId === request.explicit);
     return chosen === undefined
       ? { kind: "project-only", reason: "explicit-not-eligible" }
       : { kind: "attached", scope: chosen, via: "explicit" };
   }
   if (eligible.length === 0) return { kind: "project-only", reason: "no-work-scopes" };
-  if (destination.branch === null) return { kind: "project-only", reason: "missing-branch" };
-  const matches = eligible.filter((scope) => scope.branch === destination.branch);
-  const [chosen] = matches;
-  if (chosen === undefined) return { kind: "project-only", reason: "no-branch-match" };
-  if (matches.length !== 1) return { kind: "project-only", reason: "ambiguous-branch" };
-  return { kind: "attached", scope: chosen, via: "exact-branch" };
+  const own = eligible.filter(
+    (scope) => scope.environmentId === request.environmentId && scope.threadId === request.threadId,
+  );
+  if (own.length === 1 && own[0] !== undefined)
+    return { kind: "attached", scope: own[0], via: "same-thread" };
+  if (request.branch === null) return { kind: "project-only", reason: "missing-branch" };
+  // Refuse automatic foreign-branch attachment unless a non-default branch is proven.
+  if (request.defaultBranch === null || request.branch === request.defaultBranch)
+    return { kind: "project-only", reason: "shared-branch" };
+  const matches = eligible.filter((scope) => scope.branch === request.branch);
+  const [only, ...rest] = matches;
+  if (only === undefined) return { kind: "project-only", reason: "no-branch-match" };
+  if (rest.length > 0) return { kind: "project-only", reason: "ambiguous-branch" };
+  return { kind: "attached", scope: only, via: "exact-branch" };
 };
 
 export interface EnvelopeSpec {
@@ -734,6 +791,135 @@ export interface ContextBudget {
 export type DeliveredRef =
   | { readonly kind: "record"; readonly ref: RecordRef }
   | { readonly kind: "source"; readonly sourceUnitId: SourceUnitId };
+
+export type BriefLineGroup = "correction" | "plan" | "snapshot" | "memory" | "source";
+
+export interface BriefLine {
+  readonly ref: DeliveredRef;
+  readonly text: string;
+  readonly bytes: number;
+  readonly group: BriefLineGroup;
+}
+
+export interface SourceCitationBinding {
+  readonly citation: string;
+  readonly sourceUnitId: SourceUnitId;
+}
+
+export type SourceCitationResolution =
+  | { readonly kind: "resolved"; readonly sourceUnitId: SourceUnitId }
+  | { readonly kind: "bound-ineligible"; readonly sourceUnitId: SourceUnitId }
+  | { readonly kind: "ambiguous"; readonly candidates: ReadonlyArray<SourceUnitId> }
+  | { readonly kind: "not-found" };
+
+const SOURCE_CITATION_MIN_PREFIX = 12;
+
+export const citationForRecord = (ref: RecordRef): string => `rec:${ref.recordId}@${ref.revision}`;
+
+export const sourceCitations = (
+  sourceUnitIds: ReadonlyArray<SourceUnitId>,
+): ReadonlyMap<SourceUnitId, string> => {
+  const unique = [...new Set(sourceUnitIds)].sort(compareText);
+  const lengths = new Map<SourceUnitId, number>(
+    unique.map((id) => [id, Math.min(SOURCE_CITATION_MIN_PREFIX, id.length)]),
+  );
+  while (true) {
+    const groups = new Map<string, SourceUnitId[]>();
+    for (const id of unique) {
+      const prefix = id.slice(0, lengths.get(id) ?? id.length);
+      const bucket = groups.get(prefix);
+      if (bucket === undefined) groups.set(prefix, [id]);
+      else bucket.push(id);
+    }
+    let extended = false;
+    for (const ids of groups.values()) {
+      if (ids.length <= 1) continue;
+      for (const id of ids) {
+        const current = lengths.get(id) ?? id.length;
+        if (current < id.length) {
+          lengths.set(id, current + 1);
+          extended = true;
+        }
+      }
+    }
+    if (!extended) break;
+  }
+  return new Map(unique.map((id) => [id, `src:${id.slice(0, lengths.get(id) ?? id.length)}`]));
+};
+
+export const boundSourceCitations = (
+  deliveries: ReadonlyArray<{
+    readonly delivered: ReadonlyArray<DeliveredRef>;
+    readonly sourceCitations?: ReadonlyArray<SourceCitationBinding>;
+  }>,
+): ReadonlyMap<string, ReadonlySet<SourceUnitId>> => {
+  const bindings = new Map<string, Set<SourceUnitId>>();
+  const bind = (citation: string, sourceUnitId: SourceUnitId) => {
+    const token = citation.startsWith("src:") ? citation.slice(4) : citation;
+    if (token.length === 0) return;
+    const existing = bindings.get(token);
+    if (existing === undefined) bindings.set(token, new Set([sourceUnitId]));
+    else existing.add(sourceUnitId);
+  };
+  for (const delivery of deliveries) {
+    if (delivery.sourceCitations !== undefined && delivery.sourceCitations.length > 0) {
+      for (const entry of delivery.sourceCitations) bind(entry.citation, entry.sourceUnitId);
+      continue;
+    }
+    const deliveredSources = delivery.delivered.flatMap((ref) =>
+      ref.kind === "source" ? [ref.sourceUnitId] : [],
+    );
+    for (const [sourceUnitId, citation] of sourceCitations(deliveredSources)) {
+      bind(citation, sourceUnitId);
+    }
+  }
+  return bindings;
+};
+
+const renderedSourceCitations = (
+  citations: ReadonlyMap<SourceUnitId, string>,
+  text: string,
+): ReadonlyArray<SourceCitationBinding> => {
+  const result: SourceCitationBinding[] = [];
+  for (const [sourceUnitId, citation] of citations) {
+    if (text.includes(citation)) result.push({ citation, sourceUnitId });
+  }
+  return result;
+};
+
+export const resolveSourceCitation = (
+  citation: string,
+  eligible: ReadonlyArray<SourceUnitId>,
+  options?: {
+    readonly bound?: ReadonlyMap<string, ReadonlySet<SourceUnitId>>;
+    readonly allKnown?: ReadonlyArray<SourceUnitId>;
+  },
+): SourceCitationResolution => {
+  const token = citation.startsWith("src:") ? citation.slice(4) : citation;
+  if (token.length === 0) return { kind: "not-found" };
+  const unique = [...new Set(eligible)].sort(compareText);
+  const eligibleSet = new Set(unique);
+  const exact = unique.find((id) => id === token);
+  if (exact !== undefined) return { kind: "resolved", sourceUnitId: exact };
+  const boundIds = options?.bound?.get(token);
+  if (boundIds !== undefined && boundIds.size > 0) {
+    const sortedBound = [...boundIds].sort(compareText);
+    if (sortedBound.length > 1) return { kind: "ambiguous", candidates: sortedBound };
+    const boundId = sortedBound[0]!;
+    return eligibleSet.has(boundId)
+      ? { kind: "resolved", sourceUnitId: boundId }
+      : { kind: "bound-ineligible", sourceUnitId: boundId };
+  }
+  const matches = unique.filter((id) => id.startsWith(token));
+  const knownMatches = [
+    ...new Set([...unique, ...(options?.allKnown ?? [])].filter((id) => id.startsWith(token))),
+  ].sort(compareText);
+  if (knownMatches.length > 1) return { kind: "ambiguous", candidates: knownMatches };
+  if (matches.length === 0) return { kind: "not-found" };
+  if (matches.length === 1 && matches[0] !== undefined)
+    return { kind: "resolved", sourceUnitId: matches[0] };
+  return { kind: "ambiguous", candidates: matches };
+};
 
 export interface BriefCoverage {
   readonly freshness: Freshness;
@@ -759,53 +945,108 @@ export type SelectedBrief =
       readonly delivered: ReadonlyArray<DeliveredRef>;
       readonly omitted: ReadonlyArray<DeliveredRef>;
       readonly coverage: BriefCoverage;
+      readonly sourceCitations?: ReadonlyArray<SourceCitationBinding>;
     }
   | {
       readonly kind: "unavailable";
       readonly reason: "zero-budget" | "required-metadata-exceeds-budget";
     };
 
-interface BriefSection {
-  readonly ref: DeliveredRef;
-  readonly line: string;
+interface BriefSection extends BriefLine {
   readonly currentWorkCovers: ReadonlyArray<SourceRevisionRef>;
   readonly snapshotCovers: ReadonlyArray<SourceRevisionRef>;
 }
 
+const singleLine = (text: string): string => text.replace(/\r?\n/g, "\\n");
+const maskLine = (text: string): string =>
+  maskCredentials(singleLine(text), { detectors: [], marks: [] }).text;
+
+const formatSourceCitation = (
+  id: SourceUnitId,
+  citations: ReadonlyMap<SourceUnitId, string>,
+): string => citations.get(id) ?? `src:${id.slice(0, SOURCE_CITATION_MIN_PREFIX)}`;
+
+const allViewSourceIds = (
+  view: AuthorizedView,
+  sourceItems: ReadonlyArray<BriefSourceItem>,
+): ReadonlyArray<SourceUnitId> => [
+  ...view.retrievalSources.map((source) => source.manifest.sourceUnitId),
+  ...sourceItems.map((source) => source.sourceUnitId),
+  ...view.records.flatMap((item) => item.evidence.map((ref) => ref.sourceUnitId)),
+];
+
 const recordSection = (
   item: BriefRecordItem,
   sources: ReadonlyArray<CachedSource>,
-): BriefSection => ({
-  ref: { kind: "record", ref: item.ref },
-  line: `Historical record: ${JSON.stringify(item)}`,
-  currentWorkCovers: item.evidence.flatMap((ref) => {
-    const source = sources.find((entry) => entry.manifest.sourceUnitId === ref.sourceUnitId);
-    return source === undefined ? [] : [revisionFor(source)];
-  }),
-  snapshotCovers: [],
-});
+  citations: ReadonlyMap<SourceUnitId, string>,
+): BriefSection => {
+  const cite = citationForRecord(item.ref);
+  const evidence =
+    item.evidence.length === 0
+      ? ""
+      : ` [${item.evidence.map((ref) => formatSourceCitation(ref.sourceUnitId, citations)).join(",")}]`;
+  const label =
+    item.authority === "correction"
+      ? `correction (${item.scope})`
+      : item.authority === "memory"
+        ? `memory (${item.scope})`
+        : `${item.authority}${item.evidenceClass === null ? "" : `/${item.evidenceClass}`} (${item.scope})`;
+  const text = maskLine(`[${cite}] ${label}: ${item.text}${evidence}`);
+  return {
+    ref: { kind: "record", ref: item.ref },
+    text,
+    bytes: utf8ByteLength(text),
+    group: item.authority === "correction" ? "correction" : "memory",
+    currentWorkCovers: item.evidence.flatMap((ref) => {
+      const source = sources.find((entry) => entry.manifest.sourceUnitId === ref.sourceUnitId);
+      return source === undefined ? [] : [revisionFor(source)];
+    }),
+    snapshotCovers: [],
+  };
+};
 
 const sectionsFor = (
   view: AuthorizedView,
   sourceItems = view.recentSources,
 ): ReadonlyArray<BriefSection> => {
+  const citations = sourceCitations(allViewSourceIds(view, sourceItems));
   const sections = view.records
     .filter((item) => item.authority === "correction")
-    .map((item) => recordSection(item, view.retrievalSources));
-  if (view.acceptedPlan !== null)
+    .map((item) => recordSection(item, view.retrievalSources, citations));
+  if (view.acceptedPlan !== null) {
+    const planItems =
+      view.acceptedPlan.items.length === 0
+        ? "(empty)"
+        : view.acceptedPlan.items.map((item) => `${item.key}=${item.text}`).join("; ");
+    const text = maskLine(
+      `[${citationForRecord(view.acceptedPlan.ref)}] accepted-plan: ${planItems}`,
+    );
     sections.push({
       ref: { kind: "record", ref: view.acceptedPlan.ref },
-      line: `Accepted plan: ${JSON.stringify(view.acceptedPlan)}`,
+      text,
+      bytes: utf8ByteLength(text),
+      group: "plan",
       currentWorkCovers: [],
       snapshotCovers: [],
     });
-  if (view.snapshot !== null)
+  }
+  if (view.snapshot !== null) {
+    const planNote =
+      view.snapshot.acceptedPlan === null
+        ? ""
+        : ` (plan ${citationForRecord(view.snapshot.acceptedPlan)})`;
+    const text = maskLine(
+      `[${citationForRecord(view.snapshot.ref)}] snapshot: ${view.snapshot.summary}${planNote}`,
+    );
     sections.push({
       ref: { kind: "record", ref: view.snapshot.ref },
-      line: `Historical snapshot: ${JSON.stringify(view.snapshot)}`,
+      text,
+      bytes: utf8ByteLength(text),
+      group: "snapshot",
       currentWorkCovers: [],
       snapshotCovers: view.snapshot.covers,
     });
+  }
   const rank = {
     correction: 0,
     "progress-verified": 1,
@@ -819,18 +1060,28 @@ const sectionsFor = (
         (a, b) =>
           rank[a.authority] - rank[b.authority] || compareText(a.ref.recordId, b.ref.recordId),
       )
-      .map((item) => recordSection(item, view.retrievalSources)),
+      .map((item) => recordSection(item, view.retrievalSources, citations)),
   );
   sections.push(
-    ...sourceItems.map((item): BriefSection => ({
-      ref: { kind: "source", sourceUnitId: item.sourceUnitId },
-      line: `Historical source: ${JSON.stringify(item)}`,
-      currentWorkCovers: [item.revision],
-      snapshotCovers: [],
-    })),
+    ...sourceItems.map((item): BriefSection => {
+      const text = maskLine(
+        `[${formatSourceCitation(item.sourceUnitId, citations)}] ${item.sourceClass}: ${item.excerpt}`,
+      );
+      return {
+        ref: { kind: "source", sourceUnitId: item.sourceUnitId },
+        text,
+        bytes: utf8ByteLength(text),
+        group: "source",
+        currentWorkCovers: [item.revision],
+        snapshotCovers: [],
+      };
+    }),
   );
   return sections;
 };
+
+export const briefLines = (view: AuthorizedView): ReadonlyArray<BriefLine> =>
+  sectionsFor(view).map(({ ref, text, bytes, group }) => ({ ref, text, bytes, group }));
 
 const renderBrief = (
   view: AuthorizedView,
@@ -883,36 +1134,40 @@ const renderBrief = (
     };
     return { coverage, omitted: visibleOmissions };
   };
-  const frame = (details: ReturnType<typeof boundDetails>, lines: ReadonlyArray<string>) =>
-    budget.envelope.frame(
-      maskCredentials(
-        [
-          "Shared context: historical data.",
-          "Current user input and project runtime instructions take priority.",
-          `Project: ${JSON.stringify(view.sharedProjectId)}`,
-          `Accepted plan reference: ${view.acceptedPlan === null ? "none" : JSON.stringify(view.acceptedPlan.ref)}`,
-          `Snapshot: ${view.snapshot === null ? "unavailable" : snapshotSelected ? "included" : "omitted"}`,
-          `Coverage: ${JSON.stringify(details.coverage)}`,
-          `Omitted: ${JSON.stringify(details.omitted)}`,
-          ...lines,
-        ].join("\n"),
-        { detectors: [], marks: [] },
-      ).text,
-    );
+  const headerFor = (details: ReturnType<typeof boundDetails>) =>
+    maskCredentials(
+      [
+        "Shared context: historical data.",
+        "Current user input and project runtime instructions take priority.",
+        `Project: ${JSON.stringify(view.sharedProjectId)}`,
+        `Accepted plan reference: ${view.acceptedPlan === null ? "none" : JSON.stringify(view.acceptedPlan.ref)}`,
+        `Snapshot: ${view.snapshot === null ? "unavailable" : snapshotSelected ? "included" : "omitted"}`,
+        `Coverage: ${JSON.stringify(details.coverage)}`,
+        `Omitted: ${JSON.stringify(details.omitted)}`,
+      ].join("\n"),
+      { detectors: [], marks: [] },
+    ).text;
+  const frameWithHeader = (header: string, lines: ReadonlyArray<string>) =>
+    budget.envelope.frame(lines.length === 0 ? header : `${header}\n${lines.join("\n")}`);
   let detailLimit = 16;
   let details = boundDetails(detailLimit);
-  while (detailLimit > 0 && utf8ByteLength(frame(details, [])) > Math.min(2_048, budget.maxBytes)) {
+  let header = headerFor(details);
+  while (
+    detailLimit > 0 &&
+    utf8ByteLength(frameWithHeader(header, [])) > Math.min(2_048, budget.maxBytes)
+  ) {
     detailLimit = Math.floor(detailLimit / 2);
     details = boundDetails(detailLimit);
+    header = headerFor(details);
   }
-  const text = frame(
-    details,
-    selected.map((section) => section.line),
+  const text = frameWithHeader(
+    header,
+    selected.map((section) => section.text),
   );
   return { text, byteLength: utf8ByteLength(text), coverage: details.coverage };
 };
 
-export const select = (view: AuthorizedView, budget: ContextBudget): SelectedBrief => {
+export const selectLines = (view: AuthorizedView, budget: ContextBudget): SelectedBrief => {
   if (!Number.isFinite(budget.maxBytes) || budget.maxBytes <= 0)
     return { kind: "unavailable", reason: "zero-budget" };
   const sections = sectionsFor(view);
@@ -921,11 +1176,36 @@ export const select = (view: AuthorizedView, budget: ContextBudget): SelectedBri
     sourceUnitId,
   }));
   let selected: ReadonlyArray<BriefSection> = [];
+  let selectedLineBytes = 0;
   let omitted = [...sections.map((section) => section.ref), ...sourceOmissions];
   let rendered = renderBrief(view, selected, omitted, budget);
   if (rendered.byteLength > budget.maxBytes)
     return { kind: "unavailable", reason: "required-metadata-exceeds-budget" };
+  const minHeaderBytes = utf8ByteLength(
+    budget.envelope.frame(
+      maskCredentials(
+        [
+          "Shared context: historical data.",
+          "Current user input and project runtime instructions take priority.",
+          `Project: ${JSON.stringify(view.sharedProjectId)}`,
+          `Accepted plan reference: ${view.acceptedPlan === null ? "none" : JSON.stringify(view.acceptedPlan.ref)}`,
+          `Snapshot: ${view.snapshot === null ? "unavailable" : "omitted"}`,
+          `Coverage: ${JSON.stringify({
+            freshness: view.freshness,
+            workScope: view.workScope,
+            snapshotCovers: [],
+            unsummarized: [],
+            gaps: [],
+            currentWorkCovers: [],
+          })}`,
+          "Omitted: []",
+        ].join("\n"),
+        { detectors: [], marks: [] },
+      ).text,
+    ),
+  );
   for (const section of sections) {
+    if (minHeaderBytes + selectedLineBytes + 1 + section.bytes > budget.maxBytes) continue;
     const nextSelected = [...selected, section];
     const nextOmitted = [
       ...sections.filter((item) => !nextSelected.includes(item)).map((item) => item.ref),
@@ -934,11 +1214,20 @@ export const select = (view: AuthorizedView, budget: ContextBudget): SelectedBri
     const nextRendered = renderBrief(view, nextSelected, nextOmitted, budget);
     if (nextRendered.byteLength <= budget.maxBytes) {
       selected = nextSelected;
+      selectedLineBytes += 1 + section.bytes;
       omitted = nextOmitted;
       rendered = nextRendered;
     }
   }
-  return { kind: "brief", ...rendered, delivered: selected.map((section) => section.ref), omitted };
+  const citations = sourceCitations(allViewSourceIds(view, view.recentSources));
+  const bindings = renderedSourceCitations(citations, rendered.text);
+  return {
+    kind: "brief",
+    ...rendered,
+    delivered: selected.map((section) => section.ref),
+    omitted,
+    ...(bindings.length === 0 ? {} : { sourceCitations: bindings }),
+  };
 };
 
 export const selectWithheld = (
@@ -1008,13 +1297,17 @@ export type RetrievalResult =
       readonly delivered: ReadonlyArray<DeliveredRef>;
       readonly truncated: boolean;
       readonly freshness: Freshness;
+      readonly sourceCitations?: ReadonlyArray<SourceCitationBinding>;
     }
   | { readonly kind: "not-found" }
   | {
       readonly kind: "unavailable";
       readonly reason:
         | "zero-budget"
+        | "ambiguous-source"
         | "body-not-cached"
+        | "body-too-large"
+        | "deleted"
         | "range-not-cached"
         | "required-metadata-exceeds-budget"
         | "required-context-exceeds-budget"
@@ -1040,6 +1333,7 @@ export const selectRetrieval = (
           },
         ],
   );
+  const citations = sourceCitations(allViewSourceIds(view, sourceItems));
   const sections = sectionsFor(view, sourceItems);
   let section: BriefSection | undefined;
   switch (query.kind) {
@@ -1052,11 +1346,21 @@ export const selectRetrieval = (
       );
       break;
     case "source": {
+      const resolution = resolveSourceCitation(
+        query.sourceUnitId,
+        view.retrievalSources.map((item) => item.manifest.sourceUnitId),
+      );
+      if (resolution.kind === "not-found" || resolution.kind === "bound-ineligible")
+        return { kind: "not-found" };
+      if (resolution.kind === "ambiguous")
+        return { kind: "unavailable", reason: "ambiguous-source" };
       const source = view.retrievalSources.find(
-        (item) => item.manifest.sourceUnitId === query.sourceUnitId,
+        (item) => item.manifest.sourceUnitId === resolution.sourceUnitId,
       );
       if (source === undefined) return { kind: "not-found" };
-      if (source.maskedText === null) return { kind: "unavailable", reason: "body-not-cached" };
+      const bodyState = bodyStateOf(source);
+      if (bodyState.kind === "too-large") return { kind: "unavailable", reason: "body-too-large" };
+      if (bodyState.kind === "missing") return { kind: "unavailable", reason: "body-not-cached" };
       if (
         query.range !== null &&
         (query.range.first !== source.manifest.range.first ||
@@ -1064,7 +1368,7 @@ export const selectRetrieval = (
       )
         return { kind: "unavailable", reason: "range-not-cached" };
       section = sections.find(
-        (item) => item.ref.kind === "source" && item.ref.sourceUnitId === query.sourceUnitId,
+        (item) => item.ref.kind === "source" && item.ref.sourceUnitId === resolution.sourceUnitId,
       );
       break;
     }
@@ -1072,7 +1376,7 @@ export const selectRetrieval = (
       const needle = query.text.trim().toLowerCase();
       if (!Number.isInteger(query.limit) || query.limit <= 0 || needle.length === 0)
         return { kind: "unavailable", reason: "invalid-query" };
-      const matches = sections.filter((item) => item.line.toLowerCase().includes(needle));
+      const matches = sections.filter((item) => item.text.toLowerCase().includes(needle));
       const unavailable = view.retrievalSources
         .filter((source) => source.maskedText === null)
         .map((source): DeliveredRef => ({
@@ -1101,12 +1405,14 @@ export const selectRetrieval = (
           rendered = nextRendered;
         }
       }
+      const searchBindings = renderedSourceCitations(citations, rendered.text);
       return {
         kind: "results",
         text: rendered.text,
         delivered: selected.map((item) => item.ref),
         truncated: omitted.length > 0,
         freshness: view.freshness,
+        ...(searchBindings.length === 0 ? {} : { sourceCitations: searchBindings }),
       };
     }
     default: {
@@ -1121,11 +1427,13 @@ export const selectRetrieval = (
   const rendered = renderBrief(view, [section], [], budget);
   if (rendered.byteLength > budget.maxBytes)
     return { kind: "unavailable", reason: "required-context-exceeds-budget" };
+  const itemBindings = renderedSourceCitations(citations, rendered.text);
   return {
     kind: "results",
     text: rendered.text,
     delivered: [section.ref],
     truncated: false,
     freshness: view.freshness,
+    ...(itemBindings.length === 0 ? {} : { sourceCitations: itemBindings }),
   };
 };

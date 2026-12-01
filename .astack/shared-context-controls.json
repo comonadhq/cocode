@@ -7,15 +7,18 @@
     "docs/adr/0022-shared-context-bounded-reads-and-quiet-heads.md",
     "docs/adr/0023-shared-context-utf16-keyset-order.md",
     "docs/adr/0024-shared-context-summary-overview-and-suppression-pages.md",
-    "docs/adr/0025-shared-context-direct-controls-and-thread-capture.md"
+    "docs/adr/0025-shared-context-direct-controls-and-thread-capture.md",
+    "docs/adr/0026-shared-context-capture-hydration-briefs-and-mcp.md"
   ],
   "tests": [
     "apps/mobile/src/features/cloud/localDeletionDisclosure.test.ts",
     "apps/mobile/src/features/home/useThreadListActions.test.ts",
     "apps/mobile/src/features/settings/sharedContext/guestShareExpiry.test.ts",
+    "apps/server/src/mcp/McpHttpServer.test.ts",
     "apps/server/src/mcp/toolkits/core.test.ts",
     "apps/server/src/mcp/toolkits/project/handlers.test.ts",
     "apps/server/src/orchestration-v2/Adapters/AcpAdapterV2.test.ts",
+    "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.test.ts",
     "apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.test.ts",
     "apps/server/src/orchestration-v2/ProjectionStore.test.ts",
     "apps/server/src/orchestration-v2/ProviderTurnStartService.test.ts",
@@ -1210,9 +1213,133 @@
     {
       "criterion": "SCP-VOCAB",
       "controls": ["scp-vocab-client", "scp-vocab-docs"]
+    },
+    {
+      "criterion": "SC-CAPTURE-WIRED",
+      "controls": ["sc-capture-wired"]
+    },
+    {
+      "criterion": "SCO-S3-CAPTURE-DEDUP-RECOVERY",
+      "controls": ["sco-s3-capture-dedup-recovery", "sco-s3-claude-native-capture"]
+    },
+    {
+      "criterion": "SCO-S3-INTERRUPTED-PRUNE",
+      "controls": ["sco-s3-interrupted-prune"]
+    },
+    {
+      "criterion": "SCO-S3-PROVENANCE-BOUNDARY",
+      "controls": ["sco-s3-provenance-boundary-unit", "sco-s3-provenance-boundary"]
+    },
+    {
+      "criterion": "SCO-S3-FRAGMENT-INTEGRITY",
+      "controls": ["sco-s3-fragment-integrity-unit", "sco-s3-fragment-integrity"]
+    },
+    {
+      "criterion": "SCO-S3-HYDRATE-AUTHORITY",
+      "controls": ["sco-s3-hydrate-authority", "sco-s3-hydrate-authority-service"]
+    },
+    {
+      "criterion": "SCO-S3-HYDRATE-ANSWER",
+      "controls": ["sco-s3-hydrate-answer"]
+    },
+    {
+      "criterion": "SCO-S3-DAYDREAM-MISSING-BODY",
+      "controls": ["sco-s3-daydream-missing-body"]
+    },
+    {
+      "criterion": "SCO-S3-DAYDREAM-CONTEXT-SCOPE",
+      "controls": [
+        "sco-s3-daydream-context-scope",
+        "sco-s3-daydream-context-scope-worker",
+        "sco-s3-daydream-context-scope-ledger",
+        "sco-s3-wire"
+      ]
+    },
+    {
+      "criterion": "SCO-S3-DAYDREAM-ELEMENT-VALIDATION",
+      "controls": ["sco-s3-daydream-element-validation"]
+    },
+    {
+      "criterion": "SCO-S3-PASS-ATOMIC-ADVANCE",
+      "controls": ["sco-s3-pass-atomic-advance", "sco-s3-pass-atomic-advance-ledger"]
+    },
+    {
+      "criterion": "SCO-S3-LEGACY-CORRECTION",
+      "controls": [
+        "sco-s3-legacy-correction",
+        "sco-s3-legacy-correction-runner",
+        "sco-s3-legacy-correction-ledger"
+      ]
+    },
+    {
+      "criterion": "SCO-S3-TOPIC-AUTHORITY",
+      "controls": ["sco-s3-topic-authority", "sco-s3-topic-authority-service"]
+    },
+    {
+      "criterion": "SCO-S3-DELIVERY-RESET-RACE",
+      "controls": ["sco-s3-delivery-reset-race"]
+    },
+    {
+      "criterion": "SCO-S3-BRIEF-RECEIPT",
+      "controls": ["sco-s3-brief-receipt"]
+    },
+    {
+      "criterion": "SCO-S3-MCP-EXPOSURE-AUTH",
+      "controls": ["sco-s3-mcp-exposure-auth", "sco-s3-wire"]
+    },
+    {
+      "criterion": "SCO-S3-REVIEWED-DIGEST",
+      "controls": [
+        "sco-s3-reviewed-digest",
+        "sco-s3-reviewed-digest-flow",
+        "sco-s3-reviewed-digest-state",
+        "sco-s3-reviewed-digest-ledger",
+        "sco-s3-reviewed-digest-http",
+        "sco-s3-wire"
+      ]
     }
   ],
   "exemptions": [
+    {
+      "control": "int-caller-tool-discovery",
+      "kind": "shared",
+      "reason": "Belongs to the upstream integration matrix that ADR 0004 governs."
+    },
+    {
+      "control": "delegate-object",
+      "kind": "shared",
+      "reason": "Belongs to the MCP tool schema matrix outside shared context."
+    },
+    {
+      "control": "int-gemini-schema-selection",
+      "kind": "shared",
+      "reason": "Belongs to the upstream integration matrix that ADR 0004 governs."
+    },
+    {
+      "control": "int-mcp-origin",
+      "kind": "shared",
+      "reason": "Belongs to the upstream integration matrix that ADR 0004 governs."
+    },
+    {
+      "control": "policy-ceiling-claude-mode",
+      "kind": "shared",
+      "reason": "Belongs to the managed policy matrix that ADR 0021 governs."
+    },
+    {
+      "control": "nightly-native-content",
+      "kind": "shared",
+      "reason": "Belongs to the upstream integration matrix that ADR 0004 governs."
+    },
+    {
+      "control": "int-provider-retry-stop",
+      "kind": "shared",
+      "reason": "Belongs to the upstream integration matrix that ADR 0004 governs."
+    },
+    {
+      "control": "int-claude-monitor-wake",
+      "kind": "shared",
+      "reason": "Belongs to the upstream integration matrix that ADR 0004 governs."
+    },
     {
       "control": "int-active-shell-upgrade",
       "kind": "shared",

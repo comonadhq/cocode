@@ -1,10 +1,11 @@
-import type { ProviderDriverKind, ThreadId } from "@cocode/contracts";
+import type { ProviderDriverKind, ThreadId, TurnItemId } from "@cocode/contracts";
 import type {
   EvidenceRef,
   RecordRef,
   SourceClass,
   SourceUnitManifest,
 } from "@cocode/contracts/sharedContext";
+import type { DispatchSegment } from "@cocode/shared/sharedContext/capture";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -16,6 +17,8 @@ export interface SourceObservation {
   readonly ordinal: number;
   readonly text: string;
   readonly sourceClass: SourceClass;
+  readonly turnItemId?: TurnItemId;
+  readonly segments?: ReadonlyArray<DispatchSegment>;
   readonly copiedFrom?: ReadonlyArray<RecordRef>;
   readonly copiedSources?: ReadonlyArray<EvidenceRef>;
   readonly observation?: SourceUnitManifest["observation"];

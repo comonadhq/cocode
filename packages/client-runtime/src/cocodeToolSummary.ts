@@ -610,6 +610,12 @@ export function summarizeCoCodeToolCalls(
     case "review-pr":
       label = phrase("Reviewed", "review", quantity(selected.length, "pull request"));
       break;
+    case "shared-context-retrieve":
+      label = phrase("Read", "read", `shared context ${times}`);
+      break;
+    case "shared-context-propose":
+      label = phrase("Proposed", "propose", quantity(selected.length, "shared-context change"));
+      break;
   }
   return { label, failedCount };
 }

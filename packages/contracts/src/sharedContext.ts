@@ -747,6 +747,25 @@ export type UserControlCommand = typeof UserControlCommand.Type;
 export const ProposableControlCommand = UserControlCommand;
 export type ProposableControlCommand = UserControlCommand;
 
+export const AgentDeletionScope = Schema.Union([
+  SourceUnitsScope,
+  ThreadHistoryScope,
+  RecordDeletionScope,
+  SharedProjectScope,
+]);
+export type AgentDeletionScope = typeof AgentDeletionScope.Type;
+
+/** The six human-approved commands exposed through `cocode_shared_context_propose` (excludes `account-archive` and direct-only controls). */
+export const AgentProposalCommand = Schema.Union([
+  CorrectMemory,
+  ForgetMemory,
+  ResolveReview,
+  DecideProposal,
+  SetWorkScope,
+  Schema.TaggedStruct("delete-scope", { scope: AgentDeletionScope, previewDigest: ContentDigest }),
+]);
+export type AgentProposalCommand = typeof AgentProposalCommand.Type;
+
 export const THREAD_CAPTURE_EXCLUSION_LIMIT = 500;
 export const THREAD_CAPTURE_MAX_THREAD_ID_BYTES = 4_096;
 export const THREAD_CAPTURE_RECENT_REENABLES_LIMIT = 200;
@@ -863,9 +882,11 @@ export const ControlEnvelope = Schema.Struct({
 });
 export type ControlEnvelope = typeof ControlEnvelope.Type;
 
+/** `reviewedPreviewDigest` approves a pending destructive request against a fresh preview. */
 export const DirectAccountControlEnvelope = Schema.Struct({
   idempotencyKey: IdempotencyKey,
   command: DirectAccountControlCommand,
+  reviewedPreviewDigest: Schema.optionalKey(ContentDigest),
 });
 export type DirectAccountControlEnvelope = typeof DirectAccountControlEnvelope.Type;
 
@@ -925,6 +946,7 @@ export const OverviewCapabilities = Schema.Struct({
   suppressionPages: Schema.optionalKey(Schema.Boolean),
   threadCaptureExclusion: Schema.optionalKey(Schema.Boolean),
   renameSharedProject: Schema.optionalKey(Schema.Boolean),
+  reviewedPreviewDigest: Schema.optionalKey(Schema.Boolean),
 });
 export type OverviewCapabilities = typeof OverviewCapabilities.Type;
 
@@ -1101,6 +1123,7 @@ export const EnvironmentBatch = Schema.Union([
   Schema.TaggedStruct("propose-control", {
     proposer: AgentProposer,
     command: ProposableControlCommand,
+    localProjectId: Schema.optionalKey(ProjectId),
   }),
 ]);
 export type EnvironmentBatch = typeof EnvironmentBatch.Type;
