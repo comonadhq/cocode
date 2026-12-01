@@ -1038,6 +1038,56 @@ describe("relay migrations", () => {
   );
 
   it.effect(
+    "applies all migrations and executes sc_* expression functions when search_path targets a non-public schema",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const directory = yield* path.fromFileUrl(
+          new URL("../../migrations/postgres/", import.meta.url),
+        );
+        const pglite = yield* Effect.acquireRelease(
+          Effect.promise(() => PGlite.create()),
+          (database) => Effect.promise(() => database.close()),
+        );
+        const exec = (statement: string) => Effect.promise(() => pglite.exec(statement));
+        yield* exec("CREATE SCHEMA relay_custom");
+        yield* exec("SET search_path = relay_custom");
+        const folders = (yield* fs.readDirectory(directory)).toSorted();
+        for (const folder of folders) {
+          const stat = yield* fs.stat(path.join(directory, folder));
+          if (stat.type !== "Directory") continue;
+          const sqlText = yield* fs.readFileString(path.join(directory, folder, "migration.sql"));
+          yield* exec("BEGIN");
+          for (const statement of sqlText.split("--> statement-breakpoint")) {
+            const trimmed = statement.trim();
+            if (trimmed.length > 0) yield* exec(trimmed);
+          }
+          yield* exec("COMMIT");
+        }
+        yield* exec("BEGIN");
+        yield* exec("SET LOCAL search_path = ''");
+        const emptyPathResult = yield* Effect.promise(() =>
+          pglite.query(
+            `SELECT value,
+               pg_catalog.encode(relay_custom.sc_utf16_key(value), 'hex') AS "utf16Hex",
+               pg_catalog.encode(relay_custom.sc_json_id_key(value), 'hex') AS "jsonHex"
+             FROM pg_catalog.unnest($1::text[]) AS t(value)`,
+            [['["env-1","thread-\u{1f600}"]']],
+          ),
+        );
+        yield* exec("COMMIT");
+        expect(yield* decodeHexRows(emptyPathResult.rows)).toEqual([
+          {
+            value: '["env-1","thread-\u{1f600}"]',
+            utf16Hex: toHex(utf16KeyBytes('["env-1","thread-\u{1f600}"]')),
+            jsonHex: toHex(utf16KeyBytes(JSON.stringify('["env-1","thread-\u{1f600}"]'))),
+          },
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
     "[control:sco-s1-copy-fanout-index] sc_account_json_keys scopes GIN copy and cover keys strictly to each account",
     () =>
       Effect.gen(function* () {
