@@ -16,7 +16,10 @@ import {
   relayOwnsManagedEndpointZone,
 } from "./deploymentConfig.ts";
 
-const emptyCloudflareProviders = Layer.effect(Cloudflare.Providers, Provider.collection([]));
+const emptyRelayDeployLayer = Layer.merge(
+  Layer.effect(Cloudflare.Providers, Provider.collection([])),
+  ConfigProvider.layer(ConfigProvider.fromUnknown({})),
+);
 
 function stackSpec(stage: string): Alchemy.StackSpec {
   return {
@@ -44,8 +47,7 @@ describe("RelayHyperdrive prod-only stage guard", () => {
         const exit = yield* Effect.exit(
           RelayDb.RelayHyperdrive.pipe(
             Effect.provideService(Alchemy.Stack, stackSpec("pr-123")),
-            Effect.provide(emptyCloudflareProviders),
-            Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
+            Effect.provide(emptyRelayDeployLayer),
           ),
         );
         expect(Exit.isFailure(exit)).toBe(true);
@@ -63,8 +65,7 @@ describe("RelayHyperdrive prod-only stage guard", () => {
       const exit = yield* Effect.exit(
         RelayDb.RelayHyperdrive.pipe(
           Effect.provideService(Alchemy.Stack, stackSpec("prod")),
-          Effect.provide(emptyCloudflareProviders),
-          Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
+          Effect.provide(emptyRelayDeployLayer),
         ),
       );
       expect(Exit.isFailure(exit)).toBe(true);
