@@ -2,11 +2,11 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
+  EnvironmentId,
   OrchestrationV2DomainEventJson,
   ProjectId,
   ProviderDriverKind,
   ThreadId,
-  type EnvironmentId,
   type OrchestrationV2StoredEvent,
 } from "@cocode/contracts";
 import {
@@ -29,13 +29,20 @@ import {
   PullResult,
   HydrateResult,
   ClaimResult,
+  EvidenceRef,
+  InputOutcome,
   PublicationReceipt,
+  RenewClaimResult,
+  SourceUnitId,
   type DayDreamReadiness,
-  type InputOutcome,
   type SyncCursor,
 } from "@cocode/contracts/sharedContext";
 import { maskCredentials } from "@cocode/shared/sharedContext/capture";
-import { DAY_DREAM_BOUNDS } from "@cocode/shared/sharedContext/routine";
+import {
+  DAY_DREAM_BOUNDS,
+  EMPTY_BATCH_LOAD,
+  fitsBatch,
+} from "@cocode/shared/sharedContext/routine";
 import { bindGrant, parseArtifact } from "@cocode/shared/sharedContext/importArtifacts";
 import { entityKey, type CachedEntity } from "./sync.ts";
 import * as Digest from "effect/crypto/Digest";
@@ -91,6 +98,33 @@ const recordId = Schema.decodeSync(RecordId);
 const decodeConnectionStamp = Schema.decodeEffect(Client.RelayConnectionStamp);
 const decodeBindingView = Schema.decodeEffect(BindingView);
 const decodeImportGrant = Schema.decodeEffect(ImportGrant);
+const decodeClaimResult = Schema.decodeUnknownSync(ClaimResult);
+const decodeRenewResult = Schema.decodeUnknownSync(RenewClaimResult);
+const decodePublicationReceipt = Schema.decodeUnknownSync(PublicationReceipt);
+const decodeInputOutcome = Schema.decodeUnknownSync(InputOutcome);
+const LegacyInputOutcome = Schema.Struct({
+  input: EvidenceRef,
+  outcome: Schema.Literals(["processed", "failed", "ineligible", "cancelled"]),
+  reason: Schema.optional(
+    Schema.Literals([
+      "generation-failed",
+      "deleted",
+      "suppressed",
+      "disabled",
+      "link-revoked",
+      "stale-revision",
+      "unavailable",
+      "budget",
+      "runtime-origin",
+      "echo-origin",
+      "invalid-output",
+      "timeout",
+      "output-too-large",
+    ]),
+  ),
+});
+const decodeLegacyInputOutcome = Schema.decodeUnknownSync(LegacyInputOutcome);
+const isInputOutcome = Schema.is(InputOutcome);
 const modelReady = Effect.succeed<DayDreamReadiness>({
   _tag: "ready",
   provider: "Codex",
@@ -4562,4 +4596,456 @@ it.effect(
       ]);
     }).pipe(Effect.provide(layer));
   },
+);
+
+it.effect(
+  "recovers transient null Day dream bodies via single-ref hydrate, labels only proven tombstones cancelled/deleted, preserves 64 KiB and multi-fragment skip rules, and checks old/new outcome decoders [control:sco-s3-daydream-missing-body]",
+  () =>
+    Effect.gen(function* () {
+      const digests = yield* Digest.Digest;
+      const digestOf = (text: string) =>
+        digests
+          .digest(Digest.sha256, new TextEncoder().encode(text))
+          .pipe(Effect.map((hash) => Hex.encode(hash)));
+      const stamp = yield* decodeConnectionStamp("d".repeat(64));
+      const account = accountId("account-missing-body");
+      const binding = bindingId("binding-missing-body");
+      const envId = EnvironmentId.make("env-missing-body");
+      const makeSource = Effect.fn("test.makeDayDreamSource")(function* (input: {
+        readonly id: string;
+        readonly text: string;
+        readonly fragment?: {
+          readonly group: string;
+          readonly index: number;
+          readonly count: number;
+        };
+      }) {
+        const bytes = new TextEncoder().encode(input.text);
+        const digest = yield* digestOf(input.text);
+        return manifest({
+          sourceUnitId: input.id,
+          sharedProjectId: "project-one",
+          streamKey: `stream:${input.id}`,
+          range: { first: 0, last: 0 },
+          origin: {
+            _tag: "capture",
+            environmentId: envId,
+            bindingId: binding,
+            localProjectId: "local-project",
+            threadId: "thread-one",
+            linkGeneration: 1,
+            policyRevision: 1,
+          },
+          sourceClass: "owner-input",
+          gaps: [],
+          masking: [],
+          byteLength: bytes.byteLength,
+          contentDigest: digest,
+          chunks: [{ index: 0, digest, byteLength: bytes.byteLength }],
+          ...(input.fragment === undefined ? {} : { fragment: input.fragment }),
+        });
+      });
+
+      const recoveredText = "Recovered transient null body";
+      const exactLimitText = "e".repeat(DAY_DREAM_BOUNDS.maxInputBytes);
+      const overLimitText = "o".repeat(DAY_DREAM_BOUNDS.maxInputBytes + 1);
+      const extraText = "x".repeat(100);
+      const fragGroup = yield* digestOf("frag-group-key");
+
+      const mTransient = yield* makeSource({ id: "src-transient-null", text: recoveredText });
+      const mStillNull = yield* makeSource({ id: "src-still-null", text: "never returned" });
+      const mOverLimit = yield* makeSource({ id: "src-over-65537", text: overLimitText });
+      const mFrag0 = yield* makeSource({
+        id: "src-frag-0",
+        text: "fragment zero",
+        fragment: { group: fragGroup, index: 0, count: 2 },
+      });
+      const mFrag1 = yield* makeSource({
+        id: "src-frag-1",
+        text: "fragment one",
+        fragment: { group: fragGroup, index: 1, count: 2 },
+      });
+      const mExactLimit = yield* makeSource({ id: "src-exact-65536", text: exactLimitText });
+      const mExtra = yield* makeSource({ id: "src-extra-100", text: extraText });
+
+      const hydrateCalls: ReadonlyArray<string>[] = [];
+      const runnerInputsByRun: ReadonlyArray<string>[] = [];
+      const publishedBatches: ReadonlyArray<InputOutcome>[] = [];
+      let claimIndex = 0;
+
+      const relayImpl: Client.SharedContextRelayClient["Service"] = {
+        connection: Effect.succeed(stamp),
+        binding: () =>
+          decodeBindingView({
+            accountId: account,
+            environmentId: envId,
+            bindingId: binding,
+            enabled: true,
+            epoch: 1,
+            head: 5,
+            headChangeId: "change-5",
+          }).pipe(Effect.orDie),
+        stageChunk: () => Effect.die("Unused stageChunk"),
+        pull: () => Effect.die("Unused pull"),
+        snapshot: () => Effect.die("Unused snapshot"),
+        claim: () => {
+          claimIndex += 1;
+          if (claimIndex === 1) {
+            return Effect.succeed(
+              decodeClaimResult({
+                _tag: "claimed",
+                run: {
+                  runId: "run-missing-1",
+                  purpose: "day-dream",
+                  dueKey: "UTC:2026-01-01",
+                  state: {
+                    _tag: "claimed",
+                    environmentId: envId,
+                    claimEpoch: 1,
+                    leaseExpiresAt: "2026-01-01T01:00:00Z",
+                  },
+                  inputCount: 6,
+                  joinedRequests: 1,
+                },
+                claimEpoch: 1,
+                leaseExpiresAt: "2026-01-01T01:00:00Z",
+                relayNow: "2026-01-01T00:00:00Z",
+                inputs: [
+                  { sourceUnitId: "src-transient-null" },
+                  { sourceUnitId: "src-tombstone" },
+                  { sourceUnitId: "src-still-null" },
+                  { sourceUnitId: "src-over-65537" },
+                  { sourceUnitId: "src-frag-0" },
+                  { sourceUnitId: "src-frag-1" },
+                ],
+                contextRecords: [],
+              }),
+            );
+          }
+          return Effect.succeed(
+            decodeClaimResult({
+              _tag: "claimed",
+              run: {
+                runId: "run-budget-2",
+                purpose: "day-dream",
+                dueKey: "UTC:2026-01-01",
+                state: {
+                  _tag: "claimed",
+                  environmentId: envId,
+                  claimEpoch: 1,
+                  leaseExpiresAt: "2026-01-01T01:00:00Z",
+                },
+                inputCount: 2,
+                joinedRequests: 1,
+              },
+              claimEpoch: 1,
+              leaseExpiresAt: "2026-01-01T01:00:00Z",
+              relayNow: "2026-01-01T00:00:00Z",
+              inputs: [{ sourceUnitId: "src-exact-65536" }, { sourceUnitId: "src-extra-100" }],
+              contextRecords: [],
+            }),
+          );
+        },
+        hydrate: (request) => {
+          const ids: string[] = request.refs.map((r) =>
+            r._tag === "source" ? String(r.sourceUnitId) : r._tag,
+          );
+          hydrateCalls.push(ids);
+          if (ids.length > 1 && ids.includes("src-transient-null")) {
+            return Effect.succeed(
+              hydrateResult({
+                revision: 5,
+                epoch: 1,
+                changeId: "change-5",
+                entities: [
+                  {
+                    changedAt: 2,
+                    entity: { _tag: "source", manifest: mTransient, maskedText: null },
+                  },
+                  {
+                    changedAt: 3,
+                    entity: {
+                      _tag: "tombstone",
+                      ref: { _tag: "source", sourceUnitId: "src-tombstone" },
+                      changedAt: 3,
+                    },
+                  },
+                  {
+                    changedAt: 2,
+                    entity: { _tag: "source", manifest: mStillNull, maskedText: null },
+                  },
+                  {
+                    changedAt: 2,
+                    entity: { _tag: "source", manifest: mOverLimit, maskedText: null },
+                  },
+                  {
+                    changedAt: 2,
+                    entity: { _tag: "source", manifest: mFrag0, maskedText: null },
+                  },
+                  {
+                    changedAt: 2,
+                    entity: { _tag: "source", manifest: mFrag1, maskedText: null },
+                  },
+                ],
+              }),
+            );
+          }
+          if (ids.length === 1 && ids[0] === "src-transient-null") {
+            return Effect.succeed(
+              hydrateResult({
+                revision: 5,
+                epoch: 1,
+                changeId: "change-5",
+                entities: [
+                  {
+                    changedAt: 2,
+                    entity: { _tag: "source", manifest: mTransient, maskedText: recoveredText },
+                  },
+                ],
+              }),
+            );
+          }
+          if (ids.length === 1 && ids[0] === "src-still-null") {
+            return Effect.succeed(
+              hydrateResult({
+                revision: 5,
+                epoch: 1,
+                changeId: "change-5",
+                entities: [
+                  {
+                    changedAt: 2,
+                    entity: { _tag: "source", manifest: mStillNull, maskedText: null },
+                  },
+                ],
+              }),
+            );
+          }
+          return Effect.succeed(
+            hydrateResult({
+              revision: 5,
+              epoch: 1,
+              changeId: "change-5",
+              entities: [
+                {
+                  changedAt: 2,
+                  entity: { _tag: "source", manifest: mExactLimit, maskedText: exactLimitText },
+                },
+                {
+                  changedAt: 2,
+                  entity: { _tag: "source", manifest: mExtra, maskedText: extraText },
+                },
+              ],
+            }),
+          );
+        },
+        renewClaim: () =>
+          Effect.succeed(
+            decodeRenewResult({
+              _tag: "renewed",
+              leaseExpiresAt: "2026-01-01T01:00:00Z",
+              relayNow: "2026-01-01T00:00:00Z",
+            }),
+          ),
+        publish: (envelope) => {
+          if (envelope.batch._tag === "run-result") {
+            publishedBatches.push(envelope.batch.outcomes);
+          }
+          return Effect.succeed(
+            decodePublicationReceipt({
+              accountRevision: 6,
+              replayed: false,
+              items: [
+                {
+                  index: 0,
+                  result: {
+                    _tag: "published",
+                    ref: {
+                      _tag: "run",
+                      runId:
+                        envelope.batch._tag === "run-result"
+                          ? envelope.batch.runId
+                          : "run-missing-1",
+                    },
+                  },
+                },
+              ],
+            }),
+          );
+        },
+      };
+
+      const runnerImpl = DistillRunner.DistillRunner.of({
+        status: modelReady,
+        distill: ({ inputs }) => {
+          runnerInputsByRun.push(inputs.map((item) => item.manifest.sourceUnitId));
+          let load = EMPTY_BATCH_LOAD;
+          const outcomes: InputOutcome[] = inputs.map((item) => {
+            const captureLoad = { inputs: 1, textBytes: item.manifest.byteLength };
+            if (!fitsBatch(load, captureLoad)) {
+              return {
+                input: { sourceUnitId: item.manifest.sourceUnitId },
+                outcome: "ineligible",
+                reason: "budget",
+              };
+            }
+            load = {
+              inputs: load.inputs + 1,
+              textBytes: load.textBytes + captureLoad.textBytes,
+            };
+            return {
+              input: { sourceUnitId: item.manifest.sourceUnitId },
+              outcome: "processed",
+            };
+          });
+          return Effect.succeed({ candidates: [], outcomes, failure: null });
+        },
+      });
+
+      const layer = Layer.mergeAll(
+        Store.layer,
+        RoutineStore.layer,
+        Workers.layerReconciliation,
+        Workers.layerClaimGates,
+        Layer.succeed(Client.SharedContextRelayClient, relayImpl),
+        Layer.succeed(DistillRunner.DistillRunner, runnerImpl),
+        Layer.succeed(
+          ServerEnvironment.ServerEnvironmentIdentity,
+          ServerEnvironment.ServerEnvironmentIdentity.of({
+            getEnvironmentId: Effect.succeed(envId),
+          }),
+        ),
+      ).pipe(
+        Layer.provideMerge(Sqlite.layerMemory),
+        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      );
+
+      yield* Effect.gen(function* () {
+        const store = yield* Store.SharedContextStore;
+        yield* store.writePartitions([
+          {
+            kind: "active",
+            accountId: account,
+            bindingId: binding,
+            epoch: null,
+            cursor: null,
+            lastChangeId: null,
+            mode: "snapshot-needed",
+          },
+        ]);
+        yield* store.applySyncPage({
+          accountId: account,
+          bindingId: binding,
+          through: { epoch: epoch(1), revision: revision(5), changeId: changeId("change-5") },
+          mode: "current",
+          replaceSnapshot: true,
+          entities: [
+            {
+              key: entityKey({ _tag: "controls" }),
+              changedAt: revision(1),
+              entity: hydrated({
+                _tag: "controls",
+                controls: {
+                  capturePaused: false,
+                  captureChangedAt: 1,
+                  routine: {
+                    enabled: true,
+                    schedule: { localTime: "02:00", timeZone: "UTC" },
+                    profile: null,
+                    changedAt: 1,
+                  },
+                  exposures: [],
+                  providerRoots: [],
+                },
+              }),
+            },
+            {
+              key: entityKey({
+                _tag: "link",
+                environmentId: envId,
+                localProjectId: localProjectId("local-project"),
+              }),
+              changedAt: revision(1),
+              entity: hydrated({
+                _tag: "link",
+                link: {
+                  environmentId: envId,
+                  localProjectId: "local-project",
+                  sharedProjectId: "project-one",
+                  generation: 1,
+                  state: "active",
+                  captureEnabled: true,
+                  captureChangedAt: 1,
+                },
+              }),
+            },
+          ],
+        });
+
+        // Batch 1: transient null recovered by single-ref, tombstone cancelled/deleted, still-null failed/unavailable, 65,537 bytes & 2-fragment group skipped too-large without single-ref fetches.
+        expect(yield* Workers.routineOnce).toEqual({ kind: "published", runId: "run-missing-1" });
+        expect(hydrateCalls).toEqual([
+          [
+            "src-transient-null",
+            "src-tombstone",
+            "src-still-null",
+            "src-over-65537",
+            "src-frag-0",
+            "src-frag-1",
+          ],
+          ["src-transient-null"],
+          ["src-still-null"],
+        ]);
+        expect(runnerInputsByRun[0]).toEqual(["src-transient-null"]);
+        expect(publishedBatches[0]).toEqual([
+          { input: { sourceUnitId: "src-transient-null" }, outcome: "processed" },
+          { input: { sourceUnitId: "src-tombstone" }, outcome: "cancelled", reason: "deleted" },
+          { input: { sourceUnitId: "src-still-null" }, outcome: "failed", reason: "unavailable" },
+          {
+            input: { sourceUnitId: "src-over-65537" },
+            outcome: "ineligible",
+            reason: "budget",
+            detail: "too-large",
+          },
+          {
+            input: { sourceUnitId: "src-frag-0" },
+            outcome: "ineligible",
+            reason: "budget",
+            detail: "too-large",
+          },
+          {
+            input: { sourceUnitId: "src-frag-1" },
+            outcome: "ineligible",
+            reason: "budget",
+            detail: "too-large",
+          },
+        ]);
+
+        // Batch 2: exact 65,536-byte input succeeds while overflow 100-byte input hits shared batch budget (without detail: "too-large").
+        expect(yield* Workers.routineOnce).toEqual({ kind: "published", runId: "run-budget-2" });
+        expect(runnerInputsByRun[1]).toEqual(["src-exact-65536", "src-extra-100"]);
+        expect(publishedBatches[1]).toEqual([
+          { input: { sourceUnitId: "src-exact-65536" }, outcome: "processed" },
+          { input: { sourceUnitId: "src-extra-100" }, outcome: "ineligible", reason: "budget" },
+        ]);
+
+        // Check both new and legacy (pre-detail) InputOutcome decoders across every published outcome.
+        for (const batch of publishedBatches) {
+          for (const outcome of batch) {
+            expect(decodeInputOutcome(outcome)).toEqual(outcome);
+            const legacy = decodeLegacyInputOutcome(outcome);
+            expect(legacy.input).toEqual(outcome.input);
+            expect(legacy.outcome).toBe(outcome.outcome);
+            expect(legacy.reason).toBe(outcome.reason);
+          }
+        }
+        expect(
+          isInputOutcome({
+            input: { sourceUnitId: SourceUnitId.make("src-bad") },
+            outcome: "failed",
+            reason: "unavailable",
+            detail: "too-large",
+          }),
+        ).toBe(false);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );

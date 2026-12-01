@@ -1684,6 +1684,8 @@ export const routineOnce: Effect.Effect<
         result: null,
       };
       if (!(yield* journalStore.begin(journal))) return { kind: "idle" } satisfies RoutineStep;
+      const isTooLargeForDayDream = (manifest: SourceUnitManifest): boolean =>
+        manifest.byteLength > DAY_DREAM_BOUNDS.maxInputBytes || (manifest.fragment?.count ?? 1) > 1;
       const hydrated = yield* relay.hydrate(
         {
           refs: claim.inputs.map((input) => ({ _tag: "source", sourceUnitId: input.sourceUnitId })),
@@ -1691,24 +1693,150 @@ export const routineOnce: Effect.Effect<
         },
         stamp,
       );
-      const inputs = hydrated.entities.flatMap(({ entity }) =>
-        entity._tag === "source" &&
-        entity.maskedText !== null &&
-        claim.inputs.some((ref) => ref.sourceUnitId === entity.manifest.sourceUnitId)
-          ? [{ manifest: entity.manifest, maskedText: entity.maskedText }]
-          : [],
-      );
-      let leaseExpiresAtMs = localLeaseDeadlineMs(
-        claim.leaseExpiresAt,
-        claim.relayNow,
-        claimStartedAtMs,
-      );
+      const tombstones = new Set<string>();
+      const batchSources = new Map<
+        string,
+        { readonly manifest: SourceUnitManifest; readonly maskedText: string | null }
+      >();
+      for (const { entity } of hydrated.entities) {
+        if (entity._tag === "tombstone" && entity.ref._tag === "source")
+          tombstones.add(entity.ref.sourceUnitId);
+        else if (entity._tag === "source")
+          batchSources.set(entity.manifest.sourceUnitId, {
+            manifest: entity.manifest,
+            maskedText: entity.maskedText,
+          });
+      }
+      const inputs: DistillRunner.DistillInput[] = [];
+      const preOutcomes = new Map<string, InputOutcome>();
+      const needsSingleRef: (typeof claim.inputs)[number][] = [];
+      for (const ref of claim.inputs) {
+        if (preOutcomes.has(ref.sourceUnitId)) continue;
+        if (tombstones.has(ref.sourceUnitId)) {
+          preOutcomes.set(ref.sourceUnitId, {
+            input: ref,
+            outcome: "cancelled",
+            reason: "deleted",
+          });
+          continue;
+        }
+        const source = batchSources.get(ref.sourceUnitId);
+        if (source !== undefined) {
+          if (isTooLargeForDayDream(source.manifest)) {
+            preOutcomes.set(ref.sourceUnitId, {
+              input: ref,
+              outcome: "ineligible",
+              reason: "budget",
+              detail: "too-large",
+            });
+          } else if (source.maskedText !== null) {
+            inputs.push({ manifest: source.manifest, maskedText: source.maskedText });
+          } else {
+            needsSingleRef.push(ref);
+          }
+        } else {
+          needsSingleRef.push(ref);
+        }
+      }
       const fatalRenewFailure = (failure: SharedContextRelayClient.RelayCallFailure): boolean =>
         failure === "connection-changed" ||
         failure === "authority-revoked" ||
         failure === "relink-required" ||
         failure === "recovery-hold" ||
         failure === "not-enabled";
+      const backfillGateKey: RetryGateKey = {
+        work: "body-backfill",
+        connectionStamp: stamp,
+        accountId,
+      };
+      for (const ref of needsSingleRef) {
+        if ((yield* waitingRetry(backfillGateKey)) !== undefined) {
+          preOutcomes.set(ref.sourceUnitId, {
+            input: ref,
+            outcome: "failed",
+            reason: "unavailable",
+          });
+          continue;
+        }
+        const single = yield* relay
+          .hydrate(
+            {
+              refs: [{ _tag: "source", sourceUnitId: ref.sourceUnitId }],
+              sourceBodies: "bounded",
+            },
+            stamp,
+          )
+          .pipe(
+            Effect.map((result) => ({ kind: "ok" as const, result })),
+            Effect.catchTags({
+              SharedContextRelayCallError: (error) =>
+                fatalRenewFailure(error.failure)
+                  ? Effect.succeed({ kind: "fatal" as const, error })
+                  : holdRetry(backfillGateKey, error.failure, "probe", startedSeq).pipe(
+                      Effect.as({ kind: "error" as const }),
+                    ),
+            }),
+          );
+        if (single.kind === "fatal") {
+          yield* journalStore.clear(journal);
+          return yield* single.error;
+        }
+        if (single.kind === "error") {
+          preOutcomes.set(ref.sourceUnitId, {
+            input: ref,
+            outcome: "failed",
+            reason: "unavailable",
+          });
+          continue;
+        }
+        yield* clearRetry(backfillGateKey);
+        const entry =
+          single.result.entities.find(
+            ({ entity }) =>
+              entity._tag === "tombstone" &&
+              entity.ref._tag === "source" &&
+              entity.ref.sourceUnitId === ref.sourceUnitId,
+          ) ??
+          single.result.entities.find(
+            ({ entity }) =>
+              entity._tag === "source" && entity.manifest.sourceUnitId === ref.sourceUnitId,
+          );
+        if (entry?.entity._tag === "tombstone") {
+          preOutcomes.set(ref.sourceUnitId, {
+            input: ref,
+            outcome: "cancelled",
+            reason: "deleted",
+          });
+        } else if (entry?.entity._tag === "source") {
+          if (isTooLargeForDayDream(entry.entity.manifest)) {
+            preOutcomes.set(ref.sourceUnitId, {
+              input: ref,
+              outcome: "ineligible",
+              reason: "budget",
+              detail: "too-large",
+            });
+          } else if (entry.entity.maskedText !== null) {
+            inputs.push({ manifest: entry.entity.manifest, maskedText: entry.entity.maskedText });
+          } else {
+            preOutcomes.set(ref.sourceUnitId, {
+              input: ref,
+              outcome: "failed",
+              reason: "unavailable",
+            });
+          }
+        } else {
+          preOutcomes.set(ref.sourceUnitId, {
+            input: ref,
+            outcome: "failed",
+            reason: "unavailable",
+          });
+        }
+      }
+      let leaseExpiresAtMs = localLeaseDeadlineMs(
+        claim.leaseExpiresAt,
+        claim.relayNow,
+        claimStartedAtMs,
+      );
       // Runs inside routineOnce's span on each renewal heartbeat/retry.
       const attemptRenew = Effect.fnUntraced(function* (remainingMs: number) {
         const startedAtMs = yield* Clock.currentTimeMillis;
@@ -1774,12 +1902,18 @@ export const routineOnce: Effect.Effect<
         return yield* generated.error;
       }
       const output = generated.output;
-      const outcomes: InputOutcome[] = [
-        ...output.outcomes,
-        ...claim.inputs
-          .filter((ref) => !inputs.some((item) => item.manifest.sourceUnitId === ref.sourceUnitId))
-          .map((input): InputOutcome => ({ input, outcome: "cancelled", reason: "deleted" })),
-      ];
+      const runnerOutcomes = new Map(
+        output.outcomes.map((outcome) => [outcome.input.sourceUnitId, outcome]),
+      );
+      const outcomes: InputOutcome[] = claim.inputs.map(
+        (input): InputOutcome =>
+          runnerOutcomes.get(input.sourceUnitId) ??
+          preOutcomes.get(input.sourceUnitId) ?? {
+            input,
+            outcome: "failed",
+            reason: "unavailable",
+          },
+      );
       journal = {
         ...journal,
         result: {

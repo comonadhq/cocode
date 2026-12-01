@@ -33,10 +33,12 @@ import {
   CoverageGap,
   ImportPreviewId,
   ItemResult,
+  LinkGeneration,
   ProviderRootId,
   RecordRef,
   SharedProjectId,
   SourceOrigin,
+  SourceUnitId,
   SourceUnitManifest,
   ProjectLink,
   PublicationHold,
@@ -44,11 +46,12 @@ import {
   WorkScopeId,
 } from "@cocode/contracts/sharedContext";
 import { PartitionHoldReason } from "@cocode/contracts/sharedContextRpc";
-import type { CachedSource, CacheSnapshot } from "./brief.ts";
+import { sourceDeletedBy, type CachedSource, type CacheSnapshot } from "./brief.ts";
 import {
   acceptsThreadCapturedUnit,
   maskCredentials,
   planChunks,
+  SOURCE_CHUNK_BYTES,
   type MaskedText,
 } from "@cocode/shared/sharedContext/capture";
 import {
@@ -188,6 +191,111 @@ export type FreshStoreSnapshot =
       readonly cache: CacheSnapshot;
     };
 
+export interface BodyFetchLinkWitness {
+  readonly environmentId: EnvironmentId;
+  readonly localProjectId: ProjectId;
+  readonly sharedProjectId: SharedProjectId;
+  readonly generation: LinkGeneration;
+}
+
+export interface BodyFetchWitness {
+  readonly bindingId: BindingId;
+  readonly accountId: AccountId;
+  readonly epoch: SyncEpoch;
+  readonly sourceUnitId: SourceUnitId;
+  readonly changedAt: AccountRevision;
+  readonly contentDigest: ContentDigest;
+  readonly byteLength: number;
+  readonly link?: BodyFetchLinkWitness;
+}
+
+export type BodyFetchAnswer =
+  | { readonly kind: "tombstone"; readonly responseEpoch?: SyncEpoch }
+  | {
+      readonly kind: "body";
+      readonly sourceUnitId: SourceUnitId;
+      readonly changedAt: AccountRevision;
+      readonly responseEpoch?: SyncEpoch;
+      readonly maskedText: string | null;
+      readonly bodyDigest: ContentDigest | null;
+      readonly bodyByteLength: number | null;
+    };
+
+export type BodyFetchVerdict =
+  | { readonly kind: "store"; readonly maskedText: string }
+  | {
+      readonly kind: "discard";
+      readonly reason:
+        | "tombstone"
+        | "row-changed"
+        | "suppressed"
+        | "deleted"
+        | "link-changed"
+        | "binding-changed"
+        | "account-changed"
+        | "epoch-changed"
+        | "other-source"
+        | "revision-changed"
+        | "not-returned"
+        | "digest-mismatch"
+        | "length-mismatch"
+        | "too-large";
+    };
+
+export const checkFetchedBody = (input: {
+  readonly requested: BodyFetchWitness;
+  readonly current: BodyFetchWitness | null;
+  readonly answer: BodyFetchAnswer;
+  readonly blocked?: "tombstone" | "suppressed" | "deleted" | null;
+}): BodyFetchVerdict => {
+  const { requested, current, answer, blocked = null } = input;
+  if (answer.kind === "tombstone") return { kind: "discard", reason: "tombstone" };
+  if (blocked !== null) return { kind: "discard", reason: blocked };
+  if (current === null) return { kind: "discard", reason: "row-changed" };
+  if (current.accountId !== requested.accountId)
+    return { kind: "discard", reason: "account-changed" };
+  if (current.bindingId !== requested.bindingId)
+    return { kind: "discard", reason: "binding-changed" };
+  if (current.epoch !== requested.epoch) return { kind: "discard", reason: "epoch-changed" };
+  if (answer.responseEpoch !== undefined && answer.responseEpoch !== requested.epoch)
+    return { kind: "discard", reason: "epoch-changed" };
+  if (requested.link !== undefined) {
+    if (
+      current.link === undefined ||
+      current.link.environmentId !== requested.link.environmentId ||
+      current.link.localProjectId !== requested.link.localProjectId ||
+      current.link.sharedProjectId !== requested.link.sharedProjectId ||
+      current.link.generation !== requested.link.generation
+    )
+      return { kind: "discard", reason: "link-changed" };
+  }
+  if (
+    current.sourceUnitId !== requested.sourceUnitId ||
+    current.changedAt !== requested.changedAt ||
+    current.contentDigest !== requested.contentDigest ||
+    current.byteLength !== requested.byteLength
+  )
+    return { kind: "discard", reason: "row-changed" };
+  if (answer.sourceUnitId !== requested.sourceUnitId)
+    return { kind: "discard", reason: "other-source" };
+  if (answer.changedAt !== requested.changedAt)
+    return { kind: "discard", reason: "revision-changed" };
+  if (answer.maskedText === null) return { kind: "discard", reason: "not-returned" };
+  if (requested.byteLength > SOURCE_CHUNK_BYTES) return { kind: "discard", reason: "too-large" };
+  if (answer.bodyByteLength !== requested.byteLength)
+    return { kind: "discard", reason: "length-mismatch" };
+  if (answer.bodyDigest !== requested.contentDigest)
+    return { kind: "discard", reason: "digest-mismatch" };
+  return { kind: "store", maskedText: answer.maskedText };
+};
+
+export interface StoreHydratedBodyInput {
+  readonly witness: BodyFetchWitness;
+  readonly responseEpoch: SyncEpoch;
+  readonly entity: HydratedEntity;
+  readonly changedAt: AccountRevision;
+}
+
 export interface DeliveryAuthorityFence {
   readonly bindingId: BindingId;
   readonly epoch: SyncEpoch | null;
@@ -279,6 +387,9 @@ export class SharedContextStore extends Context.Service<
       readonly replaceSnapshot: boolean;
       readonly releaseRecoveryHold?: boolean;
     }) => Effect.Effect<void, SharedContextStoreError>;
+    readonly storeHydratedBody: (
+      input: StoreHydratedBodyInput,
+    ) => Effect.Effect<BodyFetchVerdict, SharedContextStoreError>;
     readonly cacheSnapshot: (input: {
       readonly accountId: AccountId;
       readonly sharedProjectId: SharedProjectId | null;
@@ -472,6 +583,30 @@ const decodeSync = Schema.decodeUnknownEffect(
     mode: Partition.members[0].fields.mode,
     replaceSnapshot: Schema.Boolean,
     releaseRecoveryHold: Schema.optionalKey(Schema.Boolean),
+  }),
+);
+const decodeStoreHydratedBody = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    witness: Schema.Struct({
+      bindingId: BindingId,
+      accountId: AccountId,
+      epoch: SyncEpoch,
+      sourceUnitId: SourceUnitId,
+      changedAt: AccountRevision,
+      contentDigest: ContentDigest,
+      byteLength: NonNegativeInt,
+      link: Schema.optionalKey(
+        Schema.Struct({
+          environmentId: EnvironmentId,
+          localProjectId: ProjectId,
+          sharedProjectId: SharedProjectId,
+          generation: LinkGeneration,
+        }),
+      ),
+    }),
+    responseEpoch: SyncEpoch,
+    entity: HydratedEntity,
+    changedAt: AccountRevision,
   }),
 );
 const decodeCacheRows = Schema.decodeUnknownEffect(
@@ -1500,6 +1635,161 @@ const make = Effect.gen(function* () {
     },
     Effect.mapError((cause) => new SharedContextStoreError({ operation: "applySyncPage", cause })),
   );
+  const storeHydratedBody: SharedContextStore["Service"]["storeHydratedBody"] = Effect.fn(
+    "SharedContextStore.storeHydratedBody",
+  )(
+    function* (input) {
+      const parsed = yield* decodeStoreHydratedBody(input);
+      const { witness } = parsed;
+      let answer: BodyFetchAnswer;
+      if (parsed.entity._tag === "tombstone") {
+        answer = { kind: "tombstone", responseEpoch: parsed.responseEpoch };
+      } else if (parsed.entity._tag === "source") {
+        const bytes =
+          parsed.entity.maskedText === null
+            ? null
+            : new TextEncoder().encode(parsed.entity.maskedText);
+        const bodyDigest = bytes === null ? null : ContentDigest.make(yield* digestBytes(bytes));
+        answer = {
+          kind: "body",
+          sourceUnitId: parsed.entity.manifest.sourceUnitId,
+          changedAt: parsed.changedAt,
+          responseEpoch: parsed.responseEpoch,
+          maskedText: parsed.entity.maskedText,
+          bodyDigest,
+          bodyByteLength: bytes === null ? null : bytes.byteLength,
+        };
+      } else {
+        return { kind: "discard", reason: "other-source" } satisfies BodyFetchVerdict;
+      }
+      const verdict = yield* sql.withTransaction(
+        Effect.gen(function* () {
+          if (answer.kind === "tombstone")
+            return { kind: "discard", reason: "tombstone" } satisfies BodyFetchVerdict;
+          const storedPartitions = yield* readStoredPartitions;
+          const activePartitions = storedPartitions.filter((state) => state.kind === "active");
+          const onlyActive = activePartitions.length === 1 ? activePartitions[0] : undefined;
+          if (onlyActive === undefined || onlyActive.kind !== "active")
+            return { kind: "discard", reason: "binding-changed" } satisfies BodyFetchVerdict;
+          if (onlyActive.accountId !== witness.accountId)
+            return { kind: "discard", reason: "account-changed" } satisfies BodyFetchVerdict;
+          if (onlyActive.bindingId !== witness.bindingId)
+            return { kind: "discard", reason: "binding-changed" } satisfies BodyFetchVerdict;
+          if (onlyActive.epoch === null || onlyActive.epoch !== witness.epoch)
+            return { kind: "discard", reason: "epoch-changed" } satisfies BodyFetchVerdict;
+          let blocked: "tombstone" | "suppressed" | "deleted" | null = null;
+          const tombstone = (yield* decodeSourceTombstoneRows(
+            yield* sql`SELECT changed_at FROM shared_context_source_tombstones
+              WHERE account_id = ${witness.accountId} AND source_unit_id = ${witness.sourceUnitId}
+              LIMIT 1`,
+          ))[0];
+          if (tombstone !== undefined) blocked = "tombstone";
+          const sourceKey = entityKey({ _tag: "source", sourceUnitId: witness.sourceUnitId });
+          const currentRow = (yield* decodeCacheRows(
+            yield* sql`SELECT entity_key, changed_at, entity_json FROM shared_context_cache
+              WHERE account_id = ${witness.accountId} AND entity_key = ${sourceKey}
+              LIMIT 1`,
+          ))[0];
+          if (currentRow?.entity_json._tag === "tombstone") blocked = "tombstone";
+          const currentSource =
+            currentRow !== undefined && currentRow.entity_json._tag === "source"
+              ? currentRow.entity_json
+              : undefined;
+          if (blocked === null && currentSource !== undefined && currentRow !== undefined) {
+            const blockRows = yield* decodeCacheRows(
+              yield* sql`SELECT entity_key, changed_at, entity_json FROM shared_context_cache
+                WHERE account_id = ${witness.accountId}
+                  AND json_extract(entity_json, '$._tag') IN ('suppression', 'deletion')`,
+            );
+            const deletions: CacheSnapshot["deletions"][number][] = [];
+            for (const row of blockRows) {
+              if (row.entity_json._tag === "deletion") deletions.push(row.entity_json.deletion);
+              else if (
+                row.entity_json._tag === "suppression" &&
+                row.entity_json.suppression.state === "active" &&
+                row.entity_json.suppression.units.some(
+                  (ref) => ref.sourceUnitId === witness.sourceUnitId,
+                )
+              ) {
+                blocked = "suppressed";
+              }
+            }
+            if (
+              sourceDeletedBy(
+                { manifest: currentSource.manifest, changedAt: currentRow.changed_at },
+                deletions,
+              )
+            )
+              blocked = "deleted";
+          }
+          let currentLink: BodyFetchLinkWitness | undefined;
+          if (witness.link !== undefined) {
+            const linkKey = entityKey({
+              _tag: "link",
+              environmentId: witness.link.environmentId,
+              localProjectId: witness.link.localProjectId,
+            });
+            const linkRow = (yield* decodeCacheRows(
+              yield* sql`SELECT entity_key, changed_at, entity_json FROM shared_context_cache
+                WHERE account_id = ${witness.accountId} AND entity_key = ${linkKey}
+                LIMIT 1`,
+            ))[0];
+            if (
+              linkRow?.entity_json._tag === "link" &&
+              linkRow.entity_json.link.state === "active"
+            ) {
+              const link = linkRow.entity_json.link;
+              if (
+                currentSource === undefined ||
+                currentSource.manifest.sharedProjectId === link.sharedProjectId
+              ) {
+                currentLink = {
+                  environmentId: link.environmentId,
+                  localProjectId: link.localProjectId,
+                  sharedProjectId: link.sharedProjectId,
+                  generation: link.generation,
+                };
+              }
+            }
+          }
+          const current: BodyFetchWitness | null =
+            currentSource === undefined || currentRow === undefined
+              ? null
+              : {
+                  bindingId: onlyActive.bindingId,
+                  accountId: onlyActive.accountId,
+                  epoch: onlyActive.epoch,
+                  sourceUnitId: currentSource.manifest.sourceUnitId,
+                  changedAt: currentRow.changed_at,
+                  contentDigest: currentSource.manifest.contentDigest,
+                  byteLength: currentSource.manifest.byteLength,
+                  ...(currentLink === undefined ? {} : { link: currentLink }),
+                };
+          const checked = checkFetchedBody({
+            requested: witness,
+            current,
+            answer,
+            blocked,
+          });
+          if (checked.kind !== "store" || currentSource === undefined) return checked;
+          const storedText = maskCredentials(checked.maskedText, { detectors: [], marks: [] }).text;
+          const encoded = yield* encodeEntity({
+            _tag: "source",
+            manifest: currentSource.manifest,
+            maskedText: storedText,
+          });
+          yield* sql`UPDATE shared_context_cache SET entity_json = ${encoded}
+            WHERE account_id = ${witness.accountId} AND entity_key = ${sourceKey}`;
+          return { kind: "store", maskedText: storedText } satisfies BodyFetchVerdict;
+        }),
+      );
+      if (verdict.kind === "store") bumpBodyEpoch(parsed.witness.accountId);
+      return verdict;
+    },
+    Effect.mapError(
+      (cause) => new SharedContextStoreError({ operation: "storeHydratedBody", cause }),
+    ),
+  );
   const readScopedCache = Effect.fn("SharedContextStore.readScopedCache")(function* (
     partition: ActivePartitionState,
     sharedProjectId: SharedProjectId | null,
@@ -2260,6 +2550,7 @@ const make = Effect.gen(function* () {
     uploadSummary,
     retainedHistory,
     applySyncPage,
+    storeHydratedBody,
     cacheSnapshot,
     readThreadCapturePolicies,
     readFreshSnapshot,

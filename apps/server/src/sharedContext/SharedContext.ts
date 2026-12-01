@@ -30,6 +30,7 @@ import type {
   UnitRange,
   ProviderRootId,
   SharedProjectId,
+  SourceUnitId,
   UserControlCommand,
   WorkScopeId,
 } from "@cocode/contracts/sharedContext";
@@ -45,6 +46,7 @@ import {
 import type {
   BriefAudience,
   CacheSnapshot,
+  CachedSource,
   DeliveredRef,
   EnvelopeSpec,
   Freshness,
@@ -54,10 +56,12 @@ import type {
 } from "./brief.ts";
 import {
   authorizeView,
+  bodyStateOf,
   exposureAllowed,
   select,
   selectRetrieval,
   selectWithheld,
+  sourceBlockReason,
 } from "./brief.ts";
 import type { PreviewEntry } from "@cocode/shared/sharedContext/importArtifacts";
 import { bindGrant } from "@cocode/shared/sharedContext/importArtifacts";
@@ -168,6 +172,14 @@ export type DeliveryEvent =
   | { readonly kind: "budget-refused"; readonly deliveryId: DeliveryId }
   | { readonly kind: "provider-reset"; readonly threadId: ThreadId };
 
+export type BodyRead =
+  | { readonly kind: "available"; readonly manifest: SourceUnitManifest; readonly text: string }
+  | { readonly kind: "too-large"; readonly byteLength: number }
+  | {
+      readonly kind: "unavailable";
+      readonly reason: "deleted" | "stale" | "held" | "offline";
+    };
+
 export type RetrievalOutcome =
   | RetrievalResult
   | {
@@ -228,6 +240,10 @@ export class SharedContext extends Context.Service<
       request: TurnContextRequest,
     ) => Effect.Effect<TurnContextDecision, SharedContextStoreError>;
     readonly recordDelivery: (event: DeliveryEvent) => Effect.Effect<void, SharedContextStoreError>;
+    readonly sourceBody: (input: {
+      readonly projectId: ProjectId;
+      readonly sourceUnitId: SourceUnitId;
+    }) => Effect.Effect<BodyRead, SharedContextStoreError>;
     readonly retrieve: (
       scope: McpInvocationScope,
       query: RetrievalQuery,
@@ -640,6 +656,122 @@ const make = Effect.gen(function* () {
           : { kind: "private-thread", threadId: projection.thread.id };
     return { kind: "principal", projection, driver: host.driver, audience } as const;
   });
+  const hydrateSourceBody = Effect.fn("SharedContext.hydrateSourceBody")(function* (input: {
+    readonly partition: Store.ActivePartitionState;
+    readonly link: ProjectLink;
+    readonly source: CachedSource;
+  }) {
+    const { partition, link, source } = input;
+    const state = bodyStateOf(source);
+    if (state.kind === "cached")
+      return {
+        kind: "available",
+        manifest: source.manifest,
+        text: state.maskedText,
+      } satisfies BodyRead;
+    if (state.kind === "too-large")
+      return { kind: "too-large", byteLength: state.byteLength } satisfies BodyRead;
+    if (partition.epoch === null) return { kind: "unavailable", reason: "held" } satisfies BodyRead;
+    const stamp = yield* relay.connection.pipe(
+      Effect.catchTags({ SharedContextRelayCallError: () => Effect.succeed(null) }),
+    );
+    if (stamp === null) return { kind: "unavailable", reason: "offline" } satisfies BodyRead;
+    const witness: Store.BodyFetchWitness = {
+      bindingId: partition.bindingId,
+      accountId: partition.accountId,
+      epoch: partition.epoch,
+      sourceUnitId: source.manifest.sourceUnitId,
+      changedAt: source.changedAt,
+      contentDigest: source.manifest.contentDigest,
+      byteLength: source.manifest.byteLength,
+      link: {
+        environmentId: link.environmentId,
+        localProjectId: link.localProjectId,
+        sharedProjectId: link.sharedProjectId,
+        generation: link.generation,
+      },
+    };
+    const fetched = yield* relay
+      .hydrate(
+        {
+          refs: [{ _tag: "source", sourceUnitId: source.manifest.sourceUnitId }],
+          sourceBodies: "bounded",
+        },
+        stamp,
+      )
+      .pipe(
+        Effect.map((result) => ({ kind: "ok" as const, result })),
+        Effect.catchTags({
+          SharedContextRelayCallError: (error) =>
+            SharedContextWorkers.recordRelayFailure(error.failure).pipe(
+              Effect.provide(services),
+              Effect.as({ kind: "error" as const, failure: error.failure }),
+            ),
+        }),
+      );
+    if (fetched.kind === "error") {
+      const held =
+        fetched.failure === "authority-revoked" ||
+        fetched.failure === "relink-required" ||
+        fetched.failure === "recovery-hold" ||
+        fetched.failure === "not-enabled";
+      return { kind: "unavailable", reason: held ? "held" : "offline" } satisfies BodyRead;
+    }
+    const hydrated = fetched.result;
+    const entry =
+      hydrated.entities.find(
+        ({ entity }) =>
+          entity._tag === "tombstone" &&
+          entity.ref._tag === "source" &&
+          entity.ref.sourceUnitId === source.manifest.sourceUnitId,
+      ) ??
+      hydrated.entities.find(
+        ({ entity }) =>
+          entity._tag === "source" && entity.manifest.sourceUnitId === source.manifest.sourceUnitId,
+      ) ??
+      hydrated.entities[0];
+    if (entry === undefined) return { kind: "unavailable", reason: "stale" } satisfies BodyRead;
+    const verdict = yield* store.storeHydratedBody({
+      witness,
+      responseEpoch: hydrated.epoch,
+      entity: entry.entity,
+      changedAt: entry.changedAt,
+    });
+    if (verdict.kind === "store")
+      return {
+        kind: "available",
+        manifest: source.manifest,
+        text: verdict.maskedText,
+      } satisfies BodyRead;
+    if (entry.entity._tag === "tombstone") {
+      yield* startOrJoinSync(partitionKey(partition, stamp), stamp);
+      return { kind: "unavailable", reason: "deleted" } satisfies BodyRead;
+    }
+    switch (verdict.reason) {
+      case "tombstone":
+      case "deleted":
+        return { kind: "unavailable", reason: "deleted" } satisfies BodyRead;
+      case "too-large":
+        return { kind: "too-large", byteLength: source.manifest.byteLength } satisfies BodyRead;
+      case "binding-changed":
+      case "account-changed":
+        return { kind: "unavailable", reason: "held" } satisfies BodyRead;
+      case "row-changed":
+      case "suppressed":
+      case "link-changed":
+      case "epoch-changed":
+      case "other-source":
+      case "revision-changed":
+      case "not-returned":
+      case "digest-mismatch":
+      case "length-mismatch":
+        return { kind: "unavailable", reason: "stale" } satisfies BodyRead;
+      default: {
+        const unhandled: never = verdict.reason;
+        return unhandled;
+      }
+    }
+  });
   const importContext = Effect.fn("SharedContext.importContext")(function* (
     requireOnline: boolean,
   ) {
@@ -1041,6 +1173,42 @@ const make = Effect.gen(function* () {
         });
       }
     }),
+    sourceBody: Effect.fn("SharedContext.sourceBody")(function* (input) {
+      const environmentId = yield* identity.getEnvironmentId;
+      const snapshot = yield* store.readFreshSnapshot({
+        environmentId,
+        localProjectId: input.projectId,
+      });
+      switch (snapshot.kind) {
+        case "signed-out":
+        case "partition-held":
+        case "no-cache":
+        case "not-linked":
+          return { kind: "unavailable", reason: "held" } satisfies BodyRead;
+        case "withheld":
+          return { kind: "unavailable", reason: "stale" } satisfies BodyRead;
+        case "view": {
+          const source = snapshot.cache.sources.find(
+            (candidate) => candidate.manifest.sourceUnitId === input.sourceUnitId,
+          );
+          if (source === undefined)
+            return { kind: "unavailable", reason: "deleted" } satisfies BodyRead;
+          const blocked = sourceBlockReason(snapshot.cache, source);
+          if (blocked === "deleted")
+            return { kind: "unavailable", reason: "deleted" } satisfies BodyRead;
+          if (blocked !== null) return { kind: "unavailable", reason: "stale" } satisfies BodyRead;
+          return yield* hydrateSourceBody({
+            partition: snapshot.partition,
+            link: snapshot.link,
+            source,
+          });
+        }
+        default: {
+          const unhandled: never = snapshot;
+          return unhandled;
+        }
+      }
+    }),
     retrieve: Effect.fn("SharedContext.retrieve")(function* (scope, query) {
       const caller = yield* principal(scope);
       if (caller.kind === "unavailable-for-caller") return caller;
@@ -1068,17 +1236,17 @@ const make = Effect.gen(function* () {
           return { kind: "context-unavailable", reason: "exposure-off" };
         return { kind: "context-unavailable", reason: "sync-pending" };
       }
-      const partition = fresh.partition;
-      const view = authorizeView(fresh.cache, {
-        accountId: partition.accountId,
-        bindingId: partition.bindingId,
+      let activeFresh = fresh;
+      const view = authorizeView(activeFresh.cache, {
+        accountId: activeFresh.partition.accountId,
+        bindingId: activeFresh.partition.bindingId,
         environmentId: scope.environmentId,
         localProjectId: caller.projection.thread.projectId,
         caller: "thread",
         audience: caller.audience,
         branch: caller.projection.thread.branch,
         explicitWorkScope: selectedWorkScope(
-          fresh.cache,
+          activeFresh.cache,
           scope.environmentId,
           caller.projection.thread.projectId,
           null,
@@ -1094,8 +1262,90 @@ const make = Effect.gen(function* () {
                 ? "exposure-off"
                 : view.reason,
         };
+      let activeView = view.view;
+      if (query.kind === "source") {
+        const candidate = activeView.retrievalSources.find(
+          (item) => item.manifest.sourceUnitId === query.sourceUnitId,
+        );
+        if (candidate !== undefined) {
+          const state = bodyStateOf(candidate);
+          if (state.kind === "too-large") return { kind: "unavailable", reason: "body-too-large" };
+          if (
+            state.kind === "missing" &&
+            (query.range === null ||
+              (query.range.first === candidate.manifest.range.first &&
+                query.range.last === candidate.manifest.range.last))
+          ) {
+            const hydratedBody = yield* hydrateSourceBody({
+              partition: activeFresh.partition,
+              link: activeFresh.link,
+              source: candidate,
+            });
+            if (hydratedBody.kind === "too-large")
+              return { kind: "unavailable", reason: "body-too-large" };
+            if (hydratedBody.kind === "unavailable") {
+              if (hydratedBody.reason === "deleted")
+                return { kind: "unavailable", reason: "deleted" };
+              if (hydratedBody.reason === "held")
+                return { kind: "context-unavailable", reason: "partition-held" };
+              return { kind: "unavailable", reason: "body-not-cached" };
+            }
+            const refreshed = yield* store.readFreshSnapshot({
+              environmentId: scope.environmentId,
+              localProjectId: caller.projection.thread.projectId,
+            });
+            if (refreshed.kind !== "view")
+              return {
+                kind: "context-unavailable",
+                reason:
+                  refreshed.kind === "signed-out" || refreshed.kind === "partition-held"
+                    ? "partition-held"
+                    : refreshed.kind === "not-linked"
+                      ? "not-linked"
+                      : refreshed.kind === "withheld"
+                        ? "sync-pending"
+                        : "no-cache",
+              };
+            const refreshedView = authorizeView(refreshed.cache, {
+              accountId: refreshed.partition.accountId,
+              bindingId: refreshed.partition.bindingId,
+              environmentId: scope.environmentId,
+              localProjectId: caller.projection.thread.projectId,
+              caller: "thread",
+              audience: caller.audience,
+              branch: caller.projection.thread.branch,
+              explicitWorkScope: selectedWorkScope(
+                refreshed.cache,
+                scope.environmentId,
+                caller.projection.thread.projectId,
+                null,
+              ),
+            });
+            if (refreshedView.kind === "unavailable")
+              return {
+                kind: "context-unavailable",
+                reason:
+                  refreshedView.reason === "no-active-link"
+                    ? "not-linked"
+                    : refreshedView.reason === "external-caller"
+                      ? "exposure-off"
+                      : refreshedView.reason,
+              };
+            activeFresh = {
+              kind: "view",
+              accountId: refreshed.accountId,
+              partition: refreshed.partition,
+              link: refreshed.link,
+              cache: refreshed.cache,
+              freshness: activeFresh.freshness,
+            };
+            activeView = refreshedView.view;
+          }
+        }
+      }
+      const partition = activeFresh.partition;
       const deliveryId = yield* newDeliveryId;
-      const result = selectRetrieval(view.view, query, {
+      const result = selectRetrieval(activeView, query, {
         maxBytes: 16_000,
         envelope: {
           frame: (body) =>

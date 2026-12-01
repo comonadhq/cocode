@@ -28,7 +28,7 @@ import type {
 
 import { deliveryGate, type PartitionState } from "./sync.ts";
 import { deriveProgressClass } from "@cocode/shared/sharedContext/authority";
-import { maskCredentials } from "@cocode/shared/sharedContext/capture";
+import { maskCredentials, SOURCE_CHUNK_BYTES } from "@cocode/shared/sharedContext/capture";
 
 export type Freshness =
   | { readonly kind: "current"; readonly revision: AccountRevision }
@@ -50,6 +50,18 @@ export interface CachedSource {
   readonly maskedText: string | null;
   readonly changedAt: AccountRevision;
 }
+
+export type BodyState =
+  | { readonly kind: "cached"; readonly maskedText: string }
+  | { readonly kind: "missing" }
+  | { readonly kind: "too-large"; readonly byteLength: number };
+
+export const bodyStateOf = (source: CachedSource): BodyState =>
+  source.maskedText !== null
+    ? { kind: "cached", maskedText: source.maskedText }
+    : source.manifest.byteLength > SOURCE_CHUNK_BYTES
+      ? { kind: "too-large", byteLength: source.manifest.byteLength }
+      : { kind: "missing" };
 
 export interface CacheSnapshot {
   readonly accountId: AccountId;
@@ -206,12 +218,11 @@ const revisionFor = (source: CachedSource): SourceRevisionRef => ({
   throughUnit: source.manifest.range.last,
 });
 
-const sourceBlockReason = (
-  cache: CacheSnapshot,
-  source: CachedSource,
-  ancestors: ReadonlySet<SourceUnitId> = new Set(),
-): "deleted" | "unavailable-source" | null => {
-  for (const deletion of cache.deletions) {
+export const sourceDeletedBy = (
+  source: Pick<CachedSource, "manifest" | "changedAt">,
+  deletions: ReadonlyArray<Deletion>,
+): boolean => {
+  for (const deletion of deletions) {
     const scope = deletion.scope;
     switch (scope._tag) {
       case "account-archive":
@@ -220,13 +231,13 @@ const sourceBlockReason = (
           (source.manifest.origin._tag === "capture" &&
             source.manifest.origin.policyRevision < deletion.changedAt)
         )
-          return "deleted";
+          return true;
         break;
       case "shared-project":
-        if (scope.sharedProjectId === source.manifest.sharedProjectId) return "deleted";
+        if (scope.sharedProjectId === source.manifest.sharedProjectId) return true;
         break;
       case "source-units":
-        if (scope.sourceUnitIds.includes(source.manifest.sourceUnitId)) return "deleted";
+        if (scope.sourceUnitIds.includes(source.manifest.sourceUnitId)) return true;
         break;
       case "thread-history": {
         const origin = source.manifest.origin;
@@ -237,7 +248,7 @@ const sourceBlockReason = (
           (source.changedAt <= deletion.changedAt || origin.policyRevision < deletion.changedAt) &&
           (scope.throughUnit === null || source.manifest.range.first <= scope.throughUnit)
         )
-          return "deleted";
+          return true;
         break;
       }
       case "record":
@@ -248,6 +259,15 @@ const sourceBlockReason = (
       }
     }
   }
+  return false;
+};
+
+export const sourceBlockReason = (
+  cache: CacheSnapshot,
+  source: CachedSource,
+  ancestors: ReadonlySet<SourceUnitId> = new Set(),
+): "deleted" | "unavailable-source" | null => {
+  if (sourceDeletedBy(source, cache.deletions)) return "deleted";
   if (
     cache.suppressions.some(
       (suppression) =>
@@ -681,15 +701,30 @@ export const authorizeView = (cache: CacheSnapshot | null, request: ViewRequest)
         ...cache.sources
           .filter((source) => sourceInScope(source, link.sharedProjectId, workScope))
           .flatMap((source) => {
-            const reason =
-              sourceBlockReason(cache, source) ??
-              (source.maskedText === null ? "unavailable-source" : null);
-            return [
-              ...source.manifest.gaps,
-              ...(reason === null
-                ? []
-                : [{ streamKey: source.manifest.streamKey, range: source.manifest.range, reason }]),
-            ];
+            const blocked = sourceBlockReason(cache, source);
+            const state = blocked === null ? bodyStateOf(source) : null;
+            const gap: CoverageGap | null =
+              blocked !== null
+                ? {
+                    streamKey: source.manifest.streamKey,
+                    range: source.manifest.range,
+                    reason: blocked,
+                  }
+                : state?.kind === "too-large"
+                  ? {
+                      streamKey: source.manifest.streamKey,
+                      range: source.manifest.range,
+                      reason: "cocode-truncated",
+                      droppedBytes: state.byteLength,
+                    }
+                  : state?.kind === "missing"
+                    ? {
+                        streamKey: source.manifest.streamKey,
+                        range: source.manifest.range,
+                        reason: "unavailable-source",
+                      }
+                    : null;
+            return [...source.manifest.gaps, ...(gap === null ? [] : [gap])];
           }),
       ]),
     },
@@ -1015,6 +1050,8 @@ export type RetrievalResult =
       readonly reason:
         | "zero-budget"
         | "body-not-cached"
+        | "body-too-large"
+        | "deleted"
         | "range-not-cached"
         | "required-metadata-exceeds-budget"
         | "required-context-exceeds-budget"
@@ -1056,7 +1093,9 @@ export const selectRetrieval = (
         (item) => item.manifest.sourceUnitId === query.sourceUnitId,
       );
       if (source === undefined) return { kind: "not-found" };
-      if (source.maskedText === null) return { kind: "unavailable", reason: "body-not-cached" };
+      const bodyState = bodyStateOf(source);
+      if (bodyState.kind === "too-large") return { kind: "unavailable", reason: "body-too-large" };
+      if (bodyState.kind === "missing") return { kind: "unavailable", reason: "body-not-cached" };
       if (
         query.range !== null &&
         (query.range.first !== source.manifest.range.first ||
