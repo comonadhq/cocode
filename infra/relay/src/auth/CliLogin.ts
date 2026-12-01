@@ -32,7 +32,8 @@ import { verifyRelayClientBearerToken } from "../http/Api.ts";
 
 type LoginRow = typeof relayCliLoginCodes.$inferSelect;
 
-const SAFE_EPOCH_MS_PATTERN = /^[0-9]{1,18}$/u;
+const SAFE_EPOCH_MS_PATTERN = /^[0-9]{1,16}$/u;
+const MAX_SAFE_EPOCH_MS = String(Number.MAX_SAFE_INTEGER);
 
 function epoch(value: string | null): number | null {
   if (value === null || !SAFE_EPOCH_MS_PATTERN.test(value)) return null;
@@ -134,15 +135,47 @@ const transitionFrom = Effect.fn("CliLogin.transitionFrom")(function* (
 ) {
   const db = yield* RelayDb.RelayDb;
   const row = toRow(next);
-  const predicates = [
-    eq(relayCliLoginCodes.codeHash, row.codeHash),
-    eq(relayCliLoginCodes.status, expectedStatus),
-  ];
   if (options?.requireUnexpired === true) {
     const cutoff = String(Math.floor(yield* Clock.currentTimeMillis));
-    predicates.push(
-      sql`${relayCliLoginCodes.expiresAtEpochMs} ~ '^[0-9]{1,18}$' AND (${relayCliLoginCodes.expiresAtEpochMs})::bigint > (${cutoff})::bigint`,
-    );
+    // Lock the row first in a materialized CTE so lock-wait time counts toward expiry via clock_timestamp().
+    const updated = yield* db.execute(sql`
+      WITH locked AS MATERIALIZED (
+        SELECT code_hash, expires_at_epoch_ms
+        FROM ${relayCliLoginCodes}
+        WHERE code_hash = ${row.codeHash}
+          AND status = ${expectedStatus}
+        FOR UPDATE
+      )
+      UPDATE ${relayCliLoginCodes} AS target
+      SET
+        kind = ${row.kind},
+        user_code = ${row.userCode},
+        code_challenge = ${row.codeChallenge},
+        status = ${row.status},
+        user_id = ${row.userId},
+        access_token = ${row.accessToken},
+        refresh_token = ${row.refreshToken},
+        expires_in = ${row.expiresIn},
+        expires_at_epoch_ms = ${row.expiresAtEpochMs},
+        poll_interval_seconds = ${row.pollIntervalSeconds},
+        next_poll_at_epoch_ms = ${row.nextPollAtEpochMs}
+      FROM locked
+      WHERE target.code_hash = locked.code_hash
+        AND target.status = ${expectedStatus}
+        AND CASE
+          WHEN locked.expires_at_epoch_ms ~ '^[0-9]{1,16}$' THEN
+            (locked.expires_at_epoch_ms)::bigint <= (${MAX_SAFE_EPOCH_MS})::bigint
+            AND (locked.expires_at_epoch_ms)::bigint > (
+              (${cutoff})::bigint + GREATEST(
+                0::bigint,
+                floor(extract(epoch FROM (clock_timestamp() - statement_timestamp())) * 1000)::bigint
+              )
+            )
+          ELSE false
+        END
+      RETURNING target.code_hash
+    `);
+    return updated.rows.length > 0;
   }
   const updated = yield* db
     .update(relayCliLoginCodes)
@@ -159,7 +192,12 @@ const transitionFrom = Effect.fn("CliLogin.transitionFrom")(function* (
       pollIntervalSeconds: row.pollIntervalSeconds,
       nextPollAtEpochMs: row.nextPollAtEpochMs,
     })
-    .where(and(...predicates))
+    .where(
+      and(
+        eq(relayCliLoginCodes.codeHash, row.codeHash),
+        eq(relayCliLoginCodes.status, expectedStatus),
+      ),
+    )
     .returning({ codeHash: relayCliLoginCodes.codeHash });
   return updated.length > 0;
 });
@@ -173,7 +211,7 @@ export const pruneExpiredCliLoginCodes = Effect.fn("CliLogin.pruneExpiredCliLogi
     const deleted = yield* db
       .delete(relayCliLoginCodes)
       .where(
-        sql`${relayCliLoginCodes.status} = 'consumed' OR CASE WHEN ${relayCliLoginCodes.expiresAtEpochMs} ~ '^[0-9]{1,18}$' THEN (${relayCliLoginCodes.expiresAtEpochMs})::bigint <= (${cutoff})::bigint ELSE true END`,
+        sql`${relayCliLoginCodes.status} = 'consumed' OR CASE WHEN ${relayCliLoginCodes.expiresAtEpochMs} ~ '^[0-9]{1,16}$' THEN (${relayCliLoginCodes.expiresAtEpochMs})::bigint > (${MAX_SAFE_EPOCH_MS})::bigint OR (${relayCliLoginCodes.expiresAtEpochMs})::bigint <= (${cutoff})::bigint ELSE true END`,
       )
       .returning({ codeHash: relayCliLoginCodes.codeHash });
     return deleted.length;
@@ -256,13 +294,13 @@ const exchange = Effect.fn("relay.cli_login.exchange")(function* () {
   if (params === null || !clientIdAccepted(formValue(params, "client_id"))) {
     return oauthError("invalid_request");
   }
-  const now = yield* Clock.currentTimeMillis;
   const grant = formValue(params, "grant_type");
   if (grant === "urn:ietf:params:oauth:grant-type:device_code") {
     const deviceCode = formValue(params, "device_code");
     if (!deviceCode) return oauthError("invalid_request");
     const codeHash = yield* Effect.promise(() => sha256Hex(deviceCode));
     for (let attempt = 0; attempt < 2; attempt++) {
+      const now = yield* Clock.currentTimeMillis;
       const record = yield* loadByHash(codeHash);
       if (!record) return oauthError("expired_token");
       const polled = pollDeviceCode(record, now);
@@ -284,6 +322,7 @@ const exchange = Effect.fn("relay.cli_login.exchange")(function* () {
     if (!code || !verifier) return oauthError("invalid_request");
     const codeHash = yield* Effect.promise(() => sha256Hex(code));
     for (let attempt = 0; attempt < 2; attempt++) {
+      const now = yield* Clock.currentTimeMillis;
       const record = yield* loadByHash(codeHash);
       if (!record) return oauthError("invalid_grant");
       const redeemed = yield* Effect.promise(() => redeemLoopbackCode(record, verifier, now));
@@ -356,16 +395,16 @@ const approveDevice = Effect.fn("relay.cli_login.approve")(function* () {
   if (typeof payload.user_code !== "string" || payload.access_token !== token) {
     return oauthError("invalid_request");
   }
-  const now = yield* Clock.currentTimeMillis;
   if (payload.deny === true) {
     for (let attempt = 0; attempt < 2; attempt++) {
+      const now = yield* Clock.currentTimeMillis;
       const record = yield* loadByUserCode(payload.user_code);
       if (!record) return oauthError("expired_token");
       if (record.status === "denied") return HttpServerResponse.jsonUnsafe({ ok: true });
       if (record.status !== "pending") return oauthError("invalid_request");
       const denied = denyDeviceCode(record, now);
       if (denied === "expired") return oauthError("expired_token");
-      if (yield* transitionFrom(record.status, denied)) {
+      if (yield* transitionFrom(record.status, denied, { requireUnexpired: true })) {
         return HttpServerResponse.jsonUnsafe({ ok: true });
       }
     }
@@ -374,6 +413,7 @@ const approveDevice = Effect.fn("relay.cli_login.approve")(function* () {
   const session = sessionFromBody({ ...payload, userId: verified.sub });
   if (!session) return oauthError("invalid_request");
   for (let attempt = 0; attempt < 2; attempt++) {
+    const now = yield* Clock.currentTimeMillis;
     const record = yield* loadByUserCode(payload.user_code);
     if (!record) return oauthError("expired_token");
     const approved = approveDeviceCode(record, session, now);

@@ -238,7 +238,7 @@ describe("CLI device sign-in routes", () => {
           refreshToken: null,
         };
 
-        // Malformed text and 32-digit bigint-overflow expiry rows holding tokens.
+        // Malformed text, JS-unsafe integer (> MAX_SAFE_INTEGER), and 32-digit bigint-overflow rows.
         const malformedDevice = yield* Effect.promise(() => issueDeviceCode(startMs));
         const approvedMalformed = approveDeviceCode(
           malformedDevice.record,
@@ -246,6 +246,14 @@ describe("CLI device sign-in routes", () => {
           startMs,
         );
         if (typeof approvedMalformed === "string") return;
+
+        const unsafeSafeIntDevice = yield* Effect.promise(() => issueDeviceCode(startMs));
+        const approvedUnsafeSafeInt = approveDeviceCode(
+          unsafeSafeIntDevice.record,
+          SAMPLE_SESSION,
+          startMs,
+        );
+        if (typeof approvedUnsafeSafeInt === "string") return;
 
         const overflowDevice = yield* Effect.promise(() => issueDeviceCode(startMs));
         const approvedOverflow = approveDeviceCode(overflowDevice.record, SAMPLE_SESSION, startMs);
@@ -268,6 +276,7 @@ describe("CLI device sign-in routes", () => {
         yield* insertRecord(approvedCutoff, String(startMs + DEVICE_CODE_TTL_MS));
         yield* insertRecord(consumedRow);
         yield* insertRecord(approvedMalformed, "not-an-epoch");
+        yield* insertRecord(approvedUnsafeSafeInt, String(Number.MAX_SAFE_INTEGER + 1));
         yield* insertRecord(approvedOverflow, "9".repeat(32));
         yield* insertRecord(liveDenied);
         yield* insertRecord(liveApproved);

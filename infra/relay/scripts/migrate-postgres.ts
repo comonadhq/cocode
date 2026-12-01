@@ -19,20 +19,33 @@ export async function applyRelayMigrations(connectionString: string): Promise<vo
   );
   await client.connect();
   try {
-    await client.query("BEGIN");
-    try {
-      await client.query(`
-        CREATE TABLE IF NOT EXISTS relay_migrations (
-          id varchar(255) PRIMARY KEY,
-          hash varchar(64) NOT NULL,
-          created_at varchar(64) NOT NULL
-        )
-      `);
-      await client.query("ALTER TABLE relay_migrations ENABLE ROW LEVEL SECURITY");
-      await client.query("COMMIT");
-    } catch (cause) {
-      await client.query("ROLLBACK");
-      throw cause;
+    const migrationTableRlsQuery = `
+      SELECT c.relrowsecurity
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = current_schema() AND c.relname = 'relay_migrations'
+    `;
+    const migrationTable = await client.query<{ relrowsecurity: boolean }>(migrationTableRlsQuery);
+    if (migrationTable.rows[0]?.relrowsecurity !== true) {
+      await client.query("BEGIN");
+      try {
+        await client.query("SET LOCAL lock_timeout = '10s'");
+        await client.query(`
+          CREATE TABLE IF NOT EXISTS relay_migrations (
+            id varchar(255) PRIMARY KEY,
+            hash varchar(64) NOT NULL,
+            created_at varchar(64) NOT NULL
+          )
+        `);
+        const currentRls = await client.query<{ relrowsecurity: boolean }>(migrationTableRlsQuery);
+        if (currentRls.rows[0]?.relrowsecurity !== true) {
+          await client.query("ALTER TABLE relay_migrations ENABLE ROW LEVEL SECURITY");
+        }
+        await client.query("COMMIT");
+      } catch (cause) {
+        await client.query("ROLLBACK");
+        throw cause;
+      }
     }
     const applied = new Set(
       (await client.query<{ id: string }>("SELECT id FROM relay_migrations")).rows.map(
