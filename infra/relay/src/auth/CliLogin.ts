@@ -312,6 +312,9 @@ const exchange = Effect.fn("relay.cli_login.exchange")(function* () {
         continue;
       }
       if (polled.error !== null) return oauthError(polled.error);
+      if ((yield* Clock.currentTimeMillis) >= record.expiresAtEpochMs) {
+        return oauthError("expired_token");
+      }
       return tokenResponse(polled.accessToken, polled.refreshToken, polled.expiresIn);
     }
     return oauthError("slow_down");
@@ -334,6 +337,9 @@ const exchange = Effect.fn("relay.cli_login.exchange")(function* () {
       }
       if (!(yield* transitionFrom(record.status, redeemed.record, { requireUnexpired: true }))) {
         continue;
+      }
+      if ((yield* Clock.currentTimeMillis) >= record.expiresAtEpochMs) {
+        return oauthError("invalid_grant");
       }
       return tokenResponse(redeemed.accessToken, redeemed.refreshToken, redeemed.expiresIn);
     }
@@ -400,11 +406,15 @@ const approveDevice = Effect.fn("relay.cli_login.approve")(function* () {
       const now = yield* Clock.currentTimeMillis;
       const record = yield* loadByUserCode(payload.user_code);
       if (!record) return oauthError("expired_token");
+      if (now >= record.expiresAtEpochMs) return oauthError("expired_token");
       if (record.status === "denied") return HttpServerResponse.jsonUnsafe({ ok: true });
       if (record.status !== "pending") return oauthError("invalid_request");
       const denied = denyDeviceCode(record, now);
       if (denied === "expired") return oauthError("expired_token");
       if (yield* transitionFrom(record.status, denied, { requireUnexpired: true })) {
+        if ((yield* Clock.currentTimeMillis) >= record.expiresAtEpochMs) {
+          return oauthError("expired_token");
+        }
         return HttpServerResponse.jsonUnsafe({ ok: true });
       }
     }
@@ -424,6 +434,17 @@ const approveDevice = Effect.fn("relay.cli_login.approve")(function* () {
         : oauthError("invalid_request");
     }
     if (yield* transitionFrom(record.status, approved, { requireUnexpired: true })) {
+      if ((yield* Clock.currentTimeMillis) >= record.expiresAtEpochMs) {
+        yield* transitionFrom("approved", {
+          ...approved,
+          status: "consumed",
+          userId: null,
+          accessToken: null,
+          refreshToken: null,
+          expiresIn: null,
+        });
+        return oauthError("expired_token");
+      }
       return HttpServerResponse.jsonUnsafe({ ok: true });
     }
   }
