@@ -228,10 +228,16 @@ it.each([
           "      - run: echo ok",
           "        env:",
           "          ALL: ${{ tojson(secrets) }}",
+          "          FALLBACK: ${{ toJSON(secrets || fromJSON('{}')) }}",
+          "          GROUPED: ${{ (vars)['API_HOST'] }}",
         ].join("\n"),
       },
     ],
-    [{ path: WORKFLOW, line: 11, job: "dump", rule: "untrusted-trigger-secret-or-var" }],
+    [
+      { path: WORKFLOW, line: 11, job: "dump", rule: "untrusted-trigger-secret-or-var" },
+      { path: WORKFLOW, line: 12, job: "dump", rule: "untrusted-trigger-secret-or-var" },
+      { path: WORKFLOW, line: 13, job: "dump", rule: "untrusted-trigger-secret-or-var" },
+    ],
   ],
   [
     "rejects custom secrets under pull_request_review and pull_request_review_comment triggers",

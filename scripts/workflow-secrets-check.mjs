@@ -329,24 +329,10 @@ function scanExpressionReferences(expr, offsetToLine) {
     }
 
     const lower = expr.slice(start, index).toLowerCase();
+    if (lower !== "secrets" && lower !== "vars") continue;
+
     let cursor = index;
     while (cursor < expr.length && /\s/.test(expr[cursor])) cursor += 1;
-
-    if (lower === "tojson" && expr[cursor] === "(") {
-      cursor += 1;
-      while (cursor < expr.length && /\s/.test(expr[cursor])) cursor += 1;
-      const argStart = cursor;
-      while (cursor < expr.length && IDENT_CHAR.test(expr[cursor])) cursor += 1;
-      const arg = expr.slice(argStart, cursor).toLowerCase();
-      while (cursor < expr.length && /\s/.test(expr[cursor])) cursor += 1;
-      if ((arg === "secrets" || arg === "vars") && expr[cursor] === ")") {
-        refs.push({ line: offsetToLine(start), context: arg, key: null, raw: `toJSON(${arg})` });
-        index = cursor + 1;
-      }
-      continue;
-    }
-
-    if (lower !== "secrets" && lower !== "vars") continue;
 
     if (expr[cursor] === ".") {
       cursor += 1;
@@ -354,13 +340,16 @@ function scanExpressionReferences(expr, offsetToLine) {
       if (expr[cursor] === "*") {
         refs.push({ line: offsetToLine(start), context: lower, key: null, raw: `${lower}.*` });
         index = cursor + 1;
-      } else if (cursor < expr.length && IDENT_START.test(expr[cursor])) {
+        continue;
+      }
+      if (cursor < expr.length && IDENT_START.test(expr[cursor])) {
         const keyStart = cursor;
         cursor += 1;
         while (cursor < expr.length && IDENT_CHAR.test(expr[cursor])) cursor += 1;
         const key = expr.slice(keyStart, cursor);
         refs.push({ line: offsetToLine(start), context: lower, key, raw: `${lower}.${key}` });
         index = cursor;
+        continue;
       }
     } else if (expr[cursor] === "[") {
       const closeIndex = findMatchingDelimiter(expr, cursor, "[", "]");
@@ -374,8 +363,11 @@ function scanExpressionReferences(expr, offsetToLine) {
           raw: `${lower}[${inner.trim().replace(/\s+/g, " ")}]`,
         });
         index = key !== null ? closeIndex + 1 : cursor + 1;
+        continue;
       }
     }
+
+    refs.push({ line: offsetToLine(start), context: lower, key: null, raw: lower });
   }
   return refs;
 }
