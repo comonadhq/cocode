@@ -30,6 +30,10 @@ const LOCAL_WORKFLOW_REF = /^\.\/(\.github\/workflows\/[^/\s]+\.ya?ml)$/;
 const IDENT_START = /[A-Za-z_]/;
 const IDENT_CHAR = /[A-Za-z0-9_-]/;
 const QUOTE_START_BEFORE = /[\s:,[({=!&|<>+*/-]/;
+const YAML_ANCHOR = /^&([^\s,[\]{}]+)/;
+const YAML_ALIAS = /^\*([^\s,[\]{}]+)/;
+const YAML_TAG = /^!(?:![^\s,[\]{}]+|<[^>]+>|[^\s,[\]{}]*)(?=$|[\s,[\]{}])/;
+const YAML_MERGE_KEY = /^[ ]*(?:-\s+)?<<\s*:(?=\s|$)/;
 const SIMPLE_YAML_ESCAPES = Object.freeze({
   n: "\n",
   r: "\r",
@@ -658,6 +662,130 @@ function addFlowMappingTriggers(triggers, workflowCallSecretsLines, flowText, li
   }
 }
 
+function matchYamlFeatureAt(text, index) {
+  const slice = text.slice(index);
+  const anchor = YAML_ANCHOR.exec(slice);
+  if (anchor) return { kind: "anchor", token: `&${anchor[1]}`, length: anchor[0].length };
+  const alias = YAML_ALIAS.exec(slice);
+  if (alias) return { kind: "alias", token: `*${alias[1]}`, length: alias[0].length };
+  const tag = YAML_TAG.exec(slice);
+  if (tag) return { kind: "tag", token: tag[0], length: tag[0].length };
+  return null;
+}
+
+function scanFlowYamlFeatures(code, startIndex, lineNo, job, found) {
+  let expectNode = true;
+  for (let pos = startIndex; pos < code.length;) {
+    const ch = code[pos];
+    if (ch === " " || ch === "\t") {
+      pos += 1;
+      continue;
+    }
+    if (ch === "$" && code[pos + 1] === "{" && code[pos + 2] === "{") {
+      let cursor = pos + 3;
+      while (cursor < code.length - 1) {
+        if (code[cursor] === "'") cursor = skipSingleQuoted(code, cursor);
+        else if (code[cursor] === "}" && code[cursor + 1] === "}") {
+          cursor += 2;
+          break;
+        } else cursor += 1;
+      }
+      pos = cursor;
+      expectNode = false;
+      continue;
+    }
+    if (ch === "'") {
+      pos = skipSingleQuoted(code, pos);
+      expectNode = false;
+      continue;
+    }
+    if (ch === '"') {
+      pos = skipDoubleQuoted(code, pos);
+      expectNode = false;
+      continue;
+    }
+    if (
+      ch === "[" ||
+      ch === "{" ||
+      ch === "," ||
+      (ch === ":" && (pos + 1 === code.length || /[\s,[\]{}]/.test(code[pos + 1])))
+    ) {
+      expectNode = true;
+      pos += 1;
+      continue;
+    }
+    if (ch === "]" || ch === "}") {
+      expectNode = false;
+      pos += 1;
+      continue;
+    }
+    if (expectNode) {
+      if (code.startsWith("<<", pos) && /^\s*:/.test(code.slice(pos + 2))) {
+        found.push({ line: lineNo, job, kind: "merge key", token: "<<" });
+        expectNode = false;
+        pos += 2;
+        continue;
+      }
+      const feature = matchYamlFeatureAt(code, pos);
+      if (feature) {
+        found.push({ line: lineNo, job, kind: feature.kind, token: feature.token });
+        pos += feature.length;
+        continue;
+      }
+      expectNode = false;
+    }
+    pos += 1;
+  }
+}
+
+function scanUnsupportedYamlFeatures(parsedLines, lineJobs = null) {
+  const found = [];
+  let flowDepth = 0;
+
+  for (let index = 0; index < parsedLines.length; index += 1) {
+    const line = parsedLines[index];
+    if (line.inBlockScalar || line.indent === -1) continue;
+    const job = lineJobs ? lineJobs[index] : null;
+
+    if (flowDepth > 0) {
+      scanFlowYamlFeatures(line.code, 0, line.lineNo, job, found);
+      flowDepth = Math.max(0, flowDepth + flowDepthDelta(line.code));
+      continue;
+    }
+
+    if (YAML_MERGE_KEY.test(line.code)) {
+      found.push({ line: line.lineNo, job, kind: "merge key", token: "<<" });
+      const colonIndex = line.code.indexOf(":");
+      const tail = line.code.slice(colonIndex + 1).trimStart();
+      if (tail.startsWith("[") || tail.startsWith("{")) {
+        flowDepth = Math.max(0, flowDepthDelta(tail));
+      }
+      continue;
+    }
+
+    const valStart = findValueStartOffset(line, 0, line.code);
+    if (valStart === -1) continue;
+
+    let pos = valStart;
+    while (pos < line.code.length) {
+      const feature = matchYamlFeatureAt(line.code, pos);
+      if (!feature) break;
+      found.push({ line: line.lineNo, job, kind: feature.kind, token: feature.token });
+      pos += feature.length;
+      while (pos < line.code.length && (line.code[pos] === " " || line.code[pos] === "\t")) {
+        pos += 1;
+      }
+    }
+
+    if (line.code[pos] === "{" || line.code[pos] === "[") {
+      scanFlowYamlFeatures(line.code, pos, line.lineNo, job, found);
+      flowDepth = Math.max(0, flowDepthDelta(line.code.slice(pos)));
+    }
+  }
+
+  return found;
+}
+
 function parseWorkflow(file) {
   const parsedLines = parseWorkflowLines(file.text);
   const lineJobs = Array.from({ length: parsedLines.length }, () => null);
@@ -871,6 +999,7 @@ function parseWorkflow(file) {
     workflowCallSecretsLines,
     jobs,
     refs: collectFileReferences(parsedLines, lineJobs),
+    unsupportedYamlFeatures: scanUnsupportedYamlFeatures(parsedLines, lineJobs),
   };
 }
 
@@ -911,6 +1040,15 @@ function evaluateWorkflowLocal(workflow, compiledPolicy) {
   const hasUntrusted = matchedUntrusted.length > 0;
   const untrustedList = matchedUntrusted.join(", ");
   let allowedEnvironmentJobCount = 0;
+
+  for (const feature of workflow.unsupportedYamlFeatures) {
+    add(
+      feature.line,
+      feature.job,
+      "unsupported-yaml-feature",
+      `YAML ${feature.kind} "${feature.token}" is disallowed; expand declarations inline`,
+    );
+  }
 
   for (const line of workflow.workflowCallSecretsLines) {
     add(
@@ -1101,7 +1239,17 @@ export function findWorkflowSecretViolations(files, policy = DEFAULT_WORKFLOW_SE
 
   for (const file of files) {
     if (normalizePath(file.path).startsWith(".github/actions/")) {
-      for (const ref of collectFileReferences(parseWorkflowLines(file.text))) {
+      const parsedLines = parseWorkflowLines(file.text);
+      for (const feature of scanUnsupportedYamlFeatures(parsedLines)) {
+        add(
+          file.path,
+          feature.line,
+          null,
+          "unsupported-yaml-feature",
+          `YAML ${feature.kind} "${feature.token}" is disallowed; expand declarations inline`,
+        );
+      }
+      for (const ref of collectFileReferences(parsedLines)) {
         add(
           file.path,
           ref.line,

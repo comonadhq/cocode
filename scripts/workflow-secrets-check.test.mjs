@@ -342,6 +342,64 @@ it.each([
     ],
   ],
   [
+    "rejects YAML anchors, aliases, tags, and merge keys in workflows and composite actions",
+    [
+      {
+        path: WORKFLOW,
+        text: [
+          "on: &events [pull_request_target, workflow_dispatch]",
+          "jobs:",
+          "  deploy:",
+          "    runs-on: ubuntu-latest",
+          "    environment: production",
+          "    steps:",
+          "      - run: echo ${{ secrets.DEPLOY_TOKEN }}",
+        ].join("\n"),
+      },
+      {
+        path: ".github/workflows/alias-and-merge.yml",
+        text: [
+          "on: !!seq [push]",
+          "jobs:",
+          "  deploy:",
+          "    runs-on: ubuntu-latest",
+          "    environment: production",
+          "    steps:",
+          "      - run: echo ok",
+          "        env:",
+          "          <<: *shared_env",
+        ].join("\n"),
+      },
+      {
+        path: ACTION,
+        text: [
+          "name: Custom",
+          "runs:",
+          "  using: composite",
+          "  steps:",
+          "    - run: echo ok",
+          "      env: *shared_env",
+        ].join("\n"),
+      },
+    ],
+    [
+      { path: ACTION, line: 6, job: null, rule: "unsupported-yaml-feature" },
+      {
+        path: ".github/workflows/alias-and-merge.yml",
+        line: 1,
+        job: null,
+        rule: "unsupported-yaml-feature",
+      },
+      {
+        path: ".github/workflows/alias-and-merge.yml",
+        line: 9,
+        job: "deploy",
+        rule: "unsupported-yaml-feature",
+      },
+      { path: WORKFLOW, line: 1, job: null, rule: "unsupported-yaml-feature" },
+    ],
+  ],
+  [
     "rejects disallowed and dynamic job environments",
     [
       {
