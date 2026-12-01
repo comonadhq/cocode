@@ -261,6 +261,7 @@ import {
   useCommandPaletteThreadItems,
 } from "./CommandPaletteThreadItems";
 import { useCommandPaletteSettingsItems } from "./CommandPaletteSettingsItems";
+import { useCommandPaletteSharedContextItems } from "./CommandPaletteSharedContextItems";
 import { useCommandPaletteThemeItems } from "./CommandPaletteThemeItems";
 import {
   PORT_FORWARD_GROUP_PREFIX,
@@ -504,6 +505,7 @@ function OpenCommandPaletteDialog(props: {
   const desktopLocalBootstraps = useDesktopLocalBootstraps();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const settingsSearchItems = useCommandPaletteSettingsItems(deferredQuery.trim().length > 0);
+  const sharedContextItems = useCommandPaletteSharedContextItems();
   const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread } =
     useHandleNewThread();
   const paletteRouteTarget = useThreadRouteTarget();
@@ -1864,6 +1866,7 @@ function OpenCommandPaletteDialog(props: {
       await navigate({ to: "/settings" });
     },
   });
+  actionItems.push(...sharedContextItems);
 
   // Every group, so an archived project's thread still opens its own settings.
   const currentProjectGroup =

@@ -20,6 +20,7 @@ import type {
   SourceUnitId,
   SourceUnitManifest,
   Suppression,
+  ThreadCapturePolicy,
   UnitRange,
   WorkScope,
   WorkScopeId,
@@ -55,6 +56,8 @@ export interface CacheSnapshot {
   readonly partition: PartitionState;
   readonly links: ReadonlyArray<ProjectLink>;
   readonly controls: AccountControlState;
+  readonly controlsChangedAt?: AccountRevision;
+  readonly threadCapturePolicies?: ReadonlyArray<ThreadCapturePolicy>;
   readonly records: ReadonlyArray<SharedRecord>;
   readonly sources: ReadonlyArray<CachedSource>;
   readonly suppressions: ReadonlyArray<Suppression>;

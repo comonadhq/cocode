@@ -44,17 +44,7 @@ const rowLocked = (busy: SharedContextAccountCache.BusyState, rowKey: string): b
 const dialogLocked = (busy: SharedContextAccountCache.BusyState): boolean =>
   busy.inFlight?.kind === "dialog";
 
-export const SECTION_IDS = {
-  summary: "shared-context",
-  attention: "shared-context-attention",
-  records: "shared-context-records",
-  projects: "shared-context-projects",
-  destinations: "shared-context-destinations",
-  imports: "shared-context-imports",
-  dayDream: "shared-context-day-dream",
-  environments: "shared-context-environments",
-  history: "shared-context-history",
-} as const;
+export const SECTION_IDS = SharedContextPage.SECTION_IDS;
 
 const BADGE_VARIANT = {
   success: "success",
@@ -63,6 +53,42 @@ const BADGE_VARIANT = {
   info: "info",
   neutral: "outline",
 } as const satisfies Record<SharedContextPage.Tone, string>;
+
+export const SharedContextViewTabs = memo(function SharedContextViewTabs({
+  tabs,
+  activeView,
+  onSelectView,
+}: {
+  readonly tabs: ReadonlyArray<SharedContextPage.ViewTab>;
+  readonly activeView: SharedContextPage.PageView;
+  readonly onSelectView: (view: SharedContextPage.PageView) => void;
+}) {
+  const activeDescriptor = SharedContextPage.PAGE_VIEWS[activeView];
+  return (
+    <div className="space-y-1.5 px-3 sm:px-4">
+      <ToggleGroup
+        aria-label="Shared context views"
+        value={[activeView]}
+        onValueChange={(value) => {
+          const next = tabs.find((tab) => value.includes(tab.view))?.view;
+          if (next !== undefined && next !== activeView) onSelectView(next);
+        }}
+      >
+        {tabs.map((tab) => (
+          <Toggle key={tab.view} value={tab.view}>
+            {tab.title}
+            {tab.badge === null ? null : (
+              <Badge size="sm" variant={BADGE_VARIANT[tab.badge.tone]}>
+                {tab.badge.count}
+              </Badge>
+            )}
+          </Toggle>
+        ))}
+      </ToggleGroup>
+      <p className="text-xs text-muted-foreground">{activeDescriptor.explainer}</p>
+    </div>
+  );
+});
 
 const dangerous = (intent: SharedContextFlow.Intent) =>
   intent.kind === "clear-held" || SharedContextPage.isDangerous(intent);
@@ -751,13 +777,24 @@ export const ProjectsSection = memo(function ProjectsSection({
               title={project.name}
               description={project.summary}
               control={
-                <ActionMenu
-                  name={project.moreName}
-                  actions={[project.addMemory, project.deleteHistory]}
-                  locked={rowLocked(busy, projectKey)}
-                  rowKey={projectKey}
-                  onIntent={onIntent}
-                />
+                <>
+                  {project.rename === null ? null : (
+                    <RowButton
+                      action={project.rename}
+                      variant="ghost-muted"
+                      locked={rowLocked(busy, projectKey)}
+                      rowKey={projectKey}
+                      onIntent={onIntent}
+                    />
+                  )}
+                  <ActionMenu
+                    name={project.moreName}
+                    actions={[project.addMemory, project.deleteHistory]}
+                    locked={rowLocked(busy, projectKey)}
+                    rowKey={projectKey}
+                    onIntent={onIntent}
+                  />
+                </>
               }
             />
             {project.links.map((link) => {
@@ -957,16 +994,12 @@ const GrantRowView = memo(function GrantRowView({
 
 export const ImportsSection = memo(function ImportsSection({
   imports,
-  importsOpen,
-  onToggleImports,
   onPage,
   onRetry,
   busy,
   onIntent,
 }: SectionControls & {
   readonly imports: SharedContextPage.Imports;
-  readonly importsOpen: boolean;
-  readonly onToggleImports: (open: boolean) => void;
   readonly onPage: (after: ImportGrantId | null) => void;
   readonly onRetry: () => void;
 }) {
@@ -999,43 +1032,23 @@ export const ImportsSection = memo(function ImportsSection({
           />
         );
       })}
-      <SharedContextRow
-        title="Import approvals"
-        description="Recent approved and uploaded imports."
-        control={
-          <Button
-            size="xs"
-            variant="outline"
-            aria-expanded={importsOpen}
-            onClick={() => onToggleImports(!importsOpen)}
-          >
-            {importsOpen ? "Hide import approvals" : "Show import approvals"}
-          </Button>
-        }
-      />
-      {!importsOpen ? null : (
-        <>
-          {imports.list.kind !== "loaded" ? (
-            <ListLoadRow list={imports.list} onRetry={onRetry} />
-          ) : imports.grants.length === 0 ? (
-            <SharedContextRow title="No import approvals yet." />
-          ) : (
-            imports.grants.map((grant) => {
-              const key = `grant:${grant.key}`;
-              return (
-                <GrantRowView
-                  key={grant.key}
-                  grant={grant}
-                  locked={rowLocked(busy, key)}
-                  rowKey={key}
-                  onIntent={onIntent}
-                />
-              );
-            })
-          )}
-          <Paging paging={imports.paging} busy={dialogLocked(busy)} onPage={onPage} />
-        </>
+      {imports.list.kind !== "loaded" ? (
+        <ListLoadRow list={imports.list} onRetry={onRetry} />
+      ) : (
+        imports.grants.map((grant) => {
+          const key = `grant:${grant.key}`;
+          return (
+            <GrantRowView
+              key={grant.key}
+              grant={grant}
+              locked={rowLocked(busy, key)}
+              rowKey={key}
+              onIntent={onIntent}
+            />
+          );
+        })
       )}
+      <Paging paging={imports.paging} busy={dialogLocked(busy)} onPage={onPage} />
       <Note>{imports.detectionLimit}</Note>
     </SettingsSection>
   );
@@ -1352,6 +1365,27 @@ const SuppressionRowView = memo(function SuppressionRowView({
   );
 });
 
+const ExcludedThreadRowView = memo(function ExcludedThreadRowView({
+  row,
+  locked,
+  rowKey,
+  onIntent,
+}: RowControls & { readonly row: SharedContextPage.ExcludedThreadRow }) {
+  return (
+    <SharedContextRow
+      virtualize="compact"
+      title={row.title}
+      description={row.detail}
+      status={<StatusBadge status={row.status} />}
+      control={
+        row.enable === null ? null : (
+          <RowButton action={row.enable} locked={locked} rowKey={rowKey} onIntent={onIntent} />
+        )
+      }
+    />
+  );
+});
+
 const DeletionRowView = memo(function DeletionRowView({
   row,
 }: {
@@ -1368,6 +1402,7 @@ const DeletionRowView = memo(function DeletionRowView({
 
 export const HistorySection = memo(function HistorySection({
   history,
+  openRequest = 0,
   suppressionPagesSupported,
   suppressionsOpen,
   omittedSuppressions,
@@ -1381,6 +1416,7 @@ export const HistorySection = memo(function HistorySection({
   onIntent,
 }: SectionControls & {
   readonly history: SharedContextPage.History;
+  readonly openRequest?: number;
   readonly suppressionPagesSupported: boolean;
   readonly suppressionsOpen: boolean;
   readonly omittedSuppressions: number;
@@ -1396,7 +1432,24 @@ export const HistorySection = memo(function HistorySection({
   const showOlderButton = suppressionPagesSupported && !suppressionsOpen && omittedSuppressions > 0;
 
   return (
-    <FoldedSettingsSection id={SECTION_IDS.history} title={history.title} summary={history.summary}>
+    <FoldedSettingsSection
+      id={SECTION_IDS.history}
+      title={history.title}
+      summary={history.summary}
+      openRequest={openRequest}
+    >
+      {history.excludedThreads.map((row) => {
+        const key = `excluded-thread:${row.key}`;
+        return (
+          <ExcludedThreadRowView
+            key={row.key}
+            row={row}
+            locked={rowLocked(busy, key)}
+            rowKey={key}
+            onIntent={onIntent}
+          />
+        );
+      })}
       {showPaged && suppressionsList.kind !== "loaded" ? (
         <ListLoadRow list={suppressionsList} onRetry={onRetrySuppressions} />
       ) : (

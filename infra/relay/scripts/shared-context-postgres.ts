@@ -4,12 +4,15 @@ import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { EnvironmentId, ProjectId } from "@cocode/contracts";
+import { stableStringify } from "@cocode/shared/relaySigning";
 import {
   AccountControlState,
   type BindingView,
   ClaimRequest,
   ControlEnvelope,
   type ControlReceipt,
+  DirectAccountControlCommand,
+  DirectAccountControlEnvelope,
   PublicationEnvelope,
   SourceUnitManifest,
   StagedChunk,
@@ -39,6 +42,7 @@ import * as Tables from "../src/sharedContext/schema.ts";
 import * as Kit from "./shared-context-postgres.testkit.ts";
 
 const decodeControl = Schema.decodeSync(ControlEnvelope);
+const decodeDirectControl = Schema.decodeSync(DirectAccountControlEnvelope);
 const decodePublication = Schema.decodeSync(PublicationEnvelope);
 const decodeManifest = Schema.decodeSync(SourceUnitManifest);
 const decodeChunk = Schema.decodeSync(StagedChunk);
@@ -60,6 +64,7 @@ const decodeSelection = Schema.decodeUnknownEffect(
     "overview-coherence",
     "copy-fanout",
     "topic-overflow",
+    "thread-capture",
   ]),
 );
 const decodeCounts = Schema.decodeUnknownSync(
@@ -1823,6 +1828,205 @@ const runTopicOverflow = Effect.fn("SharedContextPostgres.topicOverflow")(functi
   );
 });
 
+const directControl = Effect.fn("SharedContextPostgres.directControl")(function* (
+  ledger: Ledger.SharedContextLedger["Service"],
+  actor: Ledger.ControlActor,
+  idempotencyKey: string,
+  command: typeof DirectAccountControlCommand.Encoded,
+) {
+  return yield* ledger.control(actor, decodeDirectControl({ idempotencyKey, command }));
+});
+
+const runThreadCapture = Effect.fn("SharedContextPostgres.threadCapture")(function* (
+  postgres: OwnedPostgres,
+) {
+  const database = yield* postgres.makeDatabase("sc_thread_capture");
+  const sessionA = yield* Kit.makeLedgerSession(
+    database,
+    "sc_thread_capture_a",
+    undefined,
+    undefined,
+    { threadCaptureExclusion: true },
+  );
+  const sessionB = yield* Kit.makeLedgerSession(
+    database,
+    "sc_thread_capture_b",
+    undefined,
+    undefined,
+    { threadCaptureExclusion: true },
+  );
+  const admin = yield* Kit.makeAdminClient(database.connectionString);
+  const fixture = yield* seedAccount(sessionA, "thread-capture");
+
+  // Seed 499 active exclusions and 1,500 historical re-enabled rows plus a 4,096-byte excluded thread id.
+  yield* Kit.query(
+    admin,
+    `INSERT INTO relay_sc_thread_capture_policies (
+       account_id, environment_id, thread_key, thread_id, excluded, changed_at, last_excluded_at
+     )
+     SELECT $1, $2, sc_text_digest('pg-excl-' || g), 'pg-excl-' || g, true, 2, 2
+     FROM generate_series(1, 498) AS g`,
+    [fixture.actor.accountId, fixture.envA.environmentId],
+  );
+  const wideThreadId = "w".repeat(4096);
+  yield* Kit.query(
+    admin,
+    `INSERT INTO relay_sc_thread_capture_policies (
+       account_id, environment_id, thread_key, thread_id, excluded, changed_at, last_excluded_at
+     )
+     VALUES ($1, $2, sc_text_digest($3), $3, true, 2, 2)`,
+    [fixture.actor.accountId, fixture.envA.environmentId, wideThreadId],
+  );
+  yield* Kit.query(
+    admin,
+    `INSERT INTO relay_sc_thread_capture_policies (
+       account_id, environment_id, thread_key, thread_id, excluded, changed_at, last_excluded_at
+     )
+     SELECT $1, $2, sc_text_digest('pg-hist-' || g), 'pg-hist-' || g, false, g + 10, g + 5
+     FROM generate_series(1, 1500) AS g`,
+    [fixture.actor.accountId, fixture.envA.environmentId],
+  );
+  yield* Kit.query(admin, "ANALYZE relay_sc_thread_capture_policies");
+
+  // Two concurrent PG17 connections race from 499 active exclusions.
+  const [raceA, raceB] = yield* Effect.all(
+    [
+      directControl(sessionA.ledger, fixture.actor, "pg-race-slot-500-a", {
+        _tag: "set-thread-capture",
+        environmentId: fixture.envA.environmentId,
+        threadId: "pg-race-a",
+        enabled: false,
+      }),
+      directControl(sessionB.ledger, fixture.actor, "pg-race-slot-500-b", {
+        _tag: "set-thread-capture",
+        environmentId: fixture.envA.environmentId,
+        threadId: "pg-race-b",
+        enabled: false,
+      }),
+    ],
+    { concurrency: 2 },
+  );
+  const applied = [raceA, raceB].filter((r) => r.outcome._tag === "applied");
+  const rejected = [raceA, raceB].filter(
+    (r) => r.outcome._tag === "rejected" && r.outcome.reason === "capacity",
+  );
+  NodeAssert.equal(applied.length, 1);
+  NodeAssert.equal(rejected.length, 1);
+
+  // Verify bounded hydrate (500 active + 200 recent re-enables) on env A and 0 on env B.
+  const hydratedA = yield* sessionA.ledger.hydrate(fixture.envA, {
+    refs: [{ _tag: "controls" }],
+    sourceBodies: "none",
+  });
+  if (hydratedA.entities[0]?.entity._tag !== "controls") throw new Error("Expected controls A");
+  NodeAssert.equal(hydratedA.entities[0].entity.threadCapturePolicies?.length, 700);
+  const hydratedB = yield* sessionA.ledger.hydrate(fixture.envB, {
+    refs: [{ _tag: "controls" }],
+    sourceBodies: "none",
+  });
+  if (hydratedB.entities[0]?.entity._tag !== "controls") throw new Error("Expected controls B");
+  NodeAssert.equal(hydratedB.entities[0].entity.threadCapturePolicies, undefined);
+
+  // Verify max-width 4,096-byte historical re-enables stay inside the 256 KiB re-enable wire budget on PG17.
+  yield* Kit.query(
+    admin,
+    `INSERT INTO relay_sc_thread_capture_policies (
+       account_id, environment_id, thread_key, thread_id, excluded, changed_at, last_excluded_at
+     )
+     SELECT $1, $2, sc_text_digest('pg-wide-' || lpad(g::text, 4, '0') || '-' || repeat('z', 4083)),
+            'pg-wide-' || lpad(g::text, 4, '0') || '-' || repeat('z', 4083), false, 3000 + g, 2500 + g
+     FROM generate_series(1, 100) AS g`,
+    [fixture.actor.accountId, fixture.envA.environmentId],
+  );
+  const hydratedWide = yield* sessionA.ledger.hydrate(fixture.envA, {
+    refs: [{ _tag: "controls" }],
+    sourceBodies: "none",
+  });
+  if (hydratedWide.entities[0]?.entity._tag !== "controls")
+    throw new Error("Expected wide controls A");
+  const widePolicies = hydratedWide.entities[0].entity.threadCapturePolicies ?? [];
+  const wideReenables = widePolicies.filter((row) => !row.excluded);
+  NodeAssert.equal(widePolicies.filter((row) => row.excluded).length, 500);
+  NodeAssert.ok(
+    wideReenables.length < 100,
+    `Expected re-enable byte cap to bound 4 KiB rows, got ${wideReenables.length}`,
+  );
+  NodeAssert.ok(
+    new TextEncoder().encode(stableStringify(wideReenables)).byteLength <= 256 * 1024,
+    "Expected hydrated re-enable slice to fit within 256 KiB",
+  );
+
+  // Seed foreign-account rows so PG17 exercises selective index plans alongside account A's 2,000 rows.
+  yield* Kit.query(
+    admin,
+    `INSERT INTO relay_sc_account_heads (account_id, revision, epoch, log_floor, enabled_at, updated_at)
+     VALUES ('pg-thread-capture-foreign', 100, 1, 0, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')
+     ON CONFLICT DO NOTHING`,
+  );
+  yield* Kit.query(
+    admin,
+    `INSERT INTO relay_sc_thread_capture_policies (
+       account_id, environment_id, thread_key, thread_id, excluded, changed_at, last_excluded_at
+     )
+     SELECT 'pg-thread-capture-foreign', 'foreign-env-' || (g % 20), sc_text_digest('foreign-thread-' || g),
+            'foreign-thread-' || g, (g % 2 = 0), 10, 10
+     FROM generate_series(1, 4000) AS g`,
+  );
+
+  // Verify index plans on PG17 across 6,000 rows (0 seq scans).
+  yield* Kit.query(admin, "ANALYZE relay_sc_thread_capture_policies");
+  const exclPlan = yield* explainPlan(
+    admin,
+    `SELECT environment_id, thread_id, last_excluded_at
+     FROM relay_sc_thread_capture_policies
+     WHERE account_id = $1 AND excluded
+     ORDER BY changed_at DESC, environment_id ASC, thread_key ASC
+     LIMIT 500`,
+    [fixture.actor.accountId],
+  );
+  NodeAssert.ok(
+    exclPlan.indexNames.includes("idx_relay_sc_thread_capture_policies_excluded"),
+    `Expected idx_relay_sc_thread_capture_policies_excluded, got ${exclPlan.indexNames.join(", ")}`,
+  );
+  NodeAssert.equal(exclPlan.seqScans, 0);
+  NodeAssert.equal(exclPlan.actualRows, 500);
+
+  const recentPlan = yield* explainPlan(
+    admin,
+    `SELECT environment_id, thread_id, excluded, changed_at, last_excluded_at
+     FROM relay_sc_thread_capture_policies
+     WHERE account_id = $1 AND environment_id = $2 AND excluded = false
+     ORDER BY changed_at DESC, thread_key ASC
+     LIMIT 200`,
+    [fixture.actor.accountId, fixture.envA.environmentId],
+  );
+  NodeAssert.ok(
+    recentPlan.indexNames.includes("idx_relay_sc_thread_capture_policies_env_recent"),
+    `Expected idx_relay_sc_thread_capture_policies_env_recent, got ${recentPlan.indexNames.join(", ")}`,
+  );
+  NodeAssert.equal(recentPlan.seqScans, 0);
+  NodeAssert.equal(recentPlan.actualRows, 200);
+
+  const widePointPlan = yield* explainPlan(
+    admin,
+    `SELECT environment_id, thread_id, excluded, changed_at, last_excluded_at
+     FROM relay_sc_thread_capture_policies
+     WHERE account_id = $1 AND environment_id = $2 AND thread_key = sc_text_digest($3) AND thread_id = $3
+     LIMIT 1`,
+    [fixture.actor.accountId, fixture.envA.environmentId, wideThreadId],
+  );
+  NodeAssert.ok(
+    widePointPlan.indexNames.includes("relay_sc_thread_capture_policies_pkey"),
+    `Expected relay_sc_thread_capture_policies_pkey, got ${widePointPlan.indexNames.join(", ")}`,
+  );
+  NodeAssert.equal(widePointPlan.seqScans, 0);
+  NodeAssert.equal(widePointPlan.actualRows, 1);
+
+  yield* Console.log(
+    `  thread-capture (PG17 race + 2000 rows): exclRows=${exclPlan.actualRows}, recentRows=${recentPlan.actualRows}, widePointRows=${widePointPlan.actualRows}, seqScans=0`,
+  );
+});
+
 const main = Effect.gen(function* () {
   const binaryDirectory = yield* Config.String("COCODE_TEST_PG_BIN").pipe(
     Config.withDefault("/opt/homebrew/opt/postgresql@17/bin"),
@@ -1845,6 +2049,11 @@ const main = Effect.gen(function* () {
     },
     { name: "copy-fanout", label: "[control:sco-s1-copy-fanout]", run: runCopyFanout },
     { name: "topic-overflow", label: "[control:sco-s1-topic-overflow-pg]", run: runTopicOverflow },
+    {
+      name: "thread-capture",
+      label: "[control:sco-s2-thread-capture-pg]",
+      run: runThreadCapture,
+    },
   ].filter((test) => selection === "all" || selection === test.name);
   let passed = 0;
   for (const test of cases) {

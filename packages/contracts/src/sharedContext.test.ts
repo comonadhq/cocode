@@ -19,20 +19,36 @@ import {
   Deletion,
   DeletionPreview,
   DeletionScope,
+  DirectAccountControlCommand,
+  DirectAccountControlEnvelope,
+  DirectControlCommand,
+  EnvironmentBatch,
   EnvironmentBindingView,
+  HydratedEntity,
   InputOutcome,
   OVERVIEW_SUPPRESSION_LIMIT,
   OverviewCapabilities,
   ProjectLink,
+  ProposableControlCommand,
   RecordRef,
   RenewClaimResult,
   SharedProject,
   Suppression,
   SuppressionsQuery,
   SuppressionsResult,
+  THREAD_CAPTURE_EXCLUSION_LIMIT,
+  THREAD_CAPTURE_MAX_THREAD_ID_BYTES,
+  ThreadCaptureExclusion,
+  ThreadCapturePolicy,
   UsageView,
   UserControlCommand,
 } from "./sharedContext.ts";
+import {
+  SharedContextLocalDeletionInput,
+  SharedContextLocalDeletionResult,
+  SharedContextStatusInput,
+  SharedContextStatusResult,
+} from "./sharedContextRpc.ts";
 
 const decodeCommand = Schema.decodeUnknownSync(UserControlCommand);
 const encodeCommand = Schema.encodeSync(UserControlCommand);
@@ -740,6 +756,300 @@ describe("S1 expand-only wire compatibility", () => {
       { _tag: "deletion-preview", scope: { _tag: "account-archive" } },
     ],
   ])("[control:sco-s1-preview-witness-wire] %s", (_name, schema, payload, expected) => {
+    const decoded = Schema.decodeUnknownOption(schema)(payload);
+    expect(Option.getOrElse(decoded, () => "rejected")).toEqual(expected);
+  });
+
+  const directRename = {
+    _tag: "rename-shared-project",
+    sharedProjectId: "project-a",
+    name: "Renamed Project",
+    expectedChangedAt: 3,
+  };
+  const directThreadCapture = {
+    _tag: "set-thread-capture",
+    environmentId: "env-a",
+    threadId: "thread-a",
+    enabled: false,
+  };
+
+  it.each<readonly [string, Schema.ConstraintDecoder<unknown>, unknown, unknown]>([
+    [
+      "direct control command accepts set-thread-capture",
+      DirectControlCommand,
+      directThreadCapture,
+      directThreadCapture,
+    ],
+    [
+      "direct control command accepts rename-shared-project",
+      DirectControlCommand,
+      directRename,
+      directRename,
+    ],
+    [
+      "direct account control envelope accepts direct-only commands",
+      DirectAccountControlEnvelope,
+      { idempotencyKey: "k-1", command: directRename },
+      { idempotencyKey: "k-1", command: directRename },
+    ],
+    [
+      "direct account control command accepts existing user commands",
+      DirectAccountControlCommand,
+      { _tag: "request-run-now", purpose: "day-dream" },
+      { _tag: "request-run-now", purpose: "day-dream" },
+    ],
+    [
+      "proposable control command rejects rename-shared-project",
+      ProposableControlCommand,
+      directRename,
+      "rejected",
+    ],
+    [
+      "proposable control command rejects set-thread-capture",
+      ProposableControlCommand,
+      directThreadCapture,
+      "rejected",
+    ],
+    [
+      "control request rejects direct-only commands",
+      ControlRequest,
+      {
+        requestId: "req-1",
+        proposer: { _tag: "thread-agent", threadId: "thread-a", driver: "codex" },
+        environmentId: "env-a",
+        command: directRename,
+        state: "pending",
+        changedAt: 4,
+      },
+      "rejected",
+    ],
+    [
+      "environment propose-control batch rejects direct-only commands",
+      EnvironmentBatch,
+      {
+        _tag: "propose-control",
+        proposer: { _tag: "thread-agent", threadId: "thread-a", driver: "codex" },
+        command: directThreadCapture,
+      },
+      "rejected",
+    ],
+    [
+      "overview capabilities accepts threadCaptureExclusion and renameSharedProject",
+      OverviewCapabilities,
+      {
+        summary: true,
+        suppressionPages: true,
+        threadCaptureExclusion: true,
+        renameSharedProject: true,
+      },
+      {
+        summary: true,
+        suppressionPages: true,
+        threadCaptureExclusion: true,
+        renameSharedProject: true,
+      },
+    ],
+    [
+      "account overview preserves excludedThreads up to limit",
+      AccountOverview,
+      {
+        ...releasedOverview,
+        excludedThreads: [{ environmentId: "env-a", threadId: "thread-a", excludedAt: 2 }],
+      },
+      {
+        ...releasedOverview,
+        excludedThreads: [{ environmentId: "env-a", threadId: "thread-a", excludedAt: 2 }],
+      },
+    ],
+    [
+      "account overview rejects excludedThreads past THREAD_CAPTURE_EXCLUSION_LIMIT",
+      AccountOverview,
+      {
+        ...releasedOverview,
+        excludedThreads: Array.from({ length: THREAD_CAPTURE_EXCLUSION_LIMIT + 1 }, (_, index) => ({
+          environmentId: "env-a",
+          threadId: `thread-${index}`,
+          excludedAt: 2,
+        })),
+      },
+      "rejected",
+    ],
+    [
+      "old overview decoder ignores excludedThreads and S2 capabilities",
+      LegacyAccountOverview,
+      {
+        ...releasedOverview,
+        excludedThreads: [{ environmentId: "env-a", threadId: "thread-a", excludedAt: 2 }],
+        capabilities: { threadCaptureExclusion: true, renameSharedProject: true },
+      },
+      releasedOverview,
+    ],
+    [
+      "hydrated controls entity preserves optional threadCapturePolicies",
+      HydratedEntity,
+      {
+        _tag: "controls",
+        controls: releasedOverview.controls,
+        threadCapturePolicies: [
+          {
+            environmentId: "env-a",
+            threadId: "thread-a",
+            excluded: true,
+            changedAt: 5,
+            lastExcludedAt: 5,
+          },
+        ],
+      },
+      {
+        _tag: "controls",
+        controls: releasedOverview.controls,
+        threadCapturePolicies: [
+          {
+            environmentId: "env-a",
+            threadId: "thread-a",
+            excluded: true,
+            changedAt: 5,
+            lastExcludedAt: 5,
+          },
+        ],
+      },
+    ],
+    [
+      "thread capture policy and exclusion schemas decode",
+      ThreadCapturePolicy,
+      {
+        environmentId: "env-a",
+        threadId: "thread-a",
+        excluded: false,
+        changedAt: 7,
+        lastExcludedAt: 5,
+      },
+      {
+        environmentId: "env-a",
+        threadId: "thread-a",
+        excluded: false,
+        changedAt: 7,
+        lastExcludedAt: 5,
+      },
+    ],
+    [
+      "thread capture exclusion decodes",
+      ThreadCaptureExclusion,
+      { environmentId: "env-a", threadId: "thread-a", excludedAt: 5 },
+      { environmentId: "env-a", threadId: "thread-a", excludedAt: 5 },
+    ],
+    [
+      "status input accepts optional threadId",
+      SharedContextStatusInput,
+      { projectId: "proj-a", threadId: "thread-a" },
+      { projectId: "proj-a", threadId: "thread-a" },
+    ],
+    [
+      "status result preserves optional threadCapture proof",
+      SharedContextStatusResult,
+      {
+        projectId: "proj-a",
+        localProjects: [],
+        distillOffers: [],
+        availability: { kind: "signed-out" },
+        link: { kind: "unlinked" },
+        threadCapture: { threadId: "thread-a", excluded: true, appliedAt: 5 },
+        uploads: { pending: 0, rejected: 0, held: [] },
+      },
+      {
+        projectId: "proj-a",
+        localProjects: [],
+        distillOffers: [],
+        availability: { kind: "signed-out" },
+        link: { kind: "unlinked" },
+        threadCapture: { threadId: "thread-a", excluded: true, appliedAt: 5 },
+        uploads: { pending: 0, rejected: 0, held: [] },
+      },
+    ],
+    [
+      "local deletion input accepts optional accountId",
+      SharedContextLocalDeletionInput,
+      { kind: "thread", threadId: "thread-a", accountId: "account-a" },
+      { kind: "thread", threadId: "thread-a", accountId: "account-a" },
+    ],
+    [
+      "local deletion result preserves optional verified and accountId",
+      SharedContextLocalDeletionResult,
+      { kind: "no-shared-history", verified: true, accountId: "account-a" },
+      { kind: "no-shared-history", verified: true, accountId: "account-a" },
+    ],
+    [
+      "set-thread-capture accepts a 4096-byte thread id",
+      DirectControlCommand,
+      {
+        _tag: "set-thread-capture",
+        environmentId: "env-a",
+        threadId: "t".repeat(THREAD_CAPTURE_MAX_THREAD_ID_BYTES),
+        enabled: false,
+      },
+      {
+        _tag: "set-thread-capture",
+        environmentId: "env-a",
+        threadId: "t".repeat(THREAD_CAPTURE_MAX_THREAD_ID_BYTES),
+        enabled: false,
+      },
+    ],
+    [
+      "set-thread-capture rejects a 4097-byte thread id",
+      DirectControlCommand,
+      {
+        _tag: "set-thread-capture",
+        environmentId: "env-a",
+        threadId: "t".repeat(THREAD_CAPTURE_MAX_THREAD_ID_BYTES + 1),
+        enabled: false,
+      },
+      "rejected",
+    ],
+    [
+      "status result preserves optional threadCapture bindingId and epoch",
+      SharedContextStatusResult,
+      {
+        projectId: "proj-a",
+        localProjects: [],
+        distillOffers: [],
+        availability: {
+          kind: "active",
+          accountId: "account-a",
+          mode: "current",
+          lastSyncedRevision: 4,
+        },
+        link: { kind: "unlinked" },
+        threadCapture: {
+          threadId: "thread-a",
+          excluded: true,
+          appliedAt: 4,
+          bindingId: "binding-a",
+          epoch: 1,
+        },
+        uploads: { pending: 0, rejected: 0, held: [] },
+      },
+      {
+        projectId: "proj-a",
+        localProjects: [],
+        distillOffers: [],
+        availability: {
+          kind: "active",
+          accountId: "account-a",
+          mode: "current",
+          lastSyncedRevision: 4,
+        },
+        link: { kind: "unlinked" },
+        threadCapture: {
+          threadId: "thread-a",
+          excluded: true,
+          appliedAt: 4,
+          bindingId: "binding-a",
+          epoch: 1,
+        },
+        uploads: { pending: 0, rejected: 0, held: [] },
+      },
+    ],
+  ])("[control:sco-s2-direct-auth-wire] %s", (_name, schema, payload, expected) => {
     const decoded = Schema.decodeUnknownOption(schema)(payload);
     expect(Option.getOrElse(decoded, () => "rejected")).toEqual(expected);
   });

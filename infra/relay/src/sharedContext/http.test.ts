@@ -1,7 +1,12 @@
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { RelayApi, RelayClientAuth, RelayClientPrincipal } from "@cocode/contracts/relay";
+import {
+  RelayApi,
+  RelayAuthInvalidError,
+  RelayClientAuth,
+  RelayClientPrincipal,
+} from "@cocode/contracts/relay";
 import * as Sc from "@cocode/contracts/sharedContext";
 import {
   RelaySharedContextEnvironmentAuth,
@@ -11,11 +16,13 @@ import { EnvironmentId } from "@cocode/contracts";
 import * as Effect from "effect/Effect";
 import * as Etag from "effect/http/Etag";
 import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServer from "effect/http/HttpServer";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Layer from "effect/Layer";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
 import * as SharedContextHttp from "./http.ts";
@@ -44,6 +51,8 @@ const cursor = Schema.decodeSync(Sc.SyncCursor)({
 const bindingUrl = "https://relay.test/v1/shared-context/environment/binding";
 const decodeSuppression = Schema.decodeSync(Sc.Suppression);
 const encodeSuppression = Schema.encodeSync(Sc.Suppression);
+const decodeControlReceipt = Schema.decodeSync(Sc.ControlReceipt);
+const decodePublicationReceipt = Schema.decodeSync(Sc.PublicationReceipt);
 
 it.effect(
   "[control:sc-synced-binding-query] the binding endpoint hands the ledger the decoded cursor query key, and no key as no cursor",
@@ -179,6 +188,172 @@ it.effect(
         _tag: "suppressions",
         suppressions: [encodeSuppression(suppression)],
         next: null,
+      });
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "[control:sco-s2-direct-auth-http] direct-only controls pass the account control route for user auth and fail at decode on environment propose-control",
+  () =>
+    Effect.gen(function* () {
+      const controlled: Array<Sc.DirectAccountControlEnvelope> = [];
+      let publishCalls = 0;
+      const app = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          HttpRouter.toWebHandler(
+            HttpApiBuilder.layer(
+              HttpApi.make("RelayApi").add(
+                RelayApi.groups.sharedContextAccount,
+                RelayApi.groups.sharedContextEnvironment,
+              ),
+            ).pipe(
+              Layer.provide([
+                SharedContextHttp.layerSharedContextAccountApi,
+                SharedContextHttp.layerSharedContextEnvironmentApi,
+              ]),
+              Layer.provide([
+                Layer.mock(SharedContextLedger.SharedContextLedger, {
+                  control: (actor, envelope) =>
+                    Effect.sync(() => {
+                      controlled.push(envelope);
+                      return decodeControlReceipt({
+                        actor: actor.accountId,
+                        accountRevision: 2,
+                        outcome: { _tag: "applied", refs: [{ _tag: "controls" }] },
+                      });
+                    }),
+                  publish: () =>
+                    Effect.sync(() => {
+                      publishCalls += 1;
+                      return decodePublicationReceipt({
+                        accountRevision: 2,
+                        replayed: false,
+                        items: [],
+                      });
+                    }),
+                }),
+                Layer.succeed(RelayClientAuth, {
+                  clientBearer: (effect, { credential }) =>
+                    Effect.gen(function* () {
+                      if (Redacted.value(credential) !== "user-session") {
+                        return yield* new RelayAuthInvalidError({
+                          code: "auth_invalid",
+                          reason: "invalid_bearer",
+                          traceId: "test-trace",
+                        });
+                      }
+                      return yield* Effect.provideService(effect, RelayClientPrincipal, {
+                        userId: "http-account",
+                        token: "user-session",
+                      });
+                    }),
+                }),
+                Layer.succeed(RelaySharedContextEnvironmentAuth, {
+                  environmentBearer: (effect) =>
+                    Effect.provideService(effect, SharedContextEnvironmentPrincipal, principal),
+                }),
+              ]),
+              Layer.provide(HttpServer.layerServices),
+            ),
+            { disableLogger: true },
+          ),
+        ),
+        (handle) => Effect.promise(() => handle.dispose()),
+      );
+
+      const postJson = (url: string, bearer: string, body: unknown) =>
+        Effect.promise(() =>
+          app.handler(
+            new Request(url, {
+              method: "POST",
+              headers: {
+                authorization: `Bearer ${bearer}`,
+                "content-type": "application/json",
+              },
+              body: JSON.stringify(body),
+            }),
+          ),
+        ).pipe(Effect.map((response) => response.status));
+
+      const controlsUrl = "https://relay.test/v1/shared-context/controls";
+      const publicationsUrl = "https://relay.test/v1/shared-context/environment/publications";
+      const validProposer = {
+        _tag: "thread-agent",
+        threadId: "thread-1",
+        driver: "codex",
+      };
+      const renameCommand = {
+        _tag: "rename-shared-project",
+        sharedProjectId: "project-1",
+        name: "Renamed Project",
+        expectedChangedAt: 1,
+      };
+      const threadCaptureCommand = {
+        _tag: "set-thread-capture",
+        environmentId: principal.environmentId,
+        threadId: "thread-1",
+        enabled: false,
+      };
+
+      const directRenameStatus = yield* postJson(controlsUrl, "user-session", {
+        idempotencyKey: "direct-rename",
+        command: renameCommand,
+      });
+      const directCaptureStatus = yield* postJson(controlsUrl, "user-session", {
+        idempotencyKey: "direct-capture",
+        command: threadCaptureCommand,
+      });
+      const envCredentialOnAccountRouteStatus = yield* postJson(
+        controlsUrl,
+        "environment-credential",
+        {
+          idempotencyKey: "env-on-account",
+          command: threadCaptureCommand,
+        },
+      );
+      const proposeRenameStatus = yield* postJson(publicationsUrl, "environment-credential", {
+        idempotencyKey: "propose-rename",
+        batch: {
+          _tag: "propose-control",
+          proposer: validProposer,
+          command: renameCommand,
+        },
+      });
+      const proposeCaptureStatus = yield* postJson(publicationsUrl, "environment-credential", {
+        idempotencyKey: "propose-capture",
+        batch: {
+          _tag: "propose-control",
+          proposer: validProposer,
+          command: threadCaptureCommand,
+        },
+      });
+      const proposeAllowedStatus = yield* postJson(publicationsUrl, "environment-credential", {
+        idempotencyKey: "propose-allowed",
+        batch: {
+          _tag: "propose-control",
+          proposer: validProposer,
+          command: { _tag: "create-shared-project", name: "Allowed proposal" },
+        },
+      });
+
+      expect({
+        directRenameStatus,
+        directCaptureStatus,
+        envCredentialOnAccountRouteStatus,
+        proposeRenameStatus,
+        proposeCaptureStatus,
+        proposeAllowedStatus,
+        controlledTags: controlled.map((envelope) => envelope.command._tag),
+        publishCalls,
+      }).toEqual({
+        directRenameStatus: 200,
+        directCaptureStatus: 200,
+        envCredentialOnAccountRouteStatus: 401,
+        proposeRenameStatus: 400,
+        proposeCaptureStatus: 400,
+        proposeAllowedStatus: 200,
+        controlledTags: ["rename-shared-project", "set-thread-capture"],
+        publishCalls: 1,
       });
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

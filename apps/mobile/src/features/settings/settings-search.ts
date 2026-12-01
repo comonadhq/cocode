@@ -1,29 +1,23 @@
+import { SharedContextPage } from "@cocode/client-runtime/relay";
 import { foldSearchQuery, rankSearchItems, scoreSearchTerms } from "@cocode/shared/paletteSearch";
 
 import type { SettingsPageTarget } from "./components/settings-page-targets";
 
+const SHARED_CONTEXT_SEARCH_ENTRIES = SharedContextPage.searchEntries();
+const SHARED_CONTEXT_SEARCH_TERMS = [
+  ...new Set([
+    ...SHARED_CONTEXT_SEARCH_ENTRIES.flatMap((entry) => [entry.label, ...entry.keywords]),
+    ...SharedContextPage.PAGE_VIEW_ORDER.flatMap((view) => [
+      SharedContextPage.PAGE_VIEWS[view].title,
+      SharedContextPage.PAGE_VIEWS[view].explainer,
+    ]),
+  ]),
+];
+
 /** What each page holds besides its row's label, so search finds a setting by its own name. */
 const SETTINGS_SEARCH_TERMS = {
   account: ["sign in", "sign out", "login", "email", "connect"],
-  SettingsSharedContext: [
-    "memories and plans",
-    "add memory",
-    "your memory",
-    "accepted plan",
-    "needs your review",
-    "suggestions",
-    "capture",
-    "shared projects",
-    "link project",
-    "sharing",
-    "imports",
-    "day dream",
-    "check models",
-    "forget",
-    "history and deletion",
-    "delete",
-    "archive limit",
-  ],
+  SettingsSharedContext: SHARED_CONTEXT_SEARCH_TERMS,
   SettingsEnvironments: [
     "servers",
     "connections",
@@ -204,4 +198,19 @@ export function filterSettingsSections<
     const kept = matched ? section.rows.filter((row) => matched.has(row)) : section.rows;
     return kept.length ? [{ ...section, rows: kept }] : [];
   });
+}
+
+export function matchSharedContextSearchEntries(
+  query: string,
+): ReadonlyArray<SharedContextPage.SearchEntry> {
+  const normalizedQuery = foldSearchQuery(query);
+  if (!normalizedQuery) return [];
+  return rankSearchItems(SHARED_CONTEXT_SEARCH_ENTRIES, (entry, options) => {
+    const [sectionTitle, viewTitle] = entry.label.split(" · ", 2);
+    return scoreSearchTerms(
+      normalizedQuery,
+      [sectionTitle ?? entry.label, ...entry.keywords, ...(viewTitle ? [viewTitle] : [])],
+      options,
+    );
+  }).map(({ item }) => item);
 }

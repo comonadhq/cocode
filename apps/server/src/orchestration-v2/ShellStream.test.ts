@@ -742,4 +742,29 @@ describe("skipUnchangedThreadShells", () => {
         expect(sent).toEqual([1, 3]);
       }),
   );
+
+  it.effect(
+    "emits shell updates when guestShareExpiresAt is created, extended, or revoked [control:sco-s2-guest-expiry-stream]",
+    () =>
+      Effect.gen(function* () {
+        const subagentIds = new Set<string>();
+        expect(
+          shouldPublishShellApplicationEvent(
+            {
+              sequence: 1,
+              event: { threadId: ThreadId.make("a"), type: "thread.guest-share-updated" },
+            } as ApplicationStoredEvent,
+            subagentIds,
+          ),
+        ).toBe(true);
+        const sent = yield* run([
+          updated(1, shell("a", { guestShareExpiresAt: null })),
+          updated(2, shell("a", { guestShareExpiresAt: "2026-10-02T00:00:00.000Z" })),
+          updated(3, shell("a", { guestShareExpiresAt: "2026-10-02T00:00:00.000Z" })),
+          updated(4, shell("a", { guestShareExpiresAt: "2026-10-03T00:00:00.000Z" })),
+          updated(5, shell("a", { guestShareExpiresAt: null })),
+        ]);
+        expect(sent).toEqual([1, 2, 4, 5]);
+      }),
+  );
 });

@@ -1,3 +1,4 @@
+import { SharedContextPage } from "@cocode/client-runtime/relay";
 import type { NavigationState, PartialState } from "@react-navigation/native";
 
 import {
@@ -111,6 +112,9 @@ export function openSettings<Name extends SettingsPageName>(
   page: Name,
   ...[params]: SettingsPageArgs<Name>
 ) {
+  if (page !== "SettingsSharedContext") {
+    SharedContextPage.clearFocus();
+  }
   resetRootStack(navigation, (state) => settingsNavigationState(state, page, params));
 }
 

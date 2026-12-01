@@ -1,6 +1,7 @@
+import { SharedContextPage } from "@cocode/client-runtime/relay";
 import { describe, expect, it } from "vite-plus/test";
 
-import { filterSettingsSections } from "./settings-search";
+import { filterSettingsSections, matchSharedContextSearchEntries } from "./settings-search";
 
 const SECTIONS = [
   { rows: [{ id: "usage", label: "Usage" }] },
@@ -9,6 +10,7 @@ const SECTIONS = [
     rows: [
       { id: "account", label: "CoCode Account" },
       { id: "SettingsEnvironments", label: "Environments" },
+      { id: "SettingsSharedContext", label: "Shared context" },
     ],
   },
   {
@@ -63,6 +65,12 @@ describe("filterSettingsSections", () => {
     { query: "pin", expected: [["Code", ["Projects"]]] },
     { query: "pin project", expected: [["Code", ["Projects"]]] },
     { query: "pinned projects", expected: [["Code", ["Projects"]]] },
+    { query: "topic", expected: [["Connections", ["Shared context"]]] },
+    { query: "day dream", expected: [["Connections", ["Shared context"]]] },
+    { query: "brief delivery", expected: [["Connections", ["Shared context"]]] },
+    { query: "your memory", expected: [["Connections", ["Shared context"]]] },
+    { query: "suggestion", expected: [["Connections", ["Shared context"]]] },
+    { query: "delete archive", expected: [["Connections", ["Shared context"]]] },
     { query: "zzzz", expected: [] },
   ])("$query", ({ query, expected }) => {
     expect(visible(query)).toEqual(expected);
@@ -70,5 +78,37 @@ describe("filterSettingsSections", () => {
 
   it("drops sections that start empty", () => {
     expect(filterSettingsSections([{ rows: [] }, ...SECTIONS], "").length).toBe(SECTIONS.length);
+  });
+
+  it("maps Shared context queries to section focus targets across all 3 views", () => {
+    expect(matchSharedContextSearchEntries("")).toEqual([]);
+    expect(matchSharedContextSearchEntries("day dream")[0]?.focus).toEqual({
+      view: "sources",
+      section: "dayDream",
+    });
+    expect(matchSharedContextSearchEntries("brief delivery")[0]?.focus).toEqual({
+      view: "devices",
+      section: "destinations",
+    });
+    expect(matchSharedContextSearchEntries("your memory")[0]?.focus).toEqual({
+      view: "overview",
+      section: "records",
+    });
+    expect(matchSharedContextSearchEntries("delete archive")[0]?.focus).toEqual({
+      view: "devices",
+      section: "history",
+    });
+    expect(matchSharedContextSearchEntries("topic").map((entry) => entry.focus)).toEqual(
+      expect.arrayContaining([
+        { view: "overview", section: "records" },
+        { view: "sources", section: "projects" },
+      ]),
+    );
+    // Every section in SharedContextPage.searchEntries is discoverable through SettingsSharedContext.
+    for (const entry of SharedContextPage.searchEntries()) {
+      expect(visible(entry.keywords[0]!)).toEqual(
+        expect.arrayContaining([["Connections", expect.arrayContaining(["Shared context"])]]),
+      );
+    }
   });
 });

@@ -388,6 +388,13 @@ const renderPage = () =>
     { router: "/settings/shared-context" },
   );
 
+const openView = (label: "Overview and memories" | "Sources and Day dream" | "Devices and sync") =>
+  userEvent.click(
+    page
+      .getByRole("group", { name: "Shared context views" })
+      .getByRole("button", { name: new RegExp(`^${label}`) }),
+  );
+
 it("[control:sco-s1-parallel-lists-web] loads overview and records in parallel without eager imports, stays coherent across delayed responses, locks only the initiating row, and releases row lock on failed reload with retry path", async () => {
   setup();
   const sent: Array<AccountQuery> = [];
@@ -522,10 +529,14 @@ it("[control:sco-s1-browse-target-web] debounces remote folder browse by 250ms, 
       );
     }
     if (query._tag === "records") return Effect.succeed(makeRecords([]));
+    if (query._tag === "import-grants") {
+      return Effect.succeed(decodeResult({ _tag: "import-grants", grants: [], next: null }));
+    }
     return Effect.die(`unexpected ${query._tag}`);
   };
 
   await using _screen = await renderPage();
+  await openView("Sources and Day dream");
   await expect.element(page.getByRole("button", { name: "Approve folder" })).toBeVisible();
 
   // Open "Approve a Claude folder" dialog before installing fake timers so Playwright clicks
@@ -739,12 +750,27 @@ it("[control:sco-s1-summary-detail-web] keeps import-grants lazy until disclosed
     expect(queries.map((q) => q._tag).toSorted()).toEqual(["overview", "records"]);
     expect(suppressionQueries).toEqual([]);
 
-    // Opening the collapsed imports disclosure fetches import-grants lazily!
-    await userEvent.click(page.getByRole("button", { name: "Show import approvals" }));
+    // Opening the Sources and Day dream view fetches import-grants lazily!
+    await openView("Sources and Day dream");
     await expect.element(page.getByText("0 selected files from MacBook Pro")).toBeVisible();
     expect(queries.filter((q) => q._tag === "import-grants")).toHaveLength(1);
 
-    // Opening History shows overview suppression + "Show older suppressions" control.
+    // Opening summary-mode Day dream run fetches full run outcomes including too-large skip!
+    await userEvent.click(
+      page.getByRole("button", { name: "Input outcomes: Scheduled run · 13 Nov 2026" }),
+    );
+    const runDialog = page.getByRole("dialog", { name: "Day dream input outcomes" });
+    await expect
+      .element(runDialog.getByText(/Input 1: Skipped, because it is larger than 64 KB\./))
+      .toBeVisible();
+    expect(queries.filter((q) => q._tag === "run")).toEqual([
+      { _tag: "run", runId: "run-summary" },
+    ]);
+    await userEvent.keyboard("{Escape}");
+    await expect.element(runDialog).not.toBeInTheDocument();
+
+    // Switching to Devices and sync and opening History shows overview suppression + "Show older suppressions" control.
+    await openView("Devices and sync");
     await userEvent.click(page.getByRole("button", { name: /History and deletion/ }));
     await expect
       .element(page.getByRole("button", { name: "Show older suppressions" }))
@@ -769,18 +795,6 @@ it("[control:sco-s1-summary-detail-web] keeps import-grants lazy until disclosed
     await expect
       .element(page.getByRole("button", { name: "Undo: First forgotten claim" }))
       .toBeVisible();
-
-    // Opening summary-mode Day dream run fetches full run outcomes including too-large skip!
-    await userEvent.click(
-      page.getByRole("button", { name: "Input outcomes: Scheduled run · 13 Nov 2026" }),
-    );
-    const runDialog = page.getByRole("dialog", { name: "Day dream input outcomes" });
-    await expect
-      .element(runDialog.getByText(/Input 1: Skipped, because it is larger than 64 KB\./))
-      .toBeVisible();
-    expect(queries.filter((q) => q._tag === "run")).toEqual([
-      { _tag: "run", runId: "run-summary" },
-    ]);
   }
 
   // Part 2: Old relay without capabilities.suppressionPages -> full legacy list, ZERO suppressions queries.
@@ -815,6 +829,7 @@ it("[control:sco-s1-summary-detail-web] keeps import-grants lazy until disclosed
 
     await using _screen = await renderPage();
     await expect.element(page.getByText("Legacy memory 1")).toBeVisible();
+    await openView("Devices and sync");
     await userEvent.click(page.getByRole("button", { name: /History and deletion/ }));
 
     await expect.element(page.getByRole("button", { name: "Undo: Legacy memory 1" })).toBeVisible();
@@ -861,6 +876,7 @@ it("[control:sco-s1-preview-witness-web] explicitly discloses omitted.derived on
   };
 
   await using _screen = await renderPage();
+  await openView("Devices and sync");
   await userEvent.click(page.getByRole("button", { name: /History and deletion/ }));
   await userEvent.click(page.getByRole("button", { name: "Delete account archive" }));
 
@@ -922,6 +938,7 @@ it("[control:sco-s1-check-scope-web] persists cached checks across remounts and 
 
   {
     await using _first = await renderPage();
+    await openView("Devices and sync");
     await userEvent.click(page.getByRole("button", { name: "Check MacBook Pro" }));
     await expect.element(page.getByText(/^Sync held\. Checked .+\.$/)).toBeVisible();
   }
@@ -929,6 +946,7 @@ it("[control:sco-s1-check-scope-web] persists cached checks across remounts and 
   // Remount: cached check survives navigation without clicking Check again!
   {
     await using _second = await renderPage();
+    await openView("Devices and sync");
     await expect.element(page.getByText(/^Sync held\. Checked .+\.$/)).toBeVisible();
 
     // Clearing held data clears cached check from checksAtom.

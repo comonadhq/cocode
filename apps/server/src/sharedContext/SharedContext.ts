@@ -222,6 +222,7 @@ export class SharedContext extends Context.Service<
     readonly status: (input: {
       readonly projectId: ProjectId;
       readonly accountId?: AccountId;
+      readonly threadId?: ThreadId;
     }) => Effect.Effect<ProjectSharedContextStatus, SharedContextStoreError>;
     readonly prepareTurnContext: (
       request: TurnContextRequest,
@@ -252,8 +253,12 @@ export class SharedContext extends Context.Service<
     }) => Effect.Effect<ImportPreviewTextOutcome, SharedContextStoreError>;
     readonly localDeletionEffect: (
       target:
-        | { readonly kind: "thread"; readonly threadId: ThreadId }
-        | { readonly kind: "project"; readonly projectId: ProjectId },
+        | { readonly kind: "thread"; readonly threadId: ThreadId; readonly accountId?: AccountId }
+        | {
+            readonly kind: "project";
+            readonly projectId: ProjectId;
+            readonly accountId?: AccountId;
+          },
     ) => Effect.Effect<LocalDeletionDisclosure, SharedContextStoreError>;
     readonly removeHeldPartition: (input: {
       readonly accountId: AccountId;
@@ -690,14 +695,16 @@ const make = Effect.gen(function* () {
                 };
       let link: ProjectLink | undefined;
       let capturePaused: boolean | undefined;
+      let cache: CacheSnapshot | null = null;
       if (fresh.kind === "view") {
         link = fresh.link;
         capturePaused = fresh.cache.controls.capturePaused;
+        cache = fresh.cache;
       } else if (fresh.kind === "withheld") {
         link = fresh.link ?? undefined;
         capturePaused = fresh.controls?.capturePaused;
       } else if (partition !== undefined) {
-        const cache = yield* store.cacheSnapshot({
+        cache = yield* store.cacheSnapshot({
           accountId: partition.accountId,
           sharedProjectId: null,
         });
@@ -708,6 +715,39 @@ const make = Effect.gen(function* () {
             candidate.state === "active",
         );
         capturePaused = cache?.controls.capturePaused;
+      }
+      let threadCapture: SharedContextStatusResult["threadCapture"];
+      if (
+        input.threadId !== undefined &&
+        availability.kind === "active" &&
+        fresh.kind !== "withheld" &&
+        partition?.kind === "active" &&
+        partition.mode === "current" &&
+        partition.cursor !== null &&
+        (input.accountId === undefined || input.accountId === partition.accountId) &&
+        cache !== null
+      ) {
+        const policy = cache.threadCapturePolicies?.find(
+          (candidate) =>
+            candidate.environmentId === environmentId && candidate.threadId === input.threadId,
+        );
+        if (policy !== undefined) {
+          threadCapture = {
+            threadId: input.threadId,
+            excluded: policy.excluded,
+            appliedAt: policy.changedAt,
+            bindingId: partition.bindingId,
+            ...(partition.epoch === null ? {} : { epoch: partition.epoch }),
+          };
+        } else if (cache.controlsChangedAt !== undefined && cache.controlsChangedAt > 0) {
+          threadCapture = {
+            threadId: input.threadId,
+            excluded: false,
+            appliedAt: cache.controlsChangedAt,
+            bindingId: partition.bindingId,
+            ...(partition.epoch === null ? {} : { epoch: partition.epoch }),
+          };
+        }
       }
       const localProjects = Option.isNone(projects)
         ? []
@@ -733,6 +773,7 @@ const make = Effect.gen(function* () {
                 sharedProjectId: link.sharedProjectId,
                 captureEnabled: link.captureEnabled && capturePaused === false,
               },
+        ...(threadCapture === undefined ? {} : { threadCapture }),
         uploads:
           partition === undefined
             ? { pending: 0, held: [], rejected: 0, rejectedReasons: [] }
@@ -1465,18 +1506,29 @@ const make = Effect.gen(function* () {
           } as const);
     }),
     localDeletionEffect: Effect.fn("SharedContext.localDeletionEffect")(function* (target) {
+      const environmentId = yield* identity.getEnvironmentId;
+      const allPartitions = yield* store.readPartitionsWithObservedHead;
+      const scopedPartitions =
+        target.accountId === undefined
+          ? allPartitions
+          : allPartitions.filter((entry) => entry.partition.accountId === target.accountId);
       const retained = new Map<SharedProjectId, Set<string>>();
-      for (const partition of yield* store.readPartitions) {
+      const matchedAccounts = new Set<AccountId>();
+      for (const { partition } of scopedPartitions) {
         const history = yield* store.retainedHistory({ accountId: partition.accountId });
         for (const source of history.sources) {
           const origin = source.origin;
           const applies =
             target.kind === "thread"
-              ? origin._tag === "capture" && origin.threadId === target.threadId
+              ? origin._tag === "capture" &&
+                origin.environmentId === environmentId &&
+                origin.threadId === target.threadId
               : origin._tag === "capture"
-                ? origin.localProjectId === target.projectId
+                ? origin.environmentId === environmentId &&
+                  origin.localProjectId === target.projectId
                 : history.links.some(
                     (link) =>
+                      link.environmentId === environmentId &&
                       link.localProjectId === target.projectId &&
                       link.sharedProjectId === source.sharedProjectId,
                   );
@@ -1484,14 +1536,83 @@ const make = Effect.gen(function* () {
           const units = retained.get(source.sharedProjectId) ?? new Set<string>();
           units.add(`${partition.accountId}:${source.sourceUnitId}`);
           retained.set(source.sharedProjectId, units);
+          matchedAccounts.add(partition.accountId);
         }
       }
       const projects = [...retained]
         .sort(([left], [right]) => left.localeCompare(right))
         .map(([sharedProjectId, units]) => ({ sharedProjectId, sourceUnits: units.size }));
-      return projects.length === 0
-        ? { kind: "no-shared-history" }
-        : { kind: "shared-history-retained", projects, deletionControl: "account-controls" };
+      if (projects.length > 0) {
+        const matchedAccountId =
+          target.accountId ?? (matchedAccounts.size === 1 ? [...matchedAccounts][0] : undefined);
+        return {
+          kind: "shared-history-retained",
+          projects,
+          deletionControl: "account-controls",
+          ...(matchedAccountId === undefined ? {} : { accountId: matchedAccountId }),
+        };
+      }
+      const isVerifiedCurrentPartition = (entry: Store.PartitionWithObservedHead): boolean =>
+        entry.partition.kind === "active" &&
+        entry.partition.mode === "current" &&
+        entry.partition.cursor !== null &&
+        !Store.knownHeadAhead({
+          applied: entry.partition.cursor,
+          bindingId: entry.partition.bindingId,
+          epoch: entry.partition.epoch,
+          observed: entry.observedHead,
+        });
+      const hasUnresolvedOtherPartition = allPartitions.length > scopedPartitions.length;
+      let verified: boolean;
+      if (hasUnresolvedOtherPartition) {
+        verified = false;
+      } else if (scopedPartitions.length > 0) {
+        if (scopedPartitions.every(isVerifiedCurrentPartition)) {
+          // Confirm the live relay head so publishes after the last probe cannot hide retained history.
+          const currentEntry = scopedPartitions.length === 1 ? scopedPartitions[0] : undefined;
+          if (currentEntry?.partition.kind !== "active") {
+            verified = false;
+          } else {
+            const p = currentEntry.partition;
+            const liveBinding = yield* relay
+              .binding(
+                p.epoch !== null && p.cursor !== null && p.lastChangeId !== null
+                  ? { epoch: p.epoch, revision: p.cursor, changeId: p.lastChangeId }
+                  : null,
+              )
+              .pipe(
+                Effect.timeoutOption(FRESH_VIEW_BUDGET_MS.turn),
+                Effect.catchTags({
+                  SharedContextRelayCallError: () => Effect.succeedNone,
+                }),
+              );
+            verified =
+              Option.isSome(liveBinding) &&
+              liveBinding.value.enabled &&
+              liveBinding.value.accountId === p.accountId &&
+              liveBinding.value.bindingId === p.bindingId &&
+              liveBinding.value.epoch === p.epoch &&
+              liveBinding.value.head === p.cursor &&
+              liveBinding.value.headChangeId === p.lastChangeId;
+          }
+        } else {
+          verified = false;
+        }
+      } else if (target.accountId !== undefined) {
+        verified = false;
+      } else {
+        verified = yield* relay.connection.pipe(
+          Effect.map((stamp) => stamp === null),
+          Effect.catchTags({ SharedContextRelayCallError: () => Effect.succeed(false) }),
+        );
+      }
+      const matchedAccountId =
+        scopedPartitions.length === 1 ? scopedPartitions[0]?.partition.accountId : undefined;
+      return {
+        kind: "no-shared-history",
+        verified,
+        ...(matchedAccountId === undefined ? {} : { accountId: matchedAccountId }),
+      };
     }),
     removeHeldPartition: Effect.fn("SharedContext.removeHeldPartition")(function* (input) {
       const partition = (yield* store.readPartitions).find(

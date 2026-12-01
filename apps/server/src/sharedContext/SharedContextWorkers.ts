@@ -12,6 +12,7 @@ import * as Hex from "effect/encoding/Hex";
 import * as Base64 from "effect/encoding/Base64";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import { acceptsThreadCapturedUnit } from "@cocode/shared/sharedContext/capture";
 import { verifyImportManifest } from "@cocode/shared/sharedContext/importArtifacts";
 import { DAY_DREAM_BOUNDS } from "@cocode/shared/sharedContext/routine";
 import { stableStringify } from "@cocode/shared/relaySigning";
@@ -31,6 +32,8 @@ import {
   type PublicationRejection,
   type EnvironmentBatch,
   type ItemResult,
+  THREAD_CAPTURE_RECENT_REENABLES_LIMIT,
+  THREAD_CAPTURE_REENABLES_MAX_BYTES,
 } from "@cocode/contracts/sharedContext";
 import type {
   AccountRevision,
@@ -46,6 +49,7 @@ import type {
   ClaimResult,
   DayDreamRun,
   SharedProjectId,
+  ThreadCapturePolicy,
 } from "@cocode/contracts/sharedContext";
 import {
   appliedCursor,
@@ -404,6 +408,7 @@ export const captureOnce: Effect.Effect<
   | SqlClient.SqlClient
   | ServerEnvironment.ServerEnvironmentIdentity
   | Digest.Digest
+  | ReconciliationGate
 > = Effect.gen(function* () {
   const store = yield* SharedContextStore.SharedContextStore;
   const eventStore = yield* EventStore.EventStoreV2;
@@ -434,6 +439,7 @@ export const captureOnce: Effect.Effect<
   }
   return { kind: "captured", throughSequence: last.sequence, units } as const;
 }).pipe(
+  (program) => Effect.flatMap(ReconciliationGate, (gate) => gate.withPermit(program)),
   Effect.mapError((cause) => new SharedContextStoreError({ operation: "captureOnce", cause })),
   Effect.withSpan("SharedContextWorkers.captureOnce"),
 );
@@ -572,18 +578,23 @@ export const syncOnce: Effect.Effect<
       });
     accountId = binding.accountId;
     discoveredBindingId = binding.bindingId;
+    const beforeBinding = (yield* store.readPartitions).find(
+      (state) => state.accountId === binding.accountId,
+    );
     yield* store.writePartitions(
       observeBinding(yield* store.readPartitions, { kind: "bound", binding }),
     );
-    const observed = (yield* store.readPartitions).find(
+    const partition = (yield* store.readPartitions).find(
       (state) => state.accountId === binding.accountId,
     );
-    if (binding.enabled && observed?.kind === "held" && observed.reason === "recovery-hold")
-      yield* store.releaseRecoveryHold({
-        accountId: binding.accountId,
-        bindingId: binding.bindingId,
-      });
-    if (binding.enabled) {
+    // Hold a fresh rollback for callers; recover an existing hold only when a full snapshot verifies.
+    const recoveringFromHold =
+      binding.enabled &&
+      beforeBinding?.kind === "held" &&
+      beforeBinding.reason === "recovery-hold" &&
+      partition?.kind === "held" &&
+      partition.reason === "recovery-hold";
+    if (binding.enabled && partition?.kind === "active") {
       yield* store.recordObservedHead({
         accountId: binding.accountId,
         observed: { bindingId: binding.bindingId, epoch: binding.epoch, head: binding.head },
@@ -594,13 +605,19 @@ export const syncOnce: Effect.Effect<
         bindingId: binding.bindingId,
       });
     }
-    const partition = (yield* store.readPartitions).find(
-      (state) => state.accountId === binding.accountId,
-    );
-    if (partition === undefined || partition.kind === "held") {
+    if (partition === undefined || (partition.kind === "held" && !recoveringFromHold)) {
       yield* setLastProbe(null);
       return { kind: "held", reason: partition?.reason ?? "no-partition" } satisfies SyncStep;
     }
+    const clearUploadGatesAfterSync = Effect.gen(function* () {
+      const uploadKey: RetryGateKey = {
+        work: "upload",
+        connectionStamp: stamp,
+        accountId: binding.accountId,
+      };
+      yield* clearRetry(uploadKey, "relay-unreachable");
+      yield* clearRetry(uploadKey, "policy");
+    });
     const markCurrentProbe = Effect.gen(function* () {
       yield* setLastProbe({
         atMs: yield* Clock.currentTimeMillis,
@@ -622,7 +639,7 @@ export const syncOnce: Effect.Effect<
     });
     const plan = planSync(partition);
     if (plan.kind === "idle") {
-      if (partition.mode === "current") yield* markCurrentProbe;
+      if (partition.kind === "active" && partition.mode === "current") yield* markCurrentProbe;
       else yield* setLastProbe(null);
       return { kind: "idle" } satisfies SyncStep;
     }
@@ -719,6 +736,18 @@ export const syncOnce: Effect.Effect<
           });
         }
         const entities = yield* hydrate(refs, position);
+        const existingPolicies = yield* store.readThreadCapturePolicies(binding.accountId);
+        if (
+          losesKnownThreadCaptureFence({
+            existingPolicies,
+            incomingControls: extractControlsEntity(entities),
+            recoveringFromHold: false,
+          })
+        )
+          return yield* new SharedContextRelayClient.SharedContextRelayCallError({
+            operation: "syncOnce",
+            failure: "recovery-hold",
+          });
         yield* ensureSameActivePartition(position.epoch);
         const caughtUp =
           pulled.through === pulled.head && pulled.throughChangeId === pulled.headChangeId;
@@ -736,12 +765,7 @@ export const syncOnce: Effect.Effect<
           pulled.through === plan.cursor.revision
             ? { kind: "idle" }
             : { kind: "applied", through: pulled.through, caughtUp };
-        if (appliedChanges(step)) {
-          yield* clearRetry(
-            { work: "upload", connectionStamp: stamp, accountId: binding.accountId },
-            "relay-unreachable",
-          );
-        }
+        if (appliedChanges(step)) yield* clearUploadGatesAfterSync;
         return step;
       }
       if (pulled.reason === "epoch-changed")
@@ -749,7 +773,8 @@ export const syncOnce: Effect.Effect<
           operation: "syncOnce",
           failure: "recovery-hold",
         });
-      yield* store.writePartitions([{ ...partition, mode: "snapshot-needed" }]);
+      if (partition.kind === "active")
+        yield* store.writePartitions([{ ...partition, mode: "snapshot-needed" }]);
     }
     let after: EntityRef | null = null;
     let position: SyncCursor | undefined;
@@ -768,7 +793,9 @@ export const syncOnce: Effect.Effect<
       const page: SnapshotPage = yield* relay.snapshot(request, stamp);
       if (
         page.epoch !== binding.epoch ||
-        (partition.cursor !== null && page.revision < partition.cursor)
+        (partition.kind === "active" &&
+          partition.cursor !== null &&
+          page.revision < partition.cursor)
       )
         return yield* new SharedContextRelayClient.SharedContextRelayCallError({
           operation: "syncOnce",
@@ -788,29 +815,56 @@ export const syncOnce: Effect.Effect<
       for (const ref of page.refs) refs.set(entityKey(ref), ref);
       if (page.nextAfter === null) {
         const entities = yield* hydrate([...refs.values()], position);
-        if (!entities.some((entry) => entry.entity._tag === "controls"))
+        const incomingControls = extractControlsEntity(entities);
+        if (incomingControls === undefined)
           return yield* new SharedContextRelayClient.SharedContextRelayCallError({
             operation: "syncOnce",
             failure: "protocol-error",
+          });
+        const existingPolicies = yield* store.readThreadCapturePolicies(binding.accountId);
+        if (
+          losesKnownThreadCaptureFence({
+            existingPolicies,
+            incomingControls,
+            recoveringFromHold,
+          })
+        )
+          return yield* new SharedContextRelayClient.SharedContextRelayCallError({
+            operation: "syncOnce",
+            failure: "recovery-hold",
           });
         if ((yield* relay.connection) !== stamp)
           return yield* new SharedContextRelayClient.SharedContextRelayCallError({
             operation: "syncOnce",
             failure: "connection-changed",
           });
-        const activeSnapshot = (yield* store.readPartitions).find(
-          (state) => state.kind === "active",
-        );
-        if (
-          activeSnapshot === undefined ||
-          activeSnapshot.accountId !== binding.accountId ||
-          activeSnapshot.bindingId !== binding.bindingId ||
-          (activeSnapshot.epoch !== null && activeSnapshot.epoch !== position.epoch)
-        )
-          return yield* new SharedContextRelayClient.SharedContextRelayCallError({
-            operation: "syncOnce",
-            failure: "connection-changed",
-          });
+        const storedPartitions = yield* store.readPartitions;
+        if (recoveringFromHold) {
+          const heldSnapshot = storedPartitions.find(
+            (state) => state.accountId === binding.accountId,
+          );
+          if (
+            heldSnapshot?.kind !== "held" ||
+            heldSnapshot.reason !== "recovery-hold" ||
+            storedPartitions.some((state) => state.kind === "active")
+          )
+            return yield* new SharedContextRelayClient.SharedContextRelayCallError({
+              operation: "syncOnce",
+              failure: "connection-changed",
+            });
+        } else {
+          const activeSnapshot = storedPartitions.find((state) => state.kind === "active");
+          if (
+            activeSnapshot === undefined ||
+            activeSnapshot.accountId !== binding.accountId ||
+            activeSnapshot.bindingId !== binding.bindingId ||
+            (activeSnapshot.epoch !== null && activeSnapshot.epoch !== position.epoch)
+          )
+            return yield* new SharedContextRelayClient.SharedContextRelayCallError({
+              operation: "syncOnce",
+              failure: "connection-changed",
+            });
+        }
         yield* store.applySyncPage({
           accountId: binding.accountId,
           bindingId: binding.bindingId,
@@ -818,12 +872,21 @@ export const syncOnce: Effect.Effect<
           entities,
           mode: "current",
           replaceSnapshot: true,
+          ...(recoveringFromHold ? { releaseRecoveryHold: true } : {}),
         });
+        if (recoveringFromHold) {
+          yield* store.recordObservedHead({
+            accountId: binding.accountId,
+            observed: { bindingId: binding.bindingId, epoch: binding.epoch, head: binding.head },
+          });
+          yield* noteBindingDiscovered({
+            connectionStamp: stamp,
+            accountId: binding.accountId,
+            bindingId: binding.bindingId,
+          });
+        }
         yield* markCurrentProbe;
-        yield* clearRetry(
-          { work: "upload", connectionStamp: stamp, accountId: binding.accountId },
-          "relay-unreachable",
-        );
+        yield* clearUploadGatesAfterSync;
         return { kind: "snapshot-page", refs: refs.size, done: true } satisfies SyncStep;
       }
       const last = page.refs.at(-1);
@@ -864,6 +927,87 @@ export const syncOnce: Effect.Effect<
   Effect.withSpan("SharedContextWorkers.syncOnce"),
 );
 
+const utf8Encoder = new TextEncoder();
+
+const reenableWireBytes = (policy: ThreadCapturePolicy): number =>
+  utf8Encoder.encode(policy.environmentId).byteLength +
+  utf8Encoder.encode(policy.threadId).byteLength +
+  96;
+
+const couldBeEvictedFromHydration = (
+  existing: ThreadCapturePolicy,
+  incomingReenables: ReadonlyArray<ThreadCapturePolicy>,
+  incomingReenableBytes: number,
+): boolean => {
+  if (incomingReenables.length === 0) return false;
+  let minChangedAt = Number.POSITIVE_INFINITY;
+  let hasNewerOrEqual = false;
+  for (const row of incomingReenables) {
+    if (row.changedAt < minChangedAt) minChangedAt = row.changedAt;
+    if (row.changedAt >= existing.changedAt) hasNewerOrEqual = true;
+  }
+  if (
+    incomingReenables.length >= THREAD_CAPTURE_RECENT_REENABLES_LIMIT &&
+    minChangedAt >= existing.changedAt
+  ) {
+    return true;
+  }
+  return (
+    hasNewerOrEqual &&
+    incomingReenableBytes + reenableWireBytes(existing) > THREAD_CAPTURE_REENABLES_MAX_BYTES
+  );
+};
+
+const losesKnownThreadCaptureFence = (input: {
+  readonly existingPolicies: ReadonlyArray<ThreadCapturePolicy>;
+  readonly incomingControls: Extract<HydratedEntity, { readonly _tag: "controls" }> | undefined;
+  readonly recoveringFromHold: boolean;
+}): boolean => {
+  if (input.incomingControls === undefined || input.existingPolicies.length === 0) return false;
+  const incoming = input.incomingControls.threadCapturePolicies;
+  // Pre-fence relay downgrade omits threadCapturePolicies after fences were already enforced.
+  if (incoming === undefined) return true;
+  if (!input.recoveringFromHold) return false;
+  // Backup restore cannot drop an exclusion, regress fence revisions, or drop a known re-enable fence.
+  if (incoming.length === 0) return true;
+  const incomingByKey = new Map(
+    incoming.map((policy) => [`${policy.environmentId}:${policy.threadId}`, policy]),
+  );
+  const incomingReenables = incoming.filter((policy) => !policy.excluded);
+  let incomingReenableBytes = 0;
+  for (const row of incomingReenables) {
+    incomingReenableBytes += reenableWireBytes(row);
+  }
+  for (const existing of input.existingPolicies) {
+    const next = incomingByKey.get(`${existing.environmentId}:${existing.threadId}`);
+    if (next === undefined) {
+      if (
+        existing.excluded ||
+        !couldBeEvictedFromHydration(existing, incomingReenables, incomingReenableBytes)
+      ) {
+        return true;
+      }
+      continue;
+    }
+    if (next.lastExcludedAt < existing.lastExcludedAt || next.changedAt < existing.changedAt) {
+      return true;
+    }
+    if (!next.excluded && next.changedAt <= next.lastExcludedAt) {
+      return true;
+    }
+  }
+  return false;
+};
+
+const extractControlsEntity = (
+  entities: ReadonlyArray<CachedEntity>,
+): Extract<HydratedEntity, { readonly _tag: "controls" }> | undefined => {
+  for (const entry of entities) {
+    if (entry.entity._tag === "controls") return entry.entity;
+  }
+  return undefined;
+};
+
 const uploadRejection = (
   manifest: SourceUnitManifest,
   binding: BindingView,
@@ -882,7 +1026,15 @@ const uploadRejection = (
       if (link === undefined || link.sharedProjectId !== manifest.sharedProjectId)
         return "link-inactive";
       if (link.generation !== origin.linkGeneration) return "link-generation-stale";
-      return link.captureEnabled ? null : "capture-disabled-after-capture";
+      if (!link.captureEnabled) return "capture-disabled-after-capture";
+      const fence =
+        cache.threadCapturePolicies?.find(
+          (policy) =>
+            policy.environmentId === origin.environmentId && policy.threadId === origin.threadId,
+        ) ?? null;
+      return acceptsThreadCapturedUnit({ policyRevision: origin.policyRevision, fence })
+        ? null
+        : "capture-disabled-after-capture";
     }
     case "import": {
       const grant = cache.importGrants?.find(
@@ -1042,7 +1194,10 @@ export const uploadOnce: Effect.Effect<
       connectionStamp: stamp,
       accountId: binding.accountId,
     };
+    const stagedItems: Array<(typeof selected)[number]> = [];
+    const stageRejections: Array<{ readonly itemId: string; readonly result: ItemResult }> = [];
     for (const item of selected) {
+      let itemRejected = false;
       for (const chunk of item.chunks) {
         const expected = item.manifest.chunks[chunk.index];
         const digest = yield* digests.digest(Digest.sha256, chunk.bytes).pipe(
@@ -1087,33 +1242,76 @@ export const uploadOnce: Effect.Effect<
                     ? ({ _tag: "held", reason: "capacity" } satisfies ItemResult)
                     : error.failure === "integrity"
                       ? ({ _tag: "rejected", reason: "integrity-mismatch" } satisfies ItemResult)
-                      : ({ kind: "policy-held" } as const),
+                      : error.rejection !== undefined
+                        ? ({ kind: "policy-rejected", reason: error.rejection } as const)
+                        : ({ kind: "policy-held" } as const),
                 ),
             ),
           );
         if (typeof staged !== "boolean") {
           if ("kind" in staged) {
+            if (staged.kind === "policy-rejected") {
+              stageRejections.push({
+                itemId: item.itemId,
+                result: { _tag: "rejected", reason: staged.reason },
+              });
+              itemRejected = true;
+              break;
+            }
+            if (stageRejections.length > 0) {
+              yield* store.settleUploads({
+                accountId: binding.accountId,
+                results: stageRejections,
+              });
+            }
             yield* holdRetry(uploadGateKey, "policy", "claim", startedSeq);
             return { kind: "held", reason: "policy" } satisfies UploadStep;
           }
+          const rejectedIds = new Set(stageRejections.map((entry) => entry.itemId));
           yield* store.settleUploads({
             accountId: binding.accountId,
-            results: (staged._tag === "held" ? selected : [item]).map((upload) => ({
-              itemId: upload.itemId,
-              result: staged,
-            })),
+            results: [
+              ...stageRejections,
+              ...(staged._tag === "held"
+                ? selected.filter((upload) => !rejectedIds.has(upload.itemId))
+                : [item]
+              ).map((upload) => ({
+                itemId: upload.itemId,
+                result: staged,
+              })),
+            ],
           });
           if (staged._tag === "held")
             yield* holdRetry(uploadGateKey, staged.reason, "claim", startedSeq);
           return { kind: "held", reason: staged.reason } satisfies UploadStep;
         }
         if (!staged) {
+          if (stageRejections.length > 0) {
+            yield* store.settleUploads({
+              accountId: binding.accountId,
+              results: stageRejections,
+            });
+          }
           yield* holdRetry(uploadGateKey, "incomplete-upload", "claim", startedSeq);
           return { kind: "held", reason: "incomplete-upload" } satisfies UploadStep;
         }
       }
+      if (!itemRejected) stagedItems.push(item);
     }
-    const items = selected.map((item) => item.manifest);
+    if (stageRejections.length > 0) {
+      yield* store.settleUploads({
+        accountId: binding.accountId,
+        results: stageRejections,
+      });
+    }
+    if (stagedItems.length === 0) {
+      const firstRejected = stageRejections[0]?.result;
+      return {
+        kind: "held",
+        reason: firstRejected?._tag === "rejected" ? firstRejected.reason : "policy",
+      } satisfies UploadStep;
+    }
+    const items = stagedItems.map((item) => item.manifest);
     const identity = yield* encodeUploadIdentity({ bindingId: binding.bindingId, items }).pipe(
       Effect.mapError(
         (cause) =>
@@ -1155,13 +1353,13 @@ export const uploadOnce: Effect.Effect<
         failure: "connection-changed",
       });
     const results = new Map<number, ItemResult>();
-    if (receipt.items.length !== selected.length)
+    if (receipt.items.length !== stagedItems.length)
       return yield* new SharedContextRelayClient.SharedContextRelayCallError({
         operation: "uploadOnce",
         failure: "protocol-error",
       });
     for (const item of receipt.items) {
-      const upload = selected[item.index];
+      const upload = stagedItems[item.index];
       if (
         upload === undefined ||
         results.has(item.index) ||
@@ -1188,7 +1386,7 @@ export const uploadOnce: Effect.Effect<
     yield* store.settleUploads({
       accountId: binding.accountId,
       results: receipt.items.flatMap((item) => {
-        const upload = selected[item.index];
+        const upload = stagedItems[item.index];
         return upload === undefined ? [] : [{ itemId: upload.itemId, result: item.result }];
       }),
     });

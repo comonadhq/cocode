@@ -10,12 +10,13 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import { TestClock } from "effect/testing";
-import { EnvironmentId, ProjectId } from "@cocode/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts";
 import {
   AccountQueryEnvelope,
   AccountQueryResult,
   AccountRevision,
   ControlReceipt,
+  DirectAccountControlCommand,
   ImportGrantId,
   OVERVIEW_SUPPRESSION_LIMIT,
   RecordId,
@@ -90,6 +91,9 @@ const client = (
     resetTokenCache: Effect.void,
   });
 
+const decodeDirectCommand = Schema.decodeSync(DirectAccountControlCommand);
+const decodeEnvironmentId = Schema.decodeSync(EnvironmentId);
+const decodeThreadId = Schema.decodeSync(ThreadId);
 const enabled = Schema.decodeSync(UserControlCommand)({
   _tag: "enable-shared-context",
   limitBytes: 26_214_400,
@@ -2788,6 +2792,164 @@ describe("shared context account state", () => {
           expect(overviewCalls).toBe(2);
           expect(suppressionsCalls).toBe(1);
         }
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "[control:sco-s2-capture-downgrade-state] clears stale threadCaptureExclusion and renameSharedProject capabilities on relay downgrade (HTTP 400 or not-enabled receipt)",
+    () =>
+      Effect.gen(function* () {
+        const registry = AtomRegistry.make();
+        yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+        let downgradeMode: "unavailable" | "not-enabled" = "unavailable";
+        let overviewCapabilities: {
+          readonly summary: true;
+          readonly suppressionPages: true;
+          readonly threadCaptureExclusion?: boolean;
+          readonly renameSharedProject?: boolean;
+        } = {
+          summary: true,
+          suppressionPages: true,
+          threadCaptureExclusion: true,
+          renameSharedProject: true,
+        };
+
+        const manager = accountManager(
+          client(
+            (input) => {
+              if (input.query._tag === "overview") {
+                return Effect.succeed(
+                  decodeResult({
+                    _tag: "overview",
+                    overview: {
+                      accountId: "account-a",
+                      revision: 1,
+                      controls: {
+                        capturePaused: false,
+                        captureChangedAt: 1,
+                        routine: {
+                          enabled: false,
+                          schedule: { localTime: "02:00", timeZone: "Europe/London" },
+                          profile: null,
+                          changedAt: 1,
+                        },
+                        exposures: [],
+                        providerRoots: [],
+                      },
+                      sharedProjects: [],
+                      links: [],
+                      environments: [],
+                      runs: [],
+                      deletions: [],
+                      suppressions: [],
+                      pendingRequests: [],
+                      reviewItems: 0,
+                      usage: { storedBytes: 1, limitBytes: 26_214_400, state: "ok" },
+                      capabilities: overviewCapabilities,
+                    },
+                  }),
+                );
+              }
+              return Effect.succeed(correctionsResult("rec-a"));
+            },
+            ({ command }) => {
+              if (command._tag === "rename-shared-project") {
+                return Effect.fail(
+                  new ManagedRelay.ManagedRelaySharedContextError({
+                    operation: "control",
+                    failure: "unavailable",
+                    cause: "HTTP 400 on pre-S2 relay",
+                  }),
+                );
+              }
+              if (command._tag === "set-thread-capture") {
+                if (downgradeMode === "unavailable") {
+                  return Effect.fail(
+                    new ManagedRelay.ManagedRelaySharedContextError({
+                      operation: "control",
+                      failure: "unavailable",
+                      cause: "HTTP 400 on pre-S2 relay",
+                    }),
+                  );
+                }
+                overviewCapabilities = {
+                  summary: true,
+                  suppressionPages: true,
+                  renameSharedProject: true,
+                };
+                return Effect.succeed(
+                  decodeReceipt({
+                    actor: "account-a",
+                    accountRevision: 1,
+                    outcome: { _tag: "rejected", reason: "not-enabled" },
+                  }),
+                );
+              }
+              return Effect.succeed(
+                decodeReceipt({
+                  actor: "account-a",
+                  accountRevision: 2,
+                  outcome: { _tag: "applied", refs: [{ _tag: "controls" }] },
+                }),
+              );
+            },
+          ),
+        );
+
+        const session = accountSession();
+        registry.set(managedRelaySessionAtom, session);
+        const page = manager.pageAtom({ records: false });
+        const stop = registry.mount(page);
+        yield* Effect.addFinalizer(() => Effect.sync(stop));
+
+        const initial = yield* AtomRegistry.toStream(registry, page).pipe(
+          Stream.filter(
+            (v): v is Extract<SharedContextPageView, { kind: "ready" }> => v.kind === "ready",
+          ),
+          Stream.runHead,
+          Effect.flatMap(Effect.fromOption),
+        );
+        expect(initial.data.overview.capabilities?.threadCaptureExclusion).toBe(true);
+        expect(initial.data.overview.capabilities?.renameSharedProject).toBe(true);
+
+        // 1. Pre-S2 relay returns HTTP 400 -> failure: unavailable clears renameSharedProject immediately.
+        const renameExit = yield* Effect.exit(
+          manager.control.run(registry, {
+            session,
+            command: decodeDirectCommand({
+              _tag: "rename-shared-project",
+              sharedProjectId: "project-1",
+              name: "New",
+              expectedChangedAt: 1,
+            }),
+          }),
+        );
+        expect(renameExit._tag).toBe("Failure");
+        const afterRename = registry.get(page);
+        expect(
+          afterRename.kind === "ready"
+            ? afterRename.data.overview.capabilities?.renameSharedProject
+            : null,
+        ).toBe(false);
+
+        // 2. Rolled-back S2 relay returns rejected: not-enabled -> clears threadCaptureExclusion immediately.
+        downgradeMode = "not-enabled";
+        const captureRes = yield* manager.control.run(registry, {
+          session,
+          command: decodeDirectCommand({
+            _tag: "set-thread-capture",
+            environmentId: decodeEnvironmentId("env-1"),
+            threadId: decodeThreadId("thread-1"),
+            enabled: false,
+          }),
+        });
+        expect(captureRes.outcome).toEqual({ _tag: "rejected", reason: "not-enabled" });
+        const afterCapture = registry.get(page);
+        expect(
+          afterCapture.kind === "ready"
+            ? afterCapture.data.overview.capabilities?.threadCaptureExclusion
+            : null,
+        ).toBe(false);
       }).pipe(Effect.scoped),
   );
 });

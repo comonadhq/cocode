@@ -3,6 +3,7 @@ import {
   SharedContextAccountCache,
   SharedContextFlow,
   type ManagedRelaySession,
+  type SharedContextAccount,
 } from "@cocode/client-runtime/relay";
 import type { EnvironmentId } from "@cocode/contracts";
 import type { AccountOverview } from "@cocode/contracts/sharedContext";
@@ -50,10 +51,55 @@ export interface ProjectedCachedChecks {
   readonly checkedAt: ReadonlyMap<EnvironmentId, DateTime.Utc>;
 }
 
+const EMPTY_CONTESTED: SharedContextAccount.ContestedRecords = { kind: "loaded", records: [] };
+
+export function overviewFlowData(
+  overview: AccountOverview,
+): SharedContextAccount.SharedContextAccountData {
+  return {
+    overview,
+    records: [],
+    nextRecords: null,
+    contestedRecords: EMPTY_CONTESTED,
+    importGrants: [],
+    nextImportGrants: null,
+  };
+}
+
 const CHECK_KINDS: ReadonlyArray<SharedContextAccountCache.CheckKey["kind"]> = [
   "environment",
   "models",
 ];
+
+export function latestCachedCheckForEnvironment(
+  overview: AccountOverview,
+  partition: SharedContextAccountCache.CachePartition,
+  cached: ReadonlyMap<string, SharedContextAccountCache.CachedCheck>,
+  environmentId: EnvironmentId,
+): SharedContextAccountCache.CachedCheck | null {
+  if (cached.size === 0) return null;
+  const stamp = bindingStampFor(overview, environmentId);
+  let winner: SharedContextAccountCache.CachedCheck | null = null;
+  for (const kind of CHECK_KINDS) {
+    const key: SharedContextAccountCache.CheckKey = {
+      kind,
+      environmentId,
+      bindingStamp: stamp,
+    };
+    const entry = cached.get(SharedContextAccountCache.checkKey(key));
+    if (
+      entry === undefined ||
+      !SharedContextAccountCache.samePartition(entry.partition, partition) ||
+      !SharedContextAccountCache.sameCheckKey(entry.key, key)
+    ) {
+      continue;
+    }
+    if (winner === null || DateTime.isGreaterThan(entry.readAt, winner.readAt)) {
+      winner = entry;
+    }
+  }
+  return winner;
+}
 
 export function projectCachedChecks(
   overview: AccountOverview,
@@ -68,26 +114,7 @@ export function projectCachedChecks(
 
   for (const binding of overview.environments) {
     const environmentId = binding.environmentId;
-    const stamp = bindingStampFor(overview, environmentId);
-    let winner: SharedContextAccountCache.CachedCheck | null = null;
-    for (const kind of CHECK_KINDS) {
-      const key: SharedContextAccountCache.CheckKey = {
-        kind,
-        environmentId,
-        bindingStamp: stamp,
-      };
-      const entry = cached.get(SharedContextAccountCache.checkKey(key));
-      if (
-        entry === undefined ||
-        !SharedContextAccountCache.samePartition(entry.partition, partition) ||
-        !SharedContextAccountCache.sameCheckKey(entry.key, key)
-      ) {
-        continue;
-      }
-      if (winner === null || DateTime.isGreaterThan(entry.readAt, winner.readAt)) {
-        winner = entry;
-      }
-    }
+    const winner = latestCachedCheckForEnvironment(overview, partition, cached, environmentId);
     if (winner === null) continue;
     if (winner.outcome.kind === "ok") {
       statuses.set(environmentId, winner.outcome.status);
@@ -268,6 +295,27 @@ export function useSharedContextFlow(session: ManagedRelaySession) {
     await work().finally(finish);
     drainQueuedAct();
   };
+
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Drains queued actions when an externally owned flow releases the shared account busy lock.
+  useEffect(() => {
+    if (queuedRowKeys.size === 0) return;
+    let cancelled = false;
+    const scheduleDrain = () => {
+      queueMicrotask(() => {
+        if (!cancelled) drainQueuedAct();
+      });
+    };
+    if (registry.get(sharedContextAccount.busyAtom).inFlight === null) {
+      scheduleDrain();
+    }
+    const unsubscribe = registry.subscribe(sharedContextAccount.busyAtom, (nextBusy) => {
+      if (nextBusy.inFlight === null) scheduleDrain();
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [drainQueuedAct, queuedRowKeys.size, registry]);
 
   const run = async (intent: SharedContextFlow.Intent, data: SharedContextFlow.FlowData) => {
     const scope: SharedContextAccountCache.BusyScope = { kind: "dialog" };

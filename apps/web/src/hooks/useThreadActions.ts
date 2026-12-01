@@ -1,4 +1,3 @@
-import { LOCAL_ARCHIVE_NOTICE, LOCAL_DELETION_NOTICE } from "@cocode/client-runtime/state/projects";
 import {
   parseScopedThreadKey,
   scopeProjectRef,
@@ -63,6 +62,13 @@ import { showThreadUndoNotice } from "./showThreadUndoNotice";
 import { useAtomCommand } from "../state/use-atom-command";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
+import {
+  localDeletionDisclosureLine,
+  queryLocalDeletionDisclosure,
+  showLocalDeletionToast,
+  type ResolvedLocalDeletionDisclosure,
+} from "../cloud/localDeletionDisclosure";
+import { sharedContextLocal } from "../cloud/sharedContextState";
 
 export class ThreadArchiveBlockedError extends Schema.TaggedError<ThreadArchiveBlockedError>()(
   "ThreadArchiveBlockedError",
@@ -277,16 +283,6 @@ function threadOperationFailure(target: ScopedThreadRef) {
       );
 }
 
-function showLocalThreadDeletionNotice() {
-  toastManager.add(
-    stackedThreadToast({
-      type: "success",
-      title: "Thread deleted locally",
-      description: LOCAL_DELETION_NOTICE,
-    }),
-  );
-}
-
 export function useThreadActions() {
   const archiveThreadMutation = useOrchestrationCommand(threadEnvironment.archive, {
     reportFailure: false,
@@ -354,6 +350,18 @@ export function useThreadActions() {
   const refreshVcsStatus = useAtomCommand(vcsEnvironment.refreshStatus, {
     reportFailure: false,
   });
+  const readLocalDeletion = useAtomCommand(sharedContextLocal.localDeletion, {
+    reportFailure: false,
+  });
+  const readThreadDeletionDisclosure = (target: ScopedThreadRef) =>
+    queryLocalDeletionDisclosure({
+      target: {
+        kind: "thread",
+        environmentId: target.environmentId,
+        threadId: target.threadId,
+      },
+      run: readLocalDeletion,
+    });
   const sidebarThreadSortOrder = useClientSettings((settings) => settings.sidebarThreadSortOrder);
   const confirmThreadDelete = useClientSettings((settings) => settings.confirmThreadDelete);
   const confirmThreadUnpin = useClientSettings((settings) => settings.confirmThreadUnpin);
@@ -402,7 +410,10 @@ export function useThreadActions() {
     return result;
   };
 
-  const archiveThread = async (target: ScopedThreadRef, opts: { onArchived?: () => void } = {}) => {
+  const archiveThread = async (
+    target: ScopedThreadRef,
+    opts: { onArchived?: () => void; disclosure?: ResolvedLocalDeletionDisclosure } = {},
+  ) => {
     const resolved = resolveThreadTarget(target);
     if (!resolved) return AsyncResult.success(undefined);
     const { thread, threadRef } = resolved;
@@ -444,13 +455,12 @@ export function useThreadActions() {
       undo: () => unarchiveThread(threadRef, { navigate: shouldNavigateToDraft }),
       failureTitle: "Failed to undo archive",
     });
-    toastManager.add(
-      stackedThreadToast({
-        type: "success",
-        title: "Thread archived",
-        description: LOCAL_ARCHIVE_NOTICE,
-      }),
-    );
+    const disclosure = opts.disclosure ?? (await readThreadDeletionDisclosure(threadRef));
+    showLocalDeletionToast({
+      title: "Thread archived",
+      disclosure,
+      omitWhenNone: true,
+    });
 
     if (shouldNavigateToDraft && router.state.location.href === requestingRouteHref) {
       const navigationResult = await settlePromise(() =>
@@ -467,10 +477,14 @@ export function useThreadActions() {
 
   const deleteThread = async (
     target: ScopedThreadRef,
-    opts: { deletedThreadKeys?: ReadonlySet<string> } = {},
+    opts: {
+      deletedThreadKeys?: ReadonlySet<string>;
+      disclosure?: ResolvedLocalDeletionDisclosure;
+    } = {},
   ) => {
     const permissionFailure = threadOperationFailure(target);
     if (permissionFailure) return permissionFailure;
+    const disclosure = opts.disclosure ?? (await readThreadDeletionDisclosure(target));
     const resolved = resolveThreadTarget(target);
     if (!resolved) {
       let threads = readEnvironmentThreadRefs(target.environmentId).flatMap((ref) => {
@@ -492,7 +506,10 @@ export function useThreadActions() {
         input: { threadId: target.threadId },
       });
       if (result._tag === "Success") {
-        showLocalThreadDeletionNotice();
+        showLocalDeletionToast({
+          title: "Thread deleted locally",
+          disclosure,
+        });
         for (const ref of [
           target,
           ...threads
@@ -629,7 +646,10 @@ export function useThreadActions() {
     if (deleteResult._tag === "Failure") {
       return deleteResult;
     }
-    showLocalThreadDeletionNotice();
+    showLocalDeletionToast({
+      title: "Thread deleted locally",
+      disclosure,
+    });
     expireThreadUndos(threadRef, [...LIST_PLACEMENT_UNDO_KINDS, "archive"]);
     refreshArchivedThreadsForEnvironment(threadRef.environmentId);
     releaseComposerDraftUploads(threadRef);
@@ -1020,6 +1040,7 @@ export function useThreadActions() {
     if (permissionFailure) return permissionFailure;
     const localApi = readLocalApi();
     const resolved = resolveThreadTarget(target);
+    const disclosure = await readThreadDeletionDisclosure(target);
 
     if (confirmThreadDelete && localApi) {
       const title = resolved?.thread.title ?? knownTitle ?? "this thread";
@@ -1028,7 +1049,7 @@ export function useThreadActions() {
           [
             `Delete thread "${title}"?`,
             "This permanently clears conversation history for this thread.",
-            LOCAL_DELETION_NOTICE,
+            ...localDeletionDisclosureLine(disclosure.notice),
           ].join("\n"),
           { variant: "destructive" },
         ),
@@ -1041,7 +1062,7 @@ export function useThreadActions() {
       }
     }
 
-    return deleteThread(target);
+    return deleteThread(target, { disclosure });
   };
 
   return {

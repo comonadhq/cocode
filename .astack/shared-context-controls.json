@@ -6,15 +6,20 @@
     "docs/adr/0013-shared-context-relay-calls-read-and-write-bounded-rows.md",
     "docs/adr/0022-shared-context-bounded-reads-and-quiet-heads.md",
     "docs/adr/0023-shared-context-utf16-keyset-order.md",
-    "docs/adr/0024-shared-context-summary-overview-and-suppression-pages.md"
+    "docs/adr/0024-shared-context-summary-overview-and-suppression-pages.md",
+    "docs/adr/0025-shared-context-direct-controls-and-thread-capture.md"
   ],
   "tests": [
+    "apps/mobile/src/features/cloud/localDeletionDisclosure.test.ts",
     "apps/mobile/src/features/home/useThreadListActions.test.ts",
+    "apps/mobile/src/features/settings/sharedContext/guestShareExpiry.test.ts",
     "apps/server/src/mcp/toolkits/core.test.ts",
     "apps/server/src/mcp/toolkits/project/handlers.test.ts",
     "apps/server/src/orchestration-v2/Adapters/AcpAdapterV2.test.ts",
     "apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.test.ts",
+    "apps/server/src/orchestration-v2/ProjectionStore.test.ts",
     "apps/server/src/orchestration-v2/ProviderTurnStartService.test.ts",
+    "apps/server/src/orchestration-v2/ShellStream.test.ts",
     "apps/server/src/sharedContext/DistillRunner.test.ts",
     "apps/server/src/sharedContext/SharedContext.test.ts",
     "apps/server/src/sharedContext/SharedContextCapture.test.ts",
@@ -27,6 +32,7 @@
     "apps/web/src/components/settings/ProjectSettingsPanel.logic.test.ts",
     "apps/web/src/components/settings/settingsSearch.test.ts",
     "apps/web/src/components/settings/sharedContext/SharedContextEntry.browser.test.tsx",
+    "apps/web/src/components/settings/sharedContext/SharedContextInContext.browser.test.tsx",
     "apps/web/src/components/settings/sharedContext/SharedContextPerformance.browser.test.tsx",
     "apps/web/src/components/settings/sharedContext/SharedContextSettingsPage.browser.test.tsx",
     "apps/web/src/hooks/useThreadActions.permissions.test.ts",
@@ -1104,9 +1110,124 @@
     {
       "criterion": "SCO-S1-OVERVIEW-COHERENCE",
       "controls": ["sco-s1-overview-coherence", "sco-s1-bounded-page-actions"]
+    },
+    {
+      "criterion": "SCO-S2-DIRECT-AUTH",
+      "controls": [
+        "sco-s2-direct-auth-wire",
+        "sco-s2-direct-auth-ledger",
+        "sco-s2-direct-auth-http",
+        "sco-s2-direct-control-unavailable"
+      ]
+    },
+    {
+      "criterion": "SCO-S2-RENAME-CAS",
+      "controls": ["sco-s2-rename-cas"]
+    },
+    {
+      "criterion": "SCO-S2-CAPTURE-COMMIT",
+      "controls": ["sco-s2-capture-policy-ddl", "sco-s2-capture-commit", "sco-s2-thread-capture-pg"]
+    },
+    {
+      "criterion": "SCO-S2-CAPTURE-SYNC",
+      "controls": [
+        "sco-s2-capture-sync",
+        "sco-s2-capture-sync-server",
+        "sco-s2-capture-sync-store",
+        "sco-s2-capture-sync-workers"
+      ]
+    },
+    {
+      "criterion": "SCO-S2-CAPTURE-STAGE-RACE",
+      "controls": ["sco-s2-capture-stage-race", "sco-s2-thread-capture-pg"]
+    },
+    {
+      "criterion": "SCO-S2-CAPTURE-ROLLBACK",
+      "controls": [
+        "sco-s2-capture-rollback",
+        "sco-s2-capture-sync-server",
+        "sco-s2-capture-sync-workers"
+      ]
+    },
+    {
+      "criterion": "SCO-S2-CAPTURE-HISTORY-SIZE",
+      "controls": ["sco-s2-capture-history-size"]
+    },
+    {
+      "criterion": "SCO-S2-CAPTURE-CONFIRMATION",
+      "controls": [
+        "sco-s2-capture-confirmation",
+        "sco-s2-capture-confirmation-web",
+        "sco-s2-capture-downgrade-state",
+        "sco-s2-direct-control-unavailable"
+      ]
+    },
+    {
+      "criterion": "SCO-S2-INHERITED-CAPTURE",
+      "controls": ["sco-s2-inherited-capture", "sco-s2-inherited-capture-web"]
+    },
+    {
+      "criterion": "SCO-S2-GUEST-EXPIRY",
+      "controls": [
+        "sco-s2-guest-expiry-shell",
+        "sco-s2-guest-expiry-stream",
+        "sco-s2-guest-expiry",
+        "sco-s2-guest-expiry-web",
+        "sco-s2-guest-expiry-mobile"
+      ]
+    },
+    {
+      "criterion": "SCO-S2-LOCALDELETE-UNKNOWN",
+      "controls": [
+        "sco-s2-localdelete-server",
+        "sco-s2-localdelete-store",
+        "sco-s2-localdelete-unknown",
+        "sco-s2-localdelete-unknown-web",
+        "sco-s2-localdelete-unknown-mobile",
+        "sco-s2-localdelete-unknown-mobile-actions"
+      ]
+    },
+    {
+      "criterion": "SCO-S2-LOCALDELETE-TARGET",
+      "controls": [
+        "sco-s2-localdelete-server",
+        "sco-s2-localdelete-store",
+        "sco-s2-localdelete-target",
+        "sco-s2-localdelete-target-web",
+        "sco-s2-localdelete-target-mobile",
+        "sco-s2-localdelete-target-mobile-actions"
+      ]
+    },
+    {
+      "criterion": "SCO-S2-FOCUS-HANDOFF",
+      "controls": [
+        "sco-s2-focus-handoff",
+        "sco-s2-focus-handoff-web",
+        "sco-s2-focus-handoff-mobile",
+        "sco-s2-focus-handoff-mobile-lazy"
+      ]
+    },
+    {
+      "criterion": "SCP-VOCAB",
+      "controls": ["scp-vocab-client", "scp-vocab-docs"]
     }
   ],
   "exemptions": [
+    {
+      "control": "int-active-shell-upgrade",
+      "kind": "shared",
+      "reason": "Belongs to the upstream integration matrix that ADR 0004 governs."
+    },
+    {
+      "control": "int-cold-timeline",
+      "kind": "shared",
+      "reason": "Belongs to the upstream integration matrix that ADR 0004 governs."
+    },
+    {
+      "control": "int-compact-earlier-conversation",
+      "kind": "shared",
+      "reason": "Belongs to the upstream integration matrix that ADR 0004 governs."
+    },
     {
       "control": "sc-legacy-credential-backfill",
       "kind": "shared",

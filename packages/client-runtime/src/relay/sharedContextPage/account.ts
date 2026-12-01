@@ -7,7 +7,7 @@ import type {
   UsageView,
   UserControlCommand,
 } from "@cocode/contracts/sharedContext";
-import { capacityForm, control, taskLabel } from "../sharedContextPanel.ts";
+import { capacityForm, control, topicLabel } from "../sharedContextPanel.ts";
 import {
   DEFAULT_SHARED_CONTEXT_LIMIT_BYTES,
   type SharedContextAccountData,
@@ -48,7 +48,7 @@ const CONTROL_TITLES = {
   "set-storage-limit": "Change archive limit",
   "create-shared-project": "Create shared project",
   "confirm-project-link": "Link project",
-  "set-work-scope": "Choose task",
+  "set-work-scope": "Choose topic",
   "unlink-project": "Unlink project",
   "set-capture": "Change capture",
   "correct-memory": "Add memory",
@@ -419,8 +419,8 @@ function describeCommand(
     case "set-work-scope": {
       const checkout = `${names.checkout(command.environmentId, command.localProjectId)} on ${names.environment(command.environmentId)}`;
       if (command.workScopeId === null)
-        return `Clear the task for ${checkout}. Automatic matching by branch returns.`;
-      return `Choose the task ${taskLabel(data, command.workScopeId) ?? "that the agent picked"} for ${checkout}.`;
+        return `Clear the topic for ${checkout}. Automatic matching by branch returns.`;
+      return `Choose the topic ${topicLabel(data, command.workScopeId) ?? "that the agent picked"} for ${checkout}.`;
     }
     case "unlink-project":
       return `Unlink ${names.checkout(command.environmentId, command.localProjectId)} on ${names.environment(command.environmentId)}. New capture and brief delivery stop. Retained history stays until you delete it.`;
@@ -478,18 +478,58 @@ export function buildHistory(data: SharedContextAccountData, names: Names): Hist
     "cleanup-pending": { label: "Removed, cleanup pending", tone: "warning" },
     purged: { label: "Cleanup complete", tone: "success" },
   } satisfies Record<DeletionState, Status>;
+  const excluded = overview.excludedThreads ?? [];
+  const canToggleThreadCapture = overview.capabilities?.threadCaptureExclusion === true;
   const forgotten = overview.suppressions.filter((item) => item.state === "active").length;
   const inProgress = overview.deletions.filter(
     (item) => item.state === "accepted" || item.state === "cleanup-pending",
   ).length;
   const omitted = overview.omitted?.deletions ?? 0;
   const parts = [
+    excluded.length === 0
+      ? null
+      : plural(excluded.length, "thread with capture off", "threads with capture off"),
     forgotten === 0 ? null : plural(forgotten, "forgotten memory", "forgotten memories"),
     inProgress === 0 ? null : `${plural(inProgress, "deletion", "deletions")} in progress`,
   ].filter((part) => part !== null);
   return {
     title: SECTION_TITLES.history,
     summary: parts.length === 0 ? "Nothing forgotten or being deleted" : parts.join(" · "),
+    excludedThreads: [...excluded]
+      .sort((left, right) => right.excludedAt - left.excludedAt)
+      .map((exclusion) => {
+        const title = names.title({
+          _tag: "thread",
+          environmentId: exclusion.environmentId,
+          threadId: exclusion.threadId,
+        });
+        const environmentName = names.environment(exclusion.environmentId);
+        const threadSuffix =
+          exclusion.threadId.length > 24
+            ? `${exclusion.threadId.slice(0, 23)}…`
+            : exclusion.threadId;
+        return {
+          key: `${exclusion.environmentId}:${exclusion.threadId}`,
+          title,
+          detail: `${environmentName} · ${threadSuffix} · Capture is off for this thread. Turning capture back on frees this exclusion slot.`,
+          status: { label: "Capture off", tone: "warning" },
+          enable: canToggleThreadCapture
+            ? named(
+                `Turn capture on: ${title} · ${environmentName}`,
+                control(
+                  "Turn capture on",
+                  {
+                    _tag: "set-thread-capture",
+                    environmentId: exclusion.environmentId,
+                    threadId: exclusion.threadId,
+                    enabled: true,
+                  },
+                  "Turn capture back on for this thread and free its exclusion slot? Earlier turns captured while excluded stay blocked.",
+                ),
+              )
+            : null,
+        };
+      }),
     suppressions: overview.suppressions.map((suppression) => {
       const memory = data.records.find(
         (record) => record.recordId === suppression.record.recordId,

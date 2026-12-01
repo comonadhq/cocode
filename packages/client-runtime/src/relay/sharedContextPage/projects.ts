@@ -13,7 +13,8 @@ import {
   exposureKey,
   field,
   json,
-  taskLabel,
+  renameProjectForm,
+  topicLabel,
   type PanelContext,
   type PanelForm,
 } from "../sharedContextPanel.ts";
@@ -43,6 +44,7 @@ import {
   type Names,
 } from "./shared.ts";
 import { memoryForm } from "./records.ts";
+import { THREAD_CAPTURE_COPY } from "./vocabulary.ts";
 
 const WHILE_LINKED = "It receives eligible shared context while its project is linked.";
 const NOT_LINKED_YET = "It receives shared context only after you link its project.";
@@ -58,7 +60,7 @@ export function unlinkAction(link: ProjectLink, place: string): RowAction {
         localProjectId: link.localProjectId,
         expectedGeneration: link.generation,
       },
-      `Unlink ${place}? New capture and brief delivery stop. Retained history stays until you delete it.`,
+      `Unlink ${place}? New capture and brief delivery stop. ${THREAD_CAPTURE_COPY.unlink}`,
     ),
   );
 }
@@ -226,11 +228,11 @@ export function buildProjects(
       workScope: {
         label:
           selected === null
-            ? "Task: automatic (matches branch)"
-            : `Task: ${taskLabel(data, selected) ?? "a chosen task"}`,
-        choose: named(`Choose task for ${place}`, {
+            ? "Topic: automatic (matches branch)"
+            : `Topic: ${topicLabel(data, selected) ?? "a chosen topic"}`,
+        choose: named(`Choose topic for ${place}`, {
           kind: "work-scope",
-          label: "Choose task",
+          label: "Choose topic",
           link,
           after: null,
         }),
@@ -238,9 +240,9 @@ export function buildProjects(
           selected === null
             ? null
             : named(
-                `Clear task for ${place}`,
+                `Clear topic for ${place}`,
                 control(
-                  "Clear task",
+                  "Clear topic",
                   {
                     _tag: "set-work-scope",
                     environmentId: link.environmentId,
@@ -248,7 +250,7 @@ export function buildProjects(
                     expectedGeneration: link.generation,
                     workScopeId: null,
                   },
-                  "Clear the task? Automatic uses a task only when exactly one task matches the branch. Otherwise agents get project context.",
+                  "Clear the topic? Automatic uses a topic only when exactly one topic matches the branch. Otherwise agents get project context.",
                 ),
               ),
       },
@@ -262,7 +264,7 @@ export function buildProjects(
     create: formAction("Create shared project", {
       title: "Create a shared project",
       description:
-        "A shared project stays until you use Delete project history, which removes it and unlinks its checkouts. You cannot rename it yet. Link each project you want to share yourself.",
+        "A shared project stays until you use Delete project history, which removes it and unlinks its checkouts. Link each project you want to share yourself.",
       submitLabel: "Create project",
       fields: [field("name", "Name")],
       command: (values) => ({ _tag: "create-shared-project", name: values.name }),
@@ -291,6 +293,13 @@ export function buildProjects(
             : plural(active, "linked checkout", "linked checkouts"),
         moreName: `More actions: ${project.name}`,
         links: links.map(linkRow),
+        rename:
+          overview.capabilities?.renameSharedProject === true
+            ? named(
+                `Rename ${project.name}`,
+                formAction("Rename project", renameProjectForm(project)),
+              )
+            : null,
         addMemory: named(
           `Add memory to ${project.name}`,
           formAction(

@@ -87,6 +87,7 @@ const toEnvironmentHttpError = (
           new SharedContextUploadRejectedError({
             code: "upload_rejected",
             reason: error.reason,
+            ...(error.rejection === undefined ? {} : { rejection: error.rejection }),
             traceId: id,
           }),
         ),

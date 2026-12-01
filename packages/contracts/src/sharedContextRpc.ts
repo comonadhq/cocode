@@ -15,6 +15,7 @@ import {
   PublicationHold,
   PublicationRejection,
   SharedProjectId,
+  SyncEpoch,
   UnitRange,
 } from "./sharedContext.ts";
 
@@ -30,6 +31,7 @@ export type PartitionHoldReason = typeof PartitionHoldReason.Type;
 export const SharedContextStatusInput = Schema.Struct({
   projectId: ProjectId,
   accountId: Schema.optionalKey(AccountId),
+  threadId: Schema.optionalKey(ThreadId),
 });
 export const SharedContextStatusResult = Schema.Struct({
   projectId: ProjectId,
@@ -60,6 +62,15 @@ export const SharedContextStatusResult = Schema.Struct({
       captureEnabled: Schema.Boolean,
     }),
   ]),
+  threadCapture: Schema.optionalKey(
+    Schema.Struct({
+      threadId: ThreadId,
+      excluded: Schema.Boolean,
+      appliedAt: AccountRevision,
+      bindingId: Schema.optionalKey(BindingId),
+      epoch: Schema.optionalKey(SyncEpoch),
+    }),
+  ),
   uploads: Schema.Struct({
     pending: NonNegativeInt,
     rejected: NonNegativeInt,
@@ -212,14 +223,27 @@ export const SharedContextEnqueueImportResult = Schema.Union([
 ]);
 export type SharedContextEnqueueImportResult = typeof SharedContextEnqueueImportResult.Type;
 export const SharedContextLocalDeletionInput = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("thread"), threadId: ThreadId }),
-  Schema.Struct({ kind: Schema.Literal("project"), projectId: ProjectId }),
+  Schema.Struct({
+    kind: Schema.Literal("thread"),
+    threadId: ThreadId,
+    accountId: Schema.optionalKey(AccountId),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("project"),
+    projectId: ProjectId,
+    accountId: Schema.optionalKey(AccountId),
+  }),
 ]);
 export const SharedContextLocalDeletionResult = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("no-shared-history") }),
+  Schema.Struct({
+    kind: Schema.Literal("no-shared-history"),
+    verified: Schema.optionalKey(Schema.Boolean),
+    accountId: Schema.optionalKey(AccountId),
+  }),
   Schema.Struct({
     kind: Schema.Literal("shared-history-retained"),
     deletionControl: Schema.Literal("account-controls"),
+    accountId: Schema.optionalKey(AccountId),
     projects: Schema.Array(
       Schema.Struct({ sharedProjectId: SharedProjectId, sourceUnits: NonNegativeInt }),
     ),

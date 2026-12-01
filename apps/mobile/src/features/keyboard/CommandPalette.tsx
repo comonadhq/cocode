@@ -1,5 +1,11 @@
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { useAtomValue } from "@effect/atom-react";
+import { Atom } from "effect/reactivity";
+import {
+  SharedContextPage,
+  managedRelaySessionAtom,
+  type SharedContextAccount,
+} from "@cocode/client-runtime/relay";
 import { uuidv4 } from "../../lib/uuid";
 import { useNavigation } from "@react-navigation/native";
 import {
@@ -73,10 +79,40 @@ import {
 import { parseActiveThreadPath, type HardwareKeyboardCommand } from "./hardwareKeyboardCommands";
 import { threadJumpIndex } from "./threadKeyboardShortcuts";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
+import { hasCloudPublicConfig } from "../cloud/publicConfig";
+import { sharedContextAccount } from "../cloud/sharedContextState";
 import { openSettings } from "../settings/settings-navigation";
+import { openSharedContextFlowIntent } from "../settings/sharedContext/globalFlow";
+import {
+  requestSharedContextFocus,
+  sharedContextSessionKey,
+} from "../settings/sharedContext/screenState";
+import { appAtomRegistry } from "../../state/atom-registry";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { useProjectsInSidebarOrder } from "../home/projects-in-sidebar-order";
+
+const SIGNED_OUT_SHARED_CONTEXT_ATOM = Atom.make<SharedContextAccount.SharedContextAccountOverview>(
+  {
+    kind: "signed-out",
+  },
+);
+
+function sharedContextViewKeywords(view: SharedContextPage.PageView): ReadonlyArray<string> {
+  return [
+    ...new Set(
+      SharedContextPage.searchEntries().flatMap((entry) =>
+        entry.focus.view === view ? [entry.label, ...entry.keywords] : [],
+      ),
+    ),
+  ];
+}
+
+const SHARED_CONTEXT_VIEW_KEYWORDS: Record<SharedContextPage.PageView, ReadonlyArray<string>> = {
+  overview: sharedContextViewKeywords("overview"),
+  sources: sharedContextViewKeywords("sources"),
+  devices: sharedContextViewKeywords("devices"),
+};
 
 const PALETTE_COMMANDS: ReadonlyArray<HardwareKeyboardCommand> = [
   "commandPalette",
@@ -106,6 +142,7 @@ const ACTION_ICONS: Record<string, AppSymbolName> = {
 
 function itemIcon(item: CommandPaletteItem): AppSymbolName {
   if (item.kind === "thread") return "text.bubble";
+  if (item.key.startsWith("shared-context:")) return "brain";
   return ACTION_ICONS[item.key] ?? "ellipsis";
 }
 
@@ -293,6 +330,10 @@ export function CommandPalette(props: {
     triageEnvironmentId !== null &&
     serverConfigs.get(triageEnvironmentId)?.environment.capabilities.triage === true;
   const canShareWithGuest = useCanShareWithGuest(activeThreadRef?.environmentId ?? null);
+  const cloudConfigured = hasCloudPublicConfig();
+  const sharedContextOverview = useAtomValue(
+    cloudConfigured ? sharedContextAccount.accountAtom : SIGNED_OUT_SHARED_CONTEXT_ATOM,
+  );
   const contentMatchByKey = new Map(
     search.matches
       .filter((match) => match.source === "user" || match.source === "assistant")
@@ -357,6 +398,43 @@ export function CommandPalette(props: {
         run: () => openSettings(navigation, "SettingsArchive"),
       },
     ];
+    if (cloudConfigured) {
+      for (const command of SharedContextPage.paletteCommands(sharedContextOverview)) {
+        const intent = command.intent;
+        if (intent.kind === "open") {
+          const targetView = intent.view;
+          const targetSection = SharedContextPage.PAGE_VIEWS[targetView].sections[0]!;
+          actions.push({
+            key: command.id,
+            kind: "action",
+            title: command.label,
+            searchTerms: ["shared context", ...SHARED_CONTEXT_VIEW_KEYWORDS[targetView]],
+            run: () => {
+              requestSharedContextFocus({
+                view: targetView,
+                section: targetSection,
+                sessionKey: sharedContextSessionKey(appAtomRegistry.get(managedRelaySessionAtom)),
+              });
+              openSettings(navigation, "SettingsSharedContext");
+            },
+          });
+        } else if (sharedContextOverview.kind === "ready") {
+          const accountId = sharedContextOverview.overview.accountId;
+          actions.push({
+            key: command.id,
+            kind: "action",
+            title: command.label,
+            searchTerms: ["shared context", "memory", "capture", "day dream"],
+            run: () =>
+              openSharedContextFlowIntent({
+                rowKey: `palette:${command.id}`,
+                intent,
+                accountId,
+              }),
+          });
+        }
+      }
+    }
     if (canTriage) {
       actions.push({
         key: "triage",
@@ -489,6 +567,7 @@ export function CommandPalette(props: {
     selectTab,
     activeThread,
     activeThreadRef,
+    cloudConfigured,
     environments.length,
     canTriage,
     canShareWithGuest,
@@ -498,6 +577,7 @@ export function CommandPalette(props: {
     runCommand,
     savedConnectionsById,
     selectDetail,
+    sharedContextOverview,
     startTriage,
     threads,
     delegatedUnderParent,

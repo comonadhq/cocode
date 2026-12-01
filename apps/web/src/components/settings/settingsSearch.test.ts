@@ -4,6 +4,7 @@ import {
   makeProviderSettingsSchema,
   SourceControlProviderKind,
 } from "@cocode/contracts";
+import { SharedContextPage } from "@cocode/client-runtime/relay";
 import { UNKNOWN_SOURCE_CONTROL_CLIENT } from "@cocode/client-runtime/source-control-clients";
 import * as Schema from "effect/Schema";
 
@@ -15,7 +16,6 @@ import {
   movedSettingsPath,
   searchSettings,
   settingsNavGroups,
-  SETTINGS_SECTION_LABELS,
   SETTINGS_SEARCH_ITEMS,
   sourceControlHostSearchItems,
   sourceControlHostSettingsSearchId,
@@ -316,13 +316,55 @@ describe("settings search targets", () => {
     const result = searchSettings("day dream")[0];
     expect({ to: result?.to, hash: result?.targetId }).toEqual({
       to: "/settings/shared-context",
-      hash: SECTION_IDS.summary,
+      hash: SECTION_IDS.dayDream,
     });
     expect(getSettingsSearchTargetScope(SECTION_IDS.summary)).toEqual({
       title: "Shared context",
       scope: null,
     });
+    expect(getSettingsSearchTargetScope(SECTION_IDS.dayDream)).toEqual({
+      title: "Day dream · Sources and Day dream",
+      scope: null,
+    });
     expect(movedSettingsPath("/settings/shared-context", SECTION_IDS.summary)).toBeNull();
+
+    const cloudItems = filterAvailableSettingsSearchItems({
+      hasCloudPublicConfig: true,
+      hasEnvironment: false,
+      hasProviderSettingsEnvironment: false,
+      canManageLocalBackend: false,
+      isWslSettingsRowVisible: false,
+      hasThreadAutoSettlement: false,
+    });
+    expect(cloudItems.find((item) => item.id === "shared-context")).toMatchObject({
+      to: "/settings/shared-context",
+      targetId: SECTION_IDS.summary,
+    });
+    const entries = SharedContextPage.searchEntries();
+    expect(entries).toHaveLength(9);
+    for (const entry of entries) {
+      expect(
+        cloudItems.find((item) => item.id === `shared-context:${entry.focus.section}`),
+      ).toMatchObject({
+        title: entry.label,
+        to: "/settings/shared-context",
+        targetId: SECTION_IDS[entry.focus.section],
+        cloudOnly: true,
+      });
+    }
+    const localOnlyItems = filterAvailableSettingsSearchItems({
+      hasCloudPublicConfig: false,
+      hasEnvironment: false,
+      hasProviderSettingsEnvironment: false,
+      canManageLocalBackend: false,
+      isWslSettingsRowVisible: false,
+      hasThreadAutoSettlement: false,
+    });
+    expect(localOnlyItems.find((item) => item.id === "shared-context")).toMatchObject({
+      to: "/settings/shared-context",
+      targetId: SECTION_IDS.summary,
+    });
+    expect(localOnlyItems.some((item) => item.id.startsWith("shared-context:"))).toBe(false);
   });
 });
 

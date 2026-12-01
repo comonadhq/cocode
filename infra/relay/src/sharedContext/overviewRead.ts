@@ -104,6 +104,7 @@ const CorePayload = Schema.Struct({
   deletionsTotal: Schema.Number,
   suppressions: Schema.Array(CoreSuppressionRow),
   suppressionsTotal: Schema.Number,
+  excludedThreads: Schema.Array(Sc.ThreadCaptureExclusion),
 });
 const decodeCoreRows = Schema.decodeUnknownEffect(
   Schema.Tuple([Schema.Struct({ payload: CorePayload })]),
@@ -241,10 +242,18 @@ export interface OverviewRead {
   >;
 }
 
-export const make = Effect.fn("OverviewRead.make")(function* (failed: PersistenceFailure) {
+export interface OverviewReadOptions {
+  readonly threadCaptureExclusion?: boolean;
+}
+
+export const make = Effect.fn("OverviewRead.make")(function* (
+  failed: PersistenceFailure,
+  options?: OverviewReadOptions,
+) {
   const db = yield* RelayDb.RelayDb;
   const transactions = yield* RelayDb.RelayTransactions;
   const Suppressions = Tables.relayScSuppressions;
+  const threadCaptureExclusion = options?.threadCaptureExclusion ?? false;
 
   const read = Effect.fn("relay.shared_context.overview_read")(function* (
     accountId: Sc.AccountId,
@@ -403,9 +412,28 @@ export const make = Effect.fn("OverviewRead.make")(function* (failed: Persistenc
                   ) ORDER BY changed_at DESC, suppression_id ASC)
                   FROM sup_page
                 ), '[]'::jsonb),
-                'suppressionsTotal', (SELECT count(*)::int FROM relay_sc_suppressions WHERE account_id = $1)
+                'suppressionsTotal', (SELECT count(*)::int FROM relay_sc_suppressions WHERE account_id = $1),
+                'excludedThreads', COALESCE((
+                  SELECT jsonb_agg(jsonb_build_object(
+                    'environmentId', environment_id,
+                    'threadId', thread_id,
+                    'excludedAt', last_excluded_at::double precision
+                  ) ORDER BY changed_at DESC, environment_id ASC, thread_key ASC)
+                  FROM (
+                    SELECT environment_id, thread_id, last_excluded_at, changed_at, thread_key
+                    FROM relay_sc_thread_capture_policies
+                    WHERE account_id = $1 AND excluded
+                    ORDER BY changed_at DESC, environment_id ASC, thread_key ASC
+                    LIMIT $4::int
+                  ) excluded_page
+                ), '[]'::jsonb)
               ) AS payload`,
-              [accountId, OVERVIEW_DELETION_LIMIT, suppressionLimit],
+              [
+                accountId,
+                OVERVIEW_DELETION_LIMIT,
+                suppressionLimit,
+                Sc.THREAD_CAPTURE_EXCLUSION_LIMIT,
+              ],
             )
             .pipe(
               Effect.mapError(failed("read-overview-core")),
@@ -841,7 +869,19 @@ export const make = Effect.fn("OverviewRead.make")(function* (failed: Persistenc
                   }
                 : {}),
             },
-            ...(isSummary ? { capabilities: { summary: true, suppressionPages: true } } : {}),
+            ...(isSummary || core.excludedThreads.length > 0
+              ? { excludedThreads: core.excludedThreads }
+              : {}),
+            ...(isSummary
+              ? {
+                  capabilities: {
+                    summary: true,
+                    suppressionPages: true,
+                    renameSharedProject: true,
+                    ...(threadCaptureExclusion ? { threadCaptureExclusion: true } : {}),
+                  },
+                }
+              : {}),
             suppressions,
             pendingRequests,
             reviewItems: core.reviewItems,

@@ -4,6 +4,8 @@ import { Button } from "../../components/ui/Button";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
 import * as Dialog from "../../components/ui/Dialog";
 import { AuthOrchestrationOperateScope } from "@cocode/contracts";
+import { AccountId } from "@cocode/contracts/sharedContext";
+import { managedRelaySessionAtom } from "@cocode/client-runtime/relay";
 import { planProjectRemoval } from "@cocode/client-runtime/state/projects";
 import {
   isAtomCommandInterrupted,
@@ -45,6 +47,14 @@ import { leaveSettingsPage } from "./settings-navigation";
 import { workspaceHasColumns } from "../layout/workspace/workspace-selection-store";
 import { DEFAULT_SETTINGS_PAGE } from "../layout/workspace/workspace-tab-navigation";
 import { readUnloadedThreadCount } from "../../state/olderSettledShelf";
+import {
+  applyLocalDeletionDisclosureToProjectMessage,
+  presentRetainedHistoryFollowUp,
+  resolveMultiTargetLocalDeletionDisclosure,
+} from "../cloud/localDeletionDisclosure";
+import { sharedContextLocal } from "../cloud/sharedContextState";
+import { SharedContextProjectSection } from "./sharedContext/SharedContextProjectSection";
+import { openSharedContextDeleteHistoryFollowUp } from "./sharedContext/globalFlow";
 
 export function SettingsProjectOverviewRouteScreen() {
   const environmentMenu = useSettingsEnvironmentMenu();
@@ -153,6 +163,10 @@ function ProjectOverviewContent(props: {
     removableEnvironments.has(member.environmentId),
   );
   const deleteProject = useAtomCommand(projectEnvironment.delete, { reportFailure: false });
+  const queryLocalDeletion = useAtomCommand(sharedContextLocal.localDeletion, {
+    reportFailure: false,
+  });
+  const removalDisclosureSeq = useRef(0);
   const updateProject = useAtomCommand(projectEnvironment.update, {
     label: "project name update",
     reportFailure: true,
@@ -221,6 +235,11 @@ function ProjectOverviewContent(props: {
     return false;
   };
 
+  const readActiveAccountId = (): AccountId | null => {
+    const accountId = appAtomRegistry.get(managedRelaySessionAtom)?.accountId;
+    return accountId ? AccountId.make(accountId) : null;
+  };
+
   const removeMembers = (members: readonly EnvironmentProject[]) => {
     if (!checkRemovalAccess(members) || !startRemoval()) return;
     const projectKey = props.projectKey;
@@ -237,53 +256,87 @@ function ProjectOverviewContent(props: {
       threads,
       unloadedThreadCount: readUnloadedThreadCount(members, threads),
     });
-    Dialog.confirm({
-      title: plan.targetKind === "checkout" ? "Remove checkout" : "Remove project",
-      message: plan.confirmationMessage,
-      confirmText: plan.targetKind === "checkout" ? "Remove checkout" : "Remove project",
-      destructive: true,
-      onCancel: finishRemoval,
-      onConfirm: () => {
-        void (async () => {
-          setIsRemoving(true);
-          if (!checkRemovalAccess(members)) return;
-          for (const member of members) {
-            if (!checkRemovalAccess([member])) return;
-            const result = await deleteProject({
-              environmentId: member.environmentId,
-              input: { projectId: member.id, force: true },
-            });
-            if (result._tag === "Failure") {
-              if (!isAtomCommandInterrupted(result)) {
-                const error = squashAtomCommandFailure(result);
-                Dialog.alert(
-                  `Failed to remove "${member.title}"`,
-                  error instanceof Error ? error.message : "An error occurred.",
-                );
-              }
-              return;
-            }
-            await waitForComposerDraftsLoaded()
-              .then(() => {
-                for (const draftKey of findNewTaskDraftKeys(
-                  appAtomRegistry.get(composerDraftsAtom),
-                  {
-                    environmentId: member.environmentId,
-                    projectId: member.id,
-                  },
-                )) {
-                  clearComposerDraft(draftKey);
-                }
-              })
-              .catch((error) => {
-                console.warn("[project-removal] could not clear composer drafts", error);
+    const seq = ++removalDisclosureSeq.current;
+    const isCurrent = () => removalDisclosureSeq.current === seq;
+    void (async () => {
+      const resolution = await resolveMultiTargetLocalDeletionDisclosure(
+        members.map((member) => ({
+          kind: "project" as const,
+          environmentId: member.environmentId,
+          projectId: member.id,
+        })),
+        {
+          query: queryLocalDeletion,
+          getActiveAccountId: readActiveAccountId,
+          isCurrent,
+        },
+      );
+      if (!isCurrent()) {
+        finishRemoval();
+        return;
+      }
+      if (!checkRemovalAccess(members)) {
+        finishRemoval();
+        return;
+      }
+      Dialog.confirm({
+        title: plan.targetKind === "checkout" ? "Remove checkout" : "Remove project",
+        message: applyLocalDeletionDisclosureToProjectMessage(
+          plan.confirmationMessage,
+          resolution.notice,
+        ),
+        confirmText: plan.targetKind === "checkout" ? "Remove checkout" : "Remove project",
+        destructive: true,
+        onCancel: finishRemoval,
+        onConfirm: () => {
+          void (async () => {
+            setIsRemoving(true);
+            if (!checkRemovalAccess(members)) return;
+            for (const member of members) {
+              if (!checkRemovalAccess([member])) return;
+              const result = await deleteProject({
+                environmentId: member.environmentId,
+                input: { projectId: member.id, force: true },
               });
-          }
-          // Nothing is left to show once the whole project is gone.
-          if (plan.targetKind === "project") props.onProjectRemoved(projectKey);
-        })().finally(finishRemoval);
-      },
-    });
+              if (result._tag === "Failure") {
+                if (!isAtomCommandInterrupted(result)) {
+                  const error = squashAtomCommandFailure(result);
+                  Dialog.alert(
+                    `Failed to remove "${member.title}"`,
+                    error instanceof Error ? error.message : "An error occurred.",
+                  );
+                }
+                return;
+              }
+              await waitForComposerDraftsLoaded()
+                .then(() => {
+                  for (const draftKey of findNewTaskDraftKeys(
+                    appAtomRegistry.get(composerDraftsAtom),
+                    {
+                      environmentId: member.environmentId,
+                      projectId: member.id,
+                    },
+                  )) {
+                    clearComposerDraft(draftKey);
+                  }
+                })
+                .catch((error) => {
+                  console.warn("[project-removal] could not clear composer drafts", error);
+                });
+            }
+            // Nothing is left to show once the whole project is gone.
+            if (plan.targetKind === "project") props.onProjectRemoved(projectKey);
+            presentRetainedHistoryFollowUp({
+              notice: resolution.notice,
+              accountId: resolution.accountId,
+              getActiveAccountId: readActiveAccountId,
+              confirm: Dialog.confirm,
+              openPreview: openSharedContextDeleteHistoryFollowUp,
+            });
+          })().finally(finishRemoval);
+        },
+      });
+    })();
   };
 
   const saveName = () => {
@@ -376,6 +429,8 @@ function ProjectOverviewContent(props: {
           />
         </SettingsSection>
       ) : null}
+
+      <SharedContextProjectSection members={props.members} environments={props.environments} />
 
       <SettingsSection title="Checkouts">
         {props.members.map((member, index) => {

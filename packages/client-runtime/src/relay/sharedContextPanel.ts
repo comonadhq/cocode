@@ -1,7 +1,7 @@
 import type { EnvironmentId, ProjectId } from "@cocode/contracts";
 import {
+  DirectAccountControlCommand,
   InputOutcome,
-  UserControlCommand,
   type AccountOverview,
   type AccountQuery,
   type AccountQueryResult,
@@ -22,6 +22,7 @@ import {
   type RecordRef,
   type RecordScope,
   type RunState,
+  type SharedProject,
   type SharedProjectId,
   type SharedRecord,
   type SourceClass,
@@ -30,6 +31,7 @@ import {
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type { RowAction, Status } from "./sharedContextPage/model.ts";
+import { topicLabel } from "./sharedContextPage/vocabulary.ts";
 import {
   DEFAULT_SHARED_CONTEXT_LIMIT_BYTES,
   type SharedContextAccountData,
@@ -61,7 +63,7 @@ export type PanelAction =
   | {
       readonly kind: "control";
       readonly label: string;
-      readonly command: UserControlCommand;
+      readonly command: DirectAccountControlCommand;
       readonly confirmation?: string;
       readonly destructive?: boolean;
     }
@@ -108,7 +110,9 @@ export class SharedContextFormError extends Schema.TaggedError<SharedContextForm
   { message: Schema.String },
 ) {}
 
-const decodeControl = Schema.decodeUnknownResult(UserControlCommand, { onExcessProperty: "error" });
+const decodeControl = Schema.decodeUnknownResult(DirectAccountControlCommand, {
+  onExcessProperty: "error",
+});
 export const json = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 export const mib = 1_048_576;
 export const formatMib = (bytes: number) => String(Math.round((bytes / mib) * 10) / 10);
@@ -126,7 +130,7 @@ export const choice = (
 ): PanelField => ({ ...field(name, label, value, "choice"), choices });
 export const control = (
   label: string,
-  command: UserControlCommand,
+  command: DirectAccountControlCommand,
   confirmation?: string,
   destructive = false,
 ): PanelAction => ({
@@ -176,7 +180,24 @@ export const capacityForm = (
   }),
 });
 
-export function receiptMessage(receipt: ControlReceipt): string {
+export const renameProjectForm = (project: SharedProject): PanelForm => ({
+  title: "Rename shared project",
+  description:
+    "Renaming updates this shared project across your devices. Project links and saved history stay as they are.",
+  submitLabel: "Rename project",
+  fields: [field("name", "Name", project.name)],
+  command: (values) => ({
+    _tag: "rename-shared-project",
+    sharedProjectId: project.sharedProjectId,
+    name: values.name,
+    expectedChangedAt: project.changedAt,
+  }),
+});
+
+export function receiptMessage(
+  receipt: ControlReceipt,
+  command?: Pick<DirectAccountControlCommand, "_tag">,
+): string {
   switch (receipt.outcome._tag) {
     case "applied":
       return "Saved.";
@@ -187,6 +208,9 @@ export function receiptMessage(receipt: ControlReceipt): string {
     case "run-joined":
       return "Day dream run requested. Its state appears under Day dream.";
     case "rejected": {
+      if (command?._tag === "set-thread-capture" && receipt.outcome.reason === "capacity") {
+        return "You can exclude up to 500 threads from shared context. Re-enable another thread first.";
+      }
       const reasons = {
         capacity: "The archive has reached its limit. Increase the limit or delete history.",
         "not-enabled": "Turn on shared context first.",
@@ -254,7 +278,7 @@ export function workScopePage(
   )
     return Result.fail(
       new SharedContextFormError({
-        message: "Task choices changed. Refresh the project link and try again.",
+        message: "Topic choices changed. Refresh the project link and try again.",
       }),
     );
   const selected = currentWorkSelection(data, link)?.workScopeId ?? null;
@@ -267,7 +291,7 @@ export function workScopePage(
     { value: "null", label: "Automatic (matches branch)" },
     ...(kept === null
       ? []
-      : [{ value: json(kept), label: `Current: ${taskLabel(data, kept) ?? "a chosen task"}` }]),
+      : [{ value: json(kept), label: `Current: ${topicLabel(data, kept) ?? "a chosen topic"}` }]),
     ...response.scopes.map((scope) => ({
       value: json(scope.workScopeId),
       label: `${scope.label}${scope.branch === null ? " · no branch" : ` · ${scope.branch}`}`,
@@ -281,11 +305,11 @@ export function workScopePage(
       action.after,
       response.scopes,
     ]),
-    title: "Choose task",
+    title: "Choose topic",
     description:
-      "This task applies only to this checkout. Automatic uses a task only when exactly one task matches the branch. Otherwise agents get project context.",
-    submitLabel: "Save task",
-    fields: [choice("workScope", "Task", choices, json(selected))],
+      "This topic applies only to this checkout. Automatic uses a topic only when exactly one topic matches the branch. Otherwise agents get project context.",
+    submitLabel: "Save topic",
+    fields: [choice("workScope", "Topic", choices, json(selected))],
     command: (values) => ({
       _tag: "set-work-scope",
       environmentId: link.environmentId,
@@ -296,10 +320,10 @@ export function workScopePage(
     }),
   } satisfies PanelForm;
   const pages: ReadonlyArray<PanelAction> = [
-    ...(action.after === null ? [] : [{ ...action, label: "First page of tasks", after: null }]),
+    ...(action.after === null ? [] : [{ ...action, label: "First page of topics", after: null }]),
     ...(response.next === null
       ? []
-      : [{ ...action, label: "Next page of tasks", after: response.next }]),
+      : [{ ...action, label: "Next page of topics", after: response.next }]),
   ];
   return Result.succeed({ form, pages });
 }
@@ -490,21 +514,12 @@ export function progressText(
   return `${item?.text ?? `Plan item ${progress.planItemKey}`}: ${progress.state === "done" ? "Done" : "In progress"}`;
 }
 
-export function taskLabel(data: SharedContextAccountData, id: WorkScopeId): string | null {
-  const chosen = data.overview.controls.workScopeSelections?.find(
-    (item) => item.workScopeId === id && item.label !== undefined,
-  )?.label;
-  if (chosen !== undefined) return chosen;
-  for (const record of data.records)
-    if (record.body._tag === "working-snapshot" && record.body.workScope.workScopeId === id)
-      return record.body.workScope.label;
-  return null;
-}
+export { topicLabel };
 
 export function recordScopeName(
   scope: RecordScope,
   project: (id: SharedProjectId) => string,
-  task: (id: WorkScopeId) => string | null,
+  topic: (id: WorkScopeId) => string | null,
 ): string {
   switch (scope._tag) {
     case "personal":
@@ -512,7 +527,7 @@ export function recordScopeName(
     case "project":
       return project(scope.sharedProjectId);
     case "work":
-      return `${project(scope.sharedProjectId)} · ${task(scope.workScopeId) ?? "a task"}`;
+      return `${project(scope.sharedProjectId)} · ${topic(scope.workScopeId) ?? "a topic"}`;
     default: {
       const unhandled: never = scope;
       return unhandled;
@@ -691,7 +706,9 @@ function accountPreview(
         text: [
           recordName(result.preview.record),
           ...(memory?._tag === "memory"
-            ? [`Applies to: ${recordScopeName(memory.scope, project, (id) => taskLabel(data, id))}`]
+            ? [
+                `Applies to: ${recordScopeName(memory.scope, project, (id) => topicLabel(data, id))}`,
+              ]
             : []),
           "",
           result.preview.units.length === 0

@@ -9,7 +9,7 @@ import {
   type SharedContextAccount,
 } from "@cocode/client-runtime/relay";
 import { runAtomCommand, type AtomCommandResult } from "@cocode/client-runtime/state/runtime";
-import type { EnvironmentId, ProjectId } from "@cocode/contracts";
+import type { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts";
 import type {
   AccountId,
   AccountOverview,
@@ -193,6 +193,97 @@ export function projectCachedChecks(input: {
   return { statuses, failed, checkedAt };
 }
 
+export function winningCachedCheckForEnvironment(input: {
+  readonly partition: SharedContextAccountCache.CachePartition;
+  readonly checks: ReadonlyMap<string, SharedContextAccountCache.CachedCheck>;
+  readonly overview: Pick<AccountOverview, "accountId" | "environments">;
+  readonly environmentId: EnvironmentId;
+  readonly linkedAtByEnvironment?: ReadonlyMap<EnvironmentId, string>;
+}): SharedContextAccountCache.CachedCheck | null {
+  const activeStamp = environmentBindingStamp(
+    input.overview,
+    input.environmentId,
+    input.linkedAtByEnvironment?.get(input.environmentId),
+  );
+  let winner: SharedContextAccountCache.CachedCheck | null = null;
+  for (const entry of input.checks.values()) {
+    if (entry.key.environmentId !== input.environmentId) continue;
+    const activeKey: SharedContextAccountCache.CheckKey = {
+      kind: entry.key.kind,
+      environmentId: input.environmentId,
+      bindingStamp: activeStamp,
+    };
+    if (
+      !SharedContextAccountCache.checkWins({
+        activePartition: input.partition,
+        activeKey,
+        check: entry,
+        stored: null,
+      })
+    ) {
+      continue;
+    }
+    if (winner === null || DateTime.isGreaterThan(entry.readAt, winner.readAt)) {
+      winner = entry;
+    }
+  }
+  return winner;
+}
+
+let nextSessionKeyId = 0;
+const sessionKeyIds = new WeakMap<ManagedRelaySession, string>();
+
+export function sharedContextSessionKey(session: ManagedRelaySession | null): string | null {
+  if (session === null) return null;
+  let key = sessionKeyIds.get(session);
+  if (key === undefined) {
+    nextSessionKeyId += 1;
+    key = `${session.accountId}:${nextSessionKeyId}`;
+    sessionKeyIds.set(session, key);
+  }
+  return key;
+}
+
+type FocusListener = () => void;
+const focusListeners = new Set<FocusListener>();
+
+export function requestSharedContextFocus(focus: SharedContextPage.SectionFocus): void {
+  SharedContextPage.requestFocus(focus);
+  for (const listener of focusListeners) listener();
+}
+
+export function subscribeSharedContextFocus(listener: FocusListener): () => void {
+  focusListeners.add(listener);
+  return () => {
+    focusListeners.delete(listener);
+  };
+}
+
+export interface FocusHandoffState {
+  readonly activeView: SharedContextPage.PageView;
+  readonly pendingSection: SharedContextPage.SectionKey | null;
+  readonly focusSequence: number;
+}
+
+export const INITIAL_FOCUS_HANDOFF_STATE: FocusHandoffState = {
+  activeView: "overview",
+  pendingSection: null,
+  focusSequence: 0,
+};
+
+export function consumeSharedContextFocus(
+  current: FocusHandoffState,
+  sessionKey: string | null,
+): FocusHandoffState {
+  const focus = SharedContextPage.consumeFocus(sessionKey);
+  if (focus === null) return current;
+  return {
+    activeView: focus.view,
+    pendingSection: focus.section,
+    focusSequence: current.focusSequence + 1,
+  };
+}
+
 export interface CheckingSnapshot {
   readonly environments: ReadonlySet<EnvironmentId>;
   readonly models: ReadonlySet<EnvironmentId>;
@@ -210,7 +301,11 @@ export interface MobileFlowRunnerPorts {
   readonly now: () => DateTime.Utc;
   readonly status: (
     environmentId: EnvironmentId,
-    input: { readonly projectId: ProjectId; readonly accountId: AccountId },
+    input: {
+      readonly projectId: ProjectId;
+      readonly accountId: AccountId;
+      readonly threadId?: ThreadId;
+    },
   ) => Promise<AtomCommandResult<SharedContextStatusResult, unknown>>;
   readonly removeHeld: (
     environmentId: EnvironmentId,
@@ -428,39 +523,49 @@ export function overviewOnlyAccountData(
   };
 }
 
+export interface SharedContextPageBuilderInput {
+  readonly data: SharedContextAccount.SharedContextAccountData;
+  readonly environments: ReadonlyArray<SharedContextFlow.EnvironmentAccess>;
+  readonly projects: SharedContextPanel.PanelContext["projects"];
+  readonly threads: ReadonlyArray<SharedContextPageCache.ThreadIndexInput>;
+  readonly scheduledTasks: ReadonlyArray<SharedContextPage.DestinationCandidate>;
+  readonly checks: ReadonlyMap<EnvironmentId, SharedContextStatusResult>;
+  readonly checkTimes: SharedContextPage.PageContext["checkTimes"];
+  readonly failed: ReadonlyMap<EnvironmentId, string>;
+  readonly formatTime: SharedContextPage.PageContext["formatTime"];
+  readonly filter: SharedContextPage.RecordFilter;
+  readonly lists: SharedContextPage.PageLists;
+}
+
 export function createSharedContextPageBuilder() {
   const cache = SharedContextPageCache.createPageCache();
   let previousThreads: SharedContextPageCache.ThreadIndex | null = null;
+  const toCacheInputs = (input: SharedContextPageBuilderInput) => {
+    const threads = SharedContextPageCache.threadIndex(input.threads, previousThreads);
+    previousThreads = threads;
+    return {
+      data: input.data,
+      context: {
+        environments: input.environments,
+        projects: input.projects,
+        destination: SharedContextPageCache.destinationLookup(threads, input.scheduledTasks),
+        checks: input.checks,
+        checkTimes: input.checkTimes,
+        failed: input.failed,
+        formatTime: input.formatTime,
+      },
+      filter: input.filter,
+      lists: input.lists,
+    };
+  };
   return {
-    build(input: {
-      readonly data: SharedContextAccount.SharedContextAccountData;
-      readonly environments: ReadonlyArray<SharedContextFlow.EnvironmentAccess>;
-      readonly projects: SharedContextPanel.PanelContext["projects"];
-      readonly threads: ReadonlyArray<SharedContextPageCache.ThreadIndexInput>;
-      readonly scheduledTasks: ReadonlyArray<SharedContextPage.DestinationCandidate>;
-      readonly checks: ReadonlyMap<EnvironmentId, SharedContextStatusResult>;
-      readonly checkTimes: SharedContextPage.PageContext["checkTimes"];
-      readonly failed: ReadonlyMap<EnvironmentId, string>;
-      readonly formatTime: SharedContextPage.PageContext["formatTime"];
-      readonly filter: SharedContextPage.RecordFilter;
-      readonly lists: SharedContextPage.PageLists;
-    }): SharedContextPage.Page {
-      const threads = SharedContextPageCache.threadIndex(input.threads, previousThreads);
-      previousThreads = threads;
-      return cache.build({
-        data: input.data,
-        context: {
-          environments: input.environments,
-          projects: input.projects,
-          destination: SharedContextPageCache.destinationLookup(threads, input.scheduledTasks),
-          checks: input.checks,
-          checkTimes: input.checkTimes,
-          failed: input.failed,
-          formatTime: input.formatTime,
-        },
-        filter: input.filter,
-        lists: input.lists,
-      });
+    build(input: SharedContextPageBuilderInput): SharedContextPage.Page {
+      return cache.build(toCacheInputs(input));
+    },
+    buildView(
+      input: SharedContextPageBuilderInput & { readonly view: SharedContextPage.PageView },
+    ): SharedContextPage.PageModel {
+      return cache.buildView({ ...toCacheInputs(input), view: input.view });
     },
     clear() {
       previousThreads = null;
@@ -687,6 +792,11 @@ export type SharedContextListItem =
       readonly open: boolean;
     }
   | {
+      readonly kind: "history-excluded-thread";
+      readonly key: string;
+      readonly row: SharedContextPage.ExcludedThreadRow;
+    }
+  | {
       readonly kind: "history-suppression";
       readonly key: string;
       readonly row: SharedContextPage.SuppressionRow;
@@ -729,13 +839,13 @@ export type SharedContextListItem =
 
 export interface SharedContextListSection {
   readonly key: SharedContextPage.SectionKey;
+  readonly isFirst?: boolean;
   readonly title?: string;
   readonly footer?: string;
   readonly data: ReadonlyArray<SharedContextListItem>;
 }
 
-export interface BuildSharedContextSectionsInput {
-  readonly page: SharedContextPage.Page;
+interface BuildSharedContextSectionsBase {
   readonly requestedFilter: SharedContextPage.RecordFilter;
   readonly filterFailure: SharedContextPage.LoadFailure | null;
   readonly loadingText: string;
@@ -754,6 +864,20 @@ export interface BuildSharedContextSectionsInput {
   readonly checkingModels: boolean;
 }
 
+export type BuildSharedContextSectionsInput = BuildSharedContextSectionsBase &
+  (
+    | {
+        readonly page: SharedContextPage.Page;
+        readonly activeView?: SharedContextPage.PageView;
+        readonly body?: undefined;
+      }
+    | {
+        readonly body: SharedContextPage.ViewBody;
+        readonly page?: undefined;
+        readonly activeView?: undefined;
+      }
+  );
+
 export function createSharedContextSectionCache() {
   let previousInput: BuildSharedContextSectionsInput | null = null;
   let previousSections: ReadonlyArray<SharedContextListSection> | null = null;
@@ -763,6 +887,8 @@ export function createSharedContextSectionCache() {
         previousInput !== null &&
         previousSections !== null &&
         previousInput.page === input.page &&
+        previousInput.activeView === input.activeView &&
+        previousInput.body === input.body &&
         previousInput.requestedFilter === input.requestedFilter &&
         previousInput.filterFailure?.title === input.filterFailure?.title &&
         previousInput.filterFailure?.detail === input.filterFailure?.detail &&
@@ -791,252 +917,319 @@ export function createSharedContextSectionCache() {
   };
 }
 
-export function buildSharedContextSections(
-  input: BuildSharedContextSectionsInput,
-): ReadonlyArray<SharedContextListSection> {
-  const { page } = input;
+function buildSummarySection(summary: SharedContextPage.Summary): SharedContextListSection {
+  return {
+    key: "summary",
+    title: summary.title,
+    footer: summary.meaning,
+    data: [
+      { kind: "summary-coverage", key: "summary:coverage", coverage: summary.coverage },
+      { kind: "summary-capture", key: "summary:capture", capture: summary.capture },
+      {
+        kind: "summary-usage",
+        key: "summary:usage",
+        usage: summary.usage,
+        changeLimit: summary.changeLimit,
+      },
+    ],
+  };
+}
+
+function buildAttentionSection(attention: SharedContextPage.Attention): SharedContextListSection {
+  return {
+    key: "attention",
+    title: attention.title,
+    data: [
+      ...attention.requests.map((request): SharedContextListItem => ({
+        kind: "attention-request",
+        key: `attention:${request.key}`,
+        request,
+      })),
+      ...(attention.review === null
+        ? []
+        : [
+            {
+              kind: "attention-review" as const,
+              key: "attention:review",
+              review: attention.review,
+            },
+          ]),
+      ...(attention.empty === null
+        ? []
+        : [{ kind: "empty" as const, key: "attention:empty", text: attention.empty }]),
+    ],
+  };
+}
+
+function buildRecordsSection(
+  records: SharedContextPage.Records,
+  input: BuildSharedContextSectionsBase,
+): SharedContextListSection {
   const currentFilterState = filterStatus(
-    page.records.filter,
+    records.filter,
     input.requestedFilter,
     input.filterFailure,
   );
-
-  const summaryItems: Array<SharedContextListItem> = [
-    { kind: "summary-coverage", key: "summary:coverage", coverage: page.summary.coverage },
-    { kind: "summary-capture", key: "summary:capture", capture: page.summary.capture },
-    {
-      kind: "summary-usage",
-      key: "summary:usage",
-      usage: page.summary.usage,
-      changeLimit: page.summary.changeLimit,
-    },
-  ];
-
-  const attentionItems: Array<SharedContextListItem> = [
-    ...page.attention.requests.map((request): SharedContextListItem => ({
-      kind: "attention-request",
-      key: `attention:${request.key}`,
-      request,
-    })),
-    ...(page.attention.review === null
-      ? []
-      : [
-          {
-            kind: "attention-review" as const,
-            key: "attention:review",
-            review: page.attention.review,
-          },
-        ]),
-    ...(page.attention.empty === null
-      ? []
-      : [{ kind: "empty" as const, key: "attention:empty", text: page.attention.empty }]),
-  ];
-
-  const recordItems: Array<SharedContextListItem> = [
-    {
-      kind: "records-filter",
-      key: "records:filter",
-      records: page.records,
-      requested: input.requestedFilter,
-      filterState: currentFilterState,
-      loadingText: input.loadingText,
-    },
-    ...(page.records.list.kind === "loaded"
-      ? []
-      : [
-          {
-            kind: "list-load" as const,
-            key: "records:list-load",
-            list: page.records.list,
-            retryTarget: "records" as const,
-          },
-        ]),
-    ...(currentFilterState.kind === "failed"
-      ? [
-          {
-            kind: "records-filter-failed" as const,
-            key: "records:filter-failed",
-            retryLabel: currentFilterState.failure.retry,
-          },
-        ]
-      : []),
-    ...page.records.rows.map((row): SharedContextListItem => ({
-      kind: "record-row",
-      key: `records:${row.key}`,
-      row,
-    })),
-    ...(page.records.empty === null
-      ? []
-      : [{ kind: "empty" as const, key: "records:empty", text: page.records.empty }]),
-    ...(page.records.paging === null
-      ? []
-      : [
-          {
-            kind: "records-paging" as const,
-            key: "records:paging",
-            paging: page.records.paging,
-            disabled: input.pageLoading || currentFilterState.kind !== "settled",
-          },
-        ]),
-    { kind: "action", key: "records:add", rowKey: "records:add", intent: page.records.addMemory },
-  ];
-
-  const projectItems: Array<SharedContextListItem> = [
-    ...page.projects.rows.flatMap((project): ReadonlyArray<SharedContextListItem> => [
-      { kind: "project-row", key: `projects:${project.key}`, project },
-      ...project.links.map((link): SharedContextListItem => ({
-        kind: "link-row",
-        key: `links:${project.key}:${link.key}`,
-        link,
+  return {
+    key: "records",
+    title: records.title,
+    data: [
+      {
+        kind: "records-filter",
+        key: "records:filter",
+        records,
+        requested: input.requestedFilter,
+        filterState: currentFilterState,
+        loadingText: input.loadingText,
+      },
+      ...(records.list.kind === "loaded"
+        ? []
+        : [
+            {
+              kind: "list-load" as const,
+              key: "records:list-load",
+              list: records.list,
+              retryTarget: "records" as const,
+            },
+          ]),
+      ...(currentFilterState.kind === "failed"
+        ? [
+            {
+              kind: "records-filter-failed" as const,
+              key: "records:filter-failed",
+              retryLabel: currentFilterState.failure.retry,
+            },
+          ]
+        : []),
+      ...records.rows.map((row): SharedContextListItem => ({
+        kind: "record-row",
+        key: `records:${row.key}`,
+        row,
       })),
-    ]),
-    ...(page.projects.empty === null
-      ? []
-      : [{ kind: "empty" as const, key: "projects:empty", text: page.projects.empty }]),
-    {
-      kind: "action",
-      key: "projects:create",
-      rowKey: "projects:create",
-      intent: page.projects.create,
-    },
-    ...(page.projects.link === null
-      ? []
-      : [
-          {
-            kind: "action" as const,
-            key: "projects:link",
-            rowKey: "projects:link",
-            intent: page.projects.link,
-          },
-        ]),
-    ...(page.projects.linkHint === null || page.projects.empty !== null
-      ? []
-      : [{ kind: "empty" as const, key: "projects:link-hint", text: page.projects.linkHint }]),
-  ];
+      ...(records.empty === null
+        ? []
+        : [{ kind: "empty" as const, key: "records:empty", text: records.empty }]),
+      ...(records.paging === null
+        ? []
+        : [
+            {
+              kind: "records-paging" as const,
+              key: "records:paging",
+              paging: records.paging,
+              disabled: input.pageLoading || currentFilterState.kind !== "settled",
+            },
+          ]),
+      { kind: "action", key: "records:add", rowKey: "records:add", intent: records.addMemory },
+    ],
+  };
+}
 
-  const destinationItems: Array<SharedContextListItem> = [
-    ...page.destinations.rows.map((row): SharedContextListItem => ({
-      kind: "destination-row",
-      key: `destinations:${row.key}`,
-      row,
-    })),
-    ...(page.destinations.empty === null
-      ? []
-      : [{ kind: "empty" as const, key: "destinations:empty", text: page.destinations.empty }]),
-    {
-      kind: "destinations-toggle",
-      key: "destinations:toggle",
-      label: page.destinations.add,
-      open: input.choosingDestinations,
-    },
-    ...(input.choosingDestinations
-      ? [{ kind: "destinations-chooser" as const, key: "destinations:chooser" }]
-      : []),
-  ];
+function buildProjectsSection(projects: SharedContextPage.Projects): SharedContextListSection {
+  return {
+    key: "projects",
+    title: projects.title,
+    footer: projects.meaning,
+    data: [
+      ...projects.rows.flatMap((project): ReadonlyArray<SharedContextListItem> => [
+        { kind: "project-row", key: `projects:${project.key}`, project },
+        ...project.links.map((link): SharedContextListItem => ({
+          kind: "link-row",
+          key: `links:${project.key}:${link.key}`,
+          link,
+        })),
+      ]),
+      ...(projects.empty === null
+        ? []
+        : [{ kind: "empty" as const, key: "projects:empty", text: projects.empty }]),
+      {
+        kind: "action",
+        key: "projects:create",
+        rowKey: "projects:create",
+        intent: projects.create,
+      },
+      ...(projects.link === null
+        ? []
+        : [
+            {
+              kind: "action" as const,
+              key: "projects:link",
+              rowKey: "projects:link",
+              intent: projects.link,
+            },
+          ]),
+      ...(projects.linkHint === null || projects.empty !== null
+        ? []
+        : [{ kind: "empty" as const, key: "projects:link-hint", text: projects.linkHint }]),
+    ],
+  };
+}
 
-  const importItems: Array<SharedContextListItem> = [
-    ...page.imports.folders.map((folder): SharedContextListItem => ({
-      kind: "import-folder",
-      key: `imports:folder:${folder.key}`,
-      folder,
-    })),
-    ...(page.imports.empty === null
-      ? []
-      : [{ kind: "empty" as const, key: "imports:empty", text: page.imports.empty }]),
-    { kind: "imports-disclosure", key: "imports:grants-toggle", open: input.importsOpen },
-    ...(input.importsOpen
-      ? [
-          ...(page.imports.list.kind === "loaded"
-            ? []
-            : [
-                {
-                  kind: "list-load" as const,
-                  key: "imports:list-load",
-                  list: page.imports.list,
-                  retryTarget: "imports" as const,
-                },
-              ]),
-          ...page.imports.grants.map((grant): SharedContextListItem => ({
-            kind: "import-grant",
-            key: `imports:grant:${grant.key}`,
-            grant,
-          })),
-          ...(page.imports.list.kind === "loaded" && page.imports.grants.length === 0
-            ? [
-                {
-                  kind: "empty" as const,
-                  key: "imports:grants-empty",
-                  text: "No import approvals yet.",
-                },
-              ]
-            : []),
-          ...(page.imports.paging === null
-            ? []
-            : [
-                {
-                  kind: "imports-paging" as const,
-                  key: "imports:paging",
-                  paging: page.imports.paging,
-                  disabled: input.pageLoading,
-                },
-              ]),
-        ]
-      : []),
-    ...(page.imports.addFolderHint === null
-      ? []
-      : [{ kind: "empty" as const, key: "imports:add-hint", text: page.imports.addFolderHint }]),
-    ...page.imports.addFolder.map((action): SharedContextListItem => ({
-      kind: "action",
-      key: `imports:add:${action.label}`,
-      rowKey: "imports:add",
-      intent: action,
-    })),
-    { kind: "empty", key: "imports:detection-limit", text: page.imports.detectionLimit },
-  ];
+function buildDestinationsSection(
+  destinations: SharedContextPage.Destinations,
+  choosingDestinations: boolean,
+): SharedContextListSection {
+  return {
+    key: "destinations",
+    title: destinations.title,
+    footer: destinations.meaning,
+    data: [
+      ...destinations.rows.map((row): SharedContextListItem => ({
+        kind: "destination-row",
+        key: `destinations:${row.key}`,
+        row,
+      })),
+      ...(destinations.empty === null
+        ? []
+        : [{ kind: "empty" as const, key: "destinations:empty", text: destinations.empty }]),
+      {
+        kind: "destinations-toggle",
+        key: "destinations:toggle",
+        label: destinations.add,
+        open: choosingDestinations,
+      },
+      ...(choosingDestinations
+        ? [{ kind: "destinations-chooser" as const, key: "destinations:chooser" }]
+        : []),
+    ],
+  };
+}
 
-  const dayDreamItems: Array<SharedContextListItem> = [
-    { kind: "day-dream-status", key: "day-dream:status", dayDream: page.dayDream },
-    {
-      kind: "day-dream-schedule",
-      key: "day-dream:schedule",
-      schedule: page.dayDream.schedule,
-      edit: page.dayDream.edit,
-    },
-    {
-      kind: "day-dream-models",
-      key: "day-dream:models",
-      dayDream: page.dayDream,
-      running: input.checkingModels,
-    },
-    ...(page.dayDream.due === null
-      ? []
-      : [{ kind: "empty" as const, key: "day-dream:due", text: page.dayDream.due }]),
-    ...page.dayDream.runs.map((run): SharedContextListItem => ({
-      kind: "day-dream-run",
-      key: `day-dream:run:${run.key}`,
-      run,
-    })),
-    ...(page.dayDream.olderRuns === null
-      ? []
-      : [{ kind: "empty" as const, key: "day-dream:older-runs", text: page.dayDream.olderRuns }]),
-  ];
+function buildImportsSection(
+  imports: SharedContextPage.Imports,
+  input: BuildSharedContextSectionsBase,
+): SharedContextListSection {
+  return {
+    key: "imports",
+    title: imports.title,
+    footer: imports.meaning,
+    data: [
+      ...imports.folders.map((folder): SharedContextListItem => ({
+        kind: "import-folder",
+        key: `imports:folder:${folder.key}`,
+        folder,
+      })),
+      ...(imports.empty === null
+        ? []
+        : [{ kind: "empty" as const, key: "imports:empty", text: imports.empty }]),
+      { kind: "imports-disclosure", key: "imports:grants-toggle", open: input.importsOpen },
+      ...(input.importsOpen
+        ? [
+            ...(imports.list.kind === "loaded"
+              ? []
+              : [
+                  {
+                    kind: "list-load" as const,
+                    key: "imports:list-load",
+                    list: imports.list,
+                    retryTarget: "imports" as const,
+                  },
+                ]),
+            ...imports.grants.map((grant): SharedContextListItem => ({
+              kind: "import-grant",
+              key: `imports:grant:${grant.key}`,
+              grant,
+            })),
+            ...(imports.list.kind === "loaded" && imports.grants.length === 0
+              ? [
+                  {
+                    kind: "empty" as const,
+                    key: "imports:grants-empty",
+                    text: "No import approvals yet.",
+                  },
+                ]
+              : []),
+            ...(imports.paging === null
+              ? []
+              : [
+                  {
+                    kind: "imports-paging" as const,
+                    key: "imports:paging",
+                    paging: imports.paging,
+                    disabled: input.pageLoading,
+                  },
+                ]),
+          ]
+        : []),
+      ...(imports.addFolderHint === null
+        ? []
+        : [{ kind: "empty" as const, key: "imports:add-hint", text: imports.addFolderHint }]),
+      ...imports.addFolder.map((action): SharedContextListItem => ({
+        kind: "action",
+        key: `imports:add:${action.label}`,
+        rowKey: "imports:add",
+        intent: action,
+      })),
+      { kind: "empty", key: "imports:detection-limit", text: imports.detectionLimit },
+    ],
+  };
+}
 
-  const environmentItems: Array<SharedContextListItem> = [
-    ...page.environments.rows.map((row): SharedContextListItem => ({
-      kind: "environment-row",
-      key: `environments:${row.key}`,
-      row,
-    })),
-    ...(page.environments.empty === null
-      ? []
-      : [{ kind: "empty" as const, key: "environments:empty", text: page.environments.empty }]),
-  ];
+function buildDayDreamSection(
+  dayDream: SharedContextPage.DayDream,
+  checkingModels: boolean,
+): SharedContextListSection {
+  return {
+    key: "dayDream",
+    title: dayDream.title,
+    footer: dayDream.meaning,
+    data: [
+      { kind: "day-dream-status", key: "day-dream:status", dayDream },
+      {
+        kind: "day-dream-schedule",
+        key: "day-dream:schedule",
+        schedule: dayDream.schedule,
+        edit: dayDream.edit,
+      },
+      {
+        kind: "day-dream-models",
+        key: "day-dream:models",
+        dayDream,
+        running: checkingModels,
+      },
+      ...(dayDream.due === null
+        ? []
+        : [{ kind: "empty" as const, key: "day-dream:due", text: dayDream.due }]),
+      ...dayDream.runs.map((run): SharedContextListItem => ({
+        kind: "day-dream-run",
+        key: `day-dream:run:${run.key}`,
+        run,
+      })),
+      ...(dayDream.olderRuns === null
+        ? []
+        : [{ kind: "empty" as const, key: "day-dream:older-runs", text: dayDream.olderRuns }]),
+    ],
+  };
+}
 
+function buildEnvironmentsSection(
+  environments: SharedContextPage.Environments,
+): SharedContextListSection {
+  return {
+    key: "environments",
+    title: environments.title,
+    footer: environments.meaning,
+    data: [
+      ...environments.rows.map((row): SharedContextListItem => ({
+        kind: "environment-row",
+        key: `environments:${row.key}`,
+        row,
+      })),
+      ...(environments.empty === null
+        ? []
+        : [{ kind: "empty" as const, key: "environments:empty", text: environments.empty }]),
+    ],
+  };
+}
+
+function buildHistorySection(
+  history: SharedContextPage.History,
+  input: BuildSharedContextSectionsBase,
+): SharedContextListSection {
   const suppressionsListView = buildSuppressionsListView(input.suppressionsListState);
   const activeSuppressions =
     input.suppressionPagesSupported && input.suppressionsOpen
       ? buildSuppressionRows(input.suppressions, input.records)
-      : page.history.suppressions;
+      : history.suppressions;
   const suppressionsPaging =
     input.suppressionPagesSupported &&
     input.suppressionsOpen &&
@@ -1044,119 +1237,155 @@ export function buildSharedContextSections(
       ? buildSuppressionPaging(input.suppressionsAfter, input.nextSuppressions)
       : null;
 
-  const historyItems: Array<SharedContextListItem> = [
-    {
-      kind: "history-toggle",
-      key: "history:toggle",
-      title: page.history.title,
-      summary: page.history.summary,
-      open: input.historyOpen,
-    },
-    ...(input.historyOpen
-      ? [
-          ...(input.suppressionPagesSupported &&
-          input.suppressionsOpen &&
-          suppressionsListView.kind !== "loaded"
-            ? [
-                {
-                  kind: "list-load" as const,
-                  key: "history:suppressions-load",
-                  list: suppressionsListView,
-                  retryTarget: "suppressions" as const,
-                },
-              ]
-            : []),
-          ...activeSuppressions.map((row): SharedContextListItem => ({
-            kind: "history-suppression",
-            key: `history:suppression:${row.key}`,
-            row,
-          })),
-          ...(input.suppressionPagesSupported &&
-          !input.suppressionsOpen &&
-          input.omittedSuppressions > 0
-            ? [
-                {
-                  kind: "history-show-older-suppressions" as const,
-                  key: "history:show-older-suppressions",
-                  omittedCount: input.omittedSuppressions,
-                },
-              ]
-            : []),
-          ...(suppressionsPaging === null
-            ? []
-            : [
-                {
-                  kind: "suppressions-paging" as const,
-                  key: "history:suppressions-paging",
-                  paging: suppressionsPaging,
-                  disabled: input.pageLoading,
-                },
-              ]),
-          ...page.history.deletions.map((row): SharedContextListItem => ({
-            kind: "history-deletion",
-            key: `history:deletion:${row.key}`,
-            row,
-          })),
-          ...(page.history.moreDeletions === null
-            ? []
-            : [
-                {
-                  kind: "empty" as const,
-                  key: "history:more-deletions",
-                  text: page.history.moreDeletions,
-                },
-              ]),
-          {
-            kind: "history-delete-archive" as const,
-            key: "history:delete-archive",
-            deleteArchive: page.history.deleteArchive,
-            detail: page.history.deleteArchiveDetail,
-          },
-        ]
-      : []),
-  ];
+  return {
+    key: "history",
+    data: [
+      {
+        kind: "history-toggle",
+        key: "history:toggle",
+        title: history.title,
+        summary: history.summary,
+        open: input.historyOpen,
+      },
+      ...(input.historyOpen
+        ? [
+            ...history.excludedThreads.map((row): SharedContextListItem => ({
+              kind: "history-excluded-thread",
+              key: `history:excluded-thread:${row.key}`,
+              row,
+            })),
+            ...(input.suppressionPagesSupported &&
+            input.suppressionsOpen &&
+            suppressionsListView.kind !== "loaded"
+              ? [
+                  {
+                    kind: "list-load" as const,
+                    key: "history:suppressions-load",
+                    list: suppressionsListView,
+                    retryTarget: "suppressions" as const,
+                  },
+                ]
+              : []),
+            ...activeSuppressions.map((row): SharedContextListItem => ({
+              kind: "history-suppression",
+              key: `history:suppression:${row.key}`,
+              row,
+            })),
+            ...(input.suppressionPagesSupported &&
+            !input.suppressionsOpen &&
+            input.omittedSuppressions > 0
+              ? [
+                  {
+                    kind: "history-show-older-suppressions" as const,
+                    key: "history:show-older-suppressions",
+                    omittedCount: input.omittedSuppressions,
+                  },
+                ]
+              : []),
+            ...(suppressionsPaging === null
+              ? []
+              : [
+                  {
+                    kind: "suppressions-paging" as const,
+                    key: "history:suppressions-paging",
+                    paging: suppressionsPaging,
+                    disabled: input.pageLoading,
+                  },
+                ]),
+            ...history.deletions.map((row): SharedContextListItem => ({
+              kind: "history-deletion",
+              key: `history:deletion:${row.key}`,
+              row,
+            })),
+            ...(history.moreDeletions === null
+              ? []
+              : [
+                  {
+                    kind: "empty" as const,
+                    key: "history:more-deletions",
+                    text: history.moreDeletions,
+                  },
+                ]),
+            {
+              kind: "history-delete-archive" as const,
+              key: "history:delete-archive",
+              deleteArchive: history.deleteArchive,
+              detail: history.deleteArchiveDetail,
+            },
+          ]
+        : []),
+    ],
+  };
+}
 
-  const byKey: Record<SharedContextPage.SectionKey, SharedContextListSection> = {
-    summary: {
-      key: "summary",
-      title: page.summary.title,
-      footer: page.summary.meaning,
-      data: summaryItems,
-    },
-    attention: { key: "attention", title: page.attention.title, data: attentionItems },
-    records: { key: "records", title: page.records.title, data: recordItems },
-    projects: {
-      key: "projects",
-      title: page.projects.title,
-      footer: page.projects.meaning,
-      data: projectItems,
-    },
-    destinations: {
-      key: "destinations",
-      title: page.destinations.title,
-      footer: page.destinations.meaning,
-      data: destinationItems,
-    },
-    imports: {
-      key: "imports",
-      title: page.imports.title,
-      footer: page.imports.meaning,
-      data: importItems,
-    },
-    dayDream: {
-      key: "dayDream",
-      title: page.dayDream.title,
-      footer: page.dayDream.meaning,
-      data: dayDreamItems,
-    },
-    environments: {
-      key: "environments",
-      title: page.environments.title,
-      footer: page.environments.meaning,
-      data: environmentItems,
-    },
-    history: { key: "history", data: historyItems },
+const markFirst = (
+  sections: ReadonlyArray<SharedContextListSection>,
+): ReadonlyArray<SharedContextListSection> =>
+  sections.map((section, index) => ({ ...section, isFirst: index === 0 }));
+
+export function buildSharedContextSections(
+  input: BuildSharedContextSectionsInput,
+): ReadonlyArray<SharedContextListSection> {
+  if (input.body !== undefined) {
+    const body = input.body;
+    switch (body.view) {
+      case "overview":
+        return markFirst([
+          buildSummarySection(body.summary),
+          buildAttentionSection(body.attention),
+          buildRecordsSection(body.records, input),
+        ]);
+      case "sources":
+        return markFirst([
+          buildProjectsSection(body.projects),
+          buildImportsSection(body.imports, input),
+          buildDayDreamSection(body.dayDream, input.checkingModels),
+        ]);
+      case "devices":
+        return markFirst([
+          buildEnvironmentsSection(body.environments),
+          buildDestinationsSection(body.destinations, input.choosingDestinations),
+          buildHistorySection(body.history, input),
+        ]);
+      default: {
+        const unhandled: never = body;
+        return unhandled;
+      }
+    }
+  }
+
+  const { page, activeView } = input;
+  const keys =
+    activeView === undefined
+      ? SharedContextPage.SECTION_ORDER
+      : SharedContextPage.PAGE_VIEWS[activeView].sections;
+
+  const buildSection = (key: SharedContextPage.SectionKey): SharedContextListSection => {
+    switch (key) {
+      case "summary":
+        return buildSummarySection(page.summary);
+      case "attention":
+        return buildAttentionSection(page.attention);
+      case "records":
+        return buildRecordsSection(page.records, input);
+      case "projects":
+        return buildProjectsSection(page.projects);
+      case "destinations":
+        return buildDestinationsSection(page.destinations, input.choosingDestinations);
+      case "imports":
+        return buildImportsSection(page.imports, input);
+      case "dayDream":
+        return buildDayDreamSection(page.dayDream, input.checkingModels);
+      case "environments":
+        return buildEnvironmentsSection(page.environments);
+      case "history":
+        return buildHistorySection(page.history, input);
+      default: {
+        const unhandled: never = key;
+        return unhandled;
+      }
+    }
   };
 
-  return SharedContextPage.SECTION_ORDER.map((key) => byKey[key]);
+  return markFirst(keys.map(buildSection));
 }

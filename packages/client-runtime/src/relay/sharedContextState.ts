@@ -1,10 +1,10 @@
 import type { EnvironmentId } from "@cocode/contracts";
 import {
+  DirectAccountControlCommand,
   IdempotencyKey,
   OVERVIEW_SUPPRESSION_LIMIT,
   RECORD_IDS_LIMIT,
   SharedRecordKind,
-  UserControlCommand,
   type AccountOverview,
   type AccountQuery,
   type AccountRevision,
@@ -30,7 +30,11 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import { Atom, AsyncResult, type AtomRegistry } from "effect/reactivity";
 import { type ManagedRelaySession, managedRelaySessionAtom } from "./managedRelayState.ts";
-import { ManagedRelayClient, type SuppressionsQueryResponse } from "./managedRelay.ts";
+import {
+  ManagedRelayClient,
+  ManagedRelaySharedContextError,
+  type SuppressionsQueryResponse,
+} from "./managedRelay.ts";
 import {
   ALL_ACCOUNT_RESOURCES,
   IDLE_BUSY_STATE,
@@ -204,7 +208,7 @@ const controlSharedContextAccount = Effect.fn("SharedContextAccount.control")(fu
   registry: AtomRegistry.AtomRegistry,
   input: {
     readonly session: ManagedRelaySession;
-    readonly command: UserControlCommand;
+    readonly command: DirectAccountControlCommand;
     readonly idempotencyKey: IdempotencyKey;
   },
 ) {
@@ -650,7 +654,8 @@ const nowUtcFromRuntime = <R, ER>(
   return DateTime.nowUnsafe();
 };
 
-const encodeCommand = Schema.encodeSync(Schema.fromJsonString(UserControlCommand));
+const isManagedRelaySharedContextError = Schema.is(ManagedRelaySharedContextError);
+const encodeCommand = Schema.encodeSync(Schema.fromJsonString(DirectAccountControlCommand));
 const decodeRequestId = Schema.decodeSync(IdempotencyKey);
 
 const pageOptionsKey = (options?: PageMountOptions): string =>
@@ -1870,12 +1875,43 @@ export function createSharedContextAccountManager(
     return active !== null && active.session === session ? active : null;
   };
 
+  const clearStaleCapability = (
+    registry: AtomRegistry.AtomRegistry,
+    partitionId: string,
+    tag: DirectAccountControlCommand["_tag"],
+  ) => {
+    const capabilityKey =
+      tag === "set-thread-capture"
+        ? "threadCaptureExclusion"
+        : tag === "rename-shared-project"
+          ? "renameSharedProject"
+          : null;
+    if (capabilityKey === null) return;
+    registry.update(partitionStateAtom(partitionId), (state) => {
+      if (state.overview?.kind !== "ready") return state;
+      if (state.overview.overview.capabilities?.[capabilityKey] !== true) return state;
+      return {
+        ...state,
+        overview: {
+          ...state.overview,
+          overview: {
+            ...state.overview.overview,
+            capabilities: {
+              ...state.overview.overview.capabilities,
+              [capabilityKey]: false,
+            },
+          },
+        },
+      };
+    });
+  };
+
   const control = createRuntimeCommand(runtime, {
     label: "shared-context:account-control",
     execute: Effect.fn("SharedContextAccount.submit")(function* (
       input: {
         readonly session: ManagedRelaySession;
-        readonly command: UserControlCommand;
+        readonly command: DirectAccountControlCommand;
         readonly busyScope?: BusyScope;
       },
       registry: AtomRegistry.AtomRegistry,
@@ -1914,6 +1950,26 @@ export function createSharedContextAccountManager(
             command: input.command,
             idempotencyKey,
           }).pipe(
+            Effect.tapError((error) =>
+              Effect.sync(() => {
+                if (
+                  isManagedRelaySharedContextError(error) &&
+                  error.failure === "unavailable" &&
+                  (input.command._tag === "set-thread-capture" ||
+                    input.command._tag === "rename-shared-project")
+                ) {
+                  const liveOnError = activeForPartition(registry, partition);
+                  if (liveOnError !== null && liveOnError.session === input.session) {
+                    registry.update(partitionStateAtom(partitionId), (state) => {
+                      const nextRequests = new Map(state.pendingRequests);
+                      nextRequests.delete(key);
+                      return { ...state, pendingRequests: nextRequests };
+                    });
+                    clearStaleCapability(registry, partitionId, input.command._tag);
+                  }
+                }
+              }),
+            ),
             Effect.flatMap((receipt) => {
               const liveAfter = activeForPartition(registry, partition);
               if (liveAfter === null || liveAfter.session !== input.session) {
@@ -1925,10 +1981,20 @@ export function createSharedContextAccountManager(
                   nextRequests.delete(key);
                   return { ...state, pendingRequests: nextRequests };
                 });
+                const downgradedCapture =
+                  input.command._tag === "set-thread-capture" &&
+                  receipt.outcome._tag === "rejected" &&
+                  receipt.outcome.reason === "not-enabled";
+                if (downgradedCapture) {
+                  clearStaleCapability(registry, partitionId, input.command._tag);
+                }
+                const resources = downgradedCapture
+                  ? new Set<AccountResource>(["overview"])
+                  : invalidatedBy(receipt);
                 invalidateResources(
                   registry,
                   liveAfter,
-                  invalidatedBy(receipt),
+                  resources,
                   input.busyScope?.kind === "row"
                     ? { reloadingRowKey: input.busyScope.key }
                     : undefined,

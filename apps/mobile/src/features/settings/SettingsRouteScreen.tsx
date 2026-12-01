@@ -16,6 +16,7 @@ import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScroll
 import { EmptyState } from "../../components/ui/EmptyState";
 import { useAuth, useUser } from "../cloud/supabaseAuth";
 import { sharedContextAccount } from "../cloud/sharedContextState";
+import { managedRelaySessionAtom } from "@cocode/client-runtime/relay";
 import { useAtomMount } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import { useNavigation, useNavigationState } from "@react-navigation/native";
@@ -26,6 +27,7 @@ import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-con
 import { deriveProjectGroupLabel } from "@cocode/client-runtime/state/project-grouping";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { appAtomRegistry } from "../../state/atom-registry";
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
 import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
@@ -35,7 +37,9 @@ import { SettingsScreen } from "./components/SettingsScreen";
 import type { SettingsPageTarget } from "./components/settings-page-targets";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
-import { filterSettingsSections } from "./settings-search";
+import { openSettings } from "./settings-navigation";
+import { filterSettingsSections, matchSharedContextSearchEntries } from "./settings-search";
+import { requestSharedContextFocus, sharedContextSessionKey } from "./sharedContext/screenState";
 import { usePaneRole } from "../../components/ui/Pane";
 import { I18nProvider } from "../../i18n/I18nProvider";
 
@@ -179,6 +183,7 @@ function environmentsRow(label: string, count: number): SettingsListRow {
 }
 
 function SettingsList(props: { readonly connections: readonly SettingsListRow[] }) {
+  const navigation = useNavigation();
   // UIKit's scroll-edge material takes the scroll view's own color; like the chat list, match
   // the sidebar's surface so the bar doesn't darken over content at rest.
   // Grouped cards only lift off the screen surface; the drawer is as dark as they are.
@@ -190,10 +195,37 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
   const query = workspace?.state.tabs.settings.query ?? "";
   const overflowRows = useOverflowRows();
   const indexSections = useSettingsIndexSections();
-  const sections = filterSettingsSections(
+  const filteredSections = filterSettingsSections(
     [{ rows: overflowRows }, { title: "Connections", rows: props.connections }, ...indexSections],
     query,
   );
+  const sharedContextMatches =
+    query.trim().length > 0 ? matchSharedContextSearchEntries(query) : [];
+  const sections =
+    sharedContextMatches.length === 0
+      ? filteredSections
+      : filteredSections.map((section) => ({
+          ...section,
+          rows: section.rows.flatMap((row): ReadonlyArray<SettingsListRow> =>
+            row.id === "SettingsSharedContext"
+              ? sharedContextMatches.map((entry) => ({
+                  id: entry.id,
+                  icon: "brain",
+                  label: entry.label,
+                  value: "Shared context",
+                  onPress: () => {
+                    requestSharedContextFocus({
+                      ...entry.focus,
+                      sessionKey: sharedContextSessionKey(
+                        appAtomRegistry.get(managedRelaySessionAtom),
+                      ),
+                    });
+                    openSettings(navigation, "SettingsSharedContext");
+                  },
+                }))
+              : [row],
+          ),
+        }));
 
   return (
     <View collapsable={false} className="flex-1">

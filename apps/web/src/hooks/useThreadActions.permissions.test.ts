@@ -68,10 +68,16 @@ vi.mock("../state/session", () => ({
   readEnvironmentScopeDenied: (environmentId: string, scope: string) =>
     state.scopes.get(environmentId)?.has(scope) !== true,
 }));
+vi.mock("../cloud/sharedContextState", () => ({
+  sharedContextLocal: { localDeletion: "localDeletion" },
+}));
 vi.mock("../state/use-atom-command", () => ({
   useAtomCommand:
     (action: string) =>
     async (request: { environmentId: string; input: { threadId?: string } }) => {
+      if (action === "localDeletion") {
+        return AsyncResult.failure(Cause.fail(new Error("Unavailable in unit test")));
+      }
       state.requests.push({ action, ...request });
       const scope =
         action === "removeWorktree" ? AuthSourceControlWriteScope : AuthOrchestrationOperateScope;
@@ -332,10 +338,10 @@ describe("thread action permissions", () => {
       const confirmation = deferred<boolean>();
       state.confirm.mockReturnValue(confirmation.promise);
       const result = useThreadActions()[action](target);
-      expect(state.confirm).toHaveBeenCalledOnce();
+      await vi.waitFor(() => expect(state.confirm).toHaveBeenCalledOnce());
       if (action === "confirmAndDeleteThread")
         expect(state.confirm.mock.calls[0]?.[0]).toContain(
-          "Local deletion does not remove shared history. Manage any shared copy in Settings > Shared context.",
+          "Shared history can stay in your account archive. Manage it under Devices and sync, History.",
         );
       state.scopes.get(secondary)!.clear();
       confirmation.resolve(true);

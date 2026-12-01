@@ -2,10 +2,12 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   SharedContextAccountCache,
   SharedContextPage,
+  managedRelaySessionAtom,
   type SharedContextAccount,
 } from "@cocode/client-runtime/relay";
 import type { ProjectId } from "@cocode/contracts";
 import type { ExposureTarget } from "@cocode/contracts/sharedContext";
+import { useNavigation } from "@react-navigation/native";
 import { useEffect, useMemo } from "react";
 
 import { appAtomRegistry } from "../../state/atom-registry";
@@ -17,7 +19,12 @@ import {
   SharedContextFlowSheet,
 } from "./sharedContext/SharedContextFlowSheet";
 import { DetailRow, ToggleSwitch } from "./sharedContext/SharedContextRows";
-import { MOBILE_LOCK_POLICY, overviewOnlyAccountData } from "./sharedContext/screenState";
+import {
+  MOBILE_LOCK_POLICY,
+  overviewOnlyAccountData,
+  requestSharedContextFocus,
+  sharedContextSessionKey,
+} from "./sharedContext/screenState";
 import { useSharedContextEnvironments } from "./sharedContext/useSharedContextEnvironments";
 import { useSharedContextFlow } from "./sharedContext/useSharedContextFlow";
 
@@ -26,6 +33,7 @@ export function SharedContextDestinationControl(props: {
   readonly label: string;
   readonly localProjectId: ProjectId | null;
 }) {
+  const navigation = useNavigation();
   const view = useAtomValue(sharedContextAccount.accountAtom);
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- revalidates stale overview cache on mount
   useEffect(() => {
@@ -51,7 +59,18 @@ export function SharedContextDestinationControl(props: {
       <SettingsRow
         icon="brain"
         label={SharedContextPage.LABELS.manage}
-        target="SettingsSharedContext"
+        onPress={() => {
+          const session =
+            view.kind === "signed-out"
+              ? appAtomRegistry.get(managedRelaySessionAtom)
+              : view.session;
+          requestSharedContextFocus({
+            view: "devices",
+            section: "destinations",
+            sessionKey: sharedContextSessionKey(session),
+          });
+          navigation.navigate("SettingsSharedContext");
+        }}
       />
     </>
   );

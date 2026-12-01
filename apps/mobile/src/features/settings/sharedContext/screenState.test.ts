@@ -40,18 +40,23 @@ import {
   buildSharedContextSections,
   buildSuppressionPaging,
   buildSuppressionRows,
+  consumeSharedContextFocus,
   createMobileFlowRunner,
   createSharedContextPageBuilder,
   createSharedContextSectionCache,
   environmentBindingStamp,
   extractPreviewOmittedNotice,
   filterStatus,
+  INITIAL_FOCUS_HANDOFF_STATE,
   MOBILE_LOCK_POLICY,
   overviewOnlyAccountData,
   pageControls,
   projectCachedChecks,
+  requestSharedContextFocus,
   rowControls,
+  sharedContextSessionKey,
   storedSyncTimeForEnvironment,
+  subscribeSharedContextFocus,
 } from "./screenState";
 
 type ReadyPageView = Extract<
@@ -1342,21 +1347,269 @@ describe("mobile performance helpers and parity invariants", () => {
     }
     expect(violations).toEqual([]);
 
-    // SharedContextDestinationControl must read accountAtom ONLY (never pageAtom or viewAtom).
-    const destControl = NodeFS.readFileSync(
-      NodePath.join(mobileSrcRoot, "features/settings/SharedContextDestinationControl.tsx"),
-      "utf8",
-    );
-    expect(destControl).toContain("sharedContextAccount.accountAtom");
-    expect(destControl).not.toContain("pageAtom");
-    expect(destControl).not.toContain("viewAtom");
+    // In-context controls, palette, and global flow host MUST read accountAtom ONLY (never pageAtom or viewAtom).
+    const overviewOnlyFiles = [
+      "features/settings/SharedContextDestinationControl.tsx",
+      "features/settings/sharedContext/SharedContextThreadSection.tsx",
+      "features/settings/sharedContext/SharedContextProjectSection.tsx",
+      "features/settings/sharedContext/SharedContextEnvironmentSection.tsx",
+      "features/settings/sharedContext/SharedContextGlobalFlowHost.tsx",
+      "features/keyboard/CommandPalette.tsx",
+    ];
+    for (const rel of overviewOnlyFiles) {
+      const source = NodeFS.readFileSync(NodePath.join(mobileSrcRoot, rel), "utf8");
+      expect(source, rel).toContain("sharedContextAccount.accountAtom");
+      expect(source, rel).not.toContain("pageAtom");
+      expect(source, rel).not.toContain("viewAtom");
+    }
 
-    // SettingsSharedContextRouteScreen must use SectionList and revalidate on focus.
+    // SettingsSharedContextRouteScreen must use SectionList, 3-view SegmentedControl (role="tab"),
+    // focus handoff, revalidate on focus, and zero route-param view state (ADR 0007).
     const routeScreen = NodeFS.readFileSync(
       NodePath.join(mobileSrcRoot, "features/settings/SettingsSharedContextRouteScreen.tsx"),
       "utf8",
     );
     expect(routeScreen).toContain("SectionList");
+    expect(routeScreen).toContain("SegmentedControl");
+    expect(routeScreen).toContain('role="tab"');
+    expect(routeScreen).toContain("SharedContextPage.consumeFocus");
     expect(routeScreen).toContain("sharedContextAccount.revalidate");
+    expect(routeScreen).not.toContain("useRoute");
+    expect(routeScreen).not.toContain("route.params");
+
+    // Zero work-scope "Task" copy in sharedContext/ (Scheduled task remains intact).
+    const sharedContextDir = NodePath.join(mobileSrcRoot, "features/settings/sharedContext");
+    for (const entry of NodeFS.readdirSync(sharedContextDir, { withFileTypes: true })) {
+      if (
+        !entry.isFile() ||
+        !/\.(ts|tsx)$/.test(entry.name) ||
+        entry.name.endsWith(".test.ts") ||
+        entry.name.endsWith(".test.tsx")
+      ) {
+        continue;
+      }
+      const source = NodeFS.readFileSync(NodePath.join(sharedContextDir, entry.name), "utf8");
+      expect(source, entry.name).not.toMatch(/["'`][^"'`]*\bTask:[^"'`]*["'`]/);
+      expect(source, entry.name).not.toMatch(/["'`]\s*(?:Choose|Clear)\s+task\b/i);
+    }
   });
+
+  it("[control:sco-s2-focus-handoff-mobile] filters 3 views strictly, enforces one-shot/superseded/cancelled/session-scoped focus handoff, and gates project rename by capability", () => {
+    const envA = EnvironmentId.make("env-a");
+    const projA = ProjectId.make("proj-a");
+    const builder = createSharedContextPageBuilder();
+    const sectionCache = createSharedContextSectionCache();
+    const lists: SharedContextPage.PageLists = {
+      recordsAfter: null,
+      importsAfter: null,
+      lists: { records: { kind: "loaded" }, imports: { kind: "loaded" } },
+    };
+    const overviewWithRename = makeOverview(0, {
+      capabilities: { summary: true, suppressionPages: true, renameSharedProject: true },
+      sharedProjects: [{ sharedProjectId: "sp-1", name: "CoCode", revision: 2, changedAt: 2 }],
+    });
+    if (overviewWithRename._tag !== "overview") throw new Error("expected overview");
+    const baseBuilderInput = {
+      data: overviewOnlyAccountData(overviewWithRename.overview),
+      environments: [
+        {
+          environmentId: envA,
+          name: "Mac",
+          connected: true,
+          canWriteSettings: true,
+          canReadFiles: true,
+        },
+      ],
+      projects: [{ environmentId: envA, localProjectId: projA, name: "cocode", path: "/repo" }],
+      threads: [],
+      scheduledTasks: [],
+      checks: new Map(),
+      checkTimes: {
+        overviewLoadedAt: DateTime.makeUnsafe("2026-11-30T10:00:00.000Z"),
+        checkedAt: new Map(),
+      },
+      failed: new Map(),
+      formatTime: DateTime.formatIso,
+      filter: "all" as const,
+      lists,
+    };
+    const baseSectionArgs = {
+      requestedFilter: "all" as const,
+      filterFailure: null,
+      loadingText: "Refreshing…",
+      pageLoading: false,
+      choosingDestinations: false,
+      importsOpen: false,
+      historyOpen: false,
+      suppressionsOpen: false,
+      suppressionPagesSupported: true,
+      suppressions: [],
+      suppressionsAfter: null,
+      nextSuppressions: null,
+      suppressionsListState: { kind: "loaded" as const },
+      omittedSuppressions: 0,
+      records: [],
+      checkingModels: false,
+    };
+
+    const overviewModel = builder.buildView({ ...baseBuilderInput, view: "overview" });
+    const overviewSections = sectionCache.build({ ...baseSectionArgs, body: overviewModel.body });
+    expect(overviewSections.map((section) => section.key)).toEqual([
+      "summary",
+      "attention",
+      "records",
+    ]);
+    expect(overviewSections.map((section) => section.isFirst)).toEqual([true, false, false]);
+    expect(overviewModel.tabs.map((tab) => tab.title)).toEqual([
+      "Overview and memories",
+      "Sources and Day dream",
+      "Devices and sync",
+    ]);
+
+    const sourcesModel = builder.buildView({ ...baseBuilderInput, view: "sources" });
+    const sourcesSections = sectionCache.build({ ...baseSectionArgs, body: sourcesModel.body });
+    expect(sourcesSections.map((section) => section.key)).toEqual([
+      "projects",
+      "imports",
+      "dayDream",
+    ]);
+    expect(sourcesSections.map((section) => section.isFirst)).toEqual([true, false, false]);
+    const projectItem = sourcesSections[0]?.data.find((item) => item.kind === "project-row");
+    expect(
+      projectItem?.kind === "project-row" ? projectItem.project.rename?.intent.label : null,
+    ).toBe("Rename project");
+
+    const devicesModel = builder.buildView({ ...baseBuilderInput, view: "devices" });
+    const devicesSections = sectionCache.build({ ...baseSectionArgs, body: devicesModel.body });
+    expect(devicesSections.map((section) => section.key)).toEqual([
+      "environments",
+      "destinations",
+      "history",
+    ]);
+    expect(devicesSections.map((section) => section.isFirst)).toEqual([true, false, false]);
+
+    // Memoization holds across repeat buildView calls for the active view.
+    const devicesModelAgain = builder.buildView({ ...baseBuilderInput, view: "devices" });
+    expect(devicesModelAgain).toBe(devicesModel);
+    expect(sectionCache.build({ ...baseSectionArgs, body: devicesModelAgain.body })).toBe(
+      devicesSections,
+    );
+
+    // Focus handoff: superseded, cancelled, cross-session, one-shot, and live subscriber notification.
+    const sessionA = createManagedRelaySession({
+      accountId: "account-a",
+      readClerkToken: async () => null,
+    });
+    const sessionB = createManagedRelaySession({
+      accountId: "account-b",
+      readClerkToken: async () => null,
+    });
+    const keyA = sharedContextSessionKey(sessionA);
+    const keyB = sharedContextSessionKey(sessionB);
+    expect(keyA).not.toBeNull();
+    expect(keyB).not.toBe(keyA);
+
+    SharedContextPage.clearFocus();
+    let notified = 0;
+    const unsubscribe = subscribeSharedContextFocus(() => {
+      notified += 1;
+    });
+    requestSharedContextFocus({ view: "sources", section: "projects", sessionKey: keyA });
+    requestSharedContextFocus({ view: "devices", section: "history", sessionKey: keyA });
+    expect(notified).toBe(2);
+    unsubscribe();
+
+    // Cross-account consumption discards stale focus for keyA.
+    expect(consumeSharedContextFocus(INITIAL_FOCUS_HANDOFF_STATE, keyB)).toBe(
+      INITIAL_FOCUS_HANDOFF_STATE,
+    );
+    expect(consumeSharedContextFocus(INITIAL_FOCUS_HANDOFF_STATE, keyA)).toBe(
+      INITIAL_FOCUS_HANDOFF_STATE,
+    );
+
+    // Cancelled focus clears cleanly.
+    requestSharedContextFocus({ view: "sources", section: "dayDream", sessionKey: keyA });
+    SharedContextPage.clearFocus();
+    expect(consumeSharedContextFocus(INITIAL_FOCUS_HANDOFF_STATE, keyA)).toBe(
+      INITIAL_FOCUS_HANDOFF_STATE,
+    );
+
+    // Matching session consumes once, then subsequent consumes are no-ops.
+    requestSharedContextFocus({ view: "sources", section: "dayDream", sessionKey: keyA });
+    const consumed = consumeSharedContextFocus(INITIAL_FOCUS_HANDOFF_STATE, keyA);
+    expect(consumed).toEqual({
+      activeView: "sources",
+      pendingSection: "dayDream",
+      focusSequence: 1,
+    });
+    expect(consumeSharedContextFocus(consumed, keyA)).toBe(consumed);
+  });
+
+  it.effect(
+    "[control:sco-s2-focus-handoff-mobile-lazy] mounts lazy list queries strictly per active 3-view tab",
+    () =>
+      Effect.gen(function* () {
+        let suppressionCalls = 0;
+        const page = yield* openPage({
+          overviewExtra: {
+            capabilities: { summary: true, suppressionPages: true },
+            omitted: { deletions: 0, suppressions: 1, runInputs: 0 },
+          },
+          pageOptions: { records: true, imports: false, suppressions: false },
+          querySuppressions: () => {
+            suppressionCalls += 1;
+            return Effect.succeed(
+              decodeSuppressionsResult({ _tag: "suppressions", suppressions: [], next: null }),
+            );
+          },
+        });
+
+        // Overview tab: records only (0 import-grants, 0 suppressions).
+        expect(page.relay.queries.map((q) => q._tag).toSorted()).toEqual(["overview", "records"]);
+        expect(suppressionCalls).toBe(0);
+
+        // Switching to Sources tab mounts imports: true lazily (0 suppressions).
+        const sourcesAtom = page.manager.pageAtom({
+          records: false,
+          imports: true,
+          suppressions: false,
+        });
+        const unmountSources = page.registry.mount(sourcesAtom);
+        yield* Effect.addFinalizer(() => Effect.sync(unmountSources));
+        yield* AtomRegistry.toStream(page.registry, sourcesAtom).pipe(
+          Stream.filter(
+            (v) => v.kind === "ready" && !v.refreshing && v.lists.imports.kind === "loaded",
+          ),
+          Stream.runHead,
+        );
+        expect(page.relay.queries.some((q) => q._tag === "import-grants")).toBe(true);
+        expect(suppressionCalls).toBe(0);
+
+        // Switching to Devices tab with suppressions closed issues 0 suppressions queries.
+        const devicesClosedAtom = page.manager.pageAtom({
+          records: false,
+          imports: false,
+          suppressions: false,
+        });
+        const unmountDevicesClosed = page.registry.mount(devicesClosedAtom);
+        yield* Effect.addFinalizer(() => Effect.sync(unmountDevicesClosed));
+        expect(suppressionCalls).toBe(0);
+
+        // Opening "Show older suppressions" mounts suppressions: true and queries suppressions.
+        const devicesOpenAtom = page.manager.pageAtom({
+          records: false,
+          imports: false,
+          suppressions: true,
+        });
+        const unmountDevicesOpen = page.registry.mount(devicesOpenAtom);
+        yield* Effect.addFinalizer(() => Effect.sync(unmountDevicesOpen));
+        yield* AtomRegistry.toStream(page.registry, devicesOpenAtom).pipe(
+          Stream.filter(
+            (v) => v.kind === "ready" && !v.refreshing && v.lists.suppressions.kind === "loaded",
+          ),
+          Stream.runHead,
+        );
+        expect(suppressionCalls).toBe(1);
+      }).pipe(Effect.scoped),
+  );
 });

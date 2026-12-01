@@ -38,6 +38,7 @@ import { Dialog, DialogPopup } from "../../ui/dialog";
 import { toastManager } from "../../ui/toast";
 import { SharedContextDestinationControl } from "../SharedContextDestinationControl";
 import { SharedContextSettingsPage } from "./SharedContextSettingsPage";
+import { requestSharedContextFocus } from "./sharedContextFocus";
 
 type Manager = SharedContextAccount.SharedContextAccountManager;
 type ControlResult = ReturnType<Manager["control"]["run"]>;
@@ -66,6 +67,7 @@ const relay = await vi.hoisted(async () => {
     preview: (input: Parameters<PreviewRun>[1]) => ReturnType<PreviewRun>;
     environments: ReadonlyArray<SharedContextFlow.EnvironmentAccess>;
     projects: ReadonlyArray<EnvironmentProject>;
+    pageAtomOptions: Array<Parameters<Manager["pageAtom"]>[0]>;
   } = {
     view: undefined,
     busy: undefined,
@@ -78,6 +80,7 @@ const relay = await vi.hoisted(async () => {
     preview: () => never,
     environments: [],
     projects: [],
+    pageAtomOptions: [],
   };
   return state;
 });
@@ -120,7 +123,10 @@ vi.mock(import("../../../cloud/sharedContextState"), async (importOriginal) => {
     sharedContextAccount: {
       ...actual.sharedContextAccount,
       accountAtom,
-      pageAtom: () => view,
+      pageAtom: (options) => {
+        relay.pageAtomOptions.push(options);
+        return view;
+      },
       busyAtom: busy,
       checksAtom: checks,
       revalidate: () => undefined,
@@ -407,10 +413,19 @@ function setup(
   relay.query = () => Effect.succeed(forgetPreview);
   relay.status = () => Effect.never;
   relay.preview = () => Effect.never;
+  SharedContextPage.clearFocus();
   appAtomRegistry.set(managedRelaySessionAtom, null);
   relay.environments = patch.environments ?? [];
   relay.projects = patch.projects ?? [];
+  relay.pageAtomOptions = [];
 }
+
+const openView = (label: "Overview and memories" | "Sources and Day dream" | "Devices and sync") =>
+  userEvent.click(
+    page
+      .getByRole("group", { name: "Shared context views" })
+      .getByRole("button", { name: new RegExp(`^${label}`) }),
+  );
 
 const renderPage = (outerClosed?: () => void) =>
   render(
@@ -740,6 +755,13 @@ it("SCP-PASS-ROW and SCP-PAGE-OPEN-INSTANT show the running pass and hold Run no
     projects: [checkout],
   });
   await using _screen = await renderPage();
+  await expect.element(page.getByText("Loading memories and plans…")).toBeVisible();
+  await expect.element(page.getByText("Loading import approvals…")).not.toBeInTheDocument();
+  await expect.element(page.getByText("Loading shared context…")).not.toBeInTheDocument();
+  expect(document.getElementById("shared-context")?.getAttribute("aria-busy")).toBeNull();
+  expect(document.getElementById("shared-context-day-dream")).toBeNull();
+
+  await openView("Sources and Day dream");
   const section = document.getElementById("shared-context-day-dream");
   if (section === null) throw new Error("The day dream section did not render.");
   const dayDream = page.elementLocator(section);
@@ -757,12 +779,7 @@ it("SCP-PASS-ROW and SCP-PAGE-OPEN-INSTANT show the running pass and hold Run no
     .element(dayDream.getByRole("button", { name: "Run now", exact: true }))
     .not.toBeInTheDocument();
   await expect.element(dayDream.getByText(/^Follow-up run/)).not.toBeInTheDocument();
-  await expect.element(page.getByText("Loading memories and plans…")).toBeVisible();
-  await expect.element(page.getByText("Loading import approvals…")).not.toBeInTheDocument();
-  await userEvent.click(page.getByRole("button", { name: "Show import approvals" }));
   await expect.element(page.getByText("Loading import approvals…")).toBeVisible();
-  await expect.element(page.getByText("Loading shared context…")).not.toBeInTheDocument();
-  expect(document.getElementById("shared-context")?.getAttribute("aria-busy")).toBeNull();
 });
 
 it("SCP-PASS-ROW lists the batches of a pass under Input outcomes, and a batch opens its input outcomes with the too-large skip", async () => {
@@ -773,6 +790,7 @@ it("SCP-PASS-ROW lists the batches of a pass under Input outcomes, and a batch o
     return Effect.succeed(input.query._tag === "pass" ? passResult : batchResult);
   };
   await using _screen = await renderPage();
+  await openView("Sources and Day dream");
 
   await userEvent.click(
     page.getByRole("button", { name: "Input outcomes: Scheduled run · 13 Nov 2026" }),
@@ -810,6 +828,7 @@ it("SCP-PASS-ROW names the day of a queued pass's next batch and of the due nigh
   });
   using _now = vi.spyOn(Date, "now").mockReturnValue(new Date(2026, 10, 14, 10, 30).getTime());
   await using _screen = await renderPage();
+  await openView("Sources and Day dream");
 
   await expect
     .element(
@@ -832,6 +851,7 @@ const checkable = {
 it.each([
   {
     control: "Check models",
+    view: "Sources and Day dream" as const,
     work: async (button: Locator) => {
       let finishCheck = (_result: ReturnType<StatusRun>) => {};
       relay.status = () =>
@@ -849,6 +869,7 @@ it.each([
   },
   {
     control: "Refresh shared context",
+    view: null,
     work: async (button: Locator) => {
       await userEvent.click(button);
       show(readyView({ ...checkable, view: { refreshing: true } }));
@@ -858,9 +879,10 @@ it.each([
   },
 ])(
   "[control:sc-flow-focus-busy] SCP-FLOW-4 keeps focus on $control after its work finishes",
-  async ({ control, work }) => {
+  async ({ control, view, work }) => {
     setup(checkable);
     await using _screen = await renderPage();
+    if (view !== null) await openView(view);
     const button = page.getByRole("button", { name: control });
 
     await work(button);
@@ -888,15 +910,15 @@ it("marks only the pressed Check busy and checks another environment at the same
     return Effect.never;
   };
   await using _screen = await renderPage();
+  await openView("Devices and sync");
   const macbookCheck = page.getByRole("button", { name: "Check MacBook Pro" });
+  const macMiniCheck = page.getByRole("button", { name: "Check Mac mini" });
 
   await userEvent.click(macbookCheck);
 
   await expect.element(macbookCheck).toHaveAttribute("aria-busy", "true");
-  await expect
-    .element(page.getByRole("button", { name: "Check models" }))
-    .toHaveAttribute("aria-busy", "false");
-  await userEvent.click(page.getByRole("button", { name: "Check Mac mini" }));
+  await expect.element(macMiniCheck).toHaveAttribute("aria-busy", "false");
+  await userEvent.click(macMiniCheck);
   expect(asked).toEqual([macbook, macMini]);
 });
 
@@ -919,6 +941,7 @@ it.each([
     },
     after: {},
     focus: async () => {
+      await openView("Sources and Day dream");
       await userEvent.click(page.getByRole("button", { name: "Run now" }));
       await userEvent.click(
         page.getByRole("dialog", { name: "Run now" }).getByRole("button", { name: "Cancel" }),
@@ -933,6 +956,7 @@ it.each([
       overview: { controls: { ...controls, providerRoots: [{ ...claudeHome, state: "revoked" }] } },
     },
     focus: async () => {
+      await openView("Sources and Day dream");
       await userEvent.click(
         page.getByRole("button", { name: "More actions: Claude home on MacBook Pro" }),
       );
@@ -945,7 +969,7 @@ it.each([
     before: { view: { importsAfter: ImportGrantId.make("grant-b") } },
     after: {},
     focus: async () => {
-      await userEvent.click(page.getByRole("button", { name: "Show import approvals" }));
+      await openView("Sources and Day dream");
       await userEvent.click(page.getByRole("button", { name: "First page of imports" }));
     },
   },
@@ -1032,7 +1056,6 @@ const importable = {
 } satisfies Parameters<typeof setup>[0];
 
 async function openImportReview() {
-  appAtomRegistry.set(managedRelaySessionAtom, session);
   relay.preview = () => Effect.succeed(memoryFile);
   await userEvent.click(
     page.getByRole("button", { name: "Review files: Claude home on MacBook Pro" }),
@@ -1045,7 +1068,9 @@ async function openImportReview() {
 
 it("[control:sc-flow-import-busy] SCP-FLOW keeps the import review open while it approves", async () => {
   setup(importable);
+  appAtomRegistry.set(managedRelaySessionAtom, session);
   await using _screen = await renderPage();
+  await openView("Sources and Day dream");
   const review = await openImportReview();
   relay.control = () => Effect.never;
 
@@ -1278,6 +1303,7 @@ it.each([
   {
     step: "a clear held data confirm",
     open: async () => {
+      await openView("Devices and sync");
       await userEvent.click(page.getByRole("button", { name: "Check MacBook Pro" }));
       await userEvent.click(page.getByRole("button", { name: "Clear held data on MacBook Pro" }));
     },
@@ -1317,6 +1343,7 @@ it("[control:sc-web-check-wins] SCP-CHECK-WINS shows the relay received time on 
   });
   relay.status = () => Effect.succeed(heldStatus);
   await using _screen = await renderPage();
+  await openView("Devices and sync");
 
   await expect
     .element(page.getByText(/^In sync with your account\. Received 4 min ago, as of .+\.$/))
@@ -1324,4 +1351,185 @@ it("[control:sc-web-check-wins] SCP-CHECK-WINS shows the relay received time on 
   await userEvent.click(page.getByRole("button", { name: "Check MacBook Pro" }));
 
   await expect.element(page.getByText(/^Sync held\. Checked .+\.$/)).toBeVisible();
+});
+
+it("[control:sco-s2-focus-handoff-web] switches 3 views with zero URL view state, consumes focus handoff once, and discards stale or cross-session handoffs", async () => {
+  setup({
+    overview: {
+      sharedProjects: [{ sharedProjectId: "project-a", name: "CoCode", changedAt: 1 }],
+      environments: [{ environmentId: macbook, state: "bound", lastSyncedRevision: 4 }],
+    },
+    environments: [macbookAccess],
+    projects: [checkout],
+  });
+  const startHref = window.location.href;
+
+  // 1. Default view is Overview (only its 3 sections mounted); switching tabs keeps 0 URL view state.
+  {
+    await using _screen = await renderPage();
+    expect(document.getElementById("shared-context")).not.toBeNull();
+    expect(document.getElementById("shared-context-day-dream")).toBeNull();
+    expect(document.getElementById("shared-context-environments")).toBeNull();
+
+    await openView("Sources and Day dream");
+    expect(document.getElementById("shared-context-day-dream")).not.toBeNull();
+    expect(document.getElementById("shared-context")).toBeNull();
+    expect(window.location.href).toBe(startHref);
+
+    await openView("Devices and sync");
+    expect(document.getElementById("shared-context-environments")).not.toBeNull();
+    expect(document.getElementById("shared-context-day-dream")).toBeNull();
+    expect(window.location.href).toBe(startHref);
+  }
+
+  // 2. Cold focus handoff opens Devices & expands folded History once without mounting records first, focuses it, and leaves 0 URL state.
+  relay.pageAtomOptions = [];
+  requestSharedContextFocus(
+    { view: "devices", section: "history", sessionKey: "session-a" },
+    appAtomRegistry,
+  );
+  {
+    await using _screen = await renderPage();
+    await vi.waitFor(() => {
+      expect(document.getElementById("shared-context-history")).not.toBeNull();
+      expect(document.activeElement?.id).toBe("shared-context-history");
+    });
+    await expect
+      .element(page.getByRole("button", { name: "Delete account archive" }))
+      .toBeVisible();
+    expect(relay.pageAtomOptions.length).toBeGreaterThan(0);
+    expect(relay.pageAtomOptions.every((options) => !options?.records)).toBe(true);
+    expect(window.location.href).toBe(startHref);
+  }
+
+  // 3. Subsequent visit opens Overview cleanly (the prior handoff was consumed once).
+  {
+    await using _screen = await renderPage();
+    expect(document.getElementById("shared-context")).not.toBeNull();
+    expect(document.getElementById("shared-context-history")).toBeNull();
+  }
+
+  // 4. Cross-session handoff is discarded and never moves focus on a later visit.
+  requestSharedContextFocus(
+    { view: "sources", section: "projects", sessionKey: "session-other" },
+    appAtomRegistry,
+  );
+  {
+    await using _screen = await renderPage();
+    expect(document.getElementById("shared-context")).not.toBeNull();
+    expect(document.getElementById("shared-context-projects")).toBeNull();
+  }
+  expect(SharedContextPage.consumeFocus("session-other")).toBeNull();
+
+  // 5. Superseded / cancelled handoff cleared on unmount never fires on a later visit.
+  {
+    await using _screen = await renderPage();
+    requestSharedContextFocus(
+      { view: "sources", section: "dayDream", sessionKey: "session-other" },
+      appAtomRegistry,
+    );
+  }
+  expect(SharedContextPage.consumeFocus("session-other")).toBeNull();
+});
+
+it("shows Rename for shared projects only when capabilities.renameSharedProject is supported and uses Topic vocabulary", async () => {
+  const sent: Array<Parameters<typeof relay.control>[0]> = [];
+  const projectOverview: Partial<OverviewInput> = {
+    sharedProjects: [{ sharedProjectId: "project-a", name: "CoCode", changedAt: 1 }],
+    links: [
+      {
+        environmentId: macbook,
+        localProjectId: checkout.id,
+        sharedProjectId: "project-a",
+        generation: 1,
+        state: "active",
+        captureEnabled: true,
+        captureChangedAt: 1,
+      },
+    ],
+  };
+
+  // Without capability: Rename is hidden.
+  setup({ overview: projectOverview, environments: [macbookAccess], projects: [checkout] });
+  {
+    await using _screen = await renderPage();
+    await openView("Sources and Day dream");
+    await expect
+      .element(page.getByRole("button", { name: "Rename CoCode" }))
+      .not.toBeInTheDocument();
+    expect(document.body.textContent).not.toContain("Workstream");
+  }
+
+  // With capability: Rename opens form dialog and dispatches rename-shared-project.
+  setup({
+    overview: { ...projectOverview, capabilities: { renameSharedProject: true } },
+    environments: [macbookAccess],
+    projects: [checkout],
+  });
+  relay.control = (input) => {
+    sent.push(input);
+    return Effect.succeed(applied);
+  };
+  {
+    await using _screen = await renderPage();
+    await openView("Sources and Day dream");
+    await userEvent.click(page.getByRole("button", { name: "Rename CoCode" }));
+    const dialog = page.getByRole("dialog", { name: "Rename shared project" });
+    await expect.element(dialog).toBeVisible();
+    await userEvent.fill(dialog.getByRole("textbox", { name: "Name" }), "CoCode Core");
+    await userEvent.click(dialog.getByRole("button", { name: "Rename project" }));
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(sent).toEqual([
+      {
+        session,
+        command: {
+          _tag: "rename-shared-project",
+          sharedProjectId: "project-a",
+          name: "CoCode Core",
+          expectedChangedAt: 1,
+        },
+        busyScope: { kind: "row", key: expect.stringMatching(/^project:/) },
+      },
+    ]);
+  }
+
+  // Devices and sync -> History lists excluded threads (including deleted ones) and lets users turn capture back on to free the slot.
+  sent.length = 0;
+  setup({
+    overview: {
+      ...projectOverview,
+      capabilities: { threadCaptureExclusion: true },
+      excludedThreads: [{ environmentId: macbook, threadId: "deleted-thread-42", excludedAt: 7 }],
+    },
+    environments: [macbookAccess],
+    projects: [checkout],
+  });
+  relay.control = (input) => {
+    sent.push(input);
+    return Effect.succeed(applied);
+  };
+  {
+    await using _screen = await renderPage();
+    await openView("Devices and sync");
+    await userEvent.click(page.getByRole("button", { name: /History/ }));
+    await userEvent.click(
+      page.getByRole("button", { name: /Turn capture on: Unknown thread · MacBook Pro/ }),
+    );
+    const confirm = page.getByRole("dialog", { name: "Turn capture on" });
+    await expect.element(confirm).toBeVisible();
+    await userEvent.click(confirm.getByRole("button", { name: "Turn capture on" }));
+    await expect.element(confirm).not.toBeInTheDocument();
+    expect(sent).toEqual([
+      {
+        session,
+        command: {
+          _tag: "set-thread-capture",
+          environmentId: macbook,
+          threadId: "deleted-thread-42",
+          enabled: true,
+        },
+        busyScope: { kind: "row", key: `excluded-thread:${macbook}:deleted-thread-42` },
+      },
+    ]);
+  }
 });

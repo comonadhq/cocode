@@ -1,3 +1,8 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- client-runtime tests do not depend on @effect/platform-node.
+import * as NodeFS from "node:fs";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- client-runtime tests do not depend on @effect/platform-node.
+import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
 import { EnvironmentId, ProjectId, ScheduledTaskId, ThreadId } from "@cocode/contracts";
 import {
   AccountId,
@@ -15,6 +20,7 @@ import {
   type ExposureTarget,
 } from "@cocode/contracts/sharedContext";
 import {
+  SharedContextLocalDeletionResult,
   SharedContextStatusResult,
   type PartitionHoldReason,
 } from "@cocode/contracts/sharedContextRpc";
@@ -29,6 +35,7 @@ import * as Page from "./sharedContextPage.ts";
 import type {
   ContestedRecords,
   SharedContextAccountData,
+  SharedContextAccountOverview,
   SharedContextAccountView,
 } from "./sharedContextState.ts";
 
@@ -40,6 +47,11 @@ const decodeRequest = Schema.decodeSync(ControlRequest);
 const decodeGrant = Schema.decodeSync(ImportGrant);
 const decodeExposure = Schema.decodeSync(ExposureGrant);
 const decodeStatus = Schema.decodeSync(SharedContextStatusResult);
+const decodeLocalDeletion = Schema.decodeSync(SharedContextLocalDeletionResult);
+const decodeEnvironmentId = Schema.decodeSync(EnvironmentId);
+const decodeProjectId = Schema.decodeSync(ProjectId);
+const decodeThreadId = Schema.decodeSync(ThreadId);
+const decodeAccountId = Schema.decodeSync(AccountId);
 const checked = (
   dayDream?: typeof DayDreamReadiness.Encoded,
   patch: Partial<typeof SharedContextStatusResult.Encoded> = {},
@@ -1941,7 +1953,7 @@ describe("shared context page model", () => {
     const create = empty.projects.create;
     if (create.kind !== "form") throw new Error("Create shared project is not a form");
     expect(create.form.description).toBe(
-      "A shared project stays until you use Delete project history, which removes it and unlinks its checkouts. You cannot rename it yet. Link each project you want to share yourself.",
+      "A shared project stays until you use Delete project history, which removes it and unlinks its checkouts. Link each project you want to share yourself.",
     );
     expect(buildControl(create.form, { name: "CoCode" })).toMatchObject({
       _tag: "Success",
@@ -2691,7 +2703,7 @@ describe("shared context page model", () => {
       "review",
       firstPages,
     ).projects.rows[0]?.links[0];
-    expect(row?.state === "active" ? row.workScope.label : null).toBe("Task: Fix relay pool");
+    expect(row?.state === "active" ? row.workScope.label : null).toBe("Topic: Fix relay pool");
   });
 
   it("names a progress row by the text of its plan item", () => {
@@ -3327,5 +3339,792 @@ describe("shared context page model", () => {
       "Connect to an environment from this device to list its threads and scheduled tasks. Not connected from this device: MacBook Pro, meulyn.",
       "Link an environment to your account first.",
     ]);
+  });
+
+  it("[control:sco-s2-capture-confirmation] gates thread capture on relay capability and confirms local stop only from matching environment, binding, account and revision", () => {
+    const envA = decodeEnvironmentId("env-a");
+    const envB = decodeEnvironmentId("env-b");
+    const threadA = decodeThreadId("thread-shared-id");
+    const projectA = decodeProjectId("checkout-a");
+    const now = DateTime.makeUnsafe("2026-11-30T12:00:00.000Z");
+
+    const oldRelayOverview = account({
+      capabilities: { summary: true, suppressionPages: true },
+    }).overview;
+    expect(
+      Page.threadCaptureState({
+        overview: oldRelayOverview,
+        thread: { environmentId: envA, threadId: threadA },
+        status: null,
+      }),
+    ).toEqual({ kind: "unsupported" });
+
+    const excludedOverview = account({
+      capabilities: { summary: true, suppressionPages: true, threadCaptureExclusion: true },
+      environments: [
+        { environmentId: "env-a", state: "bound", bindingId: "bind-a2", lastSyncedRevision: 45 },
+        { environmentId: "env-b", state: "bound", bindingId: "bind-b1", lastSyncedRevision: 45 },
+      ],
+      excludedThreads: [{ environmentId: "env-a", threadId: "thread-shared-id", excludedAt: 45 }],
+    }).overview;
+
+    // Same threadId on envB stays enabled ("on"), while envA is excluded ("off").
+    expect(
+      Page.threadCaptureState({
+        overview: excludedOverview,
+        thread: { environmentId: envB, threadId: threadA },
+        status: null,
+      }),
+    ).toEqual({ kind: "on" });
+
+    const oldServerStatus = decodeStatus({
+      projectId: "checkout-a",
+      localProjects: [],
+      distillOffers: [],
+      availability: {
+        kind: "active",
+        accountId: "account-a",
+        mode: "current",
+        lastSyncedRevision: 45,
+      },
+      link: { kind: "linked", sharedProjectId: "project-a", captureEnabled: true },
+      uploads: { pending: 0, rejected: 0, held: [] },
+    });
+    const staleStatus = decodeStatus({
+      ...oldServerStatus,
+      threadCapture: {
+        threadId: "thread-shared-id",
+        excluded: true,
+        appliedAt: 44,
+        bindingId: "bind-a2",
+      },
+    });
+    const wrongAccountStatus = decodeStatus({
+      ...oldServerStatus,
+      availability: {
+        kind: "active",
+        accountId: "account-other",
+        mode: "current",
+        lastSyncedRevision: 45,
+      },
+      threadCapture: {
+        threadId: "thread-shared-id",
+        excluded: true,
+        appliedAt: 45,
+        bindingId: "bind-a2",
+      },
+    });
+    const unattestedBindingStatus = decodeStatus({
+      ...oldServerStatus,
+      threadCapture: { threadId: "thread-shared-id", excluded: true, appliedAt: 45 },
+    });
+    const wrongBindingStatus = decodeStatus({
+      ...oldServerStatus,
+      threadCapture: {
+        threadId: "thread-shared-id",
+        excluded: true,
+        appliedAt: 45,
+        bindingId: "bind-a1-old",
+      },
+    });
+    const currentStatus = decodeStatus({
+      ...oldServerStatus,
+      threadCapture: {
+        threadId: "thread-shared-id",
+        excluded: true,
+        appliedAt: 45,
+        bindingId: "bind-a2",
+      },
+    });
+
+    expect(
+      Page.threadCaptureState({
+        overview: excludedOverview,
+        thread: { environmentId: envA, threadId: threadA },
+        status: oldServerStatus,
+      }),
+    ).toEqual({ kind: "off", local: "unconfirmed" });
+    expect(
+      Page.threadCaptureState({
+        overview: excludedOverview,
+        thread: { environmentId: envA, threadId: threadA },
+        status: staleStatus,
+      }),
+    ).toEqual({ kind: "off", local: "unconfirmed" });
+    expect(
+      Page.threadCaptureState({
+        overview: excludedOverview,
+        thread: { environmentId: envA, threadId: threadA },
+        status: wrongAccountStatus,
+      }),
+    ).toEqual({ kind: "off", local: "unconfirmed" });
+    // Missing or mismatched server-attested bindingId cannot confirm even if caller passes overview bindingId.
+    expect(
+      Page.threadCaptureState({
+        overview: excludedOverview,
+        thread: { environmentId: envA, threadId: threadA },
+        status: unattestedBindingStatus,
+        bindingId: "bind-a2",
+      }),
+    ).toEqual({ kind: "off", local: "unconfirmed" });
+    expect(
+      Page.threadCaptureState({
+        overview: excludedOverview,
+        thread: { environmentId: envA, threadId: threadA },
+        status: wrongBindingStatus,
+        bindingId: "bind-a2",
+      }),
+    ).toEqual({ kind: "off", local: "unconfirmed" });
+    expect(
+      Page.threadCaptureState({
+        overview: excludedOverview,
+        thread: { environmentId: envA, threadId: threadA },
+        status: currentStatus,
+        bindingId: "bind-a1-old",
+      }),
+    ).toEqual({ kind: "off", local: "unconfirmed" });
+    expect(
+      Page.threadCaptureState({
+        overview: excludedOverview,
+        thread: { environmentId: envA, threadId: threadA },
+        status: currentStatus,
+      }),
+    ).toEqual({ kind: "off", local: "confirmed" });
+
+    // Flag rollback (capability omitted while exclusion remains enforced): status stays off and toggle hides.
+    const rolledBackOverview = account({
+      capabilities: { summary: true, suppressionPages: true },
+      environments: [
+        { environmentId: "env-a", state: "bound", bindingId: "bind-a2", lastSyncedRevision: 45 },
+      ],
+      links: [{ ...link("checkout-a", "active"), captureEnabled: true }],
+      excludedThreads: [{ environmentId: "env-a", threadId: "thread-shared-id", excludedAt: 45 }],
+    }).overview;
+    expect(
+      Page.threadCaptureState({
+        overview: rolledBackOverview,
+        thread: { environmentId: envA, threadId: threadA },
+        status: currentStatus,
+      }),
+    ).toEqual({ kind: "off", local: "confirmed" });
+    const controlsRolledBack = Page.threadControls({
+      account: {
+        kind: "ready",
+        session: createManagedRelaySession({
+          accountId: "account-a",
+          readClerkToken: () => Promise.resolve(null),
+        }),
+        sessionKey: "session-1",
+        partition: { relayOrigin: "https://relay.example.test", sessionEpoch: 1 },
+        overview: rolledBackOverview,
+        checkedAt: now,
+        refreshing: false,
+        refreshError: null,
+        pending: false,
+      },
+      thread: {
+        environmentId: envA,
+        threadId: threadA,
+        projectId: projectA,
+        guestShareExpiresAt: null,
+      },
+      environments: [place(envA, "MacBook Pro")],
+      status: currentStatus,
+      now,
+    });
+    expect(controlsRolledBack.status.label).toBe("Capture off for this thread");
+    expect(controlsRolledBack.capture).toBeNull();
+
+    const readyOldRelay: Extract<SharedContextAccountOverview, { kind: "ready" }> = {
+      kind: "ready",
+      session: createManagedRelaySession({
+        accountId: "account-a",
+        readClerkToken: () => Promise.resolve(null),
+      }),
+      sessionKey: "session-1",
+      partition: { relayOrigin: "https://relay.example.test", sessionEpoch: 1 },
+      overview: oldRelayOverview,
+      checkedAt: now,
+      refreshing: false,
+      refreshError: null,
+      pending: false,
+    };
+    const controlsOldRelay = Page.threadControls({
+      account: readyOldRelay,
+      thread: {
+        environmentId: envA,
+        threadId: threadA,
+        projectId: projectA,
+        guestShareExpiresAt: null,
+      },
+      environments: [place(envA, "MacBook Pro")],
+      status: currentStatus,
+      now,
+    });
+    expect(controlsOldRelay.capture).toBeNull();
+  });
+
+  it("[control:sco-s2-inherited-capture] separates account/link pause from thread exclusion and keeps brief delivery independent", () => {
+    const envA = decodeEnvironmentId("env-a");
+    const projectA = decodeProjectId("checkout-a");
+    const threadA = decodeThreadId("thread-1");
+    const now = DateTime.makeUnsafe("2026-11-30T12:00:00.000Z");
+    const session = createManagedRelaySession({
+      accountId: "account-a",
+      readClerkToken: () => Promise.resolve(null),
+    });
+
+    const pausedLinkExcludedThread = account({
+      capabilities: { summary: true, suppressionPages: true, threadCaptureExclusion: true },
+      controls: {
+        ...baseOverview.controls,
+        capturePaused: false,
+      },
+      links: [{ ...link("checkout-a", "active"), captureEnabled: false }],
+      excludedThreads: [{ environmentId: "env-a", threadId: "thread-1", excludedAt: 10 }],
+    });
+    const ready: Extract<SharedContextAccountOverview, { kind: "ready" }> = {
+      kind: "ready",
+      session,
+      sessionKey: "s1",
+      partition: { relayOrigin: "https://relay.example.test", sessionEpoch: 1 },
+      overview: pausedLinkExcludedThread.overview,
+      checkedAt: now,
+      refreshing: false,
+      refreshError: null,
+      pending: false,
+    };
+
+    const controls = Page.threadControls({
+      account: ready,
+      thread: {
+        environmentId: envA,
+        threadId: threadA,
+        projectId: projectA,
+        guestShareExpiresAt: null,
+      },
+      environments: [place(envA, "MacBook Pro")],
+      status: null,
+      now,
+    });
+    expect(controls.status.label).toBe("Thread excluded · project capture off");
+    expect(controls.capture?.checked).toBe(false);
+    // Re-enabling changes ONLY thread policy, not project link capture or brief delivery.
+    expect(controls.capture?.intent).toMatchObject({
+      kind: "control",
+      command: {
+        _tag: "set-thread-capture",
+        environmentId: "env-a",
+        threadId: "thread-1",
+        enabled: true,
+      },
+    });
+    // Delivery toggle acts independently via set-exposure.
+    expect(controls.delivery?.checked).toBe(true);
+    expect(controls.delivery?.intent).toMatchObject({
+      kind: "control",
+      command: {
+        _tag: "set-exposure",
+        target: { _tag: "thread", environmentId: "env-a", threadId: "thread-1" },
+        enabled: false,
+      },
+    });
+
+    // When thread is allowed while account capture is paused, capture remains effectively paused.
+    const accountPausedAllowedThread: Extract<SharedContextAccountOverview, { kind: "ready" }> = {
+      ...ready,
+      overview: account({
+        capabilities: { summary: true, suppressionPages: true, threadCaptureExclusion: true },
+        controls: { ...baseOverview.controls, capturePaused: true },
+        links: [{ ...link("checkout-a", "active"), captureEnabled: true }],
+        excludedThreads: [],
+      }).overview,
+    };
+    const pausedControls = Page.threadControls({
+      account: accountPausedAllowedThread,
+      thread: {
+        environmentId: envA,
+        threadId: threadA,
+        projectId: projectA,
+        guestShareExpiresAt: null,
+      },
+      environments: [place(envA, "MacBook Pro")],
+      status: null,
+      now,
+    });
+    expect(pausedControls.status.label).toBe("Account capture paused");
+    expect(pausedControls.capture?.checked).toBe(true);
+    expect(pausedControls.capture?.note).toContain("paused for the whole account");
+  });
+
+  it("[control:sco-s2-guest-expiry] computes guest share activity at exact expiry, renewal, revocation, legacy shell and owner opt-in", () => {
+    const envA = decodeEnvironmentId("env-a");
+    const projectA = decodeProjectId("checkout-a");
+    const threadA = decodeThreadId("thread-guest");
+    const expiresAt = "2026-11-30T12:05:00.000Z";
+    const before = DateTime.makeUnsafe("2026-11-30T12:04:59.000Z");
+    const exact = DateTime.makeUnsafe("2026-11-30T12:05:00.000Z");
+    const session = createManagedRelaySession({
+      accountId: "account-a",
+      readClerkToken: () => Promise.resolve(null),
+    });
+    const baseReady: Extract<SharedContextAccountOverview, { kind: "ready" }> = {
+      kind: "ready",
+      session,
+      sessionKey: "s1",
+      partition: { relayOrigin: "https://relay.example.test", sessionEpoch: 1 },
+      overview: account({
+        capabilities: { summary: true, suppressionPages: true, threadCaptureExclusion: true },
+        links: [{ ...link("checkout-a", "active"), captureEnabled: true }],
+      }).overview,
+      checkedAt: before,
+      refreshing: false,
+      refreshError: null,
+      pending: false,
+    };
+
+    expect(Page.isGuestShareActive(expiresAt, before)).toBe("active");
+    expect(Page.guestShareRemainingMs(expiresAt, before)).toBe(1000);
+    expect(Page.isGuestShareActive(expiresAt, exact)).toBe("inactive");
+    expect(Page.guestShareRemainingMs(expiresAt, exact)).toBeNull();
+    expect(Page.isGuestShareActive(null, before)).toBe("inactive");
+    expect(Page.isGuestShareActive(undefined, before)).toBe("unknown");
+
+    // Active guest share with owner opt-in OFF: shows notice and defaults brief delivery OFF.
+    const activeGuest = Page.threadControls({
+      account: baseReady,
+      thread: {
+        environmentId: envA,
+        threadId: threadA,
+        projectId: projectA,
+        guestShareExpiresAt: expiresAt,
+      },
+      environments: [place(envA, "MacBook Pro")],
+      status: null,
+      now: before,
+    });
+    expect(activeGuest.guestNotice).toBe(Page.THREAD_CAPTURE_COPY.guest);
+    expect(activeGuest.delivery?.checked).toBe(false);
+
+    // At exact expiry: notice clears and default delivery returns ON.
+    const expiredGuest = Page.threadControls({
+      account: baseReady,
+      thread: {
+        environmentId: envA,
+        threadId: threadA,
+        projectId: projectA,
+        guestShareExpiresAt: expiresAt,
+      },
+      environments: [place(envA, "MacBook Pro")],
+      status: null,
+      now: exact,
+    });
+    expect(expiredGuest.guestNotice).toBeNull();
+    expect(expiredGuest.delivery?.checked).toBe(true);
+
+    // Legacy shell (missing guestShareExpiresAt): unknown, never fabricates guest notice.
+    const legacyShell = Page.threadControls({
+      account: baseReady,
+      thread: {
+        environmentId: envA,
+        threadId: threadA,
+        projectId: projectA,
+        guestShareExpiresAt: undefined,
+      },
+      environments: [place(envA, "MacBook Pro")],
+      status: null,
+      now: before,
+    });
+    expect(legacyShell.guestShare).toBe("unknown");
+    expect(legacyShell.guestNotice).toBeNull();
+
+    // Positive control: active guest share with explicit owner opt-in ON keeps notice and delivery ON.
+    const optedInReady: Extract<SharedContextAccountOverview, { kind: "ready" }> = {
+      ...baseReady,
+      overview: account({
+        capabilities: { summary: true, suppressionPages: true, threadCaptureExclusion: true },
+        links: [{ ...link("checkout-a", "active"), captureEnabled: true }],
+        controls: {
+          ...baseOverview.controls,
+          exposures: [
+            {
+              target: { _tag: "thread", environmentId: "env-a", threadId: "thread-guest" },
+              enabled: true,
+              changedAt: 5,
+            },
+          ],
+        },
+      }).overview,
+    };
+    const optedIn = Page.threadControls({
+      account: optedInReady,
+      thread: {
+        environmentId: envA,
+        threadId: threadA,
+        projectId: projectA,
+        guestShareExpiresAt: expiresAt,
+      },
+      environments: [place(envA, "MacBook Pro")],
+      status: null,
+      now: before,
+    });
+    expect(optedIn.guestNotice).toBe(Page.THREAD_CAPTURE_COPY.guest);
+    expect(optedIn.delivery?.checked).toBe(true);
+  });
+
+  it("[control:sco-s2-localdelete-unknown] [control:sco-s2-localdelete-target] shows neutral disclosure when unverified or cross-account and preserves exact multi-project deletion scopes", () => {
+    const envA = decodeEnvironmentId("env-a");
+    const threadTarget: Page.LocalDeletionTarget = {
+      kind: "thread",
+      environmentId: envA,
+      threadId: decodeThreadId("thread-1"),
+    };
+    const projectTarget: Page.LocalDeletionTarget = {
+      kind: "project",
+      environmentId: envA,
+      projectId: decodeProjectId("checkout-a"),
+    };
+    const activeAccount = decodeAccountId("account-1");
+
+    // Unavailable RPC / permission denied -> neutral disclosure.
+    expect(
+      Page.localDeletionNotice(threadTarget, { kind: "unavailable" }, activeAccount).kind,
+    ).toBe("neutral");
+    // Legacy server (no verified field) or behind cache (verified: false) -> neutral disclosure.
+    expect(
+      Page.localDeletionNotice(
+        threadTarget,
+        { kind: "answered", result: decodeLocalDeletion({ kind: "no-shared-history" }) },
+        activeAccount,
+      ).kind,
+    ).toBe("neutral");
+    expect(
+      Page.localDeletionNotice(
+        threadTarget,
+        {
+          kind: "answered",
+          result: decodeLocalDeletion({
+            kind: "no-shared-history",
+            verified: false,
+            accountId: "account-1",
+          }),
+        },
+        activeAccount,
+      ).kind,
+    ).toBe("neutral");
+    // Cross-account answer -> neutral disclosure (never hides notice or offers wrong account's scope).
+    expect(
+      Page.localDeletionNotice(
+        projectTarget,
+        {
+          kind: "answered",
+          result: decodeLocalDeletion({
+            kind: "no-shared-history",
+            verified: true,
+            accountId: "account-other",
+          }),
+        },
+        activeAccount,
+      ).kind,
+    ).toBe("neutral");
+    expect(
+      Page.localDeletionNotice(
+        projectTarget,
+        {
+          kind: "answered",
+          result: decodeLocalDeletion({
+            kind: "shared-history-retained",
+            deletionControl: "account-controls",
+            accountId: "account-other",
+            projects: [{ sharedProjectId: "sp-other", sourceUnits: 2 }],
+          }),
+        },
+        activeAccount,
+      ).kind,
+    ).toBe("neutral");
+
+    // Legacy server omitting accountId on retained reply -> neutral (cannot target colliding IDs in active account).
+    expect(
+      Page.localDeletionNotice(
+        projectTarget,
+        {
+          kind: "answered",
+          result: decodeLocalDeletion({
+            kind: "shared-history-retained",
+            deletionControl: "account-controls",
+            projects: [{ sharedProjectId: "sp-legacy-ambiguous", sourceUnits: 2 }],
+          }),
+        },
+        activeAccount,
+      ).kind,
+    ).toBe("neutral");
+
+    // Authoritative verified zero for active account -> no notice.
+    expect(
+      Page.localDeletionNotice(
+        threadTarget,
+        {
+          kind: "answered",
+          result: decodeLocalDeletion({
+            kind: "no-shared-history",
+            verified: true,
+            accountId: "account-1",
+          }),
+        },
+        activeAccount,
+      ),
+    ).toEqual({ kind: "none" });
+
+    // Multi-project retained history returns every affected shared-project scope.
+    expect(
+      Page.localDeletionNotice(
+        projectTarget,
+        {
+          kind: "answered",
+          result: decodeLocalDeletion({
+            kind: "shared-history-retained",
+            deletionControl: "account-controls",
+            accountId: "account-1",
+            projects: [
+              { sharedProjectId: "sp-1", sourceUnits: 3 },
+              { sharedProjectId: "sp-2", sourceUnits: 1 },
+            ],
+          }),
+        },
+        activeAccount,
+      ),
+    ).toEqual({
+      kind: "retained",
+      text: "This shared history stays in your account archive.",
+      deleteHistory: [
+        { _tag: "shared-project", sharedProjectId: "sp-1" },
+        { _tag: "shared-project", sharedProjectId: "sp-2" },
+      ],
+    });
+  });
+
+  it("[control:sco-s2-focus-handoff] [control:scp-vocab-client] partitions all 9 sections across 3 views, enforces one-shot session-scoped focus handoff, and replaces work-scope Task with Topic", () => {
+    expect(Page.EVERY_SECTION_IN_ONE_VIEW).toBe(true);
+    expect(Page.PAGE_VIEW_ORDER).toEqual(["overview", "sources", "devices"]);
+    expect(Page.sectionView("records")).toBe("overview");
+    expect(Page.sectionView("dayDream")).toBe("sources");
+    expect(Page.sectionView("history")).toBe("devices");
+    expect(Page.sectionForTargetId(Page.SECTION_IDS.history)).toEqual({
+      view: "devices",
+      section: "history",
+    });
+
+    // Superseding handoffs, cancellation, one-shot consumption and cross-account isolation.
+    Page.clearFocus();
+    Page.requestFocus({ view: "sources", section: "dayDream", sessionKey: "s1" });
+    Page.requestFocus({ view: "devices", section: "history", sessionKey: "s1" });
+    expect(Page.consumeFocus("s2")).toBeNull();
+    expect(Page.consumeFocus("s1")).toBeNull();
+
+    Page.requestFocus({ view: "devices", section: "history", sessionKey: "s1" });
+    Page.clearFocus();
+    expect(Page.consumeFocus("s1")).toBeNull();
+
+    Page.requestFocus({ view: "sources", section: "projects", sessionKey: "s1" });
+    expect(Page.peekFocus("s2")).toBeNull();
+    expect(Page.peekFocus("s1")).toEqual({
+      view: "sources",
+      section: "projects",
+      sessionKey: "s1",
+    });
+    expect(Page.consumeFocus("s1")).toEqual({
+      view: "sources",
+      section: "projects",
+      sessionKey: "s1",
+    });
+    expect(Page.peekFocus("s1")).toBeNull();
+    expect(Page.consumeFocus("s1")).toBeNull();
+
+    // Search entries cover every section across all 3 views.
+    const entries = Page.searchEntries();
+    expect(entries.map((entry) => entry.focus.section).sort()).toEqual(
+      [...Page.SECTION_ORDER].sort(),
+    );
+
+    // Rename action is gated on capabilities.renameSharedProject.
+    const withoutRename = Page.buildView({
+      view: "sources",
+      data: account({ capabilities: { summary: true, suppressionPages: true } }),
+      context: context(),
+      filter: "all",
+      lists: firstPages,
+    });
+    if (withoutRename.body.view !== "sources") throw new Error("Expected sources view");
+    expect(withoutRename.body.projects.rows[0]?.rename).toBeNull();
+
+    const withRename = Page.buildView({
+      view: "sources",
+      data: account({
+        capabilities: { summary: true, suppressionPages: true, renameSharedProject: true },
+      }),
+      context: context(),
+      filter: "all",
+      lists: firstPages,
+    });
+    if (withRename.body.view !== "sources") throw new Error("Expected sources view");
+    const renameAction = withRename.body.projects.rows[0]?.rename;
+    expect(renameAction?.intent.kind).toBe("form");
+    if (renameAction?.intent.kind === "form") {
+      expect(buildControl(renameAction.intent.form, { name: "New Name" })).toMatchObject({
+        _tag: "Success",
+        success: {
+          _tag: "rename-shared-project",
+          sharedProjectId: "project-a",
+          name: "New Name",
+        },
+      });
+    }
+
+    // Vocabulary check: all 8 terms defined and no work-scope copy says "Task".
+    expect(Object.keys(Page.VOCABULARY).sort()).toEqual([
+      "briefDelivery",
+      "capture",
+      "dayDream",
+      "memory",
+      "sharedContext",
+      "suggestion",
+      "topic",
+      "yourMemory",
+    ]);
+    const activeRow = withRename.body.projects.rows[0]?.links[0];
+    if (activeRow?.state === "active") {
+      expect(activeRow.workScope.label).toContain("Topic:");
+      expect(activeRow.workScope.label).not.toContain("Task");
+      expect(activeRow.workScope.choose.name).toContain("topic");
+    }
+
+    // In-context project, environment and palette helpers stay coherent with the page model.
+    const readyAccount: Extract<SharedContextAccountOverview, { kind: "ready" }> = {
+      kind: "ready",
+      session: createManagedRelaySession({
+        accountId: "account-a",
+        readClerkToken: () => Promise.resolve(null),
+      }),
+      sessionKey: "s1",
+      partition: { relayOrigin: "https://relay.example.test", sessionEpoch: 1 },
+      overview: account({
+        readAt: "2026-11-30T12:00:00.000Z",
+        capabilities: {
+          summary: true,
+          suppressionPages: true,
+          renameSharedProject: true,
+          threadCaptureExclusion: true,
+        },
+        environments: [
+          {
+            environmentId: "env-a",
+            state: "bound",
+            lastSyncedRevision: 42,
+            sync: { revision: 42, receivedAt: "2026-11-30T11:59:00.000Z" },
+          },
+        ],
+        links: [{ ...link("checkout-a", "active"), captureEnabled: true }],
+      }).overview,
+      checkedAt: DateTime.makeUnsafe("2026-11-30T12:00:00.000Z"),
+      refreshing: false,
+      refreshError: null,
+      pending: false,
+    };
+    const envA = place(macbook, "MacBook Pro");
+    const projectInContext = Page.projectControls({
+      account: readyAccount,
+      environmentId: macbook,
+      projectId: checkout,
+      environments: [envA],
+      localProjectName: "cocode",
+    });
+    expect(projectInContext.rename?.intent.label).toBe("Rename project");
+    expect(projectInContext.unlink?.intent.label).toBe("Unlink");
+    expect(projectInContext.capture?.checked).toBe(true);
+    expect(projectInContext.topic?.label).toContain("Topic:");
+
+    const envInContext = Page.environmentControls({
+      account: readyAccount,
+      environment: envA,
+      check: null,
+    });
+    expect(envInContext.status.label).toBe("In sync");
+    expect(envInContext.sync.kind).toBe("current");
+
+    const commands = Page.paletteCommands(readyAccount);
+    expect(commands.map((item) => item.id)).toContain("shared-context:open:overview");
+    expect(commands.map((item) => item.id)).toContain("shared-context:add-memory");
+    expect(commands.map((item) => item.id)).toContain("shared-context:run-day-dream");
+
+    // Account-level History exposes excluded threads (including deleted threads) with a capability-gated re-enable action.
+    const devicesWithExcluded = Page.buildView({
+      view: "devices",
+      data: account({
+        capabilities: { threadCaptureExclusion: true },
+        excludedThreads: [{ environmentId: "env-a", threadId: "deleted-thread-1", excludedAt: 8 }],
+      }),
+      context: context({ environments: [envA] }),
+      filter: "all",
+      lists: firstPages,
+    });
+    expect(devicesWithExcluded.body.view).toBe("devices");
+    if (devicesWithExcluded.body.view === "devices") {
+      expect(devicesWithExcluded.body.history.summary).toContain("1 thread with capture off");
+      expect(devicesWithExcluded.body.history.excludedThreads).toHaveLength(1);
+      expect(devicesWithExcluded.body.history.excludedThreads[0]?.enable?.intent).toMatchObject({
+        kind: "control",
+        command: {
+          _tag: "set-thread-capture",
+          environmentId: "env-a",
+          threadId: "deleted-thread-1",
+          enabled: true,
+        },
+      });
+    }
+    const devicesFlagOff = Page.buildView({
+      view: "devices",
+      data: account({
+        capabilities: { threadCaptureExclusion: false },
+        excludedThreads: [{ environmentId: "env-a", threadId: "deleted-thread-1", excludedAt: 8 }],
+      }),
+      context: context({ environments: [envA] }),
+      filter: "all",
+      lists: firstPages,
+    });
+    if (devicesFlagOff.body.view === "devices") {
+      expect(devicesFlagOff.body.history.excludedThreads).toHaveLength(1);
+      expect(devicesFlagOff.body.history.excludedThreads[0]?.enable).toBeNull();
+    }
+  });
+
+  it("[control:scp-vocab-docs] keeps docs/user/shared-context.md, docs/user/README.md and glossary.md aligned with VOCABULARY and Topic", () => {
+    const repoRoot = NodePath.resolve(
+      NodeURL.fileURLToPath(new URL("../../../..", import.meta.url)),
+    );
+    const userDoc = NodeFS.readFileSync(
+      NodePath.resolve(repoRoot, "docs/user/shared-context.md"),
+      "utf8",
+    );
+    const userIndex = NodeFS.readFileSync(
+      NodePath.resolve(repoRoot, "docs/user/README.md"),
+      "utf8",
+    );
+    const glossary = NodeFS.readFileSync(
+      NodePath.resolve(repoRoot, "docs/internals/glossary.md"),
+      "utf8",
+    );
+
+    for (const entry of Object.values(Page.VOCABULARY)) {
+      expect(userDoc).toContain(entry.term);
+      expect(userDoc).toContain(entry.explainer);
+    }
+    for (const view of Object.values(Page.PAGE_VIEWS)) {
+      expect(userDoc).toContain(view.title);
+    }
+    expect(userDoc).not.toMatch(/\bTask\b/);
+    expect(userIndex).toContain("[Shared context](./shared-context.md)");
+    expect(glossary).toContain("**Topic**:");
+    expect(glossary).toContain("_Avoid_: Task, ticket.");
+    expect(glossary).toContain("_Code_: `workScope`.");
   });
 });

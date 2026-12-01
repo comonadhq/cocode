@@ -162,10 +162,16 @@ export const loadCapturePolicy = Effect.fn("SharedContextCapturePolicy.load")(
     const controls = entities.find((row) => row.entity_json._tag === "controls")?.entity_json;
     const link = entities.find((row) => row.entity_json._tag === "link")?.entity_json;
     if (controls?._tag !== "controls" || link?._tag !== "link") return null;
+    const threadPolicy =
+      controls.threadCapturePolicies?.find(
+        (policy) =>
+          policy.environmentId === input.environmentId && policy.threadId === input.threadId,
+      ) ?? null;
     const decision = decideCapture({
       capturePaused: controls.controls.capturePaused,
       link: link.link,
       observedRevision: partition.cursor,
+      threadPolicy,
     });
     const scope = {
       accountId: partition.accountId,

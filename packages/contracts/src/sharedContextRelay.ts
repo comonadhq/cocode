@@ -22,12 +22,13 @@ import {
   BindingView,
   ClaimRequest,
   ClaimResult,
-  ControlEnvelope,
   ControlReceipt,
+  DirectAccountControlEnvelope,
   HydrateRequest,
   HydrateResult,
   PublicationEnvelope,
   PublicationReceipt,
+  PublicationRejection,
   PullRequest,
   PullResult,
   RenewClaimRequest,
@@ -96,6 +97,7 @@ export class SharedContextUploadRejectedError extends Schema.TaggedError<SharedC
   {
     code: Schema.Literal("upload_rejected"),
     reason: Schema.Literals(["capacity", "integrity", "policy"]),
+    rejection: Schema.optionalKey(PublicationRejection),
     traceId: TrimmedNonEmptyString,
   },
   { httpApiStatus: 409 },
@@ -137,7 +139,7 @@ export const SharedContextAccountGroup = HttpApiGroup.make("sharedContextAccount
   .add(
     HttpApiEndpoint.post("control", "/v1/shared-context/controls", {
       headers: RelayBearerRequestHeaders,
-      payload: ControlEnvelope,
+      payload: DirectAccountControlEnvelope,
       success: ControlReceipt,
       error: AccountErrors,
     }).annotate(

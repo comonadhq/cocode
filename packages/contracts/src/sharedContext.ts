@@ -450,16 +450,26 @@ export const Suppression = Schema.Struct({
 });
 export type Suppression = typeof Suppression.Type;
 
+export const SourceUnitsScope = Schema.TaggedStruct("source-units", {
+  sourceUnitIds: Schema.Array(SourceUnitId),
+});
+export const ThreadHistoryScope = Schema.TaggedStruct("thread-history", {
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  throughUnit: Schema.NullOr(NonNegativeInt),
+});
+export const RecordDeletionScope = Schema.TaggedStruct("record", { recordId: RecordId });
+export const SharedProjectScope = Schema.TaggedStruct("shared-project", {
+  sharedProjectId: SharedProjectId,
+});
+export const AccountArchiveScope = Schema.TaggedStruct("account-archive", {});
+
 export const DeletionScope = Schema.Union([
-  Schema.TaggedStruct("source-units", { sourceUnitIds: Schema.Array(SourceUnitId) }),
-  Schema.TaggedStruct("thread-history", {
-    environmentId: EnvironmentId,
-    threadId: ThreadId,
-    throughUnit: Schema.NullOr(NonNegativeInt),
-  }),
-  Schema.TaggedStruct("record", { recordId: RecordId }),
-  Schema.TaggedStruct("shared-project", { sharedProjectId: SharedProjectId }),
-  Schema.TaggedStruct("account-archive", {}),
+  SourceUnitsScope,
+  ThreadHistoryScope,
+  RecordDeletionScope,
+  SharedProjectScope,
+  AccountArchiveScope,
 ]);
 export type DeletionScope = typeof DeletionScope.Type;
 
@@ -632,6 +642,40 @@ export const AgentProposer = Schema.Union([
 ]);
 export type AgentProposer = typeof AgentProposer.Type;
 
+export const SetWorkScope = Schema.TaggedStruct("set-work-scope", {
+  environmentId: EnvironmentId,
+  localProjectId: ProjectId,
+  expectedGeneration: LinkGeneration,
+  workScopeId: Schema.NullOr(WorkScopeId),
+});
+
+export const CorrectMemory = Schema.TaggedStruct("correct-memory", {
+  scope: RecordScope,
+  statement: TrimmedNonEmptyString,
+  supersedes: Schema.NullOr(RecordRef),
+});
+
+export const ForgetMemory = Schema.TaggedStruct("forget-memory", {
+  record: RecordRef,
+  previewDigest: ContentDigest,
+});
+
+export const ResolveReview = Schema.TaggedStruct("resolve-review", {
+  reviewItem: RecordRef,
+  resolution: Schema.Literals(["accept-candidate", "keep-current", "dismiss"]),
+});
+
+export const DecideProposal = Schema.TaggedStruct("decide-proposal", {
+  proposal: RecordRef,
+  sharedProjectId: SharedProjectId,
+  decision: Schema.Literals(["accept", "reject"]),
+});
+
+export const DeleteScope = Schema.TaggedStruct("delete-scope", {
+  scope: DeletionScope,
+  previewDigest: ContentDigest,
+});
+
 /**
  * Every protected control. The relay takes the actor from the authenticated user principal.
  * No member carries an actor, approval label or account id.
@@ -647,12 +691,7 @@ export const UserControlCommand = Schema.Union([
     sharedProjectId: SharedProjectId,
     expectedGeneration: Schema.NullOr(LinkGeneration),
   }),
-  Schema.TaggedStruct("set-work-scope", {
-    environmentId: EnvironmentId,
-    localProjectId: ProjectId,
-    expectedGeneration: LinkGeneration,
-    workScopeId: Schema.NullOr(WorkScopeId),
-  }),
+  SetWorkScope,
   Schema.TaggedStruct("unlink-project", {
     environmentId: EnvironmentId,
     localProjectId: ProjectId,
@@ -665,26 +704,15 @@ export const UserControlCommand = Schema.Union([
     ]),
     enabled: Schema.Boolean,
   }),
-  Schema.TaggedStruct("correct-memory", {
-    scope: RecordScope,
-    statement: TrimmedNonEmptyString,
-    supersedes: Schema.NullOr(RecordRef),
-  }),
-  Schema.TaggedStruct("forget-memory", { record: RecordRef, previewDigest: ContentDigest }),
+  CorrectMemory,
+  ForgetMemory,
   Schema.TaggedStruct("reverse-suppression", {
     suppressionId: SuppressionId,
     expectedChangedAt: AccountRevision,
   }),
-  Schema.TaggedStruct("resolve-review", {
-    reviewItem: RecordRef,
-    resolution: Schema.Literals(["accept-candidate", "keep-current", "dismiss"]),
-  }),
-  Schema.TaggedStruct("decide-proposal", {
-    proposal: RecordRef,
-    sharedProjectId: SharedProjectId,
-    decision: Schema.Literals(["accept", "reject"]),
-  }),
-  Schema.TaggedStruct("delete-scope", { scope: DeletionScope, previewDigest: ContentDigest }),
+  ResolveReview,
+  DecideProposal,
+  DeleteScope,
   Schema.TaggedStruct("set-routine", {
     enabled: Schema.Boolean,
     schedule: RoutineSchedule,
@@ -715,11 +743,65 @@ export const UserControlCommand = Schema.Union([
 ]);
 export type UserControlCommand = typeof UserControlCommand.Type;
 
+/** The members an agent or routine can store as a pending `ControlRequest`. Never a direct-only command. */
+export const ProposableControlCommand = UserControlCommand;
+export type ProposableControlCommand = UserControlCommand;
+
+export const THREAD_CAPTURE_EXCLUSION_LIMIT = 500;
+export const THREAD_CAPTURE_MAX_THREAD_ID_BYTES = 4_096;
+export const THREAD_CAPTURE_RECENT_REENABLES_LIMIT = 200;
+export const THREAD_CAPTURE_REENABLES_MAX_BYTES = 256 * 1024;
+
+const utf8Encoder = new TextEncoder();
+const BoundedCaptureThreadId = ThreadId.check(
+  Schema.makeFilter(
+    (value) => utf8Encoder.encode(value).byteLength <= THREAD_CAPTURE_MAX_THREAD_ID_BYTES,
+    { title: "ThreadCaptureThreadId" },
+  ),
+);
+
+/** Controls only the signed-in user sends directly. They never enter `ControlRequest.command`. */
+export const SetThreadCapture = Schema.TaggedStruct("set-thread-capture", {
+  environmentId: EnvironmentId,
+  threadId: BoundedCaptureThreadId,
+  enabled: Schema.Boolean,
+});
+export const RenameSharedProject = Schema.TaggedStruct("rename-shared-project", {
+  sharedProjectId: SharedProjectId,
+  name: TrimmedNonEmptyString,
+  expectedChangedAt: AccountRevision,
+});
+export const DirectControlCommand = Schema.Union([SetThreadCapture, RenameSharedProject]);
+export type DirectControlCommand = typeof DirectControlCommand.Type;
+
+export const DirectAccountControlCommand = Schema.Union([
+  ...ProposableControlCommand.members,
+  ...DirectControlCommand.members,
+]);
+export type DirectAccountControlCommand = typeof DirectAccountControlCommand.Type;
+
+/** Relay-owned fence row. A row exists only after the first exclusion and stays after re-enable. */
+export const ThreadCapturePolicy = Schema.Struct({
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  excluded: Schema.Boolean,
+  changedAt: AccountRevision,
+  lastExcludedAt: AccountRevision,
+});
+export type ThreadCapturePolicy = typeof ThreadCapturePolicy.Type;
+
+export const ThreadCaptureExclusion = Schema.Struct({
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  excludedAt: AccountRevision,
+});
+export type ThreadCaptureExclusion = typeof ThreadCaptureExclusion.Type;
+
 export const ControlRequest = Schema.Struct({
   requestId: ControlRequestId,
   proposer: AgentProposer,
   environmentId: EnvironmentId,
-  command: UserControlCommand,
+  command: ProposableControlCommand,
   state: Schema.Literals(["pending", "accepted", "rejected"]),
   changedAt: AccountRevision,
 });
@@ -781,6 +863,12 @@ export const ControlEnvelope = Schema.Struct({
 });
 export type ControlEnvelope = typeof ControlEnvelope.Type;
 
+export const DirectAccountControlEnvelope = Schema.Struct({
+  idempotencyKey: IdempotencyKey,
+  command: DirectAccountControlCommand,
+});
+export type DirectAccountControlEnvelope = typeof DirectAccountControlEnvelope.Type;
+
 export const ControlReceipt = Schema.Struct({
   actor: AccountId,
   accountRevision: AccountRevision,
@@ -835,6 +923,8 @@ export type UsageView = typeof UsageView.Type;
 export const OverviewCapabilities = Schema.Struct({
   summary: Schema.optionalKey(Schema.Boolean),
   suppressionPages: Schema.optionalKey(Schema.Boolean),
+  threadCaptureExclusion: Schema.optionalKey(Schema.Boolean),
+  renameSharedProject: Schema.optionalKey(Schema.Boolean),
 });
 export type OverviewCapabilities = typeof OverviewCapabilities.Type;
 
@@ -865,6 +955,9 @@ export const AccountOverview = Schema.Struct({
       suppressions: Schema.optionalKey(NonNegativeInt),
       runInputs: Schema.optionalKey(NonNegativeInt),
     }),
+  ),
+  excludedThreads: Schema.optionalKey(
+    Schema.Array(ThreadCaptureExclusion).check(Schema.isMaxLength(THREAD_CAPTURE_EXCLUSION_LIMIT)),
   ),
   capabilities: Schema.optionalKey(OverviewCapabilities),
 });
@@ -1007,7 +1100,7 @@ export const EnvironmentBatch = Schema.Union([
   }),
   Schema.TaggedStruct("propose-control", {
     proposer: AgentProposer,
-    command: UserControlCommand,
+    command: ProposableControlCommand,
   }),
 ]);
 export type EnvironmentBatch = typeof EnvironmentBatch.Type;
@@ -1123,7 +1216,10 @@ export const HydratedEntity = Schema.Union([
   }),
   Schema.TaggedStruct("shared-project", { project: SharedProject }),
   Schema.TaggedStruct("link", { link: ProjectLink }),
-  Schema.TaggedStruct("controls", { controls: AccountControlState }),
+  Schema.TaggedStruct("controls", {
+    controls: AccountControlState,
+    threadCapturePolicies: Schema.optionalKey(Schema.Array(ThreadCapturePolicy)),
+  }),
   Schema.TaggedStruct("suppression", { suppression: Suppression }),
   Schema.TaggedStruct("deletion", { deletion: Deletion }),
   Schema.TaggedStruct("run", { run: DayDreamRun }),

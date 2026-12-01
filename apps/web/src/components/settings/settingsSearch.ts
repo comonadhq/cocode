@@ -4,6 +4,7 @@ import { isMacPlatform, isWindowsPlatform, normalizeSearchText } from "~/lib/uti
 import { STATIC_KEYBINDING_COMMANDS, type KeybindingCommand } from "@cocode/contracts";
 import type { EnvironmentId } from "@cocode/contracts";
 import type { EnvironmentConnectionPhase } from "@cocode/client-runtime/connection";
+import { SharedContextPage } from "@cocode/client-runtime/relay";
 import {
   sourceControlClients,
   type SourceControlDefinition,
@@ -246,16 +247,26 @@ const SOURCE_CONTROL_HOST_TERMS = sourceControlClients.definitions
   .flatMap((definition) => [definition.label, ...(definition.searchKeywords ?? [])])
   .join(" ");
 
+const SHARED_CONTEXT_SECTION_SEARCH_ITEMS = SharedContextPage.searchEntries().map((entry) => ({
+  id: `shared-context:${entry.focus.section}` as const,
+  targetId: SharedContextPage.SECTION_IDS[entry.focus.section],
+  title: entry.label,
+  to: "/settings/shared-context" as const,
+  cloudOnly: true as const,
+  searchTerms: entry.keywords,
+}));
+
 export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "shared-context",
-    targetId: "shared-context",
+    targetId: SharedContextPage.SECTION_IDS.summary,
     title: "Shared context",
     to: "/settings/shared-context",
     searchTerms: [
       "memories corrections accepted plans review import history capture day dream forget archive delete storage",
     ],
   },
+  ...SHARED_CONTEXT_SECTION_SEARCH_ITEMS,
   {
     id: "storage-worktree-keep-when",
     targetId: "storage-worktrees",

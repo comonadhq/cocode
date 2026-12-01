@@ -237,7 +237,7 @@ describe("archive Undo", () => {
       type: "success",
       title: "Thread archived",
       description:
-        "Archiving does not remove shared history. Delete any shared copy from your account in Settings > Shared context.",
+        "Shared history can stay in your account archive. Manage it under Devices and sync, History.",
       data: { actionLayout: "stacked-end" },
     });
     await currentUndo()();
@@ -491,7 +491,7 @@ describe("archive and delete Undo expiry", () => {
         type: "success",
         title: "Thread deleted locally",
         description:
-          "Local deletion does not remove shared history. Manage any shared copy in Settings > Shared context.",
+          "Shared history can stay in your account archive. Manage it under Devices and sync, History.",
         data: { actionLayout: "stacked-end" },
       });
       expect(useThreadUndoNotice.getState().notice).toBeNull();

@@ -1,10 +1,11 @@
-import { LOCAL_ARCHIVE_NOTICE, LOCAL_DELETION_NOTICE } from "@cocode/client-runtime/state/projects";
+import { managedRelaySessionAtom } from "@cocode/client-runtime/relay";
 import type { ThreadMoveDestination } from "../threads/threadOrder";
 import type { EnvironmentThreadShell } from "@cocode/client-runtime/state/shell";
 import * as ThreadUndo from "@cocode/client-runtime/state/thread-undo";
 import { showThreadUndoNotice } from "./thread-undo-notice";
 import { canSnooze } from "@cocode/client-runtime/state/thread-settled";
 import { AuthOrchestrationOperateScope } from "@cocode/contracts";
+import { AccountId } from "@cocode/contracts/sharedContext";
 import * as Cause from "effect/Cause";
 import * as Haptics from "expo-haptics";
 import { useRef } from "react";
@@ -13,6 +14,14 @@ import { withThreadDismissal } from "./thread-dismissal";
 import * as Dialog from "../../components/ui/Dialog";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { refreshArchivedThreadsForEnvironment } from "../archive/useArchivedThreadSnapshots";
+import {
+  formatThreadDeletionMessage,
+  presentRetainedHistoryFollowUp,
+  resolveLocalDeletionDisclosure,
+  type LocalDeletionDisclosurePorts,
+} from "../cloud/localDeletionDisclosure";
+import { sharedContextLocal } from "../cloud/sharedContextState";
+import { openSharedContextDeleteHistoryFollowUp } from "../settings/sharedContext/globalFlow";
 import { pinOrderKeyBetween } from "@cocode/shared/pinOrderKey";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentServerConfigsAtom } from "../../state/server";
@@ -212,28 +221,56 @@ function useThreadActionExecutor(
   return executeAction;
 }
 
+function readActiveAccountId(): AccountId | null {
+  const accountId = appAtomRegistry.get(managedRelaySessionAtom)?.accountId;
+  return accountId ? AccountId.make(accountId) : null;
+}
+
 // Hookless use* functions skip compilation, leaving their returned handlers unstable.
-function confirmThreadDeletion(
+async function confirmThreadDeletion(
   executeAction: (action: ThreadListAction, thread: EnvironmentThreadShell) => Promise<boolean>,
+  queryLocalDeletion: LocalDeletionDisclosurePorts["query"],
+  confirmSeqRef: { current: number },
   thread: EnvironmentThreadShell,
-) {
+): Promise<void> {
+  if (!checkThreadOperationPermission(thread, actionFailureTitle("delete"))) return;
+  const seq = ++confirmSeqRef.current;
+  const isCurrent = () => confirmSeqRef.current === seq;
+  const resolution = await resolveLocalDeletionDisclosure(
+    { kind: "thread", environmentId: thread.environmentId, threadId: thread.id },
+    {
+      query: queryLocalDeletion,
+      getActiveAccountId: readActiveAccountId,
+      isCurrent,
+    },
+  );
+  if (!isCurrent()) return;
   if (!checkThreadOperationPermission(thread, actionFailureTitle("delete"))) return;
   const title = "Delete thread?";
-  const message = `“${thread.title}” will be permanently deleted, including its terminal history.\n${LOCAL_DELETION_NOTICE}`;
+  const message = formatThreadDeletionMessage(thread.title, resolution.notice);
   Dialog.confirm({
     title,
     message,
     confirmText: "Delete",
     destructive: true,
     onConfirm: () => {
-      void executeAction("delete", thread);
+      void executeAction("delete", thread).then((deleted) => {
+        if (!deleted) return;
+        presentRetainedHistoryFollowUp({
+          notice: resolution.notice,
+          accountId: resolution.accountId,
+          getActiveAccountId: readActiveAccountId,
+          confirm: Dialog.confirm,
+          openPreview: openSharedContextDeleteHistoryFollowUp,
+        });
+      });
     },
   });
 }
 
 export function useThreadListActions(): {
   readonly archiveThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
-  readonly confirmDeleteThread: (thread: EnvironmentThreadShell) => void;
+  readonly confirmDeleteThread: (thread: EnvironmentThreadShell) => Promise<void>;
   readonly settleThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly snoozeThread: (thread: EnvironmentThreadShell, snoozedUntil: string) => Promise<boolean>;
   readonly unsnoozeThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
@@ -252,6 +289,11 @@ export function useThreadListActions(): {
   readonly regenerateThreadTitle: (thread: EnvironmentThreadShell) => Promise<boolean>;
 } {
   const executeAction = useThreadActionExecutor();
+  const queryLocalDeletion = useAtomCommand(sharedContextLocal.localDeletion, {
+    reportFailure: false,
+  });
+  const deleteConfirmSeq = useRef(0);
+  const archiveDisclosureSeq = useRef(0);
   const snoozeMutation = useAtomCommand(threadEnvironment.snooze, { reportFailure: false });
   const unsnoozeMutation = useAtomCommand(threadEnvironment.unsnooze, { reportFailure: false });
   const pinMutation = useAtomCommand(threadEnvironment.pin, { reportFailure: false });
@@ -270,10 +312,40 @@ export function useThreadListActions(): {
 
   const archiveThread = async (thread: EnvironmentThreadShell) => {
     if (!(await executeAction("archive", thread))) return false;
+    const claim = ThreadUndo.begin("archive", scopedThreadKey(thread.environmentId, thread.id));
+    const seq = ++archiveDisclosureSeq.current;
+    const resolution = await resolveLocalDeletionDisclosure(
+      { kind: "thread", environmentId: thread.environmentId, threadId: thread.id },
+      {
+        query: queryLocalDeletion,
+        getActiveAccountId: readActiveAccountId,
+        isCurrent: () => archiveDisclosureSeq.current === seq && claim.isCurrent(),
+      },
+    );
+    if (!claim.isCurrent()) return true;
+    const retainedAccountId = resolution.accountId;
+    const retainedScopes =
+      resolution.notice.kind === "retained" ? resolution.notice.deleteHistory : [];
     showThreadUndoNotice({
       action: "Archived",
-      description: LOCAL_ARCHIVE_NOTICE,
-      claim: ThreadUndo.begin("archive", scopedThreadKey(thread.environmentId, thread.id)),
+      ...(resolution.notice.kind === "none" ? {} : { description: resolution.notice.text }),
+      ...(resolution.notice.kind === "retained" &&
+      retainedAccountId !== null &&
+      retainedScopes.length > 0
+        ? {
+            followUp: {
+              label: "Review deletion",
+              onPress: () => {
+                if (readActiveAccountId() !== retainedAccountId) return;
+                openSharedContextDeleteHistoryFollowUp({
+                  accountId: retainedAccountId,
+                  scopes: retainedScopes,
+                });
+              },
+            },
+          }
+        : {}),
+      claim,
       undo: async () => {
         await executeAction("unarchive", thread);
       },
@@ -801,7 +873,7 @@ export function useThreadListActions(): {
   };
 
   const confirmDeleteThread = (thread: EnvironmentThreadShell) =>
-    confirmThreadDeletion(executeAction, thread);
+    confirmThreadDeletion(executeAction, queryLocalDeletion, deleteConfirmSeq, thread);
 
   // Stable, so a list that re-renders does not re-render every row these reach.
   // `moveThread` looks up its own row, and refuses while a list holds older rows.
@@ -845,17 +917,21 @@ export function useArchivedThreadListActions(
   onCompleted: (thread: EnvironmentThreadShell) => void,
 ): {
   readonly unarchiveThread: (thread: EnvironmentThreadShell) => void;
-  readonly confirmDeleteThread: (thread: EnvironmentThreadShell) => void;
+  readonly confirmDeleteThread: (thread: EnvironmentThreadShell) => Promise<void>;
 } {
   const handleCompleted = (_action: ThreadListAction, thread: EnvironmentThreadShell) => {
     onCompleted(thread);
   };
   const executeAction = useThreadActionExecutor(handleCompleted);
+  const queryLocalDeletion = useAtomCommand(sharedContextLocal.localDeletion, {
+    reportFailure: false,
+  });
+  const deleteConfirmSeq = useRef(0);
   const unarchiveThread = (thread: EnvironmentThreadShell) => {
     void executeAction("unarchive", thread);
   };
   const confirmDeleteThread = (thread: EnvironmentThreadShell) =>
-    confirmThreadDeletion(executeAction, thread);
+    confirmThreadDeletion(executeAction, queryLocalDeletion, deleteConfirmSeq, thread);
 
   return { unarchiveThread, confirmDeleteThread };
 }

@@ -1,8 +1,15 @@
+import { RegistryContext } from "@effect/atom-react";
+import { SharedContextPage } from "@cocode/client-runtime/relay";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { SettingsIcon } from "lucide-react";
+import { useContext } from "react";
 
 import { ITEM_ICON_CLASS, type CommandPaletteActionItem } from "./CommandPalette.logic";
 import { settingsForThisPlatform, SETTINGS_SECTION_LABELS } from "./settings/settingsSearch";
+import {
+  currentSharedContextSessionKey,
+  requestSharedContextFocus,
+} from "./settings/sharedContext/sharedContextFocus";
 import { useAvailableSettingsSearchItems } from "./settings/useAvailableSettingsSearchItems";
 
 const NO_SETTINGS_ITEMS: ReadonlyArray<CommandPaletteActionItem> = [];
@@ -14,6 +21,7 @@ const NO_SETTINGS_ITEMS: ReadonlyArray<CommandPaletteActionItem> = [];
 export function useCommandPaletteSettingsItems(
   searching: boolean,
 ): ReadonlyArray<CommandPaletteActionItem> {
+  const registry = useContext(RegistryContext);
   const navigate = useNavigate();
   const pathname = useLocation({ select: (location) => location.pathname });
   const availableSettingsSearchItems = useAvailableSettingsSearchItems();
@@ -27,9 +35,26 @@ export function useCommandPaletteSettingsItems(
     ...(item.secondary ? { secondary: true } : {}),
     icon: <SettingsIcon className={ITEM_ICON_CLASS} />,
     run: async () => {
+      const targetId = item.targetId ?? item.id;
+      if (item.to === "/settings/shared-context") {
+        const focus = SharedContextPage.sectionForTargetId(targetId);
+        if (focus !== null) {
+          requestSharedContextFocus(
+            { ...focus, sessionKey: currentSharedContextSessionKey(registry) },
+            registry,
+          );
+        }
+        await navigate({
+          to: item.to,
+          hash: "",
+          replace: pathname === item.to,
+          hashScrollIntoView: false,
+        });
+        return;
+      }
       await navigate({
         to: item.to,
-        hash: item.targetId ?? item.id,
+        hash: targetId,
         replace: pathname === item.to,
         hashScrollIntoView: false,
       });

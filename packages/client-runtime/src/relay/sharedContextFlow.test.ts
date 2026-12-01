@@ -5,6 +5,7 @@ import {
   ControlReceipt,
   ControlRequest,
   DeletionScope,
+  DirectAccountControlCommand,
   ImportGrantId,
   ImportPreviewId,
   RecordRef,
@@ -118,7 +119,7 @@ const checkedAt = DateTime.makeUnsafe("2026-11-09T09:30:00.000Z");
 const success = <A>(value: A): AtomCommandResult<A, unknown> => AsyncResult.success(value);
 
 function harness(answers: Partial<FlowPorts> = {}) {
-  const controls: UserControlCommand[] = [];
+  const controls: DirectAccountControlCommand[] = [];
   const queries: AccountQuery[] = [];
   const statuses: Array<readonly [EnvironmentId, ProjectId]> = [];
   const removed: Array<readonly [EnvironmentId, AccountId]> = [];

@@ -4,8 +4,6 @@ import type { EnvironmentProject, EnvironmentThreadShell } from "./models.ts";
 
 export const LOCAL_DELETION_NOTICE =
   "Local deletion does not remove shared history. Manage any shared copy in Settings > Shared context.";
-export const LOCAL_ARCHIVE_NOTICE =
-  "Archiving does not remove shared history. Delete any shared copy from your account in Settings > Shared context.";
 
 export function planProjectRemoval<
   Thread extends Pick<EnvironmentThreadShell, "environmentId" | "projectId" | "lineage">,

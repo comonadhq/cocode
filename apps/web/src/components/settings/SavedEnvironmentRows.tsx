@@ -76,6 +76,7 @@ import {
 } from "../ServerUpdateAction";
 import { CloudEnvironmentConnectRows } from "../cloud/CloudEnvironmentConnectList";
 import { requestSignInDialog } from "../../auth/AuthProvider";
+import { SharedContextEnvironmentSummary } from "./sharedContext/SharedContextEnvironmentSummary";
 
 type SavedBackendListRowProps = {
   environment: EnvironmentPresentation;
@@ -365,6 +366,12 @@ export function SavedBackendListRow({
               />
             </div>
           )}
+          <SharedContextEnvironmentSummary
+            environmentId={environmentId}
+            environmentName={environment.label}
+            connected={isConnected && environment.serverConfig !== null}
+            hideWhenUnlinked
+          />
         </>
       }
     >

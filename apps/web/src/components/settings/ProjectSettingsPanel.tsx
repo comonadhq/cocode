@@ -1,4 +1,12 @@
 import { useComposerMenuState } from "../chat/useComposerMenuState";
+import {
+  applyLocalDeletionNoticeToConfirmMessage,
+  combineLocalDeletionDisclosures,
+  queryLocalDeletionDisclosure,
+  showLocalDeletionToast,
+} from "../../cloud/localDeletionDisclosure";
+import { sharedContextLocal } from "../../cloud/sharedContextState";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { AuthOrchestrationOperateScope } from "@cocode/contracts";
 import { useEnvironmentsWithScope } from "../../state/session";
@@ -52,6 +60,7 @@ import { ProjectActionsSettings } from "./ProjectActionsSettings";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
 import { ProjectRepositoriesSettings } from "./ProjectRepositoriesSettings";
 import { ProjectWorktreeLayoutSettings } from "./ProjectWorktreeLayoutSettings";
+import { SharedContextProjectSection } from "./sharedContext/SharedContextProjectSection";
 import {
   defaultProjectIcon,
   hasDefaultProjectIcon,
@@ -277,7 +286,11 @@ function ProjectDetail({
   const deleteProject = useOrchestrationCommand(projectEnvironment.delete, {
     reportFailure: false,
   });
+  const readLocalDeletion = useAtomCommand(sharedContextLocal.localDeletion, {
+    reportFailure: false,
+  });
   const projectNameEditedRef = useRef(false);
+  const removeGenerationRef = useRef(0);
 
   const faviconPath = group.faviconPath ?? null;
   const projectIcon = group.projectIcon ?? null;
@@ -357,8 +370,27 @@ function ProjectDetail({
       threads,
       unloadedThreadCount: readUnloadedThreadCount(members, threads),
     });
+    const generation = ++removeGenerationRef.current;
+    const disclosures = await Promise.all(
+      members.map((member) =>
+        queryLocalDeletionDisclosure({
+          target: {
+            kind: "project",
+            environmentId: member.environmentId,
+            projectId: member.id,
+          },
+          run: readLocalDeletion,
+          isCurrent: () => removeGenerationRef.current === generation,
+        }),
+      ),
+    );
+    const disclosure = combineLocalDeletionDisclosures(disclosures);
+    const confirmationText = applyLocalDeletionNoticeToConfirmMessage(
+      confirmationMessage,
+      disclosure.notice,
+    );
     const confirmed = await settlePromise(() =>
-      api.dialogs.confirm(confirmationMessage, { variant: "destructive" }),
+      api.dialogs.confirm(confirmationText, { variant: "destructive" }),
     );
     if (confirmed._tag === "Failure" || !confirmed.value) return;
     if (checkProjectAccess(members, "Failed to remove project")) return;
@@ -407,6 +439,13 @@ function ProjectDetail({
         draftStore.clearDraftThread(projectDraftThread.draftId);
       }
       draftStore.clearProjectDraftThreadId(projectRef);
+    }
+
+    if (disclosure.notice.kind === "retained") {
+      showLocalDeletionToast({
+        title: hasOtherMembers ? "Checkout removed locally" : "Project removed locally",
+        disclosure,
+      });
     }
 
     if (isWholeGroup && !hasOtherMembers) {
@@ -667,6 +706,7 @@ function ProjectDetail({
         <ProjectRepositoriesSettings members={group.memberProjects} />
         <ProjectWorktreeLayoutSettings members={group.memberProjects} />
         {checkoutChoices}
+        <SharedContextProjectSection members={group.memberProjects} />
         <SettingsSection title="Danger">
           <SettingsRow
             title={

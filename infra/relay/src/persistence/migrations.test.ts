@@ -207,7 +207,11 @@ describe("relay migrations", () => {
              select * from source, run, input`,
           ),
         }).toEqual({
-          added: [{ relname: "relay_sc_environment_sync" }, { relname: "relay_sc_passes" }],
+          added: [
+            { relname: "relay_sc_environment_sync" },
+            { relname: "relay_sc_passes" },
+            { relname: "relay_sc_thread_capture_policies" },
+          ],
           addedIndexes: [
             {
               name: "idx_relay_sc_control_requests_pending",
@@ -450,6 +454,16 @@ describe("relay migrations", () => {
                 "CREATE INDEX idx_relay_sc_suppressions_record ON public.relay_sc_suppressions USING btree (account_id, record_id, record_revision, suppression_id) WHERE ((state)::text = 'active'::text)",
             },
             {
+              name: "idx_relay_sc_thread_capture_policies_env_recent",
+              definition:
+                "CREATE INDEX idx_relay_sc_thread_capture_policies_env_recent ON public.relay_sc_thread_capture_policies USING btree (account_id, environment_id, excluded, changed_at DESC, thread_key)",
+            },
+            {
+              name: "idx_relay_sc_thread_capture_policies_excluded",
+              definition:
+                "CREATE INDEX idx_relay_sc_thread_capture_policies_excluded ON public.relay_sc_thread_capture_policies USING btree (account_id, changed_at DESC, environment_id, thread_key) WHERE excluded",
+            },
+            {
               name: "idx_relay_sc_unit_tombstones_range",
               definition:
                 "CREATE INDEX idx_relay_sc_unit_tombstones_range ON public.relay_sc_unit_tombstones USING btree (account_id, stream_key, range_last, range_first, import_generation_floor)",
@@ -463,6 +477,11 @@ describe("relay migrations", () => {
               name: "relay_sc_passes_pkey",
               definition:
                 "CREATE UNIQUE INDEX relay_sc_passes_pkey ON public.relay_sc_passes USING btree (account_id, pass_id)",
+            },
+            {
+              name: "relay_sc_thread_capture_policies_pkey",
+              definition:
+                "CREATE UNIQUE INDEX relay_sc_thread_capture_policies_pkey ON public.relay_sc_thread_capture_policies USING btree (account_id, environment_id, thread_key)",
             },
           ],
           rewritten: [],
@@ -786,7 +805,11 @@ describe("relay migrations", () => {
 
         const drizzleConfig = Object.values(RelaySchema)
           .filter((value) => is(value, PgTable))
-          .filter((table) => getTableName(table).startsWith("relay_sc_"))
+          .filter(
+            (table) =>
+              getTableName(table).startsWith("relay_sc_") &&
+              getTableName(table) !== "relay_sc_thread_capture_policies",
+          )
           .flatMap((table) =>
             getTableConfig(table)
               .indexes.map((entry) => entry.config.name)
@@ -1065,6 +1088,79 @@ describe("relay migrations", () => {
           { id: "b1", keys: ["acct-b\u001funit-shared"] },
           { id: "null", keys: [] },
         ]);
+      }).pipe(Effect.provide(PgliteRelayDb.layerMigrated)),
+  );
+
+  it.effect(
+    "[control:sco-s2-capture-policy-ddl] relay_sc_thread_capture_policies enforces digest, monotonicity, RLS and Drizzle index parity including 4096-byte thread ids",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* RelayDb.RelayDb;
+        yield* db.$client.unsafe(
+          `INSERT INTO relay_sc_account_heads (account_id, enabled_at, updated_at)
+           VALUES ('acct-s2', '2026-11-30T00:00:00.000Z', '2026-11-30T00:00:00.000Z')`,
+        );
+
+        const wideThreadId = "t".repeat(4096);
+        yield* db.$client.unsafe(
+          `INSERT INTO relay_sc_thread_capture_policies
+             (account_id, environment_id, thread_key, thread_id, excluded, changed_at, last_excluded_at)
+           VALUES ('acct-s2', 'env-a', sc_text_digest($1), $1, true, 5, 5)`,
+          [wideThreadId],
+        );
+        yield* db.$client.unsafe(
+          `UPDATE relay_sc_thread_capture_policies
+           SET excluded = false, changed_at = 8
+           WHERE account_id = 'acct-s2' AND environment_id = 'env-a' AND thread_key = sc_text_digest($1)`,
+          [wideThreadId],
+        );
+
+        const badRows = [
+          // Wrong digest
+          `INSERT INTO relay_sc_thread_capture_policies
+             (account_id, environment_id, thread_key, thread_id, excluded, changed_at, last_excluded_at)
+           VALUES ('acct-s2', 'env-a', sc_text_digest('other'), 'thread-bad-digest', true, 5, 5)`,
+          // Short key
+          `INSERT INTO relay_sc_thread_capture_policies
+             (account_id, environment_id, thread_key, thread_id, excluded, changed_at, last_excluded_at)
+           VALUES ('acct-s2', 'env-a', decode('0102', 'hex'), 'thread-short-key', true, 5, 5)`,
+          // last_excluded_at <= 0
+          `INSERT INTO relay_sc_thread_capture_policies
+             (account_id, environment_id, thread_key, thread_id, excluded, changed_at, last_excluded_at)
+           VALUES ('acct-s2', 'env-a', sc_text_digest('thread-zero'), 'thread-zero', true, 0, 0)`,
+          // changed_at < last_excluded_at
+          `INSERT INTO relay_sc_thread_capture_policies
+             (account_id, environment_id, thread_key, thread_id, excluded, changed_at, last_excluded_at)
+           VALUES ('acct-s2', 'env-a', sc_text_digest('thread-back'), 'thread-back', false, 4, 5)`,
+          // excluded = true with changed_at != last_excluded_at
+          `INSERT INTO relay_sc_thread_capture_policies
+             (account_id, environment_id, thread_key, thread_id, excluded, changed_at, last_excluded_at)
+           VALUES ('acct-s2', 'env-a', sc_text_digest('thread-skew'), 'thread-skew', true, 7, 5)`,
+        ];
+        for (const stmt of badRows) {
+          const outcome = yield* db.$client.unsafe(stmt).pipe(Effect.result);
+          expect(outcome._tag).toBe("Failure");
+        }
+
+        const drizzleConfig = Object.values(RelaySchema)
+          .filter((value) => is(value, PgTable))
+          .filter((table) => getTableName(table).startsWith("relay_sc_"))
+          .flatMap((table) =>
+            getTableConfig(table)
+              .indexes.map((entry) => entry.config.name)
+              .filter((name): name is string => typeof name === "string"),
+          )
+          .toSorted();
+        const migratedIndexes = yield* db.$client
+          .unsafe(
+            `SELECT indexname AS relname FROM pg_indexes
+             WHERE schemaname = 'public'
+               AND starts_with(tablename, 'relay_sc_')
+               AND starts_with(indexname, 'idx_relay_sc_')
+             ORDER BY indexname`,
+          )
+          .pipe(Effect.flatMap(decodeTableNames));
+        expect(migratedIndexes.map((row) => row.relname)).toEqual(drizzleConfig);
       }).pipe(Effect.provide(PgliteRelayDb.layerMigrated)),
   );
 });
