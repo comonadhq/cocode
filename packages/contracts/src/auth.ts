@@ -370,6 +370,8 @@ export const AuthConnectDevice = Schema.Struct({
   verificationCode: TrimmedNonEmptyString,
   client: Schema.optionalKey(AuthClientMetadata),
   approvedAt: Schema.DateTimeUtc,
+  /** True for the key of the session that lists it. Older servers omit it. */
+  current: Schema.optionalKey(Schema.Boolean),
 });
 export type AuthConnectDevice = typeof AuthConnectDevice.Type;
 
