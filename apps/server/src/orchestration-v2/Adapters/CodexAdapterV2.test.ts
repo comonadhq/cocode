@@ -14980,7 +14980,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             ],
           );
           assert.deepEqual(
-            captured.map(({ text: _text, ...source }) => source),
+            captured.map(({ text: _text, segments: _segments, ...source }) => source),
             [
               {
                 threadId: harness.threadId,
@@ -14990,9 +14990,16 @@ describe("CodexAdapterV2 post-settle continuation", () => {
                 ordinal: 0,
                 sourceClass: "repository-observation",
                 observation: "file-content",
+                turnItemId: (yield* IdAllocator.IdAllocatorV2).derive.turnItemFromProviderItem({
+                  driver: ProviderDriverKind.make("codex"),
+                  nativeItemId: "patch-full",
+                }),
               },
             ],
           );
+          assert.deepEqual(captured[0]?.segments, [
+            { kind: "authored", text: captured[0]?.text ?? "" },
+          ]);
           assert.deepEqual(
             yield* Effect.forEach(captured, (source) =>
               decodeCompletedNotificationJson(source.text),

@@ -821,9 +821,14 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       Layer.provide(layerNativeTelemetry),
     ),
   ),
-  // One gate for the server, below hydration so the Claude adapter sees it: layers memoize by
-  // reference, so the runtime layer shares it.
-  Layer.provideMerge(ProviderInstallationGate.layer),
+  // Below provider hydration so adapters resolve SourceCapture and Claude sees the install gate;
+  // SharedContextRuntime.layer reuses layerCapture so Layer memoization shares one store instance.
+  Layer.provideMerge(
+    Layer.merge(
+      SharedContextRuntime.layerCapture.pipe(Layer.provide(layerPersistence)),
+      ProviderInstallationGate.layer,
+    ),
+  ),
   // Provider hydration builds the Claude runner, which reports agents to the same scanner the
   // terminal and preview layers share.
   Layer.provideMerge(layerPortScanner),

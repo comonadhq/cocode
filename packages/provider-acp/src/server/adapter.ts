@@ -169,6 +169,7 @@ import {
 } from "@cocode/provider-core/server/subagentProjection";
 import * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
 import * as SourceCapture from "@cocode/provider-core/server/SourceCapture";
+import { observationOf } from "@cocode/shared/sharedContext/capture";
 
 export const ACP_PROTOCOL = "acp.ndjson-jsonrpc" as const;
 
@@ -2677,14 +2678,21 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           const replay = notification._meta?.isReplay === true;
           const available = update.rawOutput !== undefined || (update.content?.length ?? 0) > 0;
           const repositoryOutput = available && (kind === "read" || kind === "execute");
+          const isRetrievalEcho = archiveSharedRetrievals.has(key);
+          const text = yield* encodeSource(notification);
           yield* sourceCapture.value
             .record({
               threadId: input.threadId,
               driver,
               sourceKey: key,
               ordinal: archiveOrdinal++,
-              text: yield* encodeSource(notification),
-              sourceClass: archiveSharedRetrievals.has(key)
+              text,
+              segments: [
+                isRetrievalEcho
+                  ? { kind: "injected", source: "retrieval-echo", text }
+                  : { kind: "authored", text },
+              ],
+              sourceClass: isRetrievalEcho
                 ? "echo"
                 : replay
                   ? "imported-artifact"
@@ -2693,16 +2701,17 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     : available
                       ? "unknown"
                       : "agent-output",
-              observation: repositoryOutput && kind === "read" ? "file-content" : "unknown",
+              observation: observationOf(
+                repositoryOutput && kind === "read" && update.status === "completed"
+                  ? { kind: "file-read" }
+                  : { kind: "untyped" },
+              ),
             })
             .pipe(
-              Effect.mapError(
-                (cause) =>
-                  new EffectAcpErrors.AcpTransportError({
-                    detail: "Could not preserve available ACP source output.",
-                    cause,
-                  }),
-              ),
+              Effect.catchTags({
+                SourceCaptureError: (error) =>
+                  Effect.logWarning("Could not preserve available ACP source output.", { error }),
+              }),
             );
           if (update.status === "completed" || update.status === "failed") {
             archiveToolKinds.delete(key);

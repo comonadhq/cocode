@@ -225,6 +225,8 @@ import {
   shouldPersistProviderEvent,
 } from "../../provider/EventNdjsonLogger.ts";
 import * as ProviderEventLoggers from "@cocode/provider-core/server/ProviderEventLoggers";
+import * as SourceCapture from "@cocode/provider-core/server/SourceCapture";
+import { observationOf } from "@cocode/shared/sharedContext/capture";
 import {
   claudeRateLimitEventToUpdate,
   type ClaudeScopedLimitNames,
@@ -6221,6 +6223,55 @@ export interface ClaudeAdapterV2Options {
   readonly installationGate?: ProviderInstallationGate.ProviderInstallationGate["Service"];
 }
 
+const encodeClaudeSourceKey = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
+
+function claudeNativeCaptureInfo(
+  toolCall: ActiveClaudeToolCall,
+  status: Extract<
+    OrchestrationV2TurnItem["status"],
+    "running" | "completed" | "failed" | "interrupted" | "cancelled"
+  >,
+) {
+  if (/shared_context_(?:retrieve|search|read)/iu.test(toolCall.toolName)) {
+    return {
+      sourceClass: "echo" as const,
+      observation: observationOf({ kind: "untyped" }),
+      isRetrievalEcho: true,
+    };
+  }
+  if (toolCall.classification.itemType === "web_search") {
+    return {
+      sourceClass: "fetched-external" as const,
+      observation: observationOf({ kind: "untyped" }),
+      isRetrievalEcho: false,
+    };
+  }
+  if (
+    toolCall.classification.requestKind === "file-read" ||
+    toolCall.classification.itemType === "file_change"
+  ) {
+    return {
+      sourceClass: "repository-observation" as const,
+      observation: observationOf(
+        status === "completed" ? { kind: "file-read" } : { kind: "untyped" },
+      ),
+      isRetrievalEcho: false,
+    };
+  }
+  if (toolCall.classification.itemType === "command_execution") {
+    return {
+      sourceClass: "repository-observation" as const,
+      observation: observationOf({ kind: "untyped" }),
+      isRetrievalEcho: false,
+    };
+  }
+  return {
+    sourceClass: "fetched-external" as const,
+    observation: observationOf({ kind: "untyped" }),
+    isRetrievalEcho: false,
+  };
+}
+
 export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
   adapterOptions: ClaudeAdapterV2Options,
 ) {
@@ -6229,6 +6280,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
   yield* mcpSessions.showsApprovalRequests(adapterOptions.instanceId);
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+  const sourceCapture = yield* Effect.serviceOption(SourceCapture.SourceCapture);
   const { attachmentsDir, fileSystem, path, random, idAllocator, queryRunner } = adapterOptions;
   const loadModelCatalog = (
     adapterOptions.modelCatalog ?? Effect.succeed(BUNDLED_CLAUDE_MODEL_CATALOG)
@@ -9573,7 +9625,52 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             (toolNonExecutionKind === "user-rejected" &&
               input.context !== null &&
               (yield* Ref.get(interruptedTurns)).has(input.context.providerTurnId));
+          const status =
+            toolNonExecutionKind === "cancelled" || toolNonExecutionKind === "interrupted"
+              ? toolNonExecutionKind
+              : isClaudeToolResultError(input.toolResult)
+                ? stopped
+                  ? "interrupted"
+                  : "failed"
+                : "completed";
           yield* stopTaskOutputTail(toolCall.nativeItemId);
+          if (
+            Option.isSome(sourceCapture) &&
+            toolNonExecutionKind === undefined &&
+            input.output.type !== "none"
+          ) {
+            const nativeText = claudeNativeToolOutputText(input.output);
+            if (nativeText.trim().length > 0) {
+              const info = claudeNativeCaptureInfo(toolCall, status);
+              if (!info.isRetrievalEcho) {
+                const turnItemId = idAllocator.derive.turnItemFromProviderItem({
+                  driver: CLAUDE_PROVIDER,
+                  nativeItemId: toolCall.nativeItemId,
+                });
+                yield* sourceCapture.value
+                  .record({
+                    threadId: toolCall.threadId,
+                    driver: CLAUDE_PROVIDER,
+                    sourceKey: encodeClaudeSourceKey(["claude/tool-result", toolCall.nativeItemId]),
+                    ordinal: 0,
+                    text: nativeText,
+                    segments: [{ kind: "authored", text: nativeText }],
+                    sourceClass: info.sourceClass,
+                    observation: info.observation,
+                    turnItemId,
+                  })
+                  .pipe(
+                    Effect.catchTags({
+                      SourceCaptureError: (error) =>
+                        Effect.logWarning(
+                          "Failed to capture native Claude tool output; falling back to committed turn item.",
+                          { error },
+                        ),
+                    }),
+                  );
+              }
+            }
+          }
           yield* emitToolCallArtifacts(
             buildToolCallArtifacts({
               context: input.context,
@@ -9587,14 +9684,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               parentNodeId: toolCall.parentNodeId,
               ordinal: toolCall.ordinal,
               output: input.output,
-              status:
-                toolNonExecutionKind === "cancelled" || toolNonExecutionKind === "interrupted"
-                  ? toolNonExecutionKind
-                  : isClaudeToolResultError(input.toolResult)
-                    ? stopped
-                      ? "interrupted"
-                      : "failed"
-                    : "completed",
+              status,
               ...(toolNonExecutionKind === undefined ? {} : { toolNonExecutionKind }),
               startedAt: toolCall.startedAt,
               updatedAt: input.completedAt,

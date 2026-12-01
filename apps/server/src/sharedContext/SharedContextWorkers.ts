@@ -12,7 +12,10 @@ import * as Hex from "effect/encoding/Hex";
 import * as Base64 from "effect/encoding/Base64";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { acceptsThreadCapturedUnit } from "@cocode/shared/sharedContext/capture";
+import {
+  acceptsThreadCapturedUnit,
+  type DispatchSegment,
+} from "@cocode/shared/sharedContext/capture";
 import { verifyImportManifest } from "@cocode/shared/sharedContext/importArtifacts";
 import { DAY_DREAM_BOUNDS } from "@cocode/shared/sharedContext/routine";
 import { stableStringify } from "@cocode/shared/relaySigning";
@@ -70,7 +73,7 @@ import { SharedContextStoreError } from "./SharedContextTypes.ts";
 import * as SharedContextRelayClient from "./SharedContextRelayClient.ts";
 import * as SharedContextStore from "./SharedContextStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import { readCaptureHeader } from "./SharedContextCapturePolicy.ts";
+import { readCaptureHeader, readInterruptedPendingCaptures } from "./SharedContextCapturePolicy.ts";
 import { capture } from "./SharedContextCapture.ts";
 import * as RoutineStore from "./SharedContextRoutineStore.ts";
 import type { CacheSnapshot } from "./brief.ts";
@@ -413,31 +416,66 @@ export const captureOnce: Effect.Effect<
   const store = yield* SharedContextStore.SharedContextStore;
   const eventStore = yield* EventStore.EventStoreV2;
   const afterSequence = yield* store.captureCursor;
+  const interrupted = yield* readInterruptedPendingCaptures(64);
   const committed = yield* eventStore.read({ afterSequence, limit: 64 }).pipe(Stream.runCollect);
   const last = committed.at(-1);
-  if (last === undefined) return { kind: "idle" } as const;
+  if (interrupted.length === 0 && last === undefined) return { kind: "idle" } as const;
   const encode = Schema.encodeEffect(Schema.fromJsonString(OrchestrationV2DomainEventJson));
+  const committedSegments = (sourceClass: string, text: string): ReadonlyArray<DispatchSegment> =>
+    sourceClass === "runtime-guidance"
+      ? [{ kind: "injected", source: "runtime-guidance", text }]
+      : sourceClass === "echo"
+        ? [{ kind: "injected", source: "retrieval-echo", text }]
+        : [{ kind: "authored", text }];
   let units = 0;
+  for (const pending of interrupted) {
+    const result = yield* capture({
+      projectId: pending.header.projectId,
+      threadId: pending.header.threadId,
+      driver: pending.driver,
+      sourceKey: `${pending.logicalKey}:interrupted`,
+      sourceClass: pending.header.sourceClass,
+      text: pending.eventJson,
+      segments: committedSegments(pending.header.sourceClass, pending.eventJson),
+      ordinal: pending.lastSequence,
+      header: pending.header,
+      settlePending: { logicalKey: pending.logicalKey },
+    });
+    if (result.kind === "captured") units += result.units;
+  }
   for (const stored of committed) {
     const header = yield* readCaptureHeader(stored.sequence);
     if (header === null) {
       yield* store.commitCapture({ throughSequence: stored.sequence, units: [], gaps: [] });
       continue;
     }
+    if (
+      stored.event.type === "turn-item.updated" &&
+      (yield* store.hasNativeCapture({
+        accountId: header.stamp.accountId,
+        threadId: header.threadId,
+        turnItemId: stored.event.payload.id,
+      }))
+    ) {
+      yield* store.commitCapture({ throughSequence: stored.sequence, units: [], gaps: [] });
+      continue;
+    }
+    const text = yield* encode(stored.event);
     const result = yield* capture({
       projectId: header.projectId,
       threadId: header.threadId,
       driver: stored.event.driver ?? ProviderDriverKind.make("cocode"),
       sourceKey: stored.event.id,
       sourceClass: header.sourceClass,
-      text: yield* encode(stored.event),
+      text,
+      segments: committedSegments(header.sourceClass, text),
       ordinal: stored.sequence,
       header,
       throughSequence: stored.sequence,
     });
     if (result.kind === "captured") units += result.units;
   }
-  return { kind: "captured", throughSequence: last.sequence, units } as const;
+  return { kind: "captured", throughSequence: last?.sequence ?? afterSequence, units } as const;
 }).pipe(
   (program) => Effect.flatMap(ReconciliationGate, (gate) => gate.withPermit(program)),
   Effect.mapError((cause) => new SharedContextStoreError({ operation: "captureOnce", cause })),

@@ -387,7 +387,7 @@ export const segmentClass = (
 export const SOURCE_CHUNK_BYTES = 262_144;
 export const CAPTURE_MAX_FRAGMENTS = 8;
 
-export const sliceMaskedText = (source: MaskedText, start: number, end: number): MaskedText =>
+const sliceMaskedText = (source: MaskedText, start: number, end: number): MaskedText =>
   Object.freeze({
     [maskedTextBrand]: true,
     text: source.text.slice(start, end),

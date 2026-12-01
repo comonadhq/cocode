@@ -87,6 +87,7 @@ import { getModelSelectionStringOptionValue } from "@cocode/shared/model";
 import { SpawnExecutableResolution } from "@cocode/shared/shell";
 
 import * as PortScanner from "../../preview/PortScanner.ts";
+import * as SourceCapture from "@cocode/provider-core/server/SourceCapture";
 import { attachmentRelativePath } from "../../attachmentStore.ts";
 import { WorkflowAgentTranscriptReadObserver } from "../workflowAgentTranscript.ts";
 import * as ServerConfig from "../../config.ts";
@@ -13418,6 +13419,198 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         ),
       ),
     ),
+  );
+
+  it.effect(
+    "[control:sco-s3-claude-native-capture] captures pre-truncation Claude tool outputs, skips denied tools, and degrades cleanly on capture failure",
+    () =>
+      Effect.gen(function* () {
+        const captured: Array<SourceCapture.SourceObservation> = [];
+        let failOnce = true;
+        const captureLayer = Layer.succeed(SourceCapture.SourceCapture, {
+          record: (observation) =>
+            Effect.gen(function* () {
+              if (failOnce && observation.sourceKey.includes("read-fallback")) {
+                failOnce = false;
+                return yield* new SourceCapture.SourceCaptureError({
+                  operation: "fixture",
+                  cause: "simulated capture failure",
+                });
+              }
+              captured.push(observation);
+              return { kind: "captured" as const, units: 1 };
+            }),
+        });
+        const harness = yield* makeWakeHarness.pipe(Effect.provide(captureLayer));
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make("attempt-native-capture"),
+            text: "Inspect files and fetch",
+            attachments: [],
+          }),
+        );
+        const longBody = `${"w".repeat(9_000)} FULL_TAIL_SENTINEL`;
+        yield* Queue.offer(
+          harness.sdkMessages,
+          claudeSdkFrame({
+            type: "assistant",
+            uuid: "00000000-0000-4000-8000-000000000811",
+            session_id: WAKE_NATIVE_SESSION,
+            parent_tool_use_id: null,
+            message: {
+              id: "msg_native_cap",
+              model: "claude-sonnet-4-6",
+              type: "message",
+              role: "assistant",
+              content: [
+                {
+                  type: "tool_use",
+                  id: "fetch-native",
+                  name: "WebFetch",
+                  input: { url: "https://acme.test/doc", prompt: "Read" },
+                },
+                {
+                  type: "tool_use",
+                  id: "read-ok",
+                  name: "Read",
+                  input: { file_path: "ok.ts" },
+                },
+                {
+                  type: "tool_use",
+                  id: "read-err",
+                  name: "Read",
+                  input: { file_path: "missing.ts" },
+                },
+                {
+                  type: "tool_use",
+                  id: "read-denied",
+                  name: "Read",
+                  input: { file_path: "secret.ts" },
+                },
+                {
+                  type: "tool_use",
+                  id: "read-fallback",
+                  name: "Read",
+                  input: { file_path: "fallback.ts" },
+                },
+              ],
+              stop_reason: "tool_use",
+              stop_sequence: null,
+              usage: {
+                input_tokens: 1,
+                output_tokens: 1,
+                cache_creation_input_tokens: 0,
+                cache_read_input_tokens: 0,
+              },
+            },
+          }),
+        );
+        yield* Queue.offer(
+          harness.sdkMessages,
+          claudeSdkFrame({
+            type: "user",
+            uuid: "00000000-0000-4000-8000-000000000812",
+            session_id: WAKE_NATIVE_SESSION,
+            parent_tool_use_id: null,
+            tool_result_meta: [{ id: "read-denied", non_execution_kind: "user-rejected" }],
+            message: {
+              role: "user",
+              content: [
+                { type: "tool_result", tool_use_id: "fetch-native", content: longBody },
+                { type: "tool_result", tool_use_id: "read-ok", content: "export const ok = 1;" },
+                {
+                  type: "tool_result",
+                  tool_use_id: "read-err",
+                  is_error: true,
+                  content: "ENOENT: no such file",
+                },
+                {
+                  type: "tool_result",
+                  tool_use_id: "read-denied",
+                  is_error: true,
+                  content: "The user doesn't want to proceed with this tool use.",
+                },
+                {
+                  type: "tool_result",
+                  tool_use_id: "read-fallback",
+                  content: "fallback still projects",
+                },
+              ],
+            },
+          }),
+        );
+        yield* Queue.offer(
+          harness.sdkMessages,
+          makeResultFrame({ uuid: "00000000-0000-4000-8000-000000000813", result: "Done" }),
+        );
+        yield* Queue.take(harness.terminalReceipts);
+
+        const allocator = yield* IdAllocator.IdAllocatorV2;
+        assert.deepEqual(
+          captured.map((entry) => ({
+            sourceKey: entry.sourceKey,
+            sourceClass: entry.sourceClass,
+            observation: entry.observation,
+            turnItemId: entry.turnItemId,
+            hasFullTail: entry.text.includes("FULL_TAIL_SENTINEL"),
+          })),
+          [
+            {
+              sourceKey: '["claude/tool-result","fetch-native"]',
+              sourceClass: "fetched-external",
+              observation: "unknown",
+              turnItemId: allocator.derive.turnItemFromProviderItem({
+                driver: ClaudeAdapterV2.CLAUDE_PROVIDER,
+                nativeItemId: "fetch-native",
+              }),
+              hasFullTail: true,
+            },
+            {
+              sourceKey: '["claude/tool-result","read-ok"]',
+              sourceClass: "repository-observation",
+              observation: "file-content",
+              turnItemId: allocator.derive.turnItemFromProviderItem({
+                driver: ClaudeAdapterV2.CLAUDE_PROVIDER,
+                nativeItemId: "read-ok",
+              }),
+              hasFullTail: false,
+            },
+            {
+              sourceKey: '["claude/tool-result","read-err"]',
+              sourceClass: "repository-observation",
+              observation: "unknown",
+              turnItemId: allocator.derive.turnItemFromProviderItem({
+                driver: ClaudeAdapterV2.CLAUDE_PROVIDER,
+                nativeItemId: "read-err",
+              }),
+              hasFullTail: false,
+            },
+          ],
+        );
+        // Denied tool is omitted; failed capture still projects its turn item cleanly.
+        assert.isFalse(captured.some((entry) => entry.sourceKey.includes("read-denied")));
+        assert.isTrue(
+          harness.events.some(
+            (event) =>
+              event.type === "turn_item.updated" &&
+              event.turnItem.nativeItemRef?.nativeId === "read-fallback" &&
+              event.turnItem.status === "completed",
+          ),
+        );
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            NodeServices.layer,
+            NodeCrypto.layer,
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+          ),
+        ),
+      ),
   );
 
   it.effect.each(["claude-haiku-4-5-20251001", "claude-sonnet-4-6"])(

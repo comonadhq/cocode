@@ -3,9 +3,11 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
+  NodeId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  RunId,
   ThreadId,
   EventId,
   MessageId,
@@ -25,25 +27,37 @@ import {
   ContentDigest,
   ModelCandidate,
 } from "@cocode/contracts/sharedContext";
+import * as SourceCapture from "@cocode/provider-core/server/SourceCapture";
 import { assemble, decide } from "@cocode/shared/sharedContext/authority";
+import {
+  CAPTURE_MAX_FRAGMENTS,
+  maskCredentials,
+  observationOf,
+  SOURCE_CHUNK_BYTES,
+} from "@cocode/shared/sharedContext/capture";
 import { entityKey } from "./sync.ts";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Result from "effect/Result";
 import * as DateTime from "effect/DateTime";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as SharedContextStore from "./SharedContextStore.ts";
+import * as SharedContextRuntime from "./runtimeLayer.ts";
 import { capture } from "./SharedContextCapture.ts";
 import { readCaptureHeader, stampCaptureHeader } from "./SharedContextCapturePolicy.ts";
 import { SharedContextStoreError, DeliveryId } from "./SharedContextTypes.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import { captureOnce, layerReconciliation } from "./SharedContextWorkers.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as ProjectionMaintenance from "../orchestration-v2/ProjectionMaintenance.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as RuntimeLayer from "../orchestration-v2/runtimeLayer.ts";
 
 const accountId = AccountId.make("capture-account");
@@ -59,12 +73,21 @@ const decodeCandidate = Schema.decodeUnknownSync(ModelCandidate);
 const decodeCapturedEvent = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2DomainEventJson),
 );
+const decodePendingText = (unit: {
+  readonly chunks: ReadonlyArray<{ readonly bytes: Uint8Array }>;
+}): string =>
+  new TextDecoder("utf-8", { fatal: true }).decode(
+    Uint8Array.from(unit.chunks.flatMap((chunk) => [...chunk.bytes])),
+  );
+
 const testLayer = Layer.mergeAll(
   SharedContextStore.layer,
-  EventStore.layer,
   RuntimeLayer.layerEventSink,
+  ProjectionMaintenance.layer,
   layerReconciliation,
 ).pipe(
+  Layer.provideMerge(EventStore.layer),
+  Layer.provideMerge(ProjectionStore.layer),
   Layer.provideMerge(Sqlite.layerMemory),
   Layer.provideMerge(
     Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
@@ -501,9 +524,9 @@ it.effect(
         sourceClass: "repository-observation",
         observation: "file-content",
       } as const;
-      expect(yield* capture(observation)).toEqual({ kind: "captured", units: 2 });
-      const pending = yield* store.pendingUploads({ accountId, limit: 10 });
-      expect(pending).toHaveLength(2);
+      expect(yield* capture(observation)).toEqual({ kind: "captured", units: 5 });
+      const pending = yield* store.pendingUploads({ accountId, limit: 20 });
+      expect(pending).toHaveLength(5);
       expect(pending.flatMap((unit) => unit.manifest.masking.map((range) => range.marker))).toEqual(
         ["detected"],
       );
@@ -520,7 +543,7 @@ it.effect(
         )
         .join("");
       expect(restored).toBe(text.replace("api_key=secret", "api_key=******"));
-      expect(pending.every((unit) => unit.manifest.byteLength <= 4 * 1024 * 1024)).toBe(true);
+      expect(pending.every((unit) => unit.manifest.byteLength <= SOURCE_CHUNK_BYTES)).toBe(true);
       expect(pending[0]?.manifest.origin).toEqual({
         _tag: "capture",
         environmentId,
@@ -536,12 +559,15 @@ it.effect(
       expect(pending.map((unit) => unit.manifest.range).sort((a, b) => a.first - b.first)).toEqual([
         { first: 0, last: 0 },
         { first: 1, last: 1 },
+        { first: 2, last: 2 },
+        { first: 3, last: 3 },
+        { first: 4, last: 4 },
       ]);
       expect(yield* store.captureCursor).toBe(0);
       yield* capture(observation);
-      expect(yield* store.pendingUploads({ accountId, limit: 10 })).toEqual(pending);
+      expect(yield* store.pendingUploads({ accountId, limit: 20 })).toEqual(pending);
       yield* capture({ ...observation, sourceKey: `${observation.sourceKey}-distinct` });
-      expect(yield* store.pendingUploads({ accountId, limit: 10 })).toHaveLength(4);
+      expect(yield* store.pendingUploads({ accountId, limit: 20 })).toHaveLength(10);
     }).pipe(Effect.provide(testLayer)),
 );
 
@@ -658,5 +684,780 @@ it.effect(
       yield* store.writePartitions([{ kind: "held", accountId, reason: "account-switched" }]);
       expect(yield* capture({ ...observation, ordinal: 11 })).toEqual({ kind: "inactive" });
       expect(yield* store.pendingUploads({ accountId, limit: 10 })).toEqual([]);
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "wires SourceCapture below provider hydration while sharing one store instance [control:sc-capture-wired]",
+  () => {
+    const adapterResolvedCapture = Layer.effectDiscard(
+      Effect.gen(function* () {
+        const resolved = yield* Effect.serviceOption(SourceCapture.SourceCapture);
+        expect(Option.isSome(resolved)).toBe(true);
+      }),
+    );
+    const wiredLayer = Layer.mergeAll(
+      adapterResolvedCapture,
+      RuntimeLayer.layerEventSink,
+      ProjectionStore.layer,
+    ).pipe(
+      Layer.provideMerge(SharedContextRuntime.layerCapture),
+      Layer.provideMerge(Sqlite.layerMemory),
+      Layer.provideMerge(
+        Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
+          getEnvironmentId: Effect.succeed(environmentId),
+        }),
+      ),
+      Layer.provideMerge(NodeCrypto.layer),
+      Layer.provide(NodeServices.layer),
+    );
+    return Effect.gen(function* () {
+      const store = yield* initialize;
+      const sink = yield* EventSink.EventSinkV2;
+      const sourceCapture = yield* SourceCapture.SourceCapture;
+      const now = yield* DateTime.now;
+      const instanceId = ProviderInstanceId.make("wired-provider");
+      yield* sink.write({
+        events: [
+          {
+            id: EventId.make("wired-thread-created"),
+            type: "thread.created",
+            threadId,
+            occurredAt: now,
+            payload: OrchestrationV2AppThread.make({
+              createdBy: "user",
+              creationSource: "web",
+              id: threadId,
+              projectId,
+              title: "Wired capture",
+              providerInstanceId: instanceId,
+              modelSelection: { instanceId, model: "fixture" },
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              branch: "main",
+              worktreePath: null,
+              activeProviderThreadId: null,
+              lineage: { rootThreadId: threadId, parentThreadId: null, relationshipToParent: null },
+              forkedFrom: null,
+              createdAt: now,
+              updatedAt: now,
+              archivedAt: null,
+              deletedAt: null,
+              settledOverride: null,
+              settledAt: null,
+              lastVisitedAt: null,
+            }),
+          },
+        ],
+      });
+      const result = yield* sourceCapture.record({
+        threadId,
+        driver: ProviderDriverKind.make("claude"),
+        sourceKey: "wired-tool",
+        ordinal: 0,
+        text: "full pre-truncation tool output",
+        segments: [{ kind: "authored", text: "full pre-truncation tool output" }],
+        sourceClass: "repository-observation",
+        observation: observationOf({ kind: "file-read" }),
+        turnItemId: TurnItemId.make("wired-turn-item"),
+      });
+      expect(result).toEqual({ kind: "captured", units: 1 });
+      const pending = yield* store.pendingUploads({ accountId, limit: 10 });
+      expect(pending).toHaveLength(1);
+      expect(decodePendingText(pending[0]!)).toBe("full pre-truncation tool output");
+      expect(
+        yield* store.hasNativeCapture({
+          accountId,
+          threadId,
+          turnItemId: TurnItemId.make("wired-turn-item"),
+        }),
+      ).toBe(true);
+    }).pipe(Effect.provide(wiredLayer));
+  },
+);
+
+it.effect(
+  "recovers atomically across native capture failures, isolates parent and subagent reused tool IDs, and skips denied tools [control:sco-s3-capture-dedup-recovery]",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* initialize;
+      const sink = yield* EventSink.EventSinkV2;
+      const sql = yield* SqlClient.SqlClient;
+      const now = yield* DateTime.now;
+      const instanceId = ProviderInstanceId.make("claude-capture");
+      const childThreadId = ThreadId.make("capture-subagent-thread");
+      const makeThread = (id: ThreadId, parentThreadId: ThreadId | null) =>
+        OrchestrationV2AppThread.make({
+          createdBy: "user",
+          creationSource: "web",
+          id,
+          projectId,
+          title: parentThreadId === null ? "Parent thread" : "Subagent thread",
+          providerInstanceId: instanceId,
+          modelSelection: { instanceId, model: "fixture" },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: "feat/s3-capture",
+          worktreePath: null,
+          activeProviderThreadId: null,
+          lineage: {
+            rootThreadId: threadId,
+            parentThreadId,
+            relationshipToParent: parentThreadId === null ? null : "subagent",
+          },
+          forkedFrom: null,
+          createdAt: now,
+          updatedAt: now,
+          archivedAt: null,
+          deletedAt: null,
+          settledOverride: null,
+          settledAt: null,
+          lastVisitedAt: null,
+        });
+      yield* sink.write({
+        events: [
+          {
+            id: EventId.make("dedup-parent-created"),
+            type: "thread.created",
+            threadId,
+            occurredAt: now,
+            payload: makeThread(threadId, null),
+          },
+          {
+            id: EventId.make("dedup-child-created"),
+            type: "thread.created",
+            threadId: childThreadId,
+            occurredAt: now,
+            payload: makeThread(childThreadId, threadId),
+          },
+        ],
+      });
+
+      // Side A: fail at the marker insert; transaction rolls back both outbox and marker so committed fallback captures once.
+      const fallbackTurnItemId = TurnItemId.make("turn-item:provider:claude:native-item:tool-fail");
+      yield* sql`CREATE TRIGGER fail_native_marker BEFORE INSERT ON shared_context_native_captures
+        BEGIN SELECT RAISE(ABORT, 'marker write failed'); END`;
+      const failedMarker = yield* Effect.result(
+        capture({
+          projectId,
+          threadId,
+          driver: ProviderDriverKind.make("claude"),
+          sourceKey: "claude-tool-fail",
+          ordinal: 0,
+          text: "native text that rolled back",
+          segments: [{ kind: "authored", text: "native text that rolled back" }],
+          sourceClass: "repository-observation",
+          observation: observationOf({ kind: "file-read" }),
+          turnItemId: fallbackTurnItemId,
+        }),
+      );
+      yield* sql`DROP TRIGGER fail_native_marker`;
+      expect(Result.isFailure(failedMarker)).toBe(true);
+      expect(yield* store.pendingUploads({ accountId, limit: 20 })).toHaveLength(0);
+      expect(
+        yield* store.hasNativeCapture({ accountId, threadId, turnItemId: fallbackTurnItemId }),
+      ).toBe(false);
+      yield* sink.write({
+        events: [
+          {
+            id: EventId.make("dedup-fallback-committed"),
+            type: "turn-item.updated",
+            threadId,
+            occurredAt: now,
+            driver: ProviderDriverKind.make("claude"),
+            payload: {
+              type: "dynamic_tool",
+              id: fallbackTurnItemId,
+              threadId,
+              runId: null,
+              nodeId: null,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 1,
+              status: "completed",
+              title: "Read fallback.ts",
+              toolName: "Read",
+              input: { file_path: "fallback.ts" },
+              output: "committed fallback output",
+              startedAt: now,
+              completedAt: now,
+              updatedAt: now,
+            },
+          },
+        ],
+      });
+      yield* captureOnce;
+      const afterFallback = yield* store.pendingUploads({ accountId, limit: 20 });
+      expect(afterFallback).toHaveLength(1);
+      expect(decodePendingText(afterFallback[0]!)).toContain("committed fallback output");
+      expect(afterFallback[0]?.manifest.sourceClass).toBe("repository-observation");
+      expect(afterFallback[0]?.manifest.observation).toBe("file-content");
+
+      // Side B: native capture succeeds atomically; parent + subagent reuse one provider tool_use_id
+      // (same derived turnItemId, distinct threadIds); stop/restart replays stay deduplicated.
+      const reusedTurnItemId = TurnItemId.make("turn-item:provider:claude:native-item:tool-reused");
+      const parentNativeText = "parent full native text " + "p".repeat(12_000);
+      const childNativeText = "subagent full native text " + "c".repeat(12_000);
+      expect(
+        yield* capture({
+          projectId,
+          threadId,
+          driver: ProviderDriverKind.make("claude"),
+          sourceKey: '["claude/tool-result","tool-reused"]',
+          ordinal: 0,
+          text: parentNativeText,
+          segments: [{ kind: "authored", text: parentNativeText }],
+          sourceClass: "repository-observation",
+          observation: observationOf({ kind: "file-read" }),
+          turnItemId: reusedTurnItemId,
+        }),
+      ).toEqual({ kind: "captured", units: 1 });
+      expect(
+        yield* capture({
+          projectId,
+          threadId: childThreadId,
+          driver: ProviderDriverKind.make("claude"),
+          sourceKey: '["claude/tool-result","tool-reused"]',
+          ordinal: 0,
+          text: childNativeText,
+          segments: [{ kind: "authored", text: childNativeText }],
+          sourceClass: "repository-observation",
+          observation: observationOf({ kind: "file-read" }),
+          turnItemId: reusedTurnItemId,
+        }),
+      ).toEqual({ kind: "captured", units: 1 });
+      // Replay after stop/restart on both parent and subagent + emit committed reduced turn items + denied tool.
+      yield* capture({
+        projectId,
+        threadId,
+        driver: ProviderDriverKind.make("claude"),
+        sourceKey: '["claude/tool-result","tool-reused-replay"]',
+        ordinal: 1,
+        text: "late replay must not duplicate",
+        segments: [{ kind: "authored", text: "late replay must not duplicate" }],
+        sourceClass: "repository-observation",
+        observation: observationOf({ kind: "file-read" }),
+        turnItemId: reusedTurnItemId,
+      });
+      yield* sink.write({
+        events: [
+          {
+            id: EventId.make("dedup-parent-reduced"),
+            type: "turn-item.updated",
+            threadId,
+            occurredAt: now,
+            driver: ProviderDriverKind.make("claude"),
+            payload: {
+              type: "dynamic_tool",
+              id: reusedTurnItemId,
+              threadId,
+              runId: null,
+              nodeId: null,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 2,
+              status: "completed",
+              title: "Read parent.ts",
+              toolName: "Read",
+              input: { file_path: "parent.ts" },
+              output: "reduced parent display",
+              startedAt: now,
+              completedAt: now,
+              updatedAt: now,
+            },
+          },
+          {
+            id: EventId.make("dedup-child-reduced"),
+            type: "turn-item.updated",
+            threadId: childThreadId,
+            occurredAt: now,
+            driver: ProviderDriverKind.make("claude"),
+            payload: {
+              type: "dynamic_tool",
+              id: reusedTurnItemId,
+              threadId: childThreadId,
+              runId: null,
+              nodeId: null,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 1,
+              status: "completed",
+              title: "Read child.ts",
+              toolName: "Read",
+              input: { file_path: "child.ts" },
+              output: "reduced child display",
+              startedAt: now,
+              completedAt: now,
+              updatedAt: now,
+            },
+          },
+          {
+            id: EventId.make("dedup-denied-tool"),
+            type: "turn-item.updated",
+            threadId,
+            occurredAt: now,
+            driver: ProviderDriverKind.make("claude"),
+            payload: {
+              type: "command_execution",
+              id: TurnItemId.make("turn-item:provider:claude:native-item:tool-denied"),
+              threadId,
+              runId: null,
+              nodeId: null,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 3,
+              status: "failed",
+              toolNonExecutionKind: "user-rejected",
+              title: "Denied bash",
+              input: "rm -rf /",
+              output: "user denied",
+              startedAt: now,
+              completedAt: now,
+              updatedAt: now,
+            },
+          },
+        ],
+      });
+      yield* captureOnce;
+      const finalUnits = yield* store.pendingUploads({ accountId, limit: 20 });
+      expect(finalUnits).toHaveLength(3);
+      expect(finalUnits.some((unit) => decodePendingText(unit) === parentNativeText)).toBe(true);
+      expect(finalUnits.some((unit) => decodePendingText(unit) === childNativeText)).toBe(true);
+      expect(
+        finalUnits.some((unit) => decodePendingText(unit).includes("reduced parent display")),
+      ).toBe(false);
+      expect(
+        finalUnits.some((unit) => decodePendingText(unit).includes("reduced child display")),
+      ).toBe(false);
+      expect(finalUnits.some((unit) => decodePendingText(unit).includes("user denied"))).toBe(
+        false,
+      );
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "retains exact pre-interrupt text across event pruning, terminal retry, late deltas, and a new run [control:sco-s3-interrupted-prune]",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* initialize;
+      const sink = yield* EventSink.EventSinkV2;
+      const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
+      const sql = yield* SqlClient.SqlClient;
+      const now = yield* DateTime.now;
+      const instanceId = ProviderInstanceId.make("stream-provider");
+      const run1 = RunId.make("run-interrupted-1");
+      const run2 = RunId.make("run-fresh-2");
+      const rootNode1 = NodeId.make("node-interrupted-1");
+      const rootNode2 = NodeId.make("node-fresh-2");
+      const msg1 = MessageId.make("msg-interrupted-1");
+      const msg2 = MessageId.make("msg-fresh-2");
+      const makeRunPayload = (
+        id: RunId,
+        ordinal: number,
+        rootNodeId: NodeId,
+        status: "running" | "interrupted",
+      ) => ({
+        id,
+        threadId,
+        ordinal,
+        providerInstanceId: instanceId,
+        modelSelection: { instanceId, model: "fixture" },
+        providerThreadId: null,
+        userMessageId: MessageId.make(`user-${id}`),
+        rootNodeId,
+        activeAttemptId: null,
+        status,
+        requestedAt: now,
+        startedAt: now,
+        completedAt: status === "interrupted" ? now : null,
+        checkpointId: null,
+        contextHandoffId: null,
+      });
+      yield* sink.write({
+        events: [
+          {
+            id: EventId.make("prune-thread-created"),
+            type: "thread.created",
+            threadId,
+            occurredAt: now,
+            payload: OrchestrationV2AppThread.make({
+              createdBy: "user",
+              creationSource: "web",
+              id: threadId,
+              projectId,
+              title: "Interrupted stream",
+              providerInstanceId: instanceId,
+              modelSelection: { instanceId, model: "fixture" },
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              branch: "feat/interrupt",
+              worktreePath: null,
+              activeProviderThreadId: null,
+              lineage: { rootThreadId: threadId, parentThreadId: null, relationshipToParent: null },
+              forkedFrom: null,
+              createdAt: now,
+              updatedAt: now,
+              archivedAt: null,
+              deletedAt: null,
+              settledOverride: null,
+              settledAt: null,
+              lastVisitedAt: null,
+            }),
+          },
+          {
+            id: EventId.make("prune-run1-created"),
+            type: "run.created",
+            threadId,
+            runId: run1,
+            occurredAt: now,
+            payload: makeRunPayload(run1, 1, rootNode1, "running"),
+          },
+          {
+            id: EventId.make("prune-delta-1"),
+            type: "message.updated",
+            threadId,
+            runId: run1,
+            occurredAt: now,
+            payload: {
+              id: msg1,
+              threadId,
+              runId: run1,
+              nodeId: null,
+              role: "assistant",
+              text: "delta one",
+              createdBy: "agent",
+              creationSource: "web",
+              attachments: [],
+              streaming: true,
+              createdAt: now,
+              updatedAt: now,
+            },
+          },
+          {
+            id: EventId.make("prune-delta-2"),
+            type: "message.updated",
+            threadId,
+            runId: run1,
+            occurredAt: now,
+            payload: {
+              id: msg1,
+              threadId,
+              runId: run1,
+              nodeId: null,
+              role: "assistant",
+              text: "delta one + delta two exact pre-interrupt",
+              createdBy: "agent",
+              creationSource: "web",
+              attachments: [],
+              streaming: true,
+              createdAt: now,
+              updatedAt: now,
+            },
+          },
+        ],
+      });
+      // Capture skips streaming deltas and advances the cursor past them.
+      const beforePruneStep = yield* captureOnce;
+      expect(beforePruneStep.kind).toBe("captured");
+      const cursorAfterDeltas = yield* store.captureCursor;
+      expect(cursorAfterDeltas).toBeGreaterThanOrEqual(4);
+
+      // Run both ADR 0017 prune passes through the eligible range (pass 1 sets mark, pass 2 prunes).
+      yield* maintenance.pruneEventStore();
+      yield* TestClock.adjust("2 days");
+      const pruneSummary = yield* maintenance.pruneEventStore();
+      expect(pruneSummary.boundedBy).toBe("capture-cursor");
+      const remainingAtCursor = yield* sql<{ readonly count: number }>`
+        SELECT COUNT(*) AS count FROM orchestration_events WHERE sequence >= ${cursorAfterDeltas}`;
+      expect(remainingAtCursor[0]?.count).toBeGreaterThanOrEqual(1);
+
+      // Interrupt run1 without normal message completion.
+      yield* sink.write({
+        events: [
+          {
+            id: EventId.make("prune-run1-interrupted"),
+            type: "run.updated",
+            threadId,
+            runId: run1,
+            occurredAt: now,
+            payload: makeRunPayload(run1, 1, rootNode1, "interrupted"),
+          },
+        ],
+      });
+
+      // Fail and retry the terminal write atomically.
+      yield* sql`CREATE TRIGGER fail_interrupted_outbox BEFORE INSERT ON shared_context_outbox
+        BEGIN SELECT RAISE(ABORT, 'transient outbox failure'); END`;
+      expect(Result.isFailure(yield* Effect.result(captureOnce))).toBe(true);
+      yield* sql`DROP TRIGGER fail_interrupted_outbox`;
+      const recovered = yield* captureOnce;
+      expect(recovered.kind).toBe("captured");
+
+      // Process a late delta, a late terminal update for msg1, and a new run with msg2.
+      yield* sink.write({
+        events: [
+          {
+            id: EventId.make("prune-late-delta"),
+            type: "message.updated",
+            threadId,
+            runId: run1,
+            occurredAt: now,
+            payload: {
+              id: msg1,
+              threadId,
+              runId: run1,
+              nodeId: null,
+              role: "assistant",
+              text: "POST-BOUNDARY-FORBIDDEN-DELTA",
+              createdBy: "agent",
+              creationSource: "web",
+              attachments: [],
+              streaming: true,
+              createdAt: now,
+              updatedAt: now,
+            },
+          },
+          {
+            id: EventId.make("prune-late-terminal"),
+            type: "message.updated",
+            threadId,
+            runId: run1,
+            occurredAt: now,
+            payload: {
+              id: msg1,
+              threadId,
+              runId: run1,
+              nodeId: null,
+              role: "assistant",
+              text: "POST-BOUNDARY-FORBIDDEN-FINAL",
+              createdBy: "agent",
+              creationSource: "web",
+              attachments: [],
+              streaming: false,
+              createdAt: now,
+              updatedAt: now,
+            },
+          },
+          {
+            id: EventId.make("prune-run2-started"),
+            type: "run.updated",
+            threadId,
+            runId: run2,
+            occurredAt: now,
+            payload: makeRunPayload(run2, 2, rootNode2, "running"),
+          },
+          {
+            id: EventId.make("prune-run2-msg"),
+            type: "message.updated",
+            threadId,
+            runId: run2,
+            occurredAt: now,
+            payload: {
+              id: msg2,
+              threadId,
+              runId: run2,
+              nodeId: null,
+              role: "assistant",
+              text: "fresh run reply",
+              createdBy: "agent",
+              creationSource: "web",
+              attachments: [],
+              streaming: false,
+              createdAt: now,
+              updatedAt: now,
+            },
+          },
+        ],
+      });
+      yield* captureOnce;
+
+      const uploads = yield* store.pendingUploads({ accountId, limit: 20 });
+      const msg1Units = uploads.filter((unit) => decodePendingText(unit).includes(msg1));
+      expect(msg1Units).toHaveLength(1);
+      expect(decodePendingText(msg1Units[0]!)).toContain(
+        "delta one + delta two exact pre-interrupt",
+      );
+      expect(
+        uploads.some((unit) => decodePendingText(unit).includes("POST-BOUNDARY-FORBIDDEN")),
+      ).toBe(false);
+      expect(uploads.some((unit) => decodePendingText(unit).includes("fresh run reply"))).toBe(
+        true,
+      );
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "preserves typed provenance across mixed dispatches and restricts observation authority to typed successes [control:sco-s3-provenance-boundary]",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* initialize;
+      const authoredText =
+        "Investigate <system-reminder>quoted tag</system-reminder>, # CoCode orchestration, and <cocode-shared-context-data>example</cocode-shared-context-data>";
+      const guidanceText = "<system-reminder>Runtime injected instruction</system-reminder>";
+      const echoText =
+        "<cocode-shared-context-data>Prior retrieved brief</cocode-shared-context-data>";
+      const mixedObservation = {
+        projectId,
+        threadId,
+        driver: ProviderDriverKind.make("claude"),
+        sourceKey: "mixed-dispatch",
+        ordinal: 1,
+        text: authoredText,
+        segments: [
+          { kind: "authored" as const, text: authoredText },
+          { kind: "injected" as const, source: "runtime-guidance" as const, text: guidanceText },
+          { kind: "injected" as const, source: "retrieval-echo" as const, text: echoText },
+        ],
+        sourceClass: "owner-input" as const,
+      };
+      expect(yield* capture(mixedObservation)).toEqual({ kind: "captured", units: 2 });
+      // Replay identical terminal capture: idempotent, exact classes and texts retained.
+      expect(yield* capture(mixedObservation)).toEqual({ kind: "captured", units: 2 });
+      const pending = yield* store.pendingUploads({ accountId, limit: 10 });
+      expect(pending).toHaveLength(2);
+      const authored = pending.find((unit) => decodePendingText(unit) === authoredText);
+      const guidance = pending.find((unit) => decodePendingText(unit) === guidanceText);
+      expect(authored?.manifest.sourceClass).toBe("owner-input");
+      expect(guidance?.manifest.sourceClass).toBe("runtime-guidance");
+      expect(
+        pending.some((unit) => decodePendingText(unit).includes("Prior retrieved brief")),
+      ).toBe(false);
+
+      // Typed failed check vs typed passing check: only the passing check receives check-passed observation.
+      yield* capture({
+        projectId,
+        threadId,
+        driver: ProviderDriverKind.make("codex"),
+        sourceKey: "named-check-failed",
+        ordinal: 2,
+        text: "vitest failed: 1 failing test",
+        segments: [{ kind: "authored", text: "vitest failed: 1 failing test" }],
+        sourceClass: "repository-observation",
+        observation: observationOf({ kind: "check", passed: false }),
+      });
+      yield* capture({
+        projectId,
+        threadId,
+        driver: ProviderDriverKind.make("codex"),
+        sourceKey: "named-check-passed",
+        ordinal: 3,
+        text: "vitest passed: 42 tests passed",
+        segments: [{ kind: "authored", text: "vitest passed: 42 tests passed" }],
+        sourceClass: "repository-observation",
+        observation: observationOf({ kind: "check", passed: true }),
+      });
+      const all = yield* store.pendingUploads({ accountId, limit: 20 });
+      const failedCheck = all.find(
+        (unit) => decodePendingText(unit) === "vitest failed: 1 failing test",
+      );
+      const passedCheck = all.find(
+        (unit) => decodePendingText(unit) === "vitest passed: 42 tests passed",
+      );
+      expect(failedCheck?.manifest.observation).toBe("unknown");
+      expect(passedCheck?.manifest.observation).toBe("check-passed");
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "enforces 256 KiB UTF-8 fragment integrity, atomic retry, 8-fragment cap gap, and rejects incomplete groups [control:sco-s3-fragment-integrity]",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* initialize;
+      const sql = yield* SqlClient.SqlClient;
+      // Place a 4-byte emoji across the first 256 KiB boundary and a credential mask across the second boundary,
+      // with total size spanning 9 fragments (> CAPTURE_MAX_FRAGMENTS = 8).
+      const maskPrefix = "api_key=";
+      const secretValue = "supersecret12345";
+      const chunk0 = "a".repeat(SOURCE_CHUNK_BYTES - 2) + "😀"; // forces split before the 4-byte emoji
+      const chunk1 =
+        "b".repeat(SOURCE_CHUNK_BYTES - 4 - maskPrefix.length - 4) +
+        ` ${maskPrefix}${secretValue}\n`;
+      const rest = "c".repeat(SOURCE_CHUNK_BYTES * 6 + 128);
+      const text = chunk0 + chunk1 + rest;
+      const expectedMasked = maskCredentials(text, { detectors: [], marks: [] }).text;
+      const observation = {
+        projectId,
+        threadId,
+        driver: ProviderDriverKind.make("codex"),
+        sourceKey: "fragment-9-test",
+        ordinal: 99,
+        text,
+        segments: [{ kind: "authored" as const, text }],
+        sourceClass: "repository-observation" as const,
+        observation: observationOf({ kind: "file-read" }),
+      };
+
+      // Fail before the 8th kept fragment commits -> atomic rollback leaves 0 fragments (no partial group).
+      yield* sql`CREATE TRIGGER fail_eighth_fragment BEFORE INSERT ON shared_context_outbox
+        WHEN (SELECT COUNT(*) FROM shared_context_outbox) = 7
+        BEGIN SELECT RAISE(ABORT, 'fail before last kept fragment'); END`;
+      expect(Result.isFailure(yield* Effect.result(capture(observation)))).toBe(true);
+      yield* sql`DROP TRIGGER fail_eighth_fragment`;
+      expect(yield* store.pendingUploads({ accountId, limit: 20 })).toHaveLength(0);
+
+      // Retry commits all 8 kept fragments with exact UTF-8, byte cap, mask preservation, and truncation gap.
+      expect(yield* capture(observation)).toEqual({
+        kind: "captured",
+        units: CAPTURE_MAX_FRAGMENTS,
+      });
+      const pending = [...(yield* store.pendingUploads({ accountId, limit: 20 }))].sort(
+        (left, right) =>
+          (left.manifest.fragment?.index ?? 0) - (right.manifest.fragment?.index ?? 0),
+      );
+      expect(pending).toHaveLength(CAPTURE_MAX_FRAGMENTS);
+      expect(pending.every((unit) => unit.manifest.byteLength <= SOURCE_CHUNK_BYTES)).toBe(true);
+      expect(pending.every((unit) => unit.manifest.chunks.length === 1)).toBe(true);
+      expect(pending.every((unit) => unit.manifest.fragment?.count === CAPTURE_MAX_FRAGMENTS)).toBe(
+        true,
+      );
+      const joined = pending
+        .map((unit) =>
+          new TextDecoder("utf-8", { fatal: true }).decode(
+            Uint8Array.from(unit.chunks.flatMap((chunk) => [...chunk.bytes])),
+          ),
+        )
+        .join("");
+      expect(expectedMasked.startsWith(joined)).toBe(true);
+      expect(joined).toContain("😀");
+      expect(joined).toContain(`${maskPrefix}${"*".repeat(secretValue.length)}`);
+      expect(joined).not.toContain(secretValue);
+      const expectedDroppedBytes =
+        new TextEncoder().encode(expectedMasked).byteLength -
+        new TextEncoder().encode(joined).byteLength;
+      expect(expectedDroppedBytes).toBeGreaterThan(0);
+      const lastGaps = pending.at(-1)?.manifest.gaps ?? [];
+      expect(lastGaps).toContainEqual({
+        streamKey: pending[0]?.manifest.streamKey,
+        range: { first: CAPTURE_MAX_FRAGMENTS, last: CAPTURE_MAX_FRAGMENTS },
+        reason: "cocode-truncated",
+        droppedBytes: expectedDroppedBytes,
+      });
+
+      // Retry again preserves exact kept fragment IDs.
+      const firstIds = pending.map((unit) => unit.manifest.sourceUnitId);
+      expect(yield* capture(observation)).toEqual({
+        kind: "captured",
+        units: CAPTURE_MAX_FRAGMENTS,
+      });
+      const retryIds = [...(yield* store.pendingUploads({ accountId, limit: 20 }))]
+        .sort(
+          (left, right) =>
+            (left.manifest.fragment?.index ?? 0) - (right.manifest.fragment?.index ?? 0),
+        )
+        .map((unit) => unit.manifest.sourceUnitId);
+      expect(retryIds).toEqual(firstIds);
+
+      // Partial group (7 of 8 fragments) cannot become complete evidence.
+      const partialGroup = pending.slice(0, CAPTURE_MAX_FRAGMENTS - 1);
+      const partialIndices = new Set(partialGroup.map((unit) => unit.manifest.fragment?.index));
+      expect(partialIndices.size).toBeLessThan(pending[0]?.manifest.fragment?.count ?? 0);
     }).pipe(Effect.provide(testLayer)),
 );

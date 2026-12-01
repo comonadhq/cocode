@@ -11,7 +11,7 @@ import * as DistillRunner from "./DistillRunner.ts";
 import * as SharedContextRoutineStore from "./SharedContextRoutineStore.ts";
 import * as ProviderArtifactScanner from "./imports/ProviderArtifactScanner.ts";
 
-const layerCapture = SharedContextCapture.layer.pipe(
+export const layerCapture = SharedContextCapture.layer.pipe(
   Layer.provideMerge(SharedContextStore.layer),
   Layer.provide(ProjectionStore.layer),
 );

@@ -5,7 +5,14 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { EnvironmentId, ProjectId, ThreadId, NonNegativeInt, PositiveInt } from "@cocode/contracts";
+import {
+  EnvironmentId,
+  ProjectId,
+  ThreadId,
+  TurnItemId,
+  NonNegativeInt,
+  PositiveInt,
+} from "@cocode/contracts";
 import {
   AccountId,
   AccountRevision,
@@ -231,7 +238,23 @@ export class SharedContextStore extends Context.Service<
         readonly workScopeId: WorkScopeId | null;
         readonly gap: CoverageGap;
       }>;
+      readonly nativeCapture?: {
+        readonly accountId: AccountId;
+        readonly threadId: ThreadId;
+        readonly turnItemId: TurnItemId;
+        readonly sequenceFloor?: number;
+      };
+      readonly settlePending?: {
+        readonly accountId: AccountId;
+        readonly threadId: ThreadId;
+        readonly logicalKey: string;
+      };
     }) => Effect.Effect<void, SharedContextStoreError>;
+    readonly hasNativeCapture: (input: {
+      readonly accountId: AccountId;
+      readonly threadId: ThreadId;
+      readonly turnItemId: TurnItemId;
+    }) => Effect.Effect<boolean, SharedContextStoreError>;
     readonly pendingUploads: (input: {
       readonly accountId: AccountId;
       readonly limit: number;
@@ -380,6 +403,28 @@ const decodeCapture = Schema.decodeUnknownEffect(
     throughSequence: Schema.NullOr(NonNegativeInt),
     units: Schema.Array(Schema.Struct({ accountId: AccountId, manifest: SourceUnitManifest })),
     gaps: Schema.Array(GapEntry),
+    nativeCapture: Schema.optionalKey(
+      Schema.Struct({
+        accountId: AccountId,
+        threadId: ThreadId,
+        turnItemId: TurnItemId,
+        sequenceFloor: Schema.optionalKey(NonNegativeInt),
+      }),
+    ),
+    settlePending: Schema.optionalKey(
+      Schema.Struct({
+        accountId: AccountId,
+        threadId: ThreadId,
+        logicalKey: Schema.String,
+      }),
+    ),
+  }),
+);
+const decodeNativeCaptureLookup = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    accountId: AccountId,
+    threadId: ThreadId,
+    turnItemId: TurnItemId,
   }),
 );
 const encodeManifest = Schema.encodeEffect(Schema.fromJsonString(SourceUnitManifest));
@@ -922,6 +967,22 @@ const make = Effect.gen(function* () {
       const gapAccounts = new Set<AccountId>();
       yield* sql.withTransaction(
         Effect.gen(function* () {
+          if (parsed.nativeCapture !== undefined) {
+            const existingNative =
+              yield* sql`SELECT 1 AS present FROM shared_context_native_captures
+              WHERE account_id = ${parsed.nativeCapture.accountId}
+                AND thread_id = ${parsed.nativeCapture.threadId}
+                AND turn_item_id = ${parsed.nativeCapture.turnItemId}
+              LIMIT 1`;
+            if (existingNative.length > 0) {
+              yield* sql`UPDATE shared_context_pending_captures SET boundary = 'settled'
+                WHERE account_id = ${parsed.nativeCapture.accountId}
+                  AND thread_id = ${parsed.nativeCapture.threadId}
+                  AND logical_key = ${`turn-item:${parsed.nativeCapture.turnItemId}`}
+                  AND boundary IS NULL`;
+              return;
+            }
+          }
           const cachedPoliciesByAccount = new Map<AccountId, Map<string, ThreadCapturePolicy>>();
           let rejectedOutcome: string | undefined;
           const loadCachedPolicies = Effect.fnUntraced(function* (accountId: AccountId) {
@@ -1048,6 +1109,29 @@ const make = Effect.gen(function* () {
             gapAccounts.add(entry.accountId);
             yield* saveGap(entry);
           }
+          if (parsed.nativeCapture !== undefined) {
+            const floor =
+              parsed.nativeCapture.sequenceFloor ??
+              (yield* decodeCursorRows(
+                yield* sql`SELECT sequence FROM shared_context_capture_cursor WHERE singleton = 1`,
+              ))[0]?.sequence ??
+              0;
+            yield* sql`INSERT INTO shared_context_native_captures (account_id, thread_id, turn_item_id, sequence_floor)
+              VALUES (${parsed.nativeCapture.accountId}, ${parsed.nativeCapture.threadId}, ${parsed.nativeCapture.turnItemId}, ${floor})
+              ON CONFLICT(account_id, thread_id, turn_item_id) DO NOTHING`;
+            yield* sql`UPDATE shared_context_pending_captures SET boundary = 'settled'
+              WHERE account_id = ${parsed.nativeCapture.accountId}
+                AND thread_id = ${parsed.nativeCapture.threadId}
+                AND logical_key = ${`turn-item:${parsed.nativeCapture.turnItemId}`}
+                AND boundary IS NULL`;
+          }
+          if (parsed.settlePending !== undefined) {
+            yield* sql`UPDATE shared_context_pending_captures SET boundary = 'settled'
+              WHERE account_id = ${parsed.settlePending.accountId}
+                AND thread_id = ${parsed.settlePending.threadId}
+                AND logical_key = ${parsed.settlePending.logicalKey}
+                AND boundary = 'interrupted'`;
+          }
           if (parsed.throughSequence !== null) {
             yield* sql`UPDATE shared_context_capture_cursor SET sequence = MAX(sequence, ${parsed.throughSequence}) WHERE singleton = 1`;
           }
@@ -1056,6 +1140,22 @@ const make = Effect.gen(function* () {
       for (const accountId of gapAccounts) bumpBodyEpoch(accountId);
     },
     Effect.mapError((cause) => new SharedContextStoreError({ operation: "commitCapture", cause })),
+  );
+  const hasNativeCapture: SharedContextStore["Service"]["hasNativeCapture"] = Effect.fn(
+    "SharedContextStore.hasNativeCapture",
+  )(
+    function* (input) {
+      const parsed = yield* decodeNativeCaptureLookup(input);
+      const rows = yield* sql`SELECT 1 AS present FROM shared_context_native_captures
+        WHERE account_id = ${parsed.accountId}
+          AND thread_id = ${parsed.threadId}
+          AND turn_item_id = ${parsed.turnItemId}
+        LIMIT 1`;
+      return rows.length > 0;
+    },
+    Effect.mapError(
+      (cause) => new SharedContextStoreError({ operation: "hasNativeCapture", cause }),
+    ),
   );
   const pendingUploads: SharedContextStore["Service"]["pendingUploads"] = Effect.fn(
     "SharedContextStore.pendingUploads",
@@ -2154,6 +2254,7 @@ const make = Effect.gen(function* () {
     releaseRecoveryHold,
     captureCursor,
     commitCapture,
+    hasNativeCapture,
     pendingUploads,
     settleUploads,
     uploadSummary,
