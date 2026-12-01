@@ -104,6 +104,11 @@
       "modelRefs": ["OnePublishPerBatch"]
     },
     {
+      "path": "apps/server/src/persistence/Migrations/100_RepairLegacyModelSelectionOptions.test.ts",
+      "obligation": "SCO-S3-CAPTURE-DEDUP-RECOVERY",
+      "modelRefs": ["OnePublishPerBatch"]
+    },
+    {
       "path": "apps/server/src/persistence/Migrations/124_SharedContextS3CaptureAndDeliveries.ts",
       "obligation": "SCO-S3-CAPTURE-DEDUP-RECOVERY",
       "modelRefs": ["OnePublishPerBatch"]
