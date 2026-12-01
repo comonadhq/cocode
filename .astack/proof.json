@@ -53,6 +53,11 @@
       "modelRefs": ["RlsIsolatesNonOwner", "RlsPreservesOwner"]
     },
     {
+      "path": "README.md",
+      "obligation": "S1-DEPLOY-1",
+      "modelRefs": ["TypeOK"]
+    },
+    {
       "path": "docs/adr/0027-relay-openapi-prod-only-deploy-login-expiry-and-rls.md",
       "obligation": "S1-RLS-1",
       "modelRefs": ["NoTokensAfterConsumed", "RlsIsolatesNonOwner", "RlsPreservesOwner"]
