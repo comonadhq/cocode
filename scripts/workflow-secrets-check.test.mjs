@@ -234,6 +234,114 @@ it.each([
     [{ path: WORKFLOW, line: 11, job: "dump", rule: "untrusted-trigger-secret-or-var" }],
   ],
   [
+    "rejects custom secrets under pull_request_review and pull_request_review_comment triggers",
+    [
+      {
+        path: WORKFLOW,
+        text: [
+          "on: pull_request_review",
+          "jobs:",
+          "  review:",
+          "    runs-on: ubuntu-latest",
+          "    environment: production",
+          "    steps:",
+          "      - run: echo ${{ secrets.API_KEY }}",
+        ].join("\n"),
+      },
+      {
+        path: ".github/workflows/review-comment.yml",
+        text: [
+          "on: pull_request_review_comment",
+          "jobs:",
+          "  comment:",
+          "    runs-on: ubuntu-latest",
+          "    environment: production",
+          "    steps:",
+          "      - run: echo ${{ vars.API_HOST }}",
+        ].join("\n"),
+      },
+    ],
+    [
+      {
+        path: ".github/workflows/review-comment.yml",
+        line: 7,
+        job: "comment",
+        rule: "untrusted-trigger-secret-or-var",
+      },
+      { path: WORKFLOW, line: 7, job: "review", rule: "untrusted-trigger-secret-or-var" },
+    ],
+  ],
+  [
+    "rejects zero-indent sequence triggers and next-line flow mapping triggers",
+    [
+      {
+        path: WORKFLOW,
+        text: [
+          "on:",
+          "- pull_request",
+          "jobs:",
+          "  zero_indent:",
+          "    runs-on: ubuntu-latest",
+          "    environment: production",
+          "    steps:",
+          "      - run: echo ${{ secrets.API_KEY }}",
+        ].join("\n"),
+      },
+      {
+        path: ".github/workflows/next-line-flow.yml",
+        text: [
+          "on:",
+          "  { pull_request: {}, workflow_call: { secrets: { K: {} } } }",
+          "jobs:",
+          "  flow_job:",
+          "    runs-on: ubuntu-latest",
+          "    environment: production",
+          "    steps:",
+          "      - run: echo ${{ vars.API_HOST }}",
+        ].join("\n"),
+      },
+    ],
+    [
+      {
+        path: ".github/workflows/next-line-flow.yml",
+        line: 2,
+        job: null,
+        rule: "workflow-call-secrets",
+      },
+      {
+        path: ".github/workflows/next-line-flow.yml",
+        line: 8,
+        job: "flow_job",
+        rule: "untrusted-trigger-secret-or-var",
+      },
+      { path: WORKFLOW, line: 8, job: "zero_indent", rule: "untrusted-trigger-secret-or-var" },
+    ],
+  ],
+  [
+    "rejects wildcard secrets.* and vars.* references outside an allowed environment",
+    [
+      {
+        path: WORKFLOW,
+        text: [
+          "on: push",
+          "jobs:",
+          "  wild_secrets:",
+          "    runs-on: ubuntu-latest",
+          "    steps:",
+          "      - run: echo ${{ join(secrets.*, ',') }}",
+          "  wild_vars:",
+          "    runs-on: ubuntu-latest",
+          "    steps:",
+          "      - run: echo ${{ join(vars.*, ',') }}",
+        ].join("\n"),
+      },
+    ],
+    [
+      { path: WORKFLOW, line: 6, job: "wild_secrets", rule: "missing-environment" },
+      { path: WORKFLOW, line: 10, job: "wild_vars", rule: "missing-environment" },
+    ],
+  ],
+  [
     "rejects disallowed and dynamic job environments",
     [
       {
@@ -375,6 +483,43 @@ it.each([
     ].join("\n"),
     [],
   ],
+  [
+    "single-quoted YAML expression with escaped braces and double-quoted unicode escape",
+    [
+      "on: push",
+      "jobs:",
+      "  single_quoted:",
+      "    runs-on: ubuntu-latest",
+      "    steps:",
+      "      - env:",
+      "          A: '${{ format(''{0}}}'', secrets.API_KEY) }}'",
+      "        run: echo ok",
+      "  double_quoted:",
+      "    runs-on: ubuntu-latest",
+      "    steps:",
+      "      - env:",
+      '          B: "${{ \\u0073ecrets.API_KEY }}"',
+      "        run: echo ok",
+    ].join("\n"),
+    [
+      { path: WORKFLOW, line: 7, job: "single_quoted", rule: "missing-environment" },
+      { path: WORKFLOW, line: 13, job: "double_quoted", rule: "missing-environment" },
+    ],
+  ],
+  [
+    "sibling if key at mapping indent after a compact sequence block scalar",
+    [
+      "on: push",
+      "jobs:",
+      "  deploy:",
+      "    runs-on: ubuntu-latest",
+      "    steps:",
+      "      - run: |",
+      "          echo ok",
+      "        if: secrets.API_KEY != ''",
+    ].join("\n"),
+    [{ path: WORKFLOW, line: 8, job: "deploy", rule: "missing-environment" }],
+  ],
 ])("scans %s", (_label, text, expected) => {
   NodeAssert.deepEqual(
     summarize(findWorkflowSecretViolations([{ path: WORKFLOW, text }])),
@@ -510,6 +655,50 @@ it.each([
       VALID_CALLEE,
     ],
     [{ path: WORKFLOW, line: 5, job: "call", rule: "untrusted-trigger-secret-or-var" }],
+  ],
+  [
+    "rejects an untrusted trigger calling a local callee without secrets when the callee reads custom secrets or vars",
+    [
+      {
+        path: WORKFLOW,
+        text: [
+          "on: pull_request",
+          "jobs:",
+          "  call:",
+          "    uses: ./.github/workflows/callee.yml",
+        ].join("\n"),
+      },
+      VALID_CALLEE,
+    ],
+    [{ path: WORKFLOW, line: 4, job: "call", rule: "untrusted-trigger-secret-or-var" }],
+  ],
+  [
+    "allows an untrusted trigger calling a local callee without secrets when the callee only uses GITHUB_TOKEN",
+    [
+      {
+        path: WORKFLOW,
+        text: [
+          "on: pull_request",
+          "jobs:",
+          "  call:",
+          "    uses: ./.github/workflows/callee.yml",
+        ].join("\n"),
+      },
+      {
+        path: CALLEE,
+        text: [
+          "on: workflow_call",
+          "jobs:",
+          "  lint:",
+          "    runs-on: ubuntu-latest",
+          "    steps:",
+          "      - run: echo ok",
+          "        env:",
+          "          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}",
+        ].join("\n"),
+      },
+    ],
+    [],
   ],
 ])("handles reusable workflow caller: %s", (_label, files, expected) => {
   NodeAssert.deepEqual(summarize(findWorkflowSecretViolations(files)), expected);

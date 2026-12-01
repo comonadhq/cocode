@@ -8,6 +8,8 @@ export const DEFAULT_WORKFLOW_SECRETS_POLICY = Object.freeze({
   untrustedTriggers: Object.freeze([
     "pull_request",
     "pull_request_target",
+    "pull_request_review",
+    "pull_request_review_comment",
     "issue_comment",
     "workflow_run",
     "issues",
@@ -28,12 +30,21 @@ const LOCAL_WORKFLOW_REF = /^\.\/(\.github\/workflows\/[^/\s]+\.ya?ml)$/;
 const IDENT_START = /[A-Za-z_]/;
 const IDENT_CHAR = /[A-Za-z0-9_-]/;
 const QUOTE_START_BEFORE = /[\s:,[({=!&|<>+*/-]/;
+const SIMPLE_YAML_ESCAPES = Object.freeze({
+  n: "\n",
+  r: "\r",
+  t: "\t",
+  '"': '"',
+  "\\": "\\",
+  "/": "/",
+});
 
 function compareStrings(a, b) {
   if (a < b) return -1;
   if (a > b) return 1;
   return 0;
 }
+
 const normalizePath = (filePath) => filePath.replaceAll("\\", "/").replace(/^\.\//, "");
 
 function countLeadingSpaces(line) {
@@ -62,57 +73,81 @@ function skipDoubleQuoted(text, openIndex) {
   return text.length;
 }
 
+function decodeYamlQuotedScalar(text, openIndex) {
+  const quote = text[openIndex];
+  if (quote !== "'" && quote !== '"') return null;
+  let out = "";
+  const offsets = [];
+  for (let index = openIndex + 1; index < text.length;) {
+    const ch = text[index];
+    if (quote === "'") {
+      if (ch === "'") {
+        if (text[index + 1] === "'") {
+          out += "'";
+          offsets.push(index);
+          index += 2;
+          continue;
+        }
+        return { text: out, offsets, endIndex: index + 1 };
+      }
+      out += ch;
+      offsets.push(index);
+      index += 1;
+      continue;
+    }
+
+    if (ch === '"') return { text: out, offsets, endIndex: index + 1 };
+    if (ch === "\\" && index + 1 < text.length) {
+      const next = text[index + 1];
+      if (next === "\n") {
+        index += 2;
+        while (index < text.length && (text[index] === " " || text[index] === "\t")) index += 1;
+        continue;
+      }
+      if (next === "x" || next === "u" || next === "U") {
+        const hexLen = next === "x" ? 2 : next === "u" ? 4 : 8;
+        const hex = text.slice(index + 2, index + 2 + hexLen);
+        if (hex.length === hexLen && /^[0-9A-Fa-f]+$/.test(hex)) {
+          const codePoint = Number.parseInt(hex, 16);
+          if (codePoint <= 0x10ffff) {
+            const decoded = String.fromCodePoint(codePoint);
+            for (let unit = 0; unit < decoded.length; unit += 1) offsets.push(index);
+            out += decoded;
+            index += 2 + hexLen;
+            continue;
+          }
+        }
+      }
+      out += SIMPLE_YAML_ESCAPES[next] ?? next;
+      offsets.push(index);
+      index += 2;
+      continue;
+    }
+
+    out += ch;
+    offsets.push(index);
+    index += 1;
+  }
+  return null;
+}
+
 function unquoteYamlScalar(raw) {
   const trimmed = raw.trim();
-  if (trimmed.length >= 2 && trimmed[0] === "'" && trimmed.at(-1) === "'") {
-    return trimmed.slice(1, -1).replaceAll("''", "'");
-  }
-  if (trimmed.length >= 2 && trimmed[0] === '"' && trimmed.at(-1) === '"') {
-    return trimmed.slice(1, -1).replaceAll('\\"', '"').replaceAll("\\\\", "\\");
-  }
-  return trimmed;
+  const decoded = decodeYamlQuotedScalar(trimmed, 0);
+  return decoded && decoded.endIndex === trimmed.length ? decoded.text : trimmed;
 }
 
 function unwrapFullYamlQuotedScalar(text) {
   const leading = text.length - text.trimStart().length;
   const trimmed = text.trim();
-  const identity = (offset) => offset;
-  const quote = trimmed[0];
-  if (trimmed.length < 2 || (quote !== "'" && quote !== '"') || trimmed.at(-1) !== quote) {
-    return { text, mapOffset: identity };
+  const decoded = decodeYamlQuotedScalar(trimmed, 0);
+  if (decoded && decoded.endIndex === trimmed.length) {
+    return {
+      text: decoded.text,
+      mapOffset: (rel) => leading + (decoded.offsets[rel] ?? trimmed.length - 1),
+    };
   }
-
-  let out = "";
-  const offsets = [];
-  for (let index = 1; index < trimmed.length;) {
-    const ch = trimmed[index];
-    if (quote === "'" && ch === "'") {
-      if (trimmed[index + 1] === "'") {
-        out += "'";
-        offsets.push(leading + index);
-        index += 2;
-        continue;
-      }
-      return index === trimmed.length - 1
-        ? { text: out, mapOffset: (rel) => offsets[rel] ?? leading + index }
-        : { text, mapOffset: identity };
-    }
-    if (quote === '"' && ch === "\\" && index + 1 < trimmed.length) {
-      out += trimmed[index + 1];
-      offsets.push(leading + index);
-      index += 2;
-      continue;
-    }
-    if (quote === '"' && ch === '"') {
-      return index === trimmed.length - 1
-        ? { text: out, mapOffset: (rel) => offsets[rel] ?? leading + index }
-        : { text, mapOffset: identity };
-    }
-    out += ch;
-    offsets.push(leading + index);
-    index += 1;
-  }
-  return { text, mapOffset: identity };
+  return { text, mapOffset: (offset) => offset };
 }
 
 function stripYamlComment(line) {
@@ -143,11 +178,12 @@ function parseMappingEntry(code) {
   const match = seqMatch ?? MAPPING_ENTRY.exec(code);
   if (!match) return null;
   const prefix = match[1];
+  const rawTail = match[5] ?? "";
   return {
     keyIndent: prefix.length,
     key: match[2] ?? match[3] ?? match[4],
-    value: (match[5] ?? "").trim(),
-    valueStart: code.indexOf(":", prefix.length) + 1,
+    value: rawTail.trim(),
+    valueStart: code.length - rawTail.length,
     isSequenceItem: seqMatch !== null,
   };
 }
@@ -225,7 +261,6 @@ function parseWorkflowLines(text) {
         inBlockScalar: true,
         startsBlockScalar: false,
         mapping: null,
-        job: null,
       });
       continue;
     }
@@ -247,7 +282,6 @@ function parseWorkflowLines(text) {
       inBlockScalar: false,
       startsBlockScalar,
       mapping,
-      job: null,
     });
   }
 
@@ -313,8 +347,11 @@ function scanExpressionReferences(expr, offsetToLine) {
     if (expr[cursor] === ".") {
       cursor += 1;
       while (cursor < expr.length && /\s/.test(expr[cursor])) cursor += 1;
-      const keyStart = cursor;
-      if (keyStart < expr.length && IDENT_START.test(expr[keyStart])) {
+      if (expr[cursor] === "*") {
+        refs.push({ line: offsetToLine(start), context: lower, key: null, raw: `${lower}.*` });
+        index = cursor + 1;
+      } else if (cursor < expr.length && IDENT_START.test(expr[cursor])) {
+        const keyStart = cursor;
         cursor += 1;
         while (cursor < expr.length && IDENT_CHAR.test(expr[cursor])) cursor += 1;
         const key = expr.slice(keyStart, cursor);
@@ -399,18 +436,100 @@ function joinWithOffsets(parts) {
   return { joined: parts.join("\n"), lineStarts };
 }
 
-function collectFileReferences(parsedLines) {
+function findValueStartOffset(line, lineStart, joined) {
+  const lineEnd = lineStart + line.code.length;
+  let cursor;
+  if (line.mapping) {
+    cursor = lineStart + line.mapping.valueStart;
+  } else {
+    cursor = lineStart;
+    while (cursor < lineEnd && joined[cursor] === " ") cursor += 1;
+    if (joined[cursor] === "-" && (cursor + 1 === lineEnd || joined[cursor + 1] === " ")) {
+      cursor += 1;
+    }
+  }
+  while (cursor < lineEnd && (joined[cursor] === " " || joined[cursor] === "\t")) cursor += 1;
+  return cursor < lineEnd ? cursor : -1;
+}
+
+function decodeChunkYamlScalars(chunkLines, joined, lineStarts) {
+  let out = "";
+  const offsets = [];
+  let cursor = 0;
+
+  const appendRaw = (from, to) => {
+    for (let pos = from; pos < to; pos += 1) {
+      out += joined[pos];
+      offsets.push(pos);
+    }
+  };
+
+  const appendDecoded = (openIndex) => {
+    const decoded = decodeYamlQuotedScalar(joined, openIndex);
+    if (!decoded) return openIndex;
+    out += decoded.text;
+    for (const off of decoded.offsets) offsets.push(off);
+    return decoded.endIndex;
+  };
+
+  for (let lineIndex = 0; lineIndex < chunkLines.length; lineIndex += 1) {
+    const lineStart = lineStarts[lineIndex];
+    const lineEnd = lineStart + chunkLines[lineIndex].code.length;
+    if (lineEnd <= cursor) continue;
+
+    const valStart = findValueStartOffset(chunkLines[lineIndex], lineStart, joined);
+    if (valStart === -1 || valStart < cursor) continue;
+
+    const ch = joined[valStart];
+    if (ch === "'" || ch === '"') {
+      appendRaw(cursor, valStart);
+      cursor = appendDecoded(valStart);
+    } else if (ch === "{" || ch === "[") {
+      const closeChar = ch === "{" ? "}" : "]";
+      const matchEnd = findMatchingDelimiter(joined, valStart, ch, closeChar);
+      const flowEnd = matchEnd === -1 ? joined.length : matchEnd + 1;
+      appendRaw(cursor, valStart);
+      let pos = valStart;
+      while (pos < flowEnd) {
+        if (joined[pos] === "'" || joined[pos] === '"') {
+          const nextPos = appendDecoded(pos);
+          if (nextPos > pos) {
+            pos = nextPos;
+            continue;
+          }
+        }
+        out += joined[pos];
+        offsets.push(pos);
+        pos += 1;
+      }
+      cursor = flowEnd;
+    }
+  }
+
+  appendRaw(cursor, joined.length);
+  return {
+    text: out,
+    mapOffset: (rel) => offsets[rel] ?? Math.max(0, joined.length - 1),
+  };
+}
+
+function collectFileReferences(parsedLines, lineJobs = null) {
   const refs = [];
+  const jobAt = (lineNo) => (lineJobs ? lineJobs[lineNo - 1] : null);
+
   const scanChunk = (chunkLines) => {
     if (chunkLines.length === 0) return;
     const { joined, lineStarts } = joinWithOffsets(chunkLines.map((line) => line.code));
     const offsetToLine = buildOffsetToLine(chunkLines, lineStarts);
-    for (const span of findTemplateSpans(joined)) {
-      const body = joined.slice(span.bodyStart, span.bodyEnd);
+    const { text: scanText, mapOffset } = chunkLines[0].inBlockScalar
+      ? { text: joined, mapOffset: (rel) => rel }
+      : decodeChunkYamlScalars(chunkLines, joined, lineStarts);
+    for (const span of findTemplateSpans(scanText)) {
+      const body = scanText.slice(span.bodyStart, span.bodyEnd);
       for (const ref of scanExpressionReferences(body, (rel) =>
-        offsetToLine(span.bodyStart + rel),
+        offsetToLine(mapOffset(span.bodyStart + rel)),
       )) {
-        refs.push({ ...ref, job: parsedLines[ref.line - 1].job });
+        refs.push({ ...ref, job: jobAt(ref.line) });
       }
     }
   };
@@ -418,7 +537,10 @@ function collectFileReferences(parsedLines) {
   let chunk = [];
   for (const line of parsedLines) {
     const prev = chunk.at(-1);
-    if (prev && (prev.inBlockScalar !== line.inBlockScalar || prev.job !== line.job)) {
+    if (
+      prev &&
+      (prev.inBlockScalar !== line.inBlockScalar || jobAt(prev.lineNo) !== jobAt(line.lineNo))
+    ) {
       scanChunk(chunk);
       chunk = [];
     }
@@ -460,10 +582,11 @@ function collectFileReferences(parsedLines) {
 
     if (ifLines.length === 0) continue;
     const { joined, lineStarts } = joinWithOffsets(ifParts);
-    const { text: expr, mapOffset } = unwrapFullYamlQuotedScalar(maskTemplateSpans(joined));
+    const { text: unwrapped, mapOffset } = unwrapFullYamlQuotedScalar(joined);
+    const expr = maskTemplateSpans(unwrapped);
     const offsetToLine = buildOffsetToLine(ifLines, lineStarts);
     for (const ref of scanExpressionReferences(expr, (rel) => offsetToLine(mapOffset(rel)))) {
-      refs.push({ ...ref, job: parsedLines[ref.line - 1].job });
+      refs.push({ ...ref, job: jobAt(ref.line) });
     }
   }
 
@@ -526,8 +649,18 @@ function hasFlowSecretsKey(flowText) {
   );
 }
 
+function addFlowMappingTriggers(triggers, workflowCallSecretsLines, flowText, lineNo) {
+  for (const entry of parseFlowMapping(flowText)) {
+    triggers.push(entry.key);
+    if (entry.key === "workflow_call" && hasFlowSecretsKey(entry.value)) {
+      workflowCallSecretsLines.push(lineNo);
+    }
+  }
+}
+
 function parseWorkflow(file) {
   const parsedLines = parseWorkflowLines(file.text);
+  const lineJobs = Array.from({ length: parsedLines.length }, () => null);
   const triggers = [];
   const workflowCallSecretsLines = [];
   const jobs = [];
@@ -546,14 +679,20 @@ function parseWorkflow(file) {
   for (let index = 0; index < parsedLines.length; index += 1) {
     const line = parsedLines[index];
     if (line.inBlockScalar || line.indent === -1) {
-      line.job = currentJob ? currentJob.id : null;
+      lineJobs[index] = currentJob ? currentJob.id : null;
       if (line.inBlockScalar && currentJob && inCallerSecretsBlock) {
         currentJob.secrets.endLine = line.lineNo;
       }
       continue;
     }
 
-    if (line.indent === 0) {
+    const isZeroIndentOnSeq =
+      topSection === "on" &&
+      line.indent === 0 &&
+      (onChildIndent === -1 || onChildIndent === 0) &&
+      SEQ_SCALAR_ITEM.test(line.code);
+
+    if (line.indent === 0 && !isZeroIndentOnSeq) {
       currentJob = null;
       inEnvironmentBlock = false;
       inCallerSecretsBlock = false;
@@ -572,15 +711,12 @@ function parseWorkflow(file) {
           index = flow.endIndex;
         } else if (val.startsWith("{")) {
           const flow = collectFlowText(parsedLines, index, val);
-          for (const entry of parseFlowMapping(flow.text)) {
-            triggers.push(entry.key);
-            if (entry.key === "workflow_call" && hasFlowSecretsKey(entry.value)) {
-              workflowCallSecretsLines.push(line.lineNo);
-            }
-          }
+          addFlowMappingTriggers(triggers, workflowCallSecretsLines, flow.text, line.lineNo);
           index = flow.endIndex;
         } else {
-          const name = unquoteYamlScalar(val);
+          const name = line.startsBlockScalar
+            ? collectBlockScalarValue(parsedLines, index)
+            : unquoteYamlScalar(val);
           if (name !== "") triggers.push(name);
         }
       }
@@ -597,6 +733,10 @@ function parseWorkflow(file) {
           const flow = collectFlowText(parsedLines, index, trimmed);
           addFlowArrayTriggers(triggers, flow.text);
           index = flow.endIndex;
+        } else if (trimmed.startsWith("{")) {
+          const flow = collectFlowText(parsedLines, index, trimmed);
+          addFlowMappingTriggers(triggers, workflowCallSecretsLines, flow.text, line.lineNo);
+          index = flow.endIndex;
         } else if (line.mapping && !line.mapping.isSequenceItem) {
           triggers.push(line.mapping.key);
           if (line.mapping.key === "workflow_call") {
@@ -609,18 +749,24 @@ function parseWorkflow(file) {
           }
         } else {
           const seqMatch = SEQ_SCALAR_ITEM.exec(line.code);
-          const name = seqMatch ? unquoteYamlScalar(seqMatch[1]) : "";
+          const name = unquoteYamlScalar(seqMatch ? seqMatch[1] : trimmed);
           if (name !== "") triggers.push(name);
         }
       } else if (inWorkflowCall && line.indent > onChildIndent) {
         if (workflowCallChildIndent === -1) workflowCallChildIndent = line.indent;
-        if (
-          line.indent === workflowCallChildIndent &&
-          line.mapping &&
-          !line.mapping.isSequenceItem &&
-          line.mapping.key === "secrets"
-        ) {
-          workflowCallSecretsLines.push(line.lineNo);
+        if (line.indent === workflowCallChildIndent) {
+          const trimmed = line.code.trim();
+          if (trimmed.startsWith("{")) {
+            const flow = collectFlowText(parsedLines, index, trimmed);
+            if (hasFlowSecretsKey(flow.text)) workflowCallSecretsLines.push(line.lineNo);
+            index = flow.endIndex;
+          } else if (
+            line.mapping &&
+            !line.mapping.isSequenceItem &&
+            line.mapping.key === "secrets"
+          ) {
+            workflowCallSecretsLines.push(line.lineNo);
+          }
         }
       }
       continue;
@@ -630,18 +776,24 @@ function parseWorkflow(file) {
     if (jobsChildIndent === -1) jobsChildIndent = line.indent;
 
     if (line.indent === jobsChildIndent && line.mapping && !line.mapping.isSequenceItem) {
-      currentJob = { id: line.mapping.key, uses: null, environment: null, secrets: null };
+      currentJob = {
+        id: line.mapping.key,
+        uses: null,
+        usesLine: null,
+        environment: null,
+        secrets: null,
+      };
       jobs.push(currentJob);
       jobPropIndent = -1;
       inEnvironmentBlock = false;
       envChildIndent = -1;
       inCallerSecretsBlock = false;
-      line.job = currentJob.id;
+      lineJobs[index] = currentJob.id;
       continue;
     }
 
     if (!currentJob) continue;
-    line.job = currentJob.id;
+    lineJobs[index] = currentJob.id;
     if (jobPropIndent === -1 && line.indent > jobsChildIndent) jobPropIndent = line.indent;
     if (line.indent <= jobPropIndent) {
       inEnvironmentBlock = false;
@@ -655,6 +807,7 @@ function parseWorkflow(file) {
         currentJob.uses = line.startsBlockScalar
           ? collectBlockScalarValue(parsedLines, index)
           : unquoteYamlScalar(value);
+        currentJob.usesLine = line.lineNo;
       } else if (key === "environment") {
         if (line.startsBlockScalar) {
           currentJob.environment = {
@@ -673,7 +826,7 @@ function parseWorkflow(file) {
             name: nameEntry ? unquoteYamlScalar(nameEntry.value) || null : null,
           };
           for (let cursor = index + 1; cursor <= flow.endIndex; cursor += 1) {
-            parsedLines[cursor].job = currentJob.id;
+            lineJobs[cursor] = currentJob.id;
           }
           index = flow.endIndex;
         } else {
@@ -717,11 +870,16 @@ function parseWorkflow(file) {
     triggers,
     workflowCallSecretsLines,
     jobs,
-    refs: collectFileReferences(parsedLines),
-    matchedUntrusted: [],
-    customRefs: [],
-    allowedEnvironmentJobCount: 0,
-    hasCalleeDisqualifyingViolation: false,
+    refs: collectFileReferences(parsedLines, lineJobs),
+  };
+}
+
+function compilePolicy(policy) {
+  return {
+    allowedEnvironments: new Set(policy.allowedEnvironments),
+    allowedEnvironmentsLabel: policy.allowedEnvironments.join(", "),
+    untrustedTriggers: new Set(policy.untrustedTriggers.map((trigger) => trigger.toLowerCase())),
+    allowedSecrets: new Set(policy.allowedSecrets.map((secret) => secret.toUpperCase())),
   };
 }
 
@@ -736,25 +894,26 @@ function summarizeRefs(refs) {
     : `${unique.slice(0, 3).join(", ")} (+${unique.length - 3} more)`;
 }
 
-function evaluateWorkflowBase(
-  workflow,
-  policy,
-  allowedEnvironments,
-  untrustedTriggers,
-  allowedSecrets,
-  add,
-) {
-  workflow.matchedUntrusted = [
-    ...new Set(workflow.triggers.filter((trigger) => untrustedTriggers.has(trigger.toLowerCase()))),
+function evaluateWorkflowLocal(workflow, compiledPolicy) {
+  const localViolations = [];
+  const add = (line, job, rule, detail) =>
+    localViolations.push({ path: workflow.path, line, job, rule, detail });
+  const matchedUntrusted = [
+    ...new Set(
+      workflow.triggers.filter((trigger) =>
+        compiledPolicy.untrustedTriggers.has(trigger.toLowerCase()),
+      ),
+    ),
   ];
-  workflow.customRefs = workflow.refs.filter((ref) => !isAllowedSecretRef(ref, allowedSecrets));
-  const hasUntrusted = workflow.matchedUntrusted.length > 0;
-  const untrustedList = workflow.matchedUntrusted.join(", ");
+  const customRefs = workflow.refs.filter(
+    (ref) => !isAllowedSecretRef(ref, compiledPolicy.allowedSecrets),
+  );
+  const hasUntrusted = matchedUntrusted.length > 0;
+  const untrustedList = matchedUntrusted.join(", ");
+  let allowedEnvironmentJobCount = 0;
 
   for (const line of workflow.workflowCallSecretsLines) {
-    workflow.hasCalleeDisqualifyingViolation = true;
     add(
-      workflow.path,
       line,
       null,
       "workflow-call-secrets",
@@ -763,11 +922,9 @@ function evaluateWorkflowBase(
   }
 
   const refsByJob = new Map();
-  for (const ref of workflow.customRefs) {
+  for (const ref of customRefs) {
     if (ref.job === null) {
-      workflow.hasCalleeDisqualifyingViolation = true;
       add(
-        workflow.path,
         ref.line,
         null,
         "top-level-secret-or-var",
@@ -775,7 +932,6 @@ function evaluateWorkflowBase(
       );
       if (hasUntrusted) {
         add(
-          workflow.path,
           ref.line,
           null,
           "untrusted-trigger-secret-or-var",
@@ -795,23 +951,20 @@ function evaluateWorkflowBase(
     if (job.environment !== null) {
       const envName = job.environment.name;
       const isDynamic = envName !== null && envName.includes("${{");
-      if (envName === null || isDynamic || !allowedEnvironments.has(envName)) {
-        workflow.hasCalleeDisqualifyingViolation = true;
+      if (envName === null || isDynamic || !compiledPolicy.allowedEnvironments.has(envName)) {
         const label = envName ?? "<empty>";
         const detail = isDynamic
           ? `dynamic environment "${label}" is disallowed`
-          : `environment "${label}" is not in allowed environments (${policy.allowedEnvironments.join(", ")})`;
-        add(workflow.path, job.environment.line, job.id, "disallowed-environment", detail);
+          : `environment "${label}" is not in allowed environments (${compiledPolicy.allowedEnvironmentsLabel})`;
+        add(job.environment.line, job.id, "disallowed-environment", detail);
       } else {
-        workflow.allowedEnvironmentJobCount += 1;
+        allowedEnvironmentJobCount += 1;
       }
     }
 
     if (hasUntrusted && jobRefs.length > 0) {
-      workflow.hasCalleeDisqualifyingViolation = true;
       for (const ref of jobRefs) {
         add(
-          workflow.path,
           ref.line,
           job.id,
           "untrusted-trigger-secret-or-var",
@@ -820,80 +973,8 @@ function evaluateWorkflowBase(
       }
     }
 
-    if (job.uses !== null) {
-      const hasOutOfBlockRef = jobRefs.some(
-        (ref) => !job.secrets || ref.line < job.secrets.startLine || ref.line > job.secrets.endLine,
-      );
-      if (
-        job.secrets?.mode === "mapping" ||
-        (job.secrets?.mode === "inherit" && !LOCAL_WORKFLOW_REF.test(job.uses)) ||
-        hasOutOfBlockRef
-      ) {
-        workflow.hasCalleeDisqualifyingViolation = true;
-      }
-      continue;
-    }
-
-    if (jobRefs.length > 0 && job.environment === null) {
-      workflow.hasCalleeDisqualifyingViolation = true;
+    if (hasUntrusted && job.secrets?.mode === "inherit") {
       add(
-        workflow.path,
-        jobRefs[0].line,
-        job.id,
-        "missing-environment",
-        `references ${summarizeRefs(jobRefs)} without an allowed environment`,
-      );
-    }
-  }
-}
-
-function evaluateWorkflowCallers(workflow, workflowByPath, add) {
-  const hasUntrusted = workflow.matchedUntrusted.length > 0;
-  const untrustedList = workflow.matchedUntrusted.join(", ");
-
-  for (const job of workflow.jobs) {
-    if (job.uses === null) {
-      if (job.secrets?.mode === "inherit" && hasUntrusted) {
-        add(
-          workflow.path,
-          job.secrets.line,
-          job.id,
-          "untrusted-trigger-secret-or-var",
-          `workflow triggered by ${untrustedList} uses secrets: inherit`,
-        );
-      }
-      continue;
-    }
-
-    for (const ref of workflow.customRefs) {
-      if (ref.job !== job.id) continue;
-      if (job.secrets && ref.line >= job.secrets.startLine && ref.line <= job.secrets.endLine) {
-        continue;
-      }
-      add(
-        workflow.path,
-        ref.line,
-        job.id,
-        "caller-secrets-block",
-        `caller job references ${ref.raw} outside an environment-bound job`,
-      );
-    }
-
-    if (job.secrets === null) continue;
-    if (job.secrets.mode === "mapping") {
-      add(
-        workflow.path,
-        job.secrets.line,
-        job.id,
-        "caller-secrets-block",
-        "explicit secrets mapping on caller job is disallowed",
-      );
-      continue;
-    }
-
-    if (hasUntrusted) {
-      add(
-        workflow.path,
         job.secrets.line,
         job.id,
         "untrusted-trigger-secret-or-var",
@@ -901,52 +982,122 @@ function evaluateWorkflowCallers(workflow, workflowByPath, add) {
       );
     }
 
+    if (job.uses !== null) {
+      for (const ref of jobRefs) {
+        if (job.secrets && ref.line >= job.secrets.startLine && ref.line <= job.secrets.endLine) {
+          continue;
+        }
+        add(
+          ref.line,
+          job.id,
+          "caller-secrets-block",
+          `caller job references ${ref.raw} outside an environment-bound job`,
+        );
+      }
+
+      if (job.secrets?.mode === "mapping") {
+        add(
+          job.secrets.line,
+          job.id,
+          "caller-secrets-block",
+          "explicit secrets mapping on caller job is disallowed",
+        );
+      } else if (job.secrets?.mode === "inherit" && !LOCAL_WORKFLOW_REF.test(job.uses)) {
+        add(
+          job.secrets.line,
+          job.id,
+          "caller-secrets-block",
+          `secrets: inherit requires a local ./.github/workflows/ callee (got ${job.uses})`,
+        );
+      }
+      continue;
+    }
+
+    if (jobRefs.length > 0 && job.environment === null) {
+      add(
+        jobRefs[0].line,
+        job.id,
+        "missing-environment",
+        `references ${summarizeRefs(jobRefs)} without an allowed environment`,
+      );
+    }
+  }
+
+  return {
+    workflow,
+    matchedUntrusted,
+    customRefs,
+    allowedEnvironmentJobCount,
+    localViolations,
+  };
+}
+
+function workflowExposesCustomRefs(workflowPath, evaluationByPath, visited = new Set()) {
+  if (visited.has(workflowPath)) return false;
+  visited.add(workflowPath);
+  const entry = evaluationByPath.get(workflowPath);
+  if (!entry) return false;
+  if (entry.customRefs.length > 0) return true;
+  for (const job of entry.workflow.jobs) {
+    if (job.uses === null) continue;
     const localMatch = LOCAL_WORKFLOW_REF.exec(job.uses);
-    if (!localMatch) {
-      add(
-        workflow.path,
-        job.secrets.line,
-        job.id,
-        "caller-secrets-block",
-        `secrets: inherit requires a local ./.github/workflows/ callee (got ${job.uses})`,
-      );
+    if (localMatch && workflowExposesCustomRefs(localMatch[1], evaluationByPath, visited)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function evaluateLocalCalleeLinks(evaluation, evaluationByPath, add) {
+  const { workflow, matchedUntrusted } = evaluation;
+  const hasUntrusted = matchedUntrusted.length > 0;
+  const untrustedList = matchedUntrusted.join(", ");
+
+  for (const job of workflow.jobs) {
+    if (job.uses === null) continue;
+    const localMatch = LOCAL_WORKFLOW_REF.exec(job.uses);
+    if (!localMatch) continue;
+
+    if (job.secrets?.mode === "inherit") {
+      const callee = evaluationByPath.get(localMatch[1]);
+      if (!callee) {
+        add(
+          workflow.path,
+          job.secrets.line,
+          job.id,
+          "caller-secrets-block",
+          `secrets: inherit references missing local callee ${job.uses}`,
+        );
+      } else if (callee.allowedEnvironmentJobCount === 0 || callee.localViolations.length > 0) {
+        add(
+          workflow.path,
+          job.secrets.line,
+          job.id,
+          "caller-secrets-block",
+          `secrets: inherit callee ${job.uses} does not bind custom secrets to an allowed environment`,
+        );
+      }
       continue;
     }
 
-    const callee = workflowByPath.get(localMatch[1]);
-    if (!callee) {
+    if (hasUntrusted && workflowExposesCustomRefs(localMatch[1], evaluationByPath)) {
       add(
         workflow.path,
-        job.secrets.line,
+        job.usesLine,
         job.id,
-        "caller-secrets-block",
-        `secrets: inherit references missing local callee ${job.uses}`,
-      );
-      continue;
-    }
-
-    if (callee.allowedEnvironmentJobCount === 0 || callee.hasCalleeDisqualifyingViolation) {
-      add(
-        workflow.path,
-        job.secrets.line,
-        job.id,
-        "caller-secrets-block",
-        `secrets: inherit callee ${job.uses} does not bind custom secrets to an allowed environment`,
+        "untrusted-trigger-secret-or-var",
+        `workflow triggered by ${untrustedList} calls ${job.uses} which references custom secrets or vars`,
       );
     }
   }
 }
 
 export function findWorkflowSecretViolations(files, policy = DEFAULT_WORKFLOW_SECRETS_POLICY) {
-  const allowedEnvironments = new Set(policy.allowedEnvironments);
-  const untrustedTriggers = new Set(
-    policy.untrustedTriggers.map((trigger) => trigger.toLowerCase()),
-  );
-  const allowedSecrets = new Set(policy.allowedSecrets.map((secret) => secret.toUpperCase()));
+  const compiledPolicy = compilePolicy(policy);
   const violations = [];
   const add = (path, line, job, rule, detail) => violations.push({ path, line, job, rule, detail });
-  const parsedWorkflows = [];
-  const workflowByPath = new Map();
+  const evaluations = [];
+  const evaluationByPath = new Map();
 
   for (const file of files) {
     if (normalizePath(file.path).startsWith(".github/actions/")) {
@@ -961,23 +1112,14 @@ export function findWorkflowSecretViolations(files, policy = DEFAULT_WORKFLOW_SE
       }
       continue;
     }
-    const workflow = parseWorkflow(file);
-    parsedWorkflows.push(workflow);
-    workflowByPath.set(workflow.normalizedPath, workflow);
+    const evaluation = evaluateWorkflowLocal(parseWorkflow(file), compiledPolicy);
+    evaluations.push(evaluation);
+    evaluationByPath.set(evaluation.workflow.normalizedPath, evaluation);
+    violations.push(...evaluation.localViolations);
   }
 
-  for (const workflow of parsedWorkflows) {
-    evaluateWorkflowBase(
-      workflow,
-      policy,
-      allowedEnvironments,
-      untrustedTriggers,
-      allowedSecrets,
-      add,
-    );
-  }
-  for (const workflow of parsedWorkflows) {
-    evaluateWorkflowCallers(workflow, workflowByPath, add);
+  for (const evaluation of evaluations) {
+    evaluateLocalCalleeLinks(evaluation, evaluationByPath, add);
   }
 
   return violations.toSorted(
