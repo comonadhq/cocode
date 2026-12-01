@@ -19,13 +19,21 @@ export async function applyRelayMigrations(connectionString: string): Promise<vo
   );
   await client.connect();
   try {
-    await client.query(`
-      CREATE TABLE IF NOT EXISTS relay_migrations (
-        id varchar(255) PRIMARY KEY,
-        hash varchar(64) NOT NULL,
-        created_at varchar(64) NOT NULL
-      )
-    `);
+    await client.query("BEGIN");
+    try {
+      await client.query(`
+        CREATE TABLE IF NOT EXISTS relay_migrations (
+          id varchar(255) PRIMARY KEY,
+          hash varchar(64) NOT NULL,
+          created_at varchar(64) NOT NULL
+        )
+      `);
+      await client.query("ALTER TABLE relay_migrations ENABLE ROW LEVEL SECURITY");
+      await client.query("COMMIT");
+    } catch (cause) {
+      await client.query("ROLLBACK");
+      throw cause;
+    }
     const applied = new Set(
       (await client.query<{ id: string }>("SELECT id FROM relay_migrations")).rows.map(
         (row) => row.id,
