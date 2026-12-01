@@ -92,9 +92,6 @@ jobs:
       - name: Check action pins
         run: node scripts/action-pins-check.mjs
 
-      - name: Check workflow secrets and vars scope
-        run: node scripts/workflow-secrets-check.mjs
-
       - name: Scan for secrets
         run: |
           set -euo pipefail
@@ -107,6 +104,9 @@ jobs:
 
       - name: Setup Vite+
         uses: ./.github/actions/setup-ci-deps
+
+      - name: Check workflow secrets and vars scope
+        run: node scripts/workflow-secrets-check.mjs
 
       # electron's install.js (run by ensure:electron) reads this cache before it
       # downloads from GitHub. The key changes only with the Electron version.

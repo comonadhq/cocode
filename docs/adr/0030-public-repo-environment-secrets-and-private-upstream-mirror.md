@@ -25,7 +25,7 @@ All active deployment secrets and variables move into `production` and `testflig
 
 Every job that reads non-`GITHUB_TOKEN` secrets or variables declares `environment: production` or `environment: testflight`.
 Reusable workflow callees (`release-desktop.yml:build`, `mobile-eas-production.yml:production`) drop `on.workflow_call.secrets` and bind directly to their environment while trusted caller jobs in `release.yml` (`desktop_mac_arm64`, `mobile_testflight`) pass `secrets: inherit`.
-`scripts/workflow-secrets-check.mjs` runs in `ci.yml` Lint before dependency install and fails any workflow or composite action that violates these boundaries.
+`scripts/workflow-secrets-check.mjs` runs in `ci.yml` Lint and fails any workflow or composite action that violates these boundaries.
 `NPM_CONFIG_PROVENANCE` follows repository visibility (`github.event.repository.private == false`) and `publish_cli` binds to `environment: production` to align with npm Trusted Publishing.
 
 [criterion:PUB-SECRETS-1] `scripts/workflow-secrets-check.mjs` exits 0 on `.github/workflows/` and `.github/actions/` and rejects any custom secret or variable outside `production` or `testflight`, any `on.workflow_call.secrets` block, and any custom secret or variable under untrusted triggers.

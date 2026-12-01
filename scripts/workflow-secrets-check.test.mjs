@@ -381,7 +381,7 @@ it.each([
         text: [
           "? on",
           ": pull_request_target",
-          "jobs: { deploy: { runs-on: ubuntu-latest, environment: production } }",
+          'jobs: { deploy: { runs-on: ubuntu-latest, environment: production, steps: [{ run: "echo ${{ secrets.DEPLOY_TOKEN }}" }] } }',
         ].join("\n"),
       },
       {
@@ -412,17 +412,33 @@ it.each([
       },
       {
         path: ".github/workflows/explicit-and-flow.yml",
-        line: 1,
-        job: null,
-        rule: "unsupported-yaml-feature",
-      },
-      {
-        path: ".github/workflows/explicit-and-flow.yml",
         line: 3,
-        job: null,
-        rule: "unsupported-yaml-feature",
+        job: "deploy",
+        rule: "untrusted-trigger-secret-or-var",
       },
       { path: WORKFLOW, line: 1, job: null, rule: "unsupported-yaml-feature" },
+      { path: WORKFLOW, line: 7, job: "deploy", rule: "untrusted-trigger-secret-or-var" },
+    ],
+  ],
+  [
+    "rejects invalid YAML syntax, duplicate mapping keys, and YAML directives fail-closed",
+    [
+      {
+        path: WORKFLOW,
+        text: [
+          "%YAML 1.1",
+          "---",
+          "on: push",
+          "on: push",
+          "jobs:",
+          "  ok:",
+          "    runs-on: ubuntu-latest",
+        ].join("\n"),
+      },
+    ],
+    [
+      { path: WORKFLOW, line: 1, job: null, rule: "unsupported-yaml-feature" },
+      { path: WORKFLOW, line: 4, job: null, rule: "invalid-yaml" },
     ],
   ],
   [
@@ -542,7 +558,7 @@ it.each([
       "        env:",
       "          TOKEN: ${{",
       "            secrets.DEPLOY_KEY",
-      "          }}",
+      "            }}",
     ].join("\n"),
     [{ path: WORKFLOW, line: 9, job: "deploy", rule: "missing-environment" }],
   ],
@@ -641,6 +657,50 @@ it.each([
       "        if: secrets.API_KEY != ''",
     ].join("\n"),
     [{ path: WORKFLOW, line: 8, job: "deploy", rule: "missing-environment" }],
+  ],
+  [
+    "multiline quoted scalar with leading hash continuation line",
+    [
+      "on: pull_request_target",
+      "jobs:",
+      "  deploy:",
+      "    runs-on: ubuntu-latest",
+      "    environment: production",
+      "    steps:",
+      "      - run: echo ok",
+      "        env:",
+      '          A: "line1',
+      '            # ${{ secrets.DEPLOY_TOKEN }}"',
+    ].join("\n"),
+    [{ path: WORKFLOW, line: 10, job: "deploy", rule: "untrusted-trigger-secret-or-var" }],
+  ],
+  [
+    "block-scalar item inside a trigger sequence",
+    [
+      "on:",
+      "  - >-",
+      "    pull_request_target",
+      "jobs:",
+      "  deploy:",
+      "    runs-on: ubuntu-latest",
+      "    environment: production",
+      "    steps:",
+      "      - run: echo ${{ secrets.DEPLOY_TOKEN }}",
+    ].join("\n"),
+    [{ path: WORKFLOW, line: 9, job: "deploy", rule: "untrusted-trigger-secret-or-var" }],
+  ],
+  [
+    "flow-style step mapping after a standalone sequence dash",
+    [
+      "on: push",
+      "jobs:",
+      "  deploy:",
+      "    runs-on: ubuntu-latest",
+      "    steps:",
+      "      -",
+      "        { if: \"vars.FLAG != ''\", run: echo ok }",
+    ].join("\n"),
+    [{ path: WORKFLOW, line: 7, job: "deploy", rule: "missing-environment" }],
   ],
 ])("scans %s", (_label, text, expected) => {
   NodeAssert.deepEqual(

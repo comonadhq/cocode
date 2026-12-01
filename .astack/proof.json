@@ -219,6 +219,11 @@
       "modelRefs": ["MainCreditBounded"]
     },
     {
+      "path": "pnpm-lock.yaml",
+      "obligation": "PUB-SECRETS-1",
+      "modelRefs": ["MainSecretsScoped", "UntrustedNeverGetsSecrets"]
+    },
+    {
       "path": "scripts/cocode-rename-check.mjs",
       "obligation": "PUB-CREDIT-1",
       "modelRefs": ["MainCreditBounded"]
@@ -237,6 +242,11 @@
       "path": "scripts/cocode-rename.test.mjs",
       "obligation": "PUB-CREDIT-1",
       "modelRefs": ["MainCreditBounded"]
+    },
+    {
+      "path": "scripts/package.json",
+      "obligation": "PUB-SECRETS-1",
+      "modelRefs": ["MainSecretsScoped", "UntrustedNeverGetsSecrets"]
     },
     {
       "path": "scripts/sync-upstream.sh",
@@ -390,7 +400,7 @@
     "typedWitness": "docs/adr/0030-public-repo-environment-secrets-and-private-upstream-mirror.md"
   },
   "abstraction": {
-    "hides": "scripts/workflow-secrets-check.mjs hides single-pass YAML block-scalar, multiline expression, trigger, and reusable-callee analysis behind findWorkflowSecretViolations; scripts/cocode-rename.mjs hides bounded marker state-machine scanning, span merging, and fork-only rule filtering behind findBoundedBlocks and findViolations.",
+    "hides": "scripts/workflow-secrets-check.mjs hides YAML 1.2 AST traversal, expression scanning, trigger classification, and reusable-callee analysis behind findWorkflowSecretViolations; scripts/cocode-rename.mjs hides bounded marker state-machine scanning, span merging, and fork-only rule filtering behind findBoundedBlocks and findViolations.",
     "callersKnow": [
       "findWorkflowSecretViolations returns an empty list only when every custom secret and var runs in an allowed environment with no untrusted trigger, no on.workflow_call.secrets, and safe local secrets: inherit callers.",
       "findBoundedBlocks and findViolations in fork mode enforce exactly one closed upstream-credit block in README.md with zero forbidden identifiers outside it while rewriteTree preserves the block idempotently."
