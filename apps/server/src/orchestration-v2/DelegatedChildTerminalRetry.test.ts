@@ -17,14 +17,17 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
+import * as Scheduler from "effect/Scheduler";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import { ClaudeProviderCapabilitiesV2 } from "./Adapters/ClaudeAdapterV2.ts";
 import * as EffectWorker from "./EffectWorker.ts";
+import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as OrchestratorScenario from "./testkit/OrchestratorScenario.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
 
 const driver = ProviderDriverKind.make("claudeAgent");
@@ -48,6 +51,7 @@ const runDelegation = (input: {
   readonly parentEndsFirst: boolean;
   readonly failRead?: (read: ParentRead) => Effect.Effect<boolean>;
   readonly failChildRunMessage?: boolean;
+  readonly preventYield?: boolean;
 }) =>
   Effect.gen(function* () {
     const cwd = yield* checkpointWorkspace(input.name);
@@ -175,13 +179,7 @@ const runDelegation = (input: {
     return yield* Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-      const watch = (predicate: (event: OrchestrationV2DomainEvent) => boolean) =>
-        orchestrator.streamDomainEvents.pipe(
-          Stream.filter(predicate),
-          Stream.take(1),
-          Stream.runDrain,
-          Effect.forkScoped,
-        );
+      const eventSink = yield* EventSink.EventSinkV2;
       yield* orchestrator.dispatch({
         type: "thread.create",
         commandId: CommandId.make("create-parent"),
@@ -196,9 +194,7 @@ const runDelegation = (input: {
         createdBy: "user",
         creationSource: "web",
       });
-      const parentRunning = yield* watch(
-        (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
-      );
+      const afterCreate = yield* eventSink.latestSequence();
       yield* orchestrator.dispatch({
         type: "message.dispatch",
         commandId: CommandId.make("start-parent"),
@@ -211,7 +207,12 @@ const runDelegation = (input: {
         creationSource: "web",
       });
       yield* worker.drain();
-      yield* Fiber.join(parentRunning);
+      yield* OrchestratorScenario.awaitStoredEvent({
+        afterSequence: afterCreate,
+        eventType: "provider-turn.updated",
+        threadId: parentThreadId,
+        matches: (event) => event.payload.status === "running",
+      });
       const parentRun = (yield* orchestrator.getThreadProjection(parentThreadId)).runs[0]!;
 
       yield* orchestrator.dispatch({
@@ -254,34 +255,43 @@ const runDelegation = (input: {
       });
 
       if (input.parentEndsFirst) {
-        const parentEnded = yield* watch(
-          (event) =>
-            event.type === "run.updated" &&
-            event.payload.id === parentRun.id &&
-            event.payload.status !== "running",
-        );
+        const afterDelegate = yield* eventSink.latestSequence();
         yield* endParentTurn;
-        yield* Fiber.join(parentEnded);
+        yield* OrchestratorScenario.awaitStoredEvent({
+          afterSequence: afterDelegate,
+          eventType: "run.updated",
+          threadId: parentThreadId,
+          matches: (event) =>
+            event.payload.id === parentRun.id && event.payload.status !== "running",
+        });
       }
 
       armed = true;
-      const childFailed = yield* watch(
-        (event) =>
-          event.type === "run.updated" &&
-          event.payload.threadId === childThreadId &&
-          event.payload.status === "failed",
-      );
+      const beforeChildFail = yield* eventSink.latestSequence();
       for (let attempt = 0; attempt < 5; attempt++) {
         yield* worker.drain();
         yield* TestClock.adjust("1 second");
       }
-      yield* Fiber.join(childFailed);
+      yield* OrchestratorScenario.awaitStoredEvent({
+        afterSequence: beforeChildFail,
+        eventType: "run.updated",
+        threadId: childThreadId,
+        matches: (event) =>
+          event.payload.threadId === childThreadId && event.payload.status === "failed",
+      });
 
+      const beforeParentWake = yield* eventSink.latestSequence();
       if (!input.parentEndsFirst) yield* endParentTurn;
       for (let attempt = 0; attempt < 5; attempt++) {
         yield* worker.drain();
         yield* TestClock.adjust("30 seconds");
       }
+      yield* OrchestratorScenario.awaitStoredEvent({
+        afterSequence: beforeParentWake,
+        eventType: "message.updated",
+        threadId: parentThreadId,
+        matches: (event) => event.payload.delegatedCompletion?.taskIds.includes(task.id) === true,
+      });
 
       assert.isFalse(armed, "the injected read failed once");
       const parent = yield* orchestrator.getThreadProjection(parentThreadId);
@@ -294,16 +304,22 @@ const runDelegation = (input: {
         ),
         "the parent is woken with the child's failure",
       );
-    }).pipe(Effect.provide(layerTest));
+    }).pipe(
+      Effect.provideService(Scheduler.PreventSchedulerYield, input.preventYield ?? false),
+      Effect.provide(layerTest),
+    );
   });
 
-it.effect("a delegated child that fails to start reaches its parent after a failed read", () =>
-  runDelegation({
-    name: "delegated-child-terminal-retry",
-    parentEndsFirst: false,
-    // Only finalizing the parent's task reads its rows by child thread.
-    failRead: ({ filter }) => Effect.succeed(filter?.subagentChildThreadIds !== undefined),
-  }),
+it.effect.each([false, true] as const)(
+  "a delegated child that fails to start reaches its parent after a failed read (preventYield=%s)",
+  (preventYield) =>
+    runDelegation({
+      name: "delegated-child-terminal-retry",
+      parentEndsFirst: false,
+      preventYield,
+      // Only finalizing the parent's task reads its rows by child thread.
+      failRead: ({ filter }) => Effect.succeed(filter?.subagentChildThreadIds !== undefined),
+    }),
 );
 
 it.effect("an idle parent is woken when its wake fails after the task settles", () =>

@@ -20,10 +20,10 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
+import * as Scheduler from "effect/Scheduler";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
@@ -45,6 +45,7 @@ import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import { pendingStoppedDelegatedTasks } from "./RestartBackgroundNote.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
+import * as OrchestratorScenario from "./testkit/OrchestratorScenario.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
 import { checkpointWorkspace } from "@cocode/provider-testing/replayWorkspace";
 import type * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
@@ -1957,9 +1958,9 @@ it.effect.each(["Stop", "Force stop"] as const)(
     }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect(
-  "Stop settles a delegated row whose finished child still records a running native subagent",
-  () =>
+it.effect.each([false, true] as const)(
+  "Stop settles a delegated row whose finished child still records a running native subagent (preventYield=%s)",
+  (preventYield) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -2095,16 +2096,12 @@ it.effect(
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
       yield* worker.drain();
       // A stream reaction outside the effect worker completes the row.
-      yield* sink.stream({ afterSequence, eventType: "subagent.updated" }).pipe(
-        Stream.filter(
-          (stored) =>
-            stored.event.type === "subagent.updated" &&
-            stored.event.payload.id === task.id &&
-            stored.event.payload.status === "completed",
-        ),
-        Stream.take(1),
-        Stream.runDrain,
-      );
+      yield* OrchestratorScenario.awaitStoredEvent({
+        afterSequence,
+        eventType: "subagent.updated",
+        threadId: parentThreadId,
+        matches: (event) => event.payload.id === task.id && event.payload.status === "completed",
+      });
       assert.deepEqual(yield* statuses, {
         row: "completed",
         native: "interrupted",
@@ -2112,7 +2109,10 @@ it.effect(
         nested: "interrupted",
         nestedRoot: "interrupted",
       });
-    }).pipe(Effect.provide(layerTest)),
+    }).pipe(
+      Effect.provideService(Scheduler.PreventSchedulerYield, preventYield),
+      Effect.provide(layerTest),
+    ),
 );
 
 it.effect.each([
@@ -2267,17 +2267,10 @@ it.effect.each([
       yield* Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const eventSink = yield* EventSink.EventSinkV2;
         const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
         const threads = yield* ThreadManagementService.ThreadManagementService;
         const threadId = ThreadId.make("thread:force-stop-follow-up");
-        const runningTurn = orchestrator.streamDomainEvents.pipe(
-          Stream.filter(
-            (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
-          ),
-          Stream.take(1),
-          Stream.runDrain,
-          Effect.forkScoped,
-        );
         yield* orchestrator.dispatch({
           type: "thread.create",
           commandId: CommandId.make("create:force-stop-follow-up"),
@@ -2292,10 +2285,15 @@ it.effect.each([
           createdBy: "user",
           creationSource: "web",
         });
-        const firstRunning = yield* runningTurn;
+        const afterCreate = yield* eventSink.latestSequence();
         yield* send(threadId, "first", "start_immediately");
         yield* worker.drain();
-        yield* Fiber.join(firstRunning);
+        yield* OrchestratorScenario.awaitStoredEvent({
+          afterSequence: afterCreate,
+          eventType: "provider-turn.updated",
+          threadId,
+          matches: (event) => event.payload.status === "running",
+        });
         yield* orchestrator.dispatch({
           type: "message.dispatch",
           commandId: CommandId.make("send:force-stop-follow-up"),
@@ -2348,6 +2346,7 @@ it.effect.each([
           "Force stop detached the thread the follow-up runs on as if its session were shared",
         );
 
+        const afterFollowUpRunning = yield* eventSink.latestSequence();
         yield* Queue.offer(eventQueues.get(providerSessionId)!, {
           type: "turn.terminal",
           driver,
@@ -2358,13 +2357,23 @@ it.effect.each([
           failure: null,
           threadDisposition: "reusable",
         });
+        yield* OrchestratorScenario.awaitStoredEvent({
+          afterSequence: afterFollowUpRunning,
+          eventType: "run.updated",
+          threadId,
+          matches: (event) =>
+            event.payload.id === followUp.runId && event.payload.status === "completed",
+        });
         yield* worker.drain();
         yield* TestClock.adjust("31 minutes");
         assert.isFalse(
           yield* sessions.isLive(providerSessionId),
           "the stopped run's unconfirmed turn kept the session from going idle",
         );
-      }).pipe(Effect.provide(layerLive));
+      }).pipe(
+        Effect.provideService(Scheduler.PreventSchedulerYield, true),
+        Effect.provide(layerLive),
+      );
     }),
 );
 
