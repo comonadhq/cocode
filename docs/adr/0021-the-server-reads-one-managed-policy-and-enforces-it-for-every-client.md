@@ -185,10 +185,11 @@ A policy without `remote` makes the server bind only a loopback address. It refu
 At startup, the server revokes link-paired sessions, unused links and startup sessions from other machines.
 
 With `connect` false, CloudLink unlinks at startup and refuses to link, mint and answer health requests. This also stops shared context sync and guest links.
+`ManagedEndpointRuntime` fails closed on non-null managed endpoint operations (`applyConfig`, `reconcileConfig`, `superviseConnector`, `installPinnedRelayClient`, `retryPinnedRelayClientInstall`, `switchToHttp2`, and `requestRecovery`) with non-retryable `managed-by-policy`, while `applyConfig(null)` teardown stays allowed and wins over in-flight installs or stale recovery.
 The server refuses to install the connector with `managed_by_policy`. The CLI refuses `connect link`, `connect publish` and `up` with Connect.
 `connect login` stays allowed, because `cocode update` uses that sign-in for the release feed. Connect also needs `remote`.
 
-The port does not remove a Tailscale Serve route that someone made outside CoCode. The fork's Serve parser differs from upstream, so that cleanup needs its own change.
+`TailscaleServeOwnership` records verified CoCode-created Tailscale Serve routes and sweeps them on startup after ownership acquisition and before reachability checks or HTTP bind, while leaving pre-existing unrecorded manual routes untouched (see [ADR 0028](./0028-connect-approval-policy-and-tailscale-serve-ownership.md)).
 
 [criterion:POLICY-BIND-LOOPBACK] Without remote clients, the server binds only the loopback address it approved, or it does not start.
 
@@ -392,9 +393,9 @@ Then TLC finds the steps Render and Approve on a request that waited from before
 #### Implementation correspondence
 
 `managedCapabilityDenial` is in [managedPolicy.ts](../../packages/contracts/src/managedPolicy.ts).
-The web surfaces are `managedReason` in [ConnectDeviceApprovalSettings.tsx](../../apps/web/src/components/settings/ConnectDeviceApprovalSettings.tsx), the `managed` row in [SavedEnvironmentRows.tsx](../../apps/web/src/components/settings/SavedEnvironmentRows.tsx) and the toast in [ConnectDeviceApprovalCoordinator.tsx](../../apps/web/src/components/ConnectDeviceApprovalCoordinator.tsx).
+The web surfaces derive row state from [connectDevices.ts](../../packages/client-runtime/src/connectDevices.ts) via `managedReason` in [ConnectDeviceApprovalSettings.tsx](../../apps/web/src/components/settings/ConnectDeviceApprovalSettings.tsx), the `managed` row in [SavedEnvironmentRows.tsx](../../apps/web/src/components/settings/SavedEnvironmentRows.tsx), and the toast in [ConnectDeviceApprovalCoordinator.tsx](../../apps/web/src/components/ConnectDeviceApprovalCoordinator.tsx).
 The iOS prompt sets `approvable` in [connectDeviceApproval.ts](../../apps/mobile/src/features/connection/connectDeviceApproval.ts).
-The server does not refuse an approval under `connect` false, so the clients are the only gate for a waiting request.
+The server also enforces `ManagedLimits.allowsConnect` in [EnvironmentAuth.ts](../../apps/server/src/auth/EnvironmentAuth.ts), [http.ts](../../apps/server/src/auth/http.ts) (403), and [auth.ts](../../apps/server/src/cli/auth.ts), while keeping deny and revoke open (see [ADR 0028](./0028-connect-approval-policy-and-tailscale-serve-ownership.md)).
 
 #### Verification
 

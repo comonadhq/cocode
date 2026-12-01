@@ -104,15 +104,15 @@ The repository test spends a waiting credential only after trust, and it cannot 
 The HTTP test exchanges a waiting credential and gets 403. The mint test runs with the setting off and on.
 [AuthPairingLinks.test.ts](../../apps/server/src/persistence/AuthPairingLinks.test.ts) · [http.test.ts](../../apps/server/src/auth/http.test.ts) · [CloudLink.test.ts](../../apps/server/src/cloud/CloudLink.test.ts)
 
-### D3. A device revoke ends its trust, its sessions, its sockets and its unspent credentials, under one lock
+### D3. A device revoke ends its Connect trust, sessions, sockets and unspent credentials under one lock
 
-A revoke of a session that has a key different from the caller's key revokes the whole device. Otherwise the device mints a new session at once.
-`revoke` removes the trust and revokes each session of the key. It closes their sockets and revokes the unspent credentials of the key.
+A revoke of a `cloud-connect` session whose proof key differs from the caller's key revokes the Connect device. Otherwise the device mints a new session at once.
+A DPoP caller cannot revoke its own current Connect device key; the HTTP revoke endpoint refuses self-revoke with 403 `current_device_revoke_not_allowed`, while bearer and CLI revokes remain unrestricted because they carry no device proof key.
+`revoke` removes Connect trust and revokes `cloud-connect` sessions, sockets, and unspent `cloud-connect` credentials for that proof key.
 "Revoke all other clients" also removes the other trusted devices.
 
-One lock orders `mint`, the DPoP `spend` and `revoke`. Without it, two mints can open two requests with one code.
-Also, without it, a `revoke` between a `spend` and its trust has no effect.
-When a Connect session and a pairing link from the same app share a key, a revoke of either one ends both.
+One lock orders `mint`, the DPoP `spend`, waiting-request release, and `revoke`. Without it, two mints can open two requests with one code, a `revoke` between a `spend` and its trust has no effect, or a stale waiting request can survive approval turning off.
+When a `cloud-connect` session and a `one-time-token` pairing-link session share a key, revoking a `cloud-connect` session or Connect device ends only the `cloud-connect` state, and revoking a pairing-link session ends only that session (see [ADR 0028](./0028-connect-approval-policy-and-tailscale-serve-ownership.md)).
 
 [criterion:AUTH-CONNECT-APPROVAL-FLOW] Two mints at once share one request, and approval lets the device in.
 A revoke of one session of the device ends all its sessions, its open sockets, its trust and its unspent credentials.
@@ -181,7 +181,7 @@ The HTTP test refuses a reader and accepts the owner. The CLI test approves a sh
 
 ### D5. Clients see trust through the access snapshot, and only on hosts that advertise approval
 
-The access snapshot carries `connectDevices`. A trust change publishes `connectDevicesChanged`, and the access stream then sends a full snapshot.
+The access snapshot carries `connectDevices`, tagging `current: true` per subscriber when a trusted device matches that subscriber's authenticated proof key. A trust change publishes `connectDevicesChanged`, and the access stream then sends a full snapshot recalculated for each subscriber.
 Older clients cannot decode a new incremental event, so the stream sends no such event.
 The descriptor capability `connectDeviceApproval` tells clients that the host supports approval.
 Older hosts decode the setting as false, so the setting alone cannot show which hosts support approval.
@@ -251,9 +251,10 @@ The supervisor tests check the 4 s pace for 150 checks and the backoff after the
 The web, desktop and iOS clients read `connectDeviceApprovalSetting`.
 It is null on a host without the `connectDeviceApproval` capability, so an older host shows no switch and no prompt.
 A session with `access:write` on a host that requires approval gets a prompt for each waiting device, with Approve and Deny.
-The web settings page lists the waiting and trusted devices. When approval is off, a revoke offers to turn approval on first.
+When `requireConnectDeviceApproval` starts off or flips from `true` to `false` (via RPC or `settings.json` edit), the server releases waiting requests with `connect_denied = 0` under `connectTrustLock` and emits removal updates so waiting clients obtain free credentials on their next check.
+The web settings page derives its waiting and trusted device rows from `@cocode/client-runtime/connect-devices`, labels the caller's own trusted device as current without offering self-revoke, and offers to turn approval on before revoking another device when approval is off.
 
-iOS shows one prompt at a time. It has no device list and no approval switch yet.
+iOS shows one prompt at a time and adopts the shared `@cocode/client-runtime/connect-devices` model for its Connect devices settings screen.
 
 The onboarding `publish` step offers approval as an opt-in row. It saves the setting first, and it publishes only after the save succeeds.
 A device that waits shows "Waiting for <host> to approve this device", and it does not show a failure.

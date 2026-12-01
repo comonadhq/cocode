@@ -1,0 +1,149 @@
+{
+  "version": 1,
+  "specs": ["docs/adr/0028-connect-approval-policy-and-tailscale-serve-ownership.md"],
+  "tests": [
+    "apps/server/src/auth/EnvironmentAuth.test.ts",
+    "apps/server/src/auth/http.test.ts",
+    "apps/server/src/ws.test.ts",
+    "apps/server/src/cli/pair.test.ts",
+    "apps/server/src/cloud/ManagedEndpointRuntime.test.ts",
+    "apps/server/src/cloud/CloudLink.test.ts",
+    "apps/server/src/policy/managedLimits.test.ts",
+    "packages/tailscale/src/tailscale.test.ts",
+    "packages/client-runtime/src/connectDevices.test.ts",
+    "apps/web/src/components/settings/ConnectDeviceApprovalSettings.browser.test.tsx"
+  ],
+  "links": [
+    {
+      "criterion": "S2-AUTH-1",
+      "controls": ["s2-auth-mint-release-race"]
+    },
+    {
+      "criterion": "S2-AUTH-2",
+      "controls": ["s2-auth-settings-release", "s2-auth-settings-file-edit"]
+    },
+    {
+      "criterion": "S2-AUTH-3",
+      "controls": [
+        "s2-auth-policy-approve-403",
+        "s2-auth-cli-policy-and-session-revoke",
+        "s2-connect-devices-model"
+      ]
+    },
+    {
+      "criterion": "S2-AUTH-4",
+      "controls": [
+        "s2-auth-self-revoke-and-current",
+        "s2-auth-current-snapshots",
+        "s2-connect-devices-model",
+        "s2-web-connect-devices"
+      ]
+    },
+    {
+      "criterion": "S2-AUTH-5",
+      "controls": ["s2-auth-subject-cascade", "s2-auth-cli-policy-and-session-revoke"]
+    },
+    {
+      "criterion": "S2-AUTH-6",
+      "controls": ["s2-auth-revoke-consistency"]
+    },
+    {
+      "criterion": "S2-RUNTIME-1",
+      "controls": ["s2-runtime-policy-guard", "s2-runtime-recovery-teardown"]
+    },
+    {
+      "criterion": "S2-SERVE-1",
+      "controls": ["s2-serve-recovery"]
+    },
+    {
+      "criterion": "S2-SERVE-2",
+      "controls": ["s2-serve-concurrency", "s2-serve-cli-ownership"]
+    },
+    {
+      "criterion": "S2-SERVE-3",
+      "controls": ["s2-serve-verification", "s2-serve-startup-order"]
+    }
+  ],
+  "exemptions": [
+    {
+      "control": "auth-connect-approval-flow",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "int-peer-code-purpose",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "auth-connect-pending-exchange",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "auth-connect-approve-scope",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "int-dpop-exchange",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "prune-resume-below-boundary",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "prune-resume-race",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "prune-resume-at-head",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "route-socket",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "auth-connect-snapshot",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "auth-connect-cli-approve",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "int-mcp-owned-origin",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "auth-connect-mint",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "policy-connect-off",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "policy-bind-loopback",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "policy-web-connect-approval",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    }
+  ]
+}
