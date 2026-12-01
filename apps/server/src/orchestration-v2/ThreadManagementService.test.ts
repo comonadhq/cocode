@@ -29,13 +29,20 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { AgentScope } from "@cocode/shared/AgentScope";
 
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as SqlClient from "effect/sql/SqlClient";
+import { vi } from "vite-plus/test";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as Orchestrator from "./Orchestrator.ts";
+import * as ProjectionStore from "./ProjectionStore.ts";
+import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as ProviderAdapter from "@cocode/provider-core/server/ProviderAdapter";
+import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
@@ -196,6 +203,7 @@ it.effect(
         threadId,
         commandType: "message.dispatch",
         acceptedAt: yield* DateTime.now,
+        firstEventSequence: 1,
         resultSequence: 1,
         status: "accepted",
         error: null,
@@ -496,6 +504,7 @@ it.effect(
         Layer.provide(
           Layer.mock(Orchestrator.OrchestratorV2)({
             getThreadEventSequence: () => Effect.succeed(0),
+            readCommandReplay: () => Effect.succeedNone,
             restartContinuationPending: () => Effect.succeed(false),
             streamStoredEventsFrom: (input) =>
               input?.eventType === "run.output-submitted"
@@ -1022,6 +1031,7 @@ it.effect.each(["steer", "promoted_queued_to_steer"] as const)(
         Layer.provide(
           Layer.mock(Orchestrator.OrchestratorV2)({
             getThreadEventSequence: () => Effect.succeed(0),
+            readCommandReplay: () => Effect.succeedNone,
             restartContinuationPending: () => Effect.succeed(false),
             streamStoredEventsFrom: () => Stream.empty,
             getThreadRecords: () =>
@@ -1302,6 +1312,170 @@ it.effect(
         expect((yield* Fiber.join(e)).threadId).toBe("e");
         expect((yield* Fiber.join(f)).threadId).toBe("f");
         expect(yield* Queue.size(started)).toBe(0);
+      }).pipe(Effect.provide(layerTest));
+    }),
+);
+
+it.effect(
+  "[control:s3-prune-submit-run-output] does not apply a substitute value when a submitRunOutput receipt is pruned mid-call",
+  () =>
+    Effect.gen(function* () {
+      const instanceId = ProviderInstanceId.make("codex");
+      const modelSelection = { instanceId, model: "gpt-5.1-codex" };
+      const adapter = ProviderAdapter.ProviderAdapterV2.of({
+        instanceId,
+        driver: ProviderDriverKind.make("codex"),
+        getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+        planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
+        openSession: () => Effect.die("This submitRunOutput test must not start a provider"),
+      });
+      const layerDatabase = SqlitePersistence.layerMemory;
+      const layerHarness = ProviderReplayHarness.layerWithRegistry(
+        { name: "submit-run-output-prune" },
+        ProviderAdapterRegistry.layerFromAdapters([adapter]),
+        { databaseLayer: layerDatabase, runEffectWorker: false },
+      );
+      const layerReceipts = CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase));
+      const layerSettings = ServerSettings.layerTest({
+        providerInstances: { [instanceId]: { driver: "codex", enabled: true } },
+      });
+      const layerTest = Layer.mergeAll(
+        layerDatabase,
+        layerHarness,
+        layerReceipts,
+        ProjectionStore.layer.pipe(
+          Layer.provide(NodeCrypto.layerDigest),
+          Layer.provide(layerDatabase),
+        ),
+        ThreadManagementService.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              layerHarness,
+              layerReceipts,
+              layerSettings,
+              Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({}),
+            ),
+          ),
+        ),
+      );
+
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projections = yield* ProjectionStore.ProjectionStoreV2;
+        const service = yield* ThreadManagementService.ThreadManagementService;
+        const projectId = ProjectId.make("project:submit-run-output-prune");
+        const threadId = ThreadId.make("thread:submit-run-output-prune");
+
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("command:sro:create"),
+          threadId,
+          projectId,
+          title: "Run output prune race",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "web",
+        });
+
+        const run1Dispatch = yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("command:sro:msg1"),
+          threadId,
+          messageId: MessageId.make("message:sro:1"),
+          text: "First task",
+          attachments: [],
+          outputSchema: { type: "object", required: ["first"] },
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const run1Id = run1Dispatch.storedEvents.find((s) => s.event.type === "run.created")!.event
+          .runId!;
+
+        const outputCommandId = CommandId.make("command:sro:output1");
+        const firstSubmit = yield* service.submitRunOutput({
+          threadId,
+          commandId: outputCommandId,
+          json: '{"first":"done"}',
+        });
+        expect(firstSubmit.runId).toBe(run1Id);
+
+        // Settle run 1 and start run 2 with a distinct schema that owes its own output.
+        const run1Record = (yield* projections.getThreadRecords(threadId, ["runs"])).runs.find(
+          (candidate) => candidate.id === run1Id,
+        )!;
+        yield* sql`
+          UPDATE orchestration_v2_projection_runs
+          SET status = 'completed',
+              payload_json = json_set(payload_json, '$.status', 'completed', '$.completedAt', '2026-01-01T00:01:00.000Z')
+          WHERE run_id = ${run1Record.id}
+        `;
+        const run2Dispatch = yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("command:sro:msg2"),
+          threadId,
+          messageId: MessageId.make("message:sro:2"),
+          text: "Second task",
+          attachments: [],
+          outputSchema: { type: "object", required: ["second"] },
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const run2Id = run2Dispatch.storedEvents.find((s) => s.event.type === "run.created")!.event
+          .runId!;
+
+        // Hold submitRunOutput after its atomic replay read, prune the receipt, then resume.
+        const readDone = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const realReadReplay = orchestrator.readCommandReplay;
+        using _spy = vi
+          .spyOn(orchestrator, "readCommandReplay")
+          .mockImplementationOnce((commandId) =>
+            realReadReplay(commandId).pipe(
+              Effect.tap(() => Deferred.succeed(readDone, undefined)),
+              Effect.tap(() => Deferred.await(release)),
+            ),
+          );
+
+        const heldFiber = yield* service
+          .submitRunOutput({
+            threadId,
+            commandId: outputCommandId,
+            json: '{"first":"done"}',
+          })
+          .pipe(Effect.forkChild);
+        yield* Deferred.await(readDone);
+        yield* sql`DELETE FROM orchestration_command_receipts WHERE command_id = ${outputCommandId}`;
+        yield* sql`DELETE FROM orchestration_events WHERE command_id = ${outputCommandId}`;
+        yield* Deferred.succeed(release, undefined);
+
+        const replayedResult = yield* Fiber.join(heldFiber);
+        expect(replayedResult.runId).toBe(run1Id);
+
+        const run2AfterHeld = (yield* projections.getThreadRecords(threadId, ["runs"])).runs.find(
+          (candidate) => candidate.id === run2Id,
+        )!;
+        expect(run2AfterHeld.output).toBeUndefined();
+
+        // After prune, the same stale payload misses replay, validates against run 2, and rejects.
+        const afterPruneError = yield* service
+          .submitRunOutput({
+            threadId,
+            commandId: outputCommandId,
+            json: '{"first":"done"}',
+          })
+          .pipe(Effect.flip);
+        expect(afterPruneError._tag).toBe("ThreadManagementRunOutputRejectedError");
+        const run2AfterMiss = (yield* projections.getThreadRecords(threadId, ["runs"])).runs.find(
+          (candidate) => candidate.id === run2Id,
+        )!;
+        expect(run2AfterMiss.output).toBeUndefined();
       }).pipe(Effect.provide(layerTest));
     }),
 );

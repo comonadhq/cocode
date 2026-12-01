@@ -147,7 +147,6 @@ import {
   resolveMessageDispatch,
   resolveMessageDispatchIntent,
 } from "./CommandPolicy.ts";
-import { CommandReceiptStoreV2, type CommandReceiptV2 } from "./CommandReceiptStore.ts";
 import {
   ContextHandoffServiceV2,
   readForkHistoryItems,
@@ -170,7 +169,7 @@ import {
   isBufferedProviderNotification,
   isUndeliveredMailboxSteer,
 } from "./NotificationMailbox.ts";
-import { EventSinkV2 } from "./EventSink.ts";
+import { EventSinkV2, type CommandReplayV2 } from "./EventSink.ts";
 import {
   decideGuestMessageSend,
   guestShareAfterCancelledSend,
@@ -573,6 +572,9 @@ export interface OrchestratorV2Shape {
   readonly getThreadEventSequence: (
     threadId: ThreadId,
   ) => Effect.Effect<number, OrchestratorV2Error>;
+  readonly readCommandReplay: (
+    commandId: CommandId,
+  ) => Effect.Effect<Option.Option<CommandReplayV2>, OrchestratorV2Error>;
   readonly streamStoredEvents: Stream.Stream<OrchestrationV2StoredEvent, OrchestratorV2Error>;
   readonly streamStoredEventsFrom: (input?: {
     readonly threadId?: ThreadId;
@@ -1694,7 +1696,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const commandPolicy = yield* CommandPolicyV2;
   const contextHandoffService = yield* ContextHandoffServiceV2;
   const eventSink = yield* EventSinkV2;
-  const commandReceipts = yield* CommandReceiptStoreV2;
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const projects = yield* ProjectStore.ProjectStoreV2;
   const taskFolderStore = yield* TaskFolderStore.TaskFolderStore;
@@ -16865,8 +16866,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   const replayCommandReceipt = Effect.fn("orchestrationV2.dispatch.replayReceipt")(function* (
     command: OrchestrationV2ServerCommand,
-    receipt: CommandReceiptV2,
+    replayed: CommandReplayV2,
   ) {
+    const { receipt, storedEvents } = replayed;
     if (receipt.status === "rejected") {
       return yield* new OrchestratorCommandPreviouslyRejectedError({
         commandId: command.commandId,
@@ -16883,18 +16885,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandThreadId: dispatchThreadId,
       });
     }
-    const storedEvents = yield* eventSink.readByCommandId({ commandId: command.commandId }).pipe(
-      Stream.runCollect,
-      Effect.map((events): ReadonlyArray<OrchestrationV2StoredEvent> => Array.from(events)),
-      Effect.mapError(
-        (cause) =>
-          new OrchestratorDispatchError({
-            commandId: command.commandId,
-            commandType: command.type,
-            cause,
-          }),
-      ),
-    );
     if (command.type === "queue.resume" || command.type === "queued-run.start") {
       yield* mapDispatchError(command)(
         startNextQueuedRun(command.threadId, {
@@ -16922,7 +16912,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       "orchestration_v2.thread_id": commandThreadId(command),
     });
 
-    const existingReceipt = yield* commandReceipts.getByCommandId(command.commandId).pipe(
+    const existingReplay = yield* eventSink.readCommandReplay(command.commandId).pipe(
       Effect.mapError(
         (cause) =>
           new OrchestratorDispatchError({
@@ -16933,8 +16923,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
     );
 
-    if (Option.isSome(existingReceipt)) {
-      return yield* replayCommandReceipt(command, existingReceipt.value);
+    if (Option.isSome(existingReplay)) {
+      return yield* replayCommandReceipt(command, existingReplay.value);
     }
 
     // Recheck under the lock; the user may have raised modes since sender preflight.
@@ -17044,43 +17034,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (plan.events.length === 0 && plan.effects.length === 0 && cancelledTask === undefined) {
       // A settle that ended nothing still records its receipt: a replayed Stop
       // effect then finds it instead of settling work that appeared since.
-      const { resultSequence, inserted } = yield* Effect.gen(function* () {
-        const sequence = yield* eventSink.latestSequence({ threadId: commandThreadId(command) });
-        const inserted = yield* commandReceipts.insertIfAbsent({
+      const committed = yield* eventSink
+        .commitNoopCommand({
           commandId: command.commandId,
           threadId: commandThreadId(command),
           commandType: command.type,
           acceptedAt: yield* DateTime.now,
-          resultSequence: sequence,
-          status: "accepted",
-          error: null,
-        });
-        return { resultSequence: sequence, inserted };
-      }).pipe(
-        Effect.mapError(
-          (cause) =>
-            new OrchestratorDispatchError({
-              commandId: command.commandId,
-              commandType: command.type,
-              cause,
-            }),
-        ),
-      );
-      if (!inserted) {
-        const receipt = yield* mapDispatchError(command)(
-          commandReceipts.getByCommandId(command.commandId),
-        );
-        if (Option.isNone(receipt)) {
-          return yield* new OrchestratorDispatchError({
-            commandId: command.commandId,
-            commandType: command.type,
-            cause: "Conflicting receipt is not a thread command receipt.",
-          });
-        }
-        return yield* replayCommandReceipt(command, receipt.value);
+        })
+        .pipe(mapDispatchError(command));
+      if (!committed.committed) {
+        return yield* replayCommandReceipt(command, committed);
       }
       return {
-        sequence: resultSequence,
+        sequence: committed.receipt.resultSequence,
         storedEvents: [],
       } satisfies OrchestratorV2DispatchResult;
     }
@@ -18021,6 +17987,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         .latestSequence({ threadId })
         .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
     }),
+    readCommandReplay: Effect.fn("OrchestratorV2.readCommandReplay")(function (commandId) {
+      return eventSink.readCommandReplay(commandId).pipe(
+        Effect.mapError(
+          (cause) =>
+            new OrchestratorDispatchError({
+              commandId,
+              commandType: "command.replay",
+              cause,
+            }),
+        ),
+      );
+    }),
     streamStoredEvents: eventSink.stream().pipe(
       Stream.mapError(
         (cause) =>
@@ -18062,7 +18040,6 @@ export const layer: Layer.Layer<
   | FileSystem.FileSystem
   | Path.Path
   | CommandPolicyV2
-  | CommandReceiptStoreV2
   | ContextHandoffServiceV2
   | EffectOutbox.EffectOutboxV2
   | EventSinkV2

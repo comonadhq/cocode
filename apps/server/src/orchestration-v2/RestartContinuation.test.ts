@@ -51,6 +51,7 @@ const acceptedCommand = (
     threadId: input.threadId,
     commandType: input.commandType,
     acceptedAt: input.acceptedAt,
+    firstEventSequence: null,
     resultSequence: 0,
     status: "accepted" as const,
     error: null,

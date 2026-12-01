@@ -2036,11 +2036,11 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
 
       yield* sql`
         INSERT INTO orchestration_command_receipts (
-          command_id, aggregate_kind, aggregate_id, accepted_at, result_sequence, status, command_type
+          command_id, aggregate_kind, aggregate_id, accepted_at, first_event_sequence, result_sequence, status, command_type
         )
         VALUES (
           ${commandId}, 'thread', ${threadId}, ${occurredAt},
-          ${expectedSequences.at(-1)!}, 'accepted', 'thread.create'
+          ${expectedSequences[0]!}, ${expectedSequences.at(-1)!}, 'accepted', 'thread.create'
         )
       `;
 

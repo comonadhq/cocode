@@ -1,18 +1,37 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeSqliteClient from "@cocode/shared/nodeSqliteClient";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Ref from "effect/Ref";
 import * as Logger from "effect/Logger";
 import * as Console from "effect/Console";
 import * as NodeUtil from "node:util";
-import type { DatabaseMigrationProgress as Progress } from "@cocode/contracts";
+import {
+  CommandId,
+  EventId,
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
+  type DatabaseMigrationProgress as Progress,
+  type OrchestrationV2AppThread,
+} from "@cocode/contracts";
 import {
   databaseMigrationProgress,
   DATABASE_MIGRATION_PROGRESS_MESSAGE,
 } from "@cocode/shared/databaseMigrationLog";
 import * as DatabaseMigrationProgress from "./DatabaseMigrationProgress.ts";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as EventStore from "../orchestration-v2/EventStore.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as SqlitePersistence from "./Sqlite.ts";
 
 import { migrationManifest, runMigrations } from "./Migrations.ts";
 import installedQueuedTurnInputIndex from "./Migrations/090_QueuedTurnInputIndex.ts";
@@ -279,5 +298,206 @@ describe("runMigrations", () => {
 
       assert.deepStrictEqual(yield* runMigrations(), []);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
+  it.effect(
+    "[control:s3-prune-migration-bounds] backfills first_event_sequence across receipt kinds and bounds reused command IDs across restart",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const filename = path.join(yield* fs.makeTempDirectoryScoped(), "mig-125-bounds.sqlite");
+        const threadId = ThreadId.make("thread:mig125");
+        const projectId = ProjectId.make("project:mig125");
+        const now = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");
+        const nowIso = DateTime.formatIso(now);
+        const threadPayload: OrchestrationV2AppThread = {
+          id: threadId,
+          projectId,
+          title: "Migrated thread",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          activeProviderThreadId: null,
+          lineage: { rootThreadId: threadId, parentThreadId: null, relationshipToParent: null },
+          forkedFrom: null,
+          createdBy: "user",
+          creationSource: "web",
+          createdAt: now,
+          updatedAt: now,
+          archivedAt: null,
+          settledOverride: null,
+          settledAt: null,
+          lastVisitedAt: null,
+          deletedAt: null,
+        };
+        const threadJson = JSON.stringify({
+          ...threadPayload,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        });
+
+        // 1. Seed a pre-125 database with every receipt kind.
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* runMigrations({ toMigrationInclusive: 124 });
+          yield* sql`
+            INSERT INTO orchestration_events (
+              sequence, event_id, aggregate_kind, stream_id, stream_version, event_type,
+              occurred_at, command_id, causation_event_id, correlation_id, actor_kind,
+              payload_json, metadata_json, application_event_version
+            ) VALUES
+              (1, 'evt:anchor', 'thread', ${threadId}, 0, 'thread.created', ${nowIso}, 'cmd:anchor', NULL, 'cmd:anchor', 'server', ${threadJson}, '{}', 2),
+              (10, 'evt:multi:1', 'thread', ${threadId}, 1, 'thread.metadata-updated', ${nowIso}, 'cmd:multi', NULL, 'cmd:multi', 'server', ${threadJson}, '{}', 2),
+              (11, 'evt:multi:2', 'thread', ${threadId}, 2, 'thread.metadata-updated', ${nowIso}, 'cmd:multi', NULL, 'cmd:multi', 'server', ${threadJson}, '{}', 2),
+              (12, 'evt:multi:3', 'thread', ${threadId}, 3, 'thread.metadata-updated', ${nowIso}, 'cmd:multi', NULL, 'cmd:multi', 'server', ${threadJson}, '{}', 2),
+              (13, 'evt:proj:1', 'project', ${projectId}, 0, 'project.created', ${nowIso}, 'cmd:proj', NULL, 'cmd:proj', 'server', '{}', '{}', 2)
+          `;
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_threads (
+              thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+              active_provider_thread_id, created_at, updated_at, archived_at, deleted_at,
+              payload_json, provider_instance_id
+            ) VALUES (
+              ${threadId}, ${projectId}, 'Migrated thread', 'codex', 'full-access', 'default',
+              NULL, ${nowIso}, ${nowIso}, NULL, NULL, ${threadJson}, 'codex'
+            )
+          `;
+          yield* sql`
+            INSERT INTO orchestration_command_receipts (
+              command_id, aggregate_kind, aggregate_id, accepted_at, result_sequence, status, error, command_type
+            ) VALUES
+              ('cmd:anchor', 'thread', ${threadId}, ${nowIso}, 1, 'accepted', NULL, 'thread.create'),
+              ('cmd:multi', 'thread', ${threadId}, ${nowIso}, 12, 'accepted', NULL, 'message.dispatch'),
+              ('cmd:noop', 'thread', ${threadId}, ${nowIso}, 12, 'accepted', NULL, 'thread.visit'),
+              ('cmd:rejected', 'thread', ${threadId}, ${nowIso}, 12, 'rejected', 'bad input', 'message.dispatch'),
+              ('cmd:proj', 'project', ${projectId}, ${nowIso}, 13, 'accepted', NULL, 'project.create'),
+              ('cmd:legacy', 'thread', ${threadId}, ${nowIso}, 0, 'accepted', NULL, 'legacy')
+          `;
+        }).pipe(Effect.provide(NodeSqliteClient.layer({ filename })));
+
+        const makeSinkLayer = () => {
+          const db = SqlitePersistence.layerFromPath(filename);
+          const stores = Layer.mergeAll(
+            db,
+            EventStore.layer.pipe(Layer.provide(db)),
+            ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest), Layer.provide(db)),
+          );
+          return Layer.mergeAll(stores, EventSink.layer.pipe(Layer.provide(stores)));
+        };
+
+        // 2. Upgrade through migration 125 and verify exact backfilled bounds + replays.
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const sink = yield* EventSink.EventSinkV2;
+          const rows = yield* sql<{
+            readonly command_id: string;
+            readonly first_event_sequence: number | null;
+            readonly result_sequence: number;
+          }>`
+            SELECT command_id, first_event_sequence, result_sequence
+            FROM orchestration_command_receipts
+            ORDER BY command_id ASC
+          `;
+          assert.deepStrictEqual(rows, [
+            { command_id: "cmd:anchor", first_event_sequence: 1, result_sequence: 1 },
+            { command_id: "cmd:legacy", first_event_sequence: null, result_sequence: 0 },
+            { command_id: "cmd:multi", first_event_sequence: 10, result_sequence: 12 },
+            { command_id: "cmd:noop", first_event_sequence: null, result_sequence: 12 },
+            { command_id: "cmd:proj", first_event_sequence: 13, result_sequence: 13 },
+            { command_id: "cmd:rejected", first_event_sequence: null, result_sequence: 12 },
+          ]);
+
+          const anchorReplay = Option.getOrThrow(
+            yield* sink.readCommandReplay(CommandId.make("cmd:anchor")),
+          );
+          assert.deepStrictEqual(
+            anchorReplay.storedEvents.map((e) => e.sequence),
+            [1],
+          );
+          const multiReplay = Option.getOrThrow(
+            yield* sink.readCommandReplay(CommandId.make("cmd:multi")),
+          );
+          assert.deepStrictEqual(
+            multiReplay.storedEvents.map((e) => e.sequence),
+            [10, 11, 12],
+          );
+          const noopReplay = Option.getOrThrow(
+            yield* sink.readCommandReplay(CommandId.make("cmd:noop")),
+          );
+          assert.deepStrictEqual(noopReplay.storedEvents, []);
+          const rejectedReplay = Option.getOrThrow(
+            yield* sink.readCommandReplay(CommandId.make("cmd:rejected")),
+          );
+          assert.deepStrictEqual(rejectedReplay.storedEvents, []);
+
+          // Expire cmd:anchor while its thread.created event at sequence 1 survives, then reuse it as a zero-event no-op.
+          yield* sql`DELETE FROM orchestration_command_receipts WHERE command_id = 'cmd:anchor'`;
+          const noopReused = yield* sink.commitNoopCommand({
+            commandId: CommandId.make("cmd:anchor"),
+            threadId,
+            commandType: "thread.visit",
+            acceptedAt: now,
+          });
+          assert.isTrue(noopReused.committed);
+          assert.isNull(noopReused.receipt.firstEventSequence);
+        }).pipe(Effect.provide(makeSinkLayer()));
+
+        // 3. Reopen the DB (restart) and assert the zero-event reuse still replays [] (never sequence 1).
+        const gen3Sequences = yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const sink = yield* EventSink.EventSinkV2;
+          const afterRestartNoop = Option.getOrThrow(
+            yield* sink.readCommandReplay(CommandId.make("cmd:anchor")),
+          );
+          assert.isNull(afterRestartNoop.receipt.firstEventSequence);
+          assert.deepStrictEqual(afterRestartNoop.storedEvents, []);
+
+          // Expire again and reuse cmd:anchor for a new multi-event generation.
+          yield* sql`DELETE FROM orchestration_command_receipts WHERE command_id = 'cmd:anchor'`;
+          const gen3 = yield* sink.commitCommand({
+            commandId: CommandId.make("cmd:anchor"),
+            threadId,
+            commandType: "thread.metadata.update",
+            acceptedAt: now,
+            events: [
+              {
+                id: EventId.make("evt:anchor:reused:1"),
+                type: "thread.metadata-updated",
+                threadId,
+                occurredAt: now,
+                payload: { ...threadPayload, title: "Reused 1" },
+              },
+              {
+                id: EventId.make("evt:anchor:reused:2"),
+                type: "thread.metadata-updated",
+                threadId,
+                occurredAt: now,
+                payload: { ...threadPayload, title: "Reused 2" },
+              },
+            ],
+            effects: [],
+          });
+          assert.isTrue(gen3.committed);
+          return gen3.storedEvents.map((e) => e.sequence);
+        }).pipe(Effect.provide(makeSinkLayer()));
+
+        // 4. Reopen again (restart) and verify replay returns ONLY the new generation's sequences.
+        yield* Effect.gen(function* () {
+          const sink = yield* EventSink.EventSinkV2;
+          const afterRestartMulti = Option.getOrThrow(
+            yield* sink.readCommandReplay(CommandId.make("cmd:anchor")),
+          );
+          assert.strictEqual(afterRestartMulti.receipt.firstEventSequence, gen3Sequences[0]);
+          assert.strictEqual(afterRestartMulti.receipt.resultSequence, gen3Sequences[1]);
+          assert.deepStrictEqual(
+            afterRestartMulti.storedEvents.map((e) => e.sequence),
+            gen3Sequences,
+          );
+        }).pipe(Effect.provide(makeSinkLayer()));
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

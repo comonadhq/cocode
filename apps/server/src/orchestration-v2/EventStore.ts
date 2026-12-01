@@ -64,6 +64,8 @@ export interface EventStoreV2Shape {
   }) => Stream.Stream<OrchestrationV2StoredEvent, EventStoreV2Error>;
   readonly readByCommandId: (input: {
     readonly commandId: CommandId;
+    readonly afterSequence?: number;
+    readonly throughSequence?: number;
   }) => Stream.Stream<OrchestrationV2StoredEvent, EventStoreV2Error>;
   readonly latestSequence: (input?: {
     readonly threadId?: ThreadId;
@@ -126,9 +128,13 @@ const layerBase: Layer.Layer<EventStoreV2, never, OrchestrationEventStore.Orches
             );
         }),
         read,
-        readByCommandId: ({ commandId }) =>
+        readByCommandId: ({ commandId, afterSequence, throughSequence }) =>
           applicationEvents
-            .readAgentEvents({ commandId })
+            .readAgentEvents({
+              commandId,
+              ...(afterSequence === undefined ? {} : { afterSequence }),
+              ...(throughSequence === undefined ? {} : { throughSequence }),
+            })
             .pipe(Stream.mapError((cause) => new EventStoreReadEventsError({ cause }))),
         latestSequence: Effect.fn("EventStoreV2.latestSequence")(function (input) {
           return applicationEvents.latestAgentSequence(input?.threadId).pipe(

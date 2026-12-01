@@ -1056,22 +1056,22 @@ const make = Effect.gen(function* () {
     "ThreadManagementService.submitRunOutput",
   )(function* (input) {
     const records = yield* orchestrator.getThreadRecords(input.threadId, ["runs"]);
-    // A retry of a submission already taken answers for the run it went to, which a run asked for
-    // a result since may have followed. Replaying the receipt ignores the command's run and value.
-    const receipt = yield* receipts
-      .getByCommandId(input.commandId)
+    // Resolve replay from one snapshot so pruning between calls cannot send a substitute value to another run.
+    const replayed = yield* orchestrator
+      .readCommandReplay(input.commandId)
       .pipe(Effect.orElseSucceed(() => Option.none()));
-    const anyRun = records.runs[0];
-    if (Option.isSome(receipt) && receipt.value.status === "accepted" && anyRun !== undefined) {
-      const replayed = yield* orchestrator.dispatch({
-        type: "run.output.submit",
-        commandId: input.commandId,
-        threadId: input.threadId,
-        runId: anyRun.id,
-        value: null,
-      });
-      const runId = replayed.storedEvents.find(({ event }) => event.type === "run.output-submitted")
-        ?.event.runId;
+    if (Option.isSome(replayed) && replayed.value.receipt.status === "accepted") {
+      if (replayed.value.receipt.threadId !== input.threadId) {
+        return yield* new Orchestrator.OrchestratorCommandIdConflictError({
+          commandId: input.commandId,
+          commandType: "run.output.submit",
+          receiptThreadId: replayed.value.receipt.threadId,
+          commandThreadId: input.threadId,
+        });
+      }
+      const runId = replayed.value.storedEvents.find(
+        ({ event }) => event.type === "run.output-submitted",
+      )?.event.runId;
       if (runId !== undefined) return { runId };
     }
     const active = latestActiveRun(records);
@@ -1109,14 +1109,17 @@ const make = Effect.gen(function* () {
         ...(checked.failure.cause === undefined ? {} : { cause: checked.failure.cause }),
       });
     }
-    yield* dispatch({
+    const submitted = yield* dispatch({
       type: "run.output.submit",
       commandId: input.commandId,
       threadId: input.threadId,
       runId: run.id,
       value: checked.success,
     });
-    return { runId: run.id };
+    const submittedRunId =
+      submitted.storedEvents?.find(({ event }) => event.type === "run.output-submitted")?.event
+        .runId ?? run.id;
+    return { runId: submittedRunId };
   });
 
   const waitForThread: ThreadManagementServiceShape["waitForThread"] = Effect.fn(

@@ -19,6 +19,7 @@ export const OrchestrationCommandReceipt = Schema.Struct({
   aggregateId: Schema.Union([ProjectId, ThreadId]),
   commandType: Schema.String,
   acceptedAt: IsoDateTime,
+  firstEventSequence: Schema.NullOr(NonNegativeInt),
   resultSequence: NonNegativeInt,
   status: Schema.Literals(["accepted", "rejected"]),
   error: Schema.NullOr(Schema.String),
@@ -63,6 +64,7 @@ const makeOrchestrationCommandReceiptRepository = Effect.gen(function* () {
           aggregate_id,
           command_type,
           accepted_at,
+          first_event_sequence,
           result_sequence,
           status,
           error
@@ -73,6 +75,7 @@ const makeOrchestrationCommandReceiptRepository = Effect.gen(function* () {
           ${receipt.aggregateId},
           ${receipt.commandType},
           ${receipt.acceptedAt},
+          ${receipt.firstEventSequence},
           ${receipt.resultSequence},
           ${receipt.status},
           ${receipt.error}
@@ -83,6 +86,7 @@ const makeOrchestrationCommandReceiptRepository = Effect.gen(function* () {
             aggregate_id = excluded.aggregate_id,
             command_type = excluded.command_type,
           accepted_at = excluded.accepted_at,
+          first_event_sequence = excluded.first_event_sequence,
           result_sequence = excluded.result_sequence,
           status = excluded.status,
           error = excluded.error
@@ -100,6 +104,7 @@ const makeOrchestrationCommandReceiptRepository = Effect.gen(function* () {
           aggregate_id AS "aggregateId",
           command_type AS "commandType",
           accepted_at AS "acceptedAt",
+          first_event_sequence AS "firstEventSequence",
           result_sequence AS "resultSequence",
           status,
           error
@@ -123,6 +128,7 @@ const makeOrchestrationCommandReceiptRepository = Effect.gen(function* () {
         aggregate_id,
         command_type,
         accepted_at,
+        first_event_sequence,
         result_sequence,
         status,
         error
@@ -133,6 +139,7 @@ const makeOrchestrationCommandReceiptRepository = Effect.gen(function* () {
         ${receipt.aggregateId},
         ${receipt.commandType},
         ${receipt.acceptedAt},
+        ${receipt.firstEventSequence},
         ${receipt.resultSequence},
         ${receipt.status},
         ${receipt.error}
