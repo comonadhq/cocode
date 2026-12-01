@@ -1,6 +1,6 @@
 # Android notifications
 
-> Sign-in is Supabase email OTP. See [Supabase setup](../cocode/supabase-setup.md).
+> Sign-in is Supabase email OTP. See [CoCode Connect setup](./connect-setup.md) for client settings (Comonad's Supabase setup lives in private ops docs).
 
 The Android app receives Firebase Cloud Messaging (FCM) data messages. The relay sends them directly through FCM HTTP v1; an Expo Push account is not required.
 
@@ -38,13 +38,13 @@ COCODE_ANDROID_GOOGLE_SERVICES_FILE=/absolute/path/google-services.json \
 vp run android:dev
 ```
 
-For an EAS build, provide the same configuration through each selected build environment, using an EAS file variable named `COCODE_ANDROID_GOOGLE_SERVICES_FILE` for the Google services file. Make the file available to fingerprint generation as well as the native build. FCM service-account credentials belong on the relay, not in EAS's app environment. A separate hosted relay uses the Supabase and relay settings in [Supabase auth](../cocode/supabase-setup.md).
+For an EAS build, provide the same configuration through each selected build environment, using an EAS file variable named `COCODE_ANDROID_GOOGLE_SERVICES_FILE` for the Google services file. Make the file available to fingerprint generation as well as the native build. FCM service-account credentials belong on the relay, not in EAS's app environment. A separate hosted relay uses the Supabase and relay settings configured in [CoCode Connect setup](./connect-setup.md) and the [relay README](../../infra/relay/README.md#deployment).
 
 Set `COCODE_MOBILE_UPDATES_ENABLED=0` before prebuild and bundling a private binary to disable the repository's configured Expo OTA update source. A debug development-client APK requires Metro; a bundled release build is needed to verify cold-start notification taps without Expo's development launcher.
 
 ## Private builds
 
-Sign-in is the Supabase project in [Supabase auth](../cocode/supabase-setup.md). Building with `APP_VARIANT=production` selects `uk.co.comonad.cocode`. Set the same variant during prebuild and bundling, and supply a Google services file that includes that package. Keep OTA updates disabled for a private binary. The development package remains a separate app.
+Sign-in uses the configured Supabase project (Comonad's setup lives in private ops docs). Building with `APP_VARIANT=production` selects `uk.co.comonad.cocode`. Set the same variant during prebuild and bundling, and supply a Google services file that includes that package. Keep OTA updates disabled for a private binary. The development package remains a separate app.
 
 ## Focused delivery check
 
@@ -88,7 +88,7 @@ The Android native handler must already be configured with that device and accou
 
 ### Hosted delivery
 
-The Alchemy deployment provisions Cloudflare Workers, delivery queues, Hyperdrive, and tunnel/DNS resources. Postgres is the Supabase database in [Supabase auth](../cocode/supabase-setup.md). The repository's public app settings do not grant deployment access.
+The Alchemy deployment provisions Cloudflare Workers, delivery queues, Hyperdrive, and tunnel/DNS resources. Postgres is the configured Supabase database (Comonad's instance details live in private ops docs and relay configuration). The repository's public app settings do not grant deployment access.
 
 Only the `prod` stage deploys. The [relay README](../../infra/relay/README.md#deployment) gives the rule. No personal relay stage exists for Android tests, so use the local watcher above to develop Android push.
 
