@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "specs": [
+    "docs/adr/0030-public-repo-environment-secrets-and-private-upstream-mirror.md"
+  ],
+  "tests": [
+    "scripts/workflow-secrets-check.test.mjs",
+    "scripts/cocode-rename.test.mjs"
+  ],
+  "links": [
+    {
+      "criterion": "PUB-SECRETS-1",
+      "controls": ["workflow-secrets-boundary"]
+    },
+    {
+      "criterion": "PUB-CREDIT-1",
+      "controls": ["readme-credit-bounded"]
+    }
+  ],
+  "exemptions": []
+}

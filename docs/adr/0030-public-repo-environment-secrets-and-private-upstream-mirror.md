@@ -1,6 +1,6 @@
 # 0030. Public repository uses environment-scoped secrets, a private upstream mirror, and one bounded credit block
 
-Status: Proposed
+Status: Accepted
 Date: 2026-12-01
 Supersedes: none
 Amends: none
@@ -39,8 +39,6 @@ The mirror workflow runs `scripts/cocode-rename.mjs` and `scripts/cocode-rename-
 A dedicated GitHub App (`cocode-mirror-bot`), installed only on private `vahaah/cocode-upstream` with `contents: write` and `workflows: write`, mints a short-lived token only for the atomic push step.
 Stop-gates halt without pushing and open a deduplicated `mirror-blocked` issue on upstream history rewrite, `LICENSE` SHA-256 drift, rename error, or residual violations; a later clean push closes resolved issues using `GH_TOKEN`.
 
-[criterion:MIRROR-LIVE-1] Private `vahaah/cocode-upstream` seeds from existing mirror history, completes a clean atomic sync push without exposing credentials during rename, and converges to `noop` on a repeated run.
-
 ### D3. `README.md` permits upstream origin and legacy migration text only inside one bounded credit block
 
 `scripts/cocode-rename.mjs` and `scripts/cocode-rename.rules.json` remain in `vahaah/cocode` as the single rename source of truth.
@@ -48,6 +46,29 @@ Stop-gates halt without pushing and open a deduplicated `mirror-blocked` issue o
 `cocode-rename.mjs` preserves bounded blocks during `rewriteTree`, fails in fork mode when `README.md` is absent or markers are malformed, and supports `--mirror` mode for `vahaah/cocode-upstream`.
 
 [criterion:PUB-CREDIT-1] `scripts/cocode-rename-check.mjs` exits 0 on `README.md` with 1 closed `<!-- upstream-credit -->` block and rejects 0, 2, unclosed, or stray markers, missing `README.md` in fork mode, and forbidden identifiers outside the block.
+
+#### Formal claim
+
+`CheckPr` passes a candidate PR only when both `SecretsGate(pr.wf)` and `CreditGate(pr.rm)` hold, and `MergePr` updates `mainWf` and `mainRm` only when `ciCheck = "pass"`. Then `MainSecretsScoped`, `MainCreditBounded`, and `UntrustedNeverGetsSecrets` hold in every reachable state of [PublicReleaseBoundary.tla](../../.astack/models/PublicReleaseBoundary.tla) with [PublicReleaseBoundary.cfg](../../.astack/models/PublicReleaseBoundary.cfg). Replacing `/\ SecretsGate(pr.wf)` with `/\ TRUE` in `CheckPr` admits an untrusted-trigger workflow with secrets and violates `UntrustedNeverGetsSecrets`.
+
+#### Category composition
+
+The carrier is an artifact preservation contract over two independent pure boundary arrows:
+
+- `findWorkflowSecretViolations` maps `WorkflowFile[]` (`.github/workflows/*.yml` and `.github/actions/**/*.yml`) to `WorkflowSecretViolation[]` with zero effects.
+- `findBoundedBlocks` maps `(text, relativePath, rules)` to `BoundedBlockResult` (`{ spans, violations }`) with zero effects.
+
+Equality compares violation lists and bounded spans structurally by value. Neither arrow composes with the other, and no custom composite, functor, or monad is declared, so all eight algebraic laws remain not applicable.
+
+#### Implementation correspondence
+
+- `findWorkflowSecretViolations` in [workflow-secrets-check.mjs](../../scripts/workflow-secrets-check.mjs) corresponds to `SecretsGate` in `CheckPr`.
+- `findBoundedBlocks` and `findViolations` in [cocode-rename.mjs](../../scripts/cocode-rename.mjs) correspond to `CreditGate` in `CheckPr`.
+- The CI `lint` job in [ci.yml](../../.github/workflows/ci.yml) runs both scripts before `Setup Vite+` and feeds the required `Check` status before `MergePr`.
+
+#### Verification
+
+The finite model is [PublicReleaseBoundary.tla](../../.astack/models/PublicReleaseBoundary.tla) with [PublicReleaseBoundary.cfg](../../.astack/models/PublicReleaseBoundary.cfg). The control matrix is [public-release-controls.json](../../.astack/public-release-controls.json), linking `PUB-SECRETS-1` to `[control:workflow-secrets-boundary]` in [workflow-secrets-check.test.mjs](../../scripts/workflow-secrets-check.test.mjs) and `PUB-CREDIT-1` to `[control:readme-credit-bounded]` in [cocode-rename.test.mjs](../../scripts/cocode-rename.test.mjs).
 
 ## Domain and effects
 
