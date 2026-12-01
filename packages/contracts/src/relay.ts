@@ -18,6 +18,7 @@ import {
   RelayBearerRequestHeaders,
   RelayClientAuth,
   RelayClientPrincipal,
+  RelayEnvironmentBearerAuthorization,
   RelayInternalError,
 } from "./relayAuth.ts";
 export {
@@ -688,13 +689,6 @@ export class RelayEnvironmentPrincipal extends Context.Service<
     readonly environmentPublicKey: string;
   }
 >()("@cocode/contracts/relay/RelayEnvironmentPrincipal") {}
-
-const RelayEnvironmentBearerAuthorization = HttpApiSecurity.http({ scheme: "bearer" }).pipe(
-  HttpApiSecurity.annotate(
-    OpenApi.Description,
-    "Relay-issued environment credential installed when the environment is linked.",
-  ),
-);
 
 export class RelayEnvironmentAuth extends HttpApiMiddleware.Service<
   RelayEnvironmentAuth,

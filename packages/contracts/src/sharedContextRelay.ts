@@ -4,7 +4,6 @@ import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
 import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
 import * as HttpApiMiddleware from "effect/http-api/HttpApiMiddleware";
-import * as HttpApiSecurity from "effect/http-api/HttpApiSecurity";
 import * as OpenApi from "effect/http-api/OpenApi";
 
 import { EnvironmentId, TrimmedNonEmptyString } from "./baseSchemas.ts";
@@ -12,6 +11,7 @@ import {
   RelayAuthInvalidError,
   RelayBearerRequestHeaders,
   RelayClientAuth,
+  RelayEnvironmentBearerAuthorization,
   RelayInternalError,
 } from "./relayAuth.ts";
 import {
@@ -108,14 +108,7 @@ export class RelaySharedContextEnvironmentAuth extends HttpApiMiddleware.Service
   { provides: SharedContextEnvironmentPrincipal }
 >()("RelaySharedContextEnvironmentAuth", {
   error: [RelayAuthInvalidError, SharedContextRelinkRequiredError, RelayInternalError],
-  security: {
-    environmentBearer: HttpApiSecurity.http({ scheme: "bearer" }).pipe(
-      HttpApiSecurity.annotate(
-        OpenApi.Description,
-        "Relay-issued environment credential that the link transaction bound to one account.",
-      ),
-    ),
-  },
+  security: { environmentBearer: RelayEnvironmentBearerAuthorization },
 }) {}
 
 const AccountErrors = [
