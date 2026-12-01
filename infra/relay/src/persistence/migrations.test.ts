@@ -13,7 +13,13 @@ import * as PgliteRelayDb from "./pgliteRelayDb.testkit.ts";
 import * as RelaySchema from "./schema.ts";
 
 const decodeTables = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ tablename: Schema.String, rowsecurity: Schema.Boolean })),
+  Schema.Array(
+    Schema.Struct({
+      tablename: Schema.String,
+      rowsecurity: Schema.Boolean,
+      forcerowsecurity: Schema.Boolean,
+    }),
+  ),
 );
 const decodeCount = Schema.decodeUnknownEffect(
   Schema.Tuple([Schema.Struct({ count: Schema.Number })]),
@@ -126,33 +132,36 @@ const S1_EXPECTED_INDEXES = [
 ];
 
 describe("relay migrations", () => {
-  it.effect("apply in name order with RLS on private MCP snapshots and shared context", () =>
-    Effect.gen(function* () {
-      const db = yield* RelayDb.RelayDb;
-      const tables = yield* db.$client
-        .unsafe(
-          "select tablename, rowsecurity from pg_tables where schemaname = 'public' order by tablename",
-        )
-        .pipe(Effect.flatMap(decodeTables));
-      const policies = yield* db.$client
-        .unsafe("select count(*)::int as count from pg_policies")
-        .pipe(Effect.flatMap(decodeCount));
+  it.effect(
+    "[control:relay-all-tables-rls] apply in name order with RLS enabled and zero policies on every relay table",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* RelayDb.RelayDb;
+        const tables = yield* db.$client
+          .unsafe(
+            `select c.relname as tablename, c.relrowsecurity as rowsecurity, c.relforcerowsecurity as forcerowsecurity
+             from pg_class c
+             join pg_namespace n on n.oid = c.relnamespace
+             where n.nspname = 'public' and c.relkind = 'r'
+             order by c.relname`,
+          )
+          .pipe(Effect.flatMap(decodeTables));
+        const policies = yield* db.$client
+          .unsafe("select count(*)::int as count from pg_policies")
+          .pipe(Effect.flatMap(decodeCount));
 
-      expect(tables.map((table) => table.tablename)).toEqual(
-        Object.values(RelaySchema)
+        const expectedTables = Object.values(RelaySchema)
           .filter((value) => is(value, PgTable))
           .map((table) => getTableName(table))
-          .toSorted(),
-      );
-      expect(tables.filter((table) => table.rowsecurity).map((table) => table.tablename)).toEqual(
-        Object.values(RelaySchema)
-          .filter((value) => is(value, PgTable))
-          .map((table) => getTableName(table))
-          .filter((name) => name === "relay_mcp_client_snapshots" || name.startsWith("relay_sc_"))
-          .toSorted(),
-      );
-      expect(policies).toEqual([{ count: 0 }]);
-    }).pipe(Effect.provide(PgliteRelayDb.layerMigrated)),
+          .toSorted();
+
+        expect(tables.map((table) => table.tablename)).toEqual(expectedTables);
+        expect(tables.filter((table) => table.rowsecurity).map((table) => table.tablename)).toEqual(
+          expectedTables,
+        );
+        expect(tables.filter((table) => table.forcerowsecurity)).toEqual([]);
+        expect(policies).toEqual([{ count: 0 }]);
+      }).pipe(Effect.provide(PgliteRelayDb.layerMigrated)),
   );
 
   it.effect(
@@ -1051,8 +1060,11 @@ describe("relay migrations", () => {
           (database) => Effect.promise(() => database.close()),
         );
         const exec = (statement: string) => Effect.promise(() => pglite.exec(statement));
+        yield* exec(
+          "CREATE TABLE public.relay_cli_login_codes (code_hash varchar(64) PRIMARY KEY)",
+        );
         yield* exec("CREATE SCHEMA relay_custom");
-        yield* exec("SET search_path = relay_custom");
+        yield* exec("SET search_path = relay_custom, public");
         const folders = (yield* fs.readDirectory(directory)).toSorted();
         for (const folder of folders) {
           const stat = yield* fs.stat(path.join(directory, folder));
@@ -1065,6 +1077,36 @@ describe("relay migrations", () => {
           }
           yield* exec("COMMIT");
         }
+        const customTables = yield* Effect.promise(() =>
+          pglite.query(
+            `SELECT c.relname AS tablename,
+               c.relrowsecurity AS rowsecurity,
+               c.relforcerowsecurity AS forcerowsecurity
+             FROM pg_class c
+             JOIN pg_namespace n ON n.oid = c.relnamespace
+             WHERE n.nspname = 'relay_custom' AND c.relkind = 'r'
+             ORDER BY c.relname`,
+          ),
+        ).pipe(Effect.flatMap((result) => decodeTables(result.rows)));
+        const publicDecoy = yield* Effect.promise(() =>
+          pglite.query(
+            `SELECT c.relname AS tablename,
+               c.relrowsecurity AS rowsecurity,
+               c.relforcerowsecurity AS forcerowsecurity
+             FROM pg_class c
+             JOIN pg_namespace n ON n.oid = c.relnamespace
+             WHERE n.nspname = 'public' AND c.relname = 'relay_cli_login_codes'`,
+          ),
+        ).pipe(Effect.flatMap((result) => decodeTables(result.rows)));
+        const expectedTables = Object.values(RelaySchema)
+          .filter((value) => is(value, PgTable))
+          .map((table) => getTableName(table))
+          .toSorted();
+        expect(customTables.map((t) => t.tablename)).toEqual(expectedTables);
+        expect(customTables.every((t) => t.rowsecurity && !t.forcerowsecurity)).toBe(true);
+        expect(publicDecoy).toEqual([
+          { tablename: "relay_cli_login_codes", rowsecurity: false, forcerowsecurity: false },
+        ]);
         yield* exec("BEGIN");
         yield* exec("SET LOCAL search_path = ''");
         const emptyPathResult = yield* Effect.promise(() =>

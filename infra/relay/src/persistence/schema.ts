@@ -18,7 +18,7 @@ import {
   varchar,
 } from "drizzle-orm/pg-core";
 
-export const relayMobileDevices = pgTable(
+export const relayMobileDevices = pgTable.withRLS(
   "relay_mobile_devices",
   {
     userId: varchar("user_id", { length: 255 }).notNull(),
@@ -43,7 +43,7 @@ export const relayMobileDevices = pgTable(
   ],
 );
 
-export const relayLiveActivities = pgTable(
+export const relayLiveActivities = pgTable.withRLS(
   "relay_live_activities",
   {
     userId: varchar("user_id", { length: 255 }).notNull(),
@@ -63,7 +63,7 @@ export const relayLiveActivities = pgTable(
   ],
 );
 
-export const relayEnvironmentLinks = pgTable(
+export const relayEnvironmentLinks = pgTable.withRLS(
   "relay_environment_links",
   {
     userId: varchar("user_id", { length: 191 }).notNull(),
@@ -88,7 +88,7 @@ export const relayEnvironmentLinks = pgTable(
   ],
 );
 
-export const relayManagedEndpointAllocations = pgTable(
+export const relayManagedEndpointAllocations = pgTable.withRLS(
   "relay_managed_endpoint_allocations",
   {
     userId: varchar("user_id", { length: 191 }).notNull(),
@@ -115,19 +115,19 @@ export const relayManagedEndpointAllocations = pgTable(
 
 // One row per upstream API whose rate limit is shared by every Worker
 // isolate, so a 429 seen by one isolate pauses the rest.
-export const relayUpstreamApiPauses = pgTable("relay_upstream_api_pauses", {
+export const relayUpstreamApiPauses = pgTable.withRLS("relay_upstream_api_pauses", {
   api: varchar("api", { length: 64 }).primaryKey(),
   pausedUntilMs: bigint("paused_until_ms", { mode: "number" }).notNull(),
 });
 
-export const relayManagedTunnelLimits = pgTable("relay_managed_tunnel_limits", {
+export const relayManagedTunnelLimits = pgTable.withRLS("relay_managed_tunnel_limits", {
   userId: varchar("user_id", { length: 191 }).primaryKey(),
   maxTunnels: integer("max_tunnels").notNull(),
   createdAt: varchar("created_at", { length: 64 }).notNull(),
   updatedAt: varchar("updated_at", { length: 64 }).notNull(),
 });
 
-export const relayEnvironmentCredentials = pgTable(
+export const relayEnvironmentCredentials = pgTable.withRLS(
   "relay_environment_credentials",
   {
     credentialId: varchar("credential_id", { length: 64 }).primaryKey(),
@@ -149,7 +149,7 @@ export const relayEnvironmentCredentials = pgTable(
   ],
 );
 
-export const relayAgentActivityRows = pgTable(
+export const relayAgentActivityRows = pgTable.withRLS(
   "relay_agent_activity_rows",
   {
     environmentId: varchar("environment_id", { length: 191 }).notNull(),
@@ -180,7 +180,7 @@ export const relayMcpClientSnapshots = pgTable.withRLS(
   (table) => [primaryKey({ columns: [table.environmentId, table.environmentPublicKey] })],
 );
 
-export const relayDeliveryAttempts = pgTable(
+export const relayDeliveryAttempts = pgTable.withRLS(
   "relay_delivery_attempts",
   {
     id: varchar("id", { length: 36 }).primaryKey(),
@@ -203,7 +203,7 @@ export const relayDeliveryAttempts = pgTable(
   ],
 );
 
-export const relayCliLoginCodes = pgTable(
+export const relayCliLoginCodes = pgTable.withRLS(
   "relay_cli_login_codes",
   {
     codeHash: varchar("code_hash", { length: 64 }).primaryKey(),
@@ -225,7 +225,7 @@ export const relayCliLoginCodes = pgTable(
   ],
 );
 
-export const relayDpopProofs = pgTable(
+export const relayDpopProofs = pgTable.withRLS(
   "relay_dpop_proofs",
   {
     thumbprint: varchar("thumbprint", { length: 128 }).notNull(),

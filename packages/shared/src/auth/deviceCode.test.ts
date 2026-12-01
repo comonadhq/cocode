@@ -88,6 +88,28 @@ describe("device code flow", () => {
     expect(replay.ok).toBe(false);
   });
 
+  it("[control:cli-login-loopback-expiry-unit] clears loopback tokens on expiry while keeping live wrong-verifier codes redeemable", async () => {
+    const verifier = "loopback-verifier";
+    const challenge = await pkceS256Challenge(verifier);
+    const issued = await issueLoopbackCode({
+      nowEpochMs: NOW,
+      codeChallenge: challenge,
+      session: SESSION,
+    });
+
+    const wrongLive = await redeemLoopbackCode(issued.record, "wrong-verifier", NOW + 1000);
+    expect(wrongLive.ok).toBe(false);
+    expect(wrongLive.record.status).toBe("approved");
+    expect(wrongLive.record.accessToken).toBe(SESSION.accessToken);
+    expect(wrongLive.record.refreshToken).toBe(SESSION.refreshToken);
+
+    const expired = await redeemLoopbackCode(issued.record, verifier, NOW + DEVICE_CODE_TTL_MS);
+    expect(expired.ok).toBe(false);
+    expect(expired.record.status).toBe("consumed");
+    expect(expired.record.accessToken).toBeNull();
+    expect(expired.record.refreshToken).toBeNull();
+  });
+
   it("builds the hosted device URL and reads desktop callbacks", () => {
     expect(deviceVerificationUrls("https://code.comonad.co.uk", "ABCD-EFGH")).toEqual({
       verificationUri: "https://code.comonad.co.uk/device",

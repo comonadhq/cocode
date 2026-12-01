@@ -9,9 +9,7 @@ import * as Schema from "effect/Schema";
 
 import { PublishClientConfig } from "./src/clientConfig.ts";
 import * as RelayDb from "./src/db.ts";
-import { isPreviewStage } from "./src/previewStages.ts";
-import { PreviewTunnelSweep, PreviewTunnelSweepProvider } from "./src/previewTunnelSweep.ts";
-import { ManagedEndpointZone, RelayApiZone, RelayDeploymentConfig } from "./src/zone.ts";
+import { ManagedEndpointZone, RelayApiZone } from "./src/zone.ts";
 import * as RelayWorker from "./src/worker.ts";
 import { applyRelayMigrations } from "./scripts/migrate-postgres.ts";
 
@@ -23,11 +21,7 @@ class RelayMigrationFailed extends Schema.TaggedError<RelayMigrationFailed>()(
 export default Alchemy.Stack(
   "CoCodeRelay",
   {
-    providers: Layer.mergeAll(
-      Cloudflare.providers(),
-      Drizzle.providers(),
-      PreviewTunnelSweepProvider(),
-    ),
+    providers: Layer.mergeAll(Cloudflare.providers(), Drizzle.providers()),
     state: Cloudflare.state(),
   },
   Effect.gen(function* () {
@@ -46,14 +40,6 @@ export default Alchemy.Stack(
     const managedEndpointZone = yield* ManagedEndpointZone.pipe(Effect.orDie);
     const relayApiZone = yield* RelayApiZone.pipe(Effect.orDie);
     const api = yield* RelayWorker.Api;
-    if (isPreviewStage(stage)) {
-      const { managedEndpointZoneName } = yield* RelayDeploymentConfig;
-      yield* PreviewTunnelSweep("PreviewTunnelSweep", {
-        stage,
-        tunnelZoneName: managedEndpointZoneName,
-        workerName: api.workerName,
-      });
-    }
     yield* PublishClientConfig({ url: api.url });
 
     return {

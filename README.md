@@ -8,7 +8,7 @@ CoCode is Comonad's open-source-based control plane and GUI for coding agents. I
 - **Remote access**: Comonad's **CoCode Connect** relay (`infra/relay`), LAN, Tailscale, or SSH
 - **Bring your own subscription or API keys**: code and prompts flow directly from your host machine to your configured provider
 
-This repository is Comonad's fork of [`pingdotgg/t3code`](https://github.com/pingdotgg/t3code). The MIT license and copyright notices stay in [`LICENSE`](LICENSE). Upstream history is mirrored on `upstream/main` and renamed onto `upstream-cocode`; see [docs/cocode/upstream-sync.md](docs/cocode/upstream-sync.md).
+This repository is Comonad's fork of [upstream](https://github.com/pingdotgg/t3code). The MIT license and copyright notices stay in [`LICENSE`](LICENSE). Upstream history is mirrored on `upstream/main` and renamed onto `upstream-cocode`; see [docs/cocode/upstream-sync.md](docs/cocode/upstream-sync.md).
 
 ---
 

@@ -80,6 +80,13 @@ export class RelayClientAuth extends HttpApiMiddleware.Service<
   security: { clientBearer: RelayClientBearerAuthorization },
 }) {}
 
+export const RelayEnvironmentBearerAuthorization = HttpApiSecurity.http({ scheme: "bearer" }).pipe(
+  HttpApiSecurity.annotate(
+    OpenApi.Description,
+    "Relay-issued environment credential installed when the environment is linked.",
+  ),
+);
+
 export const RelayBearerRequestHeaders = Schema.Struct({
   authorization: TrimmedNonEmptyString,
 });

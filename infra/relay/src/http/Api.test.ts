@@ -40,7 +40,9 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
+import * as HttpApiScalar from "effect/http-api/HttpApiScalar";
 import { EnvironmentId } from "@cocode/contracts";
+import * as Sc from "@cocode/contracts/sharedContext";
 import {
   RelayEnvironmentAuth,
   RelayEnvironmentPrincipal,
@@ -70,6 +72,8 @@ import * as RelayHttpApi from "./Api.ts";
 import * as RelayConfiguration from "../Config.ts";
 import * as RelayDb from "../db.ts";
 import * as SharedContextLedger from "../sharedContext/SharedContextLedger.ts";
+import * as SharedContextHttp from "../sharedContext/http.ts";
+import * as EnvironmentBinding from "../sharedContext/EnvironmentBinding.ts";
 import * as EnvironmentCredentials from "../environments/EnvironmentCredentials.ts";
 import * as HeldHooks from "../hooks/HeldHooks.ts";
 import * as HookInbox from "../hooks/HookInbox.ts";
@@ -107,6 +111,8 @@ const relaySettings: RelayConfiguration.RelayConfiguration["Service"] = {
 
 const encodeLinkRequest = Schema.encodeEffect(Schema.fromJsonString(RelayEnvironmentLinkRequest));
 const decodeLinkUnavailableError = Schema.decodeUnknownEffect(RelayEnvironmentLinkUnavailableError);
+const decodeAccountId = Schema.decodeSync(Sc.AccountId);
+const decodeBindingView = Schema.decodeSync(Sc.BindingView);
 
 describe("managed endpoint provisioning errors", () => {
   it.effect("returns the failed stage without exposing provider secrets through HTTP", () => {
@@ -1800,6 +1806,164 @@ describe("relay CORS", () => {
         );
       }
     }).pipe(Effect.scoped),
+  );
+});
+
+describe("relay OpenAPI and docs routes", () => {
+  it.effect(
+    "[control:relay-openapi-docs-200] serves /openapi.json and /docs with HTTP 200 and enforces environmentBearer on both groups",
+    () =>
+      Effect.gen(function* () {
+        const environmentId = EnvironmentId.make("env-openapi-1");
+        const environmentPublicKey = "env-openapi-pub-1";
+        const accountId = decodeAccountId("acct-openapi-1");
+        const bindingView = decodeBindingView({
+          accountId,
+          environmentId,
+          bindingId: "cred-openapi-1",
+          enabled: true,
+          epoch: 1,
+          head: 0,
+          headChangeId: "change-zero",
+        });
+        const envApi = HttpApi.make("RelayApi").add(
+          RelayApi.groups.server,
+          RelayApi.groups.sharedContextEnvironment,
+        );
+        const credentialsLayer = Layer.mock(EnvironmentCredentials.EnvironmentCredentials, {
+          authenticate: (token) =>
+            Effect.succeed(
+              token === "valid-env-cred"
+                ? Option.some({
+                    environmentId,
+                    environmentPublicKey,
+                    credentialId: "cred-openapi-1",
+                  })
+                : Option.none(),
+            ),
+          authenticateBound: (token) =>
+            Effect.succeed(
+              token === "valid-env-cred"
+                ? {
+                    kind: "bound" as const,
+                    principal: {
+                      accountId,
+                      environmentId,
+                      environmentPublicKey,
+                      credentialId: "cred-openapi-1",
+                    },
+                  }
+                : { kind: "not-authorized" as const },
+            ),
+        });
+        const routesLayer = Layer.mergeAll(
+          HttpApiBuilder.layer(envApi, { openapiPath: "/openapi.json" }).pipe(
+            Layer.provide([
+              RelayHttpApi.layerServerApi,
+              SharedContextHttp.layerSharedContextEnvironmentApi,
+            ]),
+            Layer.provide([
+              RelayHttpApi.layerEnvironmentAuth,
+              EnvironmentBinding.layerSharedContextEnvironmentAuth,
+            ]),
+            Layer.provide([
+              credentialsLayer,
+              Layer.mock(HeldHooks.HeldHooks, {
+                wake: () => Effect.succeed(false),
+              }),
+              Layer.mock(SharedContextLedger.SharedContextLedger, {
+                binding: () => Effect.succeed(bindingView),
+              }),
+              Layer.mock(AgentActivityPublisher.AgentActivityPublisher, {}),
+              Layer.mock(EnvironmentPublishSignatures.EnvironmentPublishSignatures, {}),
+              Layer.mock(McpClientSnapshots.McpClientSnapshots, {}),
+            ]),
+          ),
+          HttpApiScalar.layer(RelayApi, { path: "/docs" }),
+          RelayHttpApi.layerDocsRedirectRoute,
+        ).pipe(Layer.provide([NodeServices.layer, NodeHttpPlatform.layer, Etag.layerWeak]));
+        const httpEffect = yield* HttpRouter.toHttpEffect(
+          Layer.mergeAll(routesLayer, RelayHttpApi.layerNotFoundRoute, RelayHttpApi.layerCors),
+        ).pipe(Effect.provideService(HttpRouter.RouterConfig, RELAY_HTTP_ROUTER_CONFIG));
+
+        const openapiResponse = yield* sendRelayRequest(
+          httpEffect,
+          new Request("https://relay.test/openapi.json"),
+        );
+        expect(openapiResponse.status).toBe(200);
+        const doc = yield* Effect.promise(
+          () =>
+            HttpServerResponse.toWeb(openapiResponse).json() as Promise<{
+              readonly components?: { readonly securitySchemes?: Record<string, unknown> };
+              readonly paths?: Record<
+                string,
+                Record<string, { readonly security?: ReadonlyArray<unknown> }>
+              >;
+            }>,
+        );
+        expect(doc.components?.securitySchemes?.environmentBearer).toEqual({
+          type: "http",
+          scheme: "bearer",
+          description:
+            "Relay-issued environment credential installed when the environment is linked.",
+        });
+        expect(
+          doc.paths?.["/v1/environments/{environmentId}/hooks/wake"]?.post?.security,
+        ).toContainEqual({ environmentBearer: [] });
+        expect(doc.paths?.["/v1/shared-context/environment/binding"]?.get?.security).toContainEqual(
+          { environmentBearer: [] },
+        );
+
+        const docsResponse = yield* sendRelayRequest(
+          httpEffect,
+          new Request("https://relay.test/docs"),
+        );
+        expect(docsResponse.status).toBe(200);
+
+        const wakeMissing = yield* sendRelayRequest(
+          httpEffect,
+          new Request(`https://relay.test/v1/environments/${environmentId}/hooks/wake`, {
+            method: "POST",
+          }),
+        );
+        const wakeValid = yield* sendRelayRequest(
+          httpEffect,
+          new Request(`https://relay.test/v1/environments/${environmentId}/hooks/wake`, {
+            method: "POST",
+            headers: { authorization: "Bearer valid-env-cred" },
+          }),
+        );
+        const bindingMissing = yield* sendRelayRequest(
+          httpEffect,
+          new Request("https://relay.test/v1/shared-context/environment/binding"),
+        );
+        const bindingValid = yield* sendRelayRequest(
+          httpEffect,
+          new Request("https://relay.test/v1/shared-context/environment/binding", {
+            headers: { authorization: "Bearer valid-env-cred" },
+          }),
+        );
+        expect({
+          wakeMissing: wakeMissing.status,
+          wakeValid: wakeValid.status,
+          bindingMissing: bindingMissing.status,
+          bindingValid: bindingValid.status,
+        }).toEqual({
+          wakeMissing: 401,
+          wakeValid: 200,
+          bindingMissing: 401,
+          bindingValid: 200,
+        });
+      }).pipe(
+        Effect.scoped,
+        Effect.provide([
+          Layer.mock(EnvironmentLinks.EnvironmentLinks, {}),
+          Layer.mock(ManagedEndpointAllocations.ManagedEndpointAllocations, {}),
+          Layer.mock(ManagedEndpointProvider.ManagedEndpointProvider, {}),
+          Layer.succeed(RelayConfiguration.RelayConfiguration, relaySettings),
+          NodeCryptoLayer.layerSignature,
+        ]),
+      ),
   );
 });
 

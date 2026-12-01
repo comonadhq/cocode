@@ -1,0 +1,92 @@
+{
+  "version": 1,
+  "specs": ["docs/adr/0027-relay-openapi-prod-only-deploy-login-expiry-and-rls.md"],
+  "tests": [
+    "packages/contracts/src/relay.test.ts",
+    "infra/relay/src/http/Api.test.ts",
+    "infra/relay/src/deploymentConfig.test.ts",
+    "packages/shared/src/auth/deviceCode.test.ts",
+    "infra/relay/src/auth/CliLogin.test.ts",
+    "infra/relay/src/persistence/migrations.test.ts"
+  ],
+  "links": [
+    {
+      "criterion": "S1-API-1",
+      "controls": ["relay-openapi-single-env-bearer", "relay-openapi-docs-200"]
+    },
+    {
+      "criterion": "S1-DEPLOY-1",
+      "controls": ["relay-prod-only-stage"]
+    },
+    {
+      "criterion": "S1-CLI-1",
+      "controls": ["cli-login-cron-expiry"]
+    },
+    {
+      "criterion": "S1-CLI-2",
+      "controls": ["cli-login-loopback-expiry-unit", "cli-login-loopback-expiry"]
+    },
+    {
+      "criterion": "S1-CLI-3",
+      "controls": ["cli-login-cas-race"]
+    },
+    {
+      "criterion": "S1-CLI-4",
+      "controls": ["cli-login-cron-expiry"]
+    },
+    {
+      "criterion": "S1-RLS-1",
+      "controls": ["relay-all-tables-rls"]
+    },
+    {
+      "criterion": "S1-RLS-2",
+      "controls": ["relay-all-tables-rls"]
+    },
+    {
+      "criterion": "S1-RLS-3",
+      "controls": ["relay-all-tables-rls"]
+    }
+  ],
+  "exemptions": [
+    {
+      "control": "sc-migration-additive",
+      "kind": "shared",
+      "reason": "Tracked in .astack/shared-context-controls.json."
+    },
+    {
+      "control": "sc-pass-one-running",
+      "kind": "shared",
+      "reason": "Tracked in .astack/shared-context-controls.json."
+    },
+    {
+      "control": "sc-rollout-retired-profile-rows",
+      "kind": "shared",
+      "reason": "Tracked in .astack/shared-context-controls.json."
+    },
+    {
+      "control": "sco-s1-migration-recovery",
+      "kind": "shared",
+      "reason": "Tracked in .astack/shared-context-controls.json."
+    },
+    {
+      "control": "sco-s1-migration-locks",
+      "kind": "shared",
+      "reason": "Tracked in .astack/shared-context-controls.json."
+    },
+    {
+      "control": "sco-s1-utf16-key-parity",
+      "kind": "shared",
+      "reason": "Tracked in .astack/shared-context-controls.json."
+    },
+    {
+      "control": "sco-s1-copy-fanout-index",
+      "kind": "shared",
+      "reason": "Tracked in .astack/shared-context-controls.json."
+    },
+    {
+      "control": "sco-s2-capture-policy-ddl",
+      "kind": "shared",
+      "reason": "Tracked in .astack/shared-context-controls.json."
+    }
+  ]
+}
