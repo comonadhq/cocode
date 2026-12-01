@@ -2,6 +2,7 @@
 
 Status: Accepted
 Date: 2026-11-15
+Amended by: 0026
 
 ## Context
 
@@ -172,6 +173,8 @@ The shared table tests cover 59 and 60 s and 59 and 60 batches.
 A pass ends as done when its pool is empty.
 It ends as stopped with no-progress when a published batch processed nothing, and as stopped with replaced when the next night's pass starts.
 It ends as cancelled when day dream turns off. A pass at the daily cap waits, and the next night's pass replaces it.
+
+> Amended 2026-12-01: [ADR 0026](./0026-shared-context-capture-hydration-briefs-and-mcp.md) D3 refines `no-progress` via `batchAdvancedPass`: any committed batch with at least one terminal outcome (`processed`, `ineligible`, or `failed`) advances the pass because failed inputs carry tonight's attempt row and leave tonight's pool. Only a batch with zero terminal outcomes (all `cancelled`) stops the pass with `no-progress` so cancelled inputs cannot spin the pass. [SharedContextDayDreamPass.tla](../../.astack/models/SharedContextDayDreamPass.tla) extends the pass model with `Cancel` inputs, shared `BInputs`, `batchEpoch`, `worker` claims, committed `receipts`, `ReplayPublish`, `StalePublish`, `OnePublishPerBatch`, and `TerminalFailureAdvances` (1,716,275 distinct states, depth 37, 0 errors).
 
 A failed input comes back once for each night key.
 An attempted row in a batch of any pass with the same night key keeps the input out of the pool. A Run now pass on that night uses the same night key.

@@ -285,7 +285,7 @@ describe("shared context capture", () => {
     }
   });
 
-  it("[control:sco-s3-provenance-boundary] separates authored marker text from injected guidance and maps typed observations only", () => {
+  it("[control:sco-s3-provenance-boundary-unit] separates authored marker text from injected guidance and maps typed observations only", () => {
     expect([
       segmentClass("owner-input", {
         kind: "authored",
@@ -331,7 +331,7 @@ describe("shared context capture", () => {
     ]);
   });
 
-  it("[control:sco-s3-fragment-integrity] splits masked UTF-8 on code-point boundaries, preserves clipped mask ranges, and caps kept fragments at 8", () => {
+  it("[control:sco-s3-fragment-integrity-unit] splits masked UTF-8 on code-point boundaries, preserves clipped mask ranges, and caps kept fragments at 8", () => {
     const token = "ghp_123456789012345678901234567890123456";
     // Prefix puts a 4-byte emoji surrogate pair and the masked token across the 20-byte split boundary.
     const raw = `123456789012345678😀${token}tail`;

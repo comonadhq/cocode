@@ -2273,7 +2273,7 @@ it.effect(
 );
 
 it.effect(
-  "verifies on-demand sourceBody answers, rejects bad replies without moving cursor, schedules sync on tombstone, serves 262,144-byte recovery, and marks 262,145-byte sources too-large with zero fetches [control:sco-s3-hydrate-answer] [control:sco-s3-hydrate-authority]",
+  "verifies on-demand sourceBody answers, rejects bad replies without moving cursor, schedules sync on tombstone, serves 262,144-byte recovery, and marks 262,145-byte sources too-large with zero fetches [control:sco-s3-hydrate-answer] [control:sco-s3-hydrate-authority-service]",
   () =>
     Effect.gen(function* () {
       const digests = yield* Digest.Digest;
