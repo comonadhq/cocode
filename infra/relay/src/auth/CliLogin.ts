@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -32,10 +32,12 @@ import { verifyRelayClientBearerToken } from "../http/Api.ts";
 
 type LoginRow = typeof relayCliLoginCodes.$inferSelect;
 
+const SAFE_EPOCH_MS_PATTERN = /^[0-9]{1,18}$/u;
+
 function epoch(value: string | null): number | null {
-  if (value === null) return null;
+  if (value === null || !SAFE_EPOCH_MS_PATTERN.test(value)) return null;
   const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : null;
+  return Number.isSafeInteger(parsed) ? parsed : null;
 }
 
 function toRecord(row: LoginRow): LoginCodeRecord {
@@ -128,9 +130,20 @@ const saveRecord = Effect.fn("CliLogin.saveRecord")(function* (record: LoginCode
 const transitionFrom = Effect.fn("CliLogin.transitionFrom")(function* (
   expectedStatus: LoginCodeRecord["status"],
   next: LoginCodeRecord,
+  options?: { readonly requireUnexpired?: boolean },
 ) {
   const db = yield* RelayDb.RelayDb;
   const row = toRow(next);
+  const predicates = [
+    eq(relayCliLoginCodes.codeHash, row.codeHash),
+    eq(relayCliLoginCodes.status, expectedStatus),
+  ];
+  if (options?.requireUnexpired === true) {
+    const cutoff = String(Math.floor(yield* Clock.currentTimeMillis));
+    predicates.push(
+      sql`${relayCliLoginCodes.expiresAtEpochMs} ~ '^[0-9]{1,18}$' AND (${relayCliLoginCodes.expiresAtEpochMs})::bigint > (${cutoff})::bigint`,
+    );
+  }
   const updated = yield* db
     .update(relayCliLoginCodes)
     .set({
@@ -146,15 +159,26 @@ const transitionFrom = Effect.fn("CliLogin.transitionFrom")(function* (
       pollIntervalSeconds: row.pollIntervalSeconds,
       nextPollAtEpochMs: row.nextPollAtEpochMs,
     })
-    .where(
-      and(
-        eq(relayCliLoginCodes.codeHash, row.codeHash),
-        eq(relayCliLoginCodes.status, expectedStatus),
-      ),
-    )
+    .where(and(...predicates))
     .returning({ codeHash: relayCliLoginCodes.codeHash });
   return updated.length > 0;
 });
+
+/** Delete consumed, expired, or malformed CLI login codes while keeping unexpired denied rows. */
+export const pruneExpiredCliLoginCodes = Effect.fn("CliLogin.pruneExpiredCliLoginCodes")(
+  function* () {
+    const db = yield* RelayDb.RelayDb;
+    const nowEpochMs = yield* Clock.currentTimeMillis;
+    const cutoff = String(Math.floor(nowEpochMs));
+    const deleted = yield* db
+      .delete(relayCliLoginCodes)
+      .where(
+        sql`${relayCliLoginCodes.status} = 'consumed' OR CASE WHEN ${relayCliLoginCodes.expiresAtEpochMs} ~ '^[0-9]{1,18}$' THEN (${relayCliLoginCodes.expiresAtEpochMs})::bigint <= (${cutoff})::bigint ELSE true END`,
+      )
+      .returning({ codeHash: relayCliLoginCodes.codeHash });
+    return deleted.length;
+  },
+);
 
 const loadByHash = Effect.fn("CliLogin.loadByHash")(function* (codeHash: string) {
   const db = yield* RelayDb.RelayDb;
@@ -242,7 +266,13 @@ const exchange = Effect.fn("relay.cli_login.exchange")(function* () {
       const record = yield* loadByHash(codeHash);
       if (!record) return oauthError("expired_token");
       const polled = pollDeviceCode(record, now);
-      if (!(yield* transitionFrom(record.status, polled.record))) continue;
+      if (
+        !(yield* transitionFrom(record.status, polled.record, {
+          requireUnexpired: polled.error === null,
+        }))
+      ) {
+        continue;
+      }
       if (polled.error !== null) return oauthError(polled.error);
       return tokenResponse(polled.accessToken, polled.refreshToken, polled.expiresIn);
     }
@@ -257,8 +287,15 @@ const exchange = Effect.fn("relay.cli_login.exchange")(function* () {
       const record = yield* loadByHash(codeHash);
       if (!record) return oauthError("invalid_grant");
       const redeemed = yield* Effect.promise(() => redeemLoopbackCode(record, verifier, now));
-      if (!redeemed.ok) return oauthError("invalid_grant");
-      if (!(yield* transitionFrom(record.status, redeemed.record))) continue;
+      if (!redeemed.ok) {
+        if (redeemed.record.status === "consumed" && record.status !== "consumed") {
+          yield* transitionFrom(record.status, redeemed.record);
+        }
+        return oauthError("invalid_grant");
+      }
+      if (!(yield* transitionFrom(record.status, redeemed.record, { requireUnexpired: true }))) {
+        continue;
+      }
       return tokenResponse(redeemed.accessToken, redeemed.refreshToken, redeemed.expiresIn);
     }
     return oauthError("invalid_grant");
@@ -346,7 +383,7 @@ const approveDevice = Effect.fn("relay.cli_login.approve")(function* () {
         ? HttpServerResponse.jsonUnsafe({ ok: true })
         : oauthError("invalid_request");
     }
-    if (yield* transitionFrom(record.status, approved)) {
+    if (yield* transitionFrom(record.status, approved, { requireUnexpired: true })) {
       return HttpServerResponse.jsonUnsafe({ ok: true });
     }
   }

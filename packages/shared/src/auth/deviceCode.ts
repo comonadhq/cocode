@@ -227,15 +227,24 @@ export async function redeemLoopbackCode(
     }
   | { readonly ok: false; readonly error: "invalid_grant"; readonly record: LoginCodeRecord }
 > {
-  const challenge = await pkceS256Challenge(verifier);
   if (
     record.kind !== "loopback" ||
+    record.status === "consumed" ||
+    nowEpochMs >= record.expiresAtEpochMs
+  ) {
+    return {
+      ok: false,
+      error: "invalid_grant",
+      record: record.kind === "loopback" ? consumed(record) : record,
+    };
+  }
+  const challenge = await pkceS256Challenge(verifier);
+  if (
     record.status !== "approved" ||
     record.codeChallenge !== challenge ||
     !record.accessToken ||
     !record.refreshToken ||
-    record.expiresIn === null ||
-    nowEpochMs >= record.expiresAtEpochMs
+    record.expiresIn === null
   ) {
     return { ok: false, error: "invalid_grant", record };
   }
