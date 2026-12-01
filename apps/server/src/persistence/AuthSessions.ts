@@ -152,9 +152,16 @@ export type RevokeOtherAuthSessionsInput = typeof RevokeOtherAuthSessionsInput.T
 
 export const RevokeAuthSessionsByProofKeyInput = Schema.Struct({
   proofKeyThumbprint: Schema.String,
+  subject: Schema.optionalKey(Schema.String),
   revokedAt: Schema.DateTimeUtcFromString,
 });
 export type RevokeAuthSessionsByProofKeyInput = typeof RevokeAuthSessionsByProofKeyInput.Type;
+
+export const AuthSessionAccessRecord = Schema.Struct({
+  subject: Schema.String,
+  proofKeyThumbprint: Schema.NullOr(Schema.String),
+});
+export type AuthSessionAccessRecord = typeof AuthSessionAccessRecord.Type;
 
 export const SetAuthSessionLastConnectedAtInput = Schema.Struct({
   sessionId: AuthSessionId,
@@ -202,9 +209,9 @@ export class AuthSessionRepository extends Context.Service<
     readonly setLastConnectedAt: (
       input: SetAuthSessionLastConnectedAtInput,
     ) => Effect.Effect<void, AuthSessionRepositoryError>;
-    readonly getProofKeyThumbprint: (
+    readonly getSessionAccess: (
       input: GetAuthSessionByIdInput,
-    ) => Effect.Effect<Option.Option<string>, AuthSessionRepositoryError>;
+    ) => Effect.Effect<Option.Option<AuthSessionAccessRecord>, AuthSessionRepositoryError>;
     readonly revokeByProofKey: (
       input: RevokeAuthSessionsByProofKeyInput,
     ) => Effect.Effect<ReadonlyArray<RevokedAuthSession>, AuthSessionRepositoryError>;
@@ -525,26 +532,29 @@ export const make = Effect.gen(function* () {
       `,
   });
 
-  const proofKeyThumbprintRows = SqlSchema.findAll({
+  const sessionAccessRows = SqlSchema.findAll({
     Request: GetAuthSessionByIdInput,
-    Result: Schema.Struct({ proofKeyThumbprint: Schema.String }),
+    Result: AuthSessionAccessRecord,
     execute: ({ sessionId }) =>
       sql`
-        SELECT proof_key_thumbprint AS "proofKeyThumbprint"
+        SELECT
+          subject,
+          proof_key_thumbprint AS "proofKeyThumbprint"
         FROM auth_sessions
         WHERE session_id = ${sessionId}
-          AND proof_key_thumbprint IS NOT NULL
+          AND revoked_at IS NULL
       `,
   });
 
   const revokeByProofKeyRows = SqlSchema.findAll({
     Request: RevokeAuthSessionsByProofKeyInput,
     Result: RevokedAuthSession,
-    execute: ({ proofKeyThumbprint, revokedAt }) =>
+    execute: ({ proofKeyThumbprint, subject, revokedAt }) =>
       sql`
         UPDATE auth_sessions
         SET revoked_at = ${revokedAt}
         WHERE proof_key_thumbprint = ${proofKeyThumbprint}
+          AND (${subject ?? null} IS NULL OR subject = ${subject ?? null})
           AND revoked_at IS NULL
         RETURNING
           session_id AS "sessionId",
@@ -733,19 +743,17 @@ export const make = Effect.gen(function* () {
       ),
     );
 
-  const getProofKeyThumbprint: AuthSessionRepository["Service"]["getProofKeyThumbprint"] = (
-    input,
-  ) =>
-    proofKeyThumbprintRows(input).pipe(
+  const getSessionAccess: AuthSessionRepository["Service"]["getSessionAccess"] = (input) =>
+    sessionAccessRows(input).pipe(
       NodeSqliteClient.readOnly,
       Effect.mapError(
         toPersistenceSqlOrDecodeError(
-          "AuthSessionRepository.getProofKeyThumbprint:query",
-          "AuthSessionRepository.getProofKeyThumbprint:decodeRows",
+          "AuthSessionRepository.getSessionAccess:query",
+          "AuthSessionRepository.getSessionAccess:decodeRows",
           { sessionId: input.sessionId },
         ),
       ),
-      Effect.map((rows) => Option.fromNullishOr(rows[0]?.proofKeyThumbprint)),
+      Effect.map((rows) => Option.fromNullishOr(rows[0])),
     );
 
   const revokeByProofKey: AuthSessionRepository["Service"]["revokeByProofKey"] = (input) =>
@@ -771,7 +779,7 @@ export const make = Effect.gen(function* () {
     extend,
     revokeAllExcept,
     setLastConnectedAt,
-    getProofKeyThumbprint,
+    getSessionAccess,
     revokeByProofKey,
   } satisfies AuthSessionRepository["Service"];
 });

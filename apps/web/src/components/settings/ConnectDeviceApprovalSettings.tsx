@@ -1,4 +1,5 @@
 import type { AuthConnectDevice, EnvironmentId } from "@cocode/contracts";
+import { connectDeviceRows } from "@cocode/client-runtime/connect-devices";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
@@ -15,11 +16,7 @@ import { ManagedControl, ManagedNotice } from "../ManagedPolicy";
 import { useClientSettings } from "../../hooks/useSettings";
 import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
-import {
-  connectDeviceName,
-  describeConnectDeviceClient,
-  formatAccessTimestamp,
-} from "./ConnectionsSettings.logic";
+import { formatAccessTimestamp } from "./ConnectionsSettings.logic";
 import { ITEM_ROW_CLASSNAME, ITEM_ROW_INNER_CLASSNAME } from "./itemRows";
 import { SettingsSection } from "./settingsLayout";
 
@@ -81,6 +78,12 @@ export function ConnectDeviceApprovalSettings({
     await action();
     setBusyId(null);
   };
+  const rows = connectDeviceRows({
+    pairingLinks: requests,
+    devices,
+    canWrite,
+    managedReason,
+  });
 
   return (
     <SettingsSection id="connect-devices" title="CoCode Connect devices">
@@ -89,103 +92,113 @@ export function ConnectDeviceApprovalSettings({
           <ManagedNotice>{managedReason}</ManagedNotice>
         </div>
       )}
-      {requests.map((request) => {
-        const connectRequest = request.connectDeviceRequest;
-        if (!connectRequest) return null;
-        const busy = busyId === request.id;
-        return (
-          <div key={request.id} className={ITEM_ROW_CLASSNAME}>
-            <div className={ITEM_ROW_INNER_CLASSNAME}>
-              <div className="min-w-0 flex-1 space-y-1">
-                <p className="text-sm font-medium text-foreground">
-                  Waiting for approval ·{" "}
-                  <span className="font-mono tabular-nums">{connectRequest.verificationCode}</span>
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {describeConnectDeviceClient(connectRequest)}. Approve only if the device in front
-                  of you shows this code.
-                </p>
-              </div>
-              <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto sm:justify-end">
-                <Button
-                  size="xs"
-                  variant="destructive-outline"
-                  disabled={!canWrite || busy}
-                  onClick={() =>
-                    void run(request.id, async () => {
-                      answerFailedAfterReport(
-                        "Could not deny the device",
-                        mapAtomCommandResult(
-                          await deny({ environmentId, input: { id: request.id } }),
-                          ({ revoked }) => revoked,
-                        ),
-                      );
-                    })
-                  }
-                >
-                  Deny
-                </Button>
-                <ManagedControl reason={managedReason}>
+      {rows.map((row) => {
+        if (row.kind === "waiting") {
+          const busy = busyId === row.pairingLinkId;
+          return (
+            <div key={row.pairingLinkId} className={ITEM_ROW_CLASSNAME}>
+              <div className={ITEM_ROW_INNER_CLASSNAME}>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <p className="text-sm font-medium text-foreground">
+                    Waiting for approval ·{" "}
+                    <span className="font-mono tabular-nums">{row.verificationCode}</span>
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {row.detail}. Approve only if the device in front of you shows this code.
+                  </p>
+                </div>
+                <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto sm:justify-end">
                   <Button
                     size="xs"
-                    disabled={!canWrite || busy || managedReason !== undefined}
+                    variant="destructive-outline"
+                    disabled={row.deny.kind !== "available" || busy}
                     onClick={() =>
-                      void run(request.id, async () => {
+                      void run(row.pairingLinkId, async () => {
                         answerFailedAfterReport(
-                          "Could not approve the device",
+                          "Could not deny the device",
                           mapAtomCommandResult(
-                            await approve({ environmentId, input: { pairingLinkId: request.id } }),
-                            ({ approved }) => approved,
+                            await deny({ environmentId, input: { id: row.pairingLinkId } }),
+                            ({ revoked }) => revoked,
                           ),
                         );
                       })
                     }
                   >
-                    {busy ? "Saving…" : "Approve"}
+                    Deny
                   </Button>
-                </ManagedControl>
+                  <ManagedControl
+                    reason={row.approve.kind === "managed" ? row.approve.reason : undefined}
+                  >
+                    <Button
+                      size="xs"
+                      disabled={row.approve.kind !== "available" || busy}
+                      onClick={() =>
+                        void run(row.pairingLinkId, async () => {
+                          answerFailedAfterReport(
+                            "Could not approve the device",
+                            mapAtomCommandResult(
+                              await approve({
+                                environmentId,
+                                input: { pairingLinkId: row.pairingLinkId },
+                              }),
+                              ({ approved }) => approved,
+                            ),
+                          );
+                        })
+                      }
+                    >
+                      {busy ? "Saving…" : "Approve"}
+                    </Button>
+                  </ManagedControl>
+                </div>
               </div>
             </div>
-          </div>
-        );
-      })}
-      {devices.map((device) => {
-        const busy = busyId === device.proofKeyThumbprint;
+          );
+        }
+
+        const busy = busyId === row.proofKeyThumbprint;
         return (
-          <div key={device.proofKeyThumbprint} className={ITEM_ROW_CLASSNAME}>
+          <div key={row.proofKeyThumbprint} className={ITEM_ROW_CLASSNAME}>
             <div className={ITEM_ROW_INNER_CLASSNAME}>
               <div className="min-w-0 flex-1 space-y-1">
-                <p className="text-sm font-medium text-foreground">
-                  {describeConnectDeviceClient(device)}
-                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-sm font-medium text-foreground">{row.detail}</p>
+                  {row.current ? (
+                    <span className="text-3xs text-muted-foreground/80 rounded-md border border-border/50 bg-muted/50 px-1 py-0.5">
+                      This device
+                    </span>
+                  ) : null}
+                </div>
                 <p className="text-xs text-muted-foreground">
-                  <span className="font-mono tabular-nums">{device.verificationCode}</span>
+                  <span className="font-mono tabular-nums">{row.verificationCode}</span>
                   <span aria-hidden> · </span>
                   Trusted since{" "}
-                  {formatAccessTimestamp(DateTime.formatIso(device.approvedAt), timestampFormat)}
+                  {formatAccessTimestamp(DateTime.formatIso(row.approvedAt), timestampFormat)}
                 </p>
               </div>
               <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto sm:justify-end">
-                <Button
-                  size="xs"
-                  variant="destructive-outline"
-                  disabled={!canWrite || busy}
-                  onClick={() =>
-                    requestRevoke(`Revoke ${connectDeviceName(device)}?`, () =>
-                      run(device.proofKeyThumbprint, async () =>
-                        reportFailure(
-                          "Could not revoke the device",
-                          await revoke({
-                            environmentId,
-                            input: { proofKeyThumbprint: device.proofKeyThumbprint },
-                          }),
+                {row.revoke.kind !== "current-device" ? (
+                  <Button
+                    size="xs"
+                    variant="destructive-outline"
+                    disabled={row.revoke.kind !== "available" || busy}
+                    onClick={() =>
+                      requestRevoke(`Revoke ${row.name}?`, () =>
+                        run(row.proofKeyThumbprint, async () =>
+                          reportFailure(
+                            "Could not revoke the device",
+                            await revoke({
+                              environmentId,
+                              input: { proofKeyThumbprint: row.proofKeyThumbprint },
+                            }),
+                          ),
                         ),
-                      ),
-                    )
-                  }
-                >
-                  {busy ? "Revoking…" : "Revoke"}
-                </Button>
+                      )
+                    }
+                  >
+                    {busy ? "Revoking…" : "Revoke"}
+                  </Button>
+                ) : null}
               </div>
             </div>
           </div>

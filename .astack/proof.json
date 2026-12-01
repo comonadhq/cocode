@@ -1,447 +1,479 @@
 {
   "version": 1,
-  "change": "Relay S1 hardening (#68, #59, #55): share one RelayEnvironmentBearerAuthorization security definition for OpenAPI and /docs, enforce prod-only relay deploys by removing preview stages and sweepers, prune expired/consumed/malformed CLI login codes on cron with immediate expired loopback token cleanup and unexpired SQL CAS guards, and enable PostgreSQL RLS without FORCE on the 11 remaining relay domain tables and relay_migrations",
-  "base": "f1267578c8e202dc62ff1a9dff630006a8928890",
+  "change": "Connect approval, managed policy, and Tailscale Serve ownership (#94, #97, #101, #95): enforce ManagedLimits.allowsConnect on Connect approval and ManagedEndpointRuntime, scope Connect revocation cascades to cloud-connect only, block DPoP self-device revoke and tag current per subscriber, release waiting requests with connect_denied = 0 on startup and live settings transitions, adopt shared @cocode/client-runtime/connect-devices in web settings, and persist verified TailscaleServeOwnership routes with zero-spawn idle startup sweeps",
+  "base": "a3b9300fb7f59304a642ba84d000f3b665136e82",
   "scope": [
     {
-      "path": ".astack/models/RelayCliLoginAndRls.cfg",
-      "obligation": "S1-CLI-1",
+      "path": ".astack/models/ConnectPolicyAndServe.cfg",
+      "obligation": "S2-AUTH-3",
       "modelRefs": [
         "TypeOK",
-        "AtMostOneGrant",
-        "NoExpiredGrant",
-        "NoTokensAfterConsumed",
-        "LiveDeniedSurvivesCron",
-        "RlsIsolatesNonOwner",
-        "RlsPreservesOwner"
+        "PolicyBlocksConnectApproval",
+        "PolicyBlocksRuntimeStart",
+        "ConnectRevokeSparesPairingLinks",
+        "ServeNeverClosesManualOrMismatch",
+        "TrustedUnspentCoherence"
       ]
     },
     {
-      "path": ".astack/models/RelayCliLoginAndRls.tla",
-      "obligation": "S1-CLI-1",
+      "path": ".astack/models/ConnectPolicyAndServe.tla",
+      "obligation": "S2-AUTH-3",
       "modelRefs": [
         "TypeOK",
-        "AtMostOneGrant",
-        "NoExpiredGrant",
-        "NoTokensAfterConsumed",
-        "LiveDeniedSurvivesCron",
-        "RlsIsolatesNonOwner",
-        "RlsPreservesOwner"
+        "PolicyBlocksConnectApproval",
+        "PolicyBlocksRuntimeStart",
+        "ConnectRevokeSparesPairingLinks",
+        "ServeNeverClosesManualOrMismatch",
+        "TrustedUnspentCoherence"
       ]
     },
     {
       "path": ".astack/proof.json",
-      "obligation": "S1-CLI-1",
+      "obligation": "S2-AUTH-3",
       "modelRefs": [
         "TypeOK",
-        "AtMostOneGrant",
-        "NoExpiredGrant",
-        "NoTokensAfterConsumed",
-        "LiveDeniedSurvivesCron",
-        "RlsIsolatesNonOwner",
-        "RlsPreservesOwner"
+        "PolicyBlocksConnectApproval",
+        "PolicyBlocksRuntimeStart",
+        "ConnectRevokeSparesPairingLinks",
+        "ServeNeverClosesManualOrMismatch",
+        "TrustedUnspentCoherence"
       ]
     },
     {
-      "path": ".astack/relay-s1-controls.json",
-      "obligation": "S1-CLI-1",
-      "modelRefs": ["NoTokensAfterConsumed", "RlsIsolatesNonOwner"]
+      "path": ".astack/s2-connect-controls.json",
+      "obligation": "S2-AUTH-3",
+      "modelRefs": ["PolicyBlocksConnectApproval", "ServeNeverClosesManualOrMismatch"]
     },
     {
-      "path": ".astack/shared-context-controls.json",
-      "obligation": "S1-RLS-1",
-      "modelRefs": ["RlsIsolatesNonOwner", "RlsPreservesOwner"]
+      "path": "apps/server/src/auth/EnvironmentAuth.test.ts",
+      "obligation": "S2-AUTH-1",
+      "modelRefs": [
+        "PolicyBlocksConnectApproval",
+        "ConnectRevokeSparesPairingLinks",
+        "TrustedUnspentCoherence"
+      ]
     },
     {
-      "path": "README.md",
-      "obligation": "S1-DEPLOY-1",
+      "path": "apps/server/src/auth/EnvironmentAuth.ts",
+      "obligation": "S2-AUTH-1",
+      "modelRefs": [
+        "PolicyBlocksConnectApproval",
+        "ConnectRevokeSparesPairingLinks",
+        "TrustedUnspentCoherence"
+      ]
+    },
+    {
+      "path": "apps/server/src/auth/PairingGrantStore.ts",
+      "obligation": "S2-AUTH-2",
+      "modelRefs": ["ConnectRevokeSparesPairingLinks", "TrustedUnspentCoherence"]
+    },
+    {
+      "path": "apps/server/src/auth/SessionStore.ts",
+      "obligation": "S2-AUTH-5",
+      "modelRefs": ["ConnectRevokeSparesPairingLinks"]
+    },
+    {
+      "path": "apps/server/src/auth/http.test.ts",
+      "obligation": "S2-AUTH-3",
+      "modelRefs": ["PolicyBlocksConnectApproval"]
+    },
+    {
+      "path": "apps/server/src/auth/http.ts",
+      "obligation": "S2-AUTH-3",
+      "modelRefs": ["PolicyBlocksConnectApproval"]
+    },
+    {
+      "path": "apps/server/src/cli/auth.ts",
+      "obligation": "S2-AUTH-3",
+      "modelRefs": ["PolicyBlocksConnectApproval", "ConnectRevokeSparesPairingLinks"]
+    },
+    {
+      "path": "apps/server/src/cli/pair.test.ts",
+      "obligation": "S2-SERVE-2",
+      "modelRefs": ["PolicyBlocksConnectApproval", "ServeNeverClosesManualOrMismatch"]
+    },
+    {
+      "path": "apps/server/src/cli/pair.ts",
+      "obligation": "S2-SERVE-2",
+      "modelRefs": ["ServeNeverClosesManualOrMismatch"]
+    },
+    {
+      "path": "apps/server/src/cloud/CloudLink.test.ts",
+      "obligation": "S2-RUNTIME-1",
+      "modelRefs": ["PolicyBlocksRuntimeStart"]
+    },
+    {
+      "path": "apps/server/src/cloud/ManagedEndpointRuntime.test.ts",
+      "obligation": "S2-RUNTIME-1",
+      "modelRefs": ["PolicyBlocksRuntimeStart"]
+    },
+    {
+      "path": "apps/server/src/cloud/ManagedEndpointRuntime.ts",
+      "obligation": "S2-RUNTIME-1",
+      "modelRefs": ["PolicyBlocksRuntimeStart"]
+    },
+    {
+      "path": "apps/server/src/persistence/AuthPairingLinks.ts",
+      "obligation": "S2-AUTH-2",
+      "modelRefs": ["ConnectRevokeSparesPairingLinks", "TrustedUnspentCoherence"]
+    },
+    {
+      "path": "apps/server/src/persistence/AuthSessions.ts",
+      "obligation": "S2-AUTH-5",
+      "modelRefs": ["ConnectRevokeSparesPairingLinks"]
+    },
+    {
+      "path": "apps/server/src/policy/managedLimits.test.ts",
+      "obligation": "S2-SERVE-3",
+      "modelRefs": ["PolicyBlocksRuntimeStart", "ServeNeverClosesManualOrMismatch"]
+    },
+    {
+      "path": "apps/server/src/policy/managedLimits.ts",
+      "obligation": "S2-RUNTIME-1",
+      "modelRefs": ["PolicyBlocksRuntimeStart"]
+    },
+    {
+      "path": "apps/server/src/server.ts",
+      "obligation": "S2-SERVE-3",
+      "modelRefs": ["PolicyBlocksRuntimeStart", "ServeNeverClosesManualOrMismatch"]
+    },
+    {
+      "path": "apps/server/src/ws.test.ts",
+      "obligation": "S2-AUTH-4",
       "modelRefs": ["TypeOK"]
     },
     {
-      "path": "docs/adr/0027-relay-openapi-prod-only-deploy-login-expiry-and-rls.md",
-      "obligation": "S1-RLS-1",
-      "modelRefs": ["NoTokensAfterConsumed", "RlsIsolatesNonOwner", "RlsPreservesOwner"]
+      "path": "apps/server/src/ws.ts",
+      "obligation": "S2-AUTH-4",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "apps/web/src/components/ConnectDeviceApprovalCoordinator.tsx",
+      "obligation": "S2-AUTH-4",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "apps/web/src/components/settings/ConnectDeviceApprovalSettings.browser.test.tsx",
+      "obligation": "S2-AUTH-4",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "apps/web/src/components/settings/ConnectDeviceApprovalSettings.tsx",
+      "obligation": "S2-AUTH-4",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "apps/web/src/components/settings/ConnectionsSettings.logic.ts",
+      "obligation": "S2-AUTH-4",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "apps/web/src/components/settings/ConnectionsSettings.tsx",
+      "obligation": "S2-AUTH-4",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "docs/adr/0020-connect-device-trust-lives-in-the-environment.md",
+      "obligation": "S2-AUTH-5",
+      "modelRefs": ["ConnectRevokeSparesPairingLinks", "TrustedUnspentCoherence"]
+    },
+    {
+      "path": "docs/adr/0021-the-server-reads-one-managed-policy-and-enforces-it-for-every-client.md",
+      "obligation": "S2-AUTH-3",
+      "modelRefs": ["PolicyBlocksConnectApproval", "PolicyBlocksRuntimeStart"]
+    },
+    {
+      "path": "docs/adr/0028-connect-approval-policy-and-tailscale-serve-ownership.md",
+      "obligation": "S2-AUTH-3",
+      "modelRefs": [
+        "PolicyBlocksConnectApproval",
+        "PolicyBlocksRuntimeStart",
+        "ConnectRevokeSparesPairingLinks",
+        "ServeNeverClosesManualOrMismatch"
+      ]
     },
     {
       "path": "docs/adr/README.md",
-      "obligation": "S1-RLS-1",
-      "modelRefs": ["RlsIsolatesNonOwner"]
-    },
-    {
-      "path": "infra/relay/alchemy.run.ts",
-      "obligation": "S1-DEPLOY-1",
+      "obligation": "S2-AUTH-3",
       "modelRefs": ["TypeOK"]
     },
     {
-      "path": "infra/relay/migrations/postgres/20261201140000_enable_relay_rls/migration.sql",
-      "obligation": "S1-RLS-1",
-      "modelRefs": ["RlsIsolatesNonOwner", "RlsPreservesOwner"]
-    },
-    {
-      "path": "infra/relay/scripts/migrate-postgres.ts",
-      "obligation": "S1-RLS-1",
-      "modelRefs": ["RlsIsolatesNonOwner", "RlsPreservesOwner"]
-    },
-    {
-      "path": "infra/relay/src/auth/CliLogin.test.ts",
-      "obligation": "S1-CLI-1",
-      "modelRefs": [
-        "AtMostOneGrant",
-        "NoExpiredGrant",
-        "NoTokensAfterConsumed",
-        "LiveDeniedSurvivesCron"
-      ]
-    },
-    {
-      "path": "infra/relay/src/auth/CliLogin.ts",
-      "obligation": "S1-CLI-1",
-      "modelRefs": [
-        "AtMostOneGrant",
-        "NoExpiredGrant",
-        "NoTokensAfterConsumed",
-        "LiveDeniedSurvivesCron"
-      ]
-    },
-    {
-      "path": "infra/relay/src/cron.ts",
-      "obligation": "S1-CLI-1",
-      "modelRefs": ["LiveDeniedSurvivesCron", "NoTokensAfterConsumed"]
-    },
-    {
-      "path": "infra/relay/src/deploymentConfig.test.ts",
-      "obligation": "S1-DEPLOY-1",
+      "path": "packages/client-runtime/package.json",
+      "obligation": "S2-AUTH-4",
       "modelRefs": ["TypeOK"]
     },
     {
-      "path": "infra/relay/src/http/Api.test.ts",
-      "obligation": "S1-API-1",
+      "path": "packages/client-runtime/src/connectDevices.test.ts",
+      "obligation": "S2-AUTH-4",
       "modelRefs": ["TypeOK"]
     },
     {
-      "path": "infra/relay/src/persistence/migrations.test.ts",
-      "obligation": "S1-RLS-1",
-      "modelRefs": ["RlsIsolatesNonOwner", "RlsPreservesOwner"]
-    },
-    {
-      "path": "infra/relay/src/persistence/schema.ts",
-      "obligation": "S1-RLS-1",
-      "modelRefs": ["RlsIsolatesNonOwner", "RlsPreservesOwner"]
-    },
-    {
-      "path": "infra/relay/src/previewStages.test.ts",
-      "obligation": "S1-DEPLOY-1",
+      "path": "packages/client-runtime/src/connectDevices.ts",
+      "obligation": "S2-AUTH-4",
       "modelRefs": ["TypeOK"]
     },
     {
-      "path": "infra/relay/src/previewStages.ts",
-      "obligation": "S1-DEPLOY-1",
+      "path": "packages/contracts/src/auth.ts",
+      "obligation": "S2-AUTH-4",
       "modelRefs": ["TypeOK"]
     },
     {
-      "path": "infra/relay/src/previewTunnelSweep.test.ts",
-      "obligation": "S1-DEPLOY-1",
-      "modelRefs": ["TypeOK"]
+      "path": "packages/contracts/src/environmentHttp.ts",
+      "obligation": "S2-AUTH-3",
+      "modelRefs": ["PolicyBlocksConnectApproval"]
     },
     {
-      "path": "infra/relay/src/previewTunnelSweep.ts",
-      "obligation": "S1-DEPLOY-1",
-      "modelRefs": ["TypeOK"]
+      "path": "packages/tailscale/src/tailscale.test.ts",
+      "obligation": "S2-SERVE-1",
+      "modelRefs": ["ServeNeverClosesManualOrMismatch"]
     },
     {
-      "path": "infra/relay/src/worker.ts",
-      "obligation": "S1-CLI-1",
-      "modelRefs": ["LiveDeniedSurvivesCron"]
-    },
-    {
-      "path": "packages/contracts/src/relay.test.ts",
-      "obligation": "S1-API-1",
-      "modelRefs": ["TypeOK"]
-    },
-    {
-      "path": "packages/contracts/src/relay.ts",
-      "obligation": "S1-API-1",
-      "modelRefs": ["TypeOK"]
-    },
-    {
-      "path": "packages/contracts/src/relayAuth.ts",
-      "obligation": "S1-API-1",
-      "modelRefs": ["TypeOK"]
-    },
-    {
-      "path": "packages/contracts/src/sharedContextRelay.ts",
-      "obligation": "S1-API-1",
-      "modelRefs": ["TypeOK"]
-    },
-    {
-      "path": "packages/shared/src/auth/deviceCode.test.ts",
-      "obligation": "S1-CLI-2",
-      "modelRefs": ["NoTokensAfterConsumed"]
-    },
-    {
-      "path": "packages/shared/src/auth/deviceCode.ts",
-      "obligation": "S1-CLI-2",
-      "modelRefs": ["NoTokensAfterConsumed"]
+      "path": "packages/tailscale/src/tailscale.ts",
+      "obligation": "S2-SERVE-1",
+      "modelRefs": ["ServeNeverClosesManualOrMismatch"]
     }
   ],
   "domain": {
     "context": "CoCode Connect",
     "glossary": "docs/internals/glossary.md",
     "aggregate": {
-      "path": "infra/relay/src/auth/CliLogin.ts",
-      "symbol": "pruneExpiredCliLoginCodes"
+      "path": "packages/tailscale/src/tailscale.ts",
+      "symbol": "makeTailscaleServeOwnership"
     },
-    "terms": ["Relay", "Relay isolate"],
+    "terms": ["Connect device approval", "Trusted device", "Waiting credential", "Managed policy"],
     "invariants": [
       {
-        "name": "Expired or consumed CLI login codes retain no stored tokens after exchange or cron cleanup",
-        "modelRef": "NoTokensAfterConsumed"
+        "name": "Managed limits.connect = false refuses Connect device approval while keeping deny and revoke open",
+        "modelRef": "PolicyBlocksConnectApproval"
       },
       {
-        "name": "Unexpired SQL CAS guards grant at most one session per CLI login code and never grant after expiry",
-        "modelRef": "AtMostOneGrant"
+        "name": "Managed limits.connect = false refuses non-null ManagedEndpointRuntime operations while null teardown stays open",
+        "modelRef": "PolicyBlocksRuntimeStart"
       },
       {
-        "name": "Unexpired denied device login codes survive cron pruning so polling clients receive access_denied",
-        "modelRef": "LiveDeniedSurvivesCron"
+        "name": "Connect session and device revocations cascade only to cloud-connect state and spare one-time-token sessions",
+        "modelRef": "ConnectRevokeSparesPairingLinks"
       },
       {
-        "name": "RLS blocks non-owner access across every relay domain table and relay_migrations while keeping table-owner Worker access unblocked",
-        "modelRef": "RlsIsolatesNonOwner"
+        "name": "TailscaleServeOwnership closes only verified CoCode-recorded Serve routes and never closes manual or mismatched routes",
+        "modelRef": "ServeNeverClosesManualOrMismatch"
       }
     ],
     "adrs": [
       {
-        "file": "docs/adr/0027-relay-openapi-prod-only-deploy-login-expiry-and-rls.md",
+        "file": "docs/adr/0028-connect-approval-policy-and-tailscale-serve-ownership.md",
         "decision": "D1"
       },
       {
-        "file": "docs/adr/0027-relay-openapi-prod-only-deploy-login-expiry-and-rls.md",
+        "file": "docs/adr/0028-connect-approval-policy-and-tailscale-serve-ownership.md",
         "decision": "D2"
       },
       {
-        "file": "docs/adr/0027-relay-openapi-prod-only-deploy-login-expiry-and-rls.md",
+        "file": "docs/adr/0028-connect-approval-policy-and-tailscale-serve-ownership.md",
         "decision": "D3"
       },
       {
-        "file": "docs/adr/0027-relay-openapi-prod-only-deploy-login-expiry-and-rls.md",
+        "file": "docs/adr/0028-connect-approval-policy-and-tailscale-serve-ownership.md",
         "decision": "D4"
       }
     ],
     "controls": {
-      "matrix": ".astack/relay-s1-controls.json",
+      "matrix": ".astack/s2-connect-controls.json",
       "criteria": [
-        "S1-API-1",
-        "S1-DEPLOY-1",
-        "S1-CLI-1",
-        "S1-CLI-2",
-        "S1-CLI-3",
-        "S1-CLI-4",
-        "S1-RLS-1",
-        "S1-RLS-2",
-        "S1-RLS-3"
+        "S2-AUTH-1",
+        "S2-AUTH-2",
+        "S2-AUTH-3",
+        "S2-AUTH-4",
+        "S2-AUTH-5",
+        "S2-AUTH-6",
+        "S2-RUNTIME-1",
+        "S2-SERVE-1",
+        "S2-SERVE-2",
+        "S2-SERVE-3"
       ]
     }
   },
   "category": {
     "carrier": {
       "kind": "artifact",
-      "contract": "redeemLoopbackCode and pollDeviceCode govern pure CLI login state transitions over LoginCodeRecord, pruneExpiredCliLoginCodes and runRelayMaintenanceCron govern scheduled relay cleanup, and RelayEnvironmentBearerAuthorization shares one OpenAPI security scheme across both environment HTTP API groups."
+      "contract": "managedEndpointConfigAllowedBy gates non-null managed endpoint operations under ManagedPolicy, connectDeviceRows derives shared Connect device UI actions across permissions, policy, and current device state, and makeTailscaleServeOwnership governs verified Serve route publication, release, and startup sweeps."
     },
     "objects": [
       {
-        "name": "LoginCodeRecord",
+        "name": "AuthConnectDevice",
         "link": {
-          "path": "packages/shared/src/auth/deviceCode.ts",
-          "symbol": "LoginCodeRecord"
+          "path": "packages/contracts/src/auth.ts",
+          "symbol": "AuthConnectDevice"
         }
       },
       {
-        "name": "DevicePollResult",
+        "name": "ConnectDeviceRow",
         "link": {
-          "path": "packages/shared/src/auth/deviceCode.ts",
-          "symbol": "DevicePollResult"
+          "path": "packages/client-runtime/src/connectDevices.ts",
+          "symbol": "ConnectDeviceRow"
         }
       },
       {
-        "name": "RelayEnvironmentBearerAuthorization",
+        "name": "TailscaleServeOwnership",
         "link": {
-          "path": "packages/contracts/src/relayAuth.ts",
-          "symbol": "RelayEnvironmentBearerAuthorization"
+          "path": "packages/tailscale/src/tailscale.ts",
+          "symbol": "TailscaleServeOwnership"
         }
       }
     ],
     "arrows": [
       {
-        "name": "redeemLoopbackCode",
-        "from": "LoginCodeRecord",
-        "to": "LoginCodeRecord",
+        "name": "managedEndpointConfigAllowedBy",
+        "from": "AuthConnectDevice",
+        "to": "AuthConnectDevice",
         "link": {
-          "path": "packages/shared/src/auth/deviceCode.ts",
-          "symbol": "redeemLoopbackCode"
+          "path": "apps/server/src/policy/managedLimits.ts",
+          "symbol": "managedEndpointConfigAllowedBy"
         },
         "effects": []
       },
       {
-        "name": "pollDeviceCode",
-        "from": "LoginCodeRecord",
-        "to": "DevicePollResult",
+        "name": "connectDeviceRows",
+        "from": "AuthConnectDevice",
+        "to": "ConnectDeviceRow",
         "link": {
-          "path": "packages/shared/src/auth/deviceCode.ts",
-          "symbol": "pollDeviceCode"
+          "path": "packages/client-runtime/src/connectDevices.ts",
+          "symbol": "connectDeviceRows"
         },
         "effects": []
       },
       {
-        "name": "pruneExpiredCliLoginCodes",
-        "from": "LoginCodeRecord",
-        "to": "LoginCodeRecord",
+        "name": "makeTailscaleServeOwnership",
+        "from": "TailscaleServeOwnership",
+        "to": "TailscaleServeOwnership",
         "link": {
-          "path": "infra/relay/src/auth/CliLogin.ts",
-          "symbol": "pruneExpiredCliLoginCodes"
-        },
-        "effects": []
-      },
-      {
-        "name": "runRelayMaintenanceCron",
-        "from": "LoginCodeRecord",
-        "to": "LoginCodeRecord",
-        "link": {
-          "path": "infra/relay/src/cron.ts",
-          "symbol": "runRelayMaintenanceCron"
+          "path": "packages/tailscale/src/tailscale.ts",
+          "symbol": "makeTailscaleServeOwnership"
         },
         "effects": []
       }
     ],
     "composites": [],
-    "equality": "LoginCodeRecord transitions, DevicePollResult outcomes, OpenAPI security scheme entries, and pg_class RLS flags compare structurally by value.",
+    "equality": "AuthConnectDevice snapshots, ConnectDeviceRow action models, and persisted Tailscale Serve ownership records compare structurally by value.",
     "laws": [
       {
         "law": "id-left",
         "status": "not_applicable",
-        "reason": "The S1 proof declares independent boundary arrows across contracts, shared auth, and relay persistence. It declares no composite, functor, or monad."
+        "reason": "The S2 proof declares independent boundary arrows across managed policy, shared client-runtime Connect row policy, and Tailscale Serve ownership. It declares no composite, functor, or monad."
       },
       {
         "law": "id-right",
         "status": "not_applicable",
-        "reason": "The S1 proof declares independent boundary arrows across contracts, shared auth, and relay persistence. It declares no composite, functor, or monad."
+        "reason": "The S2 proof declares independent boundary arrows across managed policy, shared client-runtime Connect row policy, and Tailscale Serve ownership. It declares no composite, functor, or monad."
       },
       {
         "law": "assoc",
         "status": "not_applicable",
-        "reason": "The S1 proof declares independent boundary arrows across contracts, shared auth, and relay persistence. It declares no composite, functor, or monad."
+        "reason": "The S2 proof declares independent boundary arrows across managed policy, shared client-runtime Connect row policy, and Tailscale Serve ownership. It declares no composite, functor, or monad."
       },
       {
         "law": "functor-id",
         "status": "not_applicable",
-        "reason": "The S1 proof declares independent boundary arrows across contracts, shared auth, and relay persistence. It declares no composite, functor, or monad."
+        "reason": "The S2 proof declares independent boundary arrows across managed policy, shared client-runtime Connect row policy, and Tailscale Serve ownership. It declares no composite, functor, or monad."
       },
       {
         "law": "functor-comp",
         "status": "not_applicable",
-        "reason": "The S1 proof declares independent boundary arrows across contracts, shared auth, and relay persistence. It declares no composite, functor, or monad."
+        "reason": "The S2 proof declares independent boundary arrows across managed policy, shared client-runtime Connect row policy, and Tailscale Serve ownership. It declares no composite, functor, or monad."
       },
       {
         "law": "monad-left",
         "status": "not_applicable",
-        "reason": "The S1 proof declares independent boundary arrows across contracts, shared auth, and relay persistence. It declares no composite, functor, or monad."
+        "reason": "The S2 proof declares independent boundary arrows across managed policy, shared client-runtime Connect row policy, and Tailscale Serve ownership. It declares no composite, functor, or monad."
       },
       {
         "law": "monad-right",
         "status": "not_applicable",
-        "reason": "The S1 proof declares independent boundary arrows across contracts, shared auth, and relay persistence. It declares no composite, functor, or monad."
+        "reason": "The S2 proof declares independent boundary arrows across managed policy, shared client-runtime Connect row policy, and Tailscale Serve ownership. It declares no composite, functor, or monad."
       },
       {
         "law": "monad-assoc",
         "status": "not_applicable",
-        "reason": "The S1 proof declares independent boundary arrows across contracts, shared auth, and relay persistence. It declares no composite, functor, or monad."
+        "reason": "The S2 proof declares independent boundary arrows across managed policy, shared client-runtime Connect row policy, and Tailscale Serve ownership. It declares no composite, functor, or monad."
       }
     ],
-    "typedWitness": "docs/adr/0027-relay-openapi-prod-only-deploy-login-expiry-and-rls.md"
+    "typedWitness": "docs/adr/0028-connect-approval-policy-and-tailscale-serve-ownership.md"
   },
   "abstraction": {
-    "hides": "CliLogin.ts and cron.ts hide safe numeric expiry validation, unexpired SQL CAS predicates, immediate expired loopback token scrubbing, and isolated maintenance-job scheduling behind the CLI OAuth routes and Worker scheduled handler; migration.sql, schema.ts, and migrate-postgres.ts hide Postgres RLS rollout across domain tables and relay_migrations behind standard Drizzle migrations; relayAuth.ts hides the shared environmentBearer HttpApiSecurity definition behind both environment auth middlewares.",
+    "hides": "EnvironmentAuth hides connectTrustLock serialization across mint, approve, spend, waiting-request release, and subject-scoped cloud-connect revocation behind typed HTTP, WebSocket, and CLI boundaries; ManagedEndpointRuntime hides policy-refusal guards and teardown precedence behind applyConfig/reconcileConfig/recovery; TailscaleServeOwnership hides cross-process lock files, atomic provenance JSON writes, and MagicDNS/mount/port/target verification behind sweepRecorded, publish, and release; @cocode/client-runtime/connect-devices hides shared row formatting and policy/permission action rules behind connectDeviceRows.",
     "callersKnow": [
-      "OpenApi.fromApi(RelayHttpApi) emits a single environmentBearer scheme and /openapi.json and /docs return HTTP 200 while both environment groups enforce bearer auth.",
-      "Non-prod relay deploy stages stop with the prod-only message before provisioning Hyperdrive.",
-      "Expired loopback exchanges clear stored tokens immediately, live wrong-verifier loopback exchanges stay redeemable, concurrent redemptions grant at most once, and cron pruning deletes expired, consumed, malformed, and bigint-overflow rows while preserving live denied rows even when sibling sweeps fail.",
-      "Every relay domain table and relay_migrations enables Postgres RLS without FORCE and with zero policies, keeping table-owner Worker reads and writes working while blocking non-owner roles."
+      "Under limits.connect = false, HTTP and CLI Connect approval fail closed while deny and revoke remain open, and non-null ManagedEndpointRuntime operations return non-retryable managed-by-policy while applyConfig(null) teardown supersedes held installs and recovery.",
+      "Revoking a cloud-connect session or device removes only cloud-connect state and spares one-time-token sessions sharing the same proof key; DPoP self-device revokes fail with 403 current_device_revoke_not_allowed while snapshots mark current per subscriber.",
+      "When requireConnectDeviceApproval starts off or turns off via RPC or settings.json edit, waiting requests release with connect_denied = 0 under connectTrustLock without altering denials, approved grants, or requests minted after approval turns back on.",
+      "TailscaleServeOwnership spawns zero tailscale subprocesses when no record exists, leaves pre-existing manual routes unrecorded, verifies MagicDNS host, mount, port, and target before removal, and sweeps recorded routes after ownership acquisition and before reachability checks or HTTP bind."
     ],
-    "deletionTest": "Removing hasTokens' = [hasTokens EXCEPT ![c] = FALSE] in RedeemExpiredLoopback leaves stored tokens on a consumed loopback row and violates NoTokensAfterConsumed. Removing ~IsValidUnexpired guard from RedeemGrant violates NoExpiredGrant. Setting rlsForced to TRUE with zero policies in ApplyRlsMigration violates RlsPreservesOwner.",
+    "deletionTest": "Removing /\\ connectAllowed from ApproveConnectDevice allows approving a waiting Connect request under limits.connect = false and violates PolicyBlocksConnectApproval.",
     "alternatives": [
       {
-        "name": "Conditional DO $$ block in SQL migration to enable RLS on relay_migrations",
-        "rejectedBecause": "Makes migrations depend on the migration runner's internal tracking table, which does not exist in PGlite migration tests; migrate-postgres.ts owns relay_migrations directly."
+        "name": "Port upstream unconditional tailscale serve cleanup on startup",
+        "rejectedBecause": "Spawns tailscale on every server start and can close pre-existing manual Tailscale Serve routes created outside CoCode."
       },
       {
-        "name": "ALTER COLUMN TYPE on relay_cli_login_codes.expires_at_epoch_ms to bigint",
-        "rejectedBecause": "Rewrites table relfilenode under lock, fails on legacy malformed text rows, and violates the additive zero-rewrite migration rule."
+        "name": "Keep managed Connect approval enforcement in web and mobile UIs only",
+        "rejectedBecause": "Direct HTTP API and CLI callers could still approve waiting devices while limits.connect is false."
       },
       {
-        "name": "Enable FORCE ROW LEVEL SECURITY on relay tables",
-        "rejectedBecause": "The Worker connects as the table owner with zero policies, so FORCE ROW LEVEL SECURITY would block all production Worker traffic."
+        "name": "Cascade session revokes by proofKeyThumbprint across every subject",
+        "rejectedBecause": "Revoking a cloud-connect device or pairing-link session sharing one DPoP key also kills unrelated sessions of the other subject."
       }
     ],
     "relation": [
       {
         "concrete": {
-          "path": "packages/shared/src/auth/deviceCode.ts",
-          "symbol": "redeemLoopbackCode"
+          "path": "apps/server/src/policy/managedLimits.ts",
+          "symbol": "managedEndpointConfigAllowedBy"
         },
-        "modelAction": "RedeemExpiredLoopback"
+        "modelAction": "StartManagedRuntime"
       },
       {
         "concrete": {
-          "path": "infra/relay/src/auth/CliLogin.ts",
-          "symbol": "pruneExpiredCliLoginCodes"
+          "path": "packages/tailscale/src/tailscale.ts",
+          "symbol": "makeTailscaleServeOwnership"
         },
-        "modelAction": "CronPrune"
-      },
-      {
-        "concrete": {
-          "path": "infra/relay/src/cron.ts",
-          "symbol": "runRelayMaintenanceCron"
-        },
-        "modelAction": "CronPrune"
+        "modelAction": "SweepRecordedServe"
       }
     ],
     "omitted": [
-      "RelayCliLoginAndRls.tla models CLI login lifecycle, cron pruning under sibling sweep failures, and table-owner vs non-owner RLS isolation; it does not model Effect HttpApi OpenAPI schema serialization, Alchemy deploy stage guards, or PostgreSQL lock_timeout and search_path resolution. Those concrete behaviors are verified directly by relay.test.ts, Api.test.ts, deploymentConfig.test.ts, CliLogin.test.ts, migrations.test.ts, and the local PostgreSQL 17 upgrade and role isolation run."
+      "ConnectPolicyAndServe.tla models finite two-key Connect approval/revocation, runtime policy teardown precedence, and single-port Serve ownership verification; it does not model SQLite WAL transactions, fs.watch debounce timing, WebSocket framing, DPoP JWT cryptographic signatures, or cross-process filesystem lock files. Those concrete behaviors are verified by EnvironmentAuth.test.ts, http.test.ts, ws.test.ts, pair.test.ts, ManagedEndpointRuntime.test.ts, CloudLink.test.ts, managedLimits.test.ts, tailscale.test.ts, connectDevices.test.ts, and ConnectDeviceApprovalSettings.browser.test.tsx."
     ]
   },
   "model": {
-    "module": ".astack/models/RelayCliLoginAndRls.tla",
-    "config": ".astack/models/RelayCliLoginAndRls.cfg",
+    "module": ".astack/models/ConnectPolicyAndServe.tla",
+    "config": ".astack/models/ConnectPolicyAndServe.cfg",
     "dependencies": [],
     "bounds": [
-      "Two CLI login codes (c1, c2) across device and loopback kinds and normal, malformed, and bigint-overflow expiry classes with MaxTime = 2.",
-      "Two Postgres table classes (domain, migrations) evaluated across table-owner and non-owner queries after RLS migration."
+      "Two Connect device keys (k1, k2) across waiting, approved, denied, and none credential states with cloud-connect and pairing-link session sets.",
+      "Single managed endpoint runtime lifecycle with in-flight recovery and single-port Tailscale Serve ownership across intent, owned, manual, and MagicDNS match states."
     ],
     "fairness": [],
     "invariants": [
       "TypeOK",
-      "AtMostOneGrant",
-      "NoExpiredGrant",
-      "NoTokensAfterConsumed",
-      "LiveDeniedSurvivesCron",
-      "LiveDeniedHasNoTokens",
-      "RlsIsolatesNonOwner",
-      "RlsPreservesOwner"
+      "PolicyBlocksConnectApproval",
+      "PolicyBlocksRuntimeStart",
+      "ConnectRevokeSparesPairingLinks",
+      "ServeNeverClosesManualOrMismatch",
+      "TrustedUnspentCoherence"
     ],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/RelayCliLoginAndRls.tla",
-    "action": "RedeemExpiredLoopback",
-    "original": "/\\ hasTokens' = [hasTokens EXCEPT ![c] = FALSE]",
-    "replacement": "/\\ hasTokens' = hasTokens",
-    "defect": "Leaving stored tokens intact when an expired loopback code transitions to consumed leaves session tokens persisted until cron cleanup, violating NoTokensAfterConsumed.",
+    "file": ".astack/models/ConnectPolicyAndServe.tla",
+    "action": "ApproveConnectDevice",
+    "original": "/\\ connectAllowed",
+    "replacement": "/\\ TRUE",
+    "defect": "Removing the managed policy connectAllowed guard from ApproveConnectDevice permits approving a waiting Connect request when limits.connect is false, violating PolicyBlocksConnectApproval.",
     "expect": {
       "kind": "invariant",
-      "name": "NoTokensAfterConsumed"
+      "name": "PolicyBlocksConnectApproval"
     }
   },
   "limits": [
-    "Finite TLA+ model checking does not prove TypeScript, SQL, or live Cloudflare deployment state; focused unit, HTTP API, PGlite, and real PostgreSQL 17 tests verify the concrete implementation.",
-    "Hosted production database migration and Worker rollout remain gated on explicit owner approval and merge."
+    "Finite TLA+ model checking does not prove TypeScript, SQLite, or real Tailscale daemon behavior; focused unit, HTTP, WebSocket, CLI, fs.watch, and Chromium browser tests plus live isolated dev-server verification cover the concrete implementation.",
+    "Pre-upgrade Tailscale Serve routes created before TailscaleServeOwnership shipped remain untouched on disk and require one-time manual `tailscale serve --https=<port> off` cleanup if desired."
   ]
 }

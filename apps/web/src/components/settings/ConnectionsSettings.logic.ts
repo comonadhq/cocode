@@ -12,7 +12,6 @@ import {
 } from "~/environments/primary";
 import {
   type AdvertisedEndpoint,
-  type AuthClientMetadata,
   type AuthClientSession,
   type AuthGrantScope,
   type AuthPairingLink,
@@ -478,24 +477,4 @@ export function resolveAccessEnvironment<Candidate extends AccessEnvironmentCand
     candidates.find((environment) => environment.connection.phase === "connected") ??
     candidates[0];
   return { candidates, environmentId: selected?.environmentId ?? null };
-}
-
-export function connectDeviceName({
-  client,
-}: {
-  readonly client?: AuthClientMetadata | undefined;
-}): string {
-  return client?.label ?? client?.os ?? client?.browser ?? "this device";
-}
-
-/** A device can describe itself as anything, so approvers trust the code, not this text. */
-export function describeConnectDeviceClient({
-  client,
-}: {
-  readonly client?: AuthClientMetadata | undefined;
-}): string {
-  const parts = [client?.label, client?.os, client?.browser, client?.ipAddress].filter(
-    (value): value is string => value !== undefined,
-  );
-  return parts.length > 0 ? [...new Set(parts)].join(" · ") : "Unknown device";
 }

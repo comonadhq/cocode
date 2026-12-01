@@ -1,11 +1,23 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- FileSystem.remove cannot remove an empty directory nonrecursively.
+import * as NodeFSP from "node:fs/promises";
 import { ExecutionEnvironmentDescriptor } from "@cocode/contracts";
+import { isWindowsRenameLock } from "@cocode/shared/atomicWrite";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import * as NetService from "@cocode/shared/Net";
 import { isLocalLoopbackHost, normalizeHostname } from "@cocode/shared/hostClassification";
+import { isProcessAlive } from "@cocode/shared/serverRuntimeState";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import type * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -480,11 +492,13 @@ export const ensureTailscaleServe = Effect.fn("tailscale.ensureTailscaleServe")(
   }
   const servePort = input.servePort ?? DEFAULT_TAILSCALE_SERVE_PORT;
   const localHost = input.localHost ?? "127.0.0.1";
-  const args = ["serve", "--bg", `--https=${servePort}`, `http://${localHost}:${input.localPort}`];
+  const urlHost =
+    localHost.includes(":") && !localHost.startsWith("[") ? `[${localHost}]` : localHost;
+  const args = ["serve", "--bg", `--https=${servePort}`, `http://${urlHost}:${input.localPort}`];
   return yield* runTailscaleCommand(args, TAILSCALE_SERVE_TIMEOUT);
 });
 
-/** Removes the web handler at `mount` on `servePort`, the root one `ensureTailscaleServe` adds by default. */
+/** Removes the web handler at `mount` on `servePort`, the root one Serve publishes by default. */
 export const disableTailscaleServe = Effect.fn("tailscale.disableTailscaleServe")(function* (
   input: {
     readonly servePort?: number;
@@ -669,3 +683,636 @@ export const probeTailscaleHttpsEndpoint = Effect.fn("tailscale.probeTailscaleHt
   },
   Effect.orElseSucceed(() => false),
 );
+
+export const TAILSCALE_SERVE_ROUTES_FILENAME = "tailscale-serve-routes.json";
+const TAILSCALE_SERVE_LOCK_DIRNAME = "tailscale-serve-routes.lock";
+const TAILSCALE_SERVE_LOCK_STALE_MS = 30_000;
+const TAILSCALE_SERVE_LOCK_RETRY_DELAY = Duration.millis(20);
+const TAILSCALE_SERVE_LOCK_MAX_ATTEMPTS = 1_000;
+
+export interface TailscaleServeRoute {
+  readonly servePort: number;
+  readonly localHost: string;
+  readonly localPort: number;
+  readonly mount?: string;
+}
+
+export type TailscaleServeLease =
+  | {
+      readonly kind: "owned";
+      readonly ownerId: string;
+      readonly magicDnsName: string;
+      readonly servePort: number;
+      readonly mount: string;
+      readonly localHost: string;
+      readonly localPort: number;
+    }
+  | {
+      readonly kind: "borrowed";
+      readonly magicDnsName: string;
+      readonly servePort: number;
+      readonly mount: string;
+      readonly localHost: string;
+      readonly localPort: number;
+    };
+
+export type TailscaleServeRouteClosure = "closed" | "absent" | "held-by-other" | "stale" | "error";
+
+export interface TailscaleServeSweepResult {
+  readonly closed: number;
+  readonly cleared: number;
+  readonly retained: number;
+  readonly skippedNoRecord: boolean;
+}
+
+const OwnedTailscaleServeRouteEntry = Schema.Struct({
+  ownerId: Schema.String,
+  magicDnsName: Schema.String,
+  servePort: Schema.Int,
+  mount: Schema.String,
+  localHost: Schema.String,
+  localPort: Schema.Int,
+  state: Schema.Literals(["publishing", "owned"]),
+});
+type OwnedTailscaleServeRouteEntry = typeof OwnedTailscaleServeRouteEntry.Type;
+
+export const OwnedTailscaleServeRoutesFile = Schema.Struct({
+  version: Schema.Literal(1),
+  routes: Schema.Array(OwnedTailscaleServeRouteEntry),
+});
+export type OwnedTailscaleServeRoutesFile = typeof OwnedTailscaleServeRoutesFile.Type;
+
+const decodeOwnedTailscaleServeRoutes = Schema.decodeUnknownOption(
+  Schema.fromJsonString(OwnedTailscaleServeRoutesFile),
+);
+const encodeOwnedTailscaleServeRoutes = Schema.encodeSync(
+  Schema.fromJsonString(OwnedTailscaleServeRoutesFile),
+);
+
+const normalizeServeMount = (mount: string | undefined): string => {
+  const trimmed = mount?.trim() ?? "";
+  return trimmed.length === 0 ? "/" : trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+};
+
+const routeSlotMatches = (
+  entry: Pick<OwnedTailscaleServeRouteEntry, "magicDnsName" | "servePort" | "mount">,
+  other: Pick<OwnedTailscaleServeRouteEntry, "magicDnsName" | "servePort" | "mount">,
+): boolean =>
+  entry.magicDnsName === other.magicDnsName &&
+  entry.servePort === other.servePort &&
+  entry.mount === other.mount;
+
+export type TailscaleServeRouteMatch = "absent" | "matches" | "other";
+
+/** Inspects whether `(magicDnsName, servePort, mount)` in live `tailscale serve status --json` dials `localHost:localPort`. */
+export const inspectTailscaleServeRoute = (
+  rawServeStatusJson: string,
+  route: {
+    readonly magicDnsName: string;
+    readonly servePort: number;
+    readonly mount: string;
+    readonly localHost: string;
+    readonly localPort: number;
+  },
+): TailscaleServeRouteMatch | undefined => {
+  const decoded = decodeTailscaleServeStatusJson(rawServeStatusJson);
+  if (Option.isNone(decoded)) return undefined;
+  const config = decoded.value ?? undefined;
+  if (config?.TCP?.[String(route.servePort)]?.TCPForward !== undefined) {
+    return "other";
+  }
+  const expectedHost = normalizeHostname(route.magicDnsName);
+  const expectedMount = normalizeServeMount(route.mount);
+  const expectedTargetHost = normalizeServeTargetHost(route.localHost);
+  for (const [hostPort, site] of Object.entries(config?.Web ?? {})) {
+    const colon = hostPort.lastIndexOf(":");
+    if (colon <= 0) continue;
+    const siteHost = normalizeHostname(hostPort.slice(0, colon));
+    const sitePort = Number(hostPort.slice(colon + 1));
+    if (siteHost !== expectedHost || sitePort !== route.servePort) continue;
+    const handler = site.Handlers?.[expectedMount];
+    if (handler === undefined) return "absent";
+    if (handler.Proxy === undefined) return "other";
+    const dialed = dialedHostPort(expandProxy(handler.Proxy));
+    if (dialed === undefined) return "other";
+    const dialedHost = normalizeServeTargetHost(dialed.host);
+    const dialedPort = Number(dialed.port);
+    return dialed.httpRoot && dialedHost === expectedTargetHost && dialedPort === route.localPort
+      ? "matches"
+      : "other";
+  }
+  return "absent";
+};
+
+export class TailscaleServeOwnership extends Context.Service<
+  TailscaleServeOwnership,
+  {
+    /** With no recorded route it spawns no `tailscale`, avoiding macOS privacy prompts. */
+    readonly sweepRecorded: Effect.Effect<TailscaleServeSweepResult>;
+    readonly publish: (
+      route: TailscaleServeRoute,
+    ) => Effect.Effect<
+      TailscaleServeLease,
+      TailscaleCommandError | TailscaleServeHttpsDisabledError | TailscaleStatusParseError
+    >;
+    readonly release: (lease: TailscaleServeLease) => Effect.Effect<TailscaleServeRouteClosure>;
+  }
+>()("@cocode/tailscale/tailscale/TailscaleServeOwnership") {}
+
+const ensureTailscaleServeMount = Effect.fn("tailscale.ensureTailscaleServeMount")(
+  function* (input: {
+    readonly localHost: string;
+    readonly localPort: number;
+    readonly servePort: number;
+    readonly mount: string;
+  }): Effect.fn.Return<void, TailscaleCommandError, ChildProcessSpawner.ChildProcessSpawner> {
+    const urlHost =
+      input.localHost.includes(":") && !input.localHost.startsWith("[")
+        ? `[${input.localHost}]`
+        : input.localHost;
+    const target = `http://${urlHost}:${input.localPort}`;
+    const args =
+      input.mount === "/"
+        ? ["serve", "--bg", `--https=${input.servePort}`, target]
+        : ["serve", "--bg", `--https=${input.servePort}`, `--set-path=${input.mount}`, target];
+    return yield* runTailscaleCommand(args, TAILSCALE_SERVE_TIMEOUT);
+  },
+);
+
+const parseServeLockOwnerPid = (entry: string): number | null => {
+  const separator = entry.indexOf("-");
+  if (separator <= 0) return null;
+  const pid = Number(entry.slice(0, separator));
+  return Number.isSafeInteger(pid) && pid > 0 ? pid : null;
+};
+
+const isServeLockContention = (error: PlatformError.PlatformError): boolean => {
+  const code = (error.reason.cause as NodeJS.ErrnoException | undefined)?.code;
+  return (
+    error.reason._tag === "AlreadyExists" ||
+    error.reason._tag === "BadResource" ||
+    code === "EEXIST" ||
+    code === "ENOTEMPTY" ||
+    isWindowsRenameLock(error)
+  );
+};
+
+export const makeTailscaleServeOwnership = Effect.fn("tailscale.makeTailscaleServeOwnership")(
+  function* (stateDir: string) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const hostPlatform = yield* HostProcess.Platform;
+    const random = yield* SecureRandom.SecureRandom;
+    const nextOwnerId = random.uuidV4();
+    const runtimeServices = Layer.merge(
+      Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      Layer.succeed(HostProcess.Platform, hostPlatform),
+    );
+    const routesPath = path.join(stateDir, TAILSCALE_SERVE_ROUTES_FILENAME);
+    const lockDir = path.join(stateDir, TAILSCALE_SERVE_LOCK_DIRNAME);
+    const inProcessLock = yield* Semaphore.make(1);
+
+    const removeEmptyLock = Effect.tryPromise({
+      try: () => NodeFSP.rmdir(lockDir),
+      catch: () => undefined,
+    }).pipe(Effect.ignore);
+
+    const releaseOwnedLock = (owner: string) =>
+      fs
+        .remove(path.join(lockDir, owner), { force: true })
+        .pipe(Effect.ignore, Effect.andThen(removeEmptyLock));
+
+    const acquireOwnedLock = Effect.gen(function* () {
+      yield* fs.makeDirectory(stateDir, { recursive: true }).pipe(Effect.ignore);
+      const owner = `${process.pid}-${yield* nextOwnerId}`;
+      const candidate = path.join(stateDir, `.${TAILSCALE_SERVE_LOCK_DIRNAME}.${owner}`);
+      yield* Effect.acquireRelease(
+        fs
+          .makeDirectory(candidate, { recursive: false })
+          .pipe(Effect.andThen(fs.writeFileString(path.join(candidate, owner), ""))),
+        () => fs.remove(candidate, { recursive: true, force: true }).pipe(Effect.ignore),
+      );
+
+      for (let attempt = 0; attempt < TAILSCALE_SERVE_LOCK_MAX_ATTEMPTS; attempt += 1) {
+        const acquired = yield* Effect.acquireRelease(
+          // Publish a populated directory atomically, with no ownerless acquisition window.
+          fs.rename(candidate, lockDir),
+          () => releaseOwnedLock(owner),
+        ).pipe(
+          Effect.as(true),
+          Effect.catchIf(isServeLockContention, () => Effect.succeed(false)),
+        );
+        if (acquired) return true;
+
+        const lockInfo = yield* fs.stat(lockDir).pipe(Effect.option);
+        if (Option.isNone(lockInfo)) continue;
+        if (lockInfo.value.type === "Directory") {
+          const owners = yield* fs.readDirectory(lockDir).pipe(Effect.option);
+          if (Option.isSome(owners)) {
+            if (owners.value.length === 0) {
+              yield* removeEmptyLock;
+              const stillExists = yield* fs.exists(lockDir).pipe(Effect.orElseSucceed(() => true));
+              if (!stillExists) continue;
+            } else {
+              let recovered = false;
+              for (const entry of owners.value) {
+                const pid = parseServeLockOwnerPid(entry);
+                if (pid !== null && !isProcessAlive(pid)) {
+                  yield* releaseOwnedLock(entry);
+                  recovered = true;
+                }
+              }
+              if (recovered) {
+                yield* removeEmptyLock;
+                continue;
+              }
+            }
+          }
+        } else {
+          const nowMs = yield* Clock.currentTimeMillis;
+          const mtimeMs = Option.map(lockInfo.value.mtime, (date) => date.getTime());
+          if (Option.isSome(mtimeMs) && nowMs - mtimeMs.value > TAILSCALE_SERVE_LOCK_STALE_MS) {
+            yield* fs.remove(lockDir, { force: true }).pipe(Effect.ignore);
+            continue;
+          }
+        }
+        yield* Effect.sleep(TAILSCALE_SERVE_LOCK_RETRY_DELAY);
+      }
+
+      yield* Effect.logWarning(
+        "Timed out waiting for Tailscale Serve ownership lock; refusing to mutate Serve ownership without the lock.",
+        { lockDir },
+      );
+      return false;
+    }).pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning(
+          "Could not acquire Tailscale Serve ownership lock; refusing to mutate Serve ownership without the lock.",
+          { lockDir, cause },
+        ).pipe(Effect.as(false)),
+      ),
+    );
+
+    const withLock = <A, E, R>(
+      effect: Effect.Effect<A, E, R>,
+      onLockTimeout: Effect.Effect<A, E, R>,
+    ): Effect.Effect<A, E, R> =>
+      inProcessLock.withPermits(1)(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const held = yield* acquireOwnedLock;
+            return held ? yield* effect : yield* onLockTimeout;
+          }),
+        ),
+      );
+
+    const readRoutes = Effect.gen(function* () {
+      const exists = yield* fs.exists(routesPath).pipe(Effect.orElseSucceed(() => false));
+      if (!exists) return [] as ReadonlyArray<OwnedTailscaleServeRouteEntry>;
+      const raw = yield* fs.readFileString(routesPath).pipe(Effect.option);
+      if (Option.isNone(raw)) return [] as ReadonlyArray<OwnedTailscaleServeRouteEntry>;
+      const decoded = decodeOwnedTailscaleServeRoutes(raw.value);
+      if (Option.isNone(decoded)) {
+        yield* Effect.logWarning("Ignoring unreadable Tailscale Serve ownership file.", {
+          routesPath,
+        });
+        return [] as ReadonlyArray<OwnedTailscaleServeRouteEntry>;
+      }
+      return decoded.value.routes;
+    });
+
+    const writeRoutes = Effect.fn("TailscaleServeOwnership.writeRoutes")(function* (
+      routes: ReadonlyArray<OwnedTailscaleServeRouteEntry>,
+    ) {
+      if (routes.length === 0) {
+        yield* fs.remove(routesPath, { force: true }).pipe(Effect.ignore);
+        return;
+      }
+      yield* fs.makeDirectory(stateDir, { recursive: true });
+      const nonce = yield* nextOwnerId;
+      const tmpPath = path.join(stateDir, `${TAILSCALE_SERVE_ROUTES_FILENAME}.${nonce}.tmp`);
+      const encoded = encodeOwnedTailscaleServeRoutes({ version: 1, routes });
+      yield* fs.writeFileString(tmpPath, encoded);
+      yield* fs.rename(tmpPath, routesPath);
+    });
+
+    const readLiveTailscaleState = Effect.all({
+      status: readTailscaleStatus.pipe(Effect.provide(runtimeServices)),
+      rawServeStatus: readTailscaleOutput("serve", ["serve", "status", "--json"]).pipe(
+        Effect.provide(runtimeServices),
+      ),
+    });
+
+    const sweepRecorded: TailscaleServeOwnership["Service"]["sweepRecorded"] = Effect.gen(
+      function* () {
+        const hasFile = yield* fs.exists(routesPath).pipe(Effect.orElseSucceed(() => false));
+        const hasLock = yield* fs.exists(lockDir).pipe(Effect.orElseSucceed(() => false));
+        if (!hasFile && !hasLock) {
+          return { closed: 0, cleared: 0, retained: 0, skippedNoRecord: true };
+        }
+        return yield* withLock(
+          Effect.gen(function* () {
+            const routes = yield* readRoutes;
+            if (routes.length === 0) {
+              return { closed: 0, cleared: 0, retained: 0, skippedNoRecord: true };
+            }
+            const live = yield* readLiveTailscaleState.pipe(Effect.result);
+            if (live._tag === "Failure") {
+              yield* Effect.logWarning(
+                "Could not verify live Tailscale Serve status during startup sweep; retaining recorded routes for retry.",
+                { count: routes.length, cause: live.failure },
+              );
+              return { closed: 0, cleared: 0, retained: routes.length, skippedNoRecord: false };
+            }
+            const activeHost =
+              live.success.status.magicDnsName === null
+                ? null
+                : normalizeHostname(live.success.status.magicDnsName);
+            const remaining: Array<OwnedTailscaleServeRouteEntry> = [];
+            let closed = 0;
+            let cleared = 0;
+
+            for (const entry of routes) {
+              const match = inspectTailscaleServeRoute(live.success.rawServeStatus, entry);
+              if (match === undefined) {
+                yield* Effect.logWarning(
+                  "Could not parse live Tailscale Serve status during startup sweep; retaining recorded route.",
+                  {
+                    magicDnsName: entry.magicDnsName,
+                    servePort: entry.servePort,
+                    mount: entry.mount,
+                  },
+                );
+                remaining.push(entry);
+                continue;
+              }
+              if (match === "absent" || match === "other") {
+                cleared += 1;
+                continue;
+              }
+              // Live route matches our recorded (magicDnsName, servePort, mount -> localHost:localPort).
+              if (activeHost === null || entry.magicDnsName !== activeHost) {
+                yield* Effect.logWarning(
+                  "Tailscale MagicDNS hostname changed since CoCode recorded this Serve route; refusing to close the wrong host and retaining record.",
+                  {
+                    recordedHost: entry.magicDnsName,
+                    activeHost,
+                    servePort: entry.servePort,
+                    mount: entry.mount,
+                  },
+                );
+                remaining.push(entry);
+                continue;
+              }
+              if (entry.state === "publishing") {
+                yield* Effect.logWarning(
+                  "Tailscale Serve route matches an interrupted CoCode publish attempt; retaining record instead of closing a potentially manual route.",
+                  {
+                    magicDnsName: entry.magicDnsName,
+                    servePort: entry.servePort,
+                    mount: entry.mount,
+                  },
+                );
+                remaining.push(entry);
+                continue;
+              }
+              const disableResult = yield* disableTailscaleServe({
+                servePort: entry.servePort,
+                mount: entry.mount,
+              }).pipe(Effect.provide(runtimeServices), Effect.result);
+              if (disableResult._tag === "Failure") {
+                yield* Effect.logWarning(
+                  "Failed to close CoCode-owned Tailscale Serve route; retaining record for retry.",
+                  {
+                    magicDnsName: entry.magicDnsName,
+                    servePort: entry.servePort,
+                    mount: entry.mount,
+                    cause: disableResult.failure,
+                  },
+                );
+                remaining.push(entry);
+                continue;
+              }
+              closed += 1;
+            }
+
+            yield* writeRoutes(remaining).pipe(Effect.ignore);
+            return {
+              closed,
+              cleared,
+              retained: remaining.length,
+              skippedNoRecord: false,
+            };
+          }),
+          Effect.map(readRoutes, (routes) => ({
+            closed: 0,
+            cleared: 0,
+            retained: routes.length,
+            skippedNoRecord: false,
+          })),
+        );
+      },
+    ).pipe(Effect.withSpan("TailscaleServeOwnership.sweepRecorded"));
+
+    const publish: TailscaleServeOwnership["Service"]["publish"] = Effect.fn(
+      "TailscaleServeOwnership.publish",
+    )(function* (route) {
+      const mount = normalizeServeMount(route.mount);
+      const localHost = normalizeServeTargetHost(route.localHost);
+      return yield* withLock(
+        Effect.gen(function* () {
+          const status = yield* readTailscaleStatus.pipe(Effect.provide(runtimeServices));
+          if (status.httpsServeEnabled === false) {
+            return yield* new TailscaleServeHttpsDisabledError();
+          }
+          if (status.magicDnsName === null) {
+            return yield* new TailscaleStatusParseError({
+              cause: "Tailscale MagicDNS hostname is unavailable for Serve.",
+            });
+          }
+          const magicDnsName = normalizeHostname(status.magicDnsName);
+          const routes = yield* readRoutes;
+          const slot = { magicDnsName, servePort: route.servePort, mount };
+          const existingRecord = routes.find((entry) => routeSlotMatches(entry, slot));
+
+          const preStatus = yield* readTailscaleOutput("serve", ["serve", "status", "--json"]).pipe(
+            Effect.provide(runtimeServices),
+            Effect.option,
+          );
+          if (
+            existingRecord === undefined &&
+            Option.isSome(preStatus) &&
+            inspectTailscaleServeRoute(preStatus.value, {
+              magicDnsName,
+              servePort: route.servePort,
+              mount,
+              localHost,
+              localPort: route.localPort,
+            }) === "matches"
+          ) {
+            return {
+              kind: "borrowed" as const,
+              magicDnsName,
+              servePort: route.servePort,
+              mount,
+              localHost,
+              localPort: route.localPort,
+            };
+          }
+
+          const ownerId = yield* nextOwnerId;
+          const others = routes.filter((entry) => !routeSlotMatches(entry, slot));
+          const alreadyOwnedSameTarget =
+            existingRecord?.state === "owned" &&
+            existingRecord.localHost === localHost &&
+            existingRecord.localPort === route.localPort;
+          const intentEntry: OwnedTailscaleServeRouteEntry = {
+            ownerId,
+            magicDnsName,
+            servePort: route.servePort,
+            mount,
+            localHost,
+            localPort: route.localPort,
+            state: alreadyOwnedSameTarget ? "owned" : "publishing",
+          };
+          yield* writeRoutes([...others, intentEntry]).pipe(
+            Effect.mapError((cause) => new TailscaleStatusParseError({ cause })),
+          );
+
+          const published = yield* ensureTailscaleServeMount({
+            localHost: route.localHost,
+            localPort: route.localPort,
+            servePort: route.servePort,
+            mount,
+          }).pipe(Effect.provide(runtimeServices), Effect.result);
+
+          if (published._tag === "Failure") {
+            const postStatus = yield* readTailscaleOutput("serve", [
+              "serve",
+              "status",
+              "--json",
+            ]).pipe(Effect.provide(runtimeServices), Effect.option);
+            const liveAfterFail = Option.isSome(postStatus)
+              ? inspectTailscaleServeRoute(postStatus.value, {
+                  magicDnsName,
+                  servePort: route.servePort,
+                  mount,
+                  localHost,
+                  localPort: route.localPort,
+                })
+              : undefined;
+            if (liveAfterFail === "absent") {
+              yield* writeRoutes(others).pipe(Effect.ignore);
+            } else if (
+              existingRecord !== undefined &&
+              Option.isSome(postStatus) &&
+              inspectTailscaleServeRoute(postStatus.value, existingRecord) === "matches"
+            ) {
+              yield* writeRoutes([...others, existingRecord]).pipe(Effect.ignore);
+            }
+            return yield* published.failure;
+          }
+
+          const ownedEntry: OwnedTailscaleServeRouteEntry = {
+            ...intentEntry,
+            state: "owned",
+          };
+          yield* writeRoutes([...others, ownedEntry]).pipe(
+            Effect.mapError((cause) => new TailscaleStatusParseError({ cause })),
+          );
+          return {
+            kind: "owned" as const,
+            ownerId,
+            magicDnsName,
+            servePort: route.servePort,
+            mount,
+            localHost,
+            localPort: route.localPort,
+          };
+        }),
+        Effect.fail(
+          new TailscaleStatusParseError({
+            cause: "Timed out waiting for Tailscale Serve ownership lock.",
+          }),
+        ),
+      );
+    });
+
+    const release: TailscaleServeOwnership["Service"]["release"] = Effect.fn(
+      "TailscaleServeOwnership.release",
+    )(function* (lease) {
+      if (lease.kind === "borrowed") {
+        return "held-by-other" as const;
+      }
+      return yield* withLock(
+        Effect.gen(function* () {
+          const routes = yield* readRoutes;
+          const entry = routes.find((candidate) => candidate.ownerId === lease.ownerId);
+          if (entry === undefined) {
+            return "stale" as const;
+          }
+          const others = routes.filter((candidate) => candidate.ownerId !== lease.ownerId);
+          const live = yield* readLiveTailscaleState.pipe(Effect.result);
+          if (live._tag === "Failure") {
+            yield* Effect.logWarning(
+              "Could not verify live Tailscale Serve status during release; retaining record for next startup sweep.",
+              { magicDnsName: entry.magicDnsName, servePort: entry.servePort, cause: live.failure },
+            );
+            return "error" as const;
+          }
+          const match = inspectTailscaleServeRoute(live.success.rawServeStatus, entry);
+          if (match === undefined) {
+            return "error" as const;
+          }
+          if (match === "absent") {
+            yield* writeRoutes(others).pipe(Effect.ignore);
+            return "absent" as const;
+          }
+          if (match === "other") {
+            yield* writeRoutes(others).pipe(Effect.ignore);
+            return "held-by-other" as const;
+          }
+          const activeHost =
+            live.success.status.magicDnsName === null
+              ? null
+              : normalizeHostname(live.success.status.magicDnsName);
+          if (activeHost === null || activeHost !== entry.magicDnsName) {
+            yield* Effect.logWarning(
+              "Tailscale MagicDNS hostname changed before release; retaining record instead of closing the wrong host.",
+              { recordedHost: entry.magicDnsName, activeHost, servePort: entry.servePort },
+            );
+            return "held-by-other" as const;
+          }
+          const disableResult = yield* disableTailscaleServe({
+            servePort: entry.servePort,
+            mount: entry.mount,
+          }).pipe(Effect.provide(runtimeServices), Effect.result);
+          if (disableResult._tag === "Failure") {
+            yield* Effect.logWarning(
+              "Failed to close CoCode-owned Tailscale Serve route on shutdown; retaining record for retry.",
+              {
+                magicDnsName: entry.magicDnsName,
+                servePort: entry.servePort,
+                cause: disableResult.failure,
+              },
+            );
+            return "error" as const;
+          }
+          yield* writeRoutes(others).pipe(Effect.ignore);
+          return "closed" as const;
+        }),
+        Effect.succeed("error" as const),
+      );
+    });
+
+    return {
+      sweepRecorded,
+      publish,
+      release,
+    };
+  },
+);
+
+export const layerTailscaleServeOwnership = (stateDir: string) =>
+  Layer.effect(TailscaleServeOwnership, makeTailscaleServeOwnership(stateDir));

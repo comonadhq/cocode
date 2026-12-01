@@ -1,6 +1,7 @@
 import {
   AuthAdministrativeClientScopes,
   AuthStandardClientScopes,
+  CLOUD_CONNECT_SUBJECT,
   type AuthClientMetadata,
   type AuthConnectDevice,
   type AuthEnvironmentScope,
@@ -289,6 +290,10 @@ export class PairingGrantStore extends Context.Service<
     readonly approveConnectRequest: (
       pairingLinkId: string,
     ) => Effect.Effect<boolean, BootstrapCredentialInternalError>;
+    readonly releaseWaitingConnectRequests: () => Effect.Effect<
+      number,
+      BootstrapCredentialInternalError
+    >;
     readonly isConnectDeviceTrusted: (
       proofKeyThumbprint: string,
     ) => Effect.Effect<boolean, BootstrapCredentialInternalError>;
@@ -890,12 +895,26 @@ const make = Effect.gen(function* () {
       Effect.mapError((cause) => new ConnectDevicesError({ operation: "list", cause })),
     );
 
+  const releaseWaitingConnectRequests: PairingGrantStore["Service"]["releaseWaitingConnectRequests"] =
+    Effect.fn("PairingGrantStore.releaseWaitingConnectRequests")(function* () {
+      const revokedAt = yield* DateTime.now;
+      const releasedIds = yield* pairingLinks
+        .releaseWaitingConnectRequests({ revokedAt })
+        .pipe(Effect.mapError((cause) => new ConnectDevicesError({ operation: "revoke", cause })));
+      yield* Effect.forEach(releasedIds, emitRemoved, { discard: true });
+      return releasedIds.length;
+    });
+
   const revokeConnectDevice: PairingGrantStore["Service"]["revokeConnectDevice"] = Effect.fn(
     "PairingGrantStore.revokeConnectDevice",
   )(function* (proofKeyThumbprint) {
     const revokedAt = yield* DateTime.now;
     const unspentIds = yield* pairingLinks
-      .revokeUnspentByProofKey({ proofKeyThumbprint, revokedAt })
+      .revokeUnspentByProofKey({
+        proofKeyThumbprint,
+        subject: CLOUD_CONNECT_SUBJECT,
+        revokedAt,
+      })
       .pipe(Effect.mapError((cause) => new ConnectDevicesError({ operation: "revoke", cause })));
     yield* Effect.forEach(unspentIds, emitRemoved, { discard: true });
     const removed = yield* connectDevices
@@ -910,6 +929,7 @@ const make = Effect.gen(function* () {
     findPendingConnect,
     recordConnectRequestClient,
     approveConnectRequest,
+    releaseWaitingConnectRequests,
     isConnectDeviceTrusted,
     trustConnectDevice,
     listConnectDevices,

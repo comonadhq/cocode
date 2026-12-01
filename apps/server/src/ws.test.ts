@@ -1616,6 +1616,163 @@ it.effect(
     ),
 );
 
+it.effect(
+  "[control:s2-auth-current-snapshots] marks only the subscriber's own proof key as current across concurrent subscribers and refreshed snapshots",
+  () =>
+    Effect.gen(function* () {
+      const pairingChanges = yield* PubSub.unbounded<PairingGrantStore.BootstrapCredentialChange>();
+      const sessionChanges = yield* PubSub.unbounded<SessionStore.SessionCredentialChange>();
+      const approvedAt = DateTime.makeUnsafe("2026-12-01T12:00:00.000Z");
+      const devices = [
+        {
+          proofKeyThumbprint: "device-key-a",
+          verificationCode: "AAAA-1111",
+          approvedAt,
+        },
+        {
+          proofKeyThumbprint: "device-key-b",
+          verificationCode: "BBBB-2222",
+          approvedAt,
+        },
+      ];
+      const subscribed = yield* Queue.unbounded<void>();
+      const subscribe = <A>(pubsub: PubSub.PubSub<A>) =>
+        Stream.unwrap(
+          PubSub.subscribe(pubsub).pipe(
+            Effect.tap(() => Queue.offer(subscribed, undefined)),
+            Effect.map(Stream.fromSubscription),
+          ),
+        );
+      const sharedServices = Layer.mergeAll(
+        layerUnusedConfigRpcServices,
+        Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+        Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+        Layer.mock(UsageLimitSources.UsageLimitSources)({}),
+        Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+        Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+          namedProjectsRoot: "/unused",
+        }),
+        Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
+        Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+        Layer.mock(EnvironmentAuth.EnvironmentAuth)({
+          listPairingLinks: () => Effect.succeed([]),
+          listConnectDevices: () => Effect.succeed(devices),
+          listClientSessions: () => Effect.succeed([]),
+        }),
+        Layer.mock(PairingGrantStore.PairingGrantStore)({
+          streamChanges: subscribe(pairingChanges),
+        }),
+        Layer.mock(SessionStore.SessionStore)({
+          cookieName: "auth-access-test",
+          legacyCookieName: undefined,
+          streamChanges: subscribe(sessionChanges),
+        }),
+      );
+
+      const startSubscriber = (sessionId: string, proofKeyThumbprint?: string) =>
+        Effect.gen(function* () {
+          const responses = yield* Queue.unbounded<AuthAccessStreamEvent>();
+          const server = yield* RpcServer.makeNoSerialization(WsRpcGroup, {
+            ...WS_RPC_SERVER_OPTIONS,
+            onFromServer: (response) =>
+              response._tag === "Chunk"
+                ? Effect.forEach(
+                    response.values,
+                    (event) => Queue.offer(responses, event as AuthAccessStreamEvent),
+                    { discard: true },
+                  )
+                : Effect.void,
+          }).pipe(
+            Effect.provide(
+              layerWsRpc(
+                {
+                  sessionId: AuthSessionId.make(sessionId),
+                  subject: proofKeyThumbprint ? "cloud-connect" : "browser",
+                  method: proofKeyThumbprint ? "dpop-access-token" : "browser-session-cookie",
+                  scopes: [],
+                  ...(proofKeyThumbprint ? { proofKeyThumbprint } : {}),
+                },
+                yield* ServerBrowser.ServerBrowser,
+                () => Effect.void,
+                { secretReferences: true },
+              ).pipe(
+                Layer.merge(RpcAuthorization.layer([AuthAccessReadScope])),
+                Layer.provide(sharedServices),
+              ),
+            ),
+          );
+          const requestId = RpcMessage.RequestId(`auth-access-${sessionId}`);
+          yield* server.write(0, {
+            _tag: "Request",
+            id: requestId,
+            tag: WS_METHODS.subscribeAuthAccess,
+            payload: {},
+            headers: Headers.empty,
+          });
+          const initial = yield* Queue.take(responses);
+          yield* server.write(0, { _tag: "Ack", requestId });
+          yield* Queue.take(subscribed);
+          yield* Queue.take(subscribed);
+          return { server, requestId, responses, initial };
+        });
+
+      const subA = yield* startSubscriber("sub-a", "device-key-a");
+      const subB = yield* startSubscriber("sub-b", "device-key-b");
+      const subBearer = yield* startSubscriber("sub-bearer");
+
+      const currentFlags = (event: AuthAccessStreamEvent) => {
+        assert.equal(event.type, "snapshot");
+        if (event.type !== "snapshot") return [];
+        return (event.payload.connectDevices ?? []).map((d) => [d.proofKeyThumbprint, d.current]);
+      };
+
+      assert.deepEqual(currentFlags(subA.initial), [
+        ["device-key-a", true],
+        ["device-key-b", undefined],
+      ]);
+      assert.deepEqual(currentFlags(subB.initial), [
+        ["device-key-a", undefined],
+        ["device-key-b", true],
+      ]);
+      assert.deepEqual(currentFlags(subBearer.initial), [
+        ["device-key-a", undefined],
+        ["device-key-b", undefined],
+      ]);
+
+      // Refreshed snapshot on connectDevicesChanged preserves each subscriber's own current marker.
+      yield* PubSub.publish(pairingChanges, { type: "connectDevicesChanged" });
+      assert.deepEqual(currentFlags(yield* Queue.take(subA.responses)), [
+        ["device-key-a", true],
+        ["device-key-b", undefined],
+      ]);
+      assert.deepEqual(currentFlags(yield* Queue.take(subB.responses)), [
+        ["device-key-a", undefined],
+        ["device-key-b", true],
+      ]);
+      assert.deepEqual(currentFlags(yield* Queue.take(subBearer.responses)), [
+        ["device-key-a", undefined],
+        ["device-key-b", undefined],
+      ]);
+
+      for (const sub of [subA, subB, subBearer]) {
+        yield* sub.server.write(0, {
+          _tag: "Interrupt",
+          requestId: sub.requestId,
+          interruptors: [],
+        });
+      }
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          Layer.fresh(layerConfigSources),
+          Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
+          Layer.mock(ServerBrowser.ServerBrowser)({}),
+        ),
+      ),
+    ),
+);
+
 it.effect("on-demand clients get provider config without workspace snapshots", () =>
   Effect.gen(function* () {
     const instanceId = ProviderInstanceId.make("claudeAgent");

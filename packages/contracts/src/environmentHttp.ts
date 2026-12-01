@@ -142,6 +142,7 @@ export type EnvironmentAuthInvalidReason = typeof EnvironmentAuthInvalidReason.T
 
 export const EnvironmentOperationForbiddenReason = Schema.Literals([
   "current_session_revoke_not_allowed",
+  "current_device_revoke_not_allowed",
   "mcp_pat_limit_reached",
 ]);
 export type EnvironmentOperationForbiddenReason = typeof EnvironmentOperationForbiddenReason.Type;
@@ -429,6 +430,10 @@ const EnvironmentScopedOperationErrors = [
   EnvironmentScopeRequiredError,
   EnvironmentInternalError,
 ] as const;
+const EnvironmentConnectDeviceApproveErrors = [
+  EnvironmentHttpForbiddenError,
+  ...EnvironmentScopedOperationErrors,
+] as const;
 const EnvironmentPairingCredentialErrors = [
   EnvironmentRequestInvalidError,
   // The managed policy does not allow remote clients.
@@ -706,7 +711,7 @@ class EnvironmentAuthHttpApi extends HttpApiGroup.make("auth")
       headers: OptionalBearerHeaders,
       payload: AuthApproveConnectDeviceInput,
       success: AuthApproveConnectDeviceResult,
-      error: EnvironmentScopedOperationErrors,
+      error: EnvironmentConnectDeviceApproveErrors,
     }).middleware(EnvironmentAuthenticatedAuth),
   )
   .add(
@@ -714,7 +719,7 @@ class EnvironmentAuthHttpApi extends HttpApiGroup.make("auth")
       headers: OptionalBearerHeaders,
       payload: AuthRevokeConnectDeviceInput,
       success: AuthRevokeConnectDeviceResult,
-      error: EnvironmentScopedOperationErrors,
+      error: EnvironmentSessionRevokeErrors,
     }).middleware(EnvironmentAuthenticatedAuth),
   )
   .add(

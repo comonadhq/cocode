@@ -14,9 +14,10 @@ import * as OtelEnvironment from "@cocode/shared/otelEnvironment";
 import {
   buildTailscaleHttpsBaseUrl,
   DEFAULT_TAILSCALE_SERVE_PORT,
-  ensureTailscaleServe,
+  layerTailscaleServeOwnership,
   readTailscaleServeRootHolder,
   readTailscaleStatus,
+  TailscaleServeOwnership,
 } from "@cocode/tailscale";
 import * as Config from "effect/Config";
 import * as Console from "effect/Console";
@@ -386,7 +387,11 @@ const awaitEnvironmentDescriptor = Effect.fn(function* (baseUrl: string) {
 });
 
 const resolveTailscalePairingBase = Effect.fn("pair.resolveTailscalePairingBase")(
-  function* (input: { readonly target: DiscoveredPairTarget; readonly servePort: number }) {
+  function* (input: {
+    readonly target: DiscoveredPairTarget;
+    readonly stateDir: string;
+    readonly servePort: number;
+  }) {
     const notes: Array<string> = [];
     const status = yield* readTailscaleStatus.pipe(
       Effect.mapError((cause) => new TailscaleUnavailableError({ cause })),
@@ -433,24 +438,36 @@ const resolveTailscalePairingBase = Effect.fn("pair.resolveTailscalePairingBase"
     if (holder === "other") {
       return yield* new ServePortOccupiedError({ servePort: input.servePort });
     }
-    yield* ensureTailscaleServe({
-      localPort: localTarget.localPort,
-      servePort: input.servePort,
-      ...(localTarget.localHost !== undefined ? { localHost: localTarget.localHost } : {}),
-    }).pipe(
-      Effect.mapError((cause) => {
-        const diagnostic =
-          cause._tag === "TailscaleCommandExitError" ? cause.stderrDiagnostic : undefined;
-        if (diagnostic === "unsupported-target" && localTarget.localHost !== undefined) {
-          return new TailscaleServeTargetRefusedError({ localHost: localTarget.localHost });
-        }
-        // Only Linux tailscaled has an operator; elsewhere a denial needs another fix.
-        if (diagnostic === "permission-denied" && platform === "linux") {
-          return new TailscaleOperatorRequiredError({ cause });
-        }
-        return new TailscaleServeFailedError({ servePort: input.servePort, cause });
-      }),
+    const serveOwnership = yield* TailscaleServeOwnership.pipe(
+      Effect.provide(layerTailscaleServeOwnership(input.stateDir)),
     );
+    yield* serveOwnership
+      .publish({
+        servePort: input.servePort,
+        mount: "/",
+        localPort: localTarget.localPort,
+        localHost: localTarget.localHost ?? "127.0.0.1",
+      })
+      .pipe(
+        Effect.mapError((cause) => {
+          if (cause._tag === "TailscaleServeHttpsDisabledError") {
+            return new TailscaleServeNotEnabledError();
+          }
+          if (cause._tag === "TailscaleStatusParseError") {
+            return new TailscaleUnavailableError({ cause });
+          }
+          const diagnostic =
+            cause._tag === "TailscaleCommandExitError" ? cause.stderrDiagnostic : undefined;
+          if (diagnostic === "unsupported-target" && localTarget.localHost !== undefined) {
+            return new TailscaleServeTargetRefusedError({ localHost: localTarget.localHost });
+          }
+          // Only Linux tailscaled has an operator; elsewhere a denial needs another fix.
+          if (diagnostic === "permission-denied" && platform === "linux") {
+            return new TailscaleOperatorRequiredError({ cause });
+          }
+          return new TailscaleServeFailedError({ servePort: input.servePort, cause });
+        }),
+      );
     notes.push(
       `Tailscale Serve now maps ${baseUrl} to this server and persists across restarts. Remove it with \`tailscale serve --https=${String(input.servePort)} off\`.`,
     );
@@ -554,6 +571,7 @@ export const pairCommand = Command.make("pair", {
         });
       }
 
+      const config = yield* makePairServerConfig({ target, logLevel });
       const notes: Array<string> = [];
       let pairingBaseUrl: string;
       if (flags.tailscale) {
@@ -567,6 +585,7 @@ export const pairCommand = Command.make("pair", {
         }
         const resolved = yield* resolveTailscalePairingBase({
           target,
+          stateDir: config.stateDir,
           servePort: flags.tailscaleServePort,
         });
         pairingBaseUrl = resolved.baseUrl;
@@ -596,7 +615,6 @@ export const pairCommand = Command.make("pair", {
         }
       }
 
-      const config = yield* makePairServerConfig({ target, logLevel });
       const issued = yield* mintPairingLink({
         config,
         scopes: flags.scopes,

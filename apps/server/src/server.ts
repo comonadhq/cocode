@@ -253,9 +253,10 @@ import * as ProjectHttp from "./project/http.ts";
 import * as NetService from "@cocode/shared/Net";
 import * as RelayClient from "@cocode/shared/relayClient";
 import {
-  disableTailscaleServe,
-  ensureTailscaleServe,
+  layerTailscaleServeOwnership,
   readTailscaleServeRootHolder,
+  type TailscaleServeLease,
+  TailscaleServeOwnership,
 } from "@cocode/tailscale";
 import * as ServerActivation from "./serverActivation.ts";
 
@@ -378,47 +379,40 @@ const layerRelayClient = Layer.unwrap(
 const layerSpawner = SpawnWorker.layerServer.pipe(Layer.provide(NodeServices.layer));
 
 // NodeHttpServer.layer also outputs NodeServices, whose spawner would shadow the wrapped one.
-const layerHttpServer = ProcessLauncher.layerServer.pipe(
-  Layer.provideMerge(
-    Layer.unwrap(
-      Effect.gen(function* () {
-        const config = yield* ServerConfig.ServerConfig;
-        const migrationProgress = yield* DatabaseMigrationProgress.DatabaseMigrationProgress;
-        // Before binding: a host the policy does not allow must never listen, not even briefly.
-        const policy = yield* ManagedPolicy.ManagedPolicy;
-        const bindHost = yield* ManagedLimits.checkServerReachability(policy, {
-          authPolicy: EnvironmentAuthPolicy.resolveServerAuthPolicy(config),
-          host: config.host,
-          tailscaleServeEnabled: config.tailscaleServeEnabled,
-          privateNetworkOnly: config.privateNetworkOnly,
-        });
-        const runSync = Effect.runSyncWith(yield* Effect.context<never>());
-        return NodeHttpServer.layer(
-          () => {
-            const server = rejectRequestsUntilServing(
-              keepIdleConnections(guardHttpResponseWriteErrors(NodeHttp.createServer())),
-              () => Ref.getUnsafe(migrationProgress.current),
-            );
-            if (config.privateNetworkOnly) {
-              runSync(closeNonPrivateNetworkConnections(server));
-            }
-            return server;
-          },
-          {
-            host: bindHost,
-            port: config.port,
-            gracefulShutdownTimeout: HTTP_PREEMPTIVE_SHUTDOWN_GRACE_MS,
-            // Context takeover stays enabled (ws default) so the compression
-            // window is shared across frames — that also makes small frames cheap
-            // to compress, so no size threshold is set (ws only honors
-            // `threshold` when context takeover is disabled).
-            websocket: { perMessageDeflate: true },
-          },
-        ).pipe(Layer.merge(layerSpawner));
-      }),
-    ).pipe(Layer.provide(ManagedPolicy.layer)),
-  ),
-);
+const makeLayerHttpServer = (bindHost: string) =>
+  ProcessLauncher.layerServer.pipe(
+    Layer.provideMerge(
+      Layer.unwrap(
+        Effect.gen(function* () {
+          const config = yield* ServerConfig.ServerConfig;
+          const migrationProgress = yield* DatabaseMigrationProgress.DatabaseMigrationProgress;
+          const runSync = Effect.runSyncWith(yield* Effect.context<never>());
+          return NodeHttpServer.layer(
+            () => {
+              const server = rejectRequestsUntilServing(
+                keepIdleConnections(guardHttpResponseWriteErrors(NodeHttp.createServer())),
+                () => Ref.getUnsafe(migrationProgress.current),
+              );
+              if (config.privateNetworkOnly) {
+                runSync(closeNonPrivateNetworkConnections(server));
+              }
+              return server;
+            },
+            {
+              host: bindHost,
+              port: config.port,
+              gracefulShutdownTimeout: HTTP_PREEMPTIVE_SHUTDOWN_GRACE_MS,
+              // Context takeover stays enabled (ws default) so the compression
+              // window is shared across frames — that also makes small frames cheap
+              // to compress, so no size threshold is set (ws only honors
+              // `threshold` when context takeover is disabled).
+              websocket: { perMessageDeflate: true },
+            },
+          ).pipe(Layer.merge(layerSpawner));
+        }),
+      ),
+    ),
+  );
 
 const layerPlatformServices = DocumentText.layer.pipe(
   Layer.provideMerge(ProcessLauncher.layerServer),
@@ -589,6 +583,7 @@ const layerServerEnvironment = ServerEnvironment.layer.pipe(Layer.provide(Server
 const layerAuth = McpClients.layer.pipe(
   Layer.provideMerge(EnvironmentAuth.layer),
   Layer.provideMerge(layerPersistence),
+  Layer.provide(layerServerSettings),
   Layer.provide(layerServerEnvironment),
   Layer.provide(ServerSecretStore.layer),
 );
@@ -596,6 +591,7 @@ const layerAuth = McpClients.layer.pipe(
 const layerCloudManagedEndpointRuntime = Layer.mergeAll(
   layerRelayClient,
   CloudManagedEndpointRuntime.layer.pipe(
+    Layer.provide(ManagedPolicy.layer),
     Layer.provide(ServerSecretStore.layer),
     Layer.provide(layerRelayClient),
     Layer.provide(
@@ -995,11 +991,48 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(ServerHttp.layerHttpCompression),
 );
 
+export const prepareServerStartup = Effect.fn("server.prepareServerStartup")(function* <
+  R = never,
+>(input: {
+  readonly config: ServerConfig.ServerConfig["Service"];
+  readonly preparePath?: Effect.Effect<void, never, R>;
+}) {
+  // Before anything opens the database or touches Serve routes: one server per CoCode home.
+  const ownership = yield* ServerOwnership.acquireServerOwnership(
+    input.config.serverRuntimeStatePath,
+  );
+  if (input.preparePath !== undefined) {
+    yield* input.preparePath;
+  }
+  const tailscaleServe = yield* TailscaleServeOwnership;
+  const sweep = yield* tailscaleServe.sweepRecorded;
+  if (sweep.closed > 0) {
+    yield* Effect.logInfo("Swept previously recorded Tailscale Serve routes on startup", {
+      closed: sweep.closed,
+      cleared: sweep.cleared,
+      retained: sweep.retained,
+    });
+  }
+  // Before binding: a host the policy does not allow must never listen, not even briefly.
+  const policy = yield* ManagedPolicy.ManagedPolicy;
+  const bindHost = yield* ManagedLimits.checkServerReachability(policy, {
+    authPolicy: EnvironmentAuthPolicy.resolveServerAuthPolicy(input.config),
+    host: input.config.host,
+    tailscaleServeEnabled: input.config.tailscaleServeEnabled,
+    privateNetworkOnly: input.config.privateNetworkOnly,
+  });
+  return { ownership, tailscaleServe, bindHost };
+});
+
 const layerMakeServer = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
-    // Before anything opens the database: one server per CoCode home.
-    const ownership = yield* ServerOwnership.acquireServerOwnership(config.serverRuntimeStatePath);
+    // fixPath rewrites PATH, so pin the launcher the shell chose before it does.
+    const invokedAs = (yield* resolveLauncherPath) ?? (yield* HostProcess.InvokedAs);
+    const { ownership, tailscaleServe, bindHost } = yield* prepareServerStartup({
+      config,
+      preparePath: fixPath({ shellEnvironmentPrepared: config.shellEnvironmentPrepared }),
+    });
     const activation = yield* Deferred.make<void>();
     const awaitActivation = Deferred.await(activation);
     const layerActivation = Layer.succeed(ServerActivation.ServerActivation, awaitActivation);
@@ -1008,10 +1041,6 @@ const layerMakeServer = Layer.unwrap(
     const cloudLinkParked = yield* Deferred.make<void>();
     const routesReady = yield* Deferred.make<void>();
     const layerLauncher = ServiceLauncherClient.layer;
-
-    // fixPath rewrites PATH, so pin the launcher the shell chose before it does.
-    const invokedAs = (yield* resolveLauncherPath) ?? (yield* HostProcess.InvokedAs);
-    yield* fixPath({ shellEnvironmentPrepared: config.shellEnvironmentPrepared });
 
     const layerHttpListening = Layer.effectDiscard(
       Effect.gen(function* () {
@@ -1061,109 +1090,118 @@ const layerMakeServer = Layer.unwrap(
       readTailscaleServeRootHolder(config.tailscaleServePort, target);
     const layerTailscaleServe = config.tailscaleServeEnabled
       ? Layer.effectDiscard(
-          Effect.acquireRelease(
-            Effect.gen(function* () {
-              yield* Deferred.succeed(tailscaleParked, undefined).pipe(Effect.orDie);
-              yield* awaitActivation;
-              const server = yield* HttpServer.HttpServer;
-              const address = server.address;
-              if (typeof address === "string" || !("port" in address)) {
-                return null;
-              }
+          Effect.gen(function* () {
+            const leaseRef = yield* Ref.make<TailscaleServeLease | null>(null);
+            const publishRoute = (route: {
+              readonly localPort: number;
+              readonly urlHost: string;
+              readonly servePort: number;
+            }) =>
+              tailscaleServe
+                .publish({
+                  servePort: route.servePort,
+                  mount: "/",
+                  localHost: route.urlHost,
+                  localPort: route.localPort,
+                })
+                .pipe(Effect.tap((lease) => Ref.set(leaseRef, lease)));
+            return yield* Effect.acquireRelease(
+              Effect.gen(function* () {
+                yield* Deferred.succeed(tailscaleParked, undefined).pipe(Effect.orDie);
+                yield* awaitActivation;
+                const server = yield* HttpServer.HttpServer;
+                const address = server.address;
+                if (typeof address === "string" || !("port" in address)) {
+                  return null;
+                }
 
-              const localPort = address.port;
-              const localHost = loopbackUrlHostForAddress(address);
-              const route = {
-                localPort,
-                urlHost: localHost,
-                localHost: localHost.replace(/^\[|\]$/gu, ""),
-                servePort: config.tailscaleServePort,
-              };
-              const holder = yield* tailscaleServeRootHolder({
-                host: route.localHost,
-                port: localPort,
-              }).pipe(Effect.orElseSucceed(() => "unreadable" as const));
-              if (holder === "other" || holder === "unreadable") {
-                yield* Effect.logWarning(
-                  holder === "other"
-                    ? "Tailscale Serve left off; its port already serves another server or app"
-                    : "Tailscale Serve left off; its current routes could not be read",
-                  { localPort, servePort: config.tailscaleServePort },
-                );
-                return route;
-              }
-              return yield* ensureTailscaleServe({
-                localPort,
-                servePort: config.tailscaleServePort,
-                localHost: loopbackUrlHostForAddress(address),
-              }).pipe(
-                Effect.as(route),
-                Effect.tap(() =>
-                  Effect.logInfo("Tailscale Serve configured", {
-                    localPort,
-                    servePort: config.tailscaleServePort,
-                  }),
-                ),
-                Effect.catch((cause) =>
-                  Effect.logWarning(
-                    cause._tag === "TailscaleCommandExitError" &&
-                      cause.stderrDiagnostic === "unsupported-target"
-                      ? `Tailscale Serve left off; this Tailscale install can only proxy to localhost, not ${localHost}. Bind --host 127.0.0.1 or 0.0.0.0 instead`
-                      : "Failed to configure Tailscale Serve",
-                    { cause, localPort, servePort: config.tailscaleServePort },
-                  ).pipe(Effect.as(null)),
-                ),
-              );
-            }),
-            (configured) =>
-              configured
-                ? disableTailscaleServe({ servePort: configured.servePort }).pipe(
-                    Effect.tap(() =>
-                      Effect.logInfo("Tailscale Serve disabled", {
-                        servePort: configured.servePort,
-                      }),
-                    ),
-                    Effect.catch((cause) =>
-                      Effect.logWarning("Failed to disable Tailscale Serve", {
-                        cause,
-                        servePort: configured.servePort,
-                      }),
-                    ),
-                  )
-                : Effect.void,
-          ).pipe(
-            Effect.tap((configured) =>
-              configured === null
-                ? Effect.void
-                : Effect.sleep("30 seconds").pipe(
-                    Effect.andThen(
-                      tailscaleServeRootHolder({
-                        host: configured.localHost,
-                        port: configured.localPort,
-                      }),
-                    ),
-                    Effect.flatMap((holder) =>
-                      holder === "dead"
-                        ? ensureTailscaleServe({
-                            localPort: configured.localPort,
-                            servePort: configured.servePort,
-                            localHost: configured.urlHost,
-                          }).pipe(
-                            Effect.andThen(
-                              Effect.logInfo("Tailscale Serve repaired", {
-                                localPort: configured.localPort,
-                                servePort: configured.servePort,
-                              }),
-                            ),
-                          )
-                        : Effect.void,
-                    ),
-                    Effect.ignore,
-                    Effect.forever,
-                    Effect.forkScoped,
+                const localPort = address.port;
+                const localHost = loopbackUrlHostForAddress(address);
+                const route = {
+                  localPort,
+                  urlHost: localHost,
+                  localHost: localHost.replace(/^\[|\]$/gu, ""),
+                  servePort: config.tailscaleServePort,
+                };
+                const holder = yield* tailscaleServeRootHolder({
+                  host: route.localHost,
+                  port: localPort,
+                }).pipe(Effect.orElseSucceed(() => "unreadable" as const));
+                if (holder === "other" || holder === "unreadable") {
+                  yield* Effect.logWarning(
+                    holder === "other"
+                      ? "Tailscale Serve left off; its port already serves another server or app"
+                      : "Tailscale Serve left off; its current routes could not be read",
+                    { localPort, servePort: config.tailscaleServePort },
+                  );
+                  return route;
+                }
+                return yield* publishRoute(route).pipe(
+                  Effect.tap((lease) =>
+                    Effect.logInfo("Tailscale Serve configured", {
+                      localPort,
+                      servePort: config.tailscaleServePort,
+                      leaseKind: lease.kind,
+                    }),
                   ),
-            ),
-          ),
+                  Effect.as(route),
+                  Effect.catch((cause) =>
+                    Effect.logWarning(
+                      cause._tag === "TailscaleCommandExitError" &&
+                        cause.stderrDiagnostic === "unsupported-target"
+                        ? `Tailscale Serve left off; this Tailscale install can only proxy to localhost, not ${localHost}. Bind --host 127.0.0.1 or 0.0.0.0 instead`
+                        : "Failed to configure Tailscale Serve",
+                      { cause, localPort, servePort: config.tailscaleServePort },
+                    ).pipe(Effect.as(null)),
+                  ),
+                );
+              }),
+              () =>
+                Ref.getAndSet(leaseRef, null).pipe(
+                  Effect.flatMap((lease) =>
+                    lease === null
+                      ? Effect.void
+                      : tailscaleServe.release(lease).pipe(
+                          Effect.tap((closure) =>
+                            closure === "closed"
+                              ? Effect.logInfo("Tailscale Serve disabled", {
+                                  servePort: lease.servePort,
+                                })
+                              : Effect.void,
+                          ),
+                        ),
+                  ),
+                ),
+            ).pipe(
+              Effect.tap((configured) =>
+                configured === null
+                  ? Effect.void
+                  : Effect.sleep("30 seconds").pipe(
+                      Effect.andThen(
+                        tailscaleServeRootHolder({
+                          host: configured.localHost,
+                          port: configured.localPort,
+                        }),
+                      ),
+                      Effect.flatMap((holder) =>
+                        holder === "dead"
+                          ? publishRoute(configured).pipe(
+                              Effect.andThen(
+                                Effect.logInfo("Tailscale Serve repaired", {
+                                  localPort: configured.localPort,
+                                  servePort: configured.servePort,
+                                }),
+                              ),
+                            )
+                          : Effect.void,
+                      ),
+                      Effect.ignore,
+                      Effect.forever,
+                      Effect.forkScoped,
+                    ),
+              ),
+            );
+          }),
         ).pipe(Layer.provide(NetService.layer))
       : Layer.empty;
     const layerCloudDesiredLinkReconcile = Layer.effectDiscard(
@@ -1417,7 +1455,7 @@ const layerMakeServer = Layer.unwrap(
         ),
       ),
       Layer.provide(layerActivation),
-      Layer.provideMerge(layerHttpServer),
+      Layer.provideMerge(makeLayerHttpServer(bindHost)),
       Layer.provide(DatabaseMigrationProgress.layer),
       Layer.provide(layerApplicationObservability),
       Layer.provideMerge(FetchHttpClient.layer),
@@ -1428,7 +1466,17 @@ const layerMakeServer = Layer.unwrap(
       Layer.provide(Layer.succeed(HostProcess.InvokedAs, invokedAs)),
     );
   }),
-).pipe(Layer.provide(ProcessRunner.layer));
+).pipe(
+  Layer.provide(ManagedPolicy.layer),
+  Layer.provide(
+    Layer.unwrap(
+      Effect.map(ServerConfig.ServerConfig, ({ stateDir }) =>
+        layerTailscaleServeOwnership(stateDir),
+      ),
+    ),
+  ),
+  Layer.provide(ProcessRunner.layer),
+);
 
 export const runServer = Layer.launch(
   // For the layers above whose spawner requirement is not met by one of them.

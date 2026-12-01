@@ -3,13 +3,14 @@ import { RelayCloudMintCredentialRequest } from "@cocode/contracts/relay";
 import { RELAY_MINT_REQUEST_TYP, signRelayJwt } from "@cocode/shared/relayJwt";
 import { assert, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
-import { HttpClient, HttpServer } from "effect/http";
+import { HttpClient, HttpClientResponse, HttpServer } from "effect/http";
 import * as NetAddress from "effect/net/NetAddress";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -444,6 +445,138 @@ it.effect(
         assert.equal(linkError.message, "Example Corp's policy does not allow CoCode Connect.");
         assert.equal(mintError._tag, "ManagedPolicyRefusedError");
         assert.equal((yield* link.linkState()).linked, false);
+      }).pipe(Effect.provide(CloudLink.layer.pipe(Layer.provide(layerDependencies))));
+    }),
+);
+
+it.effect(
+  "[control:s2-runtime-recovery-teardown] unlink wins over held tunnel recovery and managed-by-policy denial is never retried",
+  () =>
+    Effect.gen(function* () {
+      const initialConfig = {
+        providerKind: "cloudflare_tunnel",
+        connectorToken: "old-token",
+        tunnelId: "tun-old",
+        tunnelName: "env-old",
+      } as const;
+      const recoveredConfig = {
+        providerKind: "cloudflare_tunnel",
+        connectorToken: "new-token",
+        tunnelId: "tun-new",
+        tunnelName: "env-new",
+      } as const;
+      const stored = new Map<string, Uint8Array>([
+        [CLOUD_LINKED_USER_ID, encode("user-1")],
+        [RELAY_URL_SECRET, encode("https://relay.test")],
+        [RELAY_ENVIRONMENT_CREDENTIAL_SECRET, encode("credential")],
+        [CLOUD_ENDPOINT_RUNTIME_CONFIG, encode(JSON.stringify(initialConfig))],
+      ]);
+      const recoveryAtRelay = yield* Deferred.make<void>();
+      const releaseRecovery = yield* Deferred.make<void>();
+      const appliedConfigs: Array<unknown> = [];
+      let failApplyWithPolicy = false;
+
+      const httpClient = HttpClient.make((request) => {
+        if (request.url.endsWith("/tunnel")) {
+          return Deferred.succeed(recoveryAtRelay, undefined).pipe(
+            Effect.andThen(Deferred.await(releaseRecovery)),
+            Effect.as(
+              HttpClientResponse.fromWeb(
+                request,
+                Response.json({
+                  endpoint: {
+                    httpBaseUrl: "https://env-new.connect.test",
+                    wsBaseUrl: "wss://env-new.connect.test",
+                    providerKind: "cloudflare_tunnel",
+                  },
+                  endpointRuntime: recoveredConfig,
+                }),
+              ),
+            ),
+          );
+        }
+        return Effect.succeed(
+          HttpClientResponse.fromWeb(request, Response.json({ status: "ready" })),
+        );
+      });
+
+      const layerDependencies = Layer.mergeAll(
+        Layer.mock(ServerSecretStore.ServerSecretStore)({
+          get: (name) => Effect.sync(() => Option.fromNullishOr(stored.get(name))),
+          set: (name, value) => Effect.sync(() => void stored.set(name, value)),
+          create: (name, value) => Effect.sync(() => void stored.set(name, value)),
+          remove: (name) => Effect.sync(() => void stored.delete(name)),
+        }),
+        ServerSettings.ServerSettingsService.layerTest(),
+        ManagedPolicy.layerTest(),
+        Layer.mock(ServerEnvironment.ServerEnvironment)({
+          getEnvironmentId: Effect.succeed(EnvironmentId.make("environment-1")),
+        }),
+        Layer.mock(AgentAwarenessRelay.AgentAwarenessRelay)({}),
+        Layer.mock(McpClientMirror.McpClientMirror)({}),
+        Layer.mock(ManagedEndpointRuntime.CloudManagedEndpointRuntime)({
+          withLinkStateLock: (effect) => effect,
+          applyConfig: (config) =>
+            Effect.sync(() => {
+              appliedConfigs.push(config);
+              if (config === null) return { status: "disabled" as const };
+              if (failApplyWithPolicy) {
+                return {
+                  status: "failed" as const,
+                  providerKind: config.providerKind,
+                  failure: "managed-by-policy" as const,
+                  reason: "Example Corp's policy does not allow CoCode Connect.",
+                };
+              }
+              return {
+                status: "running" as const,
+                providerKind: "cloudflare_tunnel" as const,
+                pid: 99,
+              };
+            }),
+        }),
+        Layer.mock(ConnectReachability.ConnectReachability)({ latest: Effect.succeedNone }),
+        Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+        Layer.mock(CliTokenManager.CloudCliTokenManager)({}),
+        Layer.mock(HttpServer.HttpServer)({
+          address: NetAddress.inetAddressFromIpStringUnsafe("127.0.0.1", 3773),
+        }),
+        ServerConfig.layerTest(process.cwd(), { prefix: "cocode-cloud-link-recovery-" }).pipe(
+          Layer.provide(NodeServices.layer),
+        ),
+        Layer.succeed(HttpClient.HttpClient, httpClient),
+        Layer.mock(EnvironmentKeys.EnvironmentSigningKey)({
+          publicKey: "",
+          sign: () => Effect.succeed("signed-proof"),
+        }),
+        NodeServices.layer,
+        NodeCrypto.layer,
+      );
+
+      yield* Effect.gen(function* () {
+        const link = yield* CloudLink.CloudLink;
+
+        // 1) Managed policy denial is not retried even when retryRuntimeFailures is true.
+        failApplyWithPolicy = true;
+        const deniedError = yield* link
+          .registerManagedTunnelRecovery("http://127.0.0.1:3773", { retryRuntimeFailures: true })
+          .pipe(Effect.flip);
+        assert.equal(deniedError._tag, "CloudLinkEndpointUnavailableError");
+        assert.lengthOf(appliedConfigs, 1);
+
+        // 2) Unlink (applyConfig(null)) during an in-flight recovery wins over the stale recovery.
+        failApplyWithPolicy = false;
+        appliedConfigs.length = 0;
+        const recoverFiber = yield* link
+          .recoverManagedTunnel("http://127.0.0.1:3773", initialConfig)
+          .pipe(Effect.forkChild);
+        yield* Deferred.await(recoveryAtRelay);
+        yield* link.unlink();
+        yield* Deferred.succeed(releaseRecovery, undefined);
+
+        assert.isFalse(yield* Fiber.join(recoverFiber));
+        assert.deepEqual(appliedConfigs, [null]);
+        assert.isFalse((yield* link.linkState()).linked);
       }).pipe(Effect.provide(CloudLink.layer.pipe(Layer.provide(layerDependencies))));
     }),
 );

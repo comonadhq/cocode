@@ -18,8 +18,8 @@ import { useManagedPolicy } from "../state/managedPolicy";
 import { useEnvironmentQuery } from "../state/query";
 import { useEnvironmentScope } from "../state/session";
 import { useAtomCommand } from "../state/use-atom-command";
+import { describeConnectDeviceClient } from "@cocode/client-runtime/connect-devices";
 import { answerFailedAfterReport } from "./settings/ConnectDeviceApprovalSettings";
-import { describeConnectDeviceClient } from "./settings/ConnectionsSettings.logic";
 import { toastManager } from "./ui/toast";
 import { stackedThreadToast } from "./ui/toastHelpers";
 
