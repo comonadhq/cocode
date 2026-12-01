@@ -58,6 +58,7 @@ import type {
 import {
   authorizeView,
   bodyStateOf,
+  boundSourceCitations,
   exposureAllowed,
   resolveSourceCitation,
   selectLines,
@@ -836,7 +837,11 @@ const make = Effect.gen(function* () {
         return { kind: "too-large", byteLength: source.manifest.byteLength } satisfies BodyRead;
       case "binding-changed":
       case "account-changed":
+      case "partition-held":
         return { kind: "unavailable", reason: "held" } satisfies BodyRead;
+      case "head-ahead":
+        yield* startOrJoinSync(partitionKey(partition, stamp), stamp);
+        return { kind: "unavailable", reason: "stale" } satisfies BodyRead;
       case "row-changed":
       case "suppressed":
       case "link-changed":
@@ -1203,6 +1208,9 @@ const make = Effect.gen(function* () {
           atRevision: partition.cursor,
           channel: "turn",
           contextKey,
+          ...(selected.sourceCitations === undefined
+            ? {}
+            : { sourceCitations: selected.sourceCitations }),
         },
         fence: {
           bindingId: partition.bindingId,
@@ -1385,105 +1393,123 @@ const make = Effect.gen(function* () {
       let activeView = view.view;
       let effectiveQuery = query;
       if (query.kind === "source") {
+        const threadDeliveries = yield* store.readThreadDeliveries({
+          accountId: activeFresh.partition.accountId,
+          threadId: caller.projection.thread.id,
+        });
+        const bound = boundSourceCitations(threadDeliveries);
+        const allKnown = [
+          ...activeFresh.cache.sources.map((item) => item.manifest.sourceUnitId),
+          ...activeFresh.cache.suppressions.flatMap((suppression) =>
+            suppression.units.map((unit) => unit.sourceUnitId),
+          ),
+        ];
         const resolution = resolveSourceCitation(
           query.sourceUnitId,
           activeView.retrievalSources.map((item) => item.manifest.sourceUnitId),
+          { bound, allKnown },
         );
         if (resolution.kind === "ambiguous")
           return { kind: "unavailable", reason: "ambiguous-source" };
-        if (resolution.kind === "resolved") {
-          effectiveQuery = { ...query, sourceUnitId: resolution.sourceUnitId };
-          const candidate = activeView.retrievalSources.find(
+        if (resolution.kind === "not-found") return { kind: "not-found" };
+        if (resolution.kind === "bound-ineligible") {
+          const cached = activeFresh.cache.sources.find(
             (item) => item.manifest.sourceUnitId === resolution.sourceUnitId,
           );
-          if (candidate !== undefined) {
-            const state = bodyStateOf(candidate);
-            if (state.kind === "too-large")
+          if (cached === undefined || sourceBlockReason(activeFresh.cache, cached) === "deleted")
+            return { kind: "unavailable", reason: "deleted" };
+          return { kind: "not-found" };
+        }
+        effectiveQuery = { ...query, sourceUnitId: resolution.sourceUnitId };
+        const candidate = activeView.retrievalSources.find(
+          (item) => item.manifest.sourceUnitId === resolution.sourceUnitId,
+        );
+        if (candidate !== undefined) {
+          const state = bodyStateOf(candidate);
+          if (state.kind === "too-large") return { kind: "unavailable", reason: "body-too-large" };
+          if (
+            state.kind === "missing" &&
+            (query.range === null ||
+              (query.range.first === candidate.manifest.range.first &&
+                query.range.last === candidate.manifest.range.last))
+          ) {
+            const hydratedBody = yield* hydrateSourceBody({
+              partition: activeFresh.partition,
+              link: activeFresh.link,
+              source: candidate,
+            });
+            if (hydratedBody.kind === "too-large")
               return { kind: "unavailable", reason: "body-too-large" };
-            if (
-              state.kind === "missing" &&
-              (query.range === null ||
-                (query.range.first === candidate.manifest.range.first &&
-                  query.range.last === candidate.manifest.range.last))
-            ) {
-              const hydratedBody = yield* hydrateSourceBody({
-                partition: activeFresh.partition,
-                link: activeFresh.link,
-                source: candidate,
-              });
-              if (hydratedBody.kind === "too-large")
-                return { kind: "unavailable", reason: "body-too-large" };
-              if (hydratedBody.kind === "unavailable") {
-                if (hydratedBody.reason === "deleted")
-                  return { kind: "unavailable", reason: "deleted" };
-                if (hydratedBody.reason === "held")
-                  return { kind: "context-unavailable", reason: "partition-held" };
-                return { kind: "unavailable", reason: "body-not-cached" };
-              }
-              const refreshed = yield* store.readFreshSnapshot({
-                environmentId: scope.environmentId,
-                localProjectId: caller.projection.thread.projectId,
-              });
-              if (refreshed.kind !== "view")
-                return {
-                  kind: "context-unavailable",
-                  reason:
-                    refreshed.kind === "signed-out" || refreshed.kind === "partition-held"
-                      ? "partition-held"
-                      : refreshed.kind === "not-linked"
-                        ? "not-linked"
-                        : refreshed.kind === "withheld"
-                          ? "sync-pending"
-                          : "no-cache",
-                };
-              const refreshedExplicitScope = selectedWorkScope(
-                refreshed.cache,
-                scope.environmentId,
-                caller.projection.thread.projectId,
-                null,
-              );
-              const refreshedDefaultBranch = yield* resolveDefaultBranch({
-                explicit: undefined,
-                cache: refreshed.cache,
-                sharedProjectId: refreshed.link.sharedProjectId,
-                environmentId: scope.environmentId,
-                localProjectId: caller.projection.thread.projectId,
-                threadId: caller.projection.thread.id,
-                branch: caller.projection.thread.branch,
-                explicitWorkScope: refreshedExplicitScope,
-                worktreePath: caller.projection.thread.worktreePath,
-              });
-              const refreshedView = authorizeView(refreshed.cache, {
-                accountId: refreshed.partition.accountId,
-                bindingId: refreshed.partition.bindingId,
-                environmentId: scope.environmentId,
-                localProjectId: caller.projection.thread.projectId,
-                caller: "thread",
-                audience: caller.audience,
-                branch: caller.projection.thread.branch,
-                defaultBranch: refreshedDefaultBranch,
-                explicitWorkScope: refreshedExplicitScope,
-              });
-              if (refreshedView.kind === "unavailable")
-                return {
-                  kind: "context-unavailable",
-                  reason:
-                    refreshedView.reason === "no-active-link"
-                      ? "not-linked"
-                      : refreshedView.reason === "external-caller"
-                        ? "exposure-off"
-                        : refreshedView.reason,
-                };
-              activeFresh = {
-                kind: "view",
-                accountId: refreshed.accountId,
-                partition: refreshed.partition,
-                link: refreshed.link,
-                cache: refreshed.cache,
-                freshness: activeFresh.freshness,
-              };
-              activeView = refreshedView.view;
+            if (hydratedBody.kind === "unavailable") {
+              if (hydratedBody.reason === "deleted")
+                return { kind: "unavailable", reason: "deleted" };
+              if (hydratedBody.reason === "held")
+                return { kind: "context-unavailable", reason: "partition-held" };
+              return { kind: "unavailable", reason: "body-not-cached" };
             }
+            const refreshed = yield* store.readFreshSnapshot({
+              environmentId: scope.environmentId,
+              localProjectId: caller.projection.thread.projectId,
+            });
+            if (refreshed.kind !== "view")
+              return {
+                kind: "context-unavailable",
+                reason:
+                  refreshed.kind === "signed-out" || refreshed.kind === "partition-held"
+                    ? "partition-held"
+                    : refreshed.kind === "not-linked"
+                      ? "not-linked"
+                      : refreshed.kind === "withheld"
+                        ? "sync-pending"
+                        : "no-cache",
+              };
+            const refreshedExplicitScope = selectedWorkScope(
+              refreshed.cache,
+              scope.environmentId,
+              caller.projection.thread.projectId,
+              null,
+            );
+            const refreshedDefaultBranch = yield* resolveDefaultBranch({
+              explicit: undefined,
+              cache: refreshed.cache,
+              sharedProjectId: refreshed.link.sharedProjectId,
+              environmentId: scope.environmentId,
+              localProjectId: caller.projection.thread.projectId,
+              threadId: caller.projection.thread.id,
+              branch: caller.projection.thread.branch,
+              explicitWorkScope: refreshedExplicitScope,
+              worktreePath: caller.projection.thread.worktreePath,
+            });
+            const refreshedView = authorizeView(refreshed.cache, {
+              accountId: refreshed.partition.accountId,
+              bindingId: refreshed.partition.bindingId,
+              environmentId: scope.environmentId,
+              localProjectId: caller.projection.thread.projectId,
+              caller: "thread",
+              audience: caller.audience,
+              branch: caller.projection.thread.branch,
+              defaultBranch: refreshedDefaultBranch,
+              explicitWorkScope: refreshedExplicitScope,
+            });
+            if (refreshedView.kind === "unavailable")
+              return {
+                kind: "context-unavailable",
+                reason:
+                  refreshedView.reason === "no-active-link"
+                    ? "not-linked"
+                    : refreshedView.reason === "external-caller"
+                      ? "exposure-off"
+                      : refreshedView.reason,
+              };
+            activeFresh = {
+              kind: "view",
+              accountId: refreshed.accountId,
+              partition: refreshed.partition,
+              link: refreshed.link,
+              cache: refreshed.cache,
+              freshness: activeFresh.freshness,
+            };
+            activeView = refreshedView.view;
           }
         }
       }
@@ -1507,6 +1533,9 @@ const make = Effect.gen(function* () {
             atRevision: partition.cursor,
             channel: "retrieval",
             contextKey: "retrieval",
+            ...(result.sourceCitations === undefined
+              ? {}
+              : { sourceCitations: result.sourceCitations }),
           },
           fence: {
             bindingId: partition.bindingId,

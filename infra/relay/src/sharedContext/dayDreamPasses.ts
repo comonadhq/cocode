@@ -149,7 +149,6 @@ const decodePaceRows = Schema.decodeUnknownEffect(
 const decodeCountRows = Schema.decodeUnknownEffect(
   Schema.Tuple([Schema.Struct({ count: Schema.Number })]),
 );
-const decodeOutcomeCounts = Schema.decodeUnknownEffect(Schema.Tuple([Sc.PassOutcomeCounts]));
 const decodeClaimEpoch = Schema.decodeEffect(Sc.ClaimEpoch);
 const decodeRunId = Schema.decodeEffect(Sc.DayDreamRunId);
 const decodePassId = Schema.decodeEffect(Sc.DayDreamPassId);
@@ -1092,6 +1091,12 @@ export const make = Effect.fn("DayDreamPasses.make")(function* (
     settle: Effect.fn("relay.shared_context.pass_settle")(function* (
       write: PassWrite,
       runId: Sc.DayDreamRunId,
+      committedOutcomes: {
+        readonly processed: number;
+        readonly failed: number;
+        readonly ineligible: number;
+        readonly cancelled: number;
+      },
     ) {
       const [pass] = yield* db
         .select(getColumns(Passes))
@@ -1106,17 +1111,12 @@ export const make = Effect.fn("DayDreamPasses.make")(function* (
           ),
         );
       if (pass === undefined) return;
-      const [outcomes] = yield* db
-        .select(outcomeTally)
-        .from(RunInputs)
-        .where(and(eq(RunInputs.accountId, write.accountId), eq(RunInputs.runId, runId)))
-        .pipe(
-          Effect.mapError(failed("count-outcomes")),
-          Effect.flatMap((rows) =>
-            decodeOutcomeCounts(rows).pipe(Effect.mapError(failed("parse-outcomes"))),
-          ),
-        );
-      yield* endAfter(write, { pass, batch: null }, { kind: "batch-published", ...outcomes });
+      // Count only outcomes settled by this claim so pre-claim skips never keep a cancelled batch alive.
+      yield* endAfter(
+        write,
+        { pass, batch: null },
+        { kind: "batch-published", ...committedOutcomes },
+      );
     }),
     request: Effect.fn("relay.shared_context.pass_request")(function* (
       write: PassWrite,

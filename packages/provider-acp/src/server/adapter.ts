@@ -2677,7 +2677,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             archiveSharedRetrievals.add(key);
           const replay = notification._meta?.isReplay === true;
           const available = update.rawOutput !== undefined || (update.content?.length ?? 0) > 0;
-          const repositoryOutput = available && (kind === "read" || kind === "execute");
+          const terminal = update.status === "completed" || update.status === "failed";
+          if (!terminal || !available) return;
+          const repositoryOutput = kind === "read" || kind === "execute";
           const isRetrievalEcho = archiveSharedRetrievals.has(key);
           const text = yield* encodeSource(notification);
           yield* sourceCapture.value
@@ -2685,7 +2687,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               threadId: input.threadId,
               driver,
               sourceKey: key,
-              ordinal: archiveOrdinal++,
+              ordinal: 0,
               text,
               segments: [
                 isRetrievalEcho
@@ -2698,14 +2700,13 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   ? "imported-artifact"
                   : repositoryOutput
                     ? "repository-observation"
-                    : available
-                      ? "unknown"
-                      : "agent-output",
+                    : "unknown",
               observation: observationOf(
                 repositoryOutput && kind === "read" && update.status === "completed"
                   ? { kind: "file-read" }
                   : { kind: "untyped" },
               ),
+              turnItemId: providerTurnItemId(`${notification.sessionId}:tool:${update.toolCallId}`),
             })
             .pipe(
               Effect.catchTags({

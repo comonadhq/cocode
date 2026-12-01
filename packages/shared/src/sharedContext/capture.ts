@@ -332,6 +332,51 @@ export const maskCredentials = (
   } satisfies MaskedText);
 };
 
+export const rehydrateMaskedText = (input: {
+  readonly text: string;
+  readonly ranges: ReadonlyArray<MaskedRange>;
+}): MaskedText => {
+  const fresh = maskCredentials(input.text, { detectors: [], marks: [] });
+  if (input.ranges.length === 0) return fresh;
+  const combined = [...fresh.ranges];
+  for (const range of input.ranges) {
+    const start = Math.max(0, Math.min(fresh.text.length, range.start));
+    const end = Math.max(start, Math.min(fresh.text.length, range.end));
+    if (start < end) combined.push({ ...range, start, end });
+  }
+  combined.sort((left, right) => left.start - right.start || left.end - right.end);
+  const merged: MaskedRange[] = [];
+  for (const range of combined) {
+    const previous = merged.at(-1);
+    if (previous === undefined || previous.end <= range.start) {
+      merged.push(Object.freeze(range));
+      continue;
+    }
+    merged.pop();
+    merged.push(
+      Object.freeze({
+        start: previous.start,
+        end: Math.max(previous.end, range.end),
+        marker: previous.marker === "marked" || range.marker === "marked" ? "marked" : "detected",
+        detector: [...new Set([...previous.detector.split(","), ...range.detector.split(",")])]
+          .sort()
+          .join(","),
+      }),
+    );
+  }
+  let text = "";
+  let through = 0;
+  for (const range of merged) {
+    text += fresh.text.slice(through, range.start) + "*".repeat(range.end - range.start);
+    through = range.end;
+  }
+  return Object.freeze({
+    [maskedTextBrand]: true,
+    text: text + fresh.text.slice(through),
+    ranges: Object.freeze(merged),
+  } satisfies MaskedText);
+};
+
 export type TypedToolResult =
   | { readonly kind: "file-read" }
   | { readonly kind: "check"; readonly passed: boolean }

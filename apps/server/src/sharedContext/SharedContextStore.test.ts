@@ -1318,7 +1318,38 @@ it.effect(
       expect(switchedAccount.verdict).toEqual({ kind: "discard", reason: "account-changed" });
       expect(switchedAccount.snapB?.sources[0]?.maskedText).toBeNull();
 
-      // 8. Positive control: matching authority stores verified text and refreshes LRU without advancing cursor.
+      // 8. Partition enters reconciling (delivery held) while fetch was in flight.
+      const heldPartition = yield* runScenario((store) =>
+        store.writePartitions([
+          {
+            kind: "active",
+            accountId: accountA,
+            bindingId: bindingA,
+            epoch: epoch(1),
+            cursor: revision(2),
+            lastChangeId: changeId("c-2"),
+            mode: "reconciling",
+          },
+        ]),
+      );
+      expect(heldPartition.verdict).toEqual({ kind: "discard", reason: "partition-held" });
+      expect(heldPartition.snapA?.sources[0]?.maskedText).toBeNull();
+
+      // 9. Newer observed relay head recorded while fetch was in flight.
+      const headAhead = yield* runScenario((store) =>
+        store.recordObservedHead({
+          accountId: accountA,
+          observed: {
+            bindingId: bindingA,
+            epoch: epoch(1),
+            head: revision(3),
+          },
+        }),
+      );
+      expect(headAhead.verdict).toEqual({ kind: "discard", reason: "head-ahead" });
+      expect(headAhead.snapA?.sources[0]?.maskedText).toBeNull();
+
+      // 10. Positive control: matching authority stores verified text and refreshes LRU without advancing cursor.
       const stored = yield* runScenario(() => Effect.void);
       expect(stored.verdict).toEqual({ kind: "store", maskedText: unit.body.text });
       expect(stored.snapA?.sources[0]?.maskedText).toBe(unit.body.text);

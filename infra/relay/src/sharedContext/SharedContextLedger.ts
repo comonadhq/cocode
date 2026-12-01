@@ -1580,6 +1580,7 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
     ref: Sc.EntityRef,
     maxBodyBytes: number,
     revision: Sc.AccountRevision,
+    authorizedBodyProjects?: ReadonlySet<Sc.SharedProjectId>,
   ): Effect.fn.Return<Sc.HydratedEntity, AccountLedgerError> {
     const missing = (changedAt = revision): Sc.HydratedEntity => ({
       _tag: "tombstone",
@@ -1657,7 +1658,9 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
             ),
           );
         const maskedText =
-          source.byteLength <= maxBodyBytes
+          source.byteLength <= maxBodyBytes &&
+          (authorizedBodyProjects === undefined ||
+            authorizedBodyProjects.has(source.manifest.sharedProjectId))
             ? yield* bodyFor(accountId, source.manifest).pipe(
                 Effect.catchTags({
                   SharedContextUploadRejected: (cause) =>
@@ -2555,6 +2558,7 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
           : candidate.evidence;
       for (const ref of refs) invalidInputs.add(ref.sourceUnitId);
     }
+    const committedOutcomes = { processed: 0, failed: 0, ineligible: 0, cancelled: 0 };
     for (const input of inputs) {
       if (input.outcome !== null) continue;
       const offered = batch.outcomes.find(
@@ -2571,15 +2575,16 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
           ? { ...offered, outcome: "cancelled", reason: "deleted" }
           : fact?.eligibility === "suppressed"
             ? { ...offered, outcome: "ineligible", reason: "suppressed" }
-            : fact?.eligibility !== "eligible"
-              ? { ...offered, outcome: "failed", reason: "unavailable" }
-              : !facts.writableProjects.has(fact.sharedProjectId)
-                ? { ...offered, outcome: "cancelled", reason: "link-revoked" }
+            : fact !== undefined && !facts.writableProjects.has(fact.sharedProjectId)
+              ? { ...offered, outcome: "cancelled", reason: "link-revoked" }
+              : fact?.eligibility !== "eligible"
+                ? { ...offered, outcome: "failed", reason: "unavailable" }
                 : invalidInputs.has(offered.input.sourceUnitId) && offered.outcome === "processed"
                   ? { ...offered, outcome: "failed", reason: "invalid-output" }
                   : offered.outcome === "cancelled" && offered.reason === "deleted"
                     ? { input: offered.input, outcome: "failed", reason: "invalid-output" }
                     : offered;
+      committedOutcomes[outcome.outcome] += 1;
       yield* db
         .update(Tables.relayScRunInputs)
         .set({ outcome: outcome.outcome, outcomeReason: outcome.reason ?? null })
@@ -2619,7 +2624,7 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
         ),
       );
     yield* write.changed({ _tag: "run", runId: run.runId });
-    yield* passes.settle(write, run.runId);
+    yield* passes.settle(write, run.runId, committedOutcomes);
     return items;
   });
 
@@ -4353,6 +4358,10 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
               items.push(...(yield* publishRun(write, env, envelope.batch, previous)));
               break;
             case "propose-control": {
+              if (!isAgentProposalCommand(envelope.batch.command)) {
+                items.push({ index: 0, result: { _tag: "rejected", reason: "out-of-scope" } });
+                break;
+              }
               if (envelope.batch.localProjectId !== undefined) {
                 const link = yield* selections.projectLink(
                   env.accountId,
@@ -4361,10 +4370,6 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
                 );
                 if (link === null || link.state !== "active") {
                   items.push({ index: 0, result: { _tag: "rejected", reason: "link-inactive" } });
-                  break;
-                }
-                if (!isAgentProposalCommand(envelope.batch.command)) {
-                  items.push({ index: 0, result: { _tag: "rejected", reason: "out-of-scope" } });
                   break;
                 }
                 const proposed = envelope.batch.command;
@@ -4864,6 +4869,17 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
             const refs = [
               ...new Map(request.refs.map((ref) => [stableStringify(ref), ref])).values(),
             ];
+            const authorizedBodyProjects =
+              remainingBytes >= 0 && refs.some((ref) => ref._tag === "source")
+                ? new Set(
+                    (yield* projectLinks(env.accountId))
+                      .filter(
+                        (link) =>
+                          link.environmentId === env.environmentId && link.state === "active",
+                      )
+                      .map((link) => link.sharedProjectId),
+                  )
+                : undefined;
             for (const ref of refs) {
               const entity = yield* hydrateOne(
                 env.accountId,
@@ -4871,6 +4887,7 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
                 ref,
                 remainingBytes,
                 head.revision,
+                authorizedBodyProjects,
               );
               if (entity._tag === "source" && entity.maskedText !== null)
                 remainingBytes -= entity.manifest.byteLength;

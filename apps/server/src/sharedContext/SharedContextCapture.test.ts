@@ -47,6 +47,11 @@ import * as DateTime from "effect/DateTime";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as TextGeneration from "../textGeneration/TextGeneration.ts";
+import * as TextGenerators from "../textGeneration/TextGenerators.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as SharedContextStore from "./SharedContextStore.ts";
 import * as SharedContextRuntime from "./runtimeLayer.ts";
@@ -690,24 +695,32 @@ it.effect(
 it.effect(
   "wires SourceCapture below provider hydration while sharing one store instance [control:sc-capture-wired]",
   () => {
-    const adapterResolvedCapture = Layer.effectDiscard(
+    let captureAtHydration: Option.Option<SourceCapture.SourceCapture["Service"]> = Option.none();
+    let storeAtHydration: SharedContextStore.SharedContextStore["Service"] | undefined;
+    const providerHydrationProbe = Layer.effectDiscard(
       Effect.gen(function* () {
-        const resolved = yield* Effect.serviceOption(SourceCapture.SourceCapture);
-        expect(Option.isSome(resolved)).toBe(true);
+        captureAtHydration = yield* Effect.serviceOption(SourceCapture.SourceCapture);
+        storeAtHydration = yield* SharedContextStore.SharedContextStore;
       }),
     );
-    const wiredLayer = Layer.mergeAll(
-      adapterResolvedCapture,
-      RuntimeLayer.layerEventSink,
-      ProjectionStore.layer,
-    ).pipe(
-      Layer.provideMerge(SharedContextRuntime.layerCapture),
-      Layer.provideMerge(Sqlite.layerMemory),
+    const persistenceLayer = Sqlite.layerMemory;
+    // Mirrors server.ts: SharedContextRuntime.layer and SharedContextRuntime.layerCapture sit above
+    // and below provider hydration and each receive persistenceLayer so Layer memoization shares one store.
+    const wiredLayer = Layer.mergeAll(RuntimeLayer.layerEventSink, ProjectionStore.layer).pipe(
+      Layer.provideMerge(SharedContextRuntime.layer.pipe(Layer.provide(persistenceLayer))),
+      Layer.provideMerge(providerHydrationProbe),
+      Layer.provideMerge(SharedContextRuntime.layerCapture.pipe(Layer.provide(persistenceLayer))),
+      Layer.provideMerge(persistenceLayer),
       Layer.provideMerge(
         Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
           getEnvironmentId: Effect.succeed(environmentId),
         }),
       ),
+      Layer.provideMerge(Layer.mock(ServerSecretStore.ServerSecretStore)({})),
+      Layer.provideMerge(Layer.mock(ServerSettings.ServerSettingsService)({})),
+      Layer.provideMerge(Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({})),
+      Layer.provideMerge(Layer.mock(TextGeneration.TextGeneration)({})),
+      Layer.provideMerge(Layer.mock(TextGenerators.TextGenerators)({})),
       Layer.provideMerge(NodeCrypto.layer),
       Layer.provide(NodeServices.layer),
     );
@@ -715,6 +728,11 @@ it.effect(
       const store = yield* initialize;
       const sink = yield* EventSink.EventSinkV2;
       const sourceCapture = yield* SourceCapture.SourceCapture;
+      expect(Option.isSome(captureAtHydration)).toBe(true);
+      if (Option.isSome(captureAtHydration)) {
+        expect(captureAtHydration.value).toBe(sourceCapture);
+      }
+      expect(storeAtHydration).toBe(store);
       const now = yield* DateTime.now;
       const instanceId = ProviderInstanceId.make("wired-provider");
       yield* sink.write({
@@ -893,7 +911,27 @@ it.effect(
       expect(afterFallback).toHaveLength(1);
       expect(decodePendingText(afterFallback[0]!)).toContain("committed fallback output");
       expect(afterFallback[0]?.manifest.sourceClass).toBe("repository-observation");
-      expect(afterFallback[0]?.manifest.observation).toBe("file-content");
+      // Untyped dynamic_tool fallback must not receive file-content authority from toolName alone.
+      expect(afterFallback[0]?.manifest.observation).toBe("unknown");
+      expect(
+        yield* store.hasNativeCapture({ accountId, threadId, turnItemId: fallbackTurnItemId }),
+      ).toBe(true);
+      // Late native replay of the fallback item must reuse the shared settlement marker and emit 0 duplicates.
+      expect(
+        yield* capture({
+          projectId,
+          threadId,
+          driver: ProviderDriverKind.make("claude"),
+          sourceKey: "claude-tool-fail-replay",
+          ordinal: 1,
+          text: "late native replay after fallback",
+          segments: [{ kind: "authored", text: "late native replay after fallback" }],
+          sourceClass: "repository-observation",
+          observation: observationOf({ kind: "file-read" }),
+          turnItemId: fallbackTurnItemId,
+        }),
+      ).toEqual({ kind: "captured", units: 0 });
+      expect(yield* store.pendingUploads({ accountId, limit: 20 })).toHaveLength(1);
 
       // Side B: native capture succeeds atomically; parent + subagent reuse one provider tool_use_id
       // (same derived turnItemId, distinct threadIds); stop/restart replays stay deduplicated.
@@ -1059,6 +1097,8 @@ it.effect(
       const rootNode2 = NodeId.make("node-fresh-2");
       const msg1 = MessageId.make("msg-interrupted-1");
       const msg2 = MessageId.make("msg-fresh-2");
+      const interruptedToolId = TurnItemId.make("turn-item:provider:claude:native-item:tool-int");
+      const pendingSecret = "pendingsecret999";
       const makeRunPayload = (
         id: RunId,
         ordinal: number,
@@ -1153,7 +1193,7 @@ it.effect(
               runId: run1,
               nodeId: null,
               role: "assistant",
-              text: "delta one + delta two exact pre-interrupt",
+              text: `delta one + delta two exact pre-interrupt api_key=${pendingSecret}`,
               createdBy: "agent",
               creationSource: "web",
               attachments: [],
@@ -1162,8 +1202,45 @@ it.effect(
               updatedAt: now,
             },
           },
+          {
+            id: EventId.make("prune-tool-pending"),
+            type: "turn-item.updated",
+            threadId,
+            runId: run1,
+            occurredAt: now,
+            driver: ProviderDriverKind.make("claude"),
+            payload: {
+              type: "command_execution",
+              id: interruptedToolId,
+              threadId,
+              runId: run1,
+              nodeId: null,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 1,
+              status: "running",
+              title: "Running test command",
+              input: "vitest",
+              output: "pre-interrupt partial tool output",
+              startedAt: now,
+              completedAt: null,
+              updatedAt: now,
+            },
+          },
         ],
       });
+      // Eligible pending capture masks credentials before persisting in shared_context_pending_captures.
+      const pendingBeforeInterrupt = yield* sql<{
+        readonly logical_key: string;
+        readonly event_json: string;
+      }>`SELECT logical_key, event_json FROM shared_context_pending_captures`;
+      const msg1Pending = pendingBeforeInterrupt.find(
+        (row) => row.logical_key === `message:${msg1}`,
+      );
+      expect(msg1Pending?.event_json).toContain("exact pre-interrupt");
+      expect(msg1Pending?.event_json).not.toContain(pendingSecret);
       // Capture skips streaming deltas and advances the cursor past them.
       const beforePruneStep = yield* captureOnce;
       expect(beforePruneStep.kind).toBe("captured");
@@ -1192,6 +1269,22 @@ it.effect(
           },
         ],
       });
+
+      // Late native output arriving after interruption seals the pending slot must be rejected.
+      expect(
+        yield* capture({
+          projectId,
+          threadId,
+          driver: ProviderDriverKind.make("claude"),
+          sourceKey: '["claude/tool-result","tool-int"]',
+          ordinal: 0,
+          text: "POST-BOUNDARY-LATE-NATIVE-OUTPUT",
+          segments: [{ kind: "authored", text: "POST-BOUNDARY-LATE-NATIVE-OUTPUT" }],
+          sourceClass: "repository-observation",
+          observation: observationOf({ kind: "untyped" }),
+          turnItemId: interruptedToolId,
+        }),
+      ).toEqual({ kind: "captured", units: 0 });
 
       // Fail and retry the terminal write atomically.
       yield* sql`CREATE TRIGGER fail_interrupted_outbox BEFORE INSERT ON shared_context_outbox
@@ -1285,12 +1378,67 @@ it.effect(
       expect(decodePendingText(msg1Units[0]!)).toContain(
         "delta one + delta two exact pre-interrupt",
       );
+      expect(decodePendingText(msg1Units[0]!)).not.toContain(pendingSecret);
+      expect(msg1Units[0]?.manifest.masking.length).toBeGreaterThan(0);
+      const toolUnits = uploads.filter((unit) =>
+        decodePendingText(unit).includes("pre-interrupt partial tool output"),
+      );
+      expect(toolUnits).toHaveLength(1);
       expect(
         uploads.some((unit) => decodePendingText(unit).includes("POST-BOUNDARY-FORBIDDEN")),
+      ).toBe(false);
+      expect(
+        uploads.some((unit) => decodePendingText(unit).includes("POST-BOUNDARY-LATE-NATIVE")),
       ).toBe(false);
       expect(uploads.some((unit) => decodePendingText(unit).includes("fresh run reply"))).toBe(
         true,
       );
+      // Settled pending rows must clear their body so pruned text is not retained in the pending table.
+      const settledPending = yield* sql<{
+        readonly boundary: string | null;
+        readonly event_json: string;
+        readonly header_json: string;
+      }>`SELECT boundary, event_json, header_json FROM shared_context_pending_captures`;
+      expect(settledPending.every((row) => row.boundary === "settled")).toBe(true);
+      expect(
+        settledPending.every((row) => row.event_json === "{}" && row.header_json === "{}"),
+      ).toBe(true);
+
+      // Paused capture must not persist raw text into shared_context_pending_captures.
+      yield* updateControls(3, true);
+      yield* sink.write({
+        events: [
+          {
+            id: EventId.make("prune-paused-delta"),
+            type: "message.updated",
+            threadId,
+            runId: run2,
+            occurredAt: now,
+            payload: {
+              id: MessageId.make("msg-paused-delta"),
+              threadId,
+              runId: run2,
+              nodeId: null,
+              role: "assistant",
+              text: "RAW-TEXT-WHILE-PAUSED-FORBIDDEN",
+              createdBy: "agent",
+              creationSource: "web",
+              attachments: [],
+              streaming: true,
+              createdAt: now,
+              updatedAt: now,
+            },
+          },
+        ],
+      });
+      const pausedPending = yield* sql<{
+        readonly event_json: string;
+        readonly header_json: string;
+      }>`SELECT event_json, header_json FROM shared_context_pending_captures
+        WHERE logical_key = 'message:msg-paused-delta'`;
+      expect(pausedPending).toHaveLength(1);
+      expect(pausedPending[0]?.event_json).toBe("{}");
+      expect(pausedPending[0]?.header_json).not.toContain("RAW-TEXT-WHILE-PAUSED-FORBIDDEN");
     }).pipe(Effect.provide(testLayer)),
 );
 
@@ -1363,6 +1511,81 @@ it.effect(
       );
       expect(failedCheck?.manifest.observation).toBe("unknown");
       expect(passedCheck?.manifest.observation).toBe("check-passed");
+
+      // Committed EventSink ingress separates injected notification guidance from authored text with marker literals.
+      const sink = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+      const instanceId = ProviderInstanceId.make("prov-mixed");
+      yield* sink.write({
+        events: [
+          {
+            id: EventId.make("prov-thread-created"),
+            type: "thread.created",
+            threadId,
+            occurredAt: now,
+            payload: OrchestrationV2AppThread.make({
+              createdBy: "user",
+              creationSource: "web",
+              id: threadId,
+              projectId,
+              title: "Mixed committed provenance",
+              providerInstanceId: instanceId,
+              modelSelection: { instanceId, model: "fixture" },
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              branch: "main",
+              worktreePath: null,
+              activeProviderThreadId: null,
+              lineage: { rootThreadId: threadId, parentThreadId: null, relationshipToParent: null },
+              forkedFrom: null,
+              createdAt: now,
+              updatedAt: now,
+              archivedAt: null,
+              deletedAt: null,
+              settledOverride: null,
+              settledAt: null,
+              lastVisitedAt: null,
+            }),
+          },
+          {
+            id: EventId.make("prov-mixed-committed"),
+            type: "message.updated",
+            threadId,
+            occurredAt: now,
+            payload: {
+              id: MessageId.make("msg-mixed-committed"),
+              threadId,
+              runId: null,
+              nodeId: null,
+              role: "user",
+              text: "Owner note quoting <system-reminder>not injected</system-reminder>",
+              notification: {
+                source: { kind: "system" },
+                outcome: "updated",
+                summary: "System runtime notification",
+              },
+              createdBy: "user",
+              creationSource: "web",
+              attachments: [],
+              streaming: false,
+              createdAt: now,
+              updatedAt: now,
+            },
+          },
+        ],
+      });
+      yield* captureOnce;
+      const afterCommittedMixed = yield* store.pendingUploads({ accountId, limit: 30 });
+      const committedAuthored = afterCommittedMixed.find(
+        (unit) =>
+          decodePendingText(unit) ===
+          "Owner note quoting <system-reminder>not injected</system-reminder>",
+      );
+      const committedGuidance = afterCommittedMixed.find(
+        (unit) => decodePendingText(unit) === "System runtime notification",
+      );
+      expect(committedAuthored?.manifest.sourceClass).toBe("owner-input");
+      expect(committedGuidance?.manifest.sourceClass).toBe("runtime-guidance");
     }).pipe(Effect.provide(testLayer)),
 );
 

@@ -93,6 +93,10 @@ const Delivered = Schema.Union([
 ]);
 export const DeliveryChannel = Schema.Literals(["turn", "retrieval"]);
 export type DeliveryChannel = typeof DeliveryChannel.Type;
+const SourceCitationBindingSchema = Schema.Struct({
+  citation: Schema.String,
+  sourceUnitId: SourceUnitManifest.fields.sourceUnitId,
+});
 export const DeliveryRecord = Schema.Struct({
   accountId: AccountId,
   deliveryId: DeliveryId,
@@ -102,6 +106,7 @@ export const DeliveryRecord = Schema.Struct({
   atRevision: Schema.NullOr(AccountRevision),
   contextKey: Schema.optionalKey(Schema.String),
   channel: Schema.optionalKey(DeliveryChannel),
+  sourceCitations: Schema.optionalKey(Schema.Array(SourceCitationBindingSchema)),
 });
 export type DeliveryRecord = typeof DeliveryRecord.Type;
 export const UploadSummary = Schema.Struct({
@@ -237,6 +242,8 @@ export type BodyFetchVerdict =
         | "binding-changed"
         | "account-changed"
         | "epoch-changed"
+        | "partition-held"
+        | "head-ahead"
         | "other-source"
         | "revision-changed"
         | "not-returned"
@@ -360,7 +367,7 @@ export class SharedContextStore extends Context.Service<
         readonly threadId: ThreadId;
         readonly logicalKey: string;
       };
-    }) => Effect.Effect<void, SharedContextStoreError>;
+    }) => Effect.Effect<boolean, SharedContextStoreError>;
     readonly hasNativeCapture: (input: {
       readonly accountId: AccountId;
       readonly threadId: ThreadId;
@@ -421,6 +428,10 @@ export class SharedContextStore extends Context.Service<
     readonly readDeliveries: (input: {
       readonly accountId: AccountId;
       readonly deliveryIds: ReadonlyArray<DeliveryId>;
+    }) => Effect.Effect<ReadonlyArray<DeliveryRecord>, SharedContextStoreError>;
+    readonly readThreadDeliveries: (input: {
+      readonly accountId: AccountId;
+      readonly threadId: ThreadId;
     }) => Effect.Effect<ReadonlyArray<DeliveryRecord>, SharedContextStoreError>;
     readonly writeDelivery: (
       record: DeliveryRecord,
@@ -549,6 +560,13 @@ const decodeNativeCaptureLookup = Schema.decodeUnknownEffect(
     threadId: ThreadId,
     turnItemId: TurnItemId,
   }),
+);
+const decodePendingBoundaryRows = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      boundary: Schema.NullOr(Schema.Literals(["settled", "interrupted"])),
+    }),
+  ),
 );
 const encodeManifest = Schema.encodeEffect(Schema.fromJsonString(SourceUnitManifest));
 const encodeGapEntry = Schema.encodeEffect(Schema.fromJsonString(GapEntry));
@@ -723,6 +741,7 @@ const encodeProvenance = Schema.encodeEffect(
       atRevision: Schema.NullOr(AccountRevision),
       contextKey: Schema.optionalKey(Schema.String),
       channel: Schema.optionalKey(DeliveryChannel),
+      sourceCitations: Schema.optionalKey(Schema.Array(SourceCitationBindingSchema)),
     }),
   ),
 );
@@ -1127,21 +1146,68 @@ const make = Effect.gen(function* () {
     function* (input) {
       const parsed = yield* decodeCapture(input);
       const gapAccounts = new Set<AccountId>();
+      let committed = false;
       yield* sql.withTransaction(
         Effect.gen(function* () {
-          if (parsed.nativeCapture !== undefined) {
+          if (parsed.settlePending !== undefined) {
+            const pendingRow = (yield* decodePendingBoundaryRows(
+              yield* sql`SELECT boundary FROM shared_context_pending_captures
+                WHERE account_id = ${parsed.settlePending.accountId}
+                  AND thread_id = ${parsed.settlePending.threadId}
+                  AND logical_key = ${parsed.settlePending.logicalKey}
+                LIMIT 1`,
+            ))[0];
+            if (pendingRow?.boundary !== "interrupted") {
+              if (parsed.throughSequence !== null) {
+                yield* sql`UPDATE shared_context_capture_cursor SET sequence = MAX(sequence, ${parsed.throughSequence}) WHERE singleton = 1`;
+              }
+              return;
+            }
+            if (parsed.nativeCapture !== undefined) {
+              const existingNative =
+                yield* sql`SELECT 1 AS present FROM shared_context_native_captures
+                WHERE account_id = ${parsed.nativeCapture.accountId}
+                  AND thread_id = ${parsed.nativeCapture.threadId}
+                  AND turn_item_id = ${parsed.nativeCapture.turnItemId}
+                LIMIT 1`;
+              if (existingNative.length > 0) {
+                yield* sql`UPDATE shared_context_pending_captures SET boundary = 'settled', event_json = '{}', header_json = '{}'
+                  WHERE account_id = ${parsed.settlePending.accountId}
+                    AND thread_id = ${parsed.settlePending.threadId}
+                    AND logical_key = ${parsed.settlePending.logicalKey}
+                    AND boundary = 'interrupted'`;
+                if (parsed.throughSequence !== null) {
+                  yield* sql`UPDATE shared_context_capture_cursor SET sequence = MAX(sequence, ${parsed.throughSequence}) WHERE singleton = 1`;
+                }
+                return;
+              }
+            }
+          } else if (parsed.nativeCapture !== undefined) {
             const existingNative =
               yield* sql`SELECT 1 AS present FROM shared_context_native_captures
               WHERE account_id = ${parsed.nativeCapture.accountId}
                 AND thread_id = ${parsed.nativeCapture.threadId}
                 AND turn_item_id = ${parsed.nativeCapture.turnItemId}
               LIMIT 1`;
-            if (existingNative.length > 0) {
-              yield* sql`UPDATE shared_context_pending_captures SET boundary = 'settled'
+            const interruptedPending = (yield* decodePendingBoundaryRows(
+              yield* sql`SELECT boundary FROM shared_context_pending_captures
                 WHERE account_id = ${parsed.nativeCapture.accountId}
                   AND thread_id = ${parsed.nativeCapture.threadId}
                   AND logical_key = ${`turn-item:${parsed.nativeCapture.turnItemId}`}
-                  AND boundary IS NULL`;
+                  AND boundary = 'interrupted'
+                LIMIT 1`,
+            ))[0];
+            if (existingNative.length > 0 || interruptedPending !== undefined) {
+              if (existingNative.length > 0) {
+                yield* sql`UPDATE shared_context_pending_captures SET boundary = 'settled', event_json = '{}', header_json = '{}'
+                  WHERE account_id = ${parsed.nativeCapture.accountId}
+                    AND thread_id = ${parsed.nativeCapture.threadId}
+                    AND logical_key = ${`turn-item:${parsed.nativeCapture.turnItemId}`}
+                    AND boundary IS NULL`;
+              }
+              if (parsed.throughSequence !== null) {
+                yield* sql`UPDATE shared_context_capture_cursor SET sequence = MAX(sequence, ${parsed.throughSequence}) WHERE singleton = 1`;
+              }
               return;
             }
           }
@@ -1281,14 +1347,14 @@ const make = Effect.gen(function* () {
             yield* sql`INSERT INTO shared_context_native_captures (account_id, thread_id, turn_item_id, sequence_floor)
               VALUES (${parsed.nativeCapture.accountId}, ${parsed.nativeCapture.threadId}, ${parsed.nativeCapture.turnItemId}, ${floor})
               ON CONFLICT(account_id, thread_id, turn_item_id) DO NOTHING`;
-            yield* sql`UPDATE shared_context_pending_captures SET boundary = 'settled'
+            yield* sql`UPDATE shared_context_pending_captures SET boundary = 'settled', event_json = '{}', header_json = '{}'
               WHERE account_id = ${parsed.nativeCapture.accountId}
                 AND thread_id = ${parsed.nativeCapture.threadId}
                 AND logical_key = ${`turn-item:${parsed.nativeCapture.turnItemId}`}
                 AND boundary IS NULL`;
           }
           if (parsed.settlePending !== undefined) {
-            yield* sql`UPDATE shared_context_pending_captures SET boundary = 'settled'
+            yield* sql`UPDATE shared_context_pending_captures SET boundary = 'settled', event_json = '{}', header_json = '{}'
               WHERE account_id = ${parsed.settlePending.accountId}
                 AND thread_id = ${parsed.settlePending.threadId}
                 AND logical_key = ${parsed.settlePending.logicalKey}
@@ -1297,9 +1363,11 @@ const make = Effect.gen(function* () {
           if (parsed.throughSequence !== null) {
             yield* sql`UPDATE shared_context_capture_cursor SET sequence = MAX(sequence, ${parsed.throughSequence}) WHERE singleton = 1`;
           }
+          committed = true;
         }),
       );
       for (const accountId of gapAccounts) bumpBodyEpoch(accountId);
+      return committed;
     },
     Effect.mapError((cause) => new SharedContextStoreError({ operation: "commitCapture", cause })),
   );
@@ -1704,6 +1772,20 @@ const make = Effect.gen(function* () {
             return { kind: "discard", reason: "binding-changed" } satisfies BodyFetchVerdict;
           if (onlyActive.epoch === null || onlyActive.epoch !== witness.epoch)
             return { kind: "discard", reason: "epoch-changed" } satisfies BodyFetchVerdict;
+          const activePartition = toPartitionState(onlyActive);
+          if (activePartition.kind !== "active")
+            return { kind: "discard", reason: "binding-changed" } satisfies BodyFetchVerdict;
+          if (deliveryGate(activePartition).kind === "hold")
+            return { kind: "discard", reason: "partition-held" } satisfies BodyFetchVerdict;
+          if (
+            knownHeadAhead({
+              applied: activePartition.cursor,
+              bindingId: activePartition.bindingId,
+              epoch: activePartition.epoch,
+              observed: onlyActive.observedHead ?? null,
+            })
+          )
+            return { kind: "discard", reason: "head-ahead" } satisfies BodyFetchVerdict;
           let blocked: "tombstone" | "suppressed" | "deleted" | null = null;
           const tombstone = (yield* decodeSourceTombstoneRows(
             yield* sql`SELECT changed_at FROM shared_context_source_tombstones
@@ -2363,6 +2445,36 @@ const make = Effect.gen(function* () {
     },
     Effect.mapError((cause) => new SharedContextStoreError({ operation: "readDeliveries", cause })),
   );
+  const readThreadDeliveries: SharedContextStore["Service"]["readThreadDeliveries"] = Effect.fn(
+    "SharedContextStore.readThreadDeliveries",
+  )(
+    function* (input) {
+      const parsed = yield* decodeMarkStaleInput(input);
+      const rows = yield* decodeDeliveryRows(
+        yield* sql`SELECT record_json FROM shared_context_deliveries
+            WHERE account_id = ${parsed.accountId}
+              AND thread_id = ${parsed.threadId}
+              AND json_extract(record_json, '$.state') IN ('selected', 'delivered', 'stale')
+            ORDER BY sequence DESC
+            LIMIT 64`,
+      );
+      if (
+        rows.some(
+          (row) =>
+            row.record_json.accountId !== parsed.accountId ||
+            row.record_json.threadId !== parsed.threadId,
+        )
+      )
+        return yield* new SharedContextStoreError({
+          operation: "readThreadDeliveries",
+          cause: "Delivery scope does not match its storage key.",
+        });
+      return rows.map((row) => row.record_json);
+    },
+    Effect.mapError(
+      (cause) => new SharedContextStoreError({ operation: "readThreadDeliveries", cause }),
+    ),
+  );
   const upsertDeliveryInTx = Effect.fn("SharedContextStore.upsertDeliveryInTx")(function* (
     parsed: DeliveryRecord,
   ) {
@@ -2642,6 +2754,7 @@ const make = Effect.gen(function* () {
     readLatestSentForContext,
     markThreadDeliveriesStale,
     readDeliveries,
+    readThreadDeliveries,
     writeDelivery,
     commitFencedDelivery,
     savePreview,

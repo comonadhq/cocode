@@ -635,6 +635,7 @@ const layerBase: Layer.Layer<
                   : decision.sourceClass,
               hostScope: { branch: thread.branch, label: thread.title },
               observation: decision.observation,
+              event: stored.event,
             }).pipe(
               Effect.provideService(ServerEnvironment.ServerEnvironmentIdentity, identity.value),
               Effect.provideService(SqlClient.SqlClient, sql),

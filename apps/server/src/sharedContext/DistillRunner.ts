@@ -79,6 +79,7 @@ export interface DistillOutput {
 
 export interface DistillContext {
   readonly acceptedPlans: ReadonlyArray<SharedRecord>;
+  readonly acceptedPlanBaselines?: ReadonlyMap<SharedProjectId, RecordRef>;
   readonly memories: ReadonlyArray<{
     readonly ref: RecordRef;
     readonly scope: RecordScope;
@@ -391,21 +392,50 @@ export const distillContext = (
     return utf8Bytes(encodeJson(promptContextPayload(next))) <= DAY_DREAM_CONTEXT_BOUNDS.maxBytes;
   };
 
+  const acceptedPlanBaselines = new Map<SharedProjectId, RecordRef>();
+  for (const plan of orderedPlans) {
+    if (plan.body._tag === "accepted-plan") {
+      acceptedPlanBaselines.set(plan.body.sharedProjectId, {
+        recordId: plan.recordId,
+        revision: plan.revision,
+      });
+    }
+  }
+  const perPlanCap =
+    orderedPlans.length === 0
+      ? 0
+      : Math.floor(DAY_DREAM_CONTEXT_BOUNDS.maxBytes / 2 / orderedPlans.length);
   for (const plan of orderedPlans) {
     if (includedCount >= DAY_DREAM_CONTEXT_BOUNDS.maxRecords) break;
+    const planWithinShare =
+      utf8Bytes(encodeJson(plan)) <= perPlanCap
+        ? plan
+        : plan.body._tag === "accepted-plan"
+          ? (() => {
+              const items: (typeof plan.body.items)[number][] = [];
+              for (const item of plan.body.items) {
+                const candidate: SharedRecord = {
+                  ...plan,
+                  body: { ...plan.body, items: [...items, item] },
+                };
+                if (utf8Bytes(encodeJson(candidate)) <= perPlanCap) items.push(item);
+                else break;
+              }
+              return { ...plan, body: { ...plan.body, items } } satisfies SharedRecord;
+            })()
+          : plan;
     const candidateNext: DistillContext = {
-      acceptedPlans: [...acceptedPlans, plan],
+      acceptedPlans: [...acceptedPlans, planWithinShare],
       memories,
       corrections,
       snapshots,
       omitted: Math.max(0, totalAuthorized - (includedCount + 1)),
     };
     if (fitsContext(candidateNext)) {
-      acceptedPlans.push(plan);
+      acceptedPlans.push(planWithinShare);
       includedCount += 1;
       continue;
     }
-    // Preserve accepted-plan ref for baseAccepted validation even when plan items alone exceed the 16 KiB prompt cap.
     if (plan.body._tag === "accepted-plan") {
       const compactPlan: SharedRecord = {
         ...plan,
@@ -493,6 +523,7 @@ export const distillContext = (
 
   return {
     acceptedPlans,
+    ...(acceptedPlanBaselines.size === 0 ? {} : { acceptedPlanBaselines }),
     memories,
     corrections,
     snapshots,
@@ -611,14 +642,18 @@ const checkCandidateEvidenceAndScope = (
           (authorizedProjects !== undefined && !authorizedProjects.has(candidate.sharedProjectId))
         )
           return "out-of-scope";
-        const accepted = context.acceptedPlans.find(
+        const acceptedFromPlans = context.acceptedPlans.find(
           (record) =>
             record.body._tag === "accepted-plan" &&
             record.body.sharedProjectId === candidate.sharedProjectId,
         );
+        const acceptedRef =
+          acceptedFromPlans !== undefined
+            ? { recordId: acceptedFromPlans.recordId, revision: acceptedFromPlans.revision }
+            : context.acceptedPlanBaselines?.get(candidate.sharedProjectId);
         if (
-          candidate.baseAccepted?.recordId !== accepted?.recordId ||
-          candidate.baseAccepted?.revision !== accepted?.revision
+          candidate.baseAccepted?.recordId !== acceptedRef?.recordId ||
+          candidate.baseAccepted?.revision !== acceptedRef?.revision
         )
           return "bad-supersedes";
         break;

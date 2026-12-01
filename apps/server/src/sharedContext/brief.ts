@@ -801,8 +801,14 @@ export interface BriefLine {
   readonly group: BriefLineGroup;
 }
 
+export interface SourceCitationBinding {
+  readonly citation: string;
+  readonly sourceUnitId: SourceUnitId;
+}
+
 export type SourceCitationResolution =
   | { readonly kind: "resolved"; readonly sourceUnitId: SourceUnitId }
+  | { readonly kind: "bound-ineligible"; readonly sourceUnitId: SourceUnitId }
   | { readonly kind: "ambiguous"; readonly candidates: ReadonlyArray<SourceUnitId> }
   | { readonly kind: "not-found" };
 
@@ -841,16 +847,74 @@ export const sourceCitations = (
   return new Map(unique.map((id) => [id, `src:${id.slice(0, lengths.get(id) ?? id.length)}`]));
 };
 
+export const boundSourceCitations = (
+  deliveries: ReadonlyArray<{
+    readonly delivered: ReadonlyArray<DeliveredRef>;
+    readonly sourceCitations?: ReadonlyArray<SourceCitationBinding>;
+  }>,
+): ReadonlyMap<string, ReadonlySet<SourceUnitId>> => {
+  const bindings = new Map<string, Set<SourceUnitId>>();
+  const bind = (citation: string, sourceUnitId: SourceUnitId) => {
+    const token = citation.startsWith("src:") ? citation.slice(4) : citation;
+    if (token.length === 0) return;
+    const existing = bindings.get(token);
+    if (existing === undefined) bindings.set(token, new Set([sourceUnitId]));
+    else existing.add(sourceUnitId);
+  };
+  for (const delivery of deliveries) {
+    if (delivery.sourceCitations !== undefined && delivery.sourceCitations.length > 0) {
+      for (const entry of delivery.sourceCitations) bind(entry.citation, entry.sourceUnitId);
+      continue;
+    }
+    const deliveredSources = delivery.delivered.flatMap((ref) =>
+      ref.kind === "source" ? [ref.sourceUnitId] : [],
+    );
+    for (const [sourceUnitId, citation] of sourceCitations(deliveredSources)) {
+      bind(citation, sourceUnitId);
+    }
+  }
+  return bindings;
+};
+
+const renderedSourceCitations = (
+  citations: ReadonlyMap<SourceUnitId, string>,
+  text: string,
+): ReadonlyArray<SourceCitationBinding> => {
+  const result: SourceCitationBinding[] = [];
+  for (const [sourceUnitId, citation] of citations) {
+    if (text.includes(citation)) result.push({ citation, sourceUnitId });
+  }
+  return result;
+};
+
 export const resolveSourceCitation = (
   citation: string,
   eligible: ReadonlyArray<SourceUnitId>,
+  options?: {
+    readonly bound?: ReadonlyMap<string, ReadonlySet<SourceUnitId>>;
+    readonly allKnown?: ReadonlyArray<SourceUnitId>;
+  },
 ): SourceCitationResolution => {
   const token = citation.startsWith("src:") ? citation.slice(4) : citation;
   if (token.length === 0) return { kind: "not-found" };
   const unique = [...new Set(eligible)].sort(compareText);
+  const eligibleSet = new Set(unique);
   const exact = unique.find((id) => id === token);
   if (exact !== undefined) return { kind: "resolved", sourceUnitId: exact };
+  const boundIds = options?.bound?.get(token);
+  if (boundIds !== undefined && boundIds.size > 0) {
+    const sortedBound = [...boundIds].sort(compareText);
+    if (sortedBound.length > 1) return { kind: "ambiguous", candidates: sortedBound };
+    const boundId = sortedBound[0]!;
+    return eligibleSet.has(boundId)
+      ? { kind: "resolved", sourceUnitId: boundId }
+      : { kind: "bound-ineligible", sourceUnitId: boundId };
+  }
   const matches = unique.filter((id) => id.startsWith(token));
+  const knownMatches = [
+    ...new Set([...unique, ...(options?.allKnown ?? [])].filter((id) => id.startsWith(token))),
+  ].sort(compareText);
+  if (knownMatches.length > 1) return { kind: "ambiguous", candidates: knownMatches };
   if (matches.length === 0) return { kind: "not-found" };
   if (matches.length === 1 && matches[0] !== undefined)
     return { kind: "resolved", sourceUnitId: matches[0] };
@@ -881,6 +945,7 @@ export type SelectedBrief =
       readonly delivered: ReadonlyArray<DeliveredRef>;
       readonly omitted: ReadonlyArray<DeliveredRef>;
       readonly coverage: BriefCoverage;
+      readonly sourceCitations?: ReadonlyArray<SourceCitationBinding>;
     }
   | {
       readonly kind: "unavailable";
@@ -1154,7 +1219,15 @@ export const selectLines = (view: AuthorizedView, budget: ContextBudget): Select
       rendered = nextRendered;
     }
   }
-  return { kind: "brief", ...rendered, delivered: selected.map((section) => section.ref), omitted };
+  const citations = sourceCitations(allViewSourceIds(view, view.recentSources));
+  const bindings = renderedSourceCitations(citations, rendered.text);
+  return {
+    kind: "brief",
+    ...rendered,
+    delivered: selected.map((section) => section.ref),
+    omitted,
+    ...(bindings.length === 0 ? {} : { sourceCitations: bindings }),
+  };
 };
 
 export const selectWithheld = (
@@ -1224,6 +1297,7 @@ export type RetrievalResult =
       readonly delivered: ReadonlyArray<DeliveredRef>;
       readonly truncated: boolean;
       readonly freshness: Freshness;
+      readonly sourceCitations?: ReadonlyArray<SourceCitationBinding>;
     }
   | { readonly kind: "not-found" }
   | {
@@ -1259,6 +1333,7 @@ export const selectRetrieval = (
           },
         ],
   );
+  const citations = sourceCitations(allViewSourceIds(view, sourceItems));
   const sections = sectionsFor(view, sourceItems);
   let section: BriefSection | undefined;
   switch (query.kind) {
@@ -1275,7 +1350,8 @@ export const selectRetrieval = (
         query.sourceUnitId,
         view.retrievalSources.map((item) => item.manifest.sourceUnitId),
       );
-      if (resolution.kind === "not-found") return { kind: "not-found" };
+      if (resolution.kind === "not-found" || resolution.kind === "bound-ineligible")
+        return { kind: "not-found" };
       if (resolution.kind === "ambiguous")
         return { kind: "unavailable", reason: "ambiguous-source" };
       const source = view.retrievalSources.find(
@@ -1329,12 +1405,14 @@ export const selectRetrieval = (
           rendered = nextRendered;
         }
       }
+      const searchBindings = renderedSourceCitations(citations, rendered.text);
       return {
         kind: "results",
         text: rendered.text,
         delivered: selected.map((item) => item.ref),
         truncated: omitted.length > 0,
         freshness: view.freshness,
+        ...(searchBindings.length === 0 ? {} : { sourceCitations: searchBindings }),
       };
     }
     default: {
@@ -1349,11 +1427,13 @@ export const selectRetrieval = (
   const rendered = renderBrief(view, [section], [], budget);
   if (rendered.byteLength > budget.maxBytes)
     return { kind: "unavailable", reason: "required-context-exceeds-budget" };
+  const itemBindings = renderedSourceCitations(citations, rendered.text);
   return {
     kind: "results",
     text: rendered.text,
     delivered: [section.ref],
     truncated: false,
     freshness: view.freshness,
+    ...(itemBindings.length === 0 ? {} : { sourceCitations: itemBindings }),
   };
 };

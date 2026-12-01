@@ -232,28 +232,94 @@ export const make = Effect.fn("RecordFacts.make")(function* (failed: Persistence
       const included: Sc.SharedRecord[] = [];
       const seen = new Set<Sc.RecordId>();
       let totalBytes = 2;
-      const tryAdd = (record: Sc.SharedRecord): boolean => {
+      const serializedSize = (record: Sc.SharedRecord): number =>
+        (included.length > 0 ? 1 : 0) + utf8Bytes(stableStringify(record));
+      const tryAdd = (record: Sc.SharedRecord, reservedBytes = 0): boolean => {
         if (seen.has(record.recordId) || included.length >= maxRecords) return false;
-        const size = (included.length > 0 ? 1 : 0) + utf8Bytes(stableStringify(record));
-        if (totalBytes + size > maxBytes) return false;
+        const size = serializedSize(record);
+        if (totalBytes + size + reservedBytes > maxBytes) return false;
         seen.add(record.recordId);
         included.push(record);
         totalBytes += size;
         return true;
       };
+      const compactPlanForBudget = (
+        plan: Sc.SharedRecord,
+        budgetBytes: number,
+      ): Sc.SharedRecord | null => {
+        if (plan.body._tag !== "accepted-plan") return null;
+        if (serializedSize(plan) <= budgetBytes) return plan;
+        const keptItems: Array<(typeof plan.body.items)[number]> = [];
+        let candidate: Sc.SharedRecord = {
+          ...plan,
+          body: { ...plan.body, items: keptItems },
+        };
+        if (serializedSize(candidate) > budgetBytes) return null;
+        for (const item of plan.body.items) {
+          const nextItems = [...keptItems, item];
+          const next: Sc.SharedRecord = { ...plan, body: { ...plan.body, items: nextItems } };
+          if (serializedSize(next) > budgetBytes) break;
+          keptItems.push(item);
+          candidate = next;
+        }
+        return candidate;
+      };
       const hasCapacity = () => included.length < maxRecords && totalBytes < maxBytes;
       const projectList = [...request.projects].sort();
 
-      for (const plan of request.acceptedPlans) {
-        if (plan.body._tag === "accepted-plan" && request.projects.has(plan.body.sharedProjectId)) {
-          tryAdd(plan);
+      const eligiblePlans = request.acceptedPlans.filter(
+        (plan) =>
+          plan.body._tag === "accepted-plan" && request.projects.has(plan.body.sharedProjectId),
+      );
+      const minimalPlanBytes = eligiblePlans.map((plan) =>
+        plan.body._tag !== "accepted-plan"
+          ? 0
+          : 1 + utf8Bytes(stableStringify({ ...plan, body: { ...plan.body, items: [] } })),
+      );
+      const perPlanCap = Math.floor(Math.floor(maxBytes / 2) / Math.max(1, eligiblePlans.length));
+      for (const [index, plan] of eligiblePlans.entries()) {
+        const reserveAfter = minimalPlanBytes
+          .slice(index + 1)
+          .reduce((sum, entry) => sum + entry, 0);
+        const remainingForPlan = Math.min(perPlanCap, maxBytes - totalBytes - reserveAfter);
+        const compacted = compactPlanForBudget(plan, remainingForPlan);
+        if (compacted !== null) {
+          tryAdd(compacted, reserveAfter);
+        } else if (plan.body._tag === "accepted-plan") {
+          const baseline: Sc.SharedRecord = { ...plan, body: { ...plan.body, items: [] } };
+          tryAdd(baseline, reserveAfter);
         }
       }
 
-      const scopeFilter =
-        projectList.length === 0
-          ? isNull(Records.sharedProjectId)
-          : or(isNull(Records.sharedProjectId), inArray(Records.sharedProjectId, projectList));
+      const uniqueTopics = new Map<string, DayDreamContextTopic>();
+      for (const topic of request.workScopes) {
+        if (!request.projects.has(topic.sharedProjectId)) continue;
+        uniqueTopics.set(`${topic.sharedProjectId}\0${topic.workScopeId}`, topic);
+      }
+      const sortedTopics = [...uniqueTopics.values()].sort((left, right) =>
+        left.sharedProjectId !== right.sharedProjectId
+          ? left.sharedProjectId < right.sharedProjectId
+            ? -1
+            : 1
+          : left.workScopeId < right.workScopeId
+            ? -1
+            : left.workScopeId > right.workScopeId
+              ? 1
+              : 0,
+      );
+
+      const scopedClauses = [sql`${Records.body}->'scope'->>'_tag' = 'personal'`];
+      if (projectList.length > 0) {
+        scopedClauses.push(
+          sql`(${Records.body}->'scope'->>'_tag' = 'project' AND ${inArray(Records.sharedProjectId, projectList)})`,
+        );
+      }
+      for (const topic of sortedTopics) {
+        scopedClauses.push(
+          sql`(${Records.body}->'scope'->>'_tag' = 'work' AND ${eq(Records.sharedProjectId, topic.sharedProjectId)} AND ${Records.body}->'scope'->>'workScopeId' = ${topic.workScopeId})`,
+        );
+      }
+      const scopeFilter = or(...scopedClauses);
 
       if (hasCapacity()) {
         const rows = yield* db
@@ -279,22 +345,6 @@ export const make = Effect.fn("RecordFacts.make")(function* (failed: Persistence
         }
       }
 
-      const uniqueTopics = new Map<string, DayDreamContextTopic>();
-      for (const topic of request.workScopes) {
-        if (!request.projects.has(topic.sharedProjectId)) continue;
-        uniqueTopics.set(`${topic.sharedProjectId}\0${topic.workScopeId}`, topic);
-      }
-      const sortedTopics = [...uniqueTopics.values()].sort((left, right) =>
-        left.sharedProjectId !== right.sharedProjectId
-          ? left.sharedProjectId < right.sharedProjectId
-            ? -1
-            : 1
-          : left.workScopeId < right.workScopeId
-            ? -1
-            : left.workScopeId > right.workScopeId
-              ? 1
-              : 0,
-      );
       for (const topic of sortedTopics) {
         if (!hasCapacity()) break;
         const topicPredicate =

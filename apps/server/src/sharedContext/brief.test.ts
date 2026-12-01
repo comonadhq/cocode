@@ -22,6 +22,7 @@ import {
 
 import {
   authorizeView,
+  boundSourceCitations,
   briefLines,
   citationForRecord,
   resolveSourceCitation,
@@ -865,6 +866,7 @@ describe("shared context payload budget", () => {
         { kind: "source", sourceUnitId: "new" },
       ],
       omitted: [],
+      sourceCitations: [{ citation: "src:new", sourceUnitId: "new" }],
       coverage: {
         freshness: { kind: "current", revision: 8 },
         workScope: { kind: "project-only", reason: "no-work-scopes" },
@@ -941,6 +943,25 @@ describe("shared context payload budget", () => {
     });
     expect(resolveSourceCitation("src:deadbeef0000", [idA, idB, idUnique])).toEqual({
       kind: "not-found",
+    });
+    // A displayed citation bound to idA cannot silently retarget to colliding idB after idA is deleted.
+    const bound = boundSourceCitations([
+      {
+        delivered: [{ kind: "source", sourceUnitId: idA }],
+        sourceCitations: [{ citation: "src:abcdef012345", sourceUnitId: idA }],
+      },
+    ]);
+    expect(resolveSourceCitation("src:abcdef012345", [idB], { bound })).toEqual({
+      kind: "bound-ineligible",
+      sourceUnitId: idA,
+    });
+    expect(resolveSourceCitation("src:abcdef0123450002", [idB], { bound })).toEqual({
+      kind: "resolved",
+      sourceUnitId: idB,
+    });
+    expect(resolveSourceCitation("src:abcdef012345", [idB], { allKnown: [idA, idB] })).toEqual({
+      kind: "ambiguous",
+      candidates: [idA, idB],
     });
 
     const outcome = authorizeView(

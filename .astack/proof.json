@@ -69,6 +69,11 @@
       "modelRefs": ["ScopedBatch"]
     },
     {
+      "path": "apps/server/src/orchestration-v2/Adapters/AcpAdapterV2.test.ts",
+      "obligation": "SCO-S3-PROVENANCE-BOUNDARY",
+      "modelRefs": ["TooLargeNeverInBatch"]
+    },
+    {
       "path": "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.test.ts",
       "obligation": "SCO-S3-CAPTURE-DEDUP-RECOVERY",
       "modelRefs": ["TooLargeNeverInBatch"]
@@ -222,6 +227,11 @@
       "path": "evals/mcp-tool-use/run.test.ts",
       "obligation": "SCO-S3-MCP-EXPOSURE-AUTH",
       "modelRefs": ["ScopedBatch"]
+    },
+    {
+      "path": "infra/relay/scripts/shared-context-postgres.ts",
+      "obligation": "SCO-S3-MCP-EXPOSURE-AUTH",
+      "modelRefs": ["OnePublishPerBatch"]
     },
     {
       "path": "infra/relay/src/sharedContext/SharedContextLedger.test.ts",
@@ -700,7 +710,7 @@
       "All ten built-in providers receive compact disambiguated turn briefs with strict Topic default-branch authority, retrieval/turn channel separation, monotonic stale reset barriers, and zero retrieval echo captures.",
       "DirectTool exposes cocode_shared_context_retrieve and 6-command cocode_shared_context_propose strictly to eligible CoCode thread callers, and destructive proposal approvals bind reviewedPreviewDigest across relay and clients."
     ],
-    "deletionTest": "Changing pass' = IF advanced THEN pass ELSE \"stopped\" to pass' = pass in Publish of SharedContextDayDreamPass.tla lets an all-cancelled batch leave the pass running and spin a subsequent batch, violating NoBatchAfterBarren in 8 states. Reverting terminal == inFlight \\cap (Fit \\cup Fails) to inFlight \\cap Fit violates TerminalFailureAdvances in 5 states. Removing the owner and epoch fence in Publish violates NoWakeAfterEnd in 8 states.",
+    "deletionTest": "Changing pass' = IF advanced THEN pass ELSE \"stopped\" to pass' = pass in Publish of SharedContextDayDreamPass.tla lets an all-cancelled batch leave the pass running and spin a subsequent batch, violating NoBatchAfterBarren in 8 states. Changing pass' to \"stopped\" unconditionally or reverting terminal == inFlight \\cap (Fit \\cup Fails) to inFlight \\cap Fit violates TerminalFailureAdvances (which inspects the committed pass' = \"stopped\" transition) in 5 states. Removing the owner and epoch fence in Publish violates NoWakeAfterEnd in 8 states.",
     "alternatives": [
       {
         "name": "Stop a Day dream pass whenever processed === 0 (unamended ADR 0015 D5)",
@@ -746,7 +756,7 @@
       }
     ],
     "omitted": [
-      "The finite TLA+ model SharedContextDayDreamPass verifies pass advancement on terminal failure, barren stop on all-cancelled batches, nightly retry caps, lease expiry, scoped takeover, stale-claim rejection, and idempotent replay. SQLite migration 124, capture dedup, ADR 0017 prune-floor retention, CAS sourceBody hydration, text-generation adapter validation, compact brief receipts, MCP caller isolation, and client reviewedPreviewDigest gating are verified by focused unit, server, PGlite, PG17, and eval grader tests."
+      "The finite TLA+ model SharedContextDayDreamPass verifies pass advancement on terminal failure, barren stop on all-cancelled batches, nightly retry caps, lease expiry, scoped takeover, stale-claim rejection, and idempotent replay; it does not model Effect layer memoization, SQLite transactions, or citation receipt storage. Production layerCapture/layer wiring (SC-CAPTURE-WIRED), SQLite migration 124, native/committed capture dedup and masked pending cleanup, ADR 0017 prune-floor retention, CAS sourceBody hydration with delivery-gate and observed-head fences, live pre-generation Day dream authority revalidation, text-generation adapter validation, receipt-bound compact brief citations, MCP caller isolation, and client reviewedPreviewDigest gating are verified directly by focused unit, server, PGlite, PG17, and eval grader controls."
     ]
   },
   "model": {

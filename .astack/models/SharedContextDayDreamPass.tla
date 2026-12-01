@@ -154,7 +154,7 @@ Publish(e) == /\ worker[e].active
                     /\ barren' = ~advanced
                     /\ pass' = IF advanced THEN pass ELSE "stopped"
                     /\ terminalFailedStopped' =
-                         (terminalFailedStopped \/ ((inFlight \cap Fails # {}) /\ ~advanced))
+                         (terminalFailedStopped \/ ((inFlight \cap Fails # {}) /\ pass' = "stopped"))
               /\ owner' = "none"
               /\ inFlight' = {}
               /\ batchEpoch' = 0

@@ -12,8 +12,10 @@ import {
   classifySegment,
   maskCredentials,
   planChunks,
+  rehydrateMaskedText,
   segmentClass,
   SOURCE_CHUNK_BYTES,
+  type MaskedText,
 } from "@cocode/shared/sharedContext/capture";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -30,6 +32,7 @@ import {
   loadCapturePolicy,
   scopeFromHost,
   type CaptureHeader,
+  type MaskedDispatchSegment,
 } from "./SharedContextCapturePolicy.ts";
 
 const encodeIdentity = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
@@ -42,6 +45,8 @@ export const capture = Effect.fn("SharedContextCapture.capture")(
       readonly header?: CaptureHeader;
       readonly throughSequence?: number;
       readonly hostScope?: { readonly branch: string | null; readonly label: string };
+      readonly preMasked?: MaskedText;
+      readonly maskedSegments?: ReadonlyArray<MaskedDispatchSegment>;
       readonly settlePending?: {
         readonly logicalKey: string;
       };
@@ -124,6 +129,15 @@ export const capture = Effect.fn("SharedContextCapture.capture")(
             },
           },
         ],
+        ...(input.turnItemId === undefined
+          ? {}
+          : {
+              nativeCapture: {
+                accountId: stamp.accountId,
+                threadId: input.threadId,
+                turnItemId: input.turnItemId,
+              },
+            }),
         ...(input.settlePending === undefined
           ? {}
           : {
@@ -137,39 +151,67 @@ export const capture = Effect.fn("SharedContextCapture.capture")(
       return { kind: "gap", reason: stamp.reason };
     }
     const baseClass = input.header?.sourceClass ?? input.sourceClass;
+    const resolvedMaskedSegments = input.maskedSegments ?? input.header?.maskedSegments;
     const captureItems: ReadonlyArray<{
       readonly sourceKey: string;
       readonly text: string;
+      readonly preMasked?: MaskedText;
       readonly sourceClass: SourceClass;
       readonly checkEchoReceipts: boolean;
       readonly useLegacyMarkerClassify: boolean;
     }> =
-      input.segments !== undefined
-        ? input.segments.flatMap((segment, index) => {
+      resolvedMaskedSegments !== undefined
+        ? resolvedMaskedSegments.flatMap((segment, index) => {
             const resolved = segmentClass(baseClass, segment);
             if (resolved === "skip") return [];
             return [
               {
                 sourceKey:
-                  input.segments?.length === 1
+                  resolvedMaskedSegments.length === 1
                     ? input.sourceKey
                     : `${input.sourceKey}:seg:${index}`,
                 text: segment.text,
+                preMasked: rehydrateMaskedText({ text: segment.text, ranges: segment.ranges }),
                 sourceClass: resolved,
                 checkEchoReceipts: segment.kind === "authored",
                 useLegacyMarkerClassify: false,
               },
             ];
           })
-        : [
-            {
-              sourceKey: input.sourceKey,
-              text: input.text,
-              sourceClass: baseClass,
-              checkEchoReceipts: true,
-              useLegacyMarkerClassify: true,
-            },
-          ];
+        : input.segments !== undefined
+          ? input.segments.flatMap((segment, index) => {
+              const resolved = segmentClass(baseClass, segment);
+              if (resolved === "skip") return [];
+              return [
+                {
+                  sourceKey:
+                    input.segments?.length === 1
+                      ? input.sourceKey
+                      : `${input.sourceKey}:seg:${index}`,
+                  text: segment.text,
+                  ...(input.segments?.length === 1 &&
+                  input.preMasked !== undefined &&
+                  segment.text === input.preMasked.text
+                    ? { preMasked: input.preMasked }
+                    : {}),
+                  sourceClass: resolved,
+                  checkEchoReceipts: segment.kind === "authored",
+                  useLegacyMarkerClassify: false,
+                },
+              ];
+            })
+          : [
+              {
+                sourceKey: input.sourceKey,
+                text: input.text,
+                ...(input.preMasked !== undefined && input.text === input.preMasked.text
+                  ? { preMasked: input.preMasked }
+                  : {}),
+                sourceClass: baseClass,
+                checkEchoReceipts: true,
+                useLegacyMarkerClassify: true,
+              },
+            ];
 
     const units: SharedContextStore.CapturedUnit[] = [];
     const committedGaps: Array<{
@@ -232,7 +274,7 @@ export const capture = Effect.fn("SharedContextCapture.capture")(
                 ),
               ),
             );
-      const masked = maskCredentials(item.text, { detectors: [], marks: [] });
+      const masked = item.preMasked ?? maskCredentials(item.text, { detectors: [], marks: [] });
       const maskedDigest = yield* digest(encoder.encode(masked.text));
       const streamKey = SourceStreamKey.make(
         yield* digest(
@@ -353,11 +395,11 @@ export const capture = Effect.fn("SharedContextCapture.capture")(
       }
     }
 
-    yield* store.commitCapture({
+    const committed = yield* store.commitCapture({
       throughSequence: input.throughSequence ?? null,
       units,
       gaps: committedGaps,
-      ...(input.turnItemId === undefined || units.length === 0
+      ...(input.turnItemId === undefined
         ? {}
         : {
             nativeCapture: {
@@ -376,7 +418,7 @@ export const capture = Effect.fn("SharedContextCapture.capture")(
             },
           }),
     });
-    return { kind: "captured", units: units.length };
+    return { kind: "captured", units: committed ? units.length : 0 };
   },
   Effect.mapError((cause) =>
     isCaptureError(cause)

@@ -19,11 +19,11 @@ On `main`, six quality defects limited real shared-context usage across capture,
 
 ### D1. Capture wires below provider hydration with durable native dedup, interrupted-stream retention, typed provenance and 256 KiB UTF-8 fragments
 
-`SharedContextRuntime.layerCapture` binds `SourceCapture` below `ProviderInstanceRegistryHydration.layer` in `server.ts` while sharing the exact same `SharedContextStore` instance with `SharedContextRuntime.layerRuntime` (`SC-CAPTURE-WIRED`).
-SQLite migration `124_SharedContextS3CaptureAndDeliveries.ts` adds `shared_context_native_captures` (durable native capture markers scoped by `(thread_id, run_id, item_id)`), `shared_context_pending_captures` (last committed pre-interrupt partial text for active items), and the partial index `shared_context_deliveries_sent_context`.
+`SharedContextRuntime.layerCapture` binds `SourceCapture` below `ProviderInstanceRegistryHydration.layer` in `server.ts` while sharing the exact same `SharedContextStore` instance with `SharedContextRuntime.layer` (`SC-CAPTURE-WIRED`).
+SQLite migration `124_SharedContextS3CaptureAndDeliveries.ts` adds `shared_context_native_captures` (durable native capture markers scoped by `(account_id, thread_id, turn_item_id)`), `shared_context_pending_captures` (masked last committed pre-interrupt partial text for active items, cleared on settlement and empty on paused/gap stamps), and the partial index `shared_context_deliveries_sent_context`.
 
-`ClaudeAdapterV2.settleToolCall` captures pre-truncation tool outputs through `SourceCapture.recordNative` with durable dedup so retries and restarts emit at most one terminal capture per `(threadId, runId, itemId)`, isolate parent and subagent settlements reusing provider tool IDs, and emit zero captures for denied tools that returned no output.
-`EventSink` preserves subagent isolation, and `SharedContextCapture` persists streaming partial text in `shared_context_pending_captures` before advancing the capture cursor so ADR 0017's event-log prune floor remains intact while interrupted streams flush their exact pre-interrupt text under capture-time policy without admitting post-boundary bytes.
+`ClaudeAdapterV2.settleToolCall` resolves the owning thread before lookup, keys subagent tool calls by `(threadId, nativeItemId)`, retries transient `SourceCaptureError` once before artifact reduction, and records through `SourceCapture.record` sharing one `(accountId, threadId, turnItemId)` settlement marker with committed fallback and ACP terminal capture so retries, restarts, and parent/subagent tool ID reuse emit at most one terminal capture per item while emitting zero captures for denied tools or post-interrupt late native arrivals.
+`EventSink` preserves typed segments and subagent isolation, and `SharedContextCapturePolicy` persists masked pending text (or `{}` on gaps) in `shared_context_pending_captures` before advancing the capture cursor so ADR 0017's event-log prune floor remains intact while interrupted streams flush their exact pre-interrupt text under capture-time policy without retaining settled bodies or admitting post-boundary bytes.
 
 `DispatchSegment` and `segmentClass` retain authored provenance even when user or tool text quotes injected guidance markers, while `TypedToolResult` and `observationOf` grant observation authority strictly to typed, successful observations (never failed commands or untyped tool text).
 `planFragments` splits masked UTF-8 on code-point boundaries into fragments of at most `SOURCE_CHUNK_BYTES` (262,144 bytes), clips and preserves mask spans per fragment, caps kept fragments at `CAPTURE_MAX_FRAGMENTS` (8) with an explicit `cocode-truncated` gap, preserves deterministic fragment identity across partial-group retries, and keeps incomplete groups ineligible as complete evidence.
@@ -61,7 +61,7 @@ Server wiring, settlement, and capture live in [runtimeLayer.ts](../../apps/serv
 ### D2. Single-ref CAS `sourceBody` hydration verifies authority, epoch, digest and byte bounds without moving the apply cursor
 
 `BodyState` (`bodyStateOf`) separates present bodies, permanent size gaps (`> 262,144` UTF-8 bytes, issuing zero fetch requests), deleted/suppressed sources (`sourceDeletedBy`), and temporarily unhydrated bodies (`maskedText: null`).
-When retrieval or Day dream needs a missing body, the server executes a single-ref `hydrate` read verified by `checkFetchedBody` (matching UTF-8 byte length, SHA-256 content digest, active epoch, and manifest witness) and persists it through transactional CAS `storeHydratedBody` gated on current row revision, absence of tombstone or suppression, matching `accountId`, `bindingId`, `epoch`, and `linkGeneration`.
+When retrieval or Day dream needs a missing body, the server executes a single-ref `hydrate` read verified by `checkFetchedBody` (matching UTF-8 byte length, SHA-256 content digest, active epoch, and manifest witness) and persists it through transactional CAS `storeHydratedBody` gated on current row revision, absence of tombstone or suppression, unheld `deliveryGate`, non-ahead `knownHeadAhead`, matching `accountId`, `bindingId`, `epoch`, and `linkGeneration`.
 Hydrating a body never advances the sync apply cursor; receiving a tombstone schedules sync reconciliation instead of storing stale bytes.
 
 In `SharedContextWorkers.routineOnce`, a relay-selected Day dream input with a null body attempts single-ref hydration before settling: recovered bodies reach `DistillRunner`, transient missing bodies fail cleanly without falsely claiming deletion, and only a proven tombstone yields `cancelled/deleted`.
@@ -95,8 +95,8 @@ On-demand hydration and Day dream recovery live in [SharedContext.ts](../../apps
 
 ### D3. Day dream bounds context scope, isolates per-element validation, advances passes on terminal failures and preserves legacy corrections
 
-Relay `claimBatch` and `resumeBatch` attach active, masked context records authorized strictly for the claimed batch's linked projects and selected Topics within `DAY_DREAM_CONTEXT_BOUNDS` (at most 48 records and 16 KiB UTF-8), while preserving the accepted-plan baseline for older servers.
-Before model invocation, `SharedContextWorkers` re-verifies active links and suppressions after hydration so a link revoked mid-hydration cannot leak context into generation.
+Relay `claimBatch` and `resumeBatch` attach active, masked context records filtered strictly to the claimed batch's linked projects and selected Topics before ordering/limiting within `DAY_DREAM_CONTEXT_BOUNDS` (at most 48 records and 16 KiB UTF-8), reserving compact accepted-plan baselines so oversized plans never drop their `(recordId, revision)` or crowd out snapshots and memories.
+Relay `hydrate` with `sourceBodies: "bounded"` checks active project links for the calling environment, and before model invocation `SharedContextWorkers` holds generation when local authority is unavailable and revalidates live relay `controls`, `run`, and project `link` authority so a link revoked mid-hydration cannot leak content into generation.
 
 Every text-generation adapter used by Day dream (`CodexTextGeneration`, `ClaudeTextGeneration`, `provider-muse`, and `textGenerationOperations`) decodes the response envelope first and validates `candidates` element-by-element in `DistillRunner`, so one malformed candidate never discards valid sibling candidates sharing an input while a malformed envelope still settles through the whole-batch failure path.
 
@@ -120,7 +120,7 @@ Publication enforces current claim ownership and claim epoch atomically with pas
 All fourteen invariants (`TypeOK`, `BatchesSpaced`, `DailyCap`, `RetryOncePerNight`, `TooLargeNeverInBatch`, `WindowRespected`, `ScopedBatch`, `OneLiveBatch`, `NoBatchAfterStop`, `NoBatchAfterBarren`, `NoWakeAfterEnd`, `OffSettles`, `OnePublishPerBatch`, `TerminalFailureAdvances`) hold across 1,716,275 distinct states (7,423,943 generated, depth 37, 0 errors).
 
 Counting cancelled-only batches as progress (`pass' = pass` instead of `IF advanced THEN pass ELSE "stopped"` in `Publish`) produces an 8-state counterexample violating `NoBatchAfterBarren`.
-Reverting `terminal` to `inFlight \cap Fit` produces a 5-state counterexample violating `TerminalFailureAdvances`.
+Setting `pass' = "stopped"` unconditionally or reverting `terminal` to `inFlight \cap Fit` produces a 5-state counterexample violating `TerminalFailureAdvances` (which asserts against the committed `pass' = "stopped"` transition).
 Removing the owner/epoch fence in `Publish` produces an 8-state counterexample violating `NoWakeAfterEnd`.
 
 #### Category composition
@@ -147,7 +147,7 @@ Server adapters and runner live in [textGenerationOperations.ts](../../packages/
 `SharedContextStore` splits deliveries into `DeliveryChannel` (`"turn" | "retrieval"`), queries turn deduplication through `readLatestSentForContext` backed by Migration 124's partial index `shared_context_deliveries_sent_context`, and enforces a monotonic terminal `stale` barrier in `upsertDeliveryInTx` / `markThreadDeliveriesStale` so a late dispatch receipt completing after a provider reset cannot overwrite `stale` or suppress the next turn's brief.
 `retrieve` records on the `"retrieval"` channel and emits zero `"echo"` captures.
 
-`briefLines`, `selectLines`, `sourceCitations`, and `resolveSourceCitation` format compact `BriefLine` entries with 12-hex source citation prefixes extended automatically on collision, resolve citations unambiguously or return explicit `ambiguous-source`, and persist delivered refs strictly matching the exact UTF-8 bytes emitted inside the complete envelope budget.
+`briefLines`, `selectLines`, `sourceCitations`, `boundSourceCitations`, and `resolveSourceCitation` format compact `BriefLine` entries with 12-hex source citation prefixes extended automatically on collision, persist displayed citation bindings on thread delivery receipts so deleted or suppressed sources can never silently retarget to a later colliding prefix, resolve citations unambiguously or return explicit `ambiguous-source` / `deleted`, and persist delivered refs strictly matching the exact UTF-8 bytes emitted inside the complete envelope budget.
 
 [criterion:SCO-S3-TOPIC-AUTHORITY] Brief Topic attachment requires an eligible current-project Topic and a known non-default unique branch for foreign automatic matches, falling back to `project-only` otherwise and updating context on relink.
 
@@ -158,7 +158,7 @@ Server adapters and runner live in [textGenerationOperations.ts](../../packages/
 #### Formal claim
 
 `resolveTopic`, `sourceCitations`, `resolveSourceCitation`, `briefLines`, `selectLines`, and `selectRetrieval` are pure total functions in `apps/server/src/sharedContext/brief.ts`.
-`upsertDeliveryInTx` preserves the monotonic terminal state `stale` so no late callback can transition a reset delivery back to `sent`.
+`upsertDeliveryInTx` preserves the monotonic terminal state `stale` so no late callback can transition a reset delivery back to `delivered`.
 
 #### Category composition
 

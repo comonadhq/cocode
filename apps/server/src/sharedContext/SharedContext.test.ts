@@ -3082,6 +3082,115 @@ it.effect(
       expect(
         plan.some((row) => row.detail.includes("shared_context_deliveries_sent_context")),
       ).toBe(true);
+
+      // Displayed source citation stays bound to original source A and never retargets to colliding source B after A is deleted.
+      const srcAId = SourceUnitId.make("abcdef0123450001");
+      const srcBId = SourceUnitId.make("abcdef0123450002");
+      const srcAManifest = manifest({
+        sourceUnitId: srcAId,
+        sharedProjectId: "service-shared-project",
+        streamKey: "stream-src-a",
+        range: { first: 0, last: 0 },
+        origin: {
+          _tag: "capture",
+          environmentId,
+          bindingId,
+          localProjectId: projectId,
+          threadId,
+          linkGeneration: 1,
+          policyRevision: 3,
+        },
+        sourceClass: "owner-input",
+        gaps: [],
+        masking: [],
+        byteLength: 10,
+        contentDigest: "a".repeat(64),
+        chunks: [{ index: 0, digest: "a".repeat(64), byteLength: 10 }],
+      });
+      const srcBManifest = manifest({
+        sourceUnitId: srcBId,
+        sharedProjectId: "service-shared-project",
+        streamKey: "stream-src-b",
+        range: { first: 0, last: 0 },
+        origin: {
+          _tag: "capture",
+          environmentId,
+          bindingId,
+          localProjectId: projectId,
+          threadId,
+          linkGeneration: 1,
+          policyRevision: 4,
+        },
+        sourceClass: "owner-input",
+        gaps: [],
+        masking: [],
+        byteLength: 10,
+        contentDigest: "b".repeat(64),
+        chunks: [{ index: 0, digest: "b".repeat(64), byteLength: 10 }],
+      });
+      yield* store.applySyncPage({
+        accountId,
+        bindingId,
+        through: { epoch, revision: revision(3), changeId: ChangeId.make("change-src-a") },
+        entities: [
+          {
+            key: entityKey({ _tag: "source", sourceUnitId: srcAId }),
+            changedAt: revision(3),
+            entity: entity({ _tag: "source", manifest: srcAManifest, maskedText: "Original A" }),
+          },
+        ],
+        mode: "current",
+        replaceSnapshot: false,
+      });
+      const withSrcA = yield* service.prepareTurnContext({
+        ...request,
+        driver: ProviderDriverKind.make("codex"),
+      });
+      expect(withSrcA.kind).toBe("deliver");
+      if (withSrcA.kind !== "deliver") return;
+      expect(withSrcA.text).toContain("[src:abcdef012345]");
+      yield* service.recordDelivery({ kind: "sent", deliveryId: withSrcA.deliveryId });
+
+      // Delete source A (tombstone) and add colliding source B sharing the 12-char prefix.
+      yield* store.applySyncPage({
+        accountId,
+        bindingId,
+        through: { epoch, revision: revision(4), changeId: ChangeId.make("change-src-b") },
+        entities: [
+          {
+            key: entityKey({ _tag: "source", sourceUnitId: srcAId }),
+            changedAt: revision(4),
+            entity: entity({
+              _tag: "tombstone",
+              ref: { _tag: "source", sourceUnitId: srcAId },
+              changedAt: 4,
+            }),
+          },
+          {
+            key: entityKey({ _tag: "source", sourceUnitId: srcBId }),
+            changedAt: revision(4),
+            entity: entity({ _tag: "source", manifest: srcBManifest, maskedText: "Colliding B" }),
+          },
+        ],
+        mode: "current",
+        replaceSnapshot: false,
+      });
+      // Old displayed citation src:abcdef012345 must report deleted and NEVER return Colliding B.
+      expect(
+        yield* service.retrieve(scope, {
+          kind: "source",
+          sourceUnitId: SourceUnitId.make("src:abcdef012345"),
+          range: null,
+        }),
+      ).toEqual({ kind: "unavailable", reason: "deleted" });
+      // Full exact ID for B still resolves directly to B.
+      const exactB = yield* service.retrieve(scope, {
+        kind: "source",
+        sourceUnitId: srcBId,
+        range: null,
+      });
+      expect(exactB.kind).toBe("results");
+      if (exactB.kind === "results") expect(exactB.text).toContain("Colliding B");
     }).pipe(
       Effect.provide(serviceLayer(Effect.succeed(binding)).pipe(Layer.provide(captureProbe))),
     );

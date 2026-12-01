@@ -18,12 +18,16 @@ import {
   WorkScope,
   WorkScopeId,
   SourceUnitManifest,
+  MaskedRange,
 } from "@cocode/contracts/sharedContext";
 import {
   classifyDispatch,
   decideCapture,
   maskCredentials,
   observationOf,
+  rehydrateMaskedText,
+  type DispatchSegment,
+  type MaskedText,
 } from "@cocode/shared/sharedContext/capture";
 import { entityKey } from "./sync.ts";
 import * as Effect from "effect/Effect";
@@ -46,6 +50,22 @@ export const CaptureStamp = Schema.Union([
   }),
 ]);
 export type CaptureStamp = typeof CaptureStamp.Type;
+const SegmentKind = Schema.Literals(["authored", "runtime-guidance", "retrieval-echo"]);
+export type SegmentKind = typeof SegmentKind.Type;
+const MaskedDispatchSegmentSchema = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("authored"),
+    text: Schema.String,
+    ranges: Schema.Array(MaskedRange),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("injected"),
+    source: Schema.Literals(["runtime-guidance", "retrieval-echo", "shared-context-brief"]),
+    text: Schema.String,
+    ranges: Schema.Array(MaskedRange),
+  }),
+]);
+export type MaskedDispatchSegment = typeof MaskedDispatchSegmentSchema.Type;
 export const CaptureHeader = Schema.Struct({
   sequence: NonNegativeInt,
   projectId: ProjectId,
@@ -54,8 +74,16 @@ export const CaptureHeader = Schema.Struct({
   stamp: CaptureStamp,
   workScope: Schema.optional(WorkScope),
   observation: SourceUnitManifest.fields.observation,
+  segmentKind: Schema.optional(SegmentKind),
+  maskedSegments: Schema.optional(Schema.Array(MaskedDispatchSegmentSchema)),
 });
 export type CaptureHeader = typeof CaptureHeader.Type;
+const MaskedPendingPayload = Schema.TaggedStruct("masked-pending", {
+  text: Schema.String,
+  ranges: Schema.Array(MaskedRange),
+});
+const encodeMaskedPending = Schema.encodeEffect(Schema.fromJsonString(MaskedPendingPayload));
+const decodeMaskedPending = Schema.decodeUnknownOption(Schema.fromJsonString(MaskedPendingPayload));
 
 const decodePartitions = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ state_json: Schema.fromJsonString(Partition) })),
@@ -249,10 +277,7 @@ export const committedCaptureDecision = (
           subagentPrompt: false,
         };
       }
-      const isFileReadOrChange =
-        item.type === "file_change" ||
-        item.type === "file_search" ||
-        (item.type === "dynamic_tool" && WORKSPACE_FILE_READ_TOOL.test(item.toolName ?? ""));
+      const isFileReadOrChange = item.type === "file_change" || item.type === "file_search";
       const observation =
         item.status === "completed" && isFileReadOrChange
           ? observationOf({ kind: "file-read" })
@@ -356,10 +381,58 @@ export const loadCapturePolicy = Effect.fn("SharedContextCapturePolicy.load")(
   Effect.mapError((cause) => new SharedContextStoreError({ operation: "capture-policy", cause })),
 );
 
+export const committedSegmentKind = (sourceClass: SourceClass): SegmentKind =>
+  sourceClass === "runtime-guidance"
+    ? "runtime-guidance"
+    : sourceClass === "echo"
+      ? "retrieval-echo"
+      : "authored";
+
+export const committedSegmentsFor = (
+  kind: SegmentKind,
+  text: string,
+): ReadonlyArray<DispatchSegment> =>
+  kind === "runtime-guidance"
+    ? [{ kind: "injected", source: "runtime-guidance", text }]
+    : kind === "retrieval-echo"
+      ? [{ kind: "injected", source: "retrieval-echo", text }]
+      : [{ kind: "authored", text }];
+
+const maskDispatchSegments = (
+  segments: ReadonlyArray<DispatchSegment>,
+): ReadonlyArray<MaskedDispatchSegment> =>
+  segments.map((segment) => {
+    const masked = maskCredentials(segment.text, { detectors: [], marks: [] });
+    return segment.kind === "authored"
+      ? { kind: "authored", text: masked.text, ranges: masked.ranges }
+      : { kind: "injected", source: segment.source, text: masked.text, ranges: masked.ranges };
+  });
+
+const extractEventSegments = (
+  event: OrchestrationV2DomainEvent,
+): ReadonlyArray<DispatchSegment> | undefined => {
+  if (event.type !== "message.updated" || event.payload.notification === undefined)
+    return undefined;
+  const notification = event.payload.notification;
+  const guidanceText = [notification.summary, notification.detail]
+    .filter((part): part is string => part !== undefined && part.length > 0)
+    .join("\n");
+  const segments: DispatchSegment[] = [];
+  if (guidanceText.length > 0) {
+    segments.push({ kind: "injected", source: "runtime-guidance", text: guidanceText });
+  }
+  if (event.payload.text.trim().length > 0 && event.payload.text !== guidanceText) {
+    segments.push({ kind: "authored", text: event.payload.text });
+  }
+  return segments.length > 0 ? segments : undefined;
+};
+
 export const stampCaptureHeader = Effect.fn("SharedContextCapturePolicy.stamp")(
   function* (
-    input: Omit<CaptureHeader, "stamp" | "workScope"> & {
+    input: Omit<CaptureHeader, "stamp" | "workScope" | "maskedSegments"> & {
       readonly hostScope?: { readonly branch: string | null; readonly label: string };
+      readonly event?: OrchestrationV2DomainEvent;
+      readonly segments?: ReadonlyArray<DispatchSegment>;
     },
   ) {
     const sql = yield* SqlClient.SqlClient;
@@ -369,12 +442,24 @@ export const stampCaptureHeader = Effect.fn("SharedContextCapturePolicy.stamp")(
       environmentId: yield* identity.getEnvironmentId,
     });
     if (stamp === null) return;
+    const rawSegments =
+      input.segments ?? (input.event === undefined ? undefined : extractEventSegments(input.event));
+    const maskedSegments =
+      stamp._tag === "capture" && rawSegments !== undefined
+        ? maskDispatchSegments(rawSegments)
+        : undefined;
     const header = yield* encodeHeader({
-      ...input,
+      sequence: input.sequence,
+      projectId: input.projectId,
+      threadId: input.threadId,
+      sourceClass: input.sourceClass,
+      observation: input.observation,
+      segmentKind: input.segmentKind ?? committedSegmentKind(input.sourceClass),
       stamp,
       ...(input.hostScope === undefined
         ? {}
         : { workScope: scopeFromHost(stamp, input.hostScope) }),
+      ...(maskedSegments === undefined ? {} : { maskedSegments }),
     });
     yield* sql`INSERT INTO shared_context_capture_headers (sequence, account_id, header_json)
       VALUES (${input.sequence}, ${stamp.accountId}, ${header}) ON CONFLICT(sequence) DO NOTHING`;
@@ -430,18 +515,34 @@ export const recordPendingCapture = Effect.fn("SharedContextCapturePolicy.record
       environmentId: yield* identity.getEnvironmentId,
     });
     if (stamp === null) return;
+    const rawSegments = stamp._tag === "capture" ? extractEventSegments(input.event) : undefined;
+    const maskedSegments =
+      rawSegments === undefined ? undefined : maskDispatchSegments(rawSegments);
+    const masked =
+      stamp._tag === "capture" && maskedSegments === undefined
+        ? maskCredentials(yield* encodeDomainEvent(input.event), { detectors: [], marks: [] })
+        : null;
     const header = yield* encodeHeader({
       sequence: input.sequence,
       projectId: input.projectId,
       threadId: input.threadId,
       sourceClass: input.sourceClass,
       observation: input.observation,
+      segmentKind: committedSegmentKind(input.sourceClass),
       stamp,
       ...(input.hostScope === undefined
         ? {}
         : { workScope: scopeFromHost(stamp, input.hostScope) }),
+      ...(maskedSegments === undefined ? {} : { maskedSegments }),
     });
-    const eventJson = yield* encodeDomainEvent(input.event);
+    const eventJson =
+      masked === null
+        ? "{}"
+        : yield* encodeMaskedPending({
+            _tag: "masked-pending",
+            text: masked.text,
+            ranges: masked.ranges,
+          });
     yield* sql`INSERT INTO shared_context_pending_captures (
       account_id, thread_id, logical_key, run_id, first_sequence, last_sequence,
       driver, source_class, header_json, event_json, boundary
@@ -503,7 +604,7 @@ export const claimTerminalPendingSlot = Effect.fn("SharedContextCapturePolicy.cl
     const existing = rows[0];
     if (existing !== undefined && existing.boundary !== null) return false;
     if (existing !== undefined) {
-      yield* sql`UPDATE shared_context_pending_captures SET boundary = 'settled', last_sequence = MAX(last_sequence, ${input.sequence})
+      yield* sql`UPDATE shared_context_pending_captures SET boundary = 'settled', event_json = '{}', header_json = '{}', last_sequence = MAX(last_sequence, ${input.sequence})
         WHERE account_id = ${input.accountId}
           AND thread_id = ${input.threadId}
           AND logical_key = ${input.logicalKey}
@@ -522,6 +623,7 @@ export interface InterruptedPendingCapture {
   readonly driver: ProviderDriverKind;
   readonly header: CaptureHeader;
   readonly eventJson: string;
+  readonly preMasked: MaskedText | undefined;
 }
 
 export const readInterruptedPendingCaptures = Effect.fn(
@@ -536,15 +638,22 @@ export const readInterruptedPendingCaptures = Effect.fn(
         ORDER BY last_sequence ASC
         LIMIT ${limit}`,
     );
-    return rows.map((row): InterruptedPendingCapture => ({
-      accountId: row.account_id,
-      threadId: row.thread_id,
-      logicalKey: row.logical_key,
-      lastSequence: row.last_sequence,
-      driver: row.driver,
-      header: row.header_json,
-      eventJson: row.event_json,
-    }));
+    return rows.map((row): InterruptedPendingCapture => {
+      const decoded = decodeMaskedPending(row.event_json);
+      return {
+        accountId: row.account_id,
+        threadId: row.thread_id,
+        logicalKey: row.logical_key,
+        lastSequence: row.last_sequence,
+        driver: row.driver,
+        header: row.header_json,
+        eventJson: decoded._tag === "Some" ? decoded.value.text : row.event_json,
+        preMasked:
+          decoded._tag === "Some"
+            ? rehydrateMaskedText({ text: decoded.value.text, ranges: decoded.value.ranges })
+            : undefined,
+      };
+    });
   },
   Effect.mapError((cause) => new SharedContextStoreError({ operation: "read-interrupted", cause })),
 );

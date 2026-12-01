@@ -428,6 +428,66 @@ const routineLink = (
     },
   }),
 });
+const routineAuthorityEntities = (
+  environmentId: string,
+  run: {
+    readonly runId: string;
+    readonly dueKey?: string;
+    readonly claimEpoch?: number;
+    readonly leaseExpiresAt?: string;
+    readonly inputCount?: number;
+  },
+  links: ReadonlyArray<{
+    readonly localProjectId: string;
+    readonly sharedProjectId: string;
+    readonly state?: "active" | "unlinked";
+  }> = [{ localProjectId: "local-project", sharedProjectId: "project-one", state: "active" }],
+) => [
+  {
+    changedAt: 1,
+    entity: {
+      _tag: "controls" as const,
+      controls: {
+        ...controls.controls,
+        routine: { ...controls.controls.routine, enabled: true },
+      },
+    },
+  },
+  {
+    changedAt: 1,
+    entity: {
+      _tag: "run" as const,
+      run: {
+        runId: run.runId,
+        purpose: "day-dream" as const,
+        dueKey: run.dueKey ?? run.runId,
+        state: {
+          _tag: "claimed" as const,
+          environmentId,
+          claimEpoch: run.claimEpoch ?? 1,
+          leaseExpiresAt: run.leaseExpiresAt ?? "2099-01-01T00:00:00.000Z",
+        },
+        inputCount: run.inputCount ?? 1,
+        joinedRequests: 1,
+      },
+    },
+  },
+  ...links.map((entry) => ({
+    changedAt: 1,
+    entity: {
+      _tag: "link" as const,
+      link: {
+        environmentId,
+        localProjectId: entry.localProjectId,
+        sharedProjectId: entry.sharedProjectId,
+        generation: 1,
+        state: entry.state ?? "active",
+        captureEnabled: (entry.state ?? "active") === "active",
+        captureChangedAt: 1,
+      },
+    },
+  })),
+];
 const initializeRoutine = Effect.gen(function* () {
   yield* link;
   const unit = yield* captured;
@@ -624,6 +684,10 @@ it.effect(
                 changedAt: 1,
                 entity: { _tag: "source", manifest: unit.manifest, maskedText: unit.body.text },
               },
+              ...routineAuthorityEntities(request.environmentId, {
+                runId: "run-one",
+                dueKey: "manual-one",
+              }),
             ],
           }),
         );
@@ -779,6 +843,10 @@ const claimingRelay = (receipts: ReadonlyArray<unknown>) => {
                 maskedText: state.unit.body.text,
               },
             },
+            ...routineAuthorityEntities(request.environmentId, {
+              runId: "run-one",
+              dueKey: "manual:1",
+            }),
           ],
         }),
       );
@@ -1226,6 +1294,10 @@ it.effect.each(["routine-disabled", "reassigned"] as const)(
                 changedAt: 1,
                 entity: { _tag: "source", manifest: unit.manifest, maskedText: unit.body.text },
               },
+              ...routineAuthorityEntities(request.environmentId, {
+                runId: "run-one",
+                dueKey: "manual-one",
+              }),
             ],
           }),
         );
@@ -1446,10 +1518,17 @@ it.effect.each(["before-save", "after-save"] as const)(
             epoch: 1,
             revision: 1,
             changeId: "change-one",
-            entities: [unit.manifest, second].map((manifest) => ({
-              changedAt: 1,
-              entity: { _tag: "source", manifest, maskedText: unit?.body.text },
-            })),
+            entities: [
+              ...[unit.manifest, second].map((manifest) => ({
+                changedAt: 1,
+                entity: { _tag: "source", manifest, maskedText: unit?.body.text },
+              })),
+              ...routineAuthorityEntities(request.environmentId, {
+                runId: "run-one",
+                dueKey: "deleted-inflight",
+                inputCount: 2,
+              }),
+            ],
           }),
         );
       if (request.path.endsWith("/renew")) {
@@ -2754,7 +2833,22 @@ const backgroundRelay = Effect.gen(function* () {
                           },
                         },
                       ]
-                    : [],
+                    : ref._tag === "controls"
+                      ? routineAuthorityEntities(environmentId, {
+                          runId: "run-one",
+                          dueKey: "manual:1",
+                        }).slice(0, 1)
+                      : ref._tag === "run"
+                        ? routineAuthorityEntities(environmentId, {
+                            runId: String(ref.runId),
+                            dueKey: "manual:1",
+                          }).slice(1, 2)
+                        : ref._tag === "link"
+                          ? routineAuthorityEntities(environmentId, {
+                              runId: "run-one",
+                              dueKey: "manual:1",
+                            }).slice(2)
+                          : [],
               ),
             }),
           ),
@@ -3520,6 +3614,11 @@ it.effect(
                     changedAt: 1,
                     entity: { _tag: "source", manifest: unit.manifest, maskedText: unit.body.text },
                   },
+                  ...routineAuthorityEntities(environmentId, {
+                    runId: "run-recover",
+                    dueKey: "renew-recover",
+                    leaseExpiresAt: "1970-01-01T00:03:00.000Z",
+                  }),
                 ],
               }),
             ),
@@ -3645,6 +3744,11 @@ it.effect(
                     changedAt: 1,
                     entity: { _tag: "source", manifest: unit.manifest, maskedText: unit.body.text },
                   },
+                  ...routineAuthorityEntities(environmentId, {
+                    runId: "run-expire",
+                    dueKey: "renew-expire",
+                    leaseExpiresAt: expiryIso,
+                  }),
                 ],
               }),
             ),
@@ -3791,6 +3895,11 @@ it.effect(
                     changedAt: 1,
                     entity: { _tag: "source", manifest: unit.manifest, maskedText: unit.body.text },
                   },
+                  ...routineAuthorityEntities(environmentId, {
+                    runId,
+                    dueKey: runId,
+                    leaseExpiresAt: initialLease.leaseExpiresAt,
+                  }),
                 ],
               }),
             ),
@@ -3892,6 +4001,11 @@ it.effect(
                     changedAt: 1,
                     entity: { _tag: "source", manifest: unit.manifest, maskedText: unit.body.text },
                   },
+                  ...routineAuthorityEntities(environmentId, {
+                    runId: "run-skew-behind",
+                    dueKey: "run-skew-behind",
+                    leaseExpiresAt: leaseIso,
+                  }),
                 ],
               }),
             ),
@@ -4820,6 +4934,21 @@ it.effect(
               }),
             );
           }
+          if (request.sourceBodies === "none") {
+            const runRef = request.refs.find((r) => r._tag === "run");
+            return Effect.succeed(
+              hydrateResult({
+                revision: 5,
+                epoch: 1,
+                changeId: "change-5",
+                entities: routineAuthorityEntities(envId, {
+                  runId: runRef?._tag === "run" ? String(runRef.runId) : "run-missing-1",
+                  dueKey: "UTC:2026-01-01",
+                  leaseExpiresAt: "2026-01-01T01:00:00Z",
+                }),
+              }),
+            );
+          }
           return Effect.succeed(
             hydrateResult({
               revision: 5,
@@ -4994,6 +5123,7 @@ it.effect(
           ],
           ["src-transient-null"],
           ["src-still-null"],
+          ["controls", "run", "link"],
         ]);
         expect(runnerInputsByRun[0]).toEqual(["src-transient-null"]);
         expect(publishedBatches[0]).toEqual([
@@ -5103,6 +5233,10 @@ it.effect(
       let seenDistillInputs: ReadonlyArray<string> = [];
       let seenDistillContextIds: ReadonlyArray<string> = [];
       let publishedOutcomes: ReadonlyArray<InputOutcome> = [];
+      let distillCalls = 0;
+      let relayLinkBState: "active" | "unlinked" = "active";
+      let claimSequence = 0;
+      let holdHydrate = true;
 
       const relayImpl: Client.SharedContextRelayClient["Service"] = {
         connection: Effect.succeed(stamp),
@@ -5119,12 +5253,14 @@ it.effect(
         stageChunk: () => Effect.die("Unused stageChunk"),
         pull: () => Effect.die("Unused pull"),
         snapshot: () => Effect.die("Unused snapshot"),
-        claim: () =>
-          Effect.succeed(
+        claim: () => {
+          claimSequence += 1;
+          const runId = `run-scope-${claimSequence}`;
+          return Effect.succeed(
             decodeClaimResult({
               _tag: "claimed",
               run: {
-                runId: "run-scope-1",
+                runId,
                 purpose: "day-dream",
                 dueKey: "UTC:2026-01-01",
                 state: {
@@ -5219,11 +5355,39 @@ it.effect(
                 },
               ],
             }),
-          ),
-        hydrate: () =>
+          );
+        },
+        hydrate: (request) =>
           Effect.gen(function* () {
-            yield* Deferred.succeed(hydrateStarted, undefined);
-            yield* Deferred.await(releaseHydrate);
+            if (request.sourceBodies === "none") {
+              const runRef = request.refs.find((r) => r._tag === "run");
+              return hydrateResult({
+                revision: 6,
+                epoch: 1,
+                changeId: "change-6",
+                entities: routineAuthorityEntities(
+                  envId,
+                  {
+                    runId: runRef?._tag === "run" ? String(runRef.runId) : "run-scope-1",
+                    dueKey: "UTC:2026-01-01",
+                    leaseExpiresAt: "2026-01-01T01:00:00Z",
+                    inputCount: 2,
+                  },
+                  [
+                    { localProjectId: "local-a", sharedProjectId: "project-a", state: "active" },
+                    {
+                      localProjectId: "local-b",
+                      sharedProjectId: "project-b",
+                      state: relayLinkBState,
+                    },
+                  ],
+                ),
+              });
+            }
+            if (holdHydrate) {
+              yield* Deferred.succeed(hydrateStarted, undefined);
+              yield* Deferred.await(releaseHydrate);
+            }
             return hydrateResult({
               revision: 5,
               epoch: 1,
@@ -5251,7 +5415,14 @@ it.effect(
               items: [
                 {
                   index: 0,
-                  result: { _tag: "published", ref: { _tag: "run", runId: "run-scope-1" } },
+                  result: {
+                    _tag: "published",
+                    ref: {
+                      _tag: "run",
+                      runId:
+                        envelope.batch._tag === "run-result" ? envelope.batch.runId : "run-scope-1",
+                    },
+                  },
                 },
               ],
             }),
@@ -5262,6 +5433,7 @@ it.effect(
       const runnerImpl = DistillRunner.DistillRunner.of({
         status: modelReady,
         distill: ({ inputs, contextRecords = [] }) => {
+          distillCalls += 1;
           seenDistillInputs = inputs.map((item) => item.manifest.sourceUnitId);
           seenDistillContextIds = contextRecords.map((record) => record.recordId);
           return Effect.succeed({
@@ -5430,6 +5602,95 @@ it.effect(
           { input: { sourceUnitId: "src-proj-a" }, outcome: "processed" },
           { input: { sourceUnitId: "src-proj-b" }, outcome: "cancelled", reason: "link-revoked" },
         ]);
+
+        // Case 2: Relay unlinks project-b without a local syncOnce; pre-generation authority check blocks project-b.
+        yield* store.applySyncPage({
+          accountId: account,
+          bindingId: binding,
+          through: { epoch: epoch(1), revision: revision(7), changeId: changeId("change-7") },
+          mode: "current",
+          replaceSnapshot: false,
+          entities: [
+            {
+              key: entityKey({
+                _tag: "link",
+                environmentId: envId,
+                localProjectId: localProjectId("local-b"),
+              }),
+              changedAt: revision(7),
+              entity: hydrated({
+                _tag: "link",
+                link: {
+                  environmentId: envId,
+                  localProjectId: "local-b",
+                  sharedProjectId: "project-b",
+                  generation: 2,
+                  state: "active",
+                  captureEnabled: true,
+                  captureChangedAt: 7,
+                },
+              }),
+            },
+          ],
+        });
+        holdHydrate = false;
+        relayLinkBState = "unlinked";
+        seenDistillInputs = [];
+        seenDistillContextIds = [];
+        publishedOutcomes = [];
+        expect(yield* Workers.routineOnce).toEqual({ kind: "published", runId: "run-scope-2" });
+        expect(seenDistillInputs).toEqual(["src-proj-a"]);
+        expect(seenDistillContextIds).toEqual(["snap-topic-a"]);
+        expect(publishedOutcomes).toEqual([
+          { input: { sourceUnitId: "src-proj-a" }, outcome: "processed" },
+          { input: { sourceUnitId: "src-proj-b" }, outcome: "cancelled", reason: "link-revoked" },
+        ]);
+
+        // Case 3: Missing local cache during hydration holds generation instead of running unrestricted.
+        const hydrate3Started = yield* Deferred.make<void>();
+        const release3Hydrate = yield* Deferred.make<void>();
+        const callsBeforeMissingCache = distillCalls;
+        const missingCacheRelay: Client.SharedContextRelayClient["Service"] = {
+          ...relayImpl,
+          hydrate: (request) =>
+            Effect.gen(function* () {
+              if (request.sourceBodies === "bounded") {
+                yield* Deferred.succeed(hydrate3Started, undefined);
+                yield* Deferred.await(release3Hydrate);
+                return hydrateResult({
+                  revision: 5,
+                  epoch: 1,
+                  changeId: "change-5",
+                  entities: [
+                    {
+                      changedAt: 2,
+                      entity: { _tag: "source", manifest: mA, maskedText: "Use pnpm." },
+                    },
+                  ],
+                });
+              }
+              return yield* relayImpl.hydrate(request, stamp);
+            }),
+        };
+        const fiber3 = yield* Workers.routineOnce.pipe(
+          Effect.provideService(Client.SharedContextRelayClient, missingCacheRelay),
+          Effect.forkChild,
+        );
+        yield* Deferred.await(hydrate3Started);
+        yield* store.applySyncPage({
+          accountId: account,
+          bindingId: binding,
+          through: { epoch: epoch(1), revision: revision(8), changeId: changeId("change-8") },
+          mode: "current",
+          replaceSnapshot: true,
+          entities: [],
+        });
+        yield* Deferred.succeed(release3Hydrate, undefined);
+        expect(yield* Fiber.join(fiber3)).toEqual({
+          kind: "ineligible",
+          reason: "authority-unavailable",
+        });
+        expect(distillCalls).toBe(callsBeforeMissingCache);
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );

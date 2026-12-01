@@ -805,7 +805,12 @@ it.effect(
           batch: {
             _tag: "propose-control",
             proposer: { _tag: "thread-agent", threadId: "thread", driver: "codex" },
-            command: { _tag: "set-capture", target: { _tag: "account" }, enabled: false },
+            command: {
+              _tag: "correct-memory",
+              scope: { _tag: "personal" },
+              statement: "Use pnpm across workspaces.",
+              supersedes: null,
+            },
           },
         }),
       );
@@ -840,7 +845,12 @@ it.effect(
         pending: [
           {
             state: "pending",
-            command: { _tag: "set-capture", target: { _tag: "account" }, enabled: false },
+            command: {
+              _tag: "correct-memory",
+              scope: { _tag: "personal" },
+              statement: "Use pnpm across workspaces.",
+              supersedes: null,
+            },
           },
         ],
       });
@@ -866,10 +876,22 @@ it.effect(
       );
       const accepted = yield* f.ledger.query(f.actor, { _tag: "overview" });
       if (accepted._tag !== "overview") throw new Error("Expected accepted user control");
-      expect({
-        paused: accepted.overview.controls.capturePaused,
-        requests: accepted.overview.pendingRequests,
-      }).toEqual({ paused: true, requests: [] });
+      expect(accepted.overview.pendingRequests).toEqual([]);
+      const recordsAfterAccept = yield* f.ledger.query(f.actor, {
+        _tag: "records",
+        sharedProjectId: null,
+        kinds: ["correction"],
+        after: null,
+        limit: 10,
+      });
+      if (recordsAfterAccept._tag !== "records") throw new Error("Expected correction records");
+      expect(
+        recordsAfterAccept.records.some(
+          (record) =>
+            record.body._tag === "correction" &&
+            record.body.statement === "Use pnpm across workspaces.",
+        ),
+      ).toBe(true);
       yield* f.ledger.publish(
         f.env,
         publication({
@@ -7014,7 +7036,12 @@ it.effect(
           batch: {
             _tag: "propose-control",
             proposer: { _tag: "thread-agent", threadId: "t1", driver: "codex" },
-            command: { _tag: "set-capture", target: { _tag: "account" }, enabled: false },
+            command: {
+              _tag: "correct-memory",
+              scope: { _tag: "personal" },
+              statement: "Keep snapshots ordered.",
+              supersedes: null,
+            },
           },
         }),
       );
@@ -9268,6 +9295,9 @@ it.effect(
       const foreignSnapshotId = uuidAt(5);
       const suppressedByIdRecordId = uuidAt(6);
       const suppressedByFpRecordId = uuidAt(7);
+      const unselectedTopicCorrectionId = uuidAt(8);
+      const unselectedTopicMemoryId = uuidAt(9);
+      const oversizedPlanBId = uuidAt(190);
       const suppressedFp = Hex.encode(
         sha256(
           new TextEncoder().encode(
@@ -9282,6 +9312,51 @@ it.effect(
         seedRecord(
           planId,
           projectBody("accepted-plan", f.projectId, "Plan A"),
+          f.projectId,
+          "active",
+        ),
+        seedRecord(
+          oversizedPlanBId,
+          {
+            _tag: "accepted-plan",
+            sharedProjectId: projectB,
+            items: Array.from({ length: 40 }, (_, index) => ({
+              key: `step-${index}`,
+              text: `Oversized step ${index}: ${"p".repeat(500)}`,
+            })),
+            fromProposal: null,
+          },
+          projectB,
+          "active",
+        ),
+        seedRecord(
+          unselectedTopicCorrectionId,
+          {
+            _tag: "correction",
+            scope: {
+              _tag: "work",
+              sharedProjectId: f.projectId,
+              workScopeId: "topic-unselected",
+            },
+            statement: "Unselected Topic correction must never enter wire context",
+            supersedes: null,
+          },
+          f.projectId,
+          "active",
+        ),
+        seedRecord(
+          unselectedTopicMemoryId,
+          {
+            _tag: "memory",
+            scope: {
+              _tag: "work",
+              sharedProjectId: f.projectId,
+              workScopeId: "topic-unselected",
+            },
+            claim: "Unselected Topic memory must never enter wire context",
+            basis: "owner-input",
+            evidence: [{ sourceUnitId: "ev-other-topic" }],
+          },
           f.projectId,
           "active",
         ),
@@ -9412,10 +9487,13 @@ it.effect(
       );
       expect(firstBytes).toBeLessThanOrEqual(DAY_DREAM_CONTEXT_BOUNDS.maxBytes);
       expect(firstIds.has(decodeRecordId(planId))).toBe(true);
+      expect(firstIds.has(decodeRecordId(oversizedPlanBId))).toBe(true);
       expect(firstIds.has(decodeRecordId(correctionId))).toBe(true);
       expect(firstIds.has(decodeRecordId(snapshotAId))).toBe(true);
       expect(firstIds.has(decodeRecordId(snapshotBId))).toBe(true);
       expect(firstIds.has(decodeRecordId(foreignSnapshotId))).toBe(false);
+      expect(firstIds.has(decodeRecordId(unselectedTopicCorrectionId))).toBe(false);
+      expect(firstIds.has(decodeRecordId(unselectedTopicMemoryId))).toBe(false);
       expect(firstIds.has(decodeRecordId(suppressedByIdRecordId))).toBe(false);
       expect(firstIds.has(decodeRecordId(suppressedByFpRecordId))).toBe(false);
 
@@ -9515,6 +9593,53 @@ it.effect(
       const afterB = yield* f.ledger.claim(f.env, claimRequest);
       expect(afterB._tag).toBe("nothing-due");
       expect(yield* passStatesOf(f.actor.accountId)).toEqual([{ _tag: "done" }]);
+
+      // Pre-claim oversized skip rows must NOT advance a batch whose claimed inputs all settle cancelled.
+      const fSkip = yield* setupCapture("s3-skip-cancelled-barren");
+      yield* seedPassSources(fSkip, [
+        { id: "skip-too-large", byteLength: 70_000, ageMs: 60_000 },
+        { id: "skip-live-one", ageMs: 120_000 },
+      ]);
+      yield* enableNightly(fSkip);
+      yield* runNow(fSkip, "skip-run");
+      const skipBatch = yield* claimedBy(fSkip);
+      expect(skipBatch.inputs.map((input) => input.sourceUnitId)).toEqual(["skip-live-one"]);
+      // Publish all claimed inputs as cancelled (non-deleted worker cancellation after link revocation).
+      yield* fSkip.ledger.control(
+        fSkip.actor,
+        control({
+          idempotencyKey: "skip-unlink",
+          command: {
+            _tag: "unlink-project",
+            environmentId: fSkip.env.environmentId,
+            localProjectId: decodeProjectId("local"),
+            expectedGeneration: 1,
+          },
+        }),
+      );
+      const skipPub = yield* fSkip.ledger.publish(
+        fSkip.env,
+        publication({
+          idempotencyKey: "skip-pub-cancelled",
+          batch: {
+            _tag: "run-result",
+            runId: skipBatch.run.runId,
+            claimEpoch: skipBatch.claimEpoch,
+            candidates: [],
+            outcomes: [
+              {
+                input: { sourceUnitId: "skip-live-one" },
+                outcome: "cancelled",
+                reason: "link-revoked",
+              },
+            ],
+          },
+        }),
+      );
+      expect(skipPub.items).toEqual([]);
+      expect(yield* passStatesOf(fSkip.actor.accountId)).toEqual([
+        { _tag: "stopped", reason: "no-progress" },
+      ]);
     }).pipe(Effect.provide(testLayer)),
 );
 
@@ -9811,6 +9936,43 @@ it.effect(
       expect(selfApproveAttempt.items).toEqual([
         { index: 0, result: { _tag: "rejected", reason: "out-of-scope" } },
       ]);
+
+      // Legacy propose-control without localProjectId must STILL enforce the 6-command AgentProposalCommand allowlist.
+      for (const [index, forbiddenCommand] of [
+        {
+          _tag: "delete-scope" as const,
+          scope: { _tag: "account-archive" as const },
+          previewDigest: decodeContentDigest("a".repeat(64)),
+        },
+        {
+          _tag: "set-capture" as const,
+          target: { _tag: "account" as const },
+          enabled: false,
+        },
+        {
+          _tag: "decide-control-request" as const,
+          requestId: Sc.ControlRequestId.make("req-legacy-self"),
+          decision: "accept" as const,
+        },
+      ].entries()) {
+        const legacyDenied = yield* f.ledger.publish(
+          f.env,
+          publication({
+            idempotencyKey: `prop-legacy-reject-${index}`,
+            batch: {
+              _tag: "propose-control",
+              proposer,
+              command: forbiddenCommand,
+            },
+          }),
+        );
+        expect(legacyDenied.items).toEqual([
+          { index: 0, result: { _tag: "rejected", reason: "out-of-scope" } },
+        ]);
+      }
+      const overviewAfterDenied = yield* f.ledger.query(f.actor, { _tag: "overview" });
+      if (overviewAfterDenied._tag !== "overview") throw new Error("Expected overview");
+      expect(overviewAfterDenied.overview.pendingRequests).toEqual([]);
 
       // Preview project deletion (digest A), have agent propose delete-scope with digest A.
       const scope = decodeDeletionScope({ _tag: "shared-project", sharedProjectId: f.projectId });

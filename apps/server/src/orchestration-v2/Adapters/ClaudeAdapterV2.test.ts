@@ -13422,19 +13422,25 @@ describe("ClaudeAdapterV2 background wake turns", () => {
   );
 
   it.effect(
-    "[control:sco-s3-claude-native-capture] captures pre-truncation Claude tool outputs, skips denied tools, and degrades cleanly on capture failure",
+    "[control:sco-s3-claude-native-capture] captures pre-truncation Claude tool outputs, isolates reused subagent tool IDs, retries transient failures, skips denied tools, and degrades cleanly on persistent capture failure",
     () =>
       Effect.gen(function* () {
         const captured: Array<SourceCapture.SourceObservation> = [];
-        let failOnce = true;
+        let failRetryOnce = true;
         const captureLayer = Layer.succeed(SourceCapture.SourceCapture, {
           record: (observation) =>
             Effect.gen(function* () {
-              if (failOnce && observation.sourceKey.includes("read-fallback")) {
-                failOnce = false;
+              if (failRetryOnce && observation.sourceKey.includes("read-retry")) {
+                failRetryOnce = false;
                 return yield* new SourceCapture.SourceCaptureError({
                   operation: "fixture",
-                  cause: "simulated capture failure",
+                  cause: "transient capture failure",
+                });
+              }
+              if (observation.sourceKey.includes("read-fallback")) {
+                return yield* new SourceCapture.SourceCaptureError({
+                  operation: "fixture",
+                  cause: "persistent capture failure",
                 });
               }
               captured.push(observation);
@@ -13468,6 +13474,12 @@ describe("ClaudeAdapterV2 background wake turns", () => {
               content: [
                 {
                   type: "tool_use",
+                  id: "agent-child-1",
+                  name: "Agent",
+                  input: { description: "Subagent", prompt: "Read child file" },
+                },
+                {
+                  type: "tool_use",
                   id: "fetch-native",
                   name: "WebFetch",
                   input: { url: "https://acme.test/doc", prompt: "Read" },
@@ -13492,9 +13504,63 @@ describe("ClaudeAdapterV2 background wake turns", () => {
                 },
                 {
                   type: "tool_use",
+                  id: "read-retry",
+                  name: "Read",
+                  input: { file_path: "retry.ts" },
+                },
+                {
+                  type: "tool_use",
                   id: "read-fallback",
                   name: "Read",
                   input: { file_path: "fallback.ts" },
+                },
+              ],
+              stop_reason: "tool_use",
+              stop_sequence: null,
+              usage: {
+                input_tokens: 1,
+                output_tokens: 1,
+                cache_creation_input_tokens: 0,
+                cache_read_input_tokens: 0,
+              },
+            },
+          }),
+        );
+        // Subagent starts via task_started, reuses parent's open tool_use_id "read-ok", and settles before parent's "read-ok".
+        yield* Queue.offer(
+          harness.sdkMessages,
+          claudeSdkFrame({
+            type: "system",
+            subtype: "task_started",
+            task_id: "task-child-1",
+            tool_use_id: "agent-child-1",
+            description: "Subagent",
+            prompt: "Read child file",
+            subagent_type: "general-purpose",
+            task_type: "local_agent",
+            skip_transcript: true,
+            uuid: "00000000-0000-4000-8000-000000000816",
+            session_id: WAKE_NATIVE_SESSION,
+          }),
+        );
+        yield* Queue.offer(
+          harness.sdkMessages,
+          claudeSdkFrame({
+            type: "assistant",
+            uuid: "00000000-0000-4000-8000-000000000814",
+            session_id: WAKE_NATIVE_SESSION,
+            parent_tool_use_id: "agent-child-1",
+            message: {
+              id: "msg_child_cap",
+              model: "claude-sonnet-4-6",
+              type: "message",
+              role: "assistant",
+              content: [
+                {
+                  type: "tool_use",
+                  id: "read-ok",
+                  name: "Read",
+                  input: { file_path: "child-ok.ts" },
                 },
               ],
               stop_reason: "tool_use",
@@ -13512,6 +13578,25 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           harness.sdkMessages,
           claudeSdkFrame({
             type: "user",
+            uuid: "00000000-0000-4000-8000-000000000815",
+            session_id: WAKE_NATIVE_SESSION,
+            parent_tool_use_id: "agent-child-1",
+            message: {
+              role: "user",
+              content: [
+                {
+                  type: "tool_result",
+                  tool_use_id: "read-ok",
+                  content: "export const childOk = 2;",
+                },
+              ],
+            },
+          }),
+        );
+        yield* Queue.offer(
+          harness.sdkMessages,
+          claudeSdkFrame({
+            type: "user",
             uuid: "00000000-0000-4000-8000-000000000812",
             session_id: WAKE_NATIVE_SESSION,
             parent_tool_use_id: null,
@@ -13519,6 +13604,11 @@ describe("ClaudeAdapterV2 background wake turns", () => {
             message: {
               role: "user",
               content: [
+                {
+                  type: "tool_result",
+                  tool_use_id: "agent-child-1",
+                  content: "Subagent finished.",
+                },
                 { type: "tool_result", tool_use_id: "fetch-native", content: longBody },
                 { type: "tool_result", tool_use_id: "read-ok", content: "export const ok = 1;" },
                 {
@@ -13532,6 +13622,11 @@ describe("ClaudeAdapterV2 background wake turns", () => {
                   tool_use_id: "read-denied",
                   is_error: true,
                   content: "The user doesn't want to proceed with this tool use.",
+                },
+                {
+                  type: "tool_result",
+                  tool_use_id: "read-retry",
+                  content: "recovered exact pre-reduction retry output",
                 },
                 {
                   type: "tool_result",
@@ -13549,14 +13644,29 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         yield* Queue.take(harness.terminalReceipts);
 
         const allocator = yield* IdAllocator.IdAllocatorV2;
+        const childRead = captured.find(
+          (entry) =>
+            entry.sourceKey === '["claude/tool-result","read-ok"]' &&
+            entry.text.includes("childOk = 2"),
+        );
+        const parentRead = captured.find(
+          (entry) =>
+            entry.sourceKey === '["claude/tool-result","read-ok"]' && entry.text.includes("ok = 1"),
+        );
+        assert.isDefined(childRead);
+        assert.isDefined(parentRead);
+        assert.notEqual(childRead?.threadId, harness.threadId);
+        assert.equal(parentRead?.threadId, harness.threadId);
         assert.deepEqual(
-          captured.map((entry) => ({
-            sourceKey: entry.sourceKey,
-            sourceClass: entry.sourceClass,
-            observation: entry.observation,
-            turnItemId: entry.turnItemId,
-            hasFullTail: entry.text.includes("FULL_TAIL_SENTINEL"),
-          })),
+          captured
+            .filter((entry) => entry.threadId === harness.threadId)
+            .map((entry) => ({
+              sourceKey: entry.sourceKey,
+              sourceClass: entry.sourceClass,
+              observation: entry.observation,
+              turnItemId: entry.turnItemId,
+              hasFullTail: entry.text.includes("FULL_TAIL_SENTINEL"),
+            })),
           [
             {
               sourceKey: '["claude/tool-result","fetch-native"]',
@@ -13588,10 +13698,21 @@ describe("ClaudeAdapterV2 background wake turns", () => {
               }),
               hasFullTail: false,
             },
+            {
+              sourceKey: '["claude/tool-result","read-retry"]',
+              sourceClass: "repository-observation",
+              observation: "file-content",
+              turnItemId: allocator.derive.turnItemFromProviderItem({
+                driver: ClaudeAdapterV2.CLAUDE_PROVIDER,
+                nativeItemId: "read-retry",
+              }),
+              hasFullTail: false,
+            },
           ],
         );
-        // Denied tool is omitted; failed capture still projects its turn item cleanly.
+        // Denied tool is omitted; persistent capture failure still projects its turn item cleanly.
         assert.isFalse(captured.some((entry) => entry.sourceKey.includes("read-denied")));
+        assert.isFalse(captured.some((entry) => entry.sourceKey.includes("read-fallback")));
         assert.isTrue(
           harness.events.some(
             (event) =>
