@@ -23,22 +23,111 @@ LANGUAGE plpgsql IMMUTABLE STRICT PARALLEL SAFE AS $$
 DECLARE
   result bytea := ''::bytea;
   cp integer;
+  unit integer;
 BEGIN
   FOR offset_idx IN 1..pg_catalog.char_length(value) LOOP
     cp := pg_catalog.ascii(pg_catalog.substr(value, offset_idx, 1));
     IF cp < 65536 THEN
-      result := result || public.sc_code_unit_key(cp);
+      IF cp < 128 THEN
+        result := result || pg_catalog.set_byte(pg_catalog.decode('00', 'hex'), 0, cp);
+      ELSIF cp < 2048 THEN
+        result := result || pg_catalog.set_byte(
+          pg_catalog.set_byte(pg_catalog.decode('0000', 'hex'), 0, 192 + cp / 64),
+          1,
+          128 + cp % 64
+        );
+      ELSE
+        result := result || pg_catalog.set_byte(
+          pg_catalog.set_byte(
+            pg_catalog.set_byte(pg_catalog.decode('000000', 'hex'), 0, 224 + cp / 4096),
+            1,
+            128 + (cp / 64) % 64
+          ),
+          2,
+          128 + cp % 64
+        );
+      END IF;
     ELSE
-      result := result || public.sc_code_unit_key(55296 + ((cp - 65536) / 1024))
-                       || public.sc_code_unit_key(56320 + ((cp - 65536) % 1024));
+      unit := 55296 + ((cp - 65536) / 1024);
+      result := result || pg_catalog.set_byte(
+        pg_catalog.set_byte(
+          pg_catalog.set_byte(pg_catalog.decode('000000', 'hex'), 0, 224 + unit / 4096),
+          1,
+          128 + (unit / 64) % 64
+        ),
+        2,
+        128 + unit % 64
+      );
+      unit := 56320 + ((cp - 65536) % 1024);
+      result := result || pg_catalog.set_byte(
+        pg_catalog.set_byte(
+          pg_catalog.set_byte(pg_catalog.decode('000000', 'hex'), 0, 224 + unit / 4096),
+          1,
+          128 + (unit / 64) % 64
+        ),
+        2,
+        128 + unit % 64
+      );
     END IF;
   END LOOP;
   RETURN result;
 END
 $$;--> statement-breakpoint
 CREATE OR REPLACE FUNCTION sc_json_id_key(value text) RETURNS bytea
-LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
-  SELECT public.sc_utf16_key(pg_catalog.to_json(value)::text)
+LANGUAGE plpgsql IMMUTABLE STRICT PARALLEL SAFE AS $$
+DECLARE
+  json_text text := pg_catalog.to_json(value)::text;
+  result bytea := ''::bytea;
+  cp integer;
+  unit integer;
+BEGIN
+  FOR offset_idx IN 1..pg_catalog.char_length(json_text) LOOP
+    cp := pg_catalog.ascii(pg_catalog.substr(json_text, offset_idx, 1));
+    IF cp < 65536 THEN
+      IF cp < 128 THEN
+        result := result || pg_catalog.set_byte(pg_catalog.decode('00', 'hex'), 0, cp);
+      ELSIF cp < 2048 THEN
+        result := result || pg_catalog.set_byte(
+          pg_catalog.set_byte(pg_catalog.decode('0000', 'hex'), 0, 192 + cp / 64),
+          1,
+          128 + cp % 64
+        );
+      ELSE
+        result := result || pg_catalog.set_byte(
+          pg_catalog.set_byte(
+            pg_catalog.set_byte(pg_catalog.decode('000000', 'hex'), 0, 224 + cp / 4096),
+            1,
+            128 + (cp / 64) % 64
+          ),
+          2,
+          128 + cp % 64
+        );
+      END IF;
+    ELSE
+      unit := 55296 + ((cp - 65536) / 1024);
+      result := result || pg_catalog.set_byte(
+        pg_catalog.set_byte(
+          pg_catalog.set_byte(pg_catalog.decode('000000', 'hex'), 0, 224 + unit / 4096),
+          1,
+          128 + (unit / 64) % 64
+        ),
+        2,
+        128 + unit % 64
+      );
+      unit := 56320 + ((cp - 65536) % 1024);
+      result := result || pg_catalog.set_byte(
+        pg_catalog.set_byte(
+          pg_catalog.set_byte(pg_catalog.decode('000000', 'hex'), 0, 224 + unit / 4096),
+          1,
+          128 + (unit / 64) % 64
+        ),
+        2,
+        128 + unit % 64
+      );
+    END IF;
+  END LOOP;
+  RETURN result;
+END
 $$;--> statement-breakpoint
 CREATE OR REPLACE FUNCTION sc_text_digest(value text) RETURNS bytea
 LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
