@@ -20,10 +20,6 @@ export const DEFAULT_WORKFLOW_SECRETS_POLICY = Object.freeze({
 });
 
 const BLOCK_SCALAR_HEADER = /^[|>](?:[+-][1-9]?|[1-9][+-]?)?$/;
-const MAPPING_ENTRY =
-  /^([ ]*)(?:'([^']+)'|"([^"]+)"|([A-Za-z0-9_.-]+))\s*:(?:(?=\s|[[{])(.*)|\s*)$/;
-const SEQ_MAPPING_ENTRY =
-  /^([ ]*-\s+)(?:'([^']+)'|"([^"]+)"|([A-Za-z0-9_.-]+))\s*:(?:(?=\s|[[{])(.*)|\s*)$/;
 const SEQ_BLOCK_SCALAR = /^([ ]*)-\s+[|>](?:[+-][1-9]?|[1-9][+-]?)?$/;
 const SEQ_SCALAR_ITEM = /^[ ]*-\s+(.+)$/;
 const LOCAL_WORKFLOW_REF = /^\.\/(\.github\/workflows\/[^/\s]+\.ya?ml)$/;
@@ -34,6 +30,7 @@ const YAML_ANCHOR = /^&([^\s,[\]{}]+)/;
 const YAML_ALIAS = /^\*([^\s,[\]{}]+)/;
 const YAML_TAG = /^!(?:![^\s,[\]{}]+|<[^>]+>|[^\s,[\]{}]*)(?=$|[\s,[\]{}])/;
 const YAML_MERGE_KEY = /^[ ]*(?:-\s+)?<<\s*:(?=\s|$)/;
+const YAML_EXPLICIT_KEY = /^[ ]*(?:-\s+)?\?(?=\s|$)/;
 const SIMPLE_YAML_ESCAPES = Object.freeze({
   n: "\n",
   r: "\r",
@@ -178,17 +175,41 @@ function stripYamlComment(line) {
 }
 
 function parseMappingEntry(code) {
-  const seqMatch = SEQ_MAPPING_ENTRY.exec(code);
-  const match = seqMatch ?? MAPPING_ENTRY.exec(code);
-  if (!match) return null;
-  const prefix = match[1];
-  const rawTail = match[5] ?? "";
+  let prefixLen = countLeadingSpaces(code);
+  let isSequenceItem = false;
+  if (code[prefixLen] === "-" && code[prefixLen + 1] === " ") {
+    isSequenceItem = true;
+    prefixLen += 1;
+    while (prefixLen < code.length && code[prefixLen] === " ") prefixLen += 1;
+  }
+  if (prefixLen >= code.length) return null;
+
+  let key;
+  let cursor;
+  const first = code[prefixLen];
+  if (first === "'" || first === '"') {
+    const decoded = decodeYamlQuotedScalar(code, prefixLen);
+    if (!decoded) return null;
+    key = decoded.text;
+    cursor = decoded.endIndex;
+  } else {
+    const plainMatch = /^[A-Za-z0-9_.-]+/.exec(code.slice(prefixLen));
+    if (!plainMatch) return null;
+    key = plainMatch[0];
+    cursor = prefixLen + key.length;
+  }
+
+  while (cursor < code.length && (code[cursor] === " " || code[cursor] === "\t")) cursor += 1;
+  if (code[cursor] !== ":") return null;
+  const afterColon = cursor + 1;
+  if (afterColon < code.length && !/[\s[{]/.test(code[afterColon])) return null;
+  const rawTail = code.slice(afterColon);
   return {
-    keyIndent: prefix.length,
-    key: match[2] ?? match[3] ?? match[4],
+    keyIndent: prefixLen,
+    key,
     value: rawTail.trim(),
-    valueStart: code.length - rawTail.length,
-    isSequenceItem: seqMatch !== null,
+    valueStart: afterColon,
+    isSequenceItem,
   };
 }
 
@@ -611,7 +632,7 @@ function collectFlowText(parsedLines, startIndex, initialValue) {
   while (depth > 0 && cursor < parsedLines.length) {
     const nextLine = parsedLines[cursor];
     if (!nextLine.inBlockScalar && nextLine.indent !== -1) {
-      combined += ` ${nextLine.code.trim()}`;
+      combined += `\n${nextLine.code.trim()}`;
       depth += flowDepthDelta(nextLine.code);
     }
     cursor += 1;
@@ -712,6 +733,11 @@ function scanFlowYamlFeatures(code, startIndex, lineNo, job, found) {
       continue;
     }
     if (expectNode) {
+      if (code[pos] === "?" && (pos + 1 === code.length || /[\s,[\]{}]/.test(code[pos + 1]))) {
+        found.push({ line: lineNo, job, kind: "explicit mapping key", token: "?" });
+        pos += 1;
+        continue;
+      }
       if (code.startsWith("<<", pos) && /^\s*:/.test(code.slice(pos + 2))) {
         found.push({ line: lineNo, job, kind: "merge key", token: "<<" });
         expectNode = false;
@@ -755,8 +781,33 @@ function scanUnsupportedYamlFeatures(parsedLines, lineJobs = null) {
       continue;
     }
 
+    if (YAML_EXPLICIT_KEY.test(line.code)) {
+      found.push({ line: line.lineNo, job, kind: "explicit mapping key", token: "?" });
+      continue;
+    }
+
+    const trimmed = line.code.trim();
+    if (line.indent === 0 && (trimmed.startsWith("{") || trimmed.startsWith("["))) {
+      found.push({ line: line.lineNo, job, kind: "flow-style root document", token: trimmed[0] });
+      scanFlowYamlFeatures(line.code, 0, line.lineNo, job, found);
+      flowDepth = Math.max(0, flowDepthDelta(line.code));
+      continue;
+    }
+
     const valStart = findValueStartOffset(line, 0, line.code);
     if (valStart === -1) continue;
+
+    if (line.mapping?.key === "steps" && line.mapping.value.startsWith("[")) {
+      const flow = collectFlowText(parsedLines, index, line.mapping.value);
+      if (flow.text.includes("{")) {
+        found.push({
+          line: line.lineNo,
+          job,
+          kind: "flow-style step mapping",
+          token: "steps: [{",
+        });
+      }
+    }
 
     let pos = valStart;
     while (pos < line.code.length) {
@@ -778,12 +829,19 @@ function scanUnsupportedYamlFeatures(parsedLines, lineJobs = null) {
   return found;
 }
 
+function isUnclosedQuotedScalar(value) {
+  if (value === "" || (value[0] !== "'" && value[0] !== '"')) return false;
+  const decoded = decodeYamlQuotedScalar(value, 0);
+  return !decoded || decoded.endIndex !== value.length;
+}
+
 function parseWorkflow(file) {
   const parsedLines = parseWorkflowLines(file.text);
   const lineJobs = Array.from({ length: parsedLines.length }, () => null);
   const triggers = [];
   const workflowCallSecretsLines = [];
   const jobs = [];
+  const structuralUnsupported = [];
 
   let topSection = null;
   let onChildIndent = -1;
@@ -795,6 +853,7 @@ function parseWorkflow(file) {
   let inEnvironmentBlock = false;
   let envChildIndent = -1;
   let inCallerSecretsBlock = false;
+  let inStepsBlock = false;
 
   for (let index = 0; index < parsedLines.length; index += 1) {
     const line = parsedLines[index];
@@ -816,6 +875,7 @@ function parseWorkflow(file) {
       currentJob = null;
       inEnvironmentBlock = false;
       inCallerSecretsBlock = false;
+      inStepsBlock = false;
       inWorkflowCall = false;
       onChildIndent = -1;
       workflowCallChildIndent = -1;
@@ -833,12 +893,26 @@ function parseWorkflow(file) {
           const flow = collectFlowText(parsedLines, index, val);
           addFlowMappingTriggers(triggers, workflowCallSecretsLines, flow.text, line.lineNo);
           index = flow.endIndex;
+        } else if (isUnclosedQuotedScalar(val)) {
+          structuralUnsupported.push({
+            line: line.lineNo,
+            job: null,
+            kind: "multiline quoted scalar",
+            token: "on",
+          });
         } else {
           const name = line.startsBlockScalar
             ? collectBlockScalarValue(parsedLines, index)
             : unquoteYamlScalar(val);
           if (name !== "") triggers.push(name);
         }
+      } else if (topSection === "jobs" && line.mapping.value.startsWith("{")) {
+        structuralUnsupported.push({
+          line: line.lineNo,
+          job: null,
+          kind: "flow-style jobs mapping",
+          token: "jobs: {",
+        });
       }
       continue;
     }
@@ -869,8 +943,18 @@ function parseWorkflow(file) {
           }
         } else {
           const seqMatch = SEQ_SCALAR_ITEM.exec(line.code);
-          const name = unquoteYamlScalar(seqMatch ? seqMatch[1] : trimmed);
-          if (name !== "") triggers.push(name);
+          const rawItem = seqMatch ? seqMatch[1].trim() : trimmed;
+          if (isUnclosedQuotedScalar(rawItem)) {
+            structuralUnsupported.push({
+              line: line.lineNo,
+              job: null,
+              kind: "multiline quoted scalar",
+              token: "on",
+            });
+          } else {
+            const name = unquoteYamlScalar(rawItem);
+            if (name !== "") triggers.push(name);
+          }
         }
       } else if (inWorkflowCall && line.indent > onChildIndent) {
         if (workflowCallChildIndent === -1) workflowCallChildIndent = line.indent;
@@ -895,6 +979,16 @@ function parseWorkflow(file) {
     if (topSection !== "jobs") continue;
     if (jobsChildIndent === -1) jobsChildIndent = line.indent;
 
+    if (line.indent === jobsChildIndent && line.code.trim().startsWith("{")) {
+      structuralUnsupported.push({
+        line: line.lineNo,
+        job: null,
+        kind: "flow-style jobs mapping",
+        token: "{",
+      });
+      continue;
+    }
+
     if (line.indent === jobsChildIndent && line.mapping && !line.mapping.isSequenceItem) {
       currentJob = {
         id: line.mapping.key,
@@ -908,7 +1002,16 @@ function parseWorkflow(file) {
       inEnvironmentBlock = false;
       envChildIndent = -1;
       inCallerSecretsBlock = false;
+      inStepsBlock = false;
       lineJobs[index] = currentJob.id;
+      if (line.mapping.value.startsWith("{")) {
+        structuralUnsupported.push({
+          line: line.lineNo,
+          job: currentJob.id,
+          kind: "flow-style job mapping",
+          token: `${currentJob.id}: {`,
+        });
+      }
       continue;
     }
 
@@ -919,15 +1022,49 @@ function parseWorkflow(file) {
       inEnvironmentBlock = false;
       envChildIndent = -1;
       inCallerSecretsBlock = false;
+      if (line.indent < jobPropIndent || (line.mapping && !line.mapping.isSequenceItem)) {
+        inStepsBlock = false;
+      }
+    }
+
+    if (line.indent === jobPropIndent && line.code.trim().startsWith("{")) {
+      structuralUnsupported.push({
+        line: line.lineNo,
+        job: currentJob.id,
+        kind: "flow-style job mapping",
+        token: "{",
+      });
+      continue;
+    }
+
+    if (inStepsBlock && /^\s*-\s*\{/.test(line.code)) {
+      structuralUnsupported.push({
+        line: line.lineNo,
+        job: currentJob.id,
+        kind: "flow-style step mapping",
+        token: "- {",
+      });
+      continue;
     }
 
     if (line.indent === jobPropIndent && line.mapping && !line.mapping.isSequenceItem) {
       const { key, value } = line.mapping;
-      if (key === "uses") {
-        currentJob.uses = line.startsBlockScalar
-          ? collectBlockScalarValue(parsedLines, index)
-          : unquoteYamlScalar(value);
-        currentJob.usesLine = line.lineNo;
+      if (key === "steps") {
+        inStepsBlock = true;
+      } else if (key === "uses") {
+        if (isUnclosedQuotedScalar(value)) {
+          structuralUnsupported.push({
+            line: line.lineNo,
+            job: currentJob.id,
+            kind: "multiline quoted scalar",
+            token: "uses",
+          });
+        } else {
+          currentJob.uses = line.startsBlockScalar
+            ? collectBlockScalarValue(parsedLines, index)
+            : unquoteYamlScalar(value);
+          currentJob.usesLine = line.lineNo;
+        }
       } else if (key === "environment") {
         if (line.startsBlockScalar) {
           currentJob.environment = {
@@ -949,19 +1086,35 @@ function parseWorkflow(file) {
             lineJobs[cursor] = currentJob.id;
           }
           index = flow.endIndex;
+        } else if (isUnclosedQuotedScalar(value)) {
+          structuralUnsupported.push({
+            line: line.lineNo,
+            job: currentJob.id,
+            kind: "multiline quoted scalar",
+            token: "environment",
+          });
         } else {
           currentJob.environment = { line: line.lineNo, name: unquoteYamlScalar(value) || null };
         }
       } else if (key === "secrets") {
-        const isInherit =
-          value !== "" && !value.startsWith("{") && unquoteYamlScalar(value) === "inherit";
-        currentJob.secrets = {
-          line: line.lineNo,
-          mode: isInherit ? "inherit" : "mapping",
-          startLine: line.lineNo,
-          endLine: line.lineNo,
-        };
-        if (!isInherit && value === "") inCallerSecretsBlock = true;
+        if (isUnclosedQuotedScalar(value)) {
+          structuralUnsupported.push({
+            line: line.lineNo,
+            job: currentJob.id,
+            kind: "multiline quoted scalar",
+            token: "secrets",
+          });
+        } else {
+          const isInherit =
+            value !== "" && !value.startsWith("{") && unquoteYamlScalar(value) === "inherit";
+          currentJob.secrets = {
+            line: line.lineNo,
+            mode: isInherit ? "inherit" : "mapping",
+            startLine: line.lineNo,
+            endLine: line.lineNo,
+          };
+          if (!isInherit && value === "") inCallerSecretsBlock = true;
+        }
       }
       continue;
     }
@@ -974,10 +1127,19 @@ function parseWorkflow(file) {
         !line.mapping.isSequenceItem &&
         line.mapping.key === "name"
       ) {
-        const name = line.startsBlockScalar
-          ? collectBlockScalarValue(parsedLines, index)
-          : unquoteYamlScalar(line.mapping.value);
-        currentJob.environment = { line: line.lineNo, name: name || null };
+        if (isUnclosedQuotedScalar(line.mapping.value)) {
+          structuralUnsupported.push({
+            line: line.lineNo,
+            job: currentJob.id,
+            kind: "multiline quoted scalar",
+            token: "environment.name",
+          });
+        } else {
+          const name = line.startsBlockScalar
+            ? collectBlockScalarValue(parsedLines, index)
+            : unquoteYamlScalar(line.mapping.value);
+          currentJob.environment = { line: line.lineNo, name: name || null };
+        }
       }
     } else if (inCallerSecretsBlock && line.indent > jobPropIndent && currentJob.secrets) {
       currentJob.secrets.endLine = line.lineNo;
@@ -991,7 +1153,10 @@ function parseWorkflow(file) {
     workflowCallSecretsLines,
     jobs,
     refs: collectFileReferences(parsedLines, lineJobs),
-    unsupportedYamlFeatures: scanUnsupportedYamlFeatures(parsedLines, lineJobs),
+    unsupportedYamlFeatures: [
+      ...structuralUnsupported,
+      ...scanUnsupportedYamlFeatures(parsedLines, lineJobs),
+    ],
   };
 }
 

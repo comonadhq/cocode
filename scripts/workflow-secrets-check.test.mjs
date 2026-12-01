@@ -377,6 +377,14 @@ it.each([
         ].join("\n"),
       },
       {
+        path: ".github/workflows/explicit-and-flow.yml",
+        text: [
+          "? on",
+          ": pull_request_target",
+          "jobs: { deploy: { runs-on: ubuntu-latest, environment: production } }",
+        ].join("\n"),
+      },
+      {
         path: ACTION,
         text: [
           "name: Custom",
@@ -402,7 +410,57 @@ it.each([
         job: "deploy",
         rule: "unsupported-yaml-feature",
       },
+      {
+        path: ".github/workflows/explicit-and-flow.yml",
+        line: 1,
+        job: null,
+        rule: "unsupported-yaml-feature",
+      },
+      {
+        path: ".github/workflows/explicit-and-flow.yml",
+        line: 3,
+        job: null,
+        rule: "unsupported-yaml-feature",
+      },
       { path: WORKFLOW, line: 1, job: null, rule: "unsupported-yaml-feature" },
+    ],
+  ],
+  [
+    "decodes escaped quoted YAML mapping keys before classifying triggers and policy fields",
+    [
+      {
+        path: WORKFLOW,
+        text: [
+          '"\\u006fn": pull_request_target',
+          "jobs:",
+          "  deploy:",
+          "    runs-on: ubuntu-latest",
+          "    environment: production",
+          "    steps:",
+          "      - run: echo ${{ secrets.DEPLOY_TOKEN }}",
+        ].join("\n"),
+      },
+      {
+        path: ".github/workflows/escaped-flow-key.yml",
+        text: [
+          'on: {"\\u0070ull_request_target": {}}',
+          "jobs:",
+          "  deploy:",
+          "    runs-on: ubuntu-latest",
+          "    environment: production",
+          "    steps:",
+          "      - run: echo ${{ secrets.DEPLOY_TOKEN }}",
+        ].join("\n"),
+      },
+    ],
+    [
+      {
+        path: ".github/workflows/escaped-flow-key.yml",
+        line: 7,
+        job: "deploy",
+        rule: "untrusted-trigger-secret-or-var",
+      },
+      { path: WORKFLOW, line: 7, job: "deploy", rule: "untrusted-trigger-secret-or-var" },
     ],
   ],
   [
