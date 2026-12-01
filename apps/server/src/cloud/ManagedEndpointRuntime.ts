@@ -26,6 +26,8 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
+import * as ManagedLimits from "../policy/managedLimits.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as RelayClientLedger from "./RelayClientLedger.ts";
 
 export type CloudManagedEndpointRuntimeStatus =
@@ -35,7 +37,11 @@ export type CloudManagedEndpointRuntimeStatus =
   | {
       readonly status: "failed";
       readonly providerKind: RelayManagedEndpointRuntimeConfig["providerKind"];
-      readonly failure: "unsupported-platform" | "not-installed" | "spawn-failed";
+      readonly failure:
+        | "unsupported-platform"
+        | "not-installed"
+        | "spawn-failed"
+        | "managed-by-policy";
       readonly reason: string;
       readonly tunnelId?: string;
       readonly tunnelName?: string;
@@ -225,6 +231,7 @@ export const make = Effect.gen(function* () {
   const relayClient = yield* RelayClient.RelayClient;
   const relayClientLedger = yield* RelayClientLedger.RelayClientLedger;
   const secrets = yield* ServerSecretStore.ServerSecretStore;
+  const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
   const httpClient = HttpClient.withScope(yield* HttpClient.HttpClient);
   const activeRef = yield* Ref.make<ActiveConnector | null>(null);
   const desiredConfigRef = yield* Ref.make<RelayManagedEndpointRuntimeConfig | null>(null);
@@ -387,7 +394,10 @@ export const make = Effect.gen(function* () {
           yield* Ref.set(activeRef, null);
           yield* stopConnector(connector);
 
-          const desiredConfig = yield* Ref.get(desiredConfigRef);
+          const desiredConfig = ManagedLimits.managedEndpointConfigAllowedBy(
+            managedPolicy,
+            yield* Ref.get(desiredConfigRef),
+          );
           if (
             shutdownSignalReceived ||
             !desiredConfig ||
@@ -424,7 +434,10 @@ export const make = Effect.gen(function* () {
       Effect.flatMap((installed) =>
         reconcileSemaphore.withPermits(1)(
           Effect.gen(function* () {
-            const desiredConfig = yield* Ref.get(desiredConfigRef);
+            const desiredConfig = ManagedLimits.managedEndpointConfigAllowedBy(
+              managedPolicy,
+              yield* Ref.get(desiredConfigRef),
+            );
             if (!desiredConfig || desiredConfig.providerKind !== "cloudflare_tunnel") return;
             const active = yield* Ref.get(activeRef);
             // Self-updated binaries share the pinned path; compare versions to detect replacements.
@@ -451,6 +464,10 @@ export const make = Effect.gen(function* () {
             const status = yield* reconcileConfig(desiredConfig);
             const next = yield* Ref.get(activeRef);
             if (!next) {
+              if (status.status === "failed" && status.failure === "managed-by-policy") {
+                yield* stopConnector(previous);
+                return;
+              }
               yield* Effect.logWarning("Relay client did not start after the update", status);
               // The supervisor skips exits while detached; request recovery explicitly.
               const previousRunning = previous
@@ -503,7 +520,10 @@ export const make = Effect.gen(function* () {
   const retryPinnedRelayClientInstall = Effect.gen(function* () {
     while (true) {
       yield* Effect.sleep(Duration.millis(RELAY_CLIENT_INSTALL_RETRY_INTERVAL_MS));
-      const desiredConfig = yield* Ref.get(desiredConfigRef);
+      const desiredConfig = ManagedLimits.managedEndpointConfigAllowedBy(
+        managedPolicy,
+        yield* Ref.get(desiredConfigRef),
+      );
       if (!desiredConfig || desiredConfig.providerKind !== "cloudflare_tunnel") return;
       // An installed pin still needs activation after a failed probe or while an older connector runs.
       const active = yield* Ref.get(activeRef);
@@ -599,7 +619,10 @@ export const make = Effect.gen(function* () {
 
   const switchToHttp2 = Effect.fnUntraced(function* (connector: ActiveConnector) {
     const active = yield* Ref.get(activeRef);
-    const desiredConfig = yield* Ref.get(desiredConfigRef);
+    const desiredConfig = ManagedLimits.managedEndpointConfigAllowedBy(
+      managedPolicy,
+      yield* Ref.get(desiredConfigRef),
+    );
     if ((yield* Ref.get(http2Ref)) || active !== connector || !desiredConfig) return;
     yield* rememberHttp2Fallback();
     yield* Effect.logWarning("Relay client keeps losing QUIC connections; switching to HTTP/2", {
@@ -610,8 +633,11 @@ export const make = Effect.gen(function* () {
     // Shutdown must not interrupt cleanup after active ownership is cleared.
     yield* Effect.uninterruptible(stopActive);
     const status = yield* reconcileConfig(desiredConfig);
-    // A failed spawn has no supervisor to request recovery.
-    if (status.status !== "running") {
+    // A failed spawn has no supervisor to request recovery; policy denials never recover.
+    if (
+      status.status !== "running" &&
+      !(status.status === "failed" && status.failure === "managed-by-policy")
+    ) {
       yield* Queue.offer(recoveryRequests, desiredConfig);
     }
   }, reconcileSemaphore.withPermits(1));
@@ -722,11 +748,24 @@ export const make = Effect.gen(function* () {
   };
 
   reconcileConfig = Effect.fn("CloudManagedEndpointRuntime.reconcileConfig")(function* (config) {
-    if (!config || config.providerKind !== "cloudflare_tunnel") {
+    if (config === null) {
       yield* stopActive;
-      return config
-        ? { status: "unsupported", providerKind: config.providerKind }
-        : { status: "disabled" };
+      return { status: "disabled" };
+    }
+    if (ManagedLimits.managedEndpointConfigAllowedBy(managedPolicy, config) === null) {
+      yield* stopActive;
+      return {
+        status: "failed",
+        providerKind: config.providerKind,
+        failure: "managed-by-policy",
+        reason: ManagedLimits.refuseConnect(managedPolicy).message,
+        ...(config.tunnelId ? { tunnelId: config.tunnelId } : {}),
+        ...(config.tunnelName ? { tunnelName: config.tunnelName } : {}),
+      } satisfies CloudManagedEndpointRuntimeStatus;
+    }
+    if (config.providerKind !== "cloudflare_tunnel") {
+      yield* stopActive;
+      return { status: "unsupported", providerKind: config.providerKind };
     }
 
     const nextConfigKey = runtimeConfigKey(config);
@@ -872,16 +911,17 @@ export const make = Effect.gen(function* () {
     (config: RelayManagedEndpointRuntimeConfig | null) =>
       reconcileSemaphore.withPermits(1)(
         Effect.gen(function* () {
+          const allowedConfig = ManagedLimits.managedEndpointConfigAllowedBy(managedPolicy, config);
           // Keep backoff when recovery returns the same tunnel/token, or every recovery respawns a crash loop.
           const desired = yield* Ref.get(desiredConfigRef);
           const unchanged =
             desired !== null &&
-            config !== null &&
-            runtimeConfigKey(desired) === runtimeConfigKey(config);
+            allowedConfig !== null &&
+            runtimeConfigKey(desired) === runtimeConfigKey(allowedConfig);
           if (!unchanged) {
             yield* Ref.set(restartDelayRef, 0);
           }
-          yield* Ref.set(desiredConfigRef, config);
+          yield* Ref.set(desiredConfigRef, allowedConfig);
           return yield* reconcileConfig(config);
         }),
       ),
@@ -955,6 +995,9 @@ export const make = Effect.gen(function* () {
     readinessChanged: Stream.fromQueue(readinessChanges),
     recoveryRequests: Stream.fromQueue(recoveryRequests),
     requestRecovery: Effect.fn("CloudManagedEndpointRuntime.requestRecovery")(function (config) {
+      if (ManagedLimits.managedEndpointConfigAllowedBy(managedPolicy, config) === null) {
+        return Effect.void;
+      }
       return Queue.offer(recoveryRequests, config).pipe(Effect.asVoid);
     }),
     restartConnector,

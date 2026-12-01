@@ -223,6 +223,140 @@ describe("cocode pair", () => {
   );
 
   it.effect(
+    "[control:s2-serve-cli-ownership] records CLI Serve routes while preserving unrelated entries and leaves pre-existing manual routes unrecorded",
+    () =>
+      withDescriptorServer((origin) =>
+        Effect.gen(function* () {
+          const fetch = yield* FetchHttpClient.Fetch;
+          const localPort = Number(new URL(origin).port);
+          let serveStatusJson = JSON.stringify({ Web: {} });
+          const spawner = ChildProcessSpawner.make((command) => {
+            const args = ChildProcess.isStandardCommand(command) ? command.args : [];
+            const stdout =
+              args[0] === "status"
+                ? '{"BackendState":"Running","Self":{"DNSName":"pair-own.tail.ts.net.","CapMap":{"https":[]}}}'
+                : args[0] === "serve" && args[1] === "status"
+                  ? serveStatusJson
+                  : "";
+            if (args[0] === "serve" && args[1] === "--bg") {
+              serveStatusJson = JSON.stringify({
+                Web: {
+                  "pair-own.tail.ts.net:443": {
+                    Handlers: { "/": { Proxy: `http://127.0.0.1:${String(localPort)}` } },
+                  },
+                },
+              });
+            }
+            return Effect.succeed(
+              ChildProcessSpawner.makeHandle({
+                pid: ChildProcessSpawner.ProcessId(1),
+                exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+                isRunning: Effect.succeed(false),
+                kill: () => Effect.void,
+                unref: Effect.succeed(Effect.void),
+                stdin: Sink.drain,
+                stdout: Stream.make(new TextEncoder().encode(stdout)),
+                stderr: Stream.empty,
+                all: Stream.empty,
+                getInputFd: () => Sink.drain,
+                getOutputFd: () => Stream.empty,
+              }),
+            );
+          });
+
+          // 1) Publish preserves an unrelated port entry in tailscale-serve-routes.json.
+          const baseDir = NodeFS.mkdtempSync(
+            NodePath.join(NodeOS.tmpdir(), "cocode-pair-ownership-"),
+          );
+          const stateDir = NodePath.join(baseDir, "userdata");
+          NodeFS.mkdirSync(stateDir, { recursive: true });
+          const provenancePath = NodePath.join(stateDir, "tailscale-serve-routes.json");
+          const unrelatedEntry = {
+            ownerId: "existing-owner-8443",
+            magicDnsName: "pair-own.tail.ts.net",
+            servePort: 8443,
+            mount: "/",
+            localHost: "127.0.0.1",
+            localPort: 9999,
+            state: "owned",
+          };
+          NodeFS.writeFileSync(
+            provenancePath,
+            JSON.stringify({ version: 1, routes: [unrelatedEntry] }),
+          );
+          yield* persistServerRuntimeState({
+            path: NodePath.join(stateDir, "server-runtime.json"),
+            state: yield* makePersistedServerRuntimeState({
+              config: { host: "127.0.0.1", devUrl: undefined },
+              port: localPort,
+            }),
+          });
+          let magicDnsProbeCount = 0;
+          yield* captureStdout(
+            runCli(["pair", "--base-dir", baseDir, "--tailscale"]).pipe(
+              Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+              Effect.provideService(HostProcess.Platform, "linux"),
+              Effect.provideService(FetchHttpClient.Fetch, async (input, init) => {
+                if (String(input).startsWith(origin)) return fetch(input, init);
+                magicDnsProbeCount += 1;
+                return magicDnsProbeCount === 1
+                  ? new Response(null, { status: 503 })
+                  : Response.json(testDescriptor);
+              }),
+            ),
+          );
+          const persisted = JSON.parse(NodeFS.readFileSync(provenancePath, "utf8")) as {
+            readonly routes: ReadonlyArray<{
+              readonly servePort: number;
+              readonly localPort: number;
+              readonly state: string;
+            }>;
+          };
+          assert.equal(persisted.routes.length, 2);
+          assert.isDefined(
+            persisted.routes.find((route) => route.servePort === 8443 && route.localPort === 9999),
+          );
+          assert.isDefined(
+            persisted.routes.find(
+              (route) =>
+                route.servePort === 443 && route.localPort === localPort && route.state === "owned",
+            ),
+          );
+
+          // 2) A pre-existing identical manual route is borrowed and never written to provenance.
+          const manualBaseDir = NodeFS.mkdtempSync(
+            NodePath.join(NodeOS.tmpdir(), "cocode-pair-manual-"),
+          );
+          const manualStateDir = NodePath.join(manualBaseDir, "userdata");
+          yield* persistServerRuntimeState({
+            path: NodePath.join(manualStateDir, "server-runtime.json"),
+            state: yield* makePersistedServerRuntimeState({
+              config: { host: "127.0.0.1", devUrl: undefined },
+              port: localPort,
+            }),
+          });
+          magicDnsProbeCount = 0;
+          yield* captureStdout(
+            runCli(["pair", "--base-dir", manualBaseDir, "--tailscale"]).pipe(
+              Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+              Effect.provideService(HostProcess.Platform, "linux"),
+              Effect.provideService(FetchHttpClient.Fetch, async (input, init) => {
+                if (String(input).startsWith(origin)) return fetch(input, init);
+                magicDnsProbeCount += 1;
+                return magicDnsProbeCount === 1
+                  ? new Response(null, { status: 503 })
+                  : Response.json(testDescriptor);
+              }),
+            ),
+          );
+          assert.isFalse(
+            NodeFS.existsSync(NodePath.join(manualStateDir, "tailscale-serve-routes.json")),
+          );
+        }),
+      ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
+  it.effect(
     "leaves another app's Serve route alone when the host cannot reach its MagicDNS URL",
     () =>
       withDescriptorServer((origin) =>

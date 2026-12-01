@@ -23,11 +23,13 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { HttpClient, HttpClientResponse } from "effect/http";
+import type { ManagedPolicyDocument } from "@cocode/contracts";
 import type { RelayManagedEndpointRuntimeConfig } from "@cocode/contracts/relay";
 import * as RelayClient from "@cocode/shared/relayClient";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ManagedEndpointRuntime from "./ManagedEndpointRuntime.ts";
 import * as RelayClientLedger from "./RelayClientLedger.ts";
 
@@ -68,6 +70,7 @@ const runtimeDependencies = (
   httpClient = unusedHttpClient,
   secretStoreLayer = emptySecretStoreLayer,
   ledgerLayer = RelayClientLedger.layerTest,
+  policyDocument?: ManagedPolicyDocument,
 ) =>
   Layer.mergeAll(
     Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
@@ -75,6 +78,7 @@ const runtimeDependencies = (
     relayClientLayer,
     secretStoreLayer,
     ledgerLayer,
+    ManagedPolicy.layerTest(policyDocument),
     ServerConfig.layerTest(process.cwd(), { prefix: "cocode-managed-endpoint-" }),
   ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
@@ -84,11 +88,21 @@ const buildCloudManagedEndpointRuntime = (
   httpClient = unusedHttpClient,
   secretStoreLayer = emptySecretStoreLayer,
   env: Record<string, string> = {},
+  policyDocument?: ManagedPolicyDocument,
 ) =>
   Effect.gen(function* () {
     const context = yield* Layer.build(
       ManagedEndpointRuntime.layer.pipe(
-        Layer.provide(runtimeDependencies(spawner, relayClientLayer, httpClient, secretStoreLayer)),
+        Layer.provide(
+          runtimeDependencies(
+            spawner,
+            relayClientLayer,
+            httpClient,
+            secretStoreLayer,
+            undefined,
+            policyDocument,
+          ),
+        ),
       ),
     );
     return yield* Effect.service(ManagedEndpointRuntime.CloudManagedEndpointRuntime).pipe(
@@ -1563,5 +1577,146 @@ describe("CloudManagedEndpointRuntime", () => {
       yield* Deferred.succeed(releaseInstall, undefined);
       expect(yield* Queue.take(spawned)).toBe(RelayClient.CLOUDFLARED_VERSION);
     }),
+  );
+
+  it.effect(
+    "[control:s2-runtime-policy-guard] refuses non-null starts under connect:false without retries and lets applyConfig(null) win over held installs and crash restarts",
+    () =>
+      Effect.gen(function* () {
+        const config = {
+          providerKind: "cloudflare_tunnel",
+          connectorToken: "token",
+          tunnelId: "tun-policy",
+          tunnelName: "env-policy",
+        } as const;
+
+        for (const limits of [
+          { connect: false },
+          { clients: ["local-browser"] as const },
+        ] satisfies ReadonlyArray<ManagedPolicyDocument["limits"]>) {
+          let spawnCalls = 0;
+          let resolveCalls = 0;
+          const spawner = ChildProcessSpawner.make(() => {
+            spawnCalls += 1;
+            return Effect.die("must not spawn when managed policy disables Connect");
+          });
+          const relayClientLayer = Layer.succeed(
+            RelayClient.RelayClient,
+            RelayClient.RelayClient.of({
+              resolve: Effect.sync(() => {
+                resolveCalls += 1;
+                return {
+                  status: "available",
+                  executablePath: "cloudflared",
+                  source: "path",
+                  version: RelayClient.CLOUDFLARED_VERSION,
+                };
+              }),
+              install: Effect.die("unused"),
+              installWithProgress: () => Effect.die("unused"),
+              pruneManagedVersions: Effect.void,
+            }),
+          );
+          const runtime = yield* buildCloudManagedEndpointRuntime(
+            spawner,
+            relayClientLayer,
+            unusedHttpClient,
+            emptySecretStoreLayer,
+            {},
+            { schemaVersion: 1, organization: "Example Corp", limits },
+          );
+          const status = yield* runtime.applyConfig(config);
+          expect(status).toEqual({
+            status: "failed",
+            providerKind: "cloudflare_tunnel",
+            failure: "managed-by-policy",
+            reason: "Example Corp's policy does not allow CoCode Connect.",
+            tunnelId: "tun-policy",
+            tunnelName: "env-policy",
+          });
+          expect(ManagedEndpointRuntime.isRetryableManagedEndpointRuntimeStatus(status)).toBe(
+            false,
+          );
+          expect(spawnCalls).toBe(0);
+          expect(resolveCalls).toBe(0);
+
+          yield* runtime.requestRecovery(config);
+          const recoveryCheck = yield* Stream.runHead(runtime.recoveryRequests).pipe(
+            Effect.timeoutOption("50 millis"),
+            Effect.forkChild,
+          );
+          yield* TestClock.adjust("100 millis");
+          expect(Option.isNone(yield* Fiber.join(recoveryCheck))).toBe(true);
+          expect(yield* runtime.applyConfig(null)).toEqual({ status: "disabled" });
+        }
+
+        // Held binary install + crash-restart backoff must not spawn after applyConfig(null).
+        const olderClient = {
+          status: "available",
+          executablePath: "/managed/2025.9.0/cloudflared",
+          source: "managed",
+          version: "2025.9.0",
+        } as const;
+        const pinnedClient = {
+          status: "available",
+          executablePath: "/managed/pinned/cloudflared",
+          source: "managed",
+          version: RelayClient.CLOUDFLARED_VERSION,
+        } as const;
+        let installed = false;
+        let spawnCount = 0;
+        let killed = false;
+        const releaseInstall = yield* Deferred.make<void>();
+        const installFinished = yield* Deferred.make<void>();
+        const exitFirst = yield* Deferred.make<ChildProcessSpawner.ExitCode>();
+        const spawner = ChildProcessSpawner.make(() =>
+          Effect.gen(function* () {
+            spawnCount += 1;
+            const handle = makeHandle({
+              pid: 40 + spawnCount,
+              exitCode: Deferred.await(exitFirst),
+              onKill: () => {
+                killed = true;
+              },
+            });
+            yield* Effect.addFinalizer(() => handle.kill().pipe(Effect.ignore));
+            return handle;
+          }),
+        );
+        const runtime = yield* buildCloudManagedEndpointRuntime(
+          spawner,
+          Layer.succeed(
+            RelayClient.RelayClient,
+            RelayClient.RelayClient.of({
+              resolve: Effect.sync(() => (installed ? pinnedClient : olderClient)),
+              install: Deferred.await(releaseInstall).pipe(
+                Effect.andThen(
+                  Effect.sync(() => {
+                    installed = true;
+                    return pinnedClient;
+                  }),
+                ),
+                Effect.tap(() => Deferred.succeed(installFinished, undefined)),
+              ),
+              installWithProgress: () => Effect.die("unused"),
+              pruneManagedVersions: Effect.void,
+            }),
+          ),
+        );
+
+        expect(yield* runtime.applyConfig(config)).toMatchObject({ status: "running", pid: 41 });
+        // Trigger a crash exit into backoff, then tear down with applyConfig(null).
+        yield* Deferred.succeed(exitFirst, ChildProcessSpawner.ExitCode(1));
+        expect(yield* runtime.applyConfig(null)).toEqual({ status: "disabled" });
+        expect(killed).toBe(true);
+
+        // Now complete the held binary install and advance past crash-restart backoff.
+        yield* Deferred.succeed(releaseInstall, undefined);
+        yield* Deferred.await(installFinished);
+        yield* TestClock.adjust("5 seconds");
+
+        expect(spawnCount).toBe(1);
+        expect(yield* runtime.inspectConnector).toBeNull();
+      }),
   );
 });

@@ -4,6 +4,7 @@ import {
   SERVER_EXIT_CODE_MANAGED_POLICY,
   type ServerAuthPolicy,
 } from "@cocode/contracts";
+import type { RelayManagedEndpointRuntimeConfig } from "@cocode/contracts/relay";
 import * as Effect from "effect/Effect";
 import * as Runtime from "effect/Runtime";
 import * as Schema from "effect/Schema";
@@ -68,6 +69,13 @@ const refuse = (policy: PolicyDocument, action: string, detail?: string) =>
   });
 
 export const refuseConnect = (policy: PolicyDocument) => refuse(policy, "CoCode Connect");
+
+/** Drops a managed tunnel config when policy turns CoCode Connect off. */
+export const managedEndpointConfigAllowedBy = (
+  policy: PolicyDocument,
+  config: RelayManagedEndpointRuntimeConfig | null,
+): RelayManagedEndpointRuntimeConfig | null =>
+  config !== null && !allowsConnect(policy) ? null : config;
 
 export const refuseRemoteClients = (policy: PolicyDocument, detail?: string) =>
   refuse(policy, AUTH_POLICY_ACTION["remote-reachable"], detail);
