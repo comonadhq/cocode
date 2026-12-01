@@ -5,14 +5,19 @@ import * as Effect from "effect/Effect";
 export const TOOL_SEARCH = "tool_search";
 export const TOOL_CALL = "tool_call";
 
-const DIRECT_TOOLS: ReadonlySet<string> = new Set([
-  "orchestrator_capabilities",
-  "delegate_task",
-  "task_status",
-  TOOL_SEARCH,
-]);
+export const DirectTool = Context.Reference<boolean>("cocode/mcp/DirectTool", {
+  defaultValue: () => false,
+});
 
-const PROXY_DIRECT_TOOLS: ReadonlySet<string> = new Set([...DIRECT_TOOLS, TOOL_CALL]);
+export const directToolNames = (
+  tools: Iterable<{ readonly name: string; readonly annotations: Context.Context<never> }>,
+): ReadonlySet<string> => {
+  const names = new Set<string>();
+  for (const entry of tools) {
+    if (Context.get(entry.annotations, DirectTool)) names.add(entry.name);
+  }
+  return names;
+};
 
 const MAX_RESULTS = 10;
 // Antigravity caps inline MCP tool results around 10 KB; stay comfortably under it so JSON schemas never truncate.
@@ -76,6 +81,7 @@ const utf8Bytes = (value: unknown): number => {
 export const make = (
   tools: () => ReadonlyArray<SearchableTool>,
   announceListChanged: () => Effect.Effect<void>,
+  directTools: () => ReadonlySet<string> = () => new Set([TOOL_SEARCH]),
 ) => {
   const loaded = new Map<string, Set<string>>();
   const load = (providerSessionId: string, names: ReadonlyArray<string>) => {
@@ -148,9 +154,15 @@ export const make = (
       }
       return found.map(({ name, description }) => ({ name, description }));
     }),
-    isListed: (providerSessionId, tool, mode = "deferred") =>
-      mode === "deferred-proxy"
-        ? PROXY_DIRECT_TOOLS.has(tool)
-        : DIRECT_TOOLS.has(tool) || loaded.get(providerSessionId)?.has(tool) === true,
+    isListed: (providerSessionId, tool, mode = "deferred") => {
+      const direct = directTools();
+      if (mode === "deferred-proxy")
+        return tool === TOOL_CALL || tool === TOOL_SEARCH || direct.has(tool);
+      return (
+        tool === TOOL_SEARCH ||
+        direct.has(tool) ||
+        loaded.get(providerSessionId)?.has(tool) === true
+      );
+    },
   });
 };

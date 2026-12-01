@@ -8,6 +8,7 @@ import {
   type AccountOverview,
   type AccountQuery,
   type AccountRevision,
+  type ContentDigest,
   type ImportGrant,
   type ImportGrantId,
   type RecordId,
@@ -210,6 +211,7 @@ const controlSharedContextAccount = Effect.fn("SharedContextAccount.control")(fu
     readonly session: ManagedRelaySession;
     readonly command: DirectAccountControlCommand;
     readonly idempotencyKey: IdempotencyKey;
+    readonly reviewedPreviewDigest?: ContentDigest;
   },
 ) {
   const relay = yield* ManagedRelayClient;
@@ -218,6 +220,9 @@ const controlSharedContextAccount = Effect.fn("SharedContextAccount.control")(fu
     userAccessToken,
     command: input.command,
     idempotencyKey: input.idempotencyKey,
+    ...(input.reviewedPreviewDigest === undefined
+      ? {}
+      : { reviewedPreviewDigest: input.reviewedPreviewDigest }),
   });
   yield* requireCurrent(registry, input.session);
   if (receipt.actor !== input.session.accountId)
@@ -1912,6 +1917,7 @@ export function createSharedContextAccountManager(
       input: {
         readonly session: ManagedRelaySession;
         readonly command: DirectAccountControlCommand;
+        readonly reviewedPreviewDigest?: ContentDigest;
         readonly busyScope?: BusyScope;
       },
       registry: AtomRegistry.AtomRegistry,
@@ -1928,7 +1934,10 @@ export function createSharedContextAccountManager(
           if (liveBefore === null || liveBefore.session !== input.session) {
             return yield* new SharedContextSessionError({ reason: "session-changed" });
           }
-          const key = encodeCommand(input.command);
+          const key =
+            input.reviewedPreviewDigest === undefined
+              ? encodeCommand(input.command)
+              : `${encodeCommand(input.command)}:${input.reviewedPreviewDigest}`;
           let idempotencyKey = registry
             .get(partitionStateAtom(partitionId))
             .pendingRequests.get(key);
@@ -1949,6 +1958,9 @@ export function createSharedContextAccountManager(
             session: input.session,
             command: input.command,
             idempotencyKey,
+            ...(input.reviewedPreviewDigest === undefined
+              ? {}
+              : { reviewedPreviewDigest: input.reviewedPreviewDigest }),
           }).pipe(
             Effect.tapError((error) =>
               Effect.sync(() => {

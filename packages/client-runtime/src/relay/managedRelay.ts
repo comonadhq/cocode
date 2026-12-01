@@ -52,6 +52,7 @@ import {
   SuppressionsResult,
   type AccountQuery,
   type AccountQueryResult,
+  type ContentDigest,
   type ControlReceipt,
   type DirectAccountControlCommand,
   type IdempotencyKey,
@@ -322,6 +323,7 @@ export class ManagedRelayClient extends Context.Service<
       readonly userAccessToken: string;
       readonly idempotencyKey: IdempotencyKey;
       readonly command: DirectAccountControlCommand;
+      readonly reviewedPreviewDigest?: ContentDigest;
     }) => Effect.Effect<ControlReceipt, SharedContextAccountClientError>;
     readonly sharedContextQuery: (input: {
       readonly userAccessToken: string;
@@ -841,7 +843,13 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
         return yield* client.sharedContextAccount
           .control({
             headers: bearerHeaders(input.userAccessToken),
-            payload: { idempotencyKey: input.idempotencyKey, command: input.command },
+            payload: {
+              idempotencyKey: input.idempotencyKey,
+              command: input.command,
+              ...(input.reviewedPreviewDigest === undefined
+                ? {}
+                : { reviewedPreviewDigest: input.reviewedPreviewDigest }),
+            },
           })
           .pipe(
             Effect.mapError(sharedContextError("control", directOnly)),

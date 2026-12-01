@@ -179,11 +179,16 @@ export function useSharedContextFlow(session: ManagedRelaySession) {
         return current.kind !== "signed-out" && current.session === session;
       },
       now: DateTime.nowUnsafe,
-      control: (command) => {
+      control: (command, options) => {
         const scope = activeControlScope;
-        return control(
-          scope === null ? { session, command } : { session, command, busyScope: scope },
-        ).then((result) => {
+        return control({
+          session,
+          command,
+          ...(options?.reviewedPreviewDigest === undefined
+            ? {}
+            : { reviewedPreviewDigest: options.reviewedPreviewDigest }),
+          ...(scope === null ? {} : { busyScope: scope }),
+        }).then((result) => {
           if (
             result._tag === "Success" &&
             SharedContextAccountCache.invalidatedBy(result.value).size > 0

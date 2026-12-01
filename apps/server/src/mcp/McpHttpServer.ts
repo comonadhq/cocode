@@ -1547,6 +1547,10 @@ const layerToolExposure = Layer.effect(
           isEnabled: () => isToolRegistrationEnabled(annotations),
         })),
       () => server.notifications["notifications/tools/list_changed"]({}),
+      () =>
+        McpToolExposure.directToolNames(
+          server.tools.map(({ tool, annotations }) => ({ name: tool.name, annotations })),
+        ),
     );
   }),
 );

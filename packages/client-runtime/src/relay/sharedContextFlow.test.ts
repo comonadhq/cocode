@@ -120,15 +120,25 @@ const success = <A>(value: A): AtomCommandResult<A, unknown> => AsyncResult.succ
 
 function harness(answers: Partial<FlowPorts> = {}) {
   const controls: DirectAccountControlCommand[] = [];
+  const controlCalls: Array<{
+    readonly command: DirectAccountControlCommand;
+    readonly reviewedPreviewDigest?: string;
+  }> = [];
   const queries: AccountQuery[] = [];
   const statuses: Array<readonly [EnvironmentId, ProjectId]> = [];
   const removed: Array<readonly [EnvironmentId, AccountId]> = [];
   const flow = createFlow({
     isCurrent: answers.isCurrent ?? (() => true),
     now: () => checkedAt,
-    control: (command) => {
+    control: (command, options) => {
       controls.push(command);
-      return answers.control?.(command) ?? Promise.resolve(success(applied));
+      controlCalls.push({
+        command,
+        ...(options?.reviewedPreviewDigest === undefined
+          ? {}
+          : { reviewedPreviewDigest: options.reviewedPreviewDigest }),
+      });
+      return answers.control?.(command, options) ?? Promise.resolve(success(applied));
     },
     query: (query) => {
       queries.push(query);
@@ -151,7 +161,7 @@ function harness(answers: Partial<FlowPorts> = {}) {
       answers.enqueue?.(environmentId, input) ??
       Promise.resolve(success({ kind: "queued", units: 1 })),
   });
-  return { flow, sent: { controls, queries, statuses, removed } };
+  return { flow, sent: { controls, controlCalls, queries, statuses, removed } };
 }
 
 const access = (
@@ -1013,4 +1023,133 @@ describe("shared context flow", () => {
       expect(folderPicker(environments, chosen)).toEqual(picker);
     },
   );
+
+  it("[control:sco-s3-reviewed-digest-flow] forwards reviewedPreviewDigest on approval, handles stale-preview C change, and blocks stale legacy relay writes", async () => {
+    const digestA = "a".repeat(64);
+    const digestB = "b".repeat(64);
+    const digestC = "c".repeat(64);
+    const pendingReq = decodeRequest({
+      requestId: "req-reviewed",
+      proposer: { _tag: "routine", runId: "run-a" },
+      environmentId: "env-a",
+      command: {
+        _tag: "delete-scope",
+        scope: { _tag: "shared-project", sharedProjectId: "project-a" },
+        previewDigest: digestA,
+      },
+      state: "pending",
+      changedAt: 1,
+    });
+    const reviewIntent = {
+      kind: "query" as const,
+      label: "Review",
+      query: {
+        _tag: "deletion-preview" as const,
+        scope: {
+          _tag: "shared-project" as const,
+          sharedProjectId:
+            pendingReq.command._tag === "delete-scope" &&
+            pendingReq.command.scope._tag === "shared-project"
+              ? pendingReq.command.scope.sharedProjectId
+              : (() => {
+                  throw new Error("scope");
+                })(),
+        },
+      },
+      request: { ...pendingReq, change: "Delete shared history: project-a" },
+    };
+
+    // 1. Legacy relay (no reviewedPreviewDigest capability) with stale stored digest A vs fresh B sends 0 control writes.
+    const legacyData: SharedContextAccountData = {
+      ...data,
+      overview: { ...data.overview, pendingRequests: [pendingReq] },
+    };
+    const legacy = harness({
+      query: async () =>
+        success(
+          decodeResult({
+            _tag: "deletion-preview",
+            preview: {
+              scope: { _tag: "shared-project", sharedProjectId: "project-a" },
+              unitCount: 5,
+              derived: [],
+              digest: digestB,
+            },
+          }),
+        ),
+    });
+    await legacy.flow.run(reviewIntent, legacyData);
+    const legacyStep = legacy.flow.getSnapshot().step;
+    expect(legacyStep?.kind).toBe("review");
+    if (legacyStep?.kind === "review") {
+      expect(legacyStep.confirm).toBeNull();
+      expect(legacyStep.text).toContain("this relay cannot approve it against the new preview");
+    }
+    expect(legacy.sent.controlCalls).toEqual([]);
+
+    // 2. Capable relay: user reviews B, target changes to C before submit -> stale-preview leaves request pending, then fresh review of C approves with C.
+    const capableData: SharedContextAccountData = {
+      ...data,
+      overview: {
+        ...data.overview,
+        capabilities: { reviewedPreviewDigest: true },
+        pendingRequests: [pendingReq],
+      },
+    };
+    let currentDigest = digestB;
+    const capable = harness({
+      query: async () =>
+        success(
+          decodeResult({
+            _tag: "deletion-preview",
+            preview: {
+              scope: { _tag: "shared-project", sharedProjectId: "project-a" },
+              unitCount: currentDigest === digestB ? 5 : 6,
+              derived: [],
+              digest: currentDigest,
+            },
+          }),
+        ),
+      control: async (_cmd, options) =>
+        success(
+          receipt(
+            options?.reviewedPreviewDigest === currentDigest
+              ? { _tag: "deletion-accepted", deletionId: "del-1", state: "accepted" }
+              : { _tag: "rejected", reason: "stale-preview" },
+          ),
+        ),
+    });
+    await capable.flow.run(reviewIntent, capableData);
+    const stepB = capable.flow.getSnapshot().step;
+    if (stepB?.kind !== "review" || stepB.confirm === null) throw new Error("Expected confirm B");
+    // Target changes to C before user confirms B.
+    currentDigest = digestC;
+    await capable.flow.run(stepB.confirm, capableData);
+    expect(capable.sent.controlCalls).toEqual([
+      {
+        command: { _tag: "decide-control-request", requestId: "req-reviewed", decision: "accept" },
+        reviewedPreviewDigest: digestB,
+      },
+    ]);
+    expect(capable.flow.getSnapshot()).toMatchObject({
+      step: { kind: "review", confirm: null },
+      notice: {
+        tone: "error",
+        text: "This preview changed. Review a new preview before you confirm.",
+      },
+    });
+    // Fresh review loads C and succeeds with reviewedPreviewDigest: C.
+    await capable.flow.run(reviewIntent, capableData);
+    const stepC = capable.flow.getSnapshot().step;
+    if (stepC?.kind !== "review" || stepC.confirm === null) throw new Error("Expected confirm C");
+    await capable.flow.run(stepC.confirm, capableData);
+    expect(capable.sent.controlCalls[1]).toEqual({
+      command: { _tag: "decide-control-request", requestId: "req-reviewed", decision: "accept" },
+      reviewedPreviewDigest: digestC,
+    });
+    expect(capable.flow.getSnapshot()).toMatchObject({
+      step: null,
+      notice: { tone: "success", text: "Deleted." },
+    });
+  });
 });

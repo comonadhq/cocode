@@ -13,6 +13,7 @@ import { buildPage, type PageContext, type PageLists } from "./sharedContextPage
 import type { SharedContextAccountData } from "./sharedContextState.ts";
 
 const encodeOverview = Schema.encodeSync(AccountOverview);
+const decodeControlRequest = Schema.decodeSync(ControlRequest);
 const overview = Schema.decodeSync(AccountOverview)({
   accountId: "account-a",
   revision: 1,
@@ -447,5 +448,126 @@ describe("shared context account controls", () => {
       success: { _tag: "set-work-scope", workScopeId: null },
     });
     expect(Panel.buildControl(form, { workScope: '"other-work"' })._tag).toBe("Failure");
+  });
+
+  it("[control:sco-s3-reviewed-digest] binds fresh reviewedPreviewDigest on capable relays and blocks stale approvals on legacy relays", () => {
+    const digestA = "a".repeat(64);
+    const digestB = "b".repeat(64);
+    const deleteRequest = decodeControlRequest({
+      requestId: "req-del-1",
+      proposer: { _tag: "routine", runId: "run-a" },
+      environmentId: "env-a",
+      command: {
+        _tag: "delete-scope",
+        scope: { _tag: "shared-project", sharedProjectId: "project-a" },
+        previewDigest: digestA,
+      },
+      state: "pending",
+      changedAt: 1,
+    });
+    const forgetRequest = decodeControlRequest({
+      requestId: "req-forget-1",
+      proposer: { _tag: "routine", runId: "run-a" },
+      environmentId: "env-a",
+      command: {
+        _tag: "forget-memory",
+        record: { recordId: "mem-1", revision: 1 },
+        previewDigest: digestA,
+      },
+      state: "pending",
+      changedAt: 1,
+    });
+    const freshDeleteB = decodeResult({
+      _tag: "deletion-preview",
+      preview: {
+        scope: { _tag: "shared-project", sharedProjectId: "project-a" },
+        unitCount: 4,
+        derived: [],
+        digest: digestB,
+      },
+    });
+    const freshDeleteA = decodeResult({
+      _tag: "deletion-preview",
+      preview: {
+        scope: { _tag: "shared-project", sharedProjectId: "project-a" },
+        unitCount: 3,
+        derived: [],
+        digest: digestA,
+      },
+    });
+    const freshForgetB = decodeResult({
+      _tag: "forget-preview",
+      preview: {
+        record: { recordId: "mem-1", revision: 1 },
+        units: [],
+        collateral: [],
+        digest: digestB,
+      },
+    });
+
+    const capableData: SharedContextAccountData = {
+      ...data,
+      overview: {
+        ...overview,
+        capabilities: { reviewedPreviewDigest: true },
+        pendingRequests: [deleteRequest, forgetRequest],
+      },
+    };
+    const legacyData: SharedContextAccountData = {
+      ...data,
+      overview: {
+        ...overview,
+        pendingRequests: [deleteRequest, forgetRequest],
+      },
+    };
+
+    // Capable relay: stale stored digest A + user reviewed fresh B -> approves with reviewedPreviewDigest: B.
+    const capableDelete = Panel.previewResult(freshDeleteB, capableData, {
+      ...deleteRequest,
+      change: "Delete shared history: project-a",
+    });
+    expect(capableDelete.confirm).toEqual({
+      kind: "control",
+      label: "Approve: Delete shared history: project-a",
+      command: { _tag: "decide-control-request", requestId: "req-del-1", decision: "accept" },
+      destructive: true,
+      reviewedPreviewDigest: digestB,
+    });
+    const capableForget = Panel.previewResult(freshForgetB, capableData, {
+      ...forgetRequest,
+      change: "Forget a memory",
+    });
+    expect(capableForget.confirm).toEqual({
+      kind: "control",
+      label: "Approve: Forget a memory",
+      command: { _tag: "decide-control-request", requestId: "req-forget-1", decision: "accept" },
+      destructive: true,
+      reviewedPreviewDigest: digestB,
+    });
+
+    // Legacy relay: stale stored digest A != reviewed B -> blocks approval with disclosure, no reviewedPreviewDigest sent.
+    const legacyStale = Panel.previewResult(freshDeleteB, legacyData, {
+      ...deleteRequest,
+      change: "Delete shared history: project-a",
+    });
+    expect(legacyStale.confirm).toBeNull();
+    expect(legacyStale.text).toContain("this relay cannot approve it against the new preview");
+
+    // Legacy relay: matching stored digest A === reviewed A -> allows approval without reviewedPreviewDigest.
+    const legacyMatching = Panel.previewResult(freshDeleteA, legacyData, {
+      ...deleteRequest,
+      change: "Delete shared history: project-a",
+    });
+    expect(legacyMatching.confirm).toEqual({
+      kind: "control",
+      label: "Approve: Delete shared history: project-a",
+      command: { _tag: "decide-control-request", requestId: "req-del-1", decision: "accept" },
+      destructive: true,
+    });
+    expect(
+      legacyMatching.confirm?.kind === "control"
+        ? legacyMatching.confirm.reviewedPreviewDigest
+        : "missing",
+    ).toBeUndefined();
   });
 });

@@ -31,11 +31,11 @@ import type {
   ProviderRootId,
   SharedProjectId,
   SourceUnitId,
-  UserControlCommand,
   WorkScope,
   WorkScopeId,
 } from "@cocode/contracts/sharedContext";
 import {
+  AgentProposalCommand,
   IdempotencyKey,
   ControlRequestId,
   ImportPreviewId,
@@ -253,7 +253,7 @@ export class SharedContext extends Context.Service<
     ) => Effect.Effect<RetrievalOutcome, SharedContextStoreError>;
     readonly propose: (
       scope: McpInvocationScope,
-      command: UserControlCommand,
+      command: AgentProposalCommand,
     ) => Effect.Effect<ProposalOutcome, SharedContextStoreError>;
     readonly previewImport: (input: {
       readonly rootId: ProviderRootId;
@@ -369,6 +369,8 @@ const sameDelivered = (
           ref.ref.revision === other.ref.revision
       : other?.kind === "source" && ref.sourceUnitId === other.sourceUnitId;
   });
+
+const isAgentProposalCommand = Schema.is(AgentProposalCommand);
 
 const IMPORT_PREVIEW_RESPONSE_MAX_BYTES = 131_072;
 const encodePreviewResponse = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -1528,6 +1530,8 @@ const make = Effect.gen(function* () {
       function* (scope, command) {
         const caller = yield* principal(scope);
         if (caller.kind === "unavailable-for-caller") return caller;
+        if (!isAgentProposalCommand(command))
+          return { kind: "unavailable", reason: "protocol-error" } as const;
         const { view: fresh } = yield* resolveFreshView({
           caller: "propose",
           environmentId: scope.environmentId,
@@ -1587,6 +1591,7 @@ const make = Effect.gen(function* () {
                 threadId: caller.projection.thread.id,
                 driver: caller.driver,
               },
+              localProjectId: caller.projection.thread.projectId,
               command,
             },
           },

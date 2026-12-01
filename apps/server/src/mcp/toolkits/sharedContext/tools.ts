@@ -1,17 +1,18 @@
 import { OrchestratorMcpFailure, PositiveInt, TrimmedNonEmptyString } from "@cocode/contracts";
 import {
   AccountRevision,
+  AgentProposalCommand,
   RecordRef,
   SourceUnitId,
   UnitRange,
-  UserControlCommand,
   ControlRequestId,
 } from "@cocode/contracts/sharedContext";
 import * as Schema from "effect/Schema";
-import { Tool, Toolkit } from "effect/ai";
+import { McpSchema, Tool, Toolkit } from "effect/ai";
 
 import * as SharedContext from "../../../sharedContext/SharedContext.ts";
 import * as McpInvocation from "../../McpInvocationContext.ts";
+import * as McpToolExposure from "../../McpToolExposure.ts";
 
 export const RetrievalQuery = Schema.Union([
   Schema.Struct({
@@ -70,12 +71,14 @@ const Retrieve = Tool.make("cocode_shared_context_retrieve", {
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
-  .annotate(Tool.Strict, true);
+  .annotate(Tool.Strict, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocation.hiddenFromOutsideClients)
+  .annotate(McpToolExposure.DirectTool, true);
 const Propose = Tool.make("cocode_shared_context_propose", {
   ...shared,
   description:
-    "Propose one shared-context control for the user to decide. This tool cannot apply the requested control or approve a plan.",
-  parameters: Schema.Struct({ command: UserControlCommand }),
+    "Propose one shared-context control (correct-memory, forget-memory, resolve-review, decide-proposal, set-work-scope, or non-archive delete-scope) for the user to decide. This tool cannot apply controls, archive or wipe the whole account, rename projects, toggle thread capture, or approve a pending request.",
+  parameters: Schema.Struct({ command: AgentProposalCommand }),
   success: Schema.Union([
     CallerUnavailable,
     Schema.Struct({ kind: Schema.Literal("pending-user-decision"), requestId: ControlRequestId }),
@@ -84,5 +87,7 @@ const Propose = Tool.make("cocode_shared_context_propose", {
 })
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)
-  .annotate(Tool.Strict, true);
+  .annotate(Tool.Strict, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocation.hiddenFromOutsideClients)
+  .annotate(McpToolExposure.DirectTool, true);
 export const SharedContextToolkit = Toolkit.make(Retrieve, Propose);

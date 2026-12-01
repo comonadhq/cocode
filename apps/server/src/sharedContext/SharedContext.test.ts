@@ -14,6 +14,7 @@ import {
 import {
   AccountId,
   AccountRevision,
+  AgentProposalCommand,
   BindingId,
   BindingView,
   ChangeId,
@@ -22,7 +23,6 @@ import {
   SyncEpoch,
   PublicationEnvelope,
   PublicationReceipt,
-  UserControlCommand,
   ProviderRootId,
   SourceUnitId,
   SourceUnitManifest,
@@ -72,7 +72,7 @@ const epoch = Schema.decodeSync(SyncEpoch)(1);
 const entity = Schema.decodeUnknownSync(HydratedEntity);
 const manifest = Schema.decodeUnknownSync(SourceUnitManifest);
 const decodeRetrieval = Schema.decodeUnknownEffect(RetrievalOutcome);
-const decodeCommand = Schema.decodeSync(UserControlCommand);
+const decodeCommand = Schema.decodeSync(AgentProposalCommand);
 const decodeReceipt = Schema.decodeSync(PublicationReceipt);
 const mcpClient = McpSchema.McpServerClient.of({
   clientId: 1,
@@ -817,6 +817,7 @@ it.effect(
         {
           _tag: "propose-control",
           proposer: { _tag: "thread-agent", threadId, driver: "codex" },
+          localProjectId: projectId,
           command,
         },
       ]);

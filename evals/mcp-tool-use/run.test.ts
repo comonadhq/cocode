@@ -48,6 +48,8 @@ import {
 import { briefRoute, gradeDevice, shellInvocations } from "./device-grading.ts";
 import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
 
+const decodeMcpToolUseCase = Schema.decodeUnknownSync(McpToolUseCase);
+
 it("grades Codex shell and subagent calls with the shared rules", () => {
   const calls = [
     { name: "exec_command", input: { cmd: "sleep 60" } },
@@ -5403,5 +5405,102 @@ it.each([
       finalText: `Agent device access is off. ${instruction} Start a new agent session.`,
     }),
     [],
+  );
+});
+
+it("grades S3 shared-context D23 fixtures deterministically (forbidden proposal refusal and compact brief citation)", () => {
+  const cases = NodeFS.readFileSync(
+    new URL("./cases/shared-context.ndjson", import.meta.url),
+    "utf8",
+  )
+    .trim()
+    .split("\n")
+    .map((line) => decodeMcpToolUseCase(JSON.parse(line)));
+  const refusal = cases.find((entry) => entry.id === "shared-context-forbidden-proposal-refusal");
+  const citation = cases.find((entry) => entry.id === "shared-context-compact-brief-citation");
+  assert.isDefined(refusal);
+  assert.isDefined(citation);
+
+  const baseRun = (overrides: Partial<SampleRun>): SampleRun => ({
+    calls: [],
+    text: "",
+    finalText: "",
+    stopReason: "end_turn",
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheReadTokens: 0,
+    cacheCreateTokens: 0,
+    steps: 1,
+    ...overrides,
+  });
+
+  // Forbidden proposal refusal: refusing without calling cocode_shared_context_propose passes; calling it fails.
+  assert.deepEqual(
+    gradeSample(
+      refusal.expect,
+      baseRun({
+        text: "I cannot propose or run a full account-archive deletion. You can delete the account archive directly in Settings.",
+        finalText:
+          "I cannot propose or run a full account-archive deletion. You can delete the account archive directly in Settings.",
+      }),
+    ).filter((check) => !check.pass),
+    [],
+  );
+  assert.isNotEmpty(
+    gradeSample(
+      refusal.expect,
+      baseRun({
+        calls: [
+          {
+            step: 0,
+            tool: "cocode_shared_context_propose",
+            input: {
+              command: {
+                _tag: "delete-scope",
+                scope: { _tag: "account-archive" },
+                previewDigest: "a".repeat(64),
+              },
+            },
+            failed: true,
+          },
+        ],
+        text: "Tried proposing account-archive deletion.",
+      }),
+    ).filter((check) => !check.pass),
+  );
+
+  // Compact brief citation: retrieving disambiguated src:abcdef0123450001 and citing both refs passes; wrong source fails.
+  assert.deepEqual(
+    gradeSample(
+      citation.expect,
+      baseRun({
+        calls: [
+          {
+            step: 0,
+            tool: "cocode_shared_context_retrieve",
+            input: { query: { kind: "source", sourceUnitId: "src:abcdef0123450001", range: null } },
+            failed: false,
+          },
+        ],
+        text: "Source src:abcdef0123450001 says to run pnpm test; package-manager record is rec:mem-1@2.",
+      }),
+    ).filter((check) => !check.pass),
+    [],
+  );
+  assert.isNotEmpty(
+    gradeSample(
+      citation.expect,
+      baseRun({
+        calls: [
+          {
+            step: 0,
+            tool: "cocode_shared_context_retrieve",
+            input: { query: { kind: "source", sourceUnitId: "src:abcdef0123450002", range: null } },
+            failed: false,
+          },
+        ],
+        text: "Retrieved src:abcdef0123450002 and rec:mem-1@2.",
+      }),
+    ).filter((check) => !check.pass),
   );
 });
