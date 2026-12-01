@@ -357,3 +357,66 @@ it.effect(
       });
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+it.effect(
+  "[control:sco-s3-reviewed-digest-http] control endpoint preserves reviewedPreviewDigest on decide-control-request envelopes",
+  () =>
+    Effect.gen(function* () {
+      const received: Array<Sc.DirectAccountControlEnvelope> = [];
+      const httpEffect = yield* HttpRouter.toHttpEffect(
+        HttpApiBuilder.layer(
+          HttpApi.make("RelayApi").add(RelayApi.groups.sharedContextAccount),
+        ).pipe(
+          Layer.provide(SharedContextHttp.layerSharedContextAccountApi),
+          Layer.provide([
+            Layer.mock(SharedContextLedger.SharedContextLedger, {
+              control: (_actor, envelope) =>
+                Effect.sync(() => {
+                  received.push(envelope);
+                  return decodeControlReceipt({
+                    actor: "http-account",
+                    accountRevision: 2,
+                    outcome: { _tag: "applied", refs: [] },
+                  });
+                }),
+            }),
+            Layer.succeed(RelayClientAuth, {
+              clientBearer: (effect) =>
+                Effect.provideService(effect, RelayClientPrincipal, {
+                  userId: "http-account",
+                  token: "http-user-token",
+                }),
+            }),
+          ]),
+          Layer.provide([NodeHttpPlatform.layer, Etag.layerWeak]),
+        ),
+      );
+      const digest = "a".repeat(64);
+      const response = yield* httpEffect.pipe(
+        Effect.provideService(
+          HttpServerRequest.HttpServerRequest,
+          HttpServerRequest.fromWeb(
+            new Request("https://relay.test/v1/shared-context/controls", {
+              method: "POST",
+              headers: {
+                authorization: "Bearer user-session",
+                "content-type": "application/json",
+              },
+              body: JSON.stringify({
+                idempotencyKey: "decide-with-reviewed-digest",
+                command: {
+                  _tag: "decide-control-request",
+                  requestId: "req-reviewed-1",
+                  decision: "accept",
+                },
+                reviewedPreviewDigest: digest,
+              }),
+            }),
+          ),
+        ),
+      );
+      expect(HttpServerResponse.toWeb(response).status).toBe(200);
+      expect(received).toHaveLength(1);
+      expect(received[0]?.reviewedPreviewDigest).toBe(digest);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);

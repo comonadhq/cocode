@@ -879,6 +879,7 @@ export const make = Effect.fn("OverviewRead.make")(function* (
                     suppressionPages: true,
                     renameSharedProject: true,
                     ...(threadCaptureExclusion ? { threadCaptureExclusion: true } : {}),
+                    reviewedPreviewDigest: true,
                   },
                 }
               : {}),

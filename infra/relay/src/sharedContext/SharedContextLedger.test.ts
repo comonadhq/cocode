@@ -28,10 +28,15 @@ import * as Hex from "effect/encoding/Hex";
 import * as Base64 from "effect/encoding/Base64";
 import * as Imports from "@cocode/shared/sharedContext/importArtifacts";
 import { stableStringify } from "@cocode/shared/relaySigning";
-import { DAY_DREAM_BOUNDS, DAY_DREAM_PACE } from "@cocode/shared/sharedContext/routine";
+import { claimFingerprintText } from "@cocode/shared/sharedContext/authority";
+import {
+  DAY_DREAM_BOUNDS,
+  DAY_DREAM_CONTEXT_BOUNDS,
+  DAY_DREAM_PACE,
+} from "@cocode/shared/sharedContext/routine";
 import * as Tables from "./schema.ts";
 import { THREAD_CAPTURE_RECENT_REENABLES_LIMIT } from "./threadCapture.ts";
-import { and, eq, getTableName, sql } from "drizzle-orm";
+import { and, eq, getTableName, inArray, sql } from "drizzle-orm";
 
 const testLayer = SharedContextLedger.layer.pipe(
   Layer.provideMerge(PgliteRelayDb.layerMigrated),
@@ -1089,6 +1094,7 @@ interface PassSource {
   readonly project?: Sc.SharedProjectId;
   readonly copies?: ReadonlyArray<string>;
   readonly copiesRecord?: string;
+  readonly workScope?: typeof Sc.WorkScope.Encoded;
 }
 
 const seedPassSources = Effect.fn("SharedContextLedgerTest.seedPassSources")(function* (
@@ -1106,6 +1112,9 @@ const seedPassSources = Effect.fn("SharedContextLedgerTest.seedPassSources")(fun
         streamKey: `${source.id}-stream`,
         sourceClass: source.sourceClass ?? ("owner-input" as const),
         byteLength: source.byteLength ?? base.byteLength,
+        ...(source.workScope === undefined
+          ? {}
+          : { workScopeId: source.workScope.workScopeId, workScope: source.workScope }),
         ...(source.copies === undefined
           ? {}
           : { copiedSources: source.copies.map((sourceUnitId) => ({ sourceUnitId })) }),
@@ -1670,7 +1679,7 @@ it.effect(
 );
 
 it.effect(
-  "[control:sc-pass-stop-no-progress] a batch that processes nothing stops its pass, and the next claim starts no batch",
+  "[control:sc-pass-stop-no-progress] a cancelled-only batch makes no progress and stops its pass so the next claim starts no batch",
   () =>
     Effect.gen(function* () {
       const f = yield* setupCapture("pass-stop");
@@ -1683,8 +1692,22 @@ it.effect(
       );
       yield* enableNightly(f);
       yield* runNow(f, "run");
-      const barren = yield* claimedBy(f);
-      yield* publishOutcomes(f, barren, "failed", "barren");
+      const cancelled = yield* claimedBy(f);
+      // Publish all 32 inputs as cancelled (e.g. deleted before settlement) -> zero terminal progress stops the pass.
+      const db = yield* RelayDb.RelayDb;
+      yield* db
+        .update(Tables.relayScSources)
+        .set({ state: "deleted", deletedAt: 99 })
+        .where(
+          and(
+            eq(Tables.relayScSources.accountId, f.actor.accountId),
+            inArray(
+              Tables.relayScSources.sourceUnitId,
+              cancelled.inputs.map((i) => i.sourceUnitId),
+            ),
+          ),
+        );
+      yield* publishOutcomes(f, cancelled, "processed", "cancelled-batch");
       yield* allowNextBatch(f.actor.accountId);
       const next = yield* f.ledger.claim(f.env, claimRequest);
       expect({
@@ -1917,7 +1940,7 @@ const seedAccountSize = Effect.fn("SharedContextLedgerTest.seedAccountSize")(fun
   f: CaptureFixture,
   size: AccountSize,
 ) {
-  const [sources, records, runs] = size === "small" ? [60, 50, 50] : [600, 500, 500];
+  const [sources, records, runs] = size === "small" ? [60, 150, 50] : [600, 500, 500];
   const db = yield* RelayDb.RelayDb;
   yield* seedPassSources(f, [
     ...Array.from({ length: 40 }, (_, index) => ({
@@ -2096,7 +2119,7 @@ it.effect(
         largeTakeover,
       }).toEqual({
         small: 32,
-        plans: 1,
+        plans: 48,
         large: small,
         takeoverInputs: 1,
         largeTakeover: smallTakeover,
@@ -2372,7 +2395,7 @@ it.effect(
         attempts: (yield* inputRowsOf(f.actor.accountId)).length,
       }).toEqual({
         afterChange: { _tag: "nothing-due", nextDueAt: nextMidnightUtc(changedAt) },
-        passes: [{ _tag: "stopped", reason: "no-progress" }],
+        passes: [{ _tag: "done" }],
         attempts: 1,
       });
     }).pipe(Effect.provide(testLayer)),
@@ -7159,6 +7182,7 @@ it.effect(
         summary: true,
         suppressionPages: true,
         renameSharedProject: true,
+        reviewedPreviewDigest: true,
       });
       expect(summary.overview.suppressions.length).toBe(50);
       expect(summary.overview.omitted?.suppressions).toBe(51);
@@ -7357,6 +7381,7 @@ it.effect(
         summary: true,
         suppressionPages: true,
         renameSharedProject: true,
+        reviewedPreviewDigest: true,
       });
       expect(summaryOverview.overview.suppressions.length).toBe(50);
       expect(summaryOverview.overview.omitted?.suppressions).toBe(1);
@@ -8139,6 +8164,7 @@ it.effect(
         suppressionPages: true,
         renameSharedProject: true,
         threadCaptureExclusion: true,
+        reviewedPreviewDigest: true,
       });
 
       const crossAccountRename = yield* b.ledger.control(
@@ -9156,4 +9182,739 @@ it.effect(
       expect(remainingRows).toHaveLength(1);
       expect(remainingRows[0]).toMatchObject({ excluded: false });
     }).pipe(Effect.provide(threadCaptureTestLayer)),
+);
+
+it.effect(
+  "[control:sco-s3-daydream-context-scope-ledger] claim and resume return only active unsuppressed authorized context within 48 records and 16 KiB",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("s3-context-scope");
+      const db = yield* RelayDb.RelayDb;
+
+      // Create second linked project B and unlinked foreign project C.
+      const createB = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "s3-ctx-create-b",
+          command: { _tag: "create-shared-project", name: "Project B" },
+        }),
+      );
+      if (createB.outcome._tag !== "applied") throw new Error("Expected project B");
+      const projectB = createB.outcome.refs.find(
+        (ref) => ref._tag === "shared-project",
+      )?.sharedProjectId;
+      if (projectB === undefined) throw new Error("Missing project B id");
+      const localProjectB = decodeProjectId("local-project-b");
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "s3-ctx-link-b",
+          command: {
+            _tag: "confirm-project-link",
+            environmentId: f.env.environmentId,
+            localProjectId: localProjectB,
+            sharedProjectId: projectB,
+            expectedGeneration: null,
+          },
+        }),
+      );
+      const createForeign = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "s3-ctx-create-foreign",
+          command: { _tag: "create-shared-project", name: "Foreign Unlinked Project" },
+        }),
+      );
+      if (createForeign.outcome._tag !== "applied") throw new Error("Expected foreign project");
+      const projectForeign = createForeign.outcome.refs.find(
+        (ref) => ref._tag === "shared-project",
+      )?.sharedProjectId;
+      if (projectForeign === undefined) throw new Error("Missing foreign project id");
+
+      const workScopeA: typeof Sc.WorkScope.Encoded = {
+        workScopeId: "topic-a",
+        sharedProjectId: f.projectId,
+        environmentId: f.env.environmentId,
+        threadId: "thread-topic-a",
+        branch: "feat/topic-a",
+        label: "Topic A",
+      };
+      const workScopeB: typeof Sc.WorkScope.Encoded = {
+        workScopeId: "topic-b",
+        sharedProjectId: projectB,
+        environmentId: f.env.environmentId,
+        threadId: "thread-topic-b",
+        branch: "feat/topic-b",
+        label: "Topic B",
+      };
+      const workScopeForeign: typeof Sc.WorkScope.Encoded = {
+        workScopeId: "topic-foreign",
+        sharedProjectId: projectForeign,
+        environmentId: f.env.environmentId,
+        threadId: "thread-topic-foreign",
+        branch: "feat/topic-foreign",
+        label: "Topic Foreign",
+      };
+
+      yield* seedPassSources(f, [
+        { id: "ctx-src-a", project: f.projectId, workScope: workScopeA, ageMs: 60_000 },
+        { id: "ctx-src-b", project: projectB, workScope: workScopeB, ageMs: 120_000 },
+      ]);
+
+      const planId = uuidAt(1);
+      const correctionId = uuidAt(2);
+      const snapshotAId = uuidAt(3);
+      const snapshotBId = uuidAt(4);
+      const foreignSnapshotId = uuidAt(5);
+      const suppressedByIdRecordId = uuidAt(6);
+      const suppressedByFpRecordId = uuidAt(7);
+      const suppressedFp = Hex.encode(
+        sha256(
+          new TextEncoder().encode(
+            claimFingerprintText(
+              { _tag: "project", sharedProjectId: f.projectId },
+              "Suppressed by fingerprint",
+            ),
+          ),
+        ),
+      );
+      yield* seedRecords(f.actor.accountId, [
+        seedRecord(
+          planId,
+          projectBody("accepted-plan", f.projectId, "Plan A"),
+          f.projectId,
+          "active",
+        ),
+        seedRecord(
+          correctionId,
+          {
+            _tag: "correction",
+            scope: { _tag: "project", sharedProjectId: f.projectId },
+            statement: "Always use pnpm",
+            supersedes: null,
+          },
+          f.projectId,
+          "active",
+        ),
+        seedRecord(
+          snapshotAId,
+          {
+            _tag: "working-snapshot",
+            workScope: workScopeA,
+            summary: "Snapshot for Topic A",
+            covers: [],
+            gaps: [],
+            acceptedPlan: null,
+          },
+          f.projectId,
+          "active",
+        ),
+        seedRecord(
+          snapshotBId,
+          {
+            _tag: "working-snapshot",
+            workScope: workScopeB,
+            summary: "Snapshot for Topic B",
+            covers: [],
+            gaps: [],
+            acceptedPlan: null,
+          },
+          projectB,
+          "active",
+        ),
+        seedRecord(
+          foreignSnapshotId,
+          {
+            _tag: "working-snapshot",
+            workScope: workScopeForeign,
+            summary: "Foreign snapshot that must never leak",
+            covers: [],
+            gaps: [],
+            acceptedPlan: null,
+          },
+          projectForeign,
+          "active",
+        ),
+        seedRecord(
+          suppressedByIdRecordId,
+          scopedBody("memory", f.projectId, "Suppressed by record id"),
+          f.projectId,
+          "active",
+        ),
+        seedRecord(
+          suppressedByFpRecordId,
+          scopedBody("memory", f.projectId, "Suppressed by fingerprint"),
+          f.projectId,
+          "active",
+        ),
+        // Excess valid memories (> 48 records and > 16 KiB total).
+        ...Array.from({ length: 60 }, (_, index) =>
+          seedRecord(
+            uuidAt(10 + index),
+            scopedBody("memory", f.projectId, `Valid memory ${index}: ${"m".repeat(420)}`),
+            f.projectId,
+            "active",
+          ),
+        ),
+      ]);
+      // Make foreign snapshot strictly newer and mark fingerprint on suppressed memory.
+      yield* db
+        .update(Tables.relayScRecords)
+        .set({ changedAt: 999 })
+        .where(
+          and(
+            eq(Tables.relayScRecords.accountId, f.actor.accountId),
+            eq(Tables.relayScRecords.recordId, foreignSnapshotId),
+          ),
+        );
+      yield* db
+        .update(Tables.relayScRecords)
+        .set({ claimFingerprint: suppressedFp })
+        .where(
+          and(
+            eq(Tables.relayScRecords.accountId, f.actor.accountId),
+            eq(Tables.relayScRecords.recordId, suppressedByFpRecordId),
+          ),
+        );
+      yield* db.insert(Tables.relayScSuppressions).values([
+        {
+          accountId: f.actor.accountId,
+          suppressionId: "sup-ctx-by-id",
+          recordId: suppressedByIdRecordId,
+          recordRevision: 1,
+          unitIds: [],
+          claimFingerprint: "1".repeat(64),
+          state: "active",
+          changedAt: 5,
+        },
+        {
+          accountId: f.actor.accountId,
+          suppressionId: "sup-ctx-by-fp",
+          recordId: uuidAt(99),
+          recordRevision: 1,
+          unitIds: [],
+          claimFingerprint: suppressedFp,
+          state: "active",
+          changedAt: 5,
+        },
+      ]);
+
+      yield* enableNightly(f);
+      yield* runNow(f, "ctx-run");
+      const firstClaim = yield* claimedBy(f);
+      const firstIds = new Set(firstClaim.contextRecords.map((record) => record.recordId));
+      const firstBytes = new TextEncoder().encode(
+        stableStringify(firstClaim.contextRecords),
+      ).byteLength;
+
+      expect(firstClaim.contextRecords.length).toBeLessThanOrEqual(
+        DAY_DREAM_CONTEXT_BOUNDS.maxRecords,
+      );
+      expect(firstBytes).toBeLessThanOrEqual(DAY_DREAM_CONTEXT_BOUNDS.maxBytes);
+      expect(firstIds.has(decodeRecordId(planId))).toBe(true);
+      expect(firstIds.has(decodeRecordId(correctionId))).toBe(true);
+      expect(firstIds.has(decodeRecordId(snapshotAId))).toBe(true);
+      expect(firstIds.has(decodeRecordId(snapshotBId))).toBe(true);
+      expect(firstIds.has(decodeRecordId(foreignSnapshotId))).toBe(false);
+      expect(firstIds.has(decodeRecordId(suppressedByIdRecordId))).toBe(false);
+      expect(firstIds.has(decodeRecordId(suppressedByFpRecordId))).toBe(false);
+
+      // Revoke project B link before resume: resumed claim drops project B's context.
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "s3-ctx-unlink-b",
+          command: {
+            _tag: "unlink-project",
+            environmentId: f.env.environmentId,
+            localProjectId: localProjectB,
+            expectedGeneration: 1,
+          },
+        }),
+      );
+      yield* allowNextBatch(f.actor.accountId);
+      const resumed = yield* claimedBy(f);
+      const resumedIds = new Set(resumed.contextRecords.map((record) => record.recordId));
+      expect(resumedIds.has(decodeRecordId(planId))).toBe(true);
+      expect(resumedIds.has(decodeRecordId(snapshotAId))).toBe(true);
+      expect(resumedIds.has(decodeRecordId(snapshotBId))).toBe(false);
+      expect(resumedIds.has(decodeRecordId(foreignSnapshotId))).toBe(false);
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sco-s3-pass-atomic-advance-ledger] terminal failure advances pass atomically, converts worker cancelled/deleted on live sources, handles rollback, replay, and takeover",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("s3-atomic-advance");
+      const db = yield* RelayDb.RelayDb;
+      yield* seedPassSources(
+        f,
+        Array.from({ length: 33 }, (_, index) => ({
+          id: `adv-${String(index).padStart(2, "0")}`,
+          ageMs: (1 + index) * 60_000,
+        })),
+      );
+      yield* enableNightly(f);
+      yield* runNow(f, "adv-run");
+      const batchA = yield* claimedBy(f);
+      expect(batchA.inputs).toHaveLength(32);
+
+      // Inject a rollback mid-publication on relay_sc_runs; state stays claimed/running and outcomes roll back.
+      yield* db.$client.unsafe(
+        `CREATE OR REPLACE FUNCTION fail_run_publish_once() RETURNS trigger AS $$
+         BEGIN RAISE EXCEPTION 'injected run publish rollback'; END;
+         $$ LANGUAGE plpgsql`,
+      );
+      yield* db.$client.unsafe(
+        `CREATE TRIGGER trg_fail_run_publish_once BEFORE UPDATE ON relay_sc_runs
+         FOR EACH ROW EXECUTE FUNCTION fail_run_publish_once()`,
+      );
+      const pubPayload = publication({
+        idempotencyKey: "adv-pub-a",
+        batch: {
+          _tag: "run-result",
+          runId: batchA.run.runId,
+          claimEpoch: batchA.claimEpoch,
+          candidates: [],
+          outcomes: batchA.inputs.map((input, index) =>
+            index === 0
+              ? { input, outcome: "cancelled" as const, reason: "deleted" as const }
+              : { input, outcome: "failed" as const, reason: "generation-failed" as const },
+          ),
+        },
+      });
+      const failedPublish = yield* Effect.exit(f.ledger.publish(f.env, pubPayload));
+      yield* db.$client.unsafe(`DROP TRIGGER trg_fail_run_publish_once ON relay_sc_runs`);
+      yield* db.$client.unsafe(`DROP FUNCTION fail_run_publish_once()`);
+      expect(failedPublish._tag).toBe("Failure");
+      expect(yield* passStatesOf(f.actor.accountId)).toEqual([{ _tag: "running" }]);
+      expect((yield* inputRowsOf(f.actor.accountId)).every((row) => row.outcome === null)).toBe(
+        true,
+      );
+
+      // Retry publication: succeeds, rewrites worker cancelled/deleted on live source to failed/invalid-output,
+      // and replay with the same idempotency key returns replayed: true without double-advancing.
+      const firstPub = yield* f.ledger.publish(f.env, pubPayload);
+      const replayedPub = yield* f.ledger.publish(f.env, pubPayload);
+      expect(firstPub.replayed).toBe(false);
+      expect(replayedPub.replayed).toBe(true);
+      expect(yield* passStatesOf(f.actor.accountId)).toEqual([{ _tag: "running" }]);
+      const recordedOutcomes = yield* inputRowsOf(f.actor.accountId);
+      const firstInputRow = recordedOutcomes.find(
+        (row) => row.sourceUnitId === batchA.inputs[0]?.sourceUnitId,
+      );
+      expect(firstInputRow).toMatchObject({ outcome: "failed", reason: "invalid-output" });
+
+      // Next batch claims the remaining 33rd input instead of stopping the pass.
+      yield* allowNextBatch(f.actor.accountId);
+      const batchB = yield* claimedBy(f);
+      expect(batchB.inputs).toHaveLength(1);
+      yield* publishOutcomes(f, batchB, "processed", "adv-pub-b");
+      yield* allowNextBatch(f.actor.accountId);
+      const afterB = yield* f.ledger.claim(f.env, claimRequest);
+      expect(afterB._tag).toBe("nothing-due");
+      expect(yield* passStatesOf(f.actor.accountId)).toEqual([{ _tag: "done" }]);
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sco-s3-legacy-correction-ledger] matches scoped, legacy null-fingerprint, and tombstoned supersedes corrections without blocking unrelated memories",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("s3-legacy-corr");
+      const db = yield* RelayDb.RelayDb;
+
+      // Create second linked project B to verify scope isolation for equal claim text.
+      const createB = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "leg-create-b",
+          command: { _tag: "create-shared-project", name: "Project B" },
+        }),
+      );
+      if (createB.outcome._tag !== "applied") throw new Error("Expected project B");
+      const projectB = createB.outcome.refs.find(
+        (ref) => ref._tag === "shared-project",
+      )?.sharedProjectId;
+      if (projectB === undefined) throw new Error("Missing project B id");
+      yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "leg-link-b",
+          command: {
+            _tag: "confirm-project-link",
+            environmentId: f.env.environmentId,
+            localProjectId: decodeProjectId("leg-local-b"),
+            sharedProjectId: projectB,
+            expectedGeneration: null,
+          },
+        }),
+      );
+
+      yield* seedPassSources(f, [
+        { id: "leg-src-a", project: f.projectId, ageMs: 60_000 },
+        { id: "leg-src-b", project: projectB, ageMs: 120_000 },
+      ]);
+
+      const m1Id = uuidAt(1);
+      const m2Id = uuidAt(2);
+      const m3Id = uuidAt(3);
+      const c1LegacyId = uuidAt(4);
+      const c2TombstoneLegacyId = uuidAt(5);
+      const c4UnrelatedId = uuidAt(6);
+      const fpM1 = Hex.encode(
+        sha256(
+          new TextEncoder().encode(
+            claimFingerprintText({ _tag: "project", sharedProjectId: f.projectId }, "Use yarn"),
+          ),
+        ),
+      );
+      const fpM3 = Hex.encode(
+        sha256(
+          new TextEncoder().encode(
+            claimFingerprintText({ _tag: "project", sharedProjectId: f.projectId }, "Use webpack"),
+          ),
+        ),
+      );
+      yield* seedRecords(f.actor.accountId, [
+        seedRecord(m1Id, scopedBody("memory", f.projectId, "Use yarn"), f.projectId, "superseded"),
+        seedRecord(
+          m2Id,
+          scopedBody("memory", f.projectId, "Old tombstoned claim"),
+          f.projectId,
+          "deleted",
+        ),
+        seedRecord(m3Id, scopedBody("memory", f.projectId, "Use webpack"), f.projectId, "active"),
+        seedRecord(
+          c1LegacyId,
+          {
+            _tag: "correction",
+            scope: { _tag: "project", sharedProjectId: f.projectId },
+            statement: "Use pnpm instead of yarn",
+            supersedes: m1Id,
+          },
+          f.projectId,
+          "active",
+        ),
+        seedRecord(
+          c2TombstoneLegacyId,
+          {
+            _tag: "correction",
+            scope: { _tag: "project", sharedProjectId: f.projectId },
+            statement: "Do not reintroduce deleted convention",
+            supersedes: m2Id,
+          },
+          f.projectId,
+          "active",
+        ),
+        seedRecord(
+          c4UnrelatedId,
+          {
+            _tag: "correction",
+            scope: { _tag: "project", sharedProjectId: f.projectId },
+            statement: "Use vitest for unit tests",
+            supersedes: null,
+          },
+          f.projectId,
+          "active",
+        ),
+      ]);
+      yield* db
+        .update(Tables.relayScRecords)
+        .set({ claimFingerprint: fpM1 })
+        .where(
+          and(
+            eq(Tables.relayScRecords.accountId, f.actor.accountId),
+            eq(Tables.relayScRecords.recordId, m1Id),
+          ),
+        );
+      yield* db
+        .update(Tables.relayScRecords)
+        .set({ claimFingerprint: fpM3 })
+        .where(
+          and(
+            eq(Tables.relayScRecords.accountId, f.actor.accountId),
+            eq(Tables.relayScRecords.recordId, m3Id),
+          ),
+        );
+      // Explicitly verify legacy corrections keep NULL claim_fingerprint (no backfill).
+      yield* db
+        .update(Tables.relayScRecords)
+        .set({ claimFingerprint: null })
+        .where(
+          and(
+            eq(Tables.relayScRecords.accountId, f.actor.accountId),
+            eq(Tables.relayScRecords.recordId, c1LegacyId),
+          ),
+        );
+
+      // Apply a new correct-memory control on M3 -> stores M3's claimFingerprint on the new correction.
+      const corr3 = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "leg-corr-m3",
+          command: {
+            _tag: "correct-memory",
+            scope: { _tag: "project", sharedProjectId: f.projectId },
+            statement: "Use vite instead of webpack",
+            supersedes: { recordId: decodeRecordId(m3Id), revision: decodeRecordRevision(1) },
+          },
+        }),
+      );
+      if (corr3.outcome._tag !== "applied") throw new Error("Expected correction C3");
+      const c3Id = corr3.outcome.refs.find((ref) => ref._tag === "record")?.recordId;
+      if (c3Id === undefined) throw new Error("Missing C3 id");
+      const [c3Row] = yield* db
+        .select({ claimFingerprint: Tables.relayScRecords.claimFingerprint })
+        .from(Tables.relayScRecords)
+        .where(
+          and(
+            eq(Tables.relayScRecords.accountId, f.actor.accountId),
+            eq(Tables.relayScRecords.recordId, c3Id),
+          ),
+        );
+      expect(c3Row?.claimFingerprint).toBe(fpM3);
+
+      yield* enableNightly(f);
+      yield* runNow(f, "leg-run");
+      const claim = yield* claimedBy(f);
+      const srcA = Sc.SourceUnitId.make("leg-src-a");
+      const srcB = Sc.SourceUnitId.make("leg-src-b");
+      const pub = yield* f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "leg-pub",
+          batch: {
+            _tag: "run-result",
+            runId: claim.run.runId,
+            claimEpoch: claim.claimEpoch,
+            candidates: [
+              // 0: matches legacy NULL-fingerprint C1 via superseded M1's fingerprint -> review item contesting C1
+              {
+                _tag: "memory",
+                scope: { _tag: "project", sharedProjectId: f.projectId },
+                claim: "Use yarn",
+                certainty: "clear",
+                supersedes: null,
+                evidence: [{ sourceUnitId: srcA }],
+              },
+              // 1: equal claim text in project B (different scope) -> published (NOT blocked!)
+              {
+                _tag: "memory",
+                scope: { _tag: "project", sharedProjectId: projectB },
+                claim: "Use yarn",
+                certainty: "clear",
+                supersedes: null,
+                evidence: [{ sourceUnitId: srcB }],
+              },
+              // 2: supersedes tombstoned M2 -> matches legacy C2 via supersedes id -> review item contesting C2
+              {
+                _tag: "memory",
+                scope: { _tag: "project", sharedProjectId: f.projectId },
+                claim: "Reintroduced deleted convention",
+                certainty: "clear",
+                supersedes: { recordId: decodeRecordId(m2Id), revision: decodeRecordRevision(1) },
+                evidence: [{ sourceUnitId: srcA }],
+              },
+              // 3: unrelated memory in project A -> published (NOT blocked by C1/C2/C3/C4!)
+              {
+                _tag: "memory",
+                scope: { _tag: "project", sharedProjectId: f.projectId },
+                claim: "Run oxfmt before push",
+                certainty: "clear",
+                supersedes: null,
+                evidence: [{ sourceUnitId: srcA }],
+              },
+              // 4: matches new fingerprinted C3 -> review item contesting C3
+              {
+                _tag: "memory",
+                scope: { _tag: "project", sharedProjectId: f.projectId },
+                claim: "Use webpack",
+                certainty: "clear",
+                supersedes: null,
+                evidence: [{ sourceUnitId: srcA }],
+              },
+            ],
+            outcomes: claim.inputs.map((input) => ({ input, outcome: "processed" as const })),
+          },
+        }),
+      );
+      expect(pub.items.map((item) => item.result._tag)).toEqual([
+        "preserved-correction",
+        "published",
+        "preserved-correction",
+        "published",
+        "preserved-correction",
+      ]);
+      expect(
+        pub.items.map((item) =>
+          item.result._tag === "preserved-correction" ? item.result.correction.recordId : null,
+        ),
+      ).toEqual([
+        decodeRecordId(c1LegacyId),
+        null,
+        decodeRecordId(c2TombstoneLegacyId),
+        null,
+        c3Id,
+      ]);
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:sco-s3-reviewed-digest-ledger] binds approval of destructive control requests to reviewedPreviewDigest and enforces localProjectId scope on propose-control",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("s3-reviewed-digest");
+      const proposer = {
+        _tag: "thread-agent" as const,
+        threadId: decodeThreadId("agent-proposer-thread"),
+        driver: "claude",
+      };
+
+      // Reject account-archive and cross-project proposals when localProjectId is bound.
+      const archiveAttempt = yield* f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "prop-reject-archive",
+          batch: {
+            _tag: "propose-control",
+            proposer,
+            localProjectId: "local",
+            command: {
+              _tag: "delete-scope",
+              scope: { _tag: "account-archive" },
+              previewDigest: decodeContentDigest("a".repeat(64)),
+            },
+          },
+        }),
+      );
+      expect(archiveAttempt.items).toEqual([
+        { index: 0, result: { _tag: "rejected", reason: "out-of-scope" } },
+      ]);
+      const selfApproveAttempt = yield* f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "prop-reject-self-approve",
+          batch: {
+            _tag: "propose-control",
+            proposer,
+            localProjectId: "local",
+            command: {
+              _tag: "decide-control-request",
+              requestId: Sc.ControlRequestId.make("req-self"),
+              decision: "accept",
+            },
+          },
+        }),
+      );
+      expect(selfApproveAttempt.items).toEqual([
+        { index: 0, result: { _tag: "rejected", reason: "out-of-scope" } },
+      ]);
+
+      // Preview project deletion (digest A), have agent propose delete-scope with digest A.
+      const scope = decodeDeletionScope({ _tag: "shared-project", sharedProjectId: f.projectId });
+      const previewA = yield* f.ledger.query(f.actor, { _tag: "deletion-preview", scope });
+      if (previewA._tag !== "deletion-preview") throw new Error("Expected preview A");
+      const digestA = previewA.preview.digest;
+      const proposeRes = yield* f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "prop-delete-project",
+          batch: {
+            _tag: "propose-control",
+            proposer,
+            localProjectId: "local",
+            command: {
+              _tag: "delete-scope",
+              scope,
+              previewDigest: digestA,
+            },
+          },
+        }),
+      );
+      expect(proposeRes.items[0]?.result._tag).toBe("proposal");
+      const requestId =
+        proposeRes.items[0]?.result._tag === "proposal" &&
+        proposeRes.items[0].result.ref._tag === "control-request"
+          ? proposeRes.items[0].result.ref.requestId
+          : null;
+      if (requestId === null) throw new Error("Missing control request id");
+
+      const db = yield* RelayDb.RelayDb;
+      // Mutate project so live digest advances to B.
+      yield* seedPassSources(f, [{ id: "digest-b-source", ageMs: 60_000 }]);
+      yield* db
+        .update(Tables.relayScUsage)
+        .set({ storedBytes: sql`${Tables.relayScUsage.storedBytes} + ${f.manifest.byteLength}` })
+        .where(eq(Tables.relayScUsage.accountId, f.actor.accountId));
+      const previewB = yield* f.ledger.query(f.actor, { _tag: "deletion-preview", scope });
+      if (previewB._tag !== "deletion-preview") throw new Error("Expected preview B");
+      const digestB = previewB.preview.digest;
+      expect(digestB).not.toBe(digestA);
+
+      // Approving without reviewedPreviewDigest fails with stale-preview (stored digest A is stale).
+      const staleNoOverride = yield* f.ledger.control(
+        f.actor,
+        directControl({
+          idempotencyKey: "decide-no-override",
+          command: { _tag: "decide-control-request", requestId, decision: "accept" },
+        }),
+      );
+      expect(staleNoOverride.outcome).toEqual({ _tag: "rejected", reason: "stale-preview" });
+
+      // Mutate again to C; approving with reviewedPreviewDigest = B fails stale-preview and leaves request pending.
+      yield* seedPassSources(f, [{ id: "digest-c-source", ageMs: 30_000 }]);
+      yield* db
+        .update(Tables.relayScUsage)
+        .set({ storedBytes: sql`${Tables.relayScUsage.storedBytes} + ${f.manifest.byteLength}` })
+        .where(eq(Tables.relayScUsage.accountId, f.actor.accountId));
+      const staleB = yield* f.ledger.control(
+        f.actor,
+        directControl({
+          idempotencyKey: "decide-stale-b",
+          command: { _tag: "decide-control-request", requestId, decision: "accept" },
+          reviewedPreviewDigest: digestB,
+        }),
+      );
+      expect(staleB.outcome).toEqual({ _tag: "rejected", reason: "stale-preview" });
+      const stillPending = yield* f.ledger.query(f.actor, { _tag: "overview", summary: true });
+      if (stillPending._tag !== "overview") throw new Error("Expected overview");
+      expect(stillPending.overview.pendingRequests.some((req) => req.requestId === requestId)).toBe(
+        true,
+      );
+
+      // Refresh preview after stale-preview rejection -> digest C authorizes the deletion; replay is idempotent, conflict rejects.
+      const previewC = yield* f.ledger.query(f.actor, { _tag: "deletion-preview", scope });
+      if (previewC._tag !== "deletion-preview") throw new Error("Expected preview C");
+      const digestC = previewC.preview.digest;
+      expect(digestC).not.toBe(digestB);
+      const acceptedC = yield* f.ledger.control(
+        f.actor,
+        directControl({
+          idempotencyKey: "decide-fresh-c",
+          command: { _tag: "decide-control-request", requestId, decision: "accept" },
+          reviewedPreviewDigest: digestC,
+        }),
+      );
+      expect(acceptedC.outcome._tag).toBe("deletion-accepted");
+      const replayedC = yield* f.ledger.control(
+        f.actor,
+        directControl({
+          idempotencyKey: "decide-fresh-c",
+          command: { _tag: "decide-control-request", requestId, decision: "accept" },
+          reviewedPreviewDigest: digestC,
+        }),
+      );
+      expect(replayedC.outcome).toEqual(acceptedC.outcome);
+      const conflictC = yield* f.ledger.control(
+        f.actor,
+        directControl({
+          idempotencyKey: "decide-fresh-c",
+          command: { _tag: "decide-control-request", requestId, decision: "accept" },
+          reviewedPreviewDigest: digestB,
+        }),
+      );
+      expect(conflictC.outcome).toEqual({ _tag: "rejected", reason: "idempotency-conflict" });
+    }).pipe(Effect.provide(testLayer)),
 );

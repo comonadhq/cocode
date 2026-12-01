@@ -149,7 +149,7 @@ const decodePaceRows = Schema.decodeUnknownEffect(
 const decodeCountRows = Schema.decodeUnknownEffect(
   Schema.Tuple([Schema.Struct({ count: Schema.Number })]),
 );
-const decodeEvidence = Schema.decodeUnknownEffect(Schema.Array(Sc.EvidenceRef));
+const decodeOutcomeCounts = Schema.decodeUnknownEffect(Schema.Tuple([Sc.PassOutcomeCounts]));
 const decodeClaimEpoch = Schema.decodeEffect(Sc.ClaimEpoch);
 const decodeRunId = Schema.decodeEffect(Sc.DayDreamRunId);
 const decodePassId = Schema.decodeEffect(Sc.DayDreamPassId);
@@ -775,10 +775,19 @@ export const make = Effect.fn("DayDreamPasses.make")(function* (
       .pipe(Effect.mapError(failed("select-batch-inputs")));
     if (input.batch === null || input.batch.view.state._tag === "pending")
       yield* attachSkips(write, runId, yield* skipPage(write.accountId, pass, scope.projects));
-    const plans = yield* recordFacts.acceptedPlans(
-      write.accountId,
-      new Set(selected.map((candidate) => candidate.sharedProjectId)),
-    );
+    const batchProjects = new Set(selected.map((candidate) => candidate.sharedProjectId));
+    const plans = yield* recordFacts.acceptedPlans(write.accountId, batchProjects);
+    const workScopes = selected.flatMap((candidate) => {
+      const workScopeId = candidate.workScope?.workScopeId ?? candidate.workScopeId;
+      return workScopeId === null || workScopeId === undefined
+        ? []
+        : [{ sharedProjectId: candidate.sharedProjectId, workScopeId }];
+    });
+    const contextRecords = yield* recordFacts.dayDreamContext(write.accountId, {
+      projects: batchProjects,
+      acceptedPlans: plans.records,
+      workScopes,
+    });
     const claimEpoch = yield* decodeClaimEpoch(row.claimEpoch + 1).pipe(
       Effect.mapError(failed("claim-epoch")),
     );
@@ -814,7 +823,7 @@ export const make = Effect.fn("DayDreamPasses.make")(function* (
               ? 1
               : 0,
         ),
-      contextRecords: plans.records,
+      contextRecords,
       claimEpoch,
       leaseExpiresAt,
     } satisfies PassClaim;
@@ -824,10 +833,18 @@ export const make = Effect.fn("DayDreamPasses.make")(function* (
     accountId: Sc.AccountId,
     batch: OpenBatch,
     state: Extract<Sc.RunState, { readonly _tag: "claimed" }>,
+    authorizedProjects: ReadonlySet<Sc.SharedProjectId>,
   ) {
-    const inputs = yield* db
-      .select({ sourceUnitId: RunInputs.sourceUnitId })
+    const rows = yield* db
+      .select(poolColumns)
       .from(RunInputs)
+      .innerJoin(
+        Sources,
+        and(
+          eq(Sources.accountId, RunInputs.accountId),
+          eq(Sources.sourceUnitId, RunInputs.sourceUnitId),
+        ),
+      )
       .where(
         and(
           eq(RunInputs.accountId, accountId),
@@ -838,22 +855,39 @@ export const make = Effect.fn("DayDreamPasses.make")(function* (
       .orderBy(RunInputs.sourceUnitId)
       .pipe(
         Effect.mapError(failed("read-held-inputs")),
-        Effect.flatMap((rows) =>
-          decodeEvidence(rows).pipe(Effect.mapError(failed("parse-held-inputs"))),
+        Effect.flatMap((held) =>
+          decodePoolRows(held).pipe(Effect.mapError(failed("parse-held-inputs"))),
         ),
       );
+    const inputs = rows.map(({ sourceUnitId }) => ({ sourceUnitId }));
     const baseline = batch.view.claimPlanRefs;
-    const plans = yield* recordFacts.acceptedPlans(
-      accountId,
-      new Set(baseline.map((entry) => entry.sharedProjectId)),
-    );
+    const baselineProjects = new Set(baseline.map((entry) => entry.sharedProjectId));
+    const plans = yield* recordFacts.acceptedPlans(accountId, baselineProjects);
     if (stableStringify(baseline) !== stableStringify(plans.refs))
       return { _tag: "nothing-due" } satisfies PassClaim;
+    const allowedProjects = new Set(
+      [...baselineProjects].filter((projectId) => authorizedProjects.has(projectId)),
+    );
+    const workScopes = rows.flatMap((candidate) => {
+      if (!allowedProjects.has(candidate.sharedProjectId)) return [];
+      const workScopeId = candidate.workScope?.workScopeId ?? candidate.workScopeId;
+      return workScopeId === null || workScopeId === undefined
+        ? []
+        : [{ sharedProjectId: candidate.sharedProjectId, workScopeId }];
+    });
+    const contextRecords = yield* recordFacts.dayDreamContext(accountId, {
+      projects: allowedProjects,
+      acceptedPlans: plans.records.filter(
+        (record) =>
+          record.body._tag === "accepted-plan" && allowedProjects.has(record.body.sharedProjectId),
+      ),
+      workScopes,
+    });
     return {
       _tag: "claimed",
       row: batch.row,
       inputs,
-      contextRecords: plans.records,
+      contextRecords,
       claimEpoch: state.claimEpoch,
       leaseExpiresAt: authoritativeLease(batch.row.leaseExpiresAt, state.leaseExpiresAt),
     } satisfies PassClaim;
@@ -882,7 +916,7 @@ export const make = Effect.fn("DayDreamPasses.make")(function* (
       return live.view.state.environmentId !== scope.environmentId ||
         live.view.claimCredentialId !== scope.credentialId
         ? ({ _tag: "held-by-other", runId: live.view.runId } satisfies PassClaim)
-        : yield* resumeBatch(write.accountId, live, live.view.state);
+        : yield* resumeBatch(write.accountId, live, live.view.state, scope.projects);
     const lastDueKey = yield* readNightlyWitness(write.accountId);
     const due = Routine.nightlyDue(scope.schedule, { nowEpochMs, lastDueKey });
     const next = Routine.nightlyDue(scope.schedule, {
@@ -1072,23 +1106,17 @@ export const make = Effect.fn("DayDreamPasses.make")(function* (
           ),
         );
       if (pass === undefined) return;
-      const [{ count: processed }] = yield* db
-        .select({ count: sql`count(*)::int` })
+      const [outcomes] = yield* db
+        .select(outcomeTally)
         .from(RunInputs)
-        .where(
-          and(
-            eq(RunInputs.accountId, write.accountId),
-            eq(RunInputs.runId, runId),
-            eq(RunInputs.outcome, "processed"),
-          ),
-        )
+        .where(and(eq(RunInputs.accountId, write.accountId), eq(RunInputs.runId, runId)))
         .pipe(
-          Effect.mapError(failed("count-processed")),
+          Effect.mapError(failed("count-outcomes")),
           Effect.flatMap((rows) =>
-            decodeCountRows(rows).pipe(Effect.mapError(failed("parse-processed"))),
+            decodeOutcomeCounts(rows).pipe(Effect.mapError(failed("parse-outcomes"))),
           ),
         );
-      yield* endAfter(write, { pass, batch: null }, { kind: "batch-published", processed });
+      yield* endAfter(write, { pass, batch: null }, { kind: "batch-published", ...outcomes });
     }),
     request: Effect.fn("relay.shared_context.pass_request")(function* (
       write: PassWrite,
