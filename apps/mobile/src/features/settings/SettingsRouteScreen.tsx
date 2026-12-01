@@ -41,7 +41,6 @@ import { openSettings } from "./settings-navigation";
 import { filterSettingsSections, matchSharedContextSearchEntries } from "./settings-search";
 import { requestSharedContextFocus, sharedContextSessionKey } from "./sharedContext/screenState";
 import { usePaneRole } from "../../components/ui/Pane";
-import { I18nProvider } from "../../i18n/I18nProvider";
 
 export function SettingsRouteScreen() {
   const list = useSettingsListPlacement();
@@ -53,9 +52,7 @@ export function WorkspaceSettingsList() {
   return (
     <SettingsSidebarContext value={list.sidebar ? { selected: list.selected } : null}>
       <View className="flex-1 bg-screen">
-        <I18nProvider>
-          <SettingsListContent />
-        </I18nProvider>
+        <SettingsListContent />
       </View>
     </SettingsSidebarContext>
   );

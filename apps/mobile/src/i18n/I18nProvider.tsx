@@ -8,6 +8,8 @@ initializeGT({
   defaultLocale: DEFAULT_LOCALE,
   locales: [DEFAULT_LOCALE],
   loadTranslations: async () => ({}),
+  // Loaded catalogs never go stale; GT's default 60 s expiry would only reload the empty catalog.
+  cacheExpiryTime: null,
 });
 
 export function I18nProvider({ children }: { readonly children: ReactNode }) {
