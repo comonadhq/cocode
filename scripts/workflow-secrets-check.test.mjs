@@ -376,7 +376,10 @@ it.each([
     [],
   ],
 ])("scans %s", (_label, text, expected) => {
-  NodeAssert.deepEqual(summarize(findWorkflowSecretViolations([{ path: WORKFLOW, text }])), expected);
+  NodeAssert.deepEqual(
+    summarize(findWorkflowSecretViolations([{ path: WORKFLOW, text }])),
+    expected,
+  );
 });
 
 it.each([

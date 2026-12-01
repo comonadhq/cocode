@@ -362,17 +362,25 @@ it("cocode-rename-check CLI accepts --mirror in either position and exits 2 on i
       "https://discord.gg/cocode\nnpx cocode serve\n",
     );
 
-    const flagFirst = NodeChildProcess.spawnSync(process.execPath, [CHECK_SCRIPT, "--mirror", root], {
-      encoding: "utf8",
-    });
+    const flagFirst = NodeChildProcess.spawnSync(
+      process.execPath,
+      [CHECK_SCRIPT, "--mirror", root],
+      {
+        encoding: "utf8",
+      },
+    );
     NodeAssert.deepEqual(
       { status: flagFirst.status, stdout: flagFirst.stdout, stderr: flagFirst.stderr },
       { status: 0, stdout: "cocode-rename-check: clean\n", stderr: "" },
     );
 
-    const dirFirst = NodeChildProcess.spawnSync(process.execPath, [CHECK_SCRIPT, root, "--mirror"], {
-      encoding: "utf8",
-    });
+    const dirFirst = NodeChildProcess.spawnSync(
+      process.execPath,
+      [CHECK_SCRIPT, root, "--mirror"],
+      {
+        encoding: "utf8",
+      },
+    );
     NodeAssert.deepEqual(
       { status: dirFirst.status, stdout: dirFirst.stdout, stderr: dirFirst.stderr },
       { status: 0, stdout: "cocode-rename-check: clean\n", stderr: "" },

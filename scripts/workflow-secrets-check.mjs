@@ -18,7 +18,8 @@ export const DEFAULT_WORKFLOW_SECRETS_POLICY = Object.freeze({
 });
 
 const BLOCK_SCALAR_HEADER = /^[|>](?:[+-][1-9]?|[1-9][+-]?)?$/;
-const MAPPING_ENTRY = /^([ ]*)(?:'([^']+)'|"([^"]+)"|([A-Za-z0-9_.-]+))\s*:(?:(?=\s|[[{])(.*)|\s*)$/;
+const MAPPING_ENTRY =
+  /^([ ]*)(?:'([^']+)'|"([^"]+)"|([A-Za-z0-9_.-]+))\s*:(?:(?=\s|[[{])(.*)|\s*)$/;
 const SEQ_MAPPING_ENTRY =
   /^([ ]*-\s+)(?:'([^']+)'|"([^"]+)"|([A-Za-z0-9_.-]+))\s*:(?:(?=\s|[[{])(.*)|\s*)$/;
 const SEQ_BLOCK_SCALAR = /^([ ]*)-\s+[|>](?:[+-][1-9]?|[1-9][+-]?)?$/;
@@ -83,7 +84,7 @@ function unwrapFullYamlQuotedScalar(text) {
 
   let out = "";
   const offsets = [];
-  for (let index = 1; index < trimmed.length; ) {
+  for (let index = 1; index < trimmed.length;) {
     const ch = trimmed[index];
     if (quote === "'" && ch === "'") {
       if (trimmed[index + 1] === "'") {
@@ -116,7 +117,7 @@ function unwrapFullYamlQuotedScalar(text) {
 
 function stripYamlComment(line) {
   let inExpr = false;
-  for (let index = 0; index < line.length; ) {
+  for (let index = 0; index < line.length;) {
     const ch = line[index];
     if (ch === "$" && line[index + 1] === "{" && line[index + 2] === "{") {
       inExpr = true;
@@ -153,7 +154,7 @@ function parseMappingEntry(code) {
 
 function findMatchingDelimiter(text, openIndex, openChar, closeChar) {
   let depth = 0;
-  for (let index = openIndex; index < text.length; ) {
+  for (let index = openIndex; index < text.length;) {
     const ch = text[index];
     if (ch === "'") index = skipSingleQuoted(text, index);
     else if (ch === '"') index = skipDoubleQuoted(text, index);
@@ -180,7 +181,7 @@ function parseFlowEntries(text) {
   const parts = [];
   let start = 0;
   let depth = 0;
-  for (let index = 0; index < body.length; ) {
+  for (let index = 0; index < body.length;) {
     const ch = body[index];
     if (ch === "'") index = skipSingleQuoted(body, index);
     else if (ch === '"') index = skipDoubleQuoted(body, index);
@@ -271,7 +272,7 @@ function isPrecededByPropertyDot(text, index) {
 
 function scanExpressionReferences(expr, offsetToLine) {
   const refs = [];
-  for (let index = 0; index < expr.length; ) {
+  for (let index = 0; index < expr.length;) {
     const ch = expr[index];
     if (ch === "'") {
       index = skipSingleQuoted(expr, index);
@@ -353,7 +354,7 @@ function buildOffsetToLine(lines, lineStarts) {
 
 function findTemplateSpans(text) {
   const spans = [];
-  for (let index = 0; index < text.length - 2; ) {
+  for (let index = 0; index < text.length - 2;) {
     if (text[index] !== "$" || text[index + 1] !== "{" || text[index + 2] !== "{") {
       index += 1;
       continue;
@@ -406,7 +407,9 @@ function collectFileReferences(parsedLines) {
     const offsetToLine = buildOffsetToLine(chunkLines, lineStarts);
     for (const span of findTemplateSpans(joined)) {
       const body = joined.slice(span.bodyStart, span.bodyEnd);
-      for (const ref of scanExpressionReferences(body, (rel) => offsetToLine(span.bodyStart + rel))) {
+      for (const ref of scanExpressionReferences(body, (rel) =>
+        offsetToLine(span.bodyStart + rel),
+      )) {
         refs.push({ ...ref, job: parsedLines[ref.line - 1].job });
       }
     }
@@ -430,7 +433,11 @@ function collectFileReferences(parsedLines) {
     const ifLines = [];
     const ifParts = [];
     if (line.startsBlockScalar) {
-      for (let cursor = index + 1; cursor < parsedLines.length && parsedLines[cursor].inBlockScalar; cursor += 1) {
+      for (
+        let cursor = index + 1;
+        cursor < parsedLines.length && parsedLines[cursor].inBlockScalar;
+        cursor += 1
+      ) {
         ifLines.push(parsedLines[cursor]);
         ifParts.push(parsedLines[cursor].code);
       }
@@ -463,28 +470,30 @@ function collectFileReferences(parsedLines) {
   return refs;
 }
 
+function flowDepthDelta(fragment) {
+  let delta = 0;
+  for (let index = 0; index < fragment.length;) {
+    const ch = fragment[index];
+    if (ch === "'") index = skipSingleQuoted(fragment, index);
+    else if (ch === '"') index = skipDoubleQuoted(fragment, index);
+    else {
+      if (ch === "[" || ch === "{") delta += 1;
+      else if (ch === "]" || ch === "}") delta -= 1;
+      index += 1;
+    }
+  }
+  return delta;
+}
+
 function collectFlowText(parsedLines, startIndex, initialValue) {
   let combined = initialValue;
-  let depth = 0;
-  const countDelta = (fragment) => {
-    for (let index = 0; index < fragment.length; ) {
-      const ch = fragment[index];
-      if (ch === "'") index = skipSingleQuoted(fragment, index);
-      else if (ch === '"') index = skipDoubleQuoted(fragment, index);
-      else {
-        if (ch === "[" || ch === "{") depth += 1;
-        else if (ch === "]" || ch === "}") depth -= 1;
-        index += 1;
-      }
-    }
-  };
-  countDelta(initialValue);
+  let depth = flowDepthDelta(initialValue);
   let cursor = startIndex + 1;
   while (depth > 0 && cursor < parsedLines.length) {
     const nextLine = parsedLines[cursor];
     if (!nextLine.inBlockScalar && nextLine.indent !== -1) {
       combined += ` ${nextLine.code.trim()}`;
-      countDelta(nextLine.code);
+      depth += flowDepthDelta(nextLine.code);
     }
     cursor += 1;
   }
@@ -493,7 +502,11 @@ function collectFlowText(parsedLines, startIndex, initialValue) {
 
 function collectBlockScalarValue(parsedLines, headerIndex) {
   const parts = [];
-  for (let cursor = headerIndex + 1; cursor < parsedLines.length && parsedLines[cursor].inBlockScalar; cursor += 1) {
+  for (
+    let cursor = headerIndex + 1;
+    cursor < parsedLines.length && parsedLines[cursor].inBlockScalar;
+    cursor += 1
+  ) {
     const trimmed = parsedLines[cursor].code.trim();
     if (trimmed !== "") parts.push(trimmed);
   }
@@ -508,7 +521,9 @@ function addFlowArrayTriggers(triggers, flowText) {
 }
 
 function hasFlowSecretsKey(flowText) {
-  return flowText.startsWith("{") && parseFlowMapping(flowText).some((sub) => sub.key === "secrets");
+  return (
+    flowText.startsWith("{") && parseFlowMapping(flowText).some((sub) => sub.key === "secrets")
+  );
 }
 
 function parseWorkflow(file) {
@@ -721,7 +736,14 @@ function summarizeRefs(refs) {
     : `${unique.slice(0, 3).join(", ")} (+${unique.length - 3} more)`;
 }
 
-function evaluateWorkflowBase(workflow, policy, allowedEnvironments, untrustedTriggers, allowedSecrets, add) {
+function evaluateWorkflowBase(
+  workflow,
+  policy,
+  allowedEnvironments,
+  untrustedTriggers,
+  allowedSecrets,
+  add,
+) {
   workflow.matchedUntrusted = [
     ...new Set(workflow.triggers.filter((trigger) => untrustedTriggers.has(trigger.toLowerCase()))),
   ];
@@ -731,16 +753,34 @@ function evaluateWorkflowBase(workflow, policy, allowedEnvironments, untrustedTr
 
   for (const line of workflow.workflowCallSecretsLines) {
     workflow.hasCalleeDisqualifyingViolation = true;
-    add(workflow.path, line, null, "workflow-call-secrets", "on.workflow_call.secrets is disallowed; bind secrets through job environments");
+    add(
+      workflow.path,
+      line,
+      null,
+      "workflow-call-secrets",
+      "on.workflow_call.secrets is disallowed; bind secrets through job environments",
+    );
   }
 
   const refsByJob = new Map();
   for (const ref of workflow.customRefs) {
     if (ref.job === null) {
       workflow.hasCalleeDisqualifyingViolation = true;
-      add(workflow.path, ref.line, null, "top-level-secret-or-var", `top-level reference to ${ref.raw} is outside an environment-bound job`);
+      add(
+        workflow.path,
+        ref.line,
+        null,
+        "top-level-secret-or-var",
+        `top-level reference to ${ref.raw} is outside an environment-bound job`,
+      );
       if (hasUntrusted) {
-        add(workflow.path, ref.line, null, "untrusted-trigger-secret-or-var", `workflow triggered by ${untrustedList} references ${ref.raw}`);
+        add(
+          workflow.path,
+          ref.line,
+          null,
+          "untrusted-trigger-secret-or-var",
+          `workflow triggered by ${untrustedList} references ${ref.raw}`,
+        );
       }
       continue;
     }
@@ -770,7 +810,13 @@ function evaluateWorkflowBase(workflow, policy, allowedEnvironments, untrustedTr
     if (hasUntrusted && jobRefs.length > 0) {
       workflow.hasCalleeDisqualifyingViolation = true;
       for (const ref of jobRefs) {
-        add(workflow.path, ref.line, job.id, "untrusted-trigger-secret-or-var", `workflow triggered by ${untrustedList} references ${ref.raw}`);
+        add(
+          workflow.path,
+          ref.line,
+          job.id,
+          "untrusted-trigger-secret-or-var",
+          `workflow triggered by ${untrustedList} references ${ref.raw}`,
+        );
       }
     }
 
@@ -790,7 +836,13 @@ function evaluateWorkflowBase(workflow, policy, allowedEnvironments, untrustedTr
 
     if (jobRefs.length > 0 && job.environment === null) {
       workflow.hasCalleeDisqualifyingViolation = true;
-      add(workflow.path, jobRefs[0].line, job.id, "missing-environment", `references ${summarizeRefs(jobRefs)} without an allowed environment`);
+      add(
+        workflow.path,
+        jobRefs[0].line,
+        job.id,
+        "missing-environment",
+        `references ${summarizeRefs(jobRefs)} without an allowed environment`,
+      );
     }
   }
 }
@@ -802,7 +854,13 @@ function evaluateWorkflowCallers(workflow, workflowByPath, add) {
   for (const job of workflow.jobs) {
     if (job.uses === null) {
       if (job.secrets?.mode === "inherit" && hasUntrusted) {
-        add(workflow.path, job.secrets.line, job.id, "untrusted-trigger-secret-or-var", `workflow triggered by ${untrustedList} uses secrets: inherit`);
+        add(
+          workflow.path,
+          job.secrets.line,
+          job.id,
+          "untrusted-trigger-secret-or-var",
+          `workflow triggered by ${untrustedList} uses secrets: inherit`,
+        );
       }
       continue;
     }
@@ -812,40 +870,78 @@ function evaluateWorkflowCallers(workflow, workflowByPath, add) {
       if (job.secrets && ref.line >= job.secrets.startLine && ref.line <= job.secrets.endLine) {
         continue;
       }
-      add(workflow.path, ref.line, job.id, "caller-secrets-block", `caller job references ${ref.raw} outside an environment-bound job`);
+      add(
+        workflow.path,
+        ref.line,
+        job.id,
+        "caller-secrets-block",
+        `caller job references ${ref.raw} outside an environment-bound job`,
+      );
     }
 
     if (job.secrets === null) continue;
     if (job.secrets.mode === "mapping") {
-      add(workflow.path, job.secrets.line, job.id, "caller-secrets-block", "explicit secrets mapping on caller job is disallowed");
+      add(
+        workflow.path,
+        job.secrets.line,
+        job.id,
+        "caller-secrets-block",
+        "explicit secrets mapping on caller job is disallowed",
+      );
       continue;
     }
 
     if (hasUntrusted) {
-      add(workflow.path, job.secrets.line, job.id, "untrusted-trigger-secret-or-var", `workflow triggered by ${untrustedList} uses secrets: inherit`);
+      add(
+        workflow.path,
+        job.secrets.line,
+        job.id,
+        "untrusted-trigger-secret-or-var",
+        `workflow triggered by ${untrustedList} uses secrets: inherit`,
+      );
     }
 
     const localMatch = LOCAL_WORKFLOW_REF.exec(job.uses);
     if (!localMatch) {
-      add(workflow.path, job.secrets.line, job.id, "caller-secrets-block", `secrets: inherit requires a local ./.github/workflows/ callee (got ${job.uses})`);
+      add(
+        workflow.path,
+        job.secrets.line,
+        job.id,
+        "caller-secrets-block",
+        `secrets: inherit requires a local ./.github/workflows/ callee (got ${job.uses})`,
+      );
       continue;
     }
 
     const callee = workflowByPath.get(localMatch[1]);
     if (!callee) {
-      add(workflow.path, job.secrets.line, job.id, "caller-secrets-block", `secrets: inherit references missing local callee ${job.uses}`);
+      add(
+        workflow.path,
+        job.secrets.line,
+        job.id,
+        "caller-secrets-block",
+        `secrets: inherit references missing local callee ${job.uses}`,
+      );
       continue;
     }
 
     if (callee.allowedEnvironmentJobCount === 0 || callee.hasCalleeDisqualifyingViolation) {
-      add(workflow.path, job.secrets.line, job.id, "caller-secrets-block", `secrets: inherit callee ${job.uses} does not bind custom secrets to an allowed environment`);
+      add(
+        workflow.path,
+        job.secrets.line,
+        job.id,
+        "caller-secrets-block",
+        `secrets: inherit callee ${job.uses} does not bind custom secrets to an allowed environment`,
+      );
     }
   }
 }
 
 export function findWorkflowSecretViolations(files, policy = DEFAULT_WORKFLOW_SECRETS_POLICY) {
   const allowedEnvironments = new Set(policy.allowedEnvironments);
-  const untrustedTriggers = new Set(policy.untrustedTriggers.map((trigger) => trigger.toLowerCase()));
+  const untrustedTriggers = new Set(
+    policy.untrustedTriggers.map((trigger) => trigger.toLowerCase()),
+  );
   const allowedSecrets = new Set(policy.allowedSecrets.map((secret) => secret.toUpperCase()));
   const violations = [];
   const add = (path, line, job, rule, detail) => violations.push({ path, line, job, rule, detail });
@@ -855,7 +951,13 @@ export function findWorkflowSecretViolations(files, policy = DEFAULT_WORKFLOW_SE
   for (const file of files) {
     if (normalizePath(file.path).startsWith(".github/actions/")) {
       for (const ref of collectFileReferences(parseWorkflowLines(file.text))) {
-        add(file.path, ref.line, null, "composite-action-secret-or-var", `composite action references ${ref.raw}; pass explicit inputs instead`);
+        add(
+          file.path,
+          ref.line,
+          null,
+          "composite-action-secret-or-var",
+          `composite action references ${ref.raw}; pass explicit inputs instead`,
+        );
       }
       continue;
     }
@@ -865,7 +967,14 @@ export function findWorkflowSecretViolations(files, policy = DEFAULT_WORKFLOW_SE
   }
 
   for (const workflow of parsedWorkflows) {
-    evaluateWorkflowBase(workflow, policy, allowedEnvironments, untrustedTriggers, allowedSecrets, add);
+    evaluateWorkflowBase(
+      workflow,
+      policy,
+      allowedEnvironments,
+      untrustedTriggers,
+      allowedSecrets,
+      add,
+    );
   }
   for (const workflow of parsedWorkflows) {
     evaluateWorkflowCallers(workflow, workflowByPath, add);

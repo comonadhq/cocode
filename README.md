@@ -12,13 +12,13 @@ CoCode is an independent fork under the MIT license. See [Origin, legacy, and li
 
 ## Surfaces and distribution
 
-| Surface | Location | Purpose and distribution |
-| --- | --- | --- |
-| **Host server and CLI** | `apps/server` | Event-sourced Node WebSocket and HTTP server, provider adapters, Git worktrees, hidden-ref checkpoints, terminals, browser and device automation, and `/mcp` server. Ships as signed macOS `arm64`, Linux `x64`, and Linux `arm64` archives, `@comonad/cocode` on npm, `https://code.comonad.co.uk/install.sh`, and a managed background service (`cocode service`). |
-| **Web client** | `apps/web` | React and Vite UI hosted at [code.comonad.co.uk](https://code.comonad.co.uk) (`latest.code.comonad.co.uk` for prereleases) and served locally by `cocode`. |
-| **Desktop app** | `apps/desktop` | Electron wrapper around `apps/web` bundling the server runner, native Apple Speech helper, SnapShots, browser session import, macOS default-browser handling, and auto-updates. Ships signed and notarised for macOS Apple silicon (`arm64`) in [`.github/workflows/release.yml`](.github/workflows/release.yml). |
-| **Mobile app** | `apps/mobile` | React Native iOS client (`uk.co.comonad.cocode`) built with Expo EAS, supporting push notifications, iOS Live Activities, and widgets. Upstream Android source remains in the repository, and iOS is the shipped platform. |
-| **CoCode Connect relay** | `infra/relay` | Cloudflare Worker and Supabase Postgres (Hyperdrive) powering email OTP auth, managed remote tunnels, multi-route failover, APNs push delivery, and account-level Shared Context and Day dream coordination. |
+| Surface                  | Location       | Purpose and distribution                                                                                                                                                                                                                                                                                                                                             |
+| ------------------------ | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Host server and CLI**  | `apps/server`  | Event-sourced Node WebSocket and HTTP server, provider adapters, Git worktrees, hidden-ref checkpoints, terminals, browser and device automation, and `/mcp` server. Ships as signed macOS `arm64`, Linux `x64`, and Linux `arm64` archives, `@comonad/cocode` on npm, `https://code.comonad.co.uk/install.sh`, and a managed background service (`cocode service`). |
+| **Web client**           | `apps/web`     | React and Vite UI hosted at [code.comonad.co.uk](https://code.comonad.co.uk) (`latest.code.comonad.co.uk` for prereleases) and served locally by `cocode`.                                                                                                                                                                                                           |
+| **Desktop app**          | `apps/desktop` | Electron wrapper around `apps/web` bundling the server runner, native Apple Speech helper, SnapShots, browser session import, macOS default-browser handling, and auto-updates. Ships signed and notarised for macOS Apple silicon (`arm64`) in [`.github/workflows/release.yml`](.github/workflows/release.yml).                                                    |
+| **Mobile app**           | `apps/mobile`  | React Native iOS client (`uk.co.comonad.cocode`) built with Expo EAS, supporting push notifications, iOS Live Activities, and widgets. Upstream Android source remains in the repository, and iOS is the shipped platform.                                                                                                                                           |
+| **CoCode Connect relay** | `infra/relay`  | Cloudflare Worker and Supabase Postgres (Hyperdrive) powering email OTP auth, managed remote tunnels, multi-route failover, APNs push delivery, and account-level Shared Context and Day dream coordination.                                                                                                                                                         |
 
 ## Supported providers
 
@@ -99,23 +99,23 @@ Provider sessions choose how CoCode lists internal tools through the `cocode-too
 
 The 15 built-in toolkits live under `apps/server/src/mcp/toolkits/`:
 
-| Toolkit | Scope | Purpose |
-| --- | --- | --- |
-| `toolSearch` | Thread-only (`deferred`, `deferred-proxy`) | Discover deferred tool schemas on demand and invoke them on fixed-list ACP harnesses. |
-| `orchestrator` | Mixed | Discover provider capabilities, delegate child agents, manage thread runs and schedules, ask questions or request secrets, and manage linked environments. |
-| `thread` | Mixed | Pin, snooze, settle, archive, queue, configure, transfer, and search threads, run schedules, stream mid-turn Markdown, and submit structured outputs. |
-| `project` | Both | List, read, create, update, delete, and clone projects, and launch top-level threads in a checkout or worktree. |
-| `worktree` | Mixed | List worktrees, inspect worktree status, and hand off a thread into a fresh worktree. |
-| `attachment` | Both | Prepare, discard, and send binary file and image attachments on threads. |
-| `environment` | Both | Read server identity and preferences, update environment settings, and manage external MCP servers. |
-| `sharedContext` | Thread-only | Search and hydrate historical Shared Context memories and sources, and propose user-approved updates. |
-| `pullRequests` | Both | Link, watch, review, update, create, and merge pull requests, manage PR review guides, and inspect or rerun CI checks. |
-| `issues` | Both | List, read, create, comment on, transition, and link Linear, Jira, and forge issues. |
-| `preview` | Thread-only | Drive the built-in preview browser: tabs, navigation, dialogs, viewports, snapshots, clicks, typing, evaluation, waits, and video capture. |
-| `previewControls` | Thread-only | List thread preview tabs and close agent-opened tabs. |
-| `device` | Thread-only | List, open, screenshot, and close local or remote iOS Simulators and Android Emulators via `agent-device`. |
-| `html` | Thread-only | Preview, measure, and render self-contained HTML visuals inline above a reply. |
-| `workflow` | Outside-only | Start, inspect, resume, signal, and manage durable TypeScript workflow runs. |
+| Toolkit           | Scope                                      | Purpose                                                                                                                                                    |
+| ----------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `toolSearch`      | Thread-only (`deferred`, `deferred-proxy`) | Discover deferred tool schemas on demand and invoke them on fixed-list ACP harnesses.                                                                      |
+| `orchestrator`    | Mixed                                      | Discover provider capabilities, delegate child agents, manage thread runs and schedules, ask questions or request secrets, and manage linked environments. |
+| `thread`          | Mixed                                      | Pin, snooze, settle, archive, queue, configure, transfer, and search threads, run schedules, stream mid-turn Markdown, and submit structured outputs.      |
+| `project`         | Both                                       | List, read, create, update, delete, and clone projects, and launch top-level threads in a checkout or worktree.                                            |
+| `worktree`        | Mixed                                      | List worktrees, inspect worktree status, and hand off a thread into a fresh worktree.                                                                      |
+| `attachment`      | Both                                       | Prepare, discard, and send binary file and image attachments on threads.                                                                                   |
+| `environment`     | Both                                       | Read server identity and preferences, update environment settings, and manage external MCP servers.                                                        |
+| `sharedContext`   | Thread-only                                | Search and hydrate historical Shared Context memories and sources, and propose user-approved updates.                                                      |
+| `pullRequests`    | Both                                       | Link, watch, review, update, create, and merge pull requests, manage PR review guides, and inspect or rerun CI checks.                                     |
+| `issues`          | Both                                       | List, read, create, comment on, transition, and link Linear, Jira, and forge issues.                                                                       |
+| `preview`         | Thread-only                                | Drive the built-in preview browser: tabs, navigation, dialogs, viewports, snapshots, clicks, typing, evaluation, waits, and video capture.                 |
+| `previewControls` | Thread-only                                | List thread preview tabs and close agent-opened tabs.                                                                                                      |
+| `device`          | Thread-only                                | List, open, screenshot, and close local or remote iOS Simulators and Android Emulators via `agent-device`.                                                 |
+| `html`            | Thread-only                                | Preview, measure, and render self-contained HTML visuals inline above a reply.                                                                             |
+| `workflow`        | Outside-only                               | Start, inspect, resume, signal, and manage durable TypeScript workflow runs.                                                                               |
 
 ### MCP milestone events (`io.modelcontextprotocol/events`, SEP-3415)
 
@@ -138,24 +138,24 @@ Clients (Web / Desktop / iOS / Outside MCP)
 
 ### Monorepo structure
 
-| Path | Contents |
-| --- | --- |
-| `apps/server` | Core Node and Effect server, V2 orchestrator, provider sessions, Git checkpointing, terminals, preview and device brokers, Shared Context sync and Day dream, and `/mcp` server. |
-| `apps/web` | React and Vite web UI shared by local hosting, `code.comonad.co.uk`, and Electron desktop. |
-| `apps/desktop` | Electron shell, IPC, bundled server launcher, auto-updater, browser cookie import, and SnapShots. |
-| `apps/mobile` | React Native and Expo iOS app (`uk.co.comonad.cocode`). |
-| `infra/relay` | CoCode Connect Cloudflare Worker, Supabase Postgres migrations, Hyperdrive config, and Alchemy deploy scripts. |
-| `packages/contracts` | Effect Schema wire contracts, permission scopes, and small derived helpers shared across every client and server. |
-| `packages/shared` | Subpath-exported runtime utilities with no barrel export. |
-| `packages/client-runtime` | Client state, RPC, and sync runtime shared by web, desktop, and mobile. |
-| `packages/provider-*`, `effect-acp`, `effect-codex-app-server` | Provider core and adapters (`acp`, `acp-registry`, `cursor`, `fx`, `grok`, `muse`, `opencode`, `pi`, `testing`). |
-| `packages/source-control-*` | Forge adapters (`github`, `gitlab`, `forgejo`, `bitbucket`, `azure-devops`, `gitcafe`, `cursor-origin`, `tanstack-source`, `core`, `definitions`, `testing`). |
-| `packages/issue-tracker-*` | Issue tracker integrations (`linear`, `jira`). |
-| `packages/secret-provider-*` | Secret backend core, definitions, and 1Password adapter. |
-| `packages/ssh`, `packages/tailscale` | Remote SSH and Tailscale transport helpers. |
-| `native/` | Native helpers: `apple-speech`, `browser-secret`, `libghostty-vt`, `resource-monitor`, `hyprland-snap-shot`, `kde-snap-shot`. |
-| `evals/` | Model-behavior eval suites for MCP tool use, thread titles, PR content, voice cleanup, and workflow authoring ([evals/README.md](evals/README.md)). |
-| `docs/` | User guides (`docs/user/`), internals (`docs/internals/`), operations (`docs/operations/`), Comonad release notes (`docs/cocode/`), and ADRs (`docs/adr/`). |
+| Path                                                           | Contents                                                                                                                                                                         |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/server`                                                  | Core Node and Effect server, V2 orchestrator, provider sessions, Git checkpointing, terminals, preview and device brokers, Shared Context sync and Day dream, and `/mcp` server. |
+| `apps/web`                                                     | React and Vite web UI shared by local hosting, `code.comonad.co.uk`, and Electron desktop.                                                                                       |
+| `apps/desktop`                                                 | Electron shell, IPC, bundled server launcher, auto-updater, browser cookie import, and SnapShots.                                                                                |
+| `apps/mobile`                                                  | React Native and Expo iOS app (`uk.co.comonad.cocode`).                                                                                                                          |
+| `infra/relay`                                                  | CoCode Connect Cloudflare Worker, Supabase Postgres migrations, Hyperdrive config, and Alchemy deploy scripts.                                                                   |
+| `packages/contracts`                                           | Effect Schema wire contracts, permission scopes, and small derived helpers shared across every client and server.                                                                |
+| `packages/shared`                                              | Subpath-exported runtime utilities with no barrel export.                                                                                                                        |
+| `packages/client-runtime`                                      | Client state, RPC, and sync runtime shared by web, desktop, and mobile.                                                                                                          |
+| `packages/provider-*`, `effect-acp`, `effect-codex-app-server` | Provider core and adapters (`acp`, `acp-registry`, `cursor`, `fx`, `grok`, `muse`, `opencode`, `pi`, `testing`).                                                                 |
+| `packages/source-control-*`                                    | Forge adapters (`github`, `gitlab`, `forgejo`, `bitbucket`, `azure-devops`, `gitcafe`, `cursor-origin`, `tanstack-source`, `core`, `definitions`, `testing`).                    |
+| `packages/issue-tracker-*`                                     | Issue tracker integrations (`linear`, `jira`).                                                                                                                                   |
+| `packages/secret-provider-*`                                   | Secret backend core, definitions, and 1Password adapter.                                                                                                                         |
+| `packages/ssh`, `packages/tailscale`                           | Remote SSH and Tailscale transport helpers.                                                                                                                                      |
+| `native/`                                                      | Native helpers: `apple-speech`, `browser-secret`, `libghostty-vt`, `resource-monitor`, `hyprland-snap-shot`, `kde-snap-shot`.                                                    |
+| `evals/`                                                       | Model-behavior eval suites for MCP tool use, thread titles, PR content, voice cleanup, and workflow authoring ([evals/README.md](evals/README.md)).                              |
+| `docs/`                                                        | User guides (`docs/user/`), internals (`docs/internals/`), operations (`docs/operations/`), Comonad release notes (`docs/cocode/`), and ADRs (`docs/adr/`).                      |
 
 ## Quickstart and development
 
@@ -188,6 +188,7 @@ Run `cocode --help` or read the [CLI reference](docs/user/cli.md):
 ## Origin, legacy, and license
 
 <!-- upstream-credit -->
+
 CoCode is an independent, unofficial fork of [T3 Code](https://github.com/pingdotgg/t3code), maintained by Comonad. CoCode is not affiliated with, endorsed by, or sponsored by T3 Tools, Inc.
 
 Both the upstream codebase and CoCode are released under the MIT license (`Copyright (c) 2026 T3 Tools Inc.` and `Copyright (c) 2026 Comonad`). See [`LICENSE`](LICENSE).

@@ -101,10 +101,7 @@ paths = [
   '''(^|/)packages/shared/src/sharedContext/capture\.test\.ts$''',
 ]
 regexTarget = "secret"
-regexes = [
-  '''^ghp_(0123456789){3}012345$''',
-  '''^ghp_(1234567890){3}123456$''',
-]
+regexes = ['''^ghp_(0123456789){3}012345$''', '''^ghp_(1234567890){3}123456$''']
 
 [[allowlists]]
 description = "Synthetic Stripe test key in MCP secret-handling eval case"

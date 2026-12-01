@@ -266,10 +266,7 @@
       "path": "scripts/workflow-secrets-check.mjs",
       "symbol": "findWorkflowSecretViolations"
     },
-    "terms": [
-      "Upstream mirror repository",
-      "Upstream credit block"
-    ],
+    "terms": ["Upstream mirror repository", "Upstream credit block"],
     "invariants": [
       {
         "name": "Every workflow job reading non-GITHUB_TOKEN secrets or vars binds to production or testflight with no untrusted trigger, no on.workflow_call.secrets, and no unsafe caller secrets block",
@@ -300,10 +297,7 @@
     ],
     "controls": {
       "matrix": ".astack/public-release-controls.json",
-      "criteria": [
-        "PUB-SECRETS-1",
-        "PUB-CREDIT-1"
-      ]
+      "criteria": ["PUB-SECRETS-1", "PUB-CREDIT-1"]
     }
   },
   "category": {
@@ -440,12 +434,7 @@
       "Workflow states across 5 booleans (hasSecret, untrusted, envValid, callSecrets, inheritSafe) and README states across present (BOOLEAN), blocks (0..2), malformed (BOOLEAN), and outsideLeak (BOOLEAN)."
     ],
     "fairness": [],
-    "invariants": [
-      "TypeOK",
-      "MainSecretsScoped",
-      "MainCreditBounded",
-      "UntrustedNeverGetsSecrets"
-    ],
+    "invariants": ["TypeOK", "MainSecretsScoped", "MainCreditBounded", "UntrustedNeverGetsSecrets"],
     "properties": []
   },
   "negative": {
