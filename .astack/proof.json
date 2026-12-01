@@ -203,12 +203,22 @@
       "modelRefs": ["ReplayAtomicAndBounded"]
     },
     {
+      "path": "apps/server/src/persistence/Migrations/100_RepairLegacyModelSelectionOptions.test.ts",
+      "obligation": "S3-PRUNE-3",
+      "modelRefs": ["ReplayAtomicAndBounded"]
+    },
+    {
       "path": "apps/server/src/persistence/Migrations/125_ReceiptRetentionAndLegacyIndex.ts",
       "obligation": "S3-PRUNE-8",
       "modelRefs": ["ReplayAtomicAndBounded"]
     },
     {
       "path": "apps/server/src/persistence/OrchestrationCommandReceipts.ts",
+      "obligation": "S3-PRUNE-3",
+      "modelRefs": ["ReplayAtomicAndBounded"]
+    },
+    {
+      "path": "apps/server/src/persistence/reconcileV2PreviewMigration.test.ts",
       "obligation": "S3-PRUNE-3",
       "modelRefs": ["ReplayAtomicAndBounded"]
     },

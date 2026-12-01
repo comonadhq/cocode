@@ -188,6 +188,7 @@ it.effect(
             [122, "WorkflowRunSubject"],
             [123, "PeerLinkReachabilityErrors"],
             [124, "SharedContextS3CaptureAndDeliveries"],
+            [125, "ReceiptRetentionAndLegacyIndex"],
           ]);
           assert.deepEqual(yield* runMigrations(), []);
         }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: copy }))),
