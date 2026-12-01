@@ -34,31 +34,33 @@ const ProposalGap = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
 });
+export const SharedContextProposalCandidate = Schema.Union([
+  memoryCandidate,
+  progressCandidate,
+  planChangeCandidate,
+  Schema.Struct({ ...snapshotCandidate.fields, gaps: Schema.Array(ProposalGap) }),
+]);
+export type SharedContextProposalCandidate = typeof SharedContextProposalCandidate.Type;
+
 export const SharedContextProposalsOutput = Schema.Struct({
-  candidates: Schema.Array(
-    Schema.Union([
-      memoryCandidate,
-      progressCandidate,
-      planChangeCandidate,
-      Schema.Struct({ ...snapshotCandidate.fields, gaps: Schema.Array(ProposalGap) }),
-    ]),
-  ),
+  candidates: Schema.Array(SharedContextProposalCandidate),
 });
 
-export const toSharedContextProposals = ({
-  candidates,
-}: typeof SharedContextProposalsOutput.Type): SharedContextProposalsResult => ({
-  candidates: candidates.map((candidate) =>
-    candidate._tag === "working-snapshot"
-      ? {
-          ...candidate,
-          gaps: candidate.gaps.map(({ droppedBytes, ...gap }) =>
-            droppedBytes === null ? gap : { ...gap, droppedBytes },
-          ),
-        }
-      : candidate,
-  ),
+export const SharedContextProposalsEnvelope = Schema.Struct({
+  candidates: Schema.Array(Schema.Unknown),
 });
+
+export const normalizeSharedContextProposal = (
+  candidate: SharedContextProposalCandidate,
+): ModelCandidate =>
+  candidate._tag === "working-snapshot"
+    ? {
+        ...candidate,
+        gaps: candidate.gaps.map(({ droppedBytes, ...gap }) =>
+          droppedBytes === null ? gap : { ...gap, droppedBytes },
+        ),
+      }
+    : candidate;
 
 export type Operation = keyof ProviderTextGeneration;
 
@@ -67,6 +69,8 @@ export interface Request<S extends Schema.Top> {
   readonly cwd: string;
   readonly prompt: string;
   readonly outputSchema: S;
+  /** Optional stricter schema sent to providers for structured-output generation while `outputSchema` decodes the envelope. */
+  readonly jsonSchema?: Schema.Top | undefined;
   readonly modelSelection: ModelSelection;
   readonly attachments?: ReadonlyArray<ChatAttachment> | undefined;
   readonly onExcessProperty?: "error" | undefined;
@@ -233,15 +237,15 @@ export function fromRunner(name: string, run: Runner): ProviderTextGeneration {
 
   const generateSharedContextProposals: ProviderTextGeneration["generateSharedContextProposals"] =
     Effect.fn(`${name}.generateSharedContextProposals`)(function* (input) {
-      const reply = yield* run({
+      return yield* run({
         operation: "generateSharedContextProposals",
         cwd: input.cwd,
         prompt: input.prompt,
-        outputSchema: SharedContextProposalsOutput,
+        outputSchema: SharedContextProposalsEnvelope,
+        jsonSchema: SharedContextProposalsOutput,
         modelSelection: input.modelSelection,
         onExcessProperty: "error",
       });
-      return toSharedContextProposals(reply);
     });
 
   const generateReviewGuide: ProviderTextGeneration["generateReviewGuide"] = Effect.fn(

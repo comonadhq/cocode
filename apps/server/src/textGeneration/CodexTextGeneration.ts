@@ -259,6 +259,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     cwd,
     prompt,
     outputSchema: outputSchemaJson,
+    jsonSchema,
     modelSelection,
     attachments,
     investigate,
@@ -271,7 +272,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     const imagePaths = yield* materializeImageAttachments(attachments);
     const schemaJson = yield* encodeJsonForOperation(
       operation,
-      toJsonSchemaObject(outputSchemaJson),
+      toJsonSchemaObject(jsonSchema ?? outputSchemaJson),
     );
     const schemaPath = yield* writeTempFile(operation, "codex-schema", schemaJson);
     const outputPath = yield* writeTempFile(operation, "codex-output", "").pipe(

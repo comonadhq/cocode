@@ -26,8 +26,8 @@ import type { ProviderTextGeneration } from "@cocode/provider-core/server/textGe
 import {
   generatedThreadTitle,
   investigationUnsupported,
+  SharedContextProposalsEnvelope,
   SharedContextProposalsOutput,
-  toSharedContextProposals,
   TranscriptionPostProcessingOutput,
 } from "@cocode/provider-core/server/textGenerationOperations";
 import {
@@ -252,6 +252,7 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
     operation: Operation;
     prompt: string;
     outputSchema: S;
+    jsonSchema?: Schema.Top;
     modelSelection: ModelSelection;
     onExcessProperty?: "error";
   }): Effect.fn.Return<S["Type"], TextGenerationError, S["DecodingServices"]> {
@@ -272,7 +273,9 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
       getModelSelectionStringOptionValue(input.modelSelection, "reasoningEffort") ??
         DEFAULT_TEXT_GENERATION_REASONING_EFFORT,
     );
-    const jsonSchema = yield* encodeJson(toJsonSchemaObject(input.outputSchema)).pipe(
+    const jsonSchema = yield* encodeJson(
+      toJsonSchemaObject(input.jsonSchema ?? input.outputSchema),
+    ).pipe(
       Effect.mapError(
         (cause) => new TextGenerationError({ operation, detail: "Invalid output schema.", cause }),
       ),
@@ -399,14 +402,14 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
     });
   const generateSharedContextProposals: ProviderTextGeneration["generateSharedContextProposals"] =
     Effect.fn("MuseTextGeneration.generateSharedContextProposals")(function* (input) {
-      const reply = yield* runMuseJson({
+      return yield* runMuseJson({
         operation: "generateSharedContextProposals",
         prompt: input.prompt,
-        outputSchema: SharedContextProposalsOutput,
+        outputSchema: SharedContextProposalsEnvelope,
+        jsonSchema: SharedContextProposalsOutput,
         modelSelection: input.modelSelection,
         onExcessProperty: "error",
       });
-      return toSharedContextProposals(reply);
     });
   const generateReviewGuide: ProviderTextGeneration["generateReviewGuide"] = () =>
     Effect.fail(investigationUnsupported("generateReviewGuide", "Muse Code"));

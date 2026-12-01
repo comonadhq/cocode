@@ -5049,3 +5049,387 @@ it.effect(
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
+
+it.effect(
+  "re-verifies active links and suppressions before Day dream generation when a link revokes during hydration [control:sco-s3-daydream-context-scope-worker]",
+  () =>
+    Effect.gen(function* () {
+      const digests = yield* Digest.Digest;
+      const digestOf = (text: string) =>
+        digests
+          .digest(Digest.sha256, new TextEncoder().encode(text))
+          .pipe(Effect.map((hash) => Hex.encode(hash)));
+      const stamp = yield* decodeConnectionStamp("e".repeat(64));
+      const account = accountId("account-scope-worker");
+      const binding = bindingId("binding-scope-worker");
+      const envId = EnvironmentId.make("env-scope-worker");
+      const makeUnit = Effect.fn("test.makeScopedUnit")(function* (
+        id: string,
+        sharedProjectId: string,
+        localProject: string,
+        workScopeId: string,
+        text: string,
+      ) {
+        const bytes = new TextEncoder().encode(text);
+        const digest = yield* digestOf(text);
+        return manifest({
+          sourceUnitId: id,
+          sharedProjectId,
+          streamKey: `stream:${id}`,
+          range: { first: 0, last: 0 },
+          workScopeId,
+          origin: {
+            _tag: "capture",
+            environmentId: envId,
+            bindingId: binding,
+            localProjectId: localProject,
+            threadId: "thread-scope",
+            linkGeneration: 1,
+            policyRevision: 1,
+          },
+          sourceClass: "owner-input",
+          gaps: [],
+          masking: [],
+          byteLength: bytes.byteLength,
+          contentDigest: digest,
+          chunks: [{ index: 0, digest, byteLength: bytes.byteLength }],
+        });
+      });
+
+      const mA = yield* makeUnit("src-proj-a", "project-a", "local-a", "topic-a", "Use pnpm.");
+      const mB = yield* makeUnit("src-proj-b", "project-b", "local-b", "topic-b", "Use uv.");
+      const hydrateStarted = yield* Deferred.make<void>();
+      const releaseHydrate = yield* Deferred.make<void>();
+      let seenDistillInputs: ReadonlyArray<string> = [];
+      let seenDistillContextIds: ReadonlyArray<string> = [];
+      let publishedOutcomes: ReadonlyArray<InputOutcome> = [];
+
+      const relayImpl: Client.SharedContextRelayClient["Service"] = {
+        connection: Effect.succeed(stamp),
+        binding: () =>
+          decodeBindingView({
+            accountId: account,
+            environmentId: envId,
+            bindingId: binding,
+            enabled: true,
+            epoch: 1,
+            head: 5,
+            headChangeId: "change-5",
+          }).pipe(Effect.orDie),
+        stageChunk: () => Effect.die("Unused stageChunk"),
+        pull: () => Effect.die("Unused pull"),
+        snapshot: () => Effect.die("Unused snapshot"),
+        claim: () =>
+          Effect.succeed(
+            decodeClaimResult({
+              _tag: "claimed",
+              run: {
+                runId: "run-scope-1",
+                purpose: "day-dream",
+                dueKey: "UTC:2026-01-01",
+                state: {
+                  _tag: "claimed",
+                  environmentId: envId,
+                  claimEpoch: 1,
+                  leaseExpiresAt: "2026-01-01T01:00:00Z",
+                },
+                inputCount: 2,
+                joinedRequests: 1,
+              },
+              claimEpoch: 1,
+              leaseExpiresAt: "2026-01-01T01:00:00Z",
+              relayNow: "2026-01-01T00:00:00Z",
+              inputs: [{ sourceUnitId: "src-proj-a" }, { sourceUnitId: "src-proj-b" }],
+              contextRecords: [
+                {
+                  recordId: "snap-topic-a",
+                  revision: 1,
+                  changedAt: 4,
+                  author: { _tag: "routine", runId: "run-prev", claimEpoch: 1 },
+                  body: {
+                    _tag: "working-snapshot",
+                    workScope: {
+                      workScopeId: "topic-a",
+                      sharedProjectId: "project-a",
+                      environmentId: envId,
+                      threadId: "thread-scope",
+                      branch: "feat/a",
+                      label: "Topic A",
+                    },
+                    summary: "Topic A snapshot",
+                    covers: [],
+                    gaps: [],
+                    acceptedPlan: null,
+                  },
+                },
+                {
+                  recordId: "snap-topic-b",
+                  revision: 1,
+                  changedAt: 4,
+                  author: { _tag: "routine", runId: "run-prev", claimEpoch: 1 },
+                  body: {
+                    _tag: "working-snapshot",
+                    workScope: {
+                      workScopeId: "topic-b",
+                      sharedProjectId: "project-b",
+                      environmentId: envId,
+                      threadId: "thread-scope",
+                      branch: "feat/b",
+                      label: "Topic B",
+                    },
+                    summary: "Topic B snapshot",
+                    covers: [],
+                    gaps: [],
+                    acceptedPlan: null,
+                  },
+                },
+                {
+                  recordId: "snap-foreign",
+                  revision: 1,
+                  changedAt: 5,
+                  author: { _tag: "routine", runId: "run-prev", claimEpoch: 1 },
+                  body: {
+                    _tag: "working-snapshot",
+                    workScope: {
+                      workScopeId: "topic-foreign",
+                      sharedProjectId: "project-foreign",
+                      environmentId: envId,
+                      threadId: "thread-f",
+                      branch: "feat/f",
+                      label: "Foreign",
+                    },
+                    summary: "Foreign snapshot",
+                    covers: [],
+                    gaps: [],
+                    acceptedPlan: null,
+                  },
+                },
+                {
+                  recordId: "mem-suppressed-a",
+                  revision: 1,
+                  changedAt: 4,
+                  author: { _tag: "user", accountId: account },
+                  body: {
+                    _tag: "memory",
+                    scope: { _tag: "project", sharedProjectId: "project-a" },
+                    claim: "Suppressed memory",
+                    basis: "owner-input",
+                    evidence: [],
+                  },
+                },
+              ],
+            }),
+          ),
+        hydrate: () =>
+          Effect.gen(function* () {
+            yield* Deferred.succeed(hydrateStarted, undefined);
+            yield* Deferred.await(releaseHydrate);
+            return hydrateResult({
+              revision: 5,
+              epoch: 1,
+              changeId: "change-5",
+              entities: [
+                { changedAt: 2, entity: { _tag: "source", manifest: mA, maskedText: "Use pnpm." } },
+                { changedAt: 2, entity: { _tag: "source", manifest: mB, maskedText: "Use uv." } },
+              ],
+            });
+          }),
+        renewClaim: () =>
+          Effect.succeed(
+            decodeRenewResult({
+              _tag: "renewed",
+              leaseExpiresAt: "2026-01-01T01:00:00Z",
+              relayNow: "2026-01-01T00:00:00Z",
+            }),
+          ),
+        publish: (envelope) => {
+          if (envelope.batch._tag === "run-result") publishedOutcomes = envelope.batch.outcomes;
+          return Effect.succeed(
+            decodePublicationReceipt({
+              accountRevision: 7,
+              replayed: false,
+              items: [
+                {
+                  index: 0,
+                  result: { _tag: "published", ref: { _tag: "run", runId: "run-scope-1" } },
+                },
+              ],
+            }),
+          );
+        },
+      };
+
+      const runnerImpl = DistillRunner.DistillRunner.of({
+        status: modelReady,
+        distill: ({ inputs, contextRecords = [] }) => {
+          seenDistillInputs = inputs.map((item) => item.manifest.sourceUnitId);
+          seenDistillContextIds = contextRecords.map((record) => record.recordId);
+          return Effect.succeed({
+            candidates: [],
+            outcomes: inputs.map((item) => ({
+              input: { sourceUnitId: item.manifest.sourceUnitId },
+              outcome: "processed" as const,
+            })),
+            failure: null,
+          });
+        },
+      });
+
+      const layer = Layer.mergeAll(
+        Store.layer,
+        RoutineStore.layer,
+        Workers.layerReconciliation,
+        Workers.layerClaimGates,
+        Layer.succeed(Client.SharedContextRelayClient, relayImpl),
+        Layer.succeed(DistillRunner.DistillRunner, runnerImpl),
+        Layer.succeed(
+          ServerEnvironment.ServerEnvironmentIdentity,
+          ServerEnvironment.ServerEnvironmentIdentity.of({
+            getEnvironmentId: Effect.succeed(envId),
+          }),
+        ),
+      ).pipe(
+        Layer.provideMerge(Sqlite.layerMemory),
+        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      );
+
+      yield* Effect.gen(function* () {
+        const store = yield* Store.SharedContextStore;
+        yield* store.writePartitions([
+          {
+            kind: "active",
+            accountId: account,
+            bindingId: binding,
+            epoch: null,
+            cursor: null,
+            lastChangeId: null,
+            mode: "snapshot-needed",
+          },
+        ]);
+        yield* store.applySyncPage({
+          accountId: account,
+          bindingId: binding,
+          through: { epoch: epoch(1), revision: revision(5), changeId: changeId("change-5") },
+          mode: "current",
+          replaceSnapshot: true,
+          entities: [
+            {
+              key: entityKey({ _tag: "controls" }),
+              changedAt: revision(1),
+              entity: hydrated({
+                _tag: "controls",
+                controls: {
+                  capturePaused: false,
+                  captureChangedAt: 1,
+                  routine: {
+                    enabled: true,
+                    schedule: { localTime: "02:00", timeZone: "UTC" },
+                    profile: null,
+                    changedAt: 1,
+                  },
+                  exposures: [],
+                  providerRoots: [],
+                },
+              }),
+            },
+            {
+              key: entityKey({
+                _tag: "link",
+                environmentId: envId,
+                localProjectId: localProjectId("local-a"),
+              }),
+              changedAt: revision(1),
+              entity: hydrated({
+                _tag: "link",
+                link: {
+                  environmentId: envId,
+                  localProjectId: "local-a",
+                  sharedProjectId: "project-a",
+                  generation: 1,
+                  state: "active",
+                  captureEnabled: true,
+                  captureChangedAt: 1,
+                },
+              }),
+            },
+            {
+              key: entityKey({
+                _tag: "link",
+                environmentId: envId,
+                localProjectId: localProjectId("local-b"),
+              }),
+              changedAt: revision(1),
+              entity: hydrated({
+                _tag: "link",
+                link: {
+                  environmentId: envId,
+                  localProjectId: "local-b",
+                  sharedProjectId: "project-b",
+                  generation: 1,
+                  state: "active",
+                  captureEnabled: true,
+                  captureChangedAt: 1,
+                },
+              }),
+            },
+          ],
+        });
+
+        const fiber = yield* Effect.forkChild(Workers.routineOnce);
+        yield* Deferred.await(hydrateStarted);
+        // Revoke project-b link and suppress mem-suppressed-a while hydration is in flight.
+        yield* store.applySyncPage({
+          accountId: account,
+          bindingId: binding,
+          through: { epoch: epoch(1), revision: revision(6), changeId: changeId("change-6") },
+          mode: "current",
+          replaceSnapshot: false,
+          entities: [
+            {
+              key: entityKey({
+                _tag: "link",
+                environmentId: envId,
+                localProjectId: localProjectId("local-b"),
+              }),
+              changedAt: revision(6),
+              entity: hydrated({
+                _tag: "link",
+                link: {
+                  environmentId: envId,
+                  localProjectId: "local-b",
+                  sharedProjectId: "project-b",
+                  generation: 1,
+                  state: "unlinked",
+                  captureEnabled: false,
+                  captureChangedAt: 6,
+                },
+              }),
+            },
+            {
+              key: entityKey({ _tag: "suppression", suppressionId: "sup-a" as never }),
+              changedAt: revision(6),
+              entity: hydrated({
+                _tag: "suppression",
+                suppression: {
+                  suppressionId: "sup-a",
+                  record: { recordId: "mem-suppressed-a", revision: 1 },
+                  units: [],
+                  claimFingerprint: "f".repeat(64),
+                  state: "active",
+                  changedAt: 6,
+                },
+              }),
+            },
+          ],
+        });
+        yield* Deferred.succeed(releaseHydrate, undefined);
+        expect(yield* Fiber.join(fiber)).toEqual({ kind: "published", runId: "run-scope-1" });
+        expect(seenDistillInputs).toEqual(["src-proj-a"]);
+        expect(seenDistillContextIds).toEqual(["snap-topic-a"]);
+        expect(publishedOutcomes).toEqual([
+          { input: { sourceUnitId: "src-proj-a" }, outcome: "processed" },
+          { input: { sourceUnitId: "src-proj-b" }, outcome: "cancelled", reason: "link-revoked" },
+        ]);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);

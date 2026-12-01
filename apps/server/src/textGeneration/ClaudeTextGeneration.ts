@@ -226,6 +226,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     cwd,
     prompt,
     outputSchema: outputSchemaJson,
+    jsonSchema,
     modelSelection,
     investigate,
     onExcessProperty,
@@ -253,7 +254,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     };
     const jsonSchemaStr = yield* encodeJsonForOperation(
       operation,
-      toJsonSchemaObject(outputSchemaJson),
+      toJsonSchemaObject(jsonSchema ?? outputSchemaJson),
       "Failed to encode structured output schema.",
     );
     const caps = getClaudeCatalogModelCapabilities(catalog, resolvedModelSelection.model);

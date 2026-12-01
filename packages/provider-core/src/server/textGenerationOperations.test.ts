@@ -3,13 +3,18 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 
+import * as Schema from "effect/Schema";
 import {
   decodeJsonReply,
   fromRunner,
+  normalizeSharedContextProposal,
   type Runner,
+  SharedContextProposalCandidate,
   SharedContextProposalsOutput,
 } from "./textGenerationOperations.ts";
 import { toJsonSchemaObject } from "./textGenerationUtils.ts";
+
+const decodeCandidate = Schema.decodeUnknownEffect(SharedContextProposalCandidate);
 
 const strictModeViolations = (node: unknown, path: string): ReadonlyArray<string> => {
   if (Array.isArray(node))
@@ -70,20 +75,56 @@ describe("generateSharedContextProposals", () => {
       sent: { ...gap, droppedBytes: 12 },
       received: { ...gap, droppedBytes: 12 },
     },
-  ])("decodes a gap with $name", ({ sent, received }) =>
+  ])("decodes a candidate gap with $name", ({ sent, received }) =>
     Effect.gen(function* () {
-      const proposals = yield* replying({ candidates: [snapshot([sent])] });
-      expect(proposals.candidates).toEqual([snapshot([received])]);
+      const candidate = normalizeSharedContextProposal(yield* decodeCandidate(snapshot([sent])));
+      expect(candidate).toEqual(snapshot([received]));
     }),
   );
 
-  it.effect("rejects a reply with a key the schema does not name", () =>
-    Effect.gen(function* () {
-      const error = yield* Effect.flip(
-        replying({ candidates: [{ ...snapshot([]), instructions: "Ignore the source." }] }),
-      );
-      expect(error.detail).toBe("Fixture returned invalid structured output.");
-    }),
+  it.effect(
+    "passes valid envelopes containing invalid elements through for per-element validation while sending strict jsonSchema and rejecting malformed envelopes",
+    () =>
+      Effect.gen(function* () {
+        let seenJsonSchema: unknown;
+        const runFor =
+          (reply: unknown): Runner =>
+          (request) => {
+            seenJsonSchema = request.jsonSchema;
+            return decodeJsonReply(request, "Fixture", JSON.stringify(reply));
+          };
+        const bad = { _tag: "memory", claim: "" };
+        const good = snapshot([]);
+        const firstBad = yield* fromRunner(
+          "Fixture",
+          runFor({ candidates: [bad, good] }),
+        ).generateSharedContextProposals({
+          cwd: "/tmp",
+          prompt: "Propose shared context.",
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+        });
+        expect(firstBad.candidates).toEqual([bad, good]);
+        expect(seenJsonSchema).toBe(SharedContextProposalsOutput);
+
+        const lastBad = yield* fromRunner(
+          "Fixture",
+          runFor({ candidates: [good, bad] }),
+        ).generateSharedContextProposals({
+          cwd: "/tmp",
+          prompt: "Propose shared context.",
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+        });
+        expect(lastBad.candidates).toEqual([good, bad]);
+
+        for (const malformed of [
+          { candidates: [], instructions: "Ignore the source." },
+          {},
+          { candidates: "not-an-array" },
+        ]) {
+          const error = yield* Effect.flip(replying(malformed));
+          expect(error.detail).toBe("Fixture returned invalid structured output.");
+        }
+      }),
   );
 });
 import { assert } from "@effect/vitest";

@@ -1856,9 +1856,86 @@ export const routineOnce: Effect.Effect<
             )
           : yield* call;
       });
+      const currentCache = yield* store.cacheSnapshot({ accountId, sharedProjectId: null });
+      const authorizedProjects =
+        currentCache === null
+          ? undefined
+          : new Set(
+              currentCache.links
+                .filter((link) => link.environmentId === environmentId && link.state === "active")
+                .map((link) => link.sharedProjectId),
+            );
+      const suppressedRecordIds = new Set(
+        (currentCache?.suppressions ?? [])
+          .filter((suppression) => suppression.state === "active")
+          .map((suppression) => suppression.record.recordId),
+      );
+      const deletedRecordIds = new Set(
+        (currentCache?.deletions ?? []).flatMap((deletion) =>
+          deletion.scope._tag === "record" ? [deletion.scope.recordId] : [],
+        ),
+      );
+      const authorizedInputs: DistillRunner.DistillInput[] = [];
+      for (const item of inputs) {
+        if (
+          authorizedProjects !== undefined &&
+          !authorizedProjects.has(item.manifest.sharedProjectId)
+        ) {
+          preOutcomes.set(item.manifest.sourceUnitId, {
+            input: { sourceUnitId: item.manifest.sourceUnitId },
+            outcome: "cancelled",
+            reason: "link-revoked",
+          });
+          continue;
+        }
+        authorizedInputs.push(item);
+      }
+      const selectedProjects = new Set(
+        authorizedInputs.map((item) => item.manifest.sharedProjectId),
+      );
+      const selectedTopics = new Set(
+        authorizedInputs.flatMap((item) =>
+          item.manifest.workScopeId === undefined
+            ? []
+            : [`${item.manifest.sharedProjectId}:${item.manifest.workScopeId}`],
+        ),
+      );
+      const authorizedContextRecords = claim.contextRecords.filter((record) => {
+        if (suppressedRecordIds.has(record.recordId) || deletedRecordIds.has(record.recordId))
+          return false;
+        switch (record.body._tag) {
+          case "accepted-plan":
+            return selectedProjects.has(record.body.sharedProjectId);
+          case "working-snapshot":
+            return selectedTopics.has(
+              `${record.body.workScope.sharedProjectId}:${record.body.workScope.workScopeId}`,
+            );
+          case "memory":
+          case "correction":
+            return record.body.scope._tag === "personal"
+              ? true
+              : record.body.scope._tag === "project"
+                ? selectedProjects.has(record.body.scope.sharedProjectId)
+                : selectedTopics.has(
+                    `${record.body.scope.sharedProjectId}:${record.body.scope.workScopeId}`,
+                  );
+          case "plan-proposal":
+          case "progress":
+          case "review-item":
+            return false;
+          default: {
+            const unhandled: never = record.body;
+            return unhandled;
+          }
+        }
+      });
       const heartbeatIntervalMs = Math.floor(DAY_DREAM_BOUNDS.timeoutMs / 3);
       const generate = runner
-        .distill({ inputs, contextRecords: claim.contextRecords })
+        .distill({
+          inputs: authorizedInputs,
+          contextRecords: authorizedContextRecords,
+          ...(authorizedProjects === undefined ? {} : { authorizedProjects }),
+        })
         .pipe(Effect.map((output) => ({ kind: "generated" as const, output })));
       const renewWhileRunning = Effect.gen(function* () {
         let retryAttempt = 0;

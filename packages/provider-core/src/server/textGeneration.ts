@@ -6,7 +6,6 @@ import type {
   PullRequestReviewGuide,
   TextGenerationError,
 } from "@cocode/contracts";
-import type { ModelCandidate } from "@cocode/contracts/sharedContext";
 import type * as Effect from "effect/Effect";
 
 import type { TextGenerationPolicy } from "./textGenerationPolicy.ts";
@@ -126,7 +125,7 @@ export interface SharedContextProposalsInput {
 }
 
 export interface SharedContextProposalsResult {
-  candidates: ReadonlyArray<ModelCandidate>;
+  candidates: ReadonlyArray<unknown>;
 }
 
 export interface ProviderTextGeneration {
