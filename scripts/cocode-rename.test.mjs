@@ -241,61 +241,138 @@ it("rejects commands that run the unscoped cocode npm package", () => {
 });
 
 it.each([
-  ["allows one closed credit block", `# CoCode\n\n${VALID_CREDIT_BLOCK}\n`, []],
-  [
-    "rejects forbidden identifiers outside the credit block",
-    `# T3 Code\n\n${VALID_CREDIT_BLOCK}\n`,
-    ["README.md:1:3: t3-space-code: T3 Code", "README.md:1:3: bare-T3: T3"],
-  ],
+  ["allows one closed credit block", `# CoCode\n\n${VALID_CREDIT_BLOCK}\n`, 1, []],
   [
     "rejects zero credit blocks in fork mode",
     "# CoCode\n",
-    ["README.md:1:1: readme-upstream-credit: too-few-blocks (found 0, expected at least 1)"],
+    0,
+    [
+      {
+        path: "README.md",
+        line: 1,
+        column: 1,
+        ruleId: "readme-upstream-credit",
+        kind: "too-few-blocks",
+        detail: "found 0, expected at least 1",
+      },
+    ],
   ],
   [
     "rejects two credit blocks in fork mode",
     `${VALID_CREDIT_BLOCK}\n\n${VALID_CREDIT_BLOCK}\n`,
-    ["README.md:6:1: readme-upstream-credit: too-many-blocks (found 2, allowed at most 1)"],
+    2,
+    [
+      {
+        path: "README.md",
+        line: 6,
+        column: 1,
+        ruleId: "readme-upstream-credit",
+        kind: "too-many-blocks",
+        detail: "found 2, allowed at most 1",
+      },
+    ],
   ],
   [
     "rejects an unclosed credit block start marker",
     "<!-- upstream-credit -->\nOrigin notes\n",
+    0,
     [
-      "README.md:1:1: readme-upstream-credit: unclosed-start (missing <!-- /upstream-credit -->)",
-      "README.md:1:1: readme-upstream-credit: too-few-blocks (found 0, expected at least 1)",
+      {
+        path: "README.md",
+        line: 1,
+        column: 1,
+        ruleId: "readme-upstream-credit",
+        kind: "unclosed-start",
+        detail: "missing <!-- /upstream-credit -->",
+      },
+      {
+        path: "README.md",
+        line: 1,
+        column: 1,
+        ruleId: "readme-upstream-credit",
+        kind: "too-few-blocks",
+        detail: "found 0, expected at least 1",
+      },
     ],
   ],
   [
     "rejects a stray credit block end marker",
     `<!-- /upstream-credit -->\n${VALID_CREDIT_BLOCK}\n`,
+    1,
     [
-      "README.md:1:1: readme-upstream-credit: stray-end (<!-- /upstream-credit --> without matching <!-- upstream-credit -->)",
+      {
+        path: "README.md",
+        line: 1,
+        column: 1,
+        ruleId: "readme-upstream-credit",
+        kind: "stray-end",
+        detail: "<!-- /upstream-credit --> without matching <!-- upstream-credit -->",
+      },
     ],
   ],
   [
     "rejects a nested credit block start marker",
     "<!-- upstream-credit -->\nfirst\n<!-- upstream-credit -->\nsecond\n<!-- /upstream-credit -->\n",
+    0,
     [
-      "README.md:3:1: readme-upstream-credit: nested-start (<!-- upstream-credit --> inside an open block)",
-      "README.md:1:1: readme-upstream-credit: too-few-blocks (found 0, expected at least 1)",
+      {
+        path: "README.md",
+        line: 3,
+        column: 1,
+        ruleId: "readme-upstream-credit",
+        kind: "nested-start",
+        detail: "<!-- upstream-credit --> inside an open block",
+      },
+      {
+        path: "README.md",
+        line: 1,
+        column: 1,
+        ruleId: "readme-upstream-credit",
+        kind: "too-few-blocks",
+        detail: "found 0, expected at least 1",
+      },
     ],
   ],
   [
     "rejects an empty credit block",
     "<!-- upstream-credit -->\n   \n<!-- /upstream-credit -->\n",
+    0,
     [
-      "README.md:1:1: readme-upstream-credit: empty-block (<!-- upstream-credit --> block is empty)",
-      "README.md:1:1: readme-upstream-credit: too-few-blocks (found 0, expected at least 1)",
+      {
+        path: "README.md",
+        line: 1,
+        column: 1,
+        ruleId: "readme-upstream-credit",
+        kind: "empty-block",
+        detail: "<!-- upstream-credit --> block is empty",
+      },
+      {
+        path: "README.md",
+        line: 1,
+        column: 1,
+        ruleId: "readme-upstream-credit",
+        kind: "too-few-blocks",
+        detail: "found 0, expected at least 1",
+      },
     ],
   ],
-])("[control:readme-credit-bounded] %s", (_label, readme, expected) => {
+])("[control:readme-credit-bounded] %s", (_label, readme, spanCount, expectedViolations) => {
+  const result = findBoundedBlocks(readme, "README.md", rules);
+  NodeAssert.equal(result.spans.length, spanCount);
+  NodeAssert.deepEqual(result.violations, expectedViolations);
+});
+
+it("allows T3 Code inside README.md credit block and rejects leaks outside it", () => {
   const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cocode-rename-"));
   try {
-    NodeFS.writeFileSync(NodePath.join(root, "README.md"), readme);
-    NodeAssert.deepEqual(findViolations(root, rules), expected);
-    if (expected.every((violation) => violation.includes("readme-upstream-credit"))) {
-      NodeAssert.deepEqual(findBoundedBlocks(readme, "README.md", rules).violations, expected);
-    }
+    NodeFS.writeFileSync(NodePath.join(root, "README.md"), `# CoCode\n\n${VALID_CREDIT_BLOCK}\n`);
+    NodeAssert.deepEqual(findViolations(root, rules), []);
+
+    NodeFS.writeFileSync(NodePath.join(root, "README.md"), `# T3 Code\n\n${VALID_CREDIT_BLOCK}\n`);
+    NodeAssert.deepEqual(findViolations(root, rules), [
+      "README.md:1:3: t3-space-code: T3 Code",
+      "README.md:1:3: bare-T3: T3",
+    ]);
   } finally {
     NodeFS.rmSync(root, { recursive: true, force: true });
   }

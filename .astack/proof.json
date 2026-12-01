@@ -260,7 +260,7 @@
     }
   ],
   "domain": {
-    "context": "Upstream sync",
+    "context": "Release delivery",
     "glossary": "docs/internals/glossary.md",
     "aggregate": {
       "path": "scripts/workflow-secrets-check.mjs",

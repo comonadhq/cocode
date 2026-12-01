@@ -71,9 +71,14 @@ export function findBoundedBlocks(text, relativePath, rules = loadRules(), optio
       if (isStart) {
         if (openStart !== null) {
           const { line, column } = lineColumn(text, nextStart);
-          violations.push(
-            `${relativePath}:${line}:${column}: ${entry.id}: nested-start (${entry.start} inside an open block)`,
-          );
+          violations.push({
+            path: relativePath,
+            line,
+            column,
+            ruleId: entry.id,
+            kind: "nested-start",
+            detail: `${entry.start} inside an open block`,
+          });
           hasNestedStart = true;
         } else {
           openStart = nextStart;
@@ -83,16 +88,26 @@ export function findBoundedBlocks(text, relativePath, rules = loadRules(), optio
       } else {
         if (openStart === null) {
           const { line, column } = lineColumn(text, nextEnd);
-          violations.push(
-            `${relativePath}:${line}:${column}: ${entry.id}: stray-end (${entry.end} without matching ${entry.start})`,
-          );
+          violations.push({
+            path: relativePath,
+            line,
+            column,
+            ruleId: entry.id,
+            kind: "stray-end",
+            detail: `${entry.end} without matching ${entry.start}`,
+          });
         } else {
           const inner = text.slice(openStart + entry.start.length, nextEnd);
           if (inner.trim().length === 0) {
             const { line, column } = lineColumn(text, openStart);
-            violations.push(
-              `${relativePath}:${line}:${column}: ${entry.id}: empty-block (${entry.start} block is empty)`,
-            );
+            violations.push({
+              path: relativePath,
+              line,
+              column,
+              ruleId: entry.id,
+              kind: "empty-block",
+              detail: `${entry.start} block is empty`,
+            });
           } else if (!hasNestedStart) {
             const span = [openStart, nextEnd + entry.end.length];
             ruleSpans.push(span);
@@ -107,27 +122,46 @@ export function findBoundedBlocks(text, relativePath, rules = loadRules(), optio
 
     if (openStart !== null) {
       const { line, column } = lineColumn(text, openStart);
-      violations.push(
-        `${relativePath}:${line}:${column}: ${entry.id}: unclosed-start (missing ${entry.end})`,
-      );
+      violations.push({
+        path: relativePath,
+        line,
+        column,
+        ruleId: entry.id,
+        kind: "unclosed-start",
+        detail: `missing ${entry.end}`,
+      });
     }
 
     const validCount = ruleSpans.length;
     if (mode !== "mirror" && validCount < entry.minCount) {
-      violations.push(
-        `${relativePath}:1:1: ${entry.id}: too-few-blocks (found ${validCount}, expected at least ${entry.minCount})`,
-      );
+      violations.push({
+        path: relativePath,
+        line: 1,
+        column: 1,
+        ruleId: entry.id,
+        kind: "too-few-blocks",
+        detail: `found ${validCount}, expected at least ${entry.minCount}`,
+      });
     }
     if (validCount > entry.maxCount) {
       const overflowStart = ruleSpans[entry.maxCount]?.[0] ?? 0;
       const { line, column } = lineColumn(text, overflowStart);
-      violations.push(
-        `${relativePath}:${line}:${column}: ${entry.id}: too-many-blocks (found ${validCount}, allowed at most ${entry.maxCount})`,
-      );
+      violations.push({
+        path: relativePath,
+        line,
+        column,
+        ruleId: entry.id,
+        kind: "too-many-blocks",
+        detail: `found ${validCount}, allowed at most ${entry.maxCount}`,
+      });
     }
   }
 
   return { spans, violations };
+}
+
+function formatBoundedViolation(violation) {
+  return `${violation.path}:${violation.line}:${violation.column}: ${violation.ruleId}: ${violation.kind} (${violation.detail})`;
 }
 
 /** Replace preserved spans with tokens the replacement rules cannot match. */
@@ -358,7 +392,7 @@ export function findViolations(root, rules = loadRules(), options = {}) {
     seenFiles.add(relative);
     const text = NodeFS.readFileSync(filePath, "utf8");
     const bounded = findBoundedBlocks(text, relative, rules, { mode });
-    violations.push(...bounded.violations);
+    violations.push(...bounded.violations.map(formatBoundedViolation));
     const spans = [...preservedSpans(text, rules), ...bounded.spans];
     for (const rule of forbidden) {
       rule.regex.lastIndex = 0;
