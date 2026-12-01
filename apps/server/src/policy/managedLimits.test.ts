@@ -119,7 +119,7 @@ it.effect(
         },
       });
       const spawner = ChildProcessSpawner.make((command) => {
-        const args = ChildProcess.isStandardCommand(command) ? command.args : [];
+        const args = ChildProcess.isStandardCommand(command) ? command.args.map(String) : [];
         calls.push(args);
         const stdout =
           args[0] === "status"

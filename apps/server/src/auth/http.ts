@@ -600,6 +600,10 @@ export const layer = HttpApiBuilder.group(
             const approved = yield* serverAuth.approveConnectDevice(args.payload.pairingLinkId);
             return { approved };
           },
+          Effect.catchTags({
+            ManagedPolicyRefusedError: (error) =>
+              Effect.fail(new EnvironmentHttpForbiddenError({ message: error.message })),
+          }),
           Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>
             failEnvironmentInternal("connect_device_approve_failed", error),
           ),
@@ -610,7 +614,13 @@ export const layer = HttpApiBuilder.group(
         Effect.fn("environment.auth.revokeConnectDevice")(
           function* (args) {
             yield* annotateEnvironmentRequest(args.endpoint.name);
-            yield* requireEnvironmentScope(AuthAccessWriteScope);
+            const session = yield* requireEnvironmentScope(AuthAccessWriteScope);
+            if (
+              session.proofKeyThumbprint !== undefined &&
+              session.proofKeyThumbprint === args.payload.proofKeyThumbprint
+            ) {
+              return yield* failEnvironmentOperationForbidden("current_device_revoke_not_allowed");
+            }
             const revoked = yield* serverAuth.revokeConnectDevice(args.payload.proofKeyThumbprint);
             return { revoked };
           },

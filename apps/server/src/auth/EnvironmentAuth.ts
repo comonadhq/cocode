@@ -36,8 +36,10 @@ import * as Option from "effect/Option";
 import { isLocalLoopbackHost } from "@cocode/shared/hostClassification";
 import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -47,6 +49,7 @@ import * as ManagedLimits from "../policy/managedLimits.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as PairingGrantStore from "./PairingGrantStore.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as SessionStore from "./SessionStore.ts";
 import { REUSABLE_DEV_SESSION_EXPIRES_AT, resolveReusableDevAuth } from "./ReusableDevAuth.ts";
 import { verifyRequestDpopProof } from "./dpop.ts";
@@ -561,7 +564,8 @@ export class EnvironmentAuth extends Context.Service<
     >;
     readonly approveConnectDevice: (
       pairingLinkId: string,
-    ) => Effect.Effect<boolean, ServerAuthInternalError>;
+    ) => Effect.Effect<boolean, ServerAuthInternalError | ManagedLimits.ManagedPolicyRefusedError>;
+    readonly releaseWaitingConnectRequests: () => Effect.Effect<number, ServerAuthInternalError>;
     readonly connectRequestsShowingCode: (
       verificationCode: string,
     ) => Effect.Effect<ReadonlyArray<string>, ServerAuthInternalError>;
@@ -793,6 +797,7 @@ function isBrowserOriginAllowed(
 /** @public */
 export const make = Effect.gen(function* () {
   const policy = yield* EnvironmentAuthPolicy.EnvironmentAuthPolicy;
+  const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
   const bootstrapCredentials = yield* PairingGrantStore.PairingGrantStore;
   const sessions = yield* SessionStore.SessionStore;
   const secretStore = yield* ServerSecretStore.ServerSecretStore;
@@ -1280,12 +1285,24 @@ export const make = Effect.gen(function* () {
       Effect.withSpan("EnvironmentAuth.revokePairingLink"),
     );
 
+  const readRequireConnectApproval = Option.match(serverSettings, {
+    onNone: () => Effect.succeed<boolean | undefined>(undefined),
+    onSome: (settings) =>
+      settings.getSettings.pipe(
+        Effect.map((current) => current.requireConnectDeviceApproval),
+        Effect.orElseSucceed(() => undefined),
+      ),
+  });
+
   const issueConnectCredentialLocked = Effect.fnUntraced(function* ({
     proofKeyThumbprint,
     requireApproval,
   }: Parameters<EnvironmentAuth["Service"]["issueConnectCredential"]>[0]) {
+    const liveRequireApproval = yield* readRequireConnectApproval;
+    const effectiveRequireApproval =
+      liveRequireApproval === undefined ? requireApproval : liveRequireApproval;
     const mustWait =
-      requireApproval &&
+      effectiveRequireApproval &&
       !(yield* bootstrapCredentials
         .isConnectDeviceTrusted(proofKeyThumbprint)
         .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause }))));
@@ -1314,14 +1331,35 @@ export const make = Effect.gen(function* () {
     return yield* issueConnectCredentialLocked(input).pipe(connectTrustLock.withPermits(1));
   });
 
-  const approveConnectDevice: EnvironmentAuth["Service"]["approveConnectDevice"] = (
-    pairingLinkId,
-  ) =>
-    bootstrapCredentials.approveConnectRequest(pairingLinkId).pipe(
-      Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })),
-      connectTrustLock.withPermits(1),
-      Effect.withSpan("EnvironmentAuth.approveConnectDevice"),
-    );
+  const approveConnectDevice: EnvironmentAuth["Service"]["approveConnectDevice"] = Effect.fn(
+    "EnvironmentAuth.approveConnectDevice",
+  )(function* (pairingLinkId) {
+    if (!ManagedLimits.allowsConnect(managedPolicy)) {
+      return yield* ManagedLimits.refuseConnect(managedPolicy);
+    }
+    return yield* bootstrapCredentials
+      .approveConnectRequest(pairingLinkId)
+      .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })));
+  }, connectTrustLock.withPermits(1));
+
+  const releaseWaitingConnectRequestsUnlocked = Effect.suspend(() =>
+    bootstrapCredentials.releaseWaitingConnectRequests(),
+  ).pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })));
+
+  const releaseWaitingConnectRequests: EnvironmentAuth["Service"]["releaseWaitingConnectRequests"] =
+    () =>
+      releaseWaitingConnectRequestsUnlocked.pipe(
+        connectTrustLock.withPermits(1),
+        Effect.withSpan("EnvironmentAuth.releaseWaitingConnectRequests"),
+      );
+
+  const reconcileWaitingConnectRequests = Effect.fn(
+    "EnvironmentAuth.reconcileWaitingConnectRequests",
+  )(function* () {
+    const requireApproval = yield* readRequireConnectApproval;
+    if (requireApproval !== false) return 0;
+    return yield* releaseWaitingConnectRequestsUnlocked;
+  }, connectTrustLock.withPermits(1));
 
   const listConnectDevices: EnvironmentAuth["Service"]["listConnectDevices"] = () =>
     bootstrapCredentials.listConnectDevices().pipe(
@@ -1357,7 +1395,7 @@ export const make = Effect.gen(function* () {
         .revokeConnectDevice(proofKeyThumbprint)
         .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })));
       const revokedSessions = yield* sessions
-        .revokeByProofKey(proofKeyThumbprint)
+        .revokeByProofKey(proofKeyThumbprint, { subject: CLOUD_CONNECT_SUBJECT })
         .pipe(Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })));
       return removed || revokedSessions > 0;
     }).pipe(connectTrustLock.withPermits(1));
@@ -1400,11 +1438,27 @@ export const make = Effect.gen(function* () {
       Effect.withSpan("EnvironmentAuth.listSessions"),
     );
 
-  const revokeSession: EnvironmentAuth["Service"]["revokeSession"] = (sessionId) =>
+  const revokeSingleSession = (sessionId: AuthSessionId) =>
     sessions.revoke(sessionId).pipe(
       Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })),
       Effect.withSpan("EnvironmentAuth.revokeSession"),
     );
+
+  const sessionAccessOf = (sessionId: AuthSessionId) =>
+    sessions.sessionAccessOf(sessionId).pipe(
+      Effect.map(Option.getOrUndefined),
+      Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })),
+    );
+
+  const revokeSession: EnvironmentAuth["Service"]["revokeSession"] = Effect.fn(
+    "EnvironmentAuth.revokeSession",
+  )(function* (sessionId) {
+    const target = yield* sessionAccessOf(sessionId);
+    if (target?.subject === CLOUD_CONNECT_SUBJECT && target.proofKeyThumbprint !== undefined) {
+      return yield* revokeConnectDevice(target.proofKeyThumbprint);
+    }
+    return yield* revokeSingleSession(sessionId);
+  });
 
   const revokeOtherSessionsExcept = (sessionId: AuthSessionId) =>
     sessions.revokeAllExcept(sessionId).pipe(
@@ -1500,15 +1554,14 @@ export const make = Effect.gen(function* () {
     if (currentSessionId === targetSessionId) {
       return yield* new ServerAuthForbiddenOperationError({});
     }
-    const proofKeyOf = (sessionId: AuthSessionId) =>
-      sessions.proofKeyThumbprintOf(sessionId).pipe(
-        Effect.map(Option.getOrUndefined),
-        Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })),
-      );
-    const targetProofKey = yield* proofKeyOf(targetSessionId);
-    return targetProofKey === undefined || targetProofKey === (yield* proofKeyOf(currentSessionId))
-      ? yield* revokeSession(targetSessionId)
-      : yield* revokeConnectDevice(targetProofKey);
+    const target = yield* sessionAccessOf(targetSessionId);
+    if (target?.subject === CLOUD_CONNECT_SUBJECT && target.proofKeyThumbprint !== undefined) {
+      const caller = yield* sessionAccessOf(currentSessionId);
+      if (caller?.proofKeyThumbprint !== target.proofKeyThumbprint) {
+        return yield* revokeConnectDevice(target.proofKeyThumbprint);
+      }
+    }
+    return yield* revokeSingleSession(targetSessionId);
   });
 
   const revokeOtherClientSessions: EnvironmentAuth["Service"]["revokeOtherClientSessions"] =
@@ -1661,6 +1714,49 @@ export const make = Effect.gen(function* () {
     pairingLinks: bootstrapCredentials,
   });
 
+  if (Option.isSome(serverSettings)) {
+    const reconcileRetrySchedule = Schedule.exponential("250 millis").pipe(
+      Schedule.modifyDelay(({ duration }) =>
+        Effect.succeed(Duration.min(duration, Duration.seconds(5))),
+      ),
+    );
+    const retryReconcileWaiting = reconcileWaitingConnectRequests().pipe(
+      Effect.tapError((cause) =>
+        Effect.logWarning("Failed to release waiting CoCode Connect requests; retrying", { cause }),
+      ),
+      Effect.retry({ times: 4, schedule: reconcileRetrySchedule }),
+      Effect.catch((cause) =>
+        Effect.logWarning("Failed to release waiting CoCode Connect requests", { cause }).pipe(
+          Effect.as(0),
+        ),
+      ),
+    );
+    // Subscribe before reading startup settings so no true -> false transition is missed.
+    const settingsChanges = yield* serverSettings.value.subscribeChanges;
+    yield* reconcileWaitingConnectRequests().pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning(
+          "Failed to reconcile waiting CoCode Connect requests on startup; retrying",
+          { cause },
+        ).pipe(
+          Effect.andThen(
+            Effect.sleep("250 millis").pipe(
+              Effect.andThen(retryReconcileWaiting),
+              Effect.forkScoped,
+            ),
+          ),
+          Effect.as(0),
+        ),
+      ),
+    );
+    yield* settingsChanges.pipe(
+      Stream.runForEach((next) =>
+        next.requireConnectDeviceApproval ? Effect.void : retryReconcileWaiting.pipe(Effect.asVoid),
+      ),
+      Effect.forkScoped({ startImmediately: true }),
+    );
+  }
+
   return EnvironmentAuth.of({
     getDescriptor: Effect.fn("EnvironmentAuth.getDescriptor")(function () {
       return Effect.succeed(descriptor);
@@ -1672,6 +1768,7 @@ export const make = Effect.gen(function* () {
     createPairingLink,
     issueConnectCredential,
     approveConnectDevice,
+    releaseWaitingConnectRequests,
     connectRequestsShowingCode,
     connectDevicesShowingCode,
     listConnectDevices,

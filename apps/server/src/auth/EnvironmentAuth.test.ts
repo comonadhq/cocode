@@ -20,18 +20,24 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as PubSub from "effect/PubSub";
+import * as Queue from "effect/Queue";
 import * as Redacted from "effect/Redacted";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
+import * as EnvironmentAuthPolicy from "./EnvironmentAuthPolicy.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as PairingGrantStore from "./PairingGrantStore.ts";
 
 import * as ServerSecretStore from "./ServerSecretStore.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as SessionStore from "./SessionStore.ts";
 
 const TEST_SERVER_PORT = 13_773;
@@ -1260,5 +1266,734 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         Effect.provide(layerEnvironmentAuth({ desktopBootstrapToken: "desktop-bootstrap-token" })),
       ),
     );
+
+    it.effect(
+      "[control:s2-auth-mint-release-race] orders mint, approve, and release under connectTrustLock so off leaves no stale waiting grant and delayed off never releases new waiting grants",
+      () =>
+        Effect.gen(function* () {
+          const settingsChanges =
+            yield* PubSub.unbounded<
+              Effect.Success<ServerSettings.ServerSettingsService["Service"]["getSettings"]>
+            >();
+          const baseSettings = yield* ServerSettings.ServerSettingsService.pipe(
+            Effect.provide(
+              ServerSettings.ServerSettingsService.layerTest({
+                requireConnectDeviceApproval: true,
+              }),
+            ),
+          );
+          const settingsLayer = Layer.succeed(ServerSettings.ServerSettingsService, {
+            ...baseSettings,
+            streamChanges: Stream.fromPubSub(settingsChanges),
+            subscribeChanges: PubSub.subscribe(settingsChanges).pipe(
+              Effect.map(Stream.fromSubscription),
+            ),
+          });
+          const store = yield* PairingGrantStore.PairingGrantStore;
+          const releaseEntered = yield* Deferred.make<void>();
+          const allowReleaseFinish = yield* Deferred.make<void>();
+          let holdNextRelease = false;
+          const gatedStore: PairingGrantStore.PairingGrantStore["Service"] = {
+            ...store,
+            releaseWaitingConnectRequests: () =>
+              holdNextRelease
+                ? ((holdNextRelease = false),
+                  Deferred.succeed(releaseEntered, undefined).pipe(
+                    Effect.andThen(Deferred.await(allowReleaseFinish)),
+                    Effect.andThen(store.releaseWaitingConnectRequests()),
+                  ))
+                : store.releaseWaitingConnectRequests(),
+          };
+          const serverAuth = yield* EnvironmentAuth.make.pipe(
+            Effect.provideService(PairingGrantStore.PairingGrantStore, gatedStore),
+            Effect.provide(
+              Layer.mergeAll(
+                settingsLayer,
+                ServerSecretStore.layer,
+                ServerEnvironment.layerIdentity,
+                ManagedPolicy.layerTest(),
+              ).pipe(Layer.provideMerge(layerServerConfig())),
+            ),
+          );
+
+          const waitingKey = "WaitingDeviceKey111111111111111111111111111";
+          const racingMintKey = "RacingMintKey222222222222222222222222222222";
+          const approveBeforeKey = "ApproveBeforeKey333333333333333333333333333";
+          const newAfterOnKey = "NewAfterOnKey444444444444444444444444444444";
+
+          const waiting = yield* serverAuth.issueConnectCredential({
+            proofKeyThumbprint: waitingKey,
+            requireApproval: true,
+          });
+          const approveBefore = yield* serverAuth.issueConnectCredential({
+            proofKeyThumbprint: approveBeforeKey,
+            requireApproval: true,
+          });
+          const initialLinks = yield* serverAuth.listPairingLinks();
+          const waitingLink = initialLinks.find(
+            (link) =>
+              link.connectDeviceRequest?.verificationCode ===
+              connectDeviceVerificationCode(waitingKey),
+          );
+          const approveBeforeLink = initialLinks.find(
+            (link) =>
+              link.connectDeviceRequest?.verificationCode ===
+              connectDeviceVerificationCode(approveBeforeKey),
+          );
+          assert.isDefined(waitingLink);
+          assert.isDefined(approveBeforeLink);
+
+          // Approve before release succeeds and leaves the approved grant spendable.
+          expect(yield* serverAuth.approveConnectDevice(approveBeforeLink.id)).toBe(true);
+
+          // Hold release on connectTrustLock, commit off, queue a stale-setting mint and a late approve.
+          holdNextRelease = true;
+          const offSettings = yield* baseSettings.updateSettings({
+            requireConnectDeviceApproval: false,
+          });
+          const releaseFiber = yield* Effect.forkChild(serverAuth.releaseWaitingConnectRequests(), {
+            startImmediately: true,
+          });
+          yield* Deferred.await(releaseEntered);
+
+          // Mint read requireApproval=true before the setting flipped, then waits on connectTrustLock.
+          const staleMintFiber = yield* Effect.forkChild(
+            serverAuth.issueConnectCredential({
+              proofKeyThumbprint: racingMintKey,
+              requireApproval: true,
+            }),
+            { startImmediately: true },
+          );
+          const lateApproveFiber = yield* Effect.forkChild(
+            serverAuth.approveConnectDevice(waitingLink.id),
+            { startImmediately: true },
+          );
+
+          yield* Deferred.succeed(allowReleaseFinish, undefined);
+          expect(yield* Fiber.join(releaseFiber)).toBe(1);
+          expect(yield* Fiber.join(lateApproveFiber)).toBe(false);
+          const racingMint = yield* Fiber.join(staleMintFiber);
+
+          // No stale waiting grant remains; racingMint received a free credential immediately.
+          const remainingWaiting = (yield* serverAuth.listPairingLinks()).filter(
+            (link) => link.connectDeviceRequest !== undefined,
+          );
+          expect(remainingWaiting).toEqual([]);
+          yield* serverAuth.exchangeBootstrapCredentialForAccessToken(
+            racingMint.credential,
+            undefined,
+            requestMetadata,
+            { proofKeyThumbprint: racingMintKey },
+          );
+
+          // Released grant returns invalid (not denied) and the device can mint a free credential.
+          const releasedExchangeError = yield* serverAuth
+            .exchangeBootstrapCredentialForAccessToken(
+              waiting.credential,
+              undefined,
+              requestMetadata,
+              { proofKeyThumbprint: waitingKey },
+            )
+            .pipe(Effect.flip);
+          expect(releasedExchangeError._tag).toBe("ServerAuthInvalidCredentialError");
+          const freeRetry = yield* serverAuth.issueConnectCredential({
+            proofKeyThumbprint: waitingKey,
+            requireApproval: false,
+          });
+          yield* serverAuth.exchangeBootstrapCredentialForAccessToken(
+            freeRetry.credential,
+            undefined,
+            requestMetadata,
+            { proofKeyThumbprint: waitingKey },
+          );
+
+          // Approved-before-release grant stayed spendable.
+          yield* serverAuth.exchangeBootstrapCredentialForAccessToken(
+            approveBefore.credential,
+            undefined,
+            requestMetadata,
+            { proofKeyThumbprint: approveBeforeKey },
+          );
+
+          // Flip approval back ON, mint a new waiting grant, then deliver a delayed duplicate off event.
+          yield* baseSettings.updateSettings({ requireConnectDeviceApproval: true });
+          yield* serverAuth.issueConnectCredential({
+            proofKeyThumbprint: newAfterOnKey,
+            requireApproval: true,
+          });
+          yield* PubSub.publish(settingsChanges, offSettings);
+          // Serialize behind the subscriber by taking connectTrustLock via list/mint check after yielding.
+          yield* Effect.yieldNow;
+          yield* Effect.yieldNow;
+          const afterDelayedOff = (yield* serverAuth.listPairingLinks()).filter(
+            (link) =>
+              link.connectDeviceRequest?.verificationCode ===
+              connectDeviceVerificationCode(newAfterOnKey),
+          );
+          expect(afterDelayedOff).toHaveLength(1);
+        }).pipe(Effect.provide(layerEnvironmentAuth())),
+    );
+
+    it.effect(
+      "[control:s2-auth-settings-release] reconciles waiting requests on startup off, RPC save, duplicate emission, and transient write failure while preserving denials and approved grants",
+      () =>
+        Effect.gen(function* () {
+          const store = yield* PairingGrantStore.PairingGrantStore;
+          const config = yield* ServerConfig.ServerConfig;
+          const settings = yield* ServerSettings.ServerSettingsService;
+          yield* settings.updateSettings({ requireConnectDeviceApproval: true });
+
+          // Seed waiting, explicitly denied, and approved-unspent grants.
+          const waitingKey = "SeededWaiting111111111111111111111111111111";
+          const deniedKey = "SeededDenied2222222222222222222222222222222";
+          const approvedKey = "SeededApproved33333333333333333333333333333";
+
+          const makeAuth = (overrideStore?: PairingGrantStore.PairingGrantStore["Service"]) =>
+            EnvironmentAuth.make.pipe(
+              Effect.provideService(PairingGrantStore.PairingGrantStore, overrideStore ?? store),
+              Effect.provideService(ServerSettings.ServerSettingsService, settings),
+              Effect.provideService(ServerConfig.ServerConfig, config),
+              Effect.provide(
+                Layer.mergeAll(
+                  ServerSecretStore.layer,
+                  ServerEnvironment.layerIdentity,
+                  ManagedPolicy.layerTest(),
+                ),
+              ),
+            );
+
+          // 1) Startup ON keeps pending request waiting.
+          const { waitingGrant, deniedGrant, approvedGrant, waitingLink } = yield* Effect.scoped(
+            Effect.gen(function* () {
+              const authOn = yield* makeAuth();
+              const waitingGrant = yield* authOn.issueConnectCredential({
+                proofKeyThumbprint: waitingKey,
+                requireApproval: true,
+              });
+              const deniedGrant = yield* authOn.issueConnectCredential({
+                proofKeyThumbprint: deniedKey,
+                requireApproval: true,
+              });
+              const approvedGrant = yield* authOn.issueConnectCredential({
+                proofKeyThumbprint: approvedKey,
+                requireApproval: true,
+              });
+              const links = yield* authOn.listPairingLinks();
+              const waitingLink = links.find(
+                (link) =>
+                  link.connectDeviceRequest?.verificationCode ===
+                  connectDeviceVerificationCode(waitingKey),
+              );
+              const deniedLink = links.find(
+                (link) =>
+                  link.connectDeviceRequest?.verificationCode ===
+                  connectDeviceVerificationCode(deniedKey),
+              );
+              const approvedLink = links.find(
+                (link) =>
+                  link.connectDeviceRequest?.verificationCode ===
+                  connectDeviceVerificationCode(approvedKey),
+              );
+              assert.isDefined(waitingLink);
+              assert.isDefined(deniedLink);
+              assert.isDefined(approvedLink);
+              expect(yield* authOn.revokePairingLink(deniedLink.id)).toBe(true);
+              expect(yield* authOn.approveConnectDevice(approvedLink.id)).toBe(true);
+              return { waitingGrant, deniedGrant, approvedGrant, waitingLink };
+            }),
+          );
+
+          // Restart with approval still ON: waiting row still waits.
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const restartedOn = yield* makeAuth();
+              expect(
+                (yield* restartedOn.listPairingLinks()).filter(
+                  (link) => link.connectDeviceRequest !== undefined,
+                ),
+              ).toHaveLength(1);
+            }),
+          );
+
+          // 2) RPC save to OFF with one transient release failure + duplicate emission:
+          // retry recovers on the only transition and emits pairingLinkRemoved exactly once.
+          const removedIds: Array<string> = [];
+          const removedFirst = yield* Deferred.make<void>();
+          yield* store.streamChanges.pipe(
+            Stream.runForEach((change) =>
+              change.type === "pairingLinkRemoved"
+                ? Effect.sync(() => {
+                    removedIds.push(change.id);
+                  }).pipe(Effect.andThen(Deferred.succeed(removedFirst, undefined)))
+                : Effect.void,
+            ),
+            Effect.forkScoped({ startImmediately: true }),
+          );
+
+          let remainingFailures = 1;
+          const failOnceHit = yield* Deferred.make<void>();
+          const flakyStore: PairingGrantStore.PairingGrantStore["Service"] = {
+            ...store,
+            releaseWaitingConnectRequests: () =>
+              Effect.suspend(() => {
+                if (remainingFailures > 0) {
+                  remainingFailures -= 1;
+                  return Deferred.succeed(failOnceHit, undefined).pipe(
+                    Effect.andThen(
+                      Effect.fail(
+                        new PairingGrantStore.ConnectDevicesError({
+                          operation: "revoke",
+                          cause: new Error("SQLITE_BUSY"),
+                        }),
+                      ),
+                    ),
+                  );
+                }
+                return store.releaseWaitingConnectRequests();
+              }),
+          };
+          const liveAuth = yield* makeAuth(flakyStore);
+
+          yield* settings.updateSettings({ requireConnectDeviceApproval: false });
+          yield* Deferred.await(failOnceHit);
+          // Let Effect.retry register its TestClock sleep before advancing the clock.
+          yield* TestClock.adjust("500 millis");
+          yield* Deferred.await(removedFirst);
+          // Duplicate off save must not emit removal again.
+          yield* settings.updateSettings({ requireConnectDeviceApproval: false });
+          yield* Effect.yieldNow;
+          yield* Effect.yieldNow;
+
+          expect(removedIds.filter((id) => id === waitingLink.id)).toEqual([waitingLink.id]);
+          expect(
+            (yield* liveAuth.listPairingLinks()).filter(
+              (link) => link.connectDeviceRequest !== undefined,
+            ),
+          ).toEqual([]);
+          // Denied row stayed denied (connect_denied = 1); waiting row released with connect_denied = 0.
+          expect(
+            (yield* liveAuth
+              .exchangeBootstrapCredentialForAccessToken(
+                deniedGrant.credential,
+                undefined,
+                requestMetadata,
+                { proofKeyThumbprint: deniedKey },
+              )
+              .pipe(Effect.flip))._tag,
+          ).toBe("ServerAuthConnectApprovalDeniedError");
+          expect(
+            (yield* liveAuth
+              .exchangeBootstrapCredentialForAccessToken(
+                waitingGrant.credential,
+                undefined,
+                requestMetadata,
+                { proofKeyThumbprint: waitingKey },
+              )
+              .pipe(Effect.flip))._tag,
+          ).toBe("ServerAuthInvalidCredentialError");
+          // Approved unspent grant stayed spendable.
+          yield* liveAuth.exchangeBootstrapCredentialForAccessToken(
+            approvedGrant.credential,
+            undefined,
+            requestMetadata,
+            { proofKeyThumbprint: approvedKey },
+          );
+
+          // 3) Startup OFF reconciles a pre-existing waiting row without needing a transition event.
+          const startupWaitingKey = "StartupWaiting44444444444444444444444444444";
+          yield* store.issueOneTimeToken({
+            subject: CLOUD_CONNECT_SUBJECT,
+            proofKeyThumbprint: startupWaitingKey,
+            requiresConnectApproval: true,
+          });
+          expect(
+            (yield* store.listActive()).filter((link) => link.connectDeviceRequest !== undefined),
+          ).toHaveLength(1);
+          yield* makeAuth();
+          expect(
+            (yield* store.listActive()).filter((link) => link.connectDeviceRequest !== undefined),
+          ).toEqual([]);
+        }).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              PairingGrantStore.layer,
+              SessionStore.layer,
+              EnvironmentAuthPolicy.layer,
+              ServerSettings.layer,
+            ).pipe(
+              Layer.provideMerge(ServerSecretStore.layer),
+              Layer.provideMerge(ServerEnvironment.layerIdentity),
+              Layer.provideMerge(ManagedPolicy.layerTest()),
+              Layer.provideMerge(SqlitePersistence.layerMemory),
+              Layer.provideMerge(layerServerConfig()),
+            ),
+          ),
+        ),
+    );
+
+    it.effect(
+      "[control:s2-auth-subject-cascade] restricts Connect revoke cascades to cloud-connect sessions and spares pairing-link sessions and grants on the same proof key",
+      () =>
+        Effect.gen(function* () {
+          const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+          const sessions = yield* SessionStore.SessionStore;
+          const sharedKey = "SharedDpopKey666666666666666666666666666666";
+          const admin = yield* serverAuth.issueSession({ label: "Admin" });
+
+          const exchange = (credential: string) =>
+            serverAuth.exchangeBootstrapCredentialForAccessToken(
+              credential,
+              undefined,
+              requestMetadata,
+              { proofKeyThumbprint: sharedKey },
+            );
+
+          // Seed BOTH cloud-connect and one-time-token credentials/sessions on the SAME proof key.
+          const connect1 = yield* exchange(
+            (yield* serverAuth.issueConnectCredential({
+              proofKeyThumbprint: sharedKey,
+              requireApproval: false,
+            })).credential,
+          );
+          const connect2 = yield* exchange(
+            (yield* serverAuth.issueConnectCredential({
+              proofKeyThumbprint: sharedKey,
+              requireApproval: false,
+            })).credential,
+          );
+          const connect3 = yield* exchange(
+            (yield* serverAuth.issueConnectCredential({
+              proofKeyThumbprint: sharedKey,
+              requireApproval: false,
+            })).credential,
+          );
+          const unspentConnect = yield* serverAuth.issueConnectCredential({
+            proofKeyThumbprint: sharedKey,
+            requireApproval: false,
+          });
+
+          const pairing1 = yield* serverAuth.createPairingLink({
+            subject: "one-time-token",
+            proofKeyThumbprint: sharedKey,
+          });
+          const pairing2 = yield* serverAuth.createPairingLink({
+            subject: "one-time-token",
+            proofKeyThumbprint: sharedKey,
+          });
+          const unspentPairing = yield* serverAuth.createPairingLink({
+            subject: "one-time-token",
+            proofKeyThumbprint: sharedKey,
+          });
+          const pairingSession1 = yield* sessions.verify(
+            (yield* exchange(pairing1.credential)).access_token,
+          );
+          const pairingSession2 = yield* sessions.verify(
+            (yield* exchange(pairing2.credential)).access_token,
+          );
+          const connectSession1 = yield* sessions.verify(connect1.access_token);
+          const connectSession2 = yield* sessions.verify(connect2.access_token);
+          const connectSession3 = yield* sessions.verify(connect3.access_token);
+
+          const connectSocket = yield* sessions
+            .awaitInvalidation(connectSession1.sessionId, sharedKey)
+            .pipe(Effect.forkChild({ startImmediately: true }));
+          const pairingSocket = yield* sessions
+            .awaitInvalidation(pairingSession2.sessionId, sharedKey)
+            .pipe(Effect.forkChild({ startImmediately: true }));
+
+          // 1) Revoking a one-time-token session (online revokeClientSession) removes ONLY that session.
+          expect(
+            yield* serverAuth.revokeClientSession(admin.sessionId, pairingSession1.sessionId),
+          ).toBe(true);
+          expect((yield* serverAuth.listConnectDevices()).map((d) => d.proofKeyThumbprint)).toEqual(
+            [sharedKey],
+          );
+          expect((yield* serverAuth.listSessions()).map((s) => s.sessionId)).toContain(
+            connectSession1.sessionId,
+          );
+          expect((yield* serverAuth.listSessions()).map((s) => s.sessionId)).toContain(
+            pairingSession2.sessionId,
+          );
+          expect((yield* serverAuth.listSessions()).map((s) => s.sessionId)).not.toContain(
+            pairingSession1.sessionId,
+          );
+
+          // 2) ADR 0020 D3 same-caller-key: caller on connectSession1 revoking sibling connectSession3
+          // removes only connectSession3 and keeps trust and connectSession1 alive.
+          expect(
+            yield* serverAuth.revokeClientSession(
+              connectSession1.sessionId,
+              connectSession3.sessionId,
+            ),
+          ).toBe(true);
+          expect((yield* serverAuth.listConnectDevices()).map((d) => d.proofKeyThumbprint)).toEqual(
+            [sharedKey],
+          );
+          expect((yield* serverAuth.listSessions()).map((s) => s.sessionId)).toContain(
+            connectSession1.sessionId,
+          );
+          expect((yield* serverAuth.listSessions()).map((s) => s.sessionId)).not.toContain(
+            connectSession3.sessionId,
+          );
+
+          // 3) Revoking a cloud-connect session (offline revokeSession) cascades Connect trust,
+          // sibling cloud-connect sessions, Connect socket, and unspent Connect grant ONLY —
+          // sparing pairingSession2, its live socket, and unspentPairing!
+          expect(yield* serverAuth.revokeSession(connectSession2.sessionId)).toBe(true);
+          yield* Fiber.join(connectSocket);
+          expect(yield* serverAuth.listConnectDevices()).toEqual([]);
+          const activeIds = (yield* serverAuth.listSessions()).map((s) => s.sessionId);
+          expect(activeIds).not.toContain(connectSession1.sessionId);
+          expect(activeIds).not.toContain(connectSession2.sessionId);
+          expect(activeIds).toContain(pairingSession2.sessionId);
+          expect((yield* exchange(unspentConnect.credential).pipe(Effect.flip))._tag).toBe(
+            "ServerAuthInvalidCredentialError",
+          );
+          // Pairing socket and unspent pairing grant both survive!
+          yield* Effect.yieldNow;
+          expect(pairingSocket.pollUnsafe()).toBeUndefined();
+          yield* exchange(unspentPairing.credential);
+          yield* Fiber.interrupt(pairingSocket);
+        }).pipe(Effect.provide(layerEnvironmentAuth())),
+    );
+
+    it.effect(
+      "[control:s2-auth-revoke-consistency] serializes spend and revoke in both orders and lets retry finish after a session-write failure or interruption",
+      () =>
+        Effect.gen(function* () {
+          const store = yield* PairingGrantStore.PairingGrantStore;
+          const sessions = yield* SessionStore.SessionStore;
+          const keyOrderA = "OrderRevokeFirst777777777777777777777777777";
+          const keyOrderB = "OrderSpendFirst8888888888888888888888888888";
+          const keyRetry = "RetryAfterFail99999999999999999999999999999";
+          const keyInterrupt = "RetryAfterInt000000000000000000000000000000";
+
+          const revokeEntered = yield* Deferred.make<void>();
+          const releaseRevoke = yield* Deferred.make<void>();
+          const spendEntered = yield* Deferred.make<void>();
+          const releaseSpend = yield* Deferred.make<void>();
+          const interruptGateEntered = yield* Deferred.make<void>();
+          const neverReleaseInterrupt = yield* Deferred.make<void>();
+          let failNextSessionRevoke = false;
+          let hangNextSessionRevoke = false;
+
+          const serverAuth = yield* EnvironmentAuth.make.pipe(
+            Effect.provideService(PairingGrantStore.PairingGrantStore, {
+              ...store,
+              revokeConnectDevice: (key) =>
+                key === keyOrderA
+                  ? Deferred.succeed(revokeEntered, undefined).pipe(
+                      Effect.andThen(Deferred.await(releaseRevoke)),
+                      Effect.andThen(store.revokeConnectDevice(key)),
+                    )
+                  : store.revokeConnectDevice(key),
+              consume: (credential, input) =>
+                input?.proofKeyThumbprint === keyOrderB
+                  ? Deferred.succeed(spendEntered, undefined).pipe(
+                      Effect.andThen(Deferred.await(releaseSpend)),
+                      Effect.andThen(store.consume(credential, input)),
+                    )
+                  : store.consume(credential, input),
+            }),
+            Effect.provideService(SessionStore.SessionStore, {
+              ...sessions,
+              revokeByProofKey: (key, options) => {
+                if (failNextSessionRevoke && key === keyRetry) {
+                  failNextSessionRevoke = false;
+                  return Effect.fail(
+                    new SessionStore.ProofKeySessionsError({
+                      operation: "revoke",
+                      cause: new Error("transient session write failure"),
+                    }),
+                  );
+                }
+                if (hangNextSessionRevoke && key === keyInterrupt) {
+                  hangNextSessionRevoke = false;
+                  return Deferred.succeed(interruptGateEntered, undefined).pipe(
+                    Effect.andThen(Deferred.await(neverReleaseInterrupt)),
+                    Effect.andThen(sessions.revokeByProofKey(key, options)),
+                  );
+                }
+                return sessions.revokeByProofKey(key, options);
+              },
+            }),
+            Effect.provide(
+              Layer.mergeAll(
+                ServerSecretStore.layer,
+                ServerEnvironment.layerIdentity,
+                ManagedPolicy.layerTest(),
+              ).pipe(Layer.provideMerge(layerServerConfig())),
+            ),
+          );
+
+          const exchange = (credential: string, key: string) =>
+            serverAuth.exchangeBootstrapCredentialForAccessToken(
+              credential,
+              undefined,
+              requestMetadata,
+              { proofKeyThumbprint: key },
+            );
+
+          // Order 1: Revoke enters connectTrustLock first, spend waits -> spend fails, 0 trust, 0 sessions.
+          const grantA = yield* serverAuth.issueConnectCredential({
+            proofKeyThumbprint: keyOrderA,
+            requireApproval: false,
+          });
+          const revokeAFiber = yield* Effect.forkChild(serverAuth.revokeConnectDevice(keyOrderA), {
+            startImmediately: true,
+          });
+          yield* Deferred.await(revokeEntered);
+          const spendAFiber = yield* Effect.forkChild(
+            exchange(grantA.credential, keyOrderA).pipe(Effect.flip),
+            { startImmediately: true },
+          );
+          yield* Deferred.succeed(releaseRevoke, undefined);
+          yield* Fiber.join(revokeAFiber);
+          expect((yield* Fiber.join(spendAFiber))._tag).toBe("ServerAuthInvalidCredentialError");
+          expect(yield* serverAuth.listConnectDevices()).toEqual([]);
+
+          // Order 2: Spend enters connectTrustLock first, revoke waits -> revoke cleans up trust & new session.
+          const grantB = yield* serverAuth.issueConnectCredential({
+            proofKeyThumbprint: keyOrderB,
+            requireApproval: false,
+          });
+          const spendBFiber = yield* Effect.forkChild(exchange(grantB.credential, keyOrderB), {
+            startImmediately: true,
+          });
+          yield* Deferred.await(spendEntered);
+          const revokeBFiber = yield* Effect.forkChild(serverAuth.revokeConnectDevice(keyOrderB), {
+            startImmediately: true,
+          });
+          yield* Deferred.succeed(releaseSpend, undefined);
+          const issuedB = yield* Fiber.join(spendBFiber);
+          expect(yield* Fiber.join(revokeBFiber)).toBe(true);
+          expect(yield* serverAuth.listConnectDevices()).toEqual([]);
+          expect((yield* sessions.verify(issuedB.access_token).pipe(Effect.flip))._tag).toBe(
+            "SessionTokenRevokedError",
+          );
+
+          // Order 3: Session write fails after trust/grant removal -> committed changes published; retry finishes.
+          const changeQueue = yield* Queue.unbounded<string>();
+          yield* store.streamChanges.pipe(
+            Stream.runForEach((change) => Queue.offer(changeQueue, `grant:${change.type}`)),
+            Effect.forkScoped({ startImmediately: true }),
+          );
+          yield* sessions.streamChanges.pipe(
+            Stream.runForEach((change) => Queue.offer(changeQueue, `session:${change.type}`)),
+            Effect.forkScoped({ startImmediately: true }),
+          );
+          const retrySessionToken = yield* exchange(
+            (yield* serverAuth.issueConnectCredential({
+              proofKeyThumbprint: keyRetry,
+              requireApproval: false,
+            })).credential,
+            keyRetry,
+          );
+          const retrySession = yield* sessions.verify(retrySessionToken.access_token);
+          const retrySocket = yield* sessions
+            .awaitInvalidation(retrySession.sessionId, keyRetry)
+            .pipe(Effect.forkChild({ startImmediately: true }));
+          yield* Queue.takeAll(changeQueue);
+
+          failNextSessionRevoke = true;
+          const failedRevoke = yield* serverAuth.revokeConnectDevice(keyRetry).pipe(Effect.flip);
+          expect(failedRevoke._tag).toBe("ServerAuthSessionRevocationError");
+          // Trust removal was committed and published even though session revoke failed.
+          expect(yield* serverAuth.listConnectDevices()).toEqual([]);
+          const afterFailureEvents = yield* Queue.takeAll(changeQueue);
+          expect(afterFailureEvents).toContain("grant:connectDevicesChanged");
+
+          // Retry completes session revocation, closes live socket, and publishes clientRemoved.
+          expect(yield* serverAuth.revokeConnectDevice(keyRetry)).toBe(true);
+          yield* Fiber.join(retrySocket);
+          const afterRetryEvents = yield* Queue.takeAll(changeQueue);
+          expect(afterRetryEvents).toContain("session:clientRemoved");
+
+          // Order 4: Interrupted revoke leaves retryable state that completes cleanly.
+          const intSessionToken = yield* exchange(
+            (yield* serverAuth.issueConnectCredential({
+              proofKeyThumbprint: keyInterrupt,
+              requireApproval: false,
+            })).credential,
+            keyInterrupt,
+          );
+          const intSession = yield* sessions.verify(intSessionToken.access_token);
+          const intSocket = yield* sessions
+            .awaitInvalidation(intSession.sessionId, keyInterrupt)
+            .pipe(Effect.forkChild({ startImmediately: true }));
+
+          hangNextSessionRevoke = true;
+          const intFiber = yield* Effect.forkChild(serverAuth.revokeConnectDevice(keyInterrupt), {
+            startImmediately: true,
+          });
+          yield* Deferred.await(interruptGateEntered);
+          yield* Fiber.interrupt(intFiber);
+          expect(yield* serverAuth.listConnectDevices()).toEqual([]);
+
+          expect(yield* serverAuth.revokeConnectDevice(keyInterrupt)).toBe(true);
+          yield* Fiber.join(intSocket);
+          expect((yield* serverAuth.listSessions()).map((s) => s.sessionId)).not.toContain(
+            intSession.sessionId,
+          );
+        }).pipe(Effect.provide(layerEnvironmentAuth())),
+    );
   },
+);
+
+it.live(
+  "[control:s2-auth-settings-file-edit] releases waiting Connect requests when settings.json is edited on disk to requireConnectDeviceApproval false",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const config = yield* ServerConfig.ServerConfig;
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const store = yield* PairingGrantStore.PairingGrantStore;
+      const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+      yield* settings.start;
+      yield* settings.updateSettings({ requireConnectDeviceApproval: true });
+
+      const fileEditKey = "FileEditWaiting5555555555555555555555555555";
+      yield* serverAuth.issueConnectCredential({
+        proofKeyThumbprint: fileEditKey,
+        requireApproval: true,
+      });
+      const [waitingLink] = (yield* serverAuth.listPairingLinks()).filter(
+        (link) =>
+          link.connectDeviceRequest?.verificationCode ===
+          connectDeviceVerificationCode(fileEditKey),
+      );
+      assert.isDefined(waitingLink);
+
+      const released = yield* Deferred.make<void>();
+      yield* store.streamChanges.pipe(
+        Stream.runForEach((change) =>
+          change.type === "pairingLinkRemoved" && change.id === waitingLink.id
+            ? Deferred.succeed(released, undefined)
+            : Effect.void,
+        ),
+        Effect.forkScoped({ startImmediately: true }),
+      );
+
+      const raw = yield* fs.readFileString(config.settingsPath);
+      const edited = { ...JSON.parse(raw), requireConnectDeviceApproval: false };
+      yield* fs.writeFileString(config.settingsPath, JSON.stringify(edited, null, 2));
+      yield* Deferred.await(released);
+      expect(
+        (yield* serverAuth.listPairingLinks()).filter(
+          (link) => link.connectDeviceRequest !== undefined,
+        ),
+      ).toEqual([]);
+    }).pipe(
+      Effect.provide(
+        EnvironmentAuth.layer.pipe(
+          Layer.provideMerge(ServerSettings.layer),
+          Layer.provideMerge(ServerSecretStore.layer),
+          Layer.provideMerge(ServerEnvironment.layerIdentity),
+          Layer.provideMerge(ManagedPolicy.layerTest()),
+          Layer.provideMerge(SqlitePersistence.layerMemory),
+          Layer.provideMerge(layerServerConfig()),
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer)),
+        ),
+      ),
+    ),
 );

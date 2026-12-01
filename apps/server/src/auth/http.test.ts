@@ -1,12 +1,14 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
-  AuthTokenExchangeGrantType,
-  AuthEnvironmentBootstrapTokenType,
   AuthAccessTokenType,
   AuthCreateMcpPatResult,
+  AuthEnvironmentBootstrapTokenType,
   AuthPairingCredentialResult,
+  AuthTokenExchangeGrantType,
+  CLOUD_CONNECT_SUBJECT,
   EnvironmentHttpApi,
+  type ManagedPolicyDocument,
 } from "@cocode/contracts";
 import { assert, expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
@@ -28,6 +30,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as McpClients from "./McpClients.ts";
+import * as PairingGrantStore from "./PairingGrantStore.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import { makeDpopKey } from "./dpop.testkit.ts";
 import * as AuthHttp from "./http.ts";
@@ -486,4 +489,206 @@ it.live(
         (environment) => Effect.promise(() => environment.dispose()),
       );
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.live(
+  "[control:s2-auth-policy-approve-403] refuses Connect device approval with 403 when managed connect is false while keeping deny and revoke open",
+  () =>
+    Effect.gen(function* () {
+      const connectOffPolicy: ManagedPolicyDocument = {
+        schemaVersion: 1,
+        organization: "Example Corp",
+        limits: { connect: false },
+      };
+      const requestContext = yield* makeRequestContext;
+      const memoMap = yield* Layer.makeMemoMap;
+      const layerAuthPolicyOff = McpClients.layer.pipe(
+        Layer.provideMerge(EnvironmentAuth.layer),
+        Layer.provide(ManagedPolicy.layerTest(connectOffPolicy)),
+        Layer.provide(SqlitePersistence.layerMemory),
+        Layer.provide(ServerSecretStore.layer),
+        Layer.provide(ServerEnvironment.layerIdentity),
+        Layer.provide(layerConfig),
+      );
+      const layerRoutesPolicyOff = HttpApiBuilder.layer(AuthTestApi).pipe(
+        Layer.provide(AuthHttp.layer),
+        Layer.provide(AuthHttp.layerAuthenticatedAuth),
+        Layer.provideMerge(layerAuthPolicyOff),
+        Layer.provide(layerConfig),
+        Layer.provideMerge(
+          HttpPlatform.layer.pipe(
+            Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+            Layer.provideMerge(Etag.layerWeak),
+          ),
+        ),
+        Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      );
+      const built = yield* Layer.buildWithMemoMap(layerAuthPolicyOff, memoMap, yield* Effect.scope);
+      const environmentAuth = Context.get(built, EnvironmentAuth.EnvironmentAuth);
+      const grants = Context.get(built, PairingGrantStore.PairingGrantStore);
+
+      // Seed a waiting Connect request and a trusted Connect device in the store directly.
+      const waiting = yield* grants.issueOneTimeToken({
+        subject: CLOUD_CONNECT_SUBJECT,
+        proofKeyThumbprint: "policy-waiting-device",
+        requiresConnectApproval: true,
+      });
+      yield* grants.trustConnectDevice("policy-trusted-device", { deviceType: "mobile" });
+
+      return yield* Effect.acquireUseRelease(
+        Effect.sync(() =>
+          HttpRouter.toWebHandler(layerRoutesPolicyOff, { disableLogger: true, memoMap }),
+        ),
+        (web) =>
+          Effect.gen(function* () {
+            const handle = (request: Request) =>
+              Effect.promise(() => web.handler(request, requestContext));
+            const ownerCookie = yield* handle(
+              postJson("/api/auth/browser-session", { credential: DEV_TOKEN }),
+            ).pipe(
+              Effect.map((response) => response.headers.getSetCookie()[0]?.split(";", 1)[0] ?? ""),
+            );
+
+            // Approve returns 403 managed refusal and changes no trust row or waiting request.
+            const refused = yield* handle(
+              postJson(
+                "/api/auth/connect-devices/approve",
+                { pairingLinkId: waiting.id },
+                { cookie: ownerCookie },
+              ),
+            );
+            expect(refused.status).toBe(403);
+            expect(yield* bodyOf(refused)).toMatchObject({
+              message: "Example Corp's policy does not allow CoCode Connect.",
+            });
+            expect(
+              (yield* environmentAuth.listConnectDevices()).map((d) => d.proofKeyThumbprint),
+            ).toEqual(["policy-trusted-device"]);
+            expect((yield* environmentAuth.listPairingLinks()).map((l) => l.id)).toContain(
+              waiting.id,
+            );
+
+            // Deny (revokePairingLink) stays usable under connect: false.
+            const denied = yield* handle(
+              postJson(
+                "/api/auth/pairing-links/revoke",
+                { id: waiting.id },
+                { cookie: ownerCookie },
+              ),
+            );
+            expect(denied.status).toBe(200);
+            expect(yield* bodyOf(denied)).toEqual({ revoked: true });
+
+            // Revoke (revokeConnectDevice) stays usable under connect: false.
+            const revoked = yield* handle(
+              postJson(
+                "/api/auth/connect-devices/revoke",
+                { proofKeyThumbprint: "policy-trusted-device" },
+                { cookie: ownerCookie },
+              ),
+            );
+            expect(revoked.status).toBe(200);
+            expect(yield* bodyOf(revoked)).toEqual({ revoked: true });
+            expect(yield* environmentAuth.listConnectDevices()).toEqual([]);
+          }),
+        (web) => Effect.promise(() => web.dispose()),
+      );
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.live(
+  "[control:s2-auth-self-revoke-and-current] rejects DPoP self-device revoke with current_device_revoke_not_allowed while allowing revoking another device and bearer revokes",
+  () =>
+    withSharedEnvironmentAuth(({ environmentAuth, handle }) =>
+      Effect.gen(function* () {
+        const keyA = makeDpopKey();
+        const keyB = makeDpopKey();
+        const tokenUrl = "http://127.0.0.1/oauth/token";
+        const revokeUrl = "http://127.0.0.1/api/auth/connect-devices/revoke";
+        const iat = Math.floor((yield* DateTime.now).epochMilliseconds / 1_000);
+
+        const connectWith = (key: ReturnType<typeof makeDpopKey>) =>
+          Effect.gen(function* () {
+            const minted = yield* environmentAuth.issueConnectCredential({
+              proofKeyThumbprint: key.thumbprint,
+              requireApproval: false,
+            });
+            const response = yield* handle(
+              new Request(tokenUrl, {
+                method: "POST",
+                headers: {
+                  host: "127.0.0.1",
+                  dpop: key.sign({ method: "POST", url: tokenUrl, token: "", iat }),
+                },
+                body: new URLSearchParams({
+                  grant_type: AuthTokenExchangeGrantType,
+                  subject_token: minted.credential,
+                  subject_token_type: AuthEnvironmentBootstrapTokenType,
+                  requested_token_type: AuthAccessTokenType,
+                }),
+              }),
+            );
+            expect(response.status).toBe(200);
+            const body = (yield* bodyOf(response)) as { readonly access_token: string };
+            return body.access_token;
+          });
+
+        const tokenA = yield* connectWith(keyA);
+        yield* connectWith(keyB);
+
+        const dpopRevoke = (
+          callerKey: ReturnType<typeof makeDpopKey>,
+          accessToken: string,
+          targetThumbprint: string,
+        ) =>
+          handle(
+            postJson(
+              "/api/auth/connect-devices/revoke",
+              { proofKeyThumbprint: targetThumbprint },
+              {
+                host: "127.0.0.1",
+                authorization: `DPoP ${accessToken}`,
+                dpop: callerKey.sign({
+                  method: "POST",
+                  url: revokeUrl,
+                  token: accessToken,
+                  iat,
+                }),
+              },
+            ),
+          );
+
+        // DPoP caller targeting its own device key is rejected with current_device_revoke_not_allowed.
+        const selfRevoke = yield* dpopRevoke(keyA, tokenA, keyA.thumbprint);
+        expect(selfRevoke.status).toBe(403);
+        expect(yield* bodyOf(selfRevoke)).toMatchObject({
+          code: "operation_forbidden",
+          reason: "current_device_revoke_not_allowed",
+        });
+        expect(
+          (yield* environmentAuth.listConnectDevices()).map((d) => d.proofKeyThumbprint),
+        ).toContain(keyA.thumbprint);
+
+        // DPoP caller targeting a DIFFERENT device key succeeds.
+        const otherRevoke = yield* dpopRevoke(keyA, tokenA, keyB.thumbprint);
+        expect(otherRevoke.status).toBe(200);
+        expect(yield* bodyOf(otherRevoke)).toEqual({ revoked: true });
+        expect(
+          (yield* environmentAuth.listConnectDevices()).map((d) => d.proofKeyThumbprint),
+        ).toEqual([keyA.thumbprint]);
+
+        // Normal bearer session (no proof key thumbprint) can revoke keyA.
+        const bearerSession = yield* environmentAuth.issueSession({ label: "CLI" });
+        const bearerRevoke = yield* handle(
+          postJson(
+            "/api/auth/connect-devices/revoke",
+            { proofKeyThumbprint: keyA.thumbprint },
+            { authorization: `Bearer ${bearerSession.token}` },
+          ),
+        );
+        expect(bearerRevoke.status).toBe(200);
+        expect(yield* bodyOf(bearerRevoke)).toEqual({ revoked: true });
+        expect(yield* environmentAuth.listConnectDevices()).toEqual([]);
+      }),
+    ),
 );

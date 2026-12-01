@@ -108,9 +108,15 @@ export type RecordConnectRequestClientInput = typeof RecordConnectRequestClientI
 
 export const RevokeUnspentByProofKeyInput = Schema.Struct({
   proofKeyThumbprint: Schema.String,
+  subject: Schema.optionalKey(Schema.String),
   revokedAt: Schema.DateTimeUtcFromString,
 });
 export type RevokeUnspentByProofKeyInput = typeof RevokeUnspentByProofKeyInput.Type;
+
+export const ReleaseWaitingConnectRequestsInput = Schema.Struct({
+  revokedAt: Schema.DateTimeUtcFromString,
+});
+export type ReleaseWaitingConnectRequestsInput = typeof ReleaseWaitingConnectRequestsInput.Type;
 
 const AuthPairingLinkRawDbRow = Schema.Struct({
   id: Schema.String,
@@ -164,6 +170,9 @@ export class AuthPairingLinkRepository extends Context.Service<
     ) => Effect.Effect<boolean, AuthPairingLinkRepositoryError>;
     readonly revokeUnspentByProofKey: (
       input: RevokeUnspentByProofKeyInput,
+    ) => Effect.Effect<ReadonlyArray<string>, AuthPairingLinkRepositoryError>;
+    readonly releaseWaitingConnectRequests: (
+      input: ReleaseWaitingConnectRequestsInput,
     ) => Effect.Effect<ReadonlyArray<string>, AuthPairingLinkRepositoryError>;
   }
 >()("cocode/persistence/AuthPairingLinks/AuthPairingLinkRepository") {}
@@ -401,13 +410,35 @@ export const make = Effect.gen(function* () {
   const revokeUnspentByProofKeyRows = SqlSchema.findAll({
     Request: RevokeUnspentByProofKeyInput,
     Result: Schema.Struct({ id: Schema.String }),
-    execute: ({ proofKeyThumbprint, revokedAt }) =>
+    execute: ({ proofKeyThumbprint, subject, revokedAt }) =>
       sql`
         UPDATE auth_pairing_links
         SET revoked_at = ${revokedAt}
         WHERE proof_key_thumbprint = ${proofKeyThumbprint}
+          AND (${subject ?? null} IS NULL OR subject = ${subject ?? null})
           AND revoked_at IS NULL
           AND consumed_at IS NULL
+        RETURNING id AS "id"
+      `,
+  });
+
+  // Releases approval-waiting Connect rows with connect_denied = 0, preserving explicit denials
+  // and already-approved grants the client has not spent yet.
+  const releaseWaitingConnectRequestRows = SqlSchema.findAll({
+    Request: ReleaseWaitingConnectRequestsInput,
+    Result: Schema.Struct({ id: Schema.String }),
+    execute: ({ revokedAt }) =>
+      sql`
+        UPDATE auth_pairing_links
+        SET revoked_at = ${revokedAt}
+        WHERE requires_connect_approval = 1
+          AND revoked_at IS NULL
+          AND consumed_at IS NULL
+          AND connect_denied = 0
+          AND (
+            proof_key_thumbprint IS NULL
+            OR proof_key_thumbprint NOT IN (SELECT proof_key_thumbprint FROM auth_connect_devices)
+          )
         RETURNING id AS "id"
       `,
   });
@@ -559,6 +590,18 @@ export const make = Effect.gen(function* () {
       Effect.map((rows) => rows.map((row) => row.id)),
     );
 
+  const releaseWaitingConnectRequests: AuthPairingLinkRepository["Service"]["releaseWaitingConnectRequests"] =
+    (input) =>
+      releaseWaitingConnectRequestRows(input).pipe(
+        Effect.mapError(
+          toPersistenceSqlOrDecodeError(
+            "AuthPairingLinkRepository.releaseWaitingConnectRequests:query",
+            "AuthPairingLinkRepository.releaseWaitingConnectRequests:decodeRows",
+          ),
+        ),
+        Effect.map((rows) => rows.map((row) => row.id)),
+      );
+
   return {
     create,
     consumeAvailable,
@@ -570,6 +613,7 @@ export const make = Effect.gen(function* () {
     findPendingConnect,
     recordConnectRequestClient,
     revokeUnspentByProofKey,
+    releaseWaitingConnectRequests,
   } satisfies AuthPairingLinkRepository["Service"];
 });
 

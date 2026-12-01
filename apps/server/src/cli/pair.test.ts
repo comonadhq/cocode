@@ -8,6 +8,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   AuthStandardClientScopes,
+  CLOUD_CONNECT_SUBJECT,
   connectDeviceVerificationCode,
   ORCHESTRATION_PROTOCOL_VERSION,
 } from "@cocode/contracts";
@@ -31,6 +32,8 @@ import * as TestConsole from "effect/testing/TestConsole";
 import { Command, CliError } from "effect/cli";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as PairingGrantStore from "../auth/PairingGrantStore.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
 import { cli } from "../binCli.ts";
 import * as ServerConfig from "../config.ts";
 import {
@@ -1024,6 +1027,211 @@ describe("auth connect-device", () => {
           assert.deepEqual(requests, [
             { path: "/api/auth/connect-devices/approve", body: { pairingLinkId: single.id } },
           ]);
+        }).pipe(Effect.scoped),
+      ),
+  );
+
+  it.effect(
+    "[control:s2-auth-cli-policy-and-session-revoke] enforces managed connect:false on CLI approve while keeping revoke open, and scopes offline session revoke cascades to cloud-connect only",
+    () =>
+      provideCliTestLayers(
+        Effect.gen(function* () {
+          // 1) Managed policy connect: false refuses offline CLI approve, keeps revoke open.
+          const policyDir = NodeFS.mkdtempSync(
+            NodePath.join(NodeOS.tmpdir(), "cocode-cli-policy-connect-"),
+          );
+          const policyPath = NodePath.join(policyDir, "policy.json");
+          NodeFS.writeFileSync(
+            policyPath,
+            JSON.stringify({
+              schemaVersion: 1,
+              organization: "Example Corp",
+              limits: { connect: false },
+            }),
+          );
+          const policyConfig = yield* resolveCliAuthConfig(
+            { baseDir: Option.some(policyDir), devUrl: Option.none() },
+            Option.none(),
+          );
+          const waitingKey = "CLIWAIT111111111111111111111111111111111111";
+          const trustedKey = "CLITRUST22222222222222222222222222222222222";
+          yield* Effect.gen(function* () {
+            const grants = yield* PairingGrantStore.PairingGrantStore;
+            yield* grants.issueOneTimeToken({
+              subject: CLOUD_CONNECT_SUBJECT,
+              proofKeyThumbprint: waitingKey,
+              requiresConnectApproval: true,
+            });
+            yield* grants.trustConnectDevice(trustedKey, { deviceType: "mobile" });
+          }).pipe(
+            Effect.provide(
+              EnvironmentAuth.layerRuntime.pipe(
+                Layer.provideMerge(ServerConfig.layer(policyConfig)),
+              ),
+            ),
+          );
+          const withConnectOffPolicy = ConfigProvider.layer(
+            ConfigProvider.fromEnv({ env: { COCODE_DEV_MANAGED_POLICY_PATH: policyPath } }),
+          );
+          const approveRefused = yield* runCli([
+            "auth",
+            "connect-device",
+            "approve",
+            "--base-dir",
+            policyDir,
+            connectDeviceVerificationCode(waitingKey),
+          ]).pipe(Effect.provide(withConnectOffPolicy), Effect.exit);
+          assert.isTrue(Exit.isFailure(approveRefused));
+          assert.include(
+            Cause.pretty(Exit.isFailure(approveRefused) ? approveRefused.cause : Cause.empty),
+            "Example Corp's policy does not allow CoCode Connect.",
+          );
+
+          // Revoke still succeeds under connect: false.
+          const revokeOk = yield* runCli([
+            "auth",
+            "connect-device",
+            "revoke",
+            "--base-dir",
+            policyDir,
+            connectDeviceVerificationCode(trustedKey),
+          ]).pipe(Effect.provide(withConnectOffPolicy), Effect.exit);
+          assert.isTrue(Exit.isSuccess(revokeOk));
+
+          // 2) Offline CLI `auth session revoke` cascades ONLY for cloud-connect sessions.
+          const sessionDir = NodeFS.mkdtempSync(
+            NodePath.join(NodeOS.tmpdir(), "cocode-cli-session-cascade-"),
+          );
+          const sessionConfig = yield* resolveCliAuthConfig(
+            { baseDir: Option.some(sessionDir), devUrl: Option.none() },
+            Option.none(),
+          );
+          const sharedKey = "CLISHARED3333333333333333333333333333333333";
+          const seeded = yield* Effect.gen(function* () {
+            const auth = yield* EnvironmentAuth.EnvironmentAuth;
+            const sessions = yield* SessionStore.SessionStore;
+            const exchange = (credential: string) =>
+              auth.exchangeBootstrapCredentialForAccessToken(
+                credential,
+                undefined,
+                { deviceType: "mobile" },
+                { proofKeyThumbprint: sharedKey },
+              );
+            const c1 = yield* sessions.verify(
+              (yield* exchange(
+                (yield* auth.issueConnectCredential({
+                  proofKeyThumbprint: sharedKey,
+                  requireApproval: false,
+                })).credential,
+              )).access_token,
+            );
+            const c2 = yield* sessions.verify(
+              (yield* exchange(
+                (yield* auth.issueConnectCredential({
+                  proofKeyThumbprint: sharedKey,
+                  requireApproval: false,
+                })).credential,
+              )).access_token,
+            );
+            const unspentConnect = yield* auth.issueConnectCredential({
+              proofKeyThumbprint: sharedKey,
+              requireApproval: false,
+            });
+            const p1 = yield* sessions.verify(
+              (yield* exchange(
+                (yield* auth.createPairingLink({
+                  subject: "one-time-token",
+                  proofKeyThumbprint: sharedKey,
+                })).credential,
+              )).access_token,
+            );
+            const p2 = yield* sessions.verify(
+              (yield* exchange(
+                (yield* auth.createPairingLink({
+                  subject: "one-time-token",
+                  proofKeyThumbprint: sharedKey,
+                })).credential,
+              )).access_token,
+            );
+            const unspentPairing = yield* auth.createPairingLink({
+              subject: "one-time-token",
+              proofKeyThumbprint: sharedKey,
+            });
+            return {
+              c1: c1.sessionId,
+              c2: c2.sessionId,
+              p1: p1.sessionId,
+              p2: p2.sessionId,
+              unspentConnect: unspentConnect.credential,
+              unspentPairing: unspentPairing.credential,
+            };
+          }).pipe(
+            Effect.provide(
+              EnvironmentAuth.layerRuntime.pipe(
+                Layer.provideMerge(ServerConfig.layer(sessionConfig)),
+              ),
+            ),
+          );
+
+          // Revoking a one-time-token session removes only that session.
+          yield* runCli(["auth", "session", "revoke", "--base-dir", sessionDir, seeded.p1]);
+          const afterPairingRevoke = yield* Effect.gen(function* () {
+            const auth = yield* EnvironmentAuth.EnvironmentAuth;
+            return {
+              devices: (yield* auth.listConnectDevices()).map((d) => d.proofKeyThumbprint),
+              sessionIds: (yield* auth.listSessions()).map((s) => s.sessionId),
+            };
+          }).pipe(
+            Effect.provide(
+              EnvironmentAuth.layerRuntime.pipe(
+                Layer.provideMerge(ServerConfig.layer(sessionConfig)),
+              ),
+            ),
+          );
+          assert.deepEqual(afterPairingRevoke.devices, [sharedKey]);
+          assert.notInclude(afterPairingRevoke.sessionIds, seeded.p1);
+          assert.include(afterPairingRevoke.sessionIds, seeded.p2);
+          assert.include(afterPairingRevoke.sessionIds, seeded.c1);
+          assert.include(afterPairingRevoke.sessionIds, seeded.c2);
+
+          // Revoking a cloud-connect session ends Connect trust, sibling Connect sessions,
+          // and unspent Connect grants — while sparing p2 and unspentPairing!
+          yield* runCli(["auth", "session", "revoke", "--base-dir", sessionDir, seeded.c1]);
+          const afterConnectRevoke = yield* Effect.gen(function* () {
+            const auth = yield* EnvironmentAuth.EnvironmentAuth;
+            const connectSpendErr = yield* auth
+              .exchangeBootstrapCredentialForAccessToken(
+                seeded.unspentConnect,
+                undefined,
+                { deviceType: "mobile" },
+                { proofKeyThumbprint: sharedKey },
+              )
+              .pipe(Effect.flip);
+            const pairingSpendOk = yield* auth.exchangeBootstrapCredentialForAccessToken(
+              seeded.unspentPairing,
+              undefined,
+              { deviceType: "mobile" },
+              { proofKeyThumbprint: sharedKey },
+            );
+            return {
+              devices: yield* auth.listConnectDevices(),
+              sessionIds: (yield* auth.listSessions()).map((s) => s.sessionId),
+              connectSpendErr: connectSpendErr._tag,
+              pairingTokenType: pairingSpendOk.token_type,
+            };
+          }).pipe(
+            Effect.provide(
+              EnvironmentAuth.layerRuntime.pipe(
+                Layer.provideMerge(ServerConfig.layer(sessionConfig)),
+              ),
+            ),
+          );
+          assert.deepEqual(afterConnectRevoke.devices, []);
+          assert.notInclude(afterConnectRevoke.sessionIds, seeded.c1);
+          assert.notInclude(afterConnectRevoke.sessionIds, seeded.c2);
+          assert.include(afterConnectRevoke.sessionIds, seeded.p2);
+          assert.equal(afterConnectRevoke.connectSpendErr, "ServerAuthInvalidCredentialError");
+          assert.equal(afterConnectRevoke.pairingTokenType, "DPoP");
         }).pipe(Effect.scoped),
       ),
   );

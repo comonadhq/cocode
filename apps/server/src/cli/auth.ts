@@ -25,6 +25,8 @@ import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as McpClients from "../auth/McpClients.ts";
+import * as ManagedLimits from "../policy/managedLimits.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { isProcessAlive, readPersistedServerRuntimeState } from "../serverRuntimeState.ts";
 
 import {
@@ -262,6 +264,10 @@ const connectDeviceApproveCommand = Command.make("approve", {
   Command.withHandler((flags) =>
     runWithEnvironmentAuth(flags, (environmentAuth) =>
       Effect.gen(function* () {
+        const policy = yield* ManagedPolicy.ManagedPolicy;
+        if (!ManagedLimits.allowsConnect(policy)) {
+          return yield* ManagedLimits.refuseConnect(policy);
+        }
         const failure = { code: flags.code, devices: "waiting" } as const;
         const pairingLinkId = yield* onlyMatch(
           yield* environmentAuth.connectRequestsShowingCode(flags.code),

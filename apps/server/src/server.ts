@@ -583,6 +583,7 @@ const layerServerEnvironment = ServerEnvironment.layer.pipe(Layer.provide(Server
 const layerAuth = McpClients.layer.pipe(
   Layer.provideMerge(EnvironmentAuth.layer),
   Layer.provideMerge(layerPersistence),
+  Layer.provide(layerServerSettings),
   Layer.provide(layerServerEnvironment),
   Layer.provide(ServerSecretStore.layer),
 );
