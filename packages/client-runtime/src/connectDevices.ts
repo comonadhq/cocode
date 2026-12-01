@@ -29,12 +29,20 @@ export type ConnectDeviceRow =
 
 export type ConnectDeviceRevokeChoice = "revoke" | "revoke-and-require-approval";
 
-export function connectDeviceName(client: AuthClientMetadata | undefined): string {
+export function connectDeviceName({
+  client,
+}: {
+  readonly client?: AuthClientMetadata | undefined;
+}): string {
   return client?.label ?? client?.os ?? client?.browser ?? "this device";
 }
 
 /** A device can describe itself as anything, so approvers trust the code, not this text. */
-export function describeConnectDeviceClient(client: AuthClientMetadata | undefined): string {
+export function describeConnectDeviceClient({
+  client,
+}: {
+  readonly client?: AuthClientMetadata | undefined;
+}): string {
   const parts = [client?.label, client?.os, client?.browser, client?.ipAddress].filter(
     (value): value is string => value !== undefined,
   );
@@ -55,8 +63,8 @@ export function connectDeviceRows(input: {
       kind: "waiting",
       pairingLinkId: link.id,
       verificationCode: request.verificationCode,
-      name: connectDeviceName(request.client),
-      detail: describeConnectDeviceClient(request.client),
+      name: connectDeviceName(request),
+      detail: describeConnectDeviceClient(request),
       approve:
         input.managedReason !== undefined
           ? { kind: "managed", reason: input.managedReason }
@@ -72,8 +80,8 @@ export function connectDeviceRows(input: {
       kind: "trusted",
       proofKeyThumbprint: device.proofKeyThumbprint,
       verificationCode: device.verificationCode,
-      name: connectDeviceName(device.client),
-      detail: describeConnectDeviceClient(device.client),
+      name: connectDeviceName(device),
+      detail: describeConnectDeviceClient(device),
       approvedAt: device.approvedAt,
       current,
       revoke: current

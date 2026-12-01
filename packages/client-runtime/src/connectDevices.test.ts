@@ -44,19 +44,23 @@ function makeTrustedDevice(
 
 describe("connectDevices", () => {
   it("formats device names and deduplicates client descriptions", () => {
-    expect(connectDeviceName(undefined)).toBe("this device");
-    expect(connectDeviceName({ deviceType: "mobile", os: "iOS", browser: "Safari" })).toBe("iOS");
-    expect(connectDeviceName({ deviceType: "mobile", label: "Alex iPhone", os: "iOS" })).toBe(
-      "Alex iPhone",
-    );
-    expect(describeConnectDeviceClient(undefined)).toBe("Unknown device");
+    expect(connectDeviceName({ client: undefined })).toBe("this device");
+    expect(
+      connectDeviceName({ client: { deviceType: "mobile", os: "iOS", browser: "Safari" } }),
+    ).toBe("iOS");
+    expect(
+      connectDeviceName({ client: { deviceType: "mobile", label: "Alex iPhone", os: "iOS" } }),
+    ).toBe("Alex iPhone");
+    expect(describeConnectDeviceClient({ client: undefined })).toBe("Unknown device");
     expect(
       describeConnectDeviceClient({
-        deviceType: "desktop",
-        label: "Safari",
-        os: "macOS",
-        browser: "Safari",
-        ipAddress: "10.0.0.5",
+        client: {
+          deviceType: "desktop",
+          label: "Safari",
+          os: "macOS",
+          browser: "Safari",
+          ipAddress: "10.0.0.5",
+        },
       }),
     ).toBe("Safari · macOS · 10.0.0.5");
   });

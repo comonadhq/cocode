@@ -26,13 +26,16 @@ import {
   settlePromise,
   squashAtomCommandFailure,
 } from "@cocode/client-runtime/state/runtime";
+import {
+  connectDeviceName,
+  connectDeviceRevokeChoices,
+} from "@cocode/client-runtime/connect-devices";
 import { connectDeviceApprovalSetting } from "@cocode/client-runtime/state/auth";
 import * as Cause from "effect/Cause";
 
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
 import {
   applyWslEnableSelection,
-  connectDeviceName,
   isWslSettingsRowVisible,
   missingTailscaleEndpointDescription,
   resolveAccessEnvironment,
@@ -760,12 +763,12 @@ function ConnectionsSettingsContent({
   const [pendingConnectRevoke, setPendingConnectRevoke] =
     useState<ConnectDeviceRevokeRequest | null>(null);
   const requestConnectRevoke = (title: string, revoke: () => Promise<void>) => {
-    if (
-      connectDeviceApproval === false &&
-      canWriteAccess &&
-      connectDenial === undefined &&
-      !isManagedSettingPath(accessPolicy, "requireConnectDeviceApproval")
-    ) {
+    const choices = connectDeviceRevokeChoices({
+      approvalSetting: connectDeviceApproval,
+      managedReason: connectDenial,
+      approvalLocked: isManagedSettingPath(accessPolicy, "requireConnectDeviceApproval"),
+    });
+    if (canWriteAccess && choices.includes("revoke-and-require-approval")) {
       setPendingConnectRevoke({ title, revoke });
     } else {
       void revoke();
@@ -790,7 +793,7 @@ function ConnectionsSettingsContent({
   };
   const requestRevokeOtherClients = () => {
     const revokesConnectDevices =
-      (connectDevices?.length ?? 0) > 0 ||
+      (connectDevices?.some((device) => !device.current) ?? false) ||
       desktopClientSessions.some(
         (session) => !session.current && session.subject === CLOUD_CONNECT_SUBJECT,
       );
