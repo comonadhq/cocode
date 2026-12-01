@@ -1394,6 +1394,11 @@
       "control": "int-start-attempt",
       "kind": "shared",
       "reason": "Belongs to the upstream integration matrix that ADR 0004 governs."
+    },
+    {
+      "control": "relay-all-tables-rls",
+      "kind": "shared",
+      "reason": "Belongs to the relay hardening matrix that ADR 0027 governs."
     }
   ]
 }

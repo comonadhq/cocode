@@ -1,809 +1,442 @@
 {
   "version": 1,
-  "change": "Shared context S3 core quality: layerCapture wiring below provider hydration, Claude native capture with durable dedup, interrupted-stream retention preserving ADR 0017 prune floor, typed provenance and 256 KiB UTF-8 fragments, CAS single-ref sourceBody hydration and Day dream missing-body recovery, bounded Day dream context, per-element candidate validation across all text-generation adapters, atomic terminal-failure pass advancement, legacy correction matching, all-10-provider compact briefs with Topic authority and monotonic stale reset barriers, DirectTool MCP discovery with 6-command AgentProposalCommand, and reviewedPreviewDigest proposal approval binding",
-  "base": "5cc9db3e48344fb0495f65ac6098084a22b623bb",
+  "change": "Relay S1 hardening (#68, #59, #55): share one RelayEnvironmentBearerAuthorization security definition for OpenAPI and /docs, enforce prod-only relay deploys by removing preview stages and sweepers, prune expired/consumed/malformed CLI login codes on cron with immediate expired loopback token cleanup and unexpired SQL CAS guards, and enable PostgreSQL RLS without FORCE on the 11 remaining relay domain tables and relay_migrations",
+  "base": "f1267578c8e202dc62ff1a9dff630006a8928890",
   "scope": [
     {
-      "path": ".astack/models/SharedContextDayDreamPass.cfg",
-      "obligation": "SCO-S3-PASS-ATOMIC-ADVANCE",
-      "modelRefs": ["TypeOK", "NoBatchAfterBarren", "OnePublishPerBatch", "TerminalFailureAdvances"]
+      "path": ".astack/models/RelayCliLoginAndRls.cfg",
+      "obligation": "S1-CLI-1",
+      "modelRefs": [
+        "TypeOK",
+        "AtMostOneGrant",
+        "NoExpiredGrant",
+        "NoTokensAfterConsumed",
+        "LiveDeniedSurvivesCron",
+        "RlsIsolatesNonOwner",
+        "RlsPreservesOwner"
+      ]
     },
     {
-      "path": ".astack/models/SharedContextDayDreamPass.tla",
-      "obligation": "SCO-S3-PASS-ATOMIC-ADVANCE",
-      "modelRefs": ["TypeOK", "NoBatchAfterBarren", "OnePublishPerBatch", "TerminalFailureAdvances"]
+      "path": ".astack/models/RelayCliLoginAndRls.tla",
+      "obligation": "S1-CLI-1",
+      "modelRefs": [
+        "TypeOK",
+        "AtMostOneGrant",
+        "NoExpiredGrant",
+        "NoTokensAfterConsumed",
+        "LiveDeniedSurvivesCron",
+        "RlsIsolatesNonOwner",
+        "RlsPreservesOwner"
+      ]
     },
     {
       "path": ".astack/proof.json",
-      "obligation": "SCO-S3-PASS-ATOMIC-ADVANCE",
-      "modelRefs": ["TypeOK", "NoBatchAfterBarren", "OnePublishPerBatch", "TerminalFailureAdvances"]
+      "obligation": "S1-CLI-1",
+      "modelRefs": [
+        "TypeOK",
+        "AtMostOneGrant",
+        "NoExpiredGrant",
+        "NoTokensAfterConsumed",
+        "LiveDeniedSurvivesCron",
+        "RlsIsolatesNonOwner",
+        "RlsPreservesOwner"
+      ]
     },
     {
-      "path": ".astack/shared-context-contract.md",
-      "obligation": "SCO-S3-PASS-ATOMIC-ADVANCE",
-      "modelRefs": ["NoBatchAfterBarren", "TerminalFailureAdvances"]
+      "path": ".astack/relay-s1-controls.json",
+      "obligation": "S1-CLI-1",
+      "modelRefs": ["NoTokensAfterConsumed", "RlsIsolatesNonOwner"]
     },
     {
       "path": ".astack/shared-context-controls.json",
-      "obligation": "SCO-S3-PASS-ATOMIC-ADVANCE",
-      "modelRefs": ["NoBatchAfterBarren", "TerminalFailureAdvances"]
+      "obligation": "S1-RLS-1",
+      "modelRefs": ["RlsIsolatesNonOwner", "RlsPreservesOwner"]
     },
     {
-      "path": "apps/mobile/src/features/settings/sharedContext/screenState.ts",
-      "obligation": "SCO-S3-REVIEWED-DIGEST",
-      "modelRefs": ["OnePublishPerBatch"]
-    },
-    {
-      "path": "apps/server/src/mcp/McpHttpServer.test.ts",
-      "obligation": "SCO-S3-MCP-EXPOSURE-AUTH",
-      "modelRefs": ["ScopedBatch"]
-    },
-    {
-      "path": "apps/server/src/mcp/McpHttpServer.ts",
-      "obligation": "SCO-S3-MCP-EXPOSURE-AUTH",
-      "modelRefs": ["ScopedBatch"]
-    },
-    {
-      "path": "apps/server/src/mcp/McpToolExposure.ts",
-      "obligation": "SCO-S3-MCP-EXPOSURE-AUTH",
-      "modelRefs": ["ScopedBatch"]
-    },
-    {
-      "path": "apps/server/src/mcp/toolkits/orchestrator/tools.ts",
-      "obligation": "SCO-S3-MCP-EXPOSURE-AUTH",
-      "modelRefs": ["ScopedBatch"]
-    },
-    {
-      "path": "apps/server/src/mcp/toolkits/sharedContext/handlers.ts",
-      "obligation": "SCO-S3-MCP-EXPOSURE-AUTH",
-      "modelRefs": ["ScopedBatch"]
-    },
-    {
-      "path": "apps/server/src/mcp/toolkits/sharedContext/tools.ts",
-      "obligation": "SCO-S3-MCP-EXPOSURE-AUTH",
-      "modelRefs": ["ScopedBatch"]
-    },
-    {
-      "path": "apps/server/src/mcp/toolkits/toolSearch/tools.ts",
-      "obligation": "SCO-S3-MCP-EXPOSURE-AUTH",
-      "modelRefs": ["ScopedBatch"]
-    },
-    {
-      "path": "apps/server/src/orchestration-v2/Adapters/AcpAdapterV2.test.ts",
-      "obligation": "SCO-S3-PROVENANCE-BOUNDARY",
-      "modelRefs": ["TooLargeNeverInBatch"]
-    },
-    {
-      "path": "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.test.ts",
-      "obligation": "SCO-S3-CAPTURE-DEDUP-RECOVERY",
-      "modelRefs": ["TooLargeNeverInBatch"]
-    },
-    {
-      "path": "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts",
-      "obligation": "SCO-S3-CAPTURE-DEDUP-RECOVERY",
-      "modelRefs": ["TooLargeNeverInBatch"]
-    },
-    {
-      "path": "apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.test.ts",
-      "obligation": "SCO-S3-PROVENANCE-BOUNDARY",
-      "modelRefs": ["TooLargeNeverInBatch"]
-    },
-    {
-      "path": "apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts",
-      "obligation": "SCO-S3-PROVENANCE-BOUNDARY",
-      "modelRefs": ["TooLargeNeverInBatch"]
-    },
-    {
-      "path": "apps/server/src/orchestration-v2/EventSink.ts",
-      "obligation": "SCO-S3-CAPTURE-DEDUP-RECOVERY",
-      "modelRefs": ["TooLargeNeverInBatch"]
-    },
-    {
-      "path": "apps/server/src/persistence/Migrations.ts",
-      "obligation": "SCO-S3-CAPTURE-DEDUP-RECOVERY",
-      "modelRefs": ["OnePublishPerBatch"]
-    },
-    {
-      "path": "apps/server/src/persistence/Migrations/100_RepairLegacyModelSelectionOptions.test.ts",
-      "obligation": "SCO-S3-CAPTURE-DEDUP-RECOVERY",
-      "modelRefs": ["OnePublishPerBatch"]
-    },
-    {
-      "path": "apps/server/src/persistence/Migrations/124_SharedContextS3CaptureAndDeliveries.ts",
-      "obligation": "SCO-S3-CAPTURE-DEDUP-RECOVERY",
-      "modelRefs": ["OnePublishPerBatch"]
-    },
-    {
-      "path": "apps/server/src/persistence/reconcileV2PreviewMigration.test.ts",
-      "obligation": "SCO-S3-CAPTURE-DEDUP-RECOVERY",
-      "modelRefs": ["OnePublishPerBatch"]
-    },
-    {
-      "path": "apps/server/src/server.ts",
-      "obligation": "SC-CAPTURE-WIRED",
-      "modelRefs": ["OneLiveBatch"]
-    },
-    {
-      "path": "apps/server/src/sharedContext/DistillRunner.test.ts",
-      "obligation": "SCO-S3-DAYDREAM-ELEMENT-VALIDATION",
-      "modelRefs": ["TerminalFailureAdvances"]
-    },
-    {
-      "path": "apps/server/src/sharedContext/DistillRunner.ts",
-      "obligation": "SCO-S3-DAYDREAM-ELEMENT-VALIDATION",
-      "modelRefs": ["TerminalFailureAdvances"]
-    },
-    {
-      "path": "apps/server/src/sharedContext/SharedContext.test.ts",
-      "obligation": "SCO-S3-DELIVERY-RESET-RACE",
-      "modelRefs": ["ScopedBatch"]
-    },
-    {
-      "path": "apps/server/src/sharedContext/SharedContext.ts",
-      "obligation": "SCO-S3-DELIVERY-RESET-RACE",
-      "modelRefs": ["ScopedBatch"]
-    },
-    {
-      "path": "apps/server/src/sharedContext/SharedContextCapture.test.ts",
-      "obligation": "SCO-S3-INTERRUPTED-PRUNE",
-      "modelRefs": ["TooLargeNeverInBatch"]
-    },
-    {
-      "path": "apps/server/src/sharedContext/SharedContextCapture.ts",
-      "obligation": "SCO-S3-INTERRUPTED-PRUNE",
-      "modelRefs": ["TooLargeNeverInBatch"]
-    },
-    {
-      "path": "apps/server/src/sharedContext/SharedContextCapturePolicy.ts",
-      "obligation": "SCO-S3-PROVENANCE-BOUNDARY",
-      "modelRefs": ["TooLargeNeverInBatch"]
-    },
-    {
-      "path": "apps/server/src/sharedContext/SharedContextStore.test.ts",
-      "obligation": "SCO-S3-HYDRATE-AUTHORITY",
-      "modelRefs": ["ScopedBatch"]
-    },
-    {
-      "path": "apps/server/src/sharedContext/SharedContextStore.ts",
-      "obligation": "SCO-S3-HYDRATE-AUTHORITY",
-      "modelRefs": ["ScopedBatch"]
-    },
-    {
-      "path": "apps/server/src/sharedContext/SharedContextWorkers.sync-upload.test.ts",
-      "obligation": "SCO-S3-DAYDREAM-MISSING-BODY",
-      "modelRefs": ["NoBatchAfterBarren", "TerminalFailureAdvances"]
-    },
-    {
-      "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
-      "obligation": "SCO-S3-DAYDREAM-MISSING-BODY",
-      "modelRefs": ["NoBatchAfterBarren", "TerminalFailureAdvances"]
-    },
-    {
-      "path": "apps/server/src/sharedContext/brief.test.ts",
-      "obligation": "SCO-S3-BRIEF-RECEIPT",
-      "modelRefs": ["ScopedBatch"]
-    },
-    {
-      "path": "apps/server/src/sharedContext/brief.ts",
-      "obligation": "SCO-S3-BRIEF-RECEIPT",
-      "modelRefs": ["ScopedBatch"]
-    },
-    {
-      "path": "apps/server/src/sharedContext/runtimeLayer.ts",
-      "obligation": "SC-CAPTURE-WIRED",
-      "modelRefs": ["OneLiveBatch"]
-    },
-    {
-      "path": "apps/server/src/textGeneration/ClaudeTextGeneration.ts",
-      "obligation": "SCO-S3-DAYDREAM-ELEMENT-VALIDATION",
-      "modelRefs": ["TerminalFailureAdvances"]
-    },
-    {
-      "path": "apps/server/src/textGeneration/CodexTextGeneration.ts",
-      "obligation": "SCO-S3-DAYDREAM-ELEMENT-VALIDATION",
-      "modelRefs": ["TerminalFailureAdvances"]
-    },
-    {
-      "path": "apps/web/src/components/settings/sharedContext/useSharedContextFlow.ts",
-      "obligation": "SCO-S3-REVIEWED-DIGEST",
-      "modelRefs": ["OnePublishPerBatch"]
-    },
-    {
-      "path": "docs/adr/0015-day-dream-works-through-recent-captures-in-bounded-passes.md",
-      "obligation": "SCO-S3-PASS-ATOMIC-ADVANCE",
-      "modelRefs": ["NoBatchAfterBarren", "OnePublishPerBatch", "TerminalFailureAdvances"]
-    },
-    {
-      "path": "docs/adr/0026-shared-context-capture-hydration-briefs-and-mcp.md",
-      "obligation": "SCO-S3-PASS-ATOMIC-ADVANCE",
-      "modelRefs": ["NoBatchAfterBarren", "OnePublishPerBatch", "TerminalFailureAdvances"]
+      "path": "docs/adr/0027-relay-openapi-prod-only-deploy-login-expiry-and-rls.md",
+      "obligation": "S1-RLS-1",
+      "modelRefs": ["NoTokensAfterConsumed", "RlsIsolatesNonOwner", "RlsPreservesOwner"]
     },
     {
       "path": "docs/adr/README.md",
-      "obligation": "SCO-S3-PASS-ATOMIC-ADVANCE",
-      "modelRefs": ["NoBatchAfterBarren"]
+      "obligation": "S1-RLS-1",
+      "modelRefs": ["RlsIsolatesNonOwner"]
     },
     {
-      "path": "evals/mcp-tool-use/cases/shared-context.ndjson",
-      "obligation": "SCO-S3-MCP-EXPOSURE-AUTH",
-      "modelRefs": ["ScopedBatch"]
+      "path": "infra/relay/alchemy.run.ts",
+      "obligation": "S1-DEPLOY-1",
+      "modelRefs": ["TypeOK"]
     },
     {
-      "path": "evals/mcp-tool-use/run.test.ts",
-      "obligation": "SCO-S3-MCP-EXPOSURE-AUTH",
-      "modelRefs": ["ScopedBatch"]
+      "path": "infra/relay/migrations/postgres/20261201140000_enable_relay_rls/migration.sql",
+      "obligation": "S1-RLS-1",
+      "modelRefs": ["RlsIsolatesNonOwner", "RlsPreservesOwner"]
     },
     {
-      "path": "infra/relay/scripts/shared-context-postgres.ts",
-      "obligation": "SCO-S3-MCP-EXPOSURE-AUTH",
-      "modelRefs": ["OnePublishPerBatch"]
+      "path": "infra/relay/scripts/migrate-postgres.ts",
+      "obligation": "S1-RLS-1",
+      "modelRefs": ["RlsIsolatesNonOwner", "RlsPreservesOwner"]
     },
     {
-      "path": "infra/relay/src/sharedContext/SharedContextLedger.test.ts",
-      "obligation": "SCO-S3-PASS-ATOMIC-ADVANCE",
-      "modelRefs": ["NoBatchAfterBarren", "OnePublishPerBatch", "TerminalFailureAdvances"]
+      "path": "infra/relay/src/auth/CliLogin.test.ts",
+      "obligation": "S1-CLI-1",
+      "modelRefs": [
+        "AtMostOneGrant",
+        "NoExpiredGrant",
+        "NoTokensAfterConsumed",
+        "LiveDeniedSurvivesCron"
+      ]
     },
     {
-      "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
-      "obligation": "SCO-S3-PASS-ATOMIC-ADVANCE",
-      "modelRefs": ["NoBatchAfterBarren", "OnePublishPerBatch", "TerminalFailureAdvances"]
+      "path": "infra/relay/src/auth/CliLogin.ts",
+      "obligation": "S1-CLI-1",
+      "modelRefs": [
+        "AtMostOneGrant",
+        "NoExpiredGrant",
+        "NoTokensAfterConsumed",
+        "LiveDeniedSurvivesCron"
+      ]
     },
     {
-      "path": "infra/relay/src/sharedContext/dayDreamPasses.ts",
-      "obligation": "SCO-S3-PASS-ATOMIC-ADVANCE",
-      "modelRefs": ["NoBatchAfterBarren", "OnePublishPerBatch", "TerminalFailureAdvances"]
+      "path": "infra/relay/src/cron.ts",
+      "obligation": "S1-CLI-1",
+      "modelRefs": ["LiveDeniedSurvivesCron", "NoTokensAfterConsumed"]
     },
     {
-      "path": "infra/relay/src/sharedContext/http.test.ts",
-      "obligation": "SCO-S3-REVIEWED-DIGEST",
-      "modelRefs": ["OnePublishPerBatch"]
+      "path": "infra/relay/src/deploymentConfig.test.ts",
+      "obligation": "S1-DEPLOY-1",
+      "modelRefs": ["TypeOK"]
     },
     {
-      "path": "infra/relay/src/sharedContext/overviewRead.ts",
-      "obligation": "SCO-S3-REVIEWED-DIGEST",
-      "modelRefs": ["OnePublishPerBatch"]
+      "path": "infra/relay/src/http/Api.test.ts",
+      "obligation": "S1-API-1",
+      "modelRefs": ["TypeOK"]
     },
     {
-      "path": "infra/relay/src/sharedContext/recordFacts.ts",
-      "obligation": "SCO-S3-LEGACY-CORRECTION",
-      "modelRefs": ["ScopedBatch"]
+      "path": "infra/relay/src/persistence/migrations.test.ts",
+      "obligation": "S1-RLS-1",
+      "modelRefs": ["RlsIsolatesNonOwner", "RlsPreservesOwner"]
     },
     {
-      "path": "packages/client-runtime/src/cocodeToolSummary.ts",
-      "obligation": "SCO-S3-MCP-EXPOSURE-AUTH",
-      "modelRefs": ["ScopedBatch"]
+      "path": "infra/relay/src/persistence/schema.ts",
+      "obligation": "S1-RLS-1",
+      "modelRefs": ["RlsIsolatesNonOwner", "RlsPreservesOwner"]
     },
     {
-      "path": "packages/client-runtime/src/relay/managedRelay.test.ts",
-      "obligation": "SCO-S3-REVIEWED-DIGEST",
-      "modelRefs": ["OnePublishPerBatch"]
+      "path": "infra/relay/src/previewStages.test.ts",
+      "obligation": "S1-DEPLOY-1",
+      "modelRefs": ["TypeOK"]
     },
     {
-      "path": "packages/client-runtime/src/relay/managedRelay.ts",
-      "obligation": "SCO-S3-REVIEWED-DIGEST",
-      "modelRefs": ["OnePublishPerBatch"]
+      "path": "infra/relay/src/previewStages.ts",
+      "obligation": "S1-DEPLOY-1",
+      "modelRefs": ["TypeOK"]
     },
     {
-      "path": "packages/client-runtime/src/relay/sharedContextFlow.test.ts",
-      "obligation": "SCO-S3-REVIEWED-DIGEST",
-      "modelRefs": ["OnePublishPerBatch"]
+      "path": "infra/relay/src/previewTunnelSweep.test.ts",
+      "obligation": "S1-DEPLOY-1",
+      "modelRefs": ["TypeOK"]
     },
     {
-      "path": "packages/client-runtime/src/relay/sharedContextFlow.ts",
-      "obligation": "SCO-S3-REVIEWED-DIGEST",
-      "modelRefs": ["OnePublishPerBatch"]
+      "path": "infra/relay/src/previewTunnelSweep.ts",
+      "obligation": "S1-DEPLOY-1",
+      "modelRefs": ["TypeOK"]
     },
     {
-      "path": "packages/client-runtime/src/relay/sharedContextLocal.ts",
-      "obligation": "SCO-S3-REVIEWED-DIGEST",
-      "modelRefs": ["OnePublishPerBatch"]
+      "path": "infra/relay/src/worker.ts",
+      "obligation": "S1-CLI-1",
+      "modelRefs": ["LiveDeniedSurvivesCron"]
     },
     {
-      "path": "packages/client-runtime/src/relay/sharedContextPanel.test.ts",
-      "obligation": "SCO-S3-REVIEWED-DIGEST",
-      "modelRefs": ["OnePublishPerBatch"]
+      "path": "packages/contracts/src/relay.test.ts",
+      "obligation": "S1-API-1",
+      "modelRefs": ["TypeOK"]
     },
     {
-      "path": "packages/client-runtime/src/relay/sharedContextPanel.ts",
-      "obligation": "SCO-S3-REVIEWED-DIGEST",
-      "modelRefs": ["OnePublishPerBatch"]
+      "path": "packages/contracts/src/relay.ts",
+      "obligation": "S1-API-1",
+      "modelRefs": ["TypeOK"]
     },
     {
-      "path": "packages/client-runtime/src/relay/sharedContextState.test.ts",
-      "obligation": "SCO-S3-REVIEWED-DIGEST",
-      "modelRefs": ["OnePublishPerBatch"]
+      "path": "packages/contracts/src/relayAuth.ts",
+      "obligation": "S1-API-1",
+      "modelRefs": ["TypeOK"]
     },
     {
-      "path": "packages/client-runtime/src/relay/sharedContextState.ts",
-      "obligation": "SCO-S3-REVIEWED-DIGEST",
-      "modelRefs": ["OnePublishPerBatch"]
+      "path": "packages/contracts/src/sharedContextRelay.ts",
+      "obligation": "S1-API-1",
+      "modelRefs": ["TypeOK"]
     },
     {
-      "path": "packages/contracts/src/sharedContext.test.ts",
-      "obligation": "SCO-S3-MCP-EXPOSURE-AUTH",
-      "modelRefs": ["OnePublishPerBatch"]
+      "path": "packages/shared/src/auth/deviceCode.test.ts",
+      "obligation": "S1-CLI-2",
+      "modelRefs": ["NoTokensAfterConsumed"]
     },
     {
-      "path": "packages/contracts/src/sharedContext.ts",
-      "obligation": "SCO-S3-MCP-EXPOSURE-AUTH",
-      "modelRefs": ["OnePublishPerBatch"]
-    },
-    {
-      "path": "packages/provider-acp/src/server/adapter.ts",
-      "obligation": "SCO-S3-PROVENANCE-BOUNDARY",
-      "modelRefs": ["TooLargeNeverInBatch"]
-    },
-    {
-      "path": "packages/provider-core/src/server/SourceCapture.ts",
-      "obligation": "SCO-S3-CAPTURE-DEDUP-RECOVERY",
-      "modelRefs": ["TooLargeNeverInBatch"]
-    },
-    {
-      "path": "packages/provider-core/src/server/textGeneration.ts",
-      "obligation": "SCO-S3-DAYDREAM-ELEMENT-VALIDATION",
-      "modelRefs": ["TerminalFailureAdvances"]
-    },
-    {
-      "path": "packages/provider-core/src/server/textGenerationOperations.test.ts",
-      "obligation": "SCO-S3-DAYDREAM-ELEMENT-VALIDATION",
-      "modelRefs": ["TerminalFailureAdvances"]
-    },
-    {
-      "path": "packages/provider-core/src/server/textGenerationOperations.ts",
-      "obligation": "SCO-S3-DAYDREAM-ELEMENT-VALIDATION",
-      "modelRefs": ["TerminalFailureAdvances"]
-    },
-    {
-      "path": "packages/provider-muse/src/server/textGeneration.test.ts",
-      "obligation": "SCO-S3-DAYDREAM-ELEMENT-VALIDATION",
-      "modelRefs": ["TerminalFailureAdvances"]
-    },
-    {
-      "path": "packages/provider-muse/src/server/textGeneration.ts",
-      "obligation": "SCO-S3-DAYDREAM-ELEMENT-VALIDATION",
-      "modelRefs": ["TerminalFailureAdvances"]
-    },
-    {
-      "path": "packages/shared/src/cocodeMcpToolPresentation.test.ts",
-      "obligation": "SCO-S3-MCP-EXPOSURE-AUTH",
-      "modelRefs": ["ScopedBatch"]
-    },
-    {
-      "path": "packages/shared/src/cocodeMcpToolPresentation.ts",
-      "obligation": "SCO-S3-MCP-EXPOSURE-AUTH",
-      "modelRefs": ["ScopedBatch"]
-    },
-    {
-      "path": "packages/shared/src/sharedContext/authority.test.ts",
-      "obligation": "SCO-S3-LEGACY-CORRECTION",
-      "modelRefs": ["ScopedBatch"]
-    },
-    {
-      "path": "packages/shared/src/sharedContext/authority.ts",
-      "obligation": "SCO-S3-LEGACY-CORRECTION",
-      "modelRefs": ["ScopedBatch"]
-    },
-    {
-      "path": "packages/shared/src/sharedContext/capture.test.ts",
-      "obligation": "SCO-S3-FRAGMENT-INTEGRITY",
-      "modelRefs": ["TooLargeNeverInBatch"]
-    },
-    {
-      "path": "packages/shared/src/sharedContext/capture.ts",
-      "obligation": "SCO-S3-FRAGMENT-INTEGRITY",
-      "modelRefs": ["TooLargeNeverInBatch"]
-    },
-    {
-      "path": "packages/shared/src/sharedContext/routine.test.ts",
-      "obligation": "SCO-S3-PASS-ATOMIC-ADVANCE",
-      "modelRefs": ["NoBatchAfterBarren", "TerminalFailureAdvances"]
-    },
-    {
-      "path": "packages/shared/src/sharedContext/routine.ts",
-      "obligation": "SCO-S3-PASS-ATOMIC-ADVANCE",
-      "modelRefs": ["NoBatchAfterBarren", "TerminalFailureAdvances"]
+      "path": "packages/shared/src/auth/deviceCode.ts",
+      "obligation": "S1-CLI-2",
+      "modelRefs": ["NoTokensAfterConsumed"]
     }
   ],
   "domain": {
-    "context": "Shared context",
+    "context": "CoCode Connect",
     "glossary": "docs/internals/glossary.md",
     "aggregate": {
-      "path": "infra/relay/src/sharedContext/dayDreamPasses.ts",
-      "symbol": "make"
+      "path": "infra/relay/src/auth/CliLogin.ts",
+      "symbol": "pruneExpiredCliLoginCodes"
     },
-    "terms": [
-      "Shared project",
-      "Topic",
-      "Shared context binding",
-      "Source unit",
-      "Memory record",
-      "User correction",
-      "Working snapshot",
-      "Shared brief",
-      "Day dream",
-      "Sync state",
-      "Archive usage"
-    ],
+    "terms": ["Relay", "Relay isolate"],
     "invariants": [
       {
-        "name": "All-cancelled Day dream batches with zero terminal outcomes stop the pass without spinning",
-        "modelRef": "NoBatchAfterBarren"
+        "name": "Expired or consumed CLI login codes retain no stored tokens after exchange or cron cleanup",
+        "modelRef": "NoTokensAfterConsumed"
       },
       {
-        "name": "Terminal batch failures advance the pass once without stopping remaining eligible captures",
-        "modelRef": "TerminalFailureAdvances"
+        "name": "Unexpired SQL CAS guards grant at most one session per CLI login code and never grant after expiry",
+        "modelRef": "AtMostOneGrant"
       },
       {
-        "name": "Each Day dream batch commits under at most one claim epoch across lease expiry, takeover, stale publish rejection, and replay",
-        "modelRef": "OnePublishPerBatch"
+        "name": "Unexpired denied device login codes survive cron pruning so polling clients receive access_denied",
+        "modelRef": "LiveDeniedSurvivesCron"
+      },
+      {
+        "name": "RLS blocks non-owner access across every relay domain table and relay_migrations while keeping table-owner Worker access unblocked",
+        "modelRef": "RlsIsolatesNonOwner"
       }
     ],
     "adrs": [
       {
-        "file": "docs/adr/0015-day-dream-works-through-recent-captures-in-bounded-passes.md",
-        "decision": "D5"
-      },
-      {
-        "file": "docs/adr/0026-shared-context-capture-hydration-briefs-and-mcp.md",
+        "file": "docs/adr/0027-relay-openapi-prod-only-deploy-login-expiry-and-rls.md",
         "decision": "D1"
       },
       {
-        "file": "docs/adr/0026-shared-context-capture-hydration-briefs-and-mcp.md",
+        "file": "docs/adr/0027-relay-openapi-prod-only-deploy-login-expiry-and-rls.md",
         "decision": "D2"
       },
       {
-        "file": "docs/adr/0026-shared-context-capture-hydration-briefs-and-mcp.md",
+        "file": "docs/adr/0027-relay-openapi-prod-only-deploy-login-expiry-and-rls.md",
         "decision": "D3"
       },
       {
-        "file": "docs/adr/0026-shared-context-capture-hydration-briefs-and-mcp.md",
+        "file": "docs/adr/0027-relay-openapi-prod-only-deploy-login-expiry-and-rls.md",
         "decision": "D4"
-      },
-      {
-        "file": "docs/adr/0026-shared-context-capture-hydration-briefs-and-mcp.md",
-        "decision": "D5"
       }
     ],
     "controls": {
-      "matrix": ".astack/shared-context-controls.json",
+      "matrix": ".astack/relay-s1-controls.json",
       "criteria": [
-        "SC-CAPTURE-WIRED",
-        "SCO-S3-CAPTURE-DEDUP-RECOVERY",
-        "SCO-S3-INTERRUPTED-PRUNE",
-        "SCO-S3-PROVENANCE-BOUNDARY",
-        "SCO-S3-FRAGMENT-INTEGRITY",
-        "SCO-S3-HYDRATE-AUTHORITY",
-        "SCO-S3-HYDRATE-ANSWER",
-        "SCO-S3-DAYDREAM-MISSING-BODY",
-        "SCO-S3-DAYDREAM-CONTEXT-SCOPE",
-        "SCO-S3-DAYDREAM-ELEMENT-VALIDATION",
-        "SCO-S3-PASS-ATOMIC-ADVANCE",
-        "SCO-S3-LEGACY-CORRECTION",
-        "SCO-S3-TOPIC-AUTHORITY",
-        "SCO-S3-DELIVERY-RESET-RACE",
-        "SCO-S3-BRIEF-RECEIPT",
-        "SCO-S3-MCP-EXPOSURE-AUTH",
-        "SCO-S3-REVIEWED-DIGEST"
+        "S1-API-1",
+        "S1-DEPLOY-1",
+        "S1-CLI-1",
+        "S1-CLI-2",
+        "S1-CLI-3",
+        "S1-CLI-4",
+        "S1-RLS-1",
+        "S1-RLS-2",
+        "S1-RLS-3"
       ]
     }
   },
   "category": {
     "carrier": {
       "kind": "artifact",
-      "contract": "Each S3 boundary exposes a pure typed arrow: planFragments, segmentClass, and observationOf govern capture splitting and provenance; bodyStateOf classifies cached body state; batchAdvancedPass and correctionFor govern Day dream pass progress and correction matching; resolveTopic, selectLines, and resolveSourceCitation govern compact brief selection and citation lookup; directToolNames and previewResult govern MCP discovery and reviewedPreviewDigest approval gating."
+      "contract": "redeemLoopbackCode and pollDeviceCode govern pure CLI login state transitions over LoginCodeRecord, pruneExpiredCliLoginCodes and runRelayMaintenanceCron govern scheduled relay cleanup, and RelayEnvironmentBearerAuthorization shares one OpenAPI security scheme across both environment HTTP API groups."
     },
     "objects": [
       {
-        "name": "MaskedText",
+        "name": "LoginCodeRecord",
         "link": {
-          "path": "packages/shared/src/sharedContext/capture.ts",
-          "symbol": "MaskedText"
+          "path": "packages/shared/src/auth/deviceCode.ts",
+          "symbol": "LoginCodeRecord"
         }
       },
       {
-        "name": "DispatchSegment",
+        "name": "DevicePollResult",
         "link": {
-          "path": "packages/shared/src/sharedContext/capture.ts",
-          "symbol": "DispatchSegment"
+          "path": "packages/shared/src/auth/deviceCode.ts",
+          "symbol": "DevicePollResult"
         }
       },
       {
-        "name": "TypedToolResult",
+        "name": "RelayEnvironmentBearerAuthorization",
         "link": {
-          "path": "packages/shared/src/sharedContext/capture.ts",
-          "symbol": "TypedToolResult"
-        }
-      },
-      {
-        "name": "CachedSource",
-        "link": {
-          "path": "apps/server/src/sharedContext/brief.ts",
-          "symbol": "CachedSource"
-        }
-      },
-      {
-        "name": "BodyState",
-        "link": {
-          "path": "apps/server/src/sharedContext/brief.ts",
-          "symbol": "BodyState"
-        }
-      },
-      {
-        "name": "TopicRequest",
-        "link": {
-          "path": "apps/server/src/sharedContext/brief.ts",
-          "symbol": "TopicRequest"
-        }
-      },
-      {
-        "name": "TopicAttachment",
-        "link": {
-          "path": "apps/server/src/sharedContext/brief.ts",
-          "symbol": "TopicAttachment"
-        }
-      },
-      {
-        "name": "AuthorizedView",
-        "link": {
-          "path": "apps/server/src/sharedContext/brief.ts",
-          "symbol": "AuthorizedView"
-        }
-      },
-      {
-        "name": "SelectedBrief",
-        "link": {
-          "path": "apps/server/src/sharedContext/brief.ts",
-          "symbol": "SelectedBrief"
-        }
-      },
-      {
-        "name": "CorrectionMatchCandidate",
-        "link": {
-          "path": "packages/shared/src/sharedContext/authority.ts",
-          "symbol": "CorrectionMatchCandidate"
-        }
-      },
-      {
-        "name": "CorrectionView",
-        "link": {
-          "path": "packages/shared/src/sharedContext/authority.ts",
-          "symbol": "CorrectionView"
-        }
-      },
-      {
-        "name": "PassEvent",
-        "link": {
-          "path": "packages/shared/src/sharedContext/routine.ts",
-          "symbol": "PassEvent"
+          "path": "packages/contracts/src/relayAuth.ts",
+          "symbol": "RelayEnvironmentBearerAuthorization"
         }
       }
     ],
     "arrows": [
       {
-        "name": "planFragments",
-        "from": "MaskedText",
-        "to": "MaskedText",
+        "name": "redeemLoopbackCode",
+        "from": "LoginCodeRecord",
+        "to": "LoginCodeRecord",
         "link": {
-          "path": "packages/shared/src/sharedContext/capture.ts",
-          "symbol": "planFragments"
+          "path": "packages/shared/src/auth/deviceCode.ts",
+          "symbol": "redeemLoopbackCode"
         },
         "effects": []
       },
       {
-        "name": "segmentClass",
-        "from": "DispatchSegment",
-        "to": "DispatchSegment",
+        "name": "pollDeviceCode",
+        "from": "LoginCodeRecord",
+        "to": "DevicePollResult",
         "link": {
-          "path": "packages/shared/src/sharedContext/capture.ts",
-          "symbol": "segmentClass"
+          "path": "packages/shared/src/auth/deviceCode.ts",
+          "symbol": "pollDeviceCode"
         },
         "effects": []
       },
       {
-        "name": "observationOf",
-        "from": "TypedToolResult",
-        "to": "DispatchSegment",
+        "name": "pruneExpiredCliLoginCodes",
+        "from": "LoginCodeRecord",
+        "to": "LoginCodeRecord",
         "link": {
-          "path": "packages/shared/src/sharedContext/capture.ts",
-          "symbol": "observationOf"
+          "path": "infra/relay/src/auth/CliLogin.ts",
+          "symbol": "pruneExpiredCliLoginCodes"
         },
         "effects": []
       },
       {
-        "name": "bodyStateOf",
-        "from": "CachedSource",
-        "to": "BodyState",
+        "name": "runRelayMaintenanceCron",
+        "from": "LoginCodeRecord",
+        "to": "LoginCodeRecord",
         "link": {
-          "path": "apps/server/src/sharedContext/brief.ts",
-          "symbol": "bodyStateOf"
-        },
-        "effects": []
-      },
-      {
-        "name": "batchAdvancedPass",
-        "from": "PassEvent",
-        "to": "PassEvent",
-        "link": {
-          "path": "packages/shared/src/sharedContext/routine.ts",
-          "symbol": "batchAdvancedPass"
-        },
-        "effects": []
-      },
-      {
-        "name": "correctionFor",
-        "from": "CorrectionMatchCandidate",
-        "to": "CorrectionView",
-        "link": {
-          "path": "packages/shared/src/sharedContext/authority.ts",
-          "symbol": "correctionFor"
-        },
-        "effects": []
-      },
-      {
-        "name": "resolveTopic",
-        "from": "TopicRequest",
-        "to": "TopicAttachment",
-        "link": {
-          "path": "apps/server/src/sharedContext/brief.ts",
-          "symbol": "resolveTopic"
-        },
-        "effects": []
-      },
-      {
-        "name": "selectLines",
-        "from": "AuthorizedView",
-        "to": "SelectedBrief",
-        "link": {
-          "path": "apps/server/src/sharedContext/brief.ts",
-          "symbol": "selectLines"
+          "path": "infra/relay/src/cron.ts",
+          "symbol": "runRelayMaintenanceCron"
         },
         "effects": []
       }
     ],
     "composites": [],
-    "equality": "Fragment plans, provenance classes, body states, pass advancement flags, correction matches, Topic attachments, selected briefs, and preview gates compare structurally by value and tag.",
+    "equality": "LoginCodeRecord transitions, DevicePollResult outcomes, OpenAPI security scheme entries, and pg_class RLS flags compare structurally by value.",
     "laws": [
       {
         "law": "id-left",
         "status": "not_applicable",
-        "reason": "The S3 proof declares independent boundary arrows across contracts, shared, relay, server, and client packages. It declares no composite, functor, or monad."
+        "reason": "The S1 proof declares independent boundary arrows across contracts, shared auth, and relay persistence. It declares no composite, functor, or monad."
       },
       {
         "law": "id-right",
         "status": "not_applicable",
-        "reason": "The S3 proof declares independent boundary arrows across contracts, shared, relay, server, and client packages. It declares no composite, functor, or monad."
+        "reason": "The S1 proof declares independent boundary arrows across contracts, shared auth, and relay persistence. It declares no composite, functor, or monad."
       },
       {
         "law": "assoc",
         "status": "not_applicable",
-        "reason": "The S3 proof declares independent boundary arrows across contracts, shared, relay, server, and client packages. It declares no composite, functor, or monad."
+        "reason": "The S1 proof declares independent boundary arrows across contracts, shared auth, and relay persistence. It declares no composite, functor, or monad."
       },
       {
         "law": "functor-id",
         "status": "not_applicable",
-        "reason": "The S3 proof declares independent boundary arrows across contracts, shared, relay, server, and client packages. It declares no composite, functor, or monad."
+        "reason": "The S1 proof declares independent boundary arrows across contracts, shared auth, and relay persistence. It declares no composite, functor, or monad."
       },
       {
         "law": "functor-comp",
         "status": "not_applicable",
-        "reason": "The S3 proof declares independent boundary arrows across contracts, shared, relay, server, and client packages. It declares no composite, functor, or monad."
+        "reason": "The S1 proof declares independent boundary arrows across contracts, shared auth, and relay persistence. It declares no composite, functor, or monad."
       },
       {
         "law": "monad-left",
         "status": "not_applicable",
-        "reason": "The S3 proof declares independent boundary arrows across contracts, shared, relay, server, and client packages. It declares no composite, functor, or monad."
+        "reason": "The S1 proof declares independent boundary arrows across contracts, shared auth, and relay persistence. It declares no composite, functor, or monad."
       },
       {
         "law": "monad-right",
         "status": "not_applicable",
-        "reason": "The S3 proof declares independent boundary arrows across contracts, shared, relay, server, and client packages. It declares no composite, functor, or monad."
+        "reason": "The S1 proof declares independent boundary arrows across contracts, shared auth, and relay persistence. It declares no composite, functor, or monad."
       },
       {
         "law": "monad-assoc",
         "status": "not_applicable",
-        "reason": "The S3 proof declares independent boundary arrows across contracts, shared, relay, server, and client packages. It declares no composite, functor, or monad."
+        "reason": "The S1 proof declares independent boundary arrows across contracts, shared auth, and relay persistence. It declares no composite, functor, or monad."
       }
     ],
-    "typedWitness": "docs/adr/0026-shared-context-capture-hydration-briefs-and-mcp.md"
+    "typedWitness": "docs/adr/0027-relay-openapi-prod-only-deploy-login-expiry-and-rls.md"
   },
   "abstraction": {
-    "hides": "dayDreamPasses.ts and SharedContextLedger.ts hide claim-epoch fencing, terminal-failure pass advancement, bounded 48-record/16 KiB context reads, legacy correction resolution, and reviewedPreviewDigest verification behind the relay endpoints; SharedContextCapture.ts, SharedContextStore.ts, SharedContextWorkers.ts, DistillRunner.ts, and brief.ts hide durable native capture dedup, interrupted-stream pending retention, CAS sourceBody hydration, per-element candidate validation, Topic authority, monotonic stale reset barriers, and prefix-disambiguated compact briefs behind SharedContext and SourceCapture; McpToolExposure.ts and sharedContextPanel.ts hide DirectTool discovery and legacy-relay preview digest gating.",
+    "hides": "CliLogin.ts and cron.ts hide safe numeric expiry validation, unexpired SQL CAS predicates, immediate expired loopback token scrubbing, and isolated maintenance-job scheduling behind the CLI OAuth routes and Worker scheduled handler; migration.sql, schema.ts, and migrate-postgres.ts hide Postgres RLS rollout across domain tables and relay_migrations behind standard Drizzle migrations; relayAuth.ts hides the shared environmentBearer HttpApiSecurity definition behind both environment auth middlewares.",
     "callersKnow": [
-      "SourceCapture resolves to Option.some for provider adapters sharing one SharedContextStore instance, captures Claude native tool output with durable dedup, retains interrupted pre-interrupt text without violating ADR 0017's prune floor, and splits masked UTF-8 into <= 256 KiB fragments capped at 8.",
-      "Single-ref sourceBody hydration verifies UTF-8 length, digest, epoch, suppression, and link-generation authority via CAS without advancing the sync cursor, and Day dream distinguishes transient missing bodies from proven tombstones.",
-      "Day dream receives <= 48 records and <= 16 KiB authorized masked context, isolates invalid candidates per element across every text-generation adapter, advances passes atomically on terminal failures while stopping all-cancelled batches, and preserves legacy null-fingerprint corrections.",
-      "All ten built-in providers receive compact disambiguated turn briefs with strict Topic default-branch authority, retrieval/turn channel separation, monotonic stale reset barriers, and zero retrieval echo captures.",
-      "DirectTool exposes cocode_shared_context_retrieve and 6-command cocode_shared_context_propose strictly to eligible CoCode thread callers, and destructive proposal approvals bind reviewedPreviewDigest across relay and clients."
+      "OpenApi.fromApi(RelayHttpApi) emits a single environmentBearer scheme and /openapi.json and /docs return HTTP 200 while both environment groups enforce bearer auth.",
+      "Non-prod relay deploy stages stop with the prod-only message before provisioning Hyperdrive.",
+      "Expired loopback exchanges clear stored tokens immediately, live wrong-verifier loopback exchanges stay redeemable, concurrent redemptions grant at most once, and cron pruning deletes expired, consumed, malformed, and bigint-overflow rows while preserving live denied rows even when sibling sweeps fail.",
+      "Every relay domain table and relay_migrations enables Postgres RLS without FORCE and with zero policies, keeping table-owner Worker reads and writes working while blocking non-owner roles."
     ],
-    "deletionTest": "Changing pass' = IF advanced THEN pass ELSE \"stopped\" to pass' = pass in Publish of SharedContextDayDreamPass.tla lets an all-cancelled batch leave the pass running and spin a subsequent batch, violating NoBatchAfterBarren in 8 states. Changing pass' to \"stopped\" unconditionally or reverting terminal == inFlight \\cap (Fit \\cup Fails) to inFlight \\cap Fit violates TerminalFailureAdvances (which inspects the committed pass' = \"stopped\" transition) in 5 states. Removing the owner and epoch fence in Publish violates NoWakeAfterEnd in 8 states.",
+    "deletionTest": "Removing hasTokens' = [hasTokens EXCEPT ![c] = FALSE] in RedeemExpiredLoopback leaves stored tokens on a consumed loopback row and violates NoTokensAfterConsumed. Removing ~IsValidUnexpired guard from RedeemGrant violates NoExpiredGrant. Setting rlsForced to TRUE with zero policies in ApplyRlsMigration violates RlsPreservesOwner.",
     "alternatives": [
       {
-        "name": "Stop a Day dream pass whenever processed === 0 (unamended ADR 0015 D5)",
-        "rejectedBecause": "A single failing batch starves unrelated eligible captures for the rest of the night even though failed inputs already leave tonight's pool."
+        "name": "Conditional DO $$ block in SQL migration to enable RLS on relay_migrations",
+        "rejectedBecause": "Makes migrations depend on the migration runner's internal tracking table, which does not exist in PGlite migration tests; migrate-postgres.ts owns relay_migrations directly."
       },
       {
-        "name": "Bulk-rehydrate every null-body source during background sync",
-        "rejectedBecause": "On-demand single-ref hydration avoids unbounded relay egress while preserving bounded sync reads."
+        "name": "ALTER COLUMN TYPE on relay_cli_login_codes.expires_at_epoch_ms to bigint",
+        "rejectedBecause": "Rewrites table relfilenode under lock, fails on legacy malformed text rows, and violates the additive zero-rewrite migration rule."
       },
       {
-        "name": "Silently drop reviewedPreviewDigest on legacy relays and approve stored digests",
-        "rejectedBecause": "Approving an unreviewed stale digest could delete different scopes than the user confirmed."
+        "name": "Enable FORCE ROW LEVEL SECURITY on relay tables",
+        "rejectedBecause": "The Worker connects as the table owner with zero policies, so FORCE ROW LEVEL SECURITY would block all production Worker traffic."
       }
     ],
     "relation": [
       {
         "concrete": {
-          "path": "packages/shared/src/sharedContext/routine.ts",
-          "symbol": "batchAdvancedPass"
+          "path": "packages/shared/src/auth/deviceCode.ts",
+          "symbol": "redeemLoopbackCode"
         },
-        "modelAction": "Publish"
+        "modelAction": "RedeemExpiredLoopback"
       },
       {
         "concrete": {
-          "path": "infra/relay/src/sharedContext/dayDreamPasses.ts",
-          "symbol": "make"
+          "path": "infra/relay/src/auth/CliLogin.ts",
+          "symbol": "pruneExpiredCliLoginCodes"
         },
-        "modelAction": "Claim"
+        "modelAction": "CronPrune"
       },
       {
         "concrete": {
-          "path": "packages/shared/src/sharedContext/routine.ts",
-          "symbol": "planReclaim"
+          "path": "infra/relay/src/cron.ts",
+          "symbol": "runRelayMaintenanceCron"
         },
-        "modelAction": "Reclaim"
-      },
-      {
-        "concrete": {
-          "path": "apps/server/src/sharedContext/SharedContextWorkers.ts",
-          "symbol": "routineOnce"
-        },
-        "modelAction": "ReplayPublish"
+        "modelAction": "CronPrune"
       }
     ],
     "omitted": [
-      "The finite TLA+ model SharedContextDayDreamPass verifies pass advancement on terminal failure, barren stop on all-cancelled batches, nightly retry caps, lease expiry, scoped takeover, stale-claim rejection, and idempotent replay; it does not model Effect layer memoization, SQLite transactions, or citation receipt storage. Production layerCapture/layer wiring (SC-CAPTURE-WIRED), SQLite migration 124, native/committed capture dedup and masked pending cleanup, ADR 0017 prune-floor retention, CAS sourceBody hydration with delivery-gate and observed-head fences, live pre-generation Day dream authority revalidation, text-generation adapter validation, receipt-bound compact brief citations, MCP caller isolation, and client reviewedPreviewDigest gating are verified directly by focused unit, server, PGlite, PG17, and eval grader controls."
+      "RelayCliLoginAndRls.tla models CLI login lifecycle, cron pruning under sibling sweep failures, and table-owner vs non-owner RLS isolation; it does not model Effect HttpApi OpenAPI schema serialization, Alchemy deploy stage guards, or PostgreSQL lock_timeout and search_path resolution. Those concrete behaviors are verified directly by relay.test.ts, Api.test.ts, deploymentConfig.test.ts, CliLogin.test.ts, migrations.test.ts, and the local PostgreSQL 17 upgrade and role isolation run."
     ]
   },
   "model": {
-    "module": ".astack/models/SharedContextDayDreamPass.tla",
-    "config": ".astack/models/SharedContextDayDreamPass.cfg",
+    "module": ".astack/models/RelayCliLoginAndRls.tla",
+    "config": ".astack/models/RelayCliLoginAndRls.cfg",
     "dependencies": [],
     "bounds": [
-      "Two environments (e1, e2) with overlapping AInputs {\"a\", \"f\"} and BInputs {\"a\", \"b\", \"c\", \"l\", \"o\"}, Fit {\"a\", \"b\"}, Fails {\"f\"}, Cancel {\"c\"}, Large {\"l\"}, Old {\"o\"}.",
-      "BatchSize 2, Gap 1, Cap 2, DayLen 3, NightLen 3, Horizon 4, MaxPasses 2, and MaxBatchEpochs 2."
+      "Two CLI login codes (c1, c2) across device and loopback kinds and normal, malformed, and bigint-overflow expiry classes with MaxTime = 2.",
+      "Two Postgres table classes (domain, migrations) evaluated across table-owner and non-owner queries after RLS migration."
     ],
     "fairness": [],
     "invariants": [
       "TypeOK",
-      "BatchesSpaced",
-      "DailyCap",
-      "RetryOncePerNight",
-      "TooLargeNeverInBatch",
-      "WindowRespected",
-      "ScopedBatch",
-      "OneLiveBatch",
-      "NoBatchAfterStop",
-      "NoBatchAfterBarren",
-      "NoWakeAfterEnd",
-      "OffSettles",
-      "OnePublishPerBatch",
-      "TerminalFailureAdvances"
+      "AtMostOneGrant",
+      "NoExpiredGrant",
+      "NoTokensAfterConsumed",
+      "LiveDeniedSurvivesCron",
+      "LiveDeniedHasNoTokens",
+      "RlsIsolatesNonOwner",
+      "RlsPreservesOwner"
     ],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/SharedContextDayDreamPass.tla",
-    "action": "Publish",
-    "original": "/\\ pass' = IF advanced THEN pass ELSE \"stopped\"",
-    "replacement": "/\\ pass' = pass",
-    "defect": "Counting cancelled-only batches as progress leaves the pass running after a zero-terminal-outcome batch and lets a subsequent Claim spin on the same pass, violating NoBatchAfterBarren.",
+    "file": ".astack/models/RelayCliLoginAndRls.tla",
+    "action": "RedeemExpiredLoopback",
+    "original": "/\\ hasTokens' = [hasTokens EXCEPT ![c] = FALSE]",
+    "replacement": "/\\ hasTokens' = hasTokens",
+    "defect": "Leaving stored tokens intact when an expired loopback code transitions to consumed leaves session tokens persisted until cron cleanup, violating NoTokensAfterConsumed.",
     "expect": {
       "kind": "invariant",
-      "name": "NoBatchAfterBarren"
+      "name": "NoTokensAfterConsumed"
     }
   },
   "limits": [
-    "Finite TLA+ model checking does not establish TypeScript or SQL source conformance. Focused unit, server SQLite, PGlite, PG17, client-runtime, Chromium browser, and deterministic eval grader tests verify the concrete implementation across all 17 S3 criteria.",
-    "The D23 two-case paid evals/ pass (shared-context-forbidden-proposal-refusal and shared-context-compact-brief-citation) awaits explicit owner approval before invoking paid model APIs; --dry-run and deterministic grader unit tests are verified locally."
+    "Finite TLA+ model checking does not prove TypeScript, SQL, or live Cloudflare deployment state; focused unit, HTTP API, PGlite, and real PostgreSQL 17 tests verify the concrete implementation.",
+    "Hosted production database migration and Worker rollout remain gated on explicit owner approval and merge."
   ]
 }
