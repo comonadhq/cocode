@@ -16,7 +16,7 @@ On the first run of a version, the launcher downloads that version's archive fro
 
 The feed needs a sign-in, so the launcher uses `COCODE_ACCESS_TOKEN` when it is set. Otherwise it runs the device code sign-in of `cocode connect` against the relay URL that `build-npm-launcher.ts` writes into the package. That sign-in returns the user's Supabase access token, which the feed accepts for users in `COCODE_RELEASES_ALLOWED_USER_IDS`. The relay approves a code only for users on its own allow list, so a user must be on both lists. The launcher keeps the token in memory only. It stops before the sign-in on Windows, Intel Macs, and musl Linux.
 
-A re-run of a version that is already on npm skips the publish. A re-run of an older tag publishes under the `previous` dist-tag, so `latest` does not move back. The repository is private, and npm does not make provenance for a private repository. So the job sets `NPM_CONFIG_PROVENANCE=false` and does not pass `--provenance`.
+A re-run of a version that is already on npm skips the publish. A re-run of an older tag publishes under the `previous` dist-tag, so `latest` does not move back. `NPM_CONFIG_PROVENANCE` is automatically enabled (`"true"`) on public repositories (`github.event.repository.private == false`) and set to `"false"` on private forks.
 
 ### Set up npm
 
@@ -24,14 +24,14 @@ Do these steps once, before the next release. Until npm accepts the publish, `pu
 
 1. Create the `comonad` organization on npmjs.com. It owns the `@comonad` scope. Public packages are free.
 2. Publish the first version. Trusted publishing works only for a package that already exists. Do one of these:
-   - Make a granular access token that can publish to the `@comonad` scope. Save it as the `NPM_TOKEN` repository secret. Then run a release. The job uses the token only when the secret is set.
+   - Make a granular access token that can publish to the `@comonad` scope. Save it as the `NPM_TOKEN` secret in the `production` environment. Then run a release. The job uses the token only when the secret is set.
    - Publish by hand while you are signed in to npm: run `node scripts/build-npm-launcher.ts --version <version> --relay-url <relay origin>`, then `node apps/server/scripts/cli.ts publish --packages-dir npm-packages`. Use the version of a published GitHub Release.
 3. On npmjs.com, open the settings of `@comonad/cocode` and add a trusted publisher:
    - Provider: GitHub Actions
    - Organization or user: `vahaah`
    - Repository: `cocode`
    - Workflow filename: `release.yml`
-   - Environment: leave it empty, because `publish_cli` has no environment
+   - Environment: `production` (matching `publish_cli` in `.github/workflows/release.yml`)
    - Allowed actions: allow `npm publish`. A configuration made after 3 September 2026 allows only `npm stage publish` by default, and a staged publish waits for a maintainer to approve it.
 
    Run a release within 2 days. npm expires a configuration that has no successful publish in that time.
@@ -46,6 +46,6 @@ The hosted web app is built with `vercel deploy --prod --skip-domain` and aliase
 
 iOS production builds are `.github/workflows/mobile-eas-production.yml`. The release workflow calls it after publish and submits to TestFlight. A push to `main` publishes an OTA when a finished production build already matches the fingerprint. It does not rebuild production iOS. A missing `EXPO_TOKEN` fails the job.
 
-The relay deploys from `.github/workflows/deploy-relay.yml` on every push to `main`, separate from this workflow. Auth baked into a release build is the Supabase project in [Supabase auth](../cocode/supabase-setup.md).
+The relay deploys from `.github/workflows/deploy-relay.yml` on every push to `main`, separate from this workflow. Comonad's Supabase auth project setup lives in the private companion operations docs in `vahaah/cocode-upstream`.
 
 `finalize` pushes `chore(release): prepare vX.Y.Z` only when `RELEASE_APP_ID` is set. Without that GitHub App the release still exists and the version bump is skipped.

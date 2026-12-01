@@ -7,11 +7,34 @@ import * as NodeURL from "node:url";
 
 import { findViolations, loadRules } from "./cocode-rename.mjs";
 
-const root = NodePath.resolve(
-  process.argv[2] ??
-    NodePath.resolve(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)), ".."),
+const DEFAULT_ROOT = NodePath.resolve(
+  NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)),
+  "..",
 );
-const violations = findViolations(root, loadRules());
+
+function parseArgs(argv) {
+  let mode = "fork";
+  let targetDir;
+  for (const arg of argv) {
+    if (arg === "--mirror") {
+      mode = "mirror";
+      continue;
+    }
+    if (arg.startsWith("-")) {
+      process.stderr.write(`cocode-rename-check: unknown option: ${arg}\n`);
+      process.exit(2);
+    }
+    if (targetDir !== undefined) {
+      process.stderr.write(`cocode-rename-check: unexpected argument: ${arg}\n`);
+      process.exit(2);
+    }
+    targetDir = arg;
+  }
+  return { root: NodePath.resolve(targetDir ?? DEFAULT_ROOT), mode };
+}
+
+const { root, mode } = parseArgs(process.argv.slice(2));
+const violations = findViolations(root, loadRules(), { mode });
 if (violations.length === 0) {
   process.stdout.write("cocode-rename-check: clean\n");
   process.exit(0);
