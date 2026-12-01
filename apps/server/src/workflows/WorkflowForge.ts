@@ -295,6 +295,7 @@ export class WorkflowForge extends Context.Service<
       ) => Effect.Effect<void, WorkflowForgeError>;
       readonly create: (input: {
         readonly project: string;
+        readonly scope?: string | undefined;
         readonly title: string;
         readonly body?: string | undefined;
         readonly labels?: ReadonlyArray<string> | undefined;
@@ -474,7 +475,7 @@ export const layer = Layer.effect(
         }),
         create: Effect.fn("WorkflowForge.issues.create")(function* (input) {
           const scope = yield* issues
-            .projectScope(yield* projectIdOf(input.project))
+            .newIssueScope(yield* projectIdOf(input.project), input.scope)
             .pipe(Effect.mapError(failed("Could not find the project's issue tracker")));
           const created = yield* issues
             .create({

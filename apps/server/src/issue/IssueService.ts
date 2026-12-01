@@ -225,6 +225,14 @@ export class IssueService extends Context.Service<
       select?: { readonly key?: string | undefined; readonly scope?: string | undefined },
     ) => Effect.Effect<IssueScopeRef & { readonly host: string }, IssueError>;
     /**
+     * Resolve where a new issue is filed for a project. Settings bindings lead, proven same-server
+     * forks default to origin, and cross-server forks require an explicit `scope`.
+     */
+    readonly newIssueScope: (
+      projectId: ProjectId,
+      scope?: string,
+    ) => Effect.Effect<IssueScopeRef & { readonly host: string }, IssueError>;
+    /**
      * Resolve through a matching project, preferring `preferredProjectId`; other scopes are read-only.
      * A standalone link with no project bound to its tracker resolves through `preferredProjectId`,
      * and must match the workspace in the issue's canonical URL from the connected tracker; that
@@ -887,6 +895,89 @@ const make = Effect.gen(function* () {
     return { projectId, tracker: own.tracker, host: own.host, scope: own.scope };
   });
 
+  const newIssueScope: IssueService["Service"]["newIssueScope"] = Effect.fn(
+    "IssueService.newIssueScope",
+  )(function* (projectId, scope) {
+    if (scope !== undefined) {
+      const trimmed = scope.trim();
+      if (trimmed.length === 0) {
+        const { supported } = yield* listProjects({ projectId });
+        if (supported.length === 0) {
+          return yield* new IssueUnavailableError({ reason: "tracker-unsupported" });
+        }
+        const usableScopes = [...new Set(supported.map((candidate) => candidate.scope))];
+        return yield* new IssueOperationError({
+          operation: "newIssueScope",
+          reason: "not-found",
+          detail: `Issue scope must not be empty. Use one of: ${usableScopes.join(", ")}.`,
+        });
+      }
+      return yield* projectScope(projectId, { scope: trimmed });
+    }
+    const shell = yield* projects.getShell(projectId).pipe(
+      Effect.mapError(
+        (cause) =>
+          new IssueOperationError({
+            operation: "listProjects",
+            detail: "The project list could not be read.",
+            cause,
+          }),
+      ),
+    );
+    if (Option.isNone(shell)) {
+      return yield* new IssueUnavailableError({ reason: "tracker-unsupported" });
+    }
+    const bound = yield* bindings.list(projectId).pipe(
+      Effect.mapError(
+        (cause) =>
+          new IssueOperationError({
+            operation: "listProjects",
+            detail: "The project's issue tracker binding could not be read.",
+            cause,
+          }),
+      ),
+    );
+    const standalone = resolveStandaloneBindings(bound.get(projectId)).filter(
+      (candidate) => registry.get(candidate.tracker) !== null,
+    );
+    if (standalone.length > 0) {
+      const first = standalone[0]!;
+      return { projectId, tracker: first.tracker, host: first.host, scope: first.scope };
+    }
+    const repositoryIdentity =
+      shell.value.repositoryIdentity != null
+        ? shell.value.repositoryIdentity
+        : yield* repositoryIdentities.resolve(shell.value.workspaceRoot);
+    const gitDefault = sourceControlDefinitions.newIssueDefault(repositoryIdentity);
+    if (gitDefault.kind === "none") {
+      return yield* new IssueUnavailableError({ reason: "tracker-unsupported" });
+    }
+    const supported = resolveGitHostBindings({ ...shell.value, repositoryIdentity }).filter(
+      (candidate) => registry.get(candidate.tracker) !== null,
+    );
+    if (supported.length === 0) {
+      return yield* new IssueUnavailableError({ reason: "tracker-unsupported" });
+    }
+    if (gitDefault.kind === "scope-required") {
+      const usableScopes = [...new Set(supported.map((candidate) => candidate.scope))];
+      return yield* new IssueOperationError({
+        operation: "newIssueScope",
+        reason: "scope-required",
+        detail: `This fork's origin remote is not on the same server as its tracked repository, so new issues require an explicit scope. Pass scope with one of: ${usableScopes.join(", ")}.`,
+      });
+    }
+    const chosen = supported.find(
+      (candidate) =>
+        candidate.tracker === IssueTrackerKind.make(gitDefault.binding.tracker) &&
+        candidate.host === gitDefault.binding.host &&
+        candidate.scope.toLowerCase() === gitDefault.binding.scope.toLowerCase(),
+    );
+    if (chosen === undefined) {
+      return yield* new IssueUnavailableError({ reason: "tracker-unsupported" });
+    }
+    return { projectId, tracker: chosen.tracker, host: chosen.host, scope: chosen.scope };
+  });
+
   const resolveUrl: IssueService["Service"]["resolveUrl"] = Effect.fn("IssueService.resolveUrl")(
     function* (url, preferredProjectId) {
       const address = parseUrl(url);
@@ -1058,6 +1149,7 @@ const make = Effect.gen(function* () {
     setState: interactive(setState),
     react: interactive(react),
     projectScope,
+    newIssueScope,
     resolveUrl,
   });
 });

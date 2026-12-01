@@ -415,6 +415,22 @@ describe("sourceControlClients project hosts", () => {
       expect(sourceControlClients.issueBindings(identity).map((binding) => binding.scope)).toEqual(
         both ? ["me/web", "acme/web"] : ["acme/web"],
       );
+      expect(sourceControlClients.newIssueDefault(identity)).toEqual(
+        both
+          ? {
+              kind: "binding",
+              binding: {
+                tracker: SourceControlProviderKind.make("github"),
+                host: "github.com",
+                scope: "me/web",
+              },
+            }
+          : {
+              kind: "scope-required",
+              reason: "origin-on-other-server",
+              scopes: ["acme/web"],
+            },
+      );
     },
   );
 });

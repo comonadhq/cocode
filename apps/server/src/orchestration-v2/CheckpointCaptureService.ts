@@ -253,6 +253,9 @@ export const layer: Layer.Layer<
             return;
           }
           const legacyWaiting = currentRun.status === "waiting";
+          if (!legacyWaiting && currentRun.checkpointId !== null) {
+            return;
+          }
           if (
             !legacyWaiting &&
             currentRun.status !== "completed" &&

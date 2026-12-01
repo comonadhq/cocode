@@ -1,0 +1,127 @@
+{
+  "version": 1,
+  "specs": ["docs/adr/0029-event-log-receipt-pruning-and-cross-server-fork-issue-scope.md"],
+  "tests": [
+    "apps/server/src/issue/IssueService.test.ts",
+    "apps/server/src/mcp/toolkits/issues/handlers.test.ts",
+    "apps/server/src/persistence/Migrations.test.ts",
+    "apps/server/src/orchestration-v2/Orchestrator.receipt-race.test.ts",
+    "apps/server/src/orchestration-v2/ThreadManagementService.test.ts",
+    "apps/server/src/orchestration-v2/ProjectionMaintenance.test.ts",
+    "apps/server/src/orchestration-v2/ProjectionMaintenance.retries.test.ts",
+    "apps/server/src/orchestration-v2/testkit/OrchestratorScenario.test.ts"
+  ],
+  "links": [
+    {
+      "criterion": "S3-PRUNE-1",
+      "controls": ["s3-prune-atomic-replay", "s3-prune-collision-bounded"]
+    },
+    {
+      "criterion": "S3-PRUNE-2",
+      "controls": ["s3-prune-submit-run-output"]
+    },
+    {
+      "criterion": "S3-PRUNE-3",
+      "controls": ["s3-prune-migration-bounds", "s3-prune-collision-bounded"]
+    },
+    {
+      "criterion": "S3-PRUNE-4",
+      "controls": ["s3-prune-receipt-cutoffs", "s3-prune-receipt-race-and-interrupt"]
+    },
+    {
+      "criterion": "S3-PRUNE-5",
+      "controls": ["s3-prune-anchors-and-resume"]
+    },
+    {
+      "criterion": "S3-PRUNE-6",
+      "controls": ["s3-prune-deterministic-retries"]
+    },
+    {
+      "criterion": "S3-PRUNE-7",
+      "controls": ["s3-prune-capture-headers"]
+    },
+    {
+      "criterion": "S3-PRUNE-8",
+      "controls": ["s3-prune-legacy-partial-index"]
+    },
+    {
+      "criterion": "S3-SCHED-1",
+      "controls": ["s3-sched-deterministic-wait"]
+    },
+    {
+      "criterion": "S3-ISSUE-1",
+      "controls": ["s3-issue-fork-scope"]
+    },
+    {
+      "criterion": "S3-ISSUE-2",
+      "controls": ["s3-issue-mcp-cross-server"]
+    }
+  ],
+  "exemptions": [
+    {
+      "control": "prune-retained-day",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "prune-head-anchor",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "prune-appended-anchor",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "prune-capture-floor",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "prune-missing-cursor",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "int-command-receipt-owner",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "int-queued-index-repair",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "compat-linear-read",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "int-issue-explicit-scope",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "nightly-issue-authority",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "int-issue-default-origin",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "int-issue-write-scope",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "issue-all",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    }
+  ]
+}

@@ -22,9 +22,8 @@ The model treats projections as current at every append, because `EventSink` com
 When the mark is at least `RETAINED_EVENT_HISTORY` (1 day) old, a pass prunes through it. Then the pass writes a new mark at the head.
 So the log always keeps the last 24 to 48 hours.
 
-A pass keeps v1 rows, `thread.created`, `run.updated` rows with status `running` and the newest row of each stream. It also keeps the rows that a command wrote and each prompt anchor that a kept row references.
-The legacy pass deletes the v1 events and the receipts of threads that the importer finished. V2 receipts stay, so the orchestrator still deduplicates a command retry.
-A retry replays the rows that its command wrote, so a caller that reads `run.created` from the replay still finds it.
+A pass keeps v1 rows, `thread.created`, `run.updated` rows with status `running` and the newest row of each stream. It also keeps the rows referenced by a live receipt's `[first_event_sequence, result_sequence]` range and each prompt anchor that a kept row references.
+The legacy pass deletes the v1 events and the receipts of threads that the importer finished via the partial legacy-receipt index. V2 receipt pruning (`thread.visit` at 1 day, other v2 receipts at 30 days) and atomic bounded replay are governed by [ADR 0029](./0029-event-log-receipt-pruning-and-cross-server-fork-issue-scope.md).
 
 [criterion:PRUNE-RETAINED-DAY] No pass deletes a covered event before the mark is a day old. The first due pass deletes the covered events through the mark.
 
@@ -151,7 +150,5 @@ The doctor gate test in [DatabaseMaintenance.test.ts](../../apps/server/src/pers
 - The prune is permanent. After the first due pass, the projections are the only record of covered history. A build before this change replays partial history to a cursor below the boundary.
 - The release feed never moves back. After a release, only a newer release that ships before the first due pass stops the prune on desktop and CLI installs.
 - On the measured copy, the first due pass deletes approximately 650k rows. Paced at 10% duty, it takes approximately 5.4 minutes. The file shrinks by 4 MiB each minute, or at once through the doctor or Settings > Maintenance.
-- An idle hour reads approximately 12,560 rows. The legacy receipt scan reads every receipt on each pass and is 71% of that. Compaction read approximately 120,640 rows each idle hour.
-- A command retry older than the retained history replays every row of its command. V2 receipts stay, so the prune never deletes a row that a command wrote.
-- On the measured install, command rows were 27,119 of 676,982 events and 32 MB of 1,611 MB of payload over 24 days. Each pass reads them again.
-- The prune does not delete `shared_context_capture_headers` rows below the cursor. That change needs its own proof under [ADR 0004](./0004-upstream-integration-preserves-fork-contracts.md).
+- An idle hour reads only the small tail of partial-indexed receipts because [ADR 0029](./0029-event-log-receipt-pruning-and-cross-server-fork-issue-scope.md) indexes legacy and v2 receipt tiers separately and prunes expired v2 receipts and covered `shared_context_capture_headers` rows (`sequence <= captureCursor` when `captureCursor > 0`).
+- A command retry within its receipt retention window replays its exact `[first_event_sequence, result_sequence]` range atomically via `EventSink.readCommandReplay`, and retries of expired receipts stay safe as documented in [ADR 0029](./0029-event-log-receipt-pruning-and-cross-server-fork-issue-scope.md).

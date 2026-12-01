@@ -31,6 +31,7 @@ import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Scheduler from "effect/Scheduler";
 import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
 import * as TestClock from "effect/testing/TestClock";
@@ -2773,133 +2774,136 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
       }),
     );
 
-    it.effect("checkpoint retry releases a pending sibling after its wake offer failed", () =>
-      Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
-        const sink = yield* EventSink.EventSinkV2;
-        const outbox = yield* EffectOutbox.EffectOutboxV2;
-        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-        const requests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
-        const now = yield* DateTime.now;
-        const threadId = ThreadId.make("thread:checkpoint-own-delivery");
-        const originRunId = RunId.make("run:checkpoint-own-delivery:origin");
-        const firstId = NodeId.make("node:checkpoint-own-delivery:first");
-        const siblingId = NodeId.make("node:checkpoint-own-delivery:sibling");
-        yield* seedParentWithTerminalTask({
-          threadId,
-          projectId: ProjectId.make("project:checkpoint-own-delivery"),
-          runId: originRunId,
-          rootNodeId: NodeId.make("node:checkpoint-own-delivery:root"),
-          taskId: firstId,
-          deliveryState: "claimed",
-          deliveryTaskIds: [firstId],
-          parentRunStatus: "completed",
-          now,
-        });
-        const original = yield* orchestrator.getThreadProjection(threadId);
-        const first = original.subagents.find((task) => task.id === firstId)!;
-        const delivery = original.runs.find((run) => run.id === originRunId)!.delegatedCompletion!
-          .delivery!;
-        yield* orchestrator.dispatch({
-          type: "message.dispatch",
-          createdBy: "agent",
-          creationSource: "server",
-          commandId: reconcileCommandId("checkpoint-own-delivery-wake"),
-          threadId,
-          messageId: delivery.messageId,
-          text: "First result",
-          attachments: [],
-          dispatchMode: { type: "queue_after_active" },
-          delegatedCompletion: {
-            parentRunId: originRunId,
-            generation: delivery.generation,
-            taskIds: delivery.taskIds,
-          },
-        });
-        const started = yield* orchestrator.getThreadProjection(threadId);
-        const run = started.runs.find(
-          (candidate) => candidate.userMessageId === delivery.messageId,
-        )!;
-        const scopeId = started.nodes.find(
-          (node) => node.id === run.rootNodeId,
-        )!.checkpointScopeId!;
-        yield* outbox.cancelUnsettled({
-          threadId,
-          effectTypes: ["provider-turn.start"],
-          reason: "The delivery turn already completed.",
-        });
-        const commandId = reconcileCommandId("checkpoint-own-delivery-finished");
-        yield* sink.writeWithEffects({
-          commandId,
-          events: [
-            {
-              id: EventId.make("event:checkpoint-own-delivery:sibling"),
-              type: "subagent.updated",
-              threadId,
-              runId: originRunId,
-              nodeId: siblingId,
-              occurredAt: now,
-              payload: {
-                ...first,
-                id: siblingId,
-                completionDelivery: { state: "pending", observedByRunId: null },
+    it.effect.each([false, true] as const)(
+      "checkpoint retry releases a pending sibling after its wake offer failed (preventYield=%s)",
+      (preventYield) =>
+        Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const sink = yield* EventSink.EventSinkV2;
+          const outbox = yield* EffectOutbox.EffectOutboxV2;
+          const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+          const requests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
+          const now = yield* DateTime.now;
+          const suffix = preventYield ? "no-yield" : "default";
+          const threadId = ThreadId.make(`thread:checkpoint-own-delivery:${suffix}`);
+          const originRunId = RunId.make(`run:checkpoint-own-delivery:origin:${suffix}`);
+          const firstId = NodeId.make(`node:checkpoint-own-delivery:first:${suffix}`);
+          const siblingId = NodeId.make(`node:checkpoint-own-delivery:sibling:${suffix}`);
+          yield* seedParentWithTerminalTask({
+            threadId,
+            projectId: ProjectId.make(`project:checkpoint-own-delivery:${suffix}`),
+            runId: originRunId,
+            rootNodeId: NodeId.make(`node:checkpoint-own-delivery:root:${suffix}`),
+            taskId: firstId,
+            deliveryState: "claimed",
+            deliveryTaskIds: [firstId],
+            parentRunStatus: "completed",
+            now,
+          });
+          const original = yield* orchestrator.getThreadProjection(threadId);
+          const first = original.subagents.find((task) => task.id === firstId)!;
+          const delivery = original.runs.find((run) => run.id === originRunId)!.delegatedCompletion!
+            .delivery!;
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            createdBy: "agent",
+            creationSource: "server",
+            commandId: reconcileCommandId(`checkpoint-own-delivery-wake:${suffix}`),
+            threadId,
+            messageId: delivery.messageId,
+            text: "First result",
+            attachments: [],
+            dispatchMode: { type: "queue_after_active" },
+            delegatedCompletion: {
+              parentRunId: originRunId,
+              generation: delivery.generation,
+              taskIds: delivery.taskIds,
+            },
+          });
+          const started = yield* orchestrator.getThreadProjection(threadId);
+          const run = started.runs.find(
+            (candidate) => candidate.userMessageId === delivery.messageId,
+          )!;
+          const scopeId = started.nodes.find(
+            (node) => node.id === run.rootNodeId,
+          )!.checkpointScopeId!;
+          yield* outbox.cancelUnsettled({
+            threadId,
+            effectTypes: ["provider-turn.start"],
+            reason: "The delivery turn already completed.",
+          });
+          const commandId = reconcileCommandId(`checkpoint-own-delivery-finished:${suffix}`);
+          yield* sink.writeWithEffects({
+            commandId,
+            events: [
+              {
+                id: EventId.make(`event:checkpoint-own-delivery:sibling:${suffix}`),
+                type: "subagent.updated",
+                threadId,
+                runId: originRunId,
+                nodeId: siblingId,
+                occurredAt: now,
+                payload: {
+                  ...first,
+                  id: siblingId,
+                  completionDelivery: { state: "pending", observedByRunId: null },
+                },
               },
-            },
-            {
-              id: EventId.make("event:checkpoint-own-delivery:finished"),
-              type: "run.updated",
-              threadId,
-              runId: run.id,
-              occurredAt: now,
-              payload: {
-                ...run,
-                status: "completed",
-                startedAt: now,
-                completedAt: now,
-                checkpointId: CheckpointId.make("checkpoint:own-delivery"),
+              {
+                id: EventId.make(`event:checkpoint-own-delivery:finished:${suffix}`),
+                type: "run.updated",
+                threadId,
+                runId: run.id,
+                occurredAt: now,
+                payload: {
+                  ...run,
+                  status: "completed",
+                  startedAt: now,
+                  completedAt: now,
+                  checkpointId: CheckpointId.make(`checkpoint:own-delivery:${suffix}`),
+                },
               },
-            },
-          ],
-          effects: [
-            {
-              id: "effect:checkpoint-own-delivery",
-              commandId,
-              threadId,
-              request: { type: "checkpoint.capture", runId: run.id, scopeId },
-            },
-          ],
-        });
-        using offer = vi
-          .spyOn(requests, "offer")
-          .mockImplementationOnce(() => Effect.die("successor wake offer failed"));
-        const firstAttempt = yield* Effect.exit(
-          orchestrator.recoverDelegatedTask(threadId, { completedRunId: run.id }),
-        );
-        assert.isTrue(Exit.isFailure(firstAttempt));
-        const reserved = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
-          (candidate) => candidate.id === originRunId,
-        )!.delegatedCompletion!.delivery!;
-        assert.deepEqual(reserved.taskIds, [siblingId]);
-        yield* worker.drain();
-        assert.lengthOf(offer.mock.calls, 2);
-        const completed = yield* orchestrator.getThreadProjection(threadId);
-        assert.equal(
-          completed.subagents.find((task) => task.id === firstId)?.completionDelivery?.state,
-          "delivered",
-        );
-        assert.equal(
-          completed.subagents.find((task) => task.id === siblingId)?.completionDelivery?.state,
-          "claimed",
-        );
-        assert.deepEqual(
-          completed.runs.find((candidate) => candidate.id === originRunId)?.delegatedCompletion
-            ?.delivery?.taskIds,
-          [siblingId],
-        );
-        let wake = yield* requests.take;
-        while (wake.threadId !== threadId) wake = yield* requests.take;
-        assert.equal(wake.delegatedCompletion?.generation, delivery.generation + 1);
-      }),
+            ],
+            effects: [
+              {
+                id: `effect:checkpoint-own-delivery:${suffix}`,
+                commandId,
+                threadId,
+                request: { type: "checkpoint.capture", runId: run.id, scopeId },
+              },
+            ],
+          });
+          using offer = vi
+            .spyOn(requests, "offer")
+            .mockImplementationOnce(() => Effect.die("successor wake offer failed"));
+          const firstAttempt = yield* Effect.exit(
+            orchestrator.recoverDelegatedTask(threadId, { completedRunId: run.id }),
+          );
+          assert.isTrue(Exit.isFailure(firstAttempt));
+          const reserved = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+            (candidate) => candidate.id === originRunId,
+          )!.delegatedCompletion!.delivery!;
+          assert.deepEqual(reserved.taskIds, [siblingId]);
+          yield* worker.drain();
+          let wake = yield* requests.take;
+          while (wake.threadId !== threadId) wake = yield* requests.take;
+          assert.equal(wake.delegatedCompletion?.generation, delivery.generation + 1);
+          assert.lengthOf(offer.mock.calls, 2);
+          const completed = yield* orchestrator.getThreadProjection(threadId);
+          assert.equal(
+            completed.subagents.find((task) => task.id === firstId)?.completionDelivery?.state,
+            "delivered",
+          );
+          assert.equal(
+            completed.subagents.find((task) => task.id === siblingId)?.completionDelivery?.state,
+            "claimed",
+          );
+          assert.deepEqual(
+            completed.runs.find((candidate) => candidate.id === originRunId)?.delegatedCompletion
+              ?.delivery?.taskIds,
+            [siblingId],
+          );
+        }).pipe(Effect.provideService(Scheduler.PreventSchedulerYield, preventYield)),
     );
 
     it.effect.each(["live", "checkpoint-retry", "checkpoint-offer-retry"] as const)(

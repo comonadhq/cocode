@@ -103,6 +103,15 @@ export interface IssueBinding {
   readonly scope: string;
 }
 
+export type NewIssueDefault =
+  | { readonly kind: "binding"; readonly binding: IssueBinding }
+  | {
+      readonly kind: "scope-required";
+      readonly reason: "origin-on-other-server";
+      readonly scopes: ReadonlyArray<string>;
+    }
+  | { readonly kind: "none" };
+
 /** A git remote's host, as `recognizeRemote` reads it. */
 export interface GitRemoteHost {
   /** Trimmed. */
@@ -712,6 +721,7 @@ export interface SourceControlDefinitionRegistry {
   readonly issueBindings: (
     identity: RepositoryIdentity | null | undefined,
   ) => ReadonlyArray<IssueBinding>;
+  readonly newIssueDefault: (identity: RepositoryIdentity | null | undefined) => NewIssueDefault;
   readonly changeRequestHost: <const Kind extends string | undefined>(
     identity: ChangeRequestHostIdentity,
     kind: Kind,
@@ -811,37 +821,102 @@ export function makeSourceControlDefinitionRegistry(
       projectChangeRequestHost(identity, kind)
     );
   };
-  const issueBindings = (identity: RepositoryIdentity | null | undefined) => {
+  const sshRemotePort = (remoteUrl: string): string | null => {
+    const trimmed = remoteUrl.trim();
+    if (scpRemoteHost(trimmed) !== null || userlessScpRemoteHost(trimmed) !== null) return "";
+    try {
+      const url = new URL(trimmed);
+      return url.protocol === "ssh:" ? url.port : null;
+    } catch {
+      return null;
+    }
+  };
+  const classifyIssueBindings = (
+    identity: RepositoryIdentity | null | undefined,
+  ): {
+    readonly bindings: ReadonlyArray<IssueBinding>;
+    readonly newIssueDefault: NewIssueDefault;
+  } => {
     const tracker = identity?.provider;
-    if (!identity || tracker === undefined || tracker === "unknown") return [];
+    if (!identity || tracker === undefined || tracker === "unknown") {
+      return { bindings: [], newIssueDefault: { kind: "none" } };
+    }
     const scope = issueScope(identity);
-    if (scope === null) return [];
+    if (scope === null) return { bindings: [], newIssueDefault: { kind: "none" } };
     const host = issueHost(identity, tracker);
-    const primary = { tracker, host, scope };
+    const primary: IssueBinding = { tracker, host, scope };
     const origin = identity.origin;
-    // The origin keeps no provider or web URL, so it is read only on the primary's server. Keys
-    // drop schemes and ports, so an HTTP origin must match the primary's remote, its web address
-    // when the remote is SSH, else the issue host.
-    const originUrl = origin?.remoteUrl === undefined ? null : httpUrl(origin.remoteUrl);
+    if (origin === undefined) {
+      return { bindings: [primary], newIssueDefault: { kind: "binding", binding: primary } };
+    }
+    const scopeRequired: NewIssueDefault = {
+      kind: "scope-required",
+      reason: "origin-on-other-server",
+      scopes: [scope],
+    };
+    const primaryHost = projectChangeRequestHost(identity, undefined);
+    const originHost = projectChangeRequestHost(origin, undefined);
+    if (primaryHost === undefined || originHost === undefined || originHost !== primaryHost) {
+      return { bindings: [primary], newIssueDefault: scopeRequired };
+    }
+    // The origin keeps no provider or web URL, so it is read only when proven on the primary's
+    // server. Keys drop schemes and ports, so HTTP origins must match the primary's origin and
+    // non-public hosts must supply a parseable origin remote URL.
     const primaryUrl =
       (identity.locator?.remoteUrl === undefined ? null : httpUrl(identity.locator.remoteUrl)) ??
       (identity.webUrl === undefined ? null : httpUrl(identity.webUrl));
-    if (
-      origin === undefined ||
-      projectChangeRequestHost(origin, undefined) !==
-        projectChangeRequestHost(identity, undefined) ||
-      (originUrl !== null &&
-        (primaryUrl === null ? originUrl.host !== host : originUrl.origin !== primaryUrl.origin))
-    )
-      return [primary];
+    const isPublicHost = byKind.get(tracker)?.publicHost === primaryHost;
+    const hasStandardHttpsPrimary =
+      primaryUrl === null
+        ? isPublicHost
+        : primaryUrl.protocol === "https:" && primaryUrl.port === "";
+    if (origin.remoteUrl !== undefined) {
+      const originUrl = httpUrl(origin.remoteUrl);
+      if (originUrl !== null) {
+        const sameOrigin =
+          primaryUrl !== null
+            ? originUrl.origin === primaryUrl.origin
+            : originUrl.host === host && originUrl.protocol === "https:";
+        if (!sameOrigin) return { bindings: [primary], newIssueDefault: scopeRequired };
+      } else {
+        const parsedOrigin = parseGitRemoteHost(origin.remoteUrl);
+        const originSshPort = sshRemotePort(origin.remoteUrl);
+        const primarySshPort =
+          identity.locator?.remoteUrl === undefined
+            ? null
+            : sshRemotePort(identity.locator.remoteUrl);
+        if (
+          parsedOrigin === null ||
+          originSshPort === null ||
+          parsedOrigin.hostname !== primaryHost ||
+          (primaryUrl !== null && !hasStandardHttpsPrimary) ||
+          (primarySshPort !== null && primarySshPort !== originSshPort)
+        ) {
+          return { bindings: [primary], newIssueDefault: scopeRequired };
+        }
+      }
+    } else if (!isPublicHost || !hasStandardHttpsPrimary) {
+      return { bindings: [primary], newIssueDefault: scopeRequired };
+    }
     const originScope = issueScope({
       provider: tracker,
       canonicalKey: origin.canonicalKey,
       displayName: origin.displayName ?? origin.canonicalKey.split("/").slice(1).join("/"),
     });
-    if (originScope === null || originScope.toLowerCase() === scope.toLowerCase()) return [primary];
-    return [{ tracker, host, scope: originScope }, primary];
+    if (originScope === null) return { bindings: [primary], newIssueDefault: scopeRequired };
+    if (originScope.toLowerCase() === scope.toLowerCase()) {
+      return { bindings: [primary], newIssueDefault: { kind: "binding", binding: primary } };
+    }
+    const originBinding: IssueBinding = { tracker, host, scope: originScope };
+    return {
+      bindings: [originBinding, primary],
+      newIssueDefault: { kind: "binding", binding: originBinding },
+    };
   };
+  const issueBindings = (identity: RepositoryIdentity | null | undefined) =>
+    classifyIssueBindings(identity).bindings;
+  const newIssueDefault = (identity: RepositoryIdentity | null | undefined) =>
+    classifyIssueBindings(identity).newIssueDefault;
   return {
     definitions,
     get: (kind) =>
@@ -943,6 +1018,7 @@ export function makeSourceControlDefinitionRegistry(
     issueScope,
     issueHost,
     issueBindings,
+    newIssueDefault,
     changeRequestHost,
     mediaUrl: (value) => {
       const url = httpUrl(value);

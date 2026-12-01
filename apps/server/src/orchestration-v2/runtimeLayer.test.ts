@@ -54,6 +54,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
+import * as EffectScheduler from "effect/Scheduler";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -87,6 +88,7 @@ import * as IdAllocator from "@cocode/provider-core/server/IdAllocator";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ProviderRuntimeRecoveryService from "./ProviderRuntimeRecoveryService.ts";
 import * as EventStore from "./EventStore.ts";
+import * as OrchestratorScenario from "./testkit/OrchestratorScenario.ts";
 import * as ProjectionReplay from "./testkit/ProjectionReplay.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as PullRequestWatchReactor from "./PullRequestWatchReactor.ts";
@@ -2698,249 +2700,253 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
       }),
   );
 
-  it.effect("starts an idle thread's queued run while another thread's lock is busy", () =>
-    Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const eventSink = yield* EventSink.EventSinkV2;
-      const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
-      const now = yield* DateTime.now;
-      const startRun = Effect.fnUntraced(function* (threadId: ThreadId) {
-        yield* orchestrator.dispatch({
-          type: "thread.create",
-          createdBy: "user",
-          creationSource: "web",
-          commandId: CommandId.make(`${threadId}:create`),
-          threadId,
-          projectId: ProjectId.make("runtime-run-end-isolation-project"),
-          title: threadId,
-          modelSelection,
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          branch: null,
-          worktreePath: process.cwd(),
-        });
-        yield* orchestrator.dispatch({
-          type: "message.dispatch",
-          createdBy: "user",
-          creationSource: "web",
-          commandId: CommandId.make(`${threadId}:first`),
-          threadId,
-          messageId: MessageId.make(`${threadId}:first`),
-          text: "Start work.",
-          attachments: [],
-          dispatchMode: { type: "start_immediately" },
-        });
-        const run = (yield* orchestrator.getThreadProjection(threadId)).runs[0];
-        assert.isDefined(run);
-        yield* eventSink.write({
-          commandId: CommandId.make(`${threadId}:running`),
-          events: [
-            {
-              id: EventId.make(`${threadId}:running-event`),
-              type: "run.updated",
-              threadId,
-              runId: run.id,
-              occurredAt: now,
-              payload: { ...run, status: "running", startedAt: now },
-            },
-          ],
-        });
-        return run;
-      });
-      const endRun = (run: OrchestrationV2Run) =>
-        eventSink.write({
-          commandId: CommandId.make(`${run.threadId}:completed`),
-          events: [
-            {
-              id: EventId.make(`${run.threadId}:completed-event`),
-              type: "run.updated",
-              threadId: run.threadId,
-              runId: run.id,
-              occurredAt: now,
-              payload: { ...run, status: "completed", startedAt: now, completedAt: now },
-            },
-          ],
-        });
-      const busyThreadId = ThreadId.make("runtime-run-end-isolation-busy");
-      const idleThreadId = ThreadId.make("runtime-run-end-isolation-idle");
-      const busyRun = yield* startRun(busyThreadId);
-      const idleRun = yield* startRun(idleThreadId);
-      yield* orchestrator.dispatch({
-        type: "message.dispatch",
-        createdBy: "user",
-        creationSource: "web",
-        commandId: CommandId.make(`${idleThreadId}:queue`),
-        threadId: idleThreadId,
-        messageId: MessageId.make(`${idleThreadId}:queued`),
-        text: "Run this after the current turn.",
-        attachments: [],
-        dispatchMode: { type: "queue_after_active" },
-      });
-      const queuedRun = (yield* orchestrator.getThreadProjection(idleThreadId)).runs.find(
-        (run) => run.status === "queued",
-      );
-      assert.isDefined(queuedRun);
-
-      const order: string[] = [];
-      const queuedRunStarted = yield* orchestrator.streamDomainEvents.pipe(
-        Stream.filter(
-          (event) =>
-            event.type === "run.updated" &&
-            event.payload.id === queuedRun.id &&
-            event.payload.status !== "queued",
-        ),
-        Stream.take(1),
-        Stream.runDrain,
-        Effect.andThen(Effect.sync(() => order.push("idle thread's queued run started"))),
-        Effect.forkScoped,
-      );
-      const lockHeld = yield* Deferred.make<void>();
-      const busyLock = yield* executor
-        .withLock(
-          busyThreadId,
-          Deferred.succeed(lockHeld, undefined).pipe(
-            Effect.andThen(Effect.sleep("1 minute")),
-            Effect.andThen(Effect.sync(() => order.push("busy thread's lock released"))),
-          ),
-        )
-        .pipe(Effect.forkScoped);
-      yield* Deferred.await(lockHeld);
-
-      yield* endRun(busyRun);
-      yield* endRun(idleRun);
-      yield* TestClock.adjust("1 minute");
-      yield* Fiber.join(busyLock);
-      yield* Fiber.join(queuedRunStarted);
-
-      assert.deepEqual(order, ["idle thread's queued run started", "busy thread's lock released"]);
-    }),
-  );
-
-  it.effect("wakes an idle coordinator for its task's question while another's lock is busy", () =>
-    Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const eventSink = yield* EventSink.EventSinkV2;
-      const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
-      const now = yield* DateTime.now;
-      const delegate = Effect.fnUntraced(function* (parentThreadId: ThreadId) {
-        yield* orchestrator.dispatch({
-          type: "thread.create",
-          createdBy: "user",
-          creationSource: "web",
-          commandId: CommandId.make(`${parentThreadId}:create`),
-          threadId: parentThreadId,
-          projectId: ProjectId.make("runtime-question-wake-project"),
-          title: parentThreadId,
-          modelSelection,
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          branch: null,
-          worktreePath: process.cwd(),
-        });
-        yield* orchestrator.dispatch({
-          type: "message.dispatch",
-          createdBy: "user",
-          creationSource: "web",
-          commandId: CommandId.make(`${parentThreadId}:first`),
-          threadId: parentThreadId,
-          messageId: MessageId.make(`${parentThreadId}:first`),
-          text: "Delegate the research.",
-          attachments: [],
-          dispatchMode: { type: "start_immediately" },
-        });
-        const parentRun = (yield* orchestrator.getThreadProjection(parentThreadId)).runs[0];
-        assert.isDefined(parentRun);
-        assert.isNotNull(parentRun.rootNodeId);
-        yield* orchestrator.dispatch({
-          type: "delegated_task.request",
-          createdBy: "agent",
-          creationSource: "mcp",
-          commandId: CommandId.make(`${parentThreadId}:delegate`),
-          parentThreadId,
-          parentRunId: parentRun.id,
-          parentNodeId: parentRun.rootNodeId,
-          task: "Research the sources.",
-          modelSelection,
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          completionWake: "settled_only",
-        });
-        const task = (yield* orchestrator.getThreadProjection(parentThreadId)).subagents[0];
-        assert.isDefined(task);
-        const childThreadId = task.childThreadId;
-        assert.isNotNull(childThreadId);
-        const childRun = (yield* orchestrator.getThreadProjection(childThreadId)).runs[0];
-        assert.isDefined(childRun);
-        const childNodeId = childRun.rootNodeId;
-        assert.isNotNull(childNodeId);
-        const requestId = RuntimeRequestId.make(`${childThreadId}:question`);
-        return {
-          wakeMessageId: MessageId.make(
-            `message:delegated-task-question:${parentThreadId}:${requestId}`,
-          ),
-          ask: eventSink.write({
+  it.effect.each([false, true] as const)(
+    "starts an idle thread's queued run while another thread's lock is busy (preventYield=%s)",
+    (preventYield) =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+        const now = yield* DateTime.now;
+        const suffix = preventYield ? "no-yield" : "default";
+        const startRun = Effect.fnUntraced(function* (threadId: ThreadId) {
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make(`${threadId}:create`),
+            threadId,
+            projectId: ProjectId.make("runtime-run-end-isolation-project"),
+            title: threadId,
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: process.cwd(),
+          });
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make(`${threadId}:first`),
+            threadId,
+            messageId: MessageId.make(`${threadId}:first`),
+            text: "Start work.",
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+          });
+          const run = (yield* orchestrator.getThreadProjection(threadId)).runs[0];
+          assert.isDefined(run);
+          yield* eventSink.write({
+            commandId: CommandId.make(`${threadId}:running`),
             events: [
               {
-                id: EventId.make(`${childThreadId}:question-event`),
-                type: "runtime-request.updated",
-                threadId: childThreadId,
-                runId: childRun.id,
+                id: EventId.make(`${threadId}:running-event`),
+                type: "run.updated",
+                threadId,
+                runId: run.id,
                 occurredAt: now,
-                payload: {
-                  id: requestId,
-                  nodeId: childNodeId,
-                  providerTurnId: null,
-                  nativeRequestRef: null,
-                  kind: "user_input",
-                  status: "pending",
-                  responseCapability: { type: "message" },
-                  createdAt: now,
-                  resolvedAt: null,
-                },
+                payload: { ...run, status: "running", startedAt: now },
               },
             ],
-          }),
-        };
-      });
-      yield* DelegatedTaskQuestionReactor.DelegatedTaskQuestionReactor.pipe(
-        Effect.flatMap((reactor) => reactor.start()),
-        Effect.provide(DelegatedTaskQuestionReactor.layer),
-      );
-      const busyThreadId = ThreadId.make("runtime-question-wake-busy");
-      const busy = yield* delegate(busyThreadId);
-      const idle = yield* delegate(ThreadId.make("runtime-question-wake-idle"));
+          });
+          return run;
+        });
+        const endRun = (run: OrchestrationV2Run) =>
+          eventSink.write({
+            commandId: CommandId.make(`${run.threadId}:completed`),
+            events: [
+              {
+                id: EventId.make(`${run.threadId}:completed-event`),
+                type: "run.updated",
+                threadId: run.threadId,
+                runId: run.id,
+                occurredAt: now,
+                payload: { ...run, status: "completed", startedAt: now, completedAt: now },
+              },
+            ],
+          });
+        const busyThreadId = ThreadId.make(`runtime-run-end-isolation-busy:${suffix}`);
+        const idleThreadId = ThreadId.make(`runtime-run-end-isolation-idle:${suffix}`);
+        const busyRun = yield* startRun(busyThreadId);
+        const idleRun = yield* startRun(idleThreadId);
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make(`${idleThreadId}:queue`),
+          threadId: idleThreadId,
+          messageId: MessageId.make(`${idleThreadId}:queued`),
+          text: "Run this after the current turn.",
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+        });
+        const queuedRun = (yield* orchestrator.getThreadProjection(idleThreadId)).runs.find(
+          (run) => run.status === "queued",
+        );
+        assert.isDefined(queuedRun);
 
-      const order: string[] = [];
-      const idleWoken = yield* orchestrator.streamDomainEvents.pipe(
-        Stream.filter(
-          (event) => event.type === "message.updated" && event.payload.id === idle.wakeMessageId,
-        ),
-        Stream.take(1),
-        Stream.runDrain,
-        Effect.andThen(Effect.sync(() => order.push("idle coordinator woken"))),
-        Effect.forkScoped,
-      );
-      const lockHeld = yield* Deferred.make<void>();
-      const busyLock = yield* executor
-        .withLock(
-          busyThreadId,
-          Deferred.succeed(lockHeld, undefined).pipe(
-            Effect.andThen(Effect.sleep("1 minute")),
-            Effect.andThen(Effect.sync(() => order.push("busy coordinator's lock released"))),
-          ),
-        )
-        .pipe(Effect.forkScoped);
-      yield* Deferred.await(lockHeld);
+        const order: string[] = [];
+        const lockHeld = yield* Deferred.make<void>();
+        const busyLock = yield* executor
+          .withLock(
+            busyThreadId,
+            Deferred.succeed(lockHeld, undefined).pipe(
+              Effect.andThen(Effect.sleep("1 minute")),
+              Effect.andThen(Effect.sync(() => order.push("busy thread's lock released"))),
+            ),
+          )
+          .pipe(Effect.forkScoped);
+        yield* Deferred.await(lockHeld);
 
-      yield* busy.ask;
-      yield* idle.ask;
-      // The wake reads the workspace from disk; behind the busy lock it would never arrive here.
-      yield* Fiber.join(idleWoken);
-      yield* TestClock.adjust("1 minute");
-      yield* Fiber.join(busyLock);
+        const afterLockHeld = yield* eventSink.latestSequence();
+        yield* endRun(busyRun);
+        yield* endRun(idleRun);
+        yield* OrchestratorScenario.awaitStoredEvent({
+          afterSequence: afterLockHeld,
+          eventType: "run.updated",
+          threadId: idleThreadId,
+          matches: (event) =>
+            event.payload.id === queuedRun.id && event.payload.status !== "queued",
+        });
+        order.push("idle thread's queued run started");
+        yield* TestClock.adjust("1 minute");
+        yield* Fiber.join(busyLock);
 
-      assert.deepEqual(order, ["idle coordinator woken", "busy coordinator's lock released"]);
-    }),
+        assert.deepEqual(order, [
+          "idle thread's queued run started",
+          "busy thread's lock released",
+        ]);
+      }).pipe(Effect.provideService(EffectScheduler.PreventSchedulerYield, preventYield)),
+  );
+
+  it.effect.each([false, true] as const)(
+    "wakes an idle coordinator for its task's question while another's lock is busy (preventYield=%s)",
+    (preventYield) =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+        const now = yield* DateTime.now;
+        const suffix = preventYield ? "no-yield" : "default";
+        const delegate = Effect.fnUntraced(function* (parentThreadId: ThreadId) {
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make(`${parentThreadId}:create`),
+            threadId: parentThreadId,
+            projectId: ProjectId.make("runtime-question-wake-project"),
+            title: parentThreadId,
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: process.cwd(),
+          });
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make(`${parentThreadId}:first`),
+            threadId: parentThreadId,
+            messageId: MessageId.make(`${parentThreadId}:first`),
+            text: "Delegate the research.",
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+          });
+          const parentRun = (yield* orchestrator.getThreadProjection(parentThreadId)).runs[0];
+          assert.isDefined(parentRun);
+          assert.isNotNull(parentRun.rootNodeId);
+          yield* orchestrator.dispatch({
+            type: "delegated_task.request",
+            createdBy: "agent",
+            creationSource: "mcp",
+            commandId: CommandId.make(`${parentThreadId}:delegate`),
+            parentThreadId,
+            parentRunId: parentRun.id,
+            parentNodeId: parentRun.rootNodeId,
+            task: "Research the sources.",
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            completionWake: "settled_only",
+          });
+          const task = (yield* orchestrator.getThreadProjection(parentThreadId)).subagents[0];
+          assert.isDefined(task);
+          const childThreadId = task.childThreadId;
+          assert.isNotNull(childThreadId);
+          const childRun = (yield* orchestrator.getThreadProjection(childThreadId)).runs[0];
+          assert.isDefined(childRun);
+          const childNodeId = childRun.rootNodeId;
+          assert.isNotNull(childNodeId);
+          const requestId = RuntimeRequestId.make(`${childThreadId}:question`);
+          return {
+            wakeMessageId: MessageId.make(
+              `message:delegated-task-question:${parentThreadId}:${requestId}`,
+            ),
+            ask: eventSink.write({
+              events: [
+                {
+                  id: EventId.make(`${childThreadId}:question-event`),
+                  type: "runtime-request.updated",
+                  threadId: childThreadId,
+                  runId: childRun.id,
+                  occurredAt: now,
+                  payload: {
+                    id: requestId,
+                    nodeId: childNodeId,
+                    providerTurnId: null,
+                    nativeRequestRef: null,
+                    kind: "user_input",
+                    status: "pending",
+                    responseCapability: { type: "message" },
+                    createdAt: now,
+                    resolvedAt: null,
+                  },
+                },
+              ],
+            }),
+          };
+        });
+        yield* DelegatedTaskQuestionReactor.DelegatedTaskQuestionReactor.pipe(
+          Effect.flatMap((reactor) => reactor.start()),
+          Effect.provide(DelegatedTaskQuestionReactor.layer),
+        );
+        const busyThreadId = ThreadId.make(`runtime-question-wake-busy:${suffix}`);
+        const idleThreadId = ThreadId.make(`runtime-question-wake-idle:${suffix}`);
+        const busy = yield* delegate(busyThreadId);
+        const idle = yield* delegate(idleThreadId);
+
+        const order: string[] = [];
+        const lockHeld = yield* Deferred.make<void>();
+        const busyLock = yield* executor
+          .withLock(
+            busyThreadId,
+            Deferred.succeed(lockHeld, undefined).pipe(
+              Effect.andThen(Effect.sleep("1 minute")),
+              Effect.andThen(Effect.sync(() => order.push("busy coordinator's lock released"))),
+            ),
+          )
+          .pipe(Effect.forkScoped);
+        yield* Deferred.await(lockHeld);
+
+        const afterLockHeld = yield* eventSink.latestSequence();
+        yield* busy.ask;
+        yield* idle.ask;
+        // The wake reads the workspace from disk; behind the busy lock it would never arrive here.
+        yield* OrchestratorScenario.awaitStoredEvent({
+          afterSequence: afterLockHeld,
+          eventType: "message.updated",
+          threadId: idleThreadId,
+          matches: (event) => event.payload.id === idle.wakeMessageId,
+        });
+        order.push("idle coordinator woken");
+        yield* TestClock.adjust("1 minute");
+        yield* Fiber.join(busyLock);
+
+        assert.deepEqual(order, ["idle coordinator woken", "busy coordinator's lock released"]);
+      }).pipe(Effect.provideService(EffectScheduler.PreventSchedulerYield, preventYield)),
   );
 
   const seedPendingQuestion = Effect.fnUntraced(function* (

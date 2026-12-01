@@ -1368,7 +1368,7 @@ Another binding needs an explicit scope. An unknown scope fails and names the pr
 
 Upstream keeps the primary binding first, so a later sync must not bring that order back.
 The project identity keeps its primary remote. Project keys, pull request discovery and shared-context keys do not move.
-An origin on another server gets no binding, so its project still files in the primary repository. Issue #93 tracks that case.
+An origin on another server (or a fork whose origin server cannot be proven) gets no automatic new-issue default and fails closed with `scope-required` on omitted new-issue scope, as governed by [ADR 0029](./0029-event-log-receipt-pruning-and-cross-server-fork-issue-scope.md).
 
 [criterion:INT-ISSUE-DEFAULT-ORIGIN] A fork with origin on the primary's server files new issues and resolves key-only references in its origin repository.
 [criterion:INT-ISSUE-EXPLICIT-SCOPE] `create_issue` files in another binding only when its scope names that binding. An unknown scope fails and names the project's scopes.

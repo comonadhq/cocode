@@ -20,10 +20,12 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
 
+import * as EventSink from "../EventSink.ts";
 import * as Orchestrator from "../Orchestrator.ts";
 import type { RecordedCommandOutput } from "./CommandOutputRecorder.ts";
 import type { ProviderReplayGate } from "@cocode/provider-testing/replayGate";
@@ -768,3 +770,57 @@ export function runOrchestratorV2Scenario(
     Effect.ensuring(Effect.sync(() => options.replayGate?.releaseAll())),
   );
 }
+
+type DomainEventOf<
+  Type extends OrchestrationV2DomainEvent["type"],
+  Event = OrchestrationV2DomainEvent,
+> = Event extends { readonly type: infer EventType }
+  ? Type extends EventType
+    ? Event & { readonly type: Type }
+    : never
+  : never;
+
+export type StoredEventOf<Type extends OrchestrationV2DomainEvent["type"]> = {
+  readonly sequence: number;
+  readonly event: DomainEventOf<Type>;
+};
+
+export const awaitStoredEvent = Effect.fn("OrchestratorScenario.awaitStoredEvent")(function* <
+  Type extends OrchestrationV2DomainEvent["type"],
+>(input: {
+  readonly afterSequence: number;
+  readonly eventType: Type;
+  readonly threadId?: ThreadId;
+  readonly matches: (event: DomainEventOf<Type>) => boolean;
+}): Effect.fn.Return<StoredEventOf<Type>, EventSink.EventSinkV2Error, EventSink.EventSinkV2> {
+  const eventSink = yield* EventSink.EventSinkV2;
+  const matched = yield* eventSink
+    .stream({
+      afterSequence: input.afterSequence,
+      eventType: input.eventType,
+      ...(input.threadId === undefined ? {} : { threadId: input.threadId }),
+    })
+    .pipe(
+      Stream.filterMap((stored) => {
+        if (stored.event.type !== input.eventType) {
+          return Result.failVoid;
+        }
+        const event = stored.event as DomainEventOf<Type>;
+        return input.matches(event)
+          ? Result.succeed<StoredEventOf<Type>>({
+              sequence: stored.sequence,
+              event,
+            })
+          : Result.failVoid;
+      }),
+      Stream.runHead,
+    );
+  if (Option.isNone(matched)) {
+    return yield* Effect.die(
+      new Error(
+        `EventSink stream ended before matching ${input.eventType} after sequence ${input.afterSequence}.`,
+      ),
+    );
+  }
+  return matched.value;
+});

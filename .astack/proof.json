@@ -1,479 +1,543 @@
 {
   "version": 1,
-  "change": "Connect approval, managed policy, and Tailscale Serve ownership (#94, #97, #101, #95): enforce ManagedLimits.allowsConnect on Connect approval and ManagedEndpointRuntime, scope Connect revocation cascades to cloud-connect only, block DPoP self-device revoke and tag current per subscriber, release waiting requests with connect_denied = 0 on startup and live settings transitions, adopt shared @cocode/client-runtime/connect-devices in web settings, and persist verified TailscaleServeOwnership routes with zero-spawn idle startup sweeps",
-  "base": "a3b9300fb7f59304a642ba84d000f3b665136e82",
+  "change": "Event log receipt and capture-header pruning, deterministic server test waits, and cross-server fork new-issue scope guard (#99, #96, #93): add Migration 125 first_event_sequence backfill and disjoint partial receipt indexes, atomic EventSink.readCommandReplay and safe submitRunOutput replay, tiered 1-day visit and 30-day v2 receipt pruning with unsettled-work protection and CAS deletes, inclusive positive-cursor capture-header pruning, OrchestratorScenario.awaitStoredEvent and Deferred test waits under Scheduler.PreventSchedulerYield: true, and IssueService.newIssueScope fail-closed cross-server fork guards across MCP create_issue and WorkflowForge.issues.create",
+  "base": "0305db1e9d7adec72bd3b26a84db6370c5b1e27e",
   "scope": [
     {
-      "path": ".astack/models/ConnectPolicyAndServe.cfg",
-      "obligation": "S2-AUTH-3",
+      "path": ".astack/models/EventPruneAndForkIssues.cfg",
+      "obligation": "S3-PRUNE-4",
       "modelRefs": [
         "TypeOK",
-        "PolicyBlocksConnectApproval",
-        "PolicyBlocksRuntimeStart",
-        "ConnectRevokeSparesPairingLinks",
-        "ServeNeverClosesManualOrMismatch",
-        "TrustedUnspentCoherence"
+        "ReplayAtomicAndBounded",
+        "ProtectedReceiptNeverPruned",
+        "CaptureHeadersRespectCursor",
+        "SubmitOutputNeverSubstitutesNull",
+        "CrossServerForkNeverAutoTargetsUpstream"
       ]
     },
     {
-      "path": ".astack/models/ConnectPolicyAndServe.tla",
-      "obligation": "S2-AUTH-3",
+      "path": ".astack/models/EventPruneAndForkIssues.tla",
+      "obligation": "S3-PRUNE-4",
       "modelRefs": [
         "TypeOK",
-        "PolicyBlocksConnectApproval",
-        "PolicyBlocksRuntimeStart",
-        "ConnectRevokeSparesPairingLinks",
-        "ServeNeverClosesManualOrMismatch",
-        "TrustedUnspentCoherence"
+        "ReplayAtomicAndBounded",
+        "ProtectedReceiptNeverPruned",
+        "CaptureHeadersRespectCursor",
+        "SubmitOutputNeverSubstitutesNull",
+        "CrossServerForkNeverAutoTargetsUpstream"
       ]
     },
     {
       "path": ".astack/proof.json",
-      "obligation": "S2-AUTH-3",
+      "obligation": "S3-PRUNE-4",
       "modelRefs": [
         "TypeOK",
-        "PolicyBlocksConnectApproval",
-        "PolicyBlocksRuntimeStart",
-        "ConnectRevokeSparesPairingLinks",
-        "ServeNeverClosesManualOrMismatch",
-        "TrustedUnspentCoherence"
+        "ReplayAtomicAndBounded",
+        "ProtectedReceiptNeverPruned",
+        "CaptureHeadersRespectCursor",
+        "SubmitOutputNeverSubstitutesNull",
+        "CrossServerForkNeverAutoTargetsUpstream"
       ]
     },
     {
-      "path": ".astack/s2-connect-controls.json",
-      "obligation": "S2-AUTH-3",
-      "modelRefs": ["PolicyBlocksConnectApproval", "ServeNeverClosesManualOrMismatch"]
-    },
-    {
-      "path": "apps/server/src/auth/EnvironmentAuth.test.ts",
-      "obligation": "S2-AUTH-1",
+      "path": ".astack/s3-server-controls.json",
+      "obligation": "S3-PRUNE-4",
       "modelRefs": [
-        "PolicyBlocksConnectApproval",
-        "ConnectRevokeSparesPairingLinks",
-        "TrustedUnspentCoherence"
+        "ReplayAtomicAndBounded",
+        "ProtectedReceiptNeverPruned",
+        "CaptureHeadersRespectCursor",
+        "CrossServerForkNeverAutoTargetsUpstream"
       ]
     },
     {
-      "path": "apps/server/src/auth/EnvironmentAuth.ts",
-      "obligation": "S2-AUTH-1",
+      "path": "apps/server/src/issue/IssueService.test.ts",
+      "obligation": "S3-ISSUE-1",
+      "modelRefs": ["CrossServerForkNeverAutoTargetsUpstream"]
+    },
+    {
+      "path": "apps/server/src/issue/IssueService.ts",
+      "obligation": "S3-ISSUE-1",
+      "modelRefs": ["CrossServerForkNeverAutoTargetsUpstream"]
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/issues/handlers.test.ts",
+      "obligation": "S3-ISSUE-2",
+      "modelRefs": ["CrossServerForkNeverAutoTargetsUpstream"]
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/issues/handlers.ts",
+      "obligation": "S3-ISSUE-2",
+      "modelRefs": ["CrossServerForkNeverAutoTargetsUpstream"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/CheckpointCaptureService.ts",
+      "obligation": "S3-PRUNE-6",
+      "modelRefs": ["ProtectedReceiptNeverPruned"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ClaudeAutomaticDelivery.integration.test.ts",
+      "obligation": "S3-SCHED-1",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/CommandReceiptStore.ts",
+      "obligation": "S3-PRUNE-3",
+      "modelRefs": ["ReplayAtomicAndBounded"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/DelegatedChildTerminalRetry.test.ts",
+      "obligation": "S3-SCHED-1",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/DelegatedCompletionDelivery.test.ts",
+      "obligation": "S3-SCHED-1",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/EventSink.ts",
+      "obligation": "S3-PRUNE-1",
+      "modelRefs": ["ReplayAtomicAndBounded"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/EventStore.ts",
+      "obligation": "S3-PRUNE-3",
+      "modelRefs": ["ReplayAtomicAndBounded"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/FoundationPersistence.test.ts",
+      "obligation": "S3-PRUNE-4",
+      "modelRefs": ["ReplayAtomicAndBounded", "ProtectedReceiptNeverPruned"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Orchestrator.receipt-race.test.ts",
+      "obligation": "S3-PRUNE-1",
+      "modelRefs": ["ReplayAtomicAndBounded"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Orchestrator.ts",
+      "obligation": "S3-PRUNE-1",
+      "modelRefs": ["ReplayAtomicAndBounded"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProjectionMaintenance.retries.test.ts",
+      "obligation": "S3-PRUNE-6",
+      "modelRefs": ["ProtectedReceiptNeverPruned"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProjectionMaintenance.test.ts",
+      "obligation": "S3-PRUNE-4",
       "modelRefs": [
-        "PolicyBlocksConnectApproval",
-        "ConnectRevokeSparesPairingLinks",
-        "TrustedUnspentCoherence"
+        "ReplayAtomicAndBounded",
+        "ProtectedReceiptNeverPruned",
+        "CaptureHeadersRespectCursor"
       ]
     },
     {
-      "path": "apps/server/src/auth/PairingGrantStore.ts",
-      "obligation": "S2-AUTH-2",
-      "modelRefs": ["ConnectRevokeSparesPairingLinks", "TrustedUnspentCoherence"]
-    },
-    {
-      "path": "apps/server/src/auth/SessionStore.ts",
-      "obligation": "S2-AUTH-5",
-      "modelRefs": ["ConnectRevokeSparesPairingLinks"]
-    },
-    {
-      "path": "apps/server/src/auth/http.test.ts",
-      "obligation": "S2-AUTH-3",
-      "modelRefs": ["PolicyBlocksConnectApproval"]
-    },
-    {
-      "path": "apps/server/src/auth/http.ts",
-      "obligation": "S2-AUTH-3",
-      "modelRefs": ["PolicyBlocksConnectApproval"]
-    },
-    {
-      "path": "apps/server/src/cli/auth.ts",
-      "obligation": "S2-AUTH-3",
-      "modelRefs": ["PolicyBlocksConnectApproval", "ConnectRevokeSparesPairingLinks"]
-    },
-    {
-      "path": "apps/server/src/cli/pair.test.ts",
-      "obligation": "S2-SERVE-2",
-      "modelRefs": ["PolicyBlocksConnectApproval", "ServeNeverClosesManualOrMismatch"]
-    },
-    {
-      "path": "apps/server/src/cli/pair.ts",
-      "obligation": "S2-SERVE-2",
-      "modelRefs": ["ServeNeverClosesManualOrMismatch"]
-    },
-    {
-      "path": "apps/server/src/cloud/CloudLink.test.ts",
-      "obligation": "S2-RUNTIME-1",
-      "modelRefs": ["PolicyBlocksRuntimeStart"]
-    },
-    {
-      "path": "apps/server/src/cloud/ManagedEndpointRuntime.test.ts",
-      "obligation": "S2-RUNTIME-1",
-      "modelRefs": ["PolicyBlocksRuntimeStart"]
-    },
-    {
-      "path": "apps/server/src/cloud/ManagedEndpointRuntime.ts",
-      "obligation": "S2-RUNTIME-1",
-      "modelRefs": ["PolicyBlocksRuntimeStart"]
-    },
-    {
-      "path": "apps/server/src/persistence/AuthPairingLinks.ts",
-      "obligation": "S2-AUTH-2",
-      "modelRefs": ["ConnectRevokeSparesPairingLinks", "TrustedUnspentCoherence"]
-    },
-    {
-      "path": "apps/server/src/persistence/AuthSessions.ts",
-      "obligation": "S2-AUTH-5",
-      "modelRefs": ["ConnectRevokeSparesPairingLinks"]
-    },
-    {
-      "path": "apps/server/src/policy/managedLimits.test.ts",
-      "obligation": "S2-SERVE-3",
-      "modelRefs": ["PolicyBlocksRuntimeStart", "ServeNeverClosesManualOrMismatch"]
-    },
-    {
-      "path": "apps/server/src/policy/managedLimits.ts",
-      "obligation": "S2-RUNTIME-1",
-      "modelRefs": ["PolicyBlocksRuntimeStart"]
-    },
-    {
-      "path": "apps/server/src/server.ts",
-      "obligation": "S2-SERVE-3",
-      "modelRefs": ["PolicyBlocksRuntimeStart", "ServeNeverClosesManualOrMismatch"]
-    },
-    {
-      "path": "apps/server/src/ws.test.ts",
-      "obligation": "S2-AUTH-4",
-      "modelRefs": ["TypeOK"]
-    },
-    {
-      "path": "apps/server/src/ws.ts",
-      "obligation": "S2-AUTH-4",
-      "modelRefs": ["TypeOK"]
-    },
-    {
-      "path": "apps/web/src/components/ConnectDeviceApprovalCoordinator.tsx",
-      "obligation": "S2-AUTH-4",
-      "modelRefs": ["TypeOK"]
-    },
-    {
-      "path": "apps/web/src/components/settings/ConnectDeviceApprovalSettings.browser.test.tsx",
-      "obligation": "S2-AUTH-4",
-      "modelRefs": ["TypeOK"]
-    },
-    {
-      "path": "apps/web/src/components/settings/ConnectDeviceApprovalSettings.tsx",
-      "obligation": "S2-AUTH-4",
-      "modelRefs": ["TypeOK"]
-    },
-    {
-      "path": "apps/web/src/components/settings/ConnectionsSettings.logic.ts",
-      "obligation": "S2-AUTH-4",
-      "modelRefs": ["TypeOK"]
-    },
-    {
-      "path": "apps/web/src/components/settings/ConnectionsSettings.tsx",
-      "obligation": "S2-AUTH-4",
-      "modelRefs": ["TypeOK"]
-    },
-    {
-      "path": "docs/adr/0020-connect-device-trust-lives-in-the-environment.md",
-      "obligation": "S2-AUTH-5",
-      "modelRefs": ["ConnectRevokeSparesPairingLinks", "TrustedUnspentCoherence"]
-    },
-    {
-      "path": "docs/adr/0021-the-server-reads-one-managed-policy-and-enforces-it-for-every-client.md",
-      "obligation": "S2-AUTH-3",
-      "modelRefs": ["PolicyBlocksConnectApproval", "PolicyBlocksRuntimeStart"]
-    },
-    {
-      "path": "docs/adr/0028-connect-approval-policy-and-tailscale-serve-ownership.md",
-      "obligation": "S2-AUTH-3",
+      "path": "apps/server/src/orchestration-v2/ProjectionMaintenance.ts",
+      "obligation": "S3-PRUNE-4",
       "modelRefs": [
-        "PolicyBlocksConnectApproval",
-        "PolicyBlocksRuntimeStart",
-        "ConnectRevokeSparesPairingLinks",
-        "ServeNeverClosesManualOrMismatch"
+        "ReplayAtomicAndBounded",
+        "ProtectedReceiptNeverPruned",
+        "CaptureHeadersRespectCursor"
+      ]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/RestartContinuation.test.ts",
+      "obligation": "S3-PRUNE-3",
+      "modelRefs": ["ReplayAtomicAndBounded"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/SteeringCompletion.integration.test.ts",
+      "obligation": "S3-SCHED-1",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadManagementService.test.ts",
+      "obligation": "S3-PRUNE-2",
+      "modelRefs": ["SubmitOutputNeverSubstitutesNull"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadManagementService.ts",
+      "obligation": "S3-PRUNE-2",
+      "modelRefs": ["SubmitOutputNeverSubstitutesNull"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadStop.test.ts",
+      "obligation": "S3-SCHED-1",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/runtimeLayer.test.ts",
+      "obligation": "S3-SCHED-1",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/testkit/OrchestratorScenario.test.ts",
+      "obligation": "S3-SCHED-1",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/testkit/OrchestratorScenario.ts",
+      "obligation": "S3-SCHED-1",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "apps/server/src/persistence/DatabaseStorage.test.ts",
+      "obligation": "S3-PRUNE-7",
+      "modelRefs": ["CaptureHeadersRespectCursor"]
+    },
+    {
+      "path": "apps/server/src/persistence/DatabaseStorage.ts",
+      "obligation": "S3-PRUNE-7",
+      "modelRefs": ["CaptureHeadersRespectCursor"]
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations.test.ts",
+      "obligation": "S3-PRUNE-3",
+      "modelRefs": ["ReplayAtomicAndBounded"]
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations.ts",
+      "obligation": "S3-PRUNE-3",
+      "modelRefs": ["ReplayAtomicAndBounded"]
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations/100_RepairLegacyModelSelectionOptions.test.ts",
+      "obligation": "S3-PRUNE-3",
+      "modelRefs": ["ReplayAtomicAndBounded"]
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations/125_ReceiptRetentionAndLegacyIndex.ts",
+      "obligation": "S3-PRUNE-8",
+      "modelRefs": ["ReplayAtomicAndBounded"]
+    },
+    {
+      "path": "apps/server/src/persistence/OrchestrationCommandReceipts.ts",
+      "obligation": "S3-PRUNE-3",
+      "modelRefs": ["ReplayAtomicAndBounded"]
+    },
+    {
+      "path": "apps/server/src/persistence/reconcileV2PreviewMigration.test.ts",
+      "obligation": "S3-PRUNE-3",
+      "modelRefs": ["ReplayAtomicAndBounded"]
+    },
+    {
+      "path": "apps/server/src/workflows/WorkflowForge.test.ts",
+      "obligation": "S3-ISSUE-2",
+      "modelRefs": ["CrossServerForkNeverAutoTargetsUpstream"]
+    },
+    {
+      "path": "apps/server/src/workflows/WorkflowForge.ts",
+      "obligation": "S3-ISSUE-2",
+      "modelRefs": ["CrossServerForkNeverAutoTargetsUpstream"]
+    },
+    {
+      "path": "apps/server/src/workflows/forgeApi.ts",
+      "obligation": "S3-ISSUE-2",
+      "modelRefs": ["CrossServerForkNeverAutoTargetsUpstream"]
+    },
+    {
+      "path": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+      "obligation": "S3-ISSUE-1",
+      "modelRefs": ["CrossServerForkNeverAutoTargetsUpstream"]
+    },
+    {
+      "path": "docs/adr/0017-event-log-prune-stops-at-the-capture-cursor.md",
+      "obligation": "S3-PRUNE-7",
+      "modelRefs": ["CaptureHeadersRespectCursor"]
+    },
+    {
+      "path": "docs/adr/0029-event-log-receipt-pruning-and-cross-server-fork-issue-scope.md",
+      "obligation": "S3-PRUNE-4",
+      "modelRefs": [
+        "ReplayAtomicAndBounded",
+        "ProtectedReceiptNeverPruned",
+        "CaptureHeadersRespectCursor",
+        "SubmitOutputNeverSubstitutesNull",
+        "CrossServerForkNeverAutoTargetsUpstream"
       ]
     },
     {
       "path": "docs/adr/README.md",
-      "obligation": "S2-AUTH-3",
+      "obligation": "S3-PRUNE-4",
       "modelRefs": ["TypeOK"]
     },
     {
-      "path": "packages/client-runtime/package.json",
-      "obligation": "S2-AUTH-4",
-      "modelRefs": ["TypeOK"]
+      "path": "packages/client-runtime/src/sourceControlClients.test.ts",
+      "obligation": "S3-ISSUE-1",
+      "modelRefs": ["CrossServerForkNeverAutoTargetsUpstream"]
     },
     {
-      "path": "packages/client-runtime/src/connectDevices.test.ts",
-      "obligation": "S2-AUTH-4",
-      "modelRefs": ["TypeOK"]
+      "path": "packages/contracts/src/issue.ts",
+      "obligation": "S3-ISSUE-1",
+      "modelRefs": ["CrossServerForkNeverAutoTargetsUpstream"]
     },
     {
-      "path": "packages/client-runtime/src/connectDevices.ts",
-      "obligation": "S2-AUTH-4",
-      "modelRefs": ["TypeOK"]
-    },
-    {
-      "path": "packages/contracts/src/auth.ts",
-      "obligation": "S2-AUTH-4",
-      "modelRefs": ["TypeOK"]
-    },
-    {
-      "path": "packages/contracts/src/environmentHttp.ts",
-      "obligation": "S2-AUTH-3",
-      "modelRefs": ["PolicyBlocksConnectApproval"]
-    },
-    {
-      "path": "packages/tailscale/src/tailscale.test.ts",
-      "obligation": "S2-SERVE-1",
-      "modelRefs": ["ServeNeverClosesManualOrMismatch"]
-    },
-    {
-      "path": "packages/tailscale/src/tailscale.ts",
-      "obligation": "S2-SERVE-1",
-      "modelRefs": ["ServeNeverClosesManualOrMismatch"]
+      "path": "packages/source-control-core/src/shared/definition.ts",
+      "obligation": "S3-ISSUE-1",
+      "modelRefs": ["CrossServerForkNeverAutoTargetsUpstream"]
     }
   ],
   "domain": {
-    "context": "CoCode Connect",
+    "context": "Event log retention",
     "glossary": "docs/internals/glossary.md",
     "aggregate": {
-      "path": "packages/tailscale/src/tailscale.ts",
-      "symbol": "makeTailscaleServeOwnership"
+      "path": "apps/server/src/orchestration-v2/ProjectionMaintenance.ts",
+      "symbol": "planPrunePass"
     },
-    "terms": ["Connect device approval", "Trusted device", "Waiting credential", "Managed policy"],
+    "terms": [
+      "Prune mark",
+      "Pruned-through boundary",
+      "Capture floor",
+      "Issue binding",
+      "Explicit issue scope"
+    ],
     "invariants": [
       {
-        "name": "Managed limits.connect = false refuses Connect device approval while keeping deny and revoke open",
-        "modelRef": "PolicyBlocksConnectApproval"
+        "name": "Atomic EventSink.readCommandReplay returns a receipt with its exact [first_event_sequence, result_sequence] range or Option.none() and never observes pruned or cross-generation events",
+        "modelRef": "ReplayAtomicAndBounded"
       },
       {
-        "name": "Managed limits.connect = false refuses non-null ManagedEndpointRuntime operations while null teardown stays open",
-        "modelRef": "PolicyBlocksRuntimeStart"
+        "name": "Receipts owned by unsettled outbox effects, webhooks, or runtime requests are never pruned",
+        "modelRef": "ProtectedReceiptNeverPruned"
       },
       {
-        "name": "Connect session and device revocations cascade only to cloud-connect state and spare one-time-token sessions",
-        "modelRef": "ConnectRevokeSparesPairingLinks"
+        "name": "Capture header pruning deletes sequence <= captureCursor only when captureCursor > 0 and leaves zero-cursor and above-cursor headers intact",
+        "modelRef": "CaptureHeadersRespectCursor"
       },
       {
-        "name": "TailscaleServeOwnership closes only verified CoCode-recorded Serve routes and never closes manual or mismatched routes",
-        "modelRef": "ServeNeverClosesManualOrMismatch"
+        "name": "ThreadManagementService.submitRunOutput never dispatches a substitute null payload when a receipt is pruned mid-call",
+        "modelRef": "SubmitOutputNeverSubstitutesNull"
+      },
+      {
+        "name": "Cross-server and unproven forks never silently target the upstream repository when new-issue scope is omitted without a Settings binding",
+        "modelRef": "CrossServerForkNeverAutoTargetsUpstream"
       }
     ],
     "adrs": [
       {
-        "file": "docs/adr/0028-connect-approval-policy-and-tailscale-serve-ownership.md",
+        "file": "docs/adr/0029-event-log-receipt-pruning-and-cross-server-fork-issue-scope.md",
         "decision": "D1"
       },
       {
-        "file": "docs/adr/0028-connect-approval-policy-and-tailscale-serve-ownership.md",
+        "file": "docs/adr/0029-event-log-receipt-pruning-and-cross-server-fork-issue-scope.md",
         "decision": "D2"
       },
       {
-        "file": "docs/adr/0028-connect-approval-policy-and-tailscale-serve-ownership.md",
+        "file": "docs/adr/0029-event-log-receipt-pruning-and-cross-server-fork-issue-scope.md",
         "decision": "D3"
       },
       {
-        "file": "docs/adr/0028-connect-approval-policy-and-tailscale-serve-ownership.md",
+        "file": "docs/adr/0029-event-log-receipt-pruning-and-cross-server-fork-issue-scope.md",
         "decision": "D4"
       }
     ],
     "controls": {
-      "matrix": ".astack/s2-connect-controls.json",
+      "matrix": ".astack/s3-server-controls.json",
       "criteria": [
-        "S2-AUTH-1",
-        "S2-AUTH-2",
-        "S2-AUTH-3",
-        "S2-AUTH-4",
-        "S2-AUTH-5",
-        "S2-AUTH-6",
-        "S2-RUNTIME-1",
-        "S2-SERVE-1",
-        "S2-SERVE-2",
-        "S2-SERVE-3"
+        "S3-PRUNE-1",
+        "S3-PRUNE-2",
+        "S3-PRUNE-3",
+        "S3-PRUNE-4",
+        "S3-PRUNE-5",
+        "S3-PRUNE-6",
+        "S3-PRUNE-7",
+        "S3-PRUNE-8",
+        "S3-SCHED-1",
+        "S3-ISSUE-1",
+        "S3-ISSUE-2"
       ]
     }
   },
   "category": {
     "carrier": {
       "kind": "artifact",
-      "contract": "managedEndpointConfigAllowedBy gates non-null managed endpoint operations under ManagedPolicy, connectDeviceRows derives shared Connect device UI actions across permissions, policy, and current device state, and makeTailscaleServeOwnership governs verified Serve route publication, release, and startup sweeps."
+      "contract": "planPrunePass maps read-only prune bounds and clock time to a bounded PrunePassPlan covering receipt cutoffs, event floor, and positive-cursor capture-header pruning; awaitStoredEvent awaits typed stored events without subscribe gaps; and makeSourceControlDefinitionRegistry computes NewIssueDefault so IssueService.newIssueScope fails closed on cross-server and unproven forks."
     },
     "objects": [
       {
-        "name": "AuthConnectDevice",
+        "name": "PrunePassBounds",
         "link": {
-          "path": "packages/contracts/src/auth.ts",
-          "symbol": "AuthConnectDevice"
+          "path": "apps/server/src/orchestration-v2/ProjectionMaintenance.ts",
+          "symbol": "PrunePassBounds"
         }
       },
       {
-        "name": "ConnectDeviceRow",
+        "name": "PrunePassPlan",
         "link": {
-          "path": "packages/client-runtime/src/connectDevices.ts",
-          "symbol": "ConnectDeviceRow"
+          "path": "apps/server/src/orchestration-v2/ProjectionMaintenance.ts",
+          "symbol": "PrunePassPlan"
         }
       },
       {
-        "name": "TailscaleServeOwnership",
+        "name": "StoredEventOf",
         "link": {
-          "path": "packages/tailscale/src/tailscale.ts",
-          "symbol": "TailscaleServeOwnership"
+          "path": "apps/server/src/orchestration-v2/testkit/OrchestratorScenario.ts",
+          "symbol": "StoredEventOf"
+        }
+      },
+      {
+        "name": "NewIssueDefault",
+        "link": {
+          "path": "packages/source-control-core/src/shared/definition.ts",
+          "symbol": "NewIssueDefault"
         }
       }
     ],
     "arrows": [
       {
-        "name": "managedEndpointConfigAllowedBy",
-        "from": "AuthConnectDevice",
-        "to": "AuthConnectDevice",
+        "name": "planPrunePass",
+        "from": "PrunePassBounds",
+        "to": "PrunePassPlan",
         "link": {
-          "path": "apps/server/src/policy/managedLimits.ts",
-          "symbol": "managedEndpointConfigAllowedBy"
+          "path": "apps/server/src/orchestration-v2/ProjectionMaintenance.ts",
+          "symbol": "planPrunePass"
         },
         "effects": []
       },
       {
-        "name": "connectDeviceRows",
-        "from": "AuthConnectDevice",
-        "to": "ConnectDeviceRow",
+        "name": "awaitStoredEvent",
+        "from": "StoredEventOf",
+        "to": "StoredEventOf",
         "link": {
-          "path": "packages/client-runtime/src/connectDevices.ts",
-          "symbol": "connectDeviceRows"
+          "path": "apps/server/src/orchestration-v2/testkit/OrchestratorScenario.ts",
+          "symbol": "awaitStoredEvent"
         },
         "effects": []
       },
       {
-        "name": "makeTailscaleServeOwnership",
-        "from": "TailscaleServeOwnership",
-        "to": "TailscaleServeOwnership",
+        "name": "makeSourceControlDefinitionRegistry",
+        "from": "NewIssueDefault",
+        "to": "NewIssueDefault",
         "link": {
-          "path": "packages/tailscale/src/tailscale.ts",
-          "symbol": "makeTailscaleServeOwnership"
+          "path": "packages/source-control-core/src/shared/definition.ts",
+          "symbol": "makeSourceControlDefinitionRegistry"
         },
         "effects": []
       }
     ],
     "composites": [],
-    "equality": "AuthConnectDevice snapshots, ConnectDeviceRow action models, and persisted Tailscale Serve ownership records compare structurally by value.",
+    "equality": "PrunePassPlan bounds, bounded CommandReplayV2 event slices, StoredEventOf observations, and NewIssueDefault / IssueBinding selections compare structurally by value.",
     "laws": [
       {
         "law": "id-left",
         "status": "not_applicable",
-        "reason": "The S2 proof declares independent boundary arrows across managed policy, shared client-runtime Connect row policy, and Tailscale Serve ownership. It declares no composite, functor, or monad."
+        "reason": "The S3 proof declares independent boundary arrows across prune planning, test event synchronization, and cross-server fork new-issue resolution. It declares no composite, functor, or monad."
       },
       {
         "law": "id-right",
         "status": "not_applicable",
-        "reason": "The S2 proof declares independent boundary arrows across managed policy, shared client-runtime Connect row policy, and Tailscale Serve ownership. It declares no composite, functor, or monad."
+        "reason": "The S3 proof declares independent boundary arrows across prune planning, test event synchronization, and cross-server fork new-issue resolution. It declares no composite, functor, or monad."
       },
       {
         "law": "assoc",
         "status": "not_applicable",
-        "reason": "The S2 proof declares independent boundary arrows across managed policy, shared client-runtime Connect row policy, and Tailscale Serve ownership. It declares no composite, functor, or monad."
+        "reason": "The S3 proof declares independent boundary arrows across prune planning, test event synchronization, and cross-server fork new-issue resolution. It declares no composite, functor, or monad."
       },
       {
         "law": "functor-id",
         "status": "not_applicable",
-        "reason": "The S2 proof declares independent boundary arrows across managed policy, shared client-runtime Connect row policy, and Tailscale Serve ownership. It declares no composite, functor, or monad."
+        "reason": "The S3 proof declares independent boundary arrows across prune planning, test event synchronization, and cross-server fork new-issue resolution. It declares no composite, functor, or monad."
       },
       {
         "law": "functor-comp",
         "status": "not_applicable",
-        "reason": "The S2 proof declares independent boundary arrows across managed policy, shared client-runtime Connect row policy, and Tailscale Serve ownership. It declares no composite, functor, or monad."
+        "reason": "The S3 proof declares independent boundary arrows across prune planning, test event synchronization, and cross-server fork new-issue resolution. It declares no composite, functor, or monad."
       },
       {
         "law": "monad-left",
         "status": "not_applicable",
-        "reason": "The S2 proof declares independent boundary arrows across managed policy, shared client-runtime Connect row policy, and Tailscale Serve ownership. It declares no composite, functor, or monad."
+        "reason": "The S3 proof declares independent boundary arrows across prune planning, test event synchronization, and cross-server fork new-issue resolution. It declares no composite, functor, or monad."
       },
       {
         "law": "monad-right",
         "status": "not_applicable",
-        "reason": "The S2 proof declares independent boundary arrows across managed policy, shared client-runtime Connect row policy, and Tailscale Serve ownership. It declares no composite, functor, or monad."
+        "reason": "The S3 proof declares independent boundary arrows across prune planning, test event synchronization, and cross-server fork new-issue resolution. It declares no composite, functor, or monad."
       },
       {
         "law": "monad-assoc",
         "status": "not_applicable",
-        "reason": "The S2 proof declares independent boundary arrows across managed policy, shared client-runtime Connect row policy, and Tailscale Serve ownership. It declares no composite, functor, or monad."
+        "reason": "The S3 proof declares independent boundary arrows across prune planning, test event synchronization, and cross-server fork new-issue resolution. It declares no composite, functor, or monad."
       }
     ],
-    "typedWitness": "docs/adr/0028-connect-approval-policy-and-tailscale-serve-ownership.md"
+    "typedWitness": "docs/adr/0029-event-log-receipt-pruning-and-cross-server-fork-issue-scope.md"
   },
   "abstraction": {
-    "hides": "EnvironmentAuth hides connectTrustLock serialization across mint, approve, spend, waiting-request release, and subject-scoped cloud-connect revocation behind typed HTTP, WebSocket, and CLI boundaries; ManagedEndpointRuntime hides policy-refusal guards and teardown precedence behind applyConfig/reconcileConfig/recovery; TailscaleServeOwnership hides cross-process lock files, atomic provenance JSON writes, and MagicDNS/mount/port/target verification behind sweepRecorded, publish, and release; @cocode/client-runtime/connect-devices hides shared row formatting and policy/permission action rules behind connectDeviceRows.",
+    "hides": "EventSink hides read-only SQLite snapshot transactions and [first_event_sequence, result_sequence] bounds behind readCommandReplay and commitCommand; ProjectionMaintenance hides disjoint partial-index scans, unsettled-work exclusion predicates, generation-exact CAS deletes, and ordered receipt/event/legacy/capture-header phasing behind planPrunePass and pruneEventStore; OrchestratorScenario hides PubSub-before-replay subscription ordering behind awaitStoredEvent; and IssueService hides repository fork provenance and Settings precedence behind newIssueScope.",
     "callersKnow": [
-      "Under limits.connect = false, HTTP and CLI Connect approval fail closed while deny and revoke remain open, and non-null ManagedEndpointRuntime operations return non-retryable managed-by-policy while applyConfig(null) teardown supersedes held installs and recovery.",
-      "Revoking a cloud-connect session or device removes only cloud-connect state and spares one-time-token sessions sharing the same proof key; DPoP self-device revokes fail with 403 current_device_revoke_not_allowed while snapshots mark current per subscriber.",
-      "When requireConnectDeviceApproval starts off or turns off via RPC or settings.json edit, waiting requests release with connect_denied = 0 under connectTrustLock without altering denials, approved grants, or requests minted after approval turns back on.",
-      "TailscaleServeOwnership spawns zero tailscale subprocesses when no record exists, leaves pre-existing manual routes unrecorded, verifies MagicDNS host, mount, port, and target before removal, and sweeps recorded routes after ownership acquisition and before reachability checks or HTTP bind."
+      "EventSink.readCommandReplay returns Option.none() when a receipt was pruned or an atomic receipt plus bounded [first_event_sequence, result_sequence] events slice when present, and ThreadManagementService.submitRunOutput never dispatches a substitute null payload on prune.",
+      "pruneEventStore prunes thread.visit receipts after 1 day and other v2 receipts after 30 days through min(head, projections, captureCursor) when captureCursor > 0, preserves unsettled outbox/webhook/runtime-request receipts, uses disjoint partial indexes, keeps live anchors and verify() valid, and prunes shared_context_capture_headers <= captureCursor only when captureCursor > 0.",
+      "OrchestratorScenario.awaitStoredEvent and producer-owned Deferreds make forked-reaction server tests pass under both default and Scheduler.PreventSchedulerYield: true modes outside layer construction with zero production changes.",
+      "MCP create_issue and WorkflowForge.issues.create fail closed with scope-required listing usable scopes on cross-server or unproven forks when scope is omitted without a Settings binding, while explicit scopes, Settings bindings, proven same-server forks, and key-only projectScope reads work as documented."
     ],
-    "deletionTest": "Removing /\\ connectAllowed from ApproveConnectDevice allows approving a waiting Connect request under limits.connect = false and violates PolicyBlocksConnectApproval.",
+    "deletionTest": "Removing /\\ ~receiptProtected from PruneReceipt permits pruning a receipt owned by unsettled outbox, webhook, or runtime-request work and violates ProtectedReceiptNeverPruned.",
     "alternatives": [
       {
-        "name": "Port upstream unconditional tailscale serve cleanup on startup",
-        "rejectedBecause": "Spawns tailscale on every server start and can close pre-existing manual Tailscale Serve routes created outside CoCode."
+        "name": "Flat 30-day cutoff for all v2 receipts including thread.visit",
+        "rejectedBecause": "Retains roughly 45k thread.visit receipts and their covered events for 30 days instead of matching the 1-day event retention window."
       },
       {
-        "name": "Keep managed Connect approval enforcement in web and mobile UIs only",
-        "rejectedBecause": "Direct HTTP API and CLI callers could still approve waiting devices while limits.connect is false."
+        "name": "Test-only settleReactions helper or moving Orchestrator reactions into the outbox",
+        "rejectedBecause": "A test-only fence hides real production races while moving reactions into the outbox adds unnecessary production machinery for a test-synchronization defect."
       },
       {
-        "name": "Cascade session revokes by proofKeyThumbprint across every subject",
-        "rejectedBecause": "Revoking a cloud-connect device or pairing-link session sharing one DPoP key also kills unrelated sessions of the other subject."
+        "name": "Guard only MCP create_issue for cross-server forks",
+        "rejectedBecause": "Leaves WorkflowForge.issues.create silently targeting upstream when scope is omitted on a cross-server fork."
       }
     ],
     "relation": [
       {
         "concrete": {
-          "path": "apps/server/src/policy/managedLimits.ts",
-          "symbol": "managedEndpointConfigAllowedBy"
+          "path": "apps/server/src/orchestration-v2/ProjectionMaintenance.ts",
+          "symbol": "planPrunePass"
         },
-        "modelAction": "StartManagedRuntime"
+        "modelAction": "PruneReceipt"
       },
       {
         "concrete": {
-          "path": "packages/tailscale/src/tailscale.ts",
-          "symbol": "makeTailscaleServeOwnership"
+          "path": "packages/source-control-core/src/shared/definition.ts",
+          "symbol": "makeSourceControlDefinitionRegistry"
         },
-        "modelAction": "SweepRecordedServe"
+        "modelAction": "ResolveNewIssueScope"
       }
     ],
     "omitted": [
-      "ConnectPolicyAndServe.tla models finite two-key Connect approval/revocation, runtime policy teardown precedence, and single-port Serve ownership verification; it does not model SQLite WAL transactions, fs.watch debounce timing, WebSocket framing, DPoP JWT cryptographic signatures, or cross-process filesystem lock files. Those concrete behaviors are verified by EnvironmentAuth.test.ts, http.test.ts, ws.test.ts, pair.test.ts, ManagedEndpointRuntime.test.ts, CloudLink.test.ts, managedLimits.test.ts, tailscale.test.ts, connectDevices.test.ts, and ConnectDeviceApprovalSettings.browser.test.tsx."
+      "EventPruneAndForkIssues.tla models one reusable command ID across two generations, four sequence positions, cursor progression, receipt protection, capture-header pruning, submitRunOutput replay, and cross-server fork scope resolution; it does not model SQLite WAL locking, partial-index query plans, page pacing, Effect fiber scheduling, or Git remote URL parsing. Those concrete behaviors are verified by Migrations.test.ts, Orchestrator.receipt-race.test.ts, ThreadManagementService.test.ts, ProjectionMaintenance.test.ts, ProjectionMaintenance.retries.test.ts, FoundationPersistence.test.ts, DatabaseStorage.test.ts, OrchestratorScenario.test.ts, IssueService.test.ts, handlers.test.ts, WorkflowForge.test.ts, and a disposable 2.35 GB live-snapshot prune measurement."
     ]
   },
   "model": {
-    "module": ".astack/models/ConnectPolicyAndServe.tla",
-    "config": ".astack/models/ConnectPolicyAndServe.cfg",
+    "module": ".astack/models/EventPruneAndForkIssues.tla",
+    "config": ".astack/models/EventPruneAndForkIssues.cfg",
     "dependencies": [],
     "bounds": [
-      "Two Connect device keys (k1, k2) across waiting, approved, denied, and none credential states with cloud-connect and pairing-link session sets.",
-      "Single managed endpoint runtime lifecycle with in-flight recovery and single-port Tailscale Serve ownership across intent, owned, manual, and MagicDNS match states."
+      "Event and capture-header sequences 1..4 with captureCursor in 0..4 and two receipt generations (gen1 [1..2], gen2 [3..3]) for one reusable command ID.",
+      "Fork provenance across {same_server, cross_server, unproven}, Settings binding in BOOLEAN, and explicit scope in {none, upstream, unknown}."
     ],
     "fairness": [],
     "invariants": [
       "TypeOK",
-      "PolicyBlocksConnectApproval",
-      "PolicyBlocksRuntimeStart",
-      "ConnectRevokeSparesPairingLinks",
-      "ServeNeverClosesManualOrMismatch",
-      "TrustedUnspentCoherence"
+      "ReplayAtomicAndBounded",
+      "ProtectedReceiptNeverPruned",
+      "CaptureHeadersRespectCursor",
+      "SubmitOutputNeverSubstitutesNull",
+      "CrossServerForkNeverAutoTargetsUpstream"
     ],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/ConnectPolicyAndServe.tla",
-    "action": "ApproveConnectDevice",
-    "original": "/\\ connectAllowed",
+    "file": ".astack/models/EventPruneAndForkIssues.tla",
+    "action": "PruneReceipt",
+    "original": "/\\ ~receiptProtected",
     "replacement": "/\\ TRUE",
-    "defect": "Removing the managed policy connectAllowed guard from ApproveConnectDevice permits approving a waiting Connect request when limits.connect is false, violating PolicyBlocksConnectApproval.",
+    "defect": "Removing the unsettled-work receipt protection guard from PruneReceipt permits deleting a receipt still owned by pending outbox, webhook, or runtime-request work, violating ProtectedReceiptNeverPruned.",
     "expect": {
       "kind": "invariant",
-      "name": "PolicyBlocksConnectApproval"
+      "name": "ProtectedReceiptNeverPruned"
     }
   },
   "limits": [
-    "Finite TLA+ model checking does not prove TypeScript, SQLite, or real Tailscale daemon behavior; focused unit, HTTP, WebSocket, CLI, fs.watch, and Chromium browser tests plus live isolated dev-server verification cover the concrete implementation.",
-    "Pre-upgrade Tailscale Serve routes created before TailscaleServeOwnership shipped remain untouched on disk and require one-time manual `tailscale serve --https=<port> off` cleanup if desired."
+    "Finite TLA+ model checking does not prove TypeScript, SQLite WAL concurrency, SQLite query planner index selection, or Effect fiber scheduling; focused unit, multi-connection WAL, migration, EXPLAIN QUERY PLAN, dual-yield-mode orchestration tests, and a disposable 2.35 GB real-database measurement cover the concrete implementation.",
+    "Pre-existing live databases reclaim SQLite file pages after the first due prune pass completes and runs VACUUM (or maintenance compact), while subsequent idle passes read only the partial-indexed tail."
   ]
 }

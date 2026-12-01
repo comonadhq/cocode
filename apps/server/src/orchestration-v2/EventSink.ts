@@ -17,6 +17,7 @@ import {
   type ProjectId,
   ThreadId,
 } from "@cocode/contracts";
+import * as NodeSqliteClient from "@cocode/shared/nodeSqliteClient";
 import * as ProviderCommitBatch from "./ProviderCommitBatch.ts";
 import * as ThreadViewers from "./ThreadViewers.ts";
 import * as Context from "effect/Context";
@@ -66,6 +67,8 @@ export class EventSinkWriteError extends Schema.TaggedError<EventSinkWriteError>
   }
 }
 
+const isEventSinkWriteError = Schema.is(EventSinkWriteError);
+
 class QuestionnaireResponseConflict extends Schema.TaggedError<QuestionnaireResponseConflict>()(
   "QuestionnaireResponseConflict",
   { requestId: RuntimeRequestId },
@@ -111,6 +114,11 @@ const projectedThreadIds = (events: ReadonlyArray<OrchestrationV2DomainEvent>) =
       ? [event.threadId, event.payload.appThreadId]
       : [event.threadId],
   );
+
+export interface CommandReplayV2 {
+  readonly receipt: CommandReceiptStore.CommandReceiptV2;
+  readonly storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>;
+}
 
 export interface EventSinkV2Shape {
   readonly consumeProviderEvents: <A extends { readonly type: string }, E, R, E2, R2>(
@@ -243,6 +251,19 @@ export interface EventSinkV2Shape {
     },
     EventSinkV2Error
   >;
+  readonly commitNoopCommand: (input: {
+    readonly commandId: CommandId;
+    readonly threadId: ThreadId;
+    readonly commandType: string;
+    readonly acceptedAt: DateTime.Utc;
+  }) => Effect.Effect<
+    {
+      readonly receipt: CommandReceiptStore.CommandReceiptV2;
+      readonly storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>;
+      readonly committed: boolean;
+    },
+    EventSinkV2Error
+  >;
   readonly commitRejectedCommand: (input: {
     readonly commandId: CommandId;
     readonly threadId: ThreadId;
@@ -279,7 +300,12 @@ export interface EventSinkV2Shape {
   }) => Effect.Effect<number, EventSinkV2Error>;
   readonly readByCommandId: (input: {
     readonly commandId: CommandId;
+    readonly afterSequence?: number;
+    readonly throughSequence?: number;
   }) => Stream.Stream<OrchestrationV2StoredEvent, EventSinkV2Error>;
+  readonly readCommandReplay: (
+    commandId: CommandId,
+  ) => Effect.Effect<Option.Option<CommandReplayV2>, EventSinkV2Error>;
 }
 
 export class EventSinkV2 extends Context.Service<EventSinkV2, EventSinkV2Shape>()(
@@ -953,19 +979,56 @@ const layerBase: Layer.Layer<
       );
     });
 
+    const readBoundedCommandEvents =
+      /* Runs inside an existing replay or commit transaction; the enclosing operation owns the span. */
+      Effect.fnUntraced(function* (receipt: CommandReceiptStore.CommandReceiptV2) {
+        if (receipt.status === "rejected" || receipt.firstEventSequence === null) {
+          return [] as ReadonlyArray<OrchestrationV2StoredEvent>;
+        }
+        return yield* eventStore
+          .readByCommandId({
+            commandId: receipt.commandId,
+            afterSequence: receipt.firstEventSequence - 1,
+            throughSequence: receipt.resultSequence,
+          })
+          .pipe(
+            Stream.runCollect,
+            Effect.map((events): ReadonlyArray<OrchestrationV2StoredEvent> => Array.from(events)),
+          );
+      });
+
+    const readCommandReplayEffect = Effect.fn("orchestrationV2.EventSink.readCommandReplay")(
+      function* (commandId: CommandId) {
+        return yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              const existing = yield* commandReceipts.getByCommandId(commandId);
+              if (Option.isNone(existing)) {
+                return Option.none<CommandReplayV2>();
+              }
+              const storedEvents = yield* readBoundedCommandEvents(existing.value);
+              return Option.some<CommandReplayV2>({
+                receipt: existing.value,
+                storedEvents,
+              });
+            }),
+          )
+          .pipe(NodeSqliteClient.readOnly);
+      },
+    );
+
     const existingCommandResult =
       /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
       Effect.fnUntraced(function* (commandId: CommandId) {
         const existing = yield* commandReceipts.getByCommandId(commandId);
         if (Option.isNone(existing)) {
-          return yield* Effect.die(
-            new Error(`Command receipt ${commandId} disappeared during its transaction.`),
-          );
+          return yield* new EventSinkWriteError({
+            commandId,
+            eventCount: 0,
+            cause: "Conflicting receipt is not a thread command receipt.",
+          });
         }
-        const storedEvents = yield* eventStore.readByCommandId({ commandId }).pipe(
-          Stream.runCollect,
-          Effect.map((events): ReadonlyArray<OrchestrationV2StoredEvent> => Array.from(events)),
-        );
+        const storedEvents = yield* readBoundedCommandEvents(existing.value);
         return { receipt: existing.value, storedEvents };
       });
 
@@ -980,6 +1043,7 @@ const layerBase: Layer.Layer<
             threadId: input.threadId,
             commandType: input.commandType,
             acceptedAt: input.acceptedAt,
+            firstEventSequence: null,
             resultSequence: 0,
             status: "accepted",
             error: null,
@@ -1006,6 +1070,7 @@ const layerBase: Layer.Layer<
                   threadId: input.threadId,
                   commandType: input.commandType,
                   acceptedAt: input.acceptedAt,
+                  firstEventSequence: null,
                   resultSequence: yield* eventStore.latestSequence({ threadId: input.threadId }),
                   status: "rejected",
                   error: "Cannot fork a missing or deleted thread.",
@@ -1033,6 +1098,7 @@ const layerBase: Layer.Layer<
               threadId: input.threadId,
               commandType: input.commandType,
               acceptedAt: input.acceptedAt,
+              firstEventSequence: null,
               resultSequence: yield* eventStore.latestSequence({ threadId: input.threadId }),
               status: "rejected",
               error: "The questionnaire closed before this answer was recorded.",
@@ -1068,6 +1134,7 @@ const layerBase: Layer.Layer<
             threadId: input.threadId,
             commandType: input.commandType,
             acceptedAt: input.acceptedAt,
+            firstEventSequence: storedEvents[0]?.sequence ?? null,
             resultSequence: sequence,
             status: "accepted",
             error: null,
@@ -1099,6 +1166,36 @@ const layerBase: Layer.Layer<
       };
     });
 
+    const commitNoopCommandEffect = Effect.fn("orchestrationV2.EventSink.commitNoopCommand")(
+      function* (input: Parameters<EventSinkV2Shape["commitNoopCommand"]>[0]) {
+        return yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const sequence = yield* eventStore.latestSequence({ threadId: input.threadId });
+            const receipt: CommandReceiptStore.CommandReceiptV2 = {
+              commandId: input.commandId,
+              threadId: input.threadId,
+              commandType: input.commandType,
+              acceptedAt: input.acceptedAt,
+              firstEventSequence: null,
+              resultSequence: sequence,
+              status: "accepted",
+              error: null,
+            };
+            const inserted = yield* commandReceipts.insertIfAbsent(receipt);
+            if (inserted) {
+              return {
+                receipt,
+                storedEvents: [] as ReadonlyArray<OrchestrationV2StoredEvent>,
+                committed: true as const,
+              };
+            }
+            const existing = yield* existingCommandResult(input.commandId);
+            return { ...existing, committed: false as const };
+          }),
+        );
+      },
+    );
+
     const commitRejectedCommandEffect = Effect.fn(
       "orchestrationV2.EventSink.commitRejectedCommand",
     )(function* (input: Parameters<EventSinkV2Shape["commitRejectedCommand"]>[0]) {
@@ -1110,6 +1207,7 @@ const layerBase: Layer.Layer<
             threadId: input.threadId,
             commandType: input.commandType,
             acceptedAt: input.rejectedAt,
+            firstEventSequence: null,
             resultSequence: sequence,
             status: "rejected",
             error: input.error,
@@ -1145,6 +1243,7 @@ const layerBase: Layer.Layer<
               projectId: input.projectId,
               commandType: input.commandType,
               acceptedAt: input.acceptedAt,
+              firstEventSequence: null,
               resultSequence: 0,
               status: "accepted",
               error: null,
@@ -1154,7 +1253,11 @@ const layerBase: Layer.Layer<
             }
             const event = yield* eventStore.appendProjectEvent(input.event);
             yield* projectStore.apply(event);
-            const receipt = { ...reserved, resultSequence: event.sequence };
+            const receipt = {
+              ...reserved,
+              firstEventSequence: event.sequence,
+              resultSequence: event.sequence,
+            };
             yield* commandReceipts.upsert(receipt);
             return { receipt, event };
           }),
@@ -1175,6 +1278,7 @@ const layerBase: Layer.Layer<
             projectId: input.projectId,
             commandType: input.commandType,
             acceptedAt: input.rejectedAt,
+            firstEventSequence: null,
             resultSequence: yield* eventStore.latestApplicationSequence,
             status: "rejected",
             error: input.error,
@@ -1459,6 +1563,18 @@ const layerBase: Layer.Layer<
               }),
           ),
         ),
+      commitNoopCommand: (input) =>
+        commitNoopCommandEffect(input).pipe(
+          Effect.mapError((cause) =>
+            isEventSinkWriteError(cause)
+              ? cause
+              : new EventSinkWriteError({
+                  commandId: input.commandId,
+                  eventCount: 0,
+                  cause,
+                }),
+          ),
+        ),
       commitRejectedCommand: (input) =>
         commitRejectedCommandEffect(input).pipe(
           Effect.mapError(
@@ -1510,6 +1626,15 @@ const layerBase: Layer.Layer<
       readByCommandId: (input) =>
         eventStore.readByCommandId(input).pipe(
           Stream.mapError(
+            (cause) =>
+              new EventSinkStreamError({
+                cause,
+              }),
+          ),
+        ),
+      readCommandReplay: (commandId) =>
+        readCommandReplayEffect(commandId).pipe(
+          Effect.mapError(
             (cause) =>
               new EventSinkStreamError({
                 cause,

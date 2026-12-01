@@ -36,6 +36,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
+import * as Scheduler from "effect/Scheduler";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -47,6 +48,7 @@ import * as EventSink from "./EventSink.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as OrchestratorScenario from "./testkit/OrchestratorScenario.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -2366,7 +2368,7 @@ const restartCompletionWake = Effect.fn("restartCompletionWake")(function* (
       const providerTurn = (yield* orchestrator.getThreadProjection(threadId)).providerTurns.find(
         (candidate) => candidate.runAttemptId === turn.attemptId,
       )!;
-      const settled = yield* watchRun(turn.runId, "completed");
+      const afterBeforeFinish = yield* sink.latestSequence();
       yield* Queue.offer(harness.events, {
         type: "provider_turn.updated",
         driver,
@@ -2386,7 +2388,12 @@ const restartCompletionWake = Effect.fn("restartCompletionWake")(function* (
         failure: null,
         threadDisposition: "reusable",
       });
-      yield* Fiber.join(settled);
+      yield* OrchestratorScenario.awaitStoredEvent({
+        afterSequence: afterBeforeFinish,
+        eventType: "run.updated",
+        threadId,
+        matches: (event) => event.payload.id === turn.runId && event.payload.status === "completed",
+      });
       yield* worker.drain();
     });
 
@@ -2630,17 +2637,23 @@ it.effect("wakes the parent for a sibling result after a steer restarts the comp
   }),
 );
 
-it.effect.each([false, true])(
-  "settles a steered completion wake whose parent run is before the last compaction (restart by intent: %s)",
-  (intentNamesTarget) =>
+it.effect.each(
+  ([false, true] as const).flatMap((intentNamesTarget) =>
+    ([false, true] as const).map((preventYield) => ({ intentNamesTarget, preventYield })),
+  ),
+)(
+  "settles a steered completion wake whose parent run is before the last compaction (restart by intent: $intentNamesTarget, preventYield=$preventYield)",
+  ({ intentNamesTarget, preventYield }) =>
     Effect.gen(function* () {
       const harness = yield* nextTurnSelectionHarness(
-        `steered-wake-after-compaction-${intentNamesTarget}`,
+        `steered-wake-after-compaction-${intentNamesTarget}-${preventYield}`,
         true,
         false,
       );
       yield* Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const beforeRestart = yield* eventSink.latestSequence();
         const { threadId, steered, firstTaskId, finishTurn } = yield* restartCompletionWake(
           harness,
           false,
@@ -2648,12 +2661,23 @@ it.effect.each([false, true])(
           intentNamesTarget,
         );
         yield* finishTurn(steered);
+        yield* OrchestratorScenario.awaitStoredEvent({
+          afterSequence: beforeRestart,
+          eventType: "subagent.updated",
+          threadId,
+          matches: (event) =>
+            event.payload.id === firstTaskId &&
+            event.payload.completionDelivery?.state === "delivered",
+        });
         const tasks = (yield* orchestrator.getThreadProjection(threadId)).subagents;
         assert.equal(
           tasks.find((task) => task.id === firstTaskId)?.completionDelivery?.state,
           "delivered",
         );
-      }).pipe(Effect.provide(harness.layer));
+      }).pipe(
+        Effect.provideService(Scheduler.PreventSchedulerYield, preventYield),
+        Effect.provide(harness.layer),
+      );
     }),
 );
 
