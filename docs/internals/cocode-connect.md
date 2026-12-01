@@ -1,6 +1,6 @@
 # CoCode Connect
 
-CoCode Connect uses Supabase for cloud identity. See [Supabase auth](../cocode/supabase-setup.md). The relay manages environment links,
+CoCode Connect uses Supabase for cloud identity (Comonad's Supabase project setup lives in the private ops docs and relay configuration). The relay manages environment links,
 credentials for reaching environments, and managed tunnel allocations. After
 bootstrap, clients send application traffic through the environment's tunnel
 hostname; the relay Worker does not proxy their HTTP or WebSocket sessions.
@@ -38,9 +38,9 @@ read-once bodies of up to 1 MiB that need per-link order, caps, and retry
 timing. Queues cap messages at 128 KB and cannot hold one link's requests back
 while its environment is away.
 
-Deployment and client configuration live in
-[Supabase auth](../cocode/supabase-setup.md) and the
-[Connect setup runbook](../operations/connect-setup.md).
+Client configuration lives in the
+[Connect setup runbook](../operations/connect-setup.md); Comonad's Supabase project setup lives in
+the private ops docs and relay configuration.
 
 ## The relay is a trusted broker
 

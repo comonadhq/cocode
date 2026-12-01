@@ -8,7 +8,7 @@ import {
   setReleaseFeedKeysForTesting,
 } from "./releases.ts";
 
-const ALEX = "6b8fff31-3efd-4761-8d15-857aa0c5503f";
+const ALEX = "00000000-0000-4000-8000-000000000001";
 const ISSUER = "https://rlzaoxidibcvuoizoimh.supabase.co/auth/v1";
 const keys = await generateKeyPair("ES256");
 const otherKeys = await generateKeyPair("ES256");

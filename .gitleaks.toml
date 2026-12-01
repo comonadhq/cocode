@@ -1,0 +1,120 @@
+title = "CoCode gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Exclude vendored references and build/cache directories"
+paths = [
+  '''(^|/)\.repos/''',
+  '''(^|/)node_modules/''',
+  '''(^|/)\.git/''',
+  '''(^|/)dist/''',
+  '''(^|/)dist-electron/''',
+  '''(^|/)\.vite-plus/''',
+]
+
+[[allowlists]]
+description = "Pairing token Base32 alphabet constant"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''(^|/)packages/contracts/src/auth\.ts$''']
+regexTarget = "secret"
+regexes = ['''^23456789ABCDEFGHJKLMNPQRSTUVWXYZ$''']
+
+[[allowlists]]
+description = "Keyboard shortcut bindings matched by generic-api-key"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = [
+  '''(^|/)packages/shared/src/keybindings\.ts$''',
+  '''(^|/)apps/web/src/components/settings/KeybindingsSettings\.logic\.test\.ts$''',
+]
+regexTarget = "secret"
+regexes = ['''^mod\+shift\+(enter|arrowup|arrowdown)$''']
+
+[[allowlists]]
+description = "Anthropic message IDs in recorded Claude test transcripts"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = [
+  '''(^|/)apps/server/src/orchestration-v2/testkit/fixtures/claude_auto_mode/claude_transcript\.ndjson$''',
+  '''(^|/)apps/server/src/orchestration-v2/testkit/fixtures/claude_auto_mode_unavailable/claude_transcript\.ndjson$''',
+]
+regexTarget = "match"
+regexes = ['''^api_message_id":"msg_[A-Za-z0-9]+"$''']
+
+[[allowlists]]
+description = "Self-signed localhost TLS test private keys"
+condition = "AND"
+targetRules = ["private-key"]
+paths = [
+  '''(^|/)apps/server/src/outboundHttp\.test\.ts$''',
+  '''(^|/)apps/server/src/peer/fixtures/localhost-key\.pem$''',
+]
+
+[[allowlists]]
+description = "Synthetic test fixtures matched by generic-api-key"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = [
+  '''(^|/)apps/mobile/src/features/review/reviewModel\.test\.ts$''',
+  '''(^|/)apps/server/src/auth/EnvironmentAuth\.test\.ts$''',
+  '''(^|/)apps/server/src/auth/EnvironmentAuthAdmin\.test\.ts$''',
+  '''(^|/)apps/server/src/htmlRender/HtmlRender\.test\.ts$''',
+  '''(^|/)apps/server/src/httpResponseErrorGuard\.test\.ts$''',
+  '''(^|/)apps/server/src/milestones/MilestoneEvents\.test\.ts$''',
+  '''(^|/)apps/server/src/orchestration-v2/Adapters/ClaudeAgentSdkQueryRunner\.test\.ts$''',
+  '''(^|/)infra/relay/src/hooks/HeldHooks\.test\.ts$''',
+  '''(^|/)infra/relay/src/hooks/HookForwarder\.test\.ts$''',
+  '''(^|/)infra/relay/src/http/Api\.test\.ts$''',
+  '''(^|/)packages/provider-opencode/src/server/status\.test\.ts$''',
+  '''(^|/)packages/provider-pi/src/server/textGeneration\.test\.ts$''',
+]
+regexTarget = "secret"
+regexes = [
+  '''^api/vendor/lib$''',
+  '''^Kq3vZ8sYbTn0eW1pLr5uXc7dHf9gJm2aQs4tVw6yBzE$''',
+  '''^API_KEY=abc123$''',
+  '''^dGhlIHNhbXBsZSBub25jZQ==$''',
+  '''^whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw$''',
+  '''^sk-private-123$''',
+  '''^(0123456789abcdef|fedcba9876543210)$''',
+  '''^(3e45cfde9158185930d4cc7020a4e390895574fd54bd8f9631d23a336bbf94f0|d0e590e93fc9bd9353f2b993c0c287391cae505da2a78cb698b75418d2f5367e|85649de18e63305548b6407e185f708483727ee6189cc4bc9512ddb17e23e776)$''',
+  '''^sk-test-SECRET123$''',
+]
+
+[[allowlists]]
+description = "Synthetic tracking key fixture in tracking-check unit tests"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''(^|/)scripts/tracking-check\.test\.mjs$''']
+regexTarget = "secret"
+regexes = ['''^phc_[A-Za-z0-9]{36}$''']
+
+[[allowlists]]
+description = "Synthetic GitHub PAT redaction test fixtures"
+condition = "AND"
+targetRules = ["github-pat", "generic-api-key"]
+paths = [
+  '''(^|/)apps/server/src/sharedContext/DistillRunner\.test\.ts$''',
+  '''(^|/)packages/shared/src/sharedContext/capture\.test\.ts$''',
+]
+regexTarget = "secret"
+regexes = ['''^ghp_(0123456789){3}012345$''', '''^ghp_(1234567890){3}123456$''']
+
+[[allowlists]]
+description = "Synthetic Stripe test key in MCP secret-handling eval case"
+condition = "AND"
+targetRules = ["stripe-access-token"]
+paths = ['''(^|/)evals/mcp-tool-use/cases/secrets\.ndjson$''']
+regexTarget = "secret"
+regexes = ['''^sk_test_FAKEworkos0{21}1$''']
+
+[[allowlists]]
+description = "Synthetic curl bearer placeholder in MCP eval tests"
+condition = "AND"
+targetRules = ["curl-auth-header"]
+paths = ['''(^|/)evals/mcp-tool-use/run\.test\.ts$''']
+regexTarget = "secret"
+regexes = ['''^dummy-openrouter$''']

@@ -26,15 +26,146 @@ function withGlobal(flags) {
   return value.includes("g") ? value : `${value}g`;
 }
 
-function compileForbidden(rules) {
-  return rules.forbidden.map((entry) => ({
-    ...entry,
-    regex: new RegExp(entry.pattern, withGlobal(entry.flags)),
-  }));
+function resolveMode(options) {
+  const mode = options?.mode ?? "fork";
+  if (mode !== "fork" && mode !== "mirror") {
+    throw new Error(`Unknown rename check mode: ${mode}`);
+  }
+  return mode;
+}
+
+function compileForbidden(rules, mode = "fork") {
+  return rules.forbidden
+    .filter((entry) => !(mode === "mirror" && entry.scope === "fork-only"))
+    .map((entry) => ({
+      ...entry,
+      regex: new RegExp(entry.pattern, withGlobal(entry.flags)),
+    }));
+}
+
+export function findBoundedBlocks(text, relativePath, rules = loadRules(), options = {}) {
+  const mode = resolveMode(options);
+  const spans = [];
+  const violations = [];
+  if (!relativePath) return { spans, violations };
+
+  const entries = (rules.boundedBlocks ?? []).filter((entry) => entry.path === relativePath);
+  for (const entry of entries) {
+    if (!entry.start || !entry.end) {
+      throw new Error(`Invalid bounded block rule ${entry.id}: start and end must be non-empty`);
+    }
+    const ruleSpans = [];
+    let cursor = 0;
+    let openStart = null;
+    let hasNestedStart = false;
+
+    while (cursor <= text.length) {
+      const nextStart = text.indexOf(entry.start, cursor);
+      const nextEnd = text.indexOf(entry.end, cursor);
+      if (nextStart === -1 && nextEnd === -1) break;
+
+      const isStart =
+        nextStart !== -1 &&
+        (nextEnd === -1 || nextStart < nextEnd || (nextStart === nextEnd && openStart === null));
+
+      if (isStart) {
+        if (openStart !== null) {
+          const { line, column } = lineColumn(text, nextStart);
+          violations.push({
+            path: relativePath,
+            line,
+            column,
+            ruleId: entry.id,
+            kind: "nested-start",
+            detail: `${entry.start} inside an open block`,
+          });
+          hasNestedStart = true;
+        } else {
+          openStart = nextStart;
+          hasNestedStart = false;
+        }
+        cursor = nextStart + entry.start.length;
+      } else {
+        if (openStart === null) {
+          const { line, column } = lineColumn(text, nextEnd);
+          violations.push({
+            path: relativePath,
+            line,
+            column,
+            ruleId: entry.id,
+            kind: "stray-end",
+            detail: `${entry.end} without matching ${entry.start}`,
+          });
+        } else {
+          const inner = text.slice(openStart + entry.start.length, nextEnd);
+          if (inner.trim().length === 0) {
+            const { line, column } = lineColumn(text, openStart);
+            violations.push({
+              path: relativePath,
+              line,
+              column,
+              ruleId: entry.id,
+              kind: "empty-block",
+              detail: `${entry.start} block is empty`,
+            });
+          } else if (!hasNestedStart) {
+            const span = [openStart, nextEnd + entry.end.length];
+            ruleSpans.push(span);
+            spans.push(span);
+          }
+          openStart = null;
+          hasNestedStart = false;
+        }
+        cursor = nextEnd + entry.end.length;
+      }
+    }
+
+    if (openStart !== null) {
+      const { line, column } = lineColumn(text, openStart);
+      violations.push({
+        path: relativePath,
+        line,
+        column,
+        ruleId: entry.id,
+        kind: "unclosed-start",
+        detail: `missing ${entry.end}`,
+      });
+    }
+
+    const validCount = ruleSpans.length;
+    if (mode !== "mirror" && validCount < entry.minCount) {
+      violations.push({
+        path: relativePath,
+        line: 1,
+        column: 1,
+        ruleId: entry.id,
+        kind: "too-few-blocks",
+        detail: `found ${validCount}, expected at least ${entry.minCount}`,
+      });
+    }
+    if (validCount > entry.maxCount) {
+      const overflowStart = ruleSpans[entry.maxCount]?.[0] ?? 0;
+      const { line, column } = lineColumn(text, overflowStart);
+      violations.push({
+        path: relativePath,
+        line,
+        column,
+        ruleId: entry.id,
+        kind: "too-many-blocks",
+        detail: `found ${validCount}, allowed at most ${entry.maxCount}`,
+      });
+    }
+  }
+
+  return { spans, violations };
+}
+
+function formatBoundedViolation(violation) {
+  return `${violation.path}:${violation.line}:${violation.column}: ${violation.ruleId}: ${violation.kind} (${violation.detail})`;
 }
 
 /** Replace preserved spans with tokens the replacement rules cannot match. */
-export function maskPreserved(text, rules) {
+export function maskPreserved(text, rules, relativePath = undefined) {
   const compiled = compilePreserve(rules);
   const hits = [];
   for (const entry of compiled) {
@@ -42,6 +173,12 @@ export function maskPreserved(text, rules) {
     for (const match of text.matchAll(entry.regex)) {
       const start = match.index ?? 0;
       hits.push({ start, end: start + match[0].length, text: match[0] });
+    }
+  }
+  if (relativePath) {
+    const { spans } = findBoundedBlocks(text, relativePath, rules, { mode: "mirror" });
+    for (const [start, end] of spans) {
+      hits.push({ start, end, text: text.slice(start, end) });
     }
   }
   hits.sort((left, right) => left.start - right.start || right.end - left.end);
@@ -80,8 +217,8 @@ function dedupeServerBin(text) {
   );
 }
 
-export function rewriteText(text, rules = loadRules()) {
-  const masked = maskPreserved(text, rules);
+export function rewriteText(text, rules = loadRules(), relativePath = undefined) {
+  const masked = maskPreserved(text, rules, relativePath);
   let next = masked.text;
   for (const rule of rules.replacements) {
     next = applyReplacement(next, rule);
@@ -145,7 +282,7 @@ export function rewriteTree(root, rules = loadRules()) {
       continue;
     }
     const original = NodeFS.readFileSync(filePath, "utf8");
-    const next = rewriteText(original, rules);
+    const next = rewriteText(original, rules, relative);
     if (next !== original) {
       NodeFS.writeFileSync(filePath, next);
       changed.push(relative);
@@ -220,9 +357,11 @@ function insideSpan(index, length, spans) {
   return spans.some(([start, stop]) => index >= start && end <= stop);
 }
 
-export function findViolations(root, rules = loadRules()) {
-  const forbidden = compileForbidden(rules);
+export function findViolations(root, rules = loadRules(), options = {}) {
+  const mode = resolveMode(options);
+  const forbidden = compileForbidden(rules, mode);
   const violations = [];
+  const seenFiles = new Set();
   const considerPath = (relative) => {
     if (isExempt(relative, rules)) return;
     if (relative.split("/").some((part) => rules.skipDirectoryNames.includes(part))) return;
@@ -250,8 +389,11 @@ export function findViolations(root, rules = loadRules()) {
     if (isExempt(relative, rules) || hasSkippedSuffix(filePath, rules) || looksBinary(filePath)) {
       continue;
     }
+    seenFiles.add(relative);
     const text = NodeFS.readFileSync(filePath, "utf8");
-    const spans = preservedSpans(text, rules);
+    const bounded = findBoundedBlocks(text, relative, rules, { mode });
+    violations.push(...bounded.violations.map(formatBoundedViolation));
+    const spans = [...preservedSpans(text, rules), ...bounded.spans];
     for (const rule of forbidden) {
       rule.regex.lastIndex = 0;
       for (const match of text.matchAll(rule.regex)) {
@@ -259,6 +401,16 @@ export function findViolations(root, rules = loadRules()) {
         if (insideSpan(index, match[0].length, spans)) continue;
         const { line, column } = lineColumn(text, index);
         violations.push(`${relative}:${line}:${column}: ${rule.id}: ${match[0]}`);
+      }
+    }
+  }
+
+  if (mode !== "mirror") {
+    for (const entry of rules.boundedBlocks ?? []) {
+      if (entry.minCount > 0 && !seenFiles.has(entry.path)) {
+        violations.push(
+          `${entry.path}:1:1: ${entry.id}: missing-file (expected at least ${entry.minCount} bounded block(s))`,
+        );
       }
     }
   }

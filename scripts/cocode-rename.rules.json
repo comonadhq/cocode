@@ -43,7 +43,6 @@
     "scripts/cocode-rename-check.mjs",
     "scripts/cocode-rename.test.mjs",
     "scripts/legacy-env.mjs",
-    "scripts/sync-upstream.sh",
     "patches/@cursor__sdk@1.5.2.patch",
     "packages/issue-tracker-linear/schema/linear.graphql",
     "packages/shared/src/legacyIdentity.ts",
@@ -54,8 +53,18 @@
     "scripts/legacy-env.test.mjs",
     "docs/cocode/upstream-sync.md",
     "scripts/tracking-check.mjs",
-    "scripts/tracking-check.test.mjs",
-    ".github/workflows/sync-upstream.yml"
+    "scripts/tracking-check.test.mjs"
+  ],
+  "boundedBlocks": [
+    {
+      "id": "readme-upstream-credit",
+      "path": "README.md",
+      "start": "<!-- upstream-credit -->",
+      "end": "<!-- /upstream-credit -->",
+      "minCount": 1,
+      "maxCount": 1,
+      "reason": "Permits explicit T3 Code origin attribution, unofficial fork notice, and legacy ~/.t3 and T3CODE_* migration docs inside one bounded README section."
+    }
   ],
   "preserve": [
     {
@@ -223,19 +232,23 @@
     {
       "id": "discord",
       "pattern": "discord",
-      "flags": "i"
+      "flags": "i",
+      "scope": "fork-only"
     },
     {
       "id": "unscoped-npm-run",
-      "pattern": "(?<![\\w-])(?:npx|pnpx|bunx|bun\\s+x|(?:pnpm|yarn)\\s+dlx|npm\\s+(?:exec|x))(?:\\s+(?!-p\\b|--package\\b)-\\S*)*\\s+(?:(?:-p|--package)(?:\\s+|=))?[\"']?cocode(?![\\w/-]|\\.\\w)"
+      "pattern": "(?<![\\w-])(?:npx|pnpx|bunx|bun\\s+x|(?:pnpm|yarn)\\s+dlx|npm\\s+(?:exec|x))(?:\\s+(?!-p\\b|--package\\b)-\\S*)*\\s+(?:(?:-p|--package)(?:\\s+|=))?[\"']?cocode(?![\\w/-]|\\.\\w)",
+      "scope": "fork-only"
     },
     {
       "id": "unscoped-npm-install",
-      "pattern": "(?<![\\w-])(?:npm\\s+(?:install|i|add|update|up|upgrade|view|info|show|v)|pnpm\\s+(?:add|install|i|update|up|upgrade)|yarn\\s+(?:global\\s+)?(?:add|up|upgrade)|bun\\s+(?:add|install|i|update))(?![\\w-])(?:[ \\t]+[^\\s,;|&()`]+)*?[ \\t]+[\"']?cocode(?![\\w/-]|\\.\\w)"
+      "pattern": "(?<![\\w-])(?:npm\\s+(?:install|i|add|update|up|upgrade|view|info|show|v)|pnpm\\s+(?:add|install|i|update|up|upgrade)|yarn\\s+(?:global\\s+)?(?:add|up|upgrade)|bun\\s+(?:add|install|i|update))(?![\\w-])(?:[ \\t]+[^\\s,;|&()`]+)*?[ \\t]+[\"']?cocode(?![\\w/-]|\\.\\w)",
+      "scope": "fork-only"
     },
     {
       "id": "unscoped-npm-spec",
-      "pattern": "([\"'`])cocode@(?:latest|next|nightly|preview|\\d[\\w.+-]*|\\$\\{[^}\\n]*\\})\\1(?=\\s*[,\\]])|\\$\\{[^}\\n]*\\}\\s+[\"']?cocode@|(?<![\\w-])npm:cocode(?![\\w/-])"
+      "pattern": "([\"'`])cocode@(?:latest|next|nightly|preview|\\d[\\w.+-]*|\\$\\{[^}\\n]*\\})\\1(?=\\s*[,\\]])|\\$\\{[^}\\n]*\\}\\s+[\"']?cocode@|(?<![\\w-])npm:cocode(?![\\w/-])",
+      "scope": "fork-only"
     }
   ]
 }

@@ -21,7 +21,7 @@ On Windows, clone with Git's long-path support enabled. The bundled reference re
 under `.repos/` can otherwise make checkout fail with `Filename too long`:
 
 ```powershell
-git clone -c core.longpaths=true https://github.com/pingdotgg/t3code.git
+git clone -c core.longpaths=true https://github.com/vahaah/cocode.git
 ```
 
 This saves the setting in the new clone before checkout, without changing your global Git settings.
@@ -40,7 +40,7 @@ Prefer a container? See [Dev container](../internals/devcontainer.md) for VS Cod
 
 ## Remotes
 
-GitHub [`vahaah/cocode`](https://github.com/vahaah/cocode) is this fork. Push branches and open pull requests there. Upstream is applied by [upstream sync](../cocode/upstream-sync.md) onto `upstream/main` and `upstream-cocode`. Do not retarget `origin` at the upstream repository.
+GitHub [`vahaah/cocode`](https://github.com/vahaah/cocode) is this fork. Push branches and open pull requests there. Upstream mirror branches (`upstream/main` and `upstream-cocode`) live in the private `vahaah/cocode-upstream` mirror; see [upstream sync](../cocode/upstream-sync.md). Do not retarget `origin` at the upstream repository.
 
 ## Choosing a dev process
 

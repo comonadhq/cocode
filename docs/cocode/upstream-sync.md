@@ -1,20 +1,22 @@
 # Upstream sync
 
-`pingdotgg/t3code` stays the upstream remote. This fork does not merge that history directly. The rename codemod would conflict on every identifier.
+CoCode originates from [`https://github.com/pingdotgg/t3code`](https://github.com/pingdotgg/t3code). Because the fork renames product identifiers across the tree, it does not merge raw upstream commits directly into `main`.
 
-Two branches carry upstream:
+## Private mirror repository
 
-- `upstream/main` is a mirror of upstream `main`. Nothing in this repository rewrites it.
-- `upstream-cocode` is a synthetic history. Each sync commit's tree is upstream `main` after `scripts/cocode-rename.mjs`. Its parent is the previous `upstream-cocode` commit, not the upstream commit, so a merge into this fork conflicts on behavior rather than on the rename.
+Raw upstream mirroring and daily scheduled sync automation live in the private companion repository `vahaah/cocode-upstream` ([ADR 0030](../adr/0030-public-repo-environment-secrets-and-private-upstream-mirror.md)):
 
-`scripts/sync-upstream.sh` fetches `https://github.com/pingdotgg/t3code.git`, updates both branches, and prints the upstream SHA it applied. `.github/workflows/sync-upstream.yml` runs that script every week and on `workflow_dispatch`, then pushes the two branches.
+- `upstream/main` mirrors raw upstream `main` without modification.
+- `upstream-cocode` carries a synthetic history where each commit tree is upstream `main` rewritten by `scripts/cocode-rename.mjs`, with the previous `upstream-cocode` commit as its parent so diffs isolate behavioral changes from identifier renames.
 
-The allow-list in `scripts/cocode-rename.rules.json` keeps the upstream remote URL, the MIT copyright line, and the Blacksmith `github.repository == 'pingdotgg/t3code'` checks in CI. Release and EAS workflows are not those checks. They target `vahaah/cocode`.
+Keeping mirror branches and sync automation inside `vahaah/cocode-upstream` keeps public `vahaah/cocode` clean on `main`.
 
-Merge `upstream-cocode` into the fork branch when you want upstream code. Do not commit the codemod's output by hand on top of an upstream merge.
+## Single rename source of truth
 
-For audited selective imports, record the raw upstream range in the integration commit.
-Build the merge base from the previously integrated raw upstream commit with the rename script.
-Apply the new audit exclusions to the incoming snapshot.
-Use that genuine renamed baseline explicitly when the synthetic ancestry has a different base.
-This keeps earlier fork exclusions visible as differences against upstream source.
+`scripts/cocode-rename.mjs`, `scripts/cocode-rename-check.mjs`, and `scripts/cocode-rename.rules.json` remain in `vahaah/cocode` as the single rename source of truth.
+
+The mirror workflow fetches the scripts and rules from `vahaah/cocode@main`, rewrites the upstream snapshot in a tokenless step, and validates the output with `node scripts/cocode-rename-check.mjs --mirror`. Mirror mode skips fork-only checks and `README.md` credit-block presence requirements while still failing on residual upstream identifiers.
+
+## Selective upstream imports
+
+Maintainers import selected upstream changes from `vahaah/cocode-upstream` rather than merging upstream wholesale. Every import records the raw upstream commit range, builds a renamed merge baseline when synthetic ancestry differs, and preserves CoCode's fork contracts ([ADR 0004](../adr/0004-upstream-integration-preserves-fork-contracts.md)).

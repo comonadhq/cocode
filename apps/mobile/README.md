@@ -131,7 +131,7 @@ The development variant uses `appVersion` to avoid recalculating the native fing
 For preview or production EAS environments, set `COCODE_SUPABASE_URL`,
 `COCODE_SUPABASE_PUBLISHABLE_KEY`, and `COCODE_RELAY_URL`
 as EAS environment variables. Expo config maps the canonical values into the mobile build.
-See [Supabase setup](../../docs/cocode/supabase-setup.md).
+See [CoCode Connect setup](../../docs/operations/connect-setup.md) for local configuration (Comonad's Supabase setup lives in private ops docs).
 
 Create a PR preview dev-client build manually:
 

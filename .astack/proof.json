@@ -1,543 +1,464 @@
 {
   "version": 1,
-  "change": "Event log receipt and capture-header pruning, deterministic server test waits, and cross-server fork new-issue scope guard (#99, #96, #93): add Migration 125 first_event_sequence backfill and disjoint partial receipt indexes, atomic EventSink.readCommandReplay and safe submitRunOutput replay, tiered 1-day visit and 30-day v2 receipt pruning with unsettled-work protection and CAS deletes, inclusive positive-cursor capture-header pruning, OrchestratorScenario.awaitStoredEvent and Deferred test waits under Scheduler.PreventSchedulerYield: true, and IssueService.newIssueScope fail-closed cross-server fork guards across MCP create_issue and WorkflowForge.issues.create",
-  "base": "0305db1e9d7adec72bd3b26a84db6370c5b1e27e",
+  "change": "Prepare vahaah/cocode for public MIT release with environment-scoped secrets, bounded upstream credit block, gitleaks CI gate, and private upstream mirror readiness (ADR 0030)",
+  "base": "45bbd360303e25fa6808feaebc6a345b59e236db",
   "scope": [
     {
-      "path": ".astack/models/EventPruneAndForkIssues.cfg",
-      "obligation": "S3-PRUNE-4",
-      "modelRefs": [
-        "TypeOK",
-        "ReplayAtomicAndBounded",
-        "ProtectedReceiptNeverPruned",
-        "CaptureHeadersRespectCursor",
-        "SubmitOutputNeverSubstitutesNull",
-        "CrossServerForkNeverAutoTargetsUpstream"
-      ]
+      "path": ".agents/skills/contribution-triage/SKILL.md",
+      "obligation": "PUB-CREDIT-1",
+      "modelRefs": ["MainCreditBounded"]
     },
     {
-      "path": ".astack/models/EventPruneAndForkIssues.tla",
-      "obligation": "S3-PRUNE-4",
-      "modelRefs": [
-        "TypeOK",
-        "ReplayAtomicAndBounded",
-        "ProtectedReceiptNeverPruned",
-        "CaptureHeadersRespectCursor",
-        "SubmitOutputNeverSubstitutesNull",
-        "CrossServerForkNeverAutoTargetsUpstream"
-      ]
+      "path": ".astack/models/PublicReleaseBoundary.cfg",
+      "obligation": "PUB-SECRETS-1",
+      "modelRefs": ["TypeOK", "MainSecretsScoped", "MainCreditBounded", "UntrustedNeverGetsSecrets"]
+    },
+    {
+      "path": ".astack/models/PublicReleaseBoundary.tla",
+      "obligation": "PUB-SECRETS-1",
+      "modelRefs": ["TypeOK", "MainSecretsScoped", "MainCreditBounded", "UntrustedNeverGetsSecrets"]
     },
     {
       "path": ".astack/proof.json",
-      "obligation": "S3-PRUNE-4",
-      "modelRefs": [
-        "TypeOK",
-        "ReplayAtomicAndBounded",
-        "ProtectedReceiptNeverPruned",
-        "CaptureHeadersRespectCursor",
-        "SubmitOutputNeverSubstitutesNull",
-        "CrossServerForkNeverAutoTargetsUpstream"
-      ]
+      "obligation": "PUB-SECRETS-1",
+      "modelRefs": ["TypeOK", "MainSecretsScoped", "MainCreditBounded", "UntrustedNeverGetsSecrets"]
     },
     {
-      "path": ".astack/s3-server-controls.json",
-      "obligation": "S3-PRUNE-4",
-      "modelRefs": [
-        "ReplayAtomicAndBounded",
-        "ProtectedReceiptNeverPruned",
-        "CaptureHeadersRespectCursor",
-        "CrossServerForkNeverAutoTargetsUpstream"
-      ]
+      "path": ".astack/public-release-controls.json",
+      "obligation": "PUB-SECRETS-1",
+      "modelRefs": ["MainSecretsScoped", "MainCreditBounded", "UntrustedNeverGetsSecrets"]
     },
     {
-      "path": "apps/server/src/issue/IssueService.test.ts",
-      "obligation": "S3-ISSUE-1",
-      "modelRefs": ["CrossServerForkNeverAutoTargetsUpstream"]
+      "path": ".github/ISSUE_TEMPLATE/bug_report.yml",
+      "obligation": "PUB-CREDIT-1",
+      "modelRefs": ["MainCreditBounded"]
     },
     {
-      "path": "apps/server/src/issue/IssueService.ts",
-      "obligation": "S3-ISSUE-1",
-      "modelRefs": ["CrossServerForkNeverAutoTargetsUpstream"]
+      "path": ".github/ISSUE_TEMPLATE/config.yml",
+      "obligation": "PUB-CREDIT-1",
+      "modelRefs": ["MainCreditBounded"]
     },
     {
-      "path": "apps/server/src/mcp/toolkits/issues/handlers.test.ts",
-      "obligation": "S3-ISSUE-2",
-      "modelRefs": ["CrossServerForkNeverAutoTargetsUpstream"]
+      "path": ".github/TRIAGE_EXEMPTIONS.td",
+      "obligation": "PUB-CREDIT-1",
+      "modelRefs": ["MainCreditBounded"]
     },
     {
-      "path": "apps/server/src/mcp/toolkits/issues/handlers.ts",
-      "obligation": "S3-ISSUE-2",
-      "modelRefs": ["CrossServerForkNeverAutoTargetsUpstream"]
+      "path": ".github/VOUCHED.td",
+      "obligation": "PUB-CREDIT-1",
+      "modelRefs": ["MainCreditBounded"]
     },
     {
-      "path": "apps/server/src/orchestration-v2/CheckpointCaptureService.ts",
-      "obligation": "S3-PRUNE-6",
-      "modelRefs": ["ProtectedReceiptNeverPruned"]
+      "path": ".github/dependabot.yml",
+      "obligation": "PUB-SECRETS-1",
+      "modelRefs": ["MainSecretsScoped"]
     },
     {
-      "path": "apps/server/src/orchestration-v2/ClaudeAutomaticDelivery.integration.test.ts",
-      "obligation": "S3-SCHED-1",
-      "modelRefs": ["TypeOK"]
+      "path": ".github/pull_request_template.md",
+      "obligation": "PUB-CREDIT-1",
+      "modelRefs": ["MainCreditBounded"]
     },
     {
-      "path": "apps/server/src/orchestration-v2/CommandReceiptStore.ts",
-      "obligation": "S3-PRUNE-3",
-      "modelRefs": ["ReplayAtomicAndBounded"]
+      "path": ".github/scripts/ci-changes.cjs",
+      "obligation": "PUB-CREDIT-1",
+      "modelRefs": ["MainCreditBounded"]
     },
     {
-      "path": "apps/server/src/orchestration-v2/DelegatedChildTerminalRetry.test.ts",
-      "obligation": "S3-SCHED-1",
-      "modelRefs": ["TypeOK"]
+      "path": ".github/workflows/ci.yml",
+      "obligation": "PUB-SECRETS-1",
+      "modelRefs": ["MainSecretsScoped", "MainCreditBounded", "UntrustedNeverGetsSecrets"]
     },
     {
-      "path": "apps/server/src/orchestration-v2/DelegatedCompletionDelivery.test.ts",
-      "obligation": "S3-SCHED-1",
-      "modelRefs": ["TypeOK"]
+      "path": ".github/workflows/mobile-eas-production.yml",
+      "obligation": "PUB-SECRETS-1",
+      "modelRefs": ["MainSecretsScoped", "UntrustedNeverGetsSecrets"]
     },
     {
-      "path": "apps/server/src/orchestration-v2/EventSink.ts",
-      "obligation": "S3-PRUNE-1",
-      "modelRefs": ["ReplayAtomicAndBounded"]
+      "path": ".github/workflows/pr-vouch.yml",
+      "obligation": "PUB-SECRETS-1",
+      "modelRefs": ["UntrustedNeverGetsSecrets"]
     },
     {
-      "path": "apps/server/src/orchestration-v2/EventStore.ts",
-      "obligation": "S3-PRUNE-3",
-      "modelRefs": ["ReplayAtomicAndBounded"]
+      "path": ".github/workflows/release-desktop.yml",
+      "obligation": "PUB-SECRETS-1",
+      "modelRefs": ["MainSecretsScoped"]
     },
     {
-      "path": "apps/server/src/orchestration-v2/FoundationPersistence.test.ts",
-      "obligation": "S3-PRUNE-4",
-      "modelRefs": ["ReplayAtomicAndBounded", "ProtectedReceiptNeverPruned"]
+      "path": ".github/workflows/release.yml",
+      "obligation": "PUB-SECRETS-1",
+      "modelRefs": ["MainSecretsScoped"]
     },
     {
-      "path": "apps/server/src/orchestration-v2/Orchestrator.receipt-race.test.ts",
-      "obligation": "S3-PRUNE-1",
-      "modelRefs": ["ReplayAtomicAndBounded"]
+      "path": ".github/workflows/sync-upstream.yml",
+      "obligation": "PUB-SECRETS-1",
+      "modelRefs": ["MainSecretsScoped"]
     },
     {
-      "path": "apps/server/src/orchestration-v2/Orchestrator.ts",
-      "obligation": "S3-PRUNE-1",
-      "modelRefs": ["ReplayAtomicAndBounded"]
+      "path": ".gitleaks.toml",
+      "obligation": "PUB-SECRETS-1",
+      "modelRefs": ["MainSecretsScoped"]
     },
     {
-      "path": "apps/server/src/orchestration-v2/ProjectionMaintenance.retries.test.ts",
-      "obligation": "S3-PRUNE-6",
-      "modelRefs": ["ProtectedReceiptNeverPruned"]
+      "path": ".macroscope/approvability.md",
+      "obligation": "PUB-CREDIT-1",
+      "modelRefs": ["MainCreditBounded"]
     },
     {
-      "path": "apps/server/src/orchestration-v2/ProjectionMaintenance.test.ts",
-      "obligation": "S3-PRUNE-4",
-      "modelRefs": [
-        "ReplayAtomicAndBounded",
-        "ProtectedReceiptNeverPruned",
-        "CaptureHeadersRespectCursor"
-      ]
+      "path": ".macroscope/check-run-agents/effect-service-conventions.md",
+      "obligation": "PUB-CREDIT-1",
+      "modelRefs": ["MainCreditBounded"]
     },
     {
-      "path": "apps/server/src/orchestration-v2/ProjectionMaintenance.ts",
-      "obligation": "S3-PRUNE-4",
-      "modelRefs": [
-        "ReplayAtomicAndBounded",
-        "ProtectedReceiptNeverPruned",
-        "CaptureHeadersRespectCursor"
-      ]
+      "path": ".macroscope/check-run-agents/ui-consistency.md",
+      "obligation": "PUB-CREDIT-1",
+      "modelRefs": ["MainCreditBounded"]
     },
     {
-      "path": "apps/server/src/orchestration-v2/RestartContinuation.test.ts",
-      "obligation": "S3-PRUNE-3",
-      "modelRefs": ["ReplayAtomicAndBounded"]
+      "path": ".macroscope/ignore.md",
+      "obligation": "PUB-CREDIT-1",
+      "modelRefs": ["MainCreditBounded"]
     },
     {
-      "path": "apps/server/src/orchestration-v2/SteeringCompletion.integration.test.ts",
-      "obligation": "S3-SCHED-1",
-      "modelRefs": ["TypeOK"]
+      "path": "AGENTS.md",
+      "obligation": "PUB-CREDIT-1",
+      "modelRefs": ["MainCreditBounded"]
     },
     {
-      "path": "apps/server/src/orchestration-v2/ThreadManagementService.test.ts",
-      "obligation": "S3-PRUNE-2",
-      "modelRefs": ["SubmitOutputNeverSubstitutesNull"]
+      "path": "CONTRIBUTING.md",
+      "obligation": "PUB-CREDIT-1",
+      "modelRefs": ["MainCreditBounded"]
     },
     {
-      "path": "apps/server/src/orchestration-v2/ThreadManagementService.ts",
-      "obligation": "S3-PRUNE-2",
-      "modelRefs": ["SubmitOutputNeverSubstitutesNull"]
+      "path": "README.md",
+      "obligation": "PUB-CREDIT-1",
+      "modelRefs": ["MainCreditBounded"]
     },
     {
-      "path": "apps/server/src/orchestration-v2/ThreadStop.test.ts",
-      "obligation": "S3-SCHED-1",
-      "modelRefs": ["TypeOK"]
+      "path": "apps/mobile/README.md",
+      "obligation": "PUB-CREDIT-1",
+      "modelRefs": ["MainCreditBounded"]
     },
     {
-      "path": "apps/server/src/orchestration-v2/runtimeLayer.test.ts",
-      "obligation": "S3-SCHED-1",
-      "modelRefs": ["TypeOK"]
+      "path": "apps/web/api/releases.test.ts",
+      "obligation": "PUB-SECRETS-1",
+      "modelRefs": ["MainSecretsScoped"]
     },
     {
-      "path": "apps/server/src/orchestration-v2/testkit/OrchestratorScenario.test.ts",
-      "obligation": "S3-SCHED-1",
-      "modelRefs": ["TypeOK"]
+      "path": "apps/web/src/components/workflows/WorkflowRunsView.tsx",
+      "obligation": "PUB-CREDIT-1",
+      "modelRefs": ["MainCreditBounded"]
     },
     {
-      "path": "apps/server/src/orchestration-v2/testkit/OrchestratorScenario.ts",
-      "obligation": "S3-SCHED-1",
-      "modelRefs": ["TypeOK"]
+      "path": "docs/README.md",
+      "obligation": "PUB-CREDIT-1",
+      "modelRefs": ["MainCreditBounded"]
     },
     {
-      "path": "apps/server/src/persistence/DatabaseStorage.test.ts",
-      "obligation": "S3-PRUNE-7",
-      "modelRefs": ["CaptureHeadersRespectCursor"]
-    },
-    {
-      "path": "apps/server/src/persistence/DatabaseStorage.ts",
-      "obligation": "S3-PRUNE-7",
-      "modelRefs": ["CaptureHeadersRespectCursor"]
-    },
-    {
-      "path": "apps/server/src/persistence/Migrations.test.ts",
-      "obligation": "S3-PRUNE-3",
-      "modelRefs": ["ReplayAtomicAndBounded"]
-    },
-    {
-      "path": "apps/server/src/persistence/Migrations.ts",
-      "obligation": "S3-PRUNE-3",
-      "modelRefs": ["ReplayAtomicAndBounded"]
-    },
-    {
-      "path": "apps/server/src/persistence/Migrations/100_RepairLegacyModelSelectionOptions.test.ts",
-      "obligation": "S3-PRUNE-3",
-      "modelRefs": ["ReplayAtomicAndBounded"]
-    },
-    {
-      "path": "apps/server/src/persistence/Migrations/125_ReceiptRetentionAndLegacyIndex.ts",
-      "obligation": "S3-PRUNE-8",
-      "modelRefs": ["ReplayAtomicAndBounded"]
-    },
-    {
-      "path": "apps/server/src/persistence/OrchestrationCommandReceipts.ts",
-      "obligation": "S3-PRUNE-3",
-      "modelRefs": ["ReplayAtomicAndBounded"]
-    },
-    {
-      "path": "apps/server/src/persistence/reconcileV2PreviewMigration.test.ts",
-      "obligation": "S3-PRUNE-3",
-      "modelRefs": ["ReplayAtomicAndBounded"]
-    },
-    {
-      "path": "apps/server/src/workflows/WorkflowForge.test.ts",
-      "obligation": "S3-ISSUE-2",
-      "modelRefs": ["CrossServerForkNeverAutoTargetsUpstream"]
-    },
-    {
-      "path": "apps/server/src/workflows/WorkflowForge.ts",
-      "obligation": "S3-ISSUE-2",
-      "modelRefs": ["CrossServerForkNeverAutoTargetsUpstream"]
-    },
-    {
-      "path": "apps/server/src/workflows/forgeApi.ts",
-      "obligation": "S3-ISSUE-2",
-      "modelRefs": ["CrossServerForkNeverAutoTargetsUpstream"]
-    },
-    {
-      "path": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
-      "obligation": "S3-ISSUE-1",
-      "modelRefs": ["CrossServerForkNeverAutoTargetsUpstream"]
-    },
-    {
-      "path": "docs/adr/0017-event-log-prune-stops-at-the-capture-cursor.md",
-      "obligation": "S3-PRUNE-7",
-      "modelRefs": ["CaptureHeadersRespectCursor"]
-    },
-    {
-      "path": "docs/adr/0029-event-log-receipt-pruning-and-cross-server-fork-issue-scope.md",
-      "obligation": "S3-PRUNE-4",
-      "modelRefs": [
-        "ReplayAtomicAndBounded",
-        "ProtectedReceiptNeverPruned",
-        "CaptureHeadersRespectCursor",
-        "SubmitOutputNeverSubstitutesNull",
-        "CrossServerForkNeverAutoTargetsUpstream"
-      ]
+      "path": "docs/adr/0030-public-repo-environment-secrets-and-private-upstream-mirror.md",
+      "obligation": "PUB-SECRETS-1",
+      "modelRefs": ["MainSecretsScoped", "MainCreditBounded", "UntrustedNeverGetsSecrets"]
     },
     {
       "path": "docs/adr/README.md",
-      "obligation": "S3-PRUNE-4",
+      "obligation": "PUB-SECRETS-1",
       "modelRefs": ["TypeOK"]
     },
     {
-      "path": "packages/client-runtime/src/sourceControlClients.test.ts",
-      "obligation": "S3-ISSUE-1",
-      "modelRefs": ["CrossServerForkNeverAutoTargetsUpstream"]
+      "path": "docs/cocode/supabase-email-template.html",
+      "obligation": "PUB-CREDIT-1",
+      "modelRefs": ["MainCreditBounded"]
     },
     {
-      "path": "packages/contracts/src/issue.ts",
-      "obligation": "S3-ISSUE-1",
-      "modelRefs": ["CrossServerForkNeverAutoTargetsUpstream"]
+      "path": "docs/cocode/supabase-setup.md",
+      "obligation": "PUB-SECRETS-1",
+      "modelRefs": ["MainSecretsScoped"]
     },
     {
-      "path": "packages/source-control-core/src/shared/definition.ts",
-      "obligation": "S3-ISSUE-1",
-      "modelRefs": ["CrossServerForkNeverAutoTargetsUpstream"]
+      "path": "docs/cocode/upstream-sync.md",
+      "obligation": "PUB-CREDIT-1",
+      "modelRefs": ["MainCreditBounded"]
+    },
+    {
+      "path": "docs/internals/cocode-connect.md",
+      "obligation": "PUB-CREDIT-1",
+      "modelRefs": ["MainCreditBounded"]
+    },
+    {
+      "path": "docs/internals/effect-services.md",
+      "obligation": "PUB-CREDIT-1",
+      "modelRefs": ["MainCreditBounded"]
+    },
+    {
+      "path": "docs/internals/glossary.md",
+      "obligation": "PUB-CREDIT-1",
+      "modelRefs": ["MainCreditBounded"]
+    },
+    {
+      "path": "docs/operations/android-notifications.md",
+      "obligation": "PUB-CREDIT-1",
+      "modelRefs": ["MainCreditBounded"]
+    },
+    {
+      "path": "docs/operations/connect-setup.md",
+      "obligation": "PUB-CREDIT-1",
+      "modelRefs": ["MainCreditBounded"]
+    },
+    {
+      "path": "docs/operations/development.md",
+      "obligation": "PUB-CREDIT-1",
+      "modelRefs": ["MainCreditBounded"]
+    },
+    {
+      "path": "docs/operations/release.md",
+      "obligation": "PUB-SECRETS-1",
+      "modelRefs": ["MainSecretsScoped"]
+    },
+    {
+      "path": "infra/relay/README.md",
+      "obligation": "PUB-CREDIT-1",
+      "modelRefs": ["MainCreditBounded"]
+    },
+    {
+      "path": "pnpm-lock.yaml",
+      "obligation": "PUB-SECRETS-1",
+      "modelRefs": ["MainSecretsScoped", "UntrustedNeverGetsSecrets"]
+    },
+    {
+      "path": "scripts/cocode-rename-check.mjs",
+      "obligation": "PUB-CREDIT-1",
+      "modelRefs": ["MainCreditBounded"]
+    },
+    {
+      "path": "scripts/cocode-rename.mjs",
+      "obligation": "PUB-CREDIT-1",
+      "modelRefs": ["MainCreditBounded"]
+    },
+    {
+      "path": "scripts/cocode-rename.rules.json",
+      "obligation": "PUB-CREDIT-1",
+      "modelRefs": ["MainCreditBounded"]
+    },
+    {
+      "path": "scripts/cocode-rename.test.mjs",
+      "obligation": "PUB-CREDIT-1",
+      "modelRefs": ["MainCreditBounded"]
+    },
+    {
+      "path": "scripts/package.json",
+      "obligation": "PUB-SECRETS-1",
+      "modelRefs": ["MainSecretsScoped", "UntrustedNeverGetsSecrets"]
+    },
+    {
+      "path": "scripts/sync-upstream.sh",
+      "obligation": "PUB-CREDIT-1",
+      "modelRefs": ["MainCreditBounded"]
+    },
+    {
+      "path": "scripts/workflow-secrets-check.mjs",
+      "obligation": "PUB-SECRETS-1",
+      "modelRefs": ["MainSecretsScoped", "UntrustedNeverGetsSecrets"]
+    },
+    {
+      "path": "scripts/workflow-secrets-check.test.mjs",
+      "obligation": "PUB-SECRETS-1",
+      "modelRefs": ["MainSecretsScoped", "UntrustedNeverGetsSecrets"]
+    },
+    {
+      "path": "vite.config.ts",
+      "obligation": "PUB-CREDIT-1",
+      "modelRefs": ["MainCreditBounded"]
     }
   ],
   "domain": {
-    "context": "Event log retention",
+    "context": "Release delivery",
     "glossary": "docs/internals/glossary.md",
     "aggregate": {
-      "path": "apps/server/src/orchestration-v2/ProjectionMaintenance.ts",
-      "symbol": "planPrunePass"
+      "path": "scripts/workflow-secrets-check.mjs",
+      "symbol": "findWorkflowSecretViolations"
     },
-    "terms": [
-      "Prune mark",
-      "Pruned-through boundary",
-      "Capture floor",
-      "Issue binding",
-      "Explicit issue scope"
-    ],
+    "terms": ["Upstream mirror repository", "Upstream credit block"],
     "invariants": [
       {
-        "name": "Atomic EventSink.readCommandReplay returns a receipt with its exact [first_event_sequence, result_sequence] range or Option.none() and never observes pruned or cross-generation events",
-        "modelRef": "ReplayAtomicAndBounded"
+        "name": "Every workflow job reading non-GITHUB_TOKEN secrets or vars binds to production or testflight with no untrusted trigger, no on.workflow_call.secrets, and no unsafe caller secrets block",
+        "modelRef": "MainSecretsScoped"
       },
       {
-        "name": "Receipts owned by unsettled outbox effects, webhooks, or runtime requests are never pruned",
-        "modelRef": "ProtectedReceiptNeverPruned"
+        "name": "README.md contains exactly one closed upstream-credit block in fork mode and zero forbidden upstream identifiers outside it",
+        "modelRef": "MainCreditBounded"
       },
       {
-        "name": "Capture header pruning deletes sequence <= captureCursor only when captureCursor > 0 and leaves zero-cursor and above-cursor headers intact",
-        "modelRef": "CaptureHeadersRespectCursor"
-      },
-      {
-        "name": "ThreadManagementService.submitRunOutput never dispatches a substitute null payload when a receipt is pruned mid-call",
-        "modelRef": "SubmitOutputNeverSubstitutesNull"
-      },
-      {
-        "name": "Cross-server and unproven forks never silently target the upstream repository when new-issue scope is omitted without a Settings binding",
-        "modelRef": "CrossServerForkNeverAutoTargetsUpstream"
+        "name": "No passing PR introduces a workflow that exposes custom secrets or vars under an untrusted trigger",
+        "modelRef": "UntrustedNeverGetsSecrets"
       }
     ],
     "adrs": [
       {
-        "file": "docs/adr/0029-event-log-receipt-pruning-and-cross-server-fork-issue-scope.md",
+        "file": "docs/adr/0030-public-repo-environment-secrets-and-private-upstream-mirror.md",
         "decision": "D1"
       },
       {
-        "file": "docs/adr/0029-event-log-receipt-pruning-and-cross-server-fork-issue-scope.md",
+        "file": "docs/adr/0030-public-repo-environment-secrets-and-private-upstream-mirror.md",
         "decision": "D2"
       },
       {
-        "file": "docs/adr/0029-event-log-receipt-pruning-and-cross-server-fork-issue-scope.md",
+        "file": "docs/adr/0030-public-repo-environment-secrets-and-private-upstream-mirror.md",
         "decision": "D3"
-      },
-      {
-        "file": "docs/adr/0029-event-log-receipt-pruning-and-cross-server-fork-issue-scope.md",
-        "decision": "D4"
       }
     ],
     "controls": {
-      "matrix": ".astack/s3-server-controls.json",
-      "criteria": [
-        "S3-PRUNE-1",
-        "S3-PRUNE-2",
-        "S3-PRUNE-3",
-        "S3-PRUNE-4",
-        "S3-PRUNE-5",
-        "S3-PRUNE-6",
-        "S3-PRUNE-7",
-        "S3-PRUNE-8",
-        "S3-SCHED-1",
-        "S3-ISSUE-1",
-        "S3-ISSUE-2"
-      ]
+      "matrix": ".astack/public-release-controls.json",
+      "criteria": ["PUB-SECRETS-1", "PUB-CREDIT-1"]
     }
   },
   "category": {
     "carrier": {
       "kind": "artifact",
-      "contract": "planPrunePass maps read-only prune bounds and clock time to a bounded PrunePassPlan covering receipt cutoffs, event floor, and positive-cursor capture-header pruning; awaitStoredEvent awaits typed stored events without subscribe gaps; and makeSourceControlDefinitionRegistry computes NewIssueDefault so IssueService.newIssueScope fails closed on cross-server and unproven forks."
+      "contract": "findWorkflowSecretViolations validates GitHub workflow and composite action YAML files against the allowed environment and untrusted-trigger policy; findBoundedBlocks validates bounded credit-block markers and masks their spans for cocode-rename.mjs."
     },
     "objects": [
       {
-        "name": "PrunePassBounds",
+        "name": "DEFAULT_WORKFLOW_SECRETS_POLICY",
         "link": {
-          "path": "apps/server/src/orchestration-v2/ProjectionMaintenance.ts",
-          "symbol": "PrunePassBounds"
+          "path": "scripts/workflow-secrets-check.mjs",
+          "symbol": "DEFAULT_WORKFLOW_SECRETS_POLICY"
         }
       },
       {
-        "name": "PrunePassPlan",
+        "name": "loadRules",
         "link": {
-          "path": "apps/server/src/orchestration-v2/ProjectionMaintenance.ts",
-          "symbol": "PrunePassPlan"
-        }
-      },
-      {
-        "name": "StoredEventOf",
-        "link": {
-          "path": "apps/server/src/orchestration-v2/testkit/OrchestratorScenario.ts",
-          "symbol": "StoredEventOf"
-        }
-      },
-      {
-        "name": "NewIssueDefault",
-        "link": {
-          "path": "packages/source-control-core/src/shared/definition.ts",
-          "symbol": "NewIssueDefault"
+          "path": "scripts/cocode-rename.mjs",
+          "symbol": "loadRules"
         }
       }
     ],
     "arrows": [
       {
-        "name": "planPrunePass",
-        "from": "PrunePassBounds",
-        "to": "PrunePassPlan",
+        "name": "findWorkflowSecretViolations",
+        "from": "DEFAULT_WORKFLOW_SECRETS_POLICY",
+        "to": "DEFAULT_WORKFLOW_SECRETS_POLICY",
         "link": {
-          "path": "apps/server/src/orchestration-v2/ProjectionMaintenance.ts",
-          "symbol": "planPrunePass"
+          "path": "scripts/workflow-secrets-check.mjs",
+          "symbol": "findWorkflowSecretViolations"
         },
         "effects": []
       },
       {
-        "name": "awaitStoredEvent",
-        "from": "StoredEventOf",
-        "to": "StoredEventOf",
+        "name": "findBoundedBlocks",
+        "from": "loadRules",
+        "to": "loadRules",
         "link": {
-          "path": "apps/server/src/orchestration-v2/testkit/OrchestratorScenario.ts",
-          "symbol": "awaitStoredEvent"
-        },
-        "effects": []
-      },
-      {
-        "name": "makeSourceControlDefinitionRegistry",
-        "from": "NewIssueDefault",
-        "to": "NewIssueDefault",
-        "link": {
-          "path": "packages/source-control-core/src/shared/definition.ts",
-          "symbol": "makeSourceControlDefinitionRegistry"
+          "path": "scripts/cocode-rename.mjs",
+          "symbol": "findBoundedBlocks"
         },
         "effects": []
       }
     ],
     "composites": [],
-    "equality": "PrunePassPlan bounds, bounded CommandReplayV2 event slices, StoredEventOf observations, and NewIssueDefault / IssueBinding selections compare structurally by value.",
+    "equality": "Violation lists, bounded credit spans, and renamed tree outputs compare structurally by value.",
     "laws": [
       {
         "law": "id-left",
         "status": "not_applicable",
-        "reason": "The S3 proof declares independent boundary arrows across prune planning, test event synchronization, and cross-server fork new-issue resolution. It declares no composite, functor, or monad."
+        "reason": "The public release gate declares two independent pure validation arrows and declares no composite, functor, or monad."
       },
       {
         "law": "id-right",
         "status": "not_applicable",
-        "reason": "The S3 proof declares independent boundary arrows across prune planning, test event synchronization, and cross-server fork new-issue resolution. It declares no composite, functor, or monad."
+        "reason": "The public release gate declares two independent pure validation arrows and declares no composite, functor, or monad."
       },
       {
         "law": "assoc",
         "status": "not_applicable",
-        "reason": "The S3 proof declares independent boundary arrows across prune planning, test event synchronization, and cross-server fork new-issue resolution. It declares no composite, functor, or monad."
+        "reason": "The public release gate declares two independent pure validation arrows and declares no composite, functor, or monad."
       },
       {
         "law": "functor-id",
         "status": "not_applicable",
-        "reason": "The S3 proof declares independent boundary arrows across prune planning, test event synchronization, and cross-server fork new-issue resolution. It declares no composite, functor, or monad."
+        "reason": "The public release gate declares two independent pure validation arrows and declares no composite, functor, or monad."
       },
       {
         "law": "functor-comp",
         "status": "not_applicable",
-        "reason": "The S3 proof declares independent boundary arrows across prune planning, test event synchronization, and cross-server fork new-issue resolution. It declares no composite, functor, or monad."
+        "reason": "The public release gate declares two independent pure validation arrows and declares no composite, functor, or monad."
       },
       {
         "law": "monad-left",
         "status": "not_applicable",
-        "reason": "The S3 proof declares independent boundary arrows across prune planning, test event synchronization, and cross-server fork new-issue resolution. It declares no composite, functor, or monad."
+        "reason": "The public release gate declares two independent pure validation arrows and declares no composite, functor, or monad."
       },
       {
         "law": "monad-right",
         "status": "not_applicable",
-        "reason": "The S3 proof declares independent boundary arrows across prune planning, test event synchronization, and cross-server fork new-issue resolution. It declares no composite, functor, or monad."
+        "reason": "The public release gate declares two independent pure validation arrows and declares no composite, functor, or monad."
       },
       {
         "law": "monad-assoc",
         "status": "not_applicable",
-        "reason": "The S3 proof declares independent boundary arrows across prune planning, test event synchronization, and cross-server fork new-issue resolution. It declares no composite, functor, or monad."
+        "reason": "The public release gate declares two independent pure validation arrows and declares no composite, functor, or monad."
       }
     ],
-    "typedWitness": "docs/adr/0029-event-log-receipt-pruning-and-cross-server-fork-issue-scope.md"
+    "typedWitness": "docs/adr/0030-public-repo-environment-secrets-and-private-upstream-mirror.md"
   },
   "abstraction": {
-    "hides": "EventSink hides read-only SQLite snapshot transactions and [first_event_sequence, result_sequence] bounds behind readCommandReplay and commitCommand; ProjectionMaintenance hides disjoint partial-index scans, unsettled-work exclusion predicates, generation-exact CAS deletes, and ordered receipt/event/legacy/capture-header phasing behind planPrunePass and pruneEventStore; OrchestratorScenario hides PubSub-before-replay subscription ordering behind awaitStoredEvent; and IssueService hides repository fork provenance and Settings precedence behind newIssueScope.",
+    "hides": "scripts/workflow-secrets-check.mjs hides YAML 1.2 AST traversal, expression scanning, trigger classification, and reusable-callee analysis behind findWorkflowSecretViolations; scripts/cocode-rename.mjs hides bounded marker state-machine scanning, span merging, and fork-only rule filtering behind findBoundedBlocks and findViolations.",
     "callersKnow": [
-      "EventSink.readCommandReplay returns Option.none() when a receipt was pruned or an atomic receipt plus bounded [first_event_sequence, result_sequence] events slice when present, and ThreadManagementService.submitRunOutput never dispatches a substitute null payload on prune.",
-      "pruneEventStore prunes thread.visit receipts after 1 day and other v2 receipts after 30 days through min(head, projections, captureCursor) when captureCursor > 0, preserves unsettled outbox/webhook/runtime-request receipts, uses disjoint partial indexes, keeps live anchors and verify() valid, and prunes shared_context_capture_headers <= captureCursor only when captureCursor > 0.",
-      "OrchestratorScenario.awaitStoredEvent and producer-owned Deferreds make forked-reaction server tests pass under both default and Scheduler.PreventSchedulerYield: true modes outside layer construction with zero production changes.",
-      "MCP create_issue and WorkflowForge.issues.create fail closed with scope-required listing usable scopes on cross-server or unproven forks when scope is omitted without a Settings binding, while explicit scopes, Settings bindings, proven same-server forks, and key-only projectScope reads work as documented."
+      "findWorkflowSecretViolations returns an empty list only when every custom secret and var runs in an allowed environment with no untrusted trigger, no on.workflow_call.secrets, and safe local secrets: inherit callers.",
+      "findBoundedBlocks and findViolations in fork mode enforce exactly one closed upstream-credit block in README.md with zero forbidden identifiers outside it while rewriteTree preserves the block idempotently."
     ],
-    "deletionTest": "Removing /\\ ~receiptProtected from PruneReceipt permits pruning a receipt owned by unsettled outbox, webhook, or runtime-request work and violates ProtectedReceiptNeverPruned.",
+    "deletionTest": "Removing /\\ SecretsGate(pr.wf) from CheckPr allows an untrusted-trigger workflow carrying secrets to pass CI, violating UntrustedNeverGetsSecrets.",
     "alternatives": [
       {
-        "name": "Flat 30-day cutoff for all v2 receipts including thread.visit",
-        "rejectedBecause": "Retains roughly 45k thread.visit receipts and their covered events for 30 days instead of matching the 1-day event retention window."
+        "name": "Manual GitHub Settings without static workflow checking",
+        "rejectedBecause": "Missing environment bindings or workflow_call.secrets shadowing pass CI and fail only during a live production release."
       },
       {
-        "name": "Test-only settleReactions helper or moving Orchestrator reactions into the outbox",
-        "rejectedBecause": "A test-only fence hides real production races while moving reactions into the outbox adds unnecessary production machinery for a test-synchronization defect."
-      },
-      {
-        "name": "Guard only MCP create_issue for cross-server forks",
-        "rejectedBecause": "Leaves WorkflowForge.issues.create silently targeting upstream when scope is omitted on a cross-server fork."
+        "name": "Exempt README.md completely and add a separate readme-credit-check script",
+        "rejectedBecause": "Splits identifier-gate ownership across two scripts and stops upstream mirror sync from renaming README.md."
       }
     ],
     "relation": [
       {
         "concrete": {
-          "path": "apps/server/src/orchestration-v2/ProjectionMaintenance.ts",
-          "symbol": "planPrunePass"
+          "path": "scripts/workflow-secrets-check.mjs",
+          "symbol": "findWorkflowSecretViolations"
         },
-        "modelAction": "PruneReceipt"
+        "modelAction": "CheckPr"
       },
       {
         "concrete": {
-          "path": "packages/source-control-core/src/shared/definition.ts",
-          "symbol": "makeSourceControlDefinitionRegistry"
+          "path": "scripts/cocode-rename.mjs",
+          "symbol": "findBoundedBlocks"
         },
-        "modelAction": "ResolveNewIssueScope"
+        "modelAction": "CheckPr"
       }
     ],
     "omitted": [
-      "EventPruneAndForkIssues.tla models one reusable command ID across two generations, four sequence positions, cursor progression, receipt protection, capture-header pruning, submitRunOutput replay, and cross-server fork scope resolution; it does not model SQLite WAL locking, partial-index query plans, page pacing, Effect fiber scheduling, or Git remote URL parsing. Those concrete behaviors are verified by Migrations.test.ts, Orchestrator.receipt-race.test.ts, ThreadManagementService.test.ts, ProjectionMaintenance.test.ts, ProjectionMaintenance.retries.test.ts, FoundationPersistence.test.ts, DatabaseStorage.test.ts, OrchestratorScenario.test.ts, IssueService.test.ts, handlers.test.ts, WorkflowForge.test.ts, and a disposable 2.35 GB live-snapshot prune measurement."
+      "PublicReleaseBoundary.tla abstracts YAML syntax, regex matching, gitleaks scanning, GitHub repository settings APIs, and the separate private vahaah/cocode-upstream mirror runtime into finite workflow and README gate predicates; focused unit tests (scripts/workflow-secrets-check.test.mjs, scripts/cocode-rename.test.mjs, scripts/agent-skills.test.ts, apps/web/api/releases.test.ts) and live gitleaks plus positive-control runs verify concrete behavior."
     ]
   },
   "model": {
-    "module": ".astack/models/EventPruneAndForkIssues.tla",
-    "config": ".astack/models/EventPruneAndForkIssues.cfg",
+    "module": ".astack/models/PublicReleaseBoundary.tla",
+    "config": ".astack/models/PublicReleaseBoundary.cfg",
     "dependencies": [],
     "bounds": [
-      "Event and capture-header sequences 1..4 with captureCursor in 0..4 and two receipt generations (gen1 [1..2], gen2 [3..3]) for one reusable command ID.",
-      "Fork provenance across {same_server, cross_server, unproven}, Settings binding in BOOLEAN, and explicit scope in {none, upstream, unknown}."
+      "Workflow states across 5 booleans (hasSecret, untrusted, envValid, callSecrets, inheritSafe) and README states across present (BOOLEAN), blocks (0..2), malformed (BOOLEAN), and outsideLeak (BOOLEAN)."
     ],
     "fairness": [],
-    "invariants": [
-      "TypeOK",
-      "ReplayAtomicAndBounded",
-      "ProtectedReceiptNeverPruned",
-      "CaptureHeadersRespectCursor",
-      "SubmitOutputNeverSubstitutesNull",
-      "CrossServerForkNeverAutoTargetsUpstream"
-    ],
+    "invariants": ["TypeOK", "MainSecretsScoped", "MainCreditBounded", "UntrustedNeverGetsSecrets"],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/EventPruneAndForkIssues.tla",
-    "action": "PruneReceipt",
-    "original": "/\\ ~receiptProtected",
+    "file": ".astack/models/PublicReleaseBoundary.tla",
+    "action": "CheckPr",
+    "original": "/\\ SecretsGate(pr.wf)",
     "replacement": "/\\ TRUE",
-    "defect": "Removing the unsettled-work receipt protection guard from PruneReceipt permits deleting a receipt still owned by pending outbox, webhook, or runtime-request work, violating ProtectedReceiptNeverPruned.",
+    "defect": "Removing SecretsGate(pr.wf) from CheckPr allows an untrusted-trigger workflow with secrets to pass CI, violating UntrustedNeverGetsSecrets.",
     "expect": {
       "kind": "invariant",
-      "name": "ProtectedReceiptNeverPruned"
+      "name": "UntrustedNeverGetsSecrets"
     }
   },
   "limits": [
-    "Finite TLA+ model checking does not prove TypeScript, SQLite WAL concurrency, SQLite query planner index selection, or Effect fiber scheduling; focused unit, multi-connection WAL, migration, EXPLAIN QUERY PLAN, dual-yield-mode orchestration tests, and a disposable 2.35 GB real-database measurement cover the concrete implementation.",
-    "Pre-existing live databases reclaim SQLite file pages after the first due prune pass completes and runs VACUUM (or maintenance compact), while subsequent idle passes read only the partial-indexed tail."
+    "Finite TLA+ model checking proves only the abstract gate-and-merge invariants; concrete YAML parsing, credit-block state machine edge cases, gitleaks allowlists, and GitHub environment/ruleset cutover are verified by unit tests, positive-control gitleaks runs, and S2 live GitHub API checks."
   ]
 }

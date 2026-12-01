@@ -1,7 +1,7 @@
 # CoCode Connect Relay
 
 > [!NOTE]
-> CoCode auth and Postgres: [Supabase setup](../../docs/cocode/supabase-setup.md).
+> CoCode auth and Postgres run on Supabase (Comonad's project settings live in private ops docs and relay configuration).
 > Sign in from the app under Settings > Sharing & access. Only the `prod` Alchemy stage deploys.
 
 The relay is the hosted control plane for CoCode Connect. It helps clients discover and connect to
@@ -76,7 +76,7 @@ dependencies represented at their boundary rather than mocking internal behavior
 ## Deployment
 
 `prod` is the only Alchemy stage that deploys. It is the shared hosted relay. Its Postgres database
-is the Supabase project in [Supabase setup](../../docs/cocode/supabase-setup.md). Every other stage
+is the configured Supabase project (Comonad's instance details live in private ops docs and relay configuration). Every other stage
 stops at database setup in [`src/db.ts`](./src/db.ts), with an error that names this rule.
 
 [`.github/workflows/deploy-relay.yml`](../../.github/workflows/deploy-relay.yml) deploys `prod` on
@@ -149,5 +149,5 @@ and hosted web builds.
 
 See:
 
-- [Supabase setup](../../docs/cocode/supabase-setup.md) for the project, allowlist, and redirect URLs.
+- [Connect setup](../../docs/operations/connect-setup.md) for local client configuration.
 - [CoCode Connect architecture](../../docs/internals/cocode-connect.md) for environment linking and trust boundaries.

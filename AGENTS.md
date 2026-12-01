@@ -10,7 +10,7 @@ It's important we maintain the things users love about CoCode as we continue to 
 
 ### 1. Built on open source
 
-CoCode is Comonad's fork of [upstream](https://github.com/pingdotgg/t3code), which is open source under the MIT license. The CoCode repository is private. `LICENSE` keeps the MIT license and its copyright notices. The compiled CLI runs as `cocode`, and its npm package name is `@comonad/cocode`. Upstream changes come in through the [upstream sync](docs/cocode/upstream-sync.md).
+CoCode is Comonad's fork of [upstream](https://github.com/pingdotgg/t3code), which is open source under the MIT license. The CoCode repository is public under the MIT license. `LICENSE` keeps the MIT license and its copyright notices. The compiled CLI runs as `cocode`, and its npm package name is `@comonad/cocode`. Upstream changes come in through the [upstream sync](docs/cocode/upstream-sync.md).
 
 ### 2. Performance without compromise
 
@@ -151,7 +151,7 @@ For mobile verification, a missing or outdated native client is a build step, no
 - Body: the problem in a sentence or two, then how you fixed it. End with the model and harness that did the work.
 - UI changes need before/after images. Motion or timing needs a short video.
 - Upload PR evidence to GitHub. Never commit PR-only screenshots or assets such as `.github/pr-assets/`.
-- One request is one PR. Split it only when the maintainer asks. Outside contributions follow the stricter [one problem per PR](CONTRIBUTING.md#one-problem) rule.
+- One request is one PR. Split it only when the maintainer asks. Outside contributions follow [CONTRIBUTING.md](CONTRIBUTING.md).
 - When babysitting: call `watch_pull_request` and end your turn. CoCode wakes you on checks, comments, or conflicts. Do not poll or sleep. Verify each bot finding against the source, fix real ones, dismiss false positives with a written reason. Stay quiet when nothing is new. Stop when the bots are green on the latest commit.
 
 ## Documentation
