@@ -46,6 +46,7 @@ export interface ProjectionMaintenanceV2Shape {
     {
       readonly deletedEventCount: number;
       readonly deletedReceiptCount: number;
+      readonly deletedCaptureHeaderCount: number;
       readonly purgedRowCount: number;
       readonly reclaimableBytes: number;
       readonly boundedBy: PruneBound | null;
@@ -102,9 +103,30 @@ type PruneMetadataRow = {
 };
 
 const RETAINED_EVENT_HISTORY = Duration.days(1);
+export const RETAINED_RECEIPT_HISTORY = Duration.days(30);
 // Small pages bound work on the reader worker and synchronous fallback.
 const PAGE_SIZE = 50;
 const REFERENCE_SCAN_WINDOW = 1000;
+
+export interface PrunePassBounds {
+  readonly head: number;
+  readonly projections: number;
+  readonly captureCursor: number;
+  readonly prunedThrough: number;
+  readonly mark: { readonly sequence: number; readonly updatedAt: DateTime.Utc } | null;
+}
+
+export interface PrunePassPlan {
+  readonly events: { readonly throughSequence: number; readonly boundedBy: PruneBound } | null;
+  readonly nextMark: number | null;
+  readonly receipts: {
+    readonly throughResultSequence: number;
+    readonly visitAcceptedBefore: DateTime.Utc;
+    readonly acceptedBefore: DateTime.Utc;
+  };
+  readonly legacyThroughSequence: number;
+  readonly captureHeadersThroughSequence: number;
+}
 
 const tightestPruneLimit = (limits: {
   readonly mark: number;
@@ -119,6 +141,43 @@ const tightestPruneLimit = (limits: {
   return candidates.reduce((tightest, next) =>
     next.sequence < tightest.sequence ? next : tightest,
   );
+};
+
+export const planPrunePass = (bounds: PrunePassBounds, now: DateTime.Utc): PrunePassPlan => {
+  const markIsDue =
+    bounds.mark !== null &&
+    DateTime.toEpochMillis(now) - DateTime.toEpochMillis(bounds.mark.updatedAt) >=
+      Duration.toMillis(RETAINED_EVENT_HISTORY);
+  const events =
+    bounds.mark !== null && markIsDue
+      ? (() => {
+          const limit = tightestPruneLimit({
+            mark: bounds.mark.sequence,
+            projections: bounds.projections,
+            captureCursor: bounds.captureCursor,
+          });
+          return {
+            throughSequence: Math.max(0, limit.sequence),
+            boundedBy: limit.bound,
+          };
+        })()
+      : null;
+  const hasCaptureCursor = bounds.captureCursor > 0;
+  return {
+    events,
+    nextMark: bounds.mark === null || markIsDue ? bounds.head : null,
+    receipts: {
+      throughResultSequence: hasCaptureCursor
+        ? Math.min(bounds.head, bounds.projections, bounds.captureCursor)
+        : -1,
+      visitAcceptedBefore: DateTime.subtractDuration(now, RETAINED_EVENT_HISTORY),
+      acceptedBefore: DateTime.subtractDuration(now, RETAINED_RECEIPT_HISTORY),
+    },
+    legacyThroughSequence: hasCaptureCursor
+      ? Math.max(0, Math.min(bounds.head, bounds.captureCursor - 1))
+      : 0,
+    captureHeadersThroughSequence: hasCaptureCursor ? bounds.captureCursor : 0,
+  };
 };
 
 export const layer: Layer.Layer<
@@ -216,6 +275,165 @@ export const layer: Layer.Layer<
       return referenced;
     });
 
+    const loadProtectedReceipts = Effect.fnUntraced(function* () {
+      const [outboxRows, webhookRows, requestRows] = yield* Effect.all([
+        sql<{ readonly effect_id: string; readonly command_id: string }>`
+          SELECT effect_id, command_id
+          FROM orchestration_v2_effect_outbox
+          WHERE status IN ('pending', 'running')
+        `.pipe(NodeSqliteClient.readOnly),
+        sql<{ readonly task_id: string; readonly delivery_id: string }>`
+          SELECT task_id, delivery_id
+          FROM scheduled_task_webhook_pending
+          WHERE state IN ('pending', 'dispatching', 'running')
+        `.pipe(NodeSqliteClient.readOnly),
+        sql<{ readonly runtime_request_id: string }>`
+          SELECT runtime_request_id
+          FROM orchestration_v2_projection_runtime_requests
+          WHERE status = 'pending'
+        `.pipe(NodeSqliteClient.readOnly),
+      ]);
+      const exact = new Set<string>();
+      const prefixes: Array<string> = [];
+      const suffixes: Array<string> = [];
+      for (const row of outboxRows) {
+        exact.add(row.command_id);
+        exact.add(`command:mailbox-accepted:${row.effect_id}`);
+        exact.add(`command:steer-follow-up:${row.effect_id}`);
+        prefixes.push(`${row.command_id}:`, `${row.effect_id}:`);
+      }
+      for (const row of webhookRows) {
+        const key = `scheduled-task:${row.task_id}:webhook:${row.delivery_id}`;
+        exact.add(key);
+        prefixes.push(`${key}:`);
+      }
+      for (const row of requestRows) {
+        prefixes.push(`${row.runtime_request_id}:`);
+        suffixes.push(`:${row.runtime_request_id}`);
+      }
+      return (commandId: string) =>
+        exact.has(commandId) ||
+        prefixes.some((prefix) => commandId.startsWith(prefix)) ||
+        suffixes.some((suffix) => commandId.endsWith(suffix));
+    });
+
+    const pruneCommandReceiptTier = Effect.fnUntraced(function* (input: {
+      readonly tier: "visit" | "other";
+      readonly acceptedBeforeIso: string;
+      readonly throughResultSequence: number;
+      readonly throughReceiptRowId: number;
+      readonly isProtected: (commandId: string) => boolean;
+      readonly betweenPages: Effect.Effect<void>;
+    }) {
+      let deleted = 0;
+      let cursorAcceptedAt = "";
+      let cursorRowId = 0;
+      for (;;) {
+        const rows = yield* (
+          input.tier === "visit"
+            ? sql<{
+                readonly row_id: number;
+                readonly command_id: string;
+                readonly accepted_at: string;
+                readonly result_sequence: number;
+              }>`
+              SELECT
+                receipt.rowid AS row_id,
+                receipt.command_id,
+                receipt.accepted_at,
+                receipt.result_sequence
+              FROM orchestration_command_receipts AS receipt
+                INDEXED BY idx_orch_command_receipts_v2_visits
+              WHERE receipt.command_type = 'thread.visit'
+                AND receipt.accepted_at <= ${input.acceptedBeforeIso}
+                AND (receipt.accepted_at, receipt.rowid) > (${cursorAcceptedAt}, ${cursorRowId})
+                AND receipt.rowid <= ${input.throughReceiptRowId}
+              ORDER BY receipt.accepted_at ASC, receipt.rowid ASC
+              LIMIT ${PAGE_SIZE}
+            `
+            : sql<{
+                readonly row_id: number;
+                readonly command_id: string;
+                readonly accepted_at: string;
+                readonly result_sequence: number;
+              }>`
+              SELECT
+                receipt.rowid AS row_id,
+                receipt.command_id,
+                receipt.accepted_at,
+                receipt.result_sequence
+              FROM orchestration_command_receipts AS receipt
+                INDEXED BY idx_orch_command_receipts_v2_other
+              WHERE receipt.command_type NOT IN ('legacy', 'thread.visit')
+                AND receipt.accepted_at <= ${input.acceptedBeforeIso}
+                AND (receipt.accepted_at, receipt.rowid) > (${cursorAcceptedAt}, ${cursorRowId})
+                AND receipt.rowid <= ${input.throughReceiptRowId}
+              ORDER BY receipt.accepted_at ASC, receipt.rowid ASC
+              LIMIT ${PAGE_SIZE}
+            `
+        ).pipe(NodeSqliteClient.readOnly);
+        const eligible = rows.filter(
+          (row) =>
+            row.result_sequence <= input.throughResultSequence &&
+            !input.isProtected(row.command_id),
+        );
+        yield* Effect.yieldNow;
+        if (eligible.length > 0) {
+          deleted += yield* sql.withTransaction(
+            Effect.gen(function* () {
+              let batchDeleted = 0;
+              for (const row of eligible) {
+                const removed = yield* sql<{ readonly command_id: string }>`
+                  DELETE FROM orchestration_command_receipts
+                  WHERE command_id = ${row.command_id}
+                    AND accepted_at = ${row.accepted_at}
+                    AND result_sequence = ${row.result_sequence}
+                    AND rowid = ${row.row_id}
+                  RETURNING command_id
+                `;
+                batchDeleted += removed.length;
+              }
+              return batchDeleted;
+            }),
+          );
+          yield* Effect.yieldNow;
+        }
+        yield* input.betweenPages;
+        if (rows.length < PAGE_SIZE) break;
+        const last = rows.at(-1)!;
+        cursorAcceptedAt = last.accepted_at;
+        cursorRowId = last.row_id;
+      }
+      return deleted;
+    });
+
+    const pruneCommandReceipts = Effect.fnUntraced(function* (
+      receiptPlan: PrunePassPlan["receipts"],
+      throughReceiptRowId: number,
+      betweenPages: Effect.Effect<void>,
+    ) {
+      if (receiptPlan.throughResultSequence < 0 || throughReceiptRowId <= 0) return 0;
+      const isProtected = yield* loadProtectedReceipts();
+      let deleted = 0;
+      deleted += yield* pruneCommandReceiptTier({
+        tier: "visit",
+        acceptedBeforeIso: DateTime.formatIso(receiptPlan.visitAcceptedBefore),
+        throughResultSequence: receiptPlan.throughResultSequence,
+        throughReceiptRowId,
+        isProtected,
+        betweenPages,
+      });
+      deleted += yield* pruneCommandReceiptTier({
+        tier: "other",
+        acceptedBeforeIso: DateTime.formatIso(receiptPlan.acceptedBefore),
+        throughResultSequence: receiptPlan.throughResultSequence,
+        throughReceiptRowId,
+        isProtected,
+        betweenPages,
+      });
+      return deleted;
+    });
+
     const pruneEvents = Effect.fnUntraced(function* (
       throughSequence: number,
       head: number,
@@ -228,8 +446,16 @@ export const layer: Layer.Layer<
           SELECT MAX(sequence) AS sequence FROM orchestration_events
           GROUP BY aggregate_kind, stream_id
           UNION
-          SELECT sequence FROM orchestration_events INDEXED BY idx_orch_events_command_id
-          WHERE command_id IS NOT NULL
+          SELECT event.sequence
+          FROM orchestration_command_receipts AS receipt
+          JOIN orchestration_events AS event
+            INDEXED BY idx_orch_events_command_id
+            ON event.command_id = receipt.command_id
+          WHERE receipt.first_event_sequence IS NOT NULL
+            AND receipt.first_event_sequence <= ${throughSequence}
+            AND event.sequence >= receipt.first_event_sequence
+            AND event.sequence <= receipt.result_sequence
+            AND event.sequence <= ${throughSequence}
         ) AS kept
         JOIN orchestration_events AS event ON event.sequence = kept.sequence
         WHERE kept.sequence <= ${throughSequence}
@@ -247,7 +473,13 @@ export const layer: Layer.Layer<
             event.sequence,
             CASE
               WHEN event.application_event_version = 1 THEN 0
-              WHEN event.command_id IS NOT NULL THEN 0
+              WHEN event.command_id IS NOT NULL AND EXISTS (
+                SELECT 1 FROM orchestration_command_receipts AS receipt
+                WHERE receipt.command_id = event.command_id
+                  AND receipt.first_event_sequence IS NOT NULL
+                  AND event.sequence >= receipt.first_event_sequence
+                  AND event.sequence <= receipt.result_sequence
+              ) THEN 0
               WHEN event.event_type = 'thread.created' THEN 0
               WHEN event.event_type = 'run.updated'
                 AND json_extract(event.payload_json, '$.status') = 'running' THEN 0
@@ -347,13 +579,17 @@ export const layer: Layer.Layer<
           SELECT
             receipt.rowid AS row_id,
             receipt.command_id,
-            receipt.command_type = 'legacy' AND receipt.aggregate_kind = 'thread' AND EXISTS (
+            EXISTS (
               SELECT 1 FROM orchestration_v2_legacy_imports AS legacy_import
               WHERE legacy_import.thread_id = receipt.aggregate_id
                 AND legacy_import.transcript_imported_at IS NOT NULL
             ) AS imported
           FROM orchestration_command_receipts AS receipt
-          WHERE receipt.rowid > ${cursor} AND receipt.rowid <= ${throughReceiptRowId}
+            INDEXED BY idx_orch_command_receipts_legacy_thread
+          WHERE receipt.command_type = 'legacy'
+            AND receipt.aggregate_kind = 'thread'
+            AND receipt.rowid > ${cursor}
+            AND receipt.rowid <= ${throughReceiptRowId}
           ORDER BY receipt.rowid ASC
           LIMIT ${PAGE_SIZE}
         `.pipe(NodeSqliteClient.readOnly);
@@ -369,6 +605,38 @@ export const layer: Layer.Layer<
         cursor = rows.at(-1)?.row_id ?? cursor;
       }
       return { deletedEventCount, deletedReceiptCount };
+    });
+
+    const pruneCaptureHeaders = Effect.fnUntraced(function* (
+      throughSequence: number,
+      betweenPages: Effect.Effect<void>,
+    ) {
+      if (throughSequence <= 0) return 0;
+      let deleted = 0;
+      for (let cursor = 0; ;) {
+        const rows = yield* sql<{ readonly sequence: number }>`
+          SELECT sequence
+          FROM shared_context_capture_headers
+          WHERE sequence > ${cursor}
+            AND sequence <= ${throughSequence}
+          ORDER BY sequence ASC
+          LIMIT ${PAGE_SIZE}
+        `.pipe(NodeSqliteClient.readOnly);
+        const sequences = rows.map((row) => row.sequence);
+        yield* Effect.yieldNow;
+        if (sequences.length > 0) {
+          yield* sql`
+            DELETE FROM shared_context_capture_headers
+            WHERE sequence IN ${sql.in(sequences)}
+          `;
+          deleted += sequences.length;
+          yield* Effect.yieldNow;
+        }
+        yield* betweenPages;
+        if (rows.length < PAGE_SIZE) break;
+        cursor = rows.at(-1)?.sequence ?? throughSequence;
+      }
+      return deleted;
     });
 
     // A run fork shows its source's history without copying it, through any chain of forks, and a
@@ -616,8 +884,8 @@ export const layer: Layer.Layer<
         ),
       );
 
-    // A pass prunes through the mark the previous pass left once that mark is a day old, so
-    // at least RETAINED_EVENT_HISTORY of events always remains. Receipts stay for idempotency.
+    // A pass prunes expired v2 receipts before events so no retained receipt loses its events,
+    // then prunes covered events, purges deleted threads, sweeps legacy rows, and trims capture headers.
     const pruneEventStore = Effect.fn("ProjectionMaintenance.pruneEventStore")(
       function* (betweenPages: Effect.Effect<void> = Effect.void) {
         const now = yield* DateTime.now;
@@ -645,39 +913,64 @@ export const layer: Layer.Layer<
             ) AS capture_cursor
         `.pipe(NodeSqliteClient.readOnly);
         const head = bounds[0]?.sequence ?? 0;
+        const receiptRowId = bounds[0]?.receipt_row_id ?? 0;
         const captureCursor = bounds[0]?.capture_cursor ?? 0;
-
-        let deletedEventCount = 0;
-        let boundedBy: PruneBound | null = null;
-        const markIsDue =
-          mark !== undefined &&
-          DateTime.toEpochMillis(now) - Date.parse(mark.updated_at) >=
-            Duration.toMillis(RETAINED_EVENT_HISTORY);
-        if (mark !== undefined && markIsDue) {
-          const limit = tightestPruneLimit({
-            mark: mark.last_sequence,
+        const parsedMark =
+          mark === undefined
+            ? null
+            : {
+                sequence: mark.last_sequence,
+                updatedAt: DateTime.makeUnsafe(Date.parse(mark.updated_at)),
+              };
+        const plan = planPrunePass(
+          {
+            head,
             projections: projected,
             captureCursor,
-          });
-          boundedBy = limit.bound;
-          const throughSequence = limit.sequence;
+            prunedThrough,
+            mark: parsedMark,
+          },
+          now,
+        );
+
+        let deletedEventCount = 0;
+        let deletedReceiptCount = 0;
+        let boundedBy: PruneBound | null = null;
+
+        deletedReceiptCount += yield* pruneCommandReceipts(
+          plan.receipts,
+          receiptRowId,
+          betweenPages,
+        );
+
+        if (plan.events !== null) {
+          boundedBy = plan.events.boundedBy;
+          const throughSequence = plan.events.throughSequence;
           if (throughSequence > prunedThrough) {
             yield* writeMetadata(EVENT_LOG_PRUNED_THROUGH, throughSequence, now);
           }
           deletedEventCount += yield* pruneEvents(throughSequence, head, betweenPages);
         }
-        if (mark === undefined || markIsDue) yield* writeMetadata(EVENT_LOG_PRUNE_MARK, head, now);
+        if (plan.nextMark !== null) {
+          yield* writeMetadata(EVENT_LOG_PRUNE_MARK, plan.nextMark, now);
+        }
 
         // Catches threads deleted before purging existed, and any purge a crash interrupted.
         // It runs first so the legacy prune below takes the v1 events of threads it marks.
         const purgedRowCount = yield* purgeThreads(undefined, betweenPages);
 
         const legacy = yield* pruneImportedLegacyHistory(
-          Math.min(head, captureCursor - 1),
-          bounds[0]?.receipt_row_id ?? 0,
+          plan.legacyThroughSequence,
+          receiptRowId,
           betweenPages,
         );
         deletedEventCount += legacy.deletedEventCount;
+        deletedReceiptCount += legacy.deletedReceiptCount;
+
+        const deletedCaptureHeaderCount = yield* pruneCaptureHeaders(
+          plan.captureHeadersThroughSequence,
+          betweenPages,
+        );
 
         const freelistRows = yield* sql<{ readonly freelist_count: number }>`PRAGMA freelist_count`;
         const pageSizeRows = yield* sql<{ readonly page_size: number }>`PRAGMA page_size`;
@@ -686,7 +979,8 @@ export const layer: Layer.Layer<
 
         return {
           deletedEventCount,
-          deletedReceiptCount: legacy.deletedReceiptCount,
+          deletedReceiptCount,
+          deletedCaptureHeaderCount,
           purgedRowCount,
           reclaimableBytes,
           boundedBy,
