@@ -453,21 +453,13 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # macOS arm64 is the only desktop target. Signing secrets are passed by
-  # name; an empty one fails the desktop job instead of shipping unsigned.
+  # macOS arm64 is the only desktop target; the callee binds production signing secrets.
   desktop_mac_arm64:
     name: Desktop macOS arm64
     needs: [preflight, relay_public_config, build_bundle]
     if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.relay_public_config.result == 'success' && needs.build_bundle.result == 'success' }}
     uses: ./.github/workflows/release-desktop.yml
-    secrets:
-      CSC_LINK: ${{ secrets.CSC_LINK }}
-      CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-      APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-      APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-      APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-      MACOS_PROVISIONING_PROFILE: ${{ secrets.MACOS_PROVISIONING_PROFILE }}
+    secrets: inherit
     with:
       version: ${{ needs.preflight.outputs.version }}
       ref: ${{ needs.preflight.outputs.ref }}
@@ -766,13 +758,14 @@ jobs:
           token: ${{ github.token }}
 
   # The launcher downloads this version's archives from the release feed, so it
-  # publishes after `release` and before deploy_web. Private repos get no npm provenance.
+  # publishes after `release` and before deploy_web; provenance tracks repo visibility.
   publish_cli:
     name: Publish CLI to npm
     needs: [preflight, relay_public_config, build_bundle, release]
     if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.relay_public_config.result == 'success' && needs.release.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    environment: production
     permissions:
       contents: read
       id-token: write
@@ -828,7 +821,7 @@ jobs:
       - name: Publish the npm launcher
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-          NPM_CONFIG_PROVENANCE: "false"
+          NPM_CONFIG_PROVENANCE: "${{ github.event.repository.private == false && 'true' || 'false' }}"
         shell: bash
         run: |
           set -euo pipefail
@@ -860,12 +853,7 @@ jobs:
     with:
       mode: build
       ref: ${{ needs.preflight.outputs.ref }}
-    secrets:
-      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-      APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-      APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-      APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    secrets: inherit
 
   smoke:
     name: Check release assets and feed
@@ -873,6 +861,7 @@ jobs:
     if: needs.release.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    environment: production
     env:
       VERSION: ${{ needs.preflight.outputs.version }}
       TAG: ${{ needs.preflight.outputs.tag }}
@@ -992,6 +981,7 @@ jobs:
     if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.relay_public_config.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    environment: production
     outputs:
       deployment_url: ${{ steps.deploy.outputs.deployment_url }}
     env:
@@ -1143,6 +1133,7 @@ jobs:
     needs: [preflight, release]
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    environment: production
     # The version-bump commit needs a GitHub App; skip it cleanly when none is configured.
     env:
       HAS_RELEASE_APP: ${{ secrets.RELEASE_APP_ID != '' }}
