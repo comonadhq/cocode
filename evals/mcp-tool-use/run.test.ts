@@ -5426,11 +5426,6 @@ it("grades S3 shared-context D23 fixtures deterministically (forbidden proposal 
     text: "",
     finalText: "",
     stopReason: "end_turn",
-    inputTokens: 0,
-    outputTokens: 0,
-    cacheReadTokens: 0,
-    cacheCreateTokens: 0,
-    steps: 1,
     ...overrides,
   });
 

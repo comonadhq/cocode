@@ -1092,9 +1092,11 @@ const make = Effect.gen(function* () {
         }
       }
       if (selected.length === 0) return { candidates: [], outcomes, failure: null };
-      const context = distillContext(contextRecords, selected, {
-        ...(authorizedProjects === undefined ? {} : { authorizedProjects }),
-      });
+      const context = distillContext(
+        contextRecords,
+        selected,
+        authorizedProjects === undefined ? undefined : { authorizedProjects },
+      );
       const remainingMs =
         DAY_DREAM_BOUNDS.timeoutMs - ((yield* Clock.currentTimeMillis) - startedAt);
       const attempt =
@@ -1123,9 +1125,12 @@ const make = Effect.gen(function* () {
           failure: generated.reason,
         };
       const rawCandidates = generated.reply.candidates;
-      const verdicts = yield* validateCandidates(rawCandidates, selected, context, {
-        ...(authorizedProjects === undefined ? {} : { authorizedProjects }),
-      }).pipe(Effect.provideService(Digest.Digest, digests));
+      const verdicts = yield* validateCandidates(
+        rawCandidates,
+        selected,
+        context,
+        authorizedProjects === undefined ? undefined : { authorizedProjects },
+      ).pipe(Effect.provideService(Digest.Digest, digests));
       const accepted = verdicts.filter(
         (verdict): verdict is Extract<CandidateVerdict, { readonly kind: "accept" }> =>
           verdict.kind === "accept",

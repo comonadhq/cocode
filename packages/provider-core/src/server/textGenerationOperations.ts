@@ -11,7 +11,7 @@ import { CoverageGap, ModelCandidate } from "@cocode/contracts/sharedContext";
 import { formatGeneratedBranchName, sanitizeFeatureBranchName } from "@cocode/shared/git";
 import { extractJsonObject } from "@cocode/shared/schemaJson";
 
-import type { ProviderTextGeneration, SharedContextProposalsResult } from "./textGeneration.ts";
+import type { ProviderTextGeneration } from "./textGeneration.ts";
 import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
