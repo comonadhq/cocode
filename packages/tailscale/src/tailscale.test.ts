@@ -822,6 +822,51 @@ describe("tailscale", () => {
           assert.equal(yield* cliOwner.release(lease8443), "held-by-other");
           assert.equal(offCalls.length, 1);
           assert.isUndefined(mem.files.get(routesFile));
+
+          // Contended directory lock timeout refuses publish, sweep, and release without touching routes or spawning tailscale.
+          const activeLease = yield* serverOwner.publish({
+            servePort: 443,
+            localHost: "127.0.0.1",
+            localPort: 3773,
+          });
+          const routesBeforeContention = mem.files.get(routesFile);
+          assert.isDefined(routesBeforeContention);
+          const lockDir = `${stateDir}/tailscale-serve-routes.lock`;
+          mem.dirs.add(lockDir);
+          const offCountBefore = offCalls.length;
+          const liveBefore = [...liveRoutes];
+
+          const publishFiber = yield* Effect.forkChild(
+            cliOwner
+              .publish({ servePort: 9443, localHost: "127.0.0.1", localPort: 3776 })
+              .pipe(Effect.flip),
+          );
+          yield* TestClock.adjust(Duration.seconds(25));
+          const lockTimeoutError = yield* Fiber.join(publishFiber);
+          assert.instanceOf(lockTimeoutError, TailscaleStatusParseError);
+          assert.equal(mem.files.get(routesFile), routesBeforeContention);
+          assert.deepEqual(liveRoutes, liveBefore);
+          assert.isTrue(mem.dirs.has(lockDir));
+
+          const sweepFiber = yield* Effect.forkChild(cliOwner.sweepRecorded);
+          yield* TestClock.adjust(Duration.seconds(25));
+          const contendedSweep = yield* Fiber.join(sweepFiber);
+          assert.deepEqual(contendedSweep, {
+            closed: 0,
+            cleared: 0,
+            retained: 1,
+            skippedNoRecord: false,
+          });
+          assert.equal(offCalls.length, offCountBefore);
+          assert.equal(mem.files.get(routesFile), routesBeforeContention);
+          assert.isTrue(mem.dirs.has(lockDir));
+
+          const releaseFiber = yield* Effect.forkChild(serverOwner.release(activeLease));
+          yield* TestClock.adjust(Duration.seconds(25));
+          assert.equal(yield* Fiber.join(releaseFiber), "error");
+          assert.equal(offCalls.length, offCountBefore);
+          assert.equal(mem.files.get(routesFile), routesBeforeContention);
+          assert.isTrue(mem.dirs.has(lockDir));
         }),
     );
 

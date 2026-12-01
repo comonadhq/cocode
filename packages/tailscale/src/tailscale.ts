@@ -683,7 +683,7 @@ export const TAILSCALE_SERVE_ROUTES_FILENAME = "tailscale-serve-routes.json";
 const TAILSCALE_SERVE_LOCK_DIRNAME = "tailscale-serve-routes.lock";
 const TAILSCALE_SERVE_LOCK_STALE_MS = 30_000;
 const TAILSCALE_SERVE_LOCK_RETRY_DELAY = Duration.millis(20);
-const TAILSCALE_SERVE_LOCK_MAX_ATTEMPTS = 500;
+const TAILSCALE_SERVE_LOCK_MAX_ATTEMPTS = 1_000;
 
 export interface TailscaleServeRoute {
   readonly servePort: number;
@@ -870,7 +870,7 @@ export const makeTailscaleServeOwnership = Effect.fn("tailscale.makeTailscaleSer
         yield* Effect.sleep(TAILSCALE_SERVE_LOCK_RETRY_DELAY);
       }
       yield* Effect.logWarning(
-        "Timed out waiting for Tailscale Serve ownership lock; proceeding cautiously.",
+        "Timed out waiting for Tailscale Serve ownership lock; refusing to mutate Serve ownership without the lock.",
         { lockDir },
       );
       return false;
@@ -879,9 +879,16 @@ export const makeTailscaleServeOwnership = Effect.fn("tailscale.makeTailscaleSer
     const releaseDirLock = (held: boolean) =>
       held ? fs.remove(lockDir, { recursive: true, force: true }).pipe(Effect.ignore) : Effect.void;
 
-    const withLock = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+    const withLock = <A, E, R>(
+      effect: Effect.Effect<A, E, R>,
+      onLockTimeout: Effect.Effect<A, E, R>,
+    ): Effect.Effect<A, E, R> =>
       inProcessLock.withPermits(1)(
-        Effect.acquireUseRelease(acquireDirLock, () => effect, releaseDirLock),
+        Effect.acquireUseRelease(
+          acquireDirLock,
+          (held) => (held ? effect : onLockTimeout),
+          releaseDirLock,
+        ),
       );
 
     const readRoutes = Effect.gen(function* () {
@@ -1022,6 +1029,12 @@ export const makeTailscaleServeOwnership = Effect.fn("tailscale.makeTailscaleSer
               skippedNoRecord: false,
             };
           }),
+          Effect.map(readRoutes, (routes) => ({
+            closed: 0,
+            cleared: 0,
+            retained: routes.length,
+            skippedNoRecord: false,
+          })),
         );
       },
     ).pipe(Effect.withSpan("TailscaleServeOwnership.sweepRecorded"));
@@ -1142,6 +1155,11 @@ export const makeTailscaleServeOwnership = Effect.fn("tailscale.makeTailscaleSer
             localPort: route.localPort,
           };
         }),
+        Effect.fail(
+          new TailscaleStatusParseError({
+            cause: "Timed out waiting for Tailscale Serve ownership lock.",
+          }),
+        ),
       );
     });
 
@@ -1208,6 +1226,7 @@ export const makeTailscaleServeOwnership = Effect.fn("tailscale.makeTailscaleSer
           yield* writeRoutes(others).pipe(Effect.ignore);
           return "closed" as const;
         }),
+        Effect.succeed("error" as const),
       );
     });
 
