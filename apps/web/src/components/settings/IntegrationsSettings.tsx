@@ -2,6 +2,7 @@ import { DeviceHostUpdates } from "../device/DeviceHostUpdates";
 import { DeviceToolVersions } from "../device/DeviceToolVersions";
 import {
   useClearScopedSettings,
+  useScopedSettingSource,
   useScopedSettings,
   useScopedSettingsMixed,
   useUpdateScopedSettings,
@@ -1625,6 +1626,7 @@ function BrowserProjectProfileSetting() {
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
   const clearOverrides = useClearScopedSettings();
+  const settingSource = useScopedSettingSource(["projectBrowserProfileId"]);
   const mixed = useScopedSettingsMixed(["projectBrowserProfileId"]);
   const browserDefaults = useBrowserDefaults();
   const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
@@ -1662,19 +1664,24 @@ function BrowserProjectProfileSetting() {
     environmentDefaultProfileId === null
       ? fallbackProfileName
       : (findBrowserProfile(availableProfiles, environmentDefaultProfileId)?.name ??
-        fallbackProfileName);
+        (waitingForReportedProfiles ? fallbackProfileName : "Removed profile"));
   const inheritLabel =
     isProjectScope && environmentDefaultProfileId !== null
       ? `Inherit (${inheritedProfileName})`
       : `Use default (${fallbackProfileName})`;
 
   const selectedProfileId = settings.projectBrowserProfileId;
+  const isInheritedProject = isProjectScope && settingSource === "environment";
   const isStale =
     !mixed &&
     selectedProfileId !== null &&
     !waitingForReportedProfiles &&
     !availableProfiles.some((profile) => profile.id === selectedProfileId);
-  const selectValue = mixed ? null : (selectedProfileId ?? USE_DEFAULT_PROFILE_VALUE);
+  const selectValue = mixed
+    ? null
+    : isInheritedProject
+      ? USE_DEFAULT_PROFILE_VALUE
+      : (selectedProfileId ?? USE_DEFAULT_PROFILE_VALUE);
 
   return (
     <SettingsRow

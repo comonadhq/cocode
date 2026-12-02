@@ -234,3 +234,51 @@ it("[control:b03-web-settings-profile] warns when a saved project browser profil
     environments[0] = { ...requirePresent(environments[0]), serverConfig: config };
   }
 });
+
+it("selects Inherit when a project inherits an environment browser profile and names stale inherited profiles", async () => {
+  await ensureClientSettingsHydrated();
+  await persistClientSettingsPatch(
+    {
+      browserProfiles: [{ id: "work", name: "Work", kind: "persistent" }],
+      browserDefaultProfileId: "default",
+    },
+    async () => {},
+  );
+  const envWorkConfig: ServerConfig = {
+    ...config,
+    settings: { ...config.settings, projectBrowserProfileId: "work" },
+  };
+  environments[0] = { ...requirePresent(environments[0]), serverConfig: envWorkConfig };
+  try {
+    await using screen = await render(
+      <SettingsScopeProvider search={{ project: group.projectKey }} onChange={() => {}}>
+        <BrowserSettingsPanel />
+      </SettingsScopeProvider>,
+      { router: "/settings/browser" },
+    );
+
+    const picker = screen.getByRole("combobox", { name: "Project browser profile" });
+    await expect.element(picker).toHaveTextContent("Inherit (Work)");
+  } finally {
+    environments[0] = { ...requirePresent(environments[0]), serverConfig: config };
+  }
+
+  const envStaleConfig: ServerConfig = {
+    ...config,
+    settings: { ...config.settings, projectBrowserProfileId: "deleted-env-profile" },
+  };
+  environments[0] = { ...requirePresent(environments[0]), serverConfig: envStaleConfig };
+  try {
+    await using screen = await render(
+      <SettingsScopeProvider search={{ project: group.projectKey }} onChange={() => {}}>
+        <BrowserSettingsPanel />
+      </SettingsScopeProvider>,
+      { router: "/settings/browser" },
+    );
+
+    const picker = screen.getByRole("combobox", { name: "Project browser profile" });
+    await expect.element(picker).toHaveTextContent("Inherit (Removed profile)");
+  } finally {
+    environments[0] = { ...requirePresent(environments[0]), serverConfig: config };
+  }
+});
