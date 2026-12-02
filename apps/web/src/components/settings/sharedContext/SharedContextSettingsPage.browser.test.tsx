@@ -1570,7 +1570,6 @@ it("[control:b02-batch-client-web] supports one-tap review accept, hides batch U
   const sent: Array<Parameters<typeof relay.control>[0]> = [];
   const queries: Array<Parameters<typeof relay.query>[0]> = [];
 
-  // 1. Legacy relay (no batchControl capability): no Select all or checkboxes, and Accept runs in one tap without a confirmation modal.
   setup({
     overview: { reviewItems: 1 },
     view: {
@@ -1608,7 +1607,6 @@ it("[control:b02-batch-client-web] supports one-tap review accept, hides batch U
     ]);
   }
 
-  // 2. Capable relay: loaded-page Select all + batch Dismiss with partial rejection keeps only the rejected row selected and keeps 0 URL state.
   sent.length = 0;
   const capableReviewOverview: Partial<OverviewInput> = {
     capabilities: { batchControl: true },
@@ -1688,10 +1686,8 @@ it("[control:b02-batch-client-web] supports one-tap review accept, hides batch U
         },
       ],
     });
-    // Applied item cleared from selection; rejected item stays selected for retry.
     await expect.element(recordsToolbar.getByText("1 selected")).toBeVisible();
 
-    // Selecting a destructive pending request blocks bulk Approve and still allows bulk Reject.
     sent.length = 0;
     await userEvent.click(page.getByRole("button", { name: "Select all requests" }));
     const requestsToolbar = page.getByRole("region", { name: "Selected requests" });
@@ -1709,7 +1705,6 @@ it("[control:b02-batch-client-web] supports one-tap review accept, hides batch U
     });
   }
 
-  // 3. Bulk Forget queries forget-batch-preview, renders union-closure preview dialog, and confirms forget-memories batch-control.
   sent.length = 0;
   queries.length = 0;
   const batchDigest = "b".repeat(64);

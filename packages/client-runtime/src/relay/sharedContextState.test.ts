@@ -3259,7 +3259,6 @@ describe("shared context account state", () => {
           SecureRandom.make((size) => new Uint8Array(size).fill(++uuidSeq)),
         );
 
-        // 1. Run 1: send batch, commit succeeds on relay, reply is lost.
         const registry1 = AtomRegistry.make();
         yield* Effect.addFinalizer(() => Effect.sync(() => registry1.dispose()));
         const manager1 = accountManager(makeRelay(), distinctRandom, { pendingBatchStore });
@@ -3275,7 +3274,6 @@ describe("shared context account state", () => {
           { idempotencyKey: preservedKey, ambiguous: true, unresolvedDowngrade: false },
         ]);
 
-        // 2. Restart with a fresh manager and registry reading the same PendingBatchStore.
         const registry2 = AtomRegistry.make();
         yield* Effect.addFinalizer(() => Effect.sync(() => registry2.dispose()));
         const manager2 = accountManager(makeRelay(), distinctRandom, { pendingBatchStore });
@@ -3293,7 +3291,6 @@ describe("shared context account state", () => {
           { idempotencyKey: preservedKey, ambiguous: true, unresolvedDowngrade: false },
         ]);
 
-        // 3. Downgraded relay (HTTP 400 unavailable and schema not-enabled) clears batchControl AND keeps earlier outcome unresolved.
         relayMode = "downgrade-unavailable";
         const downgradeExit1 = yield* Effect.exit(
           manager2.control.run(registry2, { session: session2, command: batchCmd }),
@@ -3318,7 +3315,6 @@ describe("shared context account state", () => {
           { idempotencyKey: preservedKey, ambiguous: true, unresolvedDowngrade: true },
         ]);
 
-        // 4. Upgraded relay rejects changed-payload reuse on the same key and preserves original entry.
         relayMode = "upgraded";
         const conflictReceipt = yield* manager2.control.run(registry2, {
           session: session2,
@@ -3333,7 +3329,6 @@ describe("shared context account state", () => {
           { idempotencyKey: preservedKey, ambiguous: true, unresolvedDowngrade: true },
         ]);
 
-        // 5. Replaying original ordered payload reuses preservedKey, settles, clears store, and triggers 1 refresh wave.
         const overviewBefore = overviewCalls;
         const recordsBefore = recordCalls;
         const settled = yield* manager2.control.run(registry2, {
@@ -3355,7 +3350,6 @@ describe("shared context account state", () => {
         expect(overviewCalls - overviewBefore).toBe(1);
         expect(recordCalls - recordsBefore).toBe(1);
 
-        // 6. forget-batch-preview returning not-enabled clears stale batchControl immediately.
         relayMode = "downgrade-not-enabled";
         const previewRes = yield* manager2.query.run(registry2, {
           session: session2,
@@ -3492,7 +3486,6 @@ describe("shared context account state", () => {
         const keyA = sentByAccount[0]?.key;
         if (keyA === undefined) throw new Error("Expected key for account A");
 
-        // Switch A -> B while A's batch is in flight.
         registry.set(managedRelaySessionAtom, sessionB);
         const page = manager.pageAtom({ records: false });
         const stop = registry.mount(page);
@@ -3507,7 +3500,6 @@ describe("shared context account state", () => {
         const bCallsBeforeLateReply = bOverviewCalls;
         expect(registry.get(manager.pendingBatchesAtom)).toEqual([]);
 
-        // Late reply from A arrives while B is active -> fails closed, does not pollute B.
         yield* Deferred.succeed(
           releaseA,
           decodeReceipt({
@@ -3524,7 +3516,6 @@ describe("shared context account state", () => {
         expect(registry.get(manager.pendingBatchesAtom)).toEqual([]);
         expect(bOverviewCalls).toBe(bCallsBeforeLateReply);
 
-        // Switch B -> A: A's persisted pending batch hydrates cleanly and reconciles with keyA.
         registry.set(managedRelaySessionAtom, sessionA2);
         yield* AtomRegistry.toStream(registry, page).pipe(
           Stream.filter(

@@ -4217,7 +4217,6 @@ describe("shared context page model", () => {
     expect(Batch.isBatchControlSupported(capableData.overview)).toBe(true);
     expect(Batch.isBatchControlSupported(legacyData.overview)).toBe(false);
 
-    // Select all is capped at 50 loaded selectable rows.
     const selectableReviewIds = Batch.selectableRecordIds(capableData, "review");
     expect(selectableReviewIds).toHaveLength(55);
     const allSelected = Batch.selectAllLoaded(selectableReviewIds);
@@ -4226,15 +4225,12 @@ describe("shared context page model", () => {
       BATCH_CONTROL_ITEM_LIMIT,
     );
 
-    // Forgotten memories are excluded from bulk Forget selection.
     expect(Batch.selectableRecordIds(capableData, "memories")).toEqual([
       RecordId.make("mem-active"),
     ]);
 
-    // Legacy relay returns zero batch actions.
     expect(Batch.recordBatchActions(legacyData, new Set([RecordId.make("rev-1")]))).toEqual([]);
 
-    // Active memory selection builds a forget-batch preview action.
     const forgetActions = Batch.recordBatchActions(
       capableData,
       new Set([RecordId.make("mem-active")]),
@@ -4250,7 +4246,6 @@ describe("shared context page model", () => {
       },
     ]);
 
-    // Pending requests: selecting a destructive request blocks bulk Approve but allows bulk Reject.
     const mixedRequests = Batch.requestBatchActions(
       capableData,
       new Set([ControlRequestId.make("req-direct"), ControlRequestId.make("req-destructive")]),
@@ -4265,7 +4260,6 @@ describe("shared context page model", () => {
     expect(directOnlyRequests.actions.map((action) => action.key)).toEqual(["approve", "reject"]);
     expect(directOnlyRequests.destructiveNote).toBeNull();
 
-    // Partial batch receipt removes applied items and keeps only rejected items selected for retry.
     const selectedTwo = new Set([RecordId.make("rev-1"), RecordId.make("rev-2")]);
     const batchActions = Batch.recordBatchActions(capableData, selectedTwo);
     const dismissAction = batchActions.find((action) => action.key === "dismiss");
@@ -4290,7 +4284,6 @@ describe("shared context page model", () => {
       ),
     ]).toEqual([RecordId.make("rev-2")]);
 
-    // Mobile swipe actions map right to modal-free accept, left to dismiss/reject, keep Keep current on row buttons, and never right-approve destructive requests.
     const contested = decodeRecord({
       ...encodeRecord(reviewItem("rev-contested", "Contested candidate")),
       body: {

@@ -1178,7 +1178,6 @@ describe("shared context flow", () => {
     const recordLookupCalls: Array<AccountQuery> = [];
     const flowData: SharedContextAccountData = { ...data, records: [loadedMem] };
 
-    // 1. forget-batch-preview resolves missing target + first 20 collateral and appends overflow line.
     const forgetHarness = harness({
       query: async (q) => {
         recordLookupCalls.push(q);
@@ -1239,7 +1238,6 @@ describe("shared context flow", () => {
     expect(reviewStep.text).toContain("2 more affected records: col-21, col-22");
     expect(recordLookupCalls.some((q) => q._tag === "record-ids")).toBe(true);
 
-    // Stale-preview inside batch disables Confirm and surfaces error notice.
     const staleReceipt = await forgetHarness.flow.run(reviewStep.confirm, flowData);
     expect(staleReceipt?.outcome).toEqual({
       _tag: "batch",
@@ -1253,7 +1251,6 @@ describe("shared context flow", () => {
       },
     });
 
-    // 2. not-enabled on forget-batch-preview reports clear fallback notice.
     const legacyHarness = harness({
       query: async () => success(decodeResult({ _tag: "not-enabled" })),
     });
@@ -1273,7 +1270,6 @@ describe("shared context flow", () => {
       },
     });
 
-    // 3. Partial batch success closes step, reports count, and returns positional receipt.
     const partialHarness = harness({
       control: async () =>
         success(

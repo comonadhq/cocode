@@ -10298,7 +10298,6 @@ it.effect(
         reason: "requires-reviewed-digest",
       });
 
-      // Batch receipt lives exclusively in relay_sc_batch_receipts, never relay_sc_receipts.
       const legacyReceiptRows = yield* db
         .select({ key: Tables.relayScReceipts.idempotencyKey })
         .from(Tables.relayScReceipts)
@@ -10320,7 +10319,6 @@ it.effect(
         );
       expect(batchReceiptRows).toEqual([{ key: "batch-mixed-1" }]);
 
-      // Exact replay returns the stored batch receipt; changed batch payload or single control reuses fail with idempotency-conflict.
       expect(yield* f.ledger.control(f.actor, batchEnvelope)).toEqual(receipt);
       const changedPayload = yield* f.ledger.control(
         f.actor,
@@ -10382,7 +10380,6 @@ it.effect(
         { index: 0, result: { _tag: "rejected", reason: "integrity-mismatch" } },
       ]);
 
-      // Destructive requests stayed pending with original changedAt; bulk reject settles both without running them.
       const afterMixed = yield* f.ledger.query(f.actor, { _tag: "overview", summary: true });
       if (afterMixed._tag !== "overview") throw new Error("Expected overview");
       expect(
@@ -10412,7 +10409,6 @@ it.effect(
       expect(afterReject.overview.deletions).toEqual([]);
       expect(afterReject.overview.suppressions).toEqual([]);
 
-      // Another account cannot act on this account's records or read its batch receipts.
       const crossAccountBatch = yield* other.ledger.control(
         other.actor,
         directControl({
@@ -10434,7 +10430,6 @@ it.effect(
         { _tag: "rejected", reason: "stale-revision" },
       ]);
 
-      // Corrupting a stored batch receipt fails parse-before-use on replay.
       yield* db
         .update(Tables.relayScBatchReceipts)
         .set({ receipt: sql`'null'::jsonb` })
@@ -10448,7 +10443,6 @@ it.effect(
         "SharedContextLedgerPersistenceError",
       );
 
-      // Recovery hold blocks both batch-control and forget-batch-preview.
       yield* db
         .update(Tables.relayScAccountHeads)
         .set({ recoveryHold: "restore-epoch-unverified" })
@@ -10607,7 +10601,6 @@ it.effect(
       });
       expect(previewRejected).toEqual({ _tag: "not-enabled" });
 
-      // Legacy single controls still work and leave the unmigrated batch key unpoisoned.
       const singleOk = yield* f.ledger.control(
         f.actor,
         control({
@@ -10718,7 +10711,6 @@ it.effect(
       const ref1 = { recordId: m1, revision: decodeRecordRevision(1) };
       const ref2 = { recordId: m2, revision: decodeRecordRevision(1) };
 
-      // Conflicting duplicate revisions fail preview.
       expect(
         yield* f.ledger.query(f.actor, {
           _tag: "forget-batch-preview",
@@ -10726,7 +10718,6 @@ it.effect(
         }),
       ).toEqual({ _tag: "not-found" });
 
-      // Duplicate identical ref deduplicates; M3 loses all support under the union, while M1/M2 are excluded from collateral.
       const preview = yield* f.ledger.query(f.actor, {
         _tag: "forget-batch-preview",
         records: [ref2, ref1, ref1],
@@ -10746,7 +10737,6 @@ it.effect(
         },
       ]);
 
-      // Wrong digest rejects all-or-none with zero suppressions.
       const badDigest = yield* f.ledger.control(
         f.actor,
         directControl({
@@ -10768,7 +10758,6 @@ it.effect(
         items: [{ _tag: "rejected", reason: "stale-preview" }],
       });
 
-      // Refresh digest after head bump, then submit two competing forget-memories items in one batch: first applies 2 suppressions, second rejects with stale-revision.
       const fresh = yield* f.ledger.query(f.actor, {
         _tag: "forget-batch-preview",
         records: [ref1, ref2],
@@ -10815,7 +10804,6 @@ it.effect(
       ]);
       expect(sup2?.units).toEqual([{ sourceUnitId: uShared }, { sourceUnitId: u2 }]);
 
-      // Undo M1: M1's private evidence u1 becomes eligible again, while uShared stays suppressed by M2.
       if (sup1 === undefined || sup2 === undefined) throw new Error("Expected both suppressions");
       const undo1 = yield* f.ledger.control(
         f.actor,
@@ -10901,7 +10889,6 @@ it.effect(
         reason: "stale-revision",
       });
 
-      // Undo M2: now uShared becomes eligible too.
       const undo2 = yield* f.ledger.control(
         f.actor,
         control({

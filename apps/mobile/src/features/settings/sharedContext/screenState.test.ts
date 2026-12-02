@@ -1735,7 +1735,6 @@ describe("mobile performance helpers and parity invariants", () => {
         const reviewRow = model.body.records.rows[0];
         if (reviewRow === undefined) throw new Error("Expected review row");
 
-        // 1. Right swipe accepts without modal, left swipe dismisses, and Keep current stays on row buttons.
         const activeSwipe = mobileRecordSwipe(reviewRow, false, false);
         expect(activeSwipe?.accept.intent).toMatchObject({
           kind: "control",
@@ -1755,11 +1754,9 @@ describe("mobile performance helpers and parity invariants", () => {
           "Keep current",
           "Dismiss",
         ]);
-        // Swipe disables when locked or in multi-select mode.
         expect(mobileRecordSwipe(reviewRow, true, false)).toBeNull();
         expect(mobileRecordSwipe(reviewRow, false, true)).toBeNull();
 
-        // 2. Destructive pending requests never allow right-swipe approve; direct requests allow modal-free right-swipe approve.
         const directReq = model.body.attention.requests.find((r) => r.key === "req-direct");
         const destructiveReq = model.body.attention.requests.find(
           (r) => r.key === "req-destructive",
@@ -1781,7 +1778,6 @@ describe("mobile performance helpers and parity invariants", () => {
           },
         });
 
-        // 3. Batch sections appear when batchEnabled and lock every flow row under MOBILE_LOCK_POLICY = "every-flow-row".
         const selectableRecords = SharedContextBatch.selectableRecordIds(view.data, "review");
         const selectedRecords = SharedContextBatch.selectAllLoaded(selectableRecords);
         expect(selectedRecords.size).toBe(1);
@@ -1839,7 +1835,6 @@ describe("mobile performance helpers and parity invariants", () => {
           true,
         );
 
-        // Single flow lock blocks other rows and batch bars while a batch action is in flight.
         const lockedBusy: SharedContextAccountCache.BusyState = {
           inFlight: { kind: "row", key: "records:batch" },
           reloading: new Set(),
@@ -1853,7 +1848,6 @@ describe("mobile performance helpers and parity invariants", () => {
         expect(rowControls(controls, "records:rev-contested").disabled).toBe(true);
         expect(rowControls(controls, "attention:batch").disabled).toBe(true);
 
-        // Runner fires onReceipt for batch-control so selection reconciles cleanly.
         const runner = createMobileFlowRunner({
           registry: page.registry,
           manager: page.manager,
