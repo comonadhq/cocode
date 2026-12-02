@@ -8,6 +8,7 @@ import {
   type EnvironmentId,
   type ServerProvider,
 } from "@cocode/contracts";
+import { connectDeviceApprovalSetting } from "@cocode/client-runtime/state/auth";
 import { settlePromise, squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 import { sessionPermissionsUnavailableMessage } from "@cocode/shared/authScopeOptions";
 import * as Cause from "effect/Cause";
@@ -33,6 +34,7 @@ import { EnvironmentRoutesSection } from "./EnvironmentRoutesSection";
 import { OutdatedServerUpdateSection } from "./OutdatedServerUpdateSection";
 import { SharedContextEnvironmentSection } from "./sharedContext/SharedContextEnvironmentSection";
 import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActionRow";
+import { ListRow } from "../../components/ui/ListRow";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import {
@@ -102,6 +104,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
   const managedPolicy = config?.managedPolicy;
   const supportUrl = managedPolicy?.supportUrl;
   const updatesDenial = managedUpdatesDenial(managedPolicy);
+  const connectDeviceApproval = connectDeviceApprovalSetting(config);
 
   async function run(label: string, action: () => Promise<void>) {
     if (pendingRef.current) return;
@@ -240,6 +243,18 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
             {notice ? <Text className="px-2 text-sm text-foreground-muted">{notice}</Text> : null}
             {config && !outdated ? (
               <>
+                {connectDeviceApproval !== null ? (
+                  <SettingsSection title="CoCode Connect">
+                    <ListRow
+                      icon={{ ios: "lock.shield", android: "lock" }}
+                      label="Connect devices"
+                      detail={connectDeviceApproval ? "Approval on" : "Approval off"}
+                      onPress={() =>
+                        navigation.navigate("SettingsConnectDevices", { environmentId })
+                      }
+                    />
+                  </SettingsSection>
+                ) : null}
                 <SettingsSection title="CoCode">
                   <View className="gap-1 p-4">
                     <Text className="text-base text-foreground">Version {version}</Text>

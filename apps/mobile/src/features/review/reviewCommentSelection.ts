@@ -485,3 +485,35 @@ export function parseReviewCommentMessageSegments(
 
   return segments;
 }
+
+export const REVIEW_SELECTION_BAR_MIN_HEIGHT = 48;
+export const REVIEW_SELECTION_BAR_CLEARANCE_GAP = 12;
+
+export function reviewSelectionBarBottomOffset(safeAreaBottom: number): number {
+  return Math.max(safeAreaBottom, 10) + 18;
+}
+
+/**
+ * Reserves the full covered vertical band of the floating review selection bar
+ * (bottom offset + measured bar height + clearance gap) while a selection is
+ * active, and restores `defaultBottomInset` immediately when cleared so a
+ * delayed layout callback cannot leave stale clearance.
+ */
+export function deriveReviewDiffBottomInset(input: {
+  readonly defaultBottomInset: number;
+  readonly safeAreaBottom: number;
+  readonly selectionActive: boolean;
+  readonly measuredBarHeight: number;
+}): number {
+  if (!input.selectionActive) {
+    return input.defaultBottomInset;
+  }
+  const barHeight =
+    input.measuredBarHeight > 0 ? input.measuredBarHeight : REVIEW_SELECTION_BAR_MIN_HEIGHT;
+  return Math.max(
+    input.defaultBottomInset,
+    reviewSelectionBarBottomOffset(input.safeAreaBottom) +
+      barHeight +
+      REVIEW_SELECTION_BAR_CLEARANCE_GAP,
+  );
+}

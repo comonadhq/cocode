@@ -7,15 +7,18 @@ import { pullRequestComposerContext } from "../../lib/composerContext";
 import {
   clearReviewCommentTarget,
   completeReviewCommentRange,
+  deriveReviewDiffBottomInset,
   formatReviewCommentContext,
   formatReviewSelectedRangeLabel,
   getReviewCommentSelection,
+  REVIEW_SELECTION_BAR_CLEARANCE_GAP,
+  REVIEW_SELECTION_BAR_MIN_HEIGHT,
   reviewCommentSelectionScope,
+  reviewSelectionBarBottomOffset,
   selectReviewCommentSelection,
   setReviewCommentTarget,
   startReviewCommentRange,
   parseReviewCommentMessageSegments,
-  reviewCommentChipLabel,
   parseReviewInlineComments,
   type ReviewCommentTarget,
 } from "./reviewCommentSelection";
@@ -339,5 +342,61 @@ describe("review comment selection store", () => {
     setReviewSelectedSectionId("env:thread", "git:branch-range");
 
     expect(selectReviewCommentSelection(getReviewCommentSelection(), scope).target).toBeNull();
+  });
+
+  it("[control:s5-ios-review-range-bar] reserves the full covered selection bar band while active and restores default inset immediately on clear even after delayed layout measurements", () => {
+    const faceIdSafeBottom = 34;
+    const defaultInset = faceIdSafeBottom + 8; // 42pt
+    const expectedOffset = reviewSelectionBarBottomOffset(faceIdSafeBottom); // 52pt
+
+    // Inactive -> default inset unchanged.
+    expect(
+      deriveReviewDiffBottomInset({
+        defaultBottomInset: defaultInset,
+        safeAreaBottom: faceIdSafeBottom,
+        selectionActive: false,
+        measuredBarHeight: 0,
+      }),
+    ).toBe(defaultInset);
+
+    // Active before first layout -> reserves offset + min bar height + gap (covers top of pill).
+    expect(
+      deriveReviewDiffBottomInset({
+        defaultBottomInset: defaultInset,
+        safeAreaBottom: faceIdSafeBottom,
+        selectionActive: true,
+        measuredBarHeight: 0,
+      }),
+    ).toBe(expectedOffset + REVIEW_SELECTION_BAR_MIN_HEIGHT + REVIEW_SELECTION_BAR_CLEARANCE_GAP);
+
+    // Active at AX5 where bar grows to 86pt -> reserves offset + 86 + gap.
+    expect(
+      deriveReviewDiffBottomInset({
+        defaultBottomInset: defaultInset,
+        safeAreaBottom: faceIdSafeBottom,
+        selectionActive: true,
+        measuredBarHeight: 86,
+      }),
+    ).toBe(expectedOffset + 86 + REVIEW_SELECTION_BAR_CLEARANCE_GAP);
+
+    // Delayed layout callback arrives after selection clears -> still returns exact defaultInset.
+    expect(
+      deriveReviewDiffBottomInset({
+        defaultBottomInset: defaultInset,
+        safeAreaBottom: faceIdSafeBottom,
+        selectionActive: false,
+        measuredBarHeight: 86,
+      }),
+    ).toBe(defaultInset);
+
+    // Small iPhone with 0 bottom safe area still applies minimum bottom offset (10 + 18 = 28pt).
+    expect(
+      deriveReviewDiffBottomInset({
+        defaultBottomInset: 8,
+        safeAreaBottom: 0,
+        selectionActive: true,
+        measuredBarHeight: 48,
+      }),
+    ).toBe(28 + 48 + REVIEW_SELECTION_BAR_CLEARANCE_GAP);
   });
 });

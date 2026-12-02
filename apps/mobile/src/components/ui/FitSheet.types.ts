@@ -8,6 +8,8 @@ export interface FitSheetProps extends Omit<
   readonly header: ReactNode;
   readonly children: ReactNode;
   readonly footer?: ReactNode;
+  /** Keeps the footer pinned outside the scroll area above the keyboard on both iOS and Android. */
+  readonly stickyFooter?: boolean;
   readonly avoidsKeyboard?: boolean;
 }
 

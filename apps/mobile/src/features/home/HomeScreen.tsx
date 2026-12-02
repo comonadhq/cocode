@@ -102,7 +102,7 @@ import { useFabScroll } from "./FabScrollContext";
 import { holdLaunchSplashForHomeRows, settleLaunchSplashHomeRows } from "./home-launch-splash";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { ThreadListFilters } from "./ThreadListFilters";
-import { deriveHomeEmptyState } from "./home-empty-state";
+import { deriveHomeEmptyState, homeEmptyContentContainerStyle } from "./home-empty-state";
 
 interface HomeScreenProps {
   readonly visible: boolean;
@@ -625,21 +625,29 @@ export function HomeScreen(props: HomeScreenProps) {
   const emptyState = deriveHomeEmptyState(props.catalogState, props.projects.length);
 
   if (!hasAnyThreads) {
+    const emptyPaddingTop = Math.max(emptyTopInset, contentTopInset, 24);
+    const emptyPaddingBottom =
+      Platform.OS === "ios" ? iosBottomClearance : Math.max(insets.bottom, 24);
     return (
       <View className={containerClassName}>
         <ScreenContent surface={sidebarSurface ? "drawer" : "screen"}>
-          <View
-            className={cn(
-              "flex-1 items-center justify-center px-8",
-              Platform.OS !== "android" && contentBackground,
-            )}
-            style={{
-              paddingBottom:
-                Platform.OS === "ios" ? iosBottomClearance : Math.max(insets.bottom, 24),
-              paddingTop: emptyTopInset,
+          <HomeScrollView
+            testID="home-empty-scroll-view"
+            style={{ flex: 1 }}
+            contentInsetAdjustmentBehavior="never"
+            scrollIndicatorInsets={
+              Platform.OS === "ios"
+                ? { top: emptyPaddingTop, bottom: emptyPaddingBottom }
+                : undefined
+            }
+            alwaysBounceVertical={false}
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={homeEmptyContentContainerStyle({
+              paddingTop: emptyPaddingTop,
+              paddingBottom: emptyPaddingBottom,
               paddingLeft: 32 + (contentSideInsets?.left ?? 0),
               paddingRight: 32 + (contentSideInsets?.right ?? 0),
-            }}
+            })}
           >
             <View className="w-full max-w-[430px]">
               <EmptyState
@@ -666,7 +674,7 @@ export function HomeScreen(props: HomeScreenProps) {
                 </View>
               ) : null}
             </View>
-          </View>
+          </HomeScrollView>
         </ScreenContent>
       </View>
     );

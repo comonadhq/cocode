@@ -1,8 +1,10 @@
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
 import { EnvironmentId } from "@cocode/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { WorkspaceEnvironment, WorkspaceState } from "../../state/workspaceModel";
-import { deriveHomeEmptyState } from "./home-empty-state";
+import { deriveHomeEmptyState, homeEmptyContentContainerStyle } from "./home-empty-state";
 
 function connectingEnvironment(
   connectionState: "connecting" | "reconnecting",
@@ -100,5 +102,41 @@ describe("home empty state", () => {
   ] as const)("%s", (_name, state, projectCount, expected) => {
     const { title, loading, showsAddEnvironment } = deriveHomeEmptyState(state, projectCount);
     expect({ title, loading, showsAddEnvironment }).toEqual(expected);
+  });
+
+  it("[control:s5-ios-home-empty-state] scrolls Home empty state through HomeScrollView (keeping ScrollViewMarker) and WorkspaceEmptyDetail through a centered ScrollView with flexGrow", () => {
+    expect(
+      homeEmptyContentContainerStyle({
+        paddingTop: 131,
+        paddingBottom: 92,
+        paddingLeft: 32,
+        paddingRight: 32,
+      }),
+    ).toEqual({
+      flexGrow: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingTop: 131,
+      paddingBottom: 92,
+      paddingLeft: 32,
+      paddingRight: 32,
+    });
+
+    const homeSource = NodeFS.readFileSync(NodePath.join(__dirname, "HomeScreen.tsx"), "utf8");
+    const emptyBranchStart = homeSource.indexOf("if (!hasAnyThreads)");
+    const emptyBranchEnd = homeSource.indexOf("const listHeader =", emptyBranchStart);
+    expect(emptyBranchStart).toBeGreaterThan(-1);
+    expect(emptyBranchEnd).toBeGreaterThan(emptyBranchStart);
+    const emptyBranch = homeSource.slice(emptyBranchStart, emptyBranchEnd);
+    expect(emptyBranch).toContain("<HomeScrollView");
+    expect(emptyBranch).toContain("homeEmptyContentContainerStyle(");
+
+    const detailSource = NodeFS.readFileSync(
+      NodePath.join(__dirname, "../layout/WorkspaceEmptyDetail.tsx"),
+      "utf8",
+    );
+    expect(detailSource).toContain("<ScrollView");
+    expect(detailSource).toContain('contentInsetAdjustmentBehavior="automatic"');
+    expect(detailSource).toContain("homeEmptyContentContainerStyle(");
   });
 });

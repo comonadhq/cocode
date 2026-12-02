@@ -46,4 +46,21 @@ for (const [path, after, tag] of keyboardSurfaces) {
   );
 }
 
+const reviewCommentSheetTag = openingTag(
+  read("features/review/ReviewCommentComposerSheet.tsx"),
+  "function ReviewCommentComposerSheet(",
+  "FitSheet",
+);
+const androidFitSheet = read("components/ui/FitSheet.android.tsx");
+const pinnedFooterIndex = androidFitSheet.indexOf("{pinnedFooter}");
+const androidScrollViewIndex = androidFitSheet.indexOf("<ScrollView");
+NodeAssert.ok(
+  /\n\s+avoidsKeyboard\n/.test(reviewCommentSheetTag) &&
+    /\n\s+stickyFooter\n/.test(reviewCommentSheetTag) &&
+    pinnedFooterIndex !== -1 &&
+    androidScrollViewIndex !== -1 &&
+    pinnedFooterIndex < androidScrollViewIndex,
+  "[control:s5-ios-comment-sheet] ReviewCommentComposerSheet uses FitSheet with avoidsKeyboard + stickyFooter and FitSheet.android pins stickyFooter outside ScrollView",
+);
+
 console.log(JSON.stringify({ sheetRootPinned: true, keyboardSurfaces: keyboardSurfaces.length }));

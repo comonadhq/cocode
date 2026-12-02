@@ -1,131 +1,192 @@
 {
   "version": 1,
-  "change": "Dual-stroke inset focus halo for web and desktop themed controls (#61): export shared focusHaloClassName from button.tsx and apply it across Button, Switch, and polymorphic Badge without altering built-in palette tokens; add white-over-black dual-stroke overlay halos for media-close, media-navigation, and overlay variants; preserve forced-colors Highlight outlines when box-shadow is stripped; scope Button default/destructive bevel inset shadows to not-focus-visible and decouple Switch/Badge focus from box-shadow/outline-color transitions; verify across all 10 built-in palette/mode combinations, forced-colors, and overflow-hidden/ScrollArea edges in Chromium",
-  "base": "cc1966d6915882d94c6c7ea2411a1236b314542b",
+  "change": "iOS Connect devices settings screen and iPhone reachability fixes (#98, #74, #75, #76, #77): add pushed SettingsConnectDevicesRouteScreen from SettingsEnvironmentDetailRouteScreen with approval switch, verification codes, current-device badge hiding self-revoke, managed-policy reasons, and ordered 3-button revoke alert with live state re-checks; measure ReviewSelectionActionBar via onLayout to reserve its full vertical band while selecting; bound and scroll ordinary iOS composer notices via deriveComposerNoticeMaxHeight while keeping expanded PendingUserInputCard unclipped; migrate ReviewCommentComposerSheet onto FitSheet with avoidsKeyboard + stickyFooter (preserving Android sticky toolbar) and delete KeyboardSheetBody; scroll Home empty state through HomeScrollView (preserving iOS ScrollViewMarker) and WorkspaceEmptyDetail through centered ScrollView",
+  "base": "89c7ffee12cf69dc5c2aa39f67e418bf7f6e1e8e",
   "scope": [
     {
-      "path": ".astack/models/WebFocusHalo.cfg",
-      "obligation": "S4-FOCUS-4",
+      "path": ".astack/models/IosConnectAndReachability.cfg",
+      "obligation": "S5-IOS-1",
       "modelRefs": [
         "TypeOK",
-        "KeyboardFocusHasContrastingStroke",
-        "PointerAndStaticNeverPaintHalo",
-        "OverlayPreservesUnfocusedBorder",
-        "InsetHaloNeverClips"
+        "RevokeRespectsApprovalOrderAndNeverRollsBack",
+        "StaleAlertNeverMutatesWrongTarget",
+        "ReviewSelectionInsetMatchesState",
+        "NoticesAndSheetStayBounded"
       ]
     },
     {
-      "path": ".astack/models/WebFocusHalo.tla",
-      "obligation": "S4-FOCUS-4",
+      "path": ".astack/models/IosConnectAndReachability.tla",
+      "obligation": "S5-IOS-1",
       "modelRefs": [
         "TypeOK",
-        "KeyboardFocusHasContrastingStroke",
-        "PointerAndStaticNeverPaintHalo",
-        "OverlayPreservesUnfocusedBorder",
-        "InsetHaloNeverClips"
+        "RevokeRespectsApprovalOrderAndNeverRollsBack",
+        "StaleAlertNeverMutatesWrongTarget",
+        "ReviewSelectionInsetMatchesState",
+        "NoticesAndSheetStayBounded"
       ]
     },
     {
       "path": ".astack/proof.json",
-      "obligation": "S4-FOCUS-4",
+      "obligation": "S5-IOS-1",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": ".astack/s5-ios-controls.json",
+      "obligation": "S5-IOS-1",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": ".astack/sheet-bottom-reach.check.mjs",
+      "obligation": "S5-IOS-5",
+      "modelRefs": ["NoticesAndSheetStayBounded"]
+    },
+    {
+      "path": "apps/mobile/src/Stack.tsx",
+      "obligation": "S5-IOS-1",
+      "modelRefs": ["StaleAlertNeverMutatesWrongTarget"]
+    },
+    {
+      "path": "apps/mobile/src/components/ui/FitSheet.android.tsx",
+      "obligation": "S5-IOS-5",
+      "modelRefs": ["NoticesAndSheetStayBounded"]
+    },
+    {
+      "path": "apps/mobile/src/components/ui/FitSheet.tsx",
+      "obligation": "S5-IOS-5",
+      "modelRefs": ["NoticesAndSheetStayBounded"]
+    },
+    {
+      "path": "apps/mobile/src/components/ui/FitSheet.types.ts",
+      "obligation": "S5-IOS-5",
+      "modelRefs": ["NoticesAndSheetStayBounded"]
+    },
+    {
+      "path": "apps/mobile/src/components/ui/KeyboardSheetBody.android.tsx",
+      "obligation": "S5-IOS-5",
+      "modelRefs": ["NoticesAndSheetStayBounded"]
+    },
+    {
+      "path": "apps/mobile/src/components/ui/KeyboardSheetBody.tsx",
+      "obligation": "S5-IOS-5",
+      "modelRefs": ["NoticesAndSheetStayBounded"]
+    },
+    {
+      "path": "apps/mobile/src/components/ui/KeyboardSheetBody.types.ts",
+      "obligation": "S5-IOS-5",
+      "modelRefs": ["NoticesAndSheetStayBounded"]
+    },
+    {
+      "path": "apps/mobile/src/features/connection/ConnectDeviceApprovalCoordinator.tsx",
+      "obligation": "S5-IOS-1",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "apps/mobile/src/features/connection/connectDeviceApproval.test.ts",
+      "obligation": "S5-IOS-1",
       "modelRefs": [
-        "TypeOK",
-        "KeyboardFocusHasContrastingStroke",
-        "PointerAndStaticNeverPaintHalo",
-        "OverlayPreservesUnfocusedBorder",
-        "InsetHaloNeverClips"
+        "RevokeRespectsApprovalOrderAndNeverRollsBack",
+        "StaleAlertNeverMutatesWrongTarget"
       ]
     },
     {
-      "path": ".astack/s4-focus-controls.json",
-      "obligation": "S4-FOCUS-4",
+      "path": "apps/mobile/src/features/connection/connectDeviceSettings.ts",
+      "obligation": "S5-IOS-1",
       "modelRefs": [
-        "KeyboardFocusHasContrastingStroke",
-        "PointerAndStaticNeverPaintHalo",
-        "OverlayPreservesUnfocusedBorder",
-        "InsetHaloNeverClips"
+        "RevokeRespectsApprovalOrderAndNeverRollsBack",
+        "StaleAlertNeverMutatesWrongTarget"
       ]
     },
     {
-      "path": "apps/web/src/components/ui/badge.tsx",
-      "obligation": "S4-FOCUS-3",
+      "path": "apps/mobile/src/features/home/HomeScreen.tsx",
+      "obligation": "S5-IOS-6",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "apps/mobile/src/features/home/home-empty-state.test.ts",
+      "obligation": "S5-IOS-6",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "apps/mobile/src/features/home/home-empty-state.ts",
+      "obligation": "S5-IOS-6",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "apps/mobile/src/features/layout/WorkspaceEmptyDetail.tsx",
+      "obligation": "S5-IOS-6",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "apps/mobile/src/features/review/ReviewCommentComposerSheet.tsx",
+      "obligation": "S5-IOS-5",
+      "modelRefs": ["NoticesAndSheetStayBounded"]
+    },
+    {
+      "path": "apps/mobile/src/features/review/ReviewSheet.tsx",
+      "obligation": "S5-IOS-3",
+      "modelRefs": ["ReviewSelectionInsetMatchesState"]
+    },
+    {
+      "path": "apps/mobile/src/features/review/reviewCommentSelection.test.ts",
+      "obligation": "S5-IOS-3",
+      "modelRefs": ["ReviewSelectionInsetMatchesState"]
+    },
+    {
+      "path": "apps/mobile/src/features/review/reviewCommentSelection.ts",
+      "obligation": "S5-IOS-3",
+      "modelRefs": ["ReviewSelectionInsetMatchesState"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsConnectDevicesRouteScreen.tsx",
+      "obligation": "S5-IOS-2",
       "modelRefs": [
-        "KeyboardFocusHasContrastingStroke",
-        "PointerAndStaticNeverPaintHalo",
-        "InsetHaloNeverClips"
+        "RevokeRespectsApprovalOrderAndNeverRollsBack",
+        "StaleAlertNeverMutatesWrongTarget"
       ]
     },
     {
-      "path": "apps/web/src/components/ui/button.tsx",
-      "obligation": "S4-FOCUS-1",
+      "path": "apps/mobile/src/features/settings/SettingsEnvironmentDetailRouteScreen.tsx",
+      "obligation": "S5-IOS-1",
+      "modelRefs": ["StaleAlertNeverMutatesWrongTarget"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/settings-search.ts",
+      "obligation": "S5-IOS-1",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadDetailScreen.tsx",
+      "obligation": "S5-IOS-4",
+      "modelRefs": ["NoticesAndSheetStayBounded"]
+    },
+    {
+      "path": "apps/mobile/src/features/threads/pendingUserInputLayout.test.ts",
+      "obligation": "S5-IOS-4",
+      "modelRefs": ["NoticesAndSheetStayBounded"]
+    },
+    {
+      "path": "apps/mobile/src/features/threads/pendingUserInputLayout.ts",
+      "obligation": "S5-IOS-4",
+      "modelRefs": ["NoticesAndSheetStayBounded"]
+    },
+    {
+      "path": "docs/adr/0010-sheet-and-form-content-stays-reachable-on-ios.md",
+      "obligation": "S5-IOS-5",
+      "modelRefs": ["NoticesAndSheetStayBounded"]
+    },
+    {
+      "path": "docs/adr/0032-ios-connect-devices-and-iphone-reachability.md",
+      "obligation": "S5-IOS-1",
       "modelRefs": [
-        "KeyboardFocusHasContrastingStroke",
-        "OverlayPreservesUnfocusedBorder",
-        "InsetHaloNeverClips"
-      ]
-    },
-    {
-      "path": "apps/web/src/components/ui/focusHalo.browser.test.tsx",
-      "obligation": "S4-FOCUS-4",
-      "modelRefs": [
-        "KeyboardFocusHasContrastingStroke",
-        "PointerAndStaticNeverPaintHalo",
-        "OverlayPreservesUnfocusedBorder",
-        "InsetHaloNeverClips"
-      ]
-    },
-    {
-      "path": "apps/web/src/components/ui/focusHalo.ts",
-      "obligation": "S4-FOCUS-4",
-      "modelRefs": [
-        "KeyboardFocusHasContrastingStroke",
-        "PointerAndStaticNeverPaintHalo",
-        "OverlayPreservesUnfocusedBorder",
-        "InsetHaloNeverClips"
-      ]
-    },
-    {
-      "path": "apps/web/src/components/ui/switch.tsx",
-      "obligation": "S4-FOCUS-2",
-      "modelRefs": [
-        "KeyboardFocusHasContrastingStroke",
-        "PointerAndStaticNeverPaintHalo",
-        "InsetHaloNeverClips"
-      ]
-    },
-    {
-      "path": "apps/web/src/themePalette.test.ts",
-      "obligation": "S4-FOCUS-4",
-      "modelRefs": ["KeyboardFocusHasContrastingStroke"]
-    },
-    {
-      "path": "apps/web/test/browserSetup.ts",
-      "obligation": "S4-FOCUS-5",
-      "modelRefs": ["KeyboardFocusHasContrastingStroke"]
-    },
-    {
-      "path": "apps/web/vite.config.ts",
-      "obligation": "S4-FOCUS-5",
-      "modelRefs": ["KeyboardFocusHasContrastingStroke"]
-    },
-    {
-      "path": "docs/adr/0031-dual-stroke-focus-halo-for-themed-controls.md",
-      "obligation": "S4-FOCUS-4",
-      "modelRefs": [
-        "KeyboardFocusHasContrastingStroke",
-        "PointerAndStaticNeverPaintHalo",
-        "OverlayPreservesUnfocusedBorder",
-        "InsetHaloNeverClips"
+        "RevokeRespectsApprovalOrderAndNeverRollsBack",
+        "StaleAlertNeverMutatesWrongTarget",
+        "ReviewSelectionInsetMatchesState",
+        "NoticesAndSheetStayBounded"
       ]
     },
     {
       "path": "docs/adr/README.md",
-      "obligation": "S4-FOCUS-4",
-      "modelRefs": ["TypeOK"]
-    },
-    {
-      "path": "docs/internals/glossary.md",
-      "obligation": "S4-FOCUS-4",
+      "obligation": "S5-IOS-1",
       "modelRefs": ["TypeOK"]
     }
   ],
@@ -133,228 +194,241 @@
     "context": "Client surfaces",
     "glossary": "docs/internals/glossary.md",
     "aggregate": {
-      "path": "apps/web/src/components/ui/button.tsx",
-      "symbol": "Button"
+      "path": "apps/mobile/src/features/connection/connectDeviceSettings.ts",
+      "symbol": "executeConnectDeviceRevoke"
     },
-    "terms": ["Focus halo"],
+    "terms": [
+      "Connect device approval",
+      "Trusted device",
+      "Verification code",
+      "Managed reason",
+      "Route sheet"
+    ],
     "invariants": [
       {
-        "name": "Every keyboard-focused interactive Button, Switch, and Badge renders a contrasting dual-stroke inset halo (or Highlight outline under forced-colors: active) across all built-in palettes and overlay regions",
-        "modelRef": "KeyboardFocusHasContrastingStroke"
+        "name": "Combined approval+revoke saves approval before revoking, never rolls back saved approval on revoke failure, and refreshes the target environment before reporting partial failure",
+        "modelRef": "RevokeRespectsApprovalOrderAndNeverRollsBack"
       },
       {
-        "name": "Pointer clicks and plain static Badges never render a keyboard focus-visible halo",
-        "modelRef": "PointerAndStaticNeverPaintHalo"
+        "name": "Stale native revoke alerts re-check live environment, access:write grant, managed policy, and current-device state before any write",
+        "modelRef": "StaleAlertNeverMutatesWrongTarget"
       },
       {
-        "name": "Overlay media-close buttons keep their unfocused subtle white ring affordance alongside the white-over-black keyboard focus halo",
-        "modelRef": "OverlayPreservesUnfocusedBorder"
+        "name": "Review diff bottom inset reserves the full covered selection bar band while active and immediately restores default clearance when cleared",
+        "modelRef": "ReviewSelectionInsetMatchesState"
       },
       {
-        "name": "Strictly inset -2px outlines and inset separators clip zero edges against overflow-hidden and ScrollArea bounds",
-        "modelRef": "InsetHaloNeverClips"
+        "name": "Ordinary iOS composer notices stay bounded between header and composer/question, clamping to zero when expanded question + keyboard fill the viewport and recovering when space returns",
+        "modelRef": "NoticesAndSheetStayBounded"
       }
     ],
     "adrs": [
       {
-        "file": "docs/adr/0031-dual-stroke-focus-halo-for-themed-controls.md",
+        "file": "docs/adr/0032-ios-connect-devices-and-iphone-reachability.md",
         "decision": "D1"
       },
       {
-        "file": "docs/adr/0031-dual-stroke-focus-halo-for-themed-controls.md",
+        "file": "docs/adr/0032-ios-connect-devices-and-iphone-reachability.md",
+        "decision": "D2"
+      },
+      {
+        "file": "docs/adr/0010-sheet-and-form-content-stays-reachable-on-ios.md",
         "decision": "D2"
       }
     ],
     "controls": {
-      "matrix": ".astack/s4-focus-controls.json",
+      "matrix": ".astack/s5-ios-controls.json",
       "criteria": [
-        "S4-FOCUS-1",
-        "S4-FOCUS-2",
-        "S4-FOCUS-3",
-        "S4-FOCUS-4",
-        "S4-FOCUS-5",
-        "S4-FOCUS-6"
+        "S5-IOS-1",
+        "S5-IOS-2",
+        "S5-IOS-3",
+        "S5-IOS-4",
+        "S5-IOS-5",
+        "S5-IOS-6",
+        "SHEET-ROOT-PINNED",
+        "KEYBOARD-INSET-REACH"
       ]
     }
   },
   "category": {
     "carrier": {
       "kind": "artifact",
-      "contract": "focusHaloClassName defines the shared dual-stroke inset keyboard focus contract consumed by Button, Switch, and Badge, with overlay Button variants specializing to white-over-black strokes and forced-colors preserving a Highlight outline."
+      "contract": "Pure mobile decision arrows (executeConnectDeviceRevoke, deriveReviewDiffBottomInset, deriveComposerNoticeMaxHeight, homeEmptyContentContainerStyle) map live target/layout state to bounded mutations and scroll geometry."
     },
     "objects": [
       {
-        "name": "ButtonVariant",
+        "name": "LiveConnectDeviceTargetState",
         "link": {
-          "path": "apps/web/src/components/ui/button.tsx",
-          "symbol": "ButtonVariant"
+          "path": "apps/mobile/src/features/connection/connectDeviceSettings.ts",
+          "symbol": "LiveConnectDeviceTargetState"
         }
       },
       {
-        "name": "ButtonProps",
+        "name": "ConnectDeviceRevokeExecutionResult",
         "link": {
-          "path": "apps/web/src/components/ui/button.tsx",
-          "symbol": "Button"
+          "path": "apps/mobile/src/features/connection/connectDeviceSettings.ts",
+          "symbol": "ConnectDeviceRevokeExecutionResult"
         }
       }
     ],
     "arrows": [
       {
-        "name": "Button",
-        "from": "ButtonVariant",
-        "to": "ButtonProps",
+        "name": "executeConnectDeviceRevoke",
+        "from": "LiveConnectDeviceTargetState",
+        "to": "ConnectDeviceRevokeExecutionResult",
         "link": {
-          "path": "apps/web/src/components/ui/button.tsx",
-          "symbol": "Button"
+          "path": "apps/mobile/src/features/connection/connectDeviceSettings.ts",
+          "symbol": "executeConnectDeviceRevoke"
+        },
+        "effects": ["network"]
+      },
+      {
+        "name": "deriveReviewDiffBottomInset",
+        "from": "LiveConnectDeviceTargetState",
+        "to": "ConnectDeviceRevokeExecutionResult",
+        "link": {
+          "path": "apps/mobile/src/features/review/reviewCommentSelection.ts",
+          "symbol": "deriveReviewDiffBottomInset"
         },
         "effects": []
       },
       {
-        "name": "Switch",
-        "from": "ButtonProps",
-        "to": "ButtonProps",
+        "name": "deriveComposerNoticeMaxHeight",
+        "from": "LiveConnectDeviceTargetState",
+        "to": "ConnectDeviceRevokeExecutionResult",
         "link": {
-          "path": "apps/web/src/components/ui/switch.tsx",
-          "symbol": "Switch"
-        },
-        "effects": []
-      },
-      {
-        "name": "Badge",
-        "from": "ButtonProps",
-        "to": "ButtonProps",
-        "link": {
-          "path": "apps/web/src/components/ui/badge.tsx",
-          "symbol": "Badge"
+          "path": "apps/mobile/src/features/threads/pendingUserInputLayout.ts",
+          "symbol": "deriveComposerNoticeMaxHeight"
         },
         "effects": []
       }
     ],
     "composites": [],
-    "equality": "Rendered computed outline geometry, inset separator color, forced-colors Highlight outline, and clipped-edge counts compare structurally across variants and palettes.",
+    "equality": "Discrete mutation sequences, inset arithmetic, and bounded heights compare structurally.",
     "laws": [
       {
         "law": "id-left",
         "status": "not_applicable",
-        "reason": "The S4 proof declares independent UI primitive rendering boundaries (Button, Switch, Badge) sharing focusHaloClassName. It declares no composite, functor, or monad."
+        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
       },
       {
         "law": "id-right",
         "status": "not_applicable",
-        "reason": "The S4 proof declares independent UI primitive rendering boundaries (Button, Switch, Badge) sharing focusHaloClassName. It declares no composite, functor, or monad."
+        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
       },
       {
         "law": "assoc",
         "status": "not_applicable",
-        "reason": "The S4 proof declares independent UI primitive rendering boundaries (Button, Switch, Badge) sharing focusHaloClassName. It declares no composite, functor, or monad."
+        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
       },
       {
         "law": "functor-id",
         "status": "not_applicable",
-        "reason": "The S4 proof declares independent UI primitive rendering boundaries (Button, Switch, Badge) sharing focusHaloClassName. It declares no composite, functor, or monad."
+        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
       },
       {
         "law": "functor-comp",
         "status": "not_applicable",
-        "reason": "The S4 proof declares independent UI primitive rendering boundaries (Button, Switch, Badge) sharing focusHaloClassName. It declares no composite, functor, or monad."
+        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
       },
       {
         "law": "monad-left",
         "status": "not_applicable",
-        "reason": "The S4 proof declares independent UI primitive rendering boundaries (Button, Switch, Badge) sharing focusHaloClassName. It declares no composite, functor, or monad."
+        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
       },
       {
         "law": "monad-right",
         "status": "not_applicable",
-        "reason": "The S4 proof declares independent UI primitive rendering boundaries (Button, Switch, Badge) sharing focusHaloClassName. It declares no composite, functor, or monad."
+        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
       },
       {
         "law": "monad-assoc",
         "status": "not_applicable",
-        "reason": "The S4 proof declares independent UI primitive rendering boundaries (Button, Switch, Badge) sharing focusHaloClassName. It declares no composite, functor, or monad."
+        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
       }
     ],
-    "typedWitness": "docs/adr/0031-dual-stroke-focus-halo-for-themed-controls.md"
+    "typedWitness": "docs/adr/0032-ios-connect-devices-and-iphone-reachability.md"
   },
   "abstraction": {
-    "hides": "focusHaloClassName hides Tailwind v4 outline, -outline-offset-2, inset-shadow separator, and forced-colors Highlight class composition behind one exported UI primitive constant shared by Button, Switch, and Badge.",
+    "hides": "connectDeviceSettings.ts hides live-target alert re-validation and ordered approval-then-revoke partial-failure handling; FitSheet hides platform-specific keyboard avoidance and Android reversed-column sticky footer placement.",
     "callersKnow": [
-      "Every Button, Switch, and keyboard-focusable polymorphic Badge renders a strictly inset dual-stroke focus halo with >= 3.71:1 outer-ring-to-separator contrast across all 10 built-in palette/mode combinations without palette token changes.",
-      "Overlay Button variants (media-close, media-navigation, overlay) render a 21:1 white-over-black dual-stroke keyboard focus halo over light and dark image regions while keeping media-close's unfocused ring-1 ring-white/20 border.",
-      "Under forced-colors: active, Chromium strips box-shadow and controls still paint a distinct 2px -2px-inset Highlight outline; controls flush with overflow-hidden or ScrollArea edges clip zero edges."
+      "SettingsConnectDevicesRouteScreen delegates revoke alert planning and execution to connectDeviceSettings.ts, which consumes @cocode/client-runtime/connect-devices.",
+      "ReviewSheet computes contentInsetBottom via deriveReviewDiffBottomInset so delayed layout callbacks never leave stale clearance.",
+      "ThreadDetailScreen bounds only ordinary iOS composer notices via deriveComposerNoticeMaxHeight, preserving PendingUserInputCard overlay behavior.",
+      "ReviewCommentComposerSheet uses FitSheet with avoidsKeyboard + stickyFooter + automaticallyAdjustKeyboardInsets, eliminating KeyboardSheetBody while preserving Android sticky toolbar reachability."
     ],
-    "deletionTest": "Removing forced-colors:focus-visible:outline-[Highlight] (modeled by dropping the forced-colors Highlight outline in ToggleForcedColors) leaves keyboard-focused controls without a forced-colors focus stroke when box-shadow is stripped, violating KeyboardFocusHasContrastingStroke.",
+    "deletionTest": "Omitting the activeEnv/grant/current-device guard on alert confirmation (modeled by setting wrongTargetMutation' = TRUE in ConfirmStaleAborts) violates StaleAlertNeverMutatesWrongTarget.",
     "alternatives": [
       {
-        "name": "Edit built-in palette --ring tokens to clear 3:1 directly against --primary",
-        "rejectedBecause": "Mathematically impossible in Grove, Ocean, Ember, and Iris dark modes without simultaneously dropping below 3:1 against the canvas or breaking ratified palette hues."
+        "name": "Inline Connect devices directly inside SettingsEnvironmentDetailRouteScreen",
+        "rejectedBecause": "Crowds environment detail with multi-row approval/revoke actions and duplicates section density; D7 places Connect devices on a pushed child screen."
       },
       {
-        "name": "Opaque monochrome black/white focus ring on every button",
-        "rejectedBecause": "Loses theme integration and diverges from the existing Checkbox and Radio dual-stroke inset halo language."
+        "name": "Hardcode +78pt bottom inset in ReviewSheet while selecting",
+        "rejectedBecause": "Fails when the selection bar grows taller at AX3/AX5 text sizes or on differing safe-area heights; D13/D31 measure the bar via onLayout plus bottom offset."
       },
       {
-        "name": "Outset ring-offset-2 focus ring outside the border box",
-        "rejectedBecause": "Clips at overflow-hidden and ScrollArea edges whenever controls sit flush against container boundaries."
+        "name": "Add a second ScrollView inside KeyboardSheetBody",
+        "rejectedBecause": "Duplicates FitSheet's scrolling and keyboard-avoidance contract across two sheet primitives; D22 unifies onto FitSheet while adding stickyFooter for Android parity."
       }
     ],
     "relation": [
       {
         "concrete": {
-          "path": "apps/web/src/components/ui/button.tsx",
-          "symbol": "Button"
+          "path": "apps/mobile/src/features/connection/connectDeviceSettings.ts",
+          "symbol": "executeConnectDeviceRevoke"
         },
-        "modelAction": "ToggleForcedColors"
+        "modelAction": "ConfirmStaleAborts"
       },
       {
         "concrete": {
-          "path": "apps/web/src/components/ui/switch.tsx",
-          "symbol": "Switch"
+          "path": "apps/mobile/src/features/review/reviewCommentSelection.ts",
+          "symbol": "deriveReviewDiffBottomInset"
         },
-        "modelAction": "KeyboardFocus"
+        "modelAction": "MeasureBar"
       },
       {
         "concrete": {
-          "path": "apps/web/src/components/ui/badge.tsx",
-          "symbol": "Badge"
+          "path": "apps/mobile/src/features/threads/pendingUserInputLayout.ts",
+          "symbol": "deriveComposerNoticeMaxHeight"
         },
-        "modelAction": "SelectControl"
+        "modelAction": "ToggleQuestionExpanded"
       }
     ],
     "omitted": [
-      "WebFocusHalo.tla models the discrete state transitions across control kinds, palettes, focus modality, active press, forced-colors, and overflow-hidden clipping; it does not model OKLCH/sRGB gamut mapping, Tailwind CSS cascade specificity, subpixel anti-aliasing, Base UI switch thumb geometry, or Chromium compositing. Those concrete behaviors are verified by apps/web/src/themePalette.test.ts, apps/web/src/components/ui/focusHalo.browser.test.tsx, and live Browser panel captures."
+      "IosConnectAndReachability.tla models discrete Connect-revoke state transitions and bounded inset/notice heights; UIKit ScrollViewMarker registration, Reanimated UI-thread keyboard frames, Yoga text wrapping at AX3/AX5, and iOS formSheet detents are verified on live iPhone 17e and iPhone 17 simulators."
     ]
   },
   "model": {
-    "module": ".astack/models/WebFocusHalo.tla",
-    "config": ".astack/models/WebFocusHalo.cfg",
+    "module": ".astack/models/IosConnectAndReachability.tla",
+    "config": ".astack/models/IosConnectAndReachability.cfg",
     "dependencies": [],
     "bounds": [
-      "10 control kinds (primary Button, overlay Buttons, checked/unchecked/mixed Switch, button/anchor/tooltip/static Badge), 5 representative palettes, 3 focus modes, pressed/forcedColors/inOverflowHidden booleans."
+      "2 environments (envA, envB), 3 alert states, boolean grant/policy/current/approval/revoke/keyboard/question states, and 2 measured bar heights (48, 86)."
     ],
     "fairness": [],
     "invariants": [
       "TypeOK",
-      "KeyboardFocusHasContrastingStroke",
-      "PointerAndStaticNeverPaintHalo",
-      "OverlayPreservesUnfocusedBorder",
-      "InsetHaloNeverClips"
+      "RevokeRespectsApprovalOrderAndNeverRollsBack",
+      "StaleAlertNeverMutatesWrongTarget",
+      "ReviewSelectionInsetMatchesState",
+      "NoticesAndSheetStayBounded"
     ],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/WebFocusHalo.tla",
-    "action": "ToggleForcedColors",
-    "original": "  /\\ outlinePaint' = ExpectedOutline(controlKind, focusMode, ~forcedColors)",
-    "replacement": "  /\\ outlinePaint' = IF ~forcedColors THEN \"none\" ELSE ExpectedOutline(controlKind, focusMode, ~forcedColors)",
-    "defect": "Suppressing the forced-colors Highlight outline when box-shadow is stripped leaves keyboard-focused controls with no visible focus indicator under forced-colors: active, violating KeyboardFocusHasContrastingStroke.",
+    "file": ".astack/models/IosConnectAndReachability.tla",
+    "action": "ConfirmStaleAborts",
+    "original": "  /\\ wrongTargetMutation' = FALSE",
+    "replacement": "  /\\ wrongTargetMutation' = TRUE",
+    "defect": "Skipping live environment/grant/policy/current-device re-evaluation on native alert confirmation allows a stale alert to mutate the wrong host, unauthorized session, managed setting, or current device, violating StaleAlertNeverMutatesWrongTarget.",
     "expect": {
       "kind": "invariant",
-      "name": "KeyboardFocusHasContrastingStroke"
+      "name": "StaleAlertNeverMutatesWrongTarget"
     }
   },
   "limits": [
-    "Finite TLA+ model checking does not prove Tailwind CSS rule emission, color contrast arithmetic, or Chromium rasterization; focused Vitest unit and Playwright Chromium pixel tests plus live Browser panel captures verify the concrete rendered pixels.",
-    "CoCode Chat dark intentionally retains its ratified palette tokens, yielding a 2.16:1 canvas-to-fill edge while the outer --ring stroke against the --background separator supplies 3.71:1 contrast."
+    "Finite TLA+ model checking does not render UIKit views, Yoga AX3/AX5 typography wrapping, or keyboard animation frames; live simulator captures on iPhone 17e and iPhone 17 at default, AX3, and AX5 text sizes verify the rendered layout.",
+    "Android sticky footer behavior is verified structurally in FitSheet.android.tsx and sheet-bottom-reach.check.mjs; shipping Android remains out of scope per D1."
   ]
 }
