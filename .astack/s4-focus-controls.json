@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "specs": ["docs/adr/0031-dual-stroke-focus-halo-for-themed-controls.md"],
+  "tests": [
+    "apps/web/src/themePalette.test.ts",
+    "apps/web/src/components/ui/focusHalo.browser.test.tsx"
+  ],
+  "links": [
+    {
+      "criterion": "S4-FOCUS-1",
+      "controls": ["s4-focus-overlay-variants"]
+    },
+    {
+      "criterion": "S4-FOCUS-2",
+      "controls": ["s4-focus-switch"]
+    },
+    {
+      "criterion": "S4-FOCUS-3",
+      "controls": ["s4-focus-badge"]
+    },
+    {
+      "criterion": "S4-FOCUS-4",
+      "controls": ["s4-focus-palette-contrast", "s4-focus-computed-palettes"]
+    },
+    {
+      "criterion": "S4-FOCUS-5",
+      "controls": ["s4-focus-forced-colors"]
+    },
+    {
+      "criterion": "S4-FOCUS-6",
+      "controls": ["s4-focus-overflow-scroll"]
+    }
+  ],
+  "exemptions": [
+    {
+      "control": "int-theme-seed-overlays",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "int-wallpaper-saved-theme",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    }
+  ]
+}

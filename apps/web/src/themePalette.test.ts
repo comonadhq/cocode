@@ -873,3 +873,50 @@ describe("stored theme preferences", () => {
     invalidateCustomThemes();
   });
 });
+
+describe("focus halo contrast", () => {
+  it("[control:s4-focus-palette-contrast] supplies >= 3.20:1 focus-to-canvas contrast across every built-in and standard palette while recording the CoCode Chat dark canvas-to-fill edge", () => {
+    const entries = [
+      { id: "standard", mode: "light" as const, colors: getStandardThemeColors("light") },
+      { id: "standard", mode: "dark" as const, colors: getStandardThemeColors("dark") },
+      ...BUILT_IN_THEMES.flatMap((theme) =>
+        getThemeModes(theme).map((mode) => ({
+          id: theme.id,
+          mode,
+          colors: getThemeColorsForMode(theme, mode)!,
+        })),
+      ),
+    ];
+
+    expect(entries).toHaveLength(12);
+
+    for (const { id, mode, colors } of entries) {
+      const label = `${id} (${mode})`;
+      // index.css binds --primary to --app-theme-message-action and --ring to --app-theme-focus.
+      // Raw --ring directly over --primary stays below 2:1 across every built-in palette,
+      // which is why controls require a --background separator inside the 2px --ring outline.
+      if (id !== "standard") {
+        expect(
+          contrastRatio(colors.focus, colors.messageAction),
+          `${label} raw focus/messageAction`,
+        ).toBeLessThan(2);
+      }
+
+      // Outer 2px --ring outline against its adjacent --background separator.
+      expect(
+        contrastRatio(colors.focus, colors.canvas),
+        `${label} focus/canvas stroke`,
+      ).toBeGreaterThanOrEqual(3.2);
+
+      // Inner --background separator against --primary (messageAction) fill (9/10 built-in edges >= 3:1;
+      // CoCode Chat dark keeps its ratified palette tokens with a 2.16:1 canvas-to-fill edge).
+      const canvasToFill = contrastRatio(colors.canvas, colors.messageAction);
+      if (id === COCODE_CHAT_THEME.id && mode === "dark") {
+        expect(canvasToFill, `${label} canvas/messageAction edge`).toBeGreaterThanOrEqual(2.1);
+        expect(canvasToFill, `${label} canvas/messageAction edge`).toBeLessThan(2.2);
+      } else {
+        expect(canvasToFill, `${label} canvas/messageAction edge`).toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
+});

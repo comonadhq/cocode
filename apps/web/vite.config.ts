@@ -170,6 +170,16 @@ const browserTestProject = {
         pointerUp: async ({ page }) => {
           await page.mouse.up();
         },
+        emulateForcedColors: async ({ page }, forcedColors: "active" | "none") => {
+          await page.emulateMedia({ forcedColors });
+        },
+        screenshotRect: async (
+          { page },
+          clip: { x: number; y: number; width: number; height: number },
+        ) => {
+          const png = await page.screenshot({ clip, animations: "disabled" });
+          return png.toString("base64");
+        },
       },
     },
   },

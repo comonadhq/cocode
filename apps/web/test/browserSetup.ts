@@ -12,6 +12,15 @@ declare module "vite-plus/test/browser" {
     pointerDown: () => Promise<void>;
     /** Defined in vite.config.ts. Releases the primary button. */
     pointerUp: () => Promise<void>;
+    /** Defined in vite.config.ts. Emulates the Chromium forced-colors media feature. */
+    emulateForcedColors: (forcedColors: "active" | "none") => Promise<void>;
+    /** Defined in vite.config.ts. Captures a base64 PNG of a viewport rectangle. */
+    screenshotRect: (clip: {
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+    }) => Promise<string>;
   }
 }
 
@@ -21,6 +30,7 @@ declare module "vite-plus/test/browser" {
 // running and can move the mouse after its own afterEach.
 beforeEach(async () => {
   await commands.resetPointer();
+  await commands.emulateForcedColors("none");
 });
 
 // Chromium retains detached documents and can close active sockets: vitest-dev/vitest#11702.
