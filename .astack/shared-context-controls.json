@@ -9,7 +9,8 @@
     "docs/adr/0024-shared-context-summary-overview-and-suppression-pages.md",
     "docs/adr/0025-shared-context-direct-controls-and-thread-capture.md",
     "docs/adr/0026-shared-context-capture-hydration-briefs-and-mcp.md",
-    "docs/adr/0034-shared-context-batch-controls-and-mobile-triage.md"
+    "docs/adr/0034-shared-context-batch-controls-and-mobile-triage.md",
+    "docs/adr/0035-issue-memory-drafts.md"
   ],
   "tests": [
     "apps/mobile/src/features/cloud/localDeletionDisclosure.test.ts",
@@ -60,7 +61,15 @@
     "packages/shared/src/sharedContext/capture.test.ts",
     "packages/shared/src/sharedContext/importArtifacts.test.ts",
     "packages/shared/src/sharedContext/routine.test.ts",
-    "apps/mobile/src/features/settings/sharedContext/screenState.test.ts"
+    "apps/mobile/src/features/settings/sharedContext/screenState.test.ts",
+    "packages/contracts/src/issue.test.ts",
+    "packages/client-runtime/src/state/commandPermissions.test.ts",
+    "packages/client-runtime/src/state/issues.test.ts",
+    "packages/client-runtime/src/relay/issueMemoryDrafts.test.ts",
+    "apps/server/src/issue/IssueMemoryService.test.ts",
+    "apps/server/src/ws.test.ts",
+    "apps/server/src/mcp/toolkits/issues/handlers.test.ts",
+    "apps/web/src/components/issue/IssueDetailPanel.browser.test.tsx"
   ],
   "links": [
     {
@@ -1347,6 +1356,38 @@
     {
       "criterion": "B02-BATCH-MOBILE",
       "controls": ["b02-batch-mobile"]
+    },
+    {
+      "criterion": "B02-ISSUE-DRAFT-SERVER",
+      "controls": ["b02-issue-draft-contract", "b02-issue-draft-server"]
+    },
+    {
+      "criterion": "B02-ISSUE-DRAFT-BOUNDARY",
+      "controls": [
+        "b02-issue-draft-boundary",
+        "b02-issue-draft-boundary-perm",
+        "b02-issue-draft-ws-auth"
+      ]
+    },
+    {
+      "criterion": "B02-ISSUE-DRAFT-FAILURE",
+      "controls": ["b02-issue-draft-failure"]
+    },
+    {
+      "criterion": "B02-ISSUE-DRAFT-IDENTITY",
+      "controls": ["b02-issue-draft-identity", "b02-issue-draft-singleflight"]
+    },
+    {
+      "criterion": "B02-ISSUE-DRAFT-UI",
+      "controls": ["b02-issue-draft-ui"]
+    },
+    {
+      "criterion": "B02-ISSUE-SAVE-RECOVERY",
+      "controls": ["b02-issue-save-recovery", "b02-issue-draft-ui"]
+    },
+    {
+      "criterion": "B02-ISSUE-DRAFT-MCP",
+      "controls": ["b02-issue-draft-mcp", "b02-issue-draft-mcp-http"]
     }
   ],
   "exemptions": [
@@ -1449,6 +1490,56 @@
       "control": "relay-all-tables-rls",
       "kind": "shared",
       "reason": "Belongs to the relay hardening matrix that ADR 0027 governs."
+    },
+    {
+      "control": "compat-linear-read",
+      "kind": "shared",
+      "reason": "Belongs to the upstream issue tracker compatibility matrix outside shared context."
+    },
+    {
+      "control": "int-issue-explicit-scope",
+      "kind": "shared",
+      "reason": "Belongs to the upstream issue fork scope matrix outside shared context."
+    },
+    {
+      "control": "s3-issue-mcp-cross-server",
+      "kind": "shared",
+      "reason": "Belongs to the ADR 0029 cross-server fork matrix outside shared context."
+    },
+    {
+      "control": "issue-retry",
+      "kind": "shared",
+      "reason": "Belongs to the client issue candidate retry matrix outside shared context."
+    },
+    {
+      "control": "prune-resume-below-boundary",
+      "kind": "shared",
+      "reason": "Belongs to the ADR 0017 and ADR 0029 event-log pruning matrix outside shared context."
+    },
+    {
+      "control": "prune-resume-race",
+      "kind": "shared",
+      "reason": "Belongs to the ADR 0017 and ADR 0029 event-log pruning matrix outside shared context."
+    },
+    {
+      "control": "prune-resume-at-head",
+      "kind": "shared",
+      "reason": "Belongs to the ADR 0017 and ADR 0029 event-log pruning matrix outside shared context."
+    },
+    {
+      "control": "route-socket",
+      "kind": "shared",
+      "reason": "Belongs to the WebSocket framing negotiation matrix outside shared context."
+    },
+    {
+      "control": "auth-connect-snapshot",
+      "kind": "shared",
+      "reason": "Belongs to the ADR 0020 and ADR 0028 Connect auth matrix outside shared context."
+    },
+    {
+      "control": "s2-auth-current-snapshots",
+      "kind": "shared",
+      "reason": "Belongs to the ADR 0020 and ADR 0028 Connect auth matrix outside shared context."
     }
   ]
 }

@@ -349,7 +349,7 @@ describe("IssueDetailPanel", () => {
     await expect.element(page.getByRole("option", { name: "bob" })).not.toBeInTheDocument();
   });
 
-  it("[control:b02-issue-draft-ui] [control:b02-issue-save-recovery] opens Memorise, toggles opt-in internal notes, saves once on unlinked project, and retains edited drafts on partial failure", async () => {
+  it("[control:b02-issue-draft-ui] opens Memorise, toggles opt-in internal notes, saves once on unlinked project, and retains edited drafts on partial failure", async () => {
     const sharedProjId = SharedProjectId.make("sp-core");
     const accountId = AccountId.make("acct-1");
     setDetail({

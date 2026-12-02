@@ -1,486 +1,395 @@
 {
   "version": 1,
-  "change": "Shared context batch controls, union-closure bulk forget, client reconciliation, web multi-select, and mobile triage swipes (#110): add direct-only BatchControl (1 to 50 items), ForgetBatchPreview, and migration-gated OverviewCapabilities.batchControl; isolate batch receipts in RLS-protected relay_sc_batch_receipts; commit mixed batches atomically under withAccountWrite while refusing destructive pending-request approvals with requires-reviewed-digest; compute union-closure forget collateral while keeping per-memory Undo suppression rows; persist client batch idempotency keys across lost replies, restarts, and relay downgrades with A -> B -> A account isolation; ship web multi-select toolbars and one-tap review accepts; ship mobile ReanimatedSwipeable triage rows with useSwipeableScrollGate and loaded-page multi-select under MOBILE_LOCK_POLICY = every-flow-row",
-  "base": "aec6221bc4e76bb6fd45d85a2f25ad5b0b88ee5e",
+  "change": "Issue memory drafts across server, web, mobile, and MCP (#111): add IssueMemoryService.draft behind AuthOrchestrationOperateScope RPC (issues.memoryDrafts) and hiddenFromOutsideClients + readsAsCaller MCP tool (draft_issue_memories) scoped to same-project threads; enforce auth-first zero-read denial, repeated-cursor termination, maskCredentials before 128 KiB UTF-8 truncation and post-generation, 100-comment cap, opt-in Jira internal notes, and zero relay writes; add client single-flight command and IssueMemoryDrafts coordinator keyed by full (environmentId, projectId, tracker, host, scope, key) identity with route/account isolation, save-once defaults plus opt-in project link, relink re-confirmation, partial-save edit retention, and legacy-relay fallback; add Memorise UI on web IssueDetailPanel and mobile IssueRouteScreen plus mcp-tool-use eval fixtures",
+  "base": "012b39142e47e3fffdb064824076ab76d0c6e5cf",
   "scope": [
     {
-      "path": ".astack/models/SharedContextBatchControl.cfg",
-      "obligation": "B02-BATCH-RELAY",
-      "modelRefs": ["TypeOK", "NoBatchDestructiveApproval", "BatchForgetAtomicAndReplaySafe"]
+      "path": ".astack/models/IssueMemoryDrafts.cfg",
+      "obligation": "B02-ISSUE-DRAFT-SERVER",
+      "modelRefs": ["TypeOK", "DraftReadOnlyAndAuthorized"]
     },
     {
-      "path": ".astack/models/SharedContextBatchControl.tla",
-      "obligation": "B02-BATCH-RELAY",
-      "modelRefs": ["TypeOK", "NoBatchDestructiveApproval", "BatchForgetAtomicAndReplaySafe"]
+      "path": ".astack/models/IssueMemoryDrafts.tla",
+      "obligation": "B02-ISSUE-DRAFT-SERVER",
+      "modelRefs": ["TypeOK", "DraftReadOnlyAndAuthorized"]
     },
     {
       "path": ".astack/proof.json",
-      "obligation": "B02-BATCH-RELAY",
+      "obligation": "B02-ISSUE-DRAFT-SERVER",
       "modelRefs": ["TypeOK"]
     },
     {
       "path": ".astack/shared-context-controls.json",
-      "obligation": "B02-BATCH-CONTRACT",
+      "obligation": "B02-ISSUE-DRAFT-SERVER",
       "modelRefs": ["TypeOK"]
     },
     {
-      "path": "apps/mobile/src/features/cloud/sharedContextState.ts",
-      "obligation": "B02-BATCH-RECONCILE",
-      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
+      "path": "apps/mobile/src/features/issues/IssueMemoriseSheet.tsx",
+      "obligation": "B02-ISSUE-DRAFT-UI",
+      "modelRefs": ["DraftReadOnlyAndAuthorized"]
     },
     {
-      "path": "apps/mobile/src/features/home/thread-swipe-actions.tsx",
-      "obligation": "B02-BATCH-MOBILE",
+      "path": "apps/mobile/src/features/issues/IssueRouteScreen.tsx",
+      "obligation": "B02-ISSUE-DRAFT-UI",
+      "modelRefs": ["DraftReadOnlyAndAuthorized"]
+    },
+    {
+      "path": "apps/server/src/auth/RpcAuthorization.ts",
+      "obligation": "B02-ISSUE-DRAFT-BOUNDARY",
+      "modelRefs": ["DraftReadOnlyAndAuthorized"]
+    },
+    {
+      "path": "apps/server/src/issue/IssueMemoryService.test.ts",
+      "obligation": "B02-ISSUE-DRAFT-SERVER",
+      "modelRefs": ["DraftReadOnlyAndAuthorized"]
+    },
+    {
+      "path": "apps/server/src/issue/IssueMemoryService.ts",
+      "obligation": "B02-ISSUE-DRAFT-SERVER",
+      "modelRefs": ["DraftReadOnlyAndAuthorized"]
+    },
+    {
+      "path": "apps/server/src/mcp/McpHttpServer.test.ts",
+      "obligation": "B02-ISSUE-DRAFT-MCP",
+      "modelRefs": ["DraftReadOnlyAndAuthorized"]
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/issues/handlers.test.ts",
+      "obligation": "B02-ISSUE-DRAFT-MCP",
+      "modelRefs": ["DraftReadOnlyAndAuthorized"]
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/issues/handlers.ts",
+      "obligation": "B02-ISSUE-DRAFT-MCP",
+      "modelRefs": ["DraftReadOnlyAndAuthorized"]
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/issues/tools.ts",
+      "obligation": "B02-ISSUE-DRAFT-MCP",
+      "modelRefs": ["DraftReadOnlyAndAuthorized"]
+    },
+    {
+      "path": "apps/server/src/server.ts",
+      "obligation": "B02-ISSUE-DRAFT-SERVER",
       "modelRefs": ["TypeOK"]
     },
     {
-      "path": "apps/mobile/src/features/settings/SettingsSharedContextRouteScreen.tsx",
-      "obligation": "B02-BATCH-MOBILE",
-      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
+      "path": "apps/server/src/ws.test.ts",
+      "obligation": "B02-ISSUE-DRAFT-BOUNDARY",
+      "modelRefs": ["DraftReadOnlyAndAuthorized"]
     },
     {
-      "path": "apps/mobile/src/features/settings/sharedContext/SharedContextRows.tsx",
-      "obligation": "B02-BATCH-MOBILE",
-      "modelRefs": ["TypeOK"]
+      "path": "apps/server/src/ws.ts",
+      "obligation": "B02-ISSUE-DRAFT-BOUNDARY",
+      "modelRefs": ["DraftReadOnlyAndAuthorized"]
     },
     {
-      "path": "apps/mobile/src/features/settings/sharedContext/SharedContextSections.tsx",
-      "obligation": "B02-BATCH-MOBILE",
-      "modelRefs": ["NoBatchDestructiveApproval"]
+      "path": "apps/web/src/components/issue/IssueDetailPanel.browser.test.tsx",
+      "obligation": "B02-ISSUE-DRAFT-UI",
+      "modelRefs": ["DraftReadOnlyAndAuthorized"]
     },
     {
-      "path": "apps/mobile/src/features/settings/sharedContext/SharedContextSwipeableRow.tsx",
-      "obligation": "B02-BATCH-MOBILE",
-      "modelRefs": ["TypeOK"]
+      "path": "apps/web/src/components/issue/IssueDetailPanel.tsx",
+      "obligation": "B02-ISSUE-DRAFT-UI",
+      "modelRefs": ["DraftReadOnlyAndAuthorized"]
     },
     {
-      "path": "apps/mobile/src/features/settings/sharedContext/screenState.test.ts",
-      "obligation": "B02-BATCH-MOBILE",
-      "modelRefs": ["NoBatchDestructiveApproval", "BatchForgetAtomicAndReplaySafe"]
+      "path": "apps/web/src/components/issue/IssueMemoriseDialog.tsx",
+      "obligation": "B02-ISSUE-DRAFT-UI",
+      "modelRefs": ["DraftReadOnlyAndAuthorized"]
     },
     {
-      "path": "apps/mobile/src/features/settings/sharedContext/screenState.ts",
-      "obligation": "B02-BATCH-MOBILE",
-      "modelRefs": ["NoBatchDestructiveApproval"]
-    },
-    {
-      "path": "apps/mobile/src/features/settings/sharedContext/useSharedContextFlow.ts",
-      "obligation": "B02-BATCH-MOBILE",
-      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
-    },
-    {
-      "path": "apps/web/src/cloud/sharedContextState.ts",
-      "obligation": "B02-BATCH-RECONCILE",
-      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
-    },
-    {
-      "path": "apps/web/src/components/settings/sharedContext/SharedContextSections.tsx",
-      "obligation": "B02-BATCH-CLIENT-WEB",
-      "modelRefs": ["NoBatchDestructiveApproval"]
-    },
-    {
-      "path": "apps/web/src/components/settings/sharedContext/SharedContextSettingsPage.browser.test.tsx",
-      "obligation": "B02-BATCH-CLIENT-WEB",
-      "modelRefs": ["NoBatchDestructiveApproval", "BatchForgetAtomicAndReplaySafe"]
-    },
-    {
-      "path": "apps/web/src/components/settings/sharedContext/SharedContextSettingsPage.tsx",
-      "obligation": "B02-BATCH-CLIENT-WEB",
-      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
-    },
-    {
-      "path": "apps/web/src/components/settings/sharedContext/useSharedContextFlow.ts",
-      "obligation": "B02-BATCH-CLIENT-WEB",
-      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
-    },
-    {
-      "path": "docs/adr/0034-shared-context-batch-controls-and-mobile-triage.md",
-      "obligation": "B02-BATCH-CONTRACT",
-      "modelRefs": ["TypeOK", "NoBatchDestructiveApproval", "BatchForgetAtomicAndReplaySafe"]
+      "path": "docs/adr/0035-issue-memory-drafts.md",
+      "obligation": "B02-ISSUE-DRAFT-SERVER",
+      "modelRefs": ["TypeOK", "DraftReadOnlyAndAuthorized"]
     },
     {
       "path": "docs/adr/README.md",
-      "obligation": "B02-BATCH-CONTRACT",
+      "obligation": "B02-ISSUE-DRAFT-SERVER",
       "modelRefs": ["TypeOK"]
     },
     {
-      "path": "infra/relay/migrations/postgres/20261202140000_shared_context_batch_receipts/migration.sql",
-      "obligation": "B02-BATCH-AUTH",
-      "modelRefs": ["NoBatchDestructiveApproval", "BatchForgetAtomicAndReplaySafe"]
+      "path": "docs/user/shared-context.md",
+      "obligation": "B02-ISSUE-DRAFT-UI",
+      "modelRefs": ["TypeOK"]
     },
     {
-      "path": "infra/relay/scripts/shared-context-postgres.ts",
-      "obligation": "B02-BATCH-AUTH",
-      "modelRefs": ["NoBatchDestructiveApproval"]
+      "path": "evals/mcp-tool-use/cases/issues.ndjson",
+      "obligation": "B02-ISSUE-DRAFT-MCP",
+      "modelRefs": ["DraftReadOnlyAndAuthorized"]
     },
     {
-      "path": "infra/relay/src/persistence/migrations.test.ts",
-      "obligation": "B02-BATCH-AUTH",
-      "modelRefs": ["NoBatchDestructiveApproval"]
-    },
-    {
-      "path": "infra/relay/src/sharedContext/SharedContextLedger.test.ts",
-      "obligation": "B02-BATCH-RELAY",
-      "modelRefs": ["NoBatchDestructiveApproval", "BatchForgetAtomicAndReplaySafe"]
-    },
-    {
-      "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
-      "obligation": "B02-BATCH-RELAY",
-      "modelRefs": ["NoBatchDestructiveApproval", "BatchForgetAtomicAndReplaySafe"]
-    },
-    {
-      "path": "infra/relay/src/sharedContext/accountSelections.ts",
-      "obligation": "B02-FORGET-UNDO",
-      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
-    },
-    {
-      "path": "infra/relay/src/sharedContext/http.test.ts",
-      "obligation": "B02-BATCH-AUTH",
-      "modelRefs": ["NoBatchDestructiveApproval"]
-    },
-    {
-      "path": "infra/relay/src/sharedContext/overviewRead.ts",
-      "obligation": "B02-BATCH-ROLLOUT",
-      "modelRefs": ["NoBatchDestructiveApproval"]
-    },
-    {
-      "path": "infra/relay/src/sharedContext/schema.ts",
-      "obligation": "B02-BATCH-AUTH",
-      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
+      "path": "evals/mcp-tool-use/run.test.ts",
+      "obligation": "B02-ISSUE-DRAFT-MCP",
+      "modelRefs": ["DraftReadOnlyAndAuthorized"]
     },
     {
       "path": "packages/client-runtime/src/relay/index.ts",
-      "obligation": "B02-BATCH-CLIENT-WEB",
+      "obligation": "B02-ISSUE-DRAFT-IDENTITY",
       "modelRefs": ["TypeOK"]
     },
     {
-      "path": "packages/client-runtime/src/relay/managedRelay.ts",
-      "obligation": "B02-BATCH-RECONCILE",
-      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
+      "path": "packages/client-runtime/src/relay/issueMemoryDrafts.test.ts",
+      "obligation": "B02-ISSUE-SAVE-RECOVERY",
+      "modelRefs": ["DraftReadOnlyAndAuthorized"]
     },
     {
-      "path": "packages/client-runtime/src/relay/sharedContextAccountCache.test.ts",
-      "obligation": "B02-BATCH-RECONCILE",
-      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
+      "path": "packages/client-runtime/src/relay/issueMemoryDrafts.ts",
+      "obligation": "B02-ISSUE-SAVE-RECOVERY",
+      "modelRefs": ["DraftReadOnlyAndAuthorized"]
     },
     {
-      "path": "packages/client-runtime/src/relay/sharedContextAccountCache.ts",
-      "obligation": "B02-BATCH-RECONCILE",
-      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
+      "path": "packages/client-runtime/src/state/commandPermissions.test.ts",
+      "obligation": "B02-ISSUE-DRAFT-BOUNDARY",
+      "modelRefs": ["DraftReadOnlyAndAuthorized"]
     },
     {
-      "path": "packages/client-runtime/src/relay/sharedContextBatch.ts",
-      "obligation": "B02-BATCH-CLIENT-WEB",
-      "modelRefs": ["NoBatchDestructiveApproval", "BatchForgetAtomicAndReplaySafe"]
+      "path": "packages/client-runtime/src/state/issues.test.ts",
+      "obligation": "B02-ISSUE-DRAFT-IDENTITY",
+      "modelRefs": ["DraftReadOnlyAndAuthorized"]
     },
     {
-      "path": "packages/client-runtime/src/relay/sharedContextFlow.test.ts",
-      "obligation": "B02-BATCH-CLIENT-WEB",
-      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
+      "path": "packages/client-runtime/src/state/issues.ts",
+      "obligation": "B02-ISSUE-DRAFT-IDENTITY",
+      "modelRefs": ["DraftReadOnlyAndAuthorized"]
     },
     {
-      "path": "packages/client-runtime/src/relay/sharedContextFlow.ts",
-      "obligation": "B02-BATCH-CLIENT-WEB",
-      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
+      "path": "packages/contracts/src/clientRpcPermissions.ts",
+      "obligation": "B02-ISSUE-DRAFT-BOUNDARY",
+      "modelRefs": ["DraftReadOnlyAndAuthorized"]
     },
     {
-      "path": "packages/client-runtime/src/relay/sharedContextPage.test.ts",
-      "obligation": "B02-BATCH-CLIENT-WEB",
-      "modelRefs": ["NoBatchDestructiveApproval", "BatchForgetAtomicAndReplaySafe"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextPage.ts",
-      "obligation": "B02-BATCH-CLIENT-WEB",
+      "path": "packages/contracts/src/issue.test.ts",
+      "obligation": "B02-ISSUE-DRAFT-SERVER",
       "modelRefs": ["TypeOK"]
     },
     {
-      "path": "packages/client-runtime/src/relay/sharedContextPage/records.ts",
-      "obligation": "B02-BATCH-CLIENT-WEB",
+      "path": "packages/contracts/src/issue.ts",
+      "obligation": "B02-ISSUE-DRAFT-SERVER",
       "modelRefs": ["TypeOK"]
     },
     {
-      "path": "packages/client-runtime/src/relay/sharedContextPanel.test.ts",
-      "obligation": "B02-BATCH-CLIENT-WEB",
-      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextPanel.ts",
-      "obligation": "B02-BATCH-CLIENT-WEB",
-      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextState.test.ts",
-      "obligation": "B02-BATCH-RECONCILE",
-      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
-    },
-    {
-      "path": "packages/client-runtime/src/relay/sharedContextState.ts",
-      "obligation": "B02-BATCH-RECONCILE",
-      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
-    },
-    {
-      "path": "packages/contracts/src/sharedContext.test.ts",
-      "obligation": "B02-BATCH-CONTRACT",
-      "modelRefs": ["TypeOK", "NoBatchDestructiveApproval"]
-    },
-    {
-      "path": "packages/contracts/src/sharedContext.ts",
-      "obligation": "B02-BATCH-CONTRACT",
-      "modelRefs": ["TypeOK", "NoBatchDestructiveApproval"]
-    },
-    {
-      "path": "packages/shared/src/sharedContext/authority.test.ts",
-      "obligation": "B02-FORGET-UNDO",
-      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
-    },
-    {
-      "path": "packages/shared/src/sharedContext/authority.ts",
-      "obligation": "B02-FORGET-UNDO",
-      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
+      "path": "packages/contracts/src/rpc.ts",
+      "obligation": "B02-ISSUE-DRAFT-BOUNDARY",
+      "modelRefs": ["TypeOK"]
     }
   ],
   "domain": {
     "context": "Shared context",
     "glossary": "docs/internals/glossary.md",
     "aggregate": {
-      "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
-      "symbol": "SharedContextLedger"
+      "path": "apps/server/src/issue/IssueMemoryService.ts",
+      "symbol": "IssueMemoryService"
     },
-    "terms": ["Shared project", "Topic", "Memory record", "User correction", "Day dream"],
+    "terms": ["Shared project", "Memory record", "User correction", "Issue binding"],
     "invariants": [
       {
-        "name": "batch-control requires account-user auth, blocks recovery-hold, refuses destructive pending request approvals with requires-reviewed-digest, commits records, refs, head, and RLS batch receipts atomically, and advertises batchControl only when migrated",
-        "modelRef": "NoBatchDestructiveApproval"
-      },
-      {
-        "name": "union-closure forget-memories applies all-or-none on bound digest, preserves shared-evidence Undo, rejects cross-store changed-payload key reuse, leaves downgraded ambiguous batches unresolved until replay, and isolates A -> B -> A sessions",
-        "modelRef": "BatchForgetAtomicAndReplaySafe"
+        "name": "RPC scope, hiddenFromOutsideClients, readsAsCaller, and source auth fail closed with zero reads or model calls; bounded masked collection excludes Jira internal notes unless opted in; full IssueRef identity isolates client drafts; extraction writes zero relay rows",
+        "modelRef": "DraftReadOnlyAndAuthorized"
       }
     ],
     "adrs": [
       {
-        "file": "docs/adr/0034-shared-context-batch-controls-and-mobile-triage.md",
-        "decision": "D1"
+        "file": "docs/adr/0035-issue-memory-drafts.md",
+        "decision": "D5"
       },
       {
-        "file": "docs/adr/0034-shared-context-batch-controls-and-mobile-triage.md",
-        "decision": "D2"
-      },
-      {
-        "file": "docs/adr/0034-shared-context-batch-controls-and-mobile-triage.md",
-        "decision": "D3"
-      },
-      {
-        "file": "docs/adr/0034-shared-context-batch-controls-and-mobile-triage.md",
-        "decision": "D4"
+        "file": "docs/adr/0035-issue-memory-drafts.md",
+        "decision": "D6"
       }
     ],
     "controls": {
       "matrix": ".astack/shared-context-controls.json",
       "criteria": [
-        "B02-BATCH-CONTRACT",
-        "B02-BATCH-RELAY",
-        "B02-BATCH-COMMIT",
-        "B02-BATCH-AUTH",
-        "B02-BATCH-ROLLOUT",
-        "B02-FORGET-UNDO",
-        "B02-BATCH-SYNC",
-        "B02-BATCH-RECONCILE",
-        "B02-BATCH-SESSION",
-        "B02-BATCH-CLIENT-WEB",
-        "B02-BATCH-MOBILE"
+        "B02-ISSUE-DRAFT-SERVER",
+        "B02-ISSUE-DRAFT-BOUNDARY",
+        "B02-ISSUE-DRAFT-FAILURE",
+        "B02-ISSUE-DRAFT-IDENTITY",
+        "B02-ISSUE-DRAFT-UI",
+        "B02-ISSUE-SAVE-RECOVERY",
+        "B02-ISSUE-DRAFT-MCP"
       ]
     }
   },
   "category": {
     "carrier": {
       "kind": "artifact",
-      "contract": "Typed shared-context control arrows map BatchControl and ForgetBatchPreview inputs through union-closure collateral planning, atomic Postgres batch ledger execution, and client reconciliation."
+      "contract": "Typed issue memory drafting arrows map IssueMemoryDraftInput through bounded, credential-masked extraction and session-isolated client save orchestration."
     },
     "objects": [
       {
-        "name": "BatchControl",
+        "name": "IssueMemoryDraftInput",
         "link": {
-          "path": "packages/contracts/src/sharedContext.ts",
-          "symbol": "BatchControl"
+          "path": "packages/contracts/src/issue.ts",
+          "symbol": "IssueMemoryDraftInput"
         }
       },
       {
-        "name": "ForgetBatchPreview",
+        "name": "IssueMemoryDraftResult",
         "link": {
-          "path": "packages/contracts/src/sharedContext.ts",
-          "symbol": "ForgetBatchPreview"
+          "path": "packages/contracts/src/issue.ts",
+          "symbol": "IssueMemoryDraftResult"
         }
       },
       {
-        "name": "ControlOutcome",
+        "name": "IssueMemoryDraftSessionState",
         "link": {
-          "path": "packages/contracts/src/sharedContext.ts",
-          "symbol": "ControlOutcome"
+          "path": "packages/client-runtime/src/relay/issueMemoryDrafts.ts",
+          "symbol": "IssueMemoryDraftSessionState"
         }
       }
     ],
     "arrows": [
       {
-        "name": "planForgetBatch",
-        "from": "ForgetBatchPreview",
-        "to": "ForgetBatchPreview",
+        "name": "issueMemoryDraftKey",
+        "from": "IssueMemoryDraftInput",
+        "to": "IssueMemoryDraftInput",
         "link": {
-          "path": "packages/shared/src/sharedContext/authority.ts",
-          "symbol": "planForgetBatch"
+          "path": "packages/client-runtime/src/state/issues.ts",
+          "symbol": "issueMemoryDraftKey"
         },
         "effects": []
       },
       {
-        "name": "forgetBatch",
-        "from": "ForgetBatchPreview",
-        "to": "ForgetBatchPreview",
+        "name": "syncDraftContext",
+        "from": "IssueMemoryDraftSessionState",
+        "to": "IssueMemoryDraftSessionState",
         "link": {
-          "path": "infra/relay/src/sharedContext/accountSelections.ts",
-          "symbol": "forgetBatch"
+          "path": "packages/client-runtime/src/relay/issueMemoryDrafts.ts",
+          "symbol": "syncDraftContext"
+        },
+        "effects": []
+      },
+      {
+        "name": "executeDraftSave",
+        "from": "IssueMemoryDraftSessionState",
+        "to": "IssueMemoryDraftSessionState",
+        "link": {
+          "path": "packages/client-runtime/src/relay/issueMemoryDrafts.ts",
+          "symbol": "executeDraftSave"
         },
         "effects": ["network"]
-      },
-      {
-        "name": "recordBatchActions",
-        "from": "BatchControl",
-        "to": "ControlOutcome",
-        "link": {
-          "path": "packages/client-runtime/src/relay/sharedContextBatch.ts",
-          "symbol": "recordBatchActions"
-        },
-        "effects": []
-      },
-      {
-        "name": "reconcileSelectionAfterReceipt",
-        "from": "ControlOutcome",
-        "to": "ControlOutcome",
-        "link": {
-          "path": "packages/client-runtime/src/relay/sharedContextBatch.ts",
-          "symbol": "reconcileSelectionAfterReceipt"
-        },
-        "effects": []
       }
     ],
     "composites": [],
-    "equality": "Positional batch outcomes, deterministic sorted union-closure digests, and selection sets compare structurally.",
+    "equality": "Normalized single-flight keys, masked evidence bounds, and draft session states compare structurally.",
     "laws": [
       {
         "law": "id-left",
         "status": "not_applicable",
-        "reason": "Batch control execution, union-closure preview planning, and selection reconciliation operate across distinct Effect service and UI boundaries without a custom category composite."
+        "reason": "Draft extraction, key derivation, and user-confirmed save orchestration span RPC, MCP, and client state without a custom category composite."
       },
       {
         "law": "id-right",
         "status": "not_applicable",
-        "reason": "Batch control execution, union-closure preview planning, and selection reconciliation operate across distinct Effect service and UI boundaries without a custom category composite."
+        "reason": "Draft extraction, key derivation, and user-confirmed save orchestration span RPC, MCP, and client state without a custom category composite."
       },
       {
         "law": "assoc",
         "status": "not_applicable",
-        "reason": "Batch control execution, union-closure preview planning, and selection reconciliation operate across distinct Effect service and UI boundaries without a custom category composite."
+        "reason": "Draft extraction, key derivation, and user-confirmed save orchestration span RPC, MCP, and client state without a custom category composite."
       },
       {
         "law": "functor-id",
         "status": "not_applicable",
-        "reason": "Batch control execution, union-closure preview planning, and selection reconciliation operate across distinct Effect service and UI boundaries without a custom category composite."
+        "reason": "Draft extraction, key derivation, and user-confirmed save orchestration span RPC, MCP, and client state without a custom category composite."
       },
       {
         "law": "functor-comp",
         "status": "not_applicable",
-        "reason": "Batch control execution, union-closure preview planning, and selection reconciliation operate across distinct Effect service and UI boundaries without a custom category composite."
+        "reason": "Draft extraction, key derivation, and user-confirmed save orchestration span RPC, MCP, and client state without a custom category composite."
       },
       {
         "law": "monad-left",
         "status": "not_applicable",
-        "reason": "Batch control execution, union-closure preview planning, and selection reconciliation operate across distinct Effect service and UI boundaries without a custom category composite."
+        "reason": "Draft extraction, key derivation, and user-confirmed save orchestration span RPC, MCP, and client state without a custom category composite."
       },
       {
         "law": "monad-right",
         "status": "not_applicable",
-        "reason": "Batch control execution, union-closure preview planning, and selection reconciliation operate across distinct Effect service and UI boundaries without a custom category composite."
+        "reason": "Draft extraction, key derivation, and user-confirmed save orchestration span RPC, MCP, and client state without a custom category composite."
       },
       {
         "law": "monad-assoc",
         "status": "not_applicable",
-        "reason": "Batch control execution, union-closure preview planning, and selection reconciliation operate across distinct Effect service and UI boundaries without a custom category composite."
+        "reason": "Draft extraction, key derivation, and user-confirmed save orchestration span RPC, MCP, and client state without a custom category composite."
       }
     ],
-    "typedWitness": "docs/adr/0034-shared-context-batch-controls-and-mobile-triage.md"
+    "typedWitness": "docs/adr/0035-issue-memory-drafts.md"
   },
   "abstraction": {
-    "hides": "SharedContextLedger hides cross-store batch receipt isolation, union-closure digest verification, and atomic rollback behind the existing SharedContextAccount.control seam; sharedContextBatch.ts hides loaded-page selection limits, destructive request approval filtering, and positional receipt pruning behind pure helpers shared by web and mobile.",
+    "hides": "IssueMemoryService hides comment pagination, repeated-cursor loop termination, credential masking before UTF-8 byte truncation, prompt-injection fencing, and temp-dir TextGeneration isolation behind one read-only draft operation; IssueMemoryDrafts hides multi-host identity isolation, relink confirmation, partial-save edit retention, and legacy-relay fallback behind pure helpers shared by web and mobile.",
     "callersKnow": [
-      "Clients check OverviewCapabilities.batchControl before showing multi-select controls and fall back automatically when a relay returns unavailable or not-enabled.",
-      "Bulk Forget queries forget-batch-preview once and confirms forget-memories with the returned union-closure digest inside batch-control.",
-      "Pending destructive requests require individual review with reviewedPreviewDigest before approval, while bulk Reject remains available.",
-      "Mobile triage rows use ReanimatedSwipeable under SwipeableScrollGateProvider and enforce MOBILE_LOCK_POLICY = every-flow-row."
+      "issues.memoryDrafts requires AuthOrchestrationOperateScope and writes zero relay rows.",
+      "draft_issue_memories is hidden from outside clients, restricted to authenticated same-project CoCode threads, and agents propose selected items via cocode_shared_context_propose.",
+      "Jira internal notes remain excluded unless includeInternalNotes is explicitly true.",
+      "Unlinked projects default to save-once with an explicit opt-in project-link toggle."
     ],
-    "deletionTest": "Removing the destructive-request refusal guard in BatchAcceptDestructiveRequest (setting destructiveApprovedViaBatch' = TRUE) immediately violates NoBatchDestructiveApproval.",
+    "deletionTest": "Removing the outside-caller guard in OutsideMcpCall (setting unauthorizedSideEffect' = TRUE) immediately violates DraftReadOnlyAndAuthorized.",
     "alternatives": [
       {
-        "name": "Separate /controls/batch HTTP route and ledger method",
-        "rejectedBecause": "Splits control transport, receipt locking, and client capability downgrade logic across two entry points; D1 reuses the existing control route and DirectAccountControlCommand seam."
+        "name": "Split collection and extraction into two RPCs",
+        "rejectedBecause": "Sends up to 128 KiB of raw issue text over WebSocket twice and forces web, mobile, and MCP to duplicate masking, capping, and prompting policy; D5 keeps one IssueMemoryService.draft boundary."
       },
       {
-        "name": "Store batch receipts in relay_sc_receipts",
-        "rejectedBecause": "Pre-batch relays decode every row in relay_sc_receipts with legacy ControlReceipt schemas and would fail during rolling deploy or rollback; D2 isolates batch receipts in RLS-protected relay_sc_batch_receipts."
+        "name": "Expose draft_issue_memories via McpToolAccess.reads or allow direct agent writes",
+        "rejectedBecause": "Outside OAuth/peer-link clients and cross-project threads could trigger model generation or bypass human approval; D5 requires hiddenFromOutsideClients, readsAsCaller, same-project enforcement, and cocode_shared_context_propose."
       },
       {
-        "name": "Loop single forget-memory calls from clients",
-        "rejectedBecause": "Produces N revisions and N refresh waves, misses cross-target union-closure collateral, and risks partial suppression mid-loop; D3 previews and applies forget-memories atomically under one digest."
+        "name": "Auto-link unlinked projects on first Memorise save",
+        "rejectedBecause": "Silently attaches a local folder to shared-context briefs and capture; D6 defaults to save-once with an explicit opt-in link toggle."
       }
     ],
     "relation": [
       {
         "concrete": {
-          "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
-          "symbol": "SharedContextLedger"
+          "path": "apps/server/src/mcp/toolkits/issues/handlers.ts",
+          "symbol": "layer"
         },
-        "modelAction": "BatchAcceptDestructiveRequest"
+        "modelAction": "OutsideMcpCall"
       },
       {
         "concrete": {
-          "path": "infra/relay/src/sharedContext/accountSelections.ts",
-          "symbol": "forgetBatch"
+          "path": "apps/server/src/issue/IssueMemoryService.ts",
+          "symbol": "IssueMemoryService"
         },
-        "modelAction": "BatchForgetCommitReplyLost"
+        "modelAction": "AuthorizedDraftRead"
       },
       {
         "concrete": {
-          "path": "packages/client-runtime/src/relay/sharedContextState.ts",
-          "symbol": "createSharedContextAccountManager"
+          "path": "packages/client-runtime/src/relay/issueMemoryDrafts.ts",
+          "symbol": "syncDraftContext"
         },
-        "modelAction": "RetryOnDowngradedRelay"
+        "modelAction": "DeliverDraftReply"
       }
     ],
     "omitted": [
-      "SharedContextBatchControl.tla models finite 2-account, 2-key, 2-memory batch commit, Undo, downgrade, and replay invariants; full 50-item payload caps, SQL RLS role enforcement, DOM multi-select rendering, and iOS RNGH gesture handling are verified by contract, Postgres 17, Vitest Browser, and mobile tests plus live UI walks."
+      "IssueMemoryDrafts.tla models finite 2-issue, 2-account authorization, read-only, internal-note exclusion, cursor termination, and stale-reply drop invariants; exact 100-comment and 128 KiB byte bounds, regex credential masking, Playwright DOM dialogs, and live LLM tool-selection evals are verified by unit, HTTP MCP, browser, and mcp-tool-use tests."
     ]
   },
   "model": {
-    "module": ".astack/models/SharedContextBatchControl.tla",
-    "config": ".astack/models/SharedContextBatchControl.cfg",
+    "module": ".astack/models/IssueMemoryDrafts.tla",
+    "config": ".astack/models/IssueMemoryDrafts.cfg",
     "dependencies": [],
     "bounds": [
-      "2 accounts (A, B), 2 idempotency keys (k1, k2), 2 payloads (p1, p2), 2 memories sharing evidence (M1, M2), revision bounded 1..4, and boolean migration, recovery-hold, and digest states."
+      "2 distinct issue identities (gh:com, gh:ent), 2 accounts (A, B), read and model call counters bounded 0..2, relay writes bounded 0..1, and boolean auth, opt-in internal-notes, cursor termination, and stale-reply states."
     ],
     "fairness": [],
-    "invariants": ["TypeOK", "NoBatchDestructiveApproval", "BatchForgetAtomicAndReplaySafe"],
+    "invariants": ["TypeOK", "DraftReadOnlyAndAuthorized"],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/SharedContextBatchControl.tla",
-    "action": "BatchAcceptDestructiveRequest",
-    "original": "  /\\ destructiveApprovedViaBatch' = FALSE",
-    "replacement": "  /\\ destructiveApprovedViaBatch' = TRUE",
-    "defect": "Omitting the destructive-request refusal check before executing decide-control-request inside batch-control permits bulk approval of delete-scope or forget-memory without reviewedPreviewDigest, violating NoBatchDestructiveApproval.",
+    "file": ".astack/models/IssueMemoryDrafts.tla",
+    "action": "OutsideMcpCall",
+    "original": "  /\\ unauthorizedSideEffect' = FALSE",
+    "replacement": "  /\\ unauthorizedSideEffect' = TRUE",
+    "defect": "Omitting hiddenFromOutsideClients and readsAsCaller on draft_issue_memories allows an outside OAuth or peer-link caller to trigger tracker reads or TextGeneration, violating DraftReadOnlyAndAuthorized.",
     "expect": {
       "kind": "invariant",
-      "name": "NoBatchDestructiveApproval"
+      "name": "DraftReadOnlyAndAuthorized"
     }
   },
   "limits": [
-    "Finite TLA+ model checking does not execute real PostgreSQL 17 RLS policies, Playwright browser rendering, or native iOS gesture recognition; these are verified by shared-context-postgres.ts, SharedContextSettingsPage.browser.test.tsx, screenState.test.ts, and live client walks."
+    "Finite TLA+ model checking does not execute real MCP HTTP routing, TextGeneration models, regex credential masking, or React UI rendering; these are verified by IssueMemoryService.test.ts, McpHttpServer.test.ts, IssueDetailPanel.browser.test.tsx, mcp-tool-use evals, and live client walks."
   ]
 }

@@ -451,7 +451,7 @@ describe("createIssueEnvironmentAtoms", () => {
   );
 
   it.effect(
-    "[control:b02-issue-draft-identity] isolates single-flight memoryDrafts across hosts, trackers, and includeInternalNotes",
+    "[control:b02-issue-draft-singleflight] isolates single-flight memoryDrafts across hosts, trackers, and includeInternalNotes",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
