@@ -1,464 +1,360 @@
 {
   "version": 1,
-  "change": "Prepare vahaah/cocode for public MIT release with environment-scoped secrets, bounded upstream credit block, gitleaks CI gate, and private upstream mirror readiness (ADR 0030)",
-  "base": "45bbd360303e25fa6808feaebc6a345b59e236db",
+  "change": "Dual-stroke inset focus halo for web and desktop themed controls (#61): export shared focusHaloClassName from button.tsx and apply it across Button, Switch, and polymorphic Badge without altering built-in palette tokens; add white-over-black dual-stroke overlay halos for media-close, media-navigation, and overlay variants; preserve forced-colors Highlight outlines when box-shadow is stripped; scope Button default/destructive bevel inset shadows to not-focus-visible and decouple Switch/Badge focus from box-shadow/outline-color transitions; verify across all 10 built-in palette/mode combinations, forced-colors, and overflow-hidden/ScrollArea edges in Chromium",
+  "base": "cc1966d6915882d94c6c7ea2411a1236b314542b",
   "scope": [
     {
-      "path": ".agents/skills/contribution-triage/SKILL.md",
-      "obligation": "PUB-CREDIT-1",
-      "modelRefs": ["MainCreditBounded"]
+      "path": ".astack/models/WebFocusHalo.cfg",
+      "obligation": "S4-FOCUS-4",
+      "modelRefs": [
+        "TypeOK",
+        "KeyboardFocusHasContrastingStroke",
+        "PointerAndStaticNeverPaintHalo",
+        "OverlayPreservesUnfocusedBorder",
+        "InsetHaloNeverClips"
+      ]
     },
     {
-      "path": ".astack/models/PublicReleaseBoundary.cfg",
-      "obligation": "PUB-SECRETS-1",
-      "modelRefs": ["TypeOK", "MainSecretsScoped", "MainCreditBounded", "UntrustedNeverGetsSecrets"]
-    },
-    {
-      "path": ".astack/models/PublicReleaseBoundary.tla",
-      "obligation": "PUB-SECRETS-1",
-      "modelRefs": ["TypeOK", "MainSecretsScoped", "MainCreditBounded", "UntrustedNeverGetsSecrets"]
+      "path": ".astack/models/WebFocusHalo.tla",
+      "obligation": "S4-FOCUS-4",
+      "modelRefs": [
+        "TypeOK",
+        "KeyboardFocusHasContrastingStroke",
+        "PointerAndStaticNeverPaintHalo",
+        "OverlayPreservesUnfocusedBorder",
+        "InsetHaloNeverClips"
+      ]
     },
     {
       "path": ".astack/proof.json",
-      "obligation": "PUB-SECRETS-1",
-      "modelRefs": ["TypeOK", "MainSecretsScoped", "MainCreditBounded", "UntrustedNeverGetsSecrets"]
+      "obligation": "S4-FOCUS-4",
+      "modelRefs": [
+        "TypeOK",
+        "KeyboardFocusHasContrastingStroke",
+        "PointerAndStaticNeverPaintHalo",
+        "OverlayPreservesUnfocusedBorder",
+        "InsetHaloNeverClips"
+      ]
     },
     {
-      "path": ".astack/public-release-controls.json",
-      "obligation": "PUB-SECRETS-1",
-      "modelRefs": ["MainSecretsScoped", "MainCreditBounded", "UntrustedNeverGetsSecrets"]
+      "path": ".astack/s4-focus-controls.json",
+      "obligation": "S4-FOCUS-4",
+      "modelRefs": [
+        "KeyboardFocusHasContrastingStroke",
+        "PointerAndStaticNeverPaintHalo",
+        "OverlayPreservesUnfocusedBorder",
+        "InsetHaloNeverClips"
+      ]
     },
     {
-      "path": ".github/ISSUE_TEMPLATE/bug_report.yml",
-      "obligation": "PUB-CREDIT-1",
-      "modelRefs": ["MainCreditBounded"]
+      "path": "apps/web/src/components/ui/badge.tsx",
+      "obligation": "S4-FOCUS-3",
+      "modelRefs": [
+        "KeyboardFocusHasContrastingStroke",
+        "PointerAndStaticNeverPaintHalo",
+        "InsetHaloNeverClips"
+      ]
     },
     {
-      "path": ".github/ISSUE_TEMPLATE/config.yml",
-      "obligation": "PUB-CREDIT-1",
-      "modelRefs": ["MainCreditBounded"]
+      "path": "apps/web/src/components/ui/button.tsx",
+      "obligation": "S4-FOCUS-1",
+      "modelRefs": [
+        "KeyboardFocusHasContrastingStroke",
+        "OverlayPreservesUnfocusedBorder",
+        "InsetHaloNeverClips"
+      ]
     },
     {
-      "path": ".github/TRIAGE_EXEMPTIONS.td",
-      "obligation": "PUB-CREDIT-1",
-      "modelRefs": ["MainCreditBounded"]
+      "path": "apps/web/src/components/ui/focusHalo.browser.test.tsx",
+      "obligation": "S4-FOCUS-4",
+      "modelRefs": [
+        "KeyboardFocusHasContrastingStroke",
+        "PointerAndStaticNeverPaintHalo",
+        "OverlayPreservesUnfocusedBorder",
+        "InsetHaloNeverClips"
+      ]
     },
     {
-      "path": ".github/VOUCHED.td",
-      "obligation": "PUB-CREDIT-1",
-      "modelRefs": ["MainCreditBounded"]
+      "path": "apps/web/src/components/ui/focusHalo.ts",
+      "obligation": "S4-FOCUS-4",
+      "modelRefs": [
+        "KeyboardFocusHasContrastingStroke",
+        "PointerAndStaticNeverPaintHalo",
+        "OverlayPreservesUnfocusedBorder",
+        "InsetHaloNeverClips"
+      ]
     },
     {
-      "path": ".github/dependabot.yml",
-      "obligation": "PUB-SECRETS-1",
-      "modelRefs": ["MainSecretsScoped"]
+      "path": "apps/web/src/components/ui/switch.tsx",
+      "obligation": "S4-FOCUS-2",
+      "modelRefs": [
+        "KeyboardFocusHasContrastingStroke",
+        "PointerAndStaticNeverPaintHalo",
+        "InsetHaloNeverClips"
+      ]
     },
     {
-      "path": ".github/pull_request_template.md",
-      "obligation": "PUB-CREDIT-1",
-      "modelRefs": ["MainCreditBounded"]
+      "path": "apps/web/src/themePalette.test.ts",
+      "obligation": "S4-FOCUS-4",
+      "modelRefs": ["KeyboardFocusHasContrastingStroke"]
     },
     {
-      "path": ".github/scripts/ci-changes.cjs",
-      "obligation": "PUB-CREDIT-1",
-      "modelRefs": ["MainCreditBounded"]
+      "path": "apps/web/test/browserSetup.ts",
+      "obligation": "S4-FOCUS-5",
+      "modelRefs": ["KeyboardFocusHasContrastingStroke"]
     },
     {
-      "path": ".github/workflows/ci.yml",
-      "obligation": "PUB-SECRETS-1",
-      "modelRefs": ["MainSecretsScoped", "MainCreditBounded", "UntrustedNeverGetsSecrets"]
+      "path": "apps/web/vite.config.ts",
+      "obligation": "S4-FOCUS-5",
+      "modelRefs": ["KeyboardFocusHasContrastingStroke"]
     },
     {
-      "path": ".github/workflows/mobile-eas-production.yml",
-      "obligation": "PUB-SECRETS-1",
-      "modelRefs": ["MainSecretsScoped", "UntrustedNeverGetsSecrets"]
-    },
-    {
-      "path": ".github/workflows/pr-vouch.yml",
-      "obligation": "PUB-SECRETS-1",
-      "modelRefs": ["UntrustedNeverGetsSecrets"]
-    },
-    {
-      "path": ".github/workflows/release-desktop.yml",
-      "obligation": "PUB-SECRETS-1",
-      "modelRefs": ["MainSecretsScoped"]
-    },
-    {
-      "path": ".github/workflows/release.yml",
-      "obligation": "PUB-SECRETS-1",
-      "modelRefs": ["MainSecretsScoped"]
-    },
-    {
-      "path": ".github/workflows/sync-upstream.yml",
-      "obligation": "PUB-SECRETS-1",
-      "modelRefs": ["MainSecretsScoped"]
-    },
-    {
-      "path": ".gitleaks.toml",
-      "obligation": "PUB-SECRETS-1",
-      "modelRefs": ["MainSecretsScoped"]
-    },
-    {
-      "path": ".macroscope/approvability.md",
-      "obligation": "PUB-CREDIT-1",
-      "modelRefs": ["MainCreditBounded"]
-    },
-    {
-      "path": ".macroscope/check-run-agents/effect-service-conventions.md",
-      "obligation": "PUB-CREDIT-1",
-      "modelRefs": ["MainCreditBounded"]
-    },
-    {
-      "path": ".macroscope/check-run-agents/ui-consistency.md",
-      "obligation": "PUB-CREDIT-1",
-      "modelRefs": ["MainCreditBounded"]
-    },
-    {
-      "path": ".macroscope/ignore.md",
-      "obligation": "PUB-CREDIT-1",
-      "modelRefs": ["MainCreditBounded"]
-    },
-    {
-      "path": "AGENTS.md",
-      "obligation": "PUB-CREDIT-1",
-      "modelRefs": ["MainCreditBounded"]
-    },
-    {
-      "path": "CONTRIBUTING.md",
-      "obligation": "PUB-CREDIT-1",
-      "modelRefs": ["MainCreditBounded"]
-    },
-    {
-      "path": "README.md",
-      "obligation": "PUB-CREDIT-1",
-      "modelRefs": ["MainCreditBounded"]
-    },
-    {
-      "path": "apps/mobile/README.md",
-      "obligation": "PUB-CREDIT-1",
-      "modelRefs": ["MainCreditBounded"]
-    },
-    {
-      "path": "apps/web/api/releases.test.ts",
-      "obligation": "PUB-SECRETS-1",
-      "modelRefs": ["MainSecretsScoped"]
-    },
-    {
-      "path": "apps/web/src/components/workflows/WorkflowRunsView.tsx",
-      "obligation": "PUB-CREDIT-1",
-      "modelRefs": ["MainCreditBounded"]
-    },
-    {
-      "path": "docs/README.md",
-      "obligation": "PUB-CREDIT-1",
-      "modelRefs": ["MainCreditBounded"]
-    },
-    {
-      "path": "docs/adr/0030-public-repo-environment-secrets-and-private-upstream-mirror.md",
-      "obligation": "PUB-SECRETS-1",
-      "modelRefs": ["MainSecretsScoped", "MainCreditBounded", "UntrustedNeverGetsSecrets"]
+      "path": "docs/adr/0031-dual-stroke-focus-halo-for-themed-controls.md",
+      "obligation": "S4-FOCUS-4",
+      "modelRefs": [
+        "KeyboardFocusHasContrastingStroke",
+        "PointerAndStaticNeverPaintHalo",
+        "OverlayPreservesUnfocusedBorder",
+        "InsetHaloNeverClips"
+      ]
     },
     {
       "path": "docs/adr/README.md",
-      "obligation": "PUB-SECRETS-1",
+      "obligation": "S4-FOCUS-4",
       "modelRefs": ["TypeOK"]
     },
     {
-      "path": "docs/cocode/supabase-email-template.html",
-      "obligation": "PUB-CREDIT-1",
-      "modelRefs": ["MainCreditBounded"]
-    },
-    {
-      "path": "docs/cocode/supabase-setup.md",
-      "obligation": "PUB-SECRETS-1",
-      "modelRefs": ["MainSecretsScoped"]
-    },
-    {
-      "path": "docs/cocode/upstream-sync.md",
-      "obligation": "PUB-CREDIT-1",
-      "modelRefs": ["MainCreditBounded"]
-    },
-    {
-      "path": "docs/internals/cocode-connect.md",
-      "obligation": "PUB-CREDIT-1",
-      "modelRefs": ["MainCreditBounded"]
-    },
-    {
-      "path": "docs/internals/effect-services.md",
-      "obligation": "PUB-CREDIT-1",
-      "modelRefs": ["MainCreditBounded"]
-    },
-    {
       "path": "docs/internals/glossary.md",
-      "obligation": "PUB-CREDIT-1",
-      "modelRefs": ["MainCreditBounded"]
-    },
-    {
-      "path": "docs/operations/android-notifications.md",
-      "obligation": "PUB-CREDIT-1",
-      "modelRefs": ["MainCreditBounded"]
-    },
-    {
-      "path": "docs/operations/connect-setup.md",
-      "obligation": "PUB-CREDIT-1",
-      "modelRefs": ["MainCreditBounded"]
-    },
-    {
-      "path": "docs/operations/development.md",
-      "obligation": "PUB-CREDIT-1",
-      "modelRefs": ["MainCreditBounded"]
-    },
-    {
-      "path": "docs/operations/release.md",
-      "obligation": "PUB-SECRETS-1",
-      "modelRefs": ["MainSecretsScoped"]
-    },
-    {
-      "path": "infra/relay/README.md",
-      "obligation": "PUB-CREDIT-1",
-      "modelRefs": ["MainCreditBounded"]
-    },
-    {
-      "path": "pnpm-lock.yaml",
-      "obligation": "PUB-SECRETS-1",
-      "modelRefs": ["MainSecretsScoped", "UntrustedNeverGetsSecrets"]
-    },
-    {
-      "path": "scripts/cocode-rename-check.mjs",
-      "obligation": "PUB-CREDIT-1",
-      "modelRefs": ["MainCreditBounded"]
-    },
-    {
-      "path": "scripts/cocode-rename.mjs",
-      "obligation": "PUB-CREDIT-1",
-      "modelRefs": ["MainCreditBounded"]
-    },
-    {
-      "path": "scripts/cocode-rename.rules.json",
-      "obligation": "PUB-CREDIT-1",
-      "modelRefs": ["MainCreditBounded"]
-    },
-    {
-      "path": "scripts/cocode-rename.test.mjs",
-      "obligation": "PUB-CREDIT-1",
-      "modelRefs": ["MainCreditBounded"]
-    },
-    {
-      "path": "scripts/package.json",
-      "obligation": "PUB-SECRETS-1",
-      "modelRefs": ["MainSecretsScoped", "UntrustedNeverGetsSecrets"]
-    },
-    {
-      "path": "scripts/sync-upstream.sh",
-      "obligation": "PUB-CREDIT-1",
-      "modelRefs": ["MainCreditBounded"]
-    },
-    {
-      "path": "scripts/workflow-secrets-check.mjs",
-      "obligation": "PUB-SECRETS-1",
-      "modelRefs": ["MainSecretsScoped", "UntrustedNeverGetsSecrets"]
-    },
-    {
-      "path": "scripts/workflow-secrets-check.test.mjs",
-      "obligation": "PUB-SECRETS-1",
-      "modelRefs": ["MainSecretsScoped", "UntrustedNeverGetsSecrets"]
-    },
-    {
-      "path": "vite.config.ts",
-      "obligation": "PUB-CREDIT-1",
-      "modelRefs": ["MainCreditBounded"]
+      "obligation": "S4-FOCUS-4",
+      "modelRefs": ["TypeOK"]
     }
   ],
   "domain": {
-    "context": "Release delivery",
+    "context": "Client surfaces",
     "glossary": "docs/internals/glossary.md",
     "aggregate": {
-      "path": "scripts/workflow-secrets-check.mjs",
-      "symbol": "findWorkflowSecretViolations"
+      "path": "apps/web/src/components/ui/button.tsx",
+      "symbol": "Button"
     },
-    "terms": ["Upstream mirror repository", "Upstream credit block"],
+    "terms": ["Focus halo"],
     "invariants": [
       {
-        "name": "Every workflow job reading non-GITHUB_TOKEN secrets or vars binds to production or testflight with no untrusted trigger, no on.workflow_call.secrets, and no unsafe caller secrets block",
-        "modelRef": "MainSecretsScoped"
+        "name": "Every keyboard-focused interactive Button, Switch, and Badge renders a contrasting dual-stroke inset halo (or Highlight outline under forced-colors: active) across all built-in palettes and overlay regions",
+        "modelRef": "KeyboardFocusHasContrastingStroke"
       },
       {
-        "name": "README.md contains exactly one closed upstream-credit block in fork mode and zero forbidden upstream identifiers outside it",
-        "modelRef": "MainCreditBounded"
+        "name": "Pointer clicks and plain static Badges never render a keyboard focus-visible halo",
+        "modelRef": "PointerAndStaticNeverPaintHalo"
       },
       {
-        "name": "No passing PR introduces a workflow that exposes custom secrets or vars under an untrusted trigger",
-        "modelRef": "UntrustedNeverGetsSecrets"
+        "name": "Overlay media-close buttons keep their unfocused subtle white ring affordance alongside the white-over-black keyboard focus halo",
+        "modelRef": "OverlayPreservesUnfocusedBorder"
+      },
+      {
+        "name": "Strictly inset -2px outlines and inset separators clip zero edges against overflow-hidden and ScrollArea bounds",
+        "modelRef": "InsetHaloNeverClips"
       }
     ],
     "adrs": [
       {
-        "file": "docs/adr/0030-public-repo-environment-secrets-and-private-upstream-mirror.md",
+        "file": "docs/adr/0031-dual-stroke-focus-halo-for-themed-controls.md",
         "decision": "D1"
       },
       {
-        "file": "docs/adr/0030-public-repo-environment-secrets-and-private-upstream-mirror.md",
+        "file": "docs/adr/0031-dual-stroke-focus-halo-for-themed-controls.md",
         "decision": "D2"
-      },
-      {
-        "file": "docs/adr/0030-public-repo-environment-secrets-and-private-upstream-mirror.md",
-        "decision": "D3"
       }
     ],
     "controls": {
-      "matrix": ".astack/public-release-controls.json",
-      "criteria": ["PUB-SECRETS-1", "PUB-CREDIT-1"]
+      "matrix": ".astack/s4-focus-controls.json",
+      "criteria": [
+        "S4-FOCUS-1",
+        "S4-FOCUS-2",
+        "S4-FOCUS-3",
+        "S4-FOCUS-4",
+        "S4-FOCUS-5",
+        "S4-FOCUS-6"
+      ]
     }
   },
   "category": {
     "carrier": {
       "kind": "artifact",
-      "contract": "findWorkflowSecretViolations validates GitHub workflow and composite action YAML files against the allowed environment and untrusted-trigger policy; findBoundedBlocks validates bounded credit-block markers and masks their spans for cocode-rename.mjs."
+      "contract": "focusHaloClassName defines the shared dual-stroke inset keyboard focus contract consumed by Button, Switch, and Badge, with overlay Button variants specializing to white-over-black strokes and forced-colors preserving a Highlight outline."
     },
     "objects": [
       {
-        "name": "DEFAULT_WORKFLOW_SECRETS_POLICY",
+        "name": "ButtonVariant",
         "link": {
-          "path": "scripts/workflow-secrets-check.mjs",
-          "symbol": "DEFAULT_WORKFLOW_SECRETS_POLICY"
+          "path": "apps/web/src/components/ui/button.tsx",
+          "symbol": "ButtonVariant"
         }
       },
       {
-        "name": "loadRules",
+        "name": "ButtonProps",
         "link": {
-          "path": "scripts/cocode-rename.mjs",
-          "symbol": "loadRules"
+          "path": "apps/web/src/components/ui/button.tsx",
+          "symbol": "Button"
         }
       }
     ],
     "arrows": [
       {
-        "name": "findWorkflowSecretViolations",
-        "from": "DEFAULT_WORKFLOW_SECRETS_POLICY",
-        "to": "DEFAULT_WORKFLOW_SECRETS_POLICY",
+        "name": "Button",
+        "from": "ButtonVariant",
+        "to": "ButtonProps",
         "link": {
-          "path": "scripts/workflow-secrets-check.mjs",
-          "symbol": "findWorkflowSecretViolations"
+          "path": "apps/web/src/components/ui/button.tsx",
+          "symbol": "Button"
         },
         "effects": []
       },
       {
-        "name": "findBoundedBlocks",
-        "from": "loadRules",
-        "to": "loadRules",
+        "name": "Switch",
+        "from": "ButtonProps",
+        "to": "ButtonProps",
         "link": {
-          "path": "scripts/cocode-rename.mjs",
-          "symbol": "findBoundedBlocks"
+          "path": "apps/web/src/components/ui/switch.tsx",
+          "symbol": "Switch"
+        },
+        "effects": []
+      },
+      {
+        "name": "Badge",
+        "from": "ButtonProps",
+        "to": "ButtonProps",
+        "link": {
+          "path": "apps/web/src/components/ui/badge.tsx",
+          "symbol": "Badge"
         },
         "effects": []
       }
     ],
     "composites": [],
-    "equality": "Violation lists, bounded credit spans, and renamed tree outputs compare structurally by value.",
+    "equality": "Rendered computed outline geometry, inset separator color, forced-colors Highlight outline, and clipped-edge counts compare structurally across variants and palettes.",
     "laws": [
       {
         "law": "id-left",
         "status": "not_applicable",
-        "reason": "The public release gate declares two independent pure validation arrows and declares no composite, functor, or monad."
+        "reason": "The S4 proof declares independent UI primitive rendering boundaries (Button, Switch, Badge) sharing focusHaloClassName. It declares no composite, functor, or monad."
       },
       {
         "law": "id-right",
         "status": "not_applicable",
-        "reason": "The public release gate declares two independent pure validation arrows and declares no composite, functor, or monad."
+        "reason": "The S4 proof declares independent UI primitive rendering boundaries (Button, Switch, Badge) sharing focusHaloClassName. It declares no composite, functor, or monad."
       },
       {
         "law": "assoc",
         "status": "not_applicable",
-        "reason": "The public release gate declares two independent pure validation arrows and declares no composite, functor, or monad."
+        "reason": "The S4 proof declares independent UI primitive rendering boundaries (Button, Switch, Badge) sharing focusHaloClassName. It declares no composite, functor, or monad."
       },
       {
         "law": "functor-id",
         "status": "not_applicable",
-        "reason": "The public release gate declares two independent pure validation arrows and declares no composite, functor, or monad."
+        "reason": "The S4 proof declares independent UI primitive rendering boundaries (Button, Switch, Badge) sharing focusHaloClassName. It declares no composite, functor, or monad."
       },
       {
         "law": "functor-comp",
         "status": "not_applicable",
-        "reason": "The public release gate declares two independent pure validation arrows and declares no composite, functor, or monad."
+        "reason": "The S4 proof declares independent UI primitive rendering boundaries (Button, Switch, Badge) sharing focusHaloClassName. It declares no composite, functor, or monad."
       },
       {
         "law": "monad-left",
         "status": "not_applicable",
-        "reason": "The public release gate declares two independent pure validation arrows and declares no composite, functor, or monad."
+        "reason": "The S4 proof declares independent UI primitive rendering boundaries (Button, Switch, Badge) sharing focusHaloClassName. It declares no composite, functor, or monad."
       },
       {
         "law": "monad-right",
         "status": "not_applicable",
-        "reason": "The public release gate declares two independent pure validation arrows and declares no composite, functor, or monad."
+        "reason": "The S4 proof declares independent UI primitive rendering boundaries (Button, Switch, Badge) sharing focusHaloClassName. It declares no composite, functor, or monad."
       },
       {
         "law": "monad-assoc",
         "status": "not_applicable",
-        "reason": "The public release gate declares two independent pure validation arrows and declares no composite, functor, or monad."
+        "reason": "The S4 proof declares independent UI primitive rendering boundaries (Button, Switch, Badge) sharing focusHaloClassName. It declares no composite, functor, or monad."
       }
     ],
-    "typedWitness": "docs/adr/0030-public-repo-environment-secrets-and-private-upstream-mirror.md"
+    "typedWitness": "docs/adr/0031-dual-stroke-focus-halo-for-themed-controls.md"
   },
   "abstraction": {
-    "hides": "scripts/workflow-secrets-check.mjs hides YAML 1.2 AST traversal, expression scanning, trigger classification, and reusable-callee analysis behind findWorkflowSecretViolations; scripts/cocode-rename.mjs hides bounded marker state-machine scanning, span merging, and fork-only rule filtering behind findBoundedBlocks and findViolations.",
+    "hides": "focusHaloClassName hides Tailwind v4 outline, -outline-offset-2, inset-shadow separator, and forced-colors Highlight class composition behind one exported UI primitive constant shared by Button, Switch, and Badge.",
     "callersKnow": [
-      "findWorkflowSecretViolations returns an empty list only when every custom secret and var runs in an allowed environment with no untrusted trigger, no on.workflow_call.secrets, and safe local secrets: inherit callers.",
-      "findBoundedBlocks and findViolations in fork mode enforce exactly one closed upstream-credit block in README.md with zero forbidden identifiers outside it while rewriteTree preserves the block idempotently."
+      "Every Button, Switch, and keyboard-focusable polymorphic Badge renders a strictly inset dual-stroke focus halo with >= 3.71:1 outer-ring-to-separator contrast across all 10 built-in palette/mode combinations without palette token changes.",
+      "Overlay Button variants (media-close, media-navigation, overlay) render a 21:1 white-over-black dual-stroke keyboard focus halo over light and dark image regions while keeping media-close's unfocused ring-1 ring-white/20 border.",
+      "Under forced-colors: active, Chromium strips box-shadow and controls still paint a distinct 2px -2px-inset Highlight outline; controls flush with overflow-hidden or ScrollArea edges clip zero edges."
     ],
-    "deletionTest": "Removing /\\ SecretsGate(pr.wf) from CheckPr allows an untrusted-trigger workflow carrying secrets to pass CI, violating UntrustedNeverGetsSecrets.",
+    "deletionTest": "Removing forced-colors:focus-visible:outline-[Highlight] (modeled by dropping the forced-colors Highlight outline in ToggleForcedColors) leaves keyboard-focused controls without a forced-colors focus stroke when box-shadow is stripped, violating KeyboardFocusHasContrastingStroke.",
     "alternatives": [
       {
-        "name": "Manual GitHub Settings without static workflow checking",
-        "rejectedBecause": "Missing environment bindings or workflow_call.secrets shadowing pass CI and fail only during a live production release."
+        "name": "Edit built-in palette --ring tokens to clear 3:1 directly against --primary",
+        "rejectedBecause": "Mathematically impossible in Grove, Ocean, Ember, and Iris dark modes without simultaneously dropping below 3:1 against the canvas or breaking ratified palette hues."
       },
       {
-        "name": "Exempt README.md completely and add a separate readme-credit-check script",
-        "rejectedBecause": "Splits identifier-gate ownership across two scripts and stops upstream mirror sync from renaming README.md."
+        "name": "Opaque monochrome black/white focus ring on every button",
+        "rejectedBecause": "Loses theme integration and diverges from the existing Checkbox and Radio dual-stroke inset halo language."
+      },
+      {
+        "name": "Outset ring-offset-2 focus ring outside the border box",
+        "rejectedBecause": "Clips at overflow-hidden and ScrollArea edges whenever controls sit flush against container boundaries."
       }
     ],
     "relation": [
       {
         "concrete": {
-          "path": "scripts/workflow-secrets-check.mjs",
-          "symbol": "findWorkflowSecretViolations"
+          "path": "apps/web/src/components/ui/button.tsx",
+          "symbol": "Button"
         },
-        "modelAction": "CheckPr"
+        "modelAction": "ToggleForcedColors"
       },
       {
         "concrete": {
-          "path": "scripts/cocode-rename.mjs",
-          "symbol": "findBoundedBlocks"
+          "path": "apps/web/src/components/ui/switch.tsx",
+          "symbol": "Switch"
         },
-        "modelAction": "CheckPr"
+        "modelAction": "KeyboardFocus"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/components/ui/badge.tsx",
+          "symbol": "Badge"
+        },
+        "modelAction": "SelectControl"
       }
     ],
     "omitted": [
-      "PublicReleaseBoundary.tla abstracts YAML syntax, regex matching, gitleaks scanning, GitHub repository settings APIs, and the separate private vahaah/cocode-upstream mirror runtime into finite workflow and README gate predicates; focused unit tests (scripts/workflow-secrets-check.test.mjs, scripts/cocode-rename.test.mjs, scripts/agent-skills.test.ts, apps/web/api/releases.test.ts) and live gitleaks plus positive-control runs verify concrete behavior."
+      "WebFocusHalo.tla models the discrete state transitions across control kinds, palettes, focus modality, active press, forced-colors, and overflow-hidden clipping; it does not model OKLCH/sRGB gamut mapping, Tailwind CSS cascade specificity, subpixel anti-aliasing, Base UI switch thumb geometry, or Chromium compositing. Those concrete behaviors are verified by apps/web/src/themePalette.test.ts, apps/web/src/components/ui/focusHalo.browser.test.tsx, and live Browser panel captures."
     ]
   },
   "model": {
-    "module": ".astack/models/PublicReleaseBoundary.tla",
-    "config": ".astack/models/PublicReleaseBoundary.cfg",
+    "module": ".astack/models/WebFocusHalo.tla",
+    "config": ".astack/models/WebFocusHalo.cfg",
     "dependencies": [],
     "bounds": [
-      "Workflow states across 5 booleans (hasSecret, untrusted, envValid, callSecrets, inheritSafe) and README states across present (BOOLEAN), blocks (0..2), malformed (BOOLEAN), and outsideLeak (BOOLEAN)."
+      "10 control kinds (primary Button, overlay Buttons, checked/unchecked/mixed Switch, button/anchor/tooltip/static Badge), 5 representative palettes, 3 focus modes, pressed/forcedColors/inOverflowHidden booleans."
     ],
     "fairness": [],
-    "invariants": ["TypeOK", "MainSecretsScoped", "MainCreditBounded", "UntrustedNeverGetsSecrets"],
+    "invariants": [
+      "TypeOK",
+      "KeyboardFocusHasContrastingStroke",
+      "PointerAndStaticNeverPaintHalo",
+      "OverlayPreservesUnfocusedBorder",
+      "InsetHaloNeverClips"
+    ],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/PublicReleaseBoundary.tla",
-    "action": "CheckPr",
-    "original": "/\\ SecretsGate(pr.wf)",
-    "replacement": "/\\ TRUE",
-    "defect": "Removing SecretsGate(pr.wf) from CheckPr allows an untrusted-trigger workflow with secrets to pass CI, violating UntrustedNeverGetsSecrets.",
+    "file": ".astack/models/WebFocusHalo.tla",
+    "action": "ToggleForcedColors",
+    "original": "  /\\ outlinePaint' = ExpectedOutline(controlKind, focusMode, ~forcedColors)",
+    "replacement": "  /\\ outlinePaint' = IF ~forcedColors THEN \"none\" ELSE ExpectedOutline(controlKind, focusMode, ~forcedColors)",
+    "defect": "Suppressing the forced-colors Highlight outline when box-shadow is stripped leaves keyboard-focused controls with no visible focus indicator under forced-colors: active, violating KeyboardFocusHasContrastingStroke.",
     "expect": {
       "kind": "invariant",
-      "name": "UntrustedNeverGetsSecrets"
+      "name": "KeyboardFocusHasContrastingStroke"
     }
   },
   "limits": [
-    "Finite TLA+ model checking proves only the abstract gate-and-merge invariants; concrete YAML parsing, credit-block state machine edge cases, gitleaks allowlists, and GitHub environment/ruleset cutover are verified by unit tests, positive-control gitleaks runs, and S2 live GitHub API checks."
+    "Finite TLA+ model checking does not prove Tailwind CSS rule emission, color contrast arithmetic, or Chromium rasterization; focused Vitest unit and Playwright Chromium pixel tests plus live Browser panel captures verify the concrete rendered pixels.",
+    "CoCode Chat dark intentionally retains its ratified palette tokens, yielding a 2.16:1 canvas-to-fill edge while the outer --ring stroke against the --background separator supplies 3.71:1 contrast."
   ]
 }
