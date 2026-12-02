@@ -4176,10 +4176,19 @@ it.effect(
         expect((yield* statusFor(threadIncognito)).defaultProfileId).toBe("incognito");
         expect((yield* statusFor(threadStale)).defaultProfileId).toBe("profile-work");
 
-        expect(yield* browser.resolveDefaultProfileForThread(threadStaging)).toBe(
-          "profile-staging",
-        );
-        expect(yield* browser.resolveDefaultProfileForThread(threadStale)).toBe("profile-work");
+        expect(
+          (yield* browser.openPreview({ threadId: threadStaging, runtime: "server" })).profileId,
+        ).toBe("profile-staging");
+        expect(
+          (yield* browser.openPreview({ threadId: threadStale, runtime: "server" })).profileId,
+        ).toBe("profile-work");
+        expect(
+          (yield* browser.openPreview({
+            threadId: threadStaging,
+            runtime: "server",
+            profileId: "default",
+          })).profileId,
+        ).toBe("default");
 
         const openedStaging = yield* openFor(threadStaging);
         const openedIncognito = yield* openFor(threadIncognito);
@@ -4199,6 +4208,9 @@ it.effect(
         expect(yield* profileOf(threadStale, openedStale.tabId)).toBe("profile-work");
         expect(yield* profileOf(threadStaging, openedExplicit.tabId)).toBe("default");
         expect(contextRequests).toEqual([
+          { profileId: "profile-staging", isolated: false },
+          { profileId: "profile-work", isolated: false },
+          { profileId: "default", isolated: false },
           { profileId: "profile-staging", isolated: false },
           { profileId: "incognito", isolated: true },
           { profileId: "profile-work", isolated: false },

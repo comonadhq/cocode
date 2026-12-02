@@ -3494,7 +3494,6 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const openedInputs: Array<{ readonly threadId: ThreadId; readonly profileId?: string }> = [];
-      let resolveCalls = 0;
       const browserService = ServerBrowser.ServerBrowser.of({
         attachViewer: () => Effect.die("unused"),
         clearProfile: () => Effect.void,
@@ -3509,10 +3508,23 @@ it.effect(
           ],
           defaultProfileId: "profile-work",
         }),
-        resolveDefaultProfileForThread: () =>
+        openPreview: (input) =>
           Effect.sync(() => {
-            resolveCalls += 1;
-            return "profile-work";
+            const profileId = input.profileId ?? "profile-work";
+            openedInputs.push({
+              threadId: input.threadId,
+              ...(input.profileId === undefined ? {} : { profileId: input.profileId }),
+            });
+            return {
+              threadId: input.threadId,
+              tabId: PreviewTabId.make("tab-1"),
+              navStatus: { _tag: "Idle" as const },
+              canGoBack: false,
+              canGoForward: false,
+              viewport: { _tag: "fill" as const },
+              profileId,
+              updatedAt: "2026-11-01T00:00:00.000Z",
+            };
           }),
       });
       const services = Layer.mergeAll(
@@ -3527,25 +3539,7 @@ it.effect(
         Layer.mock(ServerEnvironment.ServerEnvironment)({}),
         Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
         ServerSettings.layerTest({}),
-        Layer.mock(PreviewManager.PreviewManager)({
-          open: (input) =>
-            Effect.sync(() => {
-              openedInputs.push({
-                threadId: input.threadId,
-                ...(input.profileId === undefined ? {} : { profileId: input.profileId }),
-              });
-              return {
-                threadId: input.threadId,
-                tabId: PreviewTabId.make("tab-1"),
-                navStatus: { _tag: "Idle" as const },
-                canGoBack: false,
-                canGoForward: false,
-                viewport: { _tag: "fill" as const },
-                ...(input.profileId === undefined ? {} : { profileId: input.profileId }),
-                updatedAt: "2026-11-01T00:00:00.000Z",
-              };
-            }),
-        }),
+        Layer.mock(PreviewManager.PreviewManager)({}),
       );
       const makeClient = (scopes: ReadonlyArray<AuthEnvironmentScope>) =>
         RpcTest.makeClient(previewProfileRpcs).pipe(
@@ -3582,10 +3576,6 @@ it.effect(
         profileId: "incognito",
       });
       assert.equal(explicitOpen.profileId, "incognito");
-      assert.equal(resolveCalls, 1);
-      assert.deepEqual(openedInputs, [
-        { threadId, profileId: "profile-work" },
-        { threadId, profileId: "incognito" },
-      ]);
+      assert.deepEqual(openedInputs, [{ threadId }, { threadId, profileId: "incognito" }]);
     }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
 );

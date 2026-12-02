@@ -45,7 +45,9 @@ import {
   type PreviewAutomationWaitForInput,
   PreviewClearProfileError,
   type PreviewEvent,
+  type PreviewError,
   type PreviewNavStatus,
+  type PreviewOpenInput,
   type PreviewSessionSnapshot,
   type PreviewViewportSetting,
   ThreadId,
@@ -410,9 +412,9 @@ export class ServerBrowser extends Context.Service<
 
     readonly listProfiles: Effect.Effect<PreviewListProfilesResult>;
 
-    readonly resolveDefaultProfileForThread: (
-      threadId: ThreadId,
-    ) => Effect.Effect<BrowserProfileId | undefined>;
+    readonly openPreview: (
+      input: PreviewOpenInput,
+    ) => Effect.Effect<PreviewSessionSnapshot, PreviewError>;
   }
 >()("cocode/preview/ServerBrowser") {}
 
@@ -2286,11 +2288,19 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const resolveDefaultProfileForThread: ServerBrowser["Service"]["resolveDefaultProfileForThread"] =
-    Effect.fn("ServerBrowser.resolveDefaultProfileForThread")(function* (threadId: ThreadId) {
-      const resolved = yield* resolveThreadDefaultProfile(threadId);
-      return resolved.defaultProfileId;
-    });
+  const openPreview: ServerBrowser["Service"]["openPreview"] = Effect.fn(
+    "ServerBrowser.openPreview",
+  )(function* (input) {
+    if (input.profileId !== undefined) {
+      return yield* manager.open(input);
+    }
+    const resolved = yield* resolveThreadDefaultProfile(input.threadId);
+    return yield* manager.open(
+      resolved.defaultProfileId === undefined
+        ? input
+        : { ...input, profileId: resolved.defaultProfileId },
+    );
+  });
 
   const profileStatus = async (threadId: ThreadId | undefined) => {
     const resolved =
@@ -2317,7 +2327,7 @@ const make = Effect.gen(function* () {
     threadId: ThreadId,
   ): Promise<string | undefined> => {
     if (requested === undefined) {
-      return runPromise(resolveDefaultProfileForThread(threadId));
+      return (await runPromise(resolveThreadDefaultProfile(threadId))).defaultProfileId;
     }
     const profiles = reportedProfiles?.profiles ?? BUILT_IN_BROWSER_PROFILES;
     const wanted = requested.toLowerCase();
@@ -3966,7 +3976,7 @@ const make = Effect.gen(function* () {
     clearProfile,
     profileReporter,
     listProfiles,
-    resolveDefaultProfileForThread,
+    openPreview,
     openDownload,
     answerFileChooser,
   });
