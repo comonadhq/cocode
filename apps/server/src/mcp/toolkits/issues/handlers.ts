@@ -125,11 +125,12 @@ const make = Effect.gen(function* () {
 
   const resolveTarget = Effect.fn("IssuesToolkit.resolveTarget")(function* (
     input: IssueTargetInput,
+    options?: { readonly restrictToProjectId?: ProjectId },
   ) {
     yield* McpInvocationContext.requireMcpCapability("issues");
     if (input.url !== undefined) {
       const preferred = input.projectId ?? (yield* callerThread())?.projectId;
-      const resolved = yield* issues.resolveUrl(input.url, preferred);
+      const resolved = yield* issues.resolveUrl(input.url, preferred, options);
       return { ...resolved, url: input.url } satisfies ResolvedTarget;
     }
     if (input.key === undefined) return yield* new IssueTargetIncompleteError();
@@ -312,12 +313,28 @@ const make = Effect.gen(function* () {
             message: "draft_issue_memories only reads issues in the calling thread's project.",
           });
         }
-        const target = yield* resolveTarget({
-          ...(input.url === undefined ? {} : { url: input.url }),
-          ...(input.key === undefined ? {} : { key: input.key }),
-          projectId: thread.projectId,
-        });
-        if (target.projectId !== thread.projectId) {
+        const target = yield* resolveTarget(
+          {
+            ...(input.url === undefined ? {} : { url: input.url }),
+            ...(input.key === undefined ? {} : { key: input.key }),
+            projectId: thread.projectId,
+          },
+          { restrictToProjectId: thread.projectId },
+        ).pipe(
+          Effect.catchTags({
+            IssueOperationError: (error) =>
+              error.operation === "resolveUrl" && error.reason === "not-found"
+                ? Effect.fail(
+                    new OrchestratorMcpFailure({
+                      code: "capability_denied",
+                      message:
+                        "draft_issue_memories only reads issues in the calling thread's project.",
+                    }),
+                  )
+                : Effect.fail(error),
+          }),
+        );
+        if (target.projectId !== thread.projectId || !target.writable) {
           return yield* new OrchestratorMcpFailure({
             code: "capability_denied",
             message: "draft_issue_memories only reads issues in the calling thread's project.",

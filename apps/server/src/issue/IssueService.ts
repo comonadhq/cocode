@@ -241,6 +241,7 @@ export class IssueService extends Context.Service<
     readonly resolveUrl: (
       url: string,
       preferredProjectId?: ProjectId,
+      options?: { readonly restrictToProjectId?: ProjectId },
     ) => Effect.Effect<
       IssueRef & {
         readonly host: string;
@@ -979,7 +980,7 @@ const make = Effect.gen(function* () {
   });
 
   const resolveUrl: IssueService["Service"]["resolveUrl"] = Effect.fn("IssueService.resolveUrl")(
-    function* (url, preferredProjectId) {
+    function* (url, preferredProjectId, options) {
       const address = parseUrl(url);
       const webAddress =
         address?.protocol === "http:" || address?.protocol === "https:" ? address : null;
@@ -1016,10 +1017,27 @@ const make = Effect.gen(function* () {
       // A link names its server's port; a binding does only when its remote or web URL did.
       const onHost = supported.filter((project) => project.tracker === tracker);
       const onAuthority = onHost.filter((project) => project.host === authority);
-      const onTracker = onAuthority.length > 0 ? onAuthority : onHost;
+      const restrictToProjectId = options?.restrictToProjectId;
+      const scope = link.scope.toLowerCase();
+      const onTrackerBase = onAuthority.length > 0 ? onAuthority : onHost;
+      const onTracker =
+        restrictToProjectId === undefined
+          ? onTrackerBase
+          : onTrackerBase.filter(
+              (project) =>
+                project.project.id === restrictToProjectId &&
+                (project.scope.toLowerCase() === scope ||
+                  project.scope.toLowerCase() === gitHost?.link.scopeAlias),
+            );
+      if (restrictToProjectId !== undefined && onTracker.length === 0) {
+        return yield* new IssueOperationError({
+          operation: "resolveUrl",
+          reason: "not-found",
+          detail: "This issue URL is outside the calling project's bound scopes.",
+        });
+      }
       const preferFirst = (projects: ReadonlyArray<SupportedProject>) =>
         projects.find((project) => project.project.id === preferredProjectId) ?? projects[0];
-      const scope = link.scope.toLowerCase();
       const serve = (candidates: ReadonlyArray<SupportedProject>) => {
         const own =
           preferFirst(candidates.filter((project) => project.scope.toLowerCase() === scope)) ??

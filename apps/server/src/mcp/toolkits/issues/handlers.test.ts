@@ -836,13 +836,18 @@ describe("issue toolkit handlers", () => {
             Effect.sync(() => {
               resolveUrlCalls += 1;
               const isOther = url.includes("/other/");
+              const isExternal = url.includes("/external-org/");
               return {
                 projectId: isOther ? otherProject : PROJECT_ID,
                 tracker: GITHUB,
                 host: "github.com",
-                scope: isOther ? "cocode/other" : "cocode/cocode",
+                scope: isOther
+                  ? "cocode/other"
+                  : isExternal
+                    ? "external-org/repo"
+                    : "cocode/cocode",
                 key: requirePresent(url.split("/").at(-1)),
-                writable: true,
+                writable: !isExternal,
               };
             }),
         });
@@ -919,6 +924,94 @@ describe("issue toolkit handlers", () => {
           _tag: "OrchestratorMcpFailure",
           code: "capability_denied",
         });
+
+        const unboundScopeUrl = yield* harness
+          .call("draft_issue_memories", { url: "https://github.com/external-org/repo/issues/9" })
+          .pipe(Effect.flip);
+        expect(unboundScopeUrl).toMatchObject({
+          _tag: "OrchestratorMcpFailure",
+          code: "capability_denied",
+        });
+        expect(draftCalls).toEqual([]);
+
+        const linearKind = IssueTrackerKind.make("linear");
+        let foreignReads = 0;
+        const foreignProject: OrchestrationProjectShell = {
+          ...project,
+          id: otherProject,
+          title: "Other",
+          workspaceRoot: "/workspace/other",
+        };
+        const linearTracker: StandaloneIssueTrackerApi = {
+          kind: linearKind,
+          capabilities: detail.capabilities,
+          standalone: {
+            tracker: linearKind,
+            displayName: "Linear",
+            host: "linear.app",
+            scopeNoun: "team",
+            credential: { label: "API key", helpUrl: null },
+          },
+          parseIssueUrl: (link) =>
+            link.href.includes("/OPS-9")
+              ? { host: "linear.app", workspace: "other-ws", scope: "OPS", key: "OPS-9" }
+              : null,
+          probeCredential: () => Effect.succeed({ account: "fixture", scopes: [] }),
+          getViewer: () => Effect.succeed("fixture"),
+          listIssues: () => Effect.succeed({ items: [], nextCursor: null }),
+          getComments: () => Effect.succeed({ comments: [], nextCursor: null }),
+          getIssue: ({ key }) =>
+            Effect.sync(() => {
+              foreignReads += 1;
+              return {
+                ...detail,
+                reactions: [],
+                key,
+                displayKey: key,
+                url: "https://linear.app/other-ws/issue/OPS-9/nine",
+              };
+            }),
+        };
+        const realIssueLayer = IssueService.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.mock(ProjectService.ProjectService)({
+                getShell: (id) =>
+                  Effect.succeed(
+                    id === PROJECT_ID
+                      ? Option.some(project)
+                      : id === otherProject
+                        ? Option.some(foreignProject)
+                        : Option.none(),
+                  ),
+                listShells: () => Effect.succeed([project, foreignProject]),
+              }),
+              Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
+              Layer.mock(IssueTrackerBindings.IssueTrackerBindingsRepository)({
+                list: () =>
+                  Effect.succeed(
+                    new Map([
+                      [PROJECT_ID, { tracker: linearKind, scope: "ENG" }],
+                      [otherProject, { tracker: linearKind, scope: "OPS" }],
+                    ]),
+                  ),
+              }),
+              Layer.succeed(
+                IssueTrackerRegistry.IssueTrackerRegistry,
+                IssueTrackerRegistry.fromTrackers([linearTracker]),
+              ),
+            ),
+          ),
+        );
+        const realHarness = yield* makeHarness([], realIssueLayer, memoryLayer);
+        const foreignStandaloneDenied = yield* realHarness
+          .call("draft_issue_memories", { url: "https://linear.app/other-ws/issue/OPS-9/nine" })
+          .pipe(Effect.flip);
+        expect(foreignStandaloneDenied).toMatchObject({
+          _tag: "OrchestratorMcpFailure",
+          code: "capability_denied",
+        });
+        expect(foreignReads).toBe(0);
         expect(draftCalls).toEqual([]);
 
         const defaultDrafts = yield* harness.call("draft_issue_memories", {
