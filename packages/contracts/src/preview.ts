@@ -231,6 +231,12 @@ export const PreviewReportProfilesInput = Schema.Struct({
 });
 export type PreviewReportProfilesInput = typeof PreviewReportProfilesInput.Type;
 
+export const PreviewListProfilesResult = Schema.Struct({
+  profiles: Schema.Array(BrowserProfile),
+  defaultProfileId: BrowserProfileId,
+});
+export type PreviewListProfilesResult = typeof PreviewListProfilesResult.Type;
+
 export const PreviewClearProfileInput = Schema.Struct({
   profileId: BrowserProfileId,
 });

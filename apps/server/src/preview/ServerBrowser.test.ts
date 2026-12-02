@@ -9,9 +9,12 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { it } from "@effect/vitest";
 import {
+  type BrowserProfileId,
   type BrowserRecordingFrameRate,
+  DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   PreviewTabId,
+  ProjectId,
   ProviderInstanceId,
   ThreadId,
   type PreviewAutomationLoadError,
@@ -39,6 +42,9 @@ import { beforeEach, expect, vi } from "vite-plus/test";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as Broker from "../mcp/PreviewAutomationBroker.ts";
+import * as ProjectionStoreV2 from "../orchestration-v2/ProjectionStore.ts";
+import { v2PullRequestThread } from "../orchestration-v2/testkit/pullRequestFixtures.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as DesktopChannel from "./DesktopBrowserChannel.ts";
 import * as Manager from "./Manager.ts";
 import * as PreviewAgentActivity from "./PreviewAgentActivity.ts";
@@ -440,6 +446,8 @@ const showDesktopTab = (tabId: string) => {
 };
 const releasedDesktopTabs: Array<string> = [];
 const desktopLoadFailures = new Map<string, PreviewAutomationLoadError>();
+const threadProjects = new Map<ThreadId, ProjectId>();
+const projectBrowserProfileOverrides = new Map<ProjectId, BrowserProfileId>();
 const desktopTurns = new NodeEvents.EventEmitter();
 const desktopConnections: Array<{
   endpoint: string;
@@ -548,6 +556,45 @@ const dependencies = Layer.mergeAll(
     turn: (threadId, active) => Effect.sync(() => desktopTurns.emit("turn", threadId, active)),
   }),
   PreviewAgentActivity.layer,
+  Layer.mock(ProjectionStoreV2.ProjectionStoreV2)({
+    getThreadShell: (threadId) => {
+      const projectId = threadProjects.get(threadId);
+      return Effect.succeed(
+        projectId === undefined
+          ? null
+          : v2PullRequestThread({
+              id: threadId,
+              projectId,
+              title: "Thread",
+              modelSelection: {
+                instanceId: ProviderInstanceId.make("codex"),
+                model: "gpt-5",
+              },
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              branch: null,
+              worktreePath: null,
+              pullRequests: [],
+              latestUserMessageAt: null,
+              createdAt: "2026-08-01T00:00:00.000Z",
+              updatedAt: "2026-08-01T00:00:00.000Z",
+              archivedAt: null,
+              settledOverride: null,
+              settledAt: null,
+            }),
+      );
+    },
+  }),
+  Layer.mock(ServerSettings.ServerSettingsService)({
+    getSettings: Effect.sync(() => ({
+      ...DEFAULT_SERVER_SETTINGS,
+      projectSettingsOverrides: Object.fromEntries(
+        [...projectBrowserProfileOverrides.entries()].map(
+          ([projectId, projectBrowserProfileId]) => [projectId, { projectBrowserProfileId }],
+        ),
+      ),
+    })),
+  }),
 ).pipe(
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "cocode-server-browser-" })),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
@@ -620,6 +667,8 @@ beforeEach(() => {
   desktopTabs.clear();
   shownDesktopTabs.clear();
   desktopLoadFailures.clear();
+  threadProjects.clear();
+  projectBrowserProfileOverrides.clear();
   desktopRendersNext = false;
   desktopAttachesLate = false;
   desktopAttachWaiting = Promise.withResolvers<void>();
@@ -4056,6 +4105,105 @@ it.effect(
           reason:
             'No browser profile is named "Personal". Use one of: Default (id default), Incognito (id incognito), Work (id profile-work).',
         });
+      }),
+    ).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "[control:b03-server-profile-resolution] preview_status, preview_open, and listProfiles resolve projectBrowserProfileId with stale fallback and honor explicit overrides",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const browser = yield* ServerBrowser.ServerBrowser;
+        const broker = yield* Broker.PreviewAutomationBroker;
+        const manager = yield* Manager.PreviewManager;
+        yield* Effect.yieldNow;
+        const reportProfiles = yield* browser.profileReporter;
+        yield* reportProfiles({
+          profiles: [
+            { id: "profile-work", name: "Work", kind: "persistent" },
+            { id: "profile-staging", name: "Staging", kind: "persistent" },
+          ],
+          defaultProfileId: "profile-work",
+        });
+
+        const listed = yield* browser.listProfiles;
+        expect(listed).toEqual({
+          profiles: [
+            { id: "default", name: "Default", kind: "persistent" },
+            { id: "incognito", name: "Incognito", kind: "incognito" },
+            { id: "profile-work", name: "Work", kind: "persistent" },
+            { id: "profile-staging", name: "Staging", kind: "persistent" },
+          ],
+          defaultProfileId: "profile-work",
+        });
+
+        const projectStaging = ProjectId.make("project-staging");
+        const projectIncognito = ProjectId.make("project-incognito");
+        const projectStale = ProjectId.make("project-stale");
+        const threadStaging = ThreadId.make("thread-staging");
+        const threadIncognito = ThreadId.make("thread-incognito");
+        const threadStale = ThreadId.make("thread-stale");
+        threadProjects.set(threadStaging, projectStaging);
+        threadProjects.set(threadIncognito, projectIncognito);
+        threadProjects.set(threadStale, projectStale);
+        projectBrowserProfileOverrides.set(projectStaging, "profile-staging");
+        projectBrowserProfileOverrides.set(projectIncognito, "incognito");
+        projectBrowserProfileOverrides.set(projectStale, "profile-deleted");
+
+        const scopeFor = (threadId: ThreadId) => ({
+          ...scope,
+          thread: { ...testThread, threadId },
+        });
+        const statusFor = (threadId: ThreadId) =>
+          broker.invoke<PreviewAutomationStatus>({
+            scope: scopeFor(threadId),
+            operation: "status",
+            input: {},
+          });
+        const openFor = (threadId: ThreadId, profileId?: string) =>
+          broker.invoke<PreviewAutomationStatus>({
+            scope: scopeFor(threadId),
+            operation: "open",
+            input: {
+              reuseExistingTab: false,
+              show: false,
+              ...(profileId === undefined ? {} : { profileId }),
+            },
+          });
+
+        expect((yield* statusFor(threadStaging)).defaultProfileId).toBe("profile-staging");
+        expect((yield* statusFor(threadIncognito)).defaultProfileId).toBe("incognito");
+        expect((yield* statusFor(threadStale)).defaultProfileId).toBe("profile-work");
+
+        expect(yield* browser.resolveDefaultProfileForThread(threadStaging)).toBe(
+          "profile-staging",
+        );
+        expect(yield* browser.resolveDefaultProfileForThread(threadStale)).toBe("profile-work");
+
+        const openedStaging = yield* openFor(threadStaging);
+        const openedIncognito = yield* openFor(threadIncognito);
+        const openedStale = yield* openFor(threadStale);
+        const openedExplicit = yield* openFor(threadStaging, "default");
+
+        const profileOf = (threadId: ThreadId, tabId: string | null) =>
+          manager
+            .list({ threadId })
+            .pipe(
+              Effect.map(
+                ({ sessions }) => sessions.find((session) => session.tabId === tabId)?.profileId,
+              ),
+            );
+        expect(yield* profileOf(threadStaging, openedStaging.tabId)).toBe("profile-staging");
+        expect(yield* profileOf(threadIncognito, openedIncognito.tabId)).toBe("incognito");
+        expect(yield* profileOf(threadStale, openedStale.tabId)).toBe("profile-work");
+        expect(yield* profileOf(threadStaging, openedExplicit.tabId)).toBe("default");
+        expect(contextRequests).toEqual([
+          { profileId: "profile-staging", isolated: false },
+          { profileId: "incognito", isolated: true },
+          { profileId: "profile-work", isolated: false },
+          { profileId: "default", isolated: false },
+        ]);
       }),
     ).pipe(Effect.provide(layer)),
 );

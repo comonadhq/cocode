@@ -11,6 +11,7 @@ import {
   AuthEnvironmentScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+  AuthPreviewOperateScope,
   AuthProvidersManageScope,
   type ManagedPolicySummary,
   type WorkflowRun,
@@ -26,6 +27,7 @@ import {
   ORCHESTRATION_PROTOCOL_VERSION_TEXT,
   SOCKET_COMPRESSION_QUERY_PARAM,
   mcpClientScopes,
+  PreviewTabId,
   ProjectId,
   ThreadId,
   TurnItemId,
@@ -3473,4 +3475,117 @@ it.effect("a session that can only read sees a workflow run but cannot steer it"
     );
     assert.deepEqual(calls, []);
   }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+);
+
+const previewProfileTags = [WS_METHODS.previewListProfiles, WS_METHODS.previewOpen] as const;
+const previewProfileRpcs = WsRpcGroup.omit(
+  ...[...WsRpcGroup.requests.keys()].filter(
+    (
+      tag,
+    ): tag is Exclude<
+      keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES,
+      (typeof previewProfileTags)[number]
+    > => !(previewProfileTags as ReadonlyArray<string>).includes(tag),
+  ),
+);
+
+it.effect(
+  "[control:b03-ws-preview-profile] preview.listProfiles checks orchestration:read and preview.open resolves omitted profileId through ServerBrowser",
+  () =>
+    Effect.gen(function* () {
+      const openedInputs: Array<{ readonly threadId: ThreadId; readonly profileId?: string }> = [];
+      let resolveCalls = 0;
+      const browserService = ServerBrowser.ServerBrowser.of({
+        attachViewer: () => Effect.die("unused"),
+        clearProfile: () => Effect.void,
+        profileReporter: Effect.succeed(() => Effect.void),
+        openDownload: () => Effect.succeedNone,
+        answerFileChooser: () => Effect.succeed(false),
+        listProfiles: Effect.succeed({
+          profiles: [
+            { id: "default", name: "Default", kind: "persistent" },
+            { id: "incognito", name: "Incognito", kind: "incognito" },
+            { id: "profile-work", name: "Work", kind: "persistent" },
+          ],
+          defaultProfileId: "profile-work",
+        }),
+        resolveDefaultProfileForThread: () =>
+          Effect.sync(() => {
+            resolveCalls += 1;
+            return "profile-work";
+          }),
+      });
+      const services = Layer.mergeAll(
+        layerUnusedConfigRpcServices,
+        Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+        Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+        Layer.mock(UsageLimitSources.UsageLimitSources)({}),
+        Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+        Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
+        Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
+        Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+        Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+        ServerSettings.layerTest({}),
+        Layer.mock(PreviewManager.PreviewManager)({
+          open: (input) =>
+            Effect.sync(() => {
+              openedInputs.push({
+                threadId: input.threadId,
+                ...(input.profileId === undefined ? {} : { profileId: input.profileId }),
+              });
+              return {
+                threadId: input.threadId,
+                tabId: PreviewTabId.make("tab-1"),
+                navStatus: { _tag: "Idle" as const },
+                canGoBack: false,
+                canGoForward: false,
+                viewport: { _tag: "fill" as const },
+                ...(input.profileId === undefined ? {} : { profileId: input.profileId }),
+                updatedAt: "2026-11-01T00:00:00.000Z",
+              };
+            }),
+        }),
+      );
+      const makeClient = (scopes: ReadonlyArray<AuthEnvironmentScope>) =>
+        RpcTest.makeClient(previewProfileRpcs).pipe(
+          Effect.provide(
+            layerWsRpc(
+              {
+                sessionId: AuthSessionId.make("preview-profile-test"),
+                subject: "preview-profile-test",
+                method: "browser-session-cookie",
+                scopes: [...scopes],
+              },
+              browserService,
+              () => Effect.void,
+              { secretReferences: true },
+            ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer(scopes))),
+          ),
+        );
+
+      const denied = yield* makeClient([]);
+      const deniedError = yield* denied[WS_METHODS.previewListProfiles]({}).pipe(Effect.flip);
+      assert.equal(deniedError._tag, "EnvironmentAuthorizationError");
+
+      const allowed = yield* makeClient([AuthOrchestrationReadScope, AuthPreviewOperateScope]);
+      const listed = yield* allowed[WS_METHODS.previewListProfiles]({});
+      assert.equal(listed.defaultProfileId, "profile-work");
+      assert.equal(listed.profiles.length, 3);
+
+      const threadId = ThreadId.make("thread-preview");
+      const implicitOpen = yield* allowed[WS_METHODS.previewOpen]({ threadId, runtime: "server" });
+      assert.equal(implicitOpen.profileId, "profile-work");
+      const explicitOpen = yield* allowed[WS_METHODS.previewOpen]({
+        threadId,
+        runtime: "server",
+        profileId: "incognito",
+      });
+      assert.equal(explicitOpen.profileId, "incognito");
+      assert.equal(resolveCalls, 1);
+      assert.deepEqual(openedInputs, [
+        { threadId, profileId: "profile-work" },
+        { threadId, profileId: "incognito" },
+      ]);
+    }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
 );

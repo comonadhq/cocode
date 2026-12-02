@@ -3426,11 +3426,21 @@ export const layerWsRpc = (
               (unsubscribe) => Effect.sync(unsubscribe),
             ),
           ),
-        [WS_METHODS.previewOpen]: (input) => previewManager.open(input),
+        [WS_METHODS.previewOpen]: (input) =>
+          input.profileId !== undefined
+            ? previewManager.open(input)
+            : serverBrowser
+                .resolveDefaultProfileForThread(input.threadId)
+                .pipe(
+                  Effect.flatMap((profileId) =>
+                    previewManager.open(profileId === undefined ? input : { ...input, profileId }),
+                  ),
+                ),
         [WS_METHODS.previewResize]: (input) => previewManager.resize(input),
         [WS_METHODS.previewAdjust]: (input) => previewManager.adjust(input),
         [WS_METHODS.previewClose]: (input) => previewManager.close(input),
         [WS_METHODS.previewList]: (input) => previewManager.list(input),
+        [WS_METHODS.previewListProfiles]: () => serverBrowser.listProfiles,
         [WS_METHODS.previewClearProfile]: (input) => serverBrowser.clearProfile(input.profileId),
         [WS_METHODS.previewReportProfiles]: (input) => reportProfiles(input),
         [WS_METHODS.previewReportStatus]: (input) => previewManager.reportStatus(input),
