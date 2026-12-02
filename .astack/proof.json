@@ -1,434 +1,486 @@
 {
   "version": 1,
-  "change": "iOS Connect devices settings screen and iPhone reachability fixes (#98, #74, #75, #76, #77): add pushed SettingsConnectDevicesRouteScreen from SettingsEnvironmentDetailRouteScreen with approval switch, verification codes, current-device badge hiding self-revoke, managed-policy reasons, and ordered 3-button revoke alert with live state re-checks; measure ReviewSelectionActionBar via onLayout to reserve its full vertical band while selecting; bound and scroll ordinary iOS composer notices via deriveComposerNoticeMaxHeight while keeping expanded PendingUserInputCard unclipped; migrate ReviewCommentComposerSheet onto FitSheet with avoidsKeyboard + stickyFooter (preserving Android sticky toolbar) and delete KeyboardSheetBody; scroll Home empty state through HomeScrollView (preserving iOS ScrollViewMarker) and WorkspaceEmptyDetail through centered ScrollView",
-  "base": "89c7ffee12cf69dc5c2aa39f67e418bf7f6e1e8e",
+  "change": "Shared context batch controls, union-closure bulk forget, client reconciliation, web multi-select, and mobile triage swipes (#110): add direct-only BatchControl (1 to 50 items), ForgetBatchPreview, and migration-gated OverviewCapabilities.batchControl; isolate batch receipts in RLS-protected relay_sc_batch_receipts; commit mixed batches atomically under withAccountWrite while refusing destructive pending-request approvals with requires-reviewed-digest; compute union-closure forget collateral while keeping per-memory Undo suppression rows; persist client batch idempotency keys across lost replies, restarts, and relay downgrades with A -> B -> A account isolation; ship web multi-select toolbars and one-tap review accepts; ship mobile ReanimatedSwipeable triage rows with useSwipeableScrollGate and loaded-page multi-select under MOBILE_LOCK_POLICY = every-flow-row",
+  "base": "aec6221bc4e76bb6fd45d85a2f25ad5b0b88ee5e",
   "scope": [
     {
-      "path": ".astack/models/IosConnectAndReachability.cfg",
-      "obligation": "S5-IOS-1",
-      "modelRefs": [
-        "TypeOK",
-        "RevokeRespectsApprovalOrderAndNeverRollsBack",
-        "StaleAlertNeverMutatesWrongTarget",
-        "ReviewSelectionInsetMatchesState",
-        "NoticesAndSheetStayBounded"
-      ]
+      "path": ".astack/models/SharedContextBatchControl.cfg",
+      "obligation": "B02-BATCH-RELAY",
+      "modelRefs": ["TypeOK", "NoBatchDestructiveApproval", "BatchForgetAtomicAndReplaySafe"]
     },
     {
-      "path": ".astack/models/IosConnectAndReachability.tla",
-      "obligation": "S5-IOS-1",
-      "modelRefs": [
-        "TypeOK",
-        "RevokeRespectsApprovalOrderAndNeverRollsBack",
-        "StaleAlertNeverMutatesWrongTarget",
-        "ReviewSelectionInsetMatchesState",
-        "NoticesAndSheetStayBounded"
-      ]
+      "path": ".astack/models/SharedContextBatchControl.tla",
+      "obligation": "B02-BATCH-RELAY",
+      "modelRefs": ["TypeOK", "NoBatchDestructiveApproval", "BatchForgetAtomicAndReplaySafe"]
     },
     {
       "path": ".astack/proof.json",
-      "obligation": "S5-IOS-1",
+      "obligation": "B02-BATCH-RELAY",
       "modelRefs": ["TypeOK"]
     },
     {
-      "path": ".astack/s5-ios-controls.json",
-      "obligation": "S5-IOS-1",
+      "path": ".astack/shared-context-controls.json",
+      "obligation": "B02-BATCH-CONTRACT",
       "modelRefs": ["TypeOK"]
     },
     {
-      "path": ".astack/sheet-bottom-reach.check.mjs",
-      "obligation": "S5-IOS-5",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
+      "path": "apps/mobile/src/features/cloud/sharedContextState.ts",
+      "obligation": "B02-BATCH-RECONCILE",
+      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
     },
     {
-      "path": "apps/mobile/src/Stack.tsx",
-      "obligation": "S5-IOS-1",
-      "modelRefs": ["StaleAlertNeverMutatesWrongTarget"]
-    },
-    {
-      "path": "apps/mobile/src/components/ui/FitSheet.android.tsx",
-      "obligation": "S5-IOS-5",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
-    },
-    {
-      "path": "apps/mobile/src/components/ui/FitSheet.tsx",
-      "obligation": "S5-IOS-5",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
-    },
-    {
-      "path": "apps/mobile/src/components/ui/FitSheet.types.ts",
-      "obligation": "S5-IOS-5",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
-    },
-    {
-      "path": "apps/mobile/src/components/ui/KeyboardSheetBody.android.tsx",
-      "obligation": "S5-IOS-5",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
-    },
-    {
-      "path": "apps/mobile/src/components/ui/KeyboardSheetBody.tsx",
-      "obligation": "S5-IOS-5",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
-    },
-    {
-      "path": "apps/mobile/src/components/ui/KeyboardSheetBody.types.ts",
-      "obligation": "S5-IOS-5",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
-    },
-    {
-      "path": "apps/mobile/src/features/connection/ConnectDeviceApprovalCoordinator.tsx",
-      "obligation": "S5-IOS-1",
+      "path": "apps/mobile/src/features/home/thread-swipe-actions.tsx",
+      "obligation": "B02-BATCH-MOBILE",
       "modelRefs": ["TypeOK"]
     },
     {
-      "path": "apps/mobile/src/features/connection/connectDeviceApproval.test.ts",
-      "obligation": "S5-IOS-1",
-      "modelRefs": [
-        "RevokeRespectsApprovalOrderAndNeverRollsBack",
-        "StaleAlertNeverMutatesWrongTarget"
-      ]
+      "path": "apps/mobile/src/features/settings/SettingsSharedContextRouteScreen.tsx",
+      "obligation": "B02-BATCH-MOBILE",
+      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
     },
     {
-      "path": "apps/mobile/src/features/connection/connectDeviceSettings.ts",
-      "obligation": "S5-IOS-1",
-      "modelRefs": [
-        "RevokeRespectsApprovalOrderAndNeverRollsBack",
-        "StaleAlertNeverMutatesWrongTarget"
-      ]
-    },
-    {
-      "path": "apps/mobile/src/features/home/HomeScreen.tsx",
-      "obligation": "S5-IOS-6",
+      "path": "apps/mobile/src/features/settings/sharedContext/SharedContextRows.tsx",
+      "obligation": "B02-BATCH-MOBILE",
       "modelRefs": ["TypeOK"]
     },
     {
-      "path": "apps/mobile/src/features/home/home-empty-state.test.ts",
-      "obligation": "S5-IOS-6",
+      "path": "apps/mobile/src/features/settings/sharedContext/SharedContextSections.tsx",
+      "obligation": "B02-BATCH-MOBILE",
+      "modelRefs": ["NoBatchDestructiveApproval"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/sharedContext/SharedContextSwipeableRow.tsx",
+      "obligation": "B02-BATCH-MOBILE",
       "modelRefs": ["TypeOK"]
     },
     {
-      "path": "apps/mobile/src/features/home/home-empty-state.ts",
-      "obligation": "S5-IOS-6",
-      "modelRefs": ["TypeOK"]
+      "path": "apps/mobile/src/features/settings/sharedContext/screenState.test.ts",
+      "obligation": "B02-BATCH-MOBILE",
+      "modelRefs": ["NoBatchDestructiveApproval", "BatchForgetAtomicAndReplaySafe"]
     },
     {
-      "path": "apps/mobile/src/features/layout/WorkspaceEmptyDetail.tsx",
-      "obligation": "S5-IOS-6",
-      "modelRefs": ["TypeOK"]
+      "path": "apps/mobile/src/features/settings/sharedContext/screenState.ts",
+      "obligation": "B02-BATCH-MOBILE",
+      "modelRefs": ["NoBatchDestructiveApproval"]
     },
     {
-      "path": "apps/mobile/src/features/review/ReviewCommentComposerSheet.tsx",
-      "obligation": "S5-IOS-5",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
+      "path": "apps/mobile/src/features/settings/sharedContext/useSharedContextFlow.ts",
+      "obligation": "B02-BATCH-MOBILE",
+      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
     },
     {
-      "path": "apps/mobile/src/features/review/ReviewSheet.tsx",
-      "obligation": "S5-IOS-3",
-      "modelRefs": ["ReviewSelectionInsetMatchesState"]
+      "path": "apps/web/src/cloud/sharedContextState.ts",
+      "obligation": "B02-BATCH-RECONCILE",
+      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
     },
     {
-      "path": "apps/mobile/src/features/review/reviewCommentSelection.test.ts",
-      "obligation": "S5-IOS-3",
-      "modelRefs": ["ReviewSelectionInsetMatchesState"]
+      "path": "apps/web/src/components/settings/sharedContext/SharedContextSections.tsx",
+      "obligation": "B02-BATCH-CLIENT-WEB",
+      "modelRefs": ["NoBatchDestructiveApproval"]
     },
     {
-      "path": "apps/mobile/src/features/review/reviewCommentSelection.ts",
-      "obligation": "S5-IOS-3",
-      "modelRefs": ["ReviewSelectionInsetMatchesState"]
+      "path": "apps/web/src/components/settings/sharedContext/SharedContextSettingsPage.browser.test.tsx",
+      "obligation": "B02-BATCH-CLIENT-WEB",
+      "modelRefs": ["NoBatchDestructiveApproval", "BatchForgetAtomicAndReplaySafe"]
     },
     {
-      "path": "apps/mobile/src/features/settings/SettingsConnectDevicesRouteScreen.tsx",
-      "obligation": "S5-IOS-2",
-      "modelRefs": [
-        "RevokeRespectsApprovalOrderAndNeverRollsBack",
-        "StaleAlertNeverMutatesWrongTarget"
-      ]
+      "path": "apps/web/src/components/settings/sharedContext/SharedContextSettingsPage.tsx",
+      "obligation": "B02-BATCH-CLIENT-WEB",
+      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
     },
     {
-      "path": "apps/mobile/src/features/settings/SettingsEnvironmentDetailRouteScreen.tsx",
-      "obligation": "S5-IOS-1",
-      "modelRefs": ["StaleAlertNeverMutatesWrongTarget"]
+      "path": "apps/web/src/components/settings/sharedContext/useSharedContextFlow.ts",
+      "obligation": "B02-BATCH-CLIENT-WEB",
+      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
     },
     {
-      "path": "apps/mobile/src/features/settings/settings-search.ts",
-      "obligation": "S5-IOS-1",
-      "modelRefs": ["TypeOK"]
-    },
-    {
-      "path": "apps/mobile/src/features/threads/ThreadDetailScreen.tsx",
-      "obligation": "S5-IOS-4",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
-    },
-    {
-      "path": "apps/mobile/src/features/threads/pendingUserInputLayout.test.ts",
-      "obligation": "S5-IOS-4",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
-    },
-    {
-      "path": "apps/mobile/src/features/threads/pendingUserInputLayout.ts",
-      "obligation": "S5-IOS-4",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
-    },
-    {
-      "path": "docs/adr/0010-sheet-and-form-content-stays-reachable-on-ios.md",
-      "obligation": "S5-IOS-5",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
-    },
-    {
-      "path": "docs/adr/0032-ios-connect-devices-and-iphone-reachability.md",
-      "obligation": "S5-IOS-1",
-      "modelRefs": [
-        "RevokeRespectsApprovalOrderAndNeverRollsBack",
-        "StaleAlertNeverMutatesWrongTarget",
-        "ReviewSelectionInsetMatchesState",
-        "NoticesAndSheetStayBounded"
-      ]
+      "path": "docs/adr/0034-shared-context-batch-controls-and-mobile-triage.md",
+      "obligation": "B02-BATCH-CONTRACT",
+      "modelRefs": ["TypeOK", "NoBatchDestructiveApproval", "BatchForgetAtomicAndReplaySafe"]
     },
     {
       "path": "docs/adr/README.md",
-      "obligation": "S5-IOS-1",
+      "obligation": "B02-BATCH-CONTRACT",
       "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "infra/relay/migrations/postgres/20261202140000_shared_context_batch_receipts/migration.sql",
+      "obligation": "B02-BATCH-AUTH",
+      "modelRefs": ["NoBatchDestructiveApproval", "BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "infra/relay/scripts/shared-context-postgres.ts",
+      "obligation": "B02-BATCH-AUTH",
+      "modelRefs": ["NoBatchDestructiveApproval"]
+    },
+    {
+      "path": "infra/relay/src/persistence/migrations.test.ts",
+      "obligation": "B02-BATCH-AUTH",
+      "modelRefs": ["NoBatchDestructiveApproval"]
+    },
+    {
+      "path": "infra/relay/src/sharedContext/SharedContextLedger.test.ts",
+      "obligation": "B02-BATCH-RELAY",
+      "modelRefs": ["NoBatchDestructiveApproval", "BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
+      "obligation": "B02-BATCH-RELAY",
+      "modelRefs": ["NoBatchDestructiveApproval", "BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "infra/relay/src/sharedContext/accountSelections.ts",
+      "obligation": "B02-FORGET-UNDO",
+      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "infra/relay/src/sharedContext/http.test.ts",
+      "obligation": "B02-BATCH-AUTH",
+      "modelRefs": ["NoBatchDestructiveApproval"]
+    },
+    {
+      "path": "infra/relay/src/sharedContext/overviewRead.ts",
+      "obligation": "B02-BATCH-ROLLOUT",
+      "modelRefs": ["NoBatchDestructiveApproval"]
+    },
+    {
+      "path": "infra/relay/src/sharedContext/schema.ts",
+      "obligation": "B02-BATCH-AUTH",
+      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/index.ts",
+      "obligation": "B02-BATCH-CLIENT-WEB",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/managedRelay.ts",
+      "obligation": "B02-BATCH-RECONCILE",
+      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextAccountCache.test.ts",
+      "obligation": "B02-BATCH-RECONCILE",
+      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextAccountCache.ts",
+      "obligation": "B02-BATCH-RECONCILE",
+      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextBatch.ts",
+      "obligation": "B02-BATCH-CLIENT-WEB",
+      "modelRefs": ["NoBatchDestructiveApproval", "BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextFlow.test.ts",
+      "obligation": "B02-BATCH-CLIENT-WEB",
+      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextFlow.ts",
+      "obligation": "B02-BATCH-CLIENT-WEB",
+      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage.test.ts",
+      "obligation": "B02-BATCH-CLIENT-WEB",
+      "modelRefs": ["NoBatchDestructiveApproval", "BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage.ts",
+      "obligation": "B02-BATCH-CLIENT-WEB",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage/records.ts",
+      "obligation": "B02-BATCH-CLIENT-WEB",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPanel.test.ts",
+      "obligation": "B02-BATCH-CLIENT-WEB",
+      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPanel.ts",
+      "obligation": "B02-BATCH-CLIENT-WEB",
+      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextState.test.ts",
+      "obligation": "B02-BATCH-RECONCILE",
+      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextState.ts",
+      "obligation": "B02-BATCH-RECONCILE",
+      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "packages/contracts/src/sharedContext.test.ts",
+      "obligation": "B02-BATCH-CONTRACT",
+      "modelRefs": ["TypeOK", "NoBatchDestructiveApproval"]
+    },
+    {
+      "path": "packages/contracts/src/sharedContext.ts",
+      "obligation": "B02-BATCH-CONTRACT",
+      "modelRefs": ["TypeOK", "NoBatchDestructiveApproval"]
+    },
+    {
+      "path": "packages/shared/src/sharedContext/authority.test.ts",
+      "obligation": "B02-FORGET-UNDO",
+      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "packages/shared/src/sharedContext/authority.ts",
+      "obligation": "B02-FORGET-UNDO",
+      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
     }
   ],
   "domain": {
-    "context": "Client surfaces",
+    "context": "Shared context",
     "glossary": "docs/internals/glossary.md",
     "aggregate": {
-      "path": "apps/mobile/src/features/connection/connectDeviceSettings.ts",
-      "symbol": "executeConnectDeviceRevoke"
+      "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
+      "symbol": "SharedContextLedger"
     },
-    "terms": [
-      "Connect device approval",
-      "Trusted device",
-      "Verification code",
-      "Managed reason",
-      "Route sheet"
-    ],
+    "terms": ["Shared project", "Topic", "Memory record", "User correction", "Day dream"],
     "invariants": [
       {
-        "name": "Combined approval+revoke saves approval before revoking, never rolls back saved approval on revoke failure, and refreshes the target environment before reporting partial failure",
-        "modelRef": "RevokeRespectsApprovalOrderAndNeverRollsBack"
+        "name": "batch-control requires account-user auth, blocks recovery-hold, refuses destructive pending request approvals with requires-reviewed-digest, commits records, refs, head, and RLS batch receipts atomically, and advertises batchControl only when migrated",
+        "modelRef": "NoBatchDestructiveApproval"
       },
       {
-        "name": "Stale native revoke alerts re-check live environment, access:write grant, managed policy, and current-device state before any write",
-        "modelRef": "StaleAlertNeverMutatesWrongTarget"
-      },
-      {
-        "name": "Review diff bottom inset reserves the full covered selection bar band while active and immediately restores default clearance when cleared",
-        "modelRef": "ReviewSelectionInsetMatchesState"
-      },
-      {
-        "name": "Ordinary iOS composer notices stay bounded between header and composer/question, clamping to zero when expanded question + keyboard fill the viewport and recovering when space returns",
-        "modelRef": "NoticesAndSheetStayBounded"
+        "name": "union-closure forget-memories applies all-or-none on bound digest, preserves shared-evidence Undo, rejects cross-store changed-payload key reuse, leaves downgraded ambiguous batches unresolved until replay, and isolates A -> B -> A sessions",
+        "modelRef": "BatchForgetAtomicAndReplaySafe"
       }
     ],
     "adrs": [
       {
-        "file": "docs/adr/0032-ios-connect-devices-and-iphone-reachability.md",
+        "file": "docs/adr/0034-shared-context-batch-controls-and-mobile-triage.md",
         "decision": "D1"
       },
       {
-        "file": "docs/adr/0032-ios-connect-devices-and-iphone-reachability.md",
+        "file": "docs/adr/0034-shared-context-batch-controls-and-mobile-triage.md",
         "decision": "D2"
       },
       {
-        "file": "docs/adr/0010-sheet-and-form-content-stays-reachable-on-ios.md",
-        "decision": "D2"
+        "file": "docs/adr/0034-shared-context-batch-controls-and-mobile-triage.md",
+        "decision": "D3"
+      },
+      {
+        "file": "docs/adr/0034-shared-context-batch-controls-and-mobile-triage.md",
+        "decision": "D4"
       }
     ],
     "controls": {
-      "matrix": ".astack/s5-ios-controls.json",
+      "matrix": ".astack/shared-context-controls.json",
       "criteria": [
-        "S5-IOS-1",
-        "S5-IOS-2",
-        "S5-IOS-3",
-        "S5-IOS-4",
-        "S5-IOS-5",
-        "S5-IOS-6",
-        "SHEET-ROOT-PINNED",
-        "KEYBOARD-INSET-REACH"
+        "B02-BATCH-CONTRACT",
+        "B02-BATCH-RELAY",
+        "B02-BATCH-COMMIT",
+        "B02-BATCH-AUTH",
+        "B02-BATCH-ROLLOUT",
+        "B02-FORGET-UNDO",
+        "B02-BATCH-SYNC",
+        "B02-BATCH-RECONCILE",
+        "B02-BATCH-SESSION",
+        "B02-BATCH-CLIENT-WEB",
+        "B02-BATCH-MOBILE"
       ]
     }
   },
   "category": {
     "carrier": {
       "kind": "artifact",
-      "contract": "Pure mobile decision arrows (executeConnectDeviceRevoke, deriveReviewDiffBottomInset, deriveComposerNoticeMaxHeight, homeEmptyContentContainerStyle) map live target/layout state to bounded mutations and scroll geometry."
+      "contract": "Typed shared-context control arrows map BatchControl and ForgetBatchPreview inputs through union-closure collateral planning, atomic Postgres batch ledger execution, and client reconciliation."
     },
     "objects": [
       {
-        "name": "LiveConnectDeviceTargetState",
+        "name": "BatchControl",
         "link": {
-          "path": "apps/mobile/src/features/connection/connectDeviceSettings.ts",
-          "symbol": "LiveConnectDeviceTargetState"
+          "path": "packages/contracts/src/sharedContext.ts",
+          "symbol": "BatchControl"
         }
       },
       {
-        "name": "ConnectDeviceRevokeExecutionResult",
+        "name": "ForgetBatchPreview",
         "link": {
-          "path": "apps/mobile/src/features/connection/connectDeviceSettings.ts",
-          "symbol": "ConnectDeviceRevokeExecutionResult"
+          "path": "packages/contracts/src/sharedContext.ts",
+          "symbol": "ForgetBatchPreview"
+        }
+      },
+      {
+        "name": "ControlOutcome",
+        "link": {
+          "path": "packages/contracts/src/sharedContext.ts",
+          "symbol": "ControlOutcome"
         }
       }
     ],
     "arrows": [
       {
-        "name": "executeConnectDeviceRevoke",
-        "from": "LiveConnectDeviceTargetState",
-        "to": "ConnectDeviceRevokeExecutionResult",
+        "name": "planForgetBatch",
+        "from": "ForgetBatchPreview",
+        "to": "ForgetBatchPreview",
         "link": {
-          "path": "apps/mobile/src/features/connection/connectDeviceSettings.ts",
-          "symbol": "executeConnectDeviceRevoke"
-        },
-        "effects": ["network"]
-      },
-      {
-        "name": "deriveReviewDiffBottomInset",
-        "from": "LiveConnectDeviceTargetState",
-        "to": "ConnectDeviceRevokeExecutionResult",
-        "link": {
-          "path": "apps/mobile/src/features/review/reviewCommentSelection.ts",
-          "symbol": "deriveReviewDiffBottomInset"
+          "path": "packages/shared/src/sharedContext/authority.ts",
+          "symbol": "planForgetBatch"
         },
         "effects": []
       },
       {
-        "name": "deriveComposerNoticeMaxHeight",
-        "from": "LiveConnectDeviceTargetState",
-        "to": "ConnectDeviceRevokeExecutionResult",
+        "name": "forgetBatch",
+        "from": "ForgetBatchPreview",
+        "to": "ForgetBatchPreview",
         "link": {
-          "path": "apps/mobile/src/features/threads/pendingUserInputLayout.ts",
-          "symbol": "deriveComposerNoticeMaxHeight"
+          "path": "infra/relay/src/sharedContext/accountSelections.ts",
+          "symbol": "forgetBatch"
+        },
+        "effects": ["network"]
+      },
+      {
+        "name": "recordBatchActions",
+        "from": "BatchControl",
+        "to": "ControlOutcome",
+        "link": {
+          "path": "packages/client-runtime/src/relay/sharedContextBatch.ts",
+          "symbol": "recordBatchActions"
+        },
+        "effects": []
+      },
+      {
+        "name": "reconcileSelectionAfterReceipt",
+        "from": "ControlOutcome",
+        "to": "ControlOutcome",
+        "link": {
+          "path": "packages/client-runtime/src/relay/sharedContextBatch.ts",
+          "symbol": "reconcileSelectionAfterReceipt"
         },
         "effects": []
       }
     ],
     "composites": [],
-    "equality": "Discrete mutation sequences, inset arithmetic, and bounded heights compare structurally.",
+    "equality": "Positional batch outcomes, deterministic sorted union-closure digests, and selection sets compare structurally.",
     "laws": [
       {
         "law": "id-left",
         "status": "not_applicable",
-        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
+        "reason": "Batch control execution, union-closure preview planning, and selection reconciliation operate across distinct Effect service and UI boundaries without a custom category composite."
       },
       {
         "law": "id-right",
         "status": "not_applicable",
-        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
+        "reason": "Batch control execution, union-closure preview planning, and selection reconciliation operate across distinct Effect service and UI boundaries without a custom category composite."
       },
       {
         "law": "assoc",
         "status": "not_applicable",
-        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
+        "reason": "Batch control execution, union-closure preview planning, and selection reconciliation operate across distinct Effect service and UI boundaries without a custom category composite."
       },
       {
         "law": "functor-id",
         "status": "not_applicable",
-        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
+        "reason": "Batch control execution, union-closure preview planning, and selection reconciliation operate across distinct Effect service and UI boundaries without a custom category composite."
       },
       {
         "law": "functor-comp",
         "status": "not_applicable",
-        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
+        "reason": "Batch control execution, union-closure preview planning, and selection reconciliation operate across distinct Effect service and UI boundaries without a custom category composite."
       },
       {
         "law": "monad-left",
         "status": "not_applicable",
-        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
+        "reason": "Batch control execution, union-closure preview planning, and selection reconciliation operate across distinct Effect service and UI boundaries without a custom category composite."
       },
       {
         "law": "monad-right",
         "status": "not_applicable",
-        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
+        "reason": "Batch control execution, union-closure preview planning, and selection reconciliation operate across distinct Effect service and UI boundaries without a custom category composite."
       },
       {
         "law": "monad-assoc",
         "status": "not_applicable",
-        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
+        "reason": "Batch control execution, union-closure preview planning, and selection reconciliation operate across distinct Effect service and UI boundaries without a custom category composite."
       }
     ],
-    "typedWitness": "docs/adr/0032-ios-connect-devices-and-iphone-reachability.md"
+    "typedWitness": "docs/adr/0034-shared-context-batch-controls-and-mobile-triage.md"
   },
   "abstraction": {
-    "hides": "connectDeviceSettings.ts hides live-target alert re-validation and ordered approval-then-revoke partial-failure handling; FitSheet hides platform-specific keyboard avoidance and Android reversed-column sticky footer placement.",
+    "hides": "SharedContextLedger hides cross-store batch receipt isolation, union-closure digest verification, and atomic rollback behind the existing SharedContextAccount.control seam; sharedContextBatch.ts hides loaded-page selection limits, destructive request approval filtering, and positional receipt pruning behind pure helpers shared by web and mobile.",
     "callersKnow": [
-      "SettingsConnectDevicesRouteScreen delegates revoke alert planning and execution to connectDeviceSettings.ts, which consumes @cocode/client-runtime/connect-devices.",
-      "ReviewSheet computes contentInsetBottom via deriveReviewDiffBottomInset so delayed layout callbacks never leave stale clearance.",
-      "ThreadDetailScreen bounds only ordinary iOS composer notices via deriveComposerNoticeMaxHeight, preserving PendingUserInputCard overlay behavior.",
-      "ReviewCommentComposerSheet uses FitSheet with avoidsKeyboard + stickyFooter + automaticallyAdjustKeyboardInsets, eliminating KeyboardSheetBody while preserving Android sticky toolbar reachability."
+      "Clients check OverviewCapabilities.batchControl before showing multi-select controls and fall back automatically when a relay returns unavailable or not-enabled.",
+      "Bulk Forget queries forget-batch-preview once and confirms forget-memories with the returned union-closure digest inside batch-control.",
+      "Pending destructive requests require individual review with reviewedPreviewDigest before approval, while bulk Reject remains available.",
+      "Mobile triage rows use ReanimatedSwipeable under SwipeableScrollGateProvider and enforce MOBILE_LOCK_POLICY = every-flow-row."
     ],
-    "deletionTest": "Omitting the activeEnv/grant/current-device guard on alert confirmation (modeled by setting wrongTargetMutation' = TRUE in ConfirmStaleAborts) violates StaleAlertNeverMutatesWrongTarget.",
+    "deletionTest": "Removing the destructive-request refusal guard in BatchAcceptDestructiveRequest (setting destructiveApprovedViaBatch' = TRUE) immediately violates NoBatchDestructiveApproval.",
     "alternatives": [
       {
-        "name": "Inline Connect devices directly inside SettingsEnvironmentDetailRouteScreen",
-        "rejectedBecause": "Crowds environment detail with multi-row approval/revoke actions and duplicates section density; D7 places Connect devices on a pushed child screen."
+        "name": "Separate /controls/batch HTTP route and ledger method",
+        "rejectedBecause": "Splits control transport, receipt locking, and client capability downgrade logic across two entry points; D1 reuses the existing control route and DirectAccountControlCommand seam."
       },
       {
-        "name": "Hardcode +78pt bottom inset in ReviewSheet while selecting",
-        "rejectedBecause": "Fails when the selection bar grows taller at AX3/AX5 text sizes or on differing safe-area heights; D13/D31 measure the bar via onLayout plus bottom offset."
+        "name": "Store batch receipts in relay_sc_receipts",
+        "rejectedBecause": "Pre-batch relays decode every row in relay_sc_receipts with legacy ControlReceipt schemas and would fail during rolling deploy or rollback; D2 isolates batch receipts in RLS-protected relay_sc_batch_receipts."
       },
       {
-        "name": "Add a second ScrollView inside KeyboardSheetBody",
-        "rejectedBecause": "Duplicates FitSheet's scrolling and keyboard-avoidance contract across two sheet primitives; D22 unifies onto FitSheet while adding stickyFooter for Android parity."
+        "name": "Loop single forget-memory calls from clients",
+        "rejectedBecause": "Produces N revisions and N refresh waves, misses cross-target union-closure collateral, and risks partial suppression mid-loop; D3 previews and applies forget-memories atomically under one digest."
       }
     ],
     "relation": [
       {
         "concrete": {
-          "path": "apps/mobile/src/features/connection/connectDeviceSettings.ts",
-          "symbol": "executeConnectDeviceRevoke"
+          "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
+          "symbol": "SharedContextLedger"
         },
-        "modelAction": "ConfirmStaleAborts"
+        "modelAction": "BatchAcceptDestructiveRequest"
       },
       {
         "concrete": {
-          "path": "apps/mobile/src/features/review/reviewCommentSelection.ts",
-          "symbol": "deriveReviewDiffBottomInset"
+          "path": "infra/relay/src/sharedContext/accountSelections.ts",
+          "symbol": "forgetBatch"
         },
-        "modelAction": "MeasureBar"
+        "modelAction": "BatchForgetCommitReplyLost"
       },
       {
         "concrete": {
-          "path": "apps/mobile/src/features/threads/pendingUserInputLayout.ts",
-          "symbol": "deriveComposerNoticeMaxHeight"
+          "path": "packages/client-runtime/src/relay/sharedContextState.ts",
+          "symbol": "createSharedContextAccountManager"
         },
-        "modelAction": "ToggleQuestionExpanded"
+        "modelAction": "RetryOnDowngradedRelay"
       }
     ],
     "omitted": [
-      "IosConnectAndReachability.tla models discrete Connect-revoke state transitions and bounded inset/notice heights; UIKit ScrollViewMarker registration, Reanimated UI-thread keyboard frames, Yoga text wrapping at AX3/AX5, and iOS formSheet detents are verified on live iPhone 17e and iPhone 17 simulators."
+      "SharedContextBatchControl.tla models finite 2-account, 2-key, 2-memory batch commit, Undo, downgrade, and replay invariants; full 50-item payload caps, SQL RLS role enforcement, DOM multi-select rendering, and iOS RNGH gesture handling are verified by contract, Postgres 17, Vitest Browser, and mobile tests plus live UI walks."
     ]
   },
   "model": {
-    "module": ".astack/models/IosConnectAndReachability.tla",
-    "config": ".astack/models/IosConnectAndReachability.cfg",
+    "module": ".astack/models/SharedContextBatchControl.tla",
+    "config": ".astack/models/SharedContextBatchControl.cfg",
     "dependencies": [],
     "bounds": [
-      "2 environments (envA, envB), 3 alert states, boolean grant/policy/current/approval/revoke/keyboard/question states, and 2 measured bar heights (48, 86)."
+      "2 accounts (A, B), 2 idempotency keys (k1, k2), 2 payloads (p1, p2), 2 memories sharing evidence (M1, M2), revision bounded 1..4, and boolean migration, recovery-hold, and digest states."
     ],
     "fairness": [],
-    "invariants": [
-      "TypeOK",
-      "RevokeRespectsApprovalOrderAndNeverRollsBack",
-      "StaleAlertNeverMutatesWrongTarget",
-      "ReviewSelectionInsetMatchesState",
-      "NoticesAndSheetStayBounded"
-    ],
+    "invariants": ["TypeOK", "NoBatchDestructiveApproval", "BatchForgetAtomicAndReplaySafe"],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/IosConnectAndReachability.tla",
-    "action": "ConfirmStaleAborts",
-    "original": "  /\\ wrongTargetMutation' = FALSE",
-    "replacement": "  /\\ wrongTargetMutation' = TRUE",
-    "defect": "Skipping live environment/grant/policy/current-device re-evaluation on native alert confirmation allows a stale alert to mutate the wrong host, unauthorized session, managed setting, or current device, violating StaleAlertNeverMutatesWrongTarget.",
+    "file": ".astack/models/SharedContextBatchControl.tla",
+    "action": "BatchAcceptDestructiveRequest",
+    "original": "  /\\ destructiveApprovedViaBatch' = FALSE",
+    "replacement": "  /\\ destructiveApprovedViaBatch' = TRUE",
+    "defect": "Omitting the destructive-request refusal check before executing decide-control-request inside batch-control permits bulk approval of delete-scope or forget-memory without reviewedPreviewDigest, violating NoBatchDestructiveApproval.",
     "expect": {
       "kind": "invariant",
-      "name": "StaleAlertNeverMutatesWrongTarget"
+      "name": "NoBatchDestructiveApproval"
     }
   },
   "limits": [
-    "Finite TLA+ model checking does not render UIKit views, Yoga AX3/AX5 typography wrapping, or keyboard animation frames; live simulator captures on iPhone 17e and iPhone 17 at default, AX3, and AX5 text sizes verify the rendered layout.",
-    "Android sticky footer behavior is verified structurally in FitSheet.android.tsx and sheet-bottom-reach.check.mjs; shipping Android remains out of scope per D1."
+    "Finite TLA+ model checking does not execute real PostgreSQL 17 RLS policies, Playwright browser rendering, or native iOS gesture recognition; these are verified by shared-context-postgres.ts, SharedContextSettingsPage.browser.test.tsx, screenState.test.ts, and live client walks."
   ]
 }
