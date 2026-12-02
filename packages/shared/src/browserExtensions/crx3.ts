@@ -9,11 +9,7 @@ const CRX3_SIGNED_DATA_PREFIX = Buffer.from("CRX3 SignedData\0", "ascii");
 const MAX_CRX3_HEADER_BYTES = 1 * 1024 * 1024;
 const MAX_CRX3_PROOFS = 32;
 
-/**
- * SHA-256 hex digest of Chromium's official Chrome Web Store DER SPKI key
- * (`ecdsa_2017_public`, `kPublisherKeyHash` in `components/crx_file/crx_verifier.cc`).
- */
-const CHROME_WEB_STORE_PUBLISHER_KEY_SHA256 =
+const CHROMIUM_ECDSA_2017_PUBLISHER_KEY_SHA256 =
   "61f7f2a6bfcf74cd0bc1fe2497cc9b04254c658f79f2145392867ea8366367cf";
 
 const CHROME_ID_ALPHABET = "abcdefghijklmnop";
@@ -24,9 +20,9 @@ export function extensionIdFromDigest16(bytes: Uint8Array): string {
   }
   let id = "";
   for (let i = 0; i < 16; i += 1) {
-    const byte = bytes[i]!;
-    id += CHROME_ID_ALPHABET[(byte >>> 4) & 0x0f]!;
-    id += CHROME_ID_ALPHABET[byte & 0x0f]!;
+    const byte = bytes[i] ?? 0;
+    id += CHROME_ID_ALPHABET.charAt((byte >>> 4) & 0x0f);
+    id += CHROME_ID_ALPHABET.charAt(byte & 0x0f);
   }
   return id;
 }
@@ -59,19 +55,20 @@ class ProtoReader {
     return this.offset >= this.data.byteLength;
   }
 
-  readVarint(): number {
+  readUint32Varint(): number {
     let result = 0;
     let shift = 0;
     for (let i = 0; i < 5; i += 1) {
       if (this.offset >= this.data.byteLength) {
         throw new Error("Truncated protobuf varint.");
       }
-      const byte = this.data[this.offset++]!;
+      const byte = this.data[this.offset] ?? 0;
+      this.offset += 1;
+      if (i === 4 && (byte & 0xf0) !== 0) {
+        throw new Error("Protobuf varint exceeds 32-bit bound.");
+      }
       result += (byte & 0x7f) * 2 ** shift;
       if ((byte & 0x80) === 0) {
-        if (!Number.isSafeInteger(result) || result < 0) {
-          throw new Error("Protobuf varint overflow.");
-        }
         return result;
       }
       shift += 7;
@@ -79,8 +76,23 @@ class ProtoReader {
     throw new Error("Protobuf varint exceeds 32-bit bound.");
   }
 
+  skipVarint64(): void {
+    for (let i = 0; i < 10; i += 1) {
+      if (this.offset >= this.data.byteLength) {
+        throw new Error("Truncated protobuf varint.");
+      }
+      const byte = this.data[this.offset] ?? 0;
+      this.offset += 1;
+      if (i === 9 && (byte & 0xfe) !== 0) {
+        throw new Error("Protobuf varint exceeds 64-bit bound.");
+      }
+      if ((byte & 0x80) === 0) return;
+    }
+    throw new Error("Protobuf varint exceeds 64-bit bound.");
+  }
+
   readBytes(): Uint8Array {
-    const length = this.readVarint();
+    const length = this.readUint32Varint();
     if (length < 0 || this.offset + length > this.data.byteLength) {
       throw new Error("Truncated protobuf length-delimited field.");
     }
@@ -92,7 +104,7 @@ class ProtoReader {
   skip(wireType: number): void {
     switch (wireType) {
       case 0:
-        this.readVarint();
+        this.skipVarint64();
         return;
       case 1:
         if (this.offset + 8 > this.data.byteLength) throw new Error("Truncated fixed64 field.");
@@ -116,7 +128,7 @@ function parseProof(data: Uint8Array, algorithm: "rsa" | "ecdsa"): ProofEntry {
   let publicKey: Uint8Array | undefined;
   let signature: Uint8Array | undefined;
   while (!reader.done) {
-    const tag = reader.readVarint();
+    const tag = reader.readUint32Varint();
     const fieldNumber = tag >>> 3;
     const wireType = tag & 0x07;
     if (fieldNumber === 1 && wireType === 2) {
@@ -143,7 +155,7 @@ function parseCrxFileHeader(headerBytes: Uint8Array): ParsedHeader {
   const proofs: ProofEntry[] = [];
   let signedHeaderData: Uint8Array | undefined;
   while (!reader.done) {
-    const tag = reader.readVarint();
+    const tag = reader.readUint32Varint();
     const fieldNumber = tag >>> 3;
     const wireType = tag & 0x07;
     if ((fieldNumber === 2 || fieldNumber === 3) && wireType === 2) {
@@ -167,7 +179,7 @@ function parseSignedDataCrxId(signedHeaderData: Uint8Array): Uint8Array {
   const reader = new ProtoReader(signedHeaderData);
   let crxId: Uint8Array | undefined;
   while (!reader.done) {
-    const tag = reader.readVarint();
+    const tag = reader.readUint32Varint();
     const fieldNumber = tag >>> 3;
     const wireType = tag & 0x07;
     if (fieldNumber === 1 && wireType === 2) {
@@ -195,7 +207,7 @@ export interface VerifiedCrx3 {
 }
 
 const DEFAULT_PUBLISHER_KEY_HASHES: ReadonlySet<string> = new Set([
-  CHROME_WEB_STORE_PUBLISHER_KEY_SHA256,
+  CHROMIUM_ECDSA_2017_PUBLISHER_KEY_SHA256,
 ]);
 
 export const verifyCrx3 = Effect.fn("browserExtensions.verifyCrx3")(function* (
@@ -238,11 +250,7 @@ export const verifyCrx3 = Effect.fn("browserExtensions.verifyCrx3")(function* (
       const crxId = parseSignedDataCrxId(header.signedHeaderData);
       return { ...header, crxId };
     },
-    catch: (cause) =>
-      invalid(
-        cause instanceof Error ? cause.message : "Could not decode CRX3 protobuf header.",
-        cause,
-      ),
+    catch: (cause) => invalid("Could not decode CRX3 protobuf header.", cause),
   });
 
   if (parsed.proofs.length === 0) {
@@ -293,8 +301,7 @@ export const verifyCrx3 = Effect.fn("browserExtensions.verifyCrx3")(function* (
           derivedId: extensionIdFromDigest16(keyHash),
         };
       },
-      catch: (cause) =>
-        invalid(cause instanceof Error ? cause.message : "CRX3 proof verification failed.", cause),
+      catch: (cause) => invalid("CRX3 cryptographic proof verification failed.", cause),
     });
 
     if (verification.derivedId === extensionId) {

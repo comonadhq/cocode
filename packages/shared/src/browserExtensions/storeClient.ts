@@ -54,6 +54,16 @@ export interface DownloadStoreCrxInput {
   readonly maxBytes?: number;
 }
 
+const STORE_DOWNLOAD_TIMEOUT_MS = 30_000;
+
+function safeUrlHost(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).host || "unknown host";
+  } catch {
+    return "invalid URL";
+  }
+}
+
 export const downloadChromeWebStoreCrx = Effect.fn("browserExtensions.downloadStoreCrx")(function* (
   input: DownloadStoreCrxInput,
 ) {
@@ -69,15 +79,19 @@ export const downloadChromeWebStoreCrx = Effect.fn("browserExtensions.downloadSt
   let currentUrl = buildChromeWebStoreDownloadUrl(parsed.extensionId, input.chromeVersion);
 
   const bytes = yield* Effect.tryPromise({
-    try: async () => {
+    try: async (fiberSignal) => {
+      const requestSignal = AbortSignal.any([
+        fiberSignal,
+        AbortSignal.timeout(STORE_DOWNLOAD_TIMEOUT_MS),
+      ]);
       for (let hops = 0; hops <= MAX_STORE_REDIRECTS; hops += 1) {
         if (!isAllowedChromeWebStoreDownloadUrl(currentUrl)) {
           throw new BrowserExtensionError({
             reason: "store-download-failed",
-            detail: `Blocked Chrome Web Store redirect to disallowed host: ${currentUrl}`,
+            detail: `Blocked Chrome Web Store redirect to disallowed host: ${safeUrlHost(currentUrl)}`,
           });
         }
-        const response = await fetchFn(currentUrl, { redirect: "manual" });
+        const response = await fetchFn(currentUrl, { redirect: "manual", signal: requestSignal });
         if (
           response.status === 301 ||
           response.status === 302 ||
@@ -86,6 +100,7 @@ export const downloadChromeWebStoreCrx = Effect.fn("browserExtensions.downloadSt
           response.status === 308
         ) {
           const location = response.headers.get("location");
+          await response.body?.cancel().catch(() => undefined);
           if (!location) {
             throw new BrowserExtensionError({
               reason: "store-download-failed",
@@ -102,12 +117,14 @@ export const downloadChromeWebStoreCrx = Effect.fn("browserExtensions.downloadSt
           continue;
         }
         if (response.status === 204 || response.status === 404) {
+          await response.body?.cancel().catch(() => undefined);
           throw new BrowserExtensionError({
             reason: "not-found",
             detail: `Chrome Web Store extension ${parsed.extensionId} was not found or is unavailable for this Chrome version.`,
           });
         }
         if (!response.ok) {
+          await response.body?.cancel().catch(() => undefined);
           throw new BrowserExtensionError({
             reason: "store-download-failed",
             detail: `Chrome Web Store returned HTTP ${response.status}.`,
@@ -115,6 +132,7 @@ export const downloadChromeWebStoreCrx = Effect.fn("browserExtensions.downloadSt
         }
         const declaredLength = response.headers.get("content-length");
         if (declaredLength !== null && Number(declaredLength) > maxBytes) {
+          await response.body?.cancel().catch(() => undefined);
           throw new BrowserExtensionError({
             reason: "unsafe-archive",
             detail: "Extension package exceeds the 25 MB download limit.",
@@ -148,6 +166,9 @@ export const downloadChromeWebStoreCrx = Effect.fn("browserExtensions.downloadSt
             }
             chunks.push(Buffer.from(value));
           }
+        } catch (cause) {
+          await reader.cancel().catch(() => undefined);
+          throw cause;
         } finally {
           reader.releaseLock();
         }
@@ -163,10 +184,7 @@ export const downloadChromeWebStoreCrx = Effect.fn("browserExtensions.downloadSt
         ? cause
         : new BrowserExtensionError({
             reason: "store-download-failed",
-            detail:
-              cause instanceof Error
-                ? `Could not download from Chrome Web Store: ${cause.message}`
-                : "Could not download from Chrome Web Store.",
+            detail: "Could not download extension package from Chrome Web Store.",
             cause,
           }),
   });

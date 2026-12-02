@@ -78,6 +78,30 @@ describe("Chrome Web Store client", () => {
         maxBytes: 16,
       }).pipe(Effect.flip);
       expect(oversized.reason).toBe("unsafe-archive");
+
+      let receivedSignal: AbortSignal | undefined;
+      let cancelledRedirectBody = false;
+      const signalFetch = (async (_url: string, init?: RequestInit) => {
+        receivedSignal = init?.signal ?? undefined;
+        const body = new ReadableStream({
+          cancel() {
+            cancelledRedirectBody = true;
+          },
+        });
+        return new Response(body, {
+          status: 302,
+          headers: { location: "https://evil.example.com/pkg.crx?secret=topsecret" },
+        });
+      }) as unknown as typeof fetch;
+      const blockedWithSecret = yield* downloadChromeWebStoreCrx({
+        storeInput: VALID_ID,
+        chromeVersion: "158.0.8127.88",
+        fetchImpl: signalFetch,
+      }).pipe(Effect.flip);
+      expect(receivedSignal).toBeDefined();
+      expect(cancelledRedirectBody).toBe(true);
+      expect(blockedWithSecret.reason).toBe("store-download-failed");
+      expect(blockedWithSecret.detail).not.toContain("topsecret");
     }),
   );
 });

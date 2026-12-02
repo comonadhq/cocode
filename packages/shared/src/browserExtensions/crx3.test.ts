@@ -181,6 +181,34 @@ describe("verifyCrx3", () => {
         crx2.writeUInt32LE(2, 4);
         const crx2Err = yield* verifyCrx3(crx2).pipe(Effect.flip);
         expect(crx2Err.reason).toBe("invalid-crx");
+
+        const aliasedTagHeader = Buffer.from([0x92, 0x80, 0x80, 0x80, 0x10, 0x00]);
+        const aliasedCrx = Buffer.alloc(12 + aliasedTagHeader.byteLength + sampleZip.byteLength);
+        Buffer.from("Cr24", "ascii").copy(aliasedCrx, 0);
+        aliasedCrx.writeUInt32LE(3, 4);
+        aliasedCrx.writeUInt32LE(aliasedTagHeader.byteLength, 8);
+        aliasedTagHeader.copy(aliasedCrx, 12);
+        sampleZip.copy(aliasedCrx, 12 + aliasedTagHeader.byteLength);
+        const aliasedErr = yield* verifyCrx3(aliasedCrx).pipe(Effect.flip);
+        expect(aliasedErr.reason).toBe("invalid-crx");
+        expect(aliasedErr.detail).not.toContain("TypeError");
+
+        const headerLen = built.crxBytes.readUInt32LE(8);
+        const unknown64BitVarint = Buffer.from([
+          0x48, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01,
+        ]);
+        const extendedHeader = Buffer.concat([
+          built.crxBytes.subarray(12, 12 + headerLen),
+          unknown64BitVarint,
+        ]);
+        const extendedCrx = Buffer.alloc(12 + extendedHeader.byteLength + sampleZip.byteLength);
+        Buffer.from("Cr24", "ascii").copy(extendedCrx, 0);
+        extendedCrx.writeUInt32LE(3, 4);
+        extendedCrx.writeUInt32LE(extendedHeader.byteLength, 8);
+        extendedHeader.copy(extendedCrx, 12);
+        sampleZip.copy(extendedCrx, 12 + extendedHeader.byteLength);
+        const verifiedExtended = yield* verifyCrx3(extendedCrx);
+        expect(verifiedExtended.extensionId).toBe(built.extensionId);
       }),
   );
 });
