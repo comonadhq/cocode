@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   deriveComposerNoticeMaxHeight,
   derivePendingUserInputMaxHeight,
+  deriveQuestionFeedInsetExtra,
 } from "./pendingUserInputLayout";
 
 describe("pendingUserInputLayout", () => {
@@ -65,5 +66,25 @@ describe("pendingUserInputLayout", () => {
       pendingCardHeight: expandedQuestionMaxHeight + 34,
     });
     expect(afterKeyboardDismiss).toBeGreaterThan(200);
+
+    // Feed inset counts the expanded question card once when notice margin already lifts above it.
+    expect(
+      deriveQuestionFeedInsetExtra({
+        questionInsetCoverage: 220,
+        noticeLiftAboveQuestion: 220,
+      }),
+    ).toBe(0);
+    expect(
+      deriveQuestionFeedInsetExtra({
+        questionInsetCoverage: 220,
+        noticeLiftAboveQuestion: 0,
+      }),
+    ).toBe(220);
+    expect(
+      deriveQuestionFeedInsetExtra({
+        questionInsetCoverage: 0,
+        noticeLiftAboveQuestion: 120,
+      }),
+    ).toBe(0);
   });
 });

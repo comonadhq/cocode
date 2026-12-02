@@ -203,6 +203,7 @@ import type { ThreadStatusLineModel } from "./thread-context-divider";
 import {
   deriveComposerNoticeMaxHeight,
   derivePendingUserInputMaxHeight,
+  deriveQuestionFeedInsetExtra,
   ESTIMATED_KEYBOARD_HEIGHT,
   USER_INPUT_TOGGLE_DURATION_MS,
 } from "./pendingUserInputLayout";
@@ -1228,18 +1229,18 @@ function ThreadDetailBody(
       pendingCardHeight,
     });
   });
-  const composerNoticeScrollStyle = useAnimatedStyle(() => {
-    const maxHeight = composerNoticeMaxHeight.value;
-    const liftAboveQuestion =
-      userInputCoverageApplies && maxHeight > 0 && composerNoticeContentHeight.value > 0
-        ? userInputCardProgress.value * userInputCardCoverage.value
-        : 0;
-    return {
-      maxHeight,
-      marginBottom: liftAboveQuestion,
-      flexGrow: 0,
-    };
-  });
+  const noticeLiftAboveQuestion = useDerivedValue(() =>
+    userInputCoverageApplies &&
+    composerNoticeMaxHeight.value > 0 &&
+    composerNoticeContentHeight.value > 0
+      ? userInputCardProgress.value * userInputCardCoverage.value
+      : 0,
+  );
+  const composerNoticeScrollStyle = useAnimatedStyle(() => ({
+    maxHeight: composerNoticeMaxHeight.value,
+    marginBottom: noticeLiftAboveQuestion.value,
+    flexGrow: 0,
+  }));
   const questionStatusSpace = useAnimatedStyle(() => ({ height: floatingControlCoverage.value }));
   const estimatedContentBottomInset = questionInFlow
     ? 0
@@ -1251,9 +1252,12 @@ function ThreadDetailBody(
         ? 0
         : contentInsetEndAdjustment.value +
           Math.max(FEED_END_GAP, floatingControlCoverage.value) +
-          (userInputCoverageApplies
-            ? userInputInsetProgress.value * userInputCardCoverage.value
-            : 0),
+          deriveQuestionFeedInsetExtra({
+            questionInsetCoverage: userInputCoverageApplies
+              ? userInputInsetProgress.value * userInputCardCoverage.value
+              : 0,
+            noticeLiftAboveQuestion: noticeLiftAboveQuestion.value,
+          }),
     (value) => {
       combinedContentInsetEndAdjustment.set(value);
     },

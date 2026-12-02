@@ -50,3 +50,15 @@ export function deriveComposerNoticeMaxHeight(input: {
 
   return Math.max(0, availableHeight);
 }
+
+/** Extra feed inset for an expanded iOS question card beyond any lift already measured in overlay layout. */
+export function deriveQuestionFeedInsetExtra(input: {
+  readonly questionInsetCoverage: number;
+  readonly noticeLiftAboveQuestion: number;
+}): number {
+  "worklet";
+  return Math.max(
+    0,
+    Math.max(0, input.questionInsetCoverage) - Math.max(0, input.noticeLiftAboveQuestion),
+  );
+}
