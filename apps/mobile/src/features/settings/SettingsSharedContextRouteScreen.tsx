@@ -442,41 +442,35 @@ function ReadyPage({
       if (command._tag !== "batch-control") return;
       if (command.items.length === 1 && command.items[0]?._tag === "forget-memories") {
         const forgetKeys = command.items[0].records.map((ref) => ref.recordId);
-        setSelectedRecords((current) => {
-          const next = SharedContextBatch.reconcileSelectionAfterReceipt(
-            current,
-            forgetKeys,
-            command,
-            receipt,
-          );
-          if (next.size === 0) setSelectingRecords(false);
-          return next;
-        });
+        const next = SharedContextBatch.reconcileSelectionAfterReceipt(
+          selectedRecords,
+          forgetKeys,
+          command,
+          receipt,
+        );
+        setSelectedRecords(next);
+        if (next.size === 0) setSelectingRecords(false);
         return;
       }
       const last = lastBatchRef.current;
       if (last?.kind === "records") {
-        setSelectedRecords((current) => {
-          const next = SharedContextBatch.reconcileSelectionAfterReceipt(
-            current,
-            last.keys,
-            command,
-            receipt,
-          );
-          if (next.size === 0) setSelectingRecords(false);
-          return next;
-        });
+        const next = SharedContextBatch.reconcileSelectionAfterReceipt(
+          selectedRecords,
+          last.keys,
+          command,
+          receipt,
+        );
+        setSelectedRecords(next);
+        if (next.size === 0) setSelectingRecords(false);
       } else if (last?.kind === "requests") {
-        setSelectedRequests((current) => {
-          const next = SharedContextBatch.reconcileSelectionAfterReceipt(
-            current,
-            last.keys,
-            command,
-            receipt,
-          );
-          if (next.size === 0) setSelectingRequests(false);
-          return next;
-        });
+        const next = SharedContextBatch.reconcileSelectionAfterReceipt(
+          selectedRequests,
+          last.keys,
+          command,
+          receipt,
+        );
+        setSelectedRequests(next);
+        if (next.size === 0) setSelectingRequests(false);
       }
     },
   });
@@ -745,10 +739,12 @@ function ReadyPage({
       />
     ),
     onToggleSelectRecordsMode: () => {
-      setSelectingRecords((open) => {
-        if (open) setSelectedRecords(EMPTY_RECORD_SELECTION);
-        return !open;
-      });
+      if (selectingRecords) {
+        setSelectingRecords(false);
+        setSelectedRecords(EMPTY_RECORD_SELECTION);
+      } else {
+        setSelectingRecords(true);
+      }
     },
     onSelectAllRecords: () => {
       setSelectingRecords(true);
@@ -765,10 +761,12 @@ function ReadyPage({
       controls.onIntent(action.intent, "records:batch");
     },
     onToggleSelectRequestsMode: () => {
-      setSelectingRequests((open) => {
-        if (open) setSelectedRequests(EMPTY_REQUEST_SELECTION);
-        return !open;
-      });
+      if (selectingRequests) {
+        setSelectingRequests(false);
+        setSelectedRequests(EMPTY_REQUEST_SELECTION);
+      } else {
+        setSelectingRequests(true);
+      }
     },
     onSelectAllRequests: () => {
       setSelectingRequests(true);
