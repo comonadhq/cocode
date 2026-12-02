@@ -51,6 +51,13 @@ function maskText(text: string): string {
   return maskCredentials(text, { detectors: [], marks: [] }).text;
 }
 
+function sliceUtf16Safe(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text;
+  const last = text.charCodeAt(maxChars - 1);
+  const end = last >= 0xd800 && last <= 0xdbff ? maxChars - 1 : maxChars;
+  return text.slice(0, end);
+}
+
 function truncateUtf8(
   text: string,
   maxBytes: number,
@@ -352,7 +359,7 @@ const make = Effect.gen(function* () {
           .slice(-MAX_MESSAGES_PER_THREAD)
           .map((message) => ({
             role: message.role,
-            text: message.text.trim().slice(0, MAX_MESSAGE_CHARS),
+            text: sliceUtf16Safe(maskText(message.text.trim()), MAX_MESSAGE_CHARS),
           }));
         if (messages.length > 0) {
           results.push({ title: projectedThread.title, messages });
