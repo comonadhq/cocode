@@ -78,6 +78,10 @@ const decodeStoredReceipt = Schema.decodeUnknownEffect(
     Schema.Struct({ kind: Schema.Literal("publication"), receipt: Sc.PublicationReceipt }),
   ]),
 );
+const decodeStoredBatchReceipt = Schema.decodeUnknownEffect(Sc.ControlReceipt);
+const decodeReadyRows = Schema.decodeUnknownEffect(
+  Schema.Tuple([Schema.Struct({ ready: Schema.Boolean })]),
+);
 const decodeScControlRequest = Schema.decodeEffect(Sc.ControlRequest);
 const decodeScControlRequestId = Schema.decodeEffect(Sc.ControlRequestId);
 const decodeScDayDreamRun = Schema.decodeEffect(Sc.DayDreamRun);
@@ -307,6 +311,7 @@ const inputOutcomeOf = (
 export interface SharedContextLedgerOptions {
   readonly quietClaimRenewals?: boolean;
   readonly threadCaptureExclusion?: boolean;
+  readonly batchControl?: boolean;
 }
 
 const make = Effect.fn("SharedContextLedger.make")(function* (
@@ -348,7 +353,24 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
   const passes = yield* DayDreamPasses.make(failed, recordFacts);
   const selections = yield* AccountSelections.make(failed, digestValue);
   const threadCapture = yield* ThreadCapture.make(failed);
-  const overviews = yield* OverviewRead.make(failed, { threadCaptureExclusion });
+  const overviews = yield* OverviewRead.make(failed, {
+    threadCaptureExclusion,
+    ...(options?.batchControl === undefined ? {} : { batchControl: options.batchControl }),
+  });
+  const batchReceiptsReady = Effect.fn("relay.shared_context.batch_receipts_ready")(
+    function* (): Effect.fn.Return<boolean, SharedContextLedgerPersistenceError> {
+      if (options?.batchControl !== undefined) return options.batchControl;
+      const [row] = yield* db.$client
+        .unsafe(`SELECT to_regclass('relay_sc_batch_receipts') IS NOT NULL AS ready`)
+        .pipe(
+          Effect.mapError(failed("check-batch-receipts-table")),
+          Effect.flatMap((raw) =>
+            decodeReadyRows(raw).pipe(Effect.mapError(failed("parse-batch-receipts-table"))),
+          ),
+        );
+      return row.ready;
+    },
+  );
   const Head = Schema.Struct({
     accountId: Sc.AccountId,
     revision: Sc.AccountRevision,
@@ -3303,10 +3325,13 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
               }),
           ),
         );
-        const resolveRequest = (state: "pending" | "accepted" | "rejected") =>
+        const resolveRequest = (
+          state: "pending" | "accepted" | "rejected",
+          changedAt: number = write.revision,
+        ) =>
           db
             .update(Tables.relayScControlRequests)
-            .set({ state, changedAt: write.revision })
+            .set({ state, changedAt })
             .where(
               and(
                 eq(Tables.relayScControlRequests.accountId, actor.accountId),
@@ -3337,7 +3362,7 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
             : request.command;
         const outcome = yield* applyControl(actor, delegatedCommand, write);
         if (outcome._tag === "rejected") {
-          yield* resolveRequest("pending");
+          yield* resolveRequest("pending", row.changedAt);
           return outcome;
         }
         yield* write.changed({ _tag: "control-request", requestId: command.requestId });
@@ -3622,6 +3647,154 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
         }
         return yield* threadCapture.set(write, command);
       }
+      case "batch-control": {
+        const items: Sc.SingleControlOutcome[] = [];
+        for (const item of command.items) {
+          switch (item._tag) {
+            case "forget-memories": {
+              const currentRevision = yield* decodeScAccountRevision(write.revision - 1).pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new SharedContextLedgerPersistenceError({
+                      operation: "forget-batch-head-revision",
+                      cause,
+                    }),
+                ),
+              );
+              const selected = yield* selections.forgetBatch(
+                write.accountId,
+                item.records,
+                currentRevision,
+              );
+              if (
+                selected === null ||
+                (yield* selections.activeSuppressionsForRecords(
+                  write.accountId,
+                  selected.targets.map((entry) => entry.ref),
+                ))
+              ) {
+                items.push({ _tag: "rejected", reason: "stale-revision" });
+                break;
+              }
+              if (selected.digest !== item.previewDigest) {
+                items.push({ _tag: "rejected", reason: "stale-preview" });
+                break;
+              }
+              const refs: Sc.EntityRef[] = [];
+              for (const entry of selected.targets) {
+                const fingerprint = yield* claimFingerprint(entry.memory.scope, entry.memory.claim);
+                const suppressionId = yield* random.uuidV4().pipe(
+                  Effect.flatMap(decodeScSuppressionId),
+                  Effect.mapError(
+                    (cause) =>
+                      new SharedContextLedgerPersistenceError({
+                        operation: "batch-suppression-identity",
+                        cause,
+                      }),
+                  ),
+                );
+                yield* db
+                  .insert(Tables.relayScSuppressions)
+                  .values({
+                    accountId: write.accountId,
+                    suppressionId,
+                    recordId: entry.ref.recordId,
+                    recordRevision: entry.ref.revision,
+                    unitIds: [...entry.units],
+                    claimFingerprint: fingerprint,
+                    state: "active",
+                    changedAt: write.revision,
+                  })
+                  .pipe(
+                    Effect.mapError(
+                      (cause) =>
+                        new SharedContextLedgerPersistenceError({
+                          operation: "suppress-memory-batch",
+                          cause,
+                        }),
+                    ),
+                  );
+                const ref: Sc.EntityRef = { _tag: "suppression", suppressionId };
+                yield* write.changed(ref);
+                refs.push(ref);
+              }
+              items.push({ _tag: "applied", refs });
+              break;
+            }
+            case "decide-control-request": {
+              if (item.decision === "accept") {
+                const rows = yield* db
+                  .select()
+                  .from(Tables.relayScControlRequests)
+                  .where(
+                    and(
+                      eq(Tables.relayScControlRequests.accountId, actor.accountId),
+                      eq(Tables.relayScControlRequests.requestId, item.requestId),
+                    ),
+                  )
+                  .limit(1)
+                  .pipe(
+                    Effect.mapError(
+                      (cause) =>
+                        new SharedContextLedgerPersistenceError({
+                          operation: "read-batch-control-request",
+                          cause,
+                        }),
+                    ),
+                  );
+                const row = rows[0];
+                if (row === undefined || row.state !== "pending") {
+                  items.push({ _tag: "rejected", reason: "stale-revision" });
+                  break;
+                }
+                const request = yield* decodeScControlRequest(row).pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new SharedContextLedgerPersistenceError({
+                        operation: "parse-batch-control-request",
+                        cause,
+                      }),
+                  ),
+                );
+                if (
+                  request.command._tag === "delete-scope" ||
+                  request.command._tag === "forget-memory"
+                ) {
+                  items.push({ _tag: "rejected", reason: "requires-reviewed-digest" });
+                  break;
+                }
+              }
+              const outcome = yield* applyControl(actor, item, write);
+              if (outcome._tag === "batch") {
+                return yield* new SharedContextLedgerPersistenceError({
+                  operation: "nested-batch-outcome",
+                  cause: outcome,
+                });
+              }
+              items.push(outcome);
+              break;
+            }
+            case "correct-memory":
+            case "resolve-review":
+            case "decide-proposal": {
+              const outcome = yield* applyControl(actor, item, write);
+              if (outcome._tag === "batch") {
+                return yield* new SharedContextLedgerPersistenceError({
+                  operation: "nested-batch-outcome",
+                  cause: outcome,
+                });
+              }
+              items.push(outcome);
+              break;
+            }
+            default: {
+              const unhandled: never = item;
+              return unhandled;
+            }
+          }
+        }
+        return { _tag: "batch", items };
+      }
       default: {
         const unhandled: never = command;
         return unhandled;
@@ -3654,6 +3827,26 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
               accountId: actor.accountId,
               reason: head.recoveryHold,
             });
+          const isBatch = envelope.command._tag === "batch-control";
+          const batchReady = yield* batchReceiptsReady();
+          const currentRevision = () =>
+            decodeScAccountRevision(write.revision - 1).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new SharedContextLedgerPersistenceError({
+                    operation: "receipt-revision",
+                    cause,
+                  }),
+              ),
+            );
+          if (isBatch && !batchReady) {
+            write.skipCommit();
+            return {
+              actor: actor.accountId,
+              accountRevision: yield* currentRevision(),
+              outcome: { _tag: "rejected", reason: "not-enabled" },
+            } satisfies Sc.ControlReceipt;
+          }
           const receipts = yield* db
             .select()
             .from(Tables.relayScReceipts)
@@ -3685,23 +3878,60 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
                   }),
               ),
             );
-            if (saved.requestDigest !== requestDigest || storedReceipt.kind !== "control") {
-              const revision = yield* decodeScAccountRevision(write.revision - 1).pipe(
-                Effect.mapError(
-                  (cause) =>
-                    new SharedContextLedgerPersistenceError({
-                      operation: "receipt-revision",
-                      cause,
-                    }),
-                ),
-              );
+            if (
+              isBatch ||
+              saved.requestDigest !== requestDigest ||
+              storedReceipt.kind !== "control"
+            ) {
               return {
                 actor: actor.accountId,
-                accountRevision: revision,
+                accountRevision: yield* currentRevision(),
                 outcome: { _tag: "rejected", reason: "idempotency-conflict" },
               } satisfies Sc.ControlReceipt;
             }
             return storedReceipt.receipt;
+          }
+          if (batchReady) {
+            const batchReceipts = yield* db
+              .select()
+              .from(Tables.relayScBatchReceipts)
+              .where(
+                and(
+                  eq(Tables.relayScBatchReceipts.accountId, actor.accountId),
+                  eq(Tables.relayScBatchReceipts.idempotencyKey, envelope.idempotencyKey),
+                ),
+              )
+              .limit(1)
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new SharedContextLedgerPersistenceError({
+                      operation: "read-batch-control-receipt",
+                      cause,
+                    }),
+                ),
+              );
+            const savedBatch = batchReceipts[0];
+            if (savedBatch !== undefined) {
+              write.skipCommit();
+              const storedBatchReceipt = yield* decodeStoredBatchReceipt(savedBatch.receipt).pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new SharedContextLedgerPersistenceError({
+                      operation: "parse-batch-control-receipt",
+                      cause,
+                    }),
+                ),
+              );
+              if (!isBatch || savedBatch.requestDigest !== requestDigest) {
+                return {
+                  actor: actor.accountId,
+                  accountRevision: yield* currentRevision(),
+                  outcome: { _tag: "rejected", reason: "idempotency-conflict" },
+                } satisfies Sc.ControlReceipt;
+              }
+              return storedBatchReceipt;
+            }
           }
           const outcome = yield* applyControl(
             actor,
@@ -3723,24 +3953,45 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
                 }),
             ),
           );
-          yield* db
-            .insert(Tables.relayScReceipts)
-            .values({
-              accountId: actor.accountId,
-              idempotencyKey: envelope.idempotencyKey,
-              requestDigest,
-              receipt: { kind: "control", receipt: wireReceipt },
-              accountRevision: write.revision,
-            })
-            .pipe(
-              Effect.mapError(
-                (cause) =>
-                  new SharedContextLedgerPersistenceError({
-                    operation: "write-control-receipt",
-                    cause,
-                  }),
-              ),
-            );
+          if (isBatch) {
+            yield* db
+              .insert(Tables.relayScBatchReceipts)
+              .values({
+                accountId: actor.accountId,
+                idempotencyKey: envelope.idempotencyKey,
+                requestDigest,
+                receipt: wireReceipt,
+                accountRevision: write.revision,
+              })
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new SharedContextLedgerPersistenceError({
+                      operation: "write-batch-control-receipt",
+                      cause,
+                    }),
+                ),
+              );
+          } else {
+            yield* db
+              .insert(Tables.relayScReceipts)
+              .values({
+                accountId: actor.accountId,
+                idempotencyKey: envelope.idempotencyKey,
+                requestDigest,
+                receipt: { kind: "control", receipt: wireReceipt },
+                accountRevision: write.revision,
+              })
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new SharedContextLedgerPersistenceError({
+                      operation: "write-control-receipt",
+                      cause,
+                    }),
+                ),
+              );
+          }
           return receipt;
         }),
       );
@@ -4085,6 +4336,38 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
               },
             };
       }
+      if (query._tag === "forget-batch-preview") {
+        if (!(yield* batchReceiptsReady()) || (yield* currentControls(actor.accountId)) === null) {
+          return { _tag: "not-enabled" };
+        }
+        const headRevision =
+          currentHead?.revision ??
+          (yield* decodeScAccountRevision(0).pipe(
+            Effect.mapError(
+              (cause) =>
+                new SharedContextLedgerPersistenceError({
+                  operation: "forget-batch-head-revision",
+                  cause,
+                }),
+            ),
+          ));
+        const selected = yield* selections.forgetBatch(
+          actor.accountId,
+          query.records,
+          headRevision,
+        );
+        return selected === null
+          ? { _tag: "not-found" }
+          : {
+              _tag: "forget-batch-preview",
+              preview: {
+                records: selected.targets.map((entry) => entry.ref),
+                units: selected.plan.units,
+                collateral: selected.plan.collateral,
+                digest: selected.digest,
+              },
+            };
+      }
       if (query._tag === "pass") {
         const controls = yield* currentControls(actor.accountId);
         if (controls === null) return { _tag: "not-enabled" };
@@ -4319,6 +4602,43 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
               ),
             );
           const saved = rows[0];
+          if (saved === undefined && (yield* batchReceiptsReady())) {
+            const batchRows = yield* db
+              .select({ idempotencyKey: Tables.relayScBatchReceipts.idempotencyKey })
+              .from(Tables.relayScBatchReceipts)
+              .where(
+                and(
+                  eq(Tables.relayScBatchReceipts.accountId, env.accountId),
+                  eq(Tables.relayScBatchReceipts.idempotencyKey, envelope.idempotencyKey),
+                ),
+              )
+              .limit(1)
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new SharedContextLedgerPersistenceError({
+                      operation: "read-publication-batch-receipt",
+                      cause,
+                    }),
+                ),
+              );
+            if (batchRows.length > 0) {
+              write.skipCommit();
+              return {
+                accountRevision: yield* decodeScAccountRevision(write.revision - 1).pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new SharedContextLedgerPersistenceError({
+                        operation: "receipt-revision",
+                        cause,
+                      }),
+                  ),
+                ),
+                replayed: true,
+                items: [{ index: 0, result: { _tag: "rejected", reason: "integrity-mismatch" } }],
+              } satisfies Sc.PublicationReceipt;
+            }
+          }
           let previous: Sc.PublicationReceipt | null = null;
           if (saved !== undefined) {
             const storedReceipt = yield* decodeStoredReceipt(saved.receipt).pipe(

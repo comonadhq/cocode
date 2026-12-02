@@ -6,6 +6,7 @@ import type {
   ImportGrantId,
   RecordId,
   SharedRecordKind,
+  SingleControlOutcome,
   SuppressionId,
 } from "@cocode/contracts/sharedContext";
 import type { SharedContextStatusResult } from "@cocode/contracts/sharedContextRpc";
@@ -176,8 +177,7 @@ const resourcesOfRef = (ref: EntityRef): ReadonlyArray<AccountResource> => {
   }
 };
 
-export function invalidatedBy(receipt: ControlReceipt): ReadonlySet<AccountResource> {
-  const outcome = receipt.outcome;
+const invalidatedBySingle = (outcome: SingleControlOutcome): ReadonlySet<AccountResource> => {
   switch (outcome._tag) {
     case "applied":
       return new Set<AccountResource>(["overview", ...outcome.refs.flatMap(resourcesOfRef)]);
@@ -196,6 +196,18 @@ export function invalidatedBy(receipt: ControlReceipt): ReadonlySet<AccountResou
       return unhandled;
     }
   }
+};
+
+export function invalidatedBy(receipt: ControlReceipt): ReadonlySet<AccountResource> {
+  const outcome = receipt.outcome;
+  if (outcome._tag === "batch") {
+    const resources = new Set<AccountResource>();
+    for (const item of outcome.items) {
+      for (const resource of invalidatedBySingle(item)) resources.add(resource);
+    }
+    return resources;
+  }
+  return invalidatedBySingle(outcome);
 }
 
 export interface CheckKey {
