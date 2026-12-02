@@ -339,9 +339,10 @@ export class ServerBrowserContexts {
     const previous = this.profileTransitions.get(key)?.catch(constVoid) ?? Promise.resolve();
     const transition = previous.then(() => work(detached));
     this.profileTransitions.set(key, transition);
-    void transition.finally(() => {
+    const cleanup = () => {
       if (this.profileTransitions.get(key) === transition) this.profileTransitions.delete(key);
-    });
+    };
+    void transition.then(cleanup, cleanup);
     return transition;
   }
 
@@ -390,7 +391,7 @@ export class ServerBrowserContexts {
   private async dispose() {
     clearTimeout(this.idleTimer);
     await Promise.allSettled([
-      ...[...this.profileTransitions.values()],
+      ...this.profileTransitions.values(),
       ...[...this.contexts.values()].map(async (pending) => (await pending).close()),
     ]);
     const browser = await this.browser?.catch(() => undefined);

@@ -393,6 +393,42 @@ describe("ServerBrowserContexts", () => {
     expect(poolClosed).toBe(true);
   });
 
+  it("does not emit an unhandled rejection when profile clear cleanup fails", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    const pool = new ServerBrowserContexts(options());
+    try {
+      await expect(
+        pool.clearProfile("work", {
+          onBeforeReopen: async () => {
+            throw new Error("registry write failed");
+          },
+        }),
+      ).rejects.toThrow("registry write failed");
+      await new Promise<void>((resolve) => {
+        const channel = new MessageChannel();
+        channel.port1.addEventListener(
+          "message",
+          () => {
+            channel.port1.close();
+            channel.port2.close();
+            resolve();
+          },
+          { once: true },
+        );
+        channel.port1.start();
+        channel.port2.postMessage(null);
+      });
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+      await pool.close();
+    }
+  });
+
   it.each([undefined, "default"])(
     "never retries a failed %s launch with the sandbox disabled",
     async (profile) => {
