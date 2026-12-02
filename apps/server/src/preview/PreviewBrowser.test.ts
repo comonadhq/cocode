@@ -250,6 +250,26 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("PreviewBrowser",
             ]),
           ),
         ).toBe(false);
+        expect(
+          PreviewBrowser.validateStagedAppSymlinks(
+            path,
+            appRoot,
+            new Map([
+              [`${appRoot}/Contents/Dir`, ".."],
+              [`${appRoot}/Contents/Escape`, "Dir/../outside"],
+            ]),
+          ),
+        ).toBe(false);
+        expect(
+          PreviewBrowser.validateStagedAppSymlinks(
+            path,
+            appRoot,
+            new Map([
+              [`${appRoot}/Contents/Loop`, "../Contents"],
+              [`${appRoot}/Contents/Self`, "Loop/Self"],
+            ]),
+          ),
+        ).toBe(false);
       }),
   );
 });

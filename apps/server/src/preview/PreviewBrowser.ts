@@ -22,10 +22,8 @@ import type * as NodeStream from "node:stream";
 
 import * as ServerConfig from "../config.ts";
 
-// Update the version, sizes and hashes from each chrome-headless-shell and chrome zip listed at
-// https://googlechromelabs.github.io/chrome-for-testing/known-good-versions-with-downloads.json
-// Never pin below 156.0.8078.70: the shell has no CRLSet and older SPKI blocklists trust
-// compromised eMudhra intermediates (crrev.com/c/8627687).
+// Pin from googlechromelabs.github.io/chrome-for-testing/known-good-versions-with-downloads.json.
+// Never pin below 156.0.8078.70: older SPKI blocklists trust compromised eMudhra intermediates (crrev.com/c/8627687).
 export const VERSION = "158.0.8127.88";
 const ARCHIVES = {
   linux64: {
@@ -190,7 +188,6 @@ export class PreviewBrowser extends Context.Service<
       PreviewBrowserInstallError | PreviewBrowserInstallingError | PreviewBrowserUnsupportedError
     >;
     readonly installed: Effect.Effect<Option.Option<string>>;
-    /** On-demand full Chrome for Testing binary used only by persistent profiles with enabled extensions. */
     readonly fullExecutable: Effect.Effect<
       string,
       PreviewBrowserInstallError | PreviewBrowserInstallingError | PreviewBrowserUnsupportedError
@@ -266,30 +263,38 @@ export function validateStagedAppSymlinks(
   const normalizedRoot = path.resolve(appRoot);
   const insideRoot = (candidate: string) =>
     candidate === normalizedRoot || candidate.startsWith(`${normalizedRoot}${path.sep}`);
+  const isSafeRelativeTarget = (rawTarget: string) =>
+    rawTarget.length > 0 &&
+    !rawTarget.includes("\0") &&
+    !rawTarget.startsWith("/") &&
+    !rawTarget.startsWith("\\") &&
+    !/^[a-zA-Z]:/.test(rawTarget);
 
   for (const [linkAbs, rawTarget] of symlinks) {
-    if (!insideRoot(linkAbs)) return false;
-    if (
-      rawTarget.length === 0 ||
-      rawTarget.includes("\0") ||
-      rawTarget.startsWith("/") ||
-      rawTarget.startsWith("\\") ||
-      /^[a-zA-Z]:/.test(rawTarget)
-    ) {
-      return false;
-    }
-    const visited = new Set<string>([linkAbs]);
-    let currentLink = linkAbs;
-    let currentTarget = rawTarget;
-    for (let hops = 0; hops < MAX_SYMLINK_HOPS; hops += 1) {
-      const resolved = path.resolve(path.dirname(currentLink), currentTarget);
-      if (!insideRoot(resolved)) return false;
-      const chained = symlinks.get(resolved);
-      if (chained === undefined) break;
-      if (visited.has(resolved) || hops === MAX_SYMLINK_HOPS - 1) return false;
-      visited.add(resolved);
-      currentLink = resolved;
-      currentTarget = chained;
+    if (!insideRoot(linkAbs) || !isSafeRelativeTarget(rawTarget)) return false;
+
+    const pending = rawTarget.split(/[\\/]+/).filter((segment) => segment.length > 0);
+    let current = path.dirname(linkAbs);
+    let expansions = 0;
+
+    while (pending.length > 0) {
+      const segment = pending.shift();
+      if (segment === undefined || segment === ".") continue;
+      if (segment === "..") {
+        current = path.dirname(current);
+        if (!insideRoot(current)) return false;
+        continue;
+      }
+      current = path.join(current, segment);
+      if (!insideRoot(current)) return false;
+      const chained = symlinks.get(current);
+      if (chained !== undefined) {
+        expansions += 1;
+        if (expansions > MAX_SYMLINK_HOPS || !isSafeRelativeTarget(chained)) return false;
+        current = path.dirname(current);
+        const targetSegments = chained.split(/[\\/]+/).filter((part) => part.length > 0);
+        pending.unshift(...targetSegments);
+      }
     }
   }
   return true;

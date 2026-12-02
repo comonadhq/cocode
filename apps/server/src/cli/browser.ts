@@ -225,7 +225,7 @@ const browserSetupCommand = Command.make("setup", {
               (cause) =>
                 new BrowserSetupStepError({
                   step: `write ${profilePath}`,
-                  detail: cause.message,
+                  detail: `Filesystem error (${cause.reason._tag}).`,
                 }),
             ),
           );
