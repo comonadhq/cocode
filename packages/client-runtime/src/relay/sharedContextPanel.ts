@@ -71,6 +71,11 @@ export type PanelAction =
     }
   | { readonly kind: "form"; readonly label: string; readonly form: PanelForm }
   | { readonly kind: "forget"; readonly label: string; readonly record: RecordRef }
+  | {
+      readonly kind: "forget-batch";
+      readonly label: string;
+      readonly records: ReadonlyArray<RecordRef>;
+    }
   | { readonly kind: "delete"; readonly label: string; readonly scope: DeletionScope }
   | {
       readonly kind: "query";
@@ -221,6 +226,9 @@ export function receiptMessage(
     case "rejected": {
       if (command?._tag === "set-thread-capture" && receipt.outcome.reason === "capacity") {
         return "You can exclude up to 500 threads from shared context. Re-enable another thread first.";
+      }
+      if (command?._tag === "batch-control" && receipt.outcome.reason === "not-enabled") {
+        return "Batch actions are not available on this relay yet. Use single-item actions instead.";
       }
       const reasons = {
         capacity: "The archive has reached its limit. Increase the limit or delete history.",

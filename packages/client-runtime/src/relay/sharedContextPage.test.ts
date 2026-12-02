@@ -8,7 +8,10 @@ import {
   AccountId,
   AccountOverview,
   AccountQueryResult,
+  BATCH_CONTROL_ITEM_LIMIT,
+  ControlReceipt,
   ControlRequest,
+  ControlRequestId,
   DayDreamReadiness,
   ExposureGrant,
   ImportGrant,
@@ -31,6 +34,7 @@ import { scheduleTimeZoneLabel } from "../scheduledTaskTimeZone.ts";
 import { createManagedRelaySession } from "./managedRelayState.ts";
 import type { EnvironmentAccess } from "./sharedContextFlow.ts";
 import { buildControl, previewResult } from "./sharedContextPanel.ts";
+import * as Batch from "./sharedContextBatch.ts";
 import * as Page from "./sharedContextPage.ts";
 import type {
   ContestedRecords,
@@ -42,6 +46,8 @@ import type {
 const decodeOverview = Schema.decodeSync(AccountOverview);
 const decodeRecord = Schema.decodeSync(SharedRecord);
 const decodeSuppression = Schema.decodeSync(Suppression);
+const decodeControlRequest = Schema.decodeSync(ControlRequest);
+const decodeReceipt = Schema.decodeSync(ControlReceipt);
 const encodeRecord = Schema.encodeSync(SharedRecord);
 const decodeRequest = Schema.decodeSync(ControlRequest);
 const decodeGrant = Schema.decodeSync(ImportGrant);
@@ -1064,10 +1070,14 @@ describe("shared context page model", () => {
       {
         label: "Accept",
         command: { _tag: "resolve-review", resolution: "accept-candidate" },
-        confirmation: "Use this suggestion for the displayed scope?",
       },
       { label: "Dismiss", command: { _tag: "resolve-review", resolution: "dismiss" } },
     ]);
+    expect(
+      page.records.rows[0]?.decisions[0]?.intent.kind === "control"
+        ? page.records.rows[0]?.decisions[0]?.intent.confirmation
+        : "unexpected",
+    ).toBeUndefined();
     const contested = decodeRecord({
       ...encodeRecord(reviewItem("review-d", "Use npm for installs.")),
       body: {
@@ -4126,5 +4136,229 @@ describe("shared context page model", () => {
     expect(glossary).toContain("**Topic**:");
     expect(glossary).toContain("_Avoid_: Task, ticket.");
     expect(glossary).toContain("_Code_: `workScope`.");
+  });
+
+  it("[control:b02-batch-selection] scopes Select all to loaded rows capped at 50, blocks destructive batch approves, reconciles partial receipts, and maps mobile swipes", () => {
+    const ids = Array.from({ length: 55 }, (_, index) => RecordId.make(`rev-${index + 1}`));
+    const loadedReviews = ids.map((id) => reviewItem(id, `Candidate ${id}`));
+    const memoryActive = decodeRecord({
+      recordId: "mem-active",
+      revision: 1,
+      changedAt: 1,
+      author: { _tag: "routine", runId: "run-1", claimEpoch: 1 },
+      body: {
+        _tag: "memory",
+        scope: { _tag: "personal" },
+        claim: "Active memory",
+        basis: "owner-input",
+        evidence: [],
+      },
+    });
+    const memoryForgotten = decodeRecord({
+      recordId: "mem-forgotten",
+      revision: 1,
+      changedAt: 1,
+      author: { _tag: "routine", runId: "run-1", claimEpoch: 1 },
+      body: {
+        _tag: "memory",
+        scope: { _tag: "personal" },
+        claim: "Forgotten memory",
+        basis: "owner-input",
+        evidence: [],
+      },
+    });
+    const activeSuppression = decodeSuppression({
+      suppressionId: "sup-1",
+      record: { recordId: "mem-forgotten", revision: 1 },
+      units: [],
+      claimFingerprint: "a".repeat(64),
+      state: "active",
+      changedAt: 2,
+    });
+    const directReq = decodeControlRequest({
+      requestId: "req-direct",
+      environmentId: "env-a",
+      proposer: { _tag: "routine", runId: "run-1" },
+      state: "pending",
+      changedAt: 2,
+      command: { _tag: "set-storage-limit", limitBytes: 10_000_000 },
+    });
+    const destructiveReq = decodeControlRequest({
+      requestId: "req-destructive",
+      environmentId: "env-a",
+      proposer: { _tag: "routine", runId: "run-1" },
+      state: "pending",
+      changedAt: 2,
+      command: {
+        _tag: "forget-memory",
+        record: { recordId: "mem-active", revision: 1 },
+        previewDigest: "a".repeat(64),
+      },
+    });
+
+    const capableData = account(
+      {
+        capabilities: { batchControl: true },
+        suppressions: [activeSuppression],
+        pendingRequests: [directReq, destructiveReq],
+        reviewItems: 55,
+      },
+      [...loadedReviews, memoryActive, memoryForgotten],
+    );
+    const legacyData = account(
+      {
+        capabilities: {},
+        suppressions: [activeSuppression],
+        pendingRequests: [directReq, destructiveReq],
+      },
+      [...loadedReviews.slice(0, 2), memoryActive],
+    );
+
+    expect(Batch.isBatchControlSupported(capableData.overview)).toBe(true);
+    expect(Batch.isBatchControlSupported(legacyData.overview)).toBe(false);
+
+    // Select all is capped at 50 loaded selectable rows.
+    const selectableReviewIds = Batch.selectableRecordIds(capableData, "review");
+    expect(selectableReviewIds).toHaveLength(55);
+    const allSelected = Batch.selectAllLoaded(selectableReviewIds);
+    expect(allSelected.size).toBe(BATCH_CONTROL_ITEM_LIMIT);
+    expect(Batch.toggleSelection(allSelected, RecordId.make("rev-51")).size).toBe(
+      BATCH_CONTROL_ITEM_LIMIT,
+    );
+
+    // Forgotten memories are excluded from bulk Forget selection.
+    expect(Batch.selectableRecordIds(capableData, "memories")).toEqual([
+      RecordId.make("mem-active"),
+    ]);
+
+    // Legacy relay returns zero batch actions.
+    expect(Batch.recordBatchActions(legacyData, new Set([RecordId.make("rev-1")]))).toEqual([]);
+
+    // Active memory selection builds a forget-batch preview action.
+    const forgetActions = Batch.recordBatchActions(
+      capableData,
+      new Set([RecordId.make("mem-active")]),
+    );
+    expect(forgetActions).toMatchObject([
+      {
+        key: "forget",
+        destructive: true,
+        intent: {
+          kind: "forget-batch",
+          records: [{ recordId: "mem-active", revision: 1 }],
+        },
+      },
+    ]);
+
+    // Pending requests: selecting a destructive request blocks bulk Approve but allows bulk Reject.
+    const mixedRequests = Batch.requestBatchActions(
+      capableData,
+      new Set([ControlRequestId.make("req-direct"), ControlRequestId.make("req-destructive")]),
+    );
+    expect(mixedRequests.actions.map((action) => action.key)).toEqual(["reject"]);
+    expect(mixedRequests.destructiveNote).toContain("Destructive requests must be reviewed");
+
+    const directOnlyRequests = Batch.requestBatchActions(
+      capableData,
+      new Set([ControlRequestId.make("req-direct")]),
+    );
+    expect(directOnlyRequests.actions.map((action) => action.key)).toEqual(["approve", "reject"]);
+    expect(directOnlyRequests.destructiveNote).toBeNull();
+
+    // Partial batch receipt removes applied items and keeps only rejected items selected for retry.
+    const selectedTwo = new Set([RecordId.make("rev-1"), RecordId.make("rev-2")]);
+    const batchActions = Batch.recordBatchActions(capableData, selectedTwo);
+    const dismissAction = batchActions.find((action) => action.key === "dismiss");
+    if (dismissAction?.intent.kind !== "control") throw new Error("Expected dismiss control");
+    const partialReceipt = decodeReceipt({
+      actor: "account-a",
+      accountRevision: 3,
+      outcome: {
+        _tag: "batch",
+        items: [
+          { _tag: "applied", refs: [{ _tag: "record", recordId: "rev-1" }] },
+          { _tag: "rejected", reason: "stale-revision" },
+        ],
+      },
+    });
+    expect([
+      ...Batch.reconcileSelectionAfterReceipt(
+        selectedTwo,
+        dismissAction.itemKeys,
+        dismissAction.intent.command,
+        partialReceipt,
+      ),
+    ]).toEqual([RecordId.make("rev-2")]);
+
+    // Mobile swipe actions map right to modal-free accept, left to dismiss/reject, keep Keep current on row buttons, and never right-approve destructive requests.
+    const contested = decodeRecord({
+      ...encodeRecord(reviewItem("rev-contested", "Contested candidate")),
+      body: {
+        _tag: "review-item",
+        reason: "correction-dispute",
+        scope: { _tag: "personal" },
+        candidate: "Contested candidate",
+        sources: [],
+        contests: { recordId: "mem-active", revision: 1 },
+      },
+    });
+    const page = Page.buildPage(
+      account(
+        {
+          capabilities: { batchControl: true },
+          pendingRequests: [directReq, destructiveReq],
+          reviewItems: 1,
+        },
+        [contested, memoryActive],
+      ),
+      context(),
+      "review",
+      firstPages,
+    );
+    const reviewRow = page.records.rows[0];
+    if (reviewRow === undefined) throw new Error("Expected review row");
+    const swipe = Batch.recordSwipeActions(reviewRow);
+    expect(swipe?.accept.intent).toMatchObject({
+      kind: "control",
+      command: { _tag: "resolve-review", resolution: "accept-candidate" },
+    });
+    expect(
+      swipe?.accept.intent.kind === "control" ? swipe.accept.intent.confirmation : "bad",
+    ).toBeUndefined();
+    expect(swipe?.dismiss.intent).toMatchObject({
+      kind: "control",
+      command: { _tag: "resolve-review", resolution: "dismiss" },
+    });
+    expect(reviewRow.decisions.map((d) => d.intent.label)).toEqual([
+      "Accept",
+      "Keep current",
+      "Dismiss",
+    ]);
+
+    const directRow = page.attention.requests.find((r) => r.key === "req-direct");
+    const destructiveRow = page.attention.requests.find((r) => r.key === "req-destructive");
+    if (directRow === undefined || destructiveRow === undefined) {
+      throw new Error("Expected request rows");
+    }
+    const directSwipe = Batch.requestSwipeActions(directRow);
+    expect(directSwipe.approve?.intent).toMatchObject({
+      kind: "control",
+      command: { _tag: "decide-control-request", requestId: "req-direct", decision: "accept" },
+    });
+    expect(
+      directSwipe.approve?.intent.kind === "control"
+        ? directSwipe.approve.intent.confirmation
+        : "bad",
+    ).toBeUndefined();
+    const destructiveSwipe = Batch.requestSwipeActions(destructiveRow);
+    expect(destructiveSwipe.approve).toBeNull();
+    expect(destructiveSwipe.reject.intent).toMatchObject({
+      kind: "control",
+      command: {
+        _tag: "decide-control-request",
+        requestId: "req-destructive",
+        decision: "reject",
+      },
+    });
   });
 });

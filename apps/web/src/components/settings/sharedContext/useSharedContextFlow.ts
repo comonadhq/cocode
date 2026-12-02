@@ -6,13 +6,18 @@ import {
   type SharedContextAccount,
 } from "@cocode/client-runtime/relay";
 import type { EnvironmentId } from "@cocode/contracts";
-import type { AccountOverview } from "@cocode/contracts/sharedContext";
+import type {
+  AccountOverview,
+  ControlReceipt,
+  DirectAccountControlCommand,
+} from "@cocode/contracts/sharedContext";
 import type { SharedContextStatusResult } from "@cocode/contracts/sharedContextRpc";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { sharedContextAccount, sharedContextLocal } from "../../../cloud/sharedContextState";
+import { useStableCallback } from "../../../hooks/useStableCallback";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { toastManager } from "../../ui/toast";
 import { type Origin, returnFocus } from "./SharedContextFlowDialog";
@@ -139,8 +144,20 @@ interface QueuedRowAct {
   readonly rowKey: string;
 }
 
-export function useSharedContextFlow(session: ManagedRelaySession) {
+export interface SharedContextFlowOptions {
+  readonly onReceipt?: (command: DirectAccountControlCommand, receipt: ControlReceipt) => void;
+}
+
+export function useSharedContextFlow(
+  session: ManagedRelaySession,
+  options?: SharedContextFlowOptions,
+) {
   const registry = useContext(RegistryContext);
+  const onReceipt = useStableCallback(
+    (command: DirectAccountControlCommand, receipt: ControlReceipt) => {
+      options?.onReceipt?.(command, receipt);
+    },
+  );
   const control = useAtomCommand(sharedContextAccount.control, { reportFailure: false });
   const query = useAtomCommand(sharedContextAccount.query, { reportFailure: false });
   const status = useAtomCommand(sharedContextLocal.status, { reportFailure: false });
@@ -189,11 +206,11 @@ export function useSharedContextFlow(session: ManagedRelaySession) {
             : { reviewedPreviewDigest: options.reviewedPreviewDigest }),
           ...(scope === null ? {} : { busyScope: scope }),
         }).then((result) => {
-          if (
-            result._tag === "Success" &&
-            SharedContextAccountCache.invalidatedBy(result.value).size > 0
-          ) {
-            didMutate = true;
+          if (result._tag === "Success") {
+            if (SharedContextAccountCache.invalidatedBy(result.value).size > 0) {
+              didMutate = true;
+            }
+            onReceipt(command, result.value);
           }
           return result;
         });
@@ -286,7 +303,7 @@ export function useSharedContextFlow(session: ManagedRelaySession) {
   const runWork = async (
     scope: SharedContextAccountCache.BusyScope,
     controlScope: SharedContextAccountCache.BusyScope,
-    work: () => Promise<void>,
+    work: () => Promise<unknown>,
   ) => {
     if (flow.getSnapshot().pending) return;
     const token = sharedContextAccount.beginBusy(registry, scope);

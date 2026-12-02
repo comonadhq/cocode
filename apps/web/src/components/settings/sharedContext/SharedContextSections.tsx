@@ -1,15 +1,24 @@
 import {
   SharedContextAccountCache,
   SharedContextPage,
+  type SharedContextAccount,
+  type SharedContextBatch,
   type SharedContextFlow,
 } from "@cocode/client-runtime/relay";
 import type { EnvironmentId } from "@cocode/contracts";
-import type { ImportGrantId, RecordId, SuppressionId } from "@cocode/contracts/sharedContext";
+import {
+  BATCH_CONTROL_ITEM_LIMIT,
+  type ControlRequestId,
+  type ImportGrantId,
+  type RecordId,
+  type SuppressionId,
+} from "@cocode/contracts/sharedContext";
 import { MoreHorizontalIcon, PlusIcon } from "lucide-react";
 import { type ReactNode, memo, useRef } from "react";
 
 import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
+import { Checkbox } from "../../ui/checkbox";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../../ui/menu";
 import { Meter } from "../../ui/meter";
 import { RefreshIcon } from "../../ui/refresh-icon";
@@ -438,15 +447,111 @@ export const SummarySection = memo(function SummarySection({
   );
 });
 
+export interface SectionBatchProps<Key extends string = string> {
+  readonly enabled: boolean;
+  readonly selectableIds: ReadonlySet<Key>;
+  readonly selectedIds: ReadonlySet<Key>;
+  readonly actions: ReadonlyArray<SharedContextBatch.BatchToolbarAction<Key>>;
+  readonly note?: string | null;
+  readonly busy: boolean;
+  readonly onToggle: (id: Key) => void;
+  readonly onSelectAll: () => void;
+  readonly onClear: () => void;
+  readonly onBatchAction: (
+    action: SharedContextBatch.BatchToolbarAction<Key>,
+    opener: HTMLElement | null,
+  ) => void;
+}
+
+function BatchToolbar<Key extends string>({
+  label,
+  batch,
+}: {
+  readonly label: string;
+  readonly batch: SectionBatchProps<Key>;
+}) {
+  if (!batch.enabled || batch.selectedIds.size === 0) return null;
+  const selectedCount = batch.selectedIds.size;
+  const maxSelectable = Math.min(batch.selectableIds.size, BATCH_CONTROL_ITEM_LIMIT);
+  const atCap =
+    selectedCount >= BATCH_CONTROL_ITEM_LIMIT &&
+    batch.selectableIds.size > BATCH_CONTROL_ITEM_LIMIT;
+  return (
+    <div
+      role="region"
+      aria-label={label}
+      className="flex flex-wrap items-center justify-between gap-2 border-y border-border/60 bg-muted/30 px-3 py-2 sm:px-4"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs font-medium text-foreground">
+          {selectedCount} selected{atCap ? ` (max ${BATCH_CONTROL_ITEM_LIMIT})` : ""}
+        </span>
+        {selectedCount < maxSelectable ? (
+          <Button size="xs" variant="ghost-muted" disabled={batch.busy} onClick={batch.onSelectAll}>
+            Select all
+          </Button>
+        ) : null}
+        <Button size="xs" variant="ghost-muted" disabled={batch.busy} onClick={batch.onClear}>
+          Clear
+        </Button>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {batch.actions.map((action, index) => (
+          <Button
+            key={action.key}
+            size="xs"
+            variant={
+              action.destructive ? "destructive-outline" : index === 0 ? "default" : "outline"
+            }
+            disabled={batch.busy}
+            onClick={(event) => batch.onBatchAction(action, event.currentTarget)}
+          >
+            {action.label}
+          </Button>
+        ))}
+      </div>
+      {batch.note ? (
+        <p role="status" className="w-full text-xs text-muted-foreground">
+          {batch.note}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 const RequestRowView = memo(function RequestRowView({
   request,
   locked,
   rowKey,
   onIntent,
-}: RowControls & { readonly request: SharedContextPage.RequestRow }) {
+  selectable = false,
+  selected = false,
+  batchBusy = false,
+  onToggle,
+}: RowControls & {
+  readonly request: SharedContextPage.RequestRow;
+  readonly selectable?: boolean;
+  readonly selected?: boolean;
+  readonly batchBusy?: boolean;
+  readonly onToggle?: ((id: ControlRequestId) => void) | undefined;
+}) {
   return (
     <SharedContextRow
-      title={request.title}
+      title={
+        selectable ? (
+          <span className="flex items-center gap-2">
+            <Checkbox
+              checked={selected}
+              disabled={locked || batchBusy}
+              aria-label={`Select request: ${request.title}`}
+              onCheckedChange={() => onToggle?.(request.key)}
+            />
+            <span>{request.title}</span>
+          </span>
+        ) : (
+          request.title
+        )
+      }
       description={request.description}
       status={
         <span className="flex flex-col gap-1">
@@ -491,17 +596,43 @@ const RequestRowView = memo(function RequestRowView({
 export const AttentionSection = memo(function AttentionSection({
   attention,
   onReview,
+  batch,
   busy,
   onIntent,
 }: SectionControls & {
   readonly attention: SharedContextPage.Attention;
   readonly onReview: (filter: SharedContextPage.RecordFilter) => void;
+  readonly batch?: SectionBatchProps<ControlRequestId> | undefined;
 }) {
   const review = attention.review;
+  const showSelectAll =
+    batch !== undefined &&
+    batch.enabled &&
+    batch.selectableIds.size > 0 &&
+    batch.selectedIds.size === 0;
   return (
-    <SettingsSection id={SECTION_IDS.attention} title={attention.title}>
+    <SettingsSection
+      id={SECTION_IDS.attention}
+      title={attention.title}
+      headerAction={
+        showSelectAll ? (
+          <Button
+            size="xs"
+            variant="ghost-muted"
+            aria-label="Select all requests"
+            disabled={batch.busy}
+            onClick={batch.onSelectAll}
+          >
+            Select all
+          </Button>
+        ) : undefined
+      }
+    >
+      {batch === undefined ? null : <BatchToolbar label="Selected requests" batch={batch} />}
       {attention.requests.map((request) => {
         const key = `request:${request.key}`;
+        const selectable =
+          batch !== undefined && batch.enabled && batch.selectableIds.has(request.key);
         return (
           <RequestRowView
             key={request.key}
@@ -509,6 +640,10 @@ export const AttentionSection = memo(function AttentionSection({
             locked={rowLocked(busy, key)}
             rowKey={key}
             onIntent={onIntent}
+            selectable={selectable}
+            selected={selectable && batch.selectedIds.has(request.key)}
+            batchBusy={batch?.busy ?? false}
+            onToggle={batch?.onToggle}
           />
         );
       })}
@@ -539,13 +674,31 @@ const RecordRowView = memo(function RecordRowView({
   locked,
   rowKey,
   onIntent,
-}: RowControls & { readonly row: SharedContextPage.RecordRow }) {
+  selectable = false,
+  selected = false,
+  batchBusy = false,
+  onToggle,
+}: RowControls & {
+  readonly row: SharedContextPage.RecordRow;
+  readonly selectable?: boolean;
+  readonly selected?: boolean;
+  readonly batchBusy?: boolean;
+  readonly onToggle?: ((id: RecordId) => void) | undefined;
+}) {
   const last = row.decisions.length - 1;
   return (
     <SharedContextRow
       virtualize="tall"
       title={
         <span className="flex flex-wrap items-center gap-1.5">
+          {selectable ? (
+            <Checkbox
+              checked={selected}
+              disabled={locked || batchBusy}
+              aria-label={`Select: ${row.text}`}
+              onCheckedChange={() => onToggle?.(row.key)}
+            />
+          ) : null}
           <Badge variant={BADGE_VARIANT[row.tone]}>{row.kindLabel}</Badge>
           <span className="font-normal text-muted-foreground">{row.scopeLabel}</span>
         </span>
@@ -601,6 +754,9 @@ export const RecordsSection = memo(function RecordsSection({
   onRetry,
   onFilter,
   onPage,
+  batch,
+  pendingBatches,
+  onRetryPendingBatch,
   busy,
   onIntent,
 }: SectionControls & {
@@ -610,11 +766,23 @@ export const RecordsSection = memo(function RecordsSection({
   readonly onRetry: () => void;
   readonly onFilter: (filter: SharedContextPage.RecordFilter) => void;
   readonly onPage: (after: RecordId | null) => void;
+  readonly batch?: SectionBatchProps<RecordId> | undefined;
+  readonly pendingBatches?: ReadonlyArray<SharedContextAccount.PendingBatchEntry> | undefined;
+  readonly onRetryPendingBatch?:
+    | ((entry: SharedContextAccount.PendingBatchEntry, opener: HTMLElement | null) => void)
+    | undefined;
 }) {
   const pending = selected !== records.filter;
   const failed = pending && failure !== null && !failure.retrying ? failure : null;
   const loading = pending && failed === null;
   const pressed = failed === null ? records.filter : selected;
+  const showSelectAll =
+    records.list.kind === "loaded" &&
+    failed === null &&
+    batch !== undefined &&
+    batch.enabled &&
+    batch.selectableIds.size > 0 &&
+    batch.selectedIds.size === 0;
   return (
     <SettingsSection
       id={SECTION_IDS.records}
@@ -630,7 +798,7 @@ export const RecordsSection = memo(function RecordsSection({
         />
       }
     >
-      <div className="px-3 py-2.5 sm:px-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-4">
         <ToggleGroup
           aria-label={records.filterName}
           aria-busy={loading}
@@ -655,7 +823,41 @@ export const RecordsSection = memo(function RecordsSection({
             </Toggle>
           ))}
         </ToggleGroup>
+        {showSelectAll ? (
+          <Button size="xs" variant="ghost-muted" disabled={batch.busy} onClick={batch.onSelectAll}>
+            Select all
+          </Button>
+        ) : null}
       </div>
+      {pendingBatches && pendingBatches.length > 0
+        ? pendingBatches.map((entry) => (
+            <SharedContextRow
+              key={entry.idempotencyKey}
+              role="status"
+              title="Unconfirmed batch action"
+              description={
+                entry.unresolvedDowngrade || !(batch?.enabled ?? false)
+                  ? "An earlier batch action could not be confirmed after a relay change. Retry once batch actions are available again."
+                  : "An earlier batch action did not receive a reply. Retry to confirm or finish it."
+              }
+              control={
+                batch?.enabled ? (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={batch.busy}
+                    onClick={(event) => onRetryPendingBatch?.(entry, event.currentTarget)}
+                  >
+                    Retry batch
+                  </Button>
+                ) : null
+              }
+            />
+          ))
+        : null}
+      {batch === undefined || records.list.kind !== "loaded" || failed !== null ? null : (
+        <BatchToolbar label="Selected records" batch={batch} />
+      )}
       {records.list.kind !== "loaded" ? (
         <ListLoadRow list={records.list} onRetry={onRetry} />
       ) : failed !== null ? (
@@ -668,6 +870,8 @@ export const RecordsSection = memo(function RecordsSection({
       ) : (
         records.rows.map((row) => {
           const key = `record:${row.key}`;
+          const selectable =
+            batch !== undefined && batch.enabled && batch.selectableIds.has(row.key);
           return (
             <RecordRowView
               key={row.key}
@@ -675,6 +879,10 @@ export const RecordsSection = memo(function RecordsSection({
               locked={rowLocked(busy, key)}
               rowKey={key}
               onIntent={onIntent}
+              selectable={selectable}
+              selected={selectable && batch.selectedIds.has(row.key)}
+              batchBusy={batch?.busy ?? false}
+              onToggle={batch?.onToggle}
             />
           );
         })
