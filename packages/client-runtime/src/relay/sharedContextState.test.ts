@@ -54,6 +54,8 @@ import {
   createSharedContextAccountManager,
   createWebStoragePendingBatchStore,
   querySharedContextAccount,
+  type PendingBatchEntry,
+  type PendingBatchStore,
   type SharedContextAccountManager,
   type SharedContextAccountManagerOptions,
   type SharedContextPageView,
@@ -3534,6 +3536,68 @@ describe("shared context account state", () => {
         expect(replayed.outcome._tag).toBe("batch");
         expect(sentByAccount.at(-1)).toEqual({ actor: "account-a", key: keyA });
         expect(registry.get(manager.pendingBatchesAtom)).toEqual([]);
+
+        const hydrateEntered = yield* Deferred.make<void>();
+        const releaseHydrate = yield* Deferred.make<ReadonlyArray<PendingBatchEntry>>();
+        let hydrateSaveCalls = 0;
+        let hydrateWireCalls = 0;
+        const slowStore: PendingBatchStore = {
+          load: () =>
+            Deferred.succeed(hydrateEntered, undefined).pipe(
+              Effect.flatMap(() => Deferred.await(releaseHydrate)),
+            ),
+          save: () =>
+            Effect.sync(() => {
+              hydrateSaveCalls += 1;
+            }),
+        };
+        const hydrateRelay = client(
+          () => Effect.succeed(recordsOf([])),
+          () =>
+            Effect.sync(() => {
+              hydrateWireCalls += 1;
+            }).pipe(
+              Effect.as(
+                decodeReceipt({
+                  actor: "account-a",
+                  accountRevision: 2,
+                  outcome: {
+                    _tag: "batch",
+                    items: [{ _tag: "applied", refs: [{ _tag: "record", recordId: "rev-a" }] }],
+                  },
+                }),
+              ),
+            ),
+        );
+        const hydrateRegistry = AtomRegistry.make();
+        yield* Effect.addFinalizer(() => Effect.sync(() => hydrateRegistry.dispose()));
+        const hydrateManager = accountManager(hydrateRelay, distinctRandom, {
+          pendingBatchStore: slowStore,
+        });
+        const sessionHydrateA = createManagedRelaySession({
+          accountId: "account-a",
+          readClerkToken: async () => userToken("account-a"),
+        });
+        const sessionHydrateB = createManagedRelaySession({
+          accountId: "account-b",
+          readClerkToken: async () => userToken("account-b"),
+        });
+        hydrateRegistry.set(managedRelaySessionAtom, sessionHydrateA);
+        const hydrateFiber = yield* Effect.forkChild(
+          Effect.exit(
+            hydrateManager.control.run(hydrateRegistry, {
+              session: sessionHydrateA,
+              command: batchCmd,
+            }),
+          ),
+        );
+        yield* Deferred.await(hydrateEntered);
+        hydrateRegistry.set(managedRelaySessionAtom, sessionHydrateB);
+        yield* Deferred.succeed(releaseHydrate, []);
+        const hydrateExit = yield* Fiber.join(hydrateFiber);
+        expect(hydrateExit._tag).toBe("Failure");
+        expect(hydrateWireCalls).toBe(0);
+        expect(hydrateSaveCalls).toBe(0);
       }).pipe(Effect.scoped),
   );
 });

@@ -2082,10 +2082,42 @@ export function createSharedContextAccountManager(
           if (isBatch) {
             yield* hydratePendingBatches(registry, liveBefore);
           }
+          const liveAfterHydrate = activeForPartition(registry, partition);
+          if (liveAfterHydrate === null || liveAfterHydrate.session !== input.session) {
+            return yield* new SharedContextSessionError({ reason: "session-changed" });
+          }
           const key =
             input.reviewedPreviewDigest === undefined
               ? encodeCommand(input.command)
               : `${encodeCommand(input.command)}:${input.reviewedPreviewDigest}`;
+          const clearPendingBatchEntry = Effect.fn("SharedContextAccount.clearPendingBatchEntry")(
+            function* (live: typeof liveAfterHydrate) {
+              registry.update(partitionStateAtom(partitionId), (state) => {
+                const nextRequests = new Map(state.pendingRequests);
+                nextRequests.delete(key);
+                const nextBatches = new Map(state.pendingBatches);
+                nextBatches.delete(key);
+                return {
+                  ...state,
+                  pendingRequests: nextRequests,
+                  pendingBatches: nextBatches,
+                };
+              });
+              yield* persistPendingBatches(registry, live);
+            },
+          );
+          const markPendingBatchDowngraded = Effect.fn(
+            "SharedContextAccount.markPendingBatchDowngraded",
+          )(function* (live: typeof liveAfterHydrate) {
+            registry.update(partitionStateAtom(partitionId), (state) => {
+              const current = state.pendingBatches.get(key);
+              if (current === undefined) return state;
+              const nextBatches = new Map(state.pendingBatches);
+              nextBatches.set(key, { ...current, unresolvedDowngrade: true });
+              return { ...state, pendingBatches: nextBatches };
+            });
+            yield* persistPendingBatches(registry, live);
+          });
           const stateBefore = registry.get(partitionStateAtom(partitionId));
           const existingBatch = isBatch ? stateBefore.pendingBatches.get(key) : undefined;
           const wasAlreadyAmbiguous = existingBatch !== undefined && existingBatch.ambiguous;
@@ -2122,7 +2154,7 @@ export function createSharedContextAccountManager(
               nextBatches.set(key, entry);
               return { ...state, pendingRequests: nextRequests, pendingBatches: nextBatches };
             });
-            yield* persistPendingBatches(registry, liveBefore);
+            yield* persistPendingBatches(registry, liveAfterHydrate);
           } else if (!isBatch && stateBefore.pendingRequests.get(key) === undefined) {
             registry.update(partitionStateAtom(partitionId), (state) => {
               const nextRequests = new Map(state.pendingRequests);
@@ -2164,27 +2196,9 @@ export function createSharedContextAccountManager(
                 if (isBatch) {
                   clearStaleCapability(registry, partitionId, "batch-control");
                   if (wasAlreadyAmbiguous) {
-                    registry.update(partitionStateAtom(partitionId), (state) => {
-                      const current = state.pendingBatches.get(key);
-                      if (current === undefined) return state;
-                      const nextBatches = new Map(state.pendingBatches);
-                      nextBatches.set(key, { ...current, unresolvedDowngrade: true });
-                      return { ...state, pendingBatches: nextBatches };
-                    });
-                    yield* persistPendingBatches(registry, liveOnError);
+                    yield* markPendingBatchDowngraded(liveOnError);
                   } else if (!explicitKeyConflictsStored) {
-                    registry.update(partitionStateAtom(partitionId), (state) => {
-                      const nextRequests = new Map(state.pendingRequests);
-                      nextRequests.delete(key);
-                      const nextBatches = new Map(state.pendingBatches);
-                      nextBatches.delete(key);
-                      return {
-                        ...state,
-                        pendingRequests: nextRequests,
-                        pendingBatches: nextBatches,
-                      };
-                    });
-                    yield* persistPendingBatches(registry, liveOnError);
+                    yield* clearPendingBatchEntry(liveOnError);
                   }
                 }
               }),
@@ -2202,14 +2216,7 @@ export function createSharedContextAccountManager(
                 if (downgradedBatch) {
                   clearStaleCapability(registry, partitionId, "batch-control");
                   if (wasAlreadyAmbiguous) {
-                    registry.update(partitionStateAtom(partitionId), (state) => {
-                      const current = state.pendingBatches.get(key);
-                      if (current === undefined) return state;
-                      const nextBatches = new Map(state.pendingBatches);
-                      nextBatches.set(key, { ...current, unresolvedDowngrade: true });
-                      return { ...state, pendingBatches: nextBatches };
-                    });
-                    yield* persistPendingBatches(registry, liveAfter);
+                    yield* markPendingBatchDowngraded(liveAfter);
                     invalidateResources(
                       registry,
                       liveAfter,
@@ -2224,18 +2231,7 @@ export function createSharedContextAccountManager(
                     });
                   }
                   if (!explicitKeyConflictsStored) {
-                    registry.update(partitionStateAtom(partitionId), (state) => {
-                      const nextRequests = new Map(state.pendingRequests);
-                      nextRequests.delete(key);
-                      const nextBatches = new Map(state.pendingBatches);
-                      nextBatches.delete(key);
-                      return {
-                        ...state,
-                        pendingRequests: nextRequests,
-                        pendingBatches: nextBatches,
-                      };
-                    });
-                    yield* persistPendingBatches(registry, liveAfter);
+                    yield* clearPendingBatchEntry(liveAfter);
                   }
                   invalidateResources(registry, liveAfter, new Set<AccountResource>(["overview"]));
                   return receipt;
@@ -2246,35 +2242,13 @@ export function createSharedContextAccountManager(
                   receipt.outcome.reason === "idempotency-conflict"
                 ) {
                   if (!explicitKeyConflictsStored) {
-                    registry.update(partitionStateAtom(partitionId), (state) => {
-                      const nextRequests = new Map(state.pendingRequests);
-                      nextRequests.delete(key);
-                      const nextBatches = new Map(state.pendingBatches);
-                      nextBatches.delete(key);
-                      return {
-                        ...state,
-                        pendingRequests: nextRequests,
-                        pendingBatches: nextBatches,
-                      };
-                    });
-                    yield* persistPendingBatches(registry, liveAfter);
+                    yield* clearPendingBatchEntry(liveAfter);
                   }
                   return receipt;
                 }
                 if (isBatch) {
                   if (!explicitKeyConflictsStored) {
-                    registry.update(partitionStateAtom(partitionId), (state) => {
-                      const nextRequests = new Map(state.pendingRequests);
-                      nextRequests.delete(key);
-                      const nextBatches = new Map(state.pendingBatches);
-                      nextBatches.delete(key);
-                      return {
-                        ...state,
-                        pendingRequests: nextRequests,
-                        pendingBatches: nextBatches,
-                      };
-                    });
-                    yield* persistPendingBatches(registry, liveAfter);
+                    yield* clearPendingBatchEntry(liveAfter);
                   }
                 } else {
                   registry.update(partitionStateAtom(partitionId), (state) => {
