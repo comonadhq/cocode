@@ -385,4 +385,24 @@ describe("SettingsServerControlsRouteScreen", () => {
       },
     });
   });
+
+  it("keeps a single checked radio when a project inherits a stale environment browser profile", () => {
+    mocks.projectSelected = true;
+    mocks.browserProfiles = {
+      profiles: [{ id: "work", name: "Work", kind: "persistent" }],
+      fallbackProfileId: DEFAULT_BROWSER_PROFILE_ID,
+      loading: false,
+    };
+    const target = environment("local", "Local");
+    target.serverConfig.settings.projectBrowserProfileId = "removed-env-profile";
+    mocks.targets = [target];
+
+    act(() => root.render(<SettingsThreadsRouteScreen />));
+
+    const section = container.querySelector('section[aria-label="Project browser profile"]')!;
+    const checked = [
+      ...section.querySelectorAll<HTMLButtonElement>('[role="radio"][aria-checked="true"]'),
+    ];
+    expect(checked.map((button) => button.textContent)).toEqual(["Inherit (Removed profile)"]);
+  });
 });

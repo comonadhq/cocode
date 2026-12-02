@@ -297,7 +297,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
     environmentBrowserProfileId === null
       ? fallbackBrowserProfileName
       : (findBrowserProfile(browserProfiles.profiles, environmentBrowserProfileId)?.name ??
-        fallbackBrowserProfileName);
+        (browserProfiles.loading ? fallbackBrowserProfileName : "Removed profile"));
   const staleBrowserProfile =
     !browserProfileMixed &&
     selectedBrowserProfileId !== null &&
@@ -484,7 +484,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                       onPress={() => write({ projectBrowserProfileId: profile.id })}
                     />
                   ))}
-                  {staleBrowserProfile ? (
+                  {staleBrowserProfile && (!projectSelected || hasProjectBrowserProfileOverride) ? (
                     <SettingsChoiceRow
                       label="Removed profile"
                       description="No longer available on this environment."
