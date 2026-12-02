@@ -6,6 +6,8 @@ import { BrowserProfileId, INCOGNITO_BROWSER_PROFILE_ID } from "./browserProfile
 export const BROWSER_EXTENSION_MAX_ARCHIVE_BYTES = 25 * 1024 * 1024;
 export const BROWSER_EXTENSION_MAX_UNPACKED_BYTES = 50 * 1024 * 1024;
 export const BROWSER_EXTENSION_MAX_FILE_COUNT = 5_000;
+const BROWSER_EXTENSION_MAX_BASE64_LENGTH =
+  Math.ceil(BROWSER_EXTENSION_MAX_ARCHIVE_BYTES / 3) * 4 + 1_000_000;
 
 const CHROME_EXTENSION_ID_PATTERN = /^[a-p]{32}$/;
 
@@ -31,7 +33,7 @@ export const BrowserExtensionSourceInput = Schema.Union([
     kind: Schema.Literal("archive"),
     fileName: TrimmedNonEmptyString,
     format: Schema.Literals(["zip", "crx"]),
-    bytesBase64: Schema.String,
+    bytesBase64: Schema.String.check(Schema.isMaxLength(BROWSER_EXTENSION_MAX_BASE64_LENGTH)),
   }),
   Schema.Struct({
     kind: Schema.Literal("unpacked"),

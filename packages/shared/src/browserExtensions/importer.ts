@@ -21,6 +21,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import type * as NodeStream from "node:stream";
 
@@ -57,13 +58,13 @@ const StoredExtensionRecord = Schema.Struct({
   optionalPermissions: Schema.Array(Schema.String),
   hostPermissions: Schema.Array(Schema.String),
   relativeDir: Schema.String,
+  enabled: Schema.Boolean,
 });
 type StoredExtensionRecord = typeof StoredExtensionRecord.Type;
 
 const ExtensionRegistryFile = Schema.Struct({
   schemaVersion: Schema.Literal(1),
-  extensions: Schema.Record(Schema.String, StoredExtensionRecord),
-  bindings: Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.Boolean)),
+  bindings: Schema.Record(Schema.String, Schema.Record(Schema.String, StoredExtensionRecord)),
 });
 type ExtensionRegistryFile = typeof ExtensionRegistryFile.Type;
 
@@ -73,7 +74,6 @@ const encodeRegistryJson = Schema.encodeEffect(ExtensionRegistryJson);
 
 const EMPTY_REGISTRY: ExtensionRegistryFile = {
   schemaVersion: 1,
-  extensions: {},
   bindings: {},
 };
 
@@ -101,9 +101,11 @@ interface StagedEntry {
   readonly stagingToken: string;
   readonly bindingKey: string;
   readonly profileId: string;
+  readonly tokenRoot: string;
   readonly directory: string;
   readonly staged: StagedBrowserExtension;
   readonly createdAtMs: number;
+  readonly forUpdate: boolean;
 }
 
 export interface EnabledExtensionDirectory {
@@ -280,8 +282,31 @@ const copyUnpackedDirectorySafe = Effect.fn("browserExtensions.copyUnpackedDirec
       { rel: "", abs: resolvedSource },
     ];
 
+    const openFileFlags = NodeFS.constants.O_RDONLY | (NodeFS.constants.O_NOFOLLOW ?? 0);
+    const openDirFlags =
+      NodeFS.constants.O_RDONLY |
+      (NodeFS.constants.O_DIRECTORY ?? 0) |
+      (NodeFS.constants.O_NOFOLLOW ?? 0);
+
     while (queue.length > 0) {
-      const current = queue.shift()!;
+      const current = queue.shift();
+      if (current === undefined) break;
+      const dirHandle = yield* Effect.tryPromise({
+        try: () => NodeFSP.open(current.abs, openDirFlags),
+        catch: (cause) => unsafeArchiveError("Could not open unpacked extension folder.", cause),
+      });
+      yield* Effect.tryPromise({
+        try: async () => {
+          const stat = await dirHandle.stat();
+          if (!stat.isDirectory()) {
+            throw unsafeArchiveError("Extension folder entry is not a directory.");
+          }
+        },
+        catch: (cause) =>
+          isBrowserExtensionError(cause)
+            ? cause
+            : unsafeArchiveError("Could not inspect unpacked extension folder.", cause),
+      }).pipe(Effect.ensuring(Effect.promise(() => dirHandle.close()).pipe(Effect.ignore)));
       const entries = yield* Effect.tryPromise({
         try: () => NodeFSP.readdir(current.abs),
         catch: (cause) => unsafeArchiveError("Could not read unpacked extension folder.", cause),
@@ -320,15 +345,38 @@ const copyUnpackedDirectorySafe = Effect.fn("browserExtensions.copyUnpackedDirec
         if (fileCount > BROWSER_EXTENSION_MAX_FILE_COUNT) {
           return yield* unsafeArchiveError("Unpacked extension exceeds the 5,000 file limit.");
         }
-        totalBytes += stat.size;
-        if (totalBytes > BROWSER_EXTENSION_MAX_UNPACKED_BYTES) {
+        const remainingBytes = BROWSER_EXTENSION_MAX_UNPACKED_BYTES - totalBytes;
+        if (stat.size > remainingBytes) {
           return yield* unsafeArchiveError("Unpacked extension exceeds the 50 MB size limit.");
         }
-        const bytes = yield* fs
-          .readFile(srcEntry)
-          .pipe(
-            Effect.mapError((cause) => unsafeArchiveError("Could not copy extension file.", cause)),
-          );
+        const bytes = yield* Effect.tryPromise({
+          try: async () => {
+            const handle = await NodeFSP.open(srcEntry, openFileFlags);
+            try {
+              const fdStat = await handle.stat();
+              if (!fdStat.isFile()) {
+                throw unsafeArchiveError(
+                  `Extension folder entry changed to a non-file (${relEntry}).`,
+                );
+              }
+              if (fdStat.size > remainingBytes) {
+                throw unsafeArchiveError("Unpacked extension exceeds the 50 MB size limit.");
+              }
+              const data = await handle.readFile();
+              if (data.byteLength > remainingBytes) {
+                throw unsafeArchiveError("Unpacked extension exceeds the 50 MB size limit.");
+              }
+              return data;
+            } finally {
+              await handle.close();
+            }
+          },
+          catch: (cause) =>
+            isBrowserExtensionError(cause)
+              ? cause
+              : unsafeArchiveError("Could not copy extension file.", cause),
+        });
+        totalBytes += bytes.byteLength;
         yield* fs.writeFile(dstEntry, bytes);
       }
     }
@@ -390,8 +438,8 @@ const resolveLocalizedString = Effect.fn("browserExtensions.resolveLocalizedStri
   raw: string,
 ) {
   const match = /^__MSG_([A-Za-z0-9_@]+)__$/.exec(raw.trim());
-  if (!match) return raw.trim();
-  const messageKey = match[1]!;
+  const messageKey = match?.[1];
+  if (messageKey === undefined) return raw.trim();
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const locales = [defaultLocale, "en", "en_US"].filter(
@@ -428,8 +476,9 @@ const locateExtensionRoot = Effect.fn("browserExtensions.locateExtensionRoot")(f
     .pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<string>))).filter(
     (name) => name !== "__MACOSX" && name !== ".DS_Store",
   );
-  if (topEntries.length === 1) {
-    const nested = path.join(extractedDir, topEntries[0]!);
+  const singleEntry = topEntries.length === 1 ? topEntries[0] : undefined;
+  if (singleEntry !== undefined) {
+    const nested = path.join(extractedDir, singleEntry);
     if (
       yield* fs.exists(path.join(nested, "manifest.json")).pipe(Effect.orElseSucceed(() => false))
     ) {
@@ -528,17 +577,24 @@ const validateUnpackedManifest = Effect.fn("browserExtensions.validateUnpackedMa
   };
 });
 
+const STRICT_BASE64_PATTERN = /^[A-Za-z0-9+/]*={0,2}$/;
+
 function decodeBase64Archive(bytesBase64: string): Effect.Effect<Buffer, BrowserExtensionError> {
   return Effect.try({
     try: () => {
-      const cleaned = bytesBase64.trim();
+      const cleaned = bytesBase64.replace(/\s+/g, "");
       if (cleaned.length === 0) {
         throw new BrowserExtensionError({
           reason: "invalid-source",
           detail: "Extension archive payload is empty.",
         });
       }
-      // Base64 expands 3 bytes to 4 characters; reject oversize payloads before allocating.
+      if (cleaned.length % 4 !== 0 || !STRICT_BASE64_PATTERN.test(cleaned)) {
+        throw new BrowserExtensionError({
+          reason: "invalid-source",
+          detail: "Extension archive payload is not valid base64.",
+        });
+      }
       const estimatedBytes = Math.floor((cleaned.length * 3) / 4);
       if (estimatedBytes > BROWSER_EXTENSION_MAX_ARCHIVE_BYTES + 4) {
         throw new BrowserExtensionError({
@@ -583,18 +639,34 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
   const stagingRoot = path.join(options.storeDir, ".staging");
   const versionsRoot = path.join(options.storeDir, "versions");
 
+  yield* fs.remove(stagingRoot, { recursive: true, force: true }).pipe(Effect.ignore);
+
   const stagedByToken = new Map<string, StagedEntry>();
 
   const loadRegistry = Effect.fn("BrowserExtensionStore.loadRegistry")(function* () {
-    const exists = yield* fs.exists(registryPath).pipe(Effect.orElseSucceed(() => false));
-    if (!exists) return EMPTY_REGISTRY;
-    return yield* fs.readFileString(registryPath).pipe(
-      Effect.flatMap(decodeRegistryJson),
-      Effect.catch((cause) =>
-        Effect.logWarning("Ignoring unreadable browser extension registry.", {
-          registryPath,
-          cause,
-        }).pipe(Effect.as(EMPTY_REGISTRY)),
+    const raw = yield* fs.readFileString(registryPath).pipe(
+      Effect.catchIf(
+        (cause) => cause.reason._tag === "NotFound",
+        () => Effect.succeed<string | null>(null),
+      ),
+      Effect.mapError(
+        (cause) =>
+          new BrowserExtensionError({
+            reason: "runtime-error",
+            detail: "Could not read browser extension registry.",
+            cause,
+          }),
+      ),
+    );
+    if (raw === null) return EMPTY_REGISTRY;
+    return yield* decodeRegistryJson(raw).pipe(
+      Effect.mapError(
+        (cause) =>
+          new BrowserExtensionError({
+            reason: "runtime-error",
+            detail: "Browser extension registry is corrupted and cannot be modified safely.",
+            cause,
+          }),
       ),
     );
   });
@@ -630,7 +702,7 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
     for (const [token, entry] of stagedByToken.entries()) {
       if (now - entry.createdAtMs > STAGING_TTL_MS) {
         stagedByToken.delete(token);
-        yield* fs.remove(entry.directory, { recursive: true, force: true }).pipe(Effect.ignore);
+        yield* fs.remove(entry.tokenRoot, { recursive: true, force: true }).pipe(Effect.ignore);
       }
     }
   });
@@ -639,8 +711,10 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
     registry: ExtensionRegistryFile,
   ) {
     const referencedDirs = new Set(
-      Object.values(registry.extensions).map((record) =>
-        path.resolve(options.storeDir, record.relativeDir),
+      Object.values(registry.bindings).flatMap((profileMap) =>
+        Object.values(profileMap).map((record) =>
+          path.resolve(options.storeDir, record.relativeDir),
+        ),
       ),
     );
     const extensionIds = yield* fs
@@ -668,7 +742,6 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
 
   const toInstalled = (
     record: StoredExtensionRecord,
-    enabled: boolean,
     loadError?: string,
   ): InstalledBrowserExtension => ({
     extensionId: record.extensionId,
@@ -683,7 +756,7 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
     permissions: record.permissions,
     optionalPermissions: record.optionalPermissions,
     hostPermissions: record.hostPermissions,
-    enabled,
+    enabled: record.enabled,
     ...(loadError === undefined ? {} : { loadError }),
   });
 
@@ -701,6 +774,7 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
     bindingKey: string,
     profileId: string,
     source: BrowserExtensionSourceInput,
+    stageOptions?: { readonly forUpdate?: boolean },
   ) {
     yield* assertPersistentProfile(profileId);
     yield* options.checkPolicy();
@@ -775,7 +849,7 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
       const manifest = yield* validateUnpackedManifest(extensionRoot, fallbackSeed, verifiedCrxId);
       const artifactSha256 = yield* hashDirectoryTree(extensionRoot);
       const registry = yield* lock.withPermit(loadRegistry());
-      const existing = registry.extensions[manifest.extensionId] ?? null;
+      const existing = registry.bindings[bindingKey]?.[manifest.extensionId] ?? null;
       const expanded = computeExpandedPermissions(
         existing === null
           ? null
@@ -813,9 +887,11 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
         stagingToken,
         bindingKey,
         profileId,
+        tokenRoot,
         directory: extensionRoot,
         staged,
         createdAtMs: now,
+        forUpdate: stageOptions?.forUpdate === true,
       });
       return staged;
     }).pipe(
@@ -851,75 +927,85 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
           });
         }
         stagedByToken.delete(stagingToken);
-        const tokenRoot = path.join(stagingRoot, stagingToken);
-        const { staged } = entry;
-        const relativeDir = path.join(
-          "versions",
-          staged.extensionId,
-          staged.artifactSha256.slice(0, 16),
-        );
-        const destination = path.join(options.storeDir, relativeDir);
-        const destinationExists = yield* fs
-          .exists(destination)
-          .pipe(Effect.orElseSucceed(() => false));
-        if (!destinationExists) {
-          yield* fs.makeDirectory(path.dirname(destination), { recursive: true }).pipe(
-            Effect.mapError(
-              (cause) =>
-                new BrowserExtensionError({
-                  reason: "runtime-error",
-                  detail: "Could not prepare extension install folder.",
-                  cause,
-                }),
-            ),
+        return yield* Effect.gen(function* () {
+          const registry = yield* loadRegistry();
+          const { staged } = entry;
+          const existingRecord = registry.bindings[bindingKey]?.[staged.extensionId];
+          if (entry.forUpdate && existingRecord === undefined) {
+            return yield* new BrowserExtensionError({
+              reason: "not-found",
+              detail: `Extension ${staged.extensionId} was removed before the update completed.`,
+            });
+          }
+          const relativeDir = path.join(
+            "versions",
+            staged.extensionId,
+            staged.artifactSha256.slice(0, 16),
           );
-          yield* fs.rename(entry.directory, destination).pipe(
-            Effect.mapError(
-              (cause) =>
-                new BrowserExtensionError({
-                  reason: "runtime-error",
-                  detail: "Could not publish staged extension atomically.",
-                  cause,
-                }),
-            ),
-          );
-        }
-        yield* fs.remove(tokenRoot, { recursive: true, force: true }).pipe(Effect.ignore);
+          const destination = path.join(options.storeDir, relativeDir);
+          const destinationExists = yield* fs
+            .exists(destination)
+            .pipe(Effect.orElseSucceed(() => false));
+          if (!destinationExists) {
+            yield* fs.makeDirectory(path.dirname(destination), { recursive: true }).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new BrowserExtensionError({
+                    reason: "runtime-error",
+                    detail: "Could not prepare extension install folder.",
+                    cause,
+                  }),
+              ),
+            );
+            yield* fs.rename(entry.directory, destination).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new BrowserExtensionError({
+                    reason: "runtime-error",
+                    detail: "Could not publish staged extension atomically.",
+                    cause,
+                  }),
+              ),
+            );
+          }
 
-        const registry = yield* loadRegistry();
-        const nowIso = DateTime.formatIso(yield* DateTime.now);
-        const record: StoredExtensionRecord = {
-          extensionId: staged.extensionId,
-          name: staged.name,
-          version: staged.version,
-          ...(staged.description === undefined ? {} : { description: staged.description }),
-          manifestVersion: 3,
-          sourceKind: staged.sourceKind,
-          ...(staged.storeId === undefined ? {} : { storeId: staged.storeId }),
-          artifactSha256: staged.artifactSha256,
-          installedAt: nowIso,
-          permissions: staged.permissions,
-          optionalPermissions: staged.optionalPermissions,
-          hostPermissions: staged.hostPermissions,
-          relativeDir,
-        };
-        const nextRegistry: ExtensionRegistryFile = {
-          schemaVersion: 1,
-          extensions: {
-            ...registry.extensions,
-            [record.extensionId]: record,
-          },
-          bindings: {
-            ...registry.bindings,
-            [bindingKey]: {
-              ...registry.bindings[bindingKey],
-              [record.extensionId]: true,
+          const nowIso = DateTime.formatIso(yield* DateTime.now);
+          const enabled =
+            entry.forUpdate && existingRecord !== undefined ? existingRecord.enabled : true;
+          const record: StoredExtensionRecord = {
+            extensionId: staged.extensionId,
+            name: staged.name,
+            version: staged.version,
+            ...(staged.description === undefined ? {} : { description: staged.description }),
+            manifestVersion: 3,
+            sourceKind: staged.sourceKind,
+            ...(staged.storeId === undefined ? {} : { storeId: staged.storeId }),
+            artifactSha256: staged.artifactSha256,
+            installedAt: existingRecord?.installedAt ?? nowIso,
+            permissions: staged.permissions,
+            optionalPermissions: staged.optionalPermissions,
+            hostPermissions: staged.hostPermissions,
+            relativeDir,
+            enabled,
+          };
+          const nextRegistry: ExtensionRegistryFile = {
+            schemaVersion: 1,
+            bindings: {
+              ...registry.bindings,
+              [bindingKey]: {
+                ...registry.bindings[bindingKey],
+                [record.extensionId]: record,
+              },
             },
-          },
-        };
-        yield* saveRegistry(nextRegistry);
-        yield* cleanupUnreferencedVersions(nextRegistry);
-        return toInstalled(record, true);
+          };
+          yield* saveRegistry(nextRegistry);
+          yield* cleanupUnreferencedVersions(nextRegistry);
+          return toInstalled(record);
+        }).pipe(
+          Effect.ensuring(
+            fs.remove(entry.tokenRoot, { recursive: true, force: true }).pipe(Effect.ignore),
+          ),
+        );
       }),
     );
   });
@@ -933,10 +1019,8 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
         const registry = yield* loadRegistry();
         const profileMap = registry.bindings[bindingKey] ?? {};
         const items: InstalledBrowserExtension[] = [];
-        for (const [extensionId, enabled] of Object.entries(profileMap)) {
-          const record = registry.extensions[extensionId];
-          if (record === undefined) continue;
-          items.push(toInstalled(record, enabled, loadErrors?.get(extensionId)));
+        for (const record of Object.values(profileMap)) {
+          items.push(toInstalled(record, loadErrors?.get(record.extensionId)));
         }
         items.sort((left, right) => left.name.localeCompare(right.name));
         return items;
@@ -957,26 +1041,27 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
     return yield* lock.withPermit(
       Effect.gen(function* () {
         const registry = yield* loadRegistry();
-        const record = registry.extensions[extensionId];
         const profileMap = registry.bindings[bindingKey];
-        if (record === undefined || profileMap === undefined || !(extensionId in profileMap)) {
+        const record = profileMap?.[extensionId];
+        if (profileMap === undefined || record === undefined) {
           return yield* new BrowserExtensionError({
             reason: "not-found",
             detail: `Extension ${extensionId} is not installed in this profile.`,
           });
         }
+        const updatedRecord: StoredExtensionRecord = { ...record, enabled };
         const nextRegistry: ExtensionRegistryFile = {
-          ...registry,
+          schemaVersion: 1,
           bindings: {
             ...registry.bindings,
             [bindingKey]: {
               ...profileMap,
-              [extensionId]: enabled,
+              [extensionId]: updatedRecord,
             },
           },
         };
         yield* saveRegistry(nextRegistry);
-        return toInstalled(record, enabled);
+        return toInstalled(updatedRecord);
       }),
     );
   });
@@ -1000,16 +1085,8 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
         } else {
           nextBindings[bindingKey] = nextProfileMap;
         }
-        const stillReferenced = Object.values(nextBindings).some(
-          (binding) => extensionId in binding,
-        );
-        const nextExtensions = { ...registry.extensions };
-        if (!stillReferenced) {
-          delete nextExtensions[extensionId];
-        }
         const nextRegistry: ExtensionRegistryFile = {
           schemaVersion: 1,
-          extensions: nextExtensions,
           bindings: nextBindings,
         };
         yield* saveRegistry(nextRegistry);
@@ -1034,15 +1111,8 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
           }
         }
         if (!changed) return;
-        const nextExtensions: Record<string, StoredExtensionRecord> = {};
-        for (const [extensionId, record] of Object.entries(registry.extensions)) {
-          if (Object.values(nextBindings).some((binding) => extensionId in binding)) {
-            nextExtensions[extensionId] = record;
-          }
-        }
         const nextRegistry: ExtensionRegistryFile = {
           schemaVersion: 1,
-          extensions: nextExtensions,
           bindings: nextBindings,
         };
         yield* saveRegistry(nextRegistry);
@@ -1061,41 +1131,41 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
     const existing = yield* lock.withPermit(
       Effect.gen(function* () {
         const registry = yield* loadRegistry();
-        const record = registry.extensions[extensionId];
-        const profileMap = registry.bindings[bindingKey];
-        if (record === undefined || profileMap === undefined || !(extensionId in profileMap)) {
+        const record = registry.bindings[bindingKey]?.[extensionId];
+        if (record === undefined) {
           return yield* new BrowserExtensionError({
             reason: "not-found",
             detail: `Extension ${extensionId} is not installed in this profile.`,
           });
         }
-        return { record, enabled: profileMap[extensionId] === true };
+        return record;
       }),
     );
-    if (
-      existing.record.sourceKind !== "chrome-web-store" ||
-      existing.record.storeId === undefined
-    ) {
+    if (existing.sourceKind !== "chrome-web-store" || existing.storeId === undefined) {
       return yield* new BrowserExtensionError({
         reason: "invalid-source",
         detail:
           "Manual updates are only available for Chrome Web Store extensions. Re-import local extensions to update them.",
       });
     }
-    const staged = yield* stageUnpackedSource(bindingKey, profileId, {
-      kind: "chrome-web-store",
-      storeInput: existing.record.storeId,
-    });
-    if (
-      staged.artifactSha256 === existing.record.artifactSha256 &&
-      staged.version === existing.record.version
-    ) {
-      const tokenRoot = path.join(stagingRoot, staged.stagingToken);
+    const staged = yield* stageUnpackedSource(
+      bindingKey,
+      profileId,
+      {
+        kind: "chrome-web-store",
+        storeInput: existing.storeId,
+      },
+      { forUpdate: true },
+    );
+    if (staged.artifactSha256 === existing.artifactSha256 && staged.version === existing.version) {
+      const entry = stagedByToken.get(staged.stagingToken);
       stagedByToken.delete(staged.stagingToken);
-      yield* fs.remove(tokenRoot, { recursive: true, force: true }).pipe(Effect.ignore);
+      if (entry !== undefined) {
+        yield* fs.remove(entry.tokenRoot, { recursive: true, force: true }).pipe(Effect.ignore);
+      }
       return {
         status: "up-to-date",
-        extension: toInstalled(existing.record, existing.enabled),
+        extension: toInstalled(existing),
       };
     }
     if (staged.expandedPermissions.length > 0 || staged.expandedHostPermissions.length > 0) {
@@ -1105,10 +1175,6 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
       };
     }
     const committed = yield* commitStaged(bindingKey, profileId, staged.stagingToken);
-    if (!existing.enabled) {
-      const disabled = yield* setEnabled(bindingKey, profileId, extensionId, false);
-      return { status: "updated", extension: disabled };
-    }
     return { status: "updated", extension: committed };
   });
 
@@ -1124,13 +1190,18 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
     if (!policyAllowed) return [];
     return yield* lock.withPermit(
       Effect.gen(function* () {
-        const registry = yield* loadRegistry();
+        const registry = yield* loadRegistry().pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Failed to read browser extension registry for launch.", {
+              registryPath,
+              cause,
+            }).pipe(Effect.as(EMPTY_REGISTRY)),
+          ),
+        );
         const profileMap = registry.bindings[bindingKey] ?? {};
         const directories: EnabledExtensionDirectory[] = [];
-        for (const [extensionId, enabled] of Object.entries(profileMap)) {
-          if (!enabled) continue;
-          const record = registry.extensions[extensionId];
-          if (record === undefined) continue;
+        for (const record of Object.values(profileMap)) {
+          if (!record.enabled) continue;
           const directory = path.resolve(options.storeDir, record.relativeDir);
           if (
             yield* fs
@@ -1152,7 +1223,8 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
 
   return {
     list,
-    stage: stageUnpackedSource,
+    stage: (bindingKey: string, profileId: string, source: BrowserExtensionSourceInput) =>
+      stageUnpackedSource(bindingKey, profileId, source),
     install: commitStaged,
     setEnabled,
     uninstall,

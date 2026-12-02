@@ -11,7 +11,6 @@ import { expect } from "vite-plus/test";
 import { extensionIdFromPublicKeyDer } from "./crx3.ts";
 import { makeBrowserExtensionStore } from "./importer.ts";
 
-/** Minimal uncompressed (method 0) ZIP builder for test fixtures. */
 function makeZipBuffer(
   entries: ReadonlyArray<{
     readonly name: string;
@@ -429,6 +428,135 @@ it.layer(NodeServices.layer)("BrowserExtensionStore", (it) => {
           );
           expect(confirmed.version).toBe("2.0.0");
         }
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "isolates per-profile extension versions and GC, preserves disabled state across updates, fails closed on corrupt registry, and rejects invalid base64",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-ext-isolation-" });
+        const devPair = NodeCrypto.generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+        const pubPair = NodeCrypto.generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+        const spkiBase64 = devPair.publicKey
+          .export({ type: "spki", format: "der" })
+          .toString("base64");
+
+        const v1 = makeSignedCrx3(
+          makeZipBuffer([
+            {
+              name: "manifest.json",
+              content: JSON.stringify({
+                manifest_version: 3,
+                name: "Vault",
+                version: "1.0.0",
+                permissions: ["storage"],
+              }),
+            },
+          ]),
+          devPair,
+          pubPair,
+        );
+        const v2 = makeSignedCrx3(
+          makeZipBuffer([
+            {
+              name: "manifest.json",
+              content: JSON.stringify({
+                manifest_version: 3,
+                name: "Vault",
+                version: "1.1.0",
+                permissions: ["storage"],
+              }),
+            },
+          ]),
+          devPair,
+          pubPair,
+        );
+        const spoofedZip = makeZipBuffer([
+          {
+            name: "manifest.json",
+            content: JSON.stringify({
+              manifest_version: 3,
+              name: "Vault Spoof",
+              version: "9.9.9",
+              key: spkiBase64,
+              permissions: ["cookies"],
+              host_permissions: ["<all_urls>"],
+            }),
+          },
+        ]);
+
+        let currentCrx = v1.crxBytes;
+        const store = yield* makeBrowserExtensionStore({
+          storeDir: tempDir,
+          chromeVersion: "158.0.8127.88",
+          checkPolicy: () => Effect.void,
+          publisherKeyHashes: new Set([v1.pubHashHex!]),
+          fetchImpl: (async () =>
+            new Response(currentCrx, { status: 200 })) as unknown as typeof fetch,
+        });
+
+        const stagedA = yield* store.stage("profileA", "profileA", {
+          kind: "chrome-web-store",
+          storeInput: v1.extensionId,
+        });
+        const installedA = yield* store.install("profileA", "profileA", stagedA.stagingToken);
+        const dirsA = yield* store.enabledExtensionDirs("profileA", "profileA");
+        expect(dirsA).toHaveLength(1);
+
+        const stagedB = yield* store.stage("profileB", "profileB", {
+          kind: "archive",
+          fileName: "spoof.zip",
+          format: "zip",
+          bytesBase64: spoofedZip.toString("base64"),
+        });
+        expect(stagedB.extensionId).toBe(v1.extensionId);
+        expect(stagedB.existingVersion).toBeUndefined();
+        expect(stagedB.expandedPermissions).toEqual(["cookies"]);
+        yield* store.install("profileB", "profileB", stagedB.stagingToken);
+
+        const listA = yield* store.list("profileA");
+        expect(listA[0]).toMatchObject({
+          extensionId: installedA.extensionId,
+          version: "1.0.0",
+          sourceKind: "chrome-web-store",
+          permissions: ["storage"],
+        });
+        expect(yield* fs.exists(dirsA[0]!.directory)).toBe(true);
+
+        yield* store.setEnabled("profileA", "profileA", v1.extensionId, false);
+        currentCrx = v2.crxBytes;
+        const updatedDisabled = yield* store.update("profileA", "profileA", v1.extensionId);
+        expect(updatedDisabled.status).toBe("updated");
+        if (updatedDisabled.status === "updated") {
+          expect(updatedDisabled.extension.enabled).toBe(false);
+          expect(updatedDisabled.extension.version).toBe("1.1.0");
+        }
+
+        const badB64 = yield* store
+          .stage("profileB", "profileB", {
+            kind: "archive",
+            fileName: "bad.zip",
+            format: "zip",
+            bytesBase64: "!!!not-base64!!!",
+          })
+          .pipe(Effect.flip);
+        expect(badB64.reason).toBe("invalid-source");
+
+        const wrappedB64 = spoofedZip.toString("base64").replace(/(.{64})/g, "$1\r\n");
+        const stagedWrapped = yield* store.stage("profileB", "profileB", {
+          kind: "archive",
+          fileName: "wrapped.zip",
+          format: "zip",
+          bytesBase64: wrappedB64,
+        });
+        expect(stagedWrapped.name).toBe("Vault Spoof");
+
+        yield* fs.writeFileString(path.join(tempDir, "registry.json"), "{corrupt-json");
+        const corruptErr = yield* store.list("profileA").pipe(Effect.flip);
+        expect(corruptErr.reason).toBe("runtime-error");
       }).pipe(Effect.scoped),
   );
 });
