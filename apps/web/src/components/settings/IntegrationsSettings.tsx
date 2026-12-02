@@ -1687,6 +1687,11 @@ function BrowserProjectProfileSetting() {
     <SettingsRow
       serverScoped
       settingKeys={["projectBrowserProfileId"]}
+      formatSettingValue={(_key, value) => {
+        if (value === null || value === undefined) return "Use default";
+        if (typeof value !== "string") return undefined;
+        return findBrowserProfile(availableProfiles, value)?.name ?? "Removed profile";
+      }}
       {...searchableSetting("browser-project-profile")}
       description={
         isProjectScope

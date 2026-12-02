@@ -282,3 +282,42 @@ it("selects Inherit when a project inherits an environment browser profile and n
     environments[0] = { ...requirePresent(environments[0]), serverConfig: config };
   }
 });
+
+it("formats browser profile names instead of raw profile ids in the inheritance popover", async () => {
+  await ensureClientSettingsHydrated();
+  await persistClientSettingsPatch(
+    {
+      browserProfiles: [{ id: "profile-uuid-work", name: "Work", kind: "persistent" }],
+      browserDefaultProfileId: "default",
+    },
+    async () => {},
+  );
+  const overriddenConfig: ServerConfig = {
+    ...config,
+    settings: {
+      ...config.settings,
+      projectSettingsOverrides: {
+        [ProjectId.make("browser-project")]: { projectBrowserProfileId: "profile-uuid-work" },
+      },
+    },
+  };
+  environments[0] = { ...requirePresent(environments[0]), serverConfig: overriddenConfig };
+  try {
+    await using screen = await render(
+      <SettingsScopeProvider search={{ project: group.projectKey }} onChange={() => {}}>
+        <BrowserSettingsPanel />
+      </SettingsScopeProvider>,
+      { router: "/settings/browser" },
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: "Overridden for this project. Show where this value comes from",
+      }),
+    );
+    await expect.element(page.getByText("Use default")).toBeVisible();
+    await expect.element(page.getByText("profile-uuid-work")).not.toBeInTheDocument();
+  } finally {
+    environments[0] = { ...requirePresent(environments[0]), serverConfig: config };
+  }
+});
