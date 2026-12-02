@@ -61,7 +61,7 @@ function SwipeActionPanel(props: {
   );
 }
 
-export function SharedContextSwipeableRow(props: {
+function ActiveSwipeableRow(props: {
   readonly enabled: boolean;
   readonly rightSwipeAction: SharedContextSwipeAction | null;
   readonly leftSwipeAction: SharedContextSwipeAction | null;
@@ -70,11 +70,7 @@ export function SharedContextSwipeableRow(props: {
   const gateEnabled = useSwipeableScrollGateEnabled();
   const swipeableRef = useRef<SwipeableMethods | null>(null);
   const triggeredRef = useRef(false);
-
   const { enabled, rightSwipeAction, leftSwipeAction, children } = props;
-  if (rightSwipeAction === null && leftSwipeAction === null) {
-    return <>{children}</>;
-  }
 
   const trigger = (action: SharedContextSwipeAction | null) => {
     if (action === null || triggeredRef.current) return;
@@ -126,5 +122,25 @@ export function SharedContextSwipeableRow(props: {
     >
       {children}
     </ReanimatedSwipeable>
+  );
+}
+
+export function SharedContextSwipeableRow(props: {
+  readonly enabled: boolean;
+  readonly rightSwipeAction: SharedContextSwipeAction | null;
+  readonly leftSwipeAction: SharedContextSwipeAction | null;
+  readonly children: ReactNode;
+}) {
+  if (props.rightSwipeAction === null && props.leftSwipeAction === null) {
+    return <>{props.children}</>;
+  }
+  return (
+    <ActiveSwipeableRow
+      enabled={props.enabled}
+      rightSwipeAction={props.rightSwipeAction}
+      leftSwipeAction={props.leftSwipeAction}
+    >
+      {props.children}
+    </ActiveSwipeableRow>
   );
 }
