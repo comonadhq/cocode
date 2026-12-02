@@ -14,9 +14,10 @@ import { Atom, AsyncResult } from "effect/reactivity";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { isElectron } from "~/env";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { useServerConfigs } from "~/state/entities";
+import { useEnvironmentSupportsServerBrowser, useServerConfigs } from "~/state/entities";
 import { environmentPresentations } from "~/state/presentation";
 import { previewEnvironment } from "~/state/preview";
+import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
 
@@ -26,7 +27,7 @@ import {
   useBrowserDefaults,
   type BrowserDefaults,
 } from "./browserDefaults";
-import { previewRuntimeFor } from "./previewRuntime";
+import { useDesktopLoadsLoopback } from "./previewRuntime";
 
 const IDLE_PROFILES_ATOM = Atom.make(AsyncResult.initial<PreviewListProfilesResult, never>()).pipe(
   Atom.keepAlive,
@@ -111,19 +112,23 @@ export function useEnvironmentBrowserProfiles(environmentId: EnvironmentId | nul
 } {
   const browserDefaults = useBrowserDefaults();
   const canRead = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
-  const queryRemote =
-    environmentId !== null &&
-    canRead &&
-    (!isElectron || previewRuntimeFor(environmentId) === "server");
+  const supportsServerBrowser = useEnvironmentSupportsServerBrowser(environmentId);
+  const primaryEnvironmentId = useAtomValue(primaryEnvironmentIdAtom);
+  const desktopLoadsLoopback = useDesktopLoadsLoopback(environmentId);
+  const queryRemote = environmentId !== null && canRead && supportsServerBrowser;
   const reported = useAtomValue(
     queryRemote
       ? previewEnvironment.listProfiles({ environmentId, input: {} })
       : IDLE_PROFILES_ATOM,
   );
   if (queryRemote && AsyncResult.isSuccess(reported)) {
+    const usesServerFallback =
+      !isElectron || (environmentId !== primaryEnvironmentId && !desktopLoadsLoopback);
     return {
       profiles: mergeBrowserProfiles(browserDefaults.profiles, reported.value.profiles),
-      fallbackProfileId: reported.value.defaultProfileId,
+      fallbackProfileId: usesServerFallback
+        ? reported.value.defaultProfileId
+        : browserDefaults.profileId,
     };
   }
   return {
