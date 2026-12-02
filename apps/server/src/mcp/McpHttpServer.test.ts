@@ -56,6 +56,7 @@ import * as GitManager from "../git/GitManager.ts";
 import * as IssueMemoryService from "../issue/IssueMemoryService.ts";
 import * as IssueService from "../issue/IssueService.ts";
 import * as ThreadIssueService from "../orchestration-v2/ThreadIssueService.ts";
+import { v2PullRequestThread } from "../orchestration-v2/testkit/pullRequestFixtures.ts";
 import * as PullRequestReviewGuideService from "../pullRequest/PullRequestReviewGuideService.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as ServerConfig from "../config.ts";
@@ -3259,12 +3260,26 @@ it.effect(
               getThreadShell: (id) =>
                 Effect.succeed(
                   id === threadId
-                    ? ({
+                    ? v2PullRequestThread({
                         id: threadId,
                         projectId,
-                      } as unknown as Effect.Success<
-                        ReturnType<Orchestrator.OrchestratorV2["Service"]["getThreadShell"]>
-                      >)
+                        title: "Thread",
+                        modelSelection: {
+                          instanceId: ProviderInstanceId.make("codex"),
+                          model: "gpt-5",
+                        },
+                        runtimeMode: "full-access",
+                        interactionMode: "default",
+                        branch: null,
+                        worktreePath: null,
+                        pullRequests: [],
+                        latestUserMessageAt: null,
+                        createdAt: "2026-08-01T00:00:00.000Z",
+                        updatedAt: "2026-08-01T00:00:00.000Z",
+                        archivedAt: null,
+                        settledOverride: null,
+                        settledAt: null,
+                      })
                     : null,
                 ),
             }),

@@ -10,13 +10,13 @@ import {
   IssueUnavailableError,
   MessageId,
   ProjectId,
-  ProviderDriverKind,
   ProviderInstanceId,
+  ServerProvider,
   TextGenerationError,
   ThreadId,
   TrimmedNonEmptyString,
   type IssueMemoryDraftInput,
-  type ServerProvider,
+  type OrchestrationV2ThreadProjection,
 } from "@cocode/contracts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as DateTime from "effect/DateTime";
@@ -34,6 +34,7 @@ import * as IssueService from "./IssueService.ts";
 
 const decodeIssueDetail = Schema.decodeUnknownSync(IssueDetail);
 const decodeIssueComment = Schema.decodeUnknownSync(IssueComment);
+const decodeServerProvider = Schema.decodeSync(ServerProvider);
 
 const projectA = ProjectId.make("proj-a");
 const projectB = ProjectId.make("proj-b");
@@ -136,15 +137,17 @@ function makeDetail(overrides: Partial<Record<string, unknown>> = {}): IssueDeta
 }
 
 function makeReadyProvider(): ServerProvider {
-  return {
-    instanceId: ProviderInstanceId.make("codex"),
-    driver: ProviderDriverKind.make("codex"),
-    provider: ProviderDriverKind.make("codex"),
+  return decodeServerProvider({
+    instanceId: "codex",
+    driver: "codex",
     displayName: "Codex",
     enabled: true,
     installed: true,
+    version: "1.0.0",
     status: "ready",
     auth: { status: "authenticated" },
+    checkedAt: "2026-10-31T10:00:00.000Z",
+    supportsTextGeneration: true,
     models: [
       {
         slug: "gpt-5.4-mini",
@@ -154,11 +157,21 @@ function makeReadyProvider(): ServerProvider {
         supportsTextGeneration: true,
       },
     ],
-  } as unknown as ServerProvider;
+  });
 }
 
-function makeThreadSnapshot(id: ThreadId, projectId: ProjectId, title: string, text: string) {
+function makeThreadSnapshot(
+  id: ThreadId,
+  projectId: ProjectId,
+  title: string,
+  text: string,
+): {
+  readonly schemaVersion: number;
+  readonly snapshotSequence: number;
+  readonly projection: OrchestrationV2ThreadProjection;
+} {
   const now = DateTime.makeUnsafe(1_700_000_000_000);
+  const instanceId = ProviderInstanceId.make("codex");
   return {
     schemaVersion: 1,
     snapshotSequence: 1,
@@ -166,16 +179,44 @@ function makeThreadSnapshot(id: ThreadId, projectId: ProjectId, title: string, t
       thread: {
         id,
         projectId,
-        title,
+        title: TrimmedNonEmptyString.make(title),
+        providerInstanceId: instanceId,
+        modelSelection: { instanceId, model: "gpt-5.4-mini" },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+        activeProviderThreadId: null,
+        lineage: {
+          rootThreadId: id,
+          parentThreadId: null,
+          relationshipToParent: null,
+        },
+        forkedFrom: null,
+        createdAt: now,
+        updatedAt: now,
+        archivedAt: null,
+        settledOverride: null,
+        settledAt: null,
         deletedAt: null,
       },
+      runs: [],
+      attempts: [],
+      nodes: [],
+      subagents: [],
+      providerSessions: [],
+      providerThreads: [],
+      providerTurns: [],
+      runtimeRequests: [],
       messages: [
         {
           id: MessageId.make(`msg-${id}`),
           threadId: id,
           runId: null,
           nodeId: null,
-          role: "user" as const,
+          role: "user",
           text,
           attachments: [],
           streaming: false,
@@ -183,10 +224,16 @@ function makeThreadSnapshot(id: ThreadId, projectId: ProjectId, title: string, t
           updatedAt: now,
         },
       ],
+      plans: [],
+      turnItems: [],
+      checkpointScopes: [],
+      checkpoints: [],
+      contextHandoffs: [],
+      contextTransfers: [],
+      visibleTurnItems: [],
+      updatedAt: now,
     },
-  } as unknown as Effect.Success<
-    ReturnType<Orchestrator.OrchestratorV2["Service"]["getThreadSnapshot"]>
-  >;
+  };
 }
 
 function makeTestLayer(options: {
@@ -415,6 +462,11 @@ describe("IssueMemoryService", () => {
         if (truncated === null) throw new Error("Expected truncated coverage");
         expect(truncated.keptBytes).toBeLessThanOrEqual(ISSUE_MEMORY_SOURCE_MAX_BYTES);
         expect(truncated.totalBytes).toBeGreaterThan(ISSUE_MEMORY_SOURCE_MAX_BYTES);
+        expect(boundedPrompts).toHaveLength(1);
+        expect(new TextEncoder().encode(boundedPrompts[0] ?? "").byteLength).toBeLessThanOrEqual(
+          ISSUE_MEMORY_SOURCE_MAX_BYTES + 2_048,
+        );
+        expect(boundedPrompts[0]).not.toContain("Page 2 comment 99");
         expect(boundedResult.drafts).toHaveLength(ISSUE_MEMORY_DRAFT_LIMIT);
       }),
   );

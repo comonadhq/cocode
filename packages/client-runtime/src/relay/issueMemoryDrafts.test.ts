@@ -6,13 +6,14 @@ import {
 } from "@cocode/contracts";
 import {
   AccountId,
+  AccountOverview,
   AccountRevision,
   SharedProjectId,
-  type AccountOverview,
   type ControlReceipt,
   type DirectAccountControlCommand,
 } from "@cocode/contracts/sharedContext";
 import { describe, expect, it } from "@effect/vitest";
+import * as Schema from "effect/Schema";
 import { issueIdentityKey } from "../state/issues.ts";
 import {
   canSaveDrafts,
@@ -36,34 +37,39 @@ const sharedProjB = SharedProjectId.make("sp-b");
 const accountA = AccountId.make("acct-a");
 const accountB = AccountId.make("acct-b");
 
+const decodeOverview = Schema.decodeSync(AccountOverview);
+
 function makeOverview(options?: {
   readonly linkedTo?: SharedProjectId | null;
   readonly linkGeneration?: number;
   readonly batchControl?: boolean;
 }): AccountOverview {
   const linkedTo = options?.linkedTo ?? null;
-  return {
+  return decodeOverview({
     accountId: accountA,
-    revision: AccountRevision.make(3),
+    revision: 3,
     controls: {
       capturePaused: false,
-      changedAt: AccountRevision.make(1),
-    },
-    storage: {
-      usedBytes: 0,
-      limitBytes: 1_000_000,
+      captureChangedAt: 1,
+      routine: {
+        enabled: false,
+        schedule: { localTime: "02:00", timeZone: "Europe/London" },
+        profile: null,
+        changedAt: 1,
+      },
+      exposures: [],
+      providerRoots: [],
     },
     environments: [
       {
         environmentId: envId,
-        label: "MacBook",
         state: "bound",
-        lastSeenAt: 1,
+        lastSyncedRevision: 1,
       },
     ],
     sharedProjects: [
-      { sharedProjectId: sharedProjA, name: "Core", changedAt: AccountRevision.make(1) },
-      { sharedProjectId: sharedProjB, name: "Mobile", changedAt: AccountRevision.make(1) },
+      { sharedProjectId: sharedProjA, name: "Core", changedAt: 1 },
+      { sharedProjectId: sharedProjB, name: "Mobile", changedAt: 1 },
     ],
     links:
       linkedTo === null
@@ -75,16 +81,18 @@ function makeOverview(options?: {
               sharedProjectId: linkedTo,
               state: "active",
               captureEnabled: true,
+              captureChangedAt: 1,
               generation: options?.linkGeneration ?? 1,
-              changedAt: AccountRevision.make(1),
             },
           ],
+    runs: [],
     pendingRequests: [],
     deletions: [],
     suppressions: [],
-    workScopes: [],
+    reviewItems: 0,
+    usage: { storedBytes: 0, limitBytes: 1_000_000, state: "ok" },
     capabilities: options?.batchControl === false ? {} : { batchControl: true },
-  } as unknown as AccountOverview;
+  });
 }
 
 const sampleDrafts: IssueMemoryDraftResult = {
@@ -148,7 +156,6 @@ describe("issueMemoryDrafts coordinator", () => {
     });
     const tokenA = state.requestToken;
 
-    // Route switch to a different host resets the session and drops late reply from ghCom.
     state = syncDraftContext(state, { issueKey: ghEnt, accountId: accountA, link });
     expect(state.phase).toBe("closed");
     const afterStaleRoute = receiveDraftResult(state, {
@@ -161,7 +168,6 @@ describe("issueMemoryDrafts coordinator", () => {
     expect(afterStaleRoute.phase).toBe("closed");
     expect(afterStaleRoute.items).toEqual([]);
 
-    // Account switch A -> B while loading drops late reply for account A.
     state = startDraftRequest(state, {
       issueKey: ghEnt,
       accountId: accountA,
@@ -215,7 +221,6 @@ describe("issueMemoryDrafts coordinator", () => {
     expect(state.target).toEqual({ _tag: "project", sharedProjectId: sharedProjA });
     expect(state.linkProject).toBe(false);
 
-    // Edit item 1 before saving; partial failure keeps item 1 WITH edit intact while removing item 0.
     const secondId = state.items[1]?.id ?? "";
     state = updateDraftStatement(state, secondId, "Retry backoff starts at 5 seconds (edited).");
 
@@ -243,7 +248,6 @@ describe("issueMemoryDrafts coordinator", () => {
     expect(partial.items[0]?.statement).toBe("Retry backoff starts at 5 seconds (edited).");
     expect(partial.items[0]?.lastError).toContain("Retry");
 
-    // Opt-in link sends confirm-project-link before batch-control.
     const withLink = setLinkProjectOption(partial, true, unlinked);
     expect(withLink.linkProject).toBe(true);
     const sentWithLink: Array<DirectAccountControlCommand> = [];
@@ -310,7 +314,6 @@ describe("issueMemoryDrafts coordinator", () => {
     expect(recovered.savedCount).toBe(2);
     expect(recovered.errorMessage).toBeNull();
 
-    // Relink change while drafts are open blocks save until explicit re-confirmation.
     const linkedB = resolveIssueProjectLinkSnapshot(
       makeOverview({ linkedTo: sharedProjB, linkGeneration: 2 }),
       envId,

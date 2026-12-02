@@ -580,7 +580,6 @@ describe("createIssueEnvironmentAtoms", () => {
           yield* Fiber.join(f2);
           yield* Fiber.join(f3);
 
-          // Duplicate inputA coalesces into 1 RPC, while distinct host inputB runs separately.
           expect(started.map((item) => item.host)).toEqual(["host-a.example", "host-b.example"]);
         }),
       ),

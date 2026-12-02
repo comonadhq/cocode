@@ -59,7 +59,7 @@ function sliceUtf16Safe(text: string, maxChars: number): string {
   return text.slice(0, end);
 }
 
-function truncateUtf8(
+function truncateUtf8AtCodepointBoundary(
   text: string,
   maxBytes: number,
 ): {
@@ -72,7 +72,6 @@ function truncateUtf8(
     return { text, keptBytes: encoded.byteLength, totalBytes: encoded.byteLength };
   }
   let end = maxBytes;
-  // Walk back over UTF-8 continuation bytes so we never slice mid-codepoint.
   while (end > 0 && ((encoded[end] ?? 0) & 0xc0) === 0x80) {
     end -= 1;
   }
@@ -415,7 +414,7 @@ const make = Effect.gen(function* () {
 
       const rawPacket = formatIssuePacket({ detail, comments, threads });
       const maskedPacket = maskText(rawPacket);
-      const bounded = truncateUtf8(maskedPacket, ISSUE_MEMORY_SOURCE_MAX_BYTES);
+      const bounded = truncateUtf8AtCodepointBoundary(maskedPacket, ISSUE_MEMORY_SOURCE_MAX_BYTES);
 
       const coverage: IssueMemorySourceCoverage = {
         comments: {

@@ -9,6 +9,7 @@ import {
 } from "@cocode/contracts";
 import {
   AccountId,
+  AccountOverview,
   AccountRevision,
   SharedProjectId,
   type ControlReceipt,
@@ -17,6 +18,7 @@ import {
 import * as Effect from "effect/Effect";
 import { AtomRegistry } from "effect/reactivity";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Schema from "effect/Schema";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -182,6 +184,47 @@ function setDetail(next: IssueDetail) {
 
 function setComments(comments: IssueDetail["comments"]) {
   setDetail({ ...defaultDetail, comments });
+}
+
+const decodeOverview = Schema.decodeSync(AccountOverview);
+
+function makeReadyAccount(accountId: AccountId, sharedProjectId: SharedProjectId) {
+  return {
+    kind: "ready" as const,
+    session: { accountId, relayOrigin: "https://relay.example" },
+    overview: decodeOverview({
+      accountId,
+      revision: 5,
+      controls: {
+        capturePaused: false,
+        captureChangedAt: 1,
+        routine: {
+          enabled: false,
+          schedule: { localTime: "02:00", timeZone: "Europe/London" },
+          profile: null,
+          changedAt: 1,
+        },
+        exposures: [],
+        providerRoots: [],
+      },
+      environments: [
+        {
+          environmentId: EnvironmentId.make("env-1"),
+          state: "bound",
+          lastSyncedRevision: 1,
+        },
+      ],
+      sharedProjects: [{ sharedProjectId, name: "Core", changedAt: 1 }],
+      links: [],
+      runs: [],
+      pendingRequests: [],
+      deletions: [],
+      suppressions: [],
+      reviewItems: 0,
+      usage: { storedBytes: 0, limitBytes: 1_000_000, state: "ok" },
+      capabilities: { batchControl: true },
+    }),
+  };
 }
 
 describe("IssueDetailPanel", () => {
@@ -375,33 +418,7 @@ describe("IssueDetailPanel", () => {
         internalComments: true,
       },
     });
-    state.accountView = {
-      kind: "ready",
-      session: { accountId, relayOrigin: "https://relay.example" },
-      overview: {
-        accountId,
-        revision: AccountRevision.make(5),
-        controls: { capturePaused: false, changedAt: AccountRevision.make(1) },
-        storage: { usedBytes: 0, limitBytes: 1_000_000 },
-        environments: [
-          {
-            environmentId: EnvironmentId.make("env-1"),
-            label: "Dev",
-            state: "bound",
-            lastSeenAt: 1,
-          },
-        ],
-        sharedProjects: [
-          { sharedProjectId: sharedProjId, name: "Core", changedAt: AccountRevision.make(1) },
-        ],
-        links: [],
-        pendingRequests: [],
-        deletions: [],
-        suppressions: [],
-        workScopes: [],
-        capabilities: { batchControl: true },
-      },
-    };
+    state.accountView = makeReadyAccount(accountId, sharedProjId);
     state.draftResponder = (input) => ({
       _tag: "drafts",
       drafts: input.includeInternalNotes
@@ -505,33 +522,6 @@ describe("IssueDetailPanel", () => {
     const sharedProjId = SharedProjectId.make("sp-core");
     const accountA = AccountId.make("acct-a");
     const accountB = AccountId.make("acct-b");
-    const makeReadyAccount = (accountId: AccountId) => ({
-      kind: "ready" as const,
-      session: { accountId, relayOrigin: "https://relay.example" },
-      overview: {
-        accountId,
-        revision: AccountRevision.make(5),
-        controls: { capturePaused: false, changedAt: AccountRevision.make(1) },
-        storage: { usedBytes: 0, limitBytes: 1_000_000 },
-        environments: [
-          {
-            environmentId: EnvironmentId.make("env-1"),
-            label: "Dev",
-            state: "bound",
-            lastSeenAt: 1,
-          },
-        ],
-        sharedProjects: [
-          { sharedProjectId: sharedProjId, name: "Core", changedAt: AccountRevision.make(1) },
-        ],
-        links: [],
-        pendingRequests: [],
-        deletions: [],
-        suppressions: [],
-        workScopes: [],
-        capabilities: { batchControl: true },
-      },
-    });
     const draftWith = (statement: string): IssueMemoryDraftResult => ({
       _tag: "drafts",
       drafts: [{ statement, certainty: "clear" }],
@@ -546,7 +536,7 @@ describe("IssueDetailPanel", () => {
     });
 
     setDetail(defaultDetail);
-    state.accountView = makeReadyAccount(accountA);
+    state.accountView = makeReadyAccount(accountA, sharedProjId);
 
     let resolveFirstA: ((result: IssueMemoryDraftResult) => void) | null = null;
     let resolveSecondA: ((result: IssueMemoryDraftResult) => void) | null = null;
@@ -581,7 +571,7 @@ describe("IssueDetailPanel", () => {
       .toBeInTheDocument();
 
     await act(() => {
-      state.accountView = makeReadyAccount(accountB);
+      state.accountView = makeReadyAccount(accountB, sharedProjId);
       registry.refresh(sharedContextAccount.accountAtom);
     });
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
@@ -603,7 +593,7 @@ describe("IssueDetailPanel", () => {
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
 
     await act(() => {
-      state.accountView = makeReadyAccount(accountA);
+      state.accountView = makeReadyAccount(accountA, sharedProjId);
       registry.refresh(sharedContextAccount.accountAtom);
     });
     await screen.getByRole("button", { name: "Memorise" }).click();
@@ -612,13 +602,13 @@ describe("IssueDetailPanel", () => {
       .toBeInTheDocument();
 
     await act(() => {
-      state.accountView = makeReadyAccount(accountB);
+      state.accountView = makeReadyAccount(accountB, sharedProjId);
       registry.refresh(sharedContextAccount.accountAtom);
     });
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
 
     await act(() => {
-      state.accountView = makeReadyAccount(accountA);
+      state.accountView = makeReadyAccount(accountA, sharedProjId);
       registry.refresh(sharedContextAccount.accountAtom);
     });
     await act(async () => {
@@ -632,33 +622,7 @@ describe("IssueDetailPanel", () => {
     const sharedProjId = SharedProjectId.make("sp-core");
     const accountId = AccountId.make("acct-1");
     setDetail(defaultDetail);
-    state.accountView = {
-      kind: "ready",
-      session: { accountId, relayOrigin: "https://relay.example" },
-      overview: {
-        accountId,
-        revision: AccountRevision.make(5),
-        controls: { capturePaused: false, changedAt: AccountRevision.make(1) },
-        storage: { usedBytes: 0, limitBytes: 1_000_000 },
-        environments: [
-          {
-            environmentId: EnvironmentId.make("env-1"),
-            label: "Dev",
-            state: "bound",
-            lastSeenAt: 1,
-          },
-        ],
-        sharedProjects: [
-          { sharedProjectId: sharedProjId, name: "Core", changedAt: AccountRevision.make(1) },
-        ],
-        links: [],
-        pendingRequests: [],
-        deletions: [],
-        suppressions: [],
-        workScopes: [],
-        capabilities: { batchControl: true },
-      },
-    };
+    state.accountView = makeReadyAccount(accountId, sharedProjId);
     state.draftResponder = () => ({
       _tag: "drafts",
       drafts: [{ statement: "Export worker streams 500-row chunks.", certainty: "clear" }],
