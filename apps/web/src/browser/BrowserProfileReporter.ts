@@ -40,8 +40,9 @@ const reportTargetsAtom = Atom.make((get) => {
  */
 export function startBrowserProfileReporting(): () => void {
   const reported: ReportedProfiles = new Map();
+  let stopped = false;
   const report = () => {
-    if (!getClientSettingsHydratedSnapshot()) return;
+    if (stopped || !getClientSettingsHydratedSnapshot()) return;
     const settings = getClientSettings();
     const input: ProfileReport = {
       profiles: settings.browserProfiles,
@@ -56,7 +57,7 @@ export function startBrowserProfileReporting(): () => void {
         { environmentId, input },
         { reportFailure: false },
       ).then((result) => {
-        if (result._tag === "Success") {
+        if (!stopped && result._tag === "Success") {
           appAtomRegistry.refresh(previewEnvironment.listProfiles({ environmentId, input: {} }));
         }
       });
@@ -69,6 +70,7 @@ export function startBrowserProfileReporting(): () => void {
   ];
   report();
   return () => {
+    stopped = true;
     for (const unsubscribe of unsubscribes) unsubscribe();
   };
 }
