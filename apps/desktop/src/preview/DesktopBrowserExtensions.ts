@@ -1,4 +1,5 @@
 import {
+  BROWSER_EXTENSION_MAX_ARCHIVE_BYTES,
   BrowserExtensionError,
   type BrowserExtensionId,
   type BrowserExtensionListResult,
@@ -14,6 +15,7 @@ import { makeBrowserExtensionStore } from "@cocode/shared/browserExtensions/impo
 import type { Session } from "electron";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Semaphore from "effect/Semaphore";
@@ -65,6 +67,15 @@ export class DesktopBrowserExtensions extends Context.Service<
       readonly environmentId: string;
       readonly profileId: string;
     }) => Effect.Effect<void, BrowserExtensionError>;
+    readonly readPickedArchiveFile: (filePath: string) => Effect.Effect<
+      {
+        readonly kind: "archive";
+        readonly fileName: string;
+        readonly format: "zip" | "crx";
+        readonly bytesBase64: string;
+      },
+      BrowserExtensionError
+    >;
     readonly reconcileSession: (
       environmentId: string,
       profileId: string | undefined,
@@ -90,6 +101,7 @@ export const make = Effect.fn("DesktopBrowserExtensions.make")(function* (
   const managedPolicy = yield* DesktopManagedPolicy.DesktopManagedPolicy;
   const browserSession = yield* BrowserSession.BrowserSession;
   const previewManager = yield* PreviewManager.PreviewManager;
+  const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const reconcileGate = yield* Semaphore.make(1);
 
@@ -185,10 +197,7 @@ export const make = Effect.fn("DesktopBrowserExtensions.make")(function* (
             catch: (cause) =>
               new BrowserExtensionError({
                 reason: "runtime-error",
-                detail:
-                  cause instanceof Error
-                    ? cause.message
-                    : "Could not load extension into Electron session.",
+                detail: "Could not load extension into Electron session.",
                 cause,
               }),
           }).pipe(Effect.result);
@@ -271,6 +280,9 @@ export const make = Effect.fn("DesktopBrowserExtensions.make")(function* (
     }) {
       const bindingKey = bindingKeyFor(environmentId, profileId);
       const updated = yield* store.setEnabled(bindingKey, profileId, extensionId, enabled);
+      if (!enabled) {
+        loadErrorsByBinding.get(bindingKey)?.delete(extensionId);
+      }
       yield* reconcileOpenSessionIfPresent(environmentId, profileId);
       const loadError = loadErrorsByBinding.get(bindingKey)?.get(extensionId);
       return loadError === undefined ? updated : { ...updated, loadError };
@@ -294,6 +306,13 @@ export const make = Effect.fn("DesktopBrowserExtensions.make")(function* (
       const result = yield* store.update(bindingKey, profileId, extensionId);
       if (result.status === "updated") {
         yield* reconcileOpenSessionIfPresent(environmentId, profileId);
+        const loadError = loadErrorsByBinding.get(bindingKey)?.get(extensionId);
+        if (loadError !== undefined) {
+          return {
+            status: "updated" as const,
+            extension: { ...result.extension, loadError },
+          };
+        }
       }
       return result;
     }),
@@ -305,6 +324,57 @@ export const make = Effect.fn("DesktopBrowserExtensions.make")(function* (
         yield* reconcileOpenSessionIfPresent(environmentId, profileId);
       },
     ),
+    readPickedArchiveFile: Effect.fn("DesktopBrowserExtensions.readPickedArchiveFile")(function* (
+      filePath: string,
+    ) {
+      const fileName = path.basename(filePath);
+      const lower = fileName.toLowerCase();
+      const format = lower.endsWith(".crx") ? "crx" : lower.endsWith(".zip") ? "zip" : null;
+      if (format === null) {
+        return yield* new BrowserExtensionError({
+          reason: "invalid-source",
+          detail: "Select a .crx or .zip extension archive.",
+        });
+      }
+      const info = yield* fileSystem.stat(filePath).pipe(
+        Effect.mapError(
+          (cause) =>
+            new BrowserExtensionError({
+              reason: "invalid-source",
+              detail: "Could not read selected extension archive.",
+              cause,
+            }),
+        ),
+      );
+      if (Number(info.size) > BROWSER_EXTENSION_MAX_ARCHIVE_BYTES) {
+        return yield* new BrowserExtensionError({
+          reason: "unsafe-archive",
+          detail: "Extension archive exceeds the 25 MB limit.",
+        });
+      }
+      const bytes = yield* fileSystem.readFile(filePath).pipe(
+        Effect.mapError(
+          (cause) =>
+            new BrowserExtensionError({
+              reason: "invalid-source",
+              detail: "Could not read selected extension archive.",
+              cause,
+            }),
+        ),
+      );
+      if (bytes.byteLength > BROWSER_EXTENSION_MAX_ARCHIVE_BYTES) {
+        return yield* new BrowserExtensionError({
+          reason: "unsafe-archive",
+          detail: "Extension archive exceeds the 25 MB limit.",
+        });
+      }
+      return {
+        kind: "archive" as const,
+        fileName,
+        format,
+        bytesBase64: Buffer.from(bytes).toString("base64"),
+      };
+    }),
     reconcileSession,
   });
 });

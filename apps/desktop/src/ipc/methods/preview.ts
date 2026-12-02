@@ -1,6 +1,4 @@
 import {
-  BROWSER_EXTENSION_MAX_ARCHIVE_BYTES,
-  BrowserExtensionError,
   BrowserExtensionListResult,
   BrowserExtensionUpdateResult,
   DesktopPreviewAnnotationSendEnabledInputSchema,
@@ -48,8 +46,6 @@ import {
   StagedBrowserExtension,
 } from "@cocode/contracts";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 import * as NodeURL from "node:url";
@@ -474,24 +470,8 @@ export const pickExtensionSource = DesktopIpc.makeIpcMethod({
     });
     const filePath = paths[0];
     if (filePath === undefined) return null;
-    const fileSystem = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const info = yield* fileSystem.stat(filePath);
-    if (Number(info.size) > BROWSER_EXTENSION_MAX_ARCHIVE_BYTES) {
-      return yield* new BrowserExtensionError({
-        reason: "unsafe-archive",
-        detail: "Extension archive exceeds the 25 MB limit.",
-      });
-    }
-    const bytes = yield* fileSystem.readFile(filePath);
-    const fileName = path.basename(filePath);
-    const format = fileName.toLowerCase().endsWith(".crx") ? "crx" : "zip";
-    return {
-      kind: "archive",
-      fileName,
-      format,
-      bytesBase64: Buffer.from(bytes).toString("base64"),
-    } as const;
+    const extensions = yield* DesktopBrowserExtensions.DesktopBrowserExtensions;
+    return yield* extensions.readPickedArchiveFile(filePath);
   }),
 });
 

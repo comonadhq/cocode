@@ -107,18 +107,15 @@ it.layer(NodeServices.layer)("DesktopBrowserExtensions", (it) => {
         expect(installed.enabled).toBe(true);
         expect(loadExtension).not.toHaveBeenCalled();
 
-        // Pre-attach session reconciliation loads the extension with allowFileAccess: false.
         openSession = fakeSession;
         yield* service.reconcileSession("env-1", "work", fakeSession);
         expect(loadExtension).toHaveBeenCalledTimes(1);
         expect(loadExtension).toHaveBeenCalledWith(expect.any(String), { allowFileAccess: false });
         expect(reloadSessionGuests).not.toHaveBeenCalled();
 
-        // Incognito never loads extensions.
         yield* service.reconcileSession("env-1", "incognito", fakeSession);
         expect(loadExtension).toHaveBeenCalledTimes(1);
 
-        // Disabling unloads from the open session and reloads guests to clear injected scripts.
         yield* service.setExtensionEnabled({
           environmentId: "env-1",
           profileId: "work",
@@ -128,14 +125,37 @@ it.layer(NodeServices.layer)("DesktopBrowserExtensions", (it) => {
         expect(removeExtension).toHaveBeenCalledWith("electron-id-1");
         expect(reloadSessionGuests).toHaveBeenCalledWith(fakeSession);
 
-        // Policy denial and unreadable policy both fail closed and unload active extensions.
+        loadExtension.mockRejectedValueOnce(new Error("broken manifest"));
+        const failedEnable = yield* service.setExtensionEnabled({
+          environmentId: "env-1",
+          profileId: "work",
+          extensionId: installed.extensionId,
+          enabled: true,
+        });
+        expect(failedEnable.loadError).toBe("Could not load extension into Electron session.");
+
+        openSession = undefined;
+        const disabledClosed = yield* service.setExtensionEnabled({
+          environmentId: "env-1",
+          profileId: "work",
+          extensionId: installed.extensionId,
+          enabled: false,
+        });
+        expect(disabledClosed.loadError).toBeUndefined();
+
+        openSession = fakeSession;
         yield* service.setExtensionEnabled({
           environmentId: "env-1",
           profileId: "work",
           extensionId: installed.extensionId,
           enabled: true,
         });
-        expect(loadExtension).toHaveBeenCalledTimes(2);
+        expect(loadExtension).toHaveBeenCalledTimes(3);
+
+        const missingArchive = yield* service
+          .readPickedArchiveFile(path.join(tempDir, "missing.zip"))
+          .pipe(Effect.flip);
+        expect(missingArchive.reason).toBe("invalid-source");
 
         policyMode = "deny";
         const denied = yield* service
