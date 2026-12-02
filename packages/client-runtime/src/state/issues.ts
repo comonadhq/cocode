@@ -10,6 +10,7 @@ import {
   type IssueListEntry,
   IssueListInput,
   type IssueListResult,
+  type IssueMemoryDraftInput,
   type IssueRef,
   IssueScopeRef,
 } from "@cocode/contracts";
@@ -37,6 +38,39 @@ export function issueEntryKey(
   entry: Pick<IssueListEntry, "projectId" | "host" | "scope" | "key">,
 ): string {
   return `${entry.projectId}\u0000${entry.host.toLowerCase()}\u0000${entry.scope.toLowerCase()}\u0000${entry.key}`;
+}
+
+/** Full cross-tracker issue identity for session-isolated draft flows and single-flight keys. */
+export function issueIdentityKey(
+  environmentId: EnvironmentId,
+  ref: Pick<IssueRef, "projectId" | "tracker" | "host" | "scope" | "key">,
+): string {
+  return JSON.stringify([
+    environmentId,
+    ref.projectId,
+    ref.tracker,
+    (ref.host ?? "").toLowerCase(),
+    ref.scope.toLowerCase(),
+    ref.key,
+  ]);
+}
+
+export function issueMemoryDraftKey(
+  environmentId: EnvironmentId,
+  input: Pick<
+    IssueMemoryDraftInput,
+    "projectId" | "tracker" | "host" | "scope" | "key" | "includeInternalNotes"
+  >,
+): string {
+  return JSON.stringify([
+    environmentId,
+    input.projectId,
+    input.tracker,
+    (input.host ?? "").toLowerCase(),
+    input.scope.toLowerCase(),
+    input.key,
+    input.includeInternalNotes === true,
+  ]);
 }
 
 /**
@@ -302,6 +336,15 @@ export function createIssueEnvironmentAtoms<R, E>(
         mode: "singleFlight",
         key: ({ environmentId, input }) =>
           JSON.stringify([environmentId, input.projectId, input.scope, input.key, input.cursor]),
+      },
+    }),
+    memoryDrafts: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:issues:memory-drafts",
+      tag: WS_METHODS.issuesMemoryDrafts,
+      scheduler: commandScheduler,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) => issueMemoryDraftKey(environmentId, input),
       },
     }),
     /** Read when the composer opens: what a scope offers a new issue changes with a commit. */

@@ -1,7 +1,26 @@
-import { EnvironmentId, IssueTrackerKind, ProjectId, type IssueDetail } from "@cocode/contracts";
+import { RegistryContext } from "@effect/atom-react";
+import {
+  EnvironmentId,
+  IssueTrackerKind,
+  ProjectId,
+  type IssueDetail,
+  type IssueMemoryDraftInput,
+  type IssueMemoryDraftResult,
+} from "@cocode/contracts";
+import {
+  AccountId,
+  AccountRevision,
+  SharedProjectId,
+  type ControlReceipt,
+  type DirectAccountControlCommand,
+} from "@cocode/contracts/sharedContext";
+import * as Effect from "effect/Effect";
+import { AtomRegistry } from "effect/reactivity";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
+
+import "~/index.css";
 
 import { act, render } from "../../../test/render";
 
@@ -56,10 +75,39 @@ const defaultDetail = vi.hoisted(() => ({
 const state = vi.hoisted(() => ({
   openLink: vi.fn(async () => {}),
   detail: null as IssueDetail | null,
+  accountView: { kind: "signed-out" } as Record<string, unknown>,
+  draftCalls: [] as Array<IssueMemoryDraftInput>,
+  draftResponder: null as ((input: IssueMemoryDraftInput) => IssueMemoryDraftResult) | null,
+  controlCalls: [] as Array<DirectAccountControlCommand>,
+  controlResponder: null as ((command: DirectAccountControlCommand) => ControlReceipt) | null,
+  refreshAccount: vi.fn(),
 }));
 
 vi.mock(import("~/browser/useOpenLink"), () => ({ useOpenLink: () => state.openLink }));
 vi.mock(import("./IssueThreadLinks"), () => ({ IssueThreadLinks: (() => null) as never }));
+vi.mock(import("~/cloud/sharedContextState"), async (original) => {
+  const { Atom } = await import("effect/reactivity");
+  const actual = await original();
+  return {
+    ...actual,
+    sharedContextAccount: {
+      ...actual.sharedContextAccount,
+      accountAtom: Atom.make(() => state.accountView) as never,
+      refresh: state.refreshAccount,
+      control: {
+        label: "mock:shared-context:control",
+        run: (_registry: unknown, input: { readonly command: DirectAccountControlCommand }) =>
+          Effect.sync(() => {
+            state.controlCalls.push(input.command);
+            if (state.controlResponder === null) {
+              throw new Error("Unexpected control call");
+            }
+            return state.controlResponder(input.command);
+          }),
+      } as never,
+    },
+  };
+});
 vi.mock(import("~/state/issues"), async (original) => {
   const { Atom } = await import("effect/reactivity");
   const actual = await original();
@@ -84,6 +132,18 @@ vi.mock(import("~/state/issues"), async (original) => {
       detail: (() => Atom.make(() => AsyncResult.success(state.detail ?? defaultDetail))) as never,
       candidates: (() => candidatesAtom) as never,
       comment: { ...actual.issueEnvironment.comment, permissionAtom: () => allowed },
+      memoryDrafts: {
+        label: "mock:issues:memory-drafts",
+        permissionAtom: () => allowed,
+        run: (_registry: unknown, arg: { readonly input: IssueMemoryDraftInput }) =>
+          Effect.sync(() => {
+            state.draftCalls.push(arg.input);
+            if (state.draftResponder === null) {
+              throw new Error("Unexpected memoryDrafts call");
+            }
+            return state.draftResponder(arg.input);
+          }),
+      } as never,
     },
   };
 });
@@ -100,6 +160,12 @@ const reference = {
 
 function setDetail(next: IssueDetail) {
   state.openLink.mockClear();
+  state.refreshAccount.mockClear();
+  state.draftCalls = [];
+  state.controlCalls = [];
+  state.draftResponder = null;
+  state.controlResponder = null;
+  state.accountView = { kind: "signed-out" };
   state.detail = next;
 }
 
@@ -281,5 +347,146 @@ describe("IssueDetailPanel", () => {
 
     await expect.element(page.getByRole("option", { name: "alice" })).toBeInTheDocument();
     await expect.element(page.getByRole("option", { name: "bob" })).not.toBeInTheDocument();
+  });
+
+  it("[control:b02-issue-draft-ui] [control:b02-issue-save-recovery] opens Memorise, toggles opt-in internal notes, saves once on unlinked project, and retains edited drafts on partial failure", async () => {
+    const sharedProjId = SharedProjectId.make("sp-core");
+    const accountId = AccountId.make("acct-1");
+    setDetail({
+      ...defaultDetail,
+      tracker: IssueTrackerKind.make("jira"),
+      host: "acme.atlassian.net",
+      scope: "HELP",
+      key: "HELP-7",
+      displayKey: "HELP-7",
+      capabilities: {
+        ...defaultDetail.capabilities,
+        internalComments: true,
+      },
+    });
+    state.accountView = {
+      kind: "ready",
+      session: { accountId, relayOrigin: "https://relay.example" },
+      overview: {
+        accountId,
+        revision: AccountRevision.make(5),
+        controls: { capturePaused: false, changedAt: AccountRevision.make(1) },
+        storage: { usedBytes: 0, limitBytes: 1_000_000 },
+        environments: [
+          {
+            environmentId: EnvironmentId.make("env-1"),
+            label: "Dev",
+            state: "bound",
+            lastSeenAt: 1,
+          },
+        ],
+        sharedProjects: [
+          { sharedProjectId: sharedProjId, name: "Core", changedAt: AccountRevision.make(1) },
+        ],
+        links: [],
+        pendingRequests: [],
+        deletions: [],
+        suppressions: [],
+        workScopes: [],
+        capabilities: { batchControl: true },
+      },
+    };
+    state.draftResponder = (input) => ({
+      _tag: "drafts",
+      drafts: input.includeInternalNotes
+        ? [
+            { statement: "Export worker streams 500-row chunks.", certainty: "clear" },
+            { statement: "Staging DB pool size is 4.", certainty: "uncertain" },
+          ]
+        : [{ statement: "Export worker streams 500-row chunks.", certainty: "clear" }],
+      coverage: {
+        comments: { read: input.includeInternalNotes ? 3 : 2, older: true },
+        events: true,
+        linkedPullRequests: false,
+        internalNotes: input.includeInternalNotes === true,
+        linkedThreads: 1,
+        truncated: null,
+      },
+    });
+    let saveAttempt = 0;
+    state.controlResponder = () => {
+      saveAttempt += 1;
+      if (saveAttempt === 1) {
+        return {
+          actor: accountId,
+          accountRevision: AccountRevision.make(6),
+          outcome: {
+            _tag: "batch",
+            items: [
+              { _tag: "applied", refs: [] },
+              { _tag: "rejected", reason: "stale-revision" },
+            ],
+          },
+        };
+      }
+      return {
+        actor: accountId,
+        accountRevision: AccountRevision.make(7),
+        outcome: {
+          _tag: "batch",
+          items: [{ _tag: "applied", refs: [] }],
+        },
+      };
+    };
+
+    const jiraRef = {
+      projectId: ProjectId.make("project-1"),
+      tracker: IssueTrackerKind.make("jira"),
+      host: "acme.atlassian.net",
+      scope: "HELP",
+      key: "HELP-7",
+    };
+
+    const registry = AtomRegistry.make();
+    using _disposeRegistry = { [Symbol.dispose]: () => registry.dispose() };
+
+    await using screen = await render(
+      <RegistryContext.Provider value={registry}>
+        <IssueDetailPanel environmentId={EnvironmentId.make("env-1")} reference={jiraRef} />
+      </RegistryContext.Provider>,
+    );
+
+    await screen.getByRole("button", { name: "Memorise" }).click();
+    await expect
+      .element(page.getByText("Read 2 comments (older comments skipped) · 1 linked thread."))
+      .toBeInTheDocument();
+    expect(state.draftCalls[0]?.includeInternalNotes).toBeUndefined();
+
+    const internalToggle = page.getByRole("switch", { name: "Include internal notes" });
+    await expect.element(internalToggle).not.toBeChecked();
+    await internalToggle.click();
+    await expect
+      .element(
+        page.getByText(
+          "Read 3 comments (older comments skipped) · 1 linked thread · internal notes included.",
+        ),
+      )
+      .toBeInTheDocument();
+    expect(state.draftCalls[1]?.includeInternalNotes).toBe(true);
+
+    const linkCheckbox = page.getByRole("checkbox", { name: "Also link this project to Core" });
+    await expect.element(linkCheckbox).not.toBeChecked();
+
+    const secondTextarea = page.getByRole("textbox", { name: "Memory 2 statement" });
+    await userEvent.fill(secondTextarea, "Staging DB pool size is 4 (verified).");
+
+    await page.getByRole("button", { name: "Save 2 memories" }).click();
+    await expect.element(page.getByText(/Saved 1 memories\. 1 failed/)).toBeInTheDocument();
+    await expect
+      .element(page.getByRole("textbox", { name: "Memory 1 statement" }))
+      .toHaveValue("Staging DB pool size is 4 (verified).");
+
+    expect(state.controlCalls).toHaveLength(1);
+    expect(state.controlCalls[0]?._tag).toBe("batch-control");
+
+    await page.getByRole("button", { name: "Save 1 memory" }).click();
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    expect(state.controlCalls).toHaveLength(2);
+    expect(state.refreshAccount).toHaveBeenCalledTimes(2);
   });
 });

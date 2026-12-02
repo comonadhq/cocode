@@ -1,0 +1,436 @@
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { IssueMemoryDrafts } from "@cocode/client-runtime/relay";
+import { issueIdentityKey } from "@cocode/client-runtime/state/issues";
+import { squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
+import type { EnvironmentId, IssueDetail, IssueRef } from "@cocode/contracts";
+import type { DirectAccountControlCommand } from "@cocode/contracts/sharedContext";
+import { useContext, useState } from "react";
+import { Pressable, ScrollView, TextInput, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
+import { SymbolView } from "../../components/ui/AppSymbol";
+import { AppText as Text } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
+import { Chip } from "../../components/ui/Chip";
+import { Notice } from "../../components/ui/Notice";
+import { Sheet } from "../../components/ui/Sheet";
+import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
+import { Toast } from "../../components/ui/Toast";
+import { sharedContextAccount } from "../cloud/sharedContextState";
+import { issueEnvironment } from "../../state/issues";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { issueCommandError } from "./issuePresentation";
+
+export function useIssueMemorise(props: {
+  readonly environmentId: EnvironmentId;
+  readonly reference: IssueRef;
+  readonly detail: IssueDetail | null;
+}) {
+  const { environmentId, reference, detail } = props;
+  const registry = useContext(RegistryContext);
+  const insets = useSafeAreaInsets();
+  const canDraft = useAtomValue(issueEnvironment.memoryDrafts.permissionAtom(environmentId));
+  const accountView = useAtomValue(sharedContextAccount.accountAtom);
+  const runDrafts = useAtomCommand(issueEnvironment.memoryDrafts, { reportFailure: false });
+  const runControl = useAtomCommand(sharedContextAccount.control, { reportFailure: false });
+
+  const fullRef: IssueRef = {
+    ...reference,
+    ...(reference.host !== undefined
+      ? { host: reference.host }
+      : detail?.host !== undefined
+        ? { host: detail.host }
+        : {}),
+  };
+  const issueKey = issueIdentityKey(environmentId, fullRef);
+  const session = accountView.kind === "ready" ? accountView.session : null;
+  const accountId = session?.accountId ?? null;
+  const overview = accountView.kind === "ready" ? accountView.overview : null;
+  const link = IssueMemoryDrafts.resolveIssueProjectLinkSnapshot(
+    overview,
+    environmentId,
+    reference.projectId,
+  );
+
+  const [rawState, setRawState] = useState<IssueMemoryDrafts.IssueMemoryDraftSessionState>(() =>
+    IssueMemoryDrafts.createClosedDraftState(issueKey, accountId),
+  );
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const state = IssueMemoryDrafts.syncDraftContext(rawState, { issueKey, accountId, link });
+
+  const available = canDraft && detail !== null && accountView.kind === "ready";
+
+  const startLoad = (includeInternalNotes: boolean) => {
+    if (!available) return;
+    setSavedNotice(null);
+    const next = IssueMemoryDrafts.startDraftRequest(state, {
+      issueKey,
+      accountId,
+      includeInternalNotes,
+      link,
+    });
+    const token = next.requestToken;
+    setRawState(next);
+    void runDrafts({
+      environmentId,
+      input: {
+        ...fullRef,
+        ...(includeInternalNotes ? { includeInternalNotes: true } : {}),
+      },
+    }).then((result) => {
+      const liveAccount = registry.get(sharedContextAccount.accountAtom);
+      const liveOverview = liveAccount.kind === "ready" ? liveAccount.overview : null;
+      const liveLink = IssueMemoryDrafts.resolveIssueProjectLinkSnapshot(
+        liveOverview,
+        environmentId,
+        reference.projectId,
+      );
+      if (result._tag === "Failure") {
+        const message = issueCommandError(result) ?? "Could not extract memories from this issue.";
+        setRawState((latest) =>
+          IssueMemoryDrafts.receiveDraftError(
+            IssueMemoryDrafts.syncDraftContext(latest, { issueKey, accountId, link: liveLink }),
+            {
+              requestToken: token,
+              issueKey,
+              accountId,
+              message,
+            },
+          ),
+        );
+        return;
+      }
+      setRawState((latest) =>
+        IssueMemoryDrafts.receiveDraftResult(
+          IssueMemoryDrafts.syncDraftContext(latest, { issueKey, accountId, link: liveLink }),
+          {
+            requestToken: token,
+            issueKey,
+            accountId,
+            result: result.value,
+            link: liveLink,
+          },
+        ),
+      );
+    });
+  };
+
+  const close = () => {
+    if (state.saving) return;
+    setRawState(
+      IssueMemoryDrafts.createClosedDraftState(issueKey, accountId, state.requestToken + 1),
+    );
+  };
+
+  const handleSave = async () => {
+    if (session === null || !IssueMemoryDrafts.canSaveDrafts(state)) return;
+    const token = state.requestToken;
+    const beforeSavedCount = state.savedCount;
+    setRawState({ ...state, saving: true, errorMessage: null });
+    const next = await IssueMemoryDrafts.executeDraftSave({
+      state: { ...state, saving: true },
+      environmentId,
+      projectId: reference.projectId,
+      link,
+      sendControl: async (command: DirectAccountControlCommand) => {
+        const res = await runControl({ session, command });
+        if (res._tag === "Failure") {
+          return IssueMemoryDrafts.classifyControlError(squashAtomCommandFailure(res));
+        }
+        return { _tag: "receipt", receipt: res.value };
+      },
+    });
+    if (next.savedCount > beforeSavedCount) {
+      sharedContextAccount.refresh(registry);
+    }
+    const doneAll = next.errorMessage === null && next.items.length === 0;
+    if (doneAll) {
+      setSavedNotice(
+        next.savedCount === 1
+          ? "Saved 1 memory to shared context"
+          : `Saved ${next.savedCount} memories to shared context`,
+      );
+    }
+    setRawState((latest) => {
+      if (
+        latest.requestToken !== token ||
+        latest.issueKey !== issueKey ||
+        latest.accountId !== accountId
+      ) {
+        return latest;
+      }
+      return doneAll
+        ? IssueMemoryDrafts.createClosedDraftState(issueKey, accountId, token + 1)
+        : next;
+    });
+  };
+
+  const selectedCount = IssueMemoryDrafts.selectedValidDrafts(state).length;
+  const activeTarget = state.target;
+  const targetProjectName =
+    activeTarget._tag === "project"
+      ? (link.sharedProjects.find(
+          (project) => project.sharedProjectId === activeTarget.sharedProjectId,
+        )?.name ?? "this shared project")
+      : null;
+
+  const sheet = (
+    <>
+      {savedNotice !== null ? (
+        <Toast message={savedNotice} onDismiss={() => setSavedNotice(null)} />
+      ) : null}
+      {state.phase !== "closed" && detail !== null ? (
+        <Sheet
+          title={`Memorise ${detail.displayKey}`}
+          onClose={close}
+          dismissDisabled={state.saving}
+        >
+          <ScrollView
+            className="flex-1 bg-sheet-solid"
+            contentInsetAdjustmentBehavior="automatic"
+            keyboardShouldPersistTaps="handled"
+            contentContainerClassName="gap-4 p-5"
+            contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
+          >
+            <Text className="text-sm text-foreground-muted">
+              Review extracted memories before saving them to shared context.
+            </Text>
+
+            {detail.capabilities.internalComments === true ? (
+              <View className="flex-row items-center justify-between gap-3 rounded-2xl bg-grouped-card px-4 py-3">
+                <View className="min-w-0 flex-1 gap-0.5">
+                  <Text className="text-sm font-cocode-medium">Include internal notes</Text>
+                  <Text className="text-xs text-foreground-muted">
+                    Jira Service Management internal notes stay excluded unless turned on.
+                  </Text>
+                </View>
+                <ThemedSwitch
+                  accessibilityLabel="Include internal notes"
+                  value={state.includeInternalNotes}
+                  disabled={state.phase === "loading" || state.saving}
+                  onValueChange={(nextValue) => startLoad(nextValue)}
+                />
+              </View>
+            ) : null}
+
+            {state.legacyRelay ? (
+              <Notice
+                message="Legacy relay mode: selected memories save one by one. Update CoCode Connect for batch saves."
+                icon="exclamationmark.triangle"
+              />
+            ) : null}
+
+            {state.relinkPending ? (
+              <View className="gap-2 rounded-2xl bg-grouped-card p-4">
+                <Text className="text-sm font-cocode-medium">Project link changed</Text>
+                <Text className="text-xs text-foreground-muted">
+                  This project&apos;s shared-context link changed while drafts were open. Confirm
+                  the destination before saving.
+                </Text>
+                <Button
+                  label="Confirm target"
+                  tone="secondary"
+                  size="compact"
+                  onPress={() =>
+                    setRawState((latest) => IssueMemoryDrafts.confirmRelinkTarget(latest, link))
+                  }
+                />
+              </View>
+            ) : null}
+
+            {state.phase === "loading" ? (
+              <View className="items-center gap-3 py-8">
+                <AppActivityIndicator colorClassName="accent-icon" />
+                <Text className="text-sm text-foreground-muted">
+                  Extracting memory drafts from issue history…
+                </Text>
+              </View>
+            ) : null}
+
+            {state.phase === "unavailable" ? (
+              <View className="gap-3">
+                <Notice
+                  message={
+                    state.unavailableReason === "no-text-generation-model"
+                      ? "No text generation model is ready. Configure a provider model in Settings."
+                      : "Could not generate memory drafts right now. Try again."
+                  }
+                  icon="exclamationmark.triangle"
+                />
+                <Button
+                  label="Try again"
+                  tone="primary"
+                  fullWidth
+                  onPress={() => startLoad(state.includeInternalNotes)}
+                />
+              </View>
+            ) : null}
+
+            {state.phase === "error" && state.errorMessage !== null ? (
+              <View className="gap-3">
+                <Notice message={state.errorMessage} tone="danger" icon="exclamationmark.circle" />
+                <Button
+                  label="Try again"
+                  tone="primary"
+                  fullWidth
+                  onPress={() => startLoad(state.includeInternalNotes)}
+                />
+              </View>
+            ) : null}
+
+            {state.phase === "ready" ? (
+              <View className="gap-4">
+                {state.coverage !== null ? (
+                  <Text className="text-xs text-foreground-muted">
+                    {IssueMemoryDrafts.formatCoverageSummary(state.coverage)}
+                  </Text>
+                ) : null}
+
+                {state.errorMessage !== null ? (
+                  <Notice
+                    message={state.errorMessage}
+                    tone="danger"
+                    icon="exclamationmark.circle"
+                  />
+                ) : null}
+
+                <View className="gap-2">
+                  <Text className="text-xs font-cocode-medium text-foreground-muted">
+                    Save destination
+                  </Text>
+                  <View className="flex-row flex-wrap gap-2">
+                    {link.sharedProjects.map((project) => (
+                      <Chip
+                        key={project.sharedProjectId}
+                        label={project.name}
+                        selected={
+                          state.target._tag === "project" &&
+                          state.target.sharedProjectId === project.sharedProjectId
+                        }
+                        disabled={state.saving}
+                        onPress={() =>
+                          setRawState((latest) =>
+                            IssueMemoryDrafts.selectSaveTarget(
+                              latest,
+                              { _tag: "project", sharedProjectId: project.sharedProjectId },
+                              link,
+                            ),
+                          )
+                        }
+                      />
+                    ))}
+                    <Chip
+                      label="Personal"
+                      selected={state.target._tag === "personal"}
+                      disabled={state.saving}
+                      onPress={() =>
+                        setRawState((latest) =>
+                          IssueMemoryDrafts.selectSaveTarget(latest, { _tag: "personal" }, link),
+                        )
+                      }
+                    />
+                  </View>
+
+                  {link.canLinkProject &&
+                  state.target._tag === "project" &&
+                  targetProjectName !== null ? (
+                    <View className="flex-row items-center justify-between gap-3 rounded-2xl bg-grouped-card px-4 py-3">
+                      <Text className="min-w-0 flex-1 text-xs text-foreground-muted">
+                        Also link this project to {targetProjectName}
+                      </Text>
+                      <ThemedSwitch
+                        accessibilityLabel={`Also link this project to ${targetProjectName}`}
+                        value={state.linkProject}
+                        disabled={state.saving}
+                        onValueChange={(nextValue) =>
+                          setRawState((latest) =>
+                            IssueMemoryDrafts.setLinkProjectOption(latest, nextValue, link),
+                          )
+                        }
+                      />
+                    </View>
+                  ) : null}
+                </View>
+
+                {state.items.length === 0 ? (
+                  <Text className="py-4 text-sm text-foreground-muted">
+                    No durable memories found in this issue.
+                  </Text>
+                ) : (
+                  <View className="gap-3">
+                    {state.items.map((item, index) => (
+                      <View key={item.id} className="gap-2 rounded-2xl bg-grouped-card p-3.5">
+                        <View className="flex-row items-center justify-between gap-2">
+                          <Pressable
+                            accessibilityRole="checkbox"
+                            accessibilityState={{ checked: item.selected }}
+                            accessibilityLabel={`Select memory ${index + 1}`}
+                            disabled={state.saving}
+                            onPress={() =>
+                              setRawState((latest) =>
+                                IssueMemoryDrafts.toggleDraftSelected(latest, item.id),
+                              )
+                            }
+                            className="flex-row items-center gap-2"
+                          >
+                            <SymbolView
+                              name={item.selected ? "checkmark.circle.fill" : "circle"}
+                              size={18}
+                              tintColorClassName={
+                                item.selected ? "accent-primary" : "accent-icon-muted"
+                              }
+                            />
+                            <Text className="text-xs font-cocode-medium">Memory {index + 1}</Text>
+                          </Pressable>
+                          <Text className="text-2xs text-foreground-muted">
+                            {item.certainty === "clear" ? "Clear" : "Uncertain"}
+                          </Text>
+                        </View>
+                        <TextInput
+                          accessibilityLabel={`Memory ${index + 1} statement`}
+                          value={item.statement}
+                          editable={!state.saving}
+                          multiline
+                          onChangeText={(nextText) =>
+                            setRawState((latest) =>
+                              IssueMemoryDrafts.updateDraftStatement(latest, item.id, nextText),
+                            )
+                          }
+                          className="min-h-14 rounded-xl bg-screen px-3 py-2 text-sm text-foreground"
+                        />
+                        {item.lastError !== null ? (
+                          <Text className="text-xs text-danger-foreground">{item.lastError}</Text>
+                        ) : null}
+                      </View>
+                    ))}
+                    <Button
+                      label={
+                        state.saving
+                          ? "Saving…"
+                          : selectedCount === 1
+                            ? "Save 1 memory"
+                            : `Save ${selectedCount} memories`
+                      }
+                      tone="primary"
+                      fullWidth
+                      loading={state.saving}
+                      disabled={!IssueMemoryDrafts.canSaveDrafts(state)}
+                      onPress={() => void handleSave()}
+                    />
+                  </View>
+                )}
+              </View>
+            ) : null}
+          </ScrollView>
+        </Sheet>
+      ) : null}
+    </>
+  );
+
+  return {
+    available,
+    openMemorise: () => startLoad(false),
+    sheet,
+  };
+}

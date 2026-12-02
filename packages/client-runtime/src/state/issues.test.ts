@@ -3,18 +3,25 @@ import * as NodeTimersPromises from "node:timers/promises";
 import * as NodeV8 from "node:v8";
 import * as NodeVM from "node:vm";
 import {
+  AuthOrchestrationOperateScope,
   EnvironmentId,
+  type AuthSessionState,
   type IssueComment,
   type IssueCommentsPage,
   type IssueDetail,
   type IssueListEntry,
   type IssueListResult,
+  type IssueMemoryDraftInput,
+  type IssueMemoryDraftResult,
   IssueTrackerKind,
   ProjectId,
   WS_METHODS,
 } from "@cocode/contracts";
 import * as Cause from "effect/Cause";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import { HttpClient, HttpClientResponse } from "effect/http";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
@@ -37,6 +44,7 @@ import {
   createMergedIssueCandidatesAtoms,
   createMergedIssueListAtoms,
   issueEntryKey,
+  issueMemoryDraftKey,
   mergeIssueListPage,
   type IssueListTarget,
 } from "./issues.ts";
@@ -440,5 +448,141 @@ describe("createIssueEnvironmentAtoms", () => {
         expect(reads, "issue searches for the same selected labels").toBe(1);
       }),
     ),
+  );
+
+  it.effect(
+    "[control:b02-issue-draft-identity] isolates single-flight memoryDrafts across hosts, trackers, and includeInternalNotes",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const environmentId = EnvironmentId.make("issues-draft-sf");
+          const target = PrimaryConnectionTarget.make({
+            environmentId,
+            label: "Test environment",
+            httpBaseUrl: "https://issues.example.test",
+            wsBaseUrl: "wss://issues.example.test",
+          });
+          const gateA = yield* Deferred.make<IssueMemoryDraftResult>();
+          const gateB = yield* Deferred.make<IssueMemoryDraftResult>();
+          const startedA = yield* Deferred.make<void>();
+          const startedB = yield* Deferred.make<void>();
+          const started: Array<IssueMemoryDraftInput> = [];
+          const client = {
+            [WS_METHODS.issuesMemoryDrafts]: (input: IssueMemoryDraftInput) =>
+              Effect.gen(function* () {
+                started.push(input);
+                if (input.host === "host-a.example") {
+                  yield* Deferred.succeed(startedA, undefined);
+                  return yield* Deferred.await(gateA);
+                }
+                yield* Deferred.succeed(startedB, undefined);
+                return yield* Deferred.await(gateB);
+              }),
+          };
+          const supervisor = EnvironmentSupervisor.of({
+            target,
+            state: yield* SubscriptionRef.make<SupervisorConnectionState>({
+              ...AVAILABLE_CONNECTION_STATE,
+              phase: "connected",
+              network: "online",
+              desired: true,
+              generation: 1,
+            }),
+            session: yield* SubscriptionRef.make(Option.some({ client } as unknown as RpcSession)),
+            prepared: yield* SubscriptionRef.make<Option.Option<PreparedConnection>>(
+              Option.some({
+                environmentId,
+                label: target.label,
+                httpBaseUrl: target.httpBaseUrl,
+                socketUrl: target.wsBaseUrl,
+                httpAuthorization: null,
+                target,
+              }),
+            ),
+            connect: Effect.void,
+            disconnect: Effect.void,
+            retryNow: Effect.void,
+          });
+          const sessionResponse: AuthSessionState = {
+            authenticated: true,
+            auth: {
+              policy: "remote-reachable",
+              bootstrapMethods: [],
+              sessionMethods: [],
+              sessionCookieName: "test",
+            },
+            scopes: [AuthOrchestrationOperateScope],
+            permissions: [AuthOrchestrationOperateScope],
+          };
+          const authHttpClient = HttpClient.make((request) =>
+            Effect.succeed(HttpClientResponse.fromWeb(request, Response.json(sessionResponse))),
+          );
+          const environment = EnvironmentRegistry.of({
+            run: (_id, effect) => Effect.provideService(effect, EnvironmentSupervisor, supervisor),
+            followStream: (_id, stream) =>
+              Stream.provideService(stream, EnvironmentSupervisor, supervisor),
+          } as Pick<
+            EnvironmentRegistry["Service"],
+            "run" | "followStream"
+          > as EnvironmentRegistry["Service"]);
+          const runtime = Atom.runtime(
+            Layer.mergeAll(
+              Layer.succeed(EnvironmentRegistry, environment),
+              Layer.succeed(HttpClient.HttpClient, authHttpClient),
+            ),
+          );
+          const { memoryDrafts } = createIssueEnvironmentAtoms(runtime);
+          const registry = AtomRegistry.make();
+          yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+
+          const inputA: IssueMemoryDraftInput = {
+            projectId: ProjectId.make("p-1"),
+            tracker: IssueTrackerKind.make("github"),
+            host: "host-a.example",
+            scope: "acme/app",
+            key: "7",
+          };
+          const inputB: IssueMemoryDraftInput = {
+            ...inputA,
+            host: "host-b.example",
+          };
+          expect(issueMemoryDraftKey(environmentId, inputA)).not.toBe(
+            issueMemoryDraftKey(environmentId, { ...inputA, includeInternalNotes: true }),
+          );
+
+          const f1 = yield* Effect.forkChild(
+            memoryDrafts.run(registry, { environmentId, input: inputA }),
+          );
+          yield* Deferred.await(startedA);
+          const f2 = yield* Effect.forkChild(
+            memoryDrafts.run(registry, { environmentId, input: inputA }),
+          );
+          const f3 = yield* Effect.forkChild(
+            memoryDrafts.run(registry, { environmentId, input: inputB }),
+          );
+          yield* Deferred.await(startedB);
+
+          const emptyResult: IssueMemoryDraftResult = {
+            _tag: "drafts",
+            drafts: [],
+            coverage: {
+              comments: { read: 0, older: false },
+              events: false,
+              linkedPullRequests: false,
+              internalNotes: false,
+              linkedThreads: 0,
+              truncated: null,
+            },
+          };
+          yield* Deferred.succeed(gateA, emptyResult);
+          yield* Deferred.succeed(gateB, emptyResult);
+          yield* Fiber.join(f1);
+          yield* Fiber.join(f2);
+          yield* Fiber.join(f3);
+
+          // Duplicate inputA coalesces into 1 RPC, while distinct host inputB runs separately.
+          expect(started.map((item) => item.host)).toEqual(["host-a.example", "host-b.example"]);
+        }),
+      ),
   );
 });
