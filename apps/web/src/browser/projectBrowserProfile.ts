@@ -1,3 +1,4 @@
+import { executeAtomQuery } from "@cocode/client-runtime/state/runtime";
 import {
   AuthOrchestrationReadScope,
   type BrowserProfile,
@@ -6,6 +7,7 @@ import {
   type PreviewRuntime,
   type ScopedThreadRef,
 } from "@cocode/contracts";
+import { resolveProjectSettings } from "@cocode/shared/projectSettings";
 import { useAtomValue } from "@effect/atom-react";
 import { Atom, AsyncResult } from "effect/reactivity";
 
@@ -15,8 +17,8 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useServerConfigs } from "~/state/entities";
 import { environmentPresentations } from "~/state/presentation";
 import { previewEnvironment } from "~/state/preview";
-import { useEnvironmentScope } from "~/state/session";
-import { environmentThreadShells } from "~/state/threads";
+import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
+import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
 
 import {
   mergeBrowserProfiles,
@@ -31,19 +33,24 @@ const IDLE_PROFILES_ATOM = Atom.make(AsyncResult.initial<PreviewListProfilesResu
   Atom.withLabel("preview:list-profiles:idle"),
 );
 
-export function resolvePreviewOpenProfileId(input: {
+export async function resolvePreviewOpenProfileId(input: {
   readonly threadRef: ScopedThreadRef;
   readonly defaults: BrowserDefaults;
   readonly runtime: PreviewRuntime | undefined;
   readonly explicitProfileId?: string | undefined;
-}): string | undefined {
+}): Promise<string | undefined> {
   if (input.explicitProfileId !== undefined) {
     return input.explicitProfileId;
   }
   const threadShell = appAtomRegistry.get(environmentThreadShells.threadShellAtom(input.threadRef));
+  const quietThread = appAtomRegistry.get(
+    environmentThreadDetails.quietThreadAtom(input.threadRef),
+  );
+  const draftThread = useComposerDraftStore.getState().getDraftThreadByRef(input.threadRef);
   const projectId =
     threadShell?.projectId ??
-    useComposerDraftStore.getState().getDraftThreadByRef(input.threadRef)?.projectId ??
+    quietThread?.projection.thread.projectId ??
+    draftThread?.projectId ??
     null;
   const serverSettings =
     appAtomRegistry
@@ -51,21 +58,37 @@ export function resolvePreviewOpenProfileId(input: {
       .get(input.threadRef.environmentId)?.settings ?? null;
 
   if (input.runtime === "server") {
-    if (threadShell !== null) {
+    if (draftThread === undefined) {
       return undefined;
     }
-    const reported = appAtomRegistry.get(
-      previewEnvironment.listProfiles({
+    const projectBrowserProfileId =
+      serverSettings === null
+        ? null
+        : resolveProjectSettings(serverSettings, projectId).settings.projectBrowserProfileId;
+    if (projectBrowserProfileId === null) {
+      return undefined;
+    }
+    let reported: PreviewListProfilesResult | null = null;
+    if (readEnvironmentScope(input.threadRef.environmentId, AuthOrchestrationReadScope)) {
+      const listAtom = previewEnvironment.listProfiles({
         environmentId: input.threadRef.environmentId,
         input: {},
-      }),
-    );
-    const profiles = AsyncResult.isSuccess(reported)
-      ? mergeBrowserProfiles(input.defaults.profiles, reported.value.profiles)
-      : input.defaults.profiles;
-    const fallbackProfileId = AsyncResult.isSuccess(reported)
-      ? reported.value.defaultProfileId
-      : input.defaults.profileId;
+      });
+      const cached = appAtomRegistry.get(listAtom);
+      if (AsyncResult.isSuccess(cached)) {
+        reported = cached.value;
+      } else {
+        const fetched = await executeAtomQuery(appAtomRegistry, listAtom, { reportFailure: false });
+        if (fetched._tag === "Success") {
+          reported = fetched.value;
+        }
+      }
+    }
+    const profiles =
+      reported === null
+        ? input.defaults.profiles
+        : mergeBrowserProfiles(input.defaults.profiles, reported.profiles);
+    const fallbackProfileId = reported?.defaultProfileId ?? input.defaults.profileId;
     return resolveProjectBrowserProfile({
       profiles,
       fallbackProfileId,

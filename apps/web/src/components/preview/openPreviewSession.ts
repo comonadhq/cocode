@@ -43,7 +43,7 @@ export async function openPreviewSession<E>(
     return AsyncResult.failure(Cause.fail(defaults));
   }
   const runtime = input.runtime ?? previewRuntimeFor(input.threadRef.environmentId);
-  const profileId = resolvePreviewOpenProfileId({
+  const profileId = await resolvePreviewOpenProfileId({
     threadRef: input.threadRef,
     defaults,
     runtime,

@@ -70,7 +70,7 @@ export async function openUrlInPreview<E>(input: {
     return AsyncResult.failure(Cause.fail(defaults));
   }
   const runtime = previewRuntimeFor(threadRef.environmentId);
-  const profileId = resolvePreviewOpenProfileId({
+  const profileId = await resolvePreviewOpenProfileId({
     threadRef,
     defaults,
     runtime,

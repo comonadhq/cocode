@@ -58,7 +58,7 @@ export async function openTerminalLinkInPreview<E>(
 
   const defaults = await resolveBrowserDefaults();
   const runtime = previewRuntimeFor(input.threadRef.environmentId);
-  const profileId = resolvePreviewOpenProfileId({
+  const profileId = await resolvePreviewOpenProfileId({
     threadRef: input.threadRef,
     defaults,
     runtime,
