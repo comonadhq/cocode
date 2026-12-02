@@ -43,34 +43,60 @@ export function IssueMemoriseButton({
   readonly reference: IssueRef;
   readonly detail: IssueDetail;
 }) {
-  const registry = useContext(RegistryContext);
   const canDraft = useAtomValue(issueEnvironment.memoryDrafts.permissionAtom(environmentId));
   const accountView = useAtomValue(sharedContextAccount.accountAtom);
-  const runDrafts = useAtomCommand(issueEnvironment.memoryDrafts, { reportFailure: false });
-  const runControl = useAtomCommand(sharedContextAccount.control, { reportFailure: false });
 
   const fullRef: IssueRef = {
     ...reference,
     host: reference.host ?? detail.host,
   };
   const issueKey = issueIdentityKey(environmentId, fullRef);
+  const accountId = accountView.kind === "ready" ? accountView.session.accountId : null;
+
+  if (!canDraft || (accountView.kind !== "ready" && accountView.kind !== "loading")) {
+    return null;
+  }
+
+  return (
+    <IssueMemoriseSession
+      key={`${issueKey}\u0000${accountId ?? ""}`}
+      environmentId={environmentId}
+      fullRef={fullRef}
+      issueKey={issueKey}
+      detail={detail}
+    />
+  );
+}
+
+function IssueMemoriseSession({
+  environmentId,
+  fullRef,
+  issueKey,
+  detail,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly fullRef: IssueRef;
+  readonly issueKey: string;
+  readonly detail: IssueDetail;
+}) {
+  const registry = useContext(RegistryContext);
+  const accountView = useAtomValue(sharedContextAccount.accountAtom);
+  const runDrafts = useAtomCommand(issueEnvironment.memoryDrafts, { reportFailure: false });
+  const runControl = useAtomCommand(sharedContextAccount.control, { reportFailure: false });
+
   const session = accountView.kind === "ready" ? accountView.session : null;
   const accountId = session?.accountId ?? null;
   const overview = accountView.kind === "ready" ? accountView.overview : null;
   const link = IssueMemoryDrafts.resolveIssueProjectLinkSnapshot(
     overview,
     environmentId,
-    reference.projectId,
+    fullRef.projectId,
   );
 
   const [rawState, setRawState] = useState<IssueMemoryDrafts.IssueMemoryDraftSessionState>(() =>
     IssueMemoryDrafts.createClosedDraftState(issueKey, accountId),
   );
   const state = IssueMemoryDrafts.syncDraftContext(rawState, { issueKey, accountId, link });
-
-  if (!canDraft || (accountView.kind !== "ready" && accountView.kind !== "loading")) {
-    return null;
-  }
 
   const startLoad = (includeInternalNotes: boolean) => {
     const next = IssueMemoryDrafts.startDraftRequest(state, {
@@ -89,11 +115,15 @@ export function IssueMemoriseButton({
       },
     }).then((result) => {
       const liveAccount = registry.get(sharedContextAccount.accountAtom);
+      const liveAccountId = liveAccount.kind === "ready" ? liveAccount.session.accountId : null;
+      if (liveAccountId !== accountId) {
+        return;
+      }
       const liveOverview = liveAccount.kind === "ready" ? liveAccount.overview : null;
       const liveLink = IssueMemoryDrafts.resolveIssueProjectLinkSnapshot(
         liveOverview,
         environmentId,
-        reference.projectId,
+        fullRef.projectId,
       );
       if (result._tag === "Failure") {
         const message = readableFailure(
@@ -101,29 +131,23 @@ export function IssueMemoriseButton({
           "Could not extract memories from this issue.",
         );
         setRawState((latest) =>
-          IssueMemoryDrafts.receiveDraftError(
-            IssueMemoryDrafts.syncDraftContext(latest, { issueKey, accountId, link: liveLink }),
-            {
-              requestToken: token,
-              issueKey,
-              accountId,
-              message,
-            },
-          ),
+          IssueMemoryDrafts.receiveDraftError(latest, {
+            requestToken: token,
+            issueKey,
+            accountId,
+            message,
+          }),
         );
         return;
       }
       setRawState((latest) =>
-        IssueMemoryDrafts.receiveDraftResult(
-          IssueMemoryDrafts.syncDraftContext(latest, { issueKey, accountId, link: liveLink }),
-          {
-            requestToken: token,
-            issueKey,
-            accountId,
-            result: result.value,
-            link: liveLink,
-          },
-        ),
+        IssueMemoryDrafts.receiveDraftResult(latest, {
+          requestToken: token,
+          issueKey,
+          accountId,
+          result: result.value,
+          link: liveLink,
+        }),
       );
     });
   };
@@ -143,7 +167,7 @@ export function IssueMemoriseButton({
     const next = await IssueMemoryDrafts.executeDraftSave({
       state: { ...state, saving: true },
       environmentId,
-      projectId: reference.projectId,
+      projectId: fullRef.projectId,
       link,
       sendControl: async (command: DirectAccountControlCommand) => {
         const res = await runControl({ session, command });
@@ -156,8 +180,10 @@ export function IssueMemoriseButton({
     if (next.savedCount > beforeSavedCount || (state.linkProject && !next.linkProject)) {
       sharedContextAccount.refresh(registry);
     }
+    const liveAccount = registry.get(sharedContextAccount.accountAtom);
+    const liveAccountId = liveAccount.kind === "ready" ? liveAccount.session.accountId : null;
     const doneAll = next.errorMessage === null && next.items.length === 0;
-    if (doneAll) {
+    if (doneAll && liveAccountId === accountId) {
       toastManager.add({
         type: "success",
         title:
@@ -168,6 +194,7 @@ export function IssueMemoriseButton({
     }
     setRawState((latest) => {
       if (
+        liveAccountId !== accountId ||
         latest.requestToken !== token ||
         latest.issueKey !== issueKey ||
         latest.accountId !== accountId

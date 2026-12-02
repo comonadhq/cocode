@@ -58,6 +58,9 @@ export function useIssueMemorise(props: {
   );
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const state = IssueMemoryDrafts.syncDraftContext(rawState, { issueKey, accountId, link });
+  if (rawState.issueKey !== issueKey || rawState.accountId !== accountId) {
+    setRawState(state);
+  }
 
   const available = canDraft && detail !== null && accountView.kind === "ready";
 
@@ -80,6 +83,10 @@ export function useIssueMemorise(props: {
       },
     }).then((result) => {
       const liveAccount = registry.get(sharedContextAccount.accountAtom);
+      const liveAccountId = liveAccount.kind === "ready" ? liveAccount.session.accountId : null;
+      if (liveAccountId !== accountId) {
+        return;
+      }
       const liveOverview = liveAccount.kind === "ready" ? liveAccount.overview : null;
       const liveLink = IssueMemoryDrafts.resolveIssueProjectLinkSnapshot(
         liveOverview,
@@ -89,29 +96,23 @@ export function useIssueMemorise(props: {
       if (result._tag === "Failure") {
         const message = issueCommandError(result) ?? "Could not extract memories from this issue.";
         setRawState((latest) =>
-          IssueMemoryDrafts.receiveDraftError(
-            IssueMemoryDrafts.syncDraftContext(latest, { issueKey, accountId, link: liveLink }),
-            {
-              requestToken: token,
-              issueKey,
-              accountId,
-              message,
-            },
-          ),
+          IssueMemoryDrafts.receiveDraftError(latest, {
+            requestToken: token,
+            issueKey,
+            accountId,
+            message,
+          }),
         );
         return;
       }
       setRawState((latest) =>
-        IssueMemoryDrafts.receiveDraftResult(
-          IssueMemoryDrafts.syncDraftContext(latest, { issueKey, accountId, link: liveLink }),
-          {
-            requestToken: token,
-            issueKey,
-            accountId,
-            result: result.value,
-            link: liveLink,
-          },
-        ),
+        IssueMemoryDrafts.receiveDraftResult(latest, {
+          requestToken: token,
+          issueKey,
+          accountId,
+          result: result.value,
+          link: liveLink,
+        }),
       );
     });
   };
@@ -144,8 +145,10 @@ export function useIssueMemorise(props: {
     if (next.savedCount > beforeSavedCount || (state.linkProject && !next.linkProject)) {
       sharedContextAccount.refresh(registry);
     }
+    const liveAccount = registry.get(sharedContextAccount.accountAtom);
+    const liveAccountId = liveAccount.kind === "ready" ? liveAccount.session.accountId : null;
     const doneAll = next.errorMessage === null && next.items.length === 0;
-    if (doneAll) {
+    if (doneAll && liveAccountId === accountId) {
       setSavedNotice(
         next.savedCount === 1
           ? "Saved 1 memory to shared context"
@@ -154,6 +157,7 @@ export function useIssueMemorise(props: {
     }
     setRawState((latest) => {
       if (
+        liveAccountId !== accountId ||
         latest.requestToken !== token ||
         latest.issueKey !== issueKey ||
         latest.accountId !== accountId

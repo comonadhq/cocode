@@ -38,11 +38,15 @@ export function issueIdentity({ initialSummary: _, ...identity }: IssueParams) {
 
 /** The identity the Issues tab remembers and the list marks as selected. */
 export function issueParamsKey(
-  params: Pick<IssueParams, "environmentId" | "projectId" | "host" | "scope" | "issueKey">,
+  params: Pick<
+    IssueParams,
+    "environmentId" | "projectId" | "tracker" | "host" | "scope" | "issueKey"
+  >,
 ) {
   return [
     params.environmentId,
     params.projectId,
+    params.tracker.toLowerCase(),
     (params.host ?? "").toLowerCase(),
     params.scope.toLowerCase(),
     params.issueKey,
@@ -54,11 +58,13 @@ export function selectedIssueKeyOf(params: object | undefined) {
   return Predicate.isObject(params) &&
     typeof params.environmentId === "string" &&
     typeof params.projectId === "string" &&
+    typeof params.tracker === "string" &&
     typeof params.scope === "string" &&
     typeof params.issueKey === "string"
     ? issueParamsKey({
         environmentId: params.environmentId,
         projectId: params.projectId,
+        tracker: params.tracker,
         scope: params.scope,
         issueKey: params.issueKey,
         ...(typeof params.host === "string" ? { host: params.host } : {}),

@@ -77,9 +77,13 @@ const state = vi.hoisted(() => ({
   detail: null as IssueDetail | null,
   accountView: { kind: "signed-out" } as Record<string, unknown>,
   draftCalls: [] as Array<IssueMemoryDraftInput>,
-  draftResponder: null as ((input: IssueMemoryDraftInput) => IssueMemoryDraftResult) | null,
+  draftResponder: null as
+    | ((input: IssueMemoryDraftInput) => IssueMemoryDraftResult | Promise<IssueMemoryDraftResult>)
+    | null,
   controlCalls: [] as Array<DirectAccountControlCommand>,
-  controlResponder: null as ((command: DirectAccountControlCommand) => ControlReceipt) | null,
+  controlResponder: null as
+    | ((command: DirectAccountControlCommand) => ControlReceipt | Promise<ControlReceipt>)
+    | null,
   refreshAccount: vi.fn(),
 }));
 
@@ -97,12 +101,15 @@ vi.mock(import("~/cloud/sharedContextState"), async (original) => {
       control: {
         label: "mock:shared-context:control",
         run: (_registry: unknown, input: { readonly command: DirectAccountControlCommand }) =>
-          Effect.sync(() => {
+          Effect.suspend(() => {
             state.controlCalls.push(input.command);
             if (state.controlResponder === null) {
-              throw new Error("Unexpected control call");
+              return Effect.die(new Error("Unexpected control call"));
             }
-            return state.controlResponder(input.command);
+            const response = state.controlResponder(input.command);
+            return response instanceof Promise
+              ? Effect.promise(() => response)
+              : Effect.succeed(response);
           }),
       } as never,
     },
@@ -136,18 +143,22 @@ vi.mock(import("~/state/issues"), async (original) => {
         label: "mock:issues:memory-drafts",
         permissionAtom: () => allowed,
         run: (_registry: unknown, arg: { readonly input: IssueMemoryDraftInput }) =>
-          Effect.sync(() => {
+          Effect.suspend(() => {
             state.draftCalls.push(arg.input);
             if (state.draftResponder === null) {
-              throw new Error("Unexpected memoryDrafts call");
+              return Effect.die(new Error("Unexpected memoryDrafts call"));
             }
-            return state.draftResponder(arg.input);
+            const response = state.draftResponder(arg.input);
+            return response instanceof Promise
+              ? Effect.promise(() => response)
+              : Effect.succeed(response);
           }),
       } as never,
     },
   };
 });
 
+import { sharedContextAccount } from "~/cloud/sharedContextState";
 import { RightPanelSheet } from "../RightPanelSheet";
 import { IssueDetailPanel } from "./IssueDetailPanel";
 
@@ -488,5 +499,132 @@ describe("IssueDetailPanel", () => {
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
     expect(state.controlCalls).toHaveLength(2);
     expect(state.refreshAccount).toHaveBeenCalledTimes(2);
+  });
+
+  it("drops late Memorise replies after switching accounts or returning to the original account", async () => {
+    const sharedProjId = SharedProjectId.make("sp-core");
+    const accountA = AccountId.make("acct-a");
+    const accountB = AccountId.make("acct-b");
+    const makeReadyAccount = (accountId: AccountId) => ({
+      kind: "ready" as const,
+      session: { accountId, relayOrigin: "https://relay.example" },
+      overview: {
+        accountId,
+        revision: AccountRevision.make(5),
+        controls: { capturePaused: false, changedAt: AccountRevision.make(1) },
+        storage: { usedBytes: 0, limitBytes: 1_000_000 },
+        environments: [
+          {
+            environmentId: EnvironmentId.make("env-1"),
+            label: "Dev",
+            state: "bound",
+            lastSeenAt: 1,
+          },
+        ],
+        sharedProjects: [
+          { sharedProjectId: sharedProjId, name: "Core", changedAt: AccountRevision.make(1) },
+        ],
+        links: [],
+        pendingRequests: [],
+        deletions: [],
+        suppressions: [],
+        workScopes: [],
+        capabilities: { batchControl: true },
+      },
+    });
+    const draftWith = (statement: string): IssueMemoryDraftResult => ({
+      _tag: "drafts",
+      drafts: [{ statement, certainty: "clear" }],
+      coverage: {
+        comments: { read: 1, older: false },
+        events: false,
+        linkedPullRequests: false,
+        internalNotes: false,
+        linkedThreads: 0,
+        truncated: null,
+      },
+    });
+
+    setDetail(defaultDetail);
+    state.accountView = makeReadyAccount(accountA);
+
+    let resolveFirstA: ((result: IssueMemoryDraftResult) => void) | null = null;
+    let resolveSecondA: ((result: IssueMemoryDraftResult) => void) | null = null;
+    let callIndex = 0;
+    state.draftResponder = () => {
+      callIndex += 1;
+      if (callIndex === 1) {
+        return new Promise<IssueMemoryDraftResult>((resolve) => {
+          resolveFirstA = resolve;
+        });
+      }
+      if (callIndex === 2) {
+        return draftWith("Account B memory.");
+      }
+      return new Promise<IssueMemoryDraftResult>((resolve) => {
+        resolveSecondA = resolve;
+      });
+    };
+
+    const registry = AtomRegistry.make();
+    using _disposeRegistry = { [Symbol.dispose]: () => registry.dispose() };
+
+    await using screen = await render(
+      <RegistryContext.Provider value={registry}>
+        <IssueDetailPanel environmentId={EnvironmentId.make("env-1")} reference={reference} />
+      </RegistryContext.Provider>,
+    );
+
+    await screen.getByRole("button", { name: "Memorise" }).click();
+    await expect
+      .element(page.getByText("Extracting memory drafts from issue history…"))
+      .toBeInTheDocument();
+
+    await act(() => {
+      state.accountView = makeReadyAccount(accountB);
+      registry.refresh(sharedContextAccount.accountAtom);
+    });
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+
+    await screen.getByRole("button", { name: "Memorise" }).click();
+    await expect
+      .element(page.getByRole("textbox", { name: "Memory 1 statement" }))
+      .toHaveValue("Account B memory.");
+
+    await act(async () => {
+      resolveFirstA?.(draftWith("Stale Account A memory."));
+      await Promise.resolve();
+    });
+    await expect
+      .element(page.getByRole("textbox", { name: "Memory 1 statement" }))
+      .toHaveValue("Account B memory.");
+
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+
+    await act(() => {
+      state.accountView = makeReadyAccount(accountA);
+      registry.refresh(sharedContextAccount.accountAtom);
+    });
+    await screen.getByRole("button", { name: "Memorise" }).click();
+    await expect
+      .element(page.getByText("Extracting memory drafts from issue history…"))
+      .toBeInTheDocument();
+
+    await act(() => {
+      state.accountView = makeReadyAccount(accountB);
+      registry.refresh(sharedContextAccount.accountAtom);
+    });
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+
+    await act(() => {
+      state.accountView = makeReadyAccount(accountA);
+      registry.refresh(sharedContextAccount.accountAtom);
+    });
+    await act(async () => {
+      resolveSecondA?.(draftWith("Resurrected Account A memory."));
+      await Promise.resolve();
+    });
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
   });
 });
