@@ -93,10 +93,7 @@ function hasReadyTextGenerationModel(
     settings,
     settings.textGenerationModelSelection.instanceId,
   );
-  if (selectedGenerator?.enabled === true) return true;
-  if (Object.values(settings.textGenerators).some((generator) => generator.enabled)) {
-    return true;
-  }
+  if (selectedGenerator !== undefined) return selectedGenerator.enabled;
   return providers.some((provider) => {
     const candidateModels = provider.models.filter(
       (model) => model.supportsTextGeneration !== false,

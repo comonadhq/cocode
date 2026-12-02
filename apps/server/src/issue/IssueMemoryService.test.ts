@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
+  DEFAULT_SERVER_SETTINGS,
   ISSUE_MEMORY_COMMENT_LIMIT,
   ISSUE_MEMORY_DRAFT_LIMIT,
   ISSUE_MEMORY_SOURCE_MAX_BYTES,
@@ -194,13 +195,15 @@ function makeTestLayer(options: {
   readonly linkedThreads?: ThreadIssueService.ThreadIssueService["Service"]["linkedThreads"];
   readonly getThreadSnapshot?: Orchestrator.OrchestratorV2["Service"]["getThreadSnapshot"];
   readonly providers?: ReadonlyArray<ServerProvider>;
+  readonly settings?: Parameters<typeof ServerSettings.layerTest>[0];
+  readonly settingsLayer?: Layer.Layer<ServerSettings.ServerSettingsService>;
   readonly generateSharedContextProposals?: TextGeneration.TextGeneration["Service"]["generateSharedContextProposals"];
 }) {
   return IssueMemoryService.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
         NodeServices.layer,
-        ServerSettings.layerTest({}),
+        options.settingsLayer ?? ServerSettings.layerTest(options.settings ?? {}),
         Layer.mock(IssueService.IssueService)({
           detail: options.detail,
           comments: options.comments ?? (() => Effect.succeed({ comments: [], nextCursor: null })),
@@ -511,6 +514,68 @@ describe("IssueMemoryService", () => {
           yield* IssueMemoryService.IssueMemoryService.pipe(
             Effect.flatMap((svc) => svc.draft(baseRef)),
             Effect.provide(noModelLayer),
+          ),
+        ).toEqual({ _tag: "unavailable", reason: "no-text-generation-model" });
+        expect(noModelCalls).toBe(0);
+
+        const disabledSelectedGeneratorLayer = makeTestLayer({
+          detail: () => Effect.succeed(makeDetail()),
+          settingsLayer: Layer.mock(ServerSettings.ServerSettingsService)({
+            getSettings: Effect.succeed({
+              ...DEFAULT_SERVER_SETTINGS,
+              textGenerationModelSelection: {
+                instanceId: ProviderInstanceId.make("gen-disabled"),
+                model: "small",
+              },
+              textGenerators: {
+                "gen-disabled": {
+                  kind: "openaiCompatible",
+                  baseUrl: "https://llm.example/v1",
+                  apiKey: "",
+                  enabled: false,
+                },
+              },
+            }),
+          }),
+          providers: [makeReadyProvider()],
+          generateSharedContextProposals: () => {
+            noModelCalls += 1;
+            return Effect.succeed({ candidates: [] });
+          },
+        });
+        expect(
+          yield* IssueMemoryService.IssueMemoryService.pipe(
+            Effect.flatMap((svc) => svc.draft(baseRef)),
+            Effect.provide(disabledSelectedGeneratorLayer),
+          ),
+        ).toEqual({ _tag: "unavailable", reason: "no-text-generation-model" });
+
+        const unselectedEnabledGeneratorLayer = makeTestLayer({
+          detail: () => Effect.succeed(makeDetail()),
+          settings: {
+            textGenerationModelSelection: {
+              instanceId: ProviderInstanceId.make("codex"),
+              model: "gpt-5.4-mini",
+            },
+            textGenerators: {
+              "gen-other": {
+                kind: "openaiCompatible",
+                baseUrl: "https://llm.example/v1",
+                apiKey: "",
+                enabled: true,
+              },
+            },
+          },
+          providers: [],
+          generateSharedContextProposals: () => {
+            noModelCalls += 1;
+            return Effect.succeed({ candidates: [] });
+          },
+        });
+        expect(
+          yield* IssueMemoryService.IssueMemoryService.pipe(
+            Effect.flatMap((svc) => svc.draft(baseRef)),
+            Effect.provide(unselectedEnabledGeneratorLayer),
           ),
         ).toEqual({ _tag: "unavailable", reason: "no-text-generation-model" });
         expect(noModelCalls).toBe(0);
