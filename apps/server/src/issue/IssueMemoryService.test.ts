@@ -198,6 +198,7 @@ function makeThreadSnapshot(
         createdAt: now,
         updatedAt: now,
         archivedAt: null,
+        lastVisitedAt: null,
         settledOverride: null,
         settledAt: null,
         deletedAt: null,
@@ -220,6 +221,8 @@ function makeThreadSnapshot(
           text,
           attachments: [],
           streaming: false,
+          createdBy: "user",
+          creationSource: "web",
           createdAt: now,
           updatedAt: now,
         },
@@ -616,7 +619,7 @@ describe("IssueMemoryService", () => {
               model: "gpt-5.4-mini",
             },
             textGenerators: {
-              "gen-other": {
+              [ProviderInstanceId.make("gen-other")]: {
                 kind: "openaiCompatible",
                 baseUrl: "https://llm.example/v1",
                 apiKey: "",
