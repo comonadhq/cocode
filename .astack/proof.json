@@ -84,6 +84,11 @@
       "modelRefs": ["TypeOK"]
     },
     {
+      "path": "apps/web/src/browser/ElectronBrowserHost.browser.test.tsx",
+      "obligation": "B03-WEB-OPENERS",
+      "modelRefs": ["ProfileResolutionSafety"]
+    },
+    {
       "path": "apps/web/src/browser/ElectronBrowserHost.tsx",
       "obligation": "B03-WEB-OPENERS",
       "modelRefs": ["ProfileResolutionSafety"]
@@ -104,12 +109,22 @@
       "modelRefs": ["ProfileResolutionSafety"]
     },
     {
+      "path": "apps/web/src/browser/previewRuntime.ts",
+      "obligation": "B03-WEB-OPENERS",
+      "modelRefs": ["TypeOK"]
+    },
+    {
       "path": "apps/web/src/browser/projectBrowserProfile.ts",
       "obligation": "B03-WEB-OPENERS",
       "modelRefs": ["ProfileResolutionSafety"]
     },
     {
       "path": "apps/web/src/components/RightPanelTabs.tsx",
+      "obligation": "B03-WEB-OPENERS",
+      "modelRefs": ["ProfileResolutionSafety"]
+    },
+    {
+      "path": "apps/web/src/components/preview/PreviewView.browser.test.tsx",
       "obligation": "B03-WEB-OPENERS",
       "modelRefs": ["ProfileResolutionSafety"]
     },
@@ -147,6 +162,16 @@
       "path": "apps/web/src/components/settings/IntegrationsSettings.tsx",
       "obligation": "B03-SETTINGS-UI",
       "modelRefs": ["ProfileResolutionSafety"]
+    },
+    {
+      "path": "apps/web/src/components/settings/SettingInheritance.tsx",
+      "obligation": "B03-SETTINGS-UI",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "apps/web/src/components/settings/settingsLayout.tsx",
+      "obligation": "B03-SETTINGS-UI",
+      "modelRefs": ["TypeOK"]
     },
     {
       "path": "apps/web/src/components/settings/settingsSearch.ts",
