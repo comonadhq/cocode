@@ -3,12 +3,16 @@ import { parseScopedThreadKey, scopedThreadKey } from "@cocode/client-runtime/en
 import { PREVIEW_STREAM_BASE_PATH } from "@cocode/client-runtime/preview/server-browser-stream";
 import { createPreviewEnvironmentAtoms } from "@cocode/client-runtime/state/preview";
 import { resolveDeviceHubAccess } from "@cocode/client-runtime/state/deviceHubAccess";
-import type {
-  EnvironmentId,
-  PreviewEvent,
-  PreviewListResult,
-  PreviewSessionSnapshot,
-  ThreadId,
+import {
+  BUILT_IN_BROWSER_PROFILES,
+  DEFAULT_BROWSER_PROFILE_ID,
+  resolveBrowserProfiles,
+  type BrowserProfile,
+  type EnvironmentId,
+  type PreviewEvent,
+  type PreviewListResult,
+  type PreviewSessionSnapshot,
+  type ThreadId,
 } from "@cocode/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -215,4 +219,59 @@ export function usePreviewStreamAccess(environmentId: EnvironmentId) {
     refresh: query.refresh,
     retryAfter: (delayMs: number) => retryPreviewStreamAccess(environmentId, delayMs),
   };
+}
+
+interface EnvironmentBrowserProfilesState {
+  readonly profiles: ReadonlyArray<BrowserProfile>;
+  readonly fallbackProfileId: string;
+  readonly loading: boolean;
+}
+
+const EMPTY_BROWSER_PROFILES: EnvironmentBrowserProfilesState = {
+  profiles: BUILT_IN_BROWSER_PROFILES,
+  fallbackProfileId: DEFAULT_BROWSER_PROFILE_ID,
+  loading: false,
+};
+
+const emptyBrowserProfilesAtom = Atom.make(EMPTY_BROWSER_PROFILES).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("mobile-preview-profiles:empty"),
+);
+
+const environmentBrowserProfilesAtom = Atom.family((environmentIdsKey: string) =>
+  Atom.make((get): EnvironmentBrowserProfilesState => {
+    const environmentIds =
+      environmentIdsKey === "" ? [] : (environmentIdsKey.split("\n") as EnvironmentId[]);
+    const results = environmentIds.map((environmentId) =>
+      get(previewEnvironment.listProfiles({ environmentId, input: {} })),
+    );
+    const seen = new Set<string>();
+    const combined: BrowserProfile[] = [];
+    let fallbackProfileId: string = DEFAULT_BROWSER_PROFILE_ID;
+    let sawDefault = false;
+    for (const result of results) {
+      if (!AsyncResult.isSuccess(result)) continue;
+      if (!sawDefault) {
+        fallbackProfileId = result.value.defaultProfileId;
+        sawDefault = true;
+      }
+      for (const profile of result.value.profiles) {
+        if (seen.has(profile.id)) continue;
+        seen.add(profile.id);
+        combined.push(profile);
+      }
+    }
+    return {
+      profiles: resolveBrowserProfiles(combined),
+      fallbackProfileId,
+      loading: environmentIds.length > 0 && results.some((result) => result._tag === "Initial"),
+    };
+  }).pipe(Atom.withLabel(`mobile-preview-profiles:${environmentIdsKey}`)),
+);
+
+export function useEnvironmentBrowserProfiles(
+  environmentIds: ReadonlyArray<EnvironmentId>,
+): EnvironmentBrowserProfilesState {
+  const key = [...new Set(environmentIds)].sort().join("\n");
+  return useAtomValue(key === "" ? emptyBrowserProfilesAtom : environmentBrowserProfilesAtom(key));
 }
