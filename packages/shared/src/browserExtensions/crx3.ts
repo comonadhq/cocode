@@ -16,7 +16,7 @@ const CHROMIUM_ECDSA_2017_PUBLISHER_HASH_BYTES = new Uint8Array([
 
 const CHROME_ID_ALPHABET = "abcdefghijklmnop";
 
-export function extensionIdFromDigest16(bytes: Uint8Array): string {
+function extensionIdFromDigest16(bytes: Uint8Array): string {
   if (bytes.byteLength < 16) {
     throw new Error("Expected at least 16 bytes for Chrome extension ID derivation.");
   }
@@ -206,6 +206,7 @@ export interface VerifiedCrx3 {
   readonly extensionId: string;
   readonly zipBytes: Buffer;
   readonly hasPublisherProof: boolean;
+  readonly signerPublicKeyDer: Uint8Array;
 }
 
 const DEFAULT_PUBLISHER_KEY_HASHES: ReadonlySet<string> = new Set([
@@ -276,7 +277,7 @@ export const verifyCrx3 = Effect.fn("browserExtensions.verifyCrx3")(function* (
   }
 
   const publisherKeyHashes = options.publisherKeyHashes ?? DEFAULT_PUBLISHER_KEY_HASHES;
-  let matchedCrxId = false;
+  let signerPublicKeyDer: Uint8Array | undefined;
   let hasPublisherProof = false;
 
   for (const proof of parsed.proofs) {
@@ -306,15 +307,15 @@ export const verifyCrx3 = Effect.fn("browserExtensions.verifyCrx3")(function* (
       catch: (cause) => invalid("CRX3 cryptographic proof verification failed.", cause),
     });
 
-    if (verification.derivedId === extensionId) {
-      matchedCrxId = true;
+    if (verification.derivedId === extensionId && signerPublicKeyDer === undefined) {
+      signerPublicKeyDer = proof.publicKey;
     }
     if (publisherKeyHashes.has(verification.keyHashHex)) {
       hasPublisherProof = true;
     }
   }
 
-  if (!matchedCrxId) {
+  if (signerPublicKeyDer === undefined) {
     return yield* invalid(
       "CRX3 package has no verified signature matching its declared extension ID.",
     );
@@ -327,5 +328,5 @@ export const verifyCrx3 = Effect.fn("browserExtensions.verifyCrx3")(function* (
     });
   }
 
-  return { extensionId, zipBytes, hasPublisherProof } satisfies VerifiedCrx3;
+  return { extensionId, zipBytes, hasPublisherProof, signerPublicKeyDer } satisfies VerifiedCrx3;
 });

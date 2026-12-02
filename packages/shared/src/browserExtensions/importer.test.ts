@@ -559,4 +559,174 @@ it.layer(NodeServices.layer)("BrowserExtensionStore", (it) => {
         expect(corruptErr.reason).toBe("runtime-error");
       }).pipe(Effect.scoped),
   );
+
+  it.effect(
+    "preserves stable manifest.key runtime identity across immutable version directories for CRX3 and unpacked updates",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-ext-runtime-id-" });
+        const devPair = NodeCrypto.generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+        const otherPair = NodeCrypto.generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+        const pubPair = NodeCrypto.generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+        const otherSpkiBase64 = otherPair.publicKey
+          .export({ type: "spki", format: "der" })
+          .toString("base64");
+
+        const crxV1 = makeSignedCrx3(
+          makeZipBuffer([
+            {
+              name: "manifest.json",
+              content: JSON.stringify({
+                manifest_version: 3,
+                name: "Keyless Store Ext",
+                version: "1.0.0",
+                permissions: ["storage"],
+                background: { service_worker: "sw.js" },
+              }),
+            },
+            { name: "sw.js", content: "console.log('v1');" },
+          ]),
+          devPair,
+          pubPair,
+        );
+        const crxV2 = makeSignedCrx3(
+          makeZipBuffer([
+            {
+              name: "manifest.json",
+              content: JSON.stringify({
+                manifest_version: 3,
+                name: "Keyless Store Ext",
+                version: "1.1.0",
+                permissions: ["storage"],
+                background: { service_worker: "sw.js" },
+              }),
+            },
+            { name: "sw.js", content: "console.log('v2');" },
+          ]),
+          devPair,
+          pubPair,
+        );
+        const mismatchedKeyCrx = makeSignedCrx3(
+          makeZipBuffer([
+            {
+              name: "manifest.json",
+              content: JSON.stringify({
+                manifest_version: 3,
+                name: "Mismatched Key Ext",
+                version: "1.0.0",
+                key: otherSpkiBase64,
+              }),
+            },
+          ]),
+          devPair,
+        );
+
+        let currentCrx = crxV1.crxBytes;
+        const store = yield* makeBrowserExtensionStore({
+          storeDir: path.join(tempDir, "store"),
+          chromeVersion: "158.0.8127.88",
+          checkPolicy: () => Effect.void,
+          publisherKeyHashes: new Set([crxV1.pubHashHex!]),
+          fetchImpl: (async () =>
+            new Response(currentCrx, { status: 200 })) as unknown as typeof fetch,
+        });
+
+        const stagedCrx = yield* store.stage("default", "default", {
+          kind: "chrome-web-store",
+          storeInput: crxV1.extensionId,
+        });
+        yield* store.install("default", "default", stagedCrx.stagingToken);
+        const [crxDirV1] = yield* store.enabledExtensionDirs("default", "default");
+        const crxManifestV1 = JSON.parse(
+          yield* fs.readFileString(path.join(crxDirV1!.directory, "manifest.json")),
+        ) as { key?: string; background?: { service_worker?: string } };
+        expect(typeof crxManifestV1.key).toBe("string");
+        expect(extensionIdFromPublicKeyDer(Buffer.from(crxManifestV1.key!, "base64"))).toBe(
+          crxV1.extensionId,
+        );
+        expect(crxManifestV1.background).toEqual({ service_worker: "sw.js" });
+
+        currentCrx = crxV2.crxBytes;
+        const updatedCrx = yield* store.update("default", "default", crxV1.extensionId);
+        expect(updatedCrx.status).toBe("updated");
+        const [crxDirV2] = yield* store.enabledExtensionDirs("default", "default");
+        expect(crxDirV2!.directory).not.toBe(crxDirV1!.directory);
+        const crxManifestV2 = JSON.parse(
+          yield* fs.readFileString(path.join(crxDirV2!.directory, "manifest.json")),
+        ) as { key?: string };
+        expect(crxManifestV2.key).toBe(crxManifestV1.key);
+
+        const mismatchedErr = yield* store
+          .stage("default", "default", {
+            kind: "archive",
+            fileName: "mismatch.crx",
+            format: "crx",
+            bytesBase64: mismatchedKeyCrx.crxBytes.toString("base64"),
+          })
+          .pipe(Effect.flip);
+        expect(mismatchedErr.reason).toBe("invalid-crx");
+
+        const unpackedSourceDir = path.join(tempDir, "unpacked-src");
+        yield* fs.makeDirectory(unpackedSourceDir, { recursive: true });
+        yield* fs.writeFileString(
+          path.join(unpackedSourceDir, "manifest.json"),
+          JSON.stringify({
+            manifest_version: 3,
+            name: "Local Unpacked",
+            version: "1.0.0",
+            permissions: ["storage"],
+          }),
+        );
+        const stagedLocalV1 = yield* store.stage("work", "work", {
+          kind: "unpacked",
+          directoryPath: unpackedSourceDir,
+        });
+        const installedLocalV1 = yield* store.install("work", "work", stagedLocalV1.stagingToken);
+        const [localDirV1] = yield* store.enabledExtensionDirs("work", "work");
+        const localManifestV1 = JSON.parse(
+          yield* fs.readFileString(path.join(localDirV1!.directory, "manifest.json")),
+        ) as { key?: string };
+        expect(typeof localManifestV1.key).toBe("string");
+        const parsedKey = NodeCrypto.createPublicKey({
+          key: Buffer.from(localManifestV1.key!, "base64"),
+          format: "der",
+          type: "spki",
+        });
+        expect(parsedKey.asymmetricKeyType).toBe("rsa");
+        expect(extensionIdFromPublicKeyDer(Buffer.from(localManifestV1.key!, "base64"))).toBe(
+          installedLocalV1.extensionId,
+        );
+
+        yield* fs.writeFileString(
+          path.join(unpackedSourceDir, "manifest.json"),
+          JSON.stringify({
+            manifest_version: 3,
+            name: "Local Unpacked",
+            version: "1.1.0",
+            permissions: ["storage"],
+          }),
+        );
+        const stagedLocalV2 = yield* store.stage("work", "work", {
+          kind: "unpacked",
+          directoryPath: unpackedSourceDir,
+        });
+        expect(stagedLocalV2.extensionId).toBe(installedLocalV1.extensionId);
+        expect(stagedLocalV2.existingVersion).toBe("1.0.0");
+        const installedLocalV2 = yield* store.install("work", "work", stagedLocalV2.stagingToken);
+        expect(installedLocalV2.extensionId).toBe(installedLocalV1.extensionId);
+        const [localDirV2] = yield* store.enabledExtensionDirs("work", "work");
+        expect(localDirV2!.directory).not.toBe(localDirV1!.directory);
+        const localManifestV2 = JSON.parse(
+          yield* fs.readFileString(path.join(localDirV2!.directory, "manifest.json")),
+        ) as { key?: string };
+        expect(localManifestV2.key).toBe(localManifestV1.key);
+
+        const untouchedSource = JSON.parse(
+          yield* fs.readFileString(path.join(unpackedSourceDir, "manifest.json")),
+        ) as { key?: string };
+        expect(untouchedSource.key).toBeUndefined();
+      }).pipe(Effect.scoped),
+  );
 });

@@ -27,7 +27,7 @@ import type * as NodeStream from "node:stream";
 
 import { writeFileStringAtomically } from "../atomicWrite.ts";
 import { openZipArchiveFromBuffer } from "../zipArchive.ts";
-import { extensionIdFromDigest16, extensionIdFromPublicKeyDer, verifyCrx3 } from "./crx3.ts";
+import { extensionIdFromPublicKeyDer, verifyCrx3 } from "./crx3.ts";
 import { downloadChromeWebStoreCrx } from "./storeClient.ts";
 
 const isBrowserExtensionError = Schema.is(BrowserExtensionError);
@@ -59,6 +59,8 @@ const StoredExtensionRecord = Schema.Struct({
   hostPermissions: Schema.Array(Schema.String),
   relativeDir: Schema.String,
   enabled: Schema.Boolean,
+  sourceSeed: Schema.optionalKey(Schema.String),
+  manifestKeyBase64: Schema.optionalKey(Schema.String),
 });
 type StoredExtensionRecord = typeof StoredExtensionRecord.Type;
 
@@ -96,6 +98,9 @@ const ManifestSchema = Schema.Struct({
   ),
 });
 const decodeManifestJson = Schema.decodeUnknownEffect(Schema.fromJsonString(ManifestSchema));
+const ManifestRecordJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown));
+const decodeManifestRecordJson = Schema.decodeUnknownEffect(ManifestRecordJson);
+const encodeManifestRecordJson = Schema.encodeEffect(ManifestRecordJson);
 
 interface StagedEntry {
   readonly stagingToken: string;
@@ -104,6 +109,8 @@ interface StagedEntry {
   readonly tokenRoot: string;
   readonly directory: string;
   readonly staged: StagedBrowserExtension;
+  readonly sourceSeed: string;
+  readonly manifestKeyBase64: string;
   readonly createdAtMs: number;
   readonly forUpdate: boolean;
 }
@@ -491,10 +498,70 @@ const locateExtensionRoot = Effect.fn("browserExtensions.locateExtensionRoot")(f
   });
 });
 
+const STRICT_BASE64_PATTERN = /^[A-Za-z0-9+/]*={0,2}$/;
+
+function decodeStrictManifestKeyDer(rawKey: string): Buffer | null {
+  const cleaned = rawKey.replace(/\s+/g, "");
+  if (cleaned.length === 0 || cleaned.length % 4 !== 0 || !STRICT_BASE64_PATTERN.test(cleaned)) {
+    return null;
+  }
+  const buffer = Buffer.from(cleaned, "base64");
+  return buffer.byteLength >= 32 ? buffer : null;
+}
+
+function generateSyntheticManifestKeyBase64(): string {
+  const { publicKey } = NodeCrypto.generateKeyPairSync("rsa", {
+    modulusLength: 2048,
+    publicKeyEncoding: { type: "spki", format: "der" },
+    privateKeyEncoding: { type: "pkcs8", format: "der" },
+  });
+  return publicKey.toString("base64");
+}
+
+const injectManifestKey = Effect.fn("browserExtensions.injectManifestKey")(function* (
+  manifestPath: string,
+  rawJson: string,
+  manifestKeyBase64: string,
+) {
+  const parsed = yield* decodeManifestRecordJson(rawJson).pipe(
+    Effect.mapError(
+      (cause) =>
+        new BrowserExtensionError({
+          reason: "manifest-unsupported",
+          detail: "Extension manifest.json must be a JSON object.",
+          cause,
+        }),
+    ),
+  );
+  const encoded = yield* encodeManifestRecordJson({ ...parsed, key: manifestKeyBase64 }).pipe(
+    Effect.mapError(
+      (cause) =>
+        new BrowserExtensionError({
+          reason: "runtime-error",
+          detail: "Could not encode staged manifest.json.",
+          cause,
+        }),
+    ),
+  );
+  yield* writeFileStringAtomically({ filePath: manifestPath, contents: `${encoded}\n` }).pipe(
+    Effect.mapError(
+      (cause) =>
+        new BrowserExtensionError({
+          reason: "runtime-error",
+          detail: "Could not write stable extension key to staged manifest.json.",
+          cause,
+        }),
+    ),
+  );
+});
+
 const validateUnpackedManifest = Effect.fn("browserExtensions.validateUnpackedManifest")(function* (
   extensionDir: string,
-  fallbackIdSeed: string,
-  verifiedCrxId?: string,
+  existingSeedKeyBase64: string | undefined,
+  verifiedCrx?: {
+    readonly extensionId: string;
+    readonly signerPublicKeyDer: Uint8Array;
+  },
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -539,22 +606,34 @@ const validateUnpackedManifest = Effect.fn("browserExtensions.validateUnpackedMa
       : yield* resolveLocalizedString(extensionDir, manifest.default_locale, manifest.description);
 
   let extensionId: string;
-  if (verifiedCrxId !== undefined) {
-    extensionId = verifiedCrxId;
-  } else if (manifest.key !== undefined && manifest.key.trim().length > 0) {
-    const keyDer = Buffer.from(manifest.key.trim(), "base64");
-    extensionId =
-      keyDer.byteLength >= 32
-        ? extensionIdFromPublicKeyDer(keyDer)
-        : extensionIdFromDigest16(
-            NodeCrypto.createHash("sha256")
-              .update(`cocode-extension-id:${fallbackIdSeed}`)
-              .digest(),
-          );
+  let manifestKeyBase64: string;
+  const declaredKey = manifest.key?.trim();
+  if (declaredKey !== undefined && declaredKey.length > 0) {
+    const keyDer = decodeStrictManifestKeyDer(declaredKey);
+    if (keyDer === null) {
+      return yield* new BrowserExtensionError({
+        reason: "manifest-unsupported",
+        detail: "Extension manifest.json has an invalid base64 key.",
+      });
+    }
+    const keyDerivedId = extensionIdFromPublicKeyDer(keyDer);
+    if (verifiedCrx !== undefined && keyDerivedId !== verifiedCrx.extensionId) {
+      return yield* new BrowserExtensionError({
+        reason: "invalid-crx",
+        detail: "CRX3 manifest.key does not match the signed CRX3 extension ID.",
+      });
+    }
+    extensionId = keyDerivedId;
+    manifestKeyBase64 = declaredKey;
   } else {
-    extensionId = extensionIdFromDigest16(
-      NodeCrypto.createHash("sha256").update(`cocode-extension-id:${fallbackIdSeed}`).digest(),
-    );
+    if (verifiedCrx !== undefined) {
+      manifestKeyBase64 = Buffer.from(verifiedCrx.signerPublicKeyDer).toString("base64");
+      extensionId = verifiedCrx.extensionId;
+    } else {
+      manifestKeyBase64 = existingSeedKeyBase64 ?? generateSyntheticManifestKeyBase64();
+      extensionId = extensionIdFromPublicKeyDer(Buffer.from(manifestKeyBase64, "base64"));
+    }
+    yield* injectManifestKey(manifestPath, rawJson, manifestKeyBase64);
   }
 
   const contentScriptMatches = (manifest.content_scripts ?? []).flatMap(
@@ -568,6 +647,7 @@ const validateUnpackedManifest = Effect.fn("browserExtensions.validateUnpackedMa
 
   return {
     extensionId,
+    manifestKeyBase64,
     name,
     version,
     ...(description === undefined || description.length === 0 ? {} : { description }),
@@ -576,8 +656,6 @@ const validateUnpackedManifest = Effect.fn("browserExtensions.validateUnpackedMa
     hostPermissions,
   };
 });
-
-const STRICT_BASE64_PATTERN = /^[A-Za-z0-9+/]*={0,2}$/;
 
 function decodeBase64Archive(bytesBase64: string): Effect.Effect<Buffer, BrowserExtensionError> {
   return Effect.try({
@@ -794,7 +872,9 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
     );
 
     const stageResult = yield* Effect.gen(function* () {
-      let verifiedCrxId: string | undefined;
+      let verifiedCrx:
+        | { readonly extensionId: string; readonly signerPublicKeyDer: Uint8Array }
+        | undefined;
       let storeId: string | undefined;
       let sourceKind: BrowserExtensionSourceKind;
       let fallbackSeed: string;
@@ -813,7 +893,10 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
               ? {}
               : { publisherKeyHashes: options.publisherKeyHashes }),
           });
-          verifiedCrxId = verified.extensionId;
+          verifiedCrx = {
+            extensionId: verified.extensionId,
+            signerPublicKeyDer: verified.signerPublicKeyDer,
+          };
           storeId = downloaded.extensionId;
           sourceKind = "chrome-web-store";
           fallbackSeed = downloaded.extensionId;
@@ -826,7 +909,10 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
             const verified = yield* verifyCrx3(archiveBuffer, {
               requirePublisherProof: false,
             });
-            verifiedCrxId = verified.extensionId;
+            verifiedCrx = {
+              extensionId: verified.extensionId,
+              signerPublicKeyDer: verified.signerPublicKeyDer,
+            };
             sourceKind = "crx";
             fallbackSeed = verified.extensionId;
             yield* extractZipSafe(verified.zipBytes, tokenRoot);
@@ -846,9 +932,16 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
       }
 
       const extensionRoot = yield* locateExtensionRoot(tokenRoot);
-      const manifest = yield* validateUnpackedManifest(extensionRoot, fallbackSeed, verifiedCrxId);
-      const artifactSha256 = yield* hashDirectoryTree(extensionRoot);
       const registry = yield* lock.withPermit(loadRegistry());
+      const existingBySeed = Object.values(registry.bindings[bindingKey] ?? {}).find(
+        (record) => record.sourceSeed === fallbackSeed && record.manifestKeyBase64 !== undefined,
+      );
+      const manifest = yield* validateUnpackedManifest(
+        extensionRoot,
+        existingBySeed?.manifestKeyBase64,
+        verifiedCrx,
+      );
+      const artifactSha256 = yield* hashDirectoryTree(extensionRoot);
       const existing = registry.bindings[bindingKey]?.[manifest.extensionId] ?? null;
       const expanded = computeExpandedPermissions(
         existing === null
@@ -890,6 +983,8 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
         tokenRoot,
         directory: extensionRoot,
         staged,
+        sourceSeed: fallbackSeed,
+        manifestKeyBase64: manifest.manifestKeyBase64,
         createdAtMs: now,
         forUpdate: stageOptions?.forUpdate === true,
       });
@@ -987,6 +1082,8 @@ export const makeBrowserExtensionStore = Effect.fn("BrowserExtensionStore.make")
             hostPermissions: staged.hostPermissions,
             relativeDir,
             enabled,
+            sourceSeed: entry.sourceSeed,
+            manifestKeyBase64: entry.manifestKeyBase64,
           };
           const nextRegistry: ExtensionRegistryFile = {
             schemaVersion: 1,
