@@ -2,12 +2,20 @@ import {
   SharedContextAccountCache,
   SharedContextPage,
   SharedContextPanel,
+  type SharedContextAccount,
+  type SharedContextBatch,
   type SharedContextFlow,
 } from "@cocode/client-runtime/relay";
 import type { EnvironmentId } from "@cocode/contracts";
-import type { ImportGrantId, RecordId, SuppressionId } from "@cocode/contracts/sharedContext";
+import {
+  BATCH_CONTROL_ITEM_LIMIT,
+  type ControlRequestId,
+  type ImportGrantId,
+  type RecordId,
+  type SuppressionId,
+} from "@cocode/contracts/sharedContext";
 import { memo, type ReactNode } from "react";
-import { Platform, View } from "react-native";
+import { Platform, Pressable, View } from "react-native";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText } from "../../../components/ui/AppText";
@@ -32,10 +40,17 @@ import {
 } from "./SharedContextRows";
 import {
   MOBILE_LOCK_POLICY,
+  mobileRecordSwipe,
+  mobileRequestSwipe,
   type Controls,
+  type MobileSectionBatchBar,
   type RetryListTarget,
   type SharedContextListItem,
 } from "./screenState";
+import {
+  SharedContextSwipeableRow,
+  type SharedContextSwipeAction,
+} from "./SharedContextSwipeableRow";
 
 const GROUP_RADIUS =
   Platform.OS === "android" ? MOBILE_SHAPE.group.android : MOBILE_SHAPE.group.ios;
@@ -189,6 +204,12 @@ const LocalCheckRow = memo(function LocalCheckRow(props: {
 
 export function itemRowKey(item: SharedContextListItem): string | null {
   switch (item.kind) {
+    case "attention-batch-bar":
+      return "attention:batch";
+    case "records-batch-bar":
+      return "records:batch";
+    case "pending-batch":
+      return `batch:${item.entry.idempotencyKey}`;
     case "summary-coverage":
       return "summary:coverage";
     case "summary-capture":
@@ -264,6 +285,19 @@ export interface SharedContextRowCallbacks {
   readonly onCheckEnvironment: (target: SharedContextFlow.CheckTarget) => void;
   readonly clearHeld: (environmentId: EnvironmentId) => SharedContextFlow.Intent | null;
   readonly renderDestinationChooser: () => ReactNode;
+  readonly onToggleSelectRecordsMode: () => void;
+  readonly onSelectAllRecords: () => void;
+  readonly onClearRecords: () => void;
+  readonly onToggleRecord: (id: RecordId) => void;
+  readonly onRecordBatchAction: (action: SharedContextBatch.BatchToolbarAction<RecordId>) => void;
+  readonly onToggleSelectRequestsMode: () => void;
+  readonly onSelectAllRequests: () => void;
+  readonly onClearRequests: () => void;
+  readonly onToggleRequest: (id: ControlRequestId) => void;
+  readonly onRequestBatchAction: (
+    action: SharedContextBatch.BatchToolbarAction<ControlRequestId>,
+  ) => void;
+  readonly onRetryPendingBatch: (entry: SharedContextAccount.PendingBatchEntry) => void;
 }
 
 export function rowLockFlags(
@@ -282,6 +316,100 @@ export function rowLockFlags(
   return { busy, disabled: locked || busy };
 }
 
+function SelectionCheck(props: {
+  readonly selected: boolean;
+  readonly disabled: boolean;
+  readonly accessibilityLabel: string;
+  readonly onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked: props.selected, disabled: props.disabled }}
+      accessibilityLabel={props.accessibilityLabel}
+      disabled={props.disabled}
+      onPress={props.onPress}
+      hitSlop={8}
+      className="h-7 w-7 items-center justify-center"
+    >
+      <SymbolView
+        name={props.selected ? "checkmark.circle.fill" : "circle"}
+        size={22}
+        type="monochrome"
+        tintColorClassName={props.selected ? "accent-primary" : "accent-icon-subtle"}
+      />
+    </Pressable>
+  );
+}
+
+function BatchBarRow<Key extends string>(props: {
+  readonly batch: MobileSectionBatchBar<Key>;
+  readonly separated: boolean;
+  readonly disabled: boolean;
+  readonly onToggleMode: () => void;
+  readonly onSelectAll: () => void;
+  readonly onClear: () => void;
+  readonly onAction: (action: SharedContextBatch.BatchToolbarAction<Key>) => void;
+}) {
+  const { batch, separated, disabled } = props;
+  const maxSelectable = Math.min(batch.selectableCount, BATCH_CONTROL_ITEM_LIMIT);
+  const atCap =
+    batch.selectedCount >= BATCH_CONTROL_ITEM_LIMIT &&
+    batch.selectableCount > BATCH_CONTROL_ITEM_LIMIT;
+  return (
+    <View className={cn("gap-2 px-4 py-3", separated && "border-t border-border-subtle")}>
+      <View className="flex-row flex-wrap items-center justify-between gap-2">
+        {batch.selecting ? (
+          <AppText textRole="footnote" className="font-cocode-medium text-foreground">
+            {batch.selectedCount} selected{atCap ? ` (max ${BATCH_CONTROL_ITEM_LIMIT})` : ""}
+          </AppText>
+        ) : (
+          <AppText textRole="footnote" className="text-foreground-muted">
+            Swipe rows or select in bulk
+          </AppText>
+        )}
+        <View className="flex-row flex-wrap items-center gap-2">
+          {!batch.selecting || batch.selectedCount < maxSelectable ? (
+            <ControlPill
+              variant="pill"
+              label="Select all"
+              disabled={disabled}
+              onPress={props.onSelectAll}
+            />
+          ) : null}
+          {batch.selecting && batch.selectedCount > 0 ? (
+            <ControlPill variant="pill" label="Clear" disabled={disabled} onPress={props.onClear} />
+          ) : null}
+          <ControlPill
+            variant="pill"
+            label={batch.selecting ? "Done" : "Select"}
+            disabled={disabled}
+            onPress={props.onToggleMode}
+          />
+        </View>
+      </View>
+      {batch.selecting && batch.actions.length > 0 ? (
+        <View className="flex-row flex-wrap gap-2">
+          {batch.actions.map((action, index) => (
+            <Button
+              key={action.key}
+              label={action.label}
+              tone={action.destructive ? "danger" : index === 0 ? "primary" : "secondary"}
+              disabled={disabled || batch.selectedCount === 0}
+              onPress={() => props.onAction(action)}
+            />
+          ))}
+        </View>
+      ) : null}
+      {batch.selecting && batch.note ? (
+        <AppText textRole="footnote" className="text-foreground-muted">
+          {batch.note}
+        </AppText>
+      ) : null}
+    </View>
+  );
+}
+
 export const SharedContextListRow = memo(function SharedContextListRow(props: {
   readonly item: SharedContextListItem;
   readonly isFirst: boolean;
@@ -289,9 +417,23 @@ export const SharedContextListRow = memo(function SharedContextListRow(props: {
   readonly busy: boolean;
   readonly disabled: boolean;
   readonly checkingEnvironment: boolean;
+  readonly selecting?: boolean;
+  readonly selectable?: boolean;
+  readonly selected?: boolean;
   readonly callbacks: SharedContextRowCallbacks;
 }) {
-  const { item, isFirst, isLast, busy, disabled, checkingEnvironment, callbacks } = props;
+  const {
+    item,
+    isFirst,
+    isLast,
+    busy,
+    disabled,
+    checkingEnvironment,
+    selecting = false,
+    selectable = false,
+    selected = false,
+    callbacks,
+  } = props;
   const separated = !isFirst;
   const rowKey = itemRowKey(item);
   const fire = (intent: SharedContextFlow.Intent) => {
@@ -300,6 +442,54 @@ export const SharedContextListRow = memo(function SharedContextListRow(props: {
 
   let content: ReactNode;
   switch (item.kind) {
+    case "attention-batch-bar":
+      content = (
+        <BatchBarRow
+          batch={item.batch}
+          separated={separated}
+          disabled={disabled}
+          onToggleMode={callbacks.onToggleSelectRequestsMode}
+          onSelectAll={callbacks.onSelectAllRequests}
+          onClear={callbacks.onClearRequests}
+          onAction={callbacks.onRequestBatchAction}
+        />
+      );
+      break;
+    case "records-batch-bar":
+      content = (
+        <BatchBarRow
+          batch={item.batch}
+          separated={separated}
+          disabled={disabled}
+          onToggleMode={callbacks.onToggleSelectRecordsMode}
+          onSelectAll={callbacks.onSelectAllRecords}
+          onClear={callbacks.onClearRecords}
+          onAction={callbacks.onRecordBatchAction}
+        />
+      );
+      break;
+    case "pending-batch":
+      content = (
+        <DetailRow
+          live
+          separated={separated}
+          title="Unconfirmed batch action"
+          description={
+            item.canRetry
+              ? "An earlier batch action did not receive a reply. Retry to confirm or finish it."
+              : "An earlier batch action could not be confirmed after a relay change. Retry once batch actions are available again."
+          }
+        >
+          {item.canRetry ? (
+            <Button
+              label="Retry batch"
+              disabled={disabled}
+              onPress={() => callbacks.onRetryPendingBatch(item.entry)}
+            />
+          ) : null}
+        </DetailRow>
+      );
+      break;
     case "summary-coverage":
       content = (
         <DetailRow
@@ -337,13 +527,43 @@ export const SharedContextListRow = memo(function SharedContextListRow(props: {
         </DetailRow>
       );
       break;
-    case "attention-request":
-      content = (
+    case "attention-request": {
+      const swipe = mobileRequestSwipe(item.request, disabled, selecting);
+      const approveAction = swipe?.approve ?? null;
+      const rightAction: SharedContextSwipeAction | null =
+        approveAction !== null
+          ? {
+              label: approveAction.intent.label,
+              accessibilityLabel: approveAction.name,
+              tone: "accept",
+              onTrigger: () => fire(approveAction.intent),
+            }
+          : null;
+      const leftAction: SharedContextSwipeAction | null =
+        swipe !== null
+          ? {
+              label: swipe.reject.intent.label,
+              accessibilityLabel: swipe.reject.name,
+              tone: "dismiss",
+              onTrigger: () => fire(swipe.reject.intent),
+            }
+          : null;
+      const rowContent = (
         <DetailRow
           separated={separated}
           title={item.request.title}
           description={item.request.description}
           notes={[item.request.proposer, item.request.review?.blocked ?? null]}
+          leading={
+            selecting && selectable ? (
+              <SelectionCheck
+                selected={selected}
+                disabled={disabled}
+                accessibilityLabel={`Select request: ${item.request.title}`}
+                onPress={() => callbacks.onToggleRequest(item.request.key)}
+              />
+            ) : undefined
+          }
         >
           {item.request.review === null ? null : (
             <IntentPill
@@ -371,7 +591,17 @@ export const SharedContextListRow = memo(function SharedContextListRow(props: {
           />
         </DetailRow>
       );
+      content = (
+        <SharedContextSwipeableRow
+          enabled={!disabled && !selecting}
+          rightSwipeAction={rightAction}
+          leftSwipeAction={leftAction}
+        >
+          {rowContent}
+        </SharedContextSwipeableRow>
+      );
       break;
+    }
     case "attention-review":
       content = (
         <DetailRow separated={separated} title={item.review.label}>
@@ -409,8 +639,27 @@ export const SharedContextListRow = memo(function SharedContextListRow(props: {
         </DetailRow>
       );
       break;
-    case "record-row":
-      content = (
+    case "record-row": {
+      const swipe = mobileRecordSwipe(item.row, disabled, selecting);
+      const rightAction: SharedContextSwipeAction | null =
+        swipe !== null
+          ? {
+              label: swipe.accept.intent.label,
+              accessibilityLabel: swipe.accept.name,
+              tone: "accept",
+              onTrigger: () => fire(swipe.accept.intent),
+            }
+          : null;
+      const leftAction: SharedContextSwipeAction | null =
+        swipe !== null
+          ? {
+              label: swipe.dismiss.intent.label,
+              accessibilityLabel: swipe.dismiss.name,
+              tone: "dismiss",
+              onTrigger: () => fire(swipe.dismiss.intent),
+            }
+          : null;
+      const rowContent = (
         <DetailRow
           separated={separated}
           title={item.row.text}
@@ -422,6 +671,16 @@ export const SharedContextListRow = memo(function SharedContextListRow(props: {
               : (item.row.currentMemory?.text ?? null),
             item.row.provenance,
           ]}
+          leading={
+            selecting && selectable ? (
+              <SelectionCheck
+                selected={selected}
+                disabled={disabled}
+                accessibilityLabel={`Select: ${item.row.text}`}
+                onPress={() => callbacks.onToggleRecord(item.row.key)}
+              />
+            ) : undefined
+          }
           accessory={
             item.row.more.length === 0 ? null : (
               <MoreMenu
@@ -447,7 +706,17 @@ export const SharedContextListRow = memo(function SharedContextListRow(props: {
               ))}
         </DetailRow>
       );
+      content = (
+        <SharedContextSwipeableRow
+          enabled={!disabled && !selecting}
+          rightSwipeAction={rightAction}
+          leftSwipeAction={leftAction}
+        >
+          {rowContent}
+        </SharedContextSwipeableRow>
+      );
       break;
+    }
     case "records-paging":
       content = (
         <PagingRow

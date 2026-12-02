@@ -3,6 +3,7 @@ import {
   ManagedRelay,
   SharedContextAccount,
   SharedContextAccountCache,
+  SharedContextBatch,
   SharedContextPage,
   SharedContextPanel,
   createManagedRelaySession,
@@ -11,9 +12,12 @@ import {
 import { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts";
 import {
   AccountQueryResult,
+  BATCH_CONTROL_ITEM_LIMIT,
   ControlReceipt,
+  ControlRequestId,
   DayDreamRunId,
   OVERVIEW_SUPPRESSION_LIMIT,
+  RecordId,
   Suppression,
   SuppressionId,
   SuppressionsResult,
@@ -49,6 +53,8 @@ import {
   filterStatus,
   INITIAL_FOCUS_HANDOFF_STATE,
   MOBILE_LOCK_POLICY,
+  mobileRecordSwipe,
+  mobileRequestSwipe,
   overviewOnlyAccountData,
   pageControls,
   projectCachedChecks,
@@ -185,6 +191,7 @@ const fakeRelay = (options?: {
   readonly onQuery?: (
     query: AccountQuery,
   ) => Effect.Effect<AccountQueryResult, ManagedRelay.ManagedRelaySharedContextError> | null;
+  readonly onControl?: ManagedRelay.ManagedRelayClient["Service"]["sharedContextControl"];
   readonly querySuppressions?: NonNullable<
     ManagedRelay.ManagedRelayClient["Service"]["querySuppressions"]
   >;
@@ -222,16 +229,19 @@ const fakeRelay = (options?: {
     ...(options?.querySuppressions === undefined
       ? {}
       : { querySuppressions: options.querySuppressions }),
-    sharedContextControl: ({ command }) =>
-      controlGate.pass().pipe(
-        Effect.map(() => {
-          if (command._tag === "resolve-review") {
-            reviews = reviews.filter((id) => id !== command.reviewItem.recordId);
-            revision += 1;
-          }
-          return applied;
-        }),
-      ),
+    sharedContextControl: (input) =>
+      options?.onControl !== undefined
+        ? options.onControl(input)
+        : controlGate.pass().pipe(
+            Effect.map(() => {
+              const command = input.command;
+              if (command._tag === "resolve-review") {
+                reviews = reviews.filter((id) => id !== command.reviewItem.recordId);
+                revision += 1;
+              }
+              return applied;
+            }),
+          ),
     listEnvironments: () => Effect.die("unused"),
     listDevices: () => Effect.die("unused"),
     createEnvironmentLinkChallenge: () => Effect.die("unused"),
@@ -1610,6 +1620,269 @@ describe("mobile performance helpers and parity invariants", () => {
           Stream.runHead,
         );
         expect(suppressionCalls).toBe(1);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "[control:b02-batch-mobile] maps right swipe to modal-free accept, left swipe to dismiss/reject, keeps Keep current on row buttons, scopes Select all to loaded rows, and enforces MOBILE_LOCK_POLICY = every-flow-row",
+    () =>
+      Effect.gen(function* () {
+        expect(MOBILE_LOCK_POLICY).toBe("every-flow-row");
+
+        const receipts: Array<ControlReceipt> = [];
+        const page = yield* openPage({
+          overviewExtra: {
+            capabilities: { summary: true, batchControl: true },
+            reviewItems: 1,
+            pendingRequests: [
+              {
+                requestId: "req-direct",
+                environmentId: "env-a",
+                proposer: { _tag: "routine", runId: "run-1" },
+                state: "pending",
+                changedAt: 2,
+                command: { _tag: "set-storage-limit", limitBytes: 10_000_000 },
+              },
+              {
+                requestId: "req-destructive",
+                environmentId: "env-a",
+                proposer: { _tag: "routine", runId: "run-1" },
+                state: "pending",
+                changedAt: 2,
+                command: {
+                  _tag: "delete-scope",
+                  scope: { _tag: "account-archive" },
+                  previewDigest: "a".repeat(64),
+                },
+              },
+            ],
+          },
+          onQuery: (query) =>
+            query._tag === "records"
+              ? Effect.succeed(
+                  decodeResult({
+                    _tag: "records",
+                    records: [
+                      {
+                        recordId: "rev-contested",
+                        revision: 1,
+                        changedAt: 1,
+                        author: { _tag: "routine", runId: "run-1", claimEpoch: 1 },
+                        body: {
+                          _tag: "review-item",
+                          reason: "correction-dispute",
+                          scope: { _tag: "personal" },
+                          candidate: "Use vp run check:changed",
+                          sources: [],
+                          contests: { recordId: "mem-1", revision: 1 },
+                        },
+                      },
+                      {
+                        recordId: "mem-1",
+                        revision: 1,
+                        changedAt: 1,
+                        author: { _tag: "routine", runId: "run-1", claimEpoch: 1 },
+                        body: {
+                          _tag: "memory",
+                          scope: { _tag: "personal" },
+                          claim: "Existing memory",
+                          basis: "owner-input",
+                          evidence: [],
+                        },
+                      },
+                    ],
+                    next: null,
+                  }),
+                )
+              : null,
+          onControl: (input) =>
+            Effect.succeed(
+              decodeReceipt({
+                actor: "account-a",
+                accountRevision: 2,
+                outcome:
+                  input.command._tag === "batch-control"
+                    ? {
+                        _tag: "batch",
+                        items: input.command.items.map(() => ({
+                          _tag: "applied" as const,
+                          refs: [{ _tag: "record" as const, recordId: "rev-contested" }],
+                        })),
+                      }
+                    : { _tag: "applied", refs: [{ _tag: "record", recordId: "rev-contested" }] },
+              }),
+            ),
+        });
+
+        const view = page.view();
+        const builder = createSharedContextPageBuilder();
+        const model = builder.buildView({
+          view: "overview",
+          data: view.data,
+          environments: [],
+          projects: [],
+          threads: [],
+          scheduledTasks: [],
+          checks: new Map(),
+          checkTimes: { overviewLoadedAt: view.checkedAt, checkedAt: new Map() },
+          failed: new Map(),
+          formatTime: () => "10:00",
+          filter: "review",
+          lists: view,
+        });
+        if (model.body.view !== "overview") throw new Error("Expected overview body");
+
+        const reviewRow = model.body.records.rows[0];
+        if (reviewRow === undefined) throw new Error("Expected review row");
+
+        // 1. Right swipe accepts without modal, left swipe dismisses, and Keep current stays on row buttons.
+        const activeSwipe = mobileRecordSwipe(reviewRow, false, false);
+        expect(activeSwipe?.accept.intent).toMatchObject({
+          kind: "control",
+          command: { _tag: "resolve-review", resolution: "accept-candidate" },
+        });
+        expect(
+          activeSwipe?.accept.intent.kind === "control"
+            ? activeSwipe.accept.intent.confirmation
+            : "unexpected",
+        ).toBeUndefined();
+        expect(activeSwipe?.dismiss.intent).toMatchObject({
+          kind: "control",
+          command: { _tag: "resolve-review", resolution: "dismiss" },
+        });
+        expect(reviewRow.decisions.map((d) => d.intent.label)).toEqual([
+          "Accept",
+          "Keep current",
+          "Dismiss",
+        ]);
+        // Swipe disables when locked or in multi-select mode.
+        expect(mobileRecordSwipe(reviewRow, true, false)).toBeNull();
+        expect(mobileRecordSwipe(reviewRow, false, true)).toBeNull();
+
+        // 2. Destructive pending requests never allow right-swipe approve; direct requests allow modal-free right-swipe approve.
+        const directReq = model.body.attention.requests.find((r) => r.key === "req-direct");
+        const destructiveReq = model.body.attention.requests.find(
+          (r) => r.key === "req-destructive",
+        );
+        if (directReq === undefined || destructiveReq === undefined) {
+          throw new Error("Expected both request rows");
+        }
+        expect(mobileRequestSwipe(directReq, false, false)?.approve?.intent).toMatchObject({
+          kind: "control",
+          command: { _tag: "decide-control-request", requestId: "req-direct", decision: "accept" },
+        });
+        expect(mobileRequestSwipe(destructiveReq, false, false)?.approve).toBeNull();
+        expect(mobileRequestSwipe(destructiveReq, false, false)?.reject.intent).toMatchObject({
+          kind: "control",
+          command: {
+            _tag: "decide-control-request",
+            requestId: "req-destructive",
+            decision: "reject",
+          },
+        });
+
+        // 3. Batch sections appear when batchEnabled and lock every flow row under MOBILE_LOCK_POLICY = "every-flow-row".
+        const selectableRecords = SharedContextBatch.selectableRecordIds(view.data, "review");
+        const selectedRecords = SharedContextBatch.selectAllLoaded(selectableRecords);
+        expect(selectedRecords.size).toBe(1);
+        expect(selectedRecords.size).toBeLessThanOrEqual(BATCH_CONTROL_ITEM_LIMIT);
+        const recordActions = SharedContextBatch.recordBatchActions(view.data, selectedRecords);
+        const sections = buildSharedContextSections({
+          body: model.body,
+          requestedFilter: "review",
+          filterFailure: null,
+          loadingText: "Refreshing…",
+          pageLoading: false,
+          choosingDestinations: false,
+          importsOpen: false,
+          historyOpen: false,
+          suppressionsOpen: false,
+          suppressionPagesSupported: false,
+          suppressions: [],
+          suppressionsAfter: null,
+          nextSuppressions: null,
+          suppressionsListState: { kind: "loaded" },
+          omittedSuppressions: 0,
+          records: view.data.records,
+          checkingModels: false,
+          batchEnabled: true,
+          attentionBatch: {
+            selecting: true,
+            selectableCount: 2,
+            selectedCount: 2,
+            actions: SharedContextBatch.requestBatchActions(
+              view.data,
+              new Set([
+                ControlRequestId.make("req-direct"),
+                ControlRequestId.make("req-destructive"),
+              ]),
+            ).actions,
+            note: SharedContextBatch.requestBatchActions(
+              view.data,
+              new Set([
+                ControlRequestId.make("req-direct"),
+                ControlRequestId.make("req-destructive"),
+              ]),
+            ).destructiveNote,
+          },
+          recordsBatch: {
+            selecting: true,
+            selectableCount: selectableRecords.length,
+            selectedCount: selectedRecords.size,
+            actions: recordActions,
+          },
+        });
+        const recordsSection = sections.find((section) => section.key === "records");
+        expect(recordsSection?.data.some((item) => item.kind === "records-batch-bar")).toBe(true);
+        const attentionSection = sections.find((section) => section.key === "attention");
+        expect(attentionSection?.data.some((item) => item.kind === "attention-batch-bar")).toBe(
+          true,
+        );
+
+        // Single flow lock blocks other rows and batch bars while a batch action is in flight.
+        const lockedBusy: SharedContextAccountCache.BusyState = {
+          inFlight: { kind: "row", key: "records:batch" },
+          reloading: new Set(),
+        };
+        const { controls } = pageControls({
+          active: null,
+          busy: lockedBusy,
+          flow: { pending: false, step: null },
+          run: () => undefined,
+        });
+        expect(rowControls(controls, "records:rev-contested").disabled).toBe(true);
+        expect(rowControls(controls, "attention:batch").disabled).toBe(true);
+
+        // Runner fires onReceipt for batch-control so selection reconciles cleanly.
+        const runner = createMobileFlowRunner({
+          registry: page.registry,
+          manager: page.manager,
+          session: page.session,
+          now: DateTime.nowUnsafe,
+          status: () => Promise.reject(new Error("unused")),
+          removeHeld: () => Promise.reject(new Error("unused")),
+          enqueue: () => Promise.reject(new Error("unused")),
+          onReceipt: (_cmd, receipt) => {
+            receipts.push(receipt);
+          },
+        });
+        const dismissAction = recordActions.find((action) => action.key === "dismiss");
+        if (dismissAction === undefined) throw new Error("Expected dismiss batch action");
+        yield* Effect.promise(() =>
+          runner.runRow("records:batch", dismissAction.intent, view.data),
+        );
+        expect(receipts).toHaveLength(1);
+        expect(receipts[0]?.outcome._tag).toBe("batch");
+        if (dismissAction.intent.kind === "control" && receipts[0] !== undefined) {
+          expect([
+            ...SharedContextBatch.reconcileSelectionAfterReceipt(
+              new Set([RecordId.make("rev-contested")]),
+              dismissAction.itemKeys,
+              dismissAction.intent.command,
+              receipts[0],
+            ),
+          ]).toEqual([]);
+        }
       }).pipe(Effect.scoped),
   );
 });
