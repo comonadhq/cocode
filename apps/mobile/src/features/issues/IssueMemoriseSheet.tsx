@@ -141,7 +141,7 @@ export function useIssueMemorise(props: {
         return { _tag: "receipt", receipt: res.value };
       },
     });
-    if (next.savedCount > beforeSavedCount) {
+    if (next.savedCount > beforeSavedCount || (state.linkProject && !next.linkProject)) {
       sharedContextAccount.refresh(registry);
     }
     const doneAll = next.errorMessage === null && next.items.length === 0;
@@ -333,6 +333,7 @@ export function useIssueMemorise(props: {
                   </View>
 
                   {link.canLinkProject &&
+                  state.pendingLinkKey === null &&
                   state.target._tag === "project" &&
                   targetProjectName !== null ? (
                     <View className="flex-row items-center justify-between gap-3 rounded-2xl bg-grouped-card px-4 py-3">

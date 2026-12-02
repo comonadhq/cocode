@@ -266,15 +266,30 @@ describe("issueMemoryDrafts coordinator", () => {
     expect(downgraded.items).toHaveLength(1);
     expect(downgraded.items[0]?.statement).toBe("Retry backoff starts at 5 seconds (edited).");
 
-    // Legacy relay recovery submits individual correct-memory without re-linking.
+    const beforeRefresh = syncDraftContext(downgraded, {
+      issueKey,
+      accountId: accountA,
+      link: unlinked,
+    });
+    expect(beforeRefresh.relinkPending).toBe(false);
+    expect(canSaveDrafts(beforeRefresh)).toBe(true);
+
     const linkedLegacy = resolveIssueProjectLinkSnapshot(
       makeOverview({ linkedTo: sharedProjA, linkGeneration: 1, batchControl: false }),
       envId,
       projId,
     );
+    const afterRefresh = syncDraftContext(beforeRefresh, {
+      issueKey,
+      accountId: accountA,
+      link: linkedLegacy,
+    });
+    expect(afterRefresh.relinkPending).toBe(false);
+    expect(canSaveDrafts(afterRefresh)).toBe(true);
+
     const sentLegacy: Array<DirectAccountControlCommand> = [];
     const recovered = await executeDraftSave({
-      state: downgraded,
+      state: afterRefresh,
       environmentId: envId,
       projectId: projId,
       link: linkedLegacy,

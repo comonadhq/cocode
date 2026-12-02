@@ -153,7 +153,7 @@ export function IssueMemoriseButton({
         return { _tag: "receipt", receipt: res.value };
       },
     });
-    if (next.savedCount > beforeSavedCount) {
+    if (next.savedCount > beforeSavedCount || (state.linkProject && !next.linkProject)) {
       sharedContextAccount.refresh(registry);
     }
     const doneAll = next.errorMessage === null && next.items.length === 0;
@@ -359,6 +359,7 @@ export function IssueMemoriseButton({
                     </Select>
 
                     {link.canLinkProject &&
+                    state.pendingLinkKey === null &&
                     state.target._tag === "project" &&
                     targetProjectName !== null ? (
                       <label className="flex items-center gap-2 text-xs text-muted-foreground">

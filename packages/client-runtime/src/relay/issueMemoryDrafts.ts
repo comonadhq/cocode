@@ -63,6 +63,7 @@ export interface IssueMemoryDraftSessionState {
   readonly target: IssueMemorySaveTarget;
   readonly linkProject: boolean;
   readonly initialLinkKey: string | null;
+  readonly pendingLinkKey: string | null;
   readonly relinkPending: boolean;
   readonly legacyRelay: boolean;
   readonly saving: boolean;
@@ -147,6 +148,7 @@ export function createClosedDraftState(
     target: { _tag: "personal" },
     linkProject: false,
     initialLinkKey: null,
+    pendingLinkKey: null,
     relinkPending: false,
     legacyRelay: false,
     saving: false,
@@ -169,6 +171,15 @@ export function syncDraftContext(
     return state;
   }
   const nextLegacy = state.legacyRelay || !input.link.batchControlSupported;
+  if (state.pendingLinkKey !== null && input.link.linkKey === state.pendingLinkKey) {
+    return {
+      ...state,
+      legacyRelay: nextLegacy,
+      initialLinkKey: state.pendingLinkKey,
+      pendingLinkKey: null,
+      linkProject: false,
+    };
+  }
   const relinkChanged =
     state.initialLinkKey !== null && input.link.linkKey !== state.initialLinkKey;
   if (!relinkChanged && nextLegacy === state.legacyRelay) {
@@ -177,6 +188,7 @@ export function syncDraftContext(
   return {
     ...state,
     legacyRelay: nextLegacy,
+    pendingLinkKey: relinkChanged ? null : state.pendingLinkKey,
     relinkPending: relinkChanged ? true : state.relinkPending,
     linkProject: input.link.linkedSharedProjectId !== null ? false : state.linkProject,
   };
@@ -209,6 +221,7 @@ export function startDraftRequest(
     target: preserveTarget ? state.target : defaultSaveTarget(input.link),
     linkProject: preserveTarget && input.link.canLinkProject ? state.linkProject : false,
     initialLinkKey: input.link.linkKey,
+    pendingLinkKey: null,
     relinkPending: false,
     legacyRelay: !input.link.batchControlSupported,
     saving: false,
@@ -331,8 +344,11 @@ export function selectSaveTarget(
   return {
     ...state,
     target,
-    linkProject: target._tag === "project" && link.canLinkProject ? state.linkProject : false,
-    initialLinkKey: link.linkKey,
+    linkProject:
+      target._tag === "project" && link.canLinkProject && state.pendingLinkKey === null
+        ? state.linkProject
+        : false,
+    initialLinkKey: state.pendingLinkKey === null ? link.linkKey : state.initialLinkKey,
     relinkPending: false,
     errorMessage: null,
   };
@@ -345,7 +361,11 @@ export function setLinkProjectOption(
 ): IssueMemoryDraftSessionState {
   return {
     ...state,
-    linkProject: enabled && state.target._tag === "project" && link.canLinkProject,
+    linkProject:
+      enabled &&
+      state.target._tag === "project" &&
+      link.canLinkProject &&
+      state.pendingLinkKey === null,
   };
 }
 
@@ -358,6 +378,7 @@ export function confirmRelinkTarget(
     target: defaultSaveTarget(link),
     linkProject: false,
     initialLinkKey: link.linkKey,
+    pendingLinkKey: null,
     relinkPending: false,
     errorMessage: null,
   };
@@ -614,7 +635,7 @@ export async function executeDraftSave(input: {
     current = {
       ...current,
       linkProject: false,
-      initialLinkKey: `${current.target.sharedProjectId}:${(input.link.expectedGeneration ?? 0) + 1}`,
+      pendingLinkKey: `${current.target.sharedProjectId}:${(input.link.expectedGeneration ?? 0) + 1}`,
     };
   }
 
