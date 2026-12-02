@@ -5,7 +5,7 @@ import { squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 import type { EnvironmentId, IssueDetail, IssueRef } from "@cocode/contracts";
 import { SharedProjectId, type DirectAccountControlCommand } from "@cocode/contracts/sharedContext";
 import { BrainIcon } from "lucide-react";
-import { useContext, useState } from "react";
+import { useContext, useRef, useState } from "react";
 
 import { sharedContextAccount } from "~/cloud/sharedContextState";
 import { issueEnvironment } from "~/state/issues";
@@ -96,6 +96,7 @@ function IssueMemoriseSession({
   const [rawState, setRawState] = useState<IssueMemoryDrafts.IssueMemoryDraftSessionState>(() =>
     IssueMemoryDrafts.createClosedDraftState(issueKey, accountId),
   );
+  const savingRef = useRef(false);
   const state = IssueMemoryDrafts.syncDraftContext(rawState, { issueKey, accountId, link });
 
   const startLoad = (includeInternalNotes: boolean) => {
@@ -160,51 +161,56 @@ function IssueMemoriseSession({
   };
 
   const handleSave = async () => {
-    if (session === null || !IssueMemoryDrafts.canSaveDrafts(state)) return;
+    if (savingRef.current || session === null || !IssueMemoryDrafts.canSaveDrafts(state)) return;
+    savingRef.current = true;
     const token = state.requestToken;
     const beforeSavedCount = state.savedCount;
     setRawState({ ...state, saving: true, errorMessage: null });
-    const next = await IssueMemoryDrafts.executeDraftSave({
-      state: { ...state, saving: true },
-      environmentId,
-      projectId: fullRef.projectId,
-      link,
-      sendControl: async (command: DirectAccountControlCommand) => {
-        const res = await runControl({ session, command });
-        if (res._tag === "Failure") {
-          return IssueMemoryDrafts.classifyControlError(squashAtomCommandFailure(res));
-        }
-        return { _tag: "receipt", receipt: res.value };
-      },
-    });
-    if (next.savedCount > beforeSavedCount || (state.linkProject && !next.linkProject)) {
-      sharedContextAccount.refresh(registry);
-    }
-    const liveAccount = registry.get(sharedContextAccount.accountAtom);
-    const liveAccountId = liveAccount.kind === "ready" ? liveAccount.session.accountId : null;
-    const doneAll = next.errorMessage === null && next.items.length === 0;
-    if (doneAll && liveAccountId === accountId) {
-      toastManager.add({
-        type: "success",
-        title:
-          next.savedCount === 1
-            ? "Saved 1 memory to shared context"
-            : `Saved ${next.savedCount} memories to shared context`,
+    try {
+      const next = await IssueMemoryDrafts.executeDraftSave({
+        state: { ...state, saving: true },
+        environmentId,
+        projectId: fullRef.projectId,
+        link,
+        sendControl: async (command: DirectAccountControlCommand) => {
+          const res = await runControl({ session, command });
+          if (res._tag === "Failure") {
+            return IssueMemoryDrafts.classifyControlError(squashAtomCommandFailure(res));
+          }
+          return { _tag: "receipt", receipt: res.value };
+        },
       });
-    }
-    setRawState((latest) => {
-      if (
-        liveAccountId !== accountId ||
-        latest.requestToken !== token ||
-        latest.issueKey !== issueKey ||
-        latest.accountId !== accountId
-      ) {
-        return latest;
+      if (next.savedCount > beforeSavedCount || (state.linkProject && !next.linkProject)) {
+        sharedContextAccount.refresh(registry);
       }
-      return doneAll
-        ? IssueMemoryDrafts.createClosedDraftState(issueKey, accountId, token + 1)
-        : next;
-    });
+      const liveAccount = registry.get(sharedContextAccount.accountAtom);
+      const liveAccountId = liveAccount.kind === "ready" ? liveAccount.session.accountId : null;
+      const doneAll = next.errorMessage === null && next.items.length === 0;
+      if (doneAll && liveAccountId === accountId) {
+        toastManager.add({
+          type: "success",
+          title:
+            next.savedCount === 1
+              ? "Saved 1 memory to shared context"
+              : `Saved ${next.savedCount} memories to shared context`,
+        });
+      }
+      setRawState((latest) => {
+        if (
+          liveAccountId !== accountId ||
+          latest.requestToken !== token ||
+          latest.issueKey !== issueKey ||
+          latest.accountId !== accountId
+        ) {
+          return latest;
+        }
+        return doneAll
+          ? IssueMemoryDrafts.createClosedDraftState(issueKey, accountId, token + 1)
+          : next;
+      });
+    } finally {
+      savingRef.current = false;
+    }
   };
 
   const selectedCount = IssueMemoryDrafts.selectedValidDrafts(state).length;

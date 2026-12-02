@@ -627,4 +627,85 @@ describe("IssueDetailPanel", () => {
     });
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
   });
+
+  it("ignores a second synchronous Save click while a Memorise save is already in flight", async () => {
+    const sharedProjId = SharedProjectId.make("sp-core");
+    const accountId = AccountId.make("acct-1");
+    setDetail(defaultDetail);
+    state.accountView = {
+      kind: "ready",
+      session: { accountId, relayOrigin: "https://relay.example" },
+      overview: {
+        accountId,
+        revision: AccountRevision.make(5),
+        controls: { capturePaused: false, changedAt: AccountRevision.make(1) },
+        storage: { usedBytes: 0, limitBytes: 1_000_000 },
+        environments: [
+          {
+            environmentId: EnvironmentId.make("env-1"),
+            label: "Dev",
+            state: "bound",
+            lastSeenAt: 1,
+          },
+        ],
+        sharedProjects: [
+          { sharedProjectId: sharedProjId, name: "Core", changedAt: AccountRevision.make(1) },
+        ],
+        links: [],
+        pendingRequests: [],
+        deletions: [],
+        suppressions: [],
+        workScopes: [],
+        capabilities: { batchControl: true },
+      },
+    };
+    state.draftResponder = () => ({
+      _tag: "drafts",
+      drafts: [{ statement: "Export worker streams 500-row chunks.", certainty: "clear" }],
+      coverage: {
+        comments: { read: 1, older: false },
+        events: false,
+        linkedPullRequests: false,
+        internalNotes: false,
+        linkedThreads: 0,
+        truncated: null,
+      },
+    });
+    let resolveSave: ((receipt: ControlReceipt) => void) | null = null;
+    state.controlResponder = () =>
+      new Promise<ControlReceipt>((resolve) => {
+        resolveSave = resolve;
+      });
+
+    const registry = AtomRegistry.make();
+    using _disposeRegistry = { [Symbol.dispose]: () => registry.dispose() };
+
+    await using screen = await render(
+      <RegistryContext.Provider value={registry}>
+        <IssueDetailPanel environmentId={EnvironmentId.make("env-1")} reference={reference} />
+      </RegistryContext.Provider>,
+    );
+
+    await screen.getByRole("button", { name: "Memorise" }).click();
+    const saveButton = page.getByRole("button", { name: "Save 1 memory" });
+    await expect.element(saveButton).toBeInTheDocument();
+
+    const buttonEl = (await saveButton.element()) as HTMLButtonElement;
+    await act(() => {
+      buttonEl.click();
+      buttonEl.click();
+    });
+
+    expect(state.controlCalls).toHaveLength(1);
+
+    await act(async () => {
+      resolveSave?.({
+        actor: accountId,
+        accountRevision: AccountRevision.make(6),
+        outcome: { _tag: "batch", items: [{ _tag: "applied", refs: [] }] },
+      });
+      await Promise.resolve();
+    });
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  });
 });
