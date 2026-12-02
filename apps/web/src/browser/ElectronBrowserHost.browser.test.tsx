@@ -1,12 +1,17 @@
 import { scopeThreadRef } from "@cocode/client-runtime/environment";
 import {
   DEFAULT_CLIENT_SETTINGS,
+  DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
+  ProjectId,
+  ServerConfig,
   ThreadId,
   type ClientSettings,
   type DesktopPreviewBridge,
   type PreviewSessionSnapshot,
 } from "@cocode/contracts";
+import * as Schema from "effect/Schema";
+import { Atom } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { act, fakeTimers, render } from "../../test/render";
@@ -57,7 +62,10 @@ import {
   ensureClientSettingsHydrated,
 } from "~/hooks/useSettings";
 import { reconcilePreviewServerSessions, resetPreviewStateForTests } from "~/previewStateStore";
-import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
+import { appAtomRegistry, AppAtomRegistryProvider } from "~/rpc/atomRegistry";
+import { environmentPresentations } from "~/state/presentation";
+import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
+import { makeThreadProjectionFixture } from "~/test-fixtures";
 import { ElectronBrowserHost } from "./ElectronBrowserHost";
 
 const threadRef = scopeThreadRef(
@@ -160,5 +168,105 @@ describe("ElectronBrowserHost", () => {
     const after = webviews();
     expect(after).toHaveLength(2);
     expect(after.every((node, index) => node.isSameNode(before[index]!))).toBe(true);
+  });
+
+  it("waits for connected serverConfig and thread project metadata before latching a fallback profile", async () => {
+    using _state = setup();
+    const projectId = ProjectId.make("project-work");
+    const envId = EnvironmentId.make("host-profile-latch");
+    const ref = scopeThreadRef(envId, ThreadId.make("thread-profile-latch"));
+    mocks.getClientSettings.mockResolvedValue({
+      ...DEFAULT_CLIENT_SETTINGS,
+      browserDefaultProfileId: "default",
+      browserProfiles: [{ id: "work", name: "Work", kind: "persistent" }],
+    });
+    const baseConfig = Schema.decodeSync(ServerConfig)({
+      environment: {
+        environmentId: envId,
+        label: "Local",
+        platform: { os: "darwin", arch: "arm64" },
+        serverVersion: "1.0.0",
+        orchestrationProtocolVersion: 2,
+        capabilities: {},
+      },
+      auth: {
+        policy: "loopback-browser",
+        bootstrapMethods: ["one-time-token"],
+        sessionMethods: ["browser-session-cookie"],
+        sessionCookieName: "cocode_session",
+      },
+      cwd: "/workspace/project",
+      keybindingsConfigPath: "/workspace/keybindings.json",
+      keybindings: [],
+      issues: [],
+      providers: [],
+      availableEditors: [],
+      observability: {
+        logsDirectoryPath: "/workspace/logs",
+        localTracingEnabled: false,
+        otlpTracesEnabled: false,
+        otlpMetricsEnabled: false,
+      },
+      settings: {},
+    });
+    const configWithOverride: ServerConfig = {
+      ...baseConfig,
+      settings: {
+        ...DEFAULT_SERVER_SETTINGS,
+        projectSettingsOverrides: { [projectId]: { projectBrowserProfileId: "work" } },
+      },
+    };
+    const configsAtom = Atom.make<ReadonlyMap<EnvironmentId, ServerConfig>>(new Map());
+    const phaseAtom = Atom.make<"connected" | "disconnected">("connected");
+    const emptyShellAtom =
+      Atom.make<Atom.Type<ReturnType<typeof environmentThreadShells.threadShellAtom>>>(null);
+    const quietAtom =
+      Atom.make<Atom.Type<ReturnType<typeof environmentThreadDetails.quietThreadAtom>>>(null);
+
+    const serverConfigsDesc = Object.getOwnPropertyDescriptor(
+      environmentPresentations,
+      "serverConfigsAtom",
+    );
+    Object.defineProperty(environmentPresentations, "serverConfigsAtom", {
+      value: configsAtom,
+      configurable: true,
+    });
+    vi.spyOn(environmentPresentations, "connectionPhaseAtom").mockReturnValue(
+      phaseAtom as unknown as ReturnType<typeof environmentPresentations.connectionPhaseAtom>,
+    );
+    vi.spyOn(environmentThreadShells, "threadShellAtom").mockReturnValue(emptyShellAtom);
+    vi.spyOn(environmentThreadDetails, "quietThreadAtom").mockReturnValue(quietAtom);
+    try {
+      reconcilePreviewServerSessions(ref, {
+        sessions: [
+          { ...snapshot("tab_latch", "2026-01-01T00:00:01.000Z"), threadId: ref.threadId },
+        ],
+        serverEpoch: "server-latch",
+        revision: 1,
+      });
+      await using _screen = await renderHost();
+      expect(mocks.getPreviewConfig).not.toHaveBeenCalled();
+
+      const projection = makeThreadProjectionFixture();
+      await act(async () => {
+        appAtomRegistry.set(configsAtom, new Map([[envId, configWithOverride]]));
+        appAtomRegistry.set(quietAtom, {
+          environmentId: envId,
+          projection: {
+            ...projection,
+            thread: { ...projection.thread, id: ref.threadId, projectId },
+          },
+        });
+      });
+
+      await vi.waitFor(() => {
+        expect(mocks.getPreviewConfig).toHaveBeenCalledWith(envId, "work", expect.any(Boolean));
+      });
+    } finally {
+      if (serverConfigsDesc) {
+        Object.defineProperty(environmentPresentations, "serverConfigsAtom", serverConfigsDesc);
+      }
+      vi.restoreAllMocks();
+    }
   });
 });

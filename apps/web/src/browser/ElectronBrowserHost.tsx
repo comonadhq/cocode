@@ -176,7 +176,9 @@ function AuthorizedBrowserWebview(props: ComponentProps<typeof HostedBrowserWebv
     AuthPreviewOperateScope,
   );
   const profileId = useTabProfileId(props.threadRef, props.profileId);
-  return canOperatePreview ? <HostedBrowserWebview {...props} profileId={profileId} /> : null;
+  return canOperatePreview && profileId !== undefined ? (
+    <HostedBrowserWebview {...props} profileId={profileId} />
+  ) : null;
 }
 
 // Latch after hydration: Electron fixes the partition when the guest attaches.
@@ -185,10 +187,11 @@ function useTabProfileId(
   profileId: string | undefined,
 ): string | undefined {
   const hydrated = useClientSettingsHydrated();
-  const defaultProfileId = useThreadEffectiveBrowserProfileId(threadRef);
   const [fallback, setFallback] = useState<string | undefined>(undefined);
-  if (profileId === undefined && hydrated && fallback === undefined) {
-    setFallback(defaultProfileId);
+  const needsFallback = profileId === undefined && fallback === undefined;
+  const resolution = useThreadEffectiveBrowserProfileId(threadRef, needsFallback);
+  if (needsFallback && hydrated && resolution.ready) {
+    setFallback(resolution.profileId);
   }
   return profileId ?? fallback;
 }

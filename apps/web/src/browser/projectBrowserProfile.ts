@@ -1,3 +1,4 @@
+import { parseScopedThreadKey, scopedThreadKey } from "@cocode/client-runtime/environment";
 import { executeAtomQuery } from "@cocode/client-runtime/state/runtime";
 import {
   AuthOrchestrationReadScope,
@@ -5,7 +6,9 @@ import {
   type EnvironmentId,
   type PreviewListProfilesResult,
   type PreviewRuntime,
+  type ProjectId,
   type ScopedThreadRef,
+  type ServerSettings,
 } from "@cocode/contracts";
 import { resolveProjectSettings } from "@cocode/shared/projectSettings";
 import { useAtomValue } from "@effect/atom-react";
@@ -14,11 +17,12 @@ import { Atom, AsyncResult } from "effect/reactivity";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { isElectron } from "~/env";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { useEnvironmentSupportsServerBrowser, useServerConfigs } from "~/state/entities";
+import { useEnvironmentSupportsServerBrowser } from "~/state/entities";
 import { environmentPresentations } from "~/state/presentation";
 import { previewEnvironment } from "~/state/preview";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
+import { environmentShell } from "~/state/shell";
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
 
 import {
@@ -137,17 +141,69 @@ export function useEnvironmentBrowserProfiles(environmentId: EnvironmentId | nul
   };
 }
 
-export function useThreadEffectiveBrowserProfileId(threadRef: ScopedThreadRef): string {
+interface ThreadProfileResolutionContext {
+  readonly projectId: ProjectId | null;
+  readonly serverSettings: ServerSettings | null;
+  readonly ready: boolean;
+}
+
+const IDLE_THREAD_PROFILE_CONTEXT: ThreadProfileResolutionContext = {
+  projectId: null,
+  serverSettings: null,
+  ready: false,
+};
+
+const IDLE_THREAD_PROFILE_CONTEXT_ATOM = Atom.make(IDLE_THREAD_PROFILE_CONTEXT).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("preview:thread-profile-context:idle"),
+);
+
+const threadProfileContextAtom = Atom.family((threadKey: string) => {
+  const ref = parseScopedThreadKey(threadKey);
+  if (ref === null) return IDLE_THREAD_PROFILE_CONTEXT_ATOM;
+  return Atom.make((get): ThreadProfileResolutionContext => {
+    const projectId =
+      get(environmentThreadShells.threadShellAtom(ref))?.projectId ??
+      get(environmentThreadDetails.quietThreadAtom(ref))?.projection.thread.projectId ??
+      null;
+    const serverConfig = get(environmentPresentations.serverConfigsAtom).get(ref.environmentId);
+    const phase = get(environmentPresentations.connectionPhaseAtom(ref.environmentId));
+    const shellStatus = get(environmentShell.statusAtom(ref.environmentId));
+    const waitingForRemoteState = phase === "connecting" || phase === "connected";
+    const ready =
+      !waitingForRemoteState ||
+      (serverConfig !== undefined && (projectId !== null || shellStatus === "live"));
+    return {
+      projectId,
+      serverSettings: serverConfig?.settings ?? null,
+      ready,
+    };
+  }).pipe(Atom.withLabel(`preview:thread-profile-context:${threadKey}`));
+});
+
+export function useThreadEffectiveBrowserProfileId(
+  threadRef: ScopedThreadRef,
+  enabled = true,
+): { readonly profileId: string; readonly ready: boolean } {
   const browserDefaults = useBrowserDefaults();
-  const threadShell = useAtomValue(environmentThreadShells.threadShellAtom(threadRef));
-  const draftProjectId = useComposerDraftStore(
-    (state) => state.getDraftThreadByRef(threadRef)?.projectId ?? null,
+  const context = useAtomValue(
+    enabled
+      ? threadProfileContextAtom(scopedThreadKey(threadRef))
+      : IDLE_THREAD_PROFILE_CONTEXT_ATOM,
   );
-  const serverSettings = useServerConfigs().get(threadRef.environmentId)?.settings ?? null;
-  return resolveProjectBrowserProfile({
-    profiles: browserDefaults.profiles,
-    fallbackProfileId: browserDefaults.profileId,
-    serverSettings,
-    projectId: threadShell?.projectId ?? draftProjectId,
-  }).profileId;
+  const draftProjectId = useComposerDraftStore((state) =>
+    enabled ? (state.getDraftThreadByRef(threadRef)?.projectId ?? null) : null,
+  );
+  const projectId = context.projectId ?? draftProjectId;
+  const ready =
+    !enabled || context.ready || (context.serverSettings !== null && projectId !== null);
+  return {
+    profileId: resolveProjectBrowserProfile({
+      profiles: browserDefaults.profiles,
+      fallbackProfileId: browserDefaults.profileId,
+      serverSettings: context.serverSettings,
+      projectId,
+    }).profileId,
+    ready,
+  };
 }
