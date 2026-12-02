@@ -122,21 +122,19 @@ export function LocalPreviewScreen(props: {
     }
     openingStreamedRef.current = true;
     setOpeningStreamed(true);
-    try {
-      const opened = await openStreamedTab({
-        environmentId,
-        input: { threadId, url: current, runtime: "server" },
-      });
-      if (!activeRef.current || opened._tag !== "Success") return;
-      navigation.navigate("ThreadBrowserPreview", {
-        environmentId,
-        threadId,
-        tabId: opened.value.tabId,
-      });
-    } finally {
+    const opened = await openStreamedTab({
+      environmentId,
+      input: { threadId, url: current, runtime: "server" },
+    }).finally(() => {
       openingStreamedRef.current = false;
       setOpeningStreamed(false);
-    }
+    });
+    if (!activeRef.current || opened._tag !== "Success") return;
+    navigation.navigate("ThreadBrowserPreview", {
+      environmentId,
+      threadId,
+      tabId: opened.value.tabId,
+    });
   };
   const canLaunchStreamed =
     streamedFrom !== undefined &&
