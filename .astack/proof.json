@@ -79,6 +79,16 @@
       "modelRefs": ["ProfileResolutionSafety"]
     },
     {
+      "path": "apps/web/src/appInit.tsx",
+      "obligation": "B03-WEB-OPENERS",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "apps/web/src/browser/BrowserProfileReporter.test.ts",
+      "obligation": "B03-WEB-OPENERS",
+      "modelRefs": ["TypeOK"]
+    },
+    {
       "path": "apps/web/src/browser/BrowserProfileReporter.ts",
       "obligation": "B03-WEB-OPENERS",
       "modelRefs": ["TypeOK"]
