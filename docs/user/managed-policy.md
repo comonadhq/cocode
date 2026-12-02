@@ -74,6 +74,7 @@ Key constraints:
     "connect": false,
     "webhookTasks": false,
     "browserCookieImport": false,
+    "browserExtensions": false,
     "previewTunnel": false,
     "worktreeLayoutCommands": false,
     "providers": {
@@ -107,6 +108,7 @@ When `maxRuntimeMode` is set, users cannot modify provider launch settings (`bin
 
 - `webhookTasks: false`: Disables scheduled-task and workflow webhooks.
 - `browserCookieImport: false`: Disables importing cookies from other browsers.
+- `browserExtensions: false`: Disables installing, toggling, updating, or loading browser extensions on desktop and server browsers.
 - `previewTunnel: false`: Disables remote `localhost` tunneling and port forwarding (streams tabs instead).
 - `worktreeLayoutCommands: false`: Disables `cocode.json` `worktreeLayout` `create`/`remove` commands.
 

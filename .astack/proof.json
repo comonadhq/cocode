@@ -1,465 +1,548 @@
 {
   "version": 1,
-  "change": "Link browser profiles to projects across contracts, server, MCP, web, desktop, and mobile (#112): add projectBrowserProfileId to ServerSettings, PROJECT_SCOPED_SERVER_SETTING_KEYS, and ProjectSettingsOverrides (never cocode.json; null removes override to inherit); add pure resolveEffectiveBrowserProfileId with explicit > project > fallback precedence and staleProfile detection; expose preview.listProfiles behind AuthOrchestrationReadScope; resolve thread project overrides in ServerBrowser and ws.ts for preview.open, MCP preview_open, and MCP preview_status; wire web/desktop preview, link, terminal, webview, toolbar badge, and per-tab pickers; add Project browser profile selectors with stale-profile warnings in web IntegrationsSettings and mobile SettingsServerControlsRouteScreen",
-  "base": "aec6221bc4e76bb6fd45d85a2f25ad5b0b88ee5e",
+  "change": "Add per-profile Manifest V3 browser extensions across Desktop Electron and ServerBrowser (#113): add ManagedPolicyLimits.browserExtensions, packages/contracts/src/browserExtension.ts, RPC/IPC schemas, and auth scopes; build shared MV3 importer, CRX3 RSA/ECDSA + Google publisher proof verifier, allowlisted Web Store client, and immutable version store in packages/shared; harden Desktop BrowserSession and Manager against chrome-extension: escapes and add DesktopBrowserExtensions pre-attach reconciliation and guest reload; add on-demand full Chrome for Testing (158.0.8127.88) with safe macOS .app symlink extraction, ServerBrowserContexts --headless=new and non-destructive restartProfile, ServerBrowser extension RPCs, and Linux cocode browser setup --extensions; add Web Settings -> Browser and Mobile Settings -> Threads extension management and profile-delete cleanup",
+  "base": "370ae5599e2b425e0e6f0b6c120cc2d564254fb7",
   "scope": [
     {
-      "path": ".astack/models/ProjectBrowserProfiles.cfg",
-      "obligation": "B03-CONTRACTS",
-      "modelRefs": ["TypeOK", "ProfileResolutionSafety"]
-    },
-    {
-      "path": ".astack/models/ProjectBrowserProfiles.tla",
-      "obligation": "B03-CONTRACTS",
-      "modelRefs": ["TypeOK", "ProfileResolutionSafety"]
-    },
-    {
-      "path": ".astack/project-browser-profiles-controls.json",
-      "obligation": "B03-CONTRACTS",
+      "path": ".astack/browser-extensions-controls.json",
+      "obligation": "B04-UI-PROOF",
       "modelRefs": ["TypeOK"]
     },
     {
-      "path": ".astack/proof.json",
-      "obligation": "B03-CONTRACTS",
+      "path": ".astack/models/BrowserExtensions.cfg",
+      "obligation": "B04-UI-PROOF",
+      "modelRefs": ["TypeOK", "ExtensionSafety"]
+    },
+    {
+      "path": ".astack/models/BrowserExtensions.tla",
+      "obligation": "B04-UI-PROOF",
+      "modelRefs": ["TypeOK", "ExtensionSafety"]
+    },
+    { "path": ".astack/proof.json", "obligation": "B04-UI-PROOF", "modelRefs": ["TypeOK"] },
+    {
+      "path": "apps/desktop/src/app/DesktopApp.test.ts",
+      "obligation": "B04-DESKTOP",
       "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "apps/desktop/src/ipc/DesktopIpcHandlers.ts",
+      "obligation": "B04-DESKTOP",
+      "modelRefs": ["ExtensionSafety"]
+    },
+    {
+      "path": "apps/desktop/src/ipc/channels.ts",
+      "obligation": "B04-DESKTOP",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "apps/desktop/src/ipc/methods/preview.ts",
+      "obligation": "B04-DESKTOP",
+      "modelRefs": ["ExtensionSafety"]
+    },
+    { "path": "apps/desktop/src/main.ts", "obligation": "B04-DESKTOP", "modelRefs": ["TypeOK"] },
+    { "path": "apps/desktop/src/preload.ts", "obligation": "B04-DESKTOP", "modelRefs": ["TypeOK"] },
+    {
+      "path": "apps/desktop/src/preview/BrowserImport/BrowserImport.test.ts",
+      "obligation": "B04-DESKTOP",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "apps/desktop/src/preview/BrowserSession.test.ts",
+      "obligation": "B04-DESKTOP",
+      "modelRefs": ["ExtensionSafety"]
+    },
+    {
+      "path": "apps/desktop/src/preview/BrowserSession.ts",
+      "obligation": "B04-DESKTOP",
+      "modelRefs": ["ExtensionSafety"]
+    },
+    {
+      "path": "apps/desktop/src/preview/DesktopBrowserExtensions.test.ts",
+      "obligation": "B04-DESKTOP",
+      "modelRefs": ["ExtensionSafety"]
+    },
+    {
+      "path": "apps/desktop/src/preview/DesktopBrowserExtensions.ts",
+      "obligation": "B04-DESKTOP",
+      "modelRefs": ["ExtensionSafety"]
+    },
+    {
+      "path": "apps/desktop/src/preview/Manager.test.ts",
+      "obligation": "B04-DESKTOP",
+      "modelRefs": ["ExtensionSafety"]
+    },
+    {
+      "path": "apps/desktop/src/preview/Manager.ts",
+      "obligation": "B04-DESKTOP",
+      "modelRefs": ["ExtensionSafety"]
     },
     {
       "path": "apps/mobile/src/features/settings/SettingsServerControlsRouteScreen.test.tsx",
-      "obligation": "B03-SETTINGS-UI",
-      "modelRefs": ["ProfileResolutionSafety"]
+      "obligation": "B04-UI-PROOF",
+      "modelRefs": ["ExtensionSafety"]
     },
     {
       "path": "apps/mobile/src/features/settings/SettingsServerControlsRouteScreen.tsx",
-      "obligation": "B03-SETTINGS-UI",
-      "modelRefs": ["ProfileResolutionSafety"]
+      "obligation": "B04-UI-PROOF",
+      "modelRefs": ["ExtensionSafety"]
     },
     {
-      "path": "apps/mobile/src/state/preview.ts",
-      "obligation": "B03-SETTINGS-UI",
-      "modelRefs": ["ProfileResolutionSafety"]
+      "path": "apps/mobile/src/features/settings/components/BrowserExtensionsSection.tsx",
+      "obligation": "B04-UI-PROOF",
+      "modelRefs": ["ExtensionSafety"]
+    },
+    {
+      "path": "apps/server/src/auth/RpcAuthorization.test.ts",
+      "obligation": "B04-CONTRACTS",
+      "modelRefs": ["ExtensionSafety"]
     },
     {
       "path": "apps/server/src/auth/RpcAuthorization.ts",
-      "obligation": "B03-SERVER-MCP",
-      "modelRefs": ["ProfileResolutionSafety"]
+      "obligation": "B04-CONTRACTS",
+      "modelRefs": ["ExtensionSafety"]
+    },
+    {
+      "path": "apps/server/src/cli/browser.test.ts",
+      "obligation": "B04-SERVER-CLI",
+      "modelRefs": ["ExtensionSafety"]
+    },
+    {
+      "path": "apps/server/src/cli/browser.ts",
+      "obligation": "B04-SERVER-CLI",
+      "modelRefs": ["ExtensionSafety"]
+    },
+    {
+      "path": "apps/server/src/environment/ServerEnvironment.ts",
+      "obligation": "B04-SERVER-CLI",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "apps/server/src/htmlRender/HtmlRender.test.ts",
+      "obligation": "B04-SERVER-CLI",
+      "modelRefs": ["ExtensionSafety"]
     },
     {
       "path": "apps/server/src/observability/RpcInstrumentation.ts",
-      "obligation": "B03-SERVER-MCP",
+      "obligation": "B04-CONTRACTS",
       "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "apps/server/src/policy/ManagedPolicy.test.ts",
+      "obligation": "B04-CONTRACTS",
+      "modelRefs": ["ExtensionSafety"]
+    },
+    {
+      "path": "apps/server/src/policy/ManagedPolicy.ts",
+      "obligation": "B04-CONTRACTS",
+      "modelRefs": ["ExtensionSafety"]
+    },
+    {
+      "path": "apps/server/src/preview/PreviewBrowser.test.ts",
+      "obligation": "B04-SERVER-CLI",
+      "modelRefs": ["ExtensionSafety"]
+    },
+    {
+      "path": "apps/server/src/preview/PreviewBrowser.ts",
+      "obligation": "B04-SERVER-CLI",
+      "modelRefs": ["ExtensionSafety"]
+    },
+    {
+      "path": "apps/server/src/preview/PreviewBrowserHost.ts",
+      "obligation": "B04-SERVER-CLI",
+      "modelRefs": ["ExtensionSafety"]
     },
     {
       "path": "apps/server/src/preview/ServerBrowser.test.ts",
-      "obligation": "B03-SERVER-MCP",
-      "modelRefs": ["ProfileResolutionSafety"]
+      "obligation": "B04-SERVER-CLI",
+      "modelRefs": ["ExtensionSafety"]
     },
     {
       "path": "apps/server/src/preview/ServerBrowser.ts",
-      "obligation": "B03-SERVER-MCP",
-      "modelRefs": ["ProfileResolutionSafety"]
+      "obligation": "B04-SERVER-CLI",
+      "modelRefs": ["ExtensionSafety"]
+    },
+    {
+      "path": "apps/server/src/preview/ServerBrowserContexts.test.ts",
+      "obligation": "B04-SERVER-CLI",
+      "modelRefs": ["ExtensionSafety"]
+    },
+    {
+      "path": "apps/server/src/preview/ServerBrowserContexts.ts",
+      "obligation": "B04-SERVER-CLI",
+      "modelRefs": ["ExtensionSafety"]
     },
     {
       "path": "apps/server/src/preview/ServerBrowserStream.test.ts",
-      "obligation": "B03-SERVER-MCP",
-      "modelRefs": ["TypeOK"]
-    },
-    {
-      "path": "apps/server/src/server.ts",
-      "obligation": "B03-SERVER-MCP",
+      "obligation": "B04-SERVER-CLI",
       "modelRefs": ["TypeOK"]
     },
     {
       "path": "apps/server/src/ws.test.ts",
-      "obligation": "B03-SERVER-MCP",
-      "modelRefs": ["ProfileResolutionSafety"]
+      "obligation": "B04-SERVER-CLI",
+      "modelRefs": ["ExtensionSafety"]
     },
     {
       "path": "apps/server/src/ws.ts",
-      "obligation": "B03-SERVER-MCP",
-      "modelRefs": ["ProfileResolutionSafety"]
+      "obligation": "B04-SERVER-CLI",
+      "modelRefs": ["ExtensionSafety"]
     },
     {
-      "path": "apps/web/src/appInit.tsx",
-      "obligation": "B03-WEB-OPENERS",
+      "path": "apps/server/src/zipArchive.ts",
+      "obligation": "B04-IMPORTER",
       "modelRefs": ["TypeOK"]
     },
     {
-      "path": "apps/web/src/browser/BrowserProfileReporter.test.ts",
-      "obligation": "B03-WEB-OPENERS",
-      "modelRefs": ["TypeOK"]
+      "path": "apps/web/src/components/settings/BrowserExtensionsSetting.browser.test.tsx",
+      "obligation": "B04-UI-PROOF",
+      "modelRefs": ["ExtensionSafety"]
     },
     {
-      "path": "apps/web/src/browser/BrowserProfileReporter.ts",
-      "obligation": "B03-WEB-OPENERS",
-      "modelRefs": ["TypeOK"]
+      "path": "apps/web/src/components/settings/BrowserExtensionsSetting.tsx",
+      "obligation": "B04-UI-PROOF",
+      "modelRefs": ["ExtensionSafety"]
     },
     {
-      "path": "apps/web/src/browser/ElectronBrowserHost.browser.test.tsx",
-      "obligation": "B03-WEB-OPENERS",
-      "modelRefs": ["ProfileResolutionSafety"]
-    },
-    {
-      "path": "apps/web/src/browser/ElectronBrowserHost.tsx",
-      "obligation": "B03-WEB-OPENERS",
-      "modelRefs": ["ProfileResolutionSafety"]
-    },
-    {
-      "path": "apps/web/src/browser/browserDefaults.test.ts",
-      "obligation": "B03-WEB-OPENERS",
-      "modelRefs": ["ProfileResolutionSafety"]
-    },
-    {
-      "path": "apps/web/src/browser/browserDefaults.ts",
-      "obligation": "B03-WEB-OPENERS",
-      "modelRefs": ["ProfileResolutionSafety"]
-    },
-    {
-      "path": "apps/web/src/browser/openFileInPreview.ts",
-      "obligation": "B03-WEB-OPENERS",
-      "modelRefs": ["ProfileResolutionSafety"]
-    },
-    {
-      "path": "apps/web/src/browser/previewRuntime.ts",
-      "obligation": "B03-WEB-OPENERS",
-      "modelRefs": ["TypeOK"]
-    },
-    {
-      "path": "apps/web/src/browser/projectBrowserProfile.ts",
-      "obligation": "B03-WEB-OPENERS",
-      "modelRefs": ["ProfileResolutionSafety"]
-    },
-    {
-      "path": "apps/web/src/components/RightPanelTabs.tsx",
-      "obligation": "B03-WEB-OPENERS",
-      "modelRefs": ["ProfileResolutionSafety"]
-    },
-    {
-      "path": "apps/web/src/components/preview/PreviewView.browser.test.tsx",
-      "obligation": "B03-WEB-OPENERS",
-      "modelRefs": ["ProfileResolutionSafety"]
-    },
-    {
-      "path": "apps/web/src/components/preview/PreviewView.tsx",
-      "obligation": "B03-WEB-OPENERS",
-      "modelRefs": ["ProfileResolutionSafety"]
-    },
-    {
-      "path": "apps/web/src/components/preview/openPreviewSession.test.ts",
-      "obligation": "B03-WEB-OPENERS",
-      "modelRefs": ["ProfileResolutionSafety"]
-    },
-    {
-      "path": "apps/web/src/components/preview/openPreviewSession.ts",
-      "obligation": "B03-WEB-OPENERS",
-      "modelRefs": ["ProfileResolutionSafety"]
-    },
-    {
-      "path": "apps/web/src/components/preview/openTerminalLinkInPreview.test.ts",
-      "obligation": "B03-WEB-OPENERS",
-      "modelRefs": ["ProfileResolutionSafety"]
-    },
-    {
-      "path": "apps/web/src/components/preview/openTerminalLinkInPreview.ts",
-      "obligation": "B03-WEB-OPENERS",
-      "modelRefs": ["ProfileResolutionSafety"]
-    },
-    {
-      "path": "apps/web/src/components/settings/IntegrationsSettings.browser.test.tsx",
-      "obligation": "B03-SETTINGS-UI",
-      "modelRefs": ["ProfileResolutionSafety"]
+      "path": "apps/web/src/components/settings/IntegrationsSettings.logic.test.ts",
+      "obligation": "B04-UI-PROOF",
+      "modelRefs": ["ExtensionSafety"]
     },
     {
       "path": "apps/web/src/components/settings/IntegrationsSettings.tsx",
-      "obligation": "B03-SETTINGS-UI",
-      "modelRefs": ["ProfileResolutionSafety"]
-    },
-    {
-      "path": "apps/web/src/components/settings/SettingInheritance.tsx",
-      "obligation": "B03-SETTINGS-UI",
-      "modelRefs": ["TypeOK"]
-    },
-    {
-      "path": "apps/web/src/components/settings/settingsLayout.tsx",
-      "obligation": "B03-SETTINGS-UI",
-      "modelRefs": ["TypeOK"]
+      "obligation": "B04-UI-PROOF",
+      "modelRefs": ["ExtensionSafety"]
     },
     {
       "path": "apps/web/src/components/settings/settingsSearch.ts",
-      "obligation": "B03-SETTINGS-UI",
+      "obligation": "B04-UI-PROOF",
       "modelRefs": ["TypeOK"]
     },
     {
-      "path": "docs/adr/0036-project-linked-browser-profiles.md",
-      "obligation": "B03-CONTRACTS",
-      "modelRefs": ["TypeOK", "ProfileResolutionSafety"]
+      "path": "docs/adr/0037-per-profile-mv3-browser-extensions.md",
+      "obligation": "B04-CONTRACTS",
+      "modelRefs": ["ExtensionSafety"]
     },
-    {
-      "path": "docs/adr/README.md",
-      "obligation": "B03-CONTRACTS",
-      "modelRefs": ["TypeOK"]
-    },
+    { "path": "docs/adr/README.md", "obligation": "B04-CONTRACTS", "modelRefs": ["TypeOK"] },
     {
       "path": "docs/internals/glossary.md",
-      "obligation": "B03-CONTRACTS",
+      "obligation": "B04-CONTRACTS",
+      "modelRefs": ["TypeOK"]
+    },
+    { "path": "docs/user/browser.md", "obligation": "B04-UI-PROOF", "modelRefs": ["TypeOK"] },
+    {
+      "path": "docs/user/managed-policy.md",
+      "obligation": "B04-UI-PROOF",
       "modelRefs": ["TypeOK"]
     },
     {
-      "path": "docs/user/browser.md",
-      "obligation": "B03-SETTINGS-UI",
-      "modelRefs": ["TypeOK"]
+      "path": "packages/client-runtime/src/state/commandPermissions.test.ts",
+      "obligation": "B04-CONTRACTS",
+      "modelRefs": ["ExtensionSafety"]
     },
     {
       "path": "packages/client-runtime/src/state/preview.ts",
-      "obligation": "B03-SERVER-MCP",
-      "modelRefs": ["ProfileResolutionSafety"]
+      "obligation": "B04-SERVER-CLI",
+      "modelRefs": ["TypeOK"]
     },
     {
-      "path": "packages/contracts/src/browserProfile.test.ts",
-      "obligation": "B03-CONTRACTS",
-      "modelRefs": ["ProfileResolutionSafety"]
+      "path": "packages/contracts/src/browserExtension.test.ts",
+      "obligation": "B04-CONTRACTS",
+      "modelRefs": ["ExtensionSafety"]
     },
     {
-      "path": "packages/contracts/src/browserProfile.ts",
-      "obligation": "B03-CONTRACTS",
-      "modelRefs": ["ProfileResolutionSafety"]
+      "path": "packages/contracts/src/browserExtension.ts",
+      "obligation": "B04-CONTRACTS",
+      "modelRefs": ["ExtensionSafety"]
+    },
+    {
+      "path": "packages/contracts/src/clientRpcPermissions.ts",
+      "obligation": "B04-CONTRACTS",
+      "modelRefs": ["ExtensionSafety"]
+    },
+    {
+      "path": "packages/contracts/src/environment.ts",
+      "obligation": "B04-CONTRACTS",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "packages/contracts/src/index.ts",
+      "obligation": "B04-CONTRACTS",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "packages/contracts/src/ipc.ts",
+      "obligation": "B04-CONTRACTS",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "packages/contracts/src/managedPolicy.test.ts",
+      "obligation": "B04-CONTRACTS",
+      "modelRefs": ["ExtensionSafety"]
+    },
+    {
+      "path": "packages/contracts/src/managedPolicy.ts",
+      "obligation": "B04-CONTRACTS",
+      "modelRefs": ["ExtensionSafety"]
     },
     {
       "path": "packages/contracts/src/preview.ts",
-      "obligation": "B03-SERVER-MCP",
+      "obligation": "B04-CONTRACTS",
       "modelRefs": ["TypeOK"]
     },
     {
       "path": "packages/contracts/src/rpc.ts",
-      "obligation": "B03-SERVER-MCP",
+      "obligation": "B04-CONTRACTS",
       "modelRefs": ["TypeOK"]
     },
     {
-      "path": "packages/contracts/src/settings.ts",
-      "obligation": "B03-CONTRACTS",
-      "modelRefs": ["ProfileResolutionSafety"]
+      "path": "packages/shared/package.json",
+      "obligation": "B04-IMPORTER",
+      "modelRefs": ["TypeOK"]
     },
     {
-      "path": "packages/shared/src/projectSettings.test.ts",
-      "obligation": "B03-CONTRACTS",
-      "modelRefs": ["ProfileResolutionSafety"]
-    }
+      "path": "packages/shared/src/browserExtensions/crx3.test.ts",
+      "obligation": "B04-IMPORTER",
+      "modelRefs": ["ExtensionSafety"]
+    },
+    {
+      "path": "packages/shared/src/browserExtensions/crx3.ts",
+      "obligation": "B04-IMPORTER",
+      "modelRefs": ["ExtensionSafety"]
+    },
+    {
+      "path": "packages/shared/src/browserExtensions/importer.test.ts",
+      "obligation": "B04-IMPORTER",
+      "modelRefs": ["ExtensionSafety"]
+    },
+    {
+      "path": "packages/shared/src/browserExtensions/importer.ts",
+      "obligation": "B04-IMPORTER",
+      "modelRefs": ["ExtensionSafety"]
+    },
+    {
+      "path": "packages/shared/src/browserExtensions/storeClient.test.ts",
+      "obligation": "B04-IMPORTER",
+      "modelRefs": ["ExtensionSafety"]
+    },
+    {
+      "path": "packages/shared/src/browserExtensions/storeClient.ts",
+      "obligation": "B04-IMPORTER",
+      "modelRefs": ["ExtensionSafety"]
+    },
+    {
+      "path": "packages/shared/src/zipArchive.ts",
+      "obligation": "B04-IMPORTER",
+      "modelRefs": ["ExtensionSafety"]
+    },
+    { "path": "pnpm-lock.yaml", "obligation": "B04-IMPORTER", "modelRefs": ["TypeOK"] }
   ],
   "domain": {
     "context": "Client surfaces",
     "glossary": "docs/internals/glossary.md",
     "aggregate": {
-      "path": "packages/contracts/src/browserProfile.ts",
-      "symbol": "resolveEffectiveBrowserProfileId"
+      "path": "packages/shared/src/browserExtensions/importer.ts",
+      "symbol": "makeBrowserExtensionStore"
     },
-    "terms": ["Browser profile"],
+    "terms": ["Browser extension", "Browser profile"],
     "invariants": [
       {
-        "name": "Explicit per-tab profileId always wins; valid projectBrowserProfileId resolves on desktop, server, mobile, and MCP; missing profiles fall back cleanly without launching stale IDs; projectBrowserProfileId never writes to cocode.json; preview.listProfiles enforces AuthOrchestrationReadScope",
-        "modelRef": "ProfileResolutionSafety"
+        "name": "Only Manifest V3 extensions passing CRX3/publisher/archive/Incognito/ManagedPolicy gates install into persistent profiles after explicit confirmation; full Chrome launches with --headless=new only for persistent profiles with enabled extensions while HtmlRender, Incognito, and zero-extension profiles stay on chrome-headless-shell; chrome-extension: escapes remain blocked on Desktop",
+        "modelRef": "ExtensionSafety"
       }
     ],
     "adrs": [
-      {
-        "file": "docs/adr/0036-project-linked-browser-profiles.md",
-        "decision": "D1"
-      },
-      {
-        "file": "docs/adr/0036-project-linked-browser-profiles.md",
-        "decision": "D2"
-      },
-      {
-        "file": "docs/adr/0036-project-linked-browser-profiles.md",
-        "decision": "D3"
-      },
-      {
-        "file": "docs/adr/0036-project-linked-browser-profiles.md",
-        "decision": "D4"
-      }
+      { "file": "docs/adr/0037-per-profile-mv3-browser-extensions.md", "decision": "D1" },
+      { "file": "docs/adr/0037-per-profile-mv3-browser-extensions.md", "decision": "D2" },
+      { "file": "docs/adr/0037-per-profile-mv3-browser-extensions.md", "decision": "D3" },
+      { "file": "docs/adr/0037-per-profile-mv3-browser-extensions.md", "decision": "D4" }
     ],
     "controls": {
-      "matrix": ".astack/project-browser-profiles-controls.json",
-      "criteria": ["B03-CONTRACTS", "B03-SERVER-MCP", "B03-WEB-OPENERS", "B03-SETTINGS-UI"]
+      "matrix": ".astack/browser-extensions-controls.json",
+      "criteria": ["B04-CONTRACTS", "B04-IMPORTER", "B04-DESKTOP", "B04-SERVER-CLI", "B04-UI-PROOF"]
     }
   },
   "category": {
     "carrier": {
       "kind": "artifact",
-      "contract": "Pure profile resolution arrows map runtime profile catalogs and ServerSettings project overrides to effective browser profile IDs across desktop, server, mobile, and MCP."
+      "contract": "Pure verification and permission-diff arrows map Chrome Web Store inputs, CRX3 artifacts, and manifest permission lists into validated extension metadata and confirmation requirements across Desktop and ServerBrowser."
     },
     "objects": [
       {
-        "name": "BrowserProfile",
+        "name": "BrowserExtensionSourceInput",
         "link": {
-          "path": "packages/contracts/src/browserProfile.ts",
-          "symbol": "BrowserProfile"
+          "path": "packages/contracts/src/browserExtension.ts",
+          "symbol": "BrowserExtensionSourceInput"
         }
       },
       {
-        "name": "PreviewListProfilesResult",
+        "name": "StagedBrowserExtension",
         "link": {
-          "path": "packages/contracts/src/preview.ts",
-          "symbol": "PreviewListProfilesResult"
+          "path": "packages/contracts/src/browserExtension.ts",
+          "symbol": "StagedBrowserExtension"
         }
       },
       {
-        "name": "EffectiveBrowserProfile",
+        "name": "InstalledBrowserExtension",
         "link": {
-          "path": "packages/contracts/src/browserProfile.ts",
-          "symbol": "EffectiveBrowserProfile"
+          "path": "packages/contracts/src/browserExtension.ts",
+          "symbol": "InstalledBrowserExtension"
         }
       }
     ],
     "arrows": [
       {
-        "name": "resolveEffectiveBrowserProfileId",
-        "from": "BrowserProfile",
-        "to": "EffectiveBrowserProfile",
+        "name": "parseChromeWebStoreInput",
+        "from": "BrowserExtensionSourceInput",
+        "to": "StagedBrowserExtension",
         "link": {
-          "path": "packages/contracts/src/browserProfile.ts",
-          "symbol": "resolveEffectiveBrowserProfileId"
+          "path": "packages/contracts/src/browserExtension.ts",
+          "symbol": "parseChromeWebStoreInput"
         },
         "effects": []
       },
       {
-        "name": "resolveProjectBrowserProfile",
-        "from": "BrowserProfile",
-        "to": "EffectiveBrowserProfile",
+        "name": "computeExpandedPermissions",
+        "from": "InstalledBrowserExtension",
+        "to": "StagedBrowserExtension",
         "link": {
-          "path": "apps/web/src/browser/browserDefaults.ts",
-          "symbol": "resolveProjectBrowserProfile"
+          "path": "packages/contracts/src/browserExtension.ts",
+          "symbol": "computeExpandedPermissions"
         },
         "effects": []
       },
       {
-        "name": "resolvePreviewOpenProfileId",
-        "from": "BrowserProfile",
-        "to": "BrowserProfile",
-        "link": {
-          "path": "apps/web/src/browser/projectBrowserProfile.ts",
-          "symbol": "resolvePreviewOpenProfileId"
-        },
+        "name": "verifyCrx3",
+        "from": "BrowserExtensionSourceInput",
+        "to": "StagedBrowserExtension",
+        "link": { "path": "packages/shared/src/browserExtensions/crx3.ts", "symbol": "verifyCrx3" },
         "effects": []
       }
     ],
     "composites": [],
-    "equality": "Resolved profile IDs, stale profile indicators, and deduplicated profile catalogs compare structurally by BrowserProfileId.",
+    "equality": "Extension IDs, SHA-256 artifact digests, and deduplicated permission lists compare structurally by value.",
     "laws": [
       {
         "law": "id-left",
         "status": "not_applicable",
-        "reason": "Profile resolution and RPC profile lookup span contracts, server settings, and UI pickers without a custom category composite."
+        "reason": "Extension verification, staging, and browser reconciliation span filesystem, network, Electron, and Playwright boundaries without a custom category composite."
       },
       {
         "law": "id-right",
         "status": "not_applicable",
-        "reason": "Profile resolution and RPC profile lookup span contracts, server settings, and UI pickers without a custom category composite."
+        "reason": "Extension verification, staging, and browser reconciliation span filesystem, network, Electron, and Playwright boundaries without a custom category composite."
       },
       {
         "law": "assoc",
         "status": "not_applicable",
-        "reason": "Profile resolution and RPC profile lookup span contracts, server settings, and UI pickers without a custom category composite."
+        "reason": "Extension verification, staging, and browser reconciliation span filesystem, network, Electron, and Playwright boundaries without a custom category composite."
       },
       {
         "law": "functor-id",
         "status": "not_applicable",
-        "reason": "Profile resolution and RPC profile lookup span contracts, server settings, and UI pickers without a custom category composite."
+        "reason": "Extension verification, staging, and browser reconciliation span filesystem, network, Electron, and Playwright boundaries without a custom category composite."
       },
       {
         "law": "functor-comp",
         "status": "not_applicable",
-        "reason": "Profile resolution and RPC profile lookup span contracts, server settings, and UI pickers without a custom category composite."
+        "reason": "Extension verification, staging, and browser reconciliation span filesystem, network, Electron, and Playwright boundaries without a custom category composite."
       },
       {
         "law": "monad-left",
         "status": "not_applicable",
-        "reason": "Profile resolution and RPC profile lookup span contracts, server settings, and UI pickers without a custom category composite."
+        "reason": "Extension verification, staging, and browser reconciliation span filesystem, network, Electron, and Playwright boundaries without a custom category composite."
       },
       {
         "law": "monad-right",
         "status": "not_applicable",
-        "reason": "Profile resolution and RPC profile lookup span contracts, server settings, and UI pickers without a custom category composite."
+        "reason": "Extension verification, staging, and browser reconciliation span filesystem, network, Electron, and Playwright boundaries without a custom category composite."
       },
       {
         "law": "monad-assoc",
         "status": "not_applicable",
-        "reason": "Profile resolution and RPC profile lookup span contracts, server settings, and UI pickers without a custom category composite."
+        "reason": "Extension verification, staging, and browser reconciliation span filesystem, network, Electron, and Playwright boundaries without a custom category composite."
       }
     ],
-    "typedWitness": "docs/adr/0036-project-linked-browser-profiles.md"
+    "typedWitness": "docs/adr/0037-per-profile-mv3-browser-extensions.md"
   },
   "abstraction": {
-    "hides": "resolveEffectiveBrowserProfileId hides precedence rules and stale fallback behind one pure function shared by server, web, and desktop; ServerBrowser hides thread-to-project lookup and reported-profiles.json storage behind listProfiles and resolveDefaultProfileForThread.",
+    "hides": "makeBrowserExtensionStore hides CRX3 verification, Web Store allowlist downloads, MV3/zip-slip/symlink extraction, staging expiry, atomic version publication, and unreferenced GC behind one runtime-agnostic store used by both DesktopBrowserExtensions and ServerBrowser.",
     "callersKnow": [
-      "projectBrowserProfileId is stored in ServerSettings.projectSettingsOverrides and rejected by cocode.json.",
-      "Setting projectBrowserProfileId to null in project scope removes the override to inherit parent defaults.",
-      "preview.listProfiles requires AuthOrchestrationReadScope.",
-      "Explicit per-tab profileId always overrides projectBrowserProfileId, and stale overrides fall back to a valid default."
+      "Extensions are bound per persistent profile and never load in Incognito or HtmlRender.",
+      "Every install and permission-expanding update requires an explicit confirmation token bound to the staged artifact.",
+      "ManagedPolicyLimits.browserExtensions === false fails closed before staging, commit, toggle, update, or launch.",
+      "ServerBrowser selects full Chrome for Testing (--headless=new) only for persistent profiles with enabled extensions; zero-extension profiles keep chrome-headless-shell."
     ],
-    "deletionTest": "Removing the AuthOrchestrationReadScope guard on ListProfilesUnauthorized (setting unauthorizedListAllowed' = TRUE) immediately violates ProfileResolutionSafety.",
+    "deletionTest": "Removing the policy/CRX3/Incognito install gate in AttemptUnauthorizedOrDeniedInstall (setting unauthorizedInstall' = TRUE) immediately violates ExtensionSafety.",
     "alternatives": [
       {
-        "name": "Store browserProfileId in cocode.json",
-        "rejectedBecause": "Profile IDs are machine-local UUIDs generated in ClientSettings, so checking them into git breaks other collaborators and machines."
+        "name": "Environment-owned installs replicated to Desktop",
+        "rejectedBecause": "Uploading local Desktop extension archives across environments and coordinating cache revocation adds replication complexity without removing host policy enforcement."
       },
       {
-        "name": "Reuse browserDefaultProfileId inside ServerSettings",
-        "rejectedBecause": "Desktop already owns browserDefaultProfileId as a device-local preference in ClientSettings; reusing the key would collide with device-scoped writes."
+        "name": "Globally switch ServerBrowser and HtmlRender from chrome-headless-shell to full Chrome",
+        "rejectedBecause": "Zero-extension hosts would pay a ~200 MB extra binary download, extra Linux shared library dependencies, and higher memory overhead."
       },
       {
-        "name": "Let remote web send empty client defaultProfileId on server tabs",
-        "rejectedBecause": "Remote web has no local browserProfiles list, so sending default would masquerade as an explicit pick and bypass the server's project override."
+        "name": "Allow Chrome Web Store installs without Google publisher proof",
+        "rejectedBecause": "A redirect or tampered download signed by an arbitrary self-signed CRX3 key could otherwise masquerade as a Chrome Web Store extension."
       }
     ],
     "relation": [
       {
         "concrete": {
-          "path": "packages/contracts/src/browserProfile.ts",
-          "symbol": "resolveEffectiveBrowserProfileId"
+          "path": "packages/shared/src/browserExtensions/importer.ts",
+          "symbol": "makeBrowserExtensionStore"
         },
-        "modelAction": "OpenTabImplicit"
+        "modelAction": "CommitExtension"
       },
       {
         "concrete": {
-          "path": "apps/server/src/preview/ServerBrowser.ts",
-          "symbol": "ServerBrowser"
+          "path": "apps/server/src/preview/ServerBrowserContexts.ts",
+          "symbol": "ServerBrowserContexts"
         },
-        "modelAction": "ListProfilesUnauthorized"
+        "modelAction": "LaunchContext"
       },
       {
         "concrete": {
-          "path": "apps/web/src/browser/projectBrowserProfile.ts",
-          "symbol": "resolvePreviewOpenProfileId"
+          "path": "apps/desktop/src/preview/BrowserSession.ts",
+          "symbol": "NEVER_EXTERNAL_PROTOCOLS"
         },
-        "modelAction": "OpenTabExplicit"
+        "modelAction": "AttemptChromeExtensionEscape"
+      },
+      {
+        "concrete": {
+          "path": "apps/desktop/src/preview/DesktopBrowserExtensions.ts",
+          "symbol": "DesktopBrowserExtensions"
+        },
+        "modelAction": "AttemptUnauthorizedOrDeniedInstall"
       }
     ],
     "omitted": [
-      "ProjectBrowserProfiles.tla models finite 2-project, 3-profile, 2-runtime precedence, deletion fallback, cocode.json isolation, and listProfiles authorization; React select/radio controls, Electron webview partitions, and live WebSocket transport are verified by browser, mobile, and server tests plus live client walks."
+      "BrowserExtensions.tla models finite 3-profile, 2-policy, 5-source, 2-manifest-version, 2-permission-level state transitions, binary selection, HtmlRender isolation, cookie-clear preservation, profile deletion, and protocol escape denial; live Electron webviews, Playwright subprocess launches, CRX3 cryptography, and React UI flows are verified by unit, integration, browser, mobile, and live client checks."
     ]
   },
   "model": {
-    "module": ".astack/models/ProjectBrowserProfiles.tla",
-    "config": ".astack/models/ProjectBrowserProfiles.cfg",
+    "module": ".astack/models/BrowserExtensions.tla",
+    "config": ".astack/models/BrowserExtensions.cfg",
     "dependencies": [],
     "bounds": [
-      "2 projects (p1, p2), 3 profiles (default, incognito, work), 2 runtimes (desktop, server), boolean auth, cocode.json leak, and stale-open indicators."
+      "3 profiles (default, work, incognito), 2 policy states (allowed, denied), 5 sources, 2 manifest versions (2, 3), 2 permission levels (basic, expanded), 3 binary states (none, shell, full-chrome)."
     ],
     "fairness": [],
-    "invariants": ["TypeOK", "ProfileResolutionSafety"],
+    "invariants": ["TypeOK", "ExtensionSafety"],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/ProjectBrowserProfiles.tla",
-    "action": "ListProfilesUnauthorized",
-    "original": "  /\\ unauthorizedListAllowed' = FALSE",
-    "replacement": "  /\\ unauthorizedListAllowed' = TRUE",
-    "defect": "Omitting AuthOrchestrationReadScope on preview.listProfiles allows an unauthorized client to enumerate an environment's reported browser profiles, violating ProfileResolutionSafety.",
+    "file": ".astack/models/BrowserExtensions.tla",
+    "action": "AttemptUnauthorizedOrDeniedInstall",
+    "original": "  /\\ unauthorizedInstall' = FALSE",
+    "replacement": "  /\\ unauthorizedInstall' = TRUE",
+    "defect": "Bypassing ManagedPolicy, Incognito, MV3, or CRX3 publisher proof checks allows an unauthorized extension to install, violating ExtensionSafety.",
     "expect": {
       "kind": "invariant",
-      "name": "ProfileResolutionSafety"
+      "name": "ExtensionSafety"
     }
   },
   "limits": [
-    "Finite TLA+ model checking does not run live Electron partitions, React DOM pickers, or WebSocket JSON frames; these are verified by browserProfile.test.ts, ServerBrowser.test.ts, ws.test.ts, openPreviewSession.test.ts, IntegrationsSettings.browser.test.tsx, SettingsServerControlsRouteScreen.test.tsx, and live web + iOS walks."
+    "Finite TLA+ model checking does not execute live Chromium processes, Electron sessions, RSA/ECDSA verification, or React DOM rendering; those are verified by crx3.test.ts, storeClient.test.ts, importer.test.ts, DesktopBrowserExtensions.test.ts, BrowserSession.test.ts, Manager.test.ts, PreviewBrowser.test.ts, ServerBrowserContexts.test.ts, ServerBrowser.test.ts, cli/browser.test.ts, BrowserExtensionsSetting.browser.test.tsx, SettingsServerControlsRouteScreen.test.tsx, and live web + iOS checks."
   ]
 }

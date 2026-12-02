@@ -132,6 +132,7 @@ import { AdvancedSettings } from "./AdvancedSettings";
 import { commitNumberFieldOnEnter } from "./commitNumberFieldOnEnter";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { useStableCallback } from "../../hooks/useStableCallback";
+import { BrowserExtensionsSetting } from "./BrowserExtensionsSetting";
 import { BrowserImportWizard, type WizardTarget } from "./BrowserImportWizard";
 import type { ImportOutcome } from "./browserImportWizard.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -148,11 +149,16 @@ const browserProfileListsAtom = environmentAtomList(
 type BrowserProfileDataBridge = Pick<
   NonNullable<typeof previewBridge>,
   "clearCookies" | "clearCache"
->;
+> &
+  Partial<Pick<NonNullable<typeof previewBridge>, "clearProfileExtensions">>;
 
 export interface ServerProfileData {
   readonly environmentIds: ReadonlyArray<EnvironmentId>;
-  readonly clear: (environmentId: EnvironmentId, profileId: string) => Promise<void>;
+  readonly clear: (
+    environmentId: EnvironmentId,
+    profileId: string,
+    options?: { readonly removeExtensions?: boolean },
+  ) => Promise<void>;
 }
 
 export async function clearBrowserProfileData(
@@ -160,18 +166,29 @@ export async function clearBrowserProfileData(
   environmentIds: ReadonlyArray<EnvironmentId>,
   profileId: string,
   server?: ServerProfileData,
+  options?: { readonly removeExtensions?: boolean },
 ): Promise<void> {
   const desktopEnvironmentIds = bridge === null ? [] : environmentIds;
   const serverEnvironmentIds = server?.environmentIds ?? [];
   if (desktopEnvironmentIds.length === 0 && serverEnvironmentIds.length === 0) {
     throw new Error("Browser profile data is not available to clear.");
   }
+  const removeExtensions = options?.removeExtensions === true;
   await Promise.all([
     ...desktopEnvironmentIds.flatMap((environmentId) => [
       bridge!.clearCookies(environmentId, profileId),
       bridge!.clearCache(environmentId, profileId),
+      ...(removeExtensions && bridge!.clearProfileExtensions
+        ? [bridge!.clearProfileExtensions({ environmentId, profileId })]
+        : []),
     ]),
-    ...serverEnvironmentIds.map((environmentId) => server!.clear(environmentId, profileId)),
+    ...serverEnvironmentIds.map((environmentId) =>
+      server!.clear(
+        environmentId,
+        profileId,
+        removeExtensions ? { removeExtensions: true } : undefined,
+      ),
+    ),
   ]);
 }
 
@@ -1185,8 +1202,14 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
         (environmentId) =>
           serverConfigs.get(environmentId)?.environment.capabilities.serverBrowser === true,
       ),
-    clear: async (environmentId, profileId) => {
-      const result = await runClearServerProfile({ environmentId, input: { profileId } });
+    clear: async (environmentId, profileId, options) => {
+      const result = await runClearServerProfile({
+        environmentId,
+        input: {
+          profileId,
+          ...(options?.removeExtensions ? { removeExtensions: true } : {}),
+        },
+      });
       if (result._tag === "Failure") throw squashAtomCommandFailure(result);
     },
   };
@@ -1269,6 +1292,7 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
         environmentsReady ? environments.map((environment) => environment.environmentId) : [],
         id,
         serverProfileData,
+        { removeExtensions: true },
       );
     } catch {
       setProfileRemovalError("Profile data could not be deleted. Try again.");
@@ -1523,8 +1547,8 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
           <AlertDialogHeader>
             <AlertDialogTitle>Remove “{profilePendingRemoval?.name}”?</AlertDialogTitle>
             <AlertDialogDescription>
-              Its cookies and logins are deleted. Desktop tabs already open in this profile stay
-              open until you close them; server browser tabs close now.
+              Its cookies, logins, and installed extensions are deleted. Desktop tabs already open
+              in this profile stay open until you close them; server browser tabs close now.
             </AlertDialogDescription>
             {profileRemovalError ? (
               <p aria-live="polite" className="text-sm text-destructive">
@@ -1770,7 +1794,8 @@ export function BrowserSettingsPanel() {
           <BrowserLinkTargetSetting disabled={desktopOnly} />
           <BrowserAutoShowFloatingPreviewSetting disabled={desktopOnly} />
         </SettingsUnavailableGroup>
-        {/* Not desktop-only: web clients search from server-run browser tabs too. */}
+        {/* Not desktop-only: web clients manage server extensions and search from server-run tabs too. */}
+        <BrowserExtensionsSetting />
         <BrowserSearchEngineSetting />
         <AdvancedSettings
           targetIds={[

@@ -1135,6 +1135,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["profile link session cookies login incognito override project default"],
   },
   {
+    id: "browser-extensions",
+    title: "Browser extensions",
+    to: "/settings/browser",
+    searchTerms: ["extensions chrome web store crx zip unpacked manifest mv3 plugins addons"],
+  },
+  {
     id: "browser-default-viewport",
     title: "Default browser viewport",
     to: "/settings/browser",

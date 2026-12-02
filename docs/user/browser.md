@@ -14,6 +14,7 @@ CoCode includes a built-in preview browser beside your conversation so you and y
 Configure defaults in **Settings → Browser**:
 
 - **Browser profiles**: Maintain separate cookie/storage profiles and set a **Default browser profile**, or assign a **Project browser profile** per project so each project opens in its own signed-in session. Desktop users can copy signed-in cookies from Chrome, Safari, Firefox, Zen, or Helium ([Import browser sessions](./browser-import.md)).
+- **Browser extensions**: Install Manifest V3 extensions per persistent browser profile from the Chrome Web Store (URL or 32-character ID), `.crx` or `.zip` archives, or unpacked directories. CoCode verifies extension signatures and asks you to confirm requested permissions before installing or approving permission-expanding updates. Incognito profiles never load extensions. On Linux hosts using the server browser with extensions, run `cocode browser setup --extensions` so full Chrome has an AppArmor profile and required shared libraries.
 - **Viewport, zoom & appearance**: Set **Default browser viewport** (fill, freeform, or phone/tablet presets with portrait/landscape rotation), **Default browser zoom**, and **Default browser appearance** (system/light/dark).
 - **Links & search**: Configure **Open links in** and **Search engine**.
 

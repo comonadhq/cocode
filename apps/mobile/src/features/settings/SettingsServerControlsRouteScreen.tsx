@@ -29,6 +29,7 @@ import {
 import { SettingsScreen } from "./components/SettingsScreen";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { BranchNamingSettings } from "./components/BranchNamingSettings";
+import { BrowserExtensionsSection } from "./components/BrowserExtensionsSection";
 import { DatabaseStorageNotice } from "./components/DatabaseStorageNotice";
 import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoiceRow";
 import { SettingsSection } from "./components/SettingsSection";
@@ -501,6 +502,14 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     />
                   ) : null}
                 </SettingsSection>
+                {projectSelected ? null : (
+                  <BrowserExtensionsSection
+                    environments={selectedTargets}
+                    profiles={browserProfiles.profiles}
+                    fallbackProfileId={browserProfiles.fallbackProfileId}
+                    canWrite={(environmentId) => writableEnvironments.has(environmentId)}
+                  />
+                )}
                 <AutoSettleSettingsRows write={write} pending={pendingWrites > 0} />
               </>
             ) : null}
