@@ -27,7 +27,7 @@ class HttpError extends Schema.TaggedError<HttpError>()("HttpError", {
 const isHttpError = Schema.is(HttpError);
 
 function repository(): string {
-  return process.env.COCODE_RELEASES_REPOSITORY?.trim() || "vahaah/cocode";
+  return process.env.COCODE_RELEASES_REPOSITORY?.trim() || "comonadhq/cocode";
 }
 
 function githubHeaders(accept = "application/vnd.github+json"): Record<string, string> {

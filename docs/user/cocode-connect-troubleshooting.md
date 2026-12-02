@@ -77,7 +77,7 @@ After fixing a permanent error, restart the host (`cocode service restart` or re
 
 ## Report a problem
 
-Open an issue on [GitHub](https://github.com/vahaah/cocode/issues) with:
+Open an issue on [GitHub](https://github.com/comonadhq/cocode/issues) with:
 
 - **Copy diagnostics** from the environment's **Details**
 - Output of `cocode connect status` on the host

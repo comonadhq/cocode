@@ -2639,9 +2639,8 @@ export function resolveDesktopRuntimeDependencies(
   );
 }
 
-// vahaah/cocode is private, so electron-updater cannot read GitHub releases
-// directly. The updater follows the hosted release feed instead, which
-// redirects each file to the newest stable release (apps/web/api/releases.ts).
+// electron-updater follows the hosted release feed (apps/web/api/releases.ts),
+// which redirects each file to the newest stable release in comonadhq/cocode.
 export const DEFAULT_DESKTOP_UPDATE_URL = "https://code.comonad.co.uk/releases/desktop";
 
 export const resolveDesktopPublishConfig = Effect.fn("resolveDesktopPublishConfig")(function* (

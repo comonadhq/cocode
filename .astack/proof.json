@@ -1,434 +1,369 @@
 {
   "version": 1,
-  "change": "iOS Connect devices settings screen and iPhone reachability fixes (#98, #74, #75, #76, #77): add pushed SettingsConnectDevicesRouteScreen from SettingsEnvironmentDetailRouteScreen with approval switch, verification codes, current-device badge hiding self-revoke, managed-policy reasons, and ordered 3-button revoke alert with live state re-checks; measure ReviewSelectionActionBar via onLayout to reserve its full vertical band while selecting; bound and scroll ordinary iOS composer notices via deriveComposerNoticeMaxHeight while keeping expanded PendingUserInputCard unclipped; migrate ReviewCommentComposerSheet onto FitSheet with avoidsKeyboard + stickyFooter (preserving Android sticky toolbar) and delete KeyboardSheetBody; scroll Home empty state through HomeScrollView (preserving iOS ScrollViewMarker) and WorkspaceEmptyDetail through centered ScrollView",
-  "base": "89c7ffee12cf69dc5c2aa39f67e418bf7f6e1e8e",
+  "change": "Transfer repository references from vahaah/cocode and vahaah/cocode-upstream to comonadhq/cocode and comonadhq/cocode-upstream across GitHub workflows, runtime defaults, agent skills config, tests, ADRs, and docs",
+  "base": "aec6221bc4e76bb6fd45d85a2f25ad5b0b88ee5e",
   "scope": [
     {
-      "path": ".astack/models/IosConnectAndReachability.cfg",
-      "obligation": "S5-IOS-1",
-      "modelRefs": [
-        "TypeOK",
-        "RevokeRespectsApprovalOrderAndNeverRollsBack",
-        "StaleAlertNeverMutatesWrongTarget",
-        "ReviewSelectionInsetMatchesState",
-        "NoticesAndSheetStayBounded"
-      ]
-    },
-    {
-      "path": ".astack/models/IosConnectAndReachability.tla",
-      "obligation": "S5-IOS-1",
-      "modelRefs": [
-        "TypeOK",
-        "RevokeRespectsApprovalOrderAndNeverRollsBack",
-        "StaleAlertNeverMutatesWrongTarget",
-        "ReviewSelectionInsetMatchesState",
-        "NoticesAndSheetStayBounded"
-      ]
+      "path": ".astack/models/AgentSkillsSetup.cfg",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved"]
     },
     {
       "path": ".astack/proof.json",
-      "obligation": "S5-IOS-1",
-      "modelRefs": ["TypeOK"]
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved"]
     },
     {
-      "path": ".astack/s5-ios-controls.json",
-      "obligation": "S5-IOS-1",
-      "modelRefs": ["TypeOK"]
+      "path": ".github/ISSUE_TEMPLATE/bug_report.yml",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved"]
     },
     {
-      "path": ".astack/sheet-bottom-reach.check.mjs",
-      "obligation": "S5-IOS-5",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
+      "path": ".github/SECURITY.md",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved"]
     },
     {
-      "path": "apps/mobile/src/Stack.tsx",
-      "obligation": "S5-IOS-1",
-      "modelRefs": ["StaleAlertNeverMutatesWrongTarget"]
+      "path": ".github/triage/PLAYBOOK.md",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved"]
     },
     {
-      "path": "apps/mobile/src/components/ui/FitSheet.android.tsx",
-      "obligation": "S5-IOS-5",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
+      "path": ".github/workflows/deploy-relay.yml",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved"]
     },
     {
-      "path": "apps/mobile/src/components/ui/FitSheet.tsx",
-      "obligation": "S5-IOS-5",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
+      "path": ".github/workflows/mobile-eas-production.yml",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved"]
     },
     {
-      "path": "apps/mobile/src/components/ui/FitSheet.types.ts",
-      "obligation": "S5-IOS-5",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
+      "path": ".github/workflows/mobile-fingerprint-check.yml",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved"]
     },
     {
-      "path": "apps/mobile/src/components/ui/KeyboardSheetBody.android.tsx",
-      "obligation": "S5-IOS-5",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
+      "path": ".github/workflows/release-desktop.yml",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved"]
     },
     {
-      "path": "apps/mobile/src/components/ui/KeyboardSheetBody.tsx",
-      "obligation": "S5-IOS-5",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
+      "path": ".github/workflows/release.yml",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved"]
     },
     {
-      "path": "apps/mobile/src/components/ui/KeyboardSheetBody.types.ts",
-      "obligation": "S5-IOS-5",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
+      "path": ".github/workflows/rollback-web.yml",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved"]
     },
     {
-      "path": "apps/mobile/src/features/connection/ConnectDeviceApprovalCoordinator.tsx",
-      "obligation": "S5-IOS-1",
-      "modelRefs": ["TypeOK"]
+      "path": "AGENTS.md",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved"]
     },
     {
-      "path": "apps/mobile/src/features/connection/connectDeviceApproval.test.ts",
-      "obligation": "S5-IOS-1",
-      "modelRefs": [
-        "RevokeRespectsApprovalOrderAndNeverRollsBack",
-        "StaleAlertNeverMutatesWrongTarget"
-      ]
+      "path": "README.md",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved"]
     },
     {
-      "path": "apps/mobile/src/features/connection/connectDeviceSettings.ts",
-      "obligation": "S5-IOS-1",
-      "modelRefs": [
-        "RevokeRespectsApprovalOrderAndNeverRollsBack",
-        "StaleAlertNeverMutatesWrongTarget"
-      ]
+      "path": "apps/desktop/resources/linux/uk.co.comonad.cocode.metainfo.xml",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved"]
     },
     {
-      "path": "apps/mobile/src/features/home/HomeScreen.tsx",
-      "obligation": "S5-IOS-6",
-      "modelRefs": ["TypeOK"]
+      "path": "apps/desktop/src/app/DesktopStartupRecovery.ts",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved"]
     },
     {
-      "path": "apps/mobile/src/features/home/home-empty-state.test.ts",
-      "obligation": "S5-IOS-6",
-      "modelRefs": ["TypeOK"]
+      "path": "apps/server/src/provider/ModelManifest.ts",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved"]
     },
     {
-      "path": "apps/mobile/src/features/home/home-empty-state.ts",
-      "obligation": "S5-IOS-6",
-      "modelRefs": ["TypeOK"]
+      "path": "apps/server/src/triage/triagePrompt.ts",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved"]
     },
     {
-      "path": "apps/mobile/src/features/layout/WorkspaceEmptyDetail.tsx",
-      "obligation": "S5-IOS-6",
-      "modelRefs": ["TypeOK"]
+      "path": "apps/web/api/releases.test.ts",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved"]
     },
     {
-      "path": "apps/mobile/src/features/review/ReviewCommentComposerSheet.tsx",
-      "obligation": "S5-IOS-5",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
+      "path": "apps/web/api/releases.ts",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved"]
     },
     {
-      "path": "apps/mobile/src/features/review/ReviewSheet.tsx",
-      "obligation": "S5-IOS-3",
-      "modelRefs": ["ReviewSelectionInsetMatchesState"]
+      "path": "apps/web/src/components/desktopUpdate.logic.test.ts",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved"]
     },
     {
-      "path": "apps/mobile/src/features/review/reviewCommentSelection.test.ts",
-      "obligation": "S5-IOS-3",
-      "modelRefs": ["ReviewSelectionInsetMatchesState"]
+      "path": "apps/web/src/components/desktopUpdate.logic.ts",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved"]
     },
     {
-      "path": "apps/mobile/src/features/review/reviewCommentSelection.ts",
-      "obligation": "S5-IOS-3",
-      "modelRefs": ["ReviewSelectionInsetMatchesState"]
+      "path": "apps/web/src/components/settings/MultipleAccountsNote.tsx",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved"]
     },
     {
-      "path": "apps/mobile/src/features/settings/SettingsConnectDevicesRouteScreen.tsx",
-      "obligation": "S5-IOS-2",
-      "modelRefs": [
-        "RevokeRespectsApprovalOrderAndNeverRollsBack",
-        "StaleAlertNeverMutatesWrongTarget"
-      ]
+      "path": "apps/web/src/components/workflows/WorkflowRunsView.tsx",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved"]
     },
     {
-      "path": "apps/mobile/src/features/settings/SettingsEnvironmentDetailRouteScreen.tsx",
-      "obligation": "S5-IOS-1",
-      "modelRefs": ["StaleAlertNeverMutatesWrongTarget"]
+      "path": "docs/adr/0002-agent-skills-use-the-existing-tracker-and-domain-docs.md",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved", "RoleNamesPreserved"]
     },
     {
-      "path": "apps/mobile/src/features/settings/settings-search.ts",
-      "obligation": "S5-IOS-1",
-      "modelRefs": ["TypeOK"]
+      "path": "docs/adr/0030-public-repo-environment-secrets-and-private-upstream-mirror.md",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved"]
     },
     {
-      "path": "apps/mobile/src/features/threads/ThreadDetailScreen.tsx",
-      "obligation": "S5-IOS-4",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
+      "path": "docs/agents/issue-tracker.md",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved", "RoleNamesPreserved"]
     },
     {
-      "path": "apps/mobile/src/features/threads/pendingUserInputLayout.test.ts",
-      "obligation": "S5-IOS-4",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
+      "path": "docs/cocode/signing-and-releases.md",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved"]
     },
     {
-      "path": "apps/mobile/src/features/threads/pendingUserInputLayout.ts",
-      "obligation": "S5-IOS-4",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
+      "path": "docs/cocode/upstream-sync.md",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved"]
     },
     {
-      "path": "docs/adr/0010-sheet-and-form-content-stays-reachable-on-ios.md",
-      "obligation": "S5-IOS-5",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
+      "path": "docs/internals/glossary.md",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved"]
     },
     {
-      "path": "docs/adr/0032-ios-connect-devices-and-iphone-reachability.md",
-      "obligation": "S5-IOS-1",
-      "modelRefs": [
-        "RevokeRespectsApprovalOrderAndNeverRollsBack",
-        "StaleAlertNeverMutatesWrongTarget",
-        "ReviewSelectionInsetMatchesState",
-        "NoticesAndSheetStayBounded"
-      ]
+      "path": "docs/operations/development.md",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved"]
     },
     {
-      "path": "docs/adr/README.md",
-      "obligation": "S5-IOS-1",
-      "modelRefs": ["TypeOK"]
+      "path": "docs/operations/release.md",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved"]
+    },
+    {
+      "path": "docs/user/cocode-connect-troubleshooting.md",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved"]
+    },
+    {
+      "path": "docs/user/workflows.md",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved"]
+    },
+    {
+      "path": "packages/contracts/src/environmentHttp.ts",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved"]
+    },
+    {
+      "path": "packages/shared/src/brand.ts",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved"]
+    },
+    {
+      "path": "scripts/build-desktop-artifact.ts",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved"]
+    },
+    {
+      "path": "scripts/build-npm-launcher.ts",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved"]
+    },
+    {
+      "path": "scripts/install.sh",
+      "obligation": "AGENT-SKILLS-CONFIG",
+      "modelRefs": ["RoutesPreserved"]
     }
   ],
   "domain": {
-    "context": "Client surfaces",
+    "context": "Agent skills",
     "glossary": "docs/internals/glossary.md",
     "aggregate": {
-      "path": "apps/mobile/src/features/connection/connectDeviceSettings.ts",
-      "symbol": "executeConnectDeviceRevoke"
+      "path": "scripts/agent-skills.test.ts",
+      "symbol": "resolveAgentSkills"
     },
-    "terms": [
-      "Connect device approval",
-      "Trusted device",
-      "Verification code",
-      "Managed reason",
-      "Route sheet"
-    ],
+    "terms": ["Agent skills configuration", "Triage role", "Decision map"],
     "invariants": [
       {
-        "name": "Combined approval+revoke saves approval before revoking, never rolls back saved approval on revoke failure, and refreshes the target environment before reporting partial failure",
-        "modelRef": "RevokeRespectsApprovalOrderAndNeverRollsBack"
+        "name": "Agent instructions, tracker commands, and model config resolve to the comonadhq/cocode repository with the approved document routes and domain targets",
+        "modelRef": "RoutesPreserved"
       },
       {
-        "name": "Stale native revoke alerts re-check live environment, access:write grant, managed policy, and current-device state before any write",
-        "modelRef": "StaleAlertNeverMutatesWrongTarget"
-      },
-      {
-        "name": "Review diff bottom inset reserves the full covered selection bar band while active and immediately restores default clearance when cleared",
-        "modelRef": "ReviewSelectionInsetMatchesState"
-      },
-      {
-        "name": "Ordinary iOS composer notices stay bounded between header and composer/question, clamping to zero when expanded question + keyboard fill the viewport and recovering when space returns",
-        "modelRef": "NoticesAndSheetStayBounded"
+        "name": "Triage role labels and Wayfinder labels keep their approved names",
+        "modelRef": "RoleNamesPreserved"
       }
     ],
     "adrs": [
       {
-        "file": "docs/adr/0032-ios-connect-devices-and-iphone-reachability.md",
+        "file": "docs/adr/0002-agent-skills-use-the-existing-tracker-and-domain-docs.md",
         "decision": "D1"
       },
       {
-        "file": "docs/adr/0032-ios-connect-devices-and-iphone-reachability.md",
+        "file": "docs/adr/0030-public-repo-environment-secrets-and-private-upstream-mirror.md",
+        "decision": "D1"
+      },
+      {
+        "file": "docs/adr/0030-public-repo-environment-secrets-and-private-upstream-mirror.md",
         "decision": "D2"
       },
       {
-        "file": "docs/adr/0010-sheet-and-form-content-stays-reachable-on-ios.md",
-        "decision": "D2"
+        "file": "docs/adr/0030-public-repo-environment-secrets-and-private-upstream-mirror.md",
+        "decision": "D3"
       }
     ],
     "controls": {
-      "matrix": ".astack/s5-ios-controls.json",
-      "criteria": [
-        "S5-IOS-1",
-        "S5-IOS-2",
-        "S5-IOS-3",
-        "S5-IOS-4",
-        "S5-IOS-5",
-        "S5-IOS-6",
-        "SHEET-ROOT-PINNED",
-        "KEYBOARD-INSET-REACH"
-      ]
+      "matrix": ".astack/agent-skills-controls.json",
+      "criteria": ["AGENT-SKILLS-CONFIG"]
     }
   },
   "category": {
     "carrier": {
       "kind": "artifact",
-      "contract": "Pure mobile decision arrows (executeConnectDeviceRevoke, deriveReviewDiffBottomInset, deriveComposerNoticeMaxHeight, homeEmptyContentContainerStyle) map live target/layout state to bounded mutations and scroll geometry."
+      "contract": "resolveAgentSkills interprets AGENTS.md, the agent docs, and AgentSkillsSetup.cfg into the selected repository, route, label, and domain configuration without filesystem effects."
     },
     "objects": [
       {
-        "name": "LiveConnectDeviceTargetState",
+        "name": "SetupContract",
         "link": {
-          "path": "apps/mobile/src/features/connection/connectDeviceSettings.ts",
-          "symbol": "LiveConnectDeviceTargetState"
+          "path": "scripts/agent-skills.test.ts",
+          "symbol": "SetupContract"
         }
       },
       {
-        "name": "ConnectDeviceRevokeExecutionResult",
+        "name": "loadSetup",
         "link": {
-          "path": "apps/mobile/src/features/connection/connectDeviceSettings.ts",
-          "symbol": "ConnectDeviceRevokeExecutionResult"
+          "path": "scripts/agent-skills.test.ts",
+          "symbol": "loadSetup"
         }
       }
     ],
     "arrows": [
       {
-        "name": "executeConnectDeviceRevoke",
-        "from": "LiveConnectDeviceTargetState",
-        "to": "ConnectDeviceRevokeExecutionResult",
+        "name": "resolveAgentSkills",
+        "from": "SetupContract",
+        "to": "loadSetup",
         "link": {
-          "path": "apps/mobile/src/features/connection/connectDeviceSettings.ts",
-          "symbol": "executeConnectDeviceRevoke"
-        },
-        "effects": ["network"]
-      },
-      {
-        "name": "deriveReviewDiffBottomInset",
-        "from": "LiveConnectDeviceTargetState",
-        "to": "ConnectDeviceRevokeExecutionResult",
-        "link": {
-          "path": "apps/mobile/src/features/review/reviewCommentSelection.ts",
-          "symbol": "deriveReviewDiffBottomInset"
-        },
-        "effects": []
-      },
-      {
-        "name": "deriveComposerNoticeMaxHeight",
-        "from": "LiveConnectDeviceTargetState",
-        "to": "ConnectDeviceRevokeExecutionResult",
-        "link": {
-          "path": "apps/mobile/src/features/threads/pendingUserInputLayout.ts",
-          "symbol": "deriveComposerNoticeMaxHeight"
+          "path": "scripts/agent-skills.test.ts",
+          "symbol": "resolveAgentSkills"
         },
         "effects": []
       }
     ],
     "composites": [],
-    "equality": "Discrete mutation sequences, inset arithmetic, and bounded heights compare structurally.",
+    "equality": "Repository strings, document sets, role mappings, domain sets, and PR policy flags compare structurally.",
     "laws": [
       {
         "law": "id-left",
         "status": "not_applicable",
-        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
+        "reason": "This change declares one interpretation arrow without custom composition, functor, or monad operations."
       },
       {
         "law": "id-right",
         "status": "not_applicable",
-        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
+        "reason": "This change declares one interpretation arrow without custom composition, functor, or monad operations."
       },
       {
         "law": "assoc",
         "status": "not_applicable",
-        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
+        "reason": "This change declares one interpretation arrow without custom composition, functor, or monad operations."
       },
       {
         "law": "functor-id",
         "status": "not_applicable",
-        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
+        "reason": "This change declares one interpretation arrow without custom composition, functor, or monad operations."
       },
       {
         "law": "functor-comp",
         "status": "not_applicable",
-        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
+        "reason": "This change declares one interpretation arrow without custom composition, functor, or monad operations."
       },
       {
         "law": "monad-left",
         "status": "not_applicable",
-        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
+        "reason": "This change declares one interpretation arrow without custom composition, functor, or monad operations."
       },
       {
         "law": "monad-right",
         "status": "not_applicable",
-        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
+        "reason": "This change declares one interpretation arrow without custom composition, functor, or monad operations."
       },
       {
         "law": "monad-assoc",
         "status": "not_applicable",
-        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
+        "reason": "This change declares one interpretation arrow without custom composition, functor, or monad operations."
       }
     ],
-    "typedWitness": "docs/adr/0032-ios-connect-devices-and-iphone-reachability.md"
+    "typedWitness": "docs/adr/0002-agent-skills-use-the-existing-tracker-and-domain-docs.md"
   },
   "abstraction": {
-    "hides": "connectDeviceSettings.ts hides live-target alert re-validation and ordered approval-then-revoke partial-failure handling; FitSheet hides platform-specific keyboard avoidance and Android reversed-column sticky footer placement.",
+    "hides": "resolveAgentSkills hides Markdown route extraction, role-table parsing, and command repository matching behind one contract check.",
     "callersKnow": [
-      "SettingsConnectDevicesRouteScreen delegates revoke alert planning and execution to connectDeviceSettings.ts, which consumes @cocode/client-runtime/connect-devices.",
-      "ReviewSheet computes contentInsetBottom via deriveReviewDiffBottomInset so delayed layout callbacks never leave stale clearance.",
-      "ThreadDetailScreen bounds only ordinary iOS composer notices via deriveComposerNoticeMaxHeight, preserving PendingUserInputCard overlay behavior.",
-      "ReviewCommentComposerSheet uses FitSheet with avoidsKeyboard + stickyFooter + automaticallyAdjustKeyboardInsets, eliminating KeyboardSheetBody while preserving Android sticky toolbar reachability."
+      "AGENTS.md, docs/agents/issue-tracker.md, and .astack/models/AgentSkillsSetup.cfg must all agree on comonadhq/cocode.",
+      "Workflow repository guards, release feed defaults, npm launcher repository metadata, and triage playbook URLs point to comonadhq/cocode."
     ],
-    "deletionTest": "Omitting the activeEnv/grant/current-device guard on alert confirmation (modeled by setting wrongTargetMutation' = TRUE in ConfirmStaleAborts) violates StaleAlertNeverMutatesWrongTarget.",
+    "deletionTest": "Deleting the repository match check or resolving the legacy vahaah/cocode slug violates RoutesPreserved.",
     "alternatives": [
       {
-        "name": "Inline Connect devices directly inside SettingsEnvironmentDetailRouteScreen",
-        "rejectedBecause": "Crowds environment detail with multi-row approval/revoke actions and duplicates section density; D7 places Connect devices on a pushed child screen."
-      },
-      {
-        "name": "Hardcode +78pt bottom inset in ReviewSheet while selecting",
-        "rejectedBecause": "Fails when the selection bar grows taller at AX3/AX5 text sizes or on differing safe-area heights; D13/D31 measure the bar via onLayout plus bottom offset."
-      },
-      {
-        "name": "Add a second ScrollView inside KeyboardSheetBody",
-        "rejectedBecause": "Duplicates FitSheet's scrolling and keyboard-avoidance contract across two sheet primitives; D22 unifies onto FitSheet while adding stickyFooter for Android parity."
+        "name": "Leave in-repo references on vahaah/cocode and rely on GitHub redirects",
+        "rejectedBecause": "GitHub Actions github.repository guards, npm Trusted Publishing repository.url matching, and raw URLs fail or diverge after an org transfer."
       }
     ],
     "relation": [
       {
         "concrete": {
-          "path": "apps/mobile/src/features/connection/connectDeviceSettings.ts",
-          "symbol": "executeConnectDeviceRevoke"
+          "path": "scripts/agent-skills.test.ts",
+          "symbol": "resolveAgentSkills"
         },
-        "modelAction": "ConfirmStaleAborts"
-      },
-      {
-        "concrete": {
-          "path": "apps/mobile/src/features/review/reviewCommentSelection.ts",
-          "symbol": "deriveReviewDiffBottomInset"
-        },
-        "modelAction": "MeasureBar"
-      },
-      {
-        "concrete": {
-          "path": "apps/mobile/src/features/threads/pendingUserInputLayout.ts",
-          "symbol": "deriveComposerNoticeMaxHeight"
-        },
-        "modelAction": "ToggleQuestionExpanded"
+        "modelAction": "Resolve"
       }
     ],
     "omitted": [
-      "IosConnectAndReachability.tla models discrete Connect-revoke state transitions and bounded inset/notice heights; UIKit ScrollViewMarker registration, Reanimated UI-thread keyboard frames, Yoga text wrapping at AX3/AX5, and iOS formSheet detents are verified on live iPhone 17e and iPhone 17 simulators."
+      "External GitHub org settings, GitHub Actions environment secrets, and npmjs.com Trusted Publisher organization settings are outside the repository and remain owner actions."
     ]
   },
   "model": {
-    "module": ".astack/models/IosConnectAndReachability.tla",
-    "config": ".astack/models/IosConnectAndReachability.cfg",
+    "module": ".astack/models/AgentSkillsSetup.tla",
+    "config": ".astack/models/AgentSkillsSetup.cfg",
     "dependencies": [],
     "bounds": [
-      "2 environments (envA, envB), 3 alert states, boolean grant/policy/current/approval/revoke/keyboard/question states, and 2 measured bar heights (48, 86)."
+      "One repository constant (comonadhq/cocode), three instruction routes, three domain paths, five triage roles, and five Wayfinder labels."
     ],
     "fairness": [],
-    "invariants": [
-      "TypeOK",
-      "RevokeRespectsApprovalOrderAndNeverRollsBack",
-      "StaleAlertNeverMutatesWrongTarget",
-      "ReviewSelectionInsetMatchesState",
-      "NoticesAndSheetStayBounded"
-    ],
+    "invariants": ["RoutesPreserved", "RoleNamesPreserved"],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/IosConnectAndReachability.tla",
-    "action": "ConfirmStaleAborts",
-    "original": "  /\\ wrongTargetMutation' = FALSE",
-    "replacement": "  /\\ wrongTargetMutation' = TRUE",
-    "defect": "Skipping live environment/grant/policy/current-device re-evaluation on native alert confirmation allows a stale alert to mutate the wrong host, unauthorized session, managed setting, or current device, violating StaleAlertNeverMutatesWrongTarget.",
+    "file": ".astack/models/AgentSkillsSetup.tla",
+    "action": "Resolve",
+    "original": "    /\\ repository' = Repository",
+    "replacement": "    /\\ repository' = \"vahaah/cocode\"",
+    "defect": "Resolving the pre-transfer vahaah/cocode repository slug instead of the configured comonadhq/cocode constant violates RoutesPreserved.",
     "expect": {
       "kind": "invariant",
-      "name": "StaleAlertNeverMutatesWrongTarget"
+      "name": "RoutesPreserved"
     }
   },
   "limits": [
-    "Finite TLA+ model checking does not render UIKit views, Yoga AX3/AX5 typography wrapping, or keyboard animation frames; live simulator captures on iPhone 17e and iPhone 17 at default, AX3, and AX5 text sizes verify the rendered layout.",
-    "Android sticky footer behavior is verified structurally in FitSheet.android.tsx and sheet-bottom-reach.check.mjs; shipping Android remains out of scope per D1."
+    "Finite model checking verifies the configured AgentSkillsSetup invariants; executable tests verify agent-skills routes, workflow secret boundaries, rename checks, triage playbook byte identity, and release URL defaults.",
+    "External GitHub Actions environment secrets, GitHub App installations, and npmjs.com Trusted Publisher org configuration require owner verification outside the repo."
   ]
 }

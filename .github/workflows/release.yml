@@ -33,7 +33,7 @@ jobs:
   # for a manual run. Either must be on the default branch.
   resolve_commit:
     name: Resolve release commit
-    if: github.repository == 'vahaah/cocode'
+    if: github.repository == 'comonadhq/cocode'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -421,7 +421,7 @@ jobs:
 
       - name: Build JS bundle
         env:
-          COCODE_TELEMETRY_CHANNEL: ${{ github.repository == 'vahaah/cocode' && needs.preflight.outputs.release_channel || 'dev' }}
+          COCODE_TELEMETRY_CHANNEL: ${{ github.repository == 'comonadhq/cocode' && needs.preflight.outputs.release_channel || 'dev' }}
         run: vp run ${{ steps.bundle_build.outputs.script }}
 
       # Two paths under apps/ so the artifact root is apps/; consumers download
@@ -552,7 +552,7 @@ jobs:
 
       - name: Build CLI single-executable
         env:
-          COCODE_TELEMETRY_CHANNEL: ${{ github.repository == 'vahaah/cocode' && needs.preflight.outputs.release_channel || 'dev' }}
+          COCODE_TELEMETRY_CHANNEL: ${{ github.repository == 'comonadhq/cocode' && needs.preflight.outputs.release_channel || 'dev' }}
         run: node apps/server/scripts/cli.ts build-exe --verbose
 
       - name: Stage resource monitor for the CLI archive

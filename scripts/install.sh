@@ -12,8 +12,8 @@
 #   COCODE_HOME              CoCode home directory (default: ~/.cocode)
 #   COCODE_RELEASES_URL      release feed (default: https://code.comonad.co.uk/releases)
 #
-# This script is a public bootstrap only. Releases come from the private
-# vahaah/cocode repository through the hosted release feed, which serves
+# This script is a public bootstrap only. Releases come from the
+# comonadhq/cocode repository through the hosted release feed, which serves
 # signed-in allowed users only and redirects each download to GitHub. Release
 # archives exist for macOS on Apple silicon and for Linux x64 and arm64 with glibc.
 #

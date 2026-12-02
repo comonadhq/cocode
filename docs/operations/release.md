@@ -1,6 +1,6 @@
 # Release
 
-Releases run from `.github/workflows/release.yml` on `vahaah/cocode`. Push a `vX.Y.Z` tag of a commit on main, or dispatch the workflow from main with the version (`1.2.3`). A dispatch builds that branch head and publishes it as `vX.Y.Z`. Signing, the Apple team, and TestFlight are in [Signing and releases](../cocode/signing-and-releases.md).
+Releases run from `.github/workflows/release.yml` on `comonadhq/cocode`. Push a `vX.Y.Z` tag of a commit on main, or dispatch the workflow from main with the version (`1.2.3`). A dispatch builds that branch head and publishes it as `vX.Y.Z`. Signing, the Apple team, and TestFlight are in [Signing and releases](../cocode/signing-and-releases.md).
 
 There is one desktop target: macOS arm64, built by `desktop_mac_arm64`. The `cli_linux` job builds only the CLI archive for Linux, with x64 on `ubuntu-24.04` and arm64 on `ubuntu-24.04-arm`. Linux has no desktop app and no update feed. Each Linux archive carries `lib/libatomic.so.1` and its license, because Node links it and fresh Ubuntu servers lack it. The CLI archive smoke script checks that `cocode` loads that copy. The GitHub Release contains the DMG, the zip and its blockmap, `latest-mac.yml`, `cocode-<version>-darwin-arm64.tar.gz`, `cocode-<version>-linux-x64.tar.gz`, `cocode-<version>-linux-arm64.tar.gz`, and `SHA256SUMS`. Publish fails if one of these assets is missing. `make_latest` stays false when an older tag is re-run, so the updater feed does not move backwards.
 
@@ -28,7 +28,7 @@ Do these steps once, before the next release. Until npm accepts the publish, `pu
    - Publish by hand while you are signed in to npm: run `node scripts/build-npm-launcher.ts --version <version> --relay-url <relay origin>`, then `node apps/server/scripts/cli.ts publish --packages-dir npm-packages`. Use the version of a published GitHub Release.
 3. On npmjs.com, open the settings of `@comonad/cocode` and add a trusted publisher:
    - Provider: GitHub Actions
-   - Organization or user: `vahaah`
+   - Organization or user: `comonadhq`
    - Repository: `cocode`
    - Workflow filename: `release.yml`
    - Environment: `production` (matching `publish_cli` in `.github/workflows/release.yml`)
@@ -38,7 +38,7 @@ Do these steps once, before the next release. Until npm accepts the publish, `pu
 
 4. After a release publishes through the trusted publisher, delete the `NPM_TOKEN` secret and revoke the token. Then set the package's publishing access to "Require two-factor authentication and disallow tokens". Trusted publishing still works with that setting.
 
-Trusted publishing needs npm 11.5.1 or later and Node 22.14 or later. npm also requires that `repository.url` in the package is `vahaah/cocode`. `build-npm-launcher.ts` writes that URL.
+Trusted publishing needs npm 11.5.1 or later and Node 22.14 or later. npm also requires that `repository.url` in the package is `comonadhq/cocode`. `build-npm-launcher.ts` writes that URL.
 
 ## Hosted web app, iOS, and the relay
 
@@ -46,6 +46,6 @@ The hosted web app is built with `vercel deploy --prod --skip-domain` and aliase
 
 iOS production builds are `.github/workflows/mobile-eas-production.yml`. The release workflow calls it after publish and submits to TestFlight. A push to `main` publishes an OTA when a finished production build already matches the fingerprint. It does not rebuild production iOS. A missing `EXPO_TOKEN` fails the job.
 
-The relay deploys from `.github/workflows/deploy-relay.yml` on every push to `main`, separate from this workflow. Comonad's Supabase auth project setup lives in the private companion operations docs in `vahaah/cocode-upstream`.
+The relay deploys from `.github/workflows/deploy-relay.yml` on every push to `main`, separate from this workflow. Comonad's Supabase auth project setup lives in the private companion operations docs in `comonadhq/cocode-upstream`.
 
 `finalize` pushes `chore(release): prepare vX.Y.Z` only when `RELEASE_APP_ID` is set. Without that GitHub App the release still exists and the version bump is skipped.

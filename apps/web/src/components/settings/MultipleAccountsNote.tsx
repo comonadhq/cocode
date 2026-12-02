@@ -5,7 +5,7 @@ import { InfoIcon } from "lucide-react";
 import { serverEnvironment } from "../../state/server";
 import { Alert, AlertDescription } from "../ui/alert";
 
-const USER_DOCS_URL = "https://github.com/vahaah/cocode/blob/main/docs/user";
+const USER_DOCS_URL = "https://github.com/comonadhq/cocode/blob/main/docs/user";
 
 const MULTIPLE_ACCOUNT_DOCS = new Map<string, { readonly name: string; readonly url: string }>([
   ["codex", { name: "Codex", url: `${USER_DOCS_URL}/providers-codex.md#use-multiple-accounts` }],

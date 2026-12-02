@@ -27,6 +27,6 @@
     <category>Development</category>
   </categories>
   <url type="homepage">https://code.comonad.co.uk</url>
-  <url type="bugtracker">https://github.com/vahaah/cocode/issues</url>
+  <url type="bugtracker">https://github.com/comonadhq/cocode/issues</url>
   <url type="vcs-browser">https://github.com/pingdotgg/t3code</url>
 </component>

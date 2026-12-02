@@ -1,6 +1,6 @@
 # Signing and releases
 
-Releases for `vahaah/cocode` use the secrets below. A missing required secret fails the job. The Apple Developer team is Comonad Limited, team id `2NXKTJVY86`. Expo's `owner` is `comonad`.
+Releases for `comonadhq/cocode` use the secrets below. A missing required secret fails the job. The Apple Developer team is Comonad Limited, team id `2NXKTJVY86`. Expo's `owner` is `comonad`.
 
 ## macOS
 
