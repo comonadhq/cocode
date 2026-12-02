@@ -445,50 +445,85 @@ function outcomeErrorMessage(outcome: SingleControlOutcome): string {
   }
 }
 
+const LEGACY_BATCH_UNSUPPORTED_MESSAGE =
+  "This relay does not support batch saves. Your edits were kept; save again to submit one by one.";
+
 function applyBatchSaveReceipt(
   state: IssueMemoryDraftSessionState,
   sentIds: ReadonlyArray<string>,
   outcome: ControlOutcome,
 ): IssueMemoryDraftSessionState {
-  if (outcome._tag !== "batch" || outcome.items.length !== sentIds.length) {
-    return {
-      ...state,
-      saving: false,
-      errorMessage: "Shared context returned an unexpected batch receipt. Your edits were kept.",
-    };
-  }
-  const appliedIds = new Set<string>();
-  const errorsById = new Map<string, string>();
-  for (let index = 0; index < sentIds.length; index += 1) {
-    const id = sentIds[index];
-    const itemOutcome = outcome.items[index];
-    if (id === undefined || itemOutcome === undefined) continue;
-    if (isAppliedSingleOutcome(itemOutcome)) {
-      appliedIds.add(id);
-    } else {
-      errorsById.set(id, outcomeErrorMessage(itemOutcome));
+  switch (outcome._tag) {
+    case "rejected":
+      if (outcome.reason === "not-enabled") {
+        return {
+          ...state,
+          saving: false,
+          legacyRelay: true,
+          errorMessage: LEGACY_BATCH_UNSUPPORTED_MESSAGE,
+        };
+      }
+      return {
+        ...state,
+        saving: false,
+        errorMessage: describeControlRejection(outcome.reason),
+      };
+    case "applied":
+    case "replayed":
+    case "deletion-accepted":
+    case "run-joined":
+      return {
+        ...state,
+        saving: false,
+        errorMessage: "Shared context returned an unexpected batch receipt. Your edits were kept.",
+      };
+    case "batch": {
+      if (outcome.items.length !== sentIds.length) {
+        return {
+          ...state,
+          saving: false,
+          errorMessage:
+            "Shared context returned an unexpected batch receipt. Your edits were kept.",
+        };
+      }
+      const appliedIds = new Set<string>();
+      const errorsById = new Map<string, string>();
+      for (let index = 0; index < sentIds.length; index += 1) {
+        const id = sentIds[index];
+        const itemOutcome = outcome.items[index];
+        if (id === undefined || itemOutcome === undefined) continue;
+        if (isAppliedSingleOutcome(itemOutcome)) {
+          appliedIds.add(id);
+        } else {
+          errorsById.set(id, outcomeErrorMessage(itemOutcome));
+        }
+      }
+      const remaining = state.items
+        .filter((item) => !appliedIds.has(item.id))
+        .map((item) => {
+          const itemError = errorsById.get(item.id);
+          return itemError === undefined ? item : { ...item, lastError: itemError };
+        });
+      const savedCount = state.savedCount + appliedIds.size;
+      const failedCount = errorsById.size;
+      return {
+        ...state,
+        saving: false,
+        items: remaining,
+        savedCount,
+        errorMessage:
+          failedCount > 0
+            ? appliedIds.size > 0
+              ? `Saved ${appliedIds.size} memories. ${failedCount} failed and kept your edits.`
+              : `Could not save ${failedCount} selected memories. Your edits were kept.`
+            : null,
+      };
+    }
+    default: {
+      const unhandled: never = outcome;
+      return unhandled;
     }
   }
-  const remaining = state.items
-    .filter((item) => !appliedIds.has(item.id))
-    .map((item) => {
-      const itemError = errorsById.get(item.id);
-      return itemError === undefined ? item : { ...item, lastError: itemError };
-    });
-  const savedCount = state.savedCount + appliedIds.size;
-  const failedCount = errorsById.size;
-  return {
-    ...state,
-    saving: false,
-    items: remaining,
-    savedCount,
-    errorMessage:
-      failedCount > 0
-        ? appliedIds.size > 0
-          ? `Saved ${appliedIds.size} memories. ${failedCount} failed and kept your edits.`
-          : `Could not save ${failedCount} selected memories. Your edits were kept.`
-        : null,
-  };
 }
 
 function memoryScopeFor(target: IssueMemorySaveTarget): CorrectMemoryScope {
@@ -592,8 +627,7 @@ export async function executeDraftSave(input: {
           ...current,
           saving: false,
           legacyRelay: true,
-          errorMessage:
-            "This relay does not support batch saves. Your edits were kept; save again to submit one by one.",
+          errorMessage: LEGACY_BATCH_UNSUPPORTED_MESSAGE,
         };
       }
       return {

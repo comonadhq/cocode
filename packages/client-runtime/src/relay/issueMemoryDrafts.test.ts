@@ -313,4 +313,59 @@ describe("issueMemoryDrafts coordinator", () => {
     expect(confirmed.target).toEqual({ _tag: "project", sharedProjectId: sharedProjB });
     expect(canSaveDrafts(confirmed)).toBe(true);
   });
+
+  it("handles top-level batch rejection receipts without losing edits", async () => {
+    const issueKey = issueIdentityKey(envId, {
+      projectId: projId,
+      tracker: IssueTrackerKind.make("github"),
+      host: "github.com",
+      scope: "acme/app",
+      key: "42",
+    });
+    const linked = resolveIssueProjectLinkSnapshot(
+      makeOverview({ linkedTo: sharedProjA, linkGeneration: 1 }),
+      envId,
+      projId,
+    );
+    let state = startDraftRequest(createClosedDraftState(issueKey, accountA), {
+      issueKey,
+      accountId: accountA,
+      includeInternalNotes: false,
+      link: linked,
+    });
+    state = receiveDraftResult(state, {
+      requestToken: state.requestToken,
+      issueKey,
+      accountId: accountA,
+      result: sampleDrafts,
+      link: linked,
+    });
+    state = updateDraftStatement(
+      state,
+      state.items[0]?.id ?? "",
+      "Export worker streams 250-row chunks.",
+    );
+
+    const conflict = await executeDraftSave({
+      state,
+      environmentId: envId,
+      projectId: projId,
+      link: linked,
+      sendControl: async () => receipt({ _tag: "rejected", reason: "idempotency-conflict" }),
+    });
+    expect(conflict.legacyRelay).toBe(false);
+    expect(conflict.errorMessage).toContain("same request key");
+    expect(conflict.items[0]?.statement).toBe("Export worker streams 250-row chunks.");
+
+    const notEnabled = await executeDraftSave({
+      state,
+      environmentId: envId,
+      projectId: projId,
+      link: linked,
+      sendControl: async () => receipt({ _tag: "rejected", reason: "not-enabled" }),
+    });
+    expect(notEnabled.legacyRelay).toBe(true);
+    expect(notEnabled.errorMessage).toContain("does not support batch saves");
+    expect(notEnabled.items[0]?.statement).toBe("Export worker streams 250-row chunks.");
+  });
 });
