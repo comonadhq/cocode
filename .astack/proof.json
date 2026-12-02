@@ -34,6 +34,21 @@
       "modelRefs": ["DraftReadOnlyAndAuthorized"]
     },
     {
+      "path": "apps/mobile/src/features/issues/IssuesScreen.tsx",
+      "obligation": "B02-ISSUE-DRAFT-IDENTITY",
+      "modelRefs": ["DraftReadOnlyAndAuthorized"]
+    },
+    {
+      "path": "apps/mobile/src/features/issues/issueParams.test.ts",
+      "obligation": "B02-ISSUE-DRAFT-IDENTITY",
+      "modelRefs": ["DraftReadOnlyAndAuthorized"]
+    },
+    {
+      "path": "apps/mobile/src/features/issues/issueParams.ts",
+      "obligation": "B02-ISSUE-DRAFT-IDENTITY",
+      "modelRefs": ["DraftReadOnlyAndAuthorized"]
+    },
+    {
       "path": "apps/server/src/auth/RpcAuthorization.ts",
       "obligation": "B02-ISSUE-DRAFT-BOUNDARY",
       "modelRefs": ["DraftReadOnlyAndAuthorized"]
@@ -46,6 +61,11 @@
     {
       "path": "apps/server/src/issue/IssueMemoryService.ts",
       "obligation": "B02-ISSUE-DRAFT-SERVER",
+      "modelRefs": ["DraftReadOnlyAndAuthorized"]
+    },
+    {
+      "path": "apps/server/src/issue/IssueService.ts",
+      "obligation": "B02-ISSUE-DRAFT-MCP",
       "modelRefs": ["DraftReadOnlyAndAuthorized"]
     },
     {
