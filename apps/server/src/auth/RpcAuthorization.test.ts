@@ -3,6 +3,7 @@ import {
   AuthEnvironmentMaintainScope,
   AuthDiagnosticsReadScope,
   AuthFilesystemReadScope,
+  AuthPreviewOperateScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   DEFAULT_SERVER_SETTINGS,
@@ -1069,6 +1070,7 @@ it.effect(
         WS_METHODS.previewListExtensions,
         WS_METHODS.previewStageExtension,
         WS_METHODS.previewInstallExtension,
+        WS_METHODS.previewClearProfile,
       ] as const;
       const group = WsRpcGroup.omit(
         ...[...WsRpcGroup.requests.keys()].filter(
@@ -1080,6 +1082,7 @@ it.effect(
         [WS_METHODS.previewListExtensions]: () => Effect.succeed({ extensions: [] }),
         [WS_METHODS.previewStageExtension]: () => Effect.die("not expected"),
         [WS_METHODS.previewInstallExtension]: () => Effect.die("not expected"),
+        [WS_METHODS.previewClearProfile]: () => Effect.void,
       });
 
       const reader = yield* RpcTest.makeClient(group).pipe(
@@ -1094,6 +1097,30 @@ it.effect(
           stagingToken: "token",
         }).pipe(Effect.flip),
       ).toMatchObject({ requiredPermission: AuthSettingsWriteScope });
+
+      const previewOnly = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthPreviewOperateScope]))),
+      );
+      yield* previewOnly[WS_METHODS.previewClearProfile]({ profileId: "work" });
+      expect(
+        yield* previewOnly[WS_METHODS.previewClearProfile]({
+          profileId: "work",
+          removeExtensions: true,
+        }).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthSettingsWriteScope });
+
+      const previewAndSettings = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.merge(
+            handlers,
+            RpcAuthorization.layer([AuthPreviewOperateScope, AuthSettingsWriteScope]),
+          ),
+        ),
+      );
+      yield* previewAndSettings[WS_METHODS.previewClearProfile]({
+        profileId: "work",
+        removeExtensions: true,
+      });
 
       const settingsOnly = yield* RpcTest.makeClient(group).pipe(
         Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthSettingsWriteScope]))),

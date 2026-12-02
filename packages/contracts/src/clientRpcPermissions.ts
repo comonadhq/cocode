@@ -16,6 +16,7 @@ import {
   mcpClientScopes,
 } from "./auth.ts";
 import { PeerLinkLinkPairingInput } from "./peerLink.ts";
+import { PreviewClearProfileInput } from "./preview.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { containsSecretReference } from "./settingsSecretValue.ts";
 import { ListTextGeneratorModelsInput } from "./settings.ts";
@@ -34,6 +35,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.providerMcpSignInStart]: AuthProvidersManageScope,
   [WS_METHODS.providerMcpSignInComplete]: AuthProvidersManageScope,
   [WS_METHODS.previewClose]: AuthPreviewOperateScope,
+  [WS_METHODS.previewClearProfile]: AuthPreviewOperateScope,
   [WS_METHODS.previewStageExtension]: AuthSettingsWriteScope,
   [WS_METHODS.previewInstallExtension]: AuthSettingsWriteScope,
   [WS_METHODS.previewSetExtensionEnabled]: AuthSettingsWriteScope,
@@ -122,6 +124,7 @@ const decodeStackedAction = Schema.decodeUnknownSync(GitRunStackedActionInput);
 const decodeListTextGeneratorModels = Schema.decodeUnknownSync(ListTextGeneratorModelsInput);
 const decodeLinkPairing = Schema.decodeUnknownSync(PeerLinkLinkPairingInput);
 const decodeStageExtension = Schema.decodeUnknownSync(BrowserExtensionStageInput);
+const decodeClearProfile = Schema.decodeUnknownSync(PreviewClearProfileInput);
 
 export function clientRpcRequiredScopes(
   method: string,
@@ -131,6 +134,12 @@ export function clientRpcRequiredScopes(
     const payload = decodeStageExtension(input);
     if (payload.source.kind === "unpacked") {
       return [AuthSettingsWriteScope, AuthFilesystemReadScope];
+    }
+  }
+  if (method === WS_METHODS.previewClearProfile && input !== undefined) {
+    const payload = decodeClearProfile(input);
+    if (payload.removeExtensions === true) {
+      return [AuthPreviewOperateScope, AuthSettingsWriteScope];
     }
   }
   if (method === WS_METHODS.gitPreparePullRequestThread && input !== undefined) {

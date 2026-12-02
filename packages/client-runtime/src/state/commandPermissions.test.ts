@@ -245,6 +245,29 @@ describe("command permissions", () => {
         );
         expect(registry.get(stage.permissionAtom(env, unpackedInput))).toBe(true);
         yield* stage.authorize(registry, env, unpackedInput);
+
+        const clear = createCommandPermissions(runtime, WS_METHODS.previewClearProfile);
+        const removeExtInput = { profileId: "work", removeExtensions: true };
+        registry.set(
+          sessions(env),
+          AsyncResult.success({
+            ...grant(false),
+            scopes: [AuthPreviewOperateScope],
+            permissions: [AuthPreviewOperateScope],
+          }),
+        );
+        expect(registry.get(clear.permissionAtom(env, { profileId: "work" }))).toBe(true);
+        expect(registry.get(clear.permissionAtom(env, removeExtInput))).toBe(false);
+        registry.set(
+          sessions(env),
+          AsyncResult.success({
+            ...grant(false),
+            scopes: [AuthPreviewOperateScope, AuthSettingsWriteScope],
+            permissions: [AuthPreviewOperateScope, AuthSettingsWriteScope],
+          }),
+        );
+        expect(registry.get(clear.permissionAtom(env, removeExtInput))).toBe(true);
+        yield* clear.authorize(registry, env, removeExtInput);
       }),
   );
 

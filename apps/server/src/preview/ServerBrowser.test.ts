@@ -89,8 +89,12 @@ vi.mock("./ServerBrowserContexts.ts", () => ({
     async restartProfile(profileId: string) {
       restartedProfiles.push(profileId);
     }
-    async clearProfile(profileId: string) {
+    async clearProfile(
+      profileId: string,
+      options?: { readonly onBeforeReopen?: () => Promise<void> },
+    ) {
       clearedProfiles.push(profileId);
+      await options?.onBeforeReopen?.();
     }
     async close() {
       for (const context of contexts) await context.close();
@@ -5099,12 +5103,10 @@ it.effect(
         expect(restartedProfiles).toEqual(["work"]);
         expect(clearedProfiles).toEqual([]);
 
-        // Ordinary cookie clear keeps installed extensions.
         yield* browser.clearProfile("work");
         expect(clearedProfiles).toEqual(["work"]);
         expect((yield* browser.listExtensions({ profileId: "work" })).extensions).toHaveLength(1);
 
-        // Toggle restarts profile again.
         const disabled = yield* browser.setExtensionEnabled({
           profileId: "work",
           extensionId: installed.extensionId,
@@ -5113,12 +5115,10 @@ it.effect(
         expect(disabled.enabled).toBe(false);
         expect(restartedProfiles).toEqual(["work", "work"]);
 
-        // Profile deletion removes extension bindings.
         yield* browser.clearProfile("work", { removeExtensions: true });
         expect((yield* browser.listExtensions({ profileId: "work" })).extensions).toEqual([]);
       }).pipe(Effect.provide(layer));
 
-      // ManagedPolicy browserExtensions: false blocks staging.
       const deniedLayer = ServerBrowser.layer.pipe(
         Layer.provide(
           Layer.effect(

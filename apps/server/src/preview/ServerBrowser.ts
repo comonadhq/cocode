@@ -4116,14 +4116,16 @@ const make = Effect.gen(function* () {
     options?: { readonly removeExtensions?: boolean },
   ) {
     yield* Effect.tryPromise({
-      try: () => contexts.clearProfile(profileId),
+      try: () =>
+        contexts.clearProfile(profileId, {
+          ...(options?.removeExtensions === true
+            ? {
+                onBeforeReopen: () => runPromise(extensionStore.clearBindings([profileId])),
+              }
+            : {}),
+        }),
       catch: (cause) => new PreviewClearProfileError({ profileId, cause }),
     });
-    if (options?.removeExtensions === true) {
-      yield* extensionStore
-        .clearBindings([profileId])
-        .pipe(Effect.mapError((cause) => new PreviewClearProfileError({ profileId, cause })));
-    }
   });
 
   return ServerBrowser.of({

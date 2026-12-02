@@ -332,12 +332,10 @@ describe("ServerBrowserContexts", () => {
       }),
     );
 
-    // Incognito and isolated agent contexts always stay on chrome-headless-shell.
     await pool.contextFor("work", "agent");
     await pool.contextFor("incognito");
     expect(base.executable).toHaveBeenCalledTimes(1);
 
-    // Restarting closes the persistent context without deleting profile storage and re-evaluates binary choice.
     enabledDirs = [];
     await pool.restartProfile("work");
     expect(first.close).toHaveBeenCalledTimes(1);
@@ -353,6 +351,46 @@ describe("ServerBrowserContexts", () => {
       }),
     );
     await pool.close();
+  });
+
+  it("serializes clearProfile cleanup hooks before queued opens and awaits in-flight transitions on close", async () => {
+    const first = makeContext();
+    const second = makeContext();
+    const closeGate = Promise.withResolvers<void>();
+    first.close.mockImplementation(async () => closeGate.promise);
+    launches.persistent
+      .mockResolvedValueOnce(first as unknown as BrowserContext)
+      .mockResolvedValueOnce(second as unknown as BrowserContext);
+
+    const events: string[] = [];
+    const pool = new ServerBrowserContexts({
+      ...options(),
+      extensionsForProfile: async () => {
+        events.push("read-extensions");
+        return [];
+      },
+    });
+    await pool.contextFor("work");
+    events.length = 0;
+
+    const clearing = pool.clearProfile("work", {
+      onBeforeReopen: async () => {
+        events.push("clear-bindings");
+      },
+    });
+    const reopening = pool.contextFor("work");
+    const closingPool = pool.close();
+    let poolClosed = false;
+    void closingPool.then(() => {
+      poolClosed = true;
+    });
+    await Promise.resolve();
+    expect(poolClosed).toBe(false);
+
+    closeGate.resolve();
+    await Promise.allSettled([clearing, reopening, closingPool]);
+    expect(events[0]).toBe("clear-bindings");
+    expect(poolClosed).toBe(true);
   });
 
   it.each([undefined, "default"])(

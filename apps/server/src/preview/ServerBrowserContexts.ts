@@ -334,7 +334,6 @@ export class ServerBrowserContexts {
     work: (detached: Promise<BrowserContext> | undefined) => Promise<void>,
   ) {
     const key = JSON.stringify([profileId, null]);
-    // Detach any cached context synchronously so a concurrent contextFor queues behind this transition.
     const detached = this.contexts.get(key);
     if (detached) this.contexts.delete(key);
     const previous = this.profileTransitions.get(key)?.catch(constVoid) ?? Promise.resolve();
@@ -346,7 +345,6 @@ export class ServerBrowserContexts {
     return transition;
   }
 
-  /** Closes the cached persistent context without deleting profile cookies or storage. */
   async restartProfile(profileId: string) {
     if (profileId === INCOGNITO_BROWSER_PROFILE_ID) return;
     await this.runProfileTransition(profileId, async (detached) => {
@@ -356,19 +354,27 @@ export class ServerBrowserContexts {
     });
   }
 
-  async clearProfile(profileId: string) {
+  async clearProfile(
+    profileId: string,
+    options?: { readonly onBeforeReopen?: () => Promise<void> },
+  ) {
     if (profileId === INCOGNITO_BROWSER_PROFILE_ID) return;
     const key = JSON.stringify([profileId, null]);
-    const existing = this.clearing.get(key);
-    if (existing) return existing;
+    if (options?.onBeforeReopen === undefined) {
+      const existing = this.clearing.get(key);
+      if (existing) return existing;
+    }
     const clearing = this.runProfileTransition(profileId, async (detached) => {
       if (detached) {
         const context = await detached.catch(() => undefined);
         await context?.close();
       }
       await NodeFSP.rm(this.profileDirectory(profileId), { recursive: true, force: true });
+      await options?.onBeforeReopen?.();
     });
-    this.clearing.set(key, clearing);
+    if (options?.onBeforeReopen === undefined) {
+      this.clearing.set(key, clearing);
+    }
     try {
       await clearing;
     } finally {
@@ -383,9 +389,10 @@ export class ServerBrowserContexts {
 
   private async dispose() {
     clearTimeout(this.idleTimer);
-    await Promise.allSettled(
-      [...this.contexts.values()].map(async (pending) => (await pending).close()),
-    );
+    await Promise.allSettled([
+      ...[...this.profileTransitions.values()],
+      ...[...this.contexts.values()].map(async (pending) => (await pending).close()),
+    ]);
     const browser = await this.browser?.catch(() => undefined);
     await browser?.close().catch(constVoid);
     this.contexts.clear();
