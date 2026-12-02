@@ -66,7 +66,7 @@ vi.mock("expo-file-system", () => ({
     }
     create() {}
     write(bytes: string, options: unknown) {
-      mocks.writeFile(this.uri, bytes, options);
+      return mocks.writeFile(this.uri, bytes, options);
     }
     delete() {
       mocks.deleteFile(this.uri);
@@ -345,7 +345,10 @@ describe("prepareTurnAttachments", () => {
     expect(mocks.upload).toHaveBeenCalledWith(
       fileBackedImage.fileUri,
       "https://environment.example/api/attachments/upload/signed",
-      expect.objectContaining({ headers: { "Content-Type": "image/png" } }),
+      expect.objectContaining({
+        sessionType: "foreground",
+        headers: { "Content-Type": "image/png" },
+      }),
     );
     expect(mocks.readBase64).not.toHaveBeenCalled();
     expect(mocks.writeFile).not.toHaveBeenCalled();
@@ -436,6 +439,7 @@ describe("prepareTurnAttachments", () => {
       expect.objectContaining({
         httpMethod: "POST",
         uploadType: 0,
+        sessionType: "foreground",
         headers: { "Content-Type": "application/pdf" },
       }),
     );
@@ -678,6 +682,64 @@ describe("prepareTurnAttachments", () => {
     expect(prepared.status === "ready" && prepared.draftAttachments[0]?.uploadEnvironmentId).toBe(
       environmentId,
     );
+  });
+
+  it("aborts during inline temp staging before calling native upload and cleans up", async () => {
+    const writeStarted = Promise.withResolvers<void>();
+    const finishWrite = Promise.withResolvers<void>();
+    const controller = new AbortController();
+    mocks.writeFile.mockImplementation(() => {
+      writeStarted.resolve();
+      return finishWrite.promise;
+    });
+    const preparing = prepareTurnAttachments({
+      environmentId,
+      attachments: [image],
+      supportsImageUploads: true,
+      signal: controller.signal,
+    });
+    await writeStarted.promise;
+    controller.abort();
+    finishWrite.resolve();
+
+    await expect(preparing).resolves.toEqual({ status: "abandoned" });
+    expect(mocks.upload).not.toHaveBeenCalled();
+    expect(mocks.deleteFile).toHaveBeenCalledExactlyOnceWith("file:///cache/cocode-upload-uuid");
+    expect(removeCallsFor(MINTED_ID)).toBe(1);
+  });
+
+  it("releases an unused upload once when cancellation races native completion", async () => {
+    const started = Promise.withResolvers<void>();
+    const finishUpload = Promise.withResolvers<{ status: number; body: string; headers: object }>();
+    const controller = new AbortController();
+    const progress: number[] = [];
+    let emitProgress: ((event: { bytesSent: unknown; totalBytes: unknown }) => void) | undefined;
+    mocks.upload.mockImplementation(
+      (
+        _uri: string,
+        _url: string,
+        options: { onProgress?: (event: { bytesSent: unknown; totalBytes: unknown }) => void },
+      ) => {
+        emitProgress = options.onProgress;
+        started.resolve();
+        return finishUpload.promise;
+      },
+    );
+    const preparing = prepareTurnAttachments({
+      environmentId,
+      attachments: [file],
+      signal: controller.signal,
+      onUploadProgress: (_, value) => progress.push(value),
+    });
+    await started.promise;
+    controller.abort();
+    emitProgress?.({ bytesSent: BigInt(1), totalBytes: BigInt(2) });
+    finishUpload.resolve({ status: 204, body: "", headers: {} });
+
+    await expect(preparing).resolves.toEqual({ status: "abandoned" });
+    expect(progress).toEqual([]);
+    expect(mocks.deleteFile).not.toHaveBeenCalled();
+    expect(removeCallsFor(MINTED_ID)).toBe(1);
   });
 
   it("aborts an active transfer without dropping local bytes or stamping a partial upload", async () => {
