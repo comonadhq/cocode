@@ -232,7 +232,6 @@ it("opens a new streamed tab with runtime server, deduplicates taps, and drops l
       tabId: PreviewTabId.make("tab-server-1"),
     });
 
-    // Blur and refocus while an open request is still in flight: abort it and drop its late reply.
     const staleAfterBlur = Promise.withResolvers<{
       readonly _tag: "Success";
       readonly value: { readonly tabId: PreviewTabId };
