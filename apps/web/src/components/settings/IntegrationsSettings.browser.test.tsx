@@ -321,3 +321,43 @@ it("formats browser profile names instead of raw profile ids in the inheritance 
     environments[0] = { ...requirePresent(environments[0]), serverConfig: config };
   }
 });
+
+it("suppresses stale profile warnings while a server-browser profile catalog has not loaded", async () => {
+  await ensureClientSettingsHydrated();
+  await persistClientSettingsPatch(
+    { browserProfiles: [], browserDefaultProfileId: "default" },
+    async () => {},
+  );
+  const remoteConfig: ServerConfig = {
+    ...config,
+    environment: {
+      ...config.environment,
+      capabilities: { ...config.environment.capabilities, serverBrowser: true },
+    },
+    settings: {
+      ...config.settings,
+      projectSettingsOverrides: {
+        [ProjectId.make("browser-project")]: { projectBrowserProfileId: "remote-work" },
+      },
+    },
+  };
+  environments[0] = { ...requirePresent(environments[0]), serverConfig: remoteConfig };
+  try {
+    await using screen = await render(
+      <SettingsScopeProvider search={{ project: group.projectKey }} onChange={() => {}}>
+        <BrowserSettingsPanel />
+      </SettingsScopeProvider>,
+      { router: "/settings/browser" },
+    );
+
+    await expect
+      .element(
+        screen.getByText(
+          "The saved browser profile is no longer available. New tabs will fall back to Default until you pick another profile or reset.",
+        ),
+      )
+      .not.toBeInTheDocument();
+  } finally {
+    environments[0] = { ...requirePresent(environments[0]), serverConfig: config };
+  }
+});

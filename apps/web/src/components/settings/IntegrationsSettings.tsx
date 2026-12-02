@@ -1635,7 +1635,10 @@ function BrowserProjectProfileSetting() {
     connectedEnvironments,
     AuthOrchestrationReadScope,
   );
-  const queriedIds = connectedEnvironments
+  const serverBrowserEnvironments = connectedEnvironments.filter(
+    (candidate) => candidate.serverConfig?.environment.capabilities.serverBrowser === true,
+  );
+  const queriedIds = serverBrowserEnvironments
     .map((candidate) => candidate.environmentId)
     .filter((id) => readableEnvironmentIds.has(id));
   const reportedResults = useAtomValue(browserProfileListsAtom(environmentIdsKey(queriedIds)));
@@ -1644,10 +1647,10 @@ function BrowserProjectProfileSetting() {
   );
   const reportedDefaultProfileId =
     reportedResults.find(AsyncResult.isSuccess)?.value.defaultProfileId ?? null;
-  const waitingForReportedProfiles =
-    !isElectron &&
-    queriedIds.length > 0 &&
-    reportedResults.some((result) => result._tag === "Initial");
+  const serverCatalogComplete =
+    queriedIds.length === serverBrowserEnvironments.length &&
+    reportedResults.every(AsyncResult.isSuccess);
+  const catalogComplete = serverBrowserEnvironments.length > 0 ? serverCatalogComplete : isElectron;
 
   const availableProfiles = mergeBrowserProfiles(
     isElectron ? browserDefaults.profiles : [],
@@ -1664,7 +1667,7 @@ function BrowserProjectProfileSetting() {
     environmentDefaultProfileId === null
       ? fallbackProfileName
       : (findBrowserProfile(availableProfiles, environmentDefaultProfileId)?.name ??
-        (waitingForReportedProfiles ? fallbackProfileName : "Removed profile"));
+        (catalogComplete ? "Removed profile" : fallbackProfileName));
   const inheritLabel =
     isProjectScope && environmentDefaultProfileId !== null
       ? `Inherit (${inheritedProfileName})`
@@ -1675,13 +1678,14 @@ function BrowserProjectProfileSetting() {
   const isStale =
     !mixed &&
     selectedProfileId !== null &&
-    !waitingForReportedProfiles &&
+    catalogComplete &&
     !availableProfiles.some((profile) => profile.id === selectedProfileId);
-  const selectValue = mixed
-    ? null
-    : isInheritedProject
-      ? USE_DEFAULT_PROFILE_VALUE
-      : (selectedProfileId ?? USE_DEFAULT_PROFILE_VALUE);
+  const selectValue =
+    mixed || (isProjectScope && settingSource === "mixed")
+      ? null
+      : isInheritedProject
+        ? USE_DEFAULT_PROFILE_VALUE
+        : (selectedProfileId ?? USE_DEFAULT_PROFILE_VALUE);
 
   return (
     <SettingsRow
