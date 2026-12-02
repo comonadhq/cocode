@@ -188,7 +188,13 @@ export function useIssueMemorise(props: {
   const sheet = (
     <>
       {savedNotice !== null ? (
-        <Toast message={savedNotice} onDismiss={() => setSavedNotice(null)} />
+        <View
+          pointerEvents="box-none"
+          className="absolute inset-x-4 z-[100]"
+          style={{ bottom: Math.max(insets.bottom, 12) + 8 }}
+        >
+          <Toast message={savedNotice} tone="success" onDismiss={() => setSavedNotice(null)} />
+        </View>
       ) : null}
       {state.phase !== "closed" && detail !== null ? (
         <Sheet
