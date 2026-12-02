@@ -6,6 +6,7 @@
     "apps/server/src/auth/RpcAuthorization.test.ts",
     "apps/mobile/src/features/browser/LocalPreviewRouteScreen.test.tsx",
     "apps/mobile/src/features/browser/BrowserPreviewRouteScreen.test.tsx",
+    "apps/mobile/src/state/preview.test.ts",
     "apps/mobile/src/lib/attachmentUpload.test.ts",
     "apps/mobile/src/state/composer-attachment-uploads.test.ts"
   ],
@@ -24,7 +25,11 @@
     },
     {
       "criterion": "B01-PREVIEW-RECOVERY",
-      "controls": ["b01-preview-recovery-empty", "b01-preview-recovery-stale"]
+      "controls": [
+        "b01-preview-recovery-empty",
+        "b01-preview-recovery-stale",
+        "b01-preview-refresh-waiting"
+      ]
     },
     {
       "criterion": "B01-UPLOAD-NOCRASH",
@@ -35,6 +40,7 @@
       "controls": [
         "b01-upload-staging-abort",
         "b01-upload-completion-abort",
+        "b01-upload-persist-abort",
         "b01-upload-foreground-retry"
       ]
     }

@@ -17,11 +17,12 @@ const { Children, goBack, refreshThreadPreviewTabs, streamMounts, state } = vi.h
     loaded: true,
     refreshCount: 1,
   };
+  const streamMounts: string[] = [];
   return {
     Children: ({ children }: { children?: ReactNode }) => <>{children}</>,
     goBack: vi.fn(),
     refreshThreadPreviewTabs: vi.fn(),
-    streamMounts: [] as string[],
+    streamMounts,
     state,
   };
 });

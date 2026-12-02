@@ -80,6 +80,11 @@
       "modelRefs": ["UploadRunsForegroundOnMainAndSettlesOnce"]
     },
     {
+      "path": "apps/mobile/src/state/preview.test.ts",
+      "obligation": "B01-PREVIEW-RECOVERY",
+      "modelRefs": ["FallbackHoldsPendingTabAndDropsLateNav"]
+    },
+    {
       "path": "apps/mobile/src/state/preview.ts",
       "obligation": "B01-PREVIEW-RECOVERY",
       "modelRefs": ["FallbackHoldsPendingTabAndDropsLateNav"]
