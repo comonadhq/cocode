@@ -13,7 +13,7 @@ Across all five built-in palettes in light and dark modes, raw `--ring` against 
 
 ### D1. Shared dual-stroke inset focus halo without palette edits
 
-`apps/web/src/components/ui/button.tsx` exports `focusHaloClassName` and applies it across `buttonVariants`, `Switch` (`apps/web/src/components/ui/switch.tsx`), and `badgeVariants` (`apps/web/src/components/ui/badge.tsx`) without altering any built-in palette tokens:
+`apps/web/src/components/ui/focusHalo.ts` exports `focusHaloClassName` (and `overlayFocusHaloClassName`) as a zero-import leaf module consumed by `buttonVariants` (`apps/web/src/components/ui/button.tsx`), `Switch` (`apps/web/src/components/ui/switch.tsx`), and `badgeVariants` (`apps/web/src/components/ui/badge.tsx`) without altering any built-in palette tokens or introducing module-init cycles across `~/lib/utils`:
 
 - Outer 2px inset stroke: `focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring`.
 - Inner contrasting canvas separator: `focus-visible:inset-shadow-[0_0_0_3px_var(--background)]`.

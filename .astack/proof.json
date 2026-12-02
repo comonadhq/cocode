@@ -75,6 +75,16 @@
       ]
     },
     {
+      "path": "apps/web/src/components/ui/focusHalo.ts",
+      "obligation": "S4-FOCUS-4",
+      "modelRefs": [
+        "KeyboardFocusHasContrastingStroke",
+        "PointerAndStaticNeverPaintHalo",
+        "OverlayPreservesUnfocusedBorder",
+        "InsetHaloNeverClips"
+      ]
+    },
+    {
       "path": "apps/web/src/components/ui/switch.tsx",
       "obligation": "S4-FOCUS-2",
       "modelRefs": [

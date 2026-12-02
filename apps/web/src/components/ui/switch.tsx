@@ -1,7 +1,7 @@
 import { Switch as SwitchPrimitive } from "@base-ui/react/switch";
 
 import { cn } from "~/lib/utils";
-import { focusHaloClassName } from "./button";
+import { focusHaloClassName } from "./focusHalo";
 
 function Switch({
   className,

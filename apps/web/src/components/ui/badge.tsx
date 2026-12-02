@@ -3,7 +3,7 @@ import { useRender } from "@base-ui/react/use-render";
 import { cva, type VariantProps } from "class-variance-authority";
 
 import { cn } from "~/lib/utils";
-import { focusHaloClassName } from "./button";
+import { focusHaloClassName } from "./focusHalo";
 
 const badgeVariants = cva(
   [
