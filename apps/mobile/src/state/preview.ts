@@ -6,9 +6,9 @@ import { resolveDeviceHubAccess } from "@cocode/client-runtime/state/deviceHubAc
 import {
   BUILT_IN_BROWSER_PROFILES,
   DEFAULT_BROWSER_PROFILE_ID,
+  EnvironmentId,
   resolveBrowserProfiles,
   type BrowserProfile,
-  type EnvironmentId,
   type PreviewEvent,
   type PreviewListResult,
   type PreviewSessionSnapshot,
@@ -224,13 +224,13 @@ export function usePreviewStreamAccess(environmentId: EnvironmentId) {
 interface EnvironmentBrowserProfilesState {
   readonly profiles: ReadonlyArray<BrowserProfile>;
   readonly fallbackProfileId: string;
-  readonly loading: boolean;
+  readonly catalogComplete: boolean;
 }
 
 const EMPTY_BROWSER_PROFILES: EnvironmentBrowserProfilesState = {
   profiles: BUILT_IN_BROWSER_PROFILES,
   fallbackProfileId: DEFAULT_BROWSER_PROFILE_ID,
-  loading: false,
+  catalogComplete: false,
 };
 
 const emptyBrowserProfilesAtom = Atom.make(EMPTY_BROWSER_PROFILES).pipe(
@@ -241,7 +241,9 @@ const emptyBrowserProfilesAtom = Atom.make(EMPTY_BROWSER_PROFILES).pipe(
 const environmentBrowserProfilesAtom = Atom.family((environmentIdsKey: string) =>
   Atom.make((get): EnvironmentBrowserProfilesState => {
     const environmentIds =
-      environmentIdsKey === "" ? [] : (environmentIdsKey.split("\n") as EnvironmentId[]);
+      environmentIdsKey === ""
+        ? []
+        : environmentIdsKey.split("\n").map((id) => EnvironmentId.make(id));
     const results = environmentIds.map((environmentId) =>
       get(previewEnvironment.listProfiles({ environmentId, input: {} })),
     );
@@ -264,7 +266,7 @@ const environmentBrowserProfilesAtom = Atom.family((environmentIdsKey: string) =
     return {
       profiles: resolveBrowserProfiles(combined),
       fallbackProfileId,
-      loading: environmentIds.length > 0 && results.some((result) => result._tag === "Initial"),
+      catalogComplete: environmentIds.length > 0 && results.every(AsyncResult.isSuccess),
     };
   }).pipe(Atom.withLabel(`mobile-preview-profiles:${environmentIdsKey}`)),
 );
@@ -272,6 +274,6 @@ const environmentBrowserProfilesAtom = Atom.family((environmentIdsKey: string) =
 export function useEnvironmentBrowserProfiles(
   environmentIds: ReadonlyArray<EnvironmentId>,
 ): EnvironmentBrowserProfilesState {
-  const key = [...new Set(environmentIds)].sort().join("\n");
+  const key = [...new Set(environmentIds)].join("\n");
   return useAtomValue(key === "" ? emptyBrowserProfilesAtom : environmentBrowserProfilesAtom(key));
 }

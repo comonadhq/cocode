@@ -7,6 +7,7 @@ import {
   type ManagedPolicySummary,
   type ServerSettingsPatch,
 } from "@cocode/contracts";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { AsyncResult } from "effect/reactivity";
 import type { ReactNode } from "react";
 import { act } from "react";
@@ -25,7 +26,7 @@ const { Children, mocks } = vi.hoisted(() => ({
     browserProfiles: {
       profiles: [] as ReadonlyArray<BrowserProfile>,
       fallbackProfileId: "default",
-      loading: false,
+      catalogComplete: true,
     },
   },
 }));
@@ -74,7 +75,7 @@ vi.mock("../../state/preview", () => ({
   useEnvironmentBrowserProfiles: () => ({
     profiles: resolveBrowserProfiles(mocks.browserProfiles.profiles),
     fallbackProfileId: mocks.browserProfiles.fallbackProfileId,
-    loading: mocks.browserProfiles.loading,
+    catalogComplete: mocks.browserProfiles.catalogComplete,
   }),
 }));
 vi.mock("../../state/environments", () => ({ useEnvironments: () => ({ environments: [] }) }));
@@ -241,7 +242,7 @@ beforeEach(() => {
   mocks.browserProfiles = {
     profiles: [],
     fallbackProfileId: DEFAULT_BROWSER_PROFILE_ID,
-    loading: false,
+    catalogComplete: true,
   };
   mocks.alert.mockReset();
   mocks.updateSettings.mockReset();
@@ -340,7 +341,7 @@ describe("SettingsServerControlsRouteScreen", () => {
     mocks.browserProfiles = {
       profiles: [{ id: "work", name: "Work", kind: "persistent" }],
       fallbackProfileId: DEFAULT_BROWSER_PROFILE_ID,
-      loading: false,
+      catalogComplete: true,
     };
     const target = environment("local", "Local");
     target.serverConfig.settings.projectSettingsOverrides = {
@@ -351,14 +352,18 @@ describe("SettingsServerControlsRouteScreen", () => {
 
     act(() => root.render(<SettingsThreadsRouteScreen />));
 
-    const section = container.querySelector('section[aria-label="Project browser profile"]')!;
+    const section = requirePresent(
+      container.querySelector('section[aria-label="Project browser profile"]'),
+    );
     expect(section.textContent).toContain(
       "The saved browser profile is no longer available. New tabs will fall back to Default until you pick another profile or reset.",
     );
     const radio = (label: string) =>
-      [...section.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(
-        (button) => button.textContent === label,
-      )!;
+      requirePresent(
+        [...section.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(
+          (button) => button.textContent === label,
+        ),
+      );
     expect(radio("Removed profile").getAttribute("aria-checked")).toBe("true");
 
     await act(async () => radio("Work").click());
@@ -386,12 +391,12 @@ describe("SettingsServerControlsRouteScreen", () => {
     });
   });
 
-  it("keeps a single checked radio when a project inherits a stale environment browser profile", () => {
+  it("keeps a single checked radio when a project inherits a stale environment browser profile and suppresses stale warnings when incomplete", () => {
     mocks.projectSelected = true;
     mocks.browserProfiles = {
       profiles: [{ id: "work", name: "Work", kind: "persistent" }],
       fallbackProfileId: DEFAULT_BROWSER_PROFILE_ID,
-      loading: false,
+      catalogComplete: true,
     };
     const target = environment("local", "Local");
     target.serverConfig.settings.projectBrowserProfileId = "removed-env-profile";
@@ -399,10 +404,26 @@ describe("SettingsServerControlsRouteScreen", () => {
 
     act(() => root.render(<SettingsThreadsRouteScreen />));
 
-    const section = container.querySelector('section[aria-label="Project browser profile"]')!;
+    const section = requirePresent(
+      container.querySelector('section[aria-label="Project browser profile"]'),
+    );
     const checked = [
       ...section.querySelectorAll<HTMLButtonElement>('[role="radio"][aria-checked="true"]'),
     ];
     expect(checked.map((button) => button.textContent)).toEqual(["Inherit (Removed profile)"]);
+    expect(section.textContent).toContain(
+      "The environment's saved browser profile is no longer available. Pick a project override here or reset it at environment scope.",
+    );
+
+    mocks.browserProfiles = {
+      profiles: [],
+      fallbackProfileId: DEFAULT_BROWSER_PROFILE_ID,
+      catalogComplete: false,
+    };
+    act(() => root.render(<SettingsThreadsRouteScreen key="incomplete" />));
+    const incompleteSection = requirePresent(
+      container.querySelector('section[aria-label="Project browser profile"]'),
+    );
+    expect(incompleteSection.textContent).not.toContain("no longer available");
   });
 });

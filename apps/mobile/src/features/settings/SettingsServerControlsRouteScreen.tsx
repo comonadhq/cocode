@@ -290,6 +290,10 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
     displayTargets.some((target) => target.sources.projectBrowserProfileId === "project");
   const environmentBrowserProfileId =
     reference?.environment.serverConfig.settings.projectBrowserProfileId ?? null;
+  const allTargetsReadable =
+    targets.length > 0 &&
+    targets.every((target) => readableEnvironments.has(target.environment.environmentId));
+  const browserProfileCatalogComplete = allTargetsReadable && browserProfiles.catalogComplete;
   const fallbackBrowserProfileName =
     findBrowserProfile(browserProfiles.profiles, browserProfiles.fallbackProfileId)?.name ??
     "Default";
@@ -297,16 +301,18 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
     environmentBrowserProfileId === null
       ? fallbackBrowserProfileName
       : (findBrowserProfile(browserProfiles.profiles, environmentBrowserProfileId)?.name ??
-        (browserProfiles.loading ? fallbackBrowserProfileName : "Removed profile"));
+        (browserProfileCatalogComplete ? "Removed profile" : fallbackBrowserProfileName));
   const staleBrowserProfile =
     !browserProfileMixed &&
     selectedBrowserProfileId !== null &&
-    !browserProfiles.loading &&
+    browserProfileCatalogComplete &&
     !browserProfiles.profiles.some((profile) => profile.id === selectedBrowserProfileId);
   const browserProfileFooter =
     managed("projectBrowserProfileId") ??
     (staleBrowserProfile
-      ? `The saved browser profile is no longer available. New tabs will fall back to ${fallbackBrowserProfileName} until you pick another profile or reset.`
+      ? projectSelected && !hasProjectBrowserProfileOverride
+        ? "The environment's saved browser profile is no longer available. Pick a project override here or reset it at environment scope."
+        : `The saved browser profile is no longer available. New tabs will fall back to ${fallbackBrowserProfileName} until you pick another profile or reset.`
       : projectSelected
         ? "Profile used when opening browser previews in this project."
         : "Default browser profile for projects on this environment.");
