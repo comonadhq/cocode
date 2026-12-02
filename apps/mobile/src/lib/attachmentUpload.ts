@@ -432,6 +432,7 @@ export async function prepareTurnAttachments(input: {
       if ((await input.persistUploadedReferences(draftAttachments)) === "abandon") {
         return { status: "abandoned" };
       }
+      if (input.signal?.aborted) return { status: "abandoned" };
     }
     for (const lease of leases) lease.retain();
     return ready(uploadedAttachments, pendingAttachmentIds, draftAttachments);

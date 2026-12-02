@@ -742,6 +742,23 @@ describe("prepareTurnAttachments", () => {
     expect(removeCallsFor(MINTED_ID)).toBe(1);
   });
 
+  it("abandons and releases the upload when cancellation arrives during reference persistence [control:b01-upload-persist-abort]", async () => {
+    const controller = new AbortController();
+    const preparing = prepareTurnAttachments({
+      environmentId,
+      attachments: [file],
+      signal: controller.signal,
+      persistUploadedReferences: async () => {
+        controller.abort();
+        return "persisted";
+      },
+    });
+
+    await expect(preparing).resolves.toEqual({ status: "abandoned" });
+    expect(mocks.deleteFile).not.toHaveBeenCalled();
+    expect(removeCallsFor(MINTED_ID)).toBe(1);
+  });
+
   it("aborts an active transfer without dropping local bytes or stamping a partial upload", async () => {
     const started = Promise.withResolvers<void>();
     const controller = new AbortController();
