@@ -1,11 +1,13 @@
 import { SymbolView } from "../../components/ui/AppSymbol";
-import { Platform, Pressable, View } from "react-native";
+import { Platform, Pressable, ScrollView, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { NewThreadButton } from "../../components/NewThreadButton";
 import { FloatingActionButton } from "../../components/ui/FloatingActionButton";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ScreenContent } from "../../components/ui/ScreenContent";
+import { homeEmptyContentContainerStyle } from "../home/home-empty-state";
 import { workspaceUsesColumns, type WorkspaceTab } from "./workspace/workspace-tabs-state";
 
 export function WorkspaceEmptyDetail(props: {
@@ -13,6 +15,7 @@ export function WorkspaceEmptyDetail(props: {
   readonly onStartNewTask?: () => void;
   readonly onAddConnection?: () => void;
 }) {
+  const insets = useSafeAreaInsets();
   const pullRequests = props.tab === "pullRequests";
   const issues = props.tab === "issues";
   const settings = props.tab === "settings";
@@ -20,12 +23,18 @@ export function WorkspaceEmptyDetail(props: {
     return <View className="flex-1 bg-screen" />;
   return (
     <ScreenContent surface="screen">
-      <View
-        className={
-          Platform.OS === "android"
-            ? "flex-1 items-center justify-center px-10"
-            : "flex-1 items-center justify-center bg-screen px-10"
-        }
+      <ScrollView
+        testID="workspace-empty-detail-scroll-view"
+        contentInsetAdjustmentBehavior="automatic"
+        alwaysBounceVertical={false}
+        showsVerticalScrollIndicator={false}
+        className={Platform.OS === "android" ? "flex-1" : "flex-1 bg-screen"}
+        contentContainerStyle={homeEmptyContentContainerStyle({
+          paddingTop: 24,
+          paddingBottom: Platform.OS === "ios" ? 24 : Math.max(insets.bottom, 24),
+          paddingLeft: 40,
+          paddingRight: 40,
+        })}
       >
         {props.onAddConnection ? (
           <View className="w-full max-w-[430px]">
@@ -89,7 +98,7 @@ export function WorkspaceEmptyDetail(props: {
             ) : null}
           </View>
         )}
-      </View>
+      </ScrollView>
     </ScreenContent>
   );
 }

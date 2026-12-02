@@ -103,8 +103,8 @@ const newDeviceNotices = createApprovalPromptQueue<NewDeviceNotice>((notice, ans
     Dialog.alert(
       `New device signed in to ${current.label}`,
       unseen.length === 1
-        ? `${firstDevice} connected through CoCode Connect. If this was not you, remove it in Settings → Access in CoCode on that computer.`
-        : `${unseen.length} devices connected through CoCode Connect. If this was not you, remove them in Settings → Access in CoCode on that computer.`,
+        ? `${firstDevice} connected through CoCode Connect. If this was not you, remove it in Settings → Environments → ${current.label} → Connect devices.`
+        : `${unseen.length} devices connected through CoCode Connect. If this was not you, remove them in Settings → Environments → ${current.label} → Connect devices.`,
       [
         {
           text: "OK",

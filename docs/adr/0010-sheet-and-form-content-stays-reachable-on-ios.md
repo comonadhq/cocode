@@ -40,6 +40,8 @@ These scroll views set `automaticallyAdjustKeyboardInsets`:
 - `SettingsProviderAccountsRouteScreen`, the [providers page](../../apps/mobile/src/features/settings/SettingsProviderAccountsRouteScreen.tsx)
 - `AddProjectShell`, the [add project pages](../../apps/mobile/src/features/projects/AddProjectScreen.tsx)
 
+`ReviewCommentComposerSheet`, the [add comment sheet](../../apps/mobile/src/features/review/ReviewCommentComposerSheet.tsx), uses `FitSheet` with `avoidsKeyboard` and `stickyFooter` (without double-insetting via `automaticallyAdjustKeyboardInsets`) so `KeyboardAvoidingView` keeps both its scrollable comment body and pinned `Add image` / `Comment` toolbar above the keyboard on iOS and Android.
+
 [criterion:KEYBOARD-INSET-REACH] While the keyboard is open, the user can scroll the last text field and the last button of these surfaces above the keyboard.
 
 #### Formal claim

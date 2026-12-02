@@ -201,7 +201,9 @@ import {
 } from "./floating-working-status";
 import type { ThreadStatusLineModel } from "./thread-context-divider";
 import {
+  deriveComposerNoticeMaxHeight,
   derivePendingUserInputMaxHeight,
+  deriveQuestionFeedInsetExtra,
   ESTIMATED_KEYBOARD_HEIGHT,
   USER_INPUT_TOGGLE_DURATION_MS,
 } from "./pendingUserInputLayout";
@@ -1194,7 +1196,9 @@ function ThreadDetailBody(
   const userInputCardCoverage = useSharedValue(0);
   // The control already sits above every panel row, so it lifts only by how far the iOS card rises past the top of the panels.
   const userInputPanelsTop = useSharedValue(0);
+  const userInputPanelsLayoutHeight = useSharedValue(0);
   const userInputCardTop = useSharedValue(0);
+  const composerNoticeContentHeight = useSharedValue(0);
   const composerPopoverHeight = useSharedValue(0);
   const { freeze, scrollMessageToEnd } = useKeyboardScrollToEnd({ listRef });
   const reduceMotion = useReducedMotion();
@@ -1204,6 +1208,39 @@ function ThreadDetailBody(
     [floatingCoverageTarget],
   );
   const userInputCoverageApplies = Platform.OS === "ios" && activeUserInputRequestId !== null;
+  const hasPendingActionPanels =
+    props.activePendingApproval !== null || props.activePendingUserInput !== null;
+  const composerNoticeMaxHeight = useDerivedValue(() => {
+    const rawKeyboard = keyboardStickyEnabled ? -keyboardTranslation.value : 0;
+    const effectiveKeyboard =
+      rawKeyboard > 0 ? Math.max(0, rawKeyboard - composerKeyboardOffset) : 0;
+    const pendingCardHeight = hasPendingActionPanels
+      ? userInputPanelsLayoutHeight.value +
+        (userInputCoverageApplies ? userInputCardProgress.value * userInputCardCoverage.value : 0)
+      : 0;
+    return deriveComposerNoticeMaxHeight({
+      windowHeight: screenAreaHeight,
+      keyboardHeight: effectiveKeyboard,
+      navigationHeaderHeight:
+        navigationHeaderHeight + (showFloatingStatus ? FLOATING_WORKING_CONTROL_COVERAGE : 0),
+      composerOverlapHeight: composerSlotHidden
+        ? controlInsets.bottom
+        : composerOverlapHeight + controlInsets.bottom,
+      pendingCardHeight,
+    });
+  });
+  const noticeLiftAboveQuestion = useDerivedValue(() =>
+    userInputCoverageApplies &&
+    composerNoticeMaxHeight.value > 0 &&
+    composerNoticeContentHeight.value > 0
+      ? userInputCardProgress.value * userInputCardCoverage.value
+      : 0,
+  );
+  const composerNoticeScrollStyle = useAnimatedStyle(() => ({
+    maxHeight: composerNoticeMaxHeight.value,
+    marginBottom: noticeLiftAboveQuestion.value,
+    flexGrow: 0,
+  }));
   const questionStatusSpace = useAnimatedStyle(() => ({ height: floatingControlCoverage.value }));
   const estimatedContentBottomInset = questionInFlow
     ? 0
@@ -1215,9 +1252,12 @@ function ThreadDetailBody(
         ? 0
         : contentInsetEndAdjustment.value +
           Math.max(FEED_END_GAP, floatingControlCoverage.value) +
-          (userInputCoverageApplies
-            ? userInputInsetProgress.value * userInputCardCoverage.value
-            : 0),
+          deriveQuestionFeedInsetExtra({
+            questionInsetCoverage: userInputCoverageApplies
+              ? userInputInsetProgress.value * userInputCardCoverage.value
+              : 0,
+            noticeLiftAboveQuestion: noticeLiftAboveQuestion.value,
+          }),
     (value) => {
       combinedContentInsetEndAdjustment.set(value);
     },
@@ -1527,6 +1567,106 @@ function ThreadDetailBody(
     feedTouchStartRef.current = null;
   };
 
+  const ordinaryComposerNotices = (
+    <>
+      {props.queuedRunEdit !== null ? (
+        <Animated.View
+          className="shrink-0"
+          entering={FadeInDown.duration(180)}
+          exiting={FadeOut.duration(120)}
+        >
+          <ComposerQueuedEditBanner
+            saving={props.isSavingQueuedEdit}
+            onCancel={() => {
+              voiceInputSession.cancel(props.composerDraftKey);
+              props.onCancelQueuedRunEdit();
+            }}
+          />
+        </Animated.View>
+      ) : null}
+      <UsageLimitRecoveryCard
+        key={props.selectedThread.latestRun?.runId}
+        thread={props.selectedThread}
+        environmentId={props.environmentId}
+      />
+      <ChildThreadApprovals
+        threadRef={props.selectedThreadDetailRef}
+        maxHeight={pendingUserInputMaxHeight}
+      />
+      <ThreadGuestShareBar
+        threadRef={props.selectedThreadDetailRef}
+        canOperateThread={props.canOperateThread}
+      />
+      {props.draftMode ? null : (
+        <ThreadSideChatsRow
+          environmentId={props.environmentId}
+          threadId={props.selectedThread.id}
+        />
+      )}
+      {props.feedbackSubmissions.map((submission) => (
+        <ComposerFeedback
+          key={submission.id}
+          submission={submission}
+          onDismiss={() => props.onDismissFeedback(submission.id)}
+        />
+      ))}
+      {props.canOperateThread ? (
+        <ManagedRuntimeModeNotice
+          threadKey={selectedThreadKey}
+          threadRuntimeMode={props.selectedThread.runtimeMode}
+          supportedRuntimeModes={
+            props.serverConfig?.providers.find(
+              (provider) => provider.instanceId === props.selectedThread.modelSelection.instanceId,
+            )?.supportedRuntimeModes
+          }
+          policy={props.serverConfig?.managedPolicy}
+        />
+      ) : null}
+      {freshSessionAvailable ? <FreshSessionNotice threadKey={selectedThreadKey} /> : null}
+      {composerError !== null ? (
+        <Animated.View
+          className="shrink-0"
+          entering={FadeInDown.duration(180)}
+          exiting={FadeOut.duration(120)}
+        >
+          <ComposerErrorNotice
+            message={composerError}
+            onDismiss={() => clearThreadComposerError(selectedThreadKey)}
+          />
+        </Animated.View>
+      ) : null}
+      {usageLimitsReport && activeUserInputRequestId === null ? (
+        <Animated.View
+          className="shrink-0 px-4"
+          style={{ paddingBottom: USAGE_LIMITS_PANEL_GAP }}
+          onLayout={handleUsageLimitsLayout}
+          entering={FadeInDown.duration(220)}
+          exiting={FadeOut.duration(140)}
+        >
+          <ComposerUsageLimits
+            report={usageLimitsReport}
+            environmentId={props.environmentId}
+            maxHeight={usageLimitsMaxHeight}
+            onClose={dismissUsageLimits}
+          />
+        </Animated.View>
+      ) : null}
+      {props.creationState?.kind === "failed" ? (
+        <Animated.View
+          className="shrink-0 px-4"
+          style={{ paddingBottom: composerBottomInset }}
+          entering={FadeInDown.duration(220)}
+          exiting={FadeOut.duration(140)}
+        >
+          <ThreadCreationFailedCard
+            reason={props.creationState.reason}
+            onEditTask={props.creationState.onEditTask}
+          />
+        </Animated.View>
+      ) : null}
+    </>
+  );
+
   return (
     <View className="flex-1" onLayout={handleScreenLayout}>
       <ThreadStreamHaptics threadRef={props.selectedThreadDetailRef} />
@@ -1743,105 +1883,22 @@ function ThreadDetailBody(
                     keyboardShouldPersistTaps="handled"
                     nestedScrollEnabled
                   >
-                    {props.queuedRunEdit !== null ? (
-                      <Animated.View
-                        className="shrink-0"
-                        entering={FadeInDown.duration(180)}
-                        exiting={FadeOut.duration(120)}
+                    {Platform.OS === "ios" ? (
+                      <Animated.ScrollView
+                        testID="composer-notices-scroll-view"
+                        className="w-full"
+                        style={composerNoticeScrollStyle}
+                        bounces={false}
+                        keyboardShouldPersistTaps="handled"
+                        nestedScrollEnabled
+                        showsVerticalScrollIndicator
+                        onContentSizeChange={(_w, h) => composerNoticeContentHeight.set(h)}
                       >
-                        <ComposerQueuedEditBanner
-                          saving={props.isSavingQueuedEdit}
-                          onCancel={() => {
-                            voiceInputSession.cancel(props.composerDraftKey);
-                            props.onCancelQueuedRunEdit();
-                          }}
-                        />
-                      </Animated.View>
-                    ) : null}
-                    <UsageLimitRecoveryCard
-                      key={props.selectedThread.latestRun?.runId}
-                      thread={props.selectedThread}
-                      environmentId={props.environmentId}
-                    />
-                    <ChildThreadApprovals
-                      threadRef={props.selectedThreadDetailRef}
-                      maxHeight={pendingUserInputMaxHeight}
-                    />
-                    <ThreadGuestShareBar
-                      threadRef={props.selectedThreadDetailRef}
-                      canOperateThread={props.canOperateThread}
-                    />
-                    {props.draftMode ? null : (
-                      <ThreadSideChatsRow
-                        environmentId={props.environmentId}
-                        threadId={props.selectedThread.id}
-                      />
+                        {ordinaryComposerNotices}
+                      </Animated.ScrollView>
+                    ) : (
+                      ordinaryComposerNotices
                     )}
-                    {props.feedbackSubmissions.map((submission) => (
-                      <ComposerFeedback
-                        key={submission.id}
-                        submission={submission}
-                        onDismiss={() => props.onDismissFeedback(submission.id)}
-                      />
-                    ))}
-                    {props.canOperateThread ? (
-                      <ManagedRuntimeModeNotice
-                        threadKey={selectedThreadKey}
-                        threadRuntimeMode={props.selectedThread.runtimeMode}
-                        supportedRuntimeModes={
-                          props.serverConfig?.providers.find(
-                            (provider) =>
-                              provider.instanceId ===
-                              props.selectedThread.modelSelection.instanceId,
-                          )?.supportedRuntimeModes
-                        }
-                        policy={props.serverConfig?.managedPolicy}
-                      />
-                    ) : null}
-                    {freshSessionAvailable ? (
-                      <FreshSessionNotice threadKey={selectedThreadKey} />
-                    ) : null}
-                    {composerError !== null ? (
-                      <Animated.View
-                        className="shrink-0"
-                        entering={FadeInDown.duration(180)}
-                        exiting={FadeOut.duration(120)}
-                      >
-                        <ComposerErrorNotice
-                          message={composerError}
-                          onDismiss={() => clearThreadComposerError(selectedThreadKey)}
-                        />
-                      </Animated.View>
-                    ) : null}
-                    {usageLimitsReport && activeUserInputRequestId === null ? (
-                      <Animated.View
-                        className="shrink-0 px-4"
-                        style={{ paddingBottom: USAGE_LIMITS_PANEL_GAP }}
-                        onLayout={handleUsageLimitsLayout}
-                        entering={FadeInDown.duration(220)}
-                        exiting={FadeOut.duration(140)}
-                      >
-                        <ComposerUsageLimits
-                          report={usageLimitsReport}
-                          environmentId={props.environmentId}
-                          maxHeight={usageLimitsMaxHeight}
-                          onClose={dismissUsageLimits}
-                        />
-                      </Animated.View>
-                    ) : null}
-                    {props.creationState?.kind === "failed" ? (
-                      <Animated.View
-                        className="shrink-0 px-4"
-                        style={{ paddingBottom: composerBottomInset }}
-                        entering={FadeInDown.duration(220)}
-                        exiting={FadeOut.duration(140)}
-                      >
-                        <ThreadCreationFailedCard
-                          reason={props.creationState.reason}
-                          onEditTask={props.creationState.onEditTask}
-                        />
-                      </Animated.View>
-                    ) : null}
                     {props.activePendingApproval || props.activePendingUserInput ? (
                       <Animated.View
                         className="shrink-0 gap-3 px-4 pb-3"
@@ -1852,7 +1909,10 @@ function ThreadDetailBody(
                         }
                         onLayout={
                           Platform.OS === "ios"
-                            ? (event) => userInputPanelsTop.set(event.nativeEvent.layout.y)
+                            ? (event) => {
+                                userInputPanelsTop.set(event.nativeEvent.layout.y);
+                                userInputPanelsLayoutHeight.set(event.nativeEvent.layout.height);
+                              }
                             : undefined
                         }
                         entering={FadeInDown.duration(220)}

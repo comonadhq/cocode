@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "specs": [
+    "docs/adr/0032-ios-connect-devices-and-iphone-reachability.md",
+    "docs/adr/0010-sheet-and-form-content-stays-reachable-on-ios.md"
+  ],
+  "tests": [
+    "apps/mobile/src/features/connection/connectDeviceApproval.test.ts",
+    "apps/mobile/src/features/review/reviewCommentSelection.test.ts",
+    "apps/mobile/src/features/threads/pendingUserInputLayout.test.ts",
+    "apps/mobile/src/features/home/home-empty-state.test.ts",
+    ".astack/sheet-bottom-reach.check.mjs"
+  ],
+  "links": [
+    {
+      "criterion": "S5-IOS-1",
+      "controls": ["s5-ios-connect-revoke-order"]
+    },
+    {
+      "criterion": "S5-IOS-2",
+      "controls": ["s5-ios-connect-stale-alert"]
+    },
+    {
+      "criterion": "S5-IOS-3",
+      "controls": ["s5-ios-review-range-bar"]
+    },
+    {
+      "criterion": "S5-IOS-4",
+      "controls": ["s5-ios-composer-notices"]
+    },
+    {
+      "criterion": "S5-IOS-5",
+      "controls": ["s5-ios-comment-sheet"]
+    },
+    {
+      "criterion": "S5-IOS-6",
+      "controls": ["s5-ios-home-empty-state"]
+    },
+    {
+      "criterion": "SHEET-ROOT-PINNED",
+      "controls": ["sheet-root-pinned"]
+    },
+    {
+      "criterion": "KEYBOARD-INSET-REACH",
+      "controls": ["keyboard-inset-reach"]
+    }
+  ],
+  "exemptions": [
+    {
+      "control": "policy-ios-connect-approval",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    }
+  ]
+}

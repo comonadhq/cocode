@@ -10,6 +10,7 @@ export type { FitSheetProps } from "./FitSheet.types";
 export function FitSheet({
   header,
   footer,
+  stickyFooter,
   avoidsKeyboard,
   children,
   contentContainerClassName = "gap-4 px-5 pt-2",
@@ -36,8 +37,10 @@ export function FitSheet({
         </ScrollView>
         {footer ? (
           <View
-            className="bg-sheet px-4 pt-3"
-            style={{ paddingBottom: Math.max(insets.bottom, 16) }}
+            className={
+              stickyFooter ? "border-t border-border bg-sheet px-5 pt-2" : "bg-sheet px-4 pt-3"
+            }
+            style={{ paddingBottom: Math.max(insets.bottom, stickyFooter ? 10 : 16) }}
           >
             {footer}
           </View>

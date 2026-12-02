@@ -53,6 +53,10 @@ import { useReviewFileVisibility } from "./reviewFileVisibility";
 import { useReviewSections } from "./useReviewSections";
 import { useNativeReviewDiffBridge } from "./useNativeReviewDiffBridge";
 import { useReviewCommentSelectionController } from "./useReviewCommentSelectionController";
+import {
+  deriveReviewDiffBottomInset,
+  reviewSelectionBarBottomOffset,
+} from "./reviewCommentSelection";
 import { resolveReviewAvailability } from "./reviewAvailability";
 import { resolveSelectedReviewFileId } from "./reviewPaneSelection";
 import { buildReviewSectionMenu } from "./review-section-menu";
@@ -201,6 +205,7 @@ function ReviewSelectionActionBar(props: {
   readonly title: string | null;
   readonly onOpenComment: (() => void) | null;
   readonly onClear: () => void;
+  readonly onHeightChange: (height: number) => void;
 }) {
   if (!props.title) {
     return null;
@@ -214,38 +219,44 @@ function ReviewSelectionActionBar(props: {
         tintColorClassName="accent-primary-foreground"
         type="monochrome"
       />
-      <Text className="text-base font-cocode-bold text-primary-foreground">{props.title}</Text>
+      <Text className="shrink text-center text-base font-cocode-bold text-primary-foreground">
+        {props.title}
+      </Text>
     </>
   );
 
   return (
     <View
       pointerEvents="box-none"
+      onLayout={(event) => props.onHeightChange(Math.ceil(event.nativeEvent.layout.height))}
       style={{
         position: "absolute",
         left: 18,
         right: 18,
-        bottom: Math.max(props.bottomInset, 10) + 18,
+        bottom: reviewSelectionBarBottomOffset(props.bottomInset),
         flexDirection: "row",
+        alignItems: "center",
         justifyContent: "center",
         gap: 10,
       }}
     >
       {props.onOpenComment ? (
         <Pressable
-          className="h-12 flex-1 flex-row items-center justify-center gap-2 rounded-full bg-primary px-5"
+          className="min-h-12 flex-1 flex-row items-center justify-center gap-2 rounded-full bg-primary px-5 py-2.5"
           onPress={props.onOpenComment}
         >
           {content}
         </Pressable>
       ) : (
-        <View className="h-12 flex-1 flex-row items-center justify-center gap-2 rounded-full bg-primary px-5">
+        <View className="min-h-12 flex-1 flex-row items-center justify-center gap-2 rounded-full bg-primary px-5 py-2.5">
           {content}
         </View>
       )}
 
       <Pressable
-        className="h-12 w-12 items-center justify-center rounded-full bg-primary"
+        accessibilityRole="button"
+        accessibilityLabel="Clear line selection"
+        className="h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full bg-primary"
         onPress={props.onClear}
       >
         <SymbolView
@@ -495,6 +506,13 @@ export function ReviewSheet(props: ReviewSheetProps) {
     threadId,
     selectedSection,
     nativeReviewDiffData,
+  });
+  const [selectionBarHeight, setSelectionBarHeight] = useState(0);
+  const diffBottomInset = deriveReviewDiffBottomInset({
+    defaultBottomInset: bottomContentInset,
+    safeAreaBottom: insets.bottom,
+    selectionActive: commentSelection.selectionAction !== null,
+    measuredBarHeight: selectionBarHeight,
   });
   const reviewContentKey = selectedSection
     ? `${selectedSection.id}:${selectedRepository?.key ?? ""}`
@@ -753,7 +771,7 @@ export function ReviewSheet(props: ReviewSheetProps) {
                     contentResetKey={`${reviewCache.threadKey}:${reviewContentKey}`}
                     contentWidth={NATIVE_REVIEW_DIFF_CONTENT_WIDTH}
                     contentInsetTop={listHeader ? 0 : topContentInset}
-                    contentInsetBottom={bottomContentInset}
+                    contentInsetBottom={diffBottomInset}
                     nativeViewRef={nativeReviewDiffViewRef}
                     rowHeight={nativeReviewDiffStyle.rowHeight}
                     rowsJson={nativeBridge.rowsJson}
@@ -782,10 +800,10 @@ export function ReviewSheet(props: ReviewSheetProps) {
                   : undefined
               }
               contentInsetAdjustmentBehavior="never"
-              contentInset={{ top: topContentInset, bottom: bottomContentInset }}
+              contentInset={{ top: topContentInset, bottom: diffBottomInset }}
               contentOffset={{ x: 0, y: -topContentInset }}
               automaticallyAdjustsScrollIndicatorInsets={false}
-              scrollIndicatorInsets={{ top: topContentInset, bottom: bottomContentInset }}
+              scrollIndicatorInsets={{ top: topContentInset, bottom: diffBottomInset }}
               showsVerticalScrollIndicator={false}
               className="flex-1"
               refreshControl={
@@ -842,6 +860,7 @@ export function ReviewSheet(props: ReviewSheetProps) {
             title={commentSelection.selectionAction?.title ?? null}
             onOpenComment={commentSelection.selectionAction?.onOpenComment ?? null}
             onClear={commentSelection.clearSelection}
+            onHeightChange={setSelectionBarHeight}
           />
         </View>
       </ScreenContent>

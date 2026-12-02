@@ -7,7 +7,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 
 import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
-import { KeyboardSheetBody } from "../../components/ui/KeyboardSheetBody";
+import { FitSheet } from "../../components/ui/FitSheet";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { ComposerAttachmentStrip } from "../../components/ComposerAttachmentStrip";
 import { ControlPill } from "../../components/ui/ControlPill";
@@ -153,11 +153,16 @@ export function ReviewCommentComposerSheet(props: ReviewCommentComposerSheetProp
 
   return (
     <View className="flex-1 bg-sheet">
-      <SheetHeader title="Add Comment" onClose={dismissComposer} />
-      <KeyboardSheetBody
-        toolbar={
+      <FitSheet
+        avoidsKeyboard
+        stickyFooter
+        keyboardShouldPersistTaps="always"
+        keyboardDismissMode="interactive"
+        contentContainerClassName="gap-4 px-5 pb-4 pt-2"
+        header={<SheetHeader title="Add Comment" onClose={dismissComposer} />}
+        footer={
           target ? (
-            <>
+            <View className="flex-row items-center gap-3">
               <ControlPill
                 accessibilityLabel="Add image"
                 icon="plus"
@@ -172,7 +177,7 @@ export function ReviewCommentComposerSheet(props: ReviewCommentComposerSheetProp
                 disabled={!canSubmit}
                 onPress={handleSubmit}
               />
-            </>
+            </View>
           ) : undefined
         }
       >
@@ -184,7 +189,7 @@ export function ReviewCommentComposerSheet(props: ReviewCommentComposerSheetProp
             </Text>
           </View>
         ) : (
-          <View className="min-h-0 flex-1 gap-4">
+          <View className="gap-4">
             <View className="gap-1 px-1">
               <Text className="text-2xs font-cocode-bold uppercase text-foreground-muted">
                 {selectionLabel}
@@ -246,20 +251,21 @@ export function ReviewCommentComposerSheet(props: ReviewCommentComposerSheetProp
               </ScrollView>
             </View>
 
-            <View className="min-h-0 flex-1 gap-2">
+            <View className="gap-2">
               <Text className="text-sm font-cocode-bold text-foreground">Comment</Text>
-              <View className="min-h-[132px] flex-1 overflow-hidden rounded-[20px] border border-border bg-card">
-                <View className="min-h-0 flex-1 px-4 pt-3.5">
-                  <TextInputWrapper onPaste={handleNativePaste} style={{ flex: 1, minHeight: 0 }}>
+              <View className="min-h-[132px] overflow-hidden rounded-[20px] border border-border bg-card">
+                <View className="px-4 py-3.5">
+                  <TextInputWrapper onPaste={handleNativePaste}>
                     <TextInput
                       autoFocus
                       multiline
-                      scrollEnabled
+                      scrollEnabled={false}
+                      accessibilityLabel="Comment"
                       placeholder="Leave a comment..."
                       textAlignVertical="top"
                       value={commentText}
                       onChangeText={setCommentText}
-                      className="h-full min-h-0 flex-1 border-0 bg-transparent px-0 py-0 font-sans text-base"
+                      className="min-h-[104px] border-0 bg-transparent px-0 py-0 font-sans text-base"
                     />
                   </TextInputWrapper>
                 </View>
@@ -286,7 +292,7 @@ export function ReviewCommentComposerSheet(props: ReviewCommentComposerSheetProp
             </View>
           </View>
         )}
-      </KeyboardSheetBody>
+      </FitSheet>
       <FilePreviewModal source={previewFile} onRequestClose={() => setPreviewFile(null)} />
     </View>
   );
