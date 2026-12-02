@@ -102,26 +102,40 @@ const PENDING_BATCH_STORAGE_PREFIX = "cocode.shared-context.pending-batches.v1";
 const pendingBatchStorageKey = (accountId: string, relayOrigin: string): string =>
   `${PENDING_BATCH_STORAGE_PREFIX}:${encodeURIComponent(accountId)}:${encodeURIComponent(relayOrigin)}`;
 
+class WebStoragePendingBatchError extends Schema.TaggedError<WebStoragePendingBatchError>()(
+  "WebStoragePendingBatchError",
+  {
+    operation: Schema.Literals(["load", "save"]),
+    cause: Schema.Defect(),
+  },
+) {}
+
+const EMPTY_PENDING_BATCH_ENTRIES: ReadonlyArray<PendingBatchEntry> = [];
+
 export function createWebStoragePendingBatchStore(
   storage: Pick<Storage, "getItem" | "setItem" | "removeItem">,
 ): PendingBatchStore {
   return {
     load: (accountId, relayOrigin) =>
-      Effect.sync(() => {
-        try {
+      Effect.try({
+        try: () => {
           const raw = storage.getItem(pendingBatchStorageKey(accountId, relayOrigin));
-          if (raw === null) return [];
+          if (raw === null) return EMPTY_PENDING_BATCH_ENTRIES;
           return decodePendingBatchEntries(raw).filter(
             (entry) => entry.accountId === accountId && entry.relayOrigin === relayOrigin,
           );
-        } catch {
-          return [];
-        }
-      }),
+        },
+        catch: (cause) => new WebStoragePendingBatchError({ operation: "load", cause }),
+      }).pipe(
+        Effect.tapError((error) =>
+          Effect.logWarning("[shared-context] pending batch storage load failed", error),
+        ),
+        Effect.orElseSucceed(() => EMPTY_PENDING_BATCH_ENTRIES),
+      ),
     save: (accountId, relayOrigin, entries) =>
-      Effect.sync(() => {
-        const storageKey = pendingBatchStorageKey(accountId, relayOrigin);
-        try {
+      Effect.try({
+        try: () => {
+          const storageKey = pendingBatchStorageKey(accountId, relayOrigin);
           const scoped = entries.filter(
             (entry) => entry.accountId === accountId && entry.relayOrigin === relayOrigin,
           );
@@ -130,10 +144,14 @@ export function createWebStoragePendingBatchStore(
           } else {
             storage.setItem(storageKey, encodePendingBatchEntries(scoped));
           }
-        } catch {
-          return;
-        }
-      }),
+        },
+        catch: (cause) => new WebStoragePendingBatchError({ operation: "save", cause }),
+      }).pipe(
+        Effect.tapError((error) =>
+          Effect.logWarning("[shared-context] pending batch storage save failed", error),
+        ),
+        Effect.ignore,
+      ),
   };
 }
 

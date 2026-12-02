@@ -1,5 +1,6 @@
 import { SharedContextAccount, SharedContextLocal } from "@cocode/client-runtime/relay";
 import * as Effect from "effect/Effect";
+import * as Hex from "effect/encoding/Hex";
 import { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import * as SecureStore from "expo-secure-store";
@@ -21,9 +22,12 @@ const PendingBatchEntriesJson = Schema.fromJsonString(
 );
 const decodePendingBatches = Schema.decodeUnknownEffect(PendingBatchEntriesJson);
 const encodePendingBatches = Schema.encodeEffect(PendingBatchEntriesJson);
+const textEncoder = new TextEncoder();
+
+const encodeKeyPart = (value: string): string => Hex.encode(textEncoder.encode(value));
 
 const pendingBatchKey = (accountId: string, relayOrigin: string): string =>
-  `cocode.sc.pending-batch.${accountId}.${relayOrigin}`.replaceAll(/[^a-zA-Z0-9._-]/g, "_");
+  `cocode.sc.pending-batch.${encodeKeyPart(accountId)}.${encodeKeyPart(relayOrigin)}`;
 
 const mobilePendingBatchStore: SharedContextAccount.PendingBatchStore = {
   load: (accountId, relayOrigin) =>
@@ -42,6 +46,9 @@ const mobilePendingBatchStore: SharedContextAccount.PendingBatchStore = {
               ),
             ),
       ),
+      Effect.tapError((error) =>
+        Effect.logWarning("[shared-context] pending batch storage load failed", error),
+      ),
       Effect.orElseSucceed(() => EMPTY_PENDING_BATCHES),
     ),
   save: (accountId, relayOrigin, entries) => {
@@ -53,7 +60,12 @@ const mobilePendingBatchStore: SharedContextAccount.PendingBatchStore = {
       return Effect.tryPromise({
         try: () => SecureStore.deleteItemAsync(key),
         catch: (cause) => new MobilePendingBatchStoreError({ operation: "delete", cause }),
-      }).pipe(Effect.ignore);
+      }).pipe(
+        Effect.tapError((error) =>
+          Effect.logWarning("[shared-context] pending batch storage delete failed", error),
+        ),
+        Effect.ignore,
+      );
     }
     return encodePendingBatches(scoped).pipe(
       Effect.flatMap((encoded) =>
@@ -61,6 +73,9 @@ const mobilePendingBatchStore: SharedContextAccount.PendingBatchStore = {
           try: () => SecureStore.setItemAsync(key, encoded),
           catch: (cause) => new MobilePendingBatchStoreError({ operation: "save", cause }),
         }),
+      ),
+      Effect.tapError((error) =>
+        Effect.logWarning("[shared-context] pending batch storage save failed", error),
       ),
       Effect.ignore,
     );
