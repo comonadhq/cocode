@@ -2,6 +2,7 @@ import {
   IssueCapabilities,
   IssueCommentAudience,
   IssueListState,
+  IssueMemoryDraftResult,
   IssueOperationError,
   IssueState,
   IssueTrackerKind,
@@ -14,9 +15,9 @@ import {
   TrimmedNonEmptyString,
 } from "@cocode/contracts";
 import * as Schema from "effect/Schema";
-import * as Tool from "effect/ai/Tool";
-import * as Toolkit from "effect/ai/Toolkit";
+import { McpSchema, Tool, Toolkit } from "effect/ai";
 
+import * as IssueMemoryService from "../../../issue/IssueMemoryService.ts";
 import * as IssueService from "../../../issue/IssueService.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as ThreadIssueService from "../../../orchestration-v2/ThreadIssueService.ts";
@@ -32,6 +33,8 @@ const dependencies = [
   IssueService.IssueService,
   ThreadIssueService.ThreadIssueService,
 ];
+
+const draftDependencies = [...dependencies, IssueMemoryService.IssueMemoryService];
 
 /**
  * Either the issue's URL, or its key within a project's tracker. A key alone is read through the
@@ -362,6 +365,29 @@ const ListThreadIssuesTool = Tool.make("list_thread_issues", {
   .annotate(Tool.Idempotent, true)
   .annotate(Tool.OpenWorld, false);
 
+const DraftIssueMemoriesTool = Tool.make("draft_issue_memories", {
+  description:
+    "Extract editable shared-context memory drafts from an issue in this thread's project without saving them. Review the drafts and propose selected items with cocode_shared_context_propose. Jira internal notes stay excluded unless includeInternalNotes is true.",
+  parameters: Schema.Struct({
+    ...IssueTargetInput.fields,
+    includeInternalNotes: Schema.optional(
+      Schema.Boolean.annotate({
+        description:
+          "Set true only when the user explicitly asks to include Jira Service Management internal notes. Defaults to false.",
+      }),
+    ),
+  }),
+  success: IssueMemoryDraftResult,
+  failure: IssueToolError,
+  dependencies: draftDependencies,
+})
+  .annotate(Tool.Title, "Draft issue memories")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 export const IssuesToolkit = Toolkit.make(
   ListIssuesTool,
   ReadIssueTool,
@@ -371,4 +397,5 @@ export const IssuesToolkit = Toolkit.make(
   LinkIssueTool,
   UnlinkIssueTool,
   ListThreadIssuesTool,
+  DraftIssueMemoriesTool,
 );

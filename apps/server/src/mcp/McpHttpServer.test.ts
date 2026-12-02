@@ -11,6 +11,7 @@ import {
   DeviceId,
   DeviceOperationError,
   EnvironmentId,
+  IssueTrackerKind,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
   PreviewTabId,
@@ -52,6 +53,9 @@ import * as Sqlite from "../persistence/Sqlite.ts";
 
 import * as DeviceService from "../device/DeviceService.ts";
 import * as GitManager from "../git/GitManager.ts";
+import * as IssueMemoryService from "../issue/IssueMemoryService.ts";
+import * as IssueService from "../issue/IssueService.ts";
+import * as ThreadIssueService from "../orchestration-v2/ThreadIssueService.ts";
 import * as PullRequestReviewGuideService from "../pullRequest/PullRequestReviewGuideService.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as ServerConfig from "../config.ts";
@@ -63,6 +67,8 @@ import * as McpToolAccess from "./McpToolAccess.ts";
 import * as McpToolExposure from "./McpToolExposure.ts";
 import * as McpToolAccessTestkit from "./McpToolAccess.testkit.ts";
 import * as McpClientInput from "./McpClientInput.ts";
+import * as IssuesHandlers from "./toolkits/issues/handlers.ts";
+import { IssuesToolkit } from "./toolkits/issues/tools.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpProviderSessions from "@cocode/provider-core/server/McpProviderSessions";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
@@ -3169,6 +3175,231 @@ it.effect(
           },
         });
         expect(legacyEnvelope.batch._tag).toBe("propose-control");
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect(
+  "[control:b02-issue-draft-mcp-http] hides draft_issue_memories from outside and peer-link callers on direct calls and tool_call",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const environmentId = EnvironmentId.make("env-issue-draft-http");
+        const projectId = ProjectId.make("proj-issue-draft-http");
+        const threadId = ThreadId.make("thread-issue-draft-http");
+        const github = IssueTrackerKind.make("github");
+        let draftCalls = 0;
+
+        const threadScope: McpInvocationContext.McpThreadInvocationScope = {
+          environmentId,
+          requestNamespace: "threadToken",
+          thread: {
+            threadId,
+            providerSessionId: "threadToken",
+            providerInstanceId: ProviderInstanceId.make("codex"),
+          },
+          client: undefined,
+          capabilities: new Set(["issues", "orchestration"]),
+          issuedAt: 1,
+        };
+        const externalScope = (linked: boolean): McpInvocationContext.McpInvocationScope => ({
+          environmentId,
+          requestNamespace: linked ? "client:linked" : "client:outside",
+          thread: undefined,
+          client: {
+            sessionId: linked ? "linked" : "outside",
+            label: linked ? "Linked CoCode" : "Outside client",
+            access: "full-access",
+            linked,
+          },
+          capabilities: new Set(["issues", "orchestration"]),
+          issuedAt: 1,
+        });
+
+        const serverLayer = McpHttpServer.layerMcpTransport(
+          Layer.mergeAll(
+            McpHttpServer.toolkitRegistration(IssuesToolkit, IssuesHandlers.layer),
+            McpHttpServer.layerToolSearch,
+          ),
+        ).pipe(
+          Layer.provide(
+            Layer.mock(IssueMemoryService.IssueMemoryService)({
+              draft: () =>
+                Effect.sync(() => {
+                  draftCalls += 1;
+                  return {
+                    _tag: "drafts",
+                    drafts: [{ statement: "Cache TTL is 60 seconds.", certainty: "clear" }],
+                    coverage: {
+                      comments: { read: 1, older: false },
+                      events: false,
+                      linkedPullRequests: false,
+                      internalNotes: false,
+                      linkedThreads: 0,
+                      truncated: null,
+                    },
+                  } as const;
+                }),
+            }),
+          ),
+          Layer.provide(
+            Layer.mock(IssueService.IssueService)({
+              projectScope: (id) =>
+                Effect.succeed({
+                  projectId: id,
+                  tracker: github,
+                  host: "github.com",
+                  scope: "acme/app",
+                }),
+            }),
+          ),
+          Layer.provide(Layer.mock(ThreadIssueService.ThreadIssueService)({})),
+          Layer.provide(
+            Layer.mock(Orchestrator.OrchestratorV2)({
+              getThreadShell: (id) =>
+                Effect.succeed(
+                  id === threadId
+                    ? ({
+                        id: threadId,
+                        projectId,
+                      } as unknown as Effect.Success<
+                        ReturnType<Orchestrator.OrchestratorV2["Service"]["getThreadShell"]>
+                      >)
+                    : null,
+                ),
+            }),
+          ),
+          Layer.provide(Layer.mock(ThreadManagementService.ThreadManagementService)({})),
+          Layer.provide(Layer.mock(ProjectService.ProjectService)({})),
+          Layer.provide(ServerSettings.layerTest({ linkedEnvironmentsEnabled: true })),
+          Layer.provide(
+            Layer.succeed(McpHttpServer.McpClientAuthenticator, {
+              authenticate: (request) =>
+                Effect.succeed(
+                  request.headers.authorization === "Bearer outside.token"
+                    ? externalScope(false)
+                    : request.headers.authorization === "Bearer linked.token"
+                      ? externalScope(true)
+                      : undefined,
+                ),
+            }),
+          ),
+          Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+          Layer.provide(
+            ServerConfig.layerTest(process.cwd(), { prefix: "cocode-mcp-issue-draft-" }),
+          ),
+          Layer.provide(
+            Layer.mock(McpSessionRegistry.McpSessionRegistry)({
+              resolve: (token) => Effect.succeed(token === "threadToken" ? threadScope : undefined),
+            }),
+          ),
+          Layer.provide(
+            Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
+              getEnvironmentId: Effect.succeed(environmentId),
+            }),
+          ),
+        );
+
+        yield* HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
+          Layer.build,
+        );
+        const http = yield* HttpClient.HttpClient;
+
+        const session = Effect.fn("McpIssueDraftHttpTest.session")(function* (
+          token: string,
+          exposure?: "deferred" | "deferred-proxy",
+        ) {
+          const headers = {
+            authorization: `Bearer ${token}`,
+            accept: "application/json, text/event-stream",
+            "content-type": "application/json",
+            ...(exposure === undefined ? {} : { "cocode-tool-exposure": exposure }),
+          };
+          const init = yield* http.post("/mcp", {
+            headers,
+            body: HttpBody.text(
+              JSON.stringify({
+                jsonrpc: "2.0",
+                id: 1,
+                method: "initialize",
+                params: {
+                  protocolVersion: "2025-06-18",
+                  capabilities: {},
+                  clientInfo: { name: "test", version: "1" },
+                },
+              }),
+              "application/json",
+            ),
+          });
+          const sessionId = requirePresent(init.headers["mcp-session-id"]);
+          let nextId = 2;
+          const rpc = (method: string, params: unknown) => {
+            const id = nextId++;
+            return http
+              .post("/mcp", {
+                headers: {
+                  ...headers,
+                  "mcp-session-id": sessionId,
+                  "mcp-protocol-version": "2025-06-18",
+                },
+                body: HttpBody.text(
+                  JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+                  "application/json",
+                ),
+              })
+              .pipe(
+                Effect.flatMap((response) => response.text),
+                Effect.map((text) => {
+                  const message = text
+                    .split("\n")
+                    .filter((line) => line.startsWith("data: ") || line.startsWith("{"))
+                    .map((line) => decodeJsonText(line.replace(/^data: /u, "")) as { id?: number })
+                    .find((entry) => entry.id === id);
+                  return message as {
+                    readonly result?: {
+                      readonly isError?: boolean;
+                      readonly structuredContent?: unknown;
+                      readonly tools?: ReadonlyArray<{ readonly name: string }>;
+                    };
+                    readonly error?: { readonly message: string };
+                  };
+                }),
+              );
+          };
+          return {
+            listed: rpc("tools/list", {}).pipe(
+              Effect.map((res) => (res.result?.tools ?? []).map((t) => t.name).sort()),
+            ),
+            call: (name: string, args: unknown) => rpc("tools/call", { name, arguments: args }),
+          };
+        });
+
+        const outside = yield* session("outside.token");
+        const linked = yield* session("linked.token");
+        const threadProxy = yield* session("threadToken", "deferred-proxy");
+
+        for (const external of [outside, linked]) {
+          expect(yield* external.listed).not.toContain("draft_issue_memories");
+          const direct = yield* external.call("draft_issue_memories", { key: "7" });
+          expect(direct.error?.message).toContain("not found");
+          const viaProxy = yield* external.call("tool_call", {
+            name: "draft_issue_memories",
+            arguments: { key: "7" },
+          });
+          expect(viaProxy.error?.message).toContain("not found");
+        }
+        expect(draftCalls).toBe(0);
+
+        const allowed = yield* threadProxy.call("tool_call", {
+          name: "draft_issue_memories",
+          arguments: { key: "7" },
+        });
+        expect(allowed.result?.isError).not.toBe(true);
+        expect(allowed.result?.structuredContent).toMatchObject({
+          _tag: "drafts",
+          drafts: [{ statement: "Cache TTL is 60 seconds.", certainty: "clear" }],
+        });
+        expect(draftCalls).toBe(1);
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

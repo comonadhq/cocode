@@ -1,12 +1,14 @@
-import type {
-  IssueDetail,
-  IssueRef,
-  ProjectId,
-  ThreadId,
-  ThreadIssueLink,
+import {
+  OrchestratorMcpFailure,
+  type IssueDetail,
+  type IssueRef,
+  type ProjectId,
+  type ThreadId,
+  type ThreadIssueLink,
 } from "@cocode/contracts";
 import * as Effect from "effect/Effect";
 
+import * as IssueMemoryService from "../../../issue/IssueMemoryService.ts";
 import * as IssueService from "../../../issue/IssueService.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as ThreadIssueService from "../../../orchestration-v2/ThreadIssueService.ts";
@@ -48,6 +50,7 @@ function listThreadIssues(issues: ReadonlyArray<ThreadIssueLink>): ListThreadIss
 const make = Effect.gen(function* () {
   const engine = yield* Orchestrator.OrchestratorV2;
   const issues = yield* IssueService.IssueService;
+  const issueMemories = yield* IssueMemoryService.IssueMemoryService;
   const threadIssues = yield* ThreadIssueService.ThreadIssueService;
 
   /** The caller's own thread, read when a tool defaults to it. */
@@ -286,6 +289,45 @@ const make = Effect.gen(function* () {
         Effect.flatMap(threadIssues.list),
         Effect.map(listThreadIssues),
       ),
+    ),
+    draft_issue_memories: McpToolAccess.readsAsCaller((input) =>
+      Effect.gen(function* () {
+        const scope = yield* McpInvocationContext.requireMcpCapability("issues");
+        if (scope.client !== undefined) {
+          return yield* new OrchestratorMcpFailure({
+            code: "thread_credential_required",
+            message: "draft_issue_memories requires an authenticated CoCode thread caller.",
+          });
+        }
+        const thread = yield* callerThread();
+        if (thread === undefined) {
+          return yield* new OrchestratorMcpFailure({
+            code: "thread_not_found",
+            message: "The calling CoCode thread could not be loaded.",
+          });
+        }
+        if (input.projectId !== undefined && input.projectId !== thread.projectId) {
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: "draft_issue_memories only reads issues in the calling thread's project.",
+          });
+        }
+        const target = yield* resolveTarget({
+          ...(input.url === undefined ? {} : { url: input.url }),
+          ...(input.key === undefined ? {} : { key: input.key }),
+          projectId: thread.projectId,
+        });
+        if (target.projectId !== thread.projectId) {
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: "draft_issue_memories only reads issues in the calling thread's project.",
+          });
+        }
+        return yield* issueMemories.draft({
+          ...refOf(target),
+          ...(input.includeInternalNotes === true ? { includeInternalNotes: true } : {}),
+        });
+      }),
     ),
   } satisfies McpToolAccess.Handlers<typeof IssuesToolkit.tools>;
 });
