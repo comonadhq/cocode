@@ -97,7 +97,7 @@ function resetMocks() {
   streamMounts.length = 0;
 }
 
-it("holds a requested initialTabId across a cached empty list until it reconciles, then closes if a fresh list is still empty [control:b01-preview-recovery]", () => {
+it("holds a requested initialTabId across a cached empty list until it reconciles, then closes if a fresh list is still empty [control:b01-preview-recovery-empty]", () => {
   resetMocks();
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const container = document.createElement("div");
@@ -139,7 +139,7 @@ it("holds a requested initialTabId across a cached empty list until it reconcile
   }
 });
 
-it("does not overwrite a pending initialTabId with an older cached tab before the new tab arrives [control:b01-preview-recovery]", () => {
+it("does not overwrite a pending initialTabId with an older cached tab before the new tab arrives [control:b01-preview-recovery-stale]", () => {
   resetMocks();
   state.tabs = [makeTab("tab-old")];
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });

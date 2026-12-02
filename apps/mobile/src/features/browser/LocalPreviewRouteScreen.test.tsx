@@ -249,7 +249,7 @@ it("opens a new streamed tab with runtime server, deduplicates taps, and drops l
   expect(navigate).not.toHaveBeenCalled();
 });
 
-it("gates new streamed tab creation on preview:operate while allowing read-only existing-tab opens [control:b01-preview-open-guard]", () => {
+it("gates new streamed tab creation on preview:operate while allowing read-only existing-tab opens [control:b01-local-preview-auth]", () => {
   resetMocks();
   state.canOpen = false;
   state.canRead = true;

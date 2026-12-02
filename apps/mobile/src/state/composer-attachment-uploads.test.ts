@@ -363,7 +363,7 @@ it("keeps an unexpected draft flush error blocking Send and recovers on retry in
   });
 });
 
-it("preserves local bytes and retries in the original environment after a foreground interruption", async () => {
+it("preserves local bytes and retries in the original environment after a foreground interruption [control:b01-upload-foreground-retry]", async () => {
   native.transfer.mockRejectedValueOnce(new Error("The network connection was lost."));
   const queue = worker();
   await queue.settled();

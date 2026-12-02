@@ -320,7 +320,7 @@ describe("prepareTurnAttachments", () => {
   );
 
   // regression: #9713 read file-backed image drafts before enabling them
-  it("uploads a file-backed image from its owned copy without staging base64", async () => {
+  it("uploads a file-backed image from its owned copy without staging base64 [control:b01-upload-completion-safe]", async () => {
     mocks.upload.mockImplementation(
       async (
         _uri: string,
@@ -684,7 +684,7 @@ describe("prepareTurnAttachments", () => {
     );
   });
 
-  it("aborts during inline temp staging before calling native upload and cleans up", async () => {
+  it("aborts during inline temp staging before calling native upload and cleans up [control:b01-upload-staging-abort]", async () => {
     const writeStarted = Promise.withResolvers<void>();
     const finishWrite = Promise.withResolvers<void>();
     const controller = new AbortController();
@@ -708,7 +708,7 @@ describe("prepareTurnAttachments", () => {
     expect(removeCallsFor(MINTED_ID)).toBe(1);
   });
 
-  it("releases an unused upload once when cancellation races native completion", async () => {
+  it("releases an unused upload once when cancellation races native completion [control:b01-upload-completion-abort]", async () => {
     const started = Promise.withResolvers<void>();
     const finishUpload = Promise.withResolvers<{ status: number; body: string; headers: object }>();
     const controller = new AbortController();
