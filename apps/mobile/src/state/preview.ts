@@ -105,9 +105,15 @@ const threadPreviewTabsAtom = Atom.family((threadKey: string) => {
       disposed = true;
     });
     get.subscribe(listAtom, (result) => {
-      if (!AsyncResult.isSuccess(result)) return;
-      const next = applyList(result.value, true);
-      if (next) publish(next);
+      if (result.waiting) return;
+      if (AsyncResult.isSuccess(result)) {
+        const next = applyList(result.value, true);
+        if (next) publish(next);
+        return;
+      }
+      if (AsyncResult.isFailure(result)) {
+        publish({ ...state, refreshCount: state.refreshCount + 1 });
+      }
     });
     get.subscribe(eventsAtom, (result) => {
       if (!AsyncResult.isSuccess(result) || result.value.threadId !== ref.threadId) return;
