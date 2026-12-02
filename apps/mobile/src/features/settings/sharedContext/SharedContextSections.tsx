@@ -475,9 +475,11 @@ export const SharedContextListRow = memo(function SharedContextListRow(props: {
           separated={separated}
           title="Unconfirmed batch action"
           description={
-            item.canRetry
-              ? "An earlier batch action did not receive a reply. Retry to confirm or finish it."
-              : "An earlier batch action could not be confirmed after a relay change. Retry once batch actions are available again."
+            !item.canRetry
+              ? "An earlier batch action could not be confirmed after a relay change. Retry once batch actions are available again."
+              : item.entry.unresolvedDowngrade
+                ? "Batch actions are available again. Retry to confirm the earlier outcome."
+                : "An earlier batch action did not receive a reply. Retry to confirm or finish it."
           }
         >
           {item.canRetry ? (

@@ -1064,7 +1064,7 @@ function buildRecordsSection(
         kind: "pending-batch",
         key: `batch:${entry.idempotencyKey}`,
         entry,
-        canRetry: input.batchEnabled === true && !entry.unresolvedDowngrade,
+        canRetry: input.batchEnabled === true,
       })),
       ...(records.list.kind === "loaded" &&
       currentFilterState.kind !== "failed" &&

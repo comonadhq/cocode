@@ -836,9 +836,11 @@ export const RecordsSection = memo(function RecordsSection({
               role="status"
               title="Unconfirmed batch action"
               description={
-                entry.unresolvedDowngrade || !(batch?.enabled ?? false)
+                !(batch?.enabled ?? false)
                   ? "An earlier batch action could not be confirmed after a relay change. Retry once batch actions are available again."
-                  : "An earlier batch action did not receive a reply. Retry to confirm or finish it."
+                  : entry.unresolvedDowngrade
+                    ? "Batch actions are available again. Retry to confirm the earlier outcome."
+                    : "An earlier batch action did not receive a reply. Retry to confirm or finish it."
               }
               control={
                 batch?.enabled ? (

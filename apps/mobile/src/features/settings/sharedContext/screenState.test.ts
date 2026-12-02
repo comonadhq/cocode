@@ -16,8 +16,10 @@ import {
   ControlReceipt,
   ControlRequestId,
   DayDreamRunId,
+  IdempotencyKey,
   OVERVIEW_SUPPRESSION_LIMIT,
   RecordId,
+  RecordRevision,
   Suppression,
   SuppressionId,
   SuppressionsResult,
@@ -1783,9 +1785,30 @@ describe("mobile performance helpers and parity invariants", () => {
         expect(selectedRecords.size).toBe(1);
         expect(selectedRecords.size).toBeLessThanOrEqual(BATCH_CONTROL_ITEM_LIMIT);
         const recordActions = SharedContextBatch.recordBatchActions(view.data, selectedRecords);
-        const sections = buildSharedContextSections({
+        const downgradedPending: SharedContextAccount.PendingBatchEntry = {
+          accountId: "account-a",
+          relayOrigin: "https://relay.example.com",
+          idempotencyKey: IdempotencyKey.make("batch-downgraded-1"),
+          payloadKey: "payload-1",
+          command: {
+            _tag: "batch-control",
+            items: [
+              {
+                _tag: "resolve-review",
+                reviewItem: {
+                  recordId: RecordId.make("rev-contested"),
+                  revision: RecordRevision.make(1),
+                },
+                resolution: "dismiss",
+              },
+            ],
+          },
+          ambiguous: true,
+          unresolvedDowngrade: true,
+        };
+        const sectionBase = {
           body: model.body,
-          requestedFilter: "review",
+          requestedFilter: "review" as const,
           filterFailure: null,
           loadingText: "Refreshing…",
           pageLoading: false,
@@ -1797,11 +1820,11 @@ describe("mobile performance helpers and parity invariants", () => {
           suppressions: [],
           suppressionsAfter: null,
           nextSuppressions: null,
-          suppressionsListState: { kind: "loaded" },
+          suppressionsListState: { kind: "loaded" as const },
           omittedSuppressions: 0,
           records: view.data.records,
           checkingModels: false,
-          batchEnabled: true,
+          pendingBatches: [downgradedPending],
           attentionBatch: {
             selecting: true,
             selectableCount: 2,
@@ -1827,9 +1850,26 @@ describe("mobile performance helpers and parity invariants", () => {
             selectedCount: selectedRecords.size,
             actions: recordActions,
           },
-        });
+        };
+        const sections = buildSharedContextSections({ ...sectionBase, batchEnabled: true });
         const recordsSection = sections.find((section) => section.key === "records");
         expect(recordsSection?.data.some((item) => item.kind === "records-batch-bar")).toBe(true);
+        const upgradedPendingItem = recordsSection?.data.find(
+          (item) => item.kind === "pending-batch",
+        );
+        expect(upgradedPendingItem?.kind === "pending-batch" && upgradedPendingItem.canRetry).toBe(
+          true,
+        );
+        const downgradedSections = buildSharedContextSections({
+          ...sectionBase,
+          batchEnabled: false,
+        });
+        const downgradedPendingItem = downgradedSections
+          .find((section) => section.key === "records")
+          ?.data.find((item) => item.kind === "pending-batch");
+        expect(
+          downgradedPendingItem?.kind === "pending-batch" && downgradedPendingItem.canRetry,
+        ).toBe(false);
         const attentionSection = sections.find((section) => section.key === "attention");
         expect(attentionSection?.data.some((item) => item.kind === "attention-batch-bar")).toBe(
           true,
