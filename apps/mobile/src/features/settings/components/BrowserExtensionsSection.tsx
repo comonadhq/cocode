@@ -347,7 +347,6 @@ function EnvironmentBrowserExtensions(props: {
         />
         <Button
           label="Review & install"
-          size="compact"
           tone="secondary"
           disabled={mutationsBlocked || storeInput.trim() === ""}
           loading={busy}
@@ -390,7 +389,7 @@ function EnvironmentBrowserExtensions(props: {
                 {extension.sourceKind === "chrome-web-store" ? (
                   <Button
                     label="Update"
-                    size="compact"
+                    accessibilityLabel={`Check updates for ${extension.name}`}
                     tone="secondary"
                     disabled={mutationsBlocked}
                     onPress={() => {
@@ -400,7 +399,7 @@ function EnvironmentBrowserExtensions(props: {
                 ) : null}
                 <Button
                   label="Remove"
-                  size="compact"
+                  accessibilityLabel={`Remove ${extension.name}`}
                   tone="text"
                   disabled={mutationsBlocked}
                   onPress={() => handleRemove(extension)}
