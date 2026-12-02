@@ -9,8 +9,10 @@ const CRX3_SIGNED_DATA_PREFIX = Buffer.from("CRX3 SignedData\0", "ascii");
 const MAX_CRX3_HEADER_BYTES = 1 * 1024 * 1024;
 const MAX_CRX3_PROOFS = 32;
 
-const CHROMIUM_ECDSA_2017_PUBLISHER_KEY_SHA256 =
-  "61f7f2a6bfcf74cd0bc1fe2497cc9b04254c658f79f2145392867ea8366367cf";
+const CHROMIUM_ECDSA_2017_PUBLISHER_HASH_BYTES = new Uint8Array([
+  0x61, 0xf7, 0xf2, 0xa6, 0xbf, 0xcf, 0x74, 0xcd, 0x0b, 0xc1, 0xfe, 0x24, 0x97, 0xcc, 0x9b, 0x04,
+  0x25, 0x4c, 0x65, 0x8f, 0x79, 0xf2, 0x14, 0x53, 0x92, 0x86, 0x7e, 0xa8, 0x36, 0x63, 0x67, 0xcf,
+]);
 
 const CHROME_ID_ALPHABET = "abcdefghijklmnop";
 
@@ -207,7 +209,7 @@ export interface VerifiedCrx3 {
 }
 
 const DEFAULT_PUBLISHER_KEY_HASHES: ReadonlySet<string> = new Set([
-  CHROMIUM_ECDSA_2017_PUBLISHER_KEY_SHA256,
+  Buffer.from(CHROMIUM_ECDSA_2017_PUBLISHER_HASH_BYTES).toString("hex"),
 ]);
 
 export const verifyCrx3 = Effect.fn("browserExtensions.verifyCrx3")(function* (
