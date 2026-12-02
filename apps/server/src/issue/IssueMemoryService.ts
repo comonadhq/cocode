@@ -11,6 +11,7 @@ import {
   type IssueMemoryDraftInput,
   type IssueMemoryDraftResult,
   type IssueMemorySourceCoverage,
+  type IssueRef,
   type ProjectId,
   type ServerProvider,
   type ServerSettings as ServerSettingsValue,
@@ -235,7 +236,7 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
 
   const collectComments = Effect.fn("IssueMemoryService.collectComments")(function* (
-    ref: IssueMemoryDraftInput,
+    ref: IssueRef,
     detail: IssueDetail,
     includeInternalNotes: boolean,
   ) {
@@ -408,7 +409,7 @@ const make = Effect.gen(function* () {
 
       const includeInternalNotes = input.includeInternalNotes === true;
       const [{ comments, older, includedInternalNotes }, threads] = yield* Effect.all([
-        collectComments(input, detail, includeInternalNotes),
+        collectComments(ref, detail, includeInternalNotes),
         collectSameProjectThreads(input.projectId, detail),
       ]);
 

@@ -373,6 +373,7 @@ describe("IssueMemoryService", () => {
           }),
         );
         const boundedPrompts: Array<string> = [];
+        const commentCalls: Array<Record<string, unknown>> = [];
         const boundedLayer = makeTestLayer({
           detail: () =>
             Effect.succeed(
@@ -381,7 +382,10 @@ describe("IssueMemoryService", () => {
                 commentsCursor: "cursor-page-2",
               }),
             ),
-          comments: () => Effect.succeed({ comments: page2Comments, nextCursor: "cursor-page-3" }),
+          comments: (arg) => {
+            commentCalls.push({ ...arg });
+            return Effect.succeed({ comments: page2Comments, nextCursor: "cursor-page-3" });
+          },
           generateSharedContextProposals: ({ prompt }) => {
             boundedPrompts.push(prompt);
             return Effect.succeed({
@@ -397,9 +401,11 @@ describe("IssueMemoryService", () => {
           },
         });
         const boundedResult = yield* IssueMemoryService.IssueMemoryService.pipe(
-          Effect.flatMap((svc) => svc.draft(baseRef)),
+          Effect.flatMap((svc) => svc.draft({ ...baseRef, includeInternalNotes: true })),
           Effect.provide(boundedLayer),
         );
+        expect(commentCalls).toHaveLength(1);
+        expect(commentCalls[0]).not.toHaveProperty("includeInternalNotes");
         if (boundedResult._tag !== "drafts") throw new Error("Expected bounded drafts");
         expect(boundedResult.coverage.comments).toEqual({
           read: ISSUE_MEMORY_COMMENT_LIMIT,
