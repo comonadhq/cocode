@@ -185,68 +185,137 @@ it("opens a new streamed tab with runtime server, deduplicates taps, and drops l
   const environmentId = EnvironmentId.make("env-1");
   const threadId = ThreadId.make("thread-1");
 
-  act(() =>
-    root.render(
-      <LocalPreviewScreen
-        environmentId={environmentId}
-        url="http://localhost:3000/app"
-        streamedFrom={{ threadId }}
-        onClose={() => {}}
-      />,
-    ),
-  );
-  act(() =>
-    requirePresent(tunnel.props).onUnroutable?.({
-      reason: "loopback",
-      url: "http://127.0.0.1:18991/blocked.png",
-    }),
-  );
+  try {
+    act(() =>
+      root.render(
+        <LocalPreviewScreen
+          environmentId={environmentId}
+          url="http://localhost:3000/app"
+          streamedFrom={{ threadId }}
+          onClose={() => {}}
+        />,
+      ),
+    );
+    act(() =>
+      requirePresent(tunnel.props).onUnroutable?.({
+        reason: "loopback",
+        url: "http://127.0.0.1:18991/blocked.png",
+      }),
+    );
 
-  const button = requirePresent(container.querySelector("button"));
-  expect(button.textContent).toBe("Open in streamed browser");
+    const button = requirePresent(container.querySelector("button"));
+    expect(button.textContent).toBe("Open in streamed browser");
 
-  act(() => {
-    button.click();
-    button.click();
-  });
+    act(() => {
+      button.click();
+      button.click();
+    });
 
-  expect(openStreamedTab).toHaveBeenCalledTimes(1);
-  expect(openStreamedTab).toHaveBeenCalledWith({
-    environmentId,
-    input: { threadId, url: "http://localhost:3000/app", runtime: "server" },
-  });
+    expect(openStreamedTab).toHaveBeenCalledTimes(1);
+    expect(openStreamedTab).toHaveBeenCalledWith(
+      {
+        environmentId,
+        input: { threadId, url: "http://localhost:3000/app", runtime: "server" },
+      },
+      { signal: expect.any(AbortSignal) },
+    );
 
-  await act(async () => {
-    pending.resolve({ _tag: "Success", value: { tabId: PreviewTabId.make("tab-server-1") } });
-    await pending.promise;
-  });
+    await act(async () => {
+      pending.resolve({ _tag: "Success", value: { tabId: PreviewTabId.make("tab-server-1") } });
+      await pending.promise;
+    });
 
-  expect(navigate).toHaveBeenCalledTimes(1);
-  expect(navigate).toHaveBeenCalledWith("ThreadBrowserPreview", {
-    environmentId,
-    threadId,
-    tabId: PreviewTabId.make("tab-server-1"),
-  });
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith("ThreadBrowserPreview", {
+      environmentId,
+      threadId,
+      tabId: PreviewTabId.make("tab-server-1"),
+    });
 
-  const late = Promise.withResolvers<{
-    readonly _tag: "Success";
-    readonly value: { readonly tabId: PreviewTabId };
-  }>();
-  openStreamedTab.mockReset();
-  openStreamedTab.mockReturnValue(late.promise);
-  navigate.mockReset();
+    // Blur and refocus while an open request is still in flight: abort it and drop its late reply.
+    const staleAfterBlur = Promise.withResolvers<{
+      readonly _tag: "Success";
+      readonly value: { readonly tabId: PreviewTabId };
+    }>();
+    let staleSignal: AbortSignal | undefined;
+    openStreamedTab.mockReset();
+    openStreamedTab.mockImplementation(
+      (_value: unknown, call?: { readonly signal?: AbortSignal }) => {
+        staleSignal = call?.signal;
+        return staleAfterBlur.promise;
+      },
+    );
+    navigate.mockReset();
 
-  act(() => {
-    button.click();
-  });
-  act(() => root.unmount());
+    act(() => {
+      button.click();
+    });
+    expect(staleSignal?.aborted).toBe(false);
 
-  await act(async () => {
-    late.resolve({ _tag: "Success", value: { tabId: PreviewTabId.make("tab-late") } });
-    await late.promise;
-  });
+    state.focused = false;
+    act(() =>
+      root.render(
+        <LocalPreviewScreen
+          environmentId={environmentId}
+          url="http://localhost:3000/app"
+          streamedFrom={{ threadId }}
+          onClose={() => {}}
+        />,
+      ),
+    );
+    expect(staleSignal?.aborted).toBe(true);
 
-  expect(navigate).not.toHaveBeenCalled();
+    state.focused = true;
+    act(() =>
+      root.render(
+        <LocalPreviewScreen
+          environmentId={environmentId}
+          url="http://localhost:3000/app"
+          streamedFrom={{ threadId }}
+          onClose={() => {}}
+        />,
+      ),
+    );
+
+    await act(async () => {
+      staleAfterBlur.resolve({
+        _tag: "Success",
+        value: { tabId: PreviewTabId.make("tab-stale-after-blur") },
+      });
+      await staleAfterBlur.promise;
+    });
+    expect(navigate).not.toHaveBeenCalled();
+
+    const late = Promise.withResolvers<{
+      readonly _tag: "Success";
+      readonly value: { readonly tabId: PreviewTabId };
+    }>();
+    let unmountSignal: AbortSignal | undefined;
+    openStreamedTab.mockReset();
+    openStreamedTab.mockImplementation(
+      (_value: unknown, call?: { readonly signal?: AbortSignal }) => {
+        unmountSignal = call?.signal;
+        return late.promise;
+      },
+    );
+    navigate.mockReset();
+
+    act(() => {
+      button.click();
+    });
+    expect(unmountSignal?.aborted).toBe(false);
+    act(() => root.unmount());
+    expect(unmountSignal?.aborted).toBe(true);
+
+    await act(async () => {
+      late.resolve({ _tag: "Success", value: { tabId: PreviewTabId.make("tab-late") } });
+      await late.promise;
+    });
+
+    expect(navigate).not.toHaveBeenCalled();
+  } finally {
+    act(() => root.unmount());
+  }
 });
 
 it("gates new streamed tab creation on preview:operate while allowing read-only existing-tab opens [control:b01-local-preview-auth]", () => {
