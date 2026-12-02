@@ -41,6 +41,7 @@ import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronProtocol from "../electron/ElectronProtocol.ts";
 import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
+import * as DesktopBrowserExtensions from "../preview/DesktopBrowserExtensions.ts";
 import * as PreviewPasskeys from "../preview/Passkeys.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
@@ -185,6 +186,9 @@ it.effect.each([
           Effect.provideService(PreviewPasskeys.PreviewPasskeys, {
             configure: Effect.void,
           } as PreviewPasskeys.PreviewPasskeys["Service"]),
+          Effect.provideService(DesktopBrowserExtensions.DesktopBrowserExtensions, {
+            reconcileSession: () => Effect.void,
+          } as unknown as DesktopBrowserExtensions.DesktopBrowserExtensions["Service"]),
           Effect.provideService(DesktopApplicationMenu.DesktopApplicationMenu, {
             configure: Effect.void,
           }),

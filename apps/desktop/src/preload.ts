@@ -445,6 +445,22 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     listBrowserImportSources: () => ipcRenderer.invoke(IpcChannels.PREVIEW_IMPORT_SOURCES_CHANNEL),
     importBrowserCookies: (input) =>
       ipcRenderer.invoke(IpcChannels.PREVIEW_IMPORT_COOKIES_CHANNEL, input),
+    listExtensions: (input) =>
+      ipcRenderer.invoke(IpcChannels.PREVIEW_LIST_EXTENSIONS_CHANNEL, input),
+    stageExtension: (input) =>
+      ipcRenderer.invoke(IpcChannels.PREVIEW_STAGE_EXTENSION_CHANNEL, input),
+    installExtension: (input) =>
+      ipcRenderer.invoke(IpcChannels.PREVIEW_INSTALL_EXTENSION_CHANNEL, input),
+    setExtensionEnabled: (input) =>
+      ipcRenderer.invoke(IpcChannels.PREVIEW_SET_EXTENSION_ENABLED_CHANNEL, input),
+    uninstallExtension: (input) =>
+      ipcRenderer.invoke(IpcChannels.PREVIEW_UNINSTALL_EXTENSION_CHANNEL, input),
+    updateExtension: (input) =>
+      ipcRenderer.invoke(IpcChannels.PREVIEW_UPDATE_EXTENSION_CHANNEL, input),
+    clearProfileExtensions: (input) =>
+      ipcRenderer.invoke(IpcChannels.PREVIEW_CLEAR_PROFILE_EXTENSIONS_CHANNEL, input),
+    pickExtensionSource: (kind) =>
+      ipcRenderer.invoke(IpcChannels.PREVIEW_PICK_EXTENSION_SOURCE_CHANNEL, { kind }),
     clearCookies: (environmentId, profileId) =>
       ipcRenderer.invoke(IpcChannels.PREVIEW_CLEAR_COOKIES_CHANNEL, { environmentId, profileId }),
     clearCache: (environmentId, profileId) =>

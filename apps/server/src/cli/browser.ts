@@ -5,7 +5,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { Command } from "effect/cli";
+import { Command, Flag } from "effect/cli";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
@@ -64,15 +64,19 @@ const aptOffers = Effect.fn("browserSetup.aptOffers")(function* (name: string) {
   return candidate !== undefined && candidate !== "(none)";
 });
 
-const installedBrowser = Effect.fn("browserSetup.installedBrowser")(function* (baseDir: string) {
+const installedBinary = Effect.fn("browserSetup.installedBinary")(function* (
+  baseDir: string,
+  toolDir: string,
+  executableName: string,
+) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const root = path.join(baseDir, "tools", "chrome-headless-shell");
+  const root = path.join(baseDir, "tools", toolDir);
   for (const platform of yield* fs.readDirectory(root).pipe(Effect.orElseSucceed(() => []))) {
     for (const version of yield* fs
       .readDirectory(path.join(root, platform))
       .pipe(Effect.orElseSucceed(() => []))) {
-      const executable = path.join(root, platform, version, "chrome-headless-shell");
+      const executable = path.join(root, platform, version, executableName);
       if (yield* fs.exists(executable).pipe(Effect.orElseSucceed(() => false))) {
         return Option.some(executable);
       }
@@ -80,6 +84,11 @@ const installedBrowser = Effect.fn("browserSetup.installedBrowser")(function* (b
   }
   return Option.none<string>();
 });
+
+const installedBrowser = (baseDir: string) =>
+  installedBinary(baseDir, "chrome-headless-shell", "chrome-headless-shell");
+
+const installedFullChrome = (baseDir: string) => installedBinary(baseDir, "chrome", "chrome");
 
 /**
  * Chrome starts without fonts, but pages then render no text. Without
@@ -103,11 +112,21 @@ const fontAvailable = Effect.gen(function* () {
 
 const FONT_PACKAGES = ["fontconfig", "fonts-liberation"];
 
-const browserSetupCommand = Command.make("setup", { baseDir: baseDirFlag }).pipe(
+const extensionsFlag = Flag.Boolean("extensions").pipe(
+  Flag.withDescription(
+    "Also set up the AppArmor profile and shared libraries for full Chrome (required for server browser extensions).",
+  ),
+  Flag.withDefault(false),
+);
+
+const browserSetupCommand = Command.make("setup", {
+  baseDir: baseDirFlag,
+  extensions: extensionsFlag,
+}).pipe(
   Command.withDescription(
     "Set up this Linux host for CoCode's browser: allow Chrome's sandbox and install its libraries and fonts.",
   ),
-  Command.withHandler(({ baseDir }) =>
+  Command.withHandler(({ baseDir, extensions }) =>
     Effect.gen(function* () {
       if ((yield* HostProcess.Platform) !== "linux") {
         return yield* Console.log("Nothing to set up: CoCode's browser runs as is on this system.");
@@ -116,11 +135,16 @@ const browserSetupCommand = Command.make("setup", { baseDir: baseDirFlag }).pipe
       const isRoot = (yield* HostProcess.UserId) === 0;
       const env = yield* HostProcess.Environment;
       const baseDirPath = yield* setupBaseDir(baseDir);
+      const browser = yield* installedBrowser(baseDirPath);
+      const fullChrome = yield* installedFullChrome(baseDirPath);
+      const includeFullChrome = extensions || Option.isSome(fullChrome);
       // sudo resets the environment, so a chosen home has to be on the command line.
-      const setupCommand = yield* resolveRootCliCommand(
-        PreviewBrowserHost.SETUP_SUBCOMMAND,
-        Option.isSome(baseDir) || env.COCODE_HOME !== undefined ? ["--base-dir", baseDirPath] : [],
-      );
+      const setupCommand = yield* resolveRootCliCommand(PreviewBrowserHost.SETUP_SUBCOMMAND, [
+        ...(Option.isSome(baseDir) || env.COCODE_HOME !== undefined
+          ? ["--base-dir", baseDirPath]
+          : []),
+        ...(includeFullChrome ? ["--extensions"] : []),
+      ]);
       // Root, unless sudo came from another user, is likely the server's own account.
       const rootWarning =
         isRoot && (env.SUDO_USER ?? "root") === "root" && !PreviewBrowserHost.sandboxDisabled(env)
@@ -131,21 +155,33 @@ const browserSetupCommand = Command.make("setup", { baseDir: baseDirFlag }).pipe
       // The kernel can lack a profile that is on disk, as on a host restored from an image,
       // and only root can read the loaded list, so root reloads it on every run.
       const needsProfile = isRoot ? restricted : yield* PreviewBrowserHost.sandboxBlocked;
+      const needsFullChromeProfile = includeFullChrome
+        ? isRoot
+          ? restricted
+          : yield* PreviewBrowserHost.fullChromeSandboxBlocked
+        : false;
       const reloadHint =
         restricted && !isRoot
-          ? `\nIf the browser still reports a blocked sandbox, the AppArmor profile at ${PreviewBrowserHost.APPARMOR_PROFILE_PATH} is not loaded. To load it, run:\n\n  ${setupCommand}\n`
+          ? `\nIf the browser still reports a blocked sandbox, the AppArmor profile at ${
+              includeFullChrome
+                ? `${PreviewBrowserHost.APPARMOR_PROFILE_PATH} or ${PreviewBrowserHost.FULL_CHROME_APPARMOR_PROFILE_PATH}`
+                : PreviewBrowserHost.APPARMOR_PROFILE_PATH
+            } is not loaded. To load it, run:\n\n  ${setupCommand}\n`
           : "";
-      const browser = yield* installedBrowser(baseDirPath);
-      const missing = Option.isSome(browser)
+      const missingShell = Option.isSome(browser)
         ? yield* PreviewBrowserHost.missingLibraries(browser.value)
         : [];
+      const missingFull = Option.isSome(fullChrome)
+        ? yield* PreviewBrowserHost.missingLibraries(fullChrome.value)
+        : [];
+      const missing = [...new Set([...missingShell, ...missingFull])];
       const needsFonts = !(yield* fontAvailable);
       const hasApt = yield* fs.exists("/usr/bin/apt-get").pipe(Effect.orElseSucceed(() => false));
 
-      if (!needsProfile && missing.length === 0 && !needsFonts) {
+      if (!needsProfile && !needsFullChromeProfile && missing.length === 0 && !needsFonts) {
         return yield* Console.log(
           rootWarning ??
-            (Option.isSome(browser)
+            (Option.isSome(browser) || Option.isSome(fullChrome)
               ? "This host is ready for CoCode's browser."
               : "Chrome's sandbox is allowed here. CoCode's browser installs on first use; if it then reports missing libraries, run this again.") +
               reloadHint,
@@ -156,6 +192,11 @@ const browserSetupCommand = Command.make("setup", { baseDir: baseDirFlag }).pipe
         if (needsProfile) {
           yield* Console.log(
             `This host blocks the sandbox CoCode's browser runs in. Setup installs an AppArmor profile at ${PreviewBrowserHost.APPARMOR_PROFILE_PATH} that allows it.`,
+          );
+        }
+        if (needsFullChromeProfile) {
+          yield* Console.log(
+            `This host blocks the sandbox for CoCode's full Chrome browser (used for extensions). Setup installs an AppArmor profile at ${PreviewBrowserHost.FULL_CHROME_APPARMOR_PROFILE_PATH} that allows it.`,
           );
         }
         if (missing.length > 0) {
@@ -171,35 +212,45 @@ const browserSetupCommand = Command.make("setup", { baseDir: baseDirFlag }).pipe
         return yield* Console.log(`\nThis needs root. Run:\n\n  ${setupCommand}\n`);
       }
 
-      if (needsProfile) {
+      const installAppArmorProfile = Effect.fn("browserSetup.installAppArmorProfile")(function* (
+        profilePath: string,
+        profileBody: string,
+        label: string,
+      ) {
         // An existing profile may carry an administrator's edits, so it is reloaded as is.
-        const profileOnDisk = yield* fs
-          .exists(PreviewBrowserHost.APPARMOR_PROFILE_PATH)
-          .pipe(Effect.orElseSucceed(() => false));
+        const profileOnDisk = yield* fs.exists(profilePath).pipe(Effect.orElseSucceed(() => false));
         if (!profileOnDisk) {
-          yield* fs
-            .writeFileString(
-              PreviewBrowserHost.APPARMOR_PROFILE_PATH,
-              PreviewBrowserHost.APPARMOR_PROFILE,
-            )
-            .pipe(
-              Effect.mapError(
-                (cause) =>
-                  new BrowserSetupStepError({
-                    step: `write ${PreviewBrowserHost.APPARMOR_PROFILE_PATH}`,
-                    detail: cause.message,
-                  }),
-              ),
-            );
+          yield* fs.writeFileString(profilePath, profileBody).pipe(
+            Effect.mapError(
+              (cause) =>
+                new BrowserSetupStepError({
+                  step: `write ${profilePath}`,
+                  detail: cause.message,
+                }),
+            ),
+          );
         }
-        yield* runStep("load the AppArmor profile", "apparmor_parser", [
-          "-r",
-          PreviewBrowserHost.APPARMOR_PROFILE_PATH,
-        ]);
+        yield* runStep("load the AppArmor profile", "apparmor_parser", ["-r", profilePath]);
         yield* Console.log(
           profileOnDisk
-            ? `Reloaded the AppArmor profile at ${PreviewBrowserHost.APPARMOR_PROFILE_PATH} that allows Chrome's sandbox for CoCode's browser.`
-            : `Wrote and loaded the AppArmor profile at ${PreviewBrowserHost.APPARMOR_PROFILE_PATH} that allows Chrome's sandbox for CoCode's browser.`,
+            ? `Reloaded the AppArmor profile at ${profilePath} that allows Chrome's sandbox for ${label}.`
+            : `Wrote and loaded the AppArmor profile at ${profilePath} that allows Chrome's sandbox for ${label}.`,
+        );
+      });
+
+      if (needsProfile) {
+        yield* installAppArmorProfile(
+          PreviewBrowserHost.APPARMOR_PROFILE_PATH,
+          PreviewBrowserHost.APPARMOR_PROFILE,
+          "CoCode's browser",
+        );
+      }
+
+      if (needsFullChromeProfile) {
+        yield* installAppArmorProfile(
+          PreviewBrowserHost.FULL_CHROME_APPARMOR_PROFILE_PATH,
+          PreviewBrowserHost.FULL_CHROME_APPARMOR_PROFILE,
+          "CoCode's full Chrome browser",
         );
       }
 
@@ -221,7 +272,13 @@ const browserSetupCommand = Command.make("setup", { baseDir: baseDirFlag }).pipe
       }
 
       if (missing.length > 0) {
-        const packages = yield* Effect.forEach(PreviewBrowserHost.DEBIAN_PACKAGES, (names) =>
+        const candidatePackages = includeFullChrome
+          ? [
+              ...PreviewBrowserHost.DEBIAN_PACKAGES,
+              ...PreviewBrowserHost.FULL_CHROME_EXTRA_DEBIAN_PACKAGES,
+            ]
+          : PreviewBrowserHost.DEBIAN_PACKAGES;
+        const packages = yield* Effect.forEach(candidatePackages, (names) =>
           Effect.findFirst(names, aptOffers).pipe(Effect.map(Option.getOrElse(() => names[0]!))),
         );
         yield* runStep("install the browser's libraries", "apt-get", [

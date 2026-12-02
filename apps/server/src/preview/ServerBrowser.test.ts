@@ -44,6 +44,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as Broker from "../mcp/PreviewAutomationBroker.ts";
 import * as ProjectionStoreV2 from "../orchestration-v2/ProjectionStore.ts";
 import { v2PullRequestThread } from "../orchestration-v2/testkit/pullRequestFixtures.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as DesktopChannel from "./DesktopBrowserChannel.ts";
 import * as Manager from "./Manager.ts";
@@ -84,6 +85,12 @@ vi.mock("./ServerBrowserContexts.ts", () => ({
       desktopConnectionStarted?.resolve();
       await desktopConnectionGate?.promise;
       return { browser, page: context.page as unknown as Page };
+    }
+    async restartProfile(profileId: string) {
+      restartedProfiles.push(profileId);
+    }
+    async clearProfile(profileId: string) {
+      clearedProfiles.push(profileId);
     }
     async close() {
       for (const context of contexts) await context.close();
@@ -411,6 +418,8 @@ let realContextOverride: BrowserContext | undefined;
 const encoderStreams: Array<{ frameRate: number | undefined; bitsPerSecond: number }> = [];
 let decodeGate: PromiseWithResolvers<void> | null = null;
 const contextRequests: Array<{ profileId: string; isolated: boolean }> = [];
+const restartedProfiles: string[] = [];
+const clearedProfiles: string[] = [];
 let contextGate: PromiseWithResolvers<void> | null = null;
 let heldStill: (() => Promise<void>) | null = null;
 let pageCopy = "";
@@ -481,7 +490,13 @@ const dependencies = Layer.mergeAll(
   Layer.succeed(PreviewBrowser.PreviewBrowser, {
     executable: Effect.die("mock Chromium does not need an executable"),
     installed: Effect.die("mock Chromium does not need an executable"),
+    fullExecutable: Effect.die("mock Chromium does not need a full executable"),
+    fullInstalled: Effect.succeedNone,
   }),
+  Layer.effect(
+    ManagedPolicy.ManagedPolicy,
+    ManagedPolicy.fromDocument("/test/policy.json", undefined),
+  ),
   Layer.succeed(DesktopChannel.DesktopBrowserChannel, {
     available: true,
     awaitAttached: (key, timeout) =>
@@ -655,6 +670,8 @@ beforeEach(() => {
   encoderStreams.length = 0;
   decodeGate = null;
   contextRequests.length = 0;
+  restartedProfiles.length = 0;
+  clearedProfiles.length = 0;
   contextGate = null;
   heldStill = null;
   contextFailure = null;
@@ -4418,6 +4435,8 @@ it.effect("profiles reported by one client survive another client's report", () 
     Effect.gen(function* () {
       const { browser, broker } = yield* ready;
       contextRequests.length = 0;
+      restartedProfiles.length = 0;
+      clearedProfiles.length = 0;
       const work = { id: "profile-work", name: "Work", kind: "persistent" } as const;
       const shared = { id: "profile-shared", name: "Shared", kind: "persistent" } as const;
       const openWork = () =>
@@ -5043,4 +5062,85 @@ it.live(
         });
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "[control:b04-server-cli] manages per-profile MV3 extensions, restarts without wiping storage, preserves on clear, removes on profile delete, and enforces ManagedPolicy",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-srv-ext-" });
+      const extDir = path.join(tempDir, "sample-ext");
+      yield* fs.makeDirectory(extDir, { recursive: true });
+      yield* fs.writeFileString(
+        path.join(extDir, "manifest.json"),
+        JSON.stringify({
+          manifest_version: 3,
+          name: "Server Helper",
+          version: "1.0.0",
+          permissions: ["storage"],
+        }),
+      );
+
+      yield* Effect.gen(function* () {
+        const browser = yield* ServerBrowser.ServerBrowser;
+        const staged = yield* browser.stageExtension({
+          profileId: "work",
+          source: { kind: "unpacked", directoryPath: extDir },
+        });
+        expect(staged.name).toBe("Server Helper");
+
+        const installed = yield* browser.installExtension({
+          profileId: "work",
+          stagingToken: staged.stagingToken,
+        });
+        expect(installed.enabled).toBe(true);
+        expect(restartedProfiles).toEqual(["work"]);
+        expect(clearedProfiles).toEqual([]);
+
+        // Ordinary cookie clear keeps installed extensions.
+        yield* browser.clearProfile("work");
+        expect(clearedProfiles).toEqual(["work"]);
+        expect((yield* browser.listExtensions({ profileId: "work" })).extensions).toHaveLength(1);
+
+        // Toggle restarts profile again.
+        const disabled = yield* browser.setExtensionEnabled({
+          profileId: "work",
+          extensionId: installed.extensionId,
+          enabled: false,
+        });
+        expect(disabled.enabled).toBe(false);
+        expect(restartedProfiles).toEqual(["work", "work"]);
+
+        // Profile deletion removes extension bindings.
+        yield* browser.clearProfile("work", { removeExtensions: true });
+        expect((yield* browser.listExtensions({ profileId: "work" })).extensions).toEqual([]);
+      }).pipe(Effect.provide(layer));
+
+      // ManagedPolicy browserExtensions: false blocks staging.
+      const deniedLayer = ServerBrowser.layer.pipe(
+        Layer.provide(
+          Layer.effect(
+            ManagedPolicy.ManagedPolicy,
+            ManagedPolicy.fromDocument("/etc/cocode/policy.json", {
+              schemaVersion: 1,
+              organization: "Example Corp",
+              limits: { browserExtensions: false },
+            }),
+          ),
+        ),
+        Layer.provideMerge(dependencies),
+      );
+      const deniedErr = yield* Effect.gen(function* () {
+        const browser = yield* ServerBrowser.ServerBrowser;
+        return yield* browser
+          .stageExtension({
+            profileId: "work",
+            source: { kind: "unpacked", directoryPath: extDir },
+          })
+          .pipe(Effect.flip);
+      }).pipe(Effect.provide(deniedLayer));
+      expect(deniedErr.reason).toBe("policy-denied");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

@@ -1,4 +1,8 @@
 import {
+  BROWSER_EXTENSION_MAX_ARCHIVE_BYTES,
+  BrowserExtensionError,
+  BrowserExtensionListResult,
+  BrowserExtensionUpdateResult,
   DesktopPreviewAnnotationSendEnabledInputSchema,
   DesktopPreviewAnnotationThemeInputSchema,
   DesktopPreviewAnnotationVoiceStateSchema,
@@ -20,6 +24,15 @@ import {
   BrowserImportSource,
   DesktopPreviewClearDataInputSchema,
   DesktopPreviewImportCookiesInputSchema,
+  DesktopPreviewListExtensionsInputSchema,
+  DesktopPreviewStageExtensionInputSchema,
+  DesktopPreviewInstallExtensionInputSchema,
+  DesktopPreviewSetExtensionEnabledInputSchema,
+  DesktopPreviewUninstallExtensionInputSchema,
+  DesktopPreviewUpdateExtensionInputSchema,
+  DesktopPreviewClearProfileExtensionsInputSchema,
+  DesktopPreviewPickExtensionSourceInputSchema,
+  DesktopPreviewPickedExtensionSourceSchema,
   DesktopPreviewCreateTabInputSchema,
   DesktopPreviewTabInputSchema,
   DesktopPreviewTunnelAccessResolutionInputSchema,
@@ -27,21 +40,26 @@ import {
   DesktopPortForwardSchema,
   DesktopSharesLoopbackInputSchema,
   DesktopPreviewWebviewConfigSchema,
+  InstalledBrowserExtension,
   PreviewAnnotationSubmissionResultSchema,
   PreviewCaptureFailure,
-  DEFAULT_BROWSER_PROFILE_ID,
-  INCOGNITO_BROWSER_PROFILE_ID,
   PreviewForwardedShortcut,
   MAX_KEYBINDINGS_COUNT,
+  StagedBrowserExtension,
 } from "@cocode/contracts";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 import * as NodeURL from "node:url";
 
 import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
+import * as ElectronDialog from "../../electron/ElectronDialog.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as BrowserImport from "../../preview/BrowserImport/BrowserImport.ts";
+import * as BrowserSession from "../../preview/BrowserSession.ts";
+import * as DesktopBrowserExtensions from "../../preview/DesktopBrowserExtensions.ts";
 import * as LoopbackTunnel from "../../preview/LoopbackTunnel.ts";
 import * as PreviewManager from "../../preview/Manager.ts";
 import { normalizeCaptureFailure } from "../../preview/captureErrors.ts";
@@ -320,25 +338,7 @@ const clearCache = DesktopIpc.makeIpcMethod({
   }),
 });
 
-/** Keep the default profile's bare environment id so existing logins retain their partition. */
-export function resolvePartitionScope(
-  environmentId: string,
-  profileId: string | undefined,
-): {
-  readonly scope: string;
-  readonly persistent: boolean;
-  readonly namespace?: "profile";
-} {
-  if (profileId === undefined || profileId === DEFAULT_BROWSER_PROFILE_ID) {
-    return { scope: environmentId, persistent: true };
-  }
-  // JSON framing preserves lone UTF-16 surrogates; URI encoding throws and replacement would collide.
-  return {
-    scope: JSON.stringify([environmentId, profileId]),
-    persistent: profileId !== INCOGNITO_BROWSER_PROFILE_ID,
-    namespace: "profile" as const,
-  };
-}
+export const resolvePartitionScope = BrowserSession.resolvePreviewPartitionScope;
 
 /** Omitting a profile clears every partition; a named profile clears only its own partition. */
 const resolveClearPartitions = Effect.fn("desktop.ipc.preview.resolveClearPartitions")(function* (
@@ -363,11 +363,15 @@ const getPreviewConfig = DesktopIpc.makeIpcMethod({
     tunnelLoopback,
   }) {
     const manager = yield* PreviewManager.PreviewManager;
+    const extensions = yield* DesktopBrowserExtensions.DesktopBrowserExtensions;
     const tunnel = yield* LoopbackTunnel.LoopbackTunnel;
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
     const { scope, persistent, namespace } = resolvePartitionScope(environmentId, profileId);
     // Session creation installs UA and permission handlers before a guest can attach.
     const session = yield* manager.getBrowserSession(scope, persistent, namespace);
+    if (persistent) {
+      yield* extensions.reconcileSession(environmentId, profileId, session);
+    }
     // Routed before the renderer learns the partition, so no guest loads loopback directly.
     yield* tunnel.route({ environmentId, session, tunnelled: tunnelLoopback === true });
     return {
@@ -375,6 +379,119 @@ const getPreviewConfig = DesktopIpc.makeIpcMethod({
       webPreferences: PREVIEW_WEBVIEW_PREFERENCES,
       preloadUrl: NodeURL.pathToFileURL(environment.previewPickPreloadPath).href,
     };
+  }),
+});
+
+export const listExtensions = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PREVIEW_LIST_EXTENSIONS_CHANNEL,
+  payload: DesktopPreviewListExtensionsInputSchema,
+  result: BrowserExtensionListResult,
+  handler: Effect.fn("desktop.ipc.preview.listExtensions")(function* (input) {
+    const extensions = yield* DesktopBrowserExtensions.DesktopBrowserExtensions;
+    return yield* extensions.listExtensions(input);
+  }),
+});
+
+export const stageExtension = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PREVIEW_STAGE_EXTENSION_CHANNEL,
+  payload: DesktopPreviewStageExtensionInputSchema,
+  result: StagedBrowserExtension,
+  handler: Effect.fn("desktop.ipc.preview.stageExtension")(function* (input) {
+    const extensions = yield* DesktopBrowserExtensions.DesktopBrowserExtensions;
+    return yield* extensions.stageExtension(input);
+  }),
+});
+
+export const installExtension = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PREVIEW_INSTALL_EXTENSION_CHANNEL,
+  payload: DesktopPreviewInstallExtensionInputSchema,
+  result: InstalledBrowserExtension,
+  handler: Effect.fn("desktop.ipc.preview.installExtension")(function* (input) {
+    const extensions = yield* DesktopBrowserExtensions.DesktopBrowserExtensions;
+    return yield* extensions.installExtension(input);
+  }),
+});
+
+export const setExtensionEnabled = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PREVIEW_SET_EXTENSION_ENABLED_CHANNEL,
+  payload: DesktopPreviewSetExtensionEnabledInputSchema,
+  result: InstalledBrowserExtension,
+  handler: Effect.fn("desktop.ipc.preview.setExtensionEnabled")(function* (input) {
+    const extensions = yield* DesktopBrowserExtensions.DesktopBrowserExtensions;
+    return yield* extensions.setExtensionEnabled(input);
+  }),
+});
+
+export const uninstallExtension = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PREVIEW_UNINSTALL_EXTENSION_CHANNEL,
+  payload: DesktopPreviewUninstallExtensionInputSchema,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.preview.uninstallExtension")(function* (input) {
+    const extensions = yield* DesktopBrowserExtensions.DesktopBrowserExtensions;
+    yield* extensions.uninstallExtension(input);
+  }),
+});
+
+export const updateExtension = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PREVIEW_UPDATE_EXTENSION_CHANNEL,
+  payload: DesktopPreviewUpdateExtensionInputSchema,
+  result: BrowserExtensionUpdateResult,
+  handler: Effect.fn("desktop.ipc.preview.updateExtension")(function* (input) {
+    const extensions = yield* DesktopBrowserExtensions.DesktopBrowserExtensions;
+    return yield* extensions.updateExtension(input);
+  }),
+});
+
+export const clearProfileExtensions = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PREVIEW_CLEAR_PROFILE_EXTENSIONS_CHANNEL,
+  payload: DesktopPreviewClearProfileExtensionsInputSchema,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.preview.clearProfileExtensions")(function* (input) {
+    const extensions = yield* DesktopBrowserExtensions.DesktopBrowserExtensions;
+    yield* extensions.clearProfileExtensions(input);
+  }),
+});
+
+export const pickExtensionSource = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PREVIEW_PICK_EXTENSION_SOURCE_CHANNEL,
+  payload: DesktopPreviewPickExtensionSourceInputSchema,
+  result: DesktopPreviewPickedExtensionSourceSchema,
+  handler: Effect.fn("desktop.ipc.preview.pickExtensionSource")(function* ({ kind }) {
+    const dialog = yield* ElectronDialog.ElectronDialog;
+    const electronWindow = yield* ElectronWindow.ElectronWindow;
+    const owner = yield* electronWindow.focusedMainOrFirst;
+    if (kind === "unpacked") {
+      const folder = yield* dialog.pickFolder({ owner, defaultPath: Option.none() });
+      return Option.isSome(folder)
+        ? ({ kind: "unpacked", directoryPath: folder.value } as const)
+        : null;
+    }
+    const paths = yield* dialog.pickFiles({
+      owner,
+      defaultPath: Option.none(),
+      filters: [{ name: "Browser extensions", extensions: ["crx", "zip"] }],
+      multiple: false,
+    });
+    const filePath = paths[0];
+    if (filePath === undefined) return null;
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const info = yield* fileSystem.stat(filePath);
+    if (Number(info.size) > BROWSER_EXTENSION_MAX_ARCHIVE_BYTES) {
+      return yield* new BrowserExtensionError({
+        reason: "unsafe-archive",
+        detail: "Extension archive exceeds the 25 MB limit.",
+      });
+    }
+    const bytes = yield* fileSystem.readFile(filePath);
+    const fileName = path.basename(filePath);
+    const format = fileName.toLowerCase().endsWith(".crx") ? "crx" : "zip";
+    return {
+      kind: "archive",
+      fileName,
+      format,
+      bytesBase64: Buffer.from(bytes).toString("base64"),
+    } as const;
   }),
 });
 

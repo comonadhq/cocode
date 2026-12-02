@@ -1060,3 +1060,49 @@ it.effect("requires provider management to send /logout through chat", () =>
     ]);
   }).pipe(Effect.scoped),
 );
+
+it.effect(
+  "enforces settings:write for server browser extension writes and filesystem:read for unpacked server paths",
+  () =>
+    Effect.gen(function* () {
+      const extensionTags = [
+        WS_METHODS.previewListExtensions,
+        WS_METHODS.previewStageExtension,
+        WS_METHODS.previewInstallExtension,
+      ] as const;
+      const group = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, (typeof extensionTags)[number]> =>
+            !(extensionTags as ReadonlyArray<string>).includes(tag),
+        ),
+      );
+      const handlers = group.toLayer({
+        [WS_METHODS.previewListExtensions]: () => Effect.succeed({ extensions: [] }),
+        [WS_METHODS.previewStageExtension]: () => Effect.die("not expected"),
+        [WS_METHODS.previewInstallExtension]: () => Effect.die("not expected"),
+      });
+
+      const reader = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthOrchestrationReadScope]))),
+      );
+      expect(yield* reader[WS_METHODS.previewListExtensions]({ profileId: "default" })).toEqual({
+        extensions: [],
+      });
+      expect(
+        yield* reader[WS_METHODS.previewInstallExtension]({
+          profileId: "default",
+          stagingToken: "token",
+        }).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthSettingsWriteScope });
+
+      const settingsOnly = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthSettingsWriteScope]))),
+      );
+      expect(
+        yield* settingsOnly[WS_METHODS.previewStageExtension]({
+          profileId: "default",
+          source: { kind: "unpacked", directoryPath: "/tmp/ext" },
+        }).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthFilesystemReadScope });
+    }).pipe(Effect.scoped),
+);

@@ -203,4 +203,53 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("PreviewBrowser",
       );
     }),
   );
+
+  it.effect(
+    "validates macOS .app symlink chains and rejects absolute targets, escapes, and cycles",
+    () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const appRoot = "/staged/Google Chrome for Testing.app";
+        expect(
+          PreviewBrowser.validateStagedAppSymlinks(
+            path,
+            appRoot,
+            new Map([
+              [
+                `${appRoot}/Contents/Frameworks/Chromium.framework/Versions/Current`,
+                "158.0.8127.88",
+              ],
+              [
+                `${appRoot}/Contents/Frameworks/Chromium.framework/Chromium`,
+                "Versions/Current/Chromium",
+              ],
+            ]),
+          ),
+        ).toBe(true);
+        expect(
+          PreviewBrowser.validateStagedAppSymlinks(
+            path,
+            appRoot,
+            new Map([[`${appRoot}/Contents/BadAbsolute`, "/etc/passwd"]]),
+          ),
+        ).toBe(false);
+        expect(
+          PreviewBrowser.validateStagedAppSymlinks(
+            path,
+            appRoot,
+            new Map([[`${appRoot}/Contents/BadEscape`, "../../outside"]]),
+          ),
+        ).toBe(false);
+        expect(
+          PreviewBrowser.validateStagedAppSymlinks(
+            path,
+            appRoot,
+            new Map([
+              [`${appRoot}/Contents/A`, "B"],
+              [`${appRoot}/Contents/B`, "A"],
+            ]),
+          ),
+        ).toBe(false);
+      }),
+  );
 });

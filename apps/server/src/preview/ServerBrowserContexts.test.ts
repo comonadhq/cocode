@@ -299,6 +299,62 @@ describe("ServerBrowserContexts", () => {
     await pool.close();
   });
 
+  it("[control:b04-server-contexts] launches full Chrome with --headless=new and extension args only for persistent profiles with extensions, and restarts cleanly without wiping data", async () => {
+    const first = makeContext();
+    const second = makeContext();
+    launches.persistent
+      .mockResolvedValueOnce(first as unknown as BrowserContext)
+      .mockResolvedValueOnce(second as unknown as BrowserContext);
+    launches.launch.mockResolvedValue(makeBrowser() as unknown as Browser);
+    const fullExecutable = vi.fn(async () => "/test/full-chrome");
+    let enabledDirs: ReadonlyArray<string> = ["/test/ext/a", "/test/ext/b"];
+    const base = options();
+    const pool = new ServerBrowserContexts({
+      ...base,
+      fullExecutable,
+      extensionsForProfile: async (profileId) => (profileId === "work" ? enabledDirs : []),
+    });
+
+    await pool.contextFor("work");
+    expect(fullExecutable).toHaveBeenCalledTimes(1);
+    expect(base.executable).not.toHaveBeenCalled();
+    expect(launches.persistent).toHaveBeenLastCalledWith(
+      "/test/profiles/work",
+      expect.objectContaining({
+        executablePath: "/test/full-chrome",
+        headless: false,
+        ignoreDefaultArgs: ["--enable-automation", "--disable-extensions"],
+        args: expect.arrayContaining([
+          "--headless=new",
+          "--disable-extensions-except=/test/ext/a,/test/ext/b",
+          "--load-extension=/test/ext/a,/test/ext/b",
+        ]),
+      }),
+    );
+
+    // Incognito and isolated agent contexts always stay on chrome-headless-shell.
+    await pool.contextFor("work", "agent");
+    await pool.contextFor("incognito");
+    expect(base.executable).toHaveBeenCalledTimes(1);
+
+    // Restarting closes the persistent context without deleting profile storage and re-evaluates binary choice.
+    enabledDirs = [];
+    await pool.restartProfile("work");
+    expect(first.close).toHaveBeenCalledTimes(1);
+    expect(launches.rm).not.toHaveBeenCalled();
+
+    await pool.contextFor("work");
+    expect(launches.persistent).toHaveBeenLastCalledWith(
+      "/test/profiles/work",
+      expect.objectContaining({
+        executablePath: "/test/chromium",
+        headless: true,
+        ignoreDefaultArgs: ["--enable-automation"],
+      }),
+    );
+    await pool.close();
+  });
+
   it.each([undefined, "default"])(
     "never retries a failed %s launch with the sandbox disabled",
     async (profile) => {

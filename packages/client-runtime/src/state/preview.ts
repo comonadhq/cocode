@@ -31,6 +31,11 @@ export function createPreviewEnvironmentAtoms<R, E>(
       tag: WS_METHODS.previewListProfiles,
       staleTimeMs: 30_000,
     }),
+    listExtensions: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:preview:list-extensions",
+      tag: WS_METHODS.previewListExtensions,
+      staleTimeMs: 30_000,
+    }),
     events: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:preview:events",
       tag: WS_METHODS.subscribePreviewEvents,
@@ -71,6 +76,26 @@ export function createPreviewEnvironmentAtoms<R, E>(
     clearProfile: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:preview:clear-profile",
       tag: WS_METHODS.previewClearProfile,
+    }),
+    stageExtension: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:preview:stage-extension",
+      tag: WS_METHODS.previewStageExtension,
+    }),
+    installExtension: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:preview:install-extension",
+      tag: WS_METHODS.previewInstallExtension,
+    }),
+    setExtensionEnabled: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:preview:set-extension-enabled",
+      tag: WS_METHODS.previewSetExtensionEnabled,
+    }),
+    uninstallExtension: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:preview:uninstall-extension",
+      tag: WS_METHODS.previewUninstallExtension,
+    }),
+    updateExtension: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:preview:update-extension",
+      tag: WS_METHODS.previewUpdateExtension,
     }),
     reportProfiles: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:preview:report-profiles",

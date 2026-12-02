@@ -56,6 +56,8 @@ const stubWorkerBadges = (client: Browser | BrowserContext) => {
 interface Options {
   readonly profilesDir: string;
   readonly executable: () => Promise<string>;
+  readonly fullExecutable?: () => Promise<string>;
+  readonly extensionsForProfile?: (profileId: string) => Promise<ReadonlyArray<string>>;
   /**
    * A path that starts `executable`, such as one that moves Chrome out of the server's cgroup.
    * Released after the whole launch call, since Playwright retries the same path after a glibc race.
@@ -135,6 +137,7 @@ export class ServerBrowserContexts {
   private readonly options: Options;
   private readonly contexts = new Map<string, Promise<BrowserContext>>();
   private readonly clearing = new Map<string, Promise<void>>();
+  private readonly profileTransitions = new Map<string, Promise<void>>();
   private browser: Promise<Browser> | undefined;
   private closing: Promise<void> | undefined;
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -144,10 +147,15 @@ export class ServerBrowserContexts {
     this.options = options;
   }
 
-  private async launchOptions() {
-    const executable = await this.options.executable();
+  private async launchOptions(extensionDirs: ReadonlyArray<string> = []) {
+    const withExtensions = extensionDirs.length > 0;
+    const executable =
+      withExtensions && this.options.fullExecutable !== undefined
+        ? await this.options.fullExecutable()
+        : await this.options.executable();
     const env = this.options.env ?? process.env;
     const userAgent = workerUserAgent(this.options.chrome);
+    const joinedExtensions = extensionDirs.join(",");
     return {
       executable,
       env,
@@ -156,9 +164,21 @@ export class ServerBrowserContexts {
         "--force-device-scale-factor=2",
         "--disable-blink-features=AutomationControlled",
         ...(userAgent === null ? [] : [`--user-agent=${userAgent}`]),
+        ...(withExtensions
+          ? [
+              "--headless=new",
+              "--hide-scrollbars",
+              "--mute-audio",
+              "--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4",
+              `--disable-extensions-except=${joinedExtensions}`,
+              `--load-extension=${joinedExtensions}`,
+            ]
+          : []),
       ],
-      ignoreDefaultArgs: ["--enable-automation"],
-      headless: true,
+      ignoreDefaultArgs: withExtensions
+        ? ["--enable-automation", "--disable-extensions"]
+        : ["--enable-automation"],
+      headless: !withExtensions,
       // Only an explicit operator opt-out disables sandboxing. Launch errors never do.
       chromiumSandbox: !sandboxDisabled(env),
     };
@@ -233,7 +253,7 @@ export class ServerBrowserContexts {
     const key = JSON.stringify([profileId, isolationKey ?? null]);
     const cached = this.contexts.get(key);
     if (cached) return cached;
-    const cleared = this.clearing.get(key)?.catch(constVoid) ?? Promise.resolve();
+    const cleared = this.profileTransitions.get(key)?.catch(constVoid) ?? Promise.resolve();
     const pending = cleared
       .then(() => this.createContext(profileId, isolationKey))
       .then(async (context) => {
@@ -262,7 +282,8 @@ export class ServerBrowserContexts {
     }
     const directory = this.profileDirectory(profileId);
     await NodeFSP.mkdir(directory, { recursive: true });
-    const { executable, ...options } = await this.launchOptions();
+    const extensionDirs = (await this.options.extensionsForProfile?.(profileId)) ?? [];
+    const { executable, ...options } = await this.launchOptions(extensionDirs);
     const { chromium } = loadPlaywright();
     const context = await this.launch(executable, (executablePath) =>
       chromium.launchPersistentContext(directory, {
@@ -308,20 +329,45 @@ export class ServerBrowserContexts {
     return { browser, page };
   }
 
+  private runProfileTransition(
+    profileId: string,
+    work: (detached: Promise<BrowserContext> | undefined) => Promise<void>,
+  ) {
+    const key = JSON.stringify([profileId, null]);
+    // Detach any cached context synchronously so a concurrent contextFor queues behind this transition.
+    const detached = this.contexts.get(key);
+    if (detached) this.contexts.delete(key);
+    const previous = this.profileTransitions.get(key)?.catch(constVoid) ?? Promise.resolve();
+    const transition = previous.then(() => work(detached));
+    this.profileTransitions.set(key, transition);
+    void transition.finally(() => {
+      if (this.profileTransitions.get(key) === transition) this.profileTransitions.delete(key);
+    });
+    return transition;
+  }
+
+  /** Closes the cached persistent context without deleting profile cookies or storage. */
+  async restartProfile(profileId: string) {
+    if (profileId === INCOGNITO_BROWSER_PROFILE_ID) return;
+    await this.runProfileTransition(profileId, async (detached) => {
+      if (!detached) return;
+      const context = await detached.catch(() => undefined);
+      await context?.close().catch(constVoid);
+    });
+  }
+
   async clearProfile(profileId: string) {
     if (profileId === INCOGNITO_BROWSER_PROFILE_ID) return;
     const key = JSON.stringify([profileId, null]);
     const existing = this.clearing.get(key);
     if (existing) return existing;
-    const clearing = (async () => {
-      const pending = this.contexts.get(key);
-      if (pending) {
-        this.contexts.delete(key);
-        const context = await pending.catch(() => undefined);
+    const clearing = this.runProfileTransition(profileId, async (detached) => {
+      if (detached) {
+        const context = await detached.catch(() => undefined);
         await context?.close();
       }
       await NodeFSP.rm(this.profileDirectory(profileId), { recursive: true, force: true });
-    })();
+    });
     this.clearing.set(key, clearing);
     try {
       await clearing;

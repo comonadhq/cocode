@@ -3432,7 +3432,20 @@ export const layerWsRpc = (
         [WS_METHODS.previewClose]: (input) => previewManager.close(input),
         [WS_METHODS.previewList]: (input) => previewManager.list(input),
         [WS_METHODS.previewListProfiles]: () => serverBrowser.listProfiles,
-        [WS_METHODS.previewClearProfile]: (input) => serverBrowser.clearProfile(input.profileId),
+        [WS_METHODS.previewListExtensions]: (input) => serverBrowser.listExtensions(input),
+        [WS_METHODS.previewStageExtension]: (input) => serverBrowser.stageExtension(input),
+        [WS_METHODS.previewInstallExtension]: (input) => serverBrowser.installExtension(input),
+        [WS_METHODS.previewSetExtensionEnabled]: (input) =>
+          serverBrowser.setExtensionEnabled(input),
+        [WS_METHODS.previewUninstallExtension]: (input) => serverBrowser.uninstallExtension(input),
+        [WS_METHODS.previewUpdateExtension]: (input) => serverBrowser.updateExtension(input),
+        [WS_METHODS.previewClearProfile]: (input) =>
+          serverBrowser.clearProfile(
+            input.profileId,
+            input.removeExtensions === undefined
+              ? undefined
+              : { removeExtensions: input.removeExtensions },
+          ),
         [WS_METHODS.previewReportProfiles]: (input) => reportProfiles(input),
         [WS_METHODS.previewReportStatus]: (input) => previewManager.reportStatus(input),
         [WS_METHODS.subscribePreviewEvents]: (_input) => previewManager.events,

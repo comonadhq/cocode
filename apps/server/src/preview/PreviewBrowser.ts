@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - Effect has no incremental digest.
 import * as EffectNodeStream from "@effect/platform-node/NodeStream";
 import * as HostProcess from "@cocode/shared/HostProcess";
+import { openZipArchive } from "@cocode/shared/zipArchive";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -17,11 +18,11 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import * as NodeCrypto from "node:crypto";
+import type * as NodeStream from "node:stream";
 
 import * as ServerConfig from "../config.ts";
-import { openZipArchive } from "../zipArchive.ts";
 
-// Update the version, sizes and hashes from each chrome-headless-shell zip listed at
+// Update the version, sizes and hashes from each chrome-headless-shell and chrome zip listed at
 // https://googlechromelabs.github.io/chrome-for-testing/known-good-versions-with-downloads.json
 // Never pin below 156.0.8078.70: the shell has no CRLSet and older SPKI blocklists trust
 // compromised eMudhra intermediates (crrev.com/c/8627687).
@@ -52,6 +53,37 @@ const ARCHIVES = {
     sha256: "e935ea2d4633495b5e9ab7bc66bcd982806329c0ee9ecbafc1ac9596a3b34cdb",
   },
 } as const;
+
+const FULL_CHROME_ARCHIVES = {
+  linux64: {
+    bytes: 208_082_347,
+    sha256: "59e3b43f8b3aaa292238fbdcfb36a93127debd53e212510dcdc2cc8812b4b57e",
+  },
+  "linux-arm64": {
+    bytes: 205_794_810,
+    sha256: "91669b5de79af808d498037dd974e4b09461776a1b5240b3bb656abd17e5d3ab",
+  },
+  "mac-arm64": {
+    bytes: 200_337_306,
+    sha256: "6caf16b007aafaf6d4a4db252262be8ebbf0d91a2af005257e388996dbe463d6",
+  },
+  "mac-x64": {
+    bytes: 213_548_436,
+    sha256: "4529a2bdbea10cf69f79b8b0ff43a5a23e8dc8b033da85cbe873afb81855579a",
+  },
+  win32: {
+    bytes: 196_213_788,
+    sha256: "b994ff42d7b4b6c90bf66e13d7f4653ee4bb88dd5677e08241c2f3f01a61e877",
+  },
+  win64: {
+    bytes: 214_931_627,
+    sha256: "fda73ca9ffc7f02c5c85165cb472152540a76a7cecd8ec11314ea781e4454109",
+  },
+} as const;
+
+const FULL_CHROME_MAC_APP = "Google Chrome for Testing.app";
+const MAX_SYMLINK_TARGET_BYTES = 4_096;
+const MAX_SYMLINK_HOPS = 20;
 
 const chromePlatform = (platform: NodeJS.Platform, arch: NodeJS.Architecture) => {
   switch (platform) {
@@ -88,6 +120,32 @@ const previewBrowserRelease = (
         url: `https://storage.googleapis.com/chrome-for-testing-public/${VERSION}/${chrome}/chrome-headless-shell-${chrome}.zip`,
         ...ARCHIVES[chrome],
       };
+};
+
+const fullChromeRelease = (
+  platform: NodeJS.Platform,
+  arch: NodeJS.Architecture,
+): PreviewBrowserRelease | null => {
+  const chrome = chromePlatform(platform, arch);
+  return chrome === null
+    ? null
+    : {
+        version: VERSION,
+        platform: chrome,
+        url: `https://storage.googleapis.com/chrome-for-testing-public/${VERSION}/${chrome}/chrome-${chrome}.zip`,
+        ...FULL_CHROME_ARCHIVES[chrome],
+      };
+};
+
+const fullChromeExecutableRelativePath = (platform: NodeJS.Platform): string => {
+  switch (platform) {
+    case "darwin":
+      return `${FULL_CHROME_MAC_APP}/Contents/MacOS/Google Chrome for Testing`;
+    case "win32":
+      return "chrome.exe";
+    default:
+      return "chrome";
+  }
 };
 
 const megabytes = (bytes: number) => Math.round(bytes / 1_000_000);
@@ -132,12 +190,19 @@ export class PreviewBrowser extends Context.Service<
       PreviewBrowserInstallError | PreviewBrowserInstallingError | PreviewBrowserUnsupportedError
     >;
     readonly installed: Effect.Effect<Option.Option<string>>;
+    /** On-demand full Chrome for Testing binary used only by persistent profiles with enabled extensions. */
+    readonly fullExecutable: Effect.Effect<
+      string,
+      PreviewBrowserInstallError | PreviewBrowserInstallingError | PreviewBrowserUnsupportedError
+    >;
+    readonly fullInstalled: Effect.Effect<Option.Option<string>>;
   }
 >()("cocode/preview/PreviewBrowser") {}
 
 export interface PreviewBrowserOptions {
   readonly baseDir: string;
   readonly release?: PreviewBrowserRelease | null;
+  readonly fullRelease?: PreviewBrowserRelease | null;
   /** How long a caller waits on an install in progress. Provider tool calls time out near 60s. */
   readonly wait?: Duration.Input;
 }
@@ -157,9 +222,89 @@ type InstallState =
   | { readonly _tag: "installed"; readonly executable: string }
   | { readonly _tag: "failed"; readonly error: PreviewBrowserInstallError };
 
-export const makePreviewBrowser = Effect.fn("PreviewBrowser.make")(function* (
-  options: PreviewBrowserOptions,
-) {
+const readSymlinkTarget = (
+  readable: NodeStream.Readable,
+): Effect.Effect<string, PreviewBrowserInstallError> =>
+  Effect.callback<string, PreviewBrowserInstallError>((resume) => {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    let settled = false;
+    const fail = (detail: string, cause?: unknown) => {
+      if (settled) return;
+      settled = true;
+      readable.destroy();
+      resume(Effect.fail(new PreviewBrowserInstallError({ detail, cause })));
+    };
+    readable.on("data", (chunk: Buffer | Uint8Array) => {
+      total += chunk.byteLength;
+      if (total > MAX_SYMLINK_TARGET_BYTES) {
+        fail("The archive contains an oversized symlink target.");
+        return;
+      }
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    });
+    readable.on("error", (cause) => fail("Could not read an archive symlink.", cause));
+    readable.on("end", () => {
+      if (settled) return;
+      settled = true;
+      resume(Effect.succeed(Buffer.concat(chunks, total).toString("utf8")));
+    });
+    return Effect.sync(() => {
+      readable.destroy();
+    });
+  });
+
+/**
+ * Validates that every macOS `.app` symlink target is relative, cycle-free, and stays inside
+ * the staged `.app` root even when links chain through one another.
+ */
+export function validateStagedAppSymlinks(
+  path: Path.Path,
+  appRoot: string,
+  symlinks: ReadonlyMap<string, string>,
+): boolean {
+  const normalizedRoot = path.resolve(appRoot);
+  const insideRoot = (candidate: string) =>
+    candidate === normalizedRoot || candidate.startsWith(`${normalizedRoot}${path.sep}`);
+
+  for (const [linkAbs, rawTarget] of symlinks) {
+    if (!insideRoot(linkAbs)) return false;
+    if (
+      rawTarget.length === 0 ||
+      rawTarget.includes("\0") ||
+      rawTarget.startsWith("/") ||
+      rawTarget.startsWith("\\") ||
+      /^[a-zA-Z]:/.test(rawTarget)
+    ) {
+      return false;
+    }
+    const visited = new Set<string>([linkAbs]);
+    let currentLink = linkAbs;
+    let currentTarget = rawTarget;
+    for (let hops = 0; hops < MAX_SYMLINK_HOPS; hops += 1) {
+      const resolved = path.resolve(path.dirname(currentLink), currentTarget);
+      if (!insideRoot(resolved)) return false;
+      const chained = symlinks.get(resolved);
+      if (chained === undefined) break;
+      if (visited.has(resolved) || hops === MAX_SYMLINK_HOPS - 1) return false;
+      visited.add(resolved);
+      currentLink = resolved;
+      currentTarget = chained;
+    }
+  }
+  return true;
+}
+
+const makeBinaryInstaller = Effect.fn("PreviewBrowser.makeBinaryInstaller")(function* (config: {
+  readonly baseDir: string;
+  readonly toolDirName: string;
+  readonly archivePrefix: (platformName: string) => string;
+  readonly executableRelativePath: string;
+  readonly allowAppSymlinks: boolean;
+  readonly release: PreviewBrowserRelease | null;
+  readonly wait: Duration.Input;
+  readonly spanName: string;
+}) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const http = yield* HttpClient.HttpClient;
@@ -167,23 +312,19 @@ export const makePreviewBrowser = Effect.fn("PreviewBrowser.make")(function* (
   const serviceScope = yield* Effect.scope;
   const platform = yield* HostProcess.Platform;
   const arch = yield* HostProcess.Architecture;
-  const release =
-    options.release === undefined ? previewBrowserRelease(platform, arch) : options.release;
-  const wait = options.wait ?? "45 seconds";
+  const release = config.release;
   const installRoot = path.join(
-    options.baseDir,
+    config.baseDir,
     "tools",
-    "chrome-headless-shell",
+    config.toolDirName,
     release?.platform ?? `${platform}-${arch}`,
   );
-  const executableName =
-    platform === "win32" ? "chrome-headless-shell.exe" : "chrome-headless-shell";
   const gate = yield* Semaphore.make(1);
   let state: InstallState = { _tag: "idle" };
   const progress = { downloadedBytes: 0, unpacking: false };
 
-  const installedExecutable = (release: PreviewBrowserRelease) => {
-    const executable = path.join(installRoot, release.version, executableName);
+  const installedExecutable = (targetRelease: PreviewBrowserRelease) => {
+    const executable = path.join(installRoot, targetRelease.version, config.executableRelativePath);
     return fs.stat(executable).pipe(
       Effect.map((info) =>
         info.type === "File" && (platform === "win32" || (info.mode & 0o111) !== 0)
@@ -195,16 +336,16 @@ export const makePreviewBrowser = Effect.fn("PreviewBrowser.make")(function* (
   };
 
   const download = Effect.fn("PreviewBrowser.download")(
-    function* (release: PreviewBrowserRelease, archivePath: string) {
+    function* (targetRelease: PreviewBrowserRelease, archivePath: string) {
       const response = yield* http
-        .execute(HttpClientRequest.get(release.url))
+        .execute(HttpClientRequest.get(targetRelease.url))
         .pipe(Effect.flatMap(HttpClientResponse.filterStatusOk));
       const contentLength = response.headers["content-length"];
       const contentEncoding = response.headers["content-encoding"]?.trim().toLowerCase();
       if (
         (contentEncoding === undefined || contentEncoding === "identity") &&
         contentLength !== undefined &&
-        Number(contentLength) !== release.bytes
+        Number(contentLength) !== targetRelease.bytes
       ) {
         return yield* new PreviewBrowserInstallError({
           detail: "The download size did not match the pinned release.",
@@ -215,7 +356,7 @@ export const makePreviewBrowser = Effect.fn("PreviewBrowser.make")(function* (
         Stream.tap((chunk) =>
           Effect.suspend(() => {
             progress.downloadedBytes += chunk.byteLength;
-            if (progress.downloadedBytes > release.bytes) {
+            if (progress.downloadedBytes > targetRelease.bytes) {
               return Effect.fail(
                 new PreviewBrowserInstallError({
                   detail: "The download was larger than the pinned release.",
@@ -228,7 +369,10 @@ export const makePreviewBrowser = Effect.fn("PreviewBrowser.make")(function* (
         ),
         Stream.run(fs.sink(archivePath, { flag: "wx", mode: 0o600 })),
       );
-      if (progress.downloadedBytes !== release.bytes || hash.digest("hex") !== release.sha256) {
+      if (
+        progress.downloadedBytes !== targetRelease.bytes ||
+        hash.digest("hex") !== targetRelease.sha256
+      ) {
         return yield* new PreviewBrowserInstallError({
           detail: "The download failed its size or SHA-256 check. Nothing was installed.",
         });
@@ -243,7 +387,7 @@ export const makePreviewBrowser = Effect.fn("PreviewBrowser.make")(function* (
   );
 
   const extract = Effect.fn("PreviewBrowser.extract")(
-    function* (release: PreviewBrowserRelease, archivePath: string, destination: string) {
+    function* (targetRelease: PreviewBrowserRelease, archivePath: string, destination: string) {
       const archive = yield* openZipArchive(
         archivePath,
         (detail, cause) => new PreviewBrowserInstallError({ detail, cause }),
@@ -251,15 +395,21 @@ export const makePreviewBrowser = Effect.fn("PreviewBrowser.make")(function* (
       const unsafe = new PreviewBrowserInstallError({
         detail: "The archive contains an unexpected or unsafe entry.",
       });
-      const root = `chrome-headless-shell-${release.platform}/`;
+      const root = config.archivePrefix(targetRelease.platform);
+      const appPrefix = `${FULL_CHROME_MAC_APP}/`;
+      const appRoot = path.resolve(destination, FULL_CHROME_MAC_APP);
       yield* fs.makeDirectory(destination);
+      const pendingSymlinks = new Map<string, string>();
+      const seenPaths = new Set<string>();
       let foundExecutable = false;
+
       for (;;) {
         const entry = yield* archive.next;
         if (!entry) break;
         const unixMode = entry.externalFileAttributes >>> 16;
         const unixType = unixMode & 0o170000;
         const isDirectory = entry.fileName.endsWith("/");
+        const isSymlink = unixType === 0o120000;
         const relative = entry.fileName.startsWith(root) ? entry.fileName.slice(root.length) : null;
         const target = relative === null ? null : path.resolve(destination, relative);
         if (
@@ -267,16 +417,38 @@ export const makePreviewBrowser = Effect.fn("PreviewBrowser.make")(function* (
           target === null ||
           (relative !== "" && !target.startsWith(`${destination}${path.sep}`)) ||
           relative.split("/").includes("..") ||
-          (unixType !== 0 && unixType !== (isDirectory ? 0o040000 : 0o100000)) ||
           (entry.generalPurposeBitFlag & 1) !== 0 ||
           ![0, 8].includes(entry.compressionMethod)
         ) {
+          return yield* unsafe;
+        }
+        if (isSymlink) {
+          if (
+            !config.allowAppSymlinks ||
+            isDirectory ||
+            !relative.startsWith(appPrefix) ||
+            seenPaths.has(target)
+          ) {
+            return yield* unsafe;
+          }
+          seenPaths.add(target);
+          const linkTarget = yield* Effect.scoped(
+            archive.streamEntry(entry).pipe(Effect.flatMap(readSymlinkTarget)),
+          );
+          pendingSymlinks.set(target, linkTarget);
+          continue;
+        }
+        if (unixType !== 0 && unixType !== (isDirectory ? 0o040000 : 0o100000)) {
           return yield* unsafe;
         }
         if (isDirectory) {
           yield* fs.makeDirectory(target, { recursive: true });
           continue;
         }
+        if (seenPaths.has(target)) {
+          return yield* unsafe;
+        }
+        seenPaths.add(target);
         yield* fs.makeDirectory(path.dirname(target), { recursive: true });
         yield* Effect.gen(function* () {
           const readable = yield* archive.streamEntry(entry);
@@ -289,11 +461,22 @@ export const makePreviewBrowser = Effect.fn("PreviewBrowser.make")(function* (
         if (platform !== "win32" && (unixMode & 0o777) !== 0) {
           yield* fs.chmod(target, unixMode & 0o777);
         }
-        if (relative === executableName) foundExecutable = true;
+        if (relative === config.executableRelativePath) foundExecutable = true;
       }
+
+      if (pendingSymlinks.size > 0) {
+        if (!validateStagedAppSymlinks(path, appRoot, pendingSymlinks)) {
+          return yield* unsafe;
+        }
+        for (const [linkAbs, linkTarget] of pendingSymlinks) {
+          yield* fs.makeDirectory(path.dirname(linkAbs), { recursive: true });
+          yield* fs.symlink(linkTarget, linkAbs);
+        }
+      }
+
       if (!foundExecutable) {
         return yield* new PreviewBrowserInstallError({
-          detail: "The archive does not contain chrome-headless-shell.",
+          detail: `The archive does not contain ${config.executableRelativePath}.`,
         });
       }
     },
@@ -306,7 +489,7 @@ export const makePreviewBrowser = Effect.fn("PreviewBrowser.make")(function* (
   );
 
   const install = Effect.fn("PreviewBrowser.install")(
-    function* (release: PreviewBrowserRelease) {
+    function* (targetRelease: PreviewBrowserRelease) {
       yield* Effect.gen(function* () {
         yield* fs.makeDirectory(installRoot, { recursive: true });
         // Staging shares the install root's filesystem so publishing is one rename.
@@ -316,21 +499,21 @@ export const makePreviewBrowser = Effect.fn("PreviewBrowser.make")(function* (
         });
         const archivePath = path.join(staging, "download.zip");
         const unpacked = path.join(staging, "browser");
-        yield* download(release, archivePath);
+        yield* download(targetRelease, archivePath);
         progress.unpacking = true;
-        yield* extract(release, archivePath, unpacked);
-        const destination = path.join(installRoot, release.version);
+        yield* extract(targetRelease, archivePath, unpacked);
+        const destination = path.join(installRoot, targetRelease.version);
         yield* fs.remove(destination, { recursive: true, force: true });
         yield* fs.rename(unpacked, destination);
       }).pipe(Effect.scoped);
       // Shared homes may still use the newest other version or staging directories touched within the last hour.
       const entries = yield* fs.readDirectory(installRoot);
       const previous = entries
-        .filter((name) => name !== release.version && !name.startsWith("."))
+        .filter((name) => name !== targetRelease.version && !name.startsWith("."))
         .toSorted((left, right) => right.localeCompare(left, "en", { numeric: true }))[0];
       const now = yield* Clock.currentTimeMillis;
       yield* Effect.forEach(
-        entries.filter((name) => name !== release.version && name !== previous),
+        entries.filter((name) => name !== targetRelease.version && name !== previous),
         (name) =>
           Effect.gen(function* () {
             const target = path.join(installRoot, name);
@@ -350,12 +533,12 @@ export const makePreviewBrowser = Effect.fn("PreviewBrowser.make")(function* (
           ),
         { discard: true },
       );
-      return path.join(installRoot, release.version, executableName);
+      return path.join(installRoot, targetRelease.version, config.executableRelativePath);
     },
     Effect.mapError(wrapFailure("Could not save the browser in CoCode's home directory.")),
   );
 
-  const join = (release: PreviewBrowserRelease) =>
+  const join = (targetRelease: PreviewBrowserRelease) =>
     gate.withPermit(
       Effect.gen(function* () {
         if (state._tag === "installing") return state;
@@ -364,9 +547,9 @@ export const makePreviewBrowser = Effect.fn("PreviewBrowser.make")(function* (
           state = { _tag: "idle" };
           return failed;
         }
-        const installed = yield* installedExecutable(release);
-        if (Option.isSome(installed)) {
-          state = { _tag: "installed", executable: installed.value };
+        const existing = yield* installedExecutable(targetRelease);
+        if (Option.isSome(existing)) {
+          state = { _tag: "installed", executable: existing.value };
           return state;
         }
         const done = yield* Deferred.make<string, PreviewBrowserInstallError>();
@@ -374,7 +557,7 @@ export const makePreviewBrowser = Effect.fn("PreviewBrowser.make")(function* (
         progress.unpacking = false;
         const installing: InstallState = { _tag: "installing", done };
         state = installing;
-        yield* install(release).pipe(
+        yield* install(targetRelease).pipe(
           Effect.onExit((exit) =>
             gate
               .withPermit(
@@ -421,7 +604,7 @@ export const makePreviewBrowser = Effect.fn("PreviewBrowser.make")(function* (
         return yield* Deferred.await(current.done).pipe(
           Effect.tapError(clearFailure),
           Effect.timeoutOrElse({
-            duration: wait,
+            duration: config.wait,
             orElse: () =>
               Effect.fail(
                 new PreviewBrowserInstallingError({
@@ -433,11 +616,51 @@ export const makePreviewBrowser = Effect.fn("PreviewBrowser.make")(function* (
           }),
         );
     }
-  }).pipe(Effect.withSpan("PreviewBrowser.executable"));
+  }).pipe(Effect.withSpan(config.spanName));
 
   const installed = release === null ? Effect.succeedNone : installedExecutable(release);
 
-  return PreviewBrowser.of({ executable, installed });
+  return { executable, installed };
+});
+
+export const makePreviewBrowser = Effect.fn("PreviewBrowser.make")(function* (
+  options: PreviewBrowserOptions,
+) {
+  const platform = yield* HostProcess.Platform;
+  const arch = yield* HostProcess.Architecture;
+  const wait = options.wait ?? "45 seconds";
+
+  const shell = yield* makeBinaryInstaller({
+    baseDir: options.baseDir,
+    toolDirName: "chrome-headless-shell",
+    archivePrefix: (chrome) => `chrome-headless-shell-${chrome}/`,
+    executableRelativePath:
+      platform === "win32" ? "chrome-headless-shell.exe" : "chrome-headless-shell",
+    allowAppSymlinks: false,
+    release:
+      options.release === undefined ? previewBrowserRelease(platform, arch) : options.release,
+    wait,
+    spanName: "PreviewBrowser.executable",
+  });
+
+  const full = yield* makeBinaryInstaller({
+    baseDir: options.baseDir,
+    toolDirName: "chrome",
+    archivePrefix: (chrome) => `chrome-${chrome}/`,
+    executableRelativePath: fullChromeExecutableRelativePath(platform),
+    allowAppSymlinks: platform === "darwin",
+    release:
+      options.fullRelease === undefined ? fullChromeRelease(platform, arch) : options.fullRelease,
+    wait,
+    spanName: "PreviewBrowser.fullExecutable",
+  });
+
+  return PreviewBrowser.of({
+    executable: shell.executable,
+    installed: shell.installed,
+    fullExecutable: full.executable,
+    fullInstalled: full.installed,
+  });
 });
 
 export const layer = Layer.effect(

@@ -2107,6 +2107,9 @@ importers:
       yaml:
         specifier: ^2.9.0
         version: 2.9.0
+      yauzl:
+        specifier: ^3.4.0
+        version: 3.4.0
     devDependencies:
       '@effect/platform-node':
         specifier: 4.1.6
@@ -2126,6 +2129,9 @@ importers:
       '@types/node':
         specifier: 24.12.4
         version: 24.12.4
+      '@types/yauzl':
+        specifier: ^3.4.0
+        version: 3.4.0
       hast-util-to-html:
         specifier: ^9.0.5
         version: 9.0.5

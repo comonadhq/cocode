@@ -112,6 +112,14 @@ export const PREVIEW_CLEAR_CACHE_CHANNEL = "desktop:preview-clear-cache";
 export const PREVIEW_GET_CONFIG_CHANNEL = "desktop:preview-get-config";
 export const PREVIEW_IMPORT_SOURCES_CHANNEL = "desktop:preview-import-sources";
 export const PREVIEW_IMPORT_COOKIES_CHANNEL = "desktop:preview-import-cookies";
+export const PREVIEW_LIST_EXTENSIONS_CHANNEL = "desktop:preview-list-extensions";
+export const PREVIEW_STAGE_EXTENSION_CHANNEL = "desktop:preview-stage-extension";
+export const PREVIEW_INSTALL_EXTENSION_CHANNEL = "desktop:preview-install-extension";
+export const PREVIEW_SET_EXTENSION_ENABLED_CHANNEL = "desktop:preview-set-extension-enabled";
+export const PREVIEW_UNINSTALL_EXTENSION_CHANNEL = "desktop:preview-uninstall-extension";
+export const PREVIEW_UPDATE_EXTENSION_CHANNEL = "desktop:preview-update-extension";
+export const PREVIEW_CLEAR_PROFILE_EXTENSIONS_CHANNEL = "desktop:preview-clear-profile-extensions";
+export const PREVIEW_PICK_EXTENSION_SOURCE_CHANNEL = "desktop:preview-pick-extension-source";
 export const PREVIEW_SET_ANNOTATION_THEME_CHANNEL = "desktop:preview-set-annotation-theme";
 export const PREVIEW_SET_ANNOTATION_SEND_ENABLED_CHANNEL =
   "desktop:preview-set-annotation-send-enabled";

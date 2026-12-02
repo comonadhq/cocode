@@ -2,6 +2,15 @@
 // Screencasts ignore emulated device scale; real 2x keeps captures sharp.
 // --disable-gpu uses cheaper software compositing while preserving SwiftShader WebGL.
 import {
+  BrowserExtensionError,
+  type BrowserExtensionInstallInput,
+  type BrowserExtensionListInput,
+  type BrowserExtensionListResult,
+  type BrowserExtensionSetEnabledInput,
+  type BrowserExtensionStageInput,
+  type BrowserExtensionUninstallInput,
+  type BrowserExtensionUpdateInput,
+  type BrowserExtensionUpdateResult,
   BrowserProfile,
   BrowserProfileId,
   BUILT_IN_BROWSER_PROFILES,
@@ -11,9 +20,12 @@ import {
   FILL_PREVIEW_VIEWPORT,
   findBrowserProfile,
   INCOGNITO_BROWSER_PROFILE_ID,
+  type InstalledBrowserExtension,
   isBuiltInBrowserProfileId,
+  managedPolicyDeniedMessage,
   resolveBrowserProfiles,
   resolveEffectiveBrowserProfileId,
+  type StagedBrowserExtension,
   type PreviewListProfilesResult,
   type PreviewReportProfilesInput,
   type PreviewReportStatusInput,
@@ -58,6 +70,7 @@ import {
 } from "@cocode/contracts";
 import { AgentScope, agentScopeLauncherScript } from "@cocode/shared/AgentScope";
 import { writeFileStringAtomically } from "@cocode/shared/atomicWrite";
+import { makeBrowserExtensionStore } from "@cocode/shared/browserExtensions/importer";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { appLinkUrl } from "@cocode/shared/appLinks";
 import { normalizePreviewUrl } from "@cocode/shared/preview";
@@ -97,6 +110,7 @@ import { resolveRootCliCommand } from "../cli/invocation.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as PreviewAutomationBroker from "../mcp/PreviewAutomationBroker.ts";
 import * as ProjectionStoreV2 from "../orchestration-v2/ProjectionStore.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as DesktopBrowserChannel from "./DesktopBrowserChannel.ts";
 import * as PreviewAgentActivity from "./PreviewAgentActivity.ts";
@@ -406,11 +420,38 @@ export class ServerBrowser extends Context.Service<
       readonly downloadId: string;
     }) => Effect.Effect<Option.Option<{ readonly path: string; readonly fileName: string }>>;
 
-    readonly clearProfile: (profileId: string) => Effect.Effect<void, PreviewClearProfileError>;
+    readonly clearProfile: (
+      profileId: string,
+      options?: { readonly removeExtensions?: boolean },
+    ) => Effect.Effect<void, PreviewClearProfileError>;
 
     readonly profileReporter: Effect.Effect<ProfileReporter, never, Scope.Scope>;
 
     readonly listProfiles: Effect.Effect<PreviewListProfilesResult>;
+
+    readonly listExtensions: (
+      input: BrowserExtensionListInput,
+    ) => Effect.Effect<BrowserExtensionListResult, BrowserExtensionError>;
+
+    readonly stageExtension: (
+      input: BrowserExtensionStageInput,
+    ) => Effect.Effect<StagedBrowserExtension, BrowserExtensionError>;
+
+    readonly installExtension: (
+      input: BrowserExtensionInstallInput,
+    ) => Effect.Effect<InstalledBrowserExtension, BrowserExtensionError>;
+
+    readonly setExtensionEnabled: (
+      input: BrowserExtensionSetEnabledInput,
+    ) => Effect.Effect<InstalledBrowserExtension, BrowserExtensionError>;
+
+    readonly uninstallExtension: (
+      input: BrowserExtensionUninstallInput,
+    ) => Effect.Effect<void, BrowserExtensionError>;
+
+    readonly updateExtension: (
+      input: BrowserExtensionUpdateInput,
+    ) => Effect.Effect<BrowserExtensionUpdateResult, BrowserExtensionError>;
 
     readonly openPreview: (
       input: PreviewOpenInput,
@@ -713,6 +754,7 @@ const make = Effect.gen(function* () {
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const previewBrowser = yield* PreviewBrowser.PreviewBrowser;
+  const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const projectionStore = yield* ProjectionStoreV2.ProjectionStoreV2;
   const desktopChannel = yield* DesktopBrowserChannel.DesktopBrowserChannel;
@@ -726,8 +768,28 @@ const make = Effect.gen(function* () {
     "--base-dir",
     config.baseDir,
   ]);
+  const fullChromeSetupCommand = yield* resolveRootCliCommand(PreviewBrowserHost.SETUP_SUBCOMMAND, [
+    "--base-dir",
+    config.baseDir,
+    "--extensions",
+  ]);
   const agentScope = yield* AgentScope;
   const launchersDir = NodePath.join(config.stateDir, "server-browser", "launchers");
+  const extensionStore = yield* makeBrowserExtensionStore({
+    storeDir: NodePath.join(config.stateDir, "server-browser", "extensions"),
+    chromeVersion: PreviewBrowser.VERSION,
+    checkPolicy: () => {
+      const org = ManagedPolicy.deniedBy(managedPolicy, "browserExtensions");
+      return org === undefined
+        ? Effect.void
+        : Effect.fail(
+            new BrowserExtensionError({
+              reason: "policy-denied",
+              detail: managedPolicyDeniedMessage(org, "installing or running browser extensions"),
+            }),
+          );
+    },
+  });
 
   const tabs = new Map<string, ServerTab>();
   const pendingTabs = new Map<
@@ -745,6 +807,13 @@ const make = Effect.gen(function* () {
     profilesDir: NodePath.join(config.stateDir, "server-browser", "profiles"),
     idleBrowserMs: 5 * 60_000,
     executable: () => runPromise(previewBrowser.executable),
+    fullExecutable: () => runPromise(previewBrowser.fullExecutable),
+    extensionsForProfile: (profileId) =>
+      runPromise(
+        extensionStore
+          .enabledExtensionDirs(profileId, profileId)
+          .pipe(Effect.map((dirs) => dirs.map((entry) => entry.directory))),
+      ),
     chrome: { version: PreviewBrowser.VERSION, platform: host.platform },
     // An agent scope keeps Chrome out of the server's memory protection and OOM score.
     launcher: async (executable) => {
@@ -758,16 +827,20 @@ const make = Effect.gen(function* () {
       return { path: launcher, release: () => NodeFSP.rm(launcher, { force: true }) };
     },
     // Playwright's launch error drops Chrome's own output; its sandbox note survives.
-    diagnose: (executable, cause) =>
-      Effect.runPromiseWith(launchServices)(
+    diagnose: (executable, cause) => {
+      const isFullChrome = executable.includes(
+        `${NodePath.sep}tools${NodePath.sep}chrome${NodePath.sep}`,
+      );
+      return Effect.runPromiseWith(launchServices)(
         PreviewBrowserHost.diagnoseLaunchFailure({
           executable,
-          setupCommand,
+          setupCommand: isFullChrome ? fullChromeSetupCommand : setupCommand,
           output: /sandboxing failed/i.test(String(cause))
             ? PreviewBrowserHost.NO_SANDBOX_SIGNATURE
             : "",
         }),
-      ),
+      );
+    },
     onContextClose: (context) => {
       for (const tab of tabs.values()) {
         if (tab.page.context() === context) dropTab(tab, true);
@@ -3965,17 +4038,105 @@ const make = Effect.gen(function* () {
     }),
   );
 
-  const clearProfile = (profileId: string) =>
-    Effect.tryPromise({
+  const restartProfileForExtensions = Effect.fn("ServerBrowser.restartProfileForExtensions")(
+    function* (profileId: string) {
+      yield* Effect.tryPromise({
+        try: () => contexts.restartProfile(profileId),
+        catch: (cause) =>
+          new BrowserExtensionError({
+            reason: "runtime-error",
+            detail: "Could not restart browser profile after extension change.",
+            cause,
+          }),
+      });
+    },
+  );
+
+  const listExtensions = Effect.fn("ServerBrowser.listExtensions")(function* (
+    input: BrowserExtensionListInput,
+  ) {
+    const extensions = yield* extensionStore.list(input.profileId);
+    return { extensions };
+  });
+
+  const stageExtension = Effect.fn("ServerBrowser.stageExtension")(function* (
+    input: BrowserExtensionStageInput,
+  ) {
+    return yield* extensionStore.stage(input.profileId, input.profileId, input.source);
+  });
+
+  const installExtension = Effect.fn("ServerBrowser.installExtension")(function* (
+    input: BrowserExtensionInstallInput,
+  ) {
+    const installed = yield* extensionStore.install(
+      input.profileId,
+      input.profileId,
+      input.stagingToken,
+    );
+    yield* restartProfileForExtensions(input.profileId);
+    return installed;
+  });
+
+  const setExtensionEnabled = Effect.fn("ServerBrowser.setExtensionEnabled")(function* (
+    input: BrowserExtensionSetEnabledInput,
+  ) {
+    const updated = yield* extensionStore.setEnabled(
+      input.profileId,
+      input.profileId,
+      input.extensionId,
+      input.enabled,
+    );
+    yield* restartProfileForExtensions(input.profileId);
+    return updated;
+  });
+
+  const uninstallExtension = Effect.fn("ServerBrowser.uninstallExtension")(function* (
+    input: BrowserExtensionUninstallInput,
+  ) {
+    yield* extensionStore.uninstall(input.profileId, input.profileId, input.extensionId);
+    yield* restartProfileForExtensions(input.profileId);
+  });
+
+  const updateExtension = Effect.fn("ServerBrowser.updateExtension")(function* (
+    input: BrowserExtensionUpdateInput,
+  ) {
+    const result = yield* extensionStore.update(
+      input.profileId,
+      input.profileId,
+      input.extensionId,
+    );
+    if (result.status === "updated") {
+      yield* restartProfileForExtensions(input.profileId);
+    }
+    return result;
+  });
+
+  const clearProfile = Effect.fn("ServerBrowser.clearProfile")(function* (
+    profileId: string,
+    options?: { readonly removeExtensions?: boolean },
+  ) {
+    yield* Effect.tryPromise({
       try: () => contexts.clearProfile(profileId),
       catch: (cause) => new PreviewClearProfileError({ profileId, cause }),
     });
+    if (options?.removeExtensions === true) {
+      yield* extensionStore
+        .clearBindings([profileId])
+        .pipe(Effect.mapError((cause) => new PreviewClearProfileError({ profileId, cause })));
+    }
+  });
 
   return ServerBrowser.of({
     attachViewer,
     clearProfile,
     profileReporter,
     listProfiles,
+    listExtensions,
+    stageExtension,
+    installExtension,
+    setExtensionEnabled,
+    uninstallExtension,
+    updateExtension,
     openPreview,
     openDownload,
     answerFileChooser,

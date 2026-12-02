@@ -3508,6 +3508,12 @@ it.effect(
           ],
           defaultProfileId: "profile-work",
         }),
+        listExtensions: () => Effect.succeed({ extensions: [] }),
+        stageExtension: () => Effect.die("unused"),
+        installExtension: () => Effect.die("unused"),
+        setExtensionEnabled: () => Effect.die("unused"),
+        uninstallExtension: () => Effect.void,
+        updateExtension: () => Effect.die("unused"),
         openPreview: (input) =>
           Effect.sync(() => {
             const profileId = input.profileId ?? "profile-work";
