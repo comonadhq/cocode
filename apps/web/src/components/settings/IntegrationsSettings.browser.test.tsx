@@ -153,6 +153,9 @@ it.each([
     expect(isInert(screen.getByRole("switch", { name: "Agent browser access" }).element())).toBe(
       false,
     );
+    expect(
+      isInert(screen.getByRole("combobox", { name: "Project browser profile" }).element()),
+    ).toBe(false);
     await expect.element(screen.getByRole("button", { name: "Add profile" })).toBeEnabled();
     await userEvent.click(screen.getByRole("button", { name: "Work options" }));
     const defaultProfile = page.getByRole("menuitem", { name: "Set as default" });
@@ -185,4 +188,49 @@ it("saves a typed default viewport size on Enter", async () => {
     width: 1440,
     height: 800,
   });
+});
+
+it("[control:b03-web-settings-profile] warns when a saved project browser profile is missing and offers available profiles", async () => {
+  await ensureClientSettingsHydrated();
+  await persistClientSettingsPatch(
+    {
+      browserProfiles: [{ id: "work", name: "Work", kind: "persistent" }],
+      browserDefaultProfileId: "default",
+    },
+    async () => {},
+  );
+  const staleConfig: ServerConfig = {
+    ...config,
+    settings: {
+      ...config.settings,
+      projectSettingsOverrides: {
+        [ProjectId.make("browser-project")]: { projectBrowserProfileId: "deleted-profile" },
+      },
+    },
+  };
+  environments[0] = { ...requirePresent(environments[0]), serverConfig: staleConfig };
+  try {
+    await using screen = await render(
+      <SettingsScopeProvider search={{ project: group.projectKey }} onChange={() => {}}>
+        <BrowserSettingsPanel />
+      </SettingsScopeProvider>,
+      { router: "/settings/browser" },
+    );
+
+    const picker = screen.getByRole("combobox", { name: "Project browser profile" });
+    await expect.element(picker).toHaveTextContent("Removed profile");
+    await expect
+      .element(
+        screen.getByText(
+          "The saved browser profile is no longer available. New tabs will fall back to Default until you pick another profile or reset.",
+        ),
+      )
+      .toBeVisible();
+    await userEvent.click(picker);
+    await expect.element(page.getByRole("option", { name: "Work" })).toBeVisible();
+    await expect.element(page.getByRole("option", { name: "Incognito" })).toBeVisible();
+    await expect.element(page.getByRole("option", { name: "Use default (Default)" })).toBeVisible();
+  } finally {
+    environments[0] = { ...requirePresent(environments[0]), serverConfig: config };
+  }
 });

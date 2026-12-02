@@ -28,6 +28,7 @@ import {
 } from "~/rightPanelStore";
 
 import { resolveBrowserDefaults } from "./browserDefaults";
+import { resolvePreviewOpenProfileId } from "./projectBrowserProfile";
 
 export const isBrowserPreviewFile = (path: string): boolean =>
   /\.(?:html?|pdf)$/i.test(path.split(/[?#]/, 1)[0] ?? "");
@@ -69,6 +70,12 @@ export async function openUrlInPreview<E>(input: {
     return AsyncResult.failure(Cause.fail(defaults));
   }
   const runtime = previewRuntimeFor(threadRef.environmentId);
+  const profileId = resolvePreviewOpenProfileId({
+    threadRef,
+    defaults,
+    runtime,
+    explicitProfileId: input.profileId,
+  });
   const previousActiveTabId = readThreadPreviewState(threadRef).activeTabId;
   // The server changes the active tab, not panel selection; selection changes come from the user.
   const selectedSurface = () =>
@@ -81,7 +88,7 @@ export async function openUrlInPreview<E>(input: {
       threadId: threadRef.threadId,
       url: input.url,
       viewport: defaults.viewport,
-      profileId: input.profileId ?? defaults.profileId,
+      ...(profileId === undefined ? {} : { profileId }),
       ...(runtime === undefined
         ? {}
         : { runtime, zoomFactor: defaults.zoomFactor, colorScheme: defaults.appearance }),

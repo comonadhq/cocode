@@ -1,10 +1,12 @@
 import {
   DEFAULT_CLIENT_SETTINGS,
+  DEFAULT_SERVER_SETTINGS,
+  ProjectId,
   type PreviewSessionSnapshot,
   type ScopedThreadRef,
 } from "@cocode/contracts";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import { Atom, AsyncResult } from "effect/reactivity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import * as browserDefaults from "~/browser/browserDefaults";
@@ -15,6 +17,9 @@ import {
 } from "~/browser/openFileInPreview";
 import * as previewRuntime from "~/browser/previewRuntime";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { environmentPresentations } from "~/state/presentation";
+import { environmentThreadShells } from "~/state/threads";
 import {
   hostRightPanel,
   selectActiveRightPanelSurface,
@@ -197,6 +202,81 @@ describe("openPreviewSession", () => {
       });
     },
   );
+
+  it("[control:b03-web-open-profile] applies project overrides on desktop, preserves explicit picks, falls back when stale, and lets server resolve persisted server tabs", async () => {
+    const projectId = ProjectId.make("project-work");
+    const staleProjectId = ProjectId.make("project-stale");
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      browserDefaultProfileId: "default",
+      browserProfiles: [
+        { id: "work", name: "Work", kind: "persistent" },
+        { id: "personal", name: "Personal", kind: "persistent" },
+      ],
+    });
+    const configMap = new Map([
+      [
+        threadRef.environmentId,
+        {
+          settings: {
+            ...DEFAULT_SERVER_SETTINGS,
+            projectSettingsOverrides: {
+              [projectId]: { projectBrowserProfileId: "work" },
+              [staleProjectId]: { projectBrowserProfileId: "removed-profile" },
+            },
+          },
+        },
+      ],
+    ]);
+    const shellAtom = Atom.make<{ readonly projectId: ProjectId } | null>({ projectId });
+    const realGet = appAtomRegistry.get.bind(appAtomRegistry);
+    vi.spyOn(environmentThreadShells, "threadShellAtom").mockReturnValue(shellAtom as never);
+    vi.spyOn(appAtomRegistry, "get").mockImplementation((atom) => {
+      if (atom === environmentPresentations.serverConfigsAtom) {
+        return configMap as never;
+      }
+      return realGet(atom);
+    });
+
+    const openPreview = vi.fn(async () => AsyncResult.success(snapshot));
+
+    await openPreviewSession({ openPreview, threadRef, url: "https://work.test/" });
+    expect(openPreview).toHaveBeenLastCalledWith({
+      environmentId: threadRef.environmentId,
+      input: expect.objectContaining({ profileId: "work" }),
+    });
+
+    await openUrlInPreview({ openPreview, threadRef, url: "https://link.test/" });
+    expect(openPreview).toHaveBeenLastCalledWith({
+      environmentId: threadRef.environmentId,
+      input: expect.objectContaining({ profileId: "work" }),
+    });
+
+    await openPreviewSession({
+      openPreview,
+      threadRef,
+      url: "https://explicit.test/",
+      profileId: "personal",
+    });
+    expect(openPreview).toHaveBeenLastCalledWith({
+      environmentId: threadRef.environmentId,
+      input: expect.objectContaining({ profileId: "personal" }),
+    });
+
+    appAtomRegistry.set(shellAtom, { projectId: staleProjectId });
+    await openPreviewSession({ openPreview, threadRef, url: "https://stale.test/" });
+    expect(openPreview).toHaveBeenLastCalledWith({
+      environmentId: threadRef.environmentId,
+      input: expect.objectContaining({ profileId: "default" }),
+    });
+
+    appAtomRegistry.set(shellAtom, { projectId });
+    await openPreviewSession({ openPreview, threadRef, runtime: "server" });
+    expect(openPreview).toHaveBeenLastCalledWith({
+      environmentId: threadRef.environmentId,
+      input: expect.not.objectContaining({ profileId: expect.anything() }),
+    });
+  });
 });
 
 describe("openUrlInPreview from a link", () => {

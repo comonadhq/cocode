@@ -6,6 +6,7 @@ import { resolveBrowserDefaults } from "~/browser/browserDefaults";
 import { isWebUrl, resolveBrowserLinkTargetPreference } from "~/browser/browserLinkTarget";
 import type { OpenPreviewMutation } from "~/browser/openFileInPreview";
 import { isPreviewAvailableFor, previewRuntimeFor } from "~/browser/previewRuntime";
+import { resolvePreviewOpenProfileId } from "~/browser/projectBrowserProfile";
 import { recordVisitForThread } from "~/browserHistoryStore";
 import { applyPreviewServerSnapshot } from "~/previewStateStore";
 import { useRightPanelStore } from "~/rightPanelStore";
@@ -57,13 +58,18 @@ export async function openTerminalLinkInPreview<E>(
 
   const defaults = await resolveBrowserDefaults();
   const runtime = previewRuntimeFor(input.threadRef.environmentId);
+  const profileId = resolvePreviewOpenProfileId({
+    threadRef: input.threadRef,
+    defaults,
+    runtime,
+  });
   const result = await input.openPreview({
     environmentId: input.threadRef.environmentId,
     input: {
       threadId: input.threadRef.threadId,
       url: input.url,
       viewport: defaults.viewport,
-      profileId: defaults.profileId,
+      ...(profileId === undefined ? {} : { profileId }),
       ...(runtime === undefined
         ? {}
         : { runtime, zoomFactor: defaults.zoomFactor, colorScheme: defaults.appearance }),

@@ -55,7 +55,11 @@ export function startBrowserProfileReporting(): () => void {
         previewEnvironment.reportProfiles,
         { environmentId, input },
         { reportFailure: false },
-      );
+      ).then((result) => {
+        if (result._tag === "Success") {
+          appAtomRegistry.refresh(previewEnvironment.listProfiles({ environmentId, input: {} }));
+        }
+      });
     }
   };
   const unsubscribes = [
