@@ -51,7 +51,6 @@ export function resolvePreviewOpenProfileId(input: {
       .get(input.threadRef.environmentId)?.settings ?? null;
 
   if (input.runtime === "server") {
-    // Persisted threads resolve against reported-profiles.json on the server.
     if (threadShell !== null) {
       return undefined;
     }

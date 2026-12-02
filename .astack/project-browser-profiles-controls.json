@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "specs": ["docs/adr/0036-project-linked-browser-profiles.md"],
+  "tests": [
+    "packages/contracts/src/browserProfile.test.ts",
+    "apps/server/src/preview/ServerBrowser.test.ts",
+    "apps/server/src/ws.test.ts",
+    "apps/web/src/components/preview/openPreviewSession.test.ts",
+    "apps/web/src/components/settings/IntegrationsSettings.browser.test.tsx",
+    "apps/mobile/src/features/settings/SettingsServerControlsRouteScreen.test.tsx"
+  ],
+  "links": [
+    {
+      "criterion": "B03-CONTRACTS",
+      "controls": ["b03-project-profile-resolution"]
+    },
+    {
+      "criterion": "B03-SERVER-MCP",
+      "controls": ["b03-server-profile-resolution", "b03-ws-preview-profile"]
+    },
+    {
+      "criterion": "B03-WEB-OPENERS",
+      "controls": ["b03-web-open-profile"]
+    },
+    {
+      "criterion": "B03-SETTINGS-UI",
+      "controls": ["b03-web-settings-profile", "b03-mobile-settings-profile"]
+    }
+  ],
+  "exemptions": [
+    {
+      "control": "int-desktop-tab-unload",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "int-browser-title",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "prune-resume-below-boundary",
+      "kind": "shared",
+      "reason": "Tracked in .astack/s3-server-controls.json."
+    },
+    {
+      "control": "prune-resume-race",
+      "kind": "shared",
+      "reason": "Tracked in .astack/s3-server-controls.json."
+    },
+    {
+      "control": "prune-resume-at-head",
+      "kind": "shared",
+      "reason": "Tracked in .astack/s3-server-controls.json."
+    },
+    {
+      "control": "route-socket",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "auth-connect-snapshot",
+      "kind": "shared",
+      "reason": "Tracked in .astack/s2-connect-controls.json."
+    },
+    {
+      "control": "s2-auth-current-snapshots",
+      "kind": "shared",
+      "reason": "Tracked in .astack/s2-connect-controls.json."
+    },
+    {
+      "control": "browser-device-preferences",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    }
+  ]
+}

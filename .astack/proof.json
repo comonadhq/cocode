@@ -1,434 +1,430 @@
 {
   "version": 1,
-  "change": "iOS Connect devices settings screen and iPhone reachability fixes (#98, #74, #75, #76, #77): add pushed SettingsConnectDevicesRouteScreen from SettingsEnvironmentDetailRouteScreen with approval switch, verification codes, current-device badge hiding self-revoke, managed-policy reasons, and ordered 3-button revoke alert with live state re-checks; measure ReviewSelectionActionBar via onLayout to reserve its full vertical band while selecting; bound and scroll ordinary iOS composer notices via deriveComposerNoticeMaxHeight while keeping expanded PendingUserInputCard unclipped; migrate ReviewCommentComposerSheet onto FitSheet with avoidsKeyboard + stickyFooter (preserving Android sticky toolbar) and delete KeyboardSheetBody; scroll Home empty state through HomeScrollView (preserving iOS ScrollViewMarker) and WorkspaceEmptyDetail through centered ScrollView",
-  "base": "89c7ffee12cf69dc5c2aa39f67e418bf7f6e1e8e",
+  "change": "Link browser profiles to projects across contracts, server, MCP, web, desktop, and mobile (#112): add projectBrowserProfileId to ServerSettings, PROJECT_SCOPED_SERVER_SETTING_KEYS, and ProjectSettingsOverrides (never cocode.json; null removes override to inherit); add pure resolveEffectiveBrowserProfileId with explicit > project > fallback precedence and staleProfile detection; expose preview.listProfiles behind AuthOrchestrationReadScope; resolve thread project overrides in ServerBrowser and ws.ts for preview.open, MCP preview_open, and MCP preview_status; wire web/desktop preview, link, terminal, webview, toolbar badge, and per-tab pickers; add Project browser profile selectors with stale-profile warnings in web IntegrationsSettings and mobile SettingsServerControlsRouteScreen",
+  "base": "aec6221bc4e76bb6fd45d85a2f25ad5b0b88ee5e",
   "scope": [
     {
-      "path": ".astack/models/IosConnectAndReachability.cfg",
-      "obligation": "S5-IOS-1",
-      "modelRefs": [
-        "TypeOK",
-        "RevokeRespectsApprovalOrderAndNeverRollsBack",
-        "StaleAlertNeverMutatesWrongTarget",
-        "ReviewSelectionInsetMatchesState",
-        "NoticesAndSheetStayBounded"
-      ]
+      "path": ".astack/models/ProjectBrowserProfiles.cfg",
+      "obligation": "B03-CONTRACTS",
+      "modelRefs": ["TypeOK", "ProfileResolutionSafety"]
     },
     {
-      "path": ".astack/models/IosConnectAndReachability.tla",
-      "obligation": "S5-IOS-1",
-      "modelRefs": [
-        "TypeOK",
-        "RevokeRespectsApprovalOrderAndNeverRollsBack",
-        "StaleAlertNeverMutatesWrongTarget",
-        "ReviewSelectionInsetMatchesState",
-        "NoticesAndSheetStayBounded"
-      ]
+      "path": ".astack/models/ProjectBrowserProfiles.tla",
+      "obligation": "B03-CONTRACTS",
+      "modelRefs": ["TypeOK", "ProfileResolutionSafety"]
+    },
+    {
+      "path": ".astack/project-browser-profiles-controls.json",
+      "obligation": "B03-CONTRACTS",
+      "modelRefs": ["TypeOK"]
     },
     {
       "path": ".astack/proof.json",
-      "obligation": "S5-IOS-1",
+      "obligation": "B03-CONTRACTS",
       "modelRefs": ["TypeOK"]
     },
     {
-      "path": ".astack/s5-ios-controls.json",
-      "obligation": "S5-IOS-1",
+      "path": "apps/mobile/src/features/settings/SettingsServerControlsRouteScreen.test.tsx",
+      "obligation": "B03-SETTINGS-UI",
+      "modelRefs": ["ProfileResolutionSafety"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsServerControlsRouteScreen.tsx",
+      "obligation": "B03-SETTINGS-UI",
+      "modelRefs": ["ProfileResolutionSafety"]
+    },
+    {
+      "path": "apps/mobile/src/state/preview.ts",
+      "obligation": "B03-SETTINGS-UI",
+      "modelRefs": ["ProfileResolutionSafety"]
+    },
+    {
+      "path": "apps/server/src/auth/RpcAuthorization.ts",
+      "obligation": "B03-SERVER-MCP",
+      "modelRefs": ["ProfileResolutionSafety"]
+    },
+    {
+      "path": "apps/server/src/observability/RpcInstrumentation.ts",
+      "obligation": "B03-SERVER-MCP",
       "modelRefs": ["TypeOK"]
     },
     {
-      "path": ".astack/sheet-bottom-reach.check.mjs",
-      "obligation": "S5-IOS-5",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
+      "path": "apps/server/src/preview/ServerBrowser.test.ts",
+      "obligation": "B03-SERVER-MCP",
+      "modelRefs": ["ProfileResolutionSafety"]
     },
     {
-      "path": "apps/mobile/src/Stack.tsx",
-      "obligation": "S5-IOS-1",
-      "modelRefs": ["StaleAlertNeverMutatesWrongTarget"]
+      "path": "apps/server/src/preview/ServerBrowser.ts",
+      "obligation": "B03-SERVER-MCP",
+      "modelRefs": ["ProfileResolutionSafety"]
     },
     {
-      "path": "apps/mobile/src/components/ui/FitSheet.android.tsx",
-      "obligation": "S5-IOS-5",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
-    },
-    {
-      "path": "apps/mobile/src/components/ui/FitSheet.tsx",
-      "obligation": "S5-IOS-5",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
-    },
-    {
-      "path": "apps/mobile/src/components/ui/FitSheet.types.ts",
-      "obligation": "S5-IOS-5",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
-    },
-    {
-      "path": "apps/mobile/src/components/ui/KeyboardSheetBody.android.tsx",
-      "obligation": "S5-IOS-5",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
-    },
-    {
-      "path": "apps/mobile/src/components/ui/KeyboardSheetBody.tsx",
-      "obligation": "S5-IOS-5",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
-    },
-    {
-      "path": "apps/mobile/src/components/ui/KeyboardSheetBody.types.ts",
-      "obligation": "S5-IOS-5",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
-    },
-    {
-      "path": "apps/mobile/src/features/connection/ConnectDeviceApprovalCoordinator.tsx",
-      "obligation": "S5-IOS-1",
+      "path": "apps/server/src/preview/ServerBrowserStream.test.ts",
+      "obligation": "B03-SERVER-MCP",
       "modelRefs": ["TypeOK"]
     },
     {
-      "path": "apps/mobile/src/features/connection/connectDeviceApproval.test.ts",
-      "obligation": "S5-IOS-1",
-      "modelRefs": [
-        "RevokeRespectsApprovalOrderAndNeverRollsBack",
-        "StaleAlertNeverMutatesWrongTarget"
-      ]
-    },
-    {
-      "path": "apps/mobile/src/features/connection/connectDeviceSettings.ts",
-      "obligation": "S5-IOS-1",
-      "modelRefs": [
-        "RevokeRespectsApprovalOrderAndNeverRollsBack",
-        "StaleAlertNeverMutatesWrongTarget"
-      ]
-    },
-    {
-      "path": "apps/mobile/src/features/home/HomeScreen.tsx",
-      "obligation": "S5-IOS-6",
+      "path": "apps/server/src/server.ts",
+      "obligation": "B03-SERVER-MCP",
       "modelRefs": ["TypeOK"]
     },
     {
-      "path": "apps/mobile/src/features/home/home-empty-state.test.ts",
-      "obligation": "S5-IOS-6",
+      "path": "apps/server/src/ws.test.ts",
+      "obligation": "B03-SERVER-MCP",
+      "modelRefs": ["ProfileResolutionSafety"]
+    },
+    {
+      "path": "apps/server/src/ws.ts",
+      "obligation": "B03-SERVER-MCP",
+      "modelRefs": ["ProfileResolutionSafety"]
+    },
+    {
+      "path": "apps/web/src/browser/BrowserProfileReporter.ts",
+      "obligation": "B03-WEB-OPENERS",
       "modelRefs": ["TypeOK"]
     },
     {
-      "path": "apps/mobile/src/features/home/home-empty-state.ts",
-      "obligation": "S5-IOS-6",
+      "path": "apps/web/src/browser/ElectronBrowserHost.tsx",
+      "obligation": "B03-WEB-OPENERS",
+      "modelRefs": ["ProfileResolutionSafety"]
+    },
+    {
+      "path": "apps/web/src/browser/browserDefaults.test.ts",
+      "obligation": "B03-WEB-OPENERS",
+      "modelRefs": ["ProfileResolutionSafety"]
+    },
+    {
+      "path": "apps/web/src/browser/browserDefaults.ts",
+      "obligation": "B03-WEB-OPENERS",
+      "modelRefs": ["ProfileResolutionSafety"]
+    },
+    {
+      "path": "apps/web/src/browser/openFileInPreview.ts",
+      "obligation": "B03-WEB-OPENERS",
+      "modelRefs": ["ProfileResolutionSafety"]
+    },
+    {
+      "path": "apps/web/src/browser/projectBrowserProfile.ts",
+      "obligation": "B03-WEB-OPENERS",
+      "modelRefs": ["ProfileResolutionSafety"]
+    },
+    {
+      "path": "apps/web/src/components/RightPanelTabs.tsx",
+      "obligation": "B03-WEB-OPENERS",
+      "modelRefs": ["ProfileResolutionSafety"]
+    },
+    {
+      "path": "apps/web/src/components/preview/PreviewView.tsx",
+      "obligation": "B03-WEB-OPENERS",
+      "modelRefs": ["ProfileResolutionSafety"]
+    },
+    {
+      "path": "apps/web/src/components/preview/openPreviewSession.test.ts",
+      "obligation": "B03-WEB-OPENERS",
+      "modelRefs": ["ProfileResolutionSafety"]
+    },
+    {
+      "path": "apps/web/src/components/preview/openPreviewSession.ts",
+      "obligation": "B03-WEB-OPENERS",
+      "modelRefs": ["ProfileResolutionSafety"]
+    },
+    {
+      "path": "apps/web/src/components/preview/openTerminalLinkInPreview.test.ts",
+      "obligation": "B03-WEB-OPENERS",
+      "modelRefs": ["ProfileResolutionSafety"]
+    },
+    {
+      "path": "apps/web/src/components/preview/openTerminalLinkInPreview.ts",
+      "obligation": "B03-WEB-OPENERS",
+      "modelRefs": ["ProfileResolutionSafety"]
+    },
+    {
+      "path": "apps/web/src/components/settings/IntegrationsSettings.browser.test.tsx",
+      "obligation": "B03-SETTINGS-UI",
+      "modelRefs": ["ProfileResolutionSafety"]
+    },
+    {
+      "path": "apps/web/src/components/settings/IntegrationsSettings.tsx",
+      "obligation": "B03-SETTINGS-UI",
+      "modelRefs": ["ProfileResolutionSafety"]
+    },
+    {
+      "path": "apps/web/src/components/settings/settingsSearch.ts",
+      "obligation": "B03-SETTINGS-UI",
       "modelRefs": ["TypeOK"]
     },
     {
-      "path": "apps/mobile/src/features/layout/WorkspaceEmptyDetail.tsx",
-      "obligation": "S5-IOS-6",
-      "modelRefs": ["TypeOK"]
-    },
-    {
-      "path": "apps/mobile/src/features/review/ReviewCommentComposerSheet.tsx",
-      "obligation": "S5-IOS-5",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
-    },
-    {
-      "path": "apps/mobile/src/features/review/ReviewSheet.tsx",
-      "obligation": "S5-IOS-3",
-      "modelRefs": ["ReviewSelectionInsetMatchesState"]
-    },
-    {
-      "path": "apps/mobile/src/features/review/reviewCommentSelection.test.ts",
-      "obligation": "S5-IOS-3",
-      "modelRefs": ["ReviewSelectionInsetMatchesState"]
-    },
-    {
-      "path": "apps/mobile/src/features/review/reviewCommentSelection.ts",
-      "obligation": "S5-IOS-3",
-      "modelRefs": ["ReviewSelectionInsetMatchesState"]
-    },
-    {
-      "path": "apps/mobile/src/features/settings/SettingsConnectDevicesRouteScreen.tsx",
-      "obligation": "S5-IOS-2",
-      "modelRefs": [
-        "RevokeRespectsApprovalOrderAndNeverRollsBack",
-        "StaleAlertNeverMutatesWrongTarget"
-      ]
-    },
-    {
-      "path": "apps/mobile/src/features/settings/SettingsEnvironmentDetailRouteScreen.tsx",
-      "obligation": "S5-IOS-1",
-      "modelRefs": ["StaleAlertNeverMutatesWrongTarget"]
-    },
-    {
-      "path": "apps/mobile/src/features/settings/settings-search.ts",
-      "obligation": "S5-IOS-1",
-      "modelRefs": ["TypeOK"]
-    },
-    {
-      "path": "apps/mobile/src/features/threads/ThreadDetailScreen.tsx",
-      "obligation": "S5-IOS-4",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
-    },
-    {
-      "path": "apps/mobile/src/features/threads/pendingUserInputLayout.test.ts",
-      "obligation": "S5-IOS-4",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
-    },
-    {
-      "path": "apps/mobile/src/features/threads/pendingUserInputLayout.ts",
-      "obligation": "S5-IOS-4",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
-    },
-    {
-      "path": "docs/adr/0010-sheet-and-form-content-stays-reachable-on-ios.md",
-      "obligation": "S5-IOS-5",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
-    },
-    {
-      "path": "docs/adr/0032-ios-connect-devices-and-iphone-reachability.md",
-      "obligation": "S5-IOS-1",
-      "modelRefs": [
-        "RevokeRespectsApprovalOrderAndNeverRollsBack",
-        "StaleAlertNeverMutatesWrongTarget",
-        "ReviewSelectionInsetMatchesState",
-        "NoticesAndSheetStayBounded"
-      ]
+      "path": "docs/adr/0036-project-linked-browser-profiles.md",
+      "obligation": "B03-CONTRACTS",
+      "modelRefs": ["TypeOK", "ProfileResolutionSafety"]
     },
     {
       "path": "docs/adr/README.md",
-      "obligation": "S5-IOS-1",
+      "obligation": "B03-CONTRACTS",
       "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "docs/internals/glossary.md",
+      "obligation": "B03-CONTRACTS",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "docs/user/browser.md",
+      "obligation": "B03-SETTINGS-UI",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "packages/client-runtime/src/state/preview.ts",
+      "obligation": "B03-SERVER-MCP",
+      "modelRefs": ["ProfileResolutionSafety"]
+    },
+    {
+      "path": "packages/contracts/src/browserProfile.test.ts",
+      "obligation": "B03-CONTRACTS",
+      "modelRefs": ["ProfileResolutionSafety"]
+    },
+    {
+      "path": "packages/contracts/src/browserProfile.ts",
+      "obligation": "B03-CONTRACTS",
+      "modelRefs": ["ProfileResolutionSafety"]
+    },
+    {
+      "path": "packages/contracts/src/preview.ts",
+      "obligation": "B03-SERVER-MCP",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "packages/contracts/src/rpc.ts",
+      "obligation": "B03-SERVER-MCP",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "packages/contracts/src/settings.ts",
+      "obligation": "B03-CONTRACTS",
+      "modelRefs": ["ProfileResolutionSafety"]
+    },
+    {
+      "path": "packages/shared/src/projectSettings.test.ts",
+      "obligation": "B03-CONTRACTS",
+      "modelRefs": ["ProfileResolutionSafety"]
     }
   ],
   "domain": {
     "context": "Client surfaces",
     "glossary": "docs/internals/glossary.md",
     "aggregate": {
-      "path": "apps/mobile/src/features/connection/connectDeviceSettings.ts",
-      "symbol": "executeConnectDeviceRevoke"
+      "path": "packages/contracts/src/browserProfile.ts",
+      "symbol": "resolveEffectiveBrowserProfileId"
     },
-    "terms": [
-      "Connect device approval",
-      "Trusted device",
-      "Verification code",
-      "Managed reason",
-      "Route sheet"
-    ],
+    "terms": ["Browser profile"],
     "invariants": [
       {
-        "name": "Combined approval+revoke saves approval before revoking, never rolls back saved approval on revoke failure, and refreshes the target environment before reporting partial failure",
-        "modelRef": "RevokeRespectsApprovalOrderAndNeverRollsBack"
-      },
-      {
-        "name": "Stale native revoke alerts re-check live environment, access:write grant, managed policy, and current-device state before any write",
-        "modelRef": "StaleAlertNeverMutatesWrongTarget"
-      },
-      {
-        "name": "Review diff bottom inset reserves the full covered selection bar band while active and immediately restores default clearance when cleared",
-        "modelRef": "ReviewSelectionInsetMatchesState"
-      },
-      {
-        "name": "Ordinary iOS composer notices stay bounded between header and composer/question, clamping to zero when expanded question + keyboard fill the viewport and recovering when space returns",
-        "modelRef": "NoticesAndSheetStayBounded"
+        "name": "Explicit per-tab profileId always wins; valid projectBrowserProfileId resolves on desktop, server, mobile, and MCP; missing profiles fall back cleanly without launching stale IDs; projectBrowserProfileId never writes to cocode.json; preview.listProfiles enforces AuthOrchestrationReadScope",
+        "modelRef": "ProfileResolutionSafety"
       }
     ],
     "adrs": [
       {
-        "file": "docs/adr/0032-ios-connect-devices-and-iphone-reachability.md",
+        "file": "docs/adr/0036-project-linked-browser-profiles.md",
         "decision": "D1"
       },
       {
-        "file": "docs/adr/0032-ios-connect-devices-and-iphone-reachability.md",
+        "file": "docs/adr/0036-project-linked-browser-profiles.md",
         "decision": "D2"
       },
       {
-        "file": "docs/adr/0010-sheet-and-form-content-stays-reachable-on-ios.md",
-        "decision": "D2"
+        "file": "docs/adr/0036-project-linked-browser-profiles.md",
+        "decision": "D3"
+      },
+      {
+        "file": "docs/adr/0036-project-linked-browser-profiles.md",
+        "decision": "D4"
       }
     ],
     "controls": {
-      "matrix": ".astack/s5-ios-controls.json",
-      "criteria": [
-        "S5-IOS-1",
-        "S5-IOS-2",
-        "S5-IOS-3",
-        "S5-IOS-4",
-        "S5-IOS-5",
-        "S5-IOS-6",
-        "SHEET-ROOT-PINNED",
-        "KEYBOARD-INSET-REACH"
-      ]
+      "matrix": ".astack/project-browser-profiles-controls.json",
+      "criteria": ["B03-CONTRACTS", "B03-SERVER-MCP", "B03-WEB-OPENERS", "B03-SETTINGS-UI"]
     }
   },
   "category": {
     "carrier": {
       "kind": "artifact",
-      "contract": "Pure mobile decision arrows (executeConnectDeviceRevoke, deriveReviewDiffBottomInset, deriveComposerNoticeMaxHeight, homeEmptyContentContainerStyle) map live target/layout state to bounded mutations and scroll geometry."
+      "contract": "Pure profile resolution arrows map runtime profile catalogs and ServerSettings project overrides to effective browser profile IDs across desktop, server, mobile, and MCP."
     },
     "objects": [
       {
-        "name": "LiveConnectDeviceTargetState",
+        "name": "BrowserProfile",
         "link": {
-          "path": "apps/mobile/src/features/connection/connectDeviceSettings.ts",
-          "symbol": "LiveConnectDeviceTargetState"
+          "path": "packages/contracts/src/browserProfile.ts",
+          "symbol": "BrowserProfile"
         }
       },
       {
-        "name": "ConnectDeviceRevokeExecutionResult",
+        "name": "PreviewListProfilesResult",
         "link": {
-          "path": "apps/mobile/src/features/connection/connectDeviceSettings.ts",
-          "symbol": "ConnectDeviceRevokeExecutionResult"
+          "path": "packages/contracts/src/preview.ts",
+          "symbol": "PreviewListProfilesResult"
+        }
+      },
+      {
+        "name": "EffectiveBrowserProfile",
+        "link": {
+          "path": "packages/contracts/src/browserProfile.ts",
+          "symbol": "EffectiveBrowserProfile"
         }
       }
     ],
     "arrows": [
       {
-        "name": "executeConnectDeviceRevoke",
-        "from": "LiveConnectDeviceTargetState",
-        "to": "ConnectDeviceRevokeExecutionResult",
+        "name": "resolveEffectiveBrowserProfileId",
+        "from": "BrowserProfile",
+        "to": "EffectiveBrowserProfile",
         "link": {
-          "path": "apps/mobile/src/features/connection/connectDeviceSettings.ts",
-          "symbol": "executeConnectDeviceRevoke"
-        },
-        "effects": ["network"]
-      },
-      {
-        "name": "deriveReviewDiffBottomInset",
-        "from": "LiveConnectDeviceTargetState",
-        "to": "ConnectDeviceRevokeExecutionResult",
-        "link": {
-          "path": "apps/mobile/src/features/review/reviewCommentSelection.ts",
-          "symbol": "deriveReviewDiffBottomInset"
+          "path": "packages/contracts/src/browserProfile.ts",
+          "symbol": "resolveEffectiveBrowserProfileId"
         },
         "effects": []
       },
       {
-        "name": "deriveComposerNoticeMaxHeight",
-        "from": "LiveConnectDeviceTargetState",
-        "to": "ConnectDeviceRevokeExecutionResult",
+        "name": "resolveProjectBrowserProfile",
+        "from": "BrowserProfile",
+        "to": "EffectiveBrowserProfile",
         "link": {
-          "path": "apps/mobile/src/features/threads/pendingUserInputLayout.ts",
-          "symbol": "deriveComposerNoticeMaxHeight"
+          "path": "apps/web/src/browser/browserDefaults.ts",
+          "symbol": "resolveProjectBrowserProfile"
+        },
+        "effects": []
+      },
+      {
+        "name": "resolvePreviewOpenProfileId",
+        "from": "BrowserProfile",
+        "to": "BrowserProfile",
+        "link": {
+          "path": "apps/web/src/browser/projectBrowserProfile.ts",
+          "symbol": "resolvePreviewOpenProfileId"
         },
         "effects": []
       }
     ],
     "composites": [],
-    "equality": "Discrete mutation sequences, inset arithmetic, and bounded heights compare structurally.",
+    "equality": "Resolved profile IDs, stale profile indicators, and deduplicated profile catalogs compare structurally by BrowserProfileId.",
     "laws": [
       {
         "law": "id-left",
         "status": "not_applicable",
-        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
+        "reason": "Profile resolution and RPC profile lookup span contracts, server settings, and UI pickers without a custom category composite."
       },
       {
         "law": "id-right",
         "status": "not_applicable",
-        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
+        "reason": "Profile resolution and RPC profile lookup span contracts, server settings, and UI pickers without a custom category composite."
       },
       {
         "law": "assoc",
         "status": "not_applicable",
-        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
+        "reason": "Profile resolution and RPC profile lookup span contracts, server settings, and UI pickers without a custom category composite."
       },
       {
         "law": "functor-id",
         "status": "not_applicable",
-        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
+        "reason": "Profile resolution and RPC profile lookup span contracts, server settings, and UI pickers without a custom category composite."
       },
       {
         "law": "functor-comp",
         "status": "not_applicable",
-        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
+        "reason": "Profile resolution and RPC profile lookup span contracts, server settings, and UI pickers without a custom category composite."
       },
       {
         "law": "monad-left",
         "status": "not_applicable",
-        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
+        "reason": "Profile resolution and RPC profile lookup span contracts, server settings, and UI pickers without a custom category composite."
       },
       {
         "law": "monad-right",
         "status": "not_applicable",
-        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
+        "reason": "Profile resolution and RPC profile lookup span contracts, server settings, and UI pickers without a custom category composite."
       },
       {
         "law": "monad-assoc",
         "status": "not_applicable",
-        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
+        "reason": "Profile resolution and RPC profile lookup span contracts, server settings, and UI pickers without a custom category composite."
       }
     ],
-    "typedWitness": "docs/adr/0032-ios-connect-devices-and-iphone-reachability.md"
+    "typedWitness": "docs/adr/0036-project-linked-browser-profiles.md"
   },
   "abstraction": {
-    "hides": "connectDeviceSettings.ts hides live-target alert re-validation and ordered approval-then-revoke partial-failure handling; FitSheet hides platform-specific keyboard avoidance and Android reversed-column sticky footer placement.",
+    "hides": "resolveEffectiveBrowserProfileId hides precedence rules and stale fallback behind one pure function shared by server, web, and desktop; ServerBrowser hides thread-to-project lookup and reported-profiles.json storage behind listProfiles and resolveDefaultProfileForThread.",
     "callersKnow": [
-      "SettingsConnectDevicesRouteScreen delegates revoke alert planning and execution to connectDeviceSettings.ts, which consumes @cocode/client-runtime/connect-devices.",
-      "ReviewSheet computes contentInsetBottom via deriveReviewDiffBottomInset so delayed layout callbacks never leave stale clearance.",
-      "ThreadDetailScreen bounds only ordinary iOS composer notices via deriveComposerNoticeMaxHeight, preserving PendingUserInputCard overlay behavior.",
-      "ReviewCommentComposerSheet uses FitSheet with avoidsKeyboard + stickyFooter + automaticallyAdjustKeyboardInsets, eliminating KeyboardSheetBody while preserving Android sticky toolbar reachability."
+      "projectBrowserProfileId is stored in ServerSettings.projectSettingsOverrides and rejected by cocode.json.",
+      "Setting projectBrowserProfileId to null in project scope removes the override to inherit parent defaults.",
+      "preview.listProfiles requires AuthOrchestrationReadScope.",
+      "Explicit per-tab profileId always overrides projectBrowserProfileId, and stale overrides fall back to a valid default."
     ],
-    "deletionTest": "Omitting the activeEnv/grant/current-device guard on alert confirmation (modeled by setting wrongTargetMutation' = TRUE in ConfirmStaleAborts) violates StaleAlertNeverMutatesWrongTarget.",
+    "deletionTest": "Removing the AuthOrchestrationReadScope guard on ListProfilesUnauthorized (setting unauthorizedListAllowed' = TRUE) immediately violates ProfileResolutionSafety.",
     "alternatives": [
       {
-        "name": "Inline Connect devices directly inside SettingsEnvironmentDetailRouteScreen",
-        "rejectedBecause": "Crowds environment detail with multi-row approval/revoke actions and duplicates section density; D7 places Connect devices on a pushed child screen."
+        "name": "Store browserProfileId in cocode.json",
+        "rejectedBecause": "Profile IDs are machine-local UUIDs generated in ClientSettings, so checking them into git breaks other collaborators and machines."
       },
       {
-        "name": "Hardcode +78pt bottom inset in ReviewSheet while selecting",
-        "rejectedBecause": "Fails when the selection bar grows taller at AX3/AX5 text sizes or on differing safe-area heights; D13/D31 measure the bar via onLayout plus bottom offset."
+        "name": "Reuse browserDefaultProfileId inside ServerSettings",
+        "rejectedBecause": "Desktop already owns browserDefaultProfileId as a device-local preference in ClientSettings; reusing the key would collide with device-scoped writes."
       },
       {
-        "name": "Add a second ScrollView inside KeyboardSheetBody",
-        "rejectedBecause": "Duplicates FitSheet's scrolling and keyboard-avoidance contract across two sheet primitives; D22 unifies onto FitSheet while adding stickyFooter for Android parity."
+        "name": "Let remote web send empty client defaultProfileId on server tabs",
+        "rejectedBecause": "Remote web has no local browserProfiles list, so sending default would masquerade as an explicit pick and bypass the server's project override."
       }
     ],
     "relation": [
       {
         "concrete": {
-          "path": "apps/mobile/src/features/connection/connectDeviceSettings.ts",
-          "symbol": "executeConnectDeviceRevoke"
+          "path": "packages/contracts/src/browserProfile.ts",
+          "symbol": "resolveEffectiveBrowserProfileId"
         },
-        "modelAction": "ConfirmStaleAborts"
+        "modelAction": "OpenTabImplicit"
       },
       {
         "concrete": {
-          "path": "apps/mobile/src/features/review/reviewCommentSelection.ts",
-          "symbol": "deriveReviewDiffBottomInset"
+          "path": "apps/server/src/preview/ServerBrowser.ts",
+          "symbol": "ServerBrowser"
         },
-        "modelAction": "MeasureBar"
+        "modelAction": "ListProfilesUnauthorized"
       },
       {
         "concrete": {
-          "path": "apps/mobile/src/features/threads/pendingUserInputLayout.ts",
-          "symbol": "deriveComposerNoticeMaxHeight"
+          "path": "apps/web/src/browser/projectBrowserProfile.ts",
+          "symbol": "resolvePreviewOpenProfileId"
         },
-        "modelAction": "ToggleQuestionExpanded"
+        "modelAction": "OpenTabExplicit"
       }
     ],
     "omitted": [
-      "IosConnectAndReachability.tla models discrete Connect-revoke state transitions and bounded inset/notice heights; UIKit ScrollViewMarker registration, Reanimated UI-thread keyboard frames, Yoga text wrapping at AX3/AX5, and iOS formSheet detents are verified on live iPhone 17e and iPhone 17 simulators."
+      "ProjectBrowserProfiles.tla models finite 2-project, 3-profile, 2-runtime precedence, deletion fallback, cocode.json isolation, and listProfiles authorization; React select/radio controls, Electron webview partitions, and live WebSocket transport are verified by browser, mobile, and server tests plus live client walks."
     ]
   },
   "model": {
-    "module": ".astack/models/IosConnectAndReachability.tla",
-    "config": ".astack/models/IosConnectAndReachability.cfg",
+    "module": ".astack/models/ProjectBrowserProfiles.tla",
+    "config": ".astack/models/ProjectBrowserProfiles.cfg",
     "dependencies": [],
     "bounds": [
-      "2 environments (envA, envB), 3 alert states, boolean grant/policy/current/approval/revoke/keyboard/question states, and 2 measured bar heights (48, 86)."
+      "2 projects (p1, p2), 3 profiles (default, incognito, work), 2 runtimes (desktop, server), boolean auth, cocode.json leak, and stale-open indicators."
     ],
     "fairness": [],
-    "invariants": [
-      "TypeOK",
-      "RevokeRespectsApprovalOrderAndNeverRollsBack",
-      "StaleAlertNeverMutatesWrongTarget",
-      "ReviewSelectionInsetMatchesState",
-      "NoticesAndSheetStayBounded"
-    ],
+    "invariants": ["TypeOK", "ProfileResolutionSafety"],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/IosConnectAndReachability.tla",
-    "action": "ConfirmStaleAborts",
-    "original": "  /\\ wrongTargetMutation' = FALSE",
-    "replacement": "  /\\ wrongTargetMutation' = TRUE",
-    "defect": "Skipping live environment/grant/policy/current-device re-evaluation on native alert confirmation allows a stale alert to mutate the wrong host, unauthorized session, managed setting, or current device, violating StaleAlertNeverMutatesWrongTarget.",
+    "file": ".astack/models/ProjectBrowserProfiles.tla",
+    "action": "ListProfilesUnauthorized",
+    "original": "  /\\ unauthorizedListAllowed' = FALSE",
+    "replacement": "  /\\ unauthorizedListAllowed' = TRUE",
+    "defect": "Omitting AuthOrchestrationReadScope on preview.listProfiles allows an unauthorized client to enumerate an environment's reported browser profiles, violating ProfileResolutionSafety.",
     "expect": {
       "kind": "invariant",
-      "name": "StaleAlertNeverMutatesWrongTarget"
+      "name": "ProfileResolutionSafety"
     }
   },
   "limits": [
-    "Finite TLA+ model checking does not render UIKit views, Yoga AX3/AX5 typography wrapping, or keyboard animation frames; live simulator captures on iPhone 17e and iPhone 17 at default, AX3, and AX5 text sizes verify the rendered layout.",
-    "Android sticky footer behavior is verified structurally in FitSheet.android.tsx and sheet-bottom-reach.check.mjs; shipping Android remains out of scope per D1."
+    "Finite TLA+ model checking does not run live Electron partitions, React DOM pickers, or WebSocket JSON frames; these are verified by browserProfile.test.ts, ServerBrowser.test.ts, ws.test.ts, openPreviewSession.test.ts, IntegrationsSettings.browser.test.tsx, SettingsServerControlsRouteScreen.test.tsx, and live web + iOS walks."
   ]
 }
