@@ -221,6 +221,12 @@ it("[control:b04-web-ui] stages, confirms permissions, toggles, approves permiss
   await expect.element(page.getByText("storage")).toBeVisible();
   await expect.element(page.getByText("https://localhost/*")).toBeVisible();
 
+  state.installExtension.mockRejectedValueOnce(new Error("Extension confirmation expired."));
+  await userEvent.click(page.getByRole("button", { name: "Install extension" }));
+  await expect
+    .element(page.getByRole("alertdialog").getByText("Extension confirmation expired."))
+    .toBeVisible();
+
   await userEvent.click(page.getByRole("button", { name: "Install extension" }));
   await expect.element(screen.getByText("React DevTools")).toBeVisible();
   expect(state.installExtension).toHaveBeenCalledWith({

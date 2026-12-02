@@ -8,10 +8,12 @@ import {
   isExtensionEligibleProfileId,
   managedCapabilityDenial,
   parseChromeWebStoreInput,
+  type BrowserExtensionListResult,
   type BrowserProfile,
   type EnvironmentId,
   type InstalledBrowserExtension,
 } from "@cocode/contracts";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";
 import { Alert, View } from "react-native";
 
@@ -29,11 +31,15 @@ type CommandOutcome<A> =
   | { readonly ok: true; readonly value: A }
   | { readonly ok: false; readonly message: string };
 
+const EMPTY_EXTENSIONS_QUERY_ATOM = Atom.make<
+  AsyncResult.AsyncResult<BrowserExtensionListResult, never>
+>(AsyncResult.success({ extensions: [] }));
+
 function formatExtensionError(cause: unknown): string {
   if (cause instanceof Error && cause.message.trim() !== "") return cause.message;
   if (typeof cause === "object" && cause !== null && "message" in cause) {
-    const message = String((cause as { message?: unknown }).message ?? "").trim();
-    if (message !== "") return message;
+    const raw = Reflect.get(cause, "message");
+    if (typeof raw === "string" && raw.trim() !== "") return raw.trim();
   }
   return "The extension operation failed.";
 }
@@ -65,11 +71,13 @@ export function BrowserExtensionsSection(props: {
   readonly environments: readonly SettingsTarget[];
   readonly profiles: readonly BrowserProfile[];
   readonly fallbackProfileId: string;
+  readonly canRead: (environmentId: EnvironmentId) => boolean;
   readonly canWrite: (environmentId: EnvironmentId) => boolean;
 }) {
   const eligible = props.environments.filter(
     (environment) =>
-      environment.serverConfig.environment.capabilities.serverBrowserExtensions === true,
+      environment.serverConfig.environment.capabilities.serverBrowserExtensions === true &&
+      props.canRead(environment.environmentId),
   );
   if (eligible.length === 0) return null;
 
@@ -81,6 +89,7 @@ export function BrowserExtensionsSection(props: {
           environment={environment}
           profiles={props.profiles}
           fallbackProfileId={props.fallbackProfileId}
+          canRead={props.canRead(environment.environmentId)}
           canWrite={props.canWrite(environment.environmentId)}
           title={
             eligible.length > 1 ? `Browser extensions · ${environment.label}` : "Browser extensions"
@@ -95,6 +104,7 @@ function EnvironmentBrowserExtensions(props: {
   readonly environment: SettingsTarget;
   readonly profiles: readonly BrowserProfile[];
   readonly fallbackProfileId: string;
+  readonly canRead: boolean;
   readonly canWrite: boolean;
   readonly title: string;
 }) {
@@ -117,7 +127,9 @@ function EnvironmentBrowserExtensions(props: {
     "browserExtensions",
   );
   const query = useEnvironmentQuery(
-    previewEnvironment.listExtensions({ environmentId, input: { profileId } }),
+    props.canRead
+      ? previewEnvironment.listExtensions({ environmentId, input: { profileId } })
+      : EMPTY_EXTENSIONS_QUERY_ATOM,
   );
   const stageExtension = useAtomCommand(previewEnvironment.stageExtension, {
     reportFailure: false,

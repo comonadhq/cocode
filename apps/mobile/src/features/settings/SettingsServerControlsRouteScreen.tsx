@@ -507,6 +507,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     environments={selectedTargets}
                     profiles={browserProfiles.profiles}
                     fallbackProfileId={browserProfiles.fallbackProfileId}
+                    canRead={(environmentId) => readableEnvironments.has(environmentId)}
                     canWrite={(environmentId) => writableEnvironments.has(environmentId)}
                   />
                 )}

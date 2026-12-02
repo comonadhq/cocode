@@ -552,5 +552,9 @@ describe("SettingsServerControlsRouteScreen", () => {
       ),
     );
     expect(deniedToggle.disabled).toBe(true);
+
+    mocks.readOnly = new Set(["local"]);
+    act(() => root.render(<SettingsThreadsRouteScreen key="no-read" />));
+    expect(container.querySelector('section[aria-label="Browser extensions"]')).toBeNull();
   });
 });

@@ -175,20 +175,24 @@ export async function clearBrowserProfileData(
   }
   const removeExtensions = options?.removeExtensions === true;
   await Promise.all([
-    ...desktopEnvironmentIds.flatMap((environmentId) => [
-      bridge!.clearCookies(environmentId, profileId),
-      bridge!.clearCache(environmentId, profileId),
-      ...(removeExtensions && bridge!.clearProfileExtensions
-        ? [bridge!.clearProfileExtensions({ environmentId, profileId })]
-        : []),
-    ]),
-    ...serverEnvironmentIds.map((environmentId) =>
-      server!.clear(
-        environmentId,
-        profileId,
-        removeExtensions ? { removeExtensions: true } : undefined,
-      ),
-    ),
+    ...(bridge === null
+      ? []
+      : desktopEnvironmentIds.flatMap((environmentId) => [
+          bridge.clearCookies(environmentId, profileId),
+          bridge.clearCache(environmentId, profileId),
+          ...(removeExtensions && bridge.clearProfileExtensions
+            ? [bridge.clearProfileExtensions({ environmentId, profileId })]
+            : []),
+        ])),
+    ...(server === undefined
+      ? []
+      : serverEnvironmentIds.map((environmentId) =>
+          server.clear(
+            environmentId,
+            profileId,
+            removeExtensions ? { removeExtensions: true } : undefined,
+          ),
+        )),
   ]);
 }
 
@@ -1794,7 +1798,6 @@ export function BrowserSettingsPanel() {
           <BrowserLinkTargetSetting disabled={desktopOnly} />
           <BrowserAutoShowFloatingPreviewSetting disabled={desktopOnly} />
         </SettingsUnavailableGroup>
-        {/* Not desktop-only: web clients manage server extensions and search from server-run tabs too. */}
         <BrowserExtensionsSetting />
         <BrowserSearchEngineSetting />
         <AdvancedSettings

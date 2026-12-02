@@ -4,11 +4,11 @@ import {
   BROWSER_EXTENSION_MAX_ARCHIVE_BYTES,
   BrowserExtensionError,
   DEFAULT_BROWSER_PROFILE_ID,
+  EnvironmentId,
   type BrowserExtensionListResult,
   type BrowserExtensionSourceInput,
   type BrowserExtensionSourceKind,
   type BrowserExtensionUpdateResult,
-  type EnvironmentId,
   type InstalledBrowserExtension,
   type StagedBrowserExtension,
   findBrowserProfile,
@@ -23,7 +23,9 @@ import {
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
+import * as Schema from "effect/Schema";
 import { FolderOpenIcon, PackagePlusIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
 import { useRef, useState } from "react";
 
@@ -71,6 +73,7 @@ interface PendingConfirmation {
   readonly mode: "install" | "update";
   readonly target: ExtensionTarget;
   readonly profileId: string;
+  readonly profileName: string;
   readonly staged: StagedBrowserExtension;
 }
 
@@ -78,16 +81,22 @@ type OpResult<A> =
   | { readonly ok: true; readonly value: A }
   | { readonly ok: false; readonly message: string };
 
+const DesktopExtensionsKeySchema = Schema.fromJsonString(
+  Schema.Tuple([EnvironmentId, Schema.String]),
+);
+const decodeDesktopExtensionsKey = Schema.decodeUnknownOption(DesktopExtensionsKeySchema);
+
 const EMPTY_EXTENSIONS_ATOM = Atom.make<
   AsyncResult.AsyncResult<BrowserExtensionListResult, BrowserExtensionError>
 >(AsyncResult.success({ extensions: [] }));
 
 const desktopExtensionsAtom = Atom.family((key: string) =>
   Atom.make(() => {
-    const [environmentId, profileId] = JSON.parse(key) as [EnvironmentId, string];
-    if (previewBridge === null) {
+    const parsed = decodeDesktopExtensionsKey(key);
+    if (Option.isNone(parsed) || previewBridge === null) {
       return Effect.succeed<BrowserExtensionListResult>({ extensions: [] });
     }
+    const [environmentId, profileId] = parsed.value;
     const bridge = previewBridge;
     return Effect.tryPromise({
       try: () => bridge.listExtensions({ environmentId, profileId }),
@@ -112,16 +121,27 @@ const SOURCE_LABELS: Readonly<Record<BrowserExtensionSourceKind, string>> = {
   unpacked: "Unpacked",
 };
 
+function extractCauseMessage(cause: unknown): string {
+  if (cause instanceof Error) return cause.message;
+  if (typeof cause === "object" && cause !== null && "message" in cause) {
+    const value = Reflect.get(cause, "message");
+    if (typeof value === "string") return value;
+  }
+  return String(cause);
+}
+
 function formatExtensionError(cause: unknown): string {
-  const raw =
-    cause instanceof Error
-      ? cause.message
-      : typeof cause === "object" && cause !== null && "message" in cause
-        ? String((cause as { message?: unknown }).message ?? "")
-        : String(cause);
+  const raw = extractCauseMessage(cause);
   const ipcStripped = raw.replace(/^Error invoking remote method '[^']+':\s*/, "");
   const taggedStripped = ipcStripped.replace(/^[A-Za-z]+Error:\s*/, "");
   return taggedStripped.trim() || "The extension operation failed.";
+}
+
+function uniquePermissions(
+  permissions: ReadonlyArray<string>,
+  hostPermissions: ReadonlyArray<string>,
+): ReadonlyArray<string> {
+  return [...new Set([...permissions, ...hostPermissions])];
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -234,6 +254,7 @@ export function BrowserExtensionsSetting() {
     findBrowserProfile(availableProfiles, DEFAULT_BROWSER_PROFILE_ID) ??
     availableProfiles[0];
   const profileId = activeProfile?.id ?? DEFAULT_BROWSER_PROFILE_ID;
+  const profileName = activeProfile?.name ?? "Default";
 
   const targetPolicy = useManagedPolicy(activeTarget?.environmentId);
   const policyDenial =
@@ -281,6 +302,7 @@ export function BrowserExtensionsSetting() {
   const [unpackedPathInput, setUnpackedPathInput] = useState("");
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
   const [pendingConfirmation, setPendingConfirmation] = useState<PendingConfirmation | null>(null);
   const archiveFileInputRef = useRef<HTMLInputElement>(null);
 
@@ -297,6 +319,7 @@ export function BrowserExtensionsSetting() {
       : formatEnvironmentQueryError(listResult.cause)
     : null;
 
+  const selectionLocked = busyAction !== null || pendingConfirmation !== null;
   const mutationsBlocked =
     activeTarget === null ||
     policyDenial !== undefined ||
@@ -305,6 +328,7 @@ export function BrowserExtensionsSetting() {
 
   const stageSource = async (target: ExtensionTarget, source: BrowserExtensionSourceInput) => {
     setActionError(null);
+    setConfirmError(null);
     setBusyAction("stage");
     let outcome: OpResult<StagedBrowserExtension>;
     if (target.kind === "desktop") {
@@ -328,7 +352,13 @@ export function BrowserExtensionsSetting() {
       setActionError(outcome.message);
       return;
     }
-    setPendingConfirmation({ mode: "install", target, profileId, staged: outcome.value });
+    setPendingConfirmation({
+      mode: "install",
+      target,
+      profileId,
+      profileName,
+      staged: outcome.value,
+    });
   };
 
   const handleWebStoreSubmit = () => {
@@ -418,7 +448,7 @@ export function BrowserExtensionsSetting() {
   const handleConfirmPending = async () => {
     if (pendingConfirmation === null || busyAction !== null) return;
     const current = pendingConfirmation;
-    setActionError(null);
+    setConfirmError(null);
     setBusyAction("confirm");
     let outcome: OpResult<InstalledBrowserExtension>;
     if (current.target.kind === "desktop") {
@@ -443,7 +473,7 @@ export function BrowserExtensionsSetting() {
     }
     setBusyAction(null);
     if (!outcome.ok) {
-      setActionError(outcome.message);
+      setConfirmError(outcome.message);
       return;
     }
     toastManager.add({
@@ -498,6 +528,7 @@ export function BrowserExtensionsSetting() {
   const handleCheckUpdate = async (extension: InstalledBrowserExtension) => {
     if (activeTarget === null || mutationsBlocked) return;
     setActionError(null);
+    setConfirmError(null);
     setBusyAction(`update:${extension.extensionId}`);
     let outcome: OpResult<BrowserExtensionUpdateResult>;
     if (activeTarget.kind === "desktop") {
@@ -542,6 +573,7 @@ export function BrowserExtensionsSetting() {
         mode: "update",
         target: activeTarget,
         profileId,
+        profileName,
         staged: updateResult.staged,
       });
     }
@@ -581,6 +613,21 @@ export function BrowserExtensionsSetting() {
     refreshActiveList();
   };
 
+  const expandedList =
+    pendingConfirmation !== null
+      ? uniquePermissions(
+          pendingConfirmation.staged.expandedPermissions,
+          pendingConfirmation.staged.expandedHostPermissions,
+        )
+      : [];
+  const requestedList =
+    pendingConfirmation !== null
+      ? uniquePermissions(
+          pendingConfirmation.staged.permissions,
+          pendingConfirmation.staged.hostPermissions,
+        )
+      : [];
+
   return (
     <SettingsRow
       {...searchableSetting("browser-extensions")}
@@ -598,6 +645,7 @@ export function BrowserExtensionsSetting() {
           {targets.length > 1 && activeTarget !== null ? (
             <Select
               value={activeTarget.key}
+              disabled={selectionLocked}
               onValueChange={(value) => {
                 if (value !== null) {
                   setSelectedTargetKey(value);
@@ -624,6 +672,7 @@ export function BrowserExtensionsSetting() {
           ) : null}
           <Select
             value={profileId}
+            disabled={selectionLocked}
             onValueChange={(value) => {
               if (value !== null) {
                 setSelectedProfileId(value);
@@ -760,7 +809,7 @@ export function BrowserExtensionsSetting() {
             <div className="px-3 py-2.5 text-xs text-muted-foreground">Loading extensions…</div>
           ) : extensions.length === 0 ? (
             <div className="px-3 py-2.5 text-xs text-muted-foreground">
-              No extensions installed in {activeProfile?.name ?? "Default"}.
+              No extensions installed in {profileName}.
             </div>
           ) : (
             extensions.map((extension, index) => {
@@ -844,6 +893,7 @@ export function BrowserExtensionsSetting() {
         onOpenChange={(open) => {
           if (!open && busyAction !== "confirm") {
             setPendingConfirmation(null);
+            setConfirmError(null);
           }
         }}
       >
@@ -857,23 +907,18 @@ export function BrowserExtensionsSetting() {
             <AlertDialogDescription>
               {pendingConfirmation?.mode === "update"
                 ? `Version ${pendingConfirmation.staged.version} requests additional permissions.`
-                : `Version ${pendingConfirmation?.staged.version ?? ""} (${pendingConfirmation ? SOURCE_LABELS[pendingConfirmation.staged.sourceKind] : ""}) will load in ${activeProfile?.name ?? "Default"}.`}
+                : `Version ${pendingConfirmation?.staged.version ?? ""} (${pendingConfirmation ? SOURCE_LABELS[pendingConfirmation.staged.sourceKind] : ""}) will load in ${pendingConfirmation?.profileName ?? "Default"}.`}
             </AlertDialogDescription>
             {pendingConfirmation !== null ? (
               <div className="mt-2 space-y-2 text-left text-xs">
                 <p className="font-mono text-muted-foreground">
                   ID: {pendingConfirmation.staged.extensionId}
                 </p>
-                {pendingConfirmation.mode === "update" &&
-                (pendingConfirmation.staged.expandedPermissions.length > 0 ||
-                  pendingConfirmation.staged.expandedHostPermissions.length > 0) ? (
+                {pendingConfirmation.mode === "update" && expandedList.length > 0 ? (
                   <div className="space-y-1 rounded-md border border-border/60 p-2.5">
                     <p className="font-medium text-foreground">New permissions requested</p>
                     <ul className="list-disc space-y-0.5 pl-4 text-muted-foreground">
-                      {[
-                        ...pendingConfirmation.staged.expandedPermissions,
-                        ...pendingConfirmation.staged.expandedHostPermissions,
-                      ].map((permission) => (
+                      {expandedList.map((permission) => (
                         <li key={permission} className="font-mono">
                           {permission}
                         </li>
@@ -883,15 +928,11 @@ export function BrowserExtensionsSetting() {
                 ) : null}
                 <div className="space-y-1 rounded-md border border-border/60 p-2.5">
                   <p className="font-medium text-foreground">Requested permissions</p>
-                  {pendingConfirmation.staged.permissions.length === 0 &&
-                  pendingConfirmation.staged.hostPermissions.length === 0 ? (
+                  {requestedList.length === 0 ? (
                     <p className="text-muted-foreground">None declared in manifest.json.</p>
                   ) : (
                     <ul className="list-disc space-y-0.5 pl-4 text-muted-foreground">
-                      {[
-                        ...pendingConfirmation.staged.permissions,
-                        ...pendingConfirmation.staged.hostPermissions,
-                      ].map((permission) => (
+                      {requestedList.map((permission) => (
                         <li key={permission} className="font-mono">
                           {permission}
                         </li>
@@ -899,6 +940,11 @@ export function BrowserExtensionsSetting() {
                     </ul>
                   )}
                 </div>
+                {confirmError !== null ? (
+                  <p role="alert" className="text-xs text-destructive">
+                    {confirmError}
+                  </p>
+                ) : null}
               </div>
             ) : null}
           </AlertDialogHeader>
