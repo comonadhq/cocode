@@ -4195,12 +4195,25 @@ describe("shared context page model", () => {
         previewDigest: "a".repeat(64),
       },
     });
+    const replaceReq = decodeControlRequest({
+      requestId: "req-replace",
+      environmentId: "env-a",
+      proposer: { _tag: "routine", runId: "run-1" },
+      state: "pending",
+      changedAt: 2,
+      command: {
+        _tag: "correct-memory",
+        scope: { _tag: "personal" },
+        statement: "Replacement claim",
+        supersedes: { recordId: "mem-active", revision: 1 },
+      },
+    });
 
     const capableData = account(
       {
         capabilities: { batchControl: true },
         suppressions: [activeSuppression],
-        pendingRequests: [directReq, destructiveReq],
+        pendingRequests: [directReq, destructiveReq, replaceReq],
         reviewItems: 55,
       },
       [...loadedReviews, memoryActive, memoryForgotten],
@@ -4252,6 +4265,15 @@ describe("shared context page model", () => {
     );
     expect(mixedRequests.actions.map((action) => action.key)).toEqual(["reject"]);
     expect(mixedRequests.destructiveNote).toContain("Destructive requests must be reviewed");
+
+    const replaceRequests = Batch.requestBatchActions(
+      capableData,
+      new Set([ControlRequestId.make("req-direct"), ControlRequestId.make("req-replace")]),
+    );
+    expect(replaceRequests.actions.map((action) => action.key)).toEqual(["reject"]);
+    expect(replaceRequests.destructiveNote).toContain(
+      "Some selected requests need individual review",
+    );
 
     const directOnlyRequests = Batch.requestBatchActions(
       capableData,

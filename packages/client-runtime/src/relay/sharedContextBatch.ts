@@ -163,6 +163,8 @@ function isBatchApprovableRequest(request: ControlRequest): boolean {
     case "resolve-review":
     case "decide-control-request":
       return false;
+    case "correct-memory":
+      return request.command.supersedes === null;
     case "enable-shared-context":
     case "set-storage-limit":
     case "create-shared-project":
@@ -170,7 +172,6 @@ function isBatchApprovableRequest(request: ControlRequest): boolean {
     case "set-work-scope":
     case "unlink-project":
     case "set-capture":
-    case "correct-memory":
     case "reverse-suppression":
     case "set-routine":
     case "request-run-now":
