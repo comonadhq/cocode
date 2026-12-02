@@ -338,9 +338,15 @@ const make = Effect.gen(function* () {
       }> = [];
 
       for (const thread of sameProject) {
-        const snapshot = yield* orchestrator
-          .getThreadSnapshot(thread.id)
-          .pipe(Effect.orElseSucceed(() => null));
+        const snapshot = yield* orchestrator.getThreadSnapshot(thread.id).pipe(
+          Effect.tapError((cause) =>
+            Effect.logWarning("IssueMemoryService.getThreadSnapshot failed; skipping thread", {
+              threadId: thread.id,
+              cause,
+            }),
+          ),
+          Effect.orElseSucceed(() => null),
+        );
         if (snapshot === null) continue;
         const projectedThread = snapshot.projection.thread;
         if (projectedThread.deletedAt !== null || projectedThread.projectId !== projectId) {
@@ -379,8 +385,13 @@ const make = Effect.gen(function* () {
       const detail = yield* issues.detail(ref);
 
       const [settings, providers, now] = yield* Effect.all([
-        serverSettings.getSettings.pipe(Effect.orElseSucceed(() => null)),
-        providerRegistry.getProviders.pipe(Effect.orElseSucceed(() => [])),
+        serverSettings.getSettings.pipe(
+          Effect.tapError((cause) =>
+            Effect.logWarning("IssueMemoryService.getSettings failed", { cause }),
+          ),
+          Effect.orElseSucceed(() => null),
+        ),
+        providerRegistry.getProviders,
         DateTime.now,
       ]);
       if (
