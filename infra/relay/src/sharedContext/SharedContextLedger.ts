@@ -359,7 +359,7 @@ const make = Effect.fn("SharedContextLedger.make")(function* (
   });
   const batchReceiptsReady = Effect.fn("relay.shared_context.batch_receipts_ready")(
     function* (): Effect.fn.Return<boolean, SharedContextLedgerPersistenceError> {
-      if (options?.batchControl !== undefined) return options.batchControl;
+      if (options?.batchControl === false) return false;
       const [row] = yield* db.$client
         .unsafe(`SELECT to_regclass('relay_sc_batch_receipts') IS NOT NULL AS ready`)
         .pipe(

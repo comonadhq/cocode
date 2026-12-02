@@ -203,6 +203,7 @@ export const completeFragments = (
   });
 
 const decodeRecord = Schema.decodeUnknownEffect(Sc.SharedRecord);
+const decodeRecordId = Schema.decodeUnknownEffect(Sc.RecordId);
 const decodeManifest = Schema.decodeUnknownEffect(Sc.SourceUnitManifest);
 const decodeRevision = Schema.decodeEffect(Sc.AccountRevision);
 const decodeContentDigest = Schema.decodeEffect(Sc.ContentDigest);
@@ -861,7 +862,9 @@ export const make = Effect.fn("AccountSelections.make")(function* (
         .where(and(eq(Evidence.accountId, accountId), inArray(Evidence.sourceUnitId, [...batch])))
         .pipe(Effect.mapError(failed("select-forget-batch-collateral-ids")));
       for (const row of rows) {
-        const id = row.recordId as Sc.RecordId;
+        const id = yield* decodeRecordId(row.recordId).pipe(
+          Effect.mapError(failed("parse-forget-batch-collateral-id")),
+        );
         if (!targetIdSet.has(id)) collateralIds.add(id);
       }
     }
@@ -2265,7 +2268,9 @@ export const make = Effect.fn("AccountSelections.make")(function* (
       "relay.shared_context.select_active_suppressions_for_records",
     )(function* (accountId: Sc.AccountId, refs: ReadonlyArray<Sc.RecordRef>) {
       if (refs.length === 0) return false;
-      const expected = new Map(refs.map((ref) => [ref.recordId, ref.revision]));
+      const expected = new Map<string, Sc.RecordRevision>(
+        refs.map((ref) => [ref.recordId, ref.revision]),
+      );
       const rows = yield* db
         .select({
           recordId: Suppressions.recordId,
@@ -2280,7 +2285,7 @@ export const make = Effect.fn("AccountSelections.make")(function* (
           ),
         )
         .pipe(Effect.mapError(failed("select-active-suppressions-for-records")));
-      return rows.some((row) => expected.get(row.recordId as Sc.RecordId) === row.recordRevision);
+      return rows.some((row) => expected.get(row.recordId) === row.recordRevision);
     }),
     suppressionById: Effect.fn("relay.shared_context.select_suppression_by_id")(function* (
       accountId: Sc.AccountId,

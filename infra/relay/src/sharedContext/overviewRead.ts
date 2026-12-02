@@ -884,7 +884,7 @@ export const make = Effect.fn("OverviewRead.make")(function* (
                     renameSharedProject: true,
                     ...(threadCaptureExclusion ? { threadCaptureExclusion: true } : {}),
                     reviewedPreviewDigest: true,
-                    ...((batchControlOverride ?? core.batchControlReady)
+                    ...(batchControlOverride !== false && core.batchControlReady
                       ? { batchControl: true }
                       : {}),
                   },
