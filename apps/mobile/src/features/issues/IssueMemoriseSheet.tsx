@@ -129,6 +129,7 @@ export function useIssueMemorise(props: {
   };
 
   const editingLocked = IssueMemoryDrafts.isDraftEditingLocked(state);
+  const pendingReconcile = state.unresolvedBatch || state.pendingSingle !== null;
   const saveDisabled =
     !IssueMemoryDrafts.canSaveDrafts(state) ||
     (state.unresolvedBatch && !link.batchControlSupported);
@@ -181,14 +182,16 @@ export function useIssueMemorise(props: {
         if (
           syncedNext.savedCount > beforeSavedCount ||
           (state.linkProject && !syncedNext.linkProject) ||
-          (state.unresolvedBatch && !syncedNext.unresolvedBatch)
+          (state.unresolvedBatch && !syncedNext.unresolvedBatch) ||
+          (state.pendingSingle !== null && syncedNext.pendingSingle === null)
         ) {
           sharedContextAccount.refresh(registry);
         }
         const doneAll =
           syncedNext.errorMessage === null &&
           syncedNext.items.length === 0 &&
-          !syncedNext.unresolvedBatch;
+          !syncedNext.unresolvedBatch &&
+          syncedNext.pendingSingle === null;
         if (doneAll && liveAccountId === accountId) {
           setSavedNotice(
             syncedNext.savedCount === 0
@@ -271,12 +274,14 @@ export function useIssueMemorise(props: {
               </View>
             ) : null}
 
-            {state.unresolvedBatch ? (
+            {pendingReconcile ? (
               <Notice
                 message={
-                  link.batchControlSupported
-                    ? "An earlier batch save did not receive a reply. Editing is locked until you retry and confirm it."
-                    : "An earlier batch save could not be confirmed because this relay no longer supports batch saves. Wait until batch saves are available again."
+                  state.pendingSingle !== null
+                    ? "A previous memory save did not receive a reply. Editing is locked until you retry and confirm it."
+                    : link.batchControlSupported
+                      ? "An earlier batch save did not receive a reply. Editing is locked until you retry and confirm it."
+                      : "An earlier batch save could not be confirmed because this relay no longer supports batch saves. Wait until batch saves are available again."
                 }
                 icon="exclamationmark.triangle"
               />
@@ -300,7 +305,9 @@ export function useIssueMemorise(props: {
                   label="Confirm target"
                   tone="secondary"
                   size="compact"
-                  disabled={state.saving || state.pendingBatch !== null}
+                  disabled={
+                    state.saving || state.pendingBatch !== null || state.pendingSingle !== null
+                  }
                   onPress={() =>
                     setRawState((latest) => IssueMemoryDrafts.confirmRelinkTarget(latest, link))
                   }
@@ -428,7 +435,7 @@ export function useIssueMemorise(props: {
                     <Text className="py-4 text-sm text-foreground-muted">
                       No durable memories found in this issue.
                     </Text>
-                    {state.unresolvedBatch ? (
+                    {pendingReconcile ? (
                       <Button
                         label={state.saving ? "Retrying…" : "Retry pending save"}
                         tone="primary"
@@ -488,7 +495,7 @@ export function useIssueMemorise(props: {
                     ))}
                     <Button
                       label={
-                        state.unresolvedBatch
+                        pendingReconcile
                           ? state.saving
                             ? "Retrying…"
                             : "Retry pending save"

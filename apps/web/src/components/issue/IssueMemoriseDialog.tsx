@@ -168,6 +168,7 @@ function IssueMemoriseSession({
   };
 
   const editingLocked = IssueMemoryDrafts.isDraftEditingLocked(state);
+  const pendingReconcile = state.unresolvedBatch || state.pendingSingle !== null;
   const saveDisabled =
     !IssueMemoryDrafts.canSaveDrafts(state) ||
     (state.unresolvedBatch && !link.batchControlSupported);
@@ -220,14 +221,16 @@ function IssueMemoriseSession({
         if (
           syncedNext.savedCount > beforeSavedCount ||
           (state.linkProject && !syncedNext.linkProject) ||
-          (state.unresolvedBatch && !syncedNext.unresolvedBatch)
+          (state.unresolvedBatch && !syncedNext.unresolvedBatch) ||
+          (state.pendingSingle !== null && syncedNext.pendingSingle === null)
         ) {
           sharedContextAccount.refresh(registry);
         }
         const doneAll =
           syncedNext.errorMessage === null &&
           syncedNext.items.length === 0 &&
-          !syncedNext.unresolvedBatch;
+          !syncedNext.unresolvedBatch &&
+          syncedNext.pendingSingle === null;
         if (doneAll && liveAccountId === accountId) {
           toastManager.add({
             type: "success",
@@ -322,13 +325,19 @@ function IssueMemoriseSession({
                 </div>
               ) : null}
 
-              {state.unresolvedBatch ? (
+              {pendingReconcile ? (
                 <Alert variant="warning">
-                  <AlertTitle>Pending batch needs confirmation</AlertTitle>
+                  <AlertTitle>
+                    {state.pendingSingle !== null
+                      ? "Pending save needs confirmation"
+                      : "Pending batch needs confirmation"}
+                  </AlertTitle>
                   <AlertDescription>
-                    {link.batchControlSupported
-                      ? "An earlier batch save did not receive a reply. Editing is locked until you retry and confirm it."
-                      : "An earlier batch save could not be confirmed because this relay no longer supports batch saves. Wait until batch saves are available again."}
+                    {state.pendingSingle !== null
+                      ? "A previous memory save did not receive a reply. Editing is locked until you retry and confirm it."
+                      : link.batchControlSupported
+                        ? "An earlier batch save did not receive a reply. Editing is locked until you retry and confirm it."
+                        : "An earlier batch save could not be confirmed because this relay no longer supports batch saves. Wait until batch saves are available again."}
                   </AlertDescription>
                 </Alert>
               ) : null}
@@ -356,7 +365,11 @@ function IssueMemoriseSession({
                         <Button
                           size="xs"
                           variant="outline"
-                          disabled={state.saving || state.pendingBatch !== null}
+                          disabled={
+                            state.saving ||
+                            state.pendingBatch !== null ||
+                            state.pendingSingle !== null
+                          }
                           onClick={() =>
                             setRawState((latest) =>
                               IssueMemoryDrafts.confirmRelinkTarget(latest, link),
@@ -535,9 +548,9 @@ function IssueMemoriseSession({
               </Button>
               {state.phase === "error" || state.phase === "unavailable" ? (
                 <Button onClick={() => startLoad(state.includeInternalNotes)}>Try again</Button>
-              ) : state.phase === "ready" && (state.items.length > 0 || state.unresolvedBatch) ? (
+              ) : state.phase === "ready" && (state.items.length > 0 || pendingReconcile) ? (
                 <Button disabled={saveDisabled} onClick={handleSave}>
-                  {state.unresolvedBatch
+                  {pendingReconcile
                     ? state.saving
                       ? "Retrying…"
                       : "Retry pending save"

@@ -25,7 +25,8 @@ import { isBatchControlSupported } from "./sharedContextBatch.ts";
 
 const isManagedRelaySharedContextError = Schema.is(ManagedRelaySharedContextError);
 
-type CorrectMemoryScope = Extract<BatchControlItem, { readonly _tag: "correct-memory" }>["scope"];
+type CorrectMemoryCommand = Extract<BatchControlItem, { readonly _tag: "correct-memory" }>;
+type CorrectMemoryScope = CorrectMemoryCommand["scope"];
 
 export type IssueMemorySaveTarget =
   | { readonly _tag: "project"; readonly sharedProjectId: SharedProjectId }
@@ -43,6 +44,11 @@ export interface EditableIssueMemoryDraft {
 export interface IssueMemoryPendingBatch {
   readonly command: BatchControl;
   readonly sentIds: ReadonlyArray<string>;
+}
+
+export interface IssueMemoryPendingSingle {
+  readonly command: CorrectMemoryCommand;
+  readonly itemId: string;
 }
 
 interface PendingBatchStatus {
@@ -83,6 +89,7 @@ export interface IssueMemoryDraftSessionState {
   readonly legacyRelay: boolean;
   readonly unresolvedBatch: boolean;
   readonly pendingBatch: IssueMemoryPendingBatch | null;
+  readonly pendingSingle: IssueMemoryPendingSingle | null;
   readonly saving: boolean;
   readonly savedCount: number;
 }
@@ -198,13 +205,19 @@ export function createClosedDraftState(
     legacyRelay: false,
     unresolvedBatch: false,
     pendingBatch: null,
+    pendingSingle: null,
     saving: false,
     savedCount: 0,
   };
 }
 
 export function isDraftEditingLocked(state: IssueMemoryDraftSessionState): boolean {
-  return state.saving || state.pendingBatch !== null || state.unresolvedBatch;
+  return (
+    state.saving ||
+    state.pendingBatch !== null ||
+    state.pendingSingle !== null ||
+    state.unresolvedBatch
+  );
 }
 
 export function syncDraftContext(
@@ -271,7 +284,7 @@ export function startDraftRequest(
     state.issueKey === input.issueKey &&
     state.accountId === input.accountId &&
     state.phase !== "closed";
-  if (preserveTarget && state.pendingBatch !== null) {
+  if (preserveTarget && (state.pendingBatch !== null || state.pendingSingle !== null)) {
     return state;
   }
   const nextToken = state.requestToken + 1;
@@ -294,6 +307,7 @@ export function startDraftRequest(
     legacyRelay: !input.link.batchControlSupported && !unresolvedBatch,
     unresolvedBatch,
     pendingBatch: null,
+    pendingSingle: null,
     saving: false,
     savedCount: 0,
   };
@@ -456,7 +470,7 @@ export function confirmRelinkTarget(
   state: IssueMemoryDraftSessionState,
   link: IssueProjectLinkSnapshot,
 ): IssueMemoryDraftSessionState {
-  if (state.saving || state.pendingBatch !== null) return state;
+  if (state.saving || state.pendingBatch !== null || state.pendingSingle !== null) return state;
   return {
     ...state,
     target: defaultSaveTarget(link),
@@ -477,7 +491,9 @@ export function selectedValidDrafts(
 export function canSaveDrafts(state: IssueMemoryDraftSessionState): boolean {
   if (state.phase !== "ready" || state.saving) return false;
   if (state.accountId === null) return false;
-  if (state.pendingBatch !== null || state.unresolvedBatch) return true;
+  if (state.pendingBatch !== null || state.pendingSingle !== null || state.unresolvedBatch) {
+    return true;
+  }
   if (state.relinkPending) return false;
   const selected = state.items.filter((item) => item.selected);
   if (selected.length === 0) return false;
@@ -789,6 +805,42 @@ export async function executeDraftSave(input: {
     link: input.link,
   });
 
+  if (current.pendingSingle !== null) {
+    const { command, itemId } = current.pendingSingle;
+    const result = await input.sendControl(command);
+    if (result._tag === "error") {
+      return {
+        ...current,
+        saving: false,
+        items: current.items.map((item) =>
+          item.id === itemId ? { ...item, lastError: result.message } : item,
+        ),
+        errorMessage: result.message,
+      };
+    }
+    const outcome = result.receipt.outcome;
+    if (outcome._tag !== "batch" && isAppliedSingleOutcome(outcome)) {
+      return {
+        ...current,
+        saving: false,
+        pendingSingle: null,
+        items: current.items.filter((item) => item.id !== itemId),
+        savedCount: current.savedCount + 1,
+        errorMessage: null,
+      };
+    }
+    const detail = outcome._tag === "batch" ? "Unexpected response." : outcomeErrorMessage(outcome);
+    return {
+      ...current,
+      saving: false,
+      pendingSingle: null,
+      items: current.items.map((item) =>
+        item.id === itemId ? { ...item, lastError: detail } : item,
+      ),
+      errorMessage: detail,
+    };
+  }
+
   if (current.pendingBatch !== null) {
     if (!input.link.batchControlSupported) {
       return {
@@ -968,16 +1020,19 @@ export async function executeDraftSave(input: {
   const appliedIds = new Set<string>();
   const errorsById = new Map<string, string>();
   let transportError: string | null = null;
+  let pendingSingle: IssueMemoryPendingSingle | null = null;
   for (const item of selected) {
-    const result = await input.sendControl({
+    const command: CorrectMemoryCommand = {
       _tag: "correct-memory",
       scope,
       statement: item.statement.trim(),
       supersedes: null,
-    });
+    };
+    const result = await input.sendControl(command);
     if (result._tag === "error") {
       transportError = result.message;
       errorsById.set(item.id, result.message);
+      pendingSingle = { command, itemId: item.id };
       break;
     }
     const outcome = result.receipt.outcome;
@@ -1001,6 +1056,7 @@ export async function executeDraftSave(input: {
     ...current,
     saving: false,
     legacyRelay: true,
+    pendingSingle,
     items: remaining,
     savedCount,
     errorMessage:

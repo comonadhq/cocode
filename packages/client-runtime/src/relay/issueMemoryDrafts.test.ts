@@ -714,4 +714,95 @@ describe("issueMemoryDrafts coordinator", () => {
     ]);
     expect(reconciled.errorMessage).toBeNull();
   });
+
+  it("retains and replays an ambiguous individual save on a legacy relay before allowing edits", async () => {
+    const issueKey = issueIdentityKey(envId, {
+      projectId: projId,
+      tracker: IssueTrackerKind.make("github"),
+      host: "github.com",
+      scope: "acme/app",
+      key: "42",
+    });
+    const legacyLink = resolveIssueProjectLinkSnapshot(
+      makeOverview({ linkedTo: sharedProjA, linkGeneration: 1, batchControl: false }),
+      envId,
+      projId,
+      [],
+    );
+    let state = startDraftRequest(createClosedDraftState(issueKey, accountA), {
+      issueKey,
+      accountId: accountA,
+      includeInternalNotes: false,
+      link: legacyLink,
+    });
+    state = receiveDraftResult(state, {
+      requestToken: state.requestToken,
+      issueKey,
+      accountId: accountA,
+      result: sampleDrafts,
+      link: legacyLink,
+    });
+
+    const sentFirst: Array<DirectAccountControlCommand> = [];
+    const afterLostSingle = await executeDraftSave({
+      state,
+      environmentId: envId,
+      projectId: projId,
+      link: legacyLink,
+      sendControl: async (command) => {
+        sentFirst.push(command);
+        if (sentFirst.length === 1) {
+          return receipt({ _tag: "applied", refs: [] });
+        }
+        return classifyControlError(
+          new ManagedRelaySharedContextError({
+            operation: "control",
+            failure: "relay-unreachable",
+            cause: new Error("socket closed"),
+          }),
+        );
+      },
+    });
+    expect(afterLostSingle.savedCount).toBe(1);
+    expect(afterLostSingle.items).toHaveLength(1);
+    expect(afterLostSingle.legacyRelay).toBe(true);
+    expect(canSaveDrafts(afterLostSingle)).toBe(true);
+
+    const remainingId = afterLostSingle.items[0]?.id ?? "";
+    const attemptedEdit = selectSaveTarget(
+      updateDraftStatement(
+        toggleDraftSelected(afterLostSingle, remainingId),
+        remainingId,
+        "Edited before reconcile.",
+      ),
+      { _tag: "personal" },
+      legacyLink,
+    );
+    expect(attemptedEdit.items[0]?.selected).toBe(true);
+    expect(attemptedEdit.items[0]?.statement).toBe("Retry backoff starts at 2 seconds.");
+    expect(attemptedEdit.target).toEqual({ _tag: "project", sharedProjectId: sharedProjA });
+
+    const replayed: Array<DirectAccountControlCommand> = [];
+    const settled = await executeDraftSave({
+      state: {
+        ...afterLostSingle,
+        items: afterLostSingle.items.map((item) => ({
+          ...item,
+          statement: "Manually altered draft.",
+        })),
+        target: { _tag: "personal" },
+      },
+      environmentId: envId,
+      projectId: projId,
+      link: legacyLink,
+      sendControl: async (command) => {
+        replayed.push(command);
+        return receipt({ _tag: "replayed", originalRevision: AccountRevision.make(2) });
+      },
+    });
+    expect(replayed).toEqual([sentFirst[1]]);
+    expect(settled.items).toEqual([]);
+    expect(settled.savedCount).toBe(2);
+    expect(settled.errorMessage).toBeNull();
+  });
 });
