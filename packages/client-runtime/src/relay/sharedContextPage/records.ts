@@ -341,14 +341,7 @@ function recordRow(record: SharedRecord, data: SharedContextAccountData, names: 
         project,
         body.items.map((item) => item.text).join("\n"),
         "warning",
-        [
-          control(
-            accept,
-            decide("accept"),
-            `Accept this plan for ${project}? Agents in linked checkouts see the new plan.`,
-          ),
-          control("Reject", decide("reject")),
-        ],
+        [control(accept, decide("accept")), control("Reject", decide("reject"))],
         [],
       );
     }
@@ -383,11 +376,7 @@ function recordRow(record: SharedRecord, data: SharedContextAccountData, names: 
         body.candidate,
         "warning",
         [
-          control(
-            "Accept",
-            resolve("accept-candidate"),
-            "Use this suggestion for the displayed scope?",
-          ),
+          control("Accept", resolve("accept-candidate")),
           ...(contests === null ? [] : [control("Keep current", resolve("keep-current"))]),
           control("Dismiss", resolve("dismiss")),
         ],

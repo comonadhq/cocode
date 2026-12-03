@@ -1,11 +1,14 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  SharedContextBatch,
   SharedContextFlow,
   SharedContextPage,
+  SharedContextPanel,
   managedRelaySessionAtom,
   type SharedContextAccount,
 } from "@cocode/client-runtime/relay";
 import type { EnvironmentId } from "@cocode/contracts";
+import type { ControlRequestId, RecordId } from "@cocode/contracts/sharedContext";
 import * as DateTime from "effect/DateTime";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import {
@@ -32,6 +35,7 @@ import { useQuietThreadShells } from "../../state/entities";
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
 import { readManagedRelayLinkedAtByEnvironment } from "../cloud/managedRelayState";
 import { sharedContextAccount } from "../cloud/sharedContextState";
+import { SwipeableScrollGateProvider, useSwipeableScrollGate } from "../home/thread-swipe-actions";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import {
@@ -52,6 +56,7 @@ import {
   sharedContextSessionKey,
   subscribeSharedContextFocus,
   type FocusHandoffState,
+  type MobileSectionBatchBar,
   type RetryListTarget,
   type SharedContextListItem,
   type SharedContextListSection,
@@ -385,6 +390,9 @@ function EnableState({
   );
 }
 
+const EMPTY_RECORD_SELECTION: ReadonlySet<RecordId> = new Set();
+const EMPTY_REQUEST_SELECTION: ReadonlySet<ControlRequestId> = new Set();
+
 function ReadyPage({
   view,
   userRefresh,
@@ -416,7 +424,56 @@ function ReadyPage({
 }) {
   const insets = useSafeAreaInsets();
   const sectionListRef = useRef<SectionList<SharedContextListItem, SharedContextListSection>>(null);
-  const { runner, state, checking, busy } = useSharedContextFlow(view.session);
+  const { swipeEnabled, scrollGateHandlers } = useSwipeableScrollGate();
+  const pendingBatches = useAtomValue(sharedContextAccount.pendingBatchesAtom);
+  const [selectingRecords, setSelectingRecords] = useState(false);
+  const [selectedRecords, setSelectedRecords] =
+    useState<ReadonlySet<RecordId>>(EMPTY_RECORD_SELECTION);
+  const [selectingRequests, setSelectingRequests] = useState(false);
+  const [selectedRequests, setSelectedRequests] =
+    useState<ReadonlySet<ControlRequestId>>(EMPTY_REQUEST_SELECTION);
+  const lastBatchRef = useRef<
+    | { readonly kind: "records"; readonly keys: ReadonlyArray<RecordId> }
+    | { readonly kind: "requests"; readonly keys: ReadonlyArray<ControlRequestId> }
+    | null
+  >(null);
+  const { runner, state, checking, busy } = useSharedContextFlow(view.session, {
+    onReceipt: (command, receipt) => {
+      if (command._tag !== "batch-control") return;
+      if (command.items.length === 1 && command.items[0]?._tag === "forget-memories") {
+        const forgetKeys = command.items[0].records.map((ref) => ref.recordId);
+        const next = SharedContextBatch.reconcileSelectionAfterReceipt(
+          selectedRecords,
+          forgetKeys,
+          command,
+          receipt,
+        );
+        setSelectedRecords(next);
+        if (next.size === 0) setSelectingRecords(false);
+        return;
+      }
+      const last = lastBatchRef.current;
+      if (last?.kind === "records") {
+        const next = SharedContextBatch.reconcileSelectionAfterReceipt(
+          selectedRecords,
+          last.keys,
+          command,
+          receipt,
+        );
+        setSelectedRecords(next);
+        if (next.size === 0) setSelectingRecords(false);
+      } else if (last?.kind === "requests") {
+        const next = SharedContextBatch.reconcileSelectionAfterReceipt(
+          selectedRequests,
+          last.keys,
+          command,
+          receipt,
+        );
+        setSelectedRequests(next);
+        if (next.size === 0) setSelectingRequests(false);
+      }
+    },
+  });
   const cachedChecks = useAtomValue(sharedContextAccount.checksAtom);
   const environments = useSharedContextEnvironments();
   const threads = useQuietThreadShells();
@@ -480,6 +537,8 @@ function ReadyPage({
 
   const changeFilter = (next: SharedContextPage.RecordFilter) => {
     setRequestedFilter(next);
+    setSelectingRecords(false);
+    setSelectedRecords(EMPTY_RECORD_SELECTION);
     sharedContextAccount.recordsPage(
       appAtomRegistry,
       view.session,
@@ -531,6 +590,58 @@ function ReadyPage({
       checking.models.has(target.environmentId),
     );
 
+  const batchEnabled = SharedContextBatch.isBatchControlSupported(view.data.overview);
+  const selectableRecordList = batchEnabled
+    ? SharedContextBatch.selectableRecordIds(view.data, loaded)
+    : [];
+  const selectableRecordSet = new Set<RecordId>(selectableRecordList);
+  const activeSelectingRecords =
+    batchEnabled &&
+    activeView === "overview" &&
+    selectingRecords &&
+    selectableRecordList.length > 0;
+  const prunedRecordSelection = activeSelectingRecords
+    ? SharedContextBatch.pruneSelection(selectedRecords, selectableRecordList)
+    : EMPTY_RECORD_SELECTION;
+  const recordActions = activeSelectingRecords
+    ? SharedContextBatch.recordBatchActions(view.data, prunedRecordSelection)
+    : [];
+  const recordsBatchBar: MobileSectionBatchBar<RecordId> | null =
+    batchEnabled && selectableRecordList.length > 0
+      ? {
+          selecting: activeSelectingRecords,
+          selectableCount: selectableRecordList.length,
+          selectedCount: prunedRecordSelection.size,
+          actions: recordActions,
+        }
+      : null;
+
+  const selectableRequestList = batchEnabled
+    ? SharedContextBatch.selectableRequestIds(view.data)
+    : [];
+  const selectableRequestSet = new Set<ControlRequestId>(selectableRequestList);
+  const activeSelectingRequests =
+    batchEnabled &&
+    activeView === "overview" &&
+    selectingRequests &&
+    selectableRequestList.length > 0;
+  const prunedRequestSelection = activeSelectingRequests
+    ? SharedContextBatch.pruneSelection(selectedRequests, selectableRequestList)
+    : EMPTY_REQUEST_SELECTION;
+  const requestToolbar = activeSelectingRequests
+    ? SharedContextBatch.requestBatchActions(view.data, prunedRequestSelection)
+    : { actions: [], destructiveNote: null };
+  const attentionBatchBar: MobileSectionBatchBar<ControlRequestId> | null =
+    batchEnabled && selectableRequestList.length > 0
+      ? {
+          selecting: activeSelectingRequests,
+          selectableCount: selectableRequestList.length,
+          selectedCount: prunedRequestSelection.size,
+          actions: requestToolbar.actions,
+          note: requestToolbar.destructiveNote,
+        }
+      : null;
+
   const sections = sectionCache.build({
     body: model.body,
     requestedFilter: activeFilter,
@@ -549,6 +660,10 @@ function ReadyPage({
     omittedSuppressions: view.data.overview.omitted?.suppressions ?? 0,
     records: view.data.records,
     checkingModels,
+    attentionBatch: attentionBatchBar,
+    recordsBatch: recordsBatchBar,
+    pendingBatches,
+    batchEnabled,
   });
 
   const pendingSectionIndex =
@@ -581,8 +696,11 @@ function ReadyPage({
     onFilter: changeFilter,
     onRetryFilter: retryFilter,
     onRetryList: retryList,
-    onRecordsPage: (after) =>
-      sharedContextAccount.recordsPage(appAtomRegistry, view.session, after),
+    onRecordsPage: (after) => {
+      setSelectingRecords(false);
+      setSelectedRecords(EMPTY_RECORD_SELECTION);
+      sharedContextAccount.recordsPage(appAtomRegistry, view.session, after);
+    },
     onImportsPage: (after) =>
       sharedContextAccount.importsPage(appAtomRegistry, view.session, after),
     onSuppressionsPage: (after) =>
@@ -620,6 +738,57 @@ function ReadyPage({
         {...controls}
       />
     ),
+    onToggleSelectRecordsMode: () => {
+      if (selectingRecords) {
+        setSelectingRecords(false);
+        setSelectedRecords(EMPTY_RECORD_SELECTION);
+      } else {
+        setSelectingRecords(true);
+      }
+    },
+    onSelectAllRecords: () => {
+      setSelectingRecords(true);
+      setSelectedRecords(SharedContextBatch.selectAllLoaded(selectableRecordList));
+    },
+    onClearRecords: () => {
+      setSelectedRecords(EMPTY_RECORD_SELECTION);
+    },
+    onToggleRecord: (id) => {
+      setSelectedRecords((current) => SharedContextBatch.toggleSelection(current, id));
+    },
+    onRecordBatchAction: (action) => {
+      lastBatchRef.current = { kind: "records", keys: action.itemKeys };
+      controls.onIntent(action.intent, "records:batch");
+    },
+    onToggleSelectRequestsMode: () => {
+      if (selectingRequests) {
+        setSelectingRequests(false);
+        setSelectedRequests(EMPTY_REQUEST_SELECTION);
+      } else {
+        setSelectingRequests(true);
+      }
+    },
+    onSelectAllRequests: () => {
+      setSelectingRequests(true);
+      setSelectedRequests(SharedContextBatch.selectAllLoaded(selectableRequestList));
+    },
+    onClearRequests: () => {
+      setSelectedRequests(EMPTY_REQUEST_SELECTION);
+    },
+    onToggleRequest: (id) => {
+      setSelectedRequests((current) => SharedContextBatch.toggleSelection(current, id));
+    },
+    onRequestBatchAction: (action) => {
+      lastBatchRef.current = { kind: "requests", keys: action.itemKeys };
+      controls.onIntent(action.intent, "attention:batch");
+    },
+    onRetryPendingBatch: (entry) => {
+      lastBatchRef.current = null;
+      controls.onIntent(
+        SharedContextPanel.control("Retry batch", entry.command),
+        `batch:${entry.idempotencyKey}`,
+      );
+    },
   };
 
   const renderItem = ({
@@ -632,6 +801,24 @@ function ReadyPage({
     readonly section: SharedContextListSection;
   }) => {
     const flags = rowLockFlags(controls, itemRowKey(item));
+    const itemSelecting =
+      item.kind === "record-row"
+        ? activeSelectingRecords
+        : item.kind === "attention-request"
+          ? activeSelectingRequests
+          : false;
+    const itemSelectable =
+      item.kind === "record-row"
+        ? selectableRecordSet.has(item.row.key)
+        : item.kind === "attention-request"
+          ? selectableRequestSet.has(item.request.key)
+          : false;
+    const itemSelected =
+      item.kind === "record-row"
+        ? prunedRecordSelection.has(item.row.key)
+        : item.kind === "attention-request"
+          ? prunedRequestSelection.has(item.request.key)
+          : false;
     return (
       <SharedContextListRow
         item={item}
@@ -642,12 +829,22 @@ function ReadyPage({
         checkingEnvironment={
           item.kind === "environment-row" && checking.environments.has(item.row.key)
         }
+        selecting={itemSelecting}
+        selectable={itemSelectable}
+        selected={itemSelected}
         callbacks={callbacks}
       />
     );
   };
 
   const activeTab = model.tabs.find((tab) => tab.view === activeView) ?? model.tabs[0];
+  const handleSelectView = (nextView: SharedContextPage.PageView) => {
+    setSelectingRecords(false);
+    setSelectedRecords(EMPTY_RECORD_SELECTION);
+    setSelectingRequests(false);
+    setSelectedRequests(EMPTY_REQUEST_SELECTION);
+    onSelectView(nextView);
+  };
   const listHeader = (
     <View className="gap-3">
       <SegmentedControl
@@ -661,7 +858,7 @@ function ReadyPage({
               : `${tab.title}, ${tab.badge.count} ${tab.badge.count === 1 ? "item" : "items"} needing attention`,
         }))}
         selected={activeView}
-        onSelect={onSelectView}
+        onSelect={handleSelectView}
       />
       {activeTab === undefined ? null : (
         <AppText textRole="footnote" className="px-2 text-foreground-muted">
@@ -681,41 +878,54 @@ function ReadyPage({
 
   return (
     <>
-      <SectionList<SharedContextListItem, SharedContextListSection>
-        ref={sectionListRef}
-        sections={sections}
-        keyExtractor={extractItemKey}
-        renderItem={renderItem}
-        renderSectionHeader={renderSectionHeader}
-        renderSectionFooter={renderSectionFooter}
-        renderScrollComponent={renderSectionScrollComponent}
-        ListHeaderComponent={listHeader}
-        extraData={{ busy, activeSheetRow: controls.activeSheetRow, checking, activeView }}
-        stickySectionHeadersEnabled={false}
-        removeClippedSubviews={Platform.OS === "android"}
-        initialNumToRender={12}
-        maxToRenderPerBatch={10}
-        windowSize={7}
-        onScrollToIndexFailed={(info) => {
-          sectionListRef.current?.getScrollResponder()?.scrollTo({
-            y: info.averageItemLength * info.index,
-            animated: false,
-          });
-        }}
-        className="flex-1"
-        contentInsetAdjustmentBehavior="automatic"
-        keyboardShouldPersistTaps="handled"
-        automaticallyAdjustKeyboardInsets
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl refreshing={userRefresh.showing} onRefresh={userRefresh.start} />
-        }
-        contentContainerStyle={{
-          paddingHorizontal: 20,
-          paddingTop: 16,
-          paddingBottom: Math.max(insets.bottom, 18) + 18,
-        }}
-      />
+      <SwipeableScrollGateProvider enabled={swipeEnabled}>
+        <SectionList<SharedContextListItem, SharedContextListSection>
+          ref={sectionListRef}
+          sections={sections}
+          keyExtractor={extractItemKey}
+          renderItem={renderItem}
+          renderSectionHeader={renderSectionHeader}
+          renderSectionFooter={renderSectionFooter}
+          renderScrollComponent={renderSectionScrollComponent}
+          ListHeaderComponent={listHeader}
+          extraData={{
+            busy,
+            activeSheetRow: controls.activeSheetRow,
+            checking,
+            activeView,
+            activeSelectingRecords,
+            prunedRecordSelection,
+            activeSelectingRequests,
+            prunedRequestSelection,
+            batchEnabled,
+          }}
+          stickySectionHeadersEnabled={false}
+          removeClippedSubviews={Platform.OS === "android"}
+          initialNumToRender={12}
+          maxToRenderPerBatch={10}
+          windowSize={7}
+          onScrollToIndexFailed={(info) => {
+            sectionListRef.current?.getScrollResponder()?.scrollTo({
+              y: info.averageItemLength * info.index,
+              animated: false,
+            });
+          }}
+          className="flex-1"
+          contentInsetAdjustmentBehavior="automatic"
+          keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
+          showsVerticalScrollIndicator={false}
+          {...scrollGateHandlers}
+          refreshControl={
+            <RefreshControl refreshing={userRefresh.showing} onRefresh={userRefresh.start} />
+          }
+          contentContainerStyle={{
+            paddingHorizontal: 20,
+            paddingTop: 16,
+            paddingBottom: Math.max(insets.bottom, 18) + 18,
+          }}
+        />
+      </SwipeableScrollGateProvider>
       <SharedContextFlowToast
         state={state}
         runner={runner}

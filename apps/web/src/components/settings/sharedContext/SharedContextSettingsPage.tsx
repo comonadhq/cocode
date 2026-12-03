@@ -1,6 +1,7 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   SharedContextAccountCache,
+  SharedContextBatch,
   SharedContextFlow,
   SharedContextPage,
   SharedContextPageCache,
@@ -12,6 +13,7 @@ import {
 import type { EnvironmentId } from "@cocode/contracts";
 import type { TimestampFormat } from "@cocode/contracts/settings";
 import type {
+  ControlRequestId,
   ImportGrantId,
   RecordId,
   SharedRecord,
@@ -64,6 +66,7 @@ import {
   SECTION_IDS,
   SharedContextViewTabs,
   SummarySection,
+  type SectionBatchProps,
 } from "./SharedContextSections";
 import { currentSharedContextSessionKey, sharedContextFocusTickAtom } from "./sharedContextFocus";
 import { useFocusFallback } from "./useFocusFallback";
@@ -579,6 +582,9 @@ function DisabledPage({
   );
 }
 
+const EMPTY_RECORD_SELECTION: ReadonlySet<RecordId> = new Set();
+const EMPTY_REQUEST_SELECTION: ReadonlySet<ControlRequestId> = new Set();
+
 function ReadyPage({
   view,
   activeView,
@@ -599,7 +605,38 @@ function ReadyPage({
   const localProjects = useProjects();
   const threads = useQuietThreadShells();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
-  const shared = useSharedContextFlow(view.session);
+  const pendingBatches = useAtomValue(sharedContextAccount.pendingBatchesAtom);
+  const [selectedRecords, setSelectedRecords] =
+    useState<ReadonlySet<RecordId>>(EMPTY_RECORD_SELECTION);
+  const [selectedRequests, setSelectedRequests] =
+    useState<ReadonlySet<ControlRequestId>>(EMPTY_REQUEST_SELECTION);
+  const lastBatchRef = useRef<
+    | { readonly kind: "records"; readonly keys: ReadonlyArray<RecordId> }
+    | { readonly kind: "requests"; readonly keys: ReadonlyArray<ControlRequestId> }
+    | null
+  >(null);
+  const shared = useSharedContextFlow(view.session, {
+    onReceipt: (command, receipt) => {
+      if (command._tag !== "batch-control") return;
+      const last = lastBatchRef.current;
+      if (command.items.length === 1 && command.items[0]?._tag === "forget-memories") {
+        const forgetKeys = command.items[0].records.map((ref) => ref.recordId);
+        setSelectedRecords((current) =>
+          SharedContextBatch.reconcileSelectionAfterReceipt(current, forgetKeys, command, receipt),
+        );
+        return;
+      }
+      if (last?.kind === "records") {
+        setSelectedRecords((current) =>
+          SharedContextBatch.reconcileSelectionAfterReceipt(current, last.keys, command, receipt),
+        );
+      } else if (last?.kind === "requests") {
+        setSelectedRequests((current) =>
+          SharedContextBatch.reconcileSelectionAfterReceipt(current, last.keys, command, receipt),
+        );
+      }
+    },
+  });
   const focusFallback = useFocusFallback();
   const [caches] = useState(createReadyPageCaches);
   const [requested, setRequested] = useState<SharedContextPage.RecordFilter | null>(null);
@@ -661,6 +698,7 @@ function ReadyPage({
   const refresh = useStableCallback(() => sharedContextAccount.refresh(registry));
   const showRecords = useStableCallback((filter: SharedContextPage.RecordFilter) => {
     setRequested(filter);
+    setSelectedRecords(EMPTY_RECORD_SELECTION);
     sharedContextAccount.recordsPage(
       registry,
       view.session,
@@ -668,9 +706,10 @@ function ReadyPage({
       SharedContextPage.RECORD_FILTERS[filter].kinds,
     );
   });
-  const onRecordsPage = useStableCallback((after: RecordId | null) =>
-    sharedContextAccount.recordsPage(registry, view.session, after),
-  );
+  const onRecordsPage = useStableCallback((after: RecordId | null) => {
+    setSelectedRecords(EMPTY_RECORD_SELECTION);
+    sharedContextAccount.recordsPage(registry, view.session, after);
+  });
   const onRetryRecords = useStableCallback(() => {
     if (selected !== loaded) {
       sharedContextAccount.recordsPage(
@@ -723,6 +762,102 @@ function ReadyPage({
     if (intent !== null) onIntent(intent, opener, `environment:${environmentId}`);
   });
 
+  const batchEnabled = SharedContextBatch.isBatchControlSupported(data.overview);
+  const batchBusy = shared.busy.inFlight !== null || flowState.pending;
+  const selectableRecordList = batchEnabled
+    ? SharedContextBatch.selectableRecordIds(data, loaded)
+    : [];
+  const selectableRecordSet = new Set<RecordId>(selectableRecordList);
+  const prunedRecordSelection =
+    batchEnabled && activeView === "overview"
+      ? SharedContextBatch.pruneSelection(selectedRecords, selectableRecordList)
+      : EMPTY_RECORD_SELECTION;
+  const recordActions = batchEnabled
+    ? SharedContextBatch.recordBatchActions(data, prunedRecordSelection)
+    : [];
+
+  const selectableRequestList = batchEnabled ? SharedContextBatch.selectableRequestIds(data) : [];
+  const selectableRequestSet = new Set<ControlRequestId>(selectableRequestList);
+  const prunedRequestSelection =
+    batchEnabled && activeView === "overview"
+      ? SharedContextBatch.pruneSelection(selectedRequests, selectableRequestList)
+      : EMPTY_REQUEST_SELECTION;
+  const requestToolbar = batchEnabled
+    ? SharedContextBatch.requestBatchActions(data, prunedRequestSelection)
+    : { actions: [], destructiveNote: null };
+
+  const onToggleRecord = useStableCallback((id: RecordId) => {
+    setSelectedRecords((current) => SharedContextBatch.toggleSelection(current, id));
+  });
+  const onSelectAllRecords = useStableCallback(() => {
+    setSelectedRecords(SharedContextBatch.selectAllLoaded(selectableRecordList));
+  });
+  const onClearRecords = useStableCallback(() => {
+    setSelectedRecords(EMPTY_RECORD_SELECTION);
+  });
+  const onRecordBatchAction = useStableCallback(
+    (action: SharedContextBatch.BatchToolbarAction<RecordId>, opener: HTMLElement | null) => {
+      lastBatchRef.current = { kind: "records", keys: action.itemKeys };
+      onIntent(action.intent, opener, "records:batch");
+    },
+  );
+  const onToggleRequest = useStableCallback((id: ControlRequestId) => {
+    setSelectedRequests((current) => SharedContextBatch.toggleSelection(current, id));
+  });
+  const onSelectAllRequests = useStableCallback(() => {
+    setSelectedRequests(SharedContextBatch.selectAllLoaded(selectableRequestList));
+  });
+  const onClearRequests = useStableCallback(() => {
+    setSelectedRequests(EMPTY_REQUEST_SELECTION);
+  });
+  const onRequestBatchAction = useStableCallback(
+    (
+      action: SharedContextBatch.BatchToolbarAction<ControlRequestId>,
+      opener: HTMLElement | null,
+    ) => {
+      lastBatchRef.current = { kind: "requests", keys: action.itemKeys };
+      onIntent(action.intent, opener, "requests:batch");
+    },
+  );
+  const onRetryPendingBatch = useStableCallback(
+    (entry: SharedContextAccount.PendingBatchEntry, opener: HTMLElement | null) => {
+      lastBatchRef.current = null;
+      onIntent(
+        SharedContextPanel.control("Retry batch", entry.command),
+        opener,
+        `batch:${entry.idempotencyKey}`,
+      );
+    },
+  );
+
+  const recordsBatch: SectionBatchProps<RecordId> | undefined = batchEnabled
+    ? {
+        enabled: true,
+        selectableIds: selectableRecordSet,
+        selectedIds: prunedRecordSelection,
+        actions: recordActions,
+        busy: batchBusy,
+        onToggle: onToggleRecord,
+        onSelectAll: onSelectAllRecords,
+        onClear: onClearRecords,
+        onBatchAction: onRecordBatchAction,
+      }
+    : undefined;
+  const requestsBatch: SectionBatchProps<ControlRequestId> | undefined = batchEnabled
+    ? {
+        enabled: true,
+        selectableIds: selectableRequestSet,
+        selectedIds: prunedRequestSelection,
+        actions: requestToolbar.actions,
+        note: requestToolbar.destructiveNote,
+        busy: batchBusy,
+        onToggle: onToggleRequest,
+        onSelectAll: onSelectAllRequests,
+        onClear: onClearRequests,
+        onBatchAction: onRequestBatchAction,
+      }
+    : undefined;
+
   const step = flowState.step;
   const omittedSuppressions = data.overview.omitted?.suppressions ?? 0;
   const body = model.body;
@@ -734,6 +869,8 @@ function ReadyPage({
         activeView={activeView}
         onSelectView={(nextView) => {
           setChoosing(false);
+          setSelectedRecords(EMPTY_RECORD_SELECTION);
+          setSelectedRequests(EMPTY_REQUEST_SELECTION);
           onSelectView(nextView);
         }}
       />
@@ -752,6 +889,7 @@ function ReadyPage({
             <AttentionSection
               attention={body.attention}
               onReview={showRecords}
+              batch={requestsBatch}
               busy={shared.busy}
               onIntent={onIntent}
             />
@@ -762,6 +900,9 @@ function ReadyPage({
               onRetry={onRetryRecords}
               onFilter={showRecords}
               onPage={onRecordsPage}
+              batch={recordsBatch}
+              pendingBatches={pendingBatches.length > 0 ? pendingBatches : undefined}
+              onRetryPendingBatch={pendingBatches.length > 0 ? onRetryPendingBatch : undefined}
               busy={shared.busy}
               onIntent={onIntent}
             />

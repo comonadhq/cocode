@@ -59,6 +59,7 @@ export const DetailRow = memo(function DetailRow(props: {
   readonly description?: string | null;
   readonly status?: SharedContextPage.Status | null;
   readonly notes?: ReadonlyArray<string | null>;
+  readonly leading?: ReactNode;
   readonly accessory?: ReactNode;
   readonly separated?: boolean;
   readonly nested?: boolean;
@@ -75,6 +76,7 @@ export const DetailRow = memo(function DetailRow(props: {
       )}
     >
       <View className="flex-row items-center gap-3">
+        {props.leading}
         <View
           className="min-w-0 flex-1 gap-1"
           accessibilityLiveRegion={props.live ? "polite" : undefined}

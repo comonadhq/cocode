@@ -1,376 +1,486 @@
 {
   "version": 1,
-  "change": "Mobile preview tunnel fallback and attachment upload crash fixes (#91, #121): guard WS_METHODS.previewOpen with AuthPreviewOperateScope in CLIENT_GUARDED_RPC_SCOPES; pass runtime server on new LocalPreviewScreen fallback tabs with preview:operate dispatch checks, read-only existing-tab opens, tap deduplication, unmount drop, and BrowserPreviewRouteScreen pending tab reconciliation; set sessionType foreground on mobile composer uploads with synchronous abort lease release and pre-start guards; patch expo-file-system@58.0.15 (built from source on iOS) so FileSystemUploadTask.start runs on the main queue with locked task and cancellation state",
-  "base": "aec6221bc4e76bb6fd45d85a2f25ad5b0b88ee5e",
+  "change": "Shared context batch controls, union-closure bulk forget, client reconciliation, web multi-select, and mobile triage swipes (#110): add direct-only BatchControl (1 to 50 items), ForgetBatchPreview, and migration-gated OverviewCapabilities.batchControl; isolate batch receipts in RLS-protected relay_sc_batch_receipts; commit mixed batches atomically under withAccountWrite while refusing destructive pending-request approvals with requires-reviewed-digest; compute union-closure forget collateral while keeping per-memory Undo suppression rows; persist client batch idempotency keys across lost replies, restarts, and relay downgrades with A -> B -> A account isolation; ship web multi-select toolbars and one-tap review accepts; ship mobile ReanimatedSwipeable triage rows with useSwipeableScrollGate and loaded-page multi-select under MOBILE_LOCK_POLICY = every-flow-row",
+  "base": "9dea6f53fdc0e58ee6f62eea8d5d4f900dfad110",
   "scope": [
     {
-      "path": ".astack/b01-mobile-controls.json",
-      "obligation": "B01-PREVIEW-GUARD",
-      "modelRefs": ["TypeOK"]
+      "path": ".astack/models/SharedContextBatchControl.cfg",
+      "obligation": "B02-BATCH-RELAY",
+      "modelRefs": ["TypeOK", "NoBatchDestructiveApproval", "BatchForgetAtomicAndReplaySafe"]
     },
     {
-      "path": ".astack/models/MobileFallbackAndUpload.cfg",
-      "obligation": "B01-PREVIEW-GUARD",
-      "modelRefs": [
-        "TypeOK",
-        "FallbackAlwaysUsesServerRuntimeAndGuardsAuth",
-        "FallbackHoldsPendingTabAndDropsLateNav",
-        "UploadRunsForegroundOnMainAndSettlesOnce"
-      ]
-    },
-    {
-      "path": ".astack/models/MobileFallbackAndUpload.tla",
-      "obligation": "B01-PREVIEW-GUARD",
-      "modelRefs": [
-        "TypeOK",
-        "FallbackAlwaysUsesServerRuntimeAndGuardsAuth",
-        "FallbackHoldsPendingTabAndDropsLateNav",
-        "UploadRunsForegroundOnMainAndSettlesOnce"
-      ]
+      "path": ".astack/models/SharedContextBatchControl.tla",
+      "obligation": "B02-BATCH-RELAY",
+      "modelRefs": ["TypeOK", "NoBatchDestructiveApproval", "BatchForgetAtomicAndReplaySafe"]
     },
     {
       "path": ".astack/proof.json",
-      "obligation": "B01-PREVIEW-GUARD",
+      "obligation": "B02-BATCH-RELAY",
       "modelRefs": ["TypeOK"]
     },
     {
-      "path": "apps/mobile/package.json",
-      "obligation": "B01-UPLOAD-NOCRASH",
-      "modelRefs": ["UploadRunsForegroundOnMainAndSettlesOnce"]
-    },
-    {
-      "path": "apps/mobile/src/features/browser/BrowserPreviewRouteScreen.test.tsx",
-      "obligation": "B01-PREVIEW-RECOVERY",
-      "modelRefs": ["FallbackHoldsPendingTabAndDropsLateNav"]
-    },
-    {
-      "path": "apps/mobile/src/features/browser/BrowserPreviewRouteScreen.tsx",
-      "obligation": "B01-PREVIEW-RECOVERY",
-      "modelRefs": ["FallbackHoldsPendingTabAndDropsLateNav"]
-    },
-    {
-      "path": "apps/mobile/src/features/browser/LocalPreviewRouteScreen.test.tsx",
-      "obligation": "B01-PREVIEW-RUNTIME",
-      "modelRefs": [
-        "FallbackAlwaysUsesServerRuntimeAndGuardsAuth",
-        "FallbackHoldsPendingTabAndDropsLateNav"
-      ]
-    },
-    {
-      "path": "apps/mobile/src/features/browser/LocalPreviewRouteScreen.tsx",
-      "obligation": "B01-PREVIEW-RUNTIME",
-      "modelRefs": [
-        "FallbackAlwaysUsesServerRuntimeAndGuardsAuth",
-        "FallbackHoldsPendingTabAndDropsLateNav"
-      ]
-    },
-    {
-      "path": "apps/mobile/src/lib/attachmentUpload.test.ts",
-      "obligation": "B01-UPLOAD-INTERRUPT",
-      "modelRefs": ["UploadRunsForegroundOnMainAndSettlesOnce"]
-    },
-    {
-      "path": "apps/mobile/src/lib/attachmentUpload.ts",
-      "obligation": "B01-UPLOAD-NOCRASH",
-      "modelRefs": ["UploadRunsForegroundOnMainAndSettlesOnce"]
-    },
-    {
-      "path": "apps/mobile/src/state/composer-attachment-uploads.test.ts",
-      "obligation": "B01-UPLOAD-INTERRUPT",
-      "modelRefs": ["UploadRunsForegroundOnMainAndSettlesOnce"]
-    },
-    {
-      "path": "apps/mobile/src/state/preview.test.ts",
-      "obligation": "B01-PREVIEW-RECOVERY",
-      "modelRefs": ["FallbackHoldsPendingTabAndDropsLateNav"]
-    },
-    {
-      "path": "apps/mobile/src/state/preview.ts",
-      "obligation": "B01-PREVIEW-RECOVERY",
-      "modelRefs": ["FallbackHoldsPendingTabAndDropsLateNav"]
-    },
-    {
-      "path": "apps/mobile/vite.config.ts",
-      "obligation": "B01-PREVIEW-RECOVERY",
+      "path": ".astack/shared-context-controls.json",
+      "obligation": "B02-BATCH-CONTRACT",
       "modelRefs": ["TypeOK"]
     },
     {
-      "path": "apps/server/src/auth/RpcAuthorization.test.ts",
-      "obligation": "B01-PREVIEW-AUTH-RACE",
-      "modelRefs": ["FallbackAlwaysUsesServerRuntimeAndGuardsAuth"]
+      "path": "apps/mobile/src/features/cloud/sharedContextState.ts",
+      "obligation": "B02-BATCH-RECONCILE",
+      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
     },
     {
-      "path": "docs/adr/0019-ios-preview-tunnel-rewrites-heads-only.md",
-      "obligation": "B01-PREVIEW-RUNTIME",
-      "modelRefs": ["FallbackAlwaysUsesServerRuntimeAndGuardsAuth"]
+      "path": "apps/mobile/src/features/home/thread-swipe-actions.tsx",
+      "obligation": "B02-BATCH-MOBILE",
+      "modelRefs": ["TypeOK"]
     },
     {
-      "path": "docs/adr/0033-mobile-preview-fallback-runtime-and-foreground-uploads.md",
-      "obligation": "B01-PREVIEW-GUARD",
-      "modelRefs": [
-        "FallbackAlwaysUsesServerRuntimeAndGuardsAuth",
-        "FallbackHoldsPendingTabAndDropsLateNav",
-        "UploadRunsForegroundOnMainAndSettlesOnce"
-      ]
+      "path": "apps/mobile/src/features/settings/SettingsSharedContextRouteScreen.tsx",
+      "obligation": "B02-BATCH-MOBILE",
+      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/sharedContext/SharedContextRows.tsx",
+      "obligation": "B02-BATCH-MOBILE",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/sharedContext/SharedContextSections.tsx",
+      "obligation": "B02-BATCH-MOBILE",
+      "modelRefs": ["NoBatchDestructiveApproval"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/sharedContext/SharedContextSwipeableRow.tsx",
+      "obligation": "B02-BATCH-MOBILE",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/sharedContext/screenState.test.ts",
+      "obligation": "B02-BATCH-MOBILE",
+      "modelRefs": ["NoBatchDestructiveApproval", "BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/sharedContext/screenState.ts",
+      "obligation": "B02-BATCH-MOBILE",
+      "modelRefs": ["NoBatchDestructiveApproval"]
+    },
+    {
+      "path": "apps/mobile/src/features/settings/sharedContext/useSharedContextFlow.ts",
+      "obligation": "B02-BATCH-MOBILE",
+      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "apps/web/src/cloud/sharedContextState.ts",
+      "obligation": "B02-BATCH-RECONCILE",
+      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "apps/web/src/components/settings/sharedContext/SharedContextSections.tsx",
+      "obligation": "B02-BATCH-CLIENT-WEB",
+      "modelRefs": ["NoBatchDestructiveApproval"]
+    },
+    {
+      "path": "apps/web/src/components/settings/sharedContext/SharedContextSettingsPage.browser.test.tsx",
+      "obligation": "B02-BATCH-CLIENT-WEB",
+      "modelRefs": ["NoBatchDestructiveApproval", "BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "apps/web/src/components/settings/sharedContext/SharedContextSettingsPage.tsx",
+      "obligation": "B02-BATCH-CLIENT-WEB",
+      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "apps/web/src/components/settings/sharedContext/useSharedContextFlow.ts",
+      "obligation": "B02-BATCH-CLIENT-WEB",
+      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "docs/adr/0034-shared-context-batch-controls-and-mobile-triage.md",
+      "obligation": "B02-BATCH-CONTRACT",
+      "modelRefs": ["TypeOK", "NoBatchDestructiveApproval", "BatchForgetAtomicAndReplaySafe"]
     },
     {
       "path": "docs/adr/README.md",
-      "obligation": "B01-PREVIEW-GUARD",
+      "obligation": "B02-BATCH-CONTRACT",
       "modelRefs": ["TypeOK"]
     },
     {
-      "path": "packages/client-runtime/src/state/attachmentUploads.ts",
-      "obligation": "B01-UPLOAD-INTERRUPT",
-      "modelRefs": ["UploadRunsForegroundOnMainAndSettlesOnce"]
+      "path": "infra/relay/migrations/postgres/20261202140000_shared_context_batch_receipts/migration.sql",
+      "obligation": "B02-BATCH-AUTH",
+      "modelRefs": ["NoBatchDestructiveApproval", "BatchForgetAtomicAndReplaySafe"]
     },
     {
-      "path": "packages/client-runtime/src/state/commandPermissions.test.ts",
-      "obligation": "B01-PREVIEW-GUARD",
-      "modelRefs": ["FallbackAlwaysUsesServerRuntimeAndGuardsAuth"]
+      "path": "infra/relay/scripts/shared-context-postgres.ts",
+      "obligation": "B02-BATCH-AUTH",
+      "modelRefs": ["NoBatchDestructiveApproval"]
     },
     {
-      "path": "packages/contracts/src/clientRpcPermissions.ts",
-      "obligation": "B01-PREVIEW-GUARD",
-      "modelRefs": ["FallbackAlwaysUsesServerRuntimeAndGuardsAuth"]
+      "path": "infra/relay/src/persistence/migrations.test.ts",
+      "obligation": "B02-BATCH-AUTH",
+      "modelRefs": ["NoBatchDestructiveApproval"]
     },
     {
-      "path": "patches/expo-file-system@58.0.15.patch",
-      "obligation": "B01-UPLOAD-NOCRASH",
-      "modelRefs": ["UploadRunsForegroundOnMainAndSettlesOnce"]
+      "path": "infra/relay/src/sharedContext/SharedContextLedger.test.ts",
+      "obligation": "B02-BATCH-RELAY",
+      "modelRefs": ["NoBatchDestructiveApproval", "BatchForgetAtomicAndReplaySafe"]
     },
     {
-      "path": "pnpm-lock.yaml",
-      "obligation": "B01-UPLOAD-NOCRASH",
+      "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
+      "obligation": "B02-BATCH-RELAY",
+      "modelRefs": ["NoBatchDestructiveApproval", "BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "infra/relay/src/sharedContext/accountSelections.ts",
+      "obligation": "B02-FORGET-UNDO",
+      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "infra/relay/src/sharedContext/http.test.ts",
+      "obligation": "B02-BATCH-AUTH",
+      "modelRefs": ["NoBatchDestructiveApproval"]
+    },
+    {
+      "path": "infra/relay/src/sharedContext/overviewRead.ts",
+      "obligation": "B02-BATCH-ROLLOUT",
+      "modelRefs": ["NoBatchDestructiveApproval"]
+    },
+    {
+      "path": "infra/relay/src/sharedContext/schema.ts",
+      "obligation": "B02-BATCH-AUTH",
+      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/index.ts",
+      "obligation": "B02-BATCH-CLIENT-WEB",
       "modelRefs": ["TypeOK"]
     },
     {
-      "path": "pnpm-workspace.yaml",
-      "obligation": "B01-UPLOAD-NOCRASH",
-      "modelRefs": ["UploadRunsForegroundOnMainAndSettlesOnce"]
+      "path": "packages/client-runtime/src/relay/managedRelay.ts",
+      "obligation": "B02-BATCH-RECONCILE",
+      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextAccountCache.test.ts",
+      "obligation": "B02-BATCH-RECONCILE",
+      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextAccountCache.ts",
+      "obligation": "B02-BATCH-RECONCILE",
+      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextBatch.ts",
+      "obligation": "B02-BATCH-CLIENT-WEB",
+      "modelRefs": ["NoBatchDestructiveApproval", "BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextFlow.test.ts",
+      "obligation": "B02-BATCH-CLIENT-WEB",
+      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextFlow.ts",
+      "obligation": "B02-BATCH-CLIENT-WEB",
+      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage.test.ts",
+      "obligation": "B02-BATCH-CLIENT-WEB",
+      "modelRefs": ["NoBatchDestructiveApproval", "BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage.ts",
+      "obligation": "B02-BATCH-CLIENT-WEB",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPage/records.ts",
+      "obligation": "B02-BATCH-CLIENT-WEB",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPanel.test.ts",
+      "obligation": "B02-BATCH-CLIENT-WEB",
+      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextPanel.ts",
+      "obligation": "B02-BATCH-CLIENT-WEB",
+      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextState.test.ts",
+      "obligation": "B02-BATCH-RECONCILE",
+      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextState.ts",
+      "obligation": "B02-BATCH-RECONCILE",
+      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "packages/contracts/src/sharedContext.test.ts",
+      "obligation": "B02-BATCH-CONTRACT",
+      "modelRefs": ["TypeOK", "NoBatchDestructiveApproval"]
+    },
+    {
+      "path": "packages/contracts/src/sharedContext.ts",
+      "obligation": "B02-BATCH-CONTRACT",
+      "modelRefs": ["TypeOK", "NoBatchDestructiveApproval"]
+    },
+    {
+      "path": "packages/shared/src/sharedContext/authority.test.ts",
+      "obligation": "B02-FORGET-UNDO",
+      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
+    },
+    {
+      "path": "packages/shared/src/sharedContext/authority.ts",
+      "obligation": "B02-FORGET-UNDO",
+      "modelRefs": ["BatchForgetAtomicAndReplaySafe"]
     }
   ],
   "domain": {
-    "context": "Client surfaces",
+    "context": "Shared context",
     "glossary": "docs/internals/glossary.md",
     "aggregate": {
-      "path": "apps/mobile/src/lib/attachmentUpload.ts",
-      "symbol": "prepareTurnAttachments"
+      "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
+      "symbol": "SharedContextLedger"
     },
-    "terms": ["Stand-in host", "Unroutable load", "Route sheet"],
+    "terms": ["Shared project", "Topic", "Memory record", "User correction", "Day dream"],
     "invariants": [
       {
-        "name": "New mobile fallback tabs always pass runtime server and enforce preview:operate at render, dispatch, and server while existing streamed tab opens require orchestration:read only",
-        "modelRef": "FallbackAlwaysUsesServerRuntimeAndGuardsAuth"
+        "name": "batch-control requires account-user auth, blocks recovery-hold, refuses destructive pending request approvals with requires-reviewed-digest, commits records, refs, head, and RLS batch receipts atomically, and advertises batchControl only when migrated",
+        "modelRef": "NoBatchDestructiveApproval"
       },
       {
-        "name": "BrowserPreviewRouteScreen holds a newly requested initialTabId across cached empty or older lists until a fresh refresh settles, and LocalPreviewScreen drops late navigation after unmount",
-        "modelRef": "FallbackHoldsPendingTabAndDropsLateNav"
-      },
-      {
-        "name": "Mobile composer uploads use foreground sessions on main-queue synchronized native tasks, settle once across aborts and failures, preserve local bytes, and release unused uploads",
-        "modelRef": "UploadRunsForegroundOnMainAndSettlesOnce"
+        "name": "union-closure forget-memories applies all-or-none on bound digest, preserves shared-evidence Undo, rejects cross-store changed-payload key reuse, leaves downgraded ambiguous batches unresolved until replay, and isolates A -> B -> A sessions",
+        "modelRef": "BatchForgetAtomicAndReplaySafe"
       }
     ],
     "adrs": [
       {
-        "file": "docs/adr/0019-ios-preview-tunnel-rewrites-heads-only.md",
-        "decision": "D4"
-      },
-      {
-        "file": "docs/adr/0033-mobile-preview-fallback-runtime-and-foreground-uploads.md",
+        "file": "docs/adr/0034-shared-context-batch-controls-and-mobile-triage.md",
         "decision": "D1"
       },
       {
-        "file": "docs/adr/0033-mobile-preview-fallback-runtime-and-foreground-uploads.md",
+        "file": "docs/adr/0034-shared-context-batch-controls-and-mobile-triage.md",
         "decision": "D2"
+      },
+      {
+        "file": "docs/adr/0034-shared-context-batch-controls-and-mobile-triage.md",
+        "decision": "D3"
+      },
+      {
+        "file": "docs/adr/0034-shared-context-batch-controls-and-mobile-triage.md",
+        "decision": "D4"
       }
     ],
     "controls": {
-      "matrix": ".astack/b01-mobile-controls.json",
+      "matrix": ".astack/shared-context-controls.json",
       "criteria": [
-        "B01-PREVIEW-GUARD",
-        "B01-PREVIEW-AUTH-RACE",
-        "B01-PREVIEW-RUNTIME",
-        "B01-PREVIEW-RECOVERY",
-        "B01-UPLOAD-NOCRASH",
-        "B01-UPLOAD-INTERRUPT"
+        "B02-BATCH-CONTRACT",
+        "B02-BATCH-RELAY",
+        "B02-BATCH-COMMIT",
+        "B02-BATCH-AUTH",
+        "B02-BATCH-ROLLOUT",
+        "B02-FORGET-UNDO",
+        "B02-BATCH-SYNC",
+        "B02-BATCH-RECONCILE",
+        "B02-BATCH-SESSION",
+        "B02-BATCH-CLIENT-WEB",
+        "B02-BATCH-MOBILE"
       ]
     }
   },
   "category": {
     "carrier": {
       "kind": "artifact",
-      "contract": "Mobile preview fallback and composer upload state transitions map scope-checked fallback actions and foreground upload requests to reconciled tab views and single-settlement attachment results."
+      "contract": "Typed shared-context control arrows map BatchControl and ForgetBatchPreview inputs through union-closure collateral planning, atomic Postgres batch ledger execution, and client reconciliation."
     },
     "objects": [
       {
-        "name": "PrepareTurnAttachmentsResult",
+        "name": "BatchControl",
         "link": {
-          "path": "apps/mobile/src/lib/attachmentUpload.ts",
-          "symbol": "PrepareTurnAttachmentsResult"
+          "path": "packages/contracts/src/sharedContext.ts",
+          "symbol": "BatchControl"
         }
       },
       {
-        "name": "AttachmentUploadLease",
+        "name": "ForgetBatchPreview",
         "link": {
-          "path": "packages/client-runtime/src/state/attachmentUploads.ts",
-          "symbol": "AttachmentUploadLease"
+          "path": "packages/contracts/src/sharedContext.ts",
+          "symbol": "ForgetBatchPreview"
+        }
+      },
+      {
+        "name": "ControlOutcome",
+        "link": {
+          "path": "packages/contracts/src/sharedContext.ts",
+          "symbol": "ControlOutcome"
         }
       }
     ],
     "arrows": [
       {
-        "name": "LocalPreviewScreen",
-        "from": "PrepareTurnAttachmentsResult",
-        "to": "AttachmentUploadLease",
+        "name": "planForgetBatch",
+        "from": "ForgetBatchPreview",
+        "to": "ForgetBatchPreview",
         "link": {
-          "path": "apps/mobile/src/features/browser/LocalPreviewRouteScreen.tsx",
-          "symbol": "LocalPreviewScreen"
+          "path": "packages/shared/src/sharedContext/authority.ts",
+          "symbol": "planForgetBatch"
+        },
+        "effects": []
+      },
+      {
+        "name": "forgetBatch",
+        "from": "ForgetBatchPreview",
+        "to": "ForgetBatchPreview",
+        "link": {
+          "path": "infra/relay/src/sharedContext/accountSelections.ts",
+          "symbol": "forgetBatch"
         },
         "effects": ["network"]
       },
       {
-        "name": "BrowserPreviewRouteScreen",
-        "from": "PrepareTurnAttachmentsResult",
-        "to": "AttachmentUploadLease",
+        "name": "recordBatchActions",
+        "from": "BatchControl",
+        "to": "ControlOutcome",
         "link": {
-          "path": "apps/mobile/src/features/browser/BrowserPreviewRouteScreen.tsx",
-          "symbol": "BrowserPreviewRouteScreen"
+          "path": "packages/client-runtime/src/relay/sharedContextBatch.ts",
+          "symbol": "recordBatchActions"
         },
-        "effects": ["network"]
+        "effects": []
       },
       {
-        "name": "prepareTurnAttachments",
-        "from": "PrepareTurnAttachmentsResult",
-        "to": "AttachmentUploadLease",
+        "name": "reconcileSelectionAfterReceipt",
+        "from": "ControlOutcome",
+        "to": "ControlOutcome",
         "link": {
-          "path": "apps/mobile/src/lib/attachmentUpload.ts",
-          "symbol": "prepareTurnAttachments"
+          "path": "packages/client-runtime/src/relay/sharedContextBatch.ts",
+          "symbol": "reconcileSelectionAfterReceipt"
         },
-        "effects": ["network", "fs-read", "fs-write"]
+        "effects": []
       }
     ],
     "composites": [],
-    "equality": "Discrete preview fallback navigation states, upload settlement outcomes, and pending-upload cleanup counts compare structurally.",
+    "equality": "Positional batch outcomes, deterministic sorted union-closure digests, and selection sets compare structurally.",
     "laws": [
       {
         "law": "id-left",
         "status": "not_applicable",
-        "reason": "B01/S1 modifies independent mobile preview fallback and attachment upload boundaries without introducing a custom composite, functor, or monad."
+        "reason": "Batch control execution, union-closure preview planning, and selection reconciliation operate across distinct Effect service and UI boundaries without a custom category composite."
       },
       {
         "law": "id-right",
         "status": "not_applicable",
-        "reason": "B01/S1 modifies independent mobile preview fallback and attachment upload boundaries without introducing a custom composite, functor, or monad."
+        "reason": "Batch control execution, union-closure preview planning, and selection reconciliation operate across distinct Effect service and UI boundaries without a custom category composite."
       },
       {
         "law": "assoc",
         "status": "not_applicable",
-        "reason": "B01/S1 modifies independent mobile preview fallback and attachment upload boundaries without introducing a custom composite, functor, or monad."
+        "reason": "Batch control execution, union-closure preview planning, and selection reconciliation operate across distinct Effect service and UI boundaries without a custom category composite."
       },
       {
         "law": "functor-id",
         "status": "not_applicable",
-        "reason": "B01/S1 modifies independent mobile preview fallback and attachment upload boundaries without introducing a custom composite, functor, or monad."
+        "reason": "Batch control execution, union-closure preview planning, and selection reconciliation operate across distinct Effect service and UI boundaries without a custom category composite."
       },
       {
         "law": "functor-comp",
         "status": "not_applicable",
-        "reason": "B01/S1 modifies independent mobile preview fallback and attachment upload boundaries without introducing a custom composite, functor, or monad."
+        "reason": "Batch control execution, union-closure preview planning, and selection reconciliation operate across distinct Effect service and UI boundaries without a custom category composite."
       },
       {
         "law": "monad-left",
         "status": "not_applicable",
-        "reason": "B01/S1 modifies independent mobile preview fallback and attachment upload boundaries without introducing a custom composite, functor, or monad."
+        "reason": "Batch control execution, union-closure preview planning, and selection reconciliation operate across distinct Effect service and UI boundaries without a custom category composite."
       },
       {
         "law": "monad-right",
         "status": "not_applicable",
-        "reason": "B01/S1 modifies independent mobile preview fallback and attachment upload boundaries without introducing a custom composite, functor, or monad."
+        "reason": "Batch control execution, union-closure preview planning, and selection reconciliation operate across distinct Effect service and UI boundaries without a custom category composite."
       },
       {
         "law": "monad-assoc",
         "status": "not_applicable",
-        "reason": "B01/S1 modifies independent mobile preview fallback and attachment upload boundaries without introducing a custom composite, functor, or monad."
+        "reason": "Batch control execution, union-closure preview planning, and selection reconciliation operate across distinct Effect service and UI boundaries without a custom category composite."
       }
     ],
-    "typedWitness": "docs/adr/0033-mobile-preview-fallback-runtime-and-foreground-uploads.md"
+    "typedWitness": "docs/adr/0034-shared-context-batch-controls-and-mobile-triage.md"
   },
   "abstraction": {
-    "hides": "BrowserPreviewRouteScreen hides post-mount tab-list reconciliation behind a pending initialTabId hold keyed by refreshCount; attachmentUpload.ts and patches/expo-file-system@58.0.15.patch hide foreground URLSession selection, synchronous lease aborts, and main-queue Swift mutex synchronization behind prepareTurnAttachments.",
+    "hides": "SharedContextLedger hides cross-store batch receipt isolation, union-closure digest verification, and atomic rollback behind the existing SharedContextAccount.control seam; sharedContextBatch.ts hides loaded-page selection limits, destructive request approval filtering, and positional receipt pruning behind pure helpers shared by web and mobile.",
     "callersKnow": [
-      "previewEnvironment.open.permissionAtom enforces AuthPreviewOperateScope through CLIENT_GUARDED_RPC_SCOPES for all web, desktop, and mobile callers.",
-      "LocalPreviewScreen passes runtime: server when creating a new fallback tab and checks orchestration:read when returning to an existing streamed tab.",
-      "BrowserPreviewRouteScreen holds a newly requested tab across cached empty or older server tab lists until a post-mount refresh settles.",
-      "prepareTurnAttachments uploads mobile composer attachments over foreground sessions with idempotent lease cleanup and retryable failure state."
+      "Clients check OverviewCapabilities.batchControl before showing multi-select controls and fall back automatically when a relay returns unavailable or not-enabled.",
+      "Bulk Forget queries forget-batch-preview once and confirms forget-memories with the returned union-closure digest inside batch-control.",
+      "Pending destructive requests require individual review with reviewedPreviewDigest before approval, while bulk Reject remains available.",
+      "Mobile triage rows use ReanimatedSwipeable under SwipeableScrollGateProvider and enforce MOBILE_LOCK_POLICY = every-flow-row."
     ],
-    "deletionTest": "Removing the pending refreshCount guard in EvaluateBrowserScreenClose (modeled by setting prematureClose' = TRUE when pendingTab = tab1 and refreshCount <= baselineRefresh) violates FallbackHoldsPendingTabAndDropsLateNav.",
+    "deletionTest": "Removing the destructive-request refusal guard in BatchAcceptDestructiveRequest (setting destructiveApprovedViaBatch' = TRUE) immediately violates NoBatchDestructiveApproval.",
     "alternatives": [
       {
-        "name": "Accept runtime: undefined in serverBrowserTabsAtom",
-        "rejectedBecause": "Widens the mobile tab projection contract to hide a caller omission instead of sending the explicit runtime: server field expected by ServerBrowser.ts."
+        "name": "Separate /controls/batch HTTP route and ledger method",
+        "rejectedBecause": "Splits control transport, receipt locking, and client capability downgrade logic across two entry points; D1 reuses the existing control route and DirectAccountControlCommand seam."
       },
       {
-        "name": "Fix attachmentUpload.ts with sessionType: foreground without patching expo-file-system@58.0.15",
-        "rejectedBecause": "Leaves FileSystemUploadTask.start off the main queue and leaves JS-thread cancel() unsynchronized against start() and cleanup()."
+        "name": "Store batch receipts in relay_sc_receipts",
+        "rejectedBecause": "Pre-batch relays decode every row in relay_sc_receipts with legacy ControlReceipt schemas and would fail during rolling deploy or rollback; D2 isolates batch receipts in RLS-protected relay_sc_batch_receipts."
+      },
+      {
+        "name": "Loop single forget-memory calls from clients",
+        "rejectedBecause": "Produces N revisions and N refresh waves, misses cross-target union-closure collateral, and risks partial suppression mid-loop; D3 previews and applies forget-memories atomically under one digest."
       }
     ],
     "relation": [
       {
         "concrete": {
-          "path": "apps/mobile/src/features/browser/LocalPreviewRouteScreen.tsx",
-          "symbol": "LocalPreviewScreen"
+          "path": "infra/relay/src/sharedContext/SharedContextLedger.ts",
+          "symbol": "SharedContextLedger"
         },
-        "modelAction": "TapOpenNewFallback"
+        "modelAction": "BatchAcceptDestructiveRequest"
       },
       {
         "concrete": {
-          "path": "apps/mobile/src/features/browser/BrowserPreviewRouteScreen.tsx",
-          "symbol": "BrowserPreviewRouteScreen"
+          "path": "infra/relay/src/sharedContext/accountSelections.ts",
+          "symbol": "forgetBatch"
         },
-        "modelAction": "EvaluateBrowserScreenClose"
+        "modelAction": "BatchForgetCommitReplyLost"
       },
       {
         "concrete": {
-          "path": "apps/mobile/src/lib/attachmentUpload.ts",
-          "symbol": "prepareTurnAttachments"
+          "path": "packages/client-runtime/src/relay/sharedContextState.ts",
+          "symbol": "createSharedContextAccountManager"
         },
-        "modelAction": "BeginNativeUpload"
+        "modelAction": "RetryOnDowngradedRelay"
       }
     ],
     "omitted": [
-      "MobileFallbackAndUpload.tla models discrete fallback navigation, tab reconciliation, and upload settlement transitions; iOS WKWebView WKContentRuleList blocking, Swift os_unfair_lock scheduling, and real HTTP 204 multipart/binary transfers are verified on the live iPhone 17 (iOS 27.2) simulator."
+      "SharedContextBatchControl.tla models finite 2-account, 2-key, 2-memory batch commit, Undo, downgrade, and replay invariants; full 50-item payload caps, SQL RLS role enforcement, DOM multi-select rendering, and iOS RNGH gesture handling are verified by contract, Postgres 17, Vitest Browser, and mobile tests plus live UI walks."
     ]
   },
   "model": {
-    "module": ".astack/models/MobileFallbackAndUpload.tla",
-    "config": ".astack/models/MobileFallbackAndUpload.cfg",
+    "module": ".astack/models/SharedContextBatchControl.tla",
+    "config": ".astack/models/SharedContextBatchControl.cfg",
     "dependencies": [],
     "bounds": [
-      "Boolean permission/activity/cancellation flags, 1 requested tab (tab1), refreshCount and baselineRefresh in 0..2, 6 upload phases, and settlementCount in 0..2."
+      "2 accounts (A, B), 2 idempotency keys (k1, k2), 2 payloads (p1, p2), 2 memories sharing evidence (M1, M2), revision bounded 1..4, and boolean migration, recovery-hold, and digest states."
     ],
     "fairness": [],
-    "invariants": [
-      "TypeOK",
-      "FallbackAlwaysUsesServerRuntimeAndGuardsAuth",
-      "FallbackHoldsPendingTabAndDropsLateNav",
-      "UploadRunsForegroundOnMainAndSettlesOnce"
-    ],
+    "invariants": ["TypeOK", "NoBatchDestructiveApproval", "BatchForgetAtomicAndReplaySafe"],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/MobileFallbackAndUpload.tla",
-    "action": "EvaluateBrowserScreenClose",
-    "original": "     ELSE IF pendingTab = \"tab1\" /\\ refreshCount <= baselineRefresh\n     THEN /\\ pendingTab' = \"tab1\"\n          /\\ browserScreenOpen' = TRUE\n          /\\ prematureClose' = FALSE",
-    "replacement": "     ELSE IF pendingTab = \"tab1\" /\\ refreshCount <= baselineRefresh\n     THEN /\\ pendingTab' = \"none\"\n          /\\ browserScreenOpen' = FALSE\n          /\\ prematureClose' = TRUE",
-    "defect": "Closing BrowserPreviewRouteScreen on a cached empty tab list before a post-mount refresh settles causes newly opened fallback tabs to close immediately, violating FallbackHoldsPendingTabAndDropsLateNav.",
+    "file": ".astack/models/SharedContextBatchControl.tla",
+    "action": "BatchAcceptDestructiveRequest",
+    "original": "  /\\ destructiveApprovedViaBatch' = FALSE",
+    "replacement": "  /\\ destructiveApprovedViaBatch' = TRUE",
+    "defect": "Omitting the destructive-request refusal check before executing decide-control-request inside batch-control permits bulk approval of delete-scope or forget-memory without reviewedPreviewDigest, violating NoBatchDestructiveApproval.",
     "expect": {
       "kind": "invariant",
-      "name": "FallbackHoldsPendingTabAndDropsLateNav"
+      "name": "NoBatchDestructiveApproval"
     }
   },
   "limits": [
-    "Finite TLA+ model checking does not execute real iOS WebKit proxy rules or Swift URLSession callbacks; live iPhone 17 (iOS 27.2) simulator runs verified both the pre-fix SIGTRAP crash and post-fix 4/4 HTTP 204 uploads plus the #91 fallback stream.",
-    "Real physical iPhone TestFlight verification remains an owner check after release build; issues #91 and #121 remain open until confirmed on a physical iPhone."
+    "Finite TLA+ model checking does not execute real PostgreSQL 17 RLS policies, Playwright browser rendering, or native iOS gesture recognition; these are verified by shared-context-postgres.ts, SharedContextSettingsPage.browser.test.tsx, screenState.test.ts, and live client walks."
   ]
 }

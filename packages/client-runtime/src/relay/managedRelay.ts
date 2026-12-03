@@ -839,7 +839,8 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
       function* (input) {
         const directOnly =
           input.command._tag === "set-thread-capture" ||
-          input.command._tag === "rename-shared-project";
+          input.command._tag === "rename-shared-project" ||
+          input.command._tag === "batch-control";
         return yield* client.sharedContextAccount
           .control({
             headers: bearerHeaders(input.userAccessToken),
@@ -859,10 +860,11 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
     ),
     sharedContextQuery: Effect.fn("clientRuntime.managedRelay.sharedContextQuery")(
       function* (input) {
+        const capabilityGated = input.query._tag === "forget-batch-preview";
         return yield* client.sharedContextAccount
           .query({ headers: bearerHeaders(input.userAccessToken), payload: { query: input.query } })
           .pipe(
-            Effect.mapError(sharedContextError("query")),
+            Effect.mapError(sharedContextError("query", capabilityGated)),
             timeoutRelayRequest("Shared context query"),
           );
       },

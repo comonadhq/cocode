@@ -8,7 +8,8 @@
     "docs/adr/0023-shared-context-utf16-keyset-order.md",
     "docs/adr/0024-shared-context-summary-overview-and-suppression-pages.md",
     "docs/adr/0025-shared-context-direct-controls-and-thread-capture.md",
-    "docs/adr/0026-shared-context-capture-hydration-briefs-and-mcp.md"
+    "docs/adr/0026-shared-context-capture-hydration-briefs-and-mcp.md",
+    "docs/adr/0034-shared-context-batch-controls-and-mobile-triage.md"
   ],
   "tests": [
     "apps/mobile/src/features/cloud/localDeletionDisclosure.test.ts",
@@ -1297,6 +1298,55 @@
         "sco-s3-reviewed-digest-http",
         "sco-s3-wire"
       ]
+    },
+    {
+      "criterion": "B02-BATCH-CONTRACT",
+      "controls": ["b02-batch-contract"]
+    },
+    {
+      "criterion": "B02-BATCH-RELAY",
+      "controls": ["b02-batch-relay"]
+    },
+    {
+      "criterion": "B02-BATCH-COMMIT",
+      "controls": ["b02-batch-commit"]
+    },
+    {
+      "criterion": "B02-BATCH-AUTH",
+      "controls": ["b02-batch-auth-http", "b02-batch-receipts-ddl", "sc-postgres-affected-roles"]
+    },
+    {
+      "criterion": "B02-BATCH-ROLLOUT",
+      "controls": ["b02-batch-rollout"]
+    },
+    {
+      "criterion": "B02-FORGET-UNDO",
+      "controls": ["b02-forget-undo"]
+    },
+    {
+      "criterion": "B02-BATCH-SYNC",
+      "controls": ["b02-batch-sync"]
+    },
+    {
+      "criterion": "B02-BATCH-RECONCILE",
+      "controls": ["b02-batch-reconcile"]
+    },
+    {
+      "criterion": "B02-BATCH-SESSION",
+      "controls": ["b02-batch-session"]
+    },
+    {
+      "criterion": "B02-BATCH-CLIENT-WEB",
+      "controls": [
+        "b02-batch-client-web",
+        "b02-batch-flow",
+        "b02-batch-panel",
+        "b02-batch-selection"
+      ]
+    },
+    {
+      "criterion": "B02-BATCH-MOBILE",
+      "controls": ["b02-batch-mobile"]
     }
   ],
   "exemptions": [

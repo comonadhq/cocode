@@ -1,5 +1,6 @@
 import type { EnvironmentId } from "@cocode/contracts";
 import {
+  BatchControl,
   DirectAccountControlCommand,
   IdempotencyKey,
   OVERVIEW_SUPPRESSION_LIMIT,
@@ -65,6 +66,177 @@ import {
 import { createRuntimeCommand } from "../state/runtime.ts";
 
 export const DEFAULT_SHARED_CONTEXT_LIMIT_BYTES = 26_214_400;
+
+export const PendingBatchEntry = Schema.Struct({
+  accountId: Schema.String,
+  relayOrigin: Schema.String,
+  idempotencyKey: IdempotencyKey,
+  payloadKey: Schema.String,
+  command: BatchControl,
+  ambiguous: Schema.Boolean,
+  unresolvedDowngrade: Schema.Boolean,
+});
+export type PendingBatchEntry = typeof PendingBatchEntry.Type;
+
+export interface PendingBatchStore {
+  readonly load: (
+    accountId: string,
+    relayOrigin: string,
+  ) => Effect.Effect<ReadonlyArray<PendingBatchEntry>>;
+  readonly save: (
+    accountId: string,
+    relayOrigin: string,
+    entries: ReadonlyArray<PendingBatchEntry>,
+  ) => Effect.Effect<void>;
+  readonly upsert?: (entry: PendingBatchEntry) => Effect.Effect<void>;
+  readonly remove?: (
+    accountId: string,
+    relayOrigin: string,
+    payloadKey: string,
+  ) => Effect.Effect<void>;
+}
+
+export interface SharedContextAccountManagerOptions {
+  readonly pendingBatchStore?: PendingBatchStore;
+}
+
+const PendingBatchEntriesJson = Schema.fromJsonString(Schema.Array(PendingBatchEntry));
+const decodePendingBatchEntries = Schema.decodeUnknownSync(PendingBatchEntriesJson);
+const encodePendingBatchEntries = Schema.encodeSync(PendingBatchEntriesJson);
+const PENDING_BATCH_STORAGE_PREFIX = "cocode.shared-context.pending-batches.v1";
+
+const pendingBatchStorageKey = (accountId: string, relayOrigin: string): string =>
+  `${PENDING_BATCH_STORAGE_PREFIX}:${encodeURIComponent(accountId)}:${encodeURIComponent(relayOrigin)}`;
+
+class WebStoragePendingBatchError extends Schema.TaggedError<WebStoragePendingBatchError>()(
+  "WebStoragePendingBatchError",
+  {
+    operation: Schema.Literals(["load", "save"]),
+    cause: Schema.Defect(),
+  },
+) {}
+
+const EMPTY_PENDING_BATCH_ENTRIES: ReadonlyArray<PendingBatchEntry> = [];
+
+function webStorageLockManager(): {
+  readonly request: <A>(name: string, callback: () => A | Promise<A>) => Promise<A>;
+} | null {
+  if (typeof navigator !== "object" || navigator === null || !("locks" in navigator)) {
+    return null;
+  }
+  const locks = navigator.locks;
+  if (typeof locks !== "object" || locks === null || typeof locks.request !== "function") {
+    return null;
+  }
+  return locks;
+}
+
+function runWithWebStorageLock<A>(
+  lockName: string,
+  operation: "load" | "save",
+  run: () => A,
+): Effect.Effect<A, WebStoragePendingBatchError> {
+  const locks = webStorageLockManager();
+  if (locks !== null) {
+    return Effect.tryPromise({
+      try: () => locks.request(lockName, () => run()),
+      catch: (cause) => new WebStoragePendingBatchError({ operation, cause }),
+    });
+  }
+  return Effect.try({
+    try: run,
+    catch: (cause) => new WebStoragePendingBatchError({ operation, cause }),
+  });
+}
+
+export function createWebStoragePendingBatchStore(
+  storage: Pick<Storage, "getItem" | "setItem" | "removeItem">,
+): PendingBatchStore {
+  const readScopedEntries = (
+    accountId: string,
+    relayOrigin: string,
+  ): ReadonlyArray<PendingBatchEntry> => {
+    const raw = storage.getItem(pendingBatchStorageKey(accountId, relayOrigin));
+    if (raw === null) return EMPTY_PENDING_BATCH_ENTRIES;
+    return decodePendingBatchEntries(raw).filter(
+      (entry) => entry.accountId === accountId && entry.relayOrigin === relayOrigin,
+    );
+  };
+
+  const readScopedEntriesSafe = (
+    accountId: string,
+    relayOrigin: string,
+  ): ReadonlyArray<PendingBatchEntry> => {
+    try {
+      return readScopedEntries(accountId, relayOrigin);
+    } catch {
+      return EMPTY_PENDING_BATCH_ENTRIES;
+    }
+  };
+
+  const writeScopedEntries = (
+    accountId: string,
+    relayOrigin: string,
+    entries: ReadonlyArray<PendingBatchEntry>,
+  ): void => {
+    const storageKey = pendingBatchStorageKey(accountId, relayOrigin);
+    const scoped = entries.filter(
+      (entry) => entry.accountId === accountId && entry.relayOrigin === relayOrigin,
+    );
+    if (scoped.length === 0) {
+      storage.removeItem(storageKey);
+    } else {
+      storage.setItem(storageKey, encodePendingBatchEntries(scoped));
+    }
+  };
+
+  return {
+    load: (accountId, relayOrigin) =>
+      runWithWebStorageLock(pendingBatchStorageKey(accountId, relayOrigin), "load", () =>
+        readScopedEntries(accountId, relayOrigin),
+      ).pipe(
+        Effect.tapError((error) =>
+          Effect.logWarning("[shared-context] pending batch storage load failed", error),
+        ),
+        Effect.orElseSucceed(() => EMPTY_PENDING_BATCH_ENTRIES),
+      ),
+    save: (accountId, relayOrigin, entries) =>
+      runWithWebStorageLock(pendingBatchStorageKey(accountId, relayOrigin), "save", () =>
+        writeScopedEntries(accountId, relayOrigin, entries),
+      ).pipe(
+        Effect.tapError((error) =>
+          Effect.logWarning("[shared-context] pending batch storage save failed", error),
+        ),
+        Effect.ignore,
+      ),
+    upsert: (entry) =>
+      runWithWebStorageLock(
+        pendingBatchStorageKey(entry.accountId, entry.relayOrigin),
+        "save",
+        () => {
+          const existing = readScopedEntriesSafe(entry.accountId, entry.relayOrigin);
+          const next = [...existing.filter((item) => item.payloadKey !== entry.payloadKey), entry];
+          writeScopedEntries(entry.accountId, entry.relayOrigin, next);
+        },
+      ).pipe(
+        Effect.tapError((error) =>
+          Effect.logWarning("[shared-context] pending batch storage upsert failed", error),
+        ),
+        Effect.ignore,
+      ),
+    remove: (accountId, relayOrigin, payloadKey) =>
+      runWithWebStorageLock(pendingBatchStorageKey(accountId, relayOrigin), "save", () => {
+        const existing = readScopedEntriesSafe(accountId, relayOrigin);
+        const next = existing.filter((item) => item.payloadKey !== payloadKey);
+        writeScopedEntries(accountId, relayOrigin, next);
+      }).pipe(
+        Effect.tapError((error) =>
+          Effect.logWarning("[shared-context] pending batch storage remove failed", error),
+        ),
+        Effect.ignore,
+      ),
+  };
+}
 
 export class SharedContextSessionError extends Schema.TaggedError<SharedContextSessionError>()(
   "SharedContextSessionError",
@@ -440,6 +612,8 @@ interface PartitionState {
   readonly suppressionsAfter: SuppressionId | null;
   readonly suppressionsAfterChangedAt: AccountRevision | null;
   readonly pendingRequests: ReadonlyMap<string, IdempotencyKey>;
+  readonly pendingBatches: ReadonlyMap<string, PendingBatchEntry>;
+  readonly pendingBatchesHydrated: boolean;
   readonly pendingControls: number;
   readonly checks: ReadonlyMap<string, CachedCheck>;
   readonly busy: BusyState;
@@ -452,6 +626,7 @@ interface PartitionState {
 const LOADED: ListState = { kind: "loaded" };
 const OVERVIEW_KEY = resourceKey({ resource: "overview" });
 const EMPTY_CHECKS: ReadonlyMap<string, CachedCheck> = new Map();
+const EMPTY_PENDING_BATCHES: ReadonlyArray<PendingBatchEntry> = [];
 const IDLE_RESULT: AsyncResult.AsyncResult<null, never> = AsyncResult.success(null);
 
 const recordsKeyOf = (request: RecordsRequest): string =>
@@ -480,6 +655,8 @@ const initialPartitionState = (): PartitionState => ({
   suppressionsAfter: null,
   suppressionsAfterChangedAt: null,
   pendingRequests: new Map(),
+  pendingBatches: new Map(),
+  pendingBatchesHydrated: false,
   pendingControls: 0,
   checks: new Map(),
   busy: IDLE_BUSY_STATE,
@@ -674,7 +851,9 @@ const normalizePageOptions = (options?: PageMountOptions) => ({
 
 export function createSharedContextAccountManager(
   runtime: Atom.AtomRuntime<ManagedRelayClient | SecureRandom.SecureRandom>,
+  options?: SharedContextAccountManagerOptions,
 ) {
+  const pendingBatchStore = options?.pendingBatchStore;
   let busySequence = 0;
 
   // Eager keepAlive tracker guarantees session and relay-origin transitions advance
@@ -744,6 +923,91 @@ export function createSharedContextAccountManager(
     const active = registry.get(sessionTrackerAtom).active;
     return active !== null && samePartition(active.partition, partition) ? active : null;
   };
+
+  const hydratePendingBatches = Effect.fn("SharedContextAccount.hydratePendingBatches")(function* (
+    registry: AtomRegistry.AtomRegistry,
+    active: ActiveSession,
+    options?: { readonly force?: boolean },
+  ) {
+    const force = options?.force === true;
+    const state = registry.get(partitionStateAtom(active.partitionId));
+    if (!force && state.pendingBatchesHydrated) return;
+    const loaded =
+      pendingBatchStore === undefined
+        ? []
+        : yield* pendingBatchStore.load(active.session.accountId, active.partition.relayOrigin);
+    const live = activeForPartition(registry, active.partition);
+    if (live === null || live.session !== active.session) return;
+    registry.update(partitionStateAtom(active.partitionId), (current) => {
+      if (!force && current.pendingBatchesHydrated) return current;
+      const nextBatches = new Map(current.pendingBatches);
+      const nextRequests = new Map(current.pendingRequests);
+      for (const entry of loaded) {
+        if (
+          entry.accountId !== active.session.accountId ||
+          entry.relayOrigin !== active.partition.relayOrigin
+        ) {
+          continue;
+        }
+        const existing = nextBatches.get(entry.payloadKey);
+        if (existing === undefined) {
+          nextBatches.set(entry.payloadKey, entry);
+        } else if (entry.unresolvedDowngrade && !existing.unresolvedDowngrade) {
+          nextBatches.set(entry.payloadKey, { ...existing, unresolvedDowngrade: true });
+        }
+        if (!nextRequests.has(entry.payloadKey)) {
+          nextRequests.set(entry.payloadKey, entry.idempotencyKey);
+        }
+      }
+      return {
+        ...current,
+        pendingBatches: nextBatches,
+        pendingRequests: nextRequests,
+        pendingBatchesHydrated: true,
+      };
+    });
+  });
+
+  const persistPendingBatches = Effect.fn("SharedContextAccount.persistPendingBatches")(function* (
+    registry: AtomRegistry.AtomRegistry,
+    active: ActiveSession,
+  ) {
+    if (pendingBatchStore === undefined) return;
+    const entries = [
+      ...registry.get(partitionStateAtom(active.partitionId)).pendingBatches.values(),
+    ];
+    yield* pendingBatchStore.save(active.session.accountId, active.partition.relayOrigin, entries);
+  });
+
+  const upsertPendingBatch = Effect.fn("SharedContextAccount.upsertPendingBatch")(function* (
+    registry: AtomRegistry.AtomRegistry,
+    active: ActiveSession,
+    entry: PendingBatchEntry,
+  ) {
+    if (pendingBatchStore === undefined) return;
+    if (pendingBatchStore.upsert !== undefined) {
+      yield* pendingBatchStore.upsert(entry);
+      return;
+    }
+    yield* persistPendingBatches(registry, active);
+  });
+
+  const removePendingBatch = Effect.fn("SharedContextAccount.removePendingBatch")(function* (
+    registry: AtomRegistry.AtomRegistry,
+    active: ActiveSession,
+    payloadKey: string,
+  ) {
+    if (pendingBatchStore === undefined) return;
+    if (pendingBatchStore.remove !== undefined) {
+      yield* pendingBatchStore.remove(
+        active.session.accountId,
+        active.partition.relayOrigin,
+        payloadKey,
+      );
+      return;
+    }
+    yield* persistPendingBatches(registry, active);
+  });
 
   const mountedListKeys = (
     registry: AtomRegistry.AtomRegistry,
@@ -1056,6 +1320,12 @@ export function createSharedContextAccountManager(
             const stillLive = activeForPartition(get.registry, partition);
             if (stillLive !== null) {
               invalidateResources(get.registry, stillLive, coherenceRetry);
+            }
+          }
+          if (!get.registry.get(partitionStateAtom(partitionId)).pendingBatchesHydrated) {
+            const stillLive = activeForPartition(get.registry, partition);
+            if (stillLive !== null) {
+              yield* hydratePendingBatches(get.registry, stillLive);
             }
           }
           return entry;
@@ -1855,6 +2125,13 @@ export function createSharedContextAccountManager(
     return get(partitionStateAtom(active.partitionId)).busy;
   });
 
+  const pendingBatchesAtom = Atom.make((get): ReadonlyArray<PendingBatchEntry> => {
+    const active = get(sessionTrackerAtom).active;
+    if (active === null) return EMPTY_PENDING_BATCHES;
+    const batches = get(partitionStateAtom(active.partitionId)).pendingBatches;
+    return batches.size === 0 ? EMPTY_PENDING_BATCHES : [...batches.values()];
+  });
+
   const reloadFailedOverview = (
     registry: AtomRegistry.AtomRegistry,
     active: ActiveSession,
@@ -1890,7 +2167,9 @@ export function createSharedContextAccountManager(
         ? "threadCaptureExclusion"
         : tag === "rename-shared-project"
           ? "renameSharedProject"
-          : null;
+          : tag === "batch-control"
+            ? "batchControl"
+            : null;
     if (capabilityKey === null) return;
     registry.update(partitionStateAtom(partitionId), (state) => {
       if (state.overview?.kind !== "ready") return state;
@@ -1917,6 +2196,7 @@ export function createSharedContextAccountManager(
       input: {
         readonly session: ManagedRelaySession;
         readonly command: DirectAccountControlCommand;
+        readonly idempotencyKey?: IdempotencyKey;
         readonly reviewedPreviewDigest?: ContentDigest;
         readonly busyScope?: BusyScope;
       },
@@ -1934,19 +2214,91 @@ export function createSharedContextAccountManager(
           if (liveBefore === null || liveBefore.session !== input.session) {
             return yield* new SharedContextSessionError({ reason: "session-changed" });
           }
+          const isBatch = input.command._tag === "batch-control";
+          if (isBatch) {
+            yield* hydratePendingBatches(registry, liveBefore, { force: true });
+          }
+          const liveAfterHydrate = activeForPartition(registry, partition);
+          if (liveAfterHydrate === null || liveAfterHydrate.session !== input.session) {
+            return yield* new SharedContextSessionError({ reason: "session-changed" });
+          }
           const key =
             input.reviewedPreviewDigest === undefined
               ? encodeCommand(input.command)
               : `${encodeCommand(input.command)}:${input.reviewedPreviewDigest}`;
-          let idempotencyKey = registry
-            .get(partitionStateAtom(partitionId))
-            .pendingRequests.get(key);
+          const clearPendingBatchEntry = Effect.fn("SharedContextAccount.clearPendingBatchEntry")(
+            function* (live: typeof liveAfterHydrate) {
+              registry.update(partitionStateAtom(partitionId), (state) => {
+                const nextRequests = new Map(state.pendingRequests);
+                nextRequests.delete(key);
+                const nextBatches = new Map(state.pendingBatches);
+                nextBatches.delete(key);
+                return {
+                  ...state,
+                  pendingRequests: nextRequests,
+                  pendingBatches: nextBatches,
+                };
+              });
+              yield* removePendingBatch(registry, live, key);
+            },
+          );
+          const markPendingBatchDowngraded = Effect.fn(
+            "SharedContextAccount.markPendingBatchDowngraded",
+          )(function* (live: typeof liveAfterHydrate) {
+            let updated: PendingBatchEntry | undefined;
+            registry.update(partitionStateAtom(partitionId), (state) => {
+              const current = state.pendingBatches.get(key);
+              if (current === undefined) return state;
+              updated = { ...current, unresolvedDowngrade: true };
+              const nextBatches = new Map(state.pendingBatches);
+              nextBatches.set(key, updated);
+              return { ...state, pendingBatches: nextBatches };
+            });
+            if (updated !== undefined) {
+              yield* upsertPendingBatch(registry, live, updated);
+            }
+          });
+          const stateBefore = registry.get(partitionStateAtom(partitionId));
+          const existingBatch = isBatch ? stateBefore.pendingBatches.get(key) : undefined;
+          const wasAlreadyAmbiguous = existingBatch !== undefined && existingBatch.ambiguous;
+          const explicitKeyConflictsStored =
+            isBatch &&
+            input.idempotencyKey !== undefined &&
+            existingBatch === undefined &&
+            [...stateBefore.pendingBatches.values()].some(
+              (entry) => entry.idempotencyKey === input.idempotencyKey,
+            );
+          let idempotencyKey =
+            input.idempotencyKey ??
+            existingBatch?.idempotencyKey ??
+            stateBefore.pendingRequests.get(key);
           if (idempotencyKey === undefined) {
             const random = yield* SecureRandom.SecureRandom;
             idempotencyKey = decodeRequestId(yield* random.uuidV4());
+          }
+          if (isBatch && !explicitKeyConflictsStored) {
+            const batchCommand = input.command;
+            const entry: PendingBatchEntry = {
+              accountId: input.session.accountId,
+              relayOrigin: partition.relayOrigin,
+              idempotencyKey,
+              payloadKey: key,
+              command: batchCommand,
+              ambiguous: true,
+              unresolvedDowngrade: existingBatch?.unresolvedDowngrade ?? false,
+            };
             registry.update(partitionStateAtom(partitionId), (state) => {
               const nextRequests = new Map(state.pendingRequests);
-              nextRequests.set(key, idempotencyKey!);
+              nextRequests.set(key, idempotencyKey);
+              const nextBatches = new Map(state.pendingBatches);
+              nextBatches.set(key, entry);
+              return { ...state, pendingRequests: nextRequests, pendingBatches: nextBatches };
+            });
+            yield* upsertPendingBatch(registry, liveAfterHydrate, entry);
+          } else if (!isBatch && stateBefore.pendingRequests.get(key) === undefined) {
+            registry.update(partitionStateAtom(partitionId), (state) => {
+              const nextRequests = new Map(state.pendingRequests);
+              nextRequests.set(key, idempotencyKey);
               return { ...state, pendingRequests: nextRequests };
             });
           }
@@ -1963,36 +2315,88 @@ export function createSharedContextAccountManager(
               : { reviewedPreviewDigest: input.reviewedPreviewDigest }),
           }).pipe(
             Effect.tapError((error) =>
-              Effect.sync(() => {
+              Effect.gen(function* () {
+                if (!isManagedRelaySharedContextError(error) || error.failure !== "unavailable") {
+                  return;
+                }
+                const liveOnError = activeForPartition(registry, partition);
+                if (liveOnError === null || liveOnError.session !== input.session) return;
                 if (
-                  isManagedRelaySharedContextError(error) &&
-                  error.failure === "unavailable" &&
-                  (input.command._tag === "set-thread-capture" ||
-                    input.command._tag === "rename-shared-project")
+                  input.command._tag === "set-thread-capture" ||
+                  input.command._tag === "rename-shared-project"
                 ) {
-                  const liveOnError = activeForPartition(registry, partition);
-                  if (liveOnError !== null && liveOnError.session === input.session) {
-                    registry.update(partitionStateAtom(partitionId), (state) => {
-                      const nextRequests = new Map(state.pendingRequests);
-                      nextRequests.delete(key);
-                      return { ...state, pendingRequests: nextRequests };
-                    });
-                    clearStaleCapability(registry, partitionId, input.command._tag);
+                  registry.update(partitionStateAtom(partitionId), (state) => {
+                    const nextRequests = new Map(state.pendingRequests);
+                    nextRequests.delete(key);
+                    return { ...state, pendingRequests: nextRequests };
+                  });
+                  clearStaleCapability(registry, partitionId, input.command._tag);
+                  return;
+                }
+                if (isBatch) {
+                  clearStaleCapability(registry, partitionId, "batch-control");
+                  if (wasAlreadyAmbiguous) {
+                    yield* markPendingBatchDowngraded(liveOnError);
+                  } else if (!explicitKeyConflictsStored) {
+                    yield* clearPendingBatchEntry(liveOnError);
                   }
                 }
               }),
             ),
-            Effect.flatMap((receipt) => {
-              const liveAfter = activeForPartition(registry, partition);
-              if (liveAfter === null || liveAfter.session !== input.session) {
-                return Effect.fail(new SharedContextSessionError({ reason: "session-changed" }));
-              }
-              return Effect.sync(() => {
-                registry.update(partitionStateAtom(partitionId), (state) => {
-                  const nextRequests = new Map(state.pendingRequests);
-                  nextRequests.delete(key);
-                  return { ...state, pendingRequests: nextRequests };
-                });
+            Effect.flatMap((receipt) =>
+              Effect.gen(function* () {
+                const liveAfter = activeForPartition(registry, partition);
+                if (liveAfter === null || liveAfter.session !== input.session) {
+                  return yield* new SharedContextSessionError({ reason: "session-changed" });
+                }
+                const downgradedBatch =
+                  isBatch &&
+                  receipt.outcome._tag === "rejected" &&
+                  receipt.outcome.reason === "not-enabled";
+                if (downgradedBatch) {
+                  clearStaleCapability(registry, partitionId, "batch-control");
+                  if (wasAlreadyAmbiguous) {
+                    yield* markPendingBatchDowngraded(liveAfter);
+                    invalidateResources(
+                      registry,
+                      liveAfter,
+                      new Set<AccountResource>(["overview"]),
+                    );
+                    return yield* new ManagedRelaySharedContextError({
+                      operation: "control",
+                      failure: "unavailable",
+                      cause: new Error(
+                        "Batch control outcome is unresolved because this relay no longer supports batch controls.",
+                      ),
+                    });
+                  }
+                  if (!explicitKeyConflictsStored) {
+                    yield* clearPendingBatchEntry(liveAfter);
+                  }
+                  invalidateResources(registry, liveAfter, new Set<AccountResource>(["overview"]));
+                  return receipt;
+                }
+                if (
+                  isBatch &&
+                  receipt.outcome._tag === "rejected" &&
+                  receipt.outcome.reason === "idempotency-conflict"
+                ) {
+                  if (!explicitKeyConflictsStored) {
+                    yield* clearPendingBatchEntry(liveAfter);
+                  }
+                  return receipt;
+                }
+                if (isBatch) {
+                  if (!explicitKeyConflictsStored) {
+                    yield* clearPendingBatchEntry(liveAfter);
+                  }
+                } else {
+                  registry.update(partitionStateAtom(partitionId), (state) => {
+                    const nextRequests = new Map(state.pendingRequests);
+                    nextRequests.delete(key);
+                    return { ...state, pendingRequests: nextRequests };
+                  });
+                }
                 const downgradedCapture =
                   input.command._tag === "set-thread-capture" &&
                   receipt.outcome._tag === "rejected" &&
@@ -2012,8 +2416,8 @@ export function createSharedContextAccountManager(
                     : undefined,
                 );
                 return receipt;
-              });
-            }),
+              }),
+            ),
             Effect.onExit(() =>
               Effect.sync(() => {
                 registry.update(partitionStateAtom(partitionId), (state) => ({
@@ -2030,10 +2434,37 @@ export function createSharedContextAccountManager(
 
   const query = createRuntimeCommand(runtime, {
     label: "shared-context:account-query",
-    execute: (
+    execute: Effect.fn("SharedContextAccount.queryCommand")(function* (
       input: { readonly session: ManagedRelaySession; readonly query: AccountQuery },
-      registry,
-    ) => querySharedContextAccount(registry, input.session, input.query),
+      registry: AtomRegistry.AtomRegistry,
+    ) {
+      return yield* querySharedContextAccount(registry, input.session, input.query).pipe(
+        Effect.tapError((error) =>
+          Effect.sync(() => {
+            if (
+              input.query._tag === "forget-batch-preview" &&
+              isManagedRelaySharedContextError(error) &&
+              error.failure === "unavailable"
+            ) {
+              const active = requireActiveSession(registry, input.session);
+              if (active !== null) {
+                clearStaleCapability(registry, active.partitionId, "batch-control");
+              }
+            }
+          }),
+        ),
+        Effect.tap((result) =>
+          Effect.sync(() => {
+            if (input.query._tag === "forget-batch-preview" && result._tag === "not-enabled") {
+              const active = requireActiveSession(registry, input.session);
+              if (active !== null) {
+                clearStaleCapability(registry, active.partitionId, "batch-control");
+              }
+            }
+          }),
+        ),
+      );
+    }),
   });
 
   const querySuppressions = createRuntimeCommand(runtime, {
@@ -2266,6 +2697,7 @@ export function createSharedContextAccountManager(
     query,
     querySuppressions,
     busyAtom,
+    pendingBatchesAtom,
     beginBusy,
     endBusy,
   };

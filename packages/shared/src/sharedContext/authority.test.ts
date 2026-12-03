@@ -21,6 +21,7 @@ import {
   decide,
   deriveProgressClass,
   planForget,
+  planForgetBatch,
   type CorrectionMatchCandidate,
   type CurrentAuthority,
   type CorrectionView,
@@ -844,6 +845,28 @@ describe("shared context publication", () => {
         {
           record: { recordId: "also-supported", revision: 3 },
           outcome: "keeps-other-support",
+        },
+      ],
+    });
+
+    const targetTwo = {
+      ref: decodeRecordRef({ recordId: "forget-second", revision: 1 }),
+      evidence: [{ sourceUnitId: otherUnit }],
+    };
+    expect(planForgetBatch([target, targetTwo], [...others, targetTwo])).toEqual({
+      units: [{ sourceUnitId: "thread-item-one" }, { sourceUnitId: "thread-item-two" }],
+      collateral: [
+        {
+          record: { recordId: "shared-only", revision: 2 },
+          outcome: "remains-without-evidence",
+        },
+        {
+          record: { recordId: "also-supported", revision: 3 },
+          outcome: "remains-without-evidence",
+        },
+        {
+          record: { recordId: "unrelated", revision: 1 },
+          outcome: "remains-without-evidence",
         },
       ],
     });

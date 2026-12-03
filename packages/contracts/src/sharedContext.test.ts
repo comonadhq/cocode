@@ -11,6 +11,8 @@ import {
   AccountQueryResult,
   AccountRevision,
   AgentProposalCommand,
+  BATCH_CONTROL_ITEM_LIMIT,
+  BatchControl,
   ClaimResult,
   ContentDigest,
   ControlOutcome,
@@ -25,6 +27,8 @@ import {
   DirectControlCommand,
   EnvironmentBatch,
   EnvironmentBindingView,
+  FORGET_BATCH_LIMIT,
+  ForgetBatchPreview,
   HydratedEntity,
   InputOutcome,
   OVERVIEW_SUPPRESSION_LIMIT,
@@ -1206,6 +1210,193 @@ describe("S1 expand-only wire compatibility", () => {
       },
     ],
   ])("[control:sco-s3-wire] %s", (_name, schema, payload, expected) => {
+    const decoded = Schema.decodeUnknownOption(schema)(payload);
+    expect(Option.getOrElse(decoded, () => "rejected")).toEqual(expected);
+  });
+});
+
+describe("batch memory control contracts", () => {
+  const digest = "b".repeat(64);
+  const recordRef = (index: number) => ({ recordId: `rec-${index}`, revision: 1 });
+  const reviewItem = (index: number) => ({
+    _tag: "resolve-review",
+    reviewItem: recordRef(index),
+    resolution: "dismiss",
+  });
+  const validBatch = {
+    _tag: "batch-control",
+    items: [
+      reviewItem(1),
+      {
+        _tag: "forget-memories",
+        records: [recordRef(2), recordRef(3)],
+        previewDigest: digest,
+      },
+      {
+        _tag: "decide-control-request",
+        requestId: "req-1",
+        decision: "reject",
+      },
+    ],
+  };
+  const validForgetPreview = {
+    records: [recordRef(2), recordRef(3)],
+    units: [{ sourceUnitId: "unit-1" }, { sourceUnitId: "unit-2" }],
+    collateral: [{ record: recordRef(9), outcome: "remains-without-evidence" }],
+    digest,
+  };
+  const validBatchOutcome = {
+    _tag: "batch",
+    items: [
+      { _tag: "applied", refs: [{ _tag: "record", recordId: "rec-1" }] },
+      { _tag: "rejected", reason: "requires-reviewed-digest" },
+    ],
+  };
+
+  it.each<readonly [string, Schema.ConstraintDecoder<unknown>, unknown, unknown]>([
+    [
+      "DirectAccountControlCommand accepts batch-control",
+      DirectAccountControlCommand,
+      validBatch,
+      validBatch,
+    ],
+    ["DirectControlCommand accepts batch-control", DirectControlCommand, validBatch, validBatch],
+    ["UserControlCommand rejects batch-control", UserControlCommand, validBatch, "rejected"],
+    [
+      "ProposableControlCommand rejects batch-control",
+      ProposableControlCommand,
+      validBatch,
+      "rejected",
+    ],
+    ["AgentProposalCommand rejects batch-control", AgentProposalCommand, validBatch, "rejected"],
+    [
+      "ControlRequest rejects batch-control command",
+      ControlRequest,
+      {
+        requestId: "req-batch",
+        proposer: { _tag: "thread-agent", threadId: "thread-1", driver: "codex" },
+        environmentId: "env-1",
+        command: validBatch,
+        state: "pending",
+        changedAt: 1,
+      },
+      "rejected",
+    ],
+    [
+      "BatchControl rejects 0 items",
+      BatchControl,
+      { _tag: "batch-control", items: [] },
+      "rejected",
+    ],
+    [
+      "BatchControl accepts 50 items",
+      BatchControl,
+      {
+        _tag: "batch-control",
+        items: Array.from({ length: BATCH_CONTROL_ITEM_LIMIT }, (_, i) => reviewItem(i + 1)),
+      },
+      {
+        _tag: "batch-control",
+        items: Array.from({ length: BATCH_CONTROL_ITEM_LIMIT }, (_, i) => reviewItem(i + 1)),
+      },
+    ],
+    [
+      "BatchControl rejects 51 items",
+      BatchControl,
+      {
+        _tag: "batch-control",
+        items: Array.from({ length: BATCH_CONTROL_ITEM_LIMIT + 1 }, (_, i) => reviewItem(i + 1)),
+      },
+      "rejected",
+    ],
+    [
+      "BatchControl rejects forget-memories with 0 records",
+      BatchControl,
+      {
+        _tag: "batch-control",
+        items: [{ _tag: "forget-memories", records: [], previewDigest: digest }],
+      },
+      "rejected",
+    ],
+    [
+      "BatchControl rejects forget-memories with 51 records",
+      BatchControl,
+      {
+        _tag: "batch-control",
+        items: [
+          {
+            _tag: "forget-memories",
+            records: Array.from({ length: FORGET_BATCH_LIMIT + 1 }, (_, i) => recordRef(i + 1)),
+            previewDigest: digest,
+          },
+        ],
+      },
+      "rejected",
+    ],
+    [
+      "BatchControl rejects nested batch-control items",
+      BatchControl,
+      { _tag: "batch-control", items: [validBatch] },
+      "rejected",
+    ],
+    [
+      "ControlOutcome decodes batch outcome with requires-reviewed-digest",
+      ControlOutcome,
+      validBatchOutcome,
+      validBatchOutcome,
+    ],
+    [
+      "ControlOutcome rejects empty batch outcome",
+      ControlOutcome,
+      { _tag: "batch", items: [] },
+      "rejected",
+    ],
+    [
+      "ControlOutcome rejects nested batch outcome",
+      ControlOutcome,
+      { _tag: "batch", items: [validBatchOutcome] },
+      "rejected",
+    ],
+    [
+      "AccountQuery accepts forget-batch-preview with 1 to 50 records",
+      AccountQuery,
+      { _tag: "forget-batch-preview", records: [recordRef(1), recordRef(2)] },
+      { _tag: "forget-batch-preview", records: [recordRef(1), recordRef(2)] },
+    ],
+    [
+      "AccountQuery rejects forget-batch-preview with 0 or 51 records",
+      AccountQuery,
+      {
+        _tag: "forget-batch-preview",
+        records: Array.from({ length: FORGET_BATCH_LIMIT + 1 }, (_, i) => recordRef(i + 1)),
+      },
+      "rejected",
+    ],
+    [
+      "AccountQueryResult decodes forget-batch-preview",
+      AccountQueryResult,
+      { _tag: "forget-batch-preview", preview: validForgetPreview },
+      { _tag: "forget-batch-preview", preview: validForgetPreview },
+    ],
+    [
+      "ForgetBatchPreview preserves union units and collateral",
+      ForgetBatchPreview,
+      validForgetPreview,
+      validForgetPreview,
+    ],
+    [
+      "OverviewCapabilities accepts batchControl",
+      OverviewCapabilities,
+      { batchControl: true },
+      { batchControl: true },
+    ],
+    [
+      "legacy AccountOverview without capabilities still decodes unchanged",
+      AccountOverview,
+      releasedOverview,
+      releasedOverview,
+    ],
+  ])("[control:b02-batch-contract] %s", (_name, schema, payload, expected) => {
     const decoded = Schema.decodeUnknownOption(schema)(payload);
     expect(Option.getOrElse(decoded, () => "rejected")).toEqual(expected);
   });
