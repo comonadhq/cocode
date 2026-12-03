@@ -287,6 +287,7 @@ overrides:
   mdast-util-to-hast: 13.2.1
   alchemy: "catalog:"
   expo-audio: 58.0.12
+  expo-file-system: 58.0.15
   expo-network: 58.0.5
   "@cursor/sdk": 1.5.2
   expo-sharing: 58.0.23
@@ -404,6 +405,8 @@ patchedDependencies:
   micromark@4.0.2: patches/micromark@4.0.2.patch
   mdast-util-to-hast@13.2.1: patches/mdast-util-to-hast@13.2.1.patch
   expo-audio@58.0.12: patches/expo-audio@58.0.12.patch
+  # iOS: run FileSystemUploadTask.start on the main queue and lock task plus cancellation state.
+  expo-file-system@58.0.15: patches/expo-file-system@58.0.15.patch
   expo-video@58.0.14: patches/expo-video@58.0.14.patch
   expo-network@58.0.5: patches/expo-network@58.0.5.patch
   react-native-svg@15.16.1: patches/react-native-svg@15.16.1.patch

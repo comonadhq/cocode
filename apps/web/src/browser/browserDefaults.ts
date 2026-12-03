@@ -1,12 +1,16 @@
 import {
   DEFAULT_BROWSER_PROFILE_ID,
   resolveBrowserProfiles,
+  resolveEffectiveBrowserProfileId,
   type BrowserProfile,
   type DesktopPreviewTabDefaults,
   type PreviewAppearancePreference,
   type PreviewViewportSetting,
   type PreviewZoomFactor,
+  type ProjectId,
+  type ServerSettings,
 } from "@cocode/contracts";
+import { resolveProjectSettings } from "@cocode/shared/projectSettings";
 
 import {
   ensureClientSettingsHydrated,
@@ -79,4 +83,39 @@ export function browserResponsiveViewportForToggle(input: {
     ? resolveResponsiveBrowserViewportSize(input.panelRect, input.zoomFactor)
     : FALLBACK_RESPONSIVE_VIEWPORT_SIZE;
   return { _tag: "freeform", ...size };
+}
+
+export function mergeBrowserProfiles(
+  ...profileLists: ReadonlyArray<ReadonlyArray<BrowserProfile>>
+): ReadonlyArray<BrowserProfile> {
+  const seen = new Set<string>();
+  const combined: BrowserProfile[] = [];
+  for (const list of profileLists) {
+    for (const profile of list) {
+      if (seen.has(profile.id)) continue;
+      seen.add(profile.id);
+      combined.push(profile);
+    }
+  }
+  return resolveBrowserProfiles(combined);
+}
+
+export function resolveProjectBrowserProfile(input: {
+  readonly profiles: ReadonlyArray<BrowserProfile>;
+  readonly fallbackProfileId: string;
+  readonly serverSettings: ServerSettings | null;
+  readonly projectId: ProjectId | null;
+  readonly explicitProfileId?: string | undefined;
+}) {
+  const projectBrowserProfileId =
+    input.serverSettings === null
+      ? null
+      : resolveProjectSettings(input.serverSettings, input.projectId).settings
+          .projectBrowserProfileId;
+  return resolveEffectiveBrowserProfileId({
+    profiles: input.profiles,
+    fallbackProfileId: input.fallbackProfileId,
+    projectBrowserProfileId,
+    explicitProfileId: input.explicitProfileId,
+  });
 }

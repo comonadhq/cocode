@@ -1,10 +1,16 @@
 import {
   DEFAULT_CLIENT_SETTINGS,
+  DEFAULT_SERVER_SETTINGS,
+  ProjectId,
+  ServerConfig,
+  type PreviewListProfilesResult,
   type PreviewSessionSnapshot,
   type ScopedThreadRef,
 } from "@cocode/contracts";
+import * as ClientRuntime from "@cocode/client-runtime/state/runtime";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as Schema from "effect/Schema";
+import { Atom, AsyncResult } from "effect/reactivity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import * as browserDefaults from "~/browser/browserDefaults";
@@ -14,7 +20,14 @@ import {
   openUrlInPreview,
 } from "~/browser/openFileInPreview";
 import * as previewRuntime from "~/browser/previewRuntime";
+import { useComposerDraftStore } from "~/composerDraftStore";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { environmentPresentations } from "~/state/presentation";
+import { previewEnvironment } from "~/state/preview";
+import * as sessionState from "~/state/session";
+import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
+import { makeThreadProjectionFixture } from "~/test-fixtures";
 import {
   hostRightPanel,
   selectActiveRightPanelSurface,
@@ -197,6 +210,190 @@ describe("openPreviewSession", () => {
       });
     },
   );
+
+  it("[control:b03-web-open-profile] applies project overrides on desktop, preserves explicit picks, falls back when stale, and lets server resolve persisted server tabs", async () => {
+    const projectId = ProjectId.make("project-work");
+    const staleProjectId = ProjectId.make("project-stale");
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      browserDefaultProfileId: "default",
+      browserProfiles: [
+        { id: "work", name: "Work", kind: "persistent" },
+        { id: "personal", name: "Personal", kind: "persistent" },
+      ],
+    });
+    const baseConfig = Schema.decodeSync(ServerConfig)({
+      environment: {
+        environmentId: threadRef.environmentId,
+        label: "Local",
+        platform: { os: "darwin", arch: "arm64" },
+        serverVersion: "1.0.0",
+        orchestrationProtocolVersion: 2,
+        capabilities: { serverBrowser: true },
+      },
+      auth: {
+        policy: "loopback-browser",
+        bootstrapMethods: ["one-time-token"],
+        sessionMethods: ["browser-session-cookie"],
+        sessionCookieName: "cocode_session",
+      },
+      cwd: "/workspace/project",
+      keybindingsConfigPath: "/workspace/keybindings.json",
+      keybindings: [],
+      issues: [],
+      providers: [],
+      availableEditors: [],
+      observability: {
+        logsDirectoryPath: "/workspace/logs",
+        localTracingEnabled: false,
+        otlpTracesEnabled: false,
+        otlpMetricsEnabled: false,
+      },
+      settings: {},
+    });
+    const serverConfig: ServerConfig = {
+      ...baseConfig,
+      settings: {
+        ...DEFAULT_SERVER_SETTINGS,
+        projectSettingsOverrides: {
+          [projectId]: { projectBrowserProfileId: "work" },
+          [staleProjectId]: { projectBrowserProfileId: "removed-profile" },
+        },
+      },
+    };
+    const configMap = new Map([[threadRef.environmentId, serverConfig]]);
+    const baseProjection = makeThreadProjectionFixture();
+    const projectionFor = (targetProjectId: ProjectId) => ({
+      ...baseProjection,
+      thread: { ...baseProjection.thread, id: threadRef.threadId, projectId: targetProjectId },
+    });
+    const quietAtom = Atom.make<
+      Atom.Type<ReturnType<typeof environmentThreadDetails.quietThreadAtom>>
+    >({
+      environmentId: threadRef.environmentId,
+      projection: projectionFor(projectId),
+    });
+    const emptyShellAtom =
+      Atom.make<Atom.Type<ReturnType<typeof environmentThreadShells.threadShellAtom>>>(null);
+    const realGet = appAtomRegistry.get.bind(appAtomRegistry);
+    vi.spyOn(environmentThreadShells, "threadShellAtom").mockReturnValue(emptyShellAtom);
+    vi.spyOn(environmentThreadDetails, "quietThreadAtom").mockReturnValue(quietAtom);
+    vi.spyOn(appAtomRegistry, "get").mockImplementation((atom) => {
+      if (atom === environmentPresentations.serverConfigsAtom) {
+        return configMap as ReturnType<typeof realGet>;
+      }
+      return realGet(atom);
+    });
+
+    const openPreview = vi.fn(async () => AsyncResult.success(snapshot));
+
+    await openPreviewSession({ openPreview, threadRef, url: "https://work.test/" });
+    expect(openPreview).toHaveBeenLastCalledWith({
+      environmentId: threadRef.environmentId,
+      input: expect.objectContaining({ profileId: "work" }),
+    });
+
+    await openUrlInPreview({ openPreview, threadRef, url: "https://link.test/" });
+    expect(openPreview).toHaveBeenLastCalledWith({
+      environmentId: threadRef.environmentId,
+      input: expect.objectContaining({ profileId: "work" }),
+    });
+
+    await openPreviewSession({
+      openPreview,
+      threadRef,
+      url: "https://explicit.test/",
+      profileId: "personal",
+    });
+    expect(openPreview).toHaveBeenLastCalledWith({
+      environmentId: threadRef.environmentId,
+      input: expect.objectContaining({ profileId: "personal" }),
+    });
+
+    appAtomRegistry.set(quietAtom, {
+      environmentId: threadRef.environmentId,
+      projection: projectionFor(staleProjectId),
+    });
+    await openPreviewSession({ openPreview, threadRef, url: "https://stale.test/" });
+    expect(openPreview).toHaveBeenLastCalledWith({
+      environmentId: threadRef.environmentId,
+      input: expect.objectContaining({ profileId: "default" }),
+    });
+
+    appAtomRegistry.set(quietAtom, {
+      environmentId: threadRef.environmentId,
+      projection: projectionFor(projectId),
+    });
+    await openPreviewSession({ openPreview, threadRef, runtime: "server" });
+    expect(openPreview).toHaveBeenLastCalledWith({
+      environmentId: threadRef.environmentId,
+      input: expect.not.objectContaining({ profileId: expect.anything() }),
+    });
+
+    appAtomRegistry.set(quietAtom, null);
+    await openPreviewSession({ openPreview, threadRef, runtime: "server" });
+    expect(openPreview).toHaveBeenLastCalledWith({
+      environmentId: threadRef.environmentId,
+      input: expect.not.objectContaining({ profileId: expect.anything() }),
+    });
+
+    const unlinkedProjectId = ProjectId.make("project-unlinked");
+    const draftFor = (targetProjectId: ProjectId) => ({
+      threadId: threadRef.threadId,
+      environmentId: threadRef.environmentId,
+      projectId: targetProjectId,
+      logicalProjectKey: `project:${targetProjectId}`,
+      createdAt: "2026-11-01T00:00:00.000Z",
+      runtimeMode: "full-access" as const,
+      interactionMode: "default" as const,
+      branch: null,
+      worktreePath: null,
+      envMode: "local" as const,
+      startFromOrigin: false,
+    });
+    const draftStore = useComposerDraftStore.getState();
+    const draftSpy = vi
+      .spyOn(draftStore, "getDraftThreadByRef")
+      .mockReturnValue(draftFor(unlinkedProjectId));
+    await openPreviewSession({ openPreview, threadRef, runtime: "server" });
+    expect(openPreview).toHaveBeenLastCalledWith({
+      environmentId: threadRef.environmentId,
+      input: expect.not.objectContaining({ profileId: expect.anything() }),
+    });
+
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      browserDefaultProfileId: "default",
+      browserProfiles: [],
+    });
+    draftSpy.mockReturnValue(draftFor(projectId));
+    const coldListAtom = Atom.make(AsyncResult.initial<PreviewListProfilesResult, never>());
+    vi.spyOn(previewEnvironment, "listProfiles").mockReturnValue(
+      coldListAtom as unknown as ReturnType<typeof previewEnvironment.listProfiles>,
+    );
+    const readScopeSpy = vi.spyOn(sessionState, "readEnvironmentScope").mockReturnValue(false);
+    const executeQuerySpy = vi.spyOn(ClientRuntime, "executeAtomQuery").mockResolvedValue(
+      AsyncResult.success({
+        profiles: [
+          { id: "default", name: "Default", kind: "persistent" },
+          { id: "incognito", name: "Incognito", kind: "incognito" },
+          { id: "work", name: "Work", kind: "persistent" },
+        ],
+        defaultProfileId: "default",
+      }),
+    );
+
+    await openPreviewSession({ openPreview, threadRef, runtime: "server" });
+    expect(executeQuerySpy).not.toHaveBeenCalled();
+
+    readScopeSpy.mockReturnValue(true);
+    await openPreviewSession({ openPreview, threadRef, runtime: "server" });
+    expect(executeQuerySpy).toHaveBeenCalledOnce();
+    expect(openPreview).toHaveBeenLastCalledWith({
+      environmentId: threadRef.environmentId,
+      input: expect.objectContaining({ profileId: "work" }),
+    });
+  });
 });
 
 describe("openUrlInPreview from a link", () => {

@@ -690,6 +690,22 @@
     "./assistantInsights": {
       "types": "./src/assistantInsights.ts",
       "import": "./src/assistantInsights.ts"
+    },
+    "./zipArchive": {
+      "types": "./src/zipArchive.ts",
+      "import": "./src/zipArchive.ts"
+    },
+    "./browserExtensions/crx3": {
+      "types": "./src/browserExtensions/crx3.ts",
+      "import": "./src/browserExtensions/crx3.ts"
+    },
+    "./browserExtensions/storeClient": {
+      "types": "./src/browserExtensions/storeClient.ts",
+      "import": "./src/browserExtensions/storeClient.ts"
+    },
+    "./browserExtensions/importer": {
+      "types": "./src/browserExtensions/importer.ts",
+      "import": "./src/browserExtensions/importer.ts"
     }
   },
   "scripts": {
@@ -722,7 +738,8 @@
     "remark-rehype": "catalog:",
     "saxes": "6.0.0",
     "unified": "catalog:",
-    "yaml": "catalog:"
+    "yaml": "catalog:",
+    "yauzl": "^3.4.0"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
@@ -731,6 +748,7 @@
     "@types/hast": "^3.0.5",
     "@types/mdast": "^4.0.4",
     "@types/node": "catalog:",
+    "@types/yauzl": "^3.4.0",
     "hast-util-to-html": "^9.0.5",
     "micromark-util-types": "catalog:",
     "vite-plus": "catalog:"

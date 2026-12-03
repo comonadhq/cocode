@@ -1,9 +1,16 @@
 import { DeviceHostUpdates } from "../device/DeviceHostUpdates";
 import { DeviceToolVersions } from "../device/DeviceToolVersions";
-import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
+import {
+  useClearScopedSettings,
+  useScopedSettingSource,
+  useScopedSettings,
+  useScopedSettingsMixed,
+  useUpdateScopedSettings,
+} from "./useScopedSettings";
 import { ScopedSwitch } from "./ScopedSwitch";
 import { DeviceSourcesSettings } from "./DeviceSourcesSettings";
 import {
+  AuthOrchestrationReadScope,
   AuthSettingsWriteScope,
   BrowserImportFailureReason,
   BROWSER_PROFILE_MAX_COUNT,
@@ -40,16 +47,24 @@ import { usePrimaryManagedPolicy } from "~/state/managedPolicy";
 import { isValidSearchUrlTemplate } from "@cocode/shared/preview";
 import { PREVIEW_VIEWPORT_PRESETS } from "@cocode/shared/previewViewport";
 import { MoreVertical, Plus as PlusIcon } from "lucide-react";
+import { useAtomValue } from "@effect/atom-react";
+import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { useRef, useState } from "react";
 
+import { mergeBrowserProfiles, useBrowserDefaults } from "~/browser/browserDefaults";
 import { ScreenRotationIcon } from "~/browser/ScreenRotationIcon";
 import { resolveEnvironmentOptionLabel } from "~/components/BranchToolbar.logic";
 import { previewBridge } from "~/components/preview/previewBridge";
 import { cn, randomUUID } from "~/lib/utils";
+import { environmentAtomList, environmentIdsKey } from "~/state/environmentAtomList";
 import { useEnvironments, usePrimaryEnvironment } from "~/state/environments";
 import { deviceEnvironment, useDeviceState } from "~/state/device";
-import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
+import {
+  readEnvironmentScope,
+  useEnvironmentScope,
+  useEnvironmentsWithScope,
+} from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { previewEnvironment } from "~/state/preview";
@@ -117,21 +132,33 @@ import { AdvancedSettings } from "./AdvancedSettings";
 import { commitNumberFieldOnEnter } from "./commitNumberFieldOnEnter";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { useStableCallback } from "../../hooks/useStableCallback";
+import { BrowserExtensionsSetting } from "./BrowserExtensionsSetting";
 import { BrowserImportWizard, type WizardTarget } from "./BrowserImportWizard";
 import type { ImportOutcome } from "./browserImportWizard.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 const FILL_VALUE = "fill";
 const RESPONSIVE_VALUE = "responsive";
+const USE_DEFAULT_PROFILE_VALUE = "";
+
+const browserProfileListsAtom = environmentAtomList(
+  "browser-project-profile:list-profiles",
+  (environmentId) => previewEnvironment.listProfiles({ environmentId, input: {} }),
+);
 
 type BrowserProfileDataBridge = Pick<
   NonNullable<typeof previewBridge>,
   "clearCookies" | "clearCache"
->;
+> &
+  Partial<Pick<NonNullable<typeof previewBridge>, "clearProfileExtensions">>;
 
 export interface ServerProfileData {
   readonly environmentIds: ReadonlyArray<EnvironmentId>;
-  readonly clear: (environmentId: EnvironmentId, profileId: string) => Promise<void>;
+  readonly clear: (
+    environmentId: EnvironmentId,
+    profileId: string,
+    options?: { readonly removeExtensions?: boolean },
+  ) => Promise<void>;
 }
 
 export async function clearBrowserProfileData(
@@ -139,18 +166,33 @@ export async function clearBrowserProfileData(
   environmentIds: ReadonlyArray<EnvironmentId>,
   profileId: string,
   server?: ServerProfileData,
+  options?: { readonly removeExtensions?: boolean },
 ): Promise<void> {
   const desktopEnvironmentIds = bridge === null ? [] : environmentIds;
   const serverEnvironmentIds = server?.environmentIds ?? [];
   if (desktopEnvironmentIds.length === 0 && serverEnvironmentIds.length === 0) {
     throw new Error("Browser profile data is not available to clear.");
   }
+  const removeExtensions = options?.removeExtensions === true;
   await Promise.all([
-    ...desktopEnvironmentIds.flatMap((environmentId) => [
-      bridge!.clearCookies(environmentId, profileId),
-      bridge!.clearCache(environmentId, profileId),
-    ]),
-    ...serverEnvironmentIds.map((environmentId) => server!.clear(environmentId, profileId)),
+    ...(bridge === null
+      ? []
+      : desktopEnvironmentIds.flatMap((environmentId) => [
+          bridge.clearCookies(environmentId, profileId),
+          bridge.clearCache(environmentId, profileId),
+          ...(removeExtensions && bridge.clearProfileExtensions
+            ? [bridge.clearProfileExtensions({ environmentId, profileId })]
+            : []),
+        ])),
+    ...(server === undefined
+      ? []
+      : serverEnvironmentIds.map((environmentId) =>
+          server.clear(
+            environmentId,
+            profileId,
+            removeExtensions ? { removeExtensions: true } : undefined,
+          ),
+        )),
   ]);
 }
 
@@ -1164,8 +1206,14 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
         (environmentId) =>
           serverConfigs.get(environmentId)?.environment.capabilities.serverBrowser === true,
       ),
-    clear: async (environmentId, profileId) => {
-      const result = await runClearServerProfile({ environmentId, input: { profileId } });
+    clear: async (environmentId, profileId, options) => {
+      const result = await runClearServerProfile({
+        environmentId,
+        input: {
+          profileId,
+          ...(options?.removeExtensions ? { removeExtensions: true } : {}),
+        },
+      });
       if (result._tag === "Failure") throw squashAtomCommandFailure(result);
     },
   };
@@ -1248,6 +1296,7 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
         environmentsReady ? environments.map((environment) => environment.environmentId) : [],
         id,
         serverProfileData,
+        { removeExtensions: true },
       );
     } catch {
       setProfileRemovalError("Profile data could not be deleted. Try again.");
@@ -1502,8 +1551,8 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
           <AlertDialogHeader>
             <AlertDialogTitle>Remove “{profilePendingRemoval?.name}”?</AlertDialogTitle>
             <AlertDialogDescription>
-              Its cookies and logins are deleted. Desktop tabs already open in this profile stay
-              open until you close them; server browser tabs close now.
+              Its cookies, logins, and installed extensions are deleted. Desktop tabs already open
+              in this profile stay open until you close them; server browser tabs close now.
             </AlertDialogDescription>
             {profileRemovalError ? (
               <p aria-live="polite" className="text-sm text-destructive">
@@ -1600,6 +1649,139 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
   );
 }
 
+function BrowserProjectProfileSetting() {
+  const { scope, connectedEnvironments, environment } = useSettingsScope();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const clearOverrides = useClearScopedSettings();
+  const settingSource = useScopedSettingSource(["projectBrowserProfileId"]);
+  const mixed = useScopedSettingsMixed(["projectBrowserProfileId"]);
+  const browserDefaults = useBrowserDefaults();
+  const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
+
+  const readableEnvironmentIds = useEnvironmentsWithScope(
+    connectedEnvironments,
+    AuthOrchestrationReadScope,
+  );
+  const serverBrowserEnvironments = connectedEnvironments.filter(
+    (candidate) => candidate.serverConfig?.environment.capabilities.serverBrowser === true,
+  );
+  const queriedIds = serverBrowserEnvironments
+    .map((candidate) => candidate.environmentId)
+    .filter((id) => readableEnvironmentIds.has(id));
+  const reportedResults = useAtomValue(browserProfileListsAtom(environmentIdsKey(queriedIds)));
+  const reportedProfileLists = reportedResults.flatMap((result) =>
+    AsyncResult.isSuccess(result) ? [result.value.profiles] : [],
+  );
+  const reportedDefaultProfileId =
+    reportedResults.find(AsyncResult.isSuccess)?.value.defaultProfileId ?? null;
+  const serverCatalogComplete =
+    queriedIds.length === serverBrowserEnvironments.length &&
+    reportedResults.every(AsyncResult.isSuccess);
+  const catalogComplete = serverBrowserEnvironments.length > 0 ? serverCatalogComplete : isElectron;
+
+  const availableProfiles = mergeBrowserProfiles(
+    isElectron ? browserDefaults.profiles : [],
+    ...reportedProfileLists,
+  );
+  const fallbackProfileId = isElectron
+    ? browserDefaults.profileId
+    : (reportedDefaultProfileId ?? browserDefaults.profileId);
+  const fallbackProfileName =
+    findBrowserProfile(availableProfiles, fallbackProfileId)?.name ?? "Default";
+  const environmentDefaultProfileId =
+    environment?.serverConfig?.settings.projectBrowserProfileId ?? null;
+  const inheritedProfileName =
+    environmentDefaultProfileId === null
+      ? fallbackProfileName
+      : (findBrowserProfile(availableProfiles, environmentDefaultProfileId)?.name ??
+        (catalogComplete ? "Removed profile" : fallbackProfileName));
+  const inheritLabel =
+    isProjectScope && environmentDefaultProfileId !== null
+      ? `Inherit (${inheritedProfileName})`
+      : `Use default (${fallbackProfileName})`;
+
+  const selectedProfileId = settings.projectBrowserProfileId;
+  const isInheritedProject = isProjectScope && settingSource === "environment";
+  const isStale =
+    !mixed &&
+    selectedProfileId !== null &&
+    catalogComplete &&
+    !availableProfiles.some((profile) => profile.id === selectedProfileId);
+  const selectValue =
+    mixed || (isProjectScope && settingSource === "mixed")
+      ? null
+      : isInheritedProject
+        ? USE_DEFAULT_PROFILE_VALUE
+        : (selectedProfileId ?? USE_DEFAULT_PROFILE_VALUE);
+
+  return (
+    <SettingsRow
+      serverScoped
+      settingKeys={["projectBrowserProfileId"]}
+      formatSettingValue={(_key, value) => {
+        if (value === null || value === undefined) return "Use default";
+        if (typeof value !== "string") return undefined;
+        return findBrowserProfile(availableProfiles, value)?.name ?? "Removed profile";
+      }}
+      {...searchableSetting("browser-project-profile")}
+      description={
+        isProjectScope
+          ? "Browser profile used when opening previews or links in this project. Explicit per-tab picks still take priority."
+          : "Default browser profile for projects on this environment. Projects can override it."
+      }
+      status={
+        isStale
+          ? `The saved browser profile is no longer available. New tabs will fall back to ${fallbackProfileName} until you pick another profile or reset.`
+          : undefined
+      }
+      resetAction={
+        selectedProfileId !== DEFAULT_SERVER_SETTINGS.projectBrowserProfileId || mixed ? (
+          <SettingResetButton
+            label="project browser profile"
+            onClick={() => updateSettings({ projectBrowserProfileId: null })}
+          />
+        ) : null
+      }
+      control={
+        <Select
+          value={selectValue}
+          onValueChange={(value) => {
+            if (value === null) return;
+            if (value === USE_DEFAULT_PROFILE_VALUE) {
+              if (isProjectScope) {
+                clearOverrides(["projectBrowserProfileId"]);
+              } else {
+                updateSettings({ projectBrowserProfileId: null });
+              }
+              return;
+            }
+            updateSettings({ projectBrowserProfileId: value });
+          }}
+        >
+          <SelectTrigger size="sm" aria-label="Project browser profile">
+            <SelectValue>
+              {(value: string | null) => {
+                if (value === null) return "Mixed";
+                if (value === USE_DEFAULT_PROFILE_VALUE) return inheritLabel;
+                return findBrowserProfile(availableProfiles, value)?.name ?? "Removed profile";
+              }}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectPopup align="end" alignItemWithTrigger={false}>
+            <SelectItem value={USE_DEFAULT_PROFILE_VALUE}>{inheritLabel}</SelectItem>
+            {availableProfiles.map((profile) => (
+              <SelectItem key={profile.id} value={profile.id}>
+                {profile.name}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      }
+    />
+  );
+}
+
 export function BrowserSettingsPanel() {
   const desktopOnly = !isElectron;
   const desktopOnlyMessage = desktopOnly ? "Only available in the desktop app." : undefined;
@@ -1610,12 +1792,13 @@ export function BrowserSettingsPanel() {
         <AgentBrowserAccessSetting />
       </SettingsSection>
       <SettingsSection id="browser" title="Browsing">
+        <BrowserProjectProfileSetting />
         <SettingsUnavailableGroup message={desktopOnlyMessage}>
           <BrowserProfilesSetting disabled={desktopOnly} />
           <BrowserLinkTargetSetting disabled={desktopOnly} />
           <BrowserAutoShowFloatingPreviewSetting disabled={desktopOnly} />
         </SettingsUnavailableGroup>
-        {/* Not desktop-only: web clients search from server-run browser tabs too. */}
+        <BrowserExtensionsSetting />
         <BrowserSearchEngineSetting />
         <AdvancedSettings
           targetIds={[

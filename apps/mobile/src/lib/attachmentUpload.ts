@@ -233,15 +233,20 @@ async function uploadFileBytes(
         encoding: "base64",
       });
     }
+    if (signal.aborted) throw new Error("Upload cancelled.");
+    requireUploadAccess(environmentId);
     const result = await file.upload(url, {
       httpMethod: "POST",
       uploadType: UploadType.BINARY_CONTENT,
+      // Composer uploads are ephemeral JS-owned transfers; foreground avoids iOS background session setup.
+      sessionType: "foreground",
       headers: { "Content-Type": composerAttachmentWireMimeType(attachment) },
       signal,
       ...(onProgress
         ? {
             // Native events carry Int64 counts, which expo-modules-jsi delivers as BigInt despite the `number` type.
             onProgress: ({ bytesSent, totalBytes }) => {
+              if (signal.aborted) return;
               const total = Number(totalBytes);
               if (total > 0) onProgress(Number(bytesSent) / total);
             },
@@ -272,6 +277,7 @@ const nativeAttachmentUploads = createAttachmentUploadRegistry<
   releaseUnused: ({ environmentId }, attachmentId) =>
     releaseCreatedUploadsQuietly(environmentId, [attachmentId]),
   transfer: async ({ environmentId, attachment }, signal, onProgress) => {
+    if (signal.aborted) throw new Error("Upload cancelled.");
     requireUploadAccess(environmentId);
     const controller = new AbortController();
     const abort = () => controller.abort();
@@ -368,7 +374,10 @@ export async function prepareTurnAttachments(input: {
   const leases: AttachmentUploadLease<string>[] = [];
   const cancellation = Promise.withResolvers<never>();
   void cancellation.promise.catch(() => undefined);
-  const abort = () => cancellation.reject(new Error("Upload cancelled."));
+  const abort = () => {
+    for (const lease of leases) void lease.release();
+    cancellation.reject(new Error("Upload cancelled."));
+  };
   input.signal?.addEventListener("abort", abort, { once: true });
   try {
     for (const attachment of input.attachments) {
@@ -399,9 +408,9 @@ export async function prepareTurnAttachments(input: {
         }
       }
 
-      const lease = nativeAttachmentUploads.hold({ environmentId, attachment }, (progress) =>
-        input.onUploadProgress?.(attachment.id, progress),
-      );
+      const lease = nativeAttachmentUploads.hold({ environmentId, attachment }, (progress) => {
+        if (!input.signal?.aborted) input.onUploadProgress?.(attachment.id, progress);
+      });
       leases.push(lease);
       const attachmentId = await Promise.race([lease.result, cancellation.promise]);
       pendingAttachmentIds.push(attachmentId);
@@ -423,6 +432,7 @@ export async function prepareTurnAttachments(input: {
       if ((await input.persistUploadedReferences(draftAttachments)) === "abandon") {
         return { status: "abandoned" };
       }
+      if (input.signal?.aborted) return { status: "abandoned" };
     }
     for (const lease of leases) lease.retain();
     return ready(uploadedAttachments, pendingAttachmentIds, draftAttachments);

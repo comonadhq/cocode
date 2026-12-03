@@ -297,6 +297,32 @@ describe("sharedContextAccountCache", () => {
           ),
         ),
       ).toEqual(["imports", "overview", "records", "suppressions"]);
+
+      expect(
+        sortedResources(
+          invalidatedBy(
+            receiptWith({
+              _tag: "batch",
+              items: [
+                { _tag: "applied", refs: [{ _tag: "record", recordId: "rec-1" }] },
+                { _tag: "rejected", reason: "stale-revision" },
+                { _tag: "applied", refs: [{ _tag: "suppression", suppressionId: "sup-1" }] },
+              ],
+            }),
+          ),
+        ),
+      ).toEqual(["overview", "records", "suppressions"]);
+
+      expect(
+        sortedResources(
+          invalidatedBy(
+            receiptWith({
+              _tag: "batch",
+              items: [{ _tag: "rejected", reason: "requires-reviewed-digest" }],
+            }),
+          ),
+        ),
+      ).toEqual([]);
     });
 
     it("invalidates all four resource families on deletion-accepted and only overview on run-joined", () => {

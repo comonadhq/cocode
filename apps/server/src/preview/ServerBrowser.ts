@@ -2,16 +2,31 @@
 // Screencasts ignore emulated device scale; real 2x keeps captures sharp.
 // --disable-gpu uses cheaper software compositing while preserving SwiftShader WebGL.
 import {
+  BrowserExtensionError,
+  type BrowserExtensionInstallInput,
+  type BrowserExtensionListInput,
+  type BrowserExtensionListResult,
+  type BrowserExtensionSetEnabledInput,
+  type BrowserExtensionStageInput,
+  type BrowserExtensionUninstallInput,
+  type BrowserExtensionUpdateInput,
+  type BrowserExtensionUpdateResult,
   BrowserProfile,
   BrowserProfileId,
   BUILT_IN_BROWSER_PROFILES,
   DEFAULT_BROWSER_PROFILE_ID,
   DEFAULT_BROWSER_RECORDING_FRAME_RATE,
+  DEFAULT_SERVER_SETTINGS,
   FILL_PREVIEW_VIEWPORT,
   findBrowserProfile,
   INCOGNITO_BROWSER_PROFILE_ID,
+  type InstalledBrowserExtension,
   isBuiltInBrowserProfileId,
+  managedPolicyDeniedMessage,
   resolveBrowserProfiles,
+  resolveEffectiveBrowserProfileId,
+  type StagedBrowserExtension,
+  type PreviewListProfilesResult,
   type PreviewReportProfilesInput,
   type PreviewReportStatusInput,
   PREVIEW_AUTOMATION_SERVER_OPERATIONS,
@@ -42,7 +57,9 @@ import {
   type PreviewAutomationWaitForInput,
   PreviewClearProfileError,
   type PreviewEvent,
+  type PreviewError,
   type PreviewNavStatus,
+  type PreviewOpenInput,
   type PreviewSessionSnapshot,
   type PreviewViewportSetting,
   ThreadId,
@@ -53,9 +70,11 @@ import {
 } from "@cocode/contracts";
 import { AgentScope, agentScopeLauncherScript } from "@cocode/shared/AgentScope";
 import { writeFileStringAtomically } from "@cocode/shared/atomicWrite";
+import { makeBrowserExtensionStore } from "@cocode/shared/browserExtensions/importer";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { appLinkUrl } from "@cocode/shared/appLinks";
 import { normalizePreviewUrl } from "@cocode/shared/preview";
+import { resolveProjectSettings } from "@cocode/shared/projectSettings";
 import { resolvePreviewViewport } from "@cocode/shared/previewViewport";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -90,6 +109,9 @@ import * as ServerConfig from "../config.ts";
 import { resolveRootCliCommand } from "../cli/invocation.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as PreviewAutomationBroker from "../mcp/PreviewAutomationBroker.ts";
+import * as ProjectionStoreV2 from "../orchestration-v2/ProjectionStore.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as DesktopBrowserChannel from "./DesktopBrowserChannel.ts";
 import * as PreviewAgentActivity from "./PreviewAgentActivity.ts";
 import * as PreviewManager from "./Manager.ts";
@@ -398,9 +420,42 @@ export class ServerBrowser extends Context.Service<
       readonly downloadId: string;
     }) => Effect.Effect<Option.Option<{ readonly path: string; readonly fileName: string }>>;
 
-    readonly clearProfile: (profileId: string) => Effect.Effect<void, PreviewClearProfileError>;
+    readonly clearProfile: (
+      profileId: string,
+      options?: { readonly removeExtensions?: boolean },
+    ) => Effect.Effect<void, PreviewClearProfileError>;
 
     readonly profileReporter: Effect.Effect<ProfileReporter, never, Scope.Scope>;
+
+    readonly listProfiles: Effect.Effect<PreviewListProfilesResult>;
+
+    readonly listExtensions: (
+      input: BrowserExtensionListInput,
+    ) => Effect.Effect<BrowserExtensionListResult, BrowserExtensionError>;
+
+    readonly stageExtension: (
+      input: BrowserExtensionStageInput,
+    ) => Effect.Effect<StagedBrowserExtension, BrowserExtensionError>;
+
+    readonly installExtension: (
+      input: BrowserExtensionInstallInput,
+    ) => Effect.Effect<InstalledBrowserExtension, BrowserExtensionError>;
+
+    readonly setExtensionEnabled: (
+      input: BrowserExtensionSetEnabledInput,
+    ) => Effect.Effect<InstalledBrowserExtension, BrowserExtensionError>;
+
+    readonly uninstallExtension: (
+      input: BrowserExtensionUninstallInput,
+    ) => Effect.Effect<void, BrowserExtensionError>;
+
+    readonly updateExtension: (
+      input: BrowserExtensionUpdateInput,
+    ) => Effect.Effect<BrowserExtensionUpdateResult, BrowserExtensionError>;
+
+    readonly openPreview: (
+      input: PreviewOpenInput,
+    ) => Effect.Effect<PreviewSessionSnapshot, PreviewError>;
   }
 >()("cocode/preview/ServerBrowser") {}
 
@@ -699,6 +754,9 @@ const make = Effect.gen(function* () {
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const previewBrowser = yield* PreviewBrowser.PreviewBrowser;
+  const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
+  const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const projectionStore = yield* ProjectionStoreV2.ProjectionStoreV2;
   const desktopChannel = yield* DesktopBrowserChannel.DesktopBrowserChannel;
   const agentTurns = yield* (yield* PreviewAgentActivity.PreviewAgentActivity).changes;
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
@@ -710,8 +768,28 @@ const make = Effect.gen(function* () {
     "--base-dir",
     config.baseDir,
   ]);
+  const fullChromeSetupCommand = yield* resolveRootCliCommand(PreviewBrowserHost.SETUP_SUBCOMMAND, [
+    "--base-dir",
+    config.baseDir,
+    "--extensions",
+  ]);
   const agentScope = yield* AgentScope;
   const launchersDir = NodePath.join(config.stateDir, "server-browser", "launchers");
+  const extensionStore = yield* makeBrowserExtensionStore({
+    storeDir: NodePath.join(config.stateDir, "server-browser", "extensions"),
+    chromeVersion: PreviewBrowser.VERSION,
+    checkPolicy: () => {
+      const org = ManagedPolicy.deniedBy(managedPolicy, "browserExtensions");
+      return org === undefined
+        ? Effect.void
+        : Effect.fail(
+            new BrowserExtensionError({
+              reason: "policy-denied",
+              detail: managedPolicyDeniedMessage(org, "installing or running browser extensions"),
+            }),
+          );
+    },
+  });
 
   const tabs = new Map<string, ServerTab>();
   const pendingTabs = new Map<
@@ -729,6 +807,13 @@ const make = Effect.gen(function* () {
     profilesDir: NodePath.join(config.stateDir, "server-browser", "profiles"),
     idleBrowserMs: 5 * 60_000,
     executable: () => runPromise(previewBrowser.executable),
+    fullExecutable: () => runPromise(previewBrowser.fullExecutable),
+    extensionsForProfile: (profileId) =>
+      runPromise(
+        extensionStore
+          .enabledExtensionDirs(profileId, profileId)
+          .pipe(Effect.map((dirs) => dirs.map((entry) => entry.directory))),
+      ),
     chrome: { version: PreviewBrowser.VERSION, platform: host.platform },
     // An agent scope keeps Chrome out of the server's memory protection and OOM score.
     launcher: async (executable) => {
@@ -742,16 +827,20 @@ const make = Effect.gen(function* () {
       return { path: launcher, release: () => NodeFSP.rm(launcher, { force: true }) };
     },
     // Playwright's launch error drops Chrome's own output; its sandbox note survives.
-    diagnose: (executable, cause) =>
-      Effect.runPromiseWith(launchServices)(
+    diagnose: (executable, cause) => {
+      const isFullChrome = executable.includes(
+        `${NodePath.sep}tools${NodePath.sep}chrome${NodePath.sep}`,
+      );
+      return Effect.runPromiseWith(launchServices)(
         PreviewBrowserHost.diagnoseLaunchFailure({
           executable,
-          setupCommand,
+          setupCommand: isFullChrome ? fullChromeSetupCommand : setupCommand,
           output: /sandboxing failed/i.test(String(cause))
             ? PreviewBrowserHost.NO_SANDBOX_SIGNATURE
             : "",
         }),
-      ),
+      );
+    },
     onContextClose: (context) => {
       for (const tab of tabs.values()) {
         if (tab.page.context() === context) dropTab(tab, true);
@@ -1262,10 +1351,11 @@ const make = Effect.gen(function* () {
   const createTab = async (
     snapshot: PreviewSessionSnapshot,
     crashedUrl?: string,
+    restoreUrl?: string,
   ): Promise<ServerTab> => {
     const opened: Array<() => Promise<void>> = [];
     try {
-      return await setUpTab(snapshot, opened, crashedUrl);
+      return await setUpTab(snapshot, opened, crashedUrl, restoreUrl);
     } catch (cause) {
       for (const close of opened.reverse()) await close().catch(constVoid);
       throw cause;
@@ -1276,6 +1366,7 @@ const make = Effect.gen(function* () {
     snapshot: PreviewSessionSnapshot,
     opened: Array<() => Promise<void>>,
     crashedUrl: string | undefined,
+    restoreUrl: string | undefined,
   ): Promise<ServerTab> => {
     const adopted = adoptedPages.get(tabKey(snapshot.threadId, snapshot.tabId));
     adoptedPages.delete(tabKey(snapshot.threadId, snapshot.tabId));
@@ -1588,20 +1679,25 @@ const make = Effect.gen(function* () {
     // A desktop page navigates on its own and can finish loading before these listeners attach.
     if (desktop) void page.waitForLoadState("load").then(() => reportLoaded(tab), constVoid);
     // Existing desktop and popup PDFs can start loading before interception attaches.
+    const initialNavigationUrl =
+      snapshot.navStatus._tag === "Loading"
+        ? snapshot.navStatus.url
+        : restoreUrl !== undefined && restoreUrl !== "" && restoreUrl !== "about:blank"
+          ? restoreUrl
+          : undefined;
     if (
-      snapshot.navStatus._tag === "Loading" &&
-      ((!adopted && !desktop) || isPdfAssetUrl(snapshot.navStatus.url))
+      initialNavigationUrl !== undefined &&
+      ((!adopted && !desktop) || isPdfAssetUrl(initialNavigationUrl))
     ) {
       tab.loading = true;
-      const initialUrl = URL.parse(snapshot.navStatus.url);
+      const initialUrl = URL.parse(initialNavigationUrl);
       if (initialUrl) initialUrl.hash = "";
       tab.pendingInitialRequestUrl = initialUrl?.href ?? null;
       const options = { waitUntil: "commit", timeout: NAVIGATION_TIMEOUT_MS } as const;
-      const url = snapshot.navStatus.url;
       tab.initialNavigation = settleOnAuth(tab, () =>
-        ((desktop || adopted) && page.url() === url
+        ((desktop || adopted) && page.url() === initialNavigationUrl
           ? page.reload(options)
-          : page.goto(url, options)
+          : page.goto(initialNavigationUrl, options)
         ).catch((cause: unknown) => {
           throw ServerBrowserPage.toOperationError(cause, NAVIGATION_TIMEOUT_MS);
         }),
@@ -2228,20 +2324,91 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  const profileStatus = () => {
-    const profiles = reportedProfiles?.profiles ?? BUILT_IN_BROWSER_PROFILES;
+  const listProfiles: ServerBrowser["Service"]["listProfiles"] = Effect.sync(() => ({
+    profiles: reportedProfiles?.profiles ?? BUILT_IN_BROWSER_PROFILES,
+    defaultProfileId: reportedProfiles?.defaultProfileId ?? DEFAULT_BROWSER_PROFILE_ID,
+  }));
+
+  const resolveThreadDefaultProfile = Effect.fn("ServerBrowser.resolveThreadDefaultProfile")(
+    function* (threadId: ThreadId) {
+      const profiles = reportedProfiles?.profiles ?? BUILT_IN_BROWSER_PROFILES;
+      const fallbackProfileId = reportedProfiles?.defaultProfileId ?? DEFAULT_BROWSER_PROFILE_ID;
+      const shell = yield* projectionStore.getThreadShell(threadId).pipe(
+        Effect.tapError((cause) =>
+          Effect.logWarning("failed to read thread shell for browser profile", {
+            threadId,
+            cause,
+          }),
+        ),
+        Effect.orElseSucceed(() => null),
+      );
+      const settings = yield* serverSettings.getSettings.pipe(
+        Effect.tapError((cause) =>
+          Effect.logWarning("failed to read server settings for browser profile", {
+            threadId,
+            cause,
+          }),
+        ),
+        Effect.orElseSucceed(() => DEFAULT_SERVER_SETTINGS),
+      );
+      const projectBrowserProfileId = resolveProjectSettings(settings, shell?.projectId ?? null)
+        .settings.projectBrowserProfileId;
+      const effective = resolveEffectiveBrowserProfileId({
+        profiles,
+        fallbackProfileId,
+        projectBrowserProfileId,
+      });
+      const hasExplicitDefault =
+        reportedProfiles !== null ||
+        (projectBrowserProfileId !== null && effective.staleProjectProfileId === null);
+      return {
+        profiles,
+        defaultProfileId: hasExplicitDefault ? effective.profileId : undefined,
+      };
+    },
+  );
+
+  const openPreview: ServerBrowser["Service"]["openPreview"] = Effect.fn(
+    "ServerBrowser.openPreview",
+  )(function* (input) {
+    if (input.profileId !== undefined) {
+      return yield* manager.open(input);
+    }
+    const resolved = yield* resolveThreadDefaultProfile(input.threadId);
+    return yield* manager.open(
+      resolved.defaultProfileId === undefined
+        ? input
+        : { ...input, profileId: resolved.defaultProfileId },
+    );
+  });
+
+  const profileStatus = async (threadId: ThreadId | undefined) => {
+    const resolved =
+      threadId === undefined
+        ? {
+            profiles: reportedProfiles?.profiles ?? BUILT_IN_BROWSER_PROFILES,
+            defaultProfileId: reportedProfiles?.defaultProfileId,
+          }
+        : await runPromise(resolveThreadDefaultProfile(threadId));
     return {
-      profiles: profiles.map((profile) => ({
+      profiles: resolved.profiles.map((profile) => ({
         id: profile.id,
         name: profile.name,
         ...(profile.kind === "incognito" ? { incognito: true } : {}),
       })),
-      ...(reportedProfiles ? { defaultProfileId: reportedProfiles.defaultProfileId } : {}),
+      ...(resolved.defaultProfileId === undefined
+        ? {}
+        : { defaultProfileId: resolved.defaultProfileId }),
     };
   };
 
-  const resolveOpenProfile = (requested: string | undefined): string | undefined => {
-    if (requested === undefined) return reportedProfiles?.defaultProfileId;
+  const resolveOpenProfile = async (
+    requested: string | undefined,
+    threadId: ThreadId,
+  ): Promise<string | undefined> => {
+    if (requested === undefined) {
+      return (await runPromise(resolveThreadDefaultProfile(threadId))).defaultProfileId;
+    }
     const profiles = reportedProfiles?.profiles ?? BUILT_IN_BROWSER_PROFILES;
     const wanted = requested.toLowerCase();
     const match =
@@ -2296,7 +2463,9 @@ const make = Effect.gen(function* () {
   const statusWithTitle = async (
     tab: ServerTab | undefined,
     agentSessionId?: string,
+    threadId?: ThreadId,
   ): Promise<PreviewAutomationStatus> => {
+    const targetThreadId = threadId ?? (tab ? ThreadId.make(tab.threadId) : undefined);
     if (!tab) {
       return {
         available: true,
@@ -2305,13 +2474,13 @@ const make = Effect.gen(function* () {
         url: null,
         title: null,
         loading: false,
-        ...profileStatus(),
+        ...(await profileStatus(targetThreadId)),
       };
     }
     const url = ServerBrowserPage.withoutDataPayload(tab.page.url());
     const loadError = loadErrorOf(tab);
     const statusUrl = loadError?.url ?? (url === "about:blank" ? null : url);
-    const [viewport, title] = await Promise.all([
+    const [viewport, title, profiles] = await Promise.all([
       tab.desktop
         ? withinStatusDeadline(desktopStatusViewport(tab), () => tab.desktopViewport)
         : tab.page.viewportSize(),
@@ -2321,6 +2490,7 @@ const make = Effect.gen(function* () {
             tab.page.title().catch(() => ""),
             () => "",
           ).then((title) => title || null),
+      profileStatus(targetThreadId),
     ]);
     return {
       available: true,
@@ -2356,7 +2526,7 @@ const make = Effect.gen(function* () {
           visible: isVisible(candidate),
           ...(candidate.profileId === undefined ? {} : { profileId: candidate.profileId }),
         })),
-      ...profileStatus(),
+      ...profiles,
       downloads: tab.downloads.map(({ fileName, path, sizeBytes, url, completedAt }) => ({
         fileName,
         path,
@@ -2751,6 +2921,7 @@ const make = Effect.gen(function* () {
             ? latestThreadTab(request.threadId, request.agentSessionId)
             : tabs.get(tabKey(request.threadId, request.tabId)),
           request.agentSessionId,
+          ThreadId.make(request.threadId),
         );
       case "open": {
         if (!request.agentSessionId)
@@ -2803,7 +2974,9 @@ const make = Effect.gen(function* () {
             ? found
             : undefined;
         const navigationTimeout = Math.min(request.timeoutMs, NAVIGATION_TIMEOUT_MS);
-        const profileId = existing ? undefined : resolveOpenProfile(open.profileId);
+        const profileId = existing
+          ? undefined
+          : await resolveOpenProfile(open.profileId, ThreadId.make(request.threadId));
         if (!existing) closeIdleAgentTabs();
         const tab =
           existing ??
@@ -3872,16 +4045,191 @@ const make = Effect.gen(function* () {
     }),
   );
 
-  const clearProfile = (profileId: string) =>
-    Effect.tryPromise({
-      try: () => contexts.clearProfile(profileId),
+  const profileRestarts = new Map<string, Promise<void>>();
+
+  const restartProfileForExtensions = Effect.fn("ServerBrowser.restartProfileForExtensions")(
+    function* (profileId: string) {
+      const runRestart = async () => {
+        const reopenedTabs: Array<Promise<ServerTab | undefined>> = [];
+        const contextClosed = Promise.withResolvers<void>();
+        const preserveContextTabs = (context: BrowserContext) => {
+          const matching = [...tabs.values()].filter(
+            (tab) => !tab.desktop && !tab.isolatedContext && tab.page.context() === context,
+          );
+          for (const tab of matching) {
+            const key = tabKey(tab.threadId, tab.tabId);
+            const pageUrl = tab.page.url();
+            const restoreUrl =
+              tab.crash === undefined &&
+              tab.loadError === undefined &&
+              pageUrl !== "" &&
+              pageUrl !== "about:blank" &&
+              !pageUrl.startsWith("chrome-error://")
+                ? pageUrl
+                : undefined;
+            const reopening = (async () => {
+              await contextClosed.promise;
+              if (closedPendingTabs.has(key)) {
+                throw new ServerBrowserTabNotFoundError({
+                  threadId: tab.threadId,
+                  tabId: tab.tabId,
+                });
+              }
+              const { sessions } = await runPromise(manager.list({ threadId: tab.threadId }));
+              const snapshot = sessions.find(
+                (session) => session.tabId === tab.tabId && session.runtime === "server",
+              );
+              if (!snapshot) {
+                throw new ServerBrowserTabNotFoundError({
+                  threadId: tab.threadId,
+                  tabId: tab.tabId,
+                });
+              }
+              const nextUrl =
+                restoreUrl ??
+                (snapshot.navStatus._tag === "Success" ? snapshot.navStatus.url : undefined);
+              return createTab(snapshot, undefined, nextUrl);
+            })();
+            const tracked = reopening.finally(() => {
+              if (pendingTabs.get(key)?.promise === tracked) {
+                pendingTabs.delete(key);
+                closedPendingTabs.delete(key);
+              }
+            });
+            pendingTabs.set(key, { agentId: tab.control.agentId, promise: tracked });
+            dropTab(tab, false, true);
+            reopenedTabs.push(
+              tracked.catch((cause: unknown) => {
+                if (isTabNotFound(cause)) return undefined;
+                throw cause;
+              }),
+            );
+          }
+        };
+
+        try {
+          await contexts.restartProfile(profileId, {
+            onBeforeClose: preserveContextTabs,
+          });
+        } finally {
+          contextClosed.resolve();
+        }
+        if (reopenedTabs.length === 0) return;
+        const settled = await Promise.allSettled(reopenedTabs);
+        const failed = settled.find(
+          (result): result is PromiseRejectedResult => result.status === "rejected",
+        );
+        if (failed !== undefined) throw failed.reason;
+      };
+
+      const previous = profileRestarts.get(profileId)?.catch(constVoid) ?? Promise.resolve();
+      const restart = previous.then(runRestart);
+      profileRestarts.set(profileId, restart);
+      const cleanup = () => {
+        if (profileRestarts.get(profileId) === restart) profileRestarts.delete(profileId);
+      };
+      void restart.then(cleanup, cleanup);
+
+      yield* Effect.tryPromise({
+        try: () => restart,
+        catch: (cause) =>
+          new BrowserExtensionError({
+            reason: "runtime-error",
+            detail: "Could not restart browser profile after extension change.",
+            cause,
+          }),
+      });
+    },
+  );
+
+  const listExtensions = Effect.fn("ServerBrowser.listExtensions")(function* (
+    input: BrowserExtensionListInput,
+  ) {
+    const extensions = yield* extensionStore.list(input.profileId);
+    return { extensions };
+  });
+
+  const stageExtension = Effect.fn("ServerBrowser.stageExtension")(function* (
+    input: BrowserExtensionStageInput,
+  ) {
+    return yield* extensionStore.stage(input.profileId, input.profileId, input.source);
+  });
+
+  const installExtension = Effect.fn("ServerBrowser.installExtension")(function* (
+    input: BrowserExtensionInstallInput,
+  ) {
+    const installed = yield* extensionStore.install(
+      input.profileId,
+      input.profileId,
+      input.stagingToken,
+    );
+    yield* restartProfileForExtensions(input.profileId);
+    return installed;
+  });
+
+  const setExtensionEnabled = Effect.fn("ServerBrowser.setExtensionEnabled")(function* (
+    input: BrowserExtensionSetEnabledInput,
+  ) {
+    const updated = yield* extensionStore.setEnabled(
+      input.profileId,
+      input.profileId,
+      input.extensionId,
+      input.enabled,
+    );
+    yield* restartProfileForExtensions(input.profileId);
+    return updated;
+  });
+
+  const uninstallExtension = Effect.fn("ServerBrowser.uninstallExtension")(function* (
+    input: BrowserExtensionUninstallInput,
+  ) {
+    yield* extensionStore.uninstall(input.profileId, input.profileId, input.extensionId);
+    yield* restartProfileForExtensions(input.profileId);
+  });
+
+  const updateExtension = Effect.fn("ServerBrowser.updateExtension")(function* (
+    input: BrowserExtensionUpdateInput,
+  ) {
+    const result = yield* extensionStore.update(
+      input.profileId,
+      input.profileId,
+      input.extensionId,
+    );
+    if (result.status === "updated") {
+      yield* restartProfileForExtensions(input.profileId);
+    }
+    return result;
+  });
+
+  const clearProfile = Effect.fn("ServerBrowser.clearProfile")(function* (
+    profileId: string,
+    options?: { readonly removeExtensions?: boolean },
+  ) {
+    yield* Effect.tryPromise({
+      try: () =>
+        contexts.clearProfile(profileId, {
+          ...(options?.removeExtensions === true
+            ? {
+                onBeforeReopen: () => runPromise(extensionStore.clearBindings([profileId])),
+              }
+            : {}),
+        }),
       catch: (cause) => new PreviewClearProfileError({ profileId, cause }),
     });
+  });
 
   return ServerBrowser.of({
     attachViewer,
     clearProfile,
     profileReporter,
+    listProfiles,
+    listExtensions,
+    stageExtension,
+    installExtension,
+    setExtensionEnabled,
+    uninstallExtension,
+    updateExtension,
+    openPreview,
     openDownload,
     answerFileChooser,
   });

@@ -10,6 +10,7 @@ import {
   AuthAccessReadScope,
   AuthAccessWriteScope,
   AuthEnvironmentMaintainScope,
+  AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
   AuthTerminalOperateScope,
   AuthOrchestrationReadScope,
@@ -102,31 +103,41 @@ describe("command permissions", () => {
     }),
   );
 
-  it.effect("requires the destination preview grant to close a browser tab", () =>
-    Effect.gen(function* () {
-      const registry = yield* setup;
-      const close = createCommandPermissions(runtime, WS_METHODS.previewClose);
-      registry.set(sessions(env), AsyncResult.success(grant(true)));
-      expect(registry.get(close.permissionAtom(env))).toBe(false);
-      expect((yield* close.authorize(registry, env).pipe(Effect.flip))._tag).toBe(
-        "EnvironmentAuthorizationError",
-      );
-      registry.set(
-        sessions(env),
-        AsyncResult.success({
-          ...grant(false),
-          scopes: [AuthPreviewOperateScope],
-          permissions: [AuthPreviewOperateScope],
-        }),
-      );
-      expect(registry.get(close.permissionAtom(env))).toBe(true);
-      yield* close.authorize(registry, env);
-      registry.set(sessions(other), AsyncResult.success(grant(false)));
-      expect(registry.get(close.permissionAtom(other))).toBe(false);
-      expect((yield* close.authorize(registry, other).pipe(Effect.flip))._tag).toBe(
-        "EnvironmentAuthorizationError",
-      );
-    }),
+  it.effect.each([
+    { label: "open", method: WS_METHODS.previewOpen },
+    { label: "close", method: WS_METHODS.previewClose },
+  ])(
+    "requires the destination preview grant to $label a browser tab [control:b01-preview-open-guard]",
+    ({ method }) =>
+      Effect.gen(function* () {
+        const registry = yield* setup;
+        const command = createCommandPermissions(runtime, method);
+        registry.set(sessions(env), AsyncResult.success(grant(true)));
+        expect(registry.get(command.permissionAtom(env))).toBe(false);
+        expect((yield* command.authorize(registry, env).pipe(Effect.flip))._tag).toBe(
+          "EnvironmentAuthorizationError",
+        );
+        registry.set(
+          sessions(env),
+          AsyncResult.success({
+            ...grant(false),
+            scopes: [AuthPreviewOperateScope],
+            permissions: [AuthPreviewOperateScope],
+          }),
+        );
+        expect(registry.get(command.permissionAtom(env))).toBe(true);
+        yield* command.authorize(registry, env);
+        registry.set(sessions(other), AsyncResult.success(grant(false)));
+        expect(registry.get(command.permissionAtom(other))).toBe(false);
+        expect((yield* command.authorize(registry, other).pipe(Effect.flip))._tag).toBe(
+          "EnvironmentAuthorizationError",
+        );
+        registry.set(sessions(env), AsyncResult.success(grant(false)));
+        expect(registry.get(command.permissionAtom(env))).toBe(false);
+        expect((yield* command.authorize(registry, env).pipe(Effect.flip))._tag).toBe(
+          "EnvironmentAuthorizationError",
+        );
+      }),
   );
 
   it.effect("requires the destination provider grant to remove an incomplete connection", () =>
@@ -159,6 +170,11 @@ describe("command permissions", () => {
     { method: WS_METHODS.workspaceAddTaskFolderRepository, scope: AuthSourceControlWriteScope },
     { method: WS_METHODS.providerMcpSignInStart, scope: AuthProvidersManageScope },
     { method: WS_METHODS.providerMcpSignInComplete, scope: AuthProvidersManageScope },
+    { method: WS_METHODS.previewStageExtension, scope: AuthSettingsWriteScope },
+    { method: WS_METHODS.previewInstallExtension, scope: AuthSettingsWriteScope },
+    { method: WS_METHODS.previewSetExtensionEnabled, scope: AuthSettingsWriteScope },
+    { method: WS_METHODS.previewUninstallExtension, scope: AuthSettingsWriteScope },
+    { method: WS_METHODS.previewUpdateExtension, scope: AuthSettingsWriteScope },
   ])("requires the destination $scope grant for $method", ({ method, scope }) =>
     Effect.gen(function* () {
       const registry = yield* setup;
@@ -204,6 +220,65 @@ describe("command permissions", () => {
       expect(registry.get(check.permissionAtom(env))).toBe(true);
       yield* check.authorize(registry, env);
     }),
+  );
+
+  it.effect(
+    "requires filesystem read in addition to settings write when staging an unpacked server extension",
+    () =>
+      Effect.gen(function* () {
+        const registry = yield* setup;
+        const stage = createCommandPermissions(runtime, WS_METHODS.previewStageExtension);
+        const unpackedInput = {
+          profileId: "default",
+          source: { kind: "unpacked", directoryPath: "/tmp/ext" },
+        };
+        registry.set(
+          sessions(env),
+          AsyncResult.success({
+            ...grant(false),
+            scopes: [AuthSettingsWriteScope],
+            permissions: [AuthSettingsWriteScope],
+          }),
+        );
+        expect(registry.get(stage.permissionAtom(env))).toBe(true);
+        expect(registry.get(stage.permissionAtom(env, unpackedInput))).toBe(false);
+        expect((yield* stage.authorize(registry, env, unpackedInput).pipe(Effect.flip))._tag).toBe(
+          "EnvironmentAuthorizationError",
+        );
+        registry.set(
+          sessions(env),
+          AsyncResult.success({
+            ...grant(false),
+            scopes: [AuthSettingsWriteScope, AuthFilesystemReadScope],
+            permissions: [AuthSettingsWriteScope, AuthFilesystemReadScope],
+          }),
+        );
+        expect(registry.get(stage.permissionAtom(env, unpackedInput))).toBe(true);
+        yield* stage.authorize(registry, env, unpackedInput);
+
+        const clear = createCommandPermissions(runtime, WS_METHODS.previewClearProfile);
+        const removeExtInput = { profileId: "work", removeExtensions: true };
+        registry.set(
+          sessions(env),
+          AsyncResult.success({
+            ...grant(false),
+            scopes: [AuthPreviewOperateScope],
+            permissions: [AuthPreviewOperateScope],
+          }),
+        );
+        expect(registry.get(clear.permissionAtom(env, { profileId: "work" }))).toBe(true);
+        expect(registry.get(clear.permissionAtom(env, removeExtInput))).toBe(false);
+        registry.set(
+          sessions(env),
+          AsyncResult.success({
+            ...grant(false),
+            scopes: [AuthPreviewOperateScope, AuthSettingsWriteScope],
+            permissions: [AuthPreviewOperateScope, AuthSettingsWriteScope],
+          }),
+        );
+        expect(registry.get(clear.permissionAtom(env, removeExtInput))).toBe(true);
+        yield* clear.authorize(registry, env, removeExtInput);
+      }),
   );
 
   it.effect("requires the destination settings grant to connect or bind an issue tracker", () =>
@@ -622,4 +697,28 @@ it.effect("rejects protected unary and streamed RPCs outside a guarded command",
     expect(streamed._tag).toBe("EnvironmentAuthorizationError");
     expect(writes).toBe(0);
   }),
+);
+
+it.effect(
+  "[control:b02-issue-draft-boundary-perm] requires orchestration:operate to draft memories from an issue",
+  () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      const draftPerm = createCommandPermissions(runtime, WS_METHODS.issuesMemoryDrafts);
+      registry.set(
+        sessions(env),
+        AsyncResult.success({
+          ...grant(false),
+          scopes: [AuthOrchestrationReadScope],
+          permissions: [AuthOrchestrationReadScope],
+        }),
+      );
+      expect(registry.get(draftPerm.permissionAtom(env))).toBe(false);
+      expect((yield* draftPerm.authorize(registry, env).pipe(Effect.flip))._tag).toBe(
+        "EnvironmentAuthorizationError",
+      );
+      registry.set(sessions(env), AsyncResult.success(grant(true)));
+      expect(registry.get(draftPerm.permissionAtom(env))).toBe(true);
+      yield* draftPerm.authorize(registry, env);
+    }),
 );

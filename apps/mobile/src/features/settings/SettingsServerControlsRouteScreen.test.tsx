@@ -1,8 +1,14 @@
 import {
+  DEFAULT_BROWSER_PROFILE_ID,
   DEFAULT_SERVER_SETTINGS,
+  ProjectId,
+  resolveBrowserProfiles,
+  type BrowserProfile,
+  type InstalledBrowserExtension,
   type ManagedPolicySummary,
   type ServerSettingsPatch,
 } from "@cocode/contracts";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { AsyncResult } from "effect/reactivity";
 import type { ReactNode } from "react";
 import { act } from "react";
@@ -14,10 +20,22 @@ const { Children, mocks } = vi.hoisted(() => ({
   mocks: {
     branchNaming: { onChange: (_patch: ServerSettingsPatch) => {} },
     updateSettings: vi.fn(),
+    stageExtension: vi.fn(),
+    installExtension: vi.fn(),
+    setExtensionEnabled: vi.fn(),
+    uninstallExtension: vi.fn(),
+    updateExtension: vi.fn(),
+    refreshExtensions: vi.fn(),
+    extensions: [] as InstalledBrowserExtension[],
     alert: vi.fn(),
     targets: [] as ReturnType<typeof environment>[],
     readOnly: new Set<string>(),
     projectSelected: false,
+    browserProfiles: {
+      profiles: [] as ReadonlyArray<BrowserProfile>,
+      fallbackProfileId: "default",
+      catalogComplete: true,
+    },
   },
 }));
 
@@ -61,16 +79,68 @@ vi.mock("../../state/session", () => ({
     ),
 }));
 vi.mock("../../state/server", () => ({ serverEnvironment: { updateSettings: {} } }));
+vi.mock("../../state/query", () => ({
+  useEnvironmentQuery: () => ({
+    data: { extensions: mocks.extensions },
+    error: null,
+    refresh: mocks.refreshExtensions,
+  }),
+}));
+vi.mock("../../state/preview", () => ({
+  previewEnvironment: {
+    listExtensions: (args: unknown) => args,
+    stageExtension: "stageExtension",
+    installExtension: "installExtension",
+    setExtensionEnabled: "setExtensionEnabled",
+    uninstallExtension: "uninstallExtension",
+    updateExtension: "updateExtension",
+  },
+  useEnvironmentBrowserProfiles: () => ({
+    profiles: resolveBrowserProfiles(mocks.browserProfiles.profiles),
+    fallbackProfileId: mocks.browserProfiles.fallbackProfileId,
+    catalogComplete: mocks.browserProfiles.catalogComplete,
+  }),
+}));
 vi.mock("../../state/environments", () => ({ useEnvironments: () => ({ environments: [] }) }));
 vi.mock("../../state/use-atom-command", () => ({
-  useAtomCommand: () => mocks.updateSettings,
+  useAtomCommand: (command: unknown) => {
+    if (command === "stageExtension") return mocks.stageExtension;
+    if (command === "installExtension") return mocks.installExtension;
+    if (command === "setExtensionEnabled") return mocks.setExtensionEnabled;
+    if (command === "uninstallExtension") return mocks.uninstallExtension;
+    if (command === "updateExtension") return mocks.updateExtension;
+    return mocks.updateSettings;
+  },
 }));
 vi.mock("../threads/thread-settings-options", () => ({
   RUNTIME_MODE_CHOICES: [],
   withManagedRuntimeModeLimits: (choices: readonly unknown[]) => choices,
 }));
 vi.mock("../../components/ui/ScreenScrollView", () => ({ ScreenScrollView: Children }));
-vi.mock("../../components/ui/AppText", () => ({ AppText: Children }));
+vi.mock("../../components/ui/AppText", () => ({
+  AppText: Children,
+  AppTextInput: ({
+    value,
+    onChangeText,
+    editable,
+    accessibilityLabel,
+    placeholder,
+  }: {
+    value?: string;
+    onChangeText?: (text: string) => void;
+    editable?: boolean;
+    accessibilityLabel?: string;
+    placeholder?: string;
+  }) => (
+    <input
+      aria-label={accessibilityLabel}
+      placeholder={placeholder}
+      disabled={editable === false}
+      value={value ?? ""}
+      onChange={(event) => onChangeText?.(event.target.value)}
+    />
+  ),
+}));
 vi.mock("../../components/ui/Button", () => ({
   Button: ({
     label,
@@ -99,8 +169,47 @@ vi.mock("./components/IssueTrackerSection", () => ({ IssueTrackerSection: () => 
 vi.mock("./components/SourceControlProvidersSection", () => ({
   SourceControlProvidersSection: () => null,
 }));
-vi.mock("./components/SettingsSection", () => ({ SettingsSection: Children }));
-vi.mock("../../components/ui/ListChoiceRow", () => ({ ListChoiceRow: () => null }));
+vi.mock("./components/SettingsSection", () => ({
+  SettingsSection: ({
+    title,
+    footer,
+    children,
+  }: {
+    title?: string;
+    footer?: string;
+    children?: ReactNode;
+  }) => (
+    <section aria-label={title}>
+      {children}
+      {footer ? <p>{footer}</p> : null}
+    </section>
+  ),
+}));
+vi.mock("../../components/ui/ListChoiceRow", () => ({
+  ListChoiceRow: ({
+    label,
+    description,
+    selected,
+    disabled,
+    onPress,
+  }: {
+    label: string;
+    description?: string;
+    selected?: boolean;
+    disabled?: boolean;
+    onPress: () => void;
+  }) => (
+    <button
+      role="radio"
+      aria-checked={Boolean(selected)}
+      aria-description={description}
+      disabled={disabled}
+      onClick={onPress}
+    >
+      {label}
+    </button>
+  ),
+}));
 vi.mock("./components/SettingsSwitchRow", () => ({
   SettingsSwitchRow: ({
     label,
@@ -166,7 +275,11 @@ function environment(environmentId: string, label: string, managedPolicy?: Manag
         sidebarAutoSettleOnMerge: false,
       },
       environment: {
-        capabilities: { projectSettingsOverrides: true, threadAutoSettlement: true },
+        capabilities: {
+          projectSettingsOverrides: true,
+          threadAutoSettlement: true,
+          serverBrowserExtensions: false,
+        },
       },
       managedPolicy,
     },
@@ -183,9 +296,21 @@ beforeEach(() => {
   mocks.targets = [environment("local", "Local")];
   mocks.projectSelected = false;
   mocks.readOnly = new Set();
+  mocks.browserProfiles = {
+    profiles: [],
+    fallbackProfileId: DEFAULT_BROWSER_PROFILE_ID,
+    catalogComplete: true,
+  };
   mocks.alert.mockReset();
   mocks.updateSettings.mockReset();
   mocks.updateSettings.mockResolvedValue(AsyncResult.success(undefined));
+  mocks.stageExtension.mockReset();
+  mocks.installExtension.mockReset();
+  mocks.setExtensionEnabled.mockReset();
+  mocks.uninstallExtension.mockReset();
+  mocks.updateExtension.mockReset();
+  mocks.refreshExtensions.mockReset();
+  mocks.extensions = [];
 });
 
 afterEach(() => {
@@ -273,5 +398,163 @@ describe("SettingsServerControlsRouteScreen", () => {
     expect(row("Snooze until limits reset").disabled).toBe(false);
     expect(row("Auto-settle inactive threads").disabled).toBe(false);
     expect(button("Apply auto-settle defaults")?.disabled).toBe(true);
+  });
+
+  it("[control:b03-mobile-settings-profile] selects, clears, and warns on stale project browser profiles", async () => {
+    mocks.projectSelected = true;
+    mocks.browserProfiles = {
+      profiles: [{ id: "work", name: "Work", kind: "persistent" }],
+      fallbackProfileId: DEFAULT_BROWSER_PROFILE_ID,
+      catalogComplete: true,
+    };
+    const target = environment("local", "Local");
+    target.serverConfig.settings.projectSettingsOverrides = {
+      [ProjectId.make("project")]: { projectBrowserProfileId: "removed-profile" },
+    };
+    mocks.targets = [target];
+    mocks.updateSettings.mockResolvedValue(AsyncResult.success(undefined));
+
+    act(() => root.render(<SettingsThreadsRouteScreen />));
+
+    const section = requirePresent(
+      container.querySelector('section[aria-label="Project browser profile"]'),
+    );
+    expect(section.textContent).toContain(
+      "The saved browser profile is no longer available. New tabs will fall back to Default until you pick another profile or reset.",
+    );
+    const radio = (label: string) =>
+      requirePresent(
+        [...section.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(
+          (button) => button.textContent === label,
+        ),
+      );
+    expect(radio("Removed profile").getAttribute("aria-checked")).toBe("true");
+
+    await act(async () => radio("Work").click());
+    expect(mocks.updateSettings).toHaveBeenLastCalledWith({
+      environmentId: "local",
+      input: {
+        patch: {
+          projectSettingsOverrides: {
+            project: { projectBrowserProfileId: "work" },
+          },
+        },
+      },
+    });
+
+    await act(async () => radio("Use default (Default)").click());
+    expect(mocks.updateSettings).toHaveBeenLastCalledWith({
+      environmentId: "local",
+      input: {
+        patch: {
+          projectSettingsOverrides: {
+            project: {},
+          },
+        },
+      },
+    });
+  });
+
+  it("keeps a single checked radio when a project inherits a stale environment browser profile and suppresses stale warnings when incomplete", () => {
+    mocks.projectSelected = true;
+    mocks.browserProfiles = {
+      profiles: [{ id: "work", name: "Work", kind: "persistent" }],
+      fallbackProfileId: DEFAULT_BROWSER_PROFILE_ID,
+      catalogComplete: true,
+    };
+    const target = environment("local", "Local");
+    target.serverConfig.settings.projectBrowserProfileId = "removed-env-profile";
+    mocks.targets = [target];
+
+    act(() => root.render(<SettingsThreadsRouteScreen />));
+
+    const section = requirePresent(
+      container.querySelector('section[aria-label="Project browser profile"]'),
+    );
+    const checked = [
+      ...section.querySelectorAll<HTMLButtonElement>('[role="radio"][aria-checked="true"]'),
+    ];
+    expect(checked.map((button) => button.textContent)).toEqual(["Inherit (Removed profile)"]);
+    expect(section.textContent).toContain(
+      "The environment's saved browser profile is no longer available. Pick a project override here or reset it at environment scope.",
+    );
+
+    mocks.browserProfiles = {
+      profiles: [],
+      fallbackProfileId: DEFAULT_BROWSER_PROFILE_ID,
+      catalogComplete: false,
+    };
+    act(() => root.render(<SettingsThreadsRouteScreen key="incomplete" />));
+    const incompleteSection = requirePresent(
+      container.querySelector('section[aria-label="Project browser profile"]'),
+    );
+    expect(incompleteSection.textContent).not.toContain("no longer available");
+  });
+
+  it("[control:b04-mobile-ui] manages server browser extensions and enforces browserExtensions policy denial", async () => {
+    const extId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const target = environment("local", "Local");
+    target.serverConfig.environment.capabilities.serverBrowserExtensions = true;
+    mocks.targets = [target];
+    mocks.extensions = [
+      {
+        extensionId: extId,
+        name: "Server Helper",
+        version: "1.0.0",
+        manifestVersion: 3,
+        sourceKind: "chrome-web-store",
+        storeId: extId,
+        artifactSha256: "a".repeat(64),
+        installedAt: "2026-12-02T00:00:00.000Z",
+        permissions: ["storage"],
+        optionalPermissions: [],
+        hostPermissions: [],
+        enabled: true,
+      },
+    ];
+    mocks.setExtensionEnabled.mockResolvedValue(AsyncResult.success(mocks.extensions[0]));
+
+    act(() => root.render(<SettingsThreadsRouteScreen />));
+
+    const section = requirePresent(
+      container.querySelector('section[aria-label="Browser extensions"]'),
+    );
+    const toggle = requirePresent(
+      [...section.querySelectorAll<HTMLButtonElement>('[role="switch"]')].find(
+        (button) => button.textContent === "Server Helper",
+      ),
+    );
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    await act(async () => toggle.click());
+    expect(mocks.setExtensionEnabled).toHaveBeenCalledWith({
+      environmentId: "local",
+      input: { profileId: DEFAULT_BROWSER_PROFILE_ID, extensionId: extId, enabled: false },
+    });
+
+    const denied = environment("local", "Local", {
+      organization: "Example Corp",
+      lockedSettings: [],
+      limits: { browserExtensions: false },
+    });
+    denied.serverConfig.environment.capabilities.serverBrowserExtensions = true;
+    mocks.targets = [denied];
+
+    act(() => root.render(<SettingsThreadsRouteScreen key="denied" />));
+    const deniedSection = requirePresent(
+      container.querySelector('section[aria-label="Browser extensions"]'),
+    );
+    expect(deniedSection.textContent).toContain(
+      "Example Corp's policy does not allow installing or running browser extensions.",
+    );
+    const deniedToggle = requirePresent(
+      [...deniedSection.querySelectorAll<HTMLButtonElement>('[role="switch"]')].find(
+        (button) => button.textContent === "Server Helper",
+      ),
+    );
+    expect(deniedToggle.disabled).toBe(true);
+
+    mocks.readOnly = new Set(["local"]);
+    act(() => root.render(<SettingsThreadsRouteScreen key="no-read" />));
+    expect(container.querySelector('section[aria-label="Browser extensions"]')).toBeNull();
   });
 });

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "change": "Transfer repository references from vahaah/cocode and vahaah/cocode-upstream to comonadhq/cocode and comonadhq/cocode-upstream across GitHub workflows, runtime defaults, agent skills config, tests, ADRs, and docs",
-  "base": "aec6221bc4e76bb6fd45d85a2f25ad5b0b88ee5e",
+  "base": "831852db874a2e1bfa79729cfb2983fdf87cf437",
   "scope": [
     {
       "path": ".astack/models/AgentSkillsSetup.cfg",

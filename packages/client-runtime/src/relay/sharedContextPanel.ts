@@ -71,6 +71,11 @@ export type PanelAction =
     }
   | { readonly kind: "form"; readonly label: string; readonly form: PanelForm }
   | { readonly kind: "forget"; readonly label: string; readonly record: RecordRef }
+  | {
+      readonly kind: "forget-batch";
+      readonly label: string;
+      readonly records: ReadonlyArray<RecordRef>;
+    }
   | { readonly kind: "delete"; readonly label: string; readonly scope: DeletionScope }
   | {
       readonly kind: "query";
@@ -222,6 +227,9 @@ export function receiptMessage(
       if (command?._tag === "set-thread-capture" && receipt.outcome.reason === "capacity") {
         return "You can exclude up to 500 threads from shared context. Re-enable another thread first.";
       }
+      if (command?._tag === "batch-control" && receipt.outcome.reason === "not-enabled") {
+        return "Batch actions are not available on this relay yet. Use single-item actions instead.";
+      }
       const reasons = {
         capacity: "The archive has reached its limit. Increase the limit or delete history.",
         "not-enabled": "Turn on shared context first.",
@@ -236,8 +244,22 @@ export function receiptMessage(
         "invalid-schedule": "Check the local time and time zone.",
         "root-not-granted": "Approve this import folder before continuing.",
         "idempotency-conflict": "This request changed. Refresh and submit the change again.",
+        "requires-reviewed-digest": "Review this request on its own before you approve it.",
       } satisfies Record<typeof receipt.outcome.reason, string>;
       return reasons[receipt.outcome.reason];
+    }
+    case "batch": {
+      const applied = receipt.outcome.items.filter((item) => item._tag !== "rejected").length;
+      const failed = receipt.outcome.items.length - applied;
+      if (failed === 0) return `Saved ${applied} ${applied === 1 ? "item" : "items"}.`;
+      if (applied === 0) {
+        const first = receipt.outcome.items.find((item) => item._tag === "rejected");
+        if (first?._tag === "rejected") {
+          return receiptMessage({ ...receipt, outcome: first }, command);
+        }
+        return "No items were saved. Refresh and try again.";
+      }
+      return `Saved ${applied} of ${receipt.outcome.items.length} items. ${failed} needed attention.`;
     }
     default: {
       const unhandled: never = receipt.outcome;
@@ -727,6 +749,40 @@ function accountPreview(
   const count = (value: number, one: string, many: string) =>
     `${value} ${value === 1 ? one : many}`;
   switch (result._tag) {
+    case "forget-batch-preview": {
+      const selectedCount = result.preview.records.length;
+      return {
+        title: `Forget ${count(selectedCount, "memory", "memories")}?`,
+        text: [
+          ...result.preview.records.slice(0, 5).map((record) => recordName(record)),
+          ...(selectedCount > 5 ? [`+${selectedCount - 5} more`] : []),
+          "",
+          result.preview.units.length === 0
+            ? "These memories stop being used in briefs and day dream."
+            : `These memories and ${count(result.preview.units.length, "evidence item", "evidence items")} stop being used in briefs and day dream.`,
+          ...result.preview.collateral.map(
+            (item) =>
+              `${recordName(item.record)}: ${item.outcome === "keeps-other-support" ? "Kept, has other evidence" : "Stays, with no evidence left"}`,
+          ),
+        ].join("\n"),
+        confirm: control(
+          `Forget ${count(selectedCount, "memory", "memories")}`,
+          {
+            _tag: "batch-control",
+            items: [
+              {
+                _tag: "forget-memories",
+                records: result.preview.records,
+                previewDigest: result.preview.digest,
+              },
+            ],
+          },
+          undefined,
+          true,
+        ),
+        lines: NO_LINES,
+      };
+    }
     case "forget-preview": {
       const memory = find(result.preview.record)?.body;
       return {

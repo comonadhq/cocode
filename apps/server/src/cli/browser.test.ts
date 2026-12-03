@@ -28,13 +28,20 @@ const notFound = (method: string, path: string) =>
   });
 
 /** An Ubuntu host with the userns restriction on, the browser installed, and a system font. */
-const runSetupAsRoot = (input: { readonly profile: string | undefined }) => {
+const runSetupAsRoot = (input: {
+  readonly profile: string | undefined;
+  readonly fullChromeProfile?: string;
+  readonly extensions?: boolean;
+}) => {
   const files = new Map([
     [USERNS_RESTRICTION, "1\n"],
     [BROWSER, ""],
   ]);
   if (input.profile !== undefined) {
     files.set(PreviewBrowserHost.APPARMOR_PROFILE_PATH, input.profile);
+  }
+  if (input.fullChromeProfile !== undefined) {
+    files.set(PreviewBrowserHost.FULL_CHROME_APPARMOR_PROFILE_PATH, input.fullChromeProfile);
   }
   const directories = new Map([
     [BROWSER_ROOT, ["linux64"]],
@@ -84,10 +91,12 @@ const runSetupAsRoot = (input: { readonly profile: string | undefined }) => {
       "setup",
       "--base-dir",
       "/home/me/.cocode",
+      ...(input.extensions ? ["--extensions"] : []),
     ]);
     return {
       output: (yield* TestConsole.logLines).join("\n"),
       profile: files.get(PreviewBrowserHost.APPARMOR_PROFILE_PATH),
+      fullChromeProfile: files.get(PreviewBrowserHost.FULL_CHROME_APPARMOR_PROFILE_PATH),
       loads: commands.filter((command) => command.startsWith("apparmor_parser")),
     };
   }).pipe(
@@ -134,4 +143,20 @@ it.effect.each([
     expect(result.output).toContain(input.said);
     expect(result.output).toContain("This host is ready for CoCode's browser.");
   }),
+);
+
+it.effect(
+  "[control:b04-cli-setup] cocode browser setup --extensions writes and loads the full-Chrome AppArmor profile",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* runSetupAsRoot({
+        profile: PreviewBrowserHost.APPARMOR_PROFILE,
+        extensions: true,
+      });
+      expect(result.loads).toEqual([
+        LOAD,
+        `apparmor_parser -r ${PreviewBrowserHost.FULL_CHROME_APPARMOR_PROFILE_PATH}`,
+      ]);
+      expect(result.fullChromeProfile).toBe(PreviewBrowserHost.FULL_CHROME_APPARMOR_PROFILE);
+    }),
 );

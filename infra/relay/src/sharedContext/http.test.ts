@@ -420,3 +420,166 @@ it.effect(
       expect(received[0]?.reviewedPreviewDigest).toBe(digest);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+it.effect(
+  "[control:b02-batch-auth-http] HTTP routes allow batch-control and forget-batch-preview only for authenticated account users and reject them on environment publish",
+  () =>
+    Effect.gen(function* () {
+      const controlled: Array<Sc.DirectAccountControlEnvelope> = [];
+      const queried: Array<Sc.AccountQuery> = [];
+      let publishCalls = 0;
+      const digest = "b".repeat(64);
+      const app = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          HttpRouter.toWebHandler(
+            HttpApiBuilder.layer(
+              HttpApi.make("RelayApi")
+                .add(RelayApi.groups.sharedContextAccount)
+                .add(RelayApi.groups.sharedContextEnvironment),
+            ).pipe(
+              Layer.provide([
+                SharedContextHttp.layerSharedContextAccountApi,
+                SharedContextHttp.layerSharedContextEnvironmentApi,
+              ]),
+              Layer.provide([
+                Layer.mock(SharedContextLedger.SharedContextLedger, {
+                  control: (_actor, envelope) =>
+                    Effect.sync(() => {
+                      controlled.push(envelope);
+                      return decodeControlReceipt({
+                        actor: "http-account",
+                        accountRevision: 4,
+                        outcome: { _tag: "batch", items: [{ _tag: "applied", refs: [] }] },
+                      });
+                    }),
+                  query: (_actor, query) =>
+                    Effect.sync(() => {
+                      queried.push(query);
+                      return {
+                        _tag: "forget-batch-preview" as const,
+                        preview: {
+                          records: [
+                            {
+                              recordId: Sc.RecordId.make("rec-1"),
+                              revision: Sc.RecordRevision.make(1),
+                            },
+                          ],
+                          units: [],
+                          collateral: [],
+                          digest: Sc.ContentDigest.make(digest),
+                        },
+                      };
+                    }),
+                  publish: () =>
+                    Effect.sync(() => {
+                      publishCalls += 1;
+                      return {
+                        accountRevision: Sc.AccountRevision.make(1),
+                        replayed: false,
+                        items: [],
+                      };
+                    }),
+                }),
+                Layer.succeed(RelayClientAuth, {
+                  clientBearer: (effect, { credential }) =>
+                    Effect.gen(function* () {
+                      if (Redacted.value(credential) !== "user-session") {
+                        return yield* new RelayAuthInvalidError({
+                          code: "auth_invalid",
+                          reason: "invalid_bearer",
+                          traceId: "test-trace",
+                        });
+                      }
+                      return yield* Effect.provideService(effect, RelayClientPrincipal, {
+                        userId: "http-account",
+                        token: "http-user-token",
+                      });
+                    }),
+                }),
+                Layer.succeed(RelaySharedContextEnvironmentAuth, {
+                  environmentBearer: (effect) =>
+                    Effect.provideService(effect, SharedContextEnvironmentPrincipal, principal),
+                }),
+              ]),
+              Layer.provide(HttpServer.layerServices),
+            ),
+            { disableLogger: true },
+          ),
+        ),
+        (handle) => Effect.promise(() => handle.dispose()),
+      );
+      const send = (path: string, bearer: string, body: unknown) =>
+        Effect.promise(() =>
+          app.handler(
+            new Request(`https://relay.test${path}`, {
+              method: "POST",
+              headers: {
+                authorization: `Bearer ${bearer}`,
+                "content-type": "application/json",
+              },
+              body: JSON.stringify(body),
+            }),
+          ),
+        ).pipe(Effect.map((response) => response.status));
+
+      const batchCommand = {
+        _tag: "batch-control",
+        items: [
+          {
+            _tag: "resolve-review",
+            reviewItem: { recordId: "rec-1", revision: 1 },
+            resolution: "dismiss",
+          },
+        ],
+      };
+
+      const batchStatus = yield* send("/v1/shared-context/controls", "user-session", {
+        idempotencyKey: "http-batch-1",
+        command: batchCommand,
+      });
+      const envOnAccountStatus = yield* send(
+        "/v1/shared-context/controls",
+        "environment-credential",
+        {
+          idempotencyKey: "env-batch-on-account",
+          command: batchCommand,
+        },
+      );
+      const previewStatus = yield* send("/v1/shared-context/queries", "user-session", {
+        query: {
+          _tag: "forget-batch-preview",
+          records: [{ recordId: "rec-1", revision: 1 }],
+        },
+      });
+      const envPublishStatus = yield* send(
+        "/v1/shared-context/environment/publications",
+        "environment-credential",
+        {
+          idempotencyKey: "env-batch-attempt",
+          batch: {
+            _tag: "propose-control",
+            proposer: { _tag: "thread-agent", threadId: "t-1", driver: "codex" },
+            command: batchCommand,
+          },
+        },
+      );
+
+      expect({
+        batchStatus,
+        envOnAccountStatus,
+        previewStatus,
+        envPublishStatus,
+        controlledTags: controlled.map((entry) => entry.command._tag),
+        queriedTags: queried.map((entry) => entry._tag),
+        publishCalls,
+      }).toEqual({
+        batchStatus: 200,
+        envOnAccountStatus: 401,
+        previewStatus: 200,
+        envPublishStatus: 400,
+        controlledTags: ["batch-control"],
+        queriedTags: ["forget-batch-preview"],
+        publishCalls: 0,
+      });
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);

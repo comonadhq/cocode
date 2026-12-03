@@ -1,8 +1,10 @@
 import * as Schema from "effect/Schema";
+import { BrowserExtensionStageInput } from "./browserExtension.ts";
 import { GitPreparePullRequestThreadInput, GitRunStackedActionInput } from "./git.ts";
 import {
   AuthAccessWriteScope,
   AuthEnvironmentMaintainScope,
+  AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthPreviewOperateScope,
@@ -14,6 +16,7 @@ import {
   mcpClientScopes,
 } from "./auth.ts";
 import { PeerLinkLinkPairingInput } from "./peerLink.ts";
+import { PreviewClearProfileInput } from "./preview.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { containsSecretReference } from "./settingsSecretValue.ts";
 import { ListTextGeneratorModelsInput } from "./settings.ts";
@@ -31,7 +34,14 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // An MCP sign-in stores a credential for the agent, as an account sign-in does.
   [WS_METHODS.providerMcpSignInStart]: AuthProvidersManageScope,
   [WS_METHODS.providerMcpSignInComplete]: AuthProvidersManageScope,
+  [WS_METHODS.previewOpen]: AuthPreviewOperateScope,
   [WS_METHODS.previewClose]: AuthPreviewOperateScope,
+  [WS_METHODS.previewClearProfile]: AuthPreviewOperateScope,
+  [WS_METHODS.previewStageExtension]: AuthSettingsWriteScope,
+  [WS_METHODS.previewInstallExtension]: AuthSettingsWriteScope,
+  [WS_METHODS.previewSetExtensionEnabled]: AuthSettingsWriteScope,
+  [WS_METHODS.previewUninstallExtension]: AuthSettingsWriteScope,
+  [WS_METHODS.previewUpdateExtension]: AuthSettingsWriteScope,
   // Stopping a server signals its processes, as closing a terminal does.
   [WS_METHODS.previewStopLocalServer]: AuthTerminalOperateScope,
   [WS_METHODS.serverRunStorageCleanup]: AuthSettingsWriteScope,
@@ -64,6 +74,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.issueTrackersBindProject]: AuthSettingsWriteScope,
   // Writing a guide runs a model on this environment's providers, which reading one does not.
   [WS_METHODS.pullRequestsGenerateReviewGuide]: AuthOrchestrationOperateScope,
+  [WS_METHODS.issuesMemoryDrafts]: AuthOrchestrationOperateScope,
   [WS_METHODS.projectsCreateFromThread]: AuthOrchestrationOperateScope,
   [WS_METHODS.sourceControlCloneRepository]: AuthSourceControlWriteScope,
   [WS_METHODS.sourceControlPublishRepository]: AuthSourceControlWriteScope,
@@ -114,11 +125,25 @@ const decodePrepareThread = Schema.decodeUnknownSync(GitPreparePullRequestThread
 const decodeStackedAction = Schema.decodeUnknownSync(GitRunStackedActionInput);
 const decodeListTextGeneratorModels = Schema.decodeUnknownSync(ListTextGeneratorModelsInput);
 const decodeLinkPairing = Schema.decodeUnknownSync(PeerLinkLinkPairingInput);
+const decodeStageExtension = Schema.decodeUnknownSync(BrowserExtensionStageInput);
+const decodeClearProfile = Schema.decodeUnknownSync(PreviewClearProfileInput);
 
 export function clientRpcRequiredScopes(
   method: string,
   input: unknown,
 ): readonly AuthEnvironmentScope[] {
+  if (method === WS_METHODS.previewStageExtension && input !== undefined) {
+    const payload = decodeStageExtension(input);
+    if (payload.source.kind === "unpacked") {
+      return [AuthSettingsWriteScope, AuthFilesystemReadScope];
+    }
+  }
+  if (method === WS_METHODS.previewClearProfile && input !== undefined) {
+    const payload = decodeClearProfile(input);
+    if (payload.removeExtensions === true) {
+      return [AuthPreviewOperateScope, AuthSettingsWriteScope];
+    }
+  }
   if (method === WS_METHODS.gitPreparePullRequestThread && input !== undefined) {
     const payload = decodePrepareThread(input);
     if (payload.mode === "worktree" && payload.threadId !== undefined)

@@ -3,12 +3,16 @@ import { parseScopedThreadKey, scopedThreadKey } from "@cocode/client-runtime/en
 import { PREVIEW_STREAM_BASE_PATH } from "@cocode/client-runtime/preview/server-browser-stream";
 import { createPreviewEnvironmentAtoms } from "@cocode/client-runtime/state/preview";
 import { resolveDeviceHubAccess } from "@cocode/client-runtime/state/deviceHubAccess";
-import type {
+import {
+  BUILT_IN_BROWSER_PROFILES,
+  DEFAULT_BROWSER_PROFILE_ID,
   EnvironmentId,
-  PreviewEvent,
-  PreviewListResult,
-  PreviewSessionSnapshot,
-  ThreadId,
+  resolveBrowserProfiles,
+  type BrowserProfile,
+  type PreviewEvent,
+  type PreviewListResult,
+  type PreviewSessionSnapshot,
+  type ThreadId,
 } from "@cocode/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -26,6 +30,7 @@ interface ThreadPreviewTabs {
   readonly revision: number;
   readonly sessions: ReadonlyArray<PreviewSessionSnapshot>;
   readonly listed: boolean;
+  readonly refreshCount: number;
 }
 
 const EMPTY_TABS: ThreadPreviewTabs = {
@@ -33,6 +38,7 @@ const EMPTY_TABS: ThreadPreviewTabs = {
   revision: 0,
   sessions: [],
   listed: false,
+  refreshCount: 0,
 };
 const emptyTabsAtom = Atom.make(EMPTY_TABS).pipe(Atom.withLabel("mobile-preview-tabs:empty"));
 
@@ -84,21 +90,34 @@ const threadPreviewTabsAtom = Atom.family((threadKey: string) => {
       state = next;
       get.setSelf(next);
     };
-    const applyList = (result: PreviewListResult) => {
-      if (list?.serverEpoch === result.serverEpoch && result.revision < list.revision) return;
+    const applyList = (result: PreviewListResult, fromSubscription: boolean) => {
+      const refreshCount = fromSubscription ? state.refreshCount + 1 : state.refreshCount;
+      if (list?.serverEpoch === result.serverEpoch && result.revision < list.revision) {
+        return fromSubscription ? { ...state, refreshCount } : undefined;
+      }
       list = result;
       events = events.filter(
         (event) => event.serverEpoch === result.serverEpoch && event.revision > result.revision,
       );
-      return events.reduce<ThreadPreviewTabs>(applyEvent, { ...result, listed: true });
+      return events.reduce<ThreadPreviewTabs>(applyEvent, {
+        ...result,
+        listed: true,
+        refreshCount,
+      });
     };
     get.addFinalizer(() => {
       disposed = true;
     });
     get.subscribe(listAtom, (result) => {
-      if (!AsyncResult.isSuccess(result)) return;
-      const next = applyList(result.value);
-      if (next) publish(next);
+      if (result.waiting) return;
+      if (AsyncResult.isSuccess(result)) {
+        const next = applyList(result.value, true);
+        if (next) publish(next);
+        return;
+      }
+      if (AsyncResult.isFailure(result)) {
+        publish({ ...state, refreshCount: state.refreshCount + 1 });
+      }
     });
     get.subscribe(eventsAtom, (result) => {
       if (!AsyncResult.isSuccess(result) || result.value.threadId !== ref.threadId) return;
@@ -115,7 +134,7 @@ const threadPreviewTabsAtom = Atom.family((threadKey: string) => {
     get.mount(listAtom);
     get.mount(eventsAtom);
     const cached = get.once(listAtom);
-    if (AsyncResult.isSuccess(cached)) state = applyList(cached.value) ?? state;
+    if (AsyncResult.isSuccess(cached)) state = applyList(cached.value, false) ?? state;
     queueMicrotask(() => {
       if (!disposed) get.refresh(listAtom);
     });
@@ -148,7 +167,27 @@ const emptyServerBrowserTabsAtom = Atom.make<ServerBrowserTabs>({ tabs: [], load
 const serverBrowserTabCountAtom = Atom.family((threadKey: string) =>
   Atom.make((get) => get(serverBrowserTabsAtom(threadKey)).tabs.length),
 );
+const threadPreviewRefreshCountAtom = Atom.family((threadKey: string) =>
+  Atom.make((get) => get(threadPreviewTabsAtom(threadKey)).refreshCount).pipe(
+    Atom.setIdleTTL(1_000),
+  ),
+);
 const noServerBrowserTabsAtom = Atom.make(0);
+
+export function useThreadPreviewRefreshCount(input: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+}): number {
+  return useAtomValue(
+    threadPreviewRefreshCountAtom(
+      scopedThreadKey({ environmentId: input.environmentId, threadId: input.threadId }),
+    ),
+  );
+}
+
+export function refreshThreadPreviewTabs(environmentId: EnvironmentId, threadId: ThreadId): void {
+  appAtomRegistry.refresh(previewEnvironment.list({ environmentId, input: { threadId } }));
+}
 
 export function useThreadServerBrowserTabs(input: {
   readonly environmentId: EnvironmentId;
@@ -215,4 +254,61 @@ export function usePreviewStreamAccess(environmentId: EnvironmentId) {
     refresh: query.refresh,
     retryAfter: (delayMs: number) => retryPreviewStreamAccess(environmentId, delayMs),
   };
+}
+
+interface EnvironmentBrowserProfilesState {
+  readonly profiles: ReadonlyArray<BrowserProfile>;
+  readonly fallbackProfileId: string;
+  readonly catalogComplete: boolean;
+}
+
+const EMPTY_BROWSER_PROFILES: EnvironmentBrowserProfilesState = {
+  profiles: BUILT_IN_BROWSER_PROFILES,
+  fallbackProfileId: DEFAULT_BROWSER_PROFILE_ID,
+  catalogComplete: false,
+};
+
+const emptyBrowserProfilesAtom = Atom.make(EMPTY_BROWSER_PROFILES).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("mobile-preview-profiles:empty"),
+);
+
+const environmentBrowserProfilesAtom = Atom.family((environmentIdsKey: string) =>
+  Atom.make((get): EnvironmentBrowserProfilesState => {
+    const environmentIds =
+      environmentIdsKey === ""
+        ? []
+        : environmentIdsKey.split("\n").map((id) => EnvironmentId.make(id));
+    const results = environmentIds.map((environmentId) =>
+      get(previewEnvironment.listProfiles({ environmentId, input: {} })),
+    );
+    const seen = new Set<string>();
+    const combined: BrowserProfile[] = [];
+    let fallbackProfileId: string = DEFAULT_BROWSER_PROFILE_ID;
+    let sawDefault = false;
+    for (const result of results) {
+      if (!AsyncResult.isSuccess(result)) continue;
+      if (!sawDefault) {
+        fallbackProfileId = result.value.defaultProfileId;
+        sawDefault = true;
+      }
+      for (const profile of result.value.profiles) {
+        if (seen.has(profile.id)) continue;
+        seen.add(profile.id);
+        combined.push(profile);
+      }
+    }
+    return {
+      profiles: resolveBrowserProfiles(combined),
+      fallbackProfileId,
+      catalogComplete: environmentIds.length > 0 && results.every(AsyncResult.isSuccess),
+    };
+  }).pipe(Atom.withLabel(`mobile-preview-profiles:${environmentIdsKey}`)),
+);
+
+export function useEnvironmentBrowserProfiles(
+  environmentIds: ReadonlyArray<EnvironmentId>,
+): EnvironmentBrowserProfilesState {
+  const key = [...new Set(environmentIds)].join("\n");
+  return useAtomValue(key === "" ? emptyBrowserProfilesAtom : environmentBrowserProfilesAtom(key));
 }

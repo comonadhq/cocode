@@ -4,6 +4,7 @@ import { AuthPreviewOperateScope, type EnvironmentId } from "@cocode/contracts";
 import type { ClientSettings } from "@cocode/contracts/settings";
 import { Atom } from "effect/reactivity";
 
+import { isElectron } from "~/env";
 import {
   getClientSettings,
   getClientSettingsHydratedSnapshot,
@@ -39,9 +40,11 @@ const reportTargetsAtom = Atom.make((get) => {
  * operable, and when the profile settings change.
  */
 export function startBrowserProfileReporting(): () => void {
+  if (!isElectron) return () => {};
   const reported: ReportedProfiles = new Map();
+  let stopped = false;
   const report = () => {
-    if (!getClientSettingsHydratedSnapshot()) return;
+    if (stopped || !getClientSettingsHydratedSnapshot()) return;
     const settings = getClientSettings();
     const input: ProfileReport = {
       profiles: settings.browserProfiles,
@@ -55,7 +58,11 @@ export function startBrowserProfileReporting(): () => void {
         previewEnvironment.reportProfiles,
         { environmentId, input },
         { reportFailure: false },
-      );
+      ).then((result) => {
+        if (!stopped && result._tag === "Success") {
+          appAtomRegistry.refresh(previewEnvironment.listProfiles({ environmentId, input: {} }));
+        }
+      });
     }
   };
   const unsubscribes = [
@@ -65,6 +72,7 @@ export function startBrowserProfileReporting(): () => void {
   ];
   report();
   return () => {
+    stopped = true;
     for (const unsubscribe of unsubscribes) unsubscribe();
   };
 }

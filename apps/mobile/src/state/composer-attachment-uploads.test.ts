@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 type UploadOptions = {
   signal: AbortSignal;
+  sessionType?: "background" | "foreground";
   onProgress?: (progress: { bytesSent: number; totalBytes: number }) => void;
 };
 type DraftFault = "decode" | "read" | "write" | null;
@@ -132,37 +133,42 @@ vi.mock("./attachments", () => ({
   attachmentEnvironment: { createUploadUrl: native.mint, remove: native.remove },
 }));
 vi.mock("./assets", () => ({ assetEnvironment: { createUrl: (input: unknown) => input } }));
-vi.mock("@cocode/client-runtime/state/runtime", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@cocode/client-runtime/state/runtime")>()),
-  createEnvironmentRpcCommand: () => Symbol("rpc-command"),
-  executeAtomQuery: async (
-    _registry: unknown,
-    query: { input: { resource: { attachmentId: string } } },
-  ) =>
-    native.server.get(query.input.resource.attachmentId)
-      ? { _tag: "Success", value: {} }
-      : { _tag: "Failure", error: { _tag: "AssetAttachmentNotFoundError" } },
-  runAtomCommand: async (
-    _registry: unknown,
-    command: unknown,
-    target: { input: { attachmentId?: string } },
-  ) => {
-    if (command === native.mint) {
-      const id = `pending-${++native.nextId}`;
-      native.server.set(id, null);
-      return {
-        _tag: "Success",
-        value: { attachmentId: id, relativeUrl: `/upload/${id}`, expiresAt: 1 },
-      };
-    }
-    if (command === native.remove && target.input.attachmentId) {
-      native.deleted.push(target.input.attachmentId);
-      native.server.delete(target.input.attachmentId);
-      return { _tag: "Success", value: undefined };
-    }
-    throw new Error("Unexpected RPC command");
-  },
-}));
+vi.mock("@cocode/client-runtime/state/runtime", async (importOriginal) => {
+  const Cause = await import("effect/Cause");
+  const { AsyncResult } = await import("effect/reactivity");
+  return {
+    ...(await importOriginal<typeof import("@cocode/client-runtime/state/runtime")>()),
+    createEnvironmentRpcCommand: () => Symbol("rpc-command"),
+    executeAtomQuery: async (
+      _registry: unknown,
+      query: { input: { resource: { attachmentId: string } } },
+    ) =>
+      native.server.get(query.input.resource.attachmentId)
+        ? AsyncResult.success({})
+        : AsyncResult.failure(Cause.fail({ _tag: "AssetAttachmentNotFoundError" })),
+    runAtomCommand: async (
+      _registry: unknown,
+      command: unknown,
+      target: { input: { attachmentId?: string } },
+    ) => {
+      if (command === native.mint) {
+        const id = `pending-${++native.nextId}`;
+        native.server.set(id, null);
+        return AsyncResult.success({
+          attachmentId: id,
+          relativeUrl: `/upload/${id}`,
+          expiresAt: 1,
+        });
+      }
+      if (command === native.remove && target.input.attachmentId) {
+        native.deleted.push(target.input.attachmentId);
+        native.server.delete(target.input.attachmentId);
+        return AsyncResult.success(undefined);
+      }
+      throw new Error("Unexpected RPC command");
+    },
+  };
+});
 vi.mock("./use-thread-outbox", async () => {
   const { Atom } = await import("effect/reactivity");
   return {
@@ -333,7 +339,7 @@ it.each(["http", "permission"] as const)(
   },
 );
 
-it("keeps an unexpected draft flush error blocking Send", async () => {
+it("keeps an unexpected draft flush error blocking Send and recovers on retry in the original environment", async () => {
   vi.spyOn(drafts, "flushComposerDrafts").mockRejectedValueOnce(
     new Error("Unexpected flush defect"),
   );
@@ -343,6 +349,49 @@ it("keeps an unexpected draft flush error blocking Send", async () => {
     "Retry or remove the failed attachment",
   );
   expect(native.deleted).toEqual(["pending-1"]);
+  expect(drafts.getComposerDraftSnapshot(draftKey).attachments[0]).toMatchObject({
+    id: image.id,
+    dataUrl: image.dataUrl,
+  });
+
+  queue.retry(environmentId, image.id);
+  await queue.settled();
+  expect(uploadState()).toEqual({ status: "ready" });
+  expect(drafts.getComposerDraftSnapshot(draftKey).attachments[0]).toMatchObject({
+    uploadedAttachmentId: "pending-2",
+    uploadEnvironmentId: environmentId,
+  });
+});
+
+it("preserves local bytes and retries in the original environment after a foreground interruption [control:b01-upload-foreground-retry]", async () => {
+  native.transfer.mockRejectedValueOnce(new Error("The network connection was lost."));
+  const queue = worker();
+  await queue.settled();
+  expect(uploadState()).toEqual({
+    status: "failed",
+    reason: "The network connection was lost.",
+  });
+  expect(composerAttachmentUploadBlockReason(sendInput())).toBe(
+    "Retry or remove the failed attachment",
+  );
+  expect(native.deleted).toEqual(["pending-1"]);
+  expect(drafts.getComposerDraftSnapshot(draftKey).attachments[0]).toMatchObject({
+    id: image.id,
+    dataUrl: image.dataUrl,
+  });
+
+  queue.retry(environmentId, image.id);
+  await queue.settled();
+  expect(uploadState()).toEqual({ status: "ready" });
+  expect(native.transfer).toHaveBeenLastCalledWith(
+    expect.any(String),
+    expect.any(String),
+    expect.objectContaining({ sessionType: "foreground" }),
+  );
+  expect(drafts.getComposerDraftSnapshot(draftKey).attachments[0]).toMatchObject({
+    uploadedAttachmentId: "pending-2",
+    uploadEnvironmentId: environmentId,
+  });
 });
 
 it("uploads draft attachments for threads whose ids contain colons", () => {

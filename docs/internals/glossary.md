@@ -29,6 +29,10 @@ Terms whose meaning matters across CoCode. Architecture and lifecycle constraint
 
 **Focus halo**: The strictly inset dual-stroke keyboard focus indicator (`2px` solid `-2px` inset outline paired with a `3px` inset background separator, falling back to a `2px` `Highlight` outline under `forced-colors: active`) shared by themed web and desktop controls.
 
+**Browser profile**: An isolated cookie and storage partition (`default`, `incognito`, or a user-created persistent profile) owned in `ClientSettings`, mirrored to environments in `reported-profiles.json`, and linkable per project via `ServerSettings.projectSettingsOverrides`.
+
+**Browser extension**: A Manifest V3 extension staged, verified, and published into a runtime-owned immutable store (`Desktop` per `(environmentId, profileId)` or `ServerBrowser` per `profileId`), disallowed on `incognito` profiles and governed by `ManagedPolicyLimits.browserExtensions`.
+
 ## Orchestration
 
 | Term                    | Meaning                                                                                                   |

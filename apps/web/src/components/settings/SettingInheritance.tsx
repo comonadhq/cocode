@@ -44,7 +44,18 @@ const BACKGROUND_ACTIVITY_PROFILE_LABELS: Record<string, string> = {
   custom: "Advanced",
 };
 
-function formatValue(key: keyof ServerSettings, value: unknown): string {
+export type SettingValueFormatter = (
+  key: keyof ServerSettings,
+  value: unknown,
+) => string | undefined;
+
+function formatValue(
+  key: keyof ServerSettings,
+  value: unknown,
+  formatSettingValue?: SettingValueFormatter,
+): string {
+  const custom = formatSettingValue?.(key, value);
+  if (custom !== undefined) return custom;
   if (value === null || value === undefined) {
     return key === "pullRequestMergeMethod"
       ? "Last selected"
@@ -56,9 +67,11 @@ function formatValue(key: keyof ServerSettings, value: unknown): string {
             ? "Text generation model"
             : key === "reviewGuideModelSelection"
               ? "Source control writer model"
-              : key === "defaultThreadEnvMode" || key === "worktreeSubmodules"
-                ? "Inherit"
-                : "Not set";
+              : key === "projectBrowserProfileId"
+                ? "Use default"
+                : key === "defaultThreadEnvMode" || key === "worktreeSubmodules"
+                  ? "Inherit"
+                  : "Not set";
   }
   if (typeof value === "boolean") return value ? "On" : "Off";
   if (typeof value === "number") {
@@ -101,6 +114,7 @@ export function settingInheritanceLayers(
   target: ScopedSettingsTarget,
   environmentSettings: ServerSettings,
   key: keyof ServerSettings,
+  formatSettingValue?: SettingValueFormatter,
 ): readonly InheritanceLayer[] {
   const environmentValue = environmentSettings[key];
   const source = isProjectScopedSettingKey(key) ? target.sources[key] : "environment";
@@ -111,7 +125,10 @@ export function settingInheritanceLayers(
     layers.push({
       key: "project",
       label: "Project",
-      value: source === "project" ? formatValue(key, target.settings[key]) : "Inherits",
+      value:
+        source === "project"
+          ? formatValue(key, target.settings[key], formatSettingValue)
+          : "Inherits",
       effective: source === "project",
       set: source === "project",
     });
@@ -119,7 +136,7 @@ export function settingInheritanceLayers(
   layers.push({
     key: "environment",
     label: target.label,
-    value: environmentSet ? formatValue(key, environmentValue) : "Inherits",
+    value: environmentSet ? formatValue(key, environmentValue, formatSettingValue) : "Inherits",
     effective: source === "environment" && environmentSet,
     set: environmentSet,
   });
@@ -127,7 +144,10 @@ export function settingInheritanceLayers(
     layers.push({
       key: "cocode.json",
       label: "cocode.json",
-      value: source === "cocode.json" ? formatValue(key, target.settings[key]) : "Inherits",
+      value:
+        source === "cocode.json"
+          ? formatValue(key, target.settings[key], formatSettingValue)
+          : "Inherits",
       effective: source === "cocode.json",
       set: source === "cocode.json",
     });
@@ -139,7 +159,7 @@ export function settingInheritanceLayers(
   layers.push({
     key: "built-in",
     label: "Default",
-    value: formatValue(key, builtIn),
+    value: formatValue(key, builtIn, formatSettingValue),
     effective: source === "environment" && !environmentSet,
     set: true,
   });
@@ -172,6 +192,7 @@ export function SettingInheritance({
   keys,
   overridingProjects = [],
   onClearOverrides,
+  formatSettingValue,
 }: {
   state: SettingInheritanceState;
   summary: string;
@@ -183,6 +204,7 @@ export function SettingInheritance({
   keys: readonly (keyof ServerSettings)[];
   overridingProjects?: readonly SettingOverridingProject[];
   onClearOverrides?: (entries: readonly ProjectOverrideEntry[]) => void;
+  formatSettingValue?: SettingValueFormatter;
 }) {
   const scopeContext = useOptionalSettingsScope();
   const key = keys[0];
@@ -204,7 +226,12 @@ export function SettingInheritance({
     const secondary = [labels.secondary, path?.split(/[\\/]/).filter(Boolean).slice(-2).join("/")]
       .filter(Boolean)
       .join(" · ");
-    const layers = settingInheritanceLayers(target, environment.serverConfig.settings, key);
+    const layers = settingInheritanceLayers(
+      target,
+      environment.serverConfig.settings,
+      key,
+      formatSettingValue,
+    );
     const winningLayer = layers.find((layer) => layer.effective);
     return [
       {
@@ -437,6 +464,7 @@ export function SettingInheritance({
                                     (member) =>
                                       member.target.environmentId === project.environmentId,
                                   )?.overrides[project.projectId]?.[key],
+                                  formatSettingValue,
                                 )
                               : null}
                           </span>

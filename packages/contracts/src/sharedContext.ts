@@ -676,6 +676,11 @@ export const DeleteScope = Schema.TaggedStruct("delete-scope", {
   previewDigest: ContentDigest,
 });
 
+export const DecideControlRequest = Schema.TaggedStruct("decide-control-request", {
+  requestId: ControlRequestId,
+  decision: Schema.Literals(["accept", "reject"]),
+});
+
 /**
  * Every protected control. The relay takes the actor from the authenticated user principal.
  * No member carries an actor, approval label or account id.
@@ -736,10 +741,7 @@ export const UserControlCommand = Schema.Union([
     sharedProjectId: SharedProjectId,
     selections: Schema.Array(ImportSelection),
   }),
-  Schema.TaggedStruct("decide-control-request", {
-    requestId: ControlRequestId,
-    decision: Schema.Literals(["accept", "reject"]),
-  }),
+  DecideControlRequest,
 ]);
 export type UserControlCommand = typeof UserControlCommand.Type;
 
@@ -790,7 +792,45 @@ export const RenameSharedProject = Schema.TaggedStruct("rename-shared-project", 
   name: TrimmedNonEmptyString,
   expectedChangedAt: AccountRevision,
 });
-export const DirectControlCommand = Schema.Union([SetThreadCapture, RenameSharedProject]);
+export const BATCH_CONTROL_ITEM_LIMIT = 50;
+export const FORGET_BATCH_LIMIT = 50;
+
+export const BatchRecordRefs = Schema.Array(RecordRef).check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(FORGET_BATCH_LIMIT),
+);
+
+/** Forgets every selected memory together under one `forget-batch-preview` digest. All or none apply. */
+export const ForgetMemories = Schema.TaggedStruct("forget-memories", {
+  records: BatchRecordRefs,
+  previewDigest: ContentDigest,
+});
+export type ForgetMemories = typeof ForgetMemories.Type;
+
+/** Accepted destructive `decide-control-request` items fail with `requires-reviewed-digest`. */
+export const BatchControlItem = Schema.Union([
+  CorrectMemory,
+  ResolveReview,
+  DecideProposal,
+  DecideControlRequest,
+  ForgetMemories,
+]);
+export type BatchControlItem = typeof BatchControlItem.Type;
+
+/** Direct-only batch command executed best-effort under one account write lock. */
+export const BatchControl = Schema.TaggedStruct("batch-control", {
+  items: Schema.Array(BatchControlItem).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(BATCH_CONTROL_ITEM_LIMIT),
+  ),
+});
+export type BatchControl = typeof BatchControl.Type;
+
+export const DirectControlCommand = Schema.Union([
+  SetThreadCapture,
+  RenameSharedProject,
+  BatchControl,
+]);
 export type DirectControlCommand = typeof DirectControlCommand.Type;
 
 export const DirectAccountControlCommand = Schema.Union([
@@ -860,10 +900,11 @@ export const ControlRejection = Schema.Literals([
   "invalid-schedule",
   "root-not-granted",
   "idempotency-conflict",
+  "requires-reviewed-digest",
 ]);
 export type ControlRejection = typeof ControlRejection.Type;
 
-export const ControlOutcome = Schema.Union([
+export const SingleControlOutcome = Schema.Union([
   Schema.TaggedStruct("applied", { refs: Schema.Array(EntityRef) }),
   Schema.TaggedStruct("replayed", { originalRevision: AccountRevision }),
   Schema.TaggedStruct("rejected", { reason: ControlRejection }),
@@ -872,6 +913,18 @@ export const ControlOutcome = Schema.Union([
     runId: DayDreamRunId,
     state: RunState,
     passId: Schema.optionalKey(DayDreamPassId),
+  }),
+]);
+export type SingleControlOutcome = typeof SingleControlOutcome.Type;
+
+/** `items[i]` is the outcome of `BatchControl.items[i]`. Both arrays have the same length. */
+export const ControlOutcome = Schema.Union([
+  ...SingleControlOutcome.members,
+  Schema.TaggedStruct("batch", {
+    items: Schema.Array(SingleControlOutcome).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(BATCH_CONTROL_ITEM_LIMIT),
+    ),
   }),
 ]);
 export type ControlOutcome = typeof ControlOutcome.Type;
@@ -910,6 +963,15 @@ export const ForgetPreview = Schema.Struct({
 });
 export type ForgetPreview = typeof ForgetPreview.Type;
 
+/** Union-closure preview over selected memories so `forget-memories` validates one combined digest. */
+export const ForgetBatchPreview = Schema.Struct({
+  records: BatchRecordRefs,
+  units: ForgetPreview.fields.units,
+  collateral: ForgetPreview.fields.collateral,
+  digest: ContentDigest,
+});
+export type ForgetBatchPreview = typeof ForgetBatchPreview.Type;
+
 export const DeletionPreview = Schema.Struct({
   scope: DeletionScope,
   unitCount: NonNegativeInt,
@@ -947,6 +1009,7 @@ export const OverviewCapabilities = Schema.Struct({
   threadCaptureExclusion: Schema.optionalKey(Schema.Boolean),
   renameSharedProject: Schema.optionalKey(Schema.Boolean),
   reviewedPreviewDigest: Schema.optionalKey(Schema.Boolean),
+  batchControl: Schema.optionalKey(Schema.Boolean),
 });
 export type OverviewCapabilities = typeof OverviewCapabilities.Type;
 
@@ -1037,6 +1100,7 @@ export const AccountQuery = Schema.Union([
     limit: PositiveInt.check(Schema.isLessThanOrEqualTo(50)),
   }),
   Schema.TaggedStruct("forget-preview", { record: RecordRef }),
+  Schema.TaggedStruct("forget-batch-preview", { records: BatchRecordRefs }),
   Schema.TaggedStruct("deletion-preview", {
     scope: DeletionScope,
     summary: Schema.optionalKey(Schema.Boolean),
@@ -1071,6 +1135,7 @@ export const AccountQueryResult = Schema.Union([
     next: Schema.NullOr(WorkScopeId),
   }),
   Schema.TaggedStruct("forget-preview", { preview: ForgetPreview }),
+  Schema.TaggedStruct("forget-batch-preview", { preview: ForgetBatchPreview }),
   Schema.TaggedStruct("deletion-preview", { preview: DeletionPreview }),
   Schema.TaggedStruct("source", { source: SourceBody }),
   SuppressionsResult,

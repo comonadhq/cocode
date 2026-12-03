@@ -2,6 +2,7 @@ import { EnvironmentId } from "@cocode/contracts";
 import {
   AccountOverview,
   AccountQueryResult,
+  ControlReceipt,
   ControlRequest,
   SharedRecord,
 } from "@cocode/contracts/sharedContext";
@@ -14,6 +15,7 @@ import type { SharedContextAccountData } from "./sharedContextState.ts";
 
 const encodeOverview = Schema.encodeSync(AccountOverview);
 const decodeControlRequest = Schema.decodeSync(ControlRequest);
+const decodeReceipt = Schema.decodeSync(ControlReceipt);
 const overview = Schema.decodeSync(AccountOverview)({
   accountId: "account-a",
   revision: 1,
@@ -569,5 +571,141 @@ describe("shared context account controls", () => {
         ? legacyMatching.confirm.reviewedPreviewDigest
         : "missing",
     ).toBeUndefined();
+  });
+
+  it("[control:b02-batch-panel] formats batch receipts, requires-reviewed-digest, not-enabled, and forget-batch-preview", () => {
+    const digest = "d".repeat(64);
+    expect(
+      Panel.receiptMessage(
+        decodeReceipt({
+          actor: "account-a",
+          accountRevision: 2,
+          outcome: {
+            _tag: "batch",
+            items: [
+              { _tag: "applied", refs: [{ _tag: "record", recordId: "r-1" }] },
+              { _tag: "applied", refs: [{ _tag: "record", recordId: "r-2" }] },
+            ],
+          },
+        }),
+      ),
+    ).toBe("Saved 2 items.");
+    expect(
+      Panel.receiptMessage(
+        decodeReceipt({
+          actor: "account-a",
+          accountRevision: 2,
+          outcome: {
+            _tag: "batch",
+            items: [
+              { _tag: "applied", refs: [{ _tag: "record", recordId: "r-1" }] },
+              { _tag: "rejected", reason: "stale-revision" },
+            ],
+          },
+        }),
+      ),
+    ).toBe("Saved 1 of 2 items. 1 needed attention.");
+    expect(
+      Panel.receiptMessage(
+        decodeReceipt({
+          actor: "account-a",
+          accountRevision: 2,
+          outcome: {
+            _tag: "batch",
+            items: [{ _tag: "rejected", reason: "requires-reviewed-digest" }],
+          },
+        }),
+      ),
+    ).toBe("Review this request on its own before you approve it.");
+    expect(
+      Panel.receiptMessage(
+        decodeReceipt({
+          actor: "account-a",
+          accountRevision: 2,
+          outcome: { _tag: "rejected", reason: "not-enabled" },
+        }),
+        { _tag: "batch-control" },
+      ),
+    ).toBe("Batch actions are not available on this relay yet. Use single-item actions instead.");
+
+    const memoryA = decodeRecord({
+      recordId: "mem-a",
+      revision: 1,
+      changedAt: 1,
+      author: { _tag: "routine", runId: "run-1", claimEpoch: 1 },
+      body: {
+        _tag: "memory",
+        scope: { _tag: "personal" },
+        claim: "First selected memory",
+        basis: "owner-input",
+        evidence: [],
+      },
+    });
+    const memoryB = decodeRecord({
+      recordId: "mem-b",
+      revision: 1,
+      changedAt: 1,
+      author: { _tag: "routine", runId: "run-1", claimEpoch: 1 },
+      body: {
+        _tag: "memory",
+        scope: { _tag: "personal" },
+        claim: "Second selected memory",
+        basis: "owner-input",
+        evidence: [],
+      },
+    });
+    const collateral = decodeRecord({
+      recordId: "mem-c",
+      revision: 1,
+      changedAt: 1,
+      author: { _tag: "routine", runId: "run-1", claimEpoch: 1 },
+      body: {
+        _tag: "memory",
+        scope: { _tag: "personal" },
+        claim: "Collateral memory",
+        basis: "owner-input",
+        evidence: [],
+      },
+    });
+    const preview = Panel.previewResult(
+      decodeResult({
+        _tag: "forget-batch-preview",
+        preview: {
+          records: [
+            { recordId: "mem-a", revision: 1 },
+            { recordId: "mem-b", revision: 1 },
+          ],
+          units: [{ sourceUnitId: "src-1" }],
+          collateral: [
+            { record: { recordId: "mem-c", revision: 1 }, outcome: "remains-without-evidence" },
+          ],
+          digest,
+        },
+      }),
+      { ...data, records: [memoryA, memoryB, collateral] },
+    );
+    expect(preview.title).toBe("Forget 2 memories?");
+    expect(preview.text).toContain("First selected memory");
+    expect(preview.text).toContain("Second selected memory");
+    expect(preview.text).toContain("1 evidence item");
+    expect(preview.text).toContain("Collateral memory: Stays, with no evidence left");
+    expect(preview.confirm).toEqual({
+      kind: "control",
+      label: "Forget 2 memories",
+      command: {
+        _tag: "batch-control",
+        items: [
+          {
+            _tag: "forget-memories",
+            records: [
+              { recordId: "mem-a", revision: 1 },
+              { recordId: "mem-b", revision: 1 },
+            ],
+            previewDigest: digest,
+          },
+        ],
+      },
+      destructive: true,
+    });
   });
 });

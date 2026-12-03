@@ -41,6 +41,7 @@ const decodeReceipt = Schema.decodeUnknownSync(ControlReceipt);
 const decodeCommand = Schema.decodeSync(UserControlCommand);
 const decodeStatus = Schema.decodeSync(SharedContextStatusResult);
 const decodeRecord = Schema.decodeSync(SharedRecord);
+const decodeDirectCommand = Schema.decodeSync(DirectAccountControlCommand);
 const decodeRequest = Schema.decodeSync(ControlRequest);
 const decodeAccountOverview = Schema.decodeSync(AccountOverview);
 const encodeAccountOverview = Schema.encodeSync(AccountOverview);
@@ -1150,6 +1151,169 @@ describe("shared context flow", () => {
     expect(capable.flow.getSnapshot()).toMatchObject({
       step: null,
       notice: { tone: "success", text: "Deleted." },
+    });
+  });
+
+  it("[control:b02-batch-flow] resolves forget-batch-preview, handles stale-preview and not-enabled, and returns partial batch receipts", async () => {
+    const digest = "f".repeat(64);
+    const makeMemory = (id: string, claim: string) =>
+      decodeRecord({
+        recordId: id,
+        revision: 1,
+        changedAt: 1,
+        author: { _tag: "routine", runId: "run-1", claimEpoch: 1 },
+        body: {
+          _tag: "memory",
+          scope: { _tag: "personal" },
+          claim,
+          basis: "owner-input",
+          evidence: [],
+        },
+      });
+    const loadedMem = makeMemory("mem-1", "Loaded memory");
+    const offPageMem = makeMemory("mem-2", "Off-page memory");
+    const collateralRecords = Array.from({ length: 22 }, (_, i) =>
+      makeMemory(`col-${i + 1}`, `Collateral ${i + 1}`),
+    );
+    const recordLookupCalls: Array<AccountQuery> = [];
+    const flowData: SharedContextAccountData = { ...data, records: [loadedMem] };
+
+    const forgetHarness = harness({
+      query: async (q) => {
+        recordLookupCalls.push(q);
+        if (q._tag === "forget-batch-preview") {
+          return success(
+            decodeResult({
+              _tag: "forget-batch-preview",
+              preview: {
+                records: [
+                  { recordId: "mem-1", revision: 1 },
+                  { recordId: "mem-2", revision: 1 },
+                ],
+                units: [{ sourceUnitId: "u-1" }],
+                collateral: collateralRecords.map((r) => ({
+                  record: { recordId: r.recordId, revision: r.revision },
+                  outcome: "remains-without-evidence" as const,
+                })),
+                digest,
+              },
+            }),
+          );
+        }
+        return success(
+          decodeResult({
+            _tag: "records",
+            records: [offPageMem, ...collateralRecords.slice(0, 20)],
+            next: null,
+          }),
+        );
+      },
+      control: async () =>
+        success(
+          receipt({
+            _tag: "batch",
+            items: [{ _tag: "rejected", reason: "stale-preview" }],
+          }),
+        ),
+    });
+
+    await forgetHarness.flow.run(
+      {
+        kind: "forget-batch",
+        label: "Forget",
+        records: [
+          decodeRecordRef({ recordId: "mem-1", revision: 1 }),
+          decodeRecordRef({ recordId: "mem-2", revision: 1 }),
+        ],
+      },
+      flowData,
+    );
+    const reviewStep = forgetHarness.flow.getSnapshot().step;
+    expect(reviewStep?.kind).toBe("review");
+    if (reviewStep?.kind !== "review" || reviewStep.confirm === null) {
+      throw new Error("Expected review step with confirm");
+    }
+    expect(reviewStep.text).toContain("Loaded memory");
+    expect(reviewStep.text).toContain("Off-page memory");
+    expect(reviewStep.text).toContain("2 more affected records: col-21, col-22");
+    expect(recordLookupCalls.some((q) => q._tag === "record-ids")).toBe(true);
+
+    const staleReceipt = await forgetHarness.flow.run(reviewStep.confirm, flowData);
+    expect(staleReceipt?.outcome).toEqual({
+      _tag: "batch",
+      items: [{ _tag: "rejected", reason: "stale-preview" }],
+    });
+    expect(forgetHarness.flow.getSnapshot()).toMatchObject({
+      step: { kind: "review", confirm: null },
+      notice: {
+        tone: "error",
+        text: "This preview changed. Review a new preview before you confirm.",
+      },
+    });
+
+    const legacyHarness = harness({
+      query: async () => success(decodeResult({ _tag: "not-enabled" })),
+    });
+    await legacyHarness.flow.run(
+      {
+        kind: "forget-batch",
+        label: "Forget",
+        records: [decodeRecordRef({ recordId: "mem-1", revision: 1 })],
+      },
+      flowData,
+    );
+    expect(legacyHarness.flow.getSnapshot()).toMatchObject({
+      step: null,
+      notice: {
+        tone: "error",
+        text: "Batch actions are not available on this relay yet. Forget memories one at a time instead.",
+      },
+    });
+
+    const partialHarness = harness({
+      control: async () =>
+        success(
+          receipt({
+            _tag: "batch",
+            items: [
+              { _tag: "applied", refs: [{ _tag: "record", recordId: "r-1" }] },
+              { _tag: "rejected", reason: "stale-revision" },
+              { _tag: "applied", refs: [{ _tag: "record", recordId: "r-3" }] },
+            ],
+          }),
+        ),
+    });
+    const partialReceipt = await partialHarness.flow.run(
+      {
+        kind: "control",
+        label: "Dismiss",
+        command: decodeDirectCommand({
+          _tag: "batch-control",
+          items: [
+            {
+              _tag: "resolve-review",
+              reviewItem: { recordId: "r-1", revision: 1 },
+              resolution: "dismiss",
+            },
+            {
+              _tag: "resolve-review",
+              reviewItem: { recordId: "r-2", revision: 1 },
+              resolution: "dismiss",
+            },
+            {
+              _tag: "resolve-review",
+              reviewItem: { recordId: "r-3", revision: 1 },
+              resolution: "dismiss",
+            },
+          ],
+        }),
+      },
+      flowData,
+    );
+    expect(partialReceipt?.outcome._tag).toBe("batch");
+    expect(partialHarness.flow.getSnapshot()).toMatchObject({
+      step: null,
+      notice: { tone: "error", text: "Saved 2 of 3 items. 1 needed attention." },
     });
   });
 });

@@ -978,6 +978,20 @@ const runRls = Effect.fn("SharedContextPostgres.affectedRoles")(function* (
   });
   NodeAssert.equal(receipt.outcome._tag, "applied");
   const admin = yield* Kit.makeAdminClient(database.connectionString);
+  yield* Kit.query(
+    admin,
+    `INSERT INTO ${Kit.quoteIdentifier(getTableName(Tables.relayScBatchReceipts))} (account_id, idempotency_key, request_digest, receipt, account_revision) VALUES ($1, $2, $3, $4::jsonb, 1)`,
+    [
+      actor.accountId,
+      "pg-rls-batch-receipt",
+      "a".repeat(64),
+      encodeJson({
+        actor: actor.accountId,
+        accountRevision: 1,
+        outcome: { _tag: "batch", items: [{ _tag: "applied", refs: [] }] },
+      }),
+    ],
+  );
   const ownerRows = yield* Kit.query(
     admin,
     `SELECT count(*)::int AS count FROM ${Kit.quoteIdentifier(getTableName(Tables.relayScAccountHeads))} WHERE account_id = $1`,
@@ -1025,6 +1039,7 @@ const runRls = Effect.fn("SharedContextPostgres.affectedRoles")(function* (
       reads,
       tables.map((table) => ({ table: table.table_name, rows: [{ count: 0 }] })),
     );
+    yield* Kit.query(admin, "SAVEPOINT rls_head_write");
     const writeDenied = yield* Kit.query(
       admin,
       `INSERT INTO ${Kit.quoteIdentifier(getTableName(Tables.relayScAccountHeads))} (account_id, revision, epoch, log_floor, enabled_at, updated_at) VALUES ($1, 0, 1, 0, $2, $2)`,
@@ -1035,14 +1050,40 @@ const runRls = Effect.fn("SharedContextPostgres.affectedRoles")(function* (
         onSuccess: () => false,
       }),
     );
+    yield* Kit.query(admin, "ROLLBACK TO SAVEPOINT rls_head_write");
+    const batchWriteDenied = yield* Kit.query(
+      admin,
+      `INSERT INTO ${Kit.quoteIdentifier(getTableName(Tables.relayScBatchReceipts))} (account_id, idempotency_key, request_digest, receipt, account_revision) VALUES ($1, $2, $3, $4::jsonb, 1)`,
+      [
+        actor.accountId,
+        `forged-batch-${role}`,
+        "b".repeat(64),
+        encodeJson({
+          actor: actor.accountId,
+          accountRevision: 1,
+          outcome: { _tag: "batch", items: [{ _tag: "applied", refs: [] }] },
+        }),
+      ],
+    ).pipe(
+      Effect.match({
+        onFailure: (error) => isAuthorizationFailure(error.cause),
+        onSuccess: () => false,
+      }),
+    );
     yield* Kit.query(admin, "ROLLBACK");
     NodeAssert.equal(writeDenied, true, `${role} must not write shared account heads`);
+    NodeAssert.equal(batchWriteDenied, true, `${role} must not write shared batch receipts`);
   }
   const after = yield* Kit.query(
     admin,
     `SELECT count(*)::int AS count FROM ${Kit.quoteIdentifier(getTableName(Tables.relayScAccountHeads))}`,
   );
   NodeAssert.deepEqual(decodeCounts(after.rows), [{ count: 1 }]);
+  const afterBatch = yield* Kit.query(
+    admin,
+    `SELECT count(*)::int AS count FROM ${Kit.quoteIdentifier(getTableName(Tables.relayScBatchReceipts))}`,
+  );
+  NodeAssert.deepEqual(decodeCounts(afterBatch.rows), [{ count: 1 }]);
 });
 
 interface ExplainPlanNode {

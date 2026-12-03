@@ -57,7 +57,12 @@ export const loadedPolicy = Effect.fn("ManagedPolicy.loadedPolicy")(function* (
 /** The organization whose policy switches `capability` off. Only an explicit `false` restricts. */
 export function deniedBy(
   policy: Pick<ManagedPolicy["Service"], "document">,
-  capability: "webhookTasks" | "browserCookieImport" | "previewTunnel" | "worktreeLayoutCommands",
+  capability:
+    | "webhookTasks"
+    | "browserCookieImport"
+    | "browserExtensions"
+    | "previewTunnel"
+    | "worktreeLayoutCommands",
 ): string | undefined {
   return policy.document?.limits?.[capability] === false ? policy.document.organization : undefined;
 }
@@ -115,6 +120,7 @@ function summarizeLimits(
     clients,
     webhookTasks,
     browserCookieImport,
+    browserExtensions,
     previewTunnel,
     worktreeLayoutCommands,
     providers,
@@ -127,6 +133,7 @@ function summarizeLimits(
     ...(ManagedLimits.allowsConnect({ document }) ? {} : { connect: false }),
     ...(webhookTasks === undefined ? {} : { webhookTasks }),
     ...(browserCookieImport === undefined ? {} : { browserCookieImport }),
+    ...(browserExtensions === undefined ? {} : { browserExtensions }),
     ...(previewTunnel === undefined ? {} : { previewTunnel }),
     ...(worktreeLayoutCommands === undefined ? {} : { worktreeLayoutCommands }),
     ...(providers?.allowedDrivers === undefined && !hasLockedFields

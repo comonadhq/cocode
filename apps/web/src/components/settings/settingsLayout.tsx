@@ -33,6 +33,7 @@ import {
   SettingInheritance,
   type SettingInheritanceState,
   type SettingOverridingProject,
+  type SettingValueFormatter,
 } from "./SettingInheritance";
 
 const EMPTY_SETTING_KEYS: readonly (keyof ServerSettings)[] = [];
@@ -319,6 +320,7 @@ export function SettingsRow({
   managedPaths = EMPTY_MANAGED_PATHS,
   mixed: mixedOverride,
   managed,
+  formatSettingValue,
   children,
   className,
   ...rowProps
@@ -335,6 +337,7 @@ export function SettingsRow({
   managedPaths?: readonly string[];
   mixed?: boolean;
   managed?: string | undefined;
+  formatSettingValue?: SettingValueFormatter;
   children?: ReactNode;
 }) {
   const targetRef = useSettingsSearchTarget<HTMLDivElement>(rowProps.id);
@@ -475,6 +478,7 @@ export function SettingsRow({
         environments={context.connectedEnvironments}
         keys={settingKeys}
         overridingProjects={overridingProjects}
+        {...(formatSettingValue ? { formatSettingValue } : {})}
         {...(canWriteSettings
           ? {
               onClearOverrides: (entries: readonly ProjectOverrideEntry[]) =>

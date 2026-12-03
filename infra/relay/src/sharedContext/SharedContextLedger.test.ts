@@ -7210,6 +7210,7 @@ it.effect(
         suppressionPages: true,
         renameSharedProject: true,
         reviewedPreviewDigest: true,
+        batchControl: true,
       });
       expect(summary.overview.suppressions.length).toBe(50);
       expect(summary.overview.omitted?.suppressions).toBe(51);
@@ -7409,6 +7410,7 @@ it.effect(
         suppressionPages: true,
         renameSharedProject: true,
         reviewedPreviewDigest: true,
+        batchControl: true,
       });
       expect(summaryOverview.overview.suppressions.length).toBe(50);
       expect(summaryOverview.overview.omitted?.suppressions).toBe(1);
@@ -8192,6 +8194,7 @@ it.effect(
         renameSharedProject: true,
         threadCaptureExclusion: true,
         reviewedPreviewDigest: true,
+        batchControl: true,
       });
 
       const crossAccountRename = yield* b.ledger.control(
@@ -10078,5 +10081,974 @@ it.effect(
         }),
       );
       expect(conflictC.outcome).toEqual({ _tag: "rejected", reason: "idempotency-conflict" });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:b02-batch-relay] executes mixed batches in one revision, refuses destructive request approvals, preserves cross-store idempotency conflicts, and honors recovery hold and account isolation",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("b02-batch-relay");
+      const other = yield* setupCapture("b02-batch-other");
+      const db = yield* RelayDb.RelayDb;
+
+      expect(yield* f.ledger.stageChunk(f.env, f.chunk)).toBe(true);
+      yield* f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "seed-source",
+          batch: { _tag: "captured", items: [f.manifest] },
+        }),
+      );
+
+      const rev1 = decodeRecordId("batch-review-1");
+      const rev2 = decodeRecordId("batch-review-2");
+      const mem1 = decodeRecordId("batch-memory-1");
+      const prop1 = decodeRecordId("batch-proposal-1");
+      const seedRecord = (
+        recordId: Sc.RecordId,
+        body: Sc.SharedRecordBody,
+        evidence: ReadonlyArray<Sc.EvidenceRef>,
+      ) =>
+        Effect.gen(function* () {
+          yield* db.insert(Tables.relayScRecords).values({
+            accountId: f.actor.accountId,
+            recordId,
+            kind: body._tag,
+            revision: 1,
+            sharedProjectId: f.projectId,
+            body,
+            author: { _tag: "user", accountId: f.actor.accountId },
+            claimFingerprint: null,
+            state: "active",
+            changedAt: 5,
+          });
+          for (const item of evidence) {
+            yield* db.insert(Tables.relayScRecordEvidence).values({
+              accountId: f.actor.accountId,
+              recordId,
+              sourceUnitId: item.sourceUnitId,
+            });
+          }
+        });
+
+      const unitRef = { sourceUnitId: f.manifest.sourceUnitId };
+      yield* seedRecord(
+        mem1,
+        {
+          _tag: "memory",
+          scope: { _tag: "project", sharedProjectId: f.projectId },
+          claim: "Original memory",
+          basis: "owner-input",
+          evidence: [unitRef],
+        },
+        [unitRef],
+      );
+      yield* seedRecord(
+        rev1,
+        {
+          _tag: "review-item",
+          scope: { _tag: "project", sharedProjectId: f.projectId },
+          reason: "uncertain-conflict",
+          candidate: "Accepted candidate memory",
+          contests: null,
+          sources: [unitRef],
+        },
+        [unitRef],
+      );
+      yield* seedRecord(
+        rev2,
+        {
+          _tag: "review-item",
+          scope: { _tag: "project", sharedProjectId: f.projectId },
+          reason: "uncertain-conflict",
+          candidate: "Dismissed candidate memory",
+          contests: null,
+          sources: [unitRef],
+        },
+        [unitRef],
+      );
+      yield* seedRecord(
+        prop1,
+        {
+          _tag: "plan-proposal",
+          sharedProjectId: f.projectId,
+          baseAccepted: null,
+          items: [{ key: Sc.PlanItemKey.make("step-1"), text: "Ship batch triage" }],
+          evidence: [unitRef],
+        },
+        [unitRef],
+      );
+
+      const proposer = {
+        _tag: "thread-agent" as const,
+        threadId: decodeThreadId("batch-proposer-thread"),
+        driver: "codex",
+      };
+      const propose = (idempotencyKey: string, command: Sc.AgentProposalCommand) =>
+        f.ledger.publish(
+          f.env,
+          publication({
+            idempotencyKey,
+            batch: { _tag: "propose-control", proposer, localProjectId: "local", command },
+          }),
+        );
+
+      const safeProposal = yield* propose("prop-safe-req", {
+        _tag: "correct-memory",
+        scope: { _tag: "project", sharedProjectId: f.projectId },
+        statement: "Use pnpm workspace scripts.",
+        supersedes: null,
+      });
+      const deleteProposal = yield* propose("prop-delete-req", {
+        _tag: "delete-scope",
+        scope: { _tag: "source-units", sourceUnitIds: [f.manifest.sourceUnitId] },
+        previewDigest: decodeContentDigest("a".repeat(64)),
+      });
+      const forgetProposal = yield* propose("prop-forget-req", {
+        _tag: "forget-memory",
+        record: { recordId: mem1, revision: decodeRecordRevision(1) },
+        previewDigest: decodeContentDigest("b".repeat(64)),
+      });
+
+      const requestIdOf = (receipt: Sc.PublicationReceipt): Sc.ControlRequestId => {
+        const first = receipt.items[0]?.result;
+        if (first?._tag !== "proposal" || first.ref._tag !== "control-request") {
+          throw new Error("Expected proposal control-request ref");
+        }
+        return first.ref.requestId;
+      };
+      const safeReqId = requestIdOf(safeProposal);
+      const deleteReqId = requestIdOf(deleteProposal);
+      const forgetReqId = requestIdOf(forgetProposal);
+
+      const beforeOverview = yield* f.ledger.query(f.actor, { _tag: "overview", summary: true });
+      if (beforeOverview._tag !== "overview") throw new Error("Expected overview");
+      const revBefore = beforeOverview.overview.revision;
+      const deleteReqChangedAt = beforeOverview.overview.pendingRequests.find(
+        (req) => req.requestId === deleteReqId,
+      )?.changedAt;
+      expect(deleteReqChangedAt).toBeDefined();
+
+      const batchEnvelope = directControl({
+        idempotencyKey: "batch-mixed-1",
+        command: {
+          _tag: "batch-control",
+          items: [
+            {
+              _tag: "resolve-review",
+              reviewItem: { recordId: rev1, revision: 1 },
+              resolution: "accept-candidate",
+            },
+            {
+              _tag: "resolve-review",
+              reviewItem: { recordId: rev1, revision: 1 },
+              resolution: "dismiss",
+            },
+            {
+              _tag: "decide-proposal",
+              proposal: { recordId: prop1, revision: 1 },
+              sharedProjectId: f.projectId,
+              decision: "accept",
+            },
+            {
+              _tag: "decide-control-request",
+              requestId: safeReqId,
+              decision: "accept",
+            },
+            {
+              _tag: "decide-control-request",
+              requestId: deleteReqId,
+              decision: "accept",
+            },
+            {
+              _tag: "decide-control-request",
+              requestId: forgetReqId,
+              decision: "accept",
+            },
+            {
+              _tag: "correct-memory",
+              scope: { _tag: "project", sharedProjectId: f.projectId },
+              statement: "Direct batch correction.",
+              supersedes: null,
+            },
+          ],
+        },
+      });
+
+      const receipt = yield* f.ledger.control(f.actor, batchEnvelope);
+      expect(receipt.accountRevision).toBe(revBefore + 1);
+      if (receipt.outcome._tag !== "batch") throw new Error("Expected batch outcome");
+      expect(receipt.outcome.items.map((item) => item._tag)).toEqual([
+        "applied",
+        "rejected",
+        "applied",
+        "applied",
+        "rejected",
+        "rejected",
+        "applied",
+      ]);
+      expect(receipt.outcome.items[1]).toEqual({ _tag: "rejected", reason: "stale-revision" });
+      expect(receipt.outcome.items[4]).toEqual({
+        _tag: "rejected",
+        reason: "requires-reviewed-digest",
+      });
+      expect(receipt.outcome.items[5]).toEqual({
+        _tag: "rejected",
+        reason: "requires-reviewed-digest",
+      });
+
+      const legacyReceiptRows = yield* db
+        .select({ key: Tables.relayScReceipts.idempotencyKey })
+        .from(Tables.relayScReceipts)
+        .where(
+          and(
+            eq(Tables.relayScReceipts.accountId, f.actor.accountId),
+            eq(Tables.relayScReceipts.idempotencyKey, "batch-mixed-1"),
+          ),
+        );
+      expect(legacyReceiptRows).toEqual([]);
+      const batchReceiptRows = yield* db
+        .select({ key: Tables.relayScBatchReceipts.idempotencyKey })
+        .from(Tables.relayScBatchReceipts)
+        .where(
+          and(
+            eq(Tables.relayScBatchReceipts.accountId, f.actor.accountId),
+            eq(Tables.relayScBatchReceipts.idempotencyKey, "batch-mixed-1"),
+          ),
+        );
+      expect(batchReceiptRows).toEqual([{ key: "batch-mixed-1" }]);
+
+      expect(yield* f.ledger.control(f.actor, batchEnvelope)).toEqual(receipt);
+      const changedPayload = yield* f.ledger.control(
+        f.actor,
+        directControl({
+          idempotencyKey: "batch-mixed-1",
+          command: {
+            _tag: "batch-control",
+            items: [
+              {
+                _tag: "resolve-review",
+                reviewItem: { recordId: rev2, revision: 1 },
+                resolution: "dismiss",
+              },
+            ],
+          },
+        }),
+      );
+      expect(changedPayload.outcome).toEqual({ _tag: "rejected", reason: "idempotency-conflict" });
+      const singleReuse = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "batch-mixed-1",
+          command: {
+            _tag: "resolve-review",
+            reviewItem: { recordId: rev2, revision: 1 },
+            resolution: "dismiss",
+          },
+        }),
+      );
+      expect(singleReuse.outcome).toEqual({ _tag: "rejected", reason: "idempotency-conflict" });
+      const batchReusingSingleKey = yield* f.ledger.control(
+        f.actor,
+        directControl({
+          idempotencyKey: "enable",
+          command: {
+            _tag: "batch-control",
+            items: [
+              {
+                _tag: "resolve-review",
+                reviewItem: { recordId: rev2, revision: 1 },
+                resolution: "dismiss",
+              },
+            ],
+          },
+        }),
+      );
+      expect(batchReusingSingleKey.outcome).toEqual({
+        _tag: "rejected",
+        reason: "idempotency-conflict",
+      });
+      const pubReusingBatchKey = yield* f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "batch-mixed-1",
+          batch: { _tag: "captured", items: [f.manifest] },
+        }),
+      );
+      expect(pubReusingBatchKey.items).toEqual([
+        { index: 0, result: { _tag: "rejected", reason: "integrity-mismatch" } },
+      ]);
+
+      const afterMixed = yield* f.ledger.query(f.actor, { _tag: "overview", summary: true });
+      if (afterMixed._tag !== "overview") throw new Error("Expected overview");
+      expect(
+        afterMixed.overview.pendingRequests.find((req) => req.requestId === deleteReqId)?.changedAt,
+      ).toBe(deleteReqChangedAt);
+      expect(afterMixed.overview.deletions).toEqual([]);
+      expect(afterMixed.overview.suppressions).toEqual([]);
+
+      const bulkReject = yield* f.ledger.control(
+        f.actor,
+        directControl({
+          idempotencyKey: "batch-reject-destructive",
+          command: {
+            _tag: "batch-control",
+            items: [
+              { _tag: "decide-control-request", requestId: deleteReqId, decision: "reject" },
+              { _tag: "decide-control-request", requestId: forgetReqId, decision: "reject" },
+            ],
+          },
+        }),
+      );
+      if (bulkReject.outcome._tag !== "batch") throw new Error("Expected batch outcome");
+      expect(bulkReject.outcome.items.map((item) => item._tag)).toEqual(["applied", "applied"]);
+      const afterReject = yield* f.ledger.query(f.actor, { _tag: "overview", summary: true });
+      if (afterReject._tag !== "overview") throw new Error("Expected overview");
+      expect(afterReject.overview.pendingRequests).toEqual([]);
+      expect(afterReject.overview.deletions).toEqual([]);
+      expect(afterReject.overview.suppressions).toEqual([]);
+
+      const crossAccountBatch = yield* other.ledger.control(
+        other.actor,
+        directControl({
+          idempotencyKey: "batch-mixed-1",
+          command: {
+            _tag: "batch-control",
+            items: [
+              {
+                _tag: "resolve-review",
+                reviewItem: { recordId: rev2, revision: 1 },
+                resolution: "dismiss",
+              },
+            ],
+          },
+        }),
+      );
+      if (crossAccountBatch.outcome._tag !== "batch") throw new Error("Expected batch outcome");
+      expect(crossAccountBatch.outcome.items).toEqual([
+        { _tag: "rejected", reason: "stale-revision" },
+      ]);
+
+      yield* db
+        .update(Tables.relayScBatchReceipts)
+        .set({ receipt: sql`'null'::jsonb` })
+        .where(
+          and(
+            eq(Tables.relayScBatchReceipts.accountId, f.actor.accountId),
+            eq(Tables.relayScBatchReceipts.idempotencyKey, "batch-mixed-1"),
+          ),
+        );
+      expect((yield* Effect.flip(f.ledger.control(f.actor, batchEnvelope)))._tag).toBe(
+        "SharedContextLedgerPersistenceError",
+      );
+
+      yield* db
+        .update(Tables.relayScAccountHeads)
+        .set({ recoveryHold: "restore-epoch-unverified" })
+        .where(eq(Tables.relayScAccountHeads.accountId, f.actor.accountId));
+      expect(
+        (yield* Effect.flip(
+          f.ledger.control(
+            f.actor,
+            directControl({
+              idempotencyKey: "batch-under-hold",
+              command: {
+                _tag: "batch-control",
+                items: [
+                  {
+                    _tag: "resolve-review",
+                    reviewItem: { recordId: rev2, revision: 1 },
+                    resolution: "dismiss",
+                  },
+                ],
+              },
+            }),
+          ),
+        ))._tag,
+      ).toBe("SharedContextRecoveryHold");
+      expect(
+        (yield* Effect.flip(
+          f.ledger.query(f.actor, {
+            _tag: "forget-batch-preview",
+            records: [{ recordId: mem1, revision: decodeRecordRevision(1) }],
+          }),
+        ))._tag,
+      ).toBe("SharedContextRecoveryHold");
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:b02-batch-commit] rolls back records, suppressions, receipt, changes, and head atomically on mid-commit DB failures and succeeds on retry with the same key",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("b02-batch-commit");
+      const db = yield* RelayDb.RelayDb;
+
+      for (const target of [
+        { table: "relay_sc_batch_receipts", event: "INSERT", key: "atomic-fail-receipt" },
+        { table: "relay_sc_changes", event: "INSERT", key: "atomic-fail-changes" },
+        { table: "relay_sc_account_heads", event: "UPDATE", key: "atomic-fail-head" },
+      ] as const) {
+        const before = yield* f.ledger.query(f.actor, { _tag: "overview", summary: true });
+        if (before._tag !== "overview") throw new Error("Expected overview");
+        const revBefore = before.overview.revision;
+
+        const fnName = `fail_${target.table}_for_b02_commit`;
+        const trgName = `trg_${fnName}`;
+        yield* db.$client.unsafe(
+          `CREATE OR REPLACE FUNCTION ${fnName}() RETURNS trigger
+           LANGUAGE plpgsql AS $$
+           BEGIN
+             IF NEW.account_id = '${f.actor.accountId}' THEN
+               RAISE EXCEPTION 'injected ${target.table} failure';
+             END IF;
+             RETURN NEW;
+           END $$`,
+        );
+        yield* db.$client.unsafe(
+          `CREATE TRIGGER ${trgName}
+           BEFORE ${target.event} ON ${target.table}
+           FOR EACH ROW EXECUTE FUNCTION ${fnName}()`,
+        );
+
+        const envelope = directControl({
+          idempotencyKey: target.key,
+          command: {
+            _tag: "batch-control",
+            items: [
+              {
+                _tag: "correct-memory",
+                scope: { _tag: "project", sharedProjectId: f.projectId },
+                statement: `Atomic check ${target.table}`,
+                supersedes: null,
+              },
+            ],
+          },
+        });
+        const failed = yield* Effect.flip(f.ledger.control(f.actor, envelope));
+        expect(failed._tag).toBe("SharedContextLedgerPersistenceError");
+
+        yield* db.$client.unsafe(`DROP TRIGGER ${trgName} ON ${target.table}`);
+        yield* db.$client.unsafe(`DROP FUNCTION ${fnName}()`);
+
+        const afterFail = yield* f.ledger.query(f.actor, { _tag: "overview", summary: true });
+        if (afterFail._tag !== "overview") throw new Error("Expected overview");
+        expect(afterFail.overview.revision).toBe(revBefore);
+
+        const leakedRecords = yield* f.ledger.query(f.actor, {
+          _tag: "records",
+          sharedProjectId: f.projectId,
+          kinds: ["correction"],
+          after: null,
+          limit: 50,
+        });
+        if (leakedRecords._tag !== "records") throw new Error("Expected records");
+        expect(
+          leakedRecords.records.some(
+            (rec) =>
+              rec.body._tag === "correction" &&
+              rec.body.statement === `Atomic check ${target.table}`,
+          ),
+        ).toBe(false);
+
+        const retried = yield* f.ledger.control(f.actor, envelope);
+        expect(retried.accountRevision).toBe(revBefore + 1);
+        expect(retried.outcome._tag).toBe("batch");
+      }
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:b02-batch-rollout] omits batchControl capability and rejects batch operations cleanly when relay_sc_batch_receipts is absent while keeping legacy controls working",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("b02-batch-rollout");
+      const db = yield* RelayDb.RelayDb;
+      yield* db.$client.unsafe(`DROP TABLE relay_sc_batch_receipts`);
+
+      const summary = yield* f.ledger.query(f.actor, { _tag: "overview", summary: true });
+      if (summary._tag !== "overview") throw new Error("Expected overview");
+      expect(summary.overview.capabilities?.batchControl).toBeUndefined();
+      const revBefore = summary.overview.revision;
+
+      const batchRejected = yield* f.ledger.control(
+        f.actor,
+        directControl({
+          idempotencyKey: "rollout-batch-1",
+          command: {
+            _tag: "batch-control",
+            items: [
+              {
+                _tag: "correct-memory",
+                scope: { _tag: "project", sharedProjectId: f.projectId },
+                statement: "Must not write without migration",
+                supersedes: null,
+              },
+            ],
+          },
+        }),
+      );
+      expect(batchRejected).toEqual({
+        actor: f.actor.accountId,
+        accountRevision: revBefore,
+        outcome: { _tag: "rejected", reason: "not-enabled" },
+      });
+
+      const previewRejected = yield* f.ledger.query(f.actor, {
+        _tag: "forget-batch-preview",
+        records: [{ recordId: decodeRecordId("missing"), revision: decodeRecordRevision(1) }],
+      });
+      expect(previewRejected).toEqual({ _tag: "not-enabled" });
+
+      const singleOk = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "rollout-single-1",
+          command: {
+            _tag: "correct-memory",
+            scope: { _tag: "project", sharedProjectId: f.projectId },
+            statement: "Legacy control still works",
+            supersedes: null,
+          },
+        }),
+      );
+      expect(singleOk.outcome._tag).toBe("applied");
+      expect(singleOk.accountRevision).toBe(revBefore + 1);
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:b02-forget-undo] computes union-closure collateral across targets, deduplicates refs, rejects competing forgets, and preserves shared-evidence Undo",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("b02-forget-undo");
+      const db = yield* RelayDb.RelayDb;
+
+      const publishSource = (
+        id: string,
+        text: string,
+        copiedFrom: ReadonlyArray<{ readonly recordId: string; readonly revision: number }> = [],
+      ) =>
+        Effect.gen(function* () {
+          const bytes = new TextEncoder().encode(text);
+          const digest = Hex.encode(sha256(bytes));
+          const manifest = sourceManifest({
+            sourceUnitId: id,
+            sharedProjectId: f.projectId,
+            streamKey: `stream-${id}`,
+            range: { first: 0, last: 0 },
+            origin: f.manifest.origin,
+            sourceClass: "owner-input",
+            copiedFrom,
+            preferenceScope: "general",
+            gaps: [],
+            masking: [],
+            chunks: [{ index: 0, digest, byteLength: bytes.byteLength }],
+            contentDigest: digest,
+            byteLength: bytes.byteLength,
+          });
+          yield* f.ledger.stageChunk(f.env, {
+            manifest,
+            index: 0,
+            digest: manifest.contentDigest,
+            base64: Base64.encode(bytes),
+          });
+          yield* f.ledger.publish(
+            f.env,
+            publication({
+              idempotencyKey: `pub-${id}`,
+              batch: { _tag: "captured", items: [manifest] },
+            }),
+          );
+          return manifest.sourceUnitId;
+        });
+
+      const u1 = yield* publishSource("b02-u1", "Unit one");
+      const u2 = yield* publishSource("b02-u2", "Unit two");
+      const uShared = yield* publishSource("b02-u-shared", "Shared unit");
+
+      const m1 = decodeRecordId("b02-m1");
+      const m2 = decodeRecordId("b02-m2");
+      const m3 = decodeRecordId("b02-m3");
+      const uCopy = yield* publishSource("b02-u-copy", "Copied from m1", [
+        { recordId: m1, revision: 1 },
+      ]);
+
+      const seedMemory = (recordId: Sc.RecordId, claim: string, units: Sc.SourceUnitId[]) =>
+        Effect.gen(function* () {
+          yield* db.insert(Tables.relayScRecords).values({
+            accountId: f.actor.accountId,
+            recordId,
+            kind: "memory",
+            revision: 1,
+            sharedProjectId: f.projectId,
+            body: {
+              _tag: "memory",
+              scope: { _tag: "project", sharedProjectId: f.projectId },
+              claim,
+              basis: "owner-input",
+              evidence: units.map((sourceUnitId) => ({ sourceUnitId })),
+            },
+            author: { _tag: "user", accountId: f.actor.accountId },
+            claimFingerprint: null,
+            state: "active",
+            changedAt: 6,
+          });
+          for (const sourceUnitId of units) {
+            yield* db.insert(Tables.relayScRecordEvidence).values({
+              accountId: f.actor.accountId,
+              recordId,
+              sourceUnitId,
+            });
+          }
+        });
+
+      yield* seedMemory(m1, "Memory one", [u1, uShared]);
+      yield* seedMemory(m2, "Memory two", [u2, uShared]);
+      yield* seedMemory(m3, "Collateral memory", [u1, u2]);
+
+      const ref1 = { recordId: m1, revision: decodeRecordRevision(1) };
+      const ref2 = { recordId: m2, revision: decodeRecordRevision(1) };
+
+      expect(
+        yield* f.ledger.query(f.actor, {
+          _tag: "forget-batch-preview",
+          records: [ref1, { recordId: m1, revision: decodeRecordRevision(2) }],
+        }),
+      ).toEqual({ _tag: "not-found" });
+
+      const preview = yield* f.ledger.query(f.actor, {
+        _tag: "forget-batch-preview",
+        records: [ref2, ref1, ref1],
+      });
+      if (preview._tag !== "forget-batch-preview") throw new Error("Expected forget-batch-preview");
+      expect(preview.preview.records).toEqual([ref1, ref2]);
+      expect(preview.preview.units).toEqual([
+        { sourceUnitId: uCopy },
+        { sourceUnitId: uShared },
+        { sourceUnitId: u1 },
+        { sourceUnitId: u2 },
+      ]);
+      expect(preview.preview.collateral).toEqual([
+        {
+          record: { recordId: m3, revision: 1 },
+          outcome: "remains-without-evidence",
+        },
+      ]);
+
+      const badDigest = yield* f.ledger.control(
+        f.actor,
+        directControl({
+          idempotencyKey: "forget-batch-stale-digest",
+          command: {
+            _tag: "batch-control",
+            items: [
+              {
+                _tag: "forget-memories",
+                records: [ref1, ref2],
+                previewDigest: decodeContentDigest("f".repeat(64)),
+              },
+            ],
+          },
+        }),
+      );
+      expect(badDigest.outcome).toEqual({
+        _tag: "batch",
+        items: [{ _tag: "rejected", reason: "stale-preview" }],
+      });
+
+      const fresh = yield* f.ledger.query(f.actor, {
+        _tag: "forget-batch-preview",
+        records: [ref1, ref2],
+      });
+      if (fresh._tag !== "forget-batch-preview") throw new Error("Expected fresh preview");
+
+      const applied = yield* f.ledger.control(
+        f.actor,
+        directControl({
+          idempotencyKey: "forget-batch-apply",
+          command: {
+            _tag: "batch-control",
+            items: [
+              {
+                _tag: "forget-memories",
+                records: [ref2, ref1, ref1],
+                previewDigest: fresh.preview.digest,
+              },
+              {
+                _tag: "forget-memories",
+                records: [ref1, ref2],
+                previewDigest: fresh.preview.digest,
+              },
+            ],
+          },
+        }),
+      );
+      if (applied.outcome._tag !== "batch") throw new Error("Expected batch outcome");
+      expect(applied.outcome.items[0]?._tag).toBe("applied");
+      expect(applied.outcome.items[1]).toEqual({ _tag: "rejected", reason: "stale-revision" });
+
+      const overviewAfterForget = yield* f.ledger.query(f.actor, {
+        _tag: "overview",
+        summary: true,
+      });
+      if (overviewAfterForget._tag !== "overview") throw new Error("Expected overview");
+      const sup1 = overviewAfterForget.overview.suppressions.find((s) => s.record.recordId === m1);
+      const sup2 = overviewAfterForget.overview.suppressions.find((s) => s.record.recordId === m2);
+      expect(overviewAfterForget.overview.suppressions).toHaveLength(2);
+      expect(sup1?.units).toEqual([
+        { sourceUnitId: uCopy },
+        { sourceUnitId: uShared },
+        { sourceUnitId: u1 },
+      ]);
+      expect(sup2?.units).toEqual([{ sourceUnitId: uShared }, { sourceUnitId: u2 }]);
+
+      if (sup1 === undefined || sup2 === undefined) throw new Error("Expected both suppressions");
+      const undo1 = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "undo-m1",
+          command: {
+            _tag: "reverse-suppression",
+            suppressionId: sup1.suppressionId,
+            expectedChangedAt: sup1.changedAt,
+          },
+        }),
+      );
+      expect(undo1.outcome._tag).toBe("applied");
+
+      const revUsingU1 = decodeRecordId("b02-rev-u1");
+      const revUsingShared = decodeRecordId("b02-rev-shared");
+      yield* db.insert(Tables.relayScRecords).values([
+        {
+          accountId: f.actor.accountId,
+          recordId: revUsingU1,
+          kind: "review-item",
+          revision: 1,
+          sharedProjectId: f.projectId,
+          body: {
+            _tag: "review-item",
+            scope: { _tag: "project", sharedProjectId: f.projectId },
+            reason: "uncertain-conflict",
+            candidate: "Candidate from u1",
+            contests: null,
+            sources: [{ sourceUnitId: u1 }],
+          },
+          author: { _tag: "user", accountId: f.actor.accountId },
+          claimFingerprint: null,
+          state: "active",
+          changedAt: undo1.accountRevision,
+        },
+        {
+          accountId: f.actor.accountId,
+          recordId: revUsingShared,
+          kind: "review-item",
+          revision: 1,
+          sharedProjectId: f.projectId,
+          body: {
+            _tag: "review-item",
+            scope: { _tag: "project", sharedProjectId: f.projectId },
+            reason: "uncertain-conflict",
+            candidate: "Candidate from shared",
+            contests: null,
+            sources: [{ sourceUnitId: uShared }],
+          },
+          author: { _tag: "user", accountId: f.actor.accountId },
+          claimFingerprint: null,
+          state: "active",
+          changedAt: undo1.accountRevision,
+        },
+      ]);
+
+      const checkAfterUndo1 = yield* f.ledger.control(
+        f.actor,
+        directControl({
+          idempotencyKey: "check-after-undo-1",
+          command: {
+            _tag: "batch-control",
+            items: [
+              {
+                _tag: "resolve-review",
+                reviewItem: { recordId: revUsingU1, revision: 1 },
+                resolution: "accept-candidate",
+              },
+              {
+                _tag: "resolve-review",
+                reviewItem: { recordId: revUsingShared, revision: 1 },
+                resolution: "accept-candidate",
+              },
+            ],
+          },
+        }),
+      );
+      if (checkAfterUndo1.outcome._tag !== "batch") throw new Error("Expected batch outcome");
+      expect(checkAfterUndo1.outcome.items[0]?._tag).toBe("applied");
+      expect(checkAfterUndo1.outcome.items[1]).toEqual({
+        _tag: "rejected",
+        reason: "stale-revision",
+      });
+
+      const undo2 = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "undo-m2",
+          command: {
+            _tag: "reverse-suppression",
+            suppressionId: sup2.suppressionId,
+            expectedChangedAt: sup2.changedAt,
+          },
+        }),
+      );
+      expect(undo2.outcome._tag).toBe("applied");
+      const acceptShared = yield* f.ledger.control(
+        f.actor,
+        control({
+          idempotencyKey: "accept-shared-after-undo-2",
+          command: {
+            _tag: "resolve-review",
+            reviewItem: { recordId: revUsingShared, revision: 1 },
+            resolution: "accept-candidate",
+          },
+        }),
+      );
+      expect(acceptShared.outcome._tag).toBe("applied");
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "[control:b02-batch-sync] converges environment sync cleanly via snapshot recovery when a 50-item batch emits more than 100 change refs in one revision",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* setupCapture("b02-batch-sync");
+      const db = yield* RelayDb.RelayDb;
+
+      expect(yield* f.ledger.stageChunk(f.env, f.chunk)).toBe(true);
+      yield* f.ledger.publish(
+        f.env,
+        publication({
+          idempotencyKey: "sync-seed-source",
+          batch: { _tag: "captured", items: [f.manifest] },
+        }),
+      );
+      const bindingBefore = yield* f.ledger.binding(f.env, null);
+      const cursorBefore: Sc.SyncCursor = {
+        epoch: bindingBefore.epoch,
+        revision: bindingBefore.head,
+        changeId: bindingBefore.headChangeId,
+      };
+
+      const items: Array<Sc.BatchControlItem> = [];
+      for (let i = 0; i < 50; i += 1) {
+        const contestedId = decodeRecordId(`sync-contested-${i}`);
+        const reviewId = decodeRecordId(`sync-review-${i}`);
+        yield* db.insert(Tables.relayScRecords).values([
+          {
+            accountId: f.actor.accountId,
+            recordId: contestedId,
+            kind: "memory",
+            revision: 1,
+            sharedProjectId: f.projectId,
+            body: {
+              _tag: "memory",
+              scope: { _tag: "project", sharedProjectId: f.projectId },
+              claim: `Old claim ${i}`,
+              basis: "owner-input",
+              evidence: [{ sourceUnitId: f.manifest.sourceUnitId }],
+            },
+            author: { _tag: "user", accountId: f.actor.accountId },
+            claimFingerprint: null,
+            state: "active",
+            changedAt: bindingBefore.head,
+          },
+          {
+            accountId: f.actor.accountId,
+            recordId: reviewId,
+            kind: "review-item",
+            revision: 1,
+            sharedProjectId: f.projectId,
+            body: {
+              _tag: "review-item",
+              scope: { _tag: "project", sharedProjectId: f.projectId },
+              reason: "uncertain-conflict",
+              candidate: `New claim ${i}`,
+              contests: { recordId: contestedId, revision: decodeRecordRevision(1) },
+              sources: [{ sourceUnitId: f.manifest.sourceUnitId }],
+            },
+            author: { _tag: "user", accountId: f.actor.accountId },
+            claimFingerprint: null,
+            state: "active",
+            changedAt: bindingBefore.head,
+          },
+        ]);
+        items.push({
+          _tag: "resolve-review",
+          reviewItem: { recordId: reviewId, revision: decodeRecordRevision(1) },
+          resolution: "accept-candidate",
+        });
+      }
+
+      const bigBatch = yield* f.ledger.control(
+        f.actor,
+        directControl({
+          idempotencyKey: "batch-50-reviews",
+          command: { _tag: "batch-control", items },
+        }),
+      );
+      if (bigBatch.outcome._tag !== "batch") throw new Error("Expected batch outcome");
+      expect(bigBatch.outcome.items.every((item) => item._tag === "applied")).toBe(true);
+
+      const pulled = yield* f.ledger.pull(f.env, { cursor: cursorBefore, limit: 100 });
+      expect(pulled).toEqual({
+        _tag: "snapshot-required",
+        epoch: bindingBefore.epoch,
+        reason: "revision-too-large",
+      });
+
+      const snapshotRefs: Sc.EntityRef[] = [];
+      let request: Sc.SnapshotRequest = { after: null, limit: 100 };
+      let position: Sc.SnapshotPage | undefined;
+      for (;;) {
+        const page: Sc.SnapshotPage = yield* f.ledger.snapshot(f.env, request);
+        position = page;
+        snapshotRefs.push(...page.refs);
+        if (page.nextAfter === null) break;
+        request = {
+          after: page.nextAfter,
+          position: {
+            epoch: page.epoch,
+            revision: page.revision,
+            changeId: page.changeId,
+          },
+          limit: 100,
+        };
+      }
+      expect(position.revision).toBe(bigBatch.accountRevision);
+      const recordRefs = snapshotRefs.filter((ref) => ref._tag === "record");
+      const hydrated = yield* f.ledger.hydrate(f.env, {
+        refs: recordRefs,
+        sourceBodies: "none",
+      });
+      const activeNewClaims = hydrated.entities.filter(
+        (entry) =>
+          entry.entity._tag === "record" &&
+          entry.entity.record.body._tag === "memory" &&
+          entry.entity.record.body.claim.startsWith("New claim "),
+      );
+      expect(activeNewClaims).toHaveLength(50);
+
+      const caughtUp = yield* f.ledger.pull(f.env, {
+        cursor: {
+          epoch: position.epoch,
+          revision: position.revision,
+          changeId: position.changeId,
+        },
+        limit: 100,
+      });
+      expect(caughtUp._tag).toBe("changes");
+      if (caughtUp._tag === "changes") {
+        expect(caughtUp.entries).toEqual([]);
+        expect(caughtUp.through).toBe(bigBatch.accountRevision);
+      }
     }).pipe(Effect.provide(testLayer)),
 );

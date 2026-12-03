@@ -17,6 +17,7 @@ export const sandboxDisabled = (env: Readonly<Record<string, string | undefined>
 /** Set on Ubuntu 23.10+: unprivileged user namespaces need an AppArmor profile. */
 const USERNS_RESTRICTION = "/proc/sys/kernel/apparmor_restrict_unprivileged_userns";
 export const APPARMOR_PROFILE_PATH = "/etc/apparmor.d/cocode-chrome-headless-shell";
+export const FULL_CHROME_APPARMOR_PROFILE_PATH = "/etc/apparmor.d/cocode-chrome";
 
 /** Match Ubuntu's Chrome profile; unconfined adds nothing beyond userns. */
 export const APPARMOR_PROFILE = `# Written by \`cocode browser setup\`: lets CoCode's headless browser use Chrome's sandbox.
@@ -29,6 +30,26 @@ profile cocode-chrome-headless-shell /**/tools/chrome-headless-shell/*/*/chrome-
   include if exists <local/cocode-chrome-headless-shell>
 }
 `;
+
+export const FULL_CHROME_APPARMOR_PROFILE = `# Written by \`cocode browser setup --extensions\`: lets CoCode's full Chrome browser use Chrome's sandbox.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile cocode-chrome /**/tools/chrome/*/*/chrome flags=(unconfined) {
+  userns,
+
+  include if exists <local/cocode-chrome>
+}
+`;
+
+export const FULL_CHROME_EXTRA_DEBIAN_PACKAGES: ReadonlyArray<ReadonlyArray<string>> = [
+  ["libcairo2"],
+  ["libpango-1.0-0"],
+  ["libcups2t64", "libcups2"],
+  ["libnspr4"],
+  ["libdrm2"],
+  ["libxshmfence1"],
+];
 
 /** Ubuntu 24.04 and Debian 13 use some t64 library names; choose names available through apt. */
 export const DEBIAN_PACKAGES: ReadonlyArray<ReadonlyArray<string>> = [
@@ -144,3 +165,11 @@ export const sandboxBlocked = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   return !(yield* fs.exists(APPARMOR_PROFILE_PATH).pipe(Effect.orElseSucceed(() => false)));
 }).pipe(Effect.withSpan("PreviewBrowserHost.sandboxBlocked"));
+
+export const fullChromeSandboxBlocked = Effect.gen(function* () {
+  if (!(yield* usernsRestricted)) return false;
+  const fs = yield* FileSystem.FileSystem;
+  return !(yield* fs
+    .exists(FULL_CHROME_APPARMOR_PROFILE_PATH)
+    .pipe(Effect.orElseSucceed(() => false)));
+}).pipe(Effect.withSpan("PreviewBrowserHost.fullChromeSandboxBlocked"));
