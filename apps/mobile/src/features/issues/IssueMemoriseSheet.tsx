@@ -33,6 +33,7 @@ export function useIssueMemorise(props: {
   const canDraft = useAtomValue(issueEnvironment.memoryDrafts.permissionAtom(environmentId));
   const accountView = useAtomValue(sharedContextAccount.accountAtom);
   const pendingBatches = useAtomValue(sharedContextAccount.pendingBatchesAtom);
+  const pendingSingles = useAtomValue(IssueMemoryDrafts.pendingSingleMemorySavesAtom);
   const runDrafts = useAtomCommand(issueEnvironment.memoryDrafts, { reportFailure: false });
   const runControl = useAtomCommand(sharedContextAccount.control, { reportFailure: false });
 
@@ -53,6 +54,7 @@ export function useIssueMemorise(props: {
     environmentId,
     reference.projectId,
     pendingBatches,
+    IssueMemoryDrafts.getPendingSingleMemorySave(pendingSingles, accountId),
   );
 
   const [rawState, setRawState] = useState<IssueMemoryDrafts.IssueMemoryDraftSessionState>(() =>
@@ -96,6 +98,10 @@ export function useIssueMemorise(props: {
         environmentId,
         reference.projectId,
         registry.get(sharedContextAccount.pendingBatchesAtom),
+        IssueMemoryDrafts.getPendingSingleMemorySave(
+          registry.get(IssueMemoryDrafts.pendingSingleMemorySavesAtom),
+          accountId,
+        ),
       );
       if (result._tag === "Failure") {
         const message = issueCommandError(result) ?? "Could not extract memories from this issue.";
@@ -165,6 +171,15 @@ export function useIssueMemorise(props: {
       },
     })
       .then((next) => {
+        if (next.pendingSingle !== null) {
+          IssueMemoryDrafts.setPendingSingleMemorySave(
+            registry,
+            accountId,
+            next.pendingSingle.command,
+          );
+        } else if (state.pendingSingle !== null) {
+          IssueMemoryDrafts.setPendingSingleMemorySave(registry, accountId, null);
+        }
         const liveAccount = registry.get(sharedContextAccount.accountAtom);
         const liveAccountId = liveAccount.kind === "ready" ? liveAccount.session.accountId : null;
         const liveOverview = liveAccount.kind === "ready" ? liveAccount.overview : null;
@@ -173,6 +188,10 @@ export function useIssueMemorise(props: {
           environmentId,
           reference.projectId,
           registry.get(sharedContextAccount.pendingBatchesAtom),
+          IssueMemoryDrafts.getPendingSingleMemorySave(
+            registry.get(IssueMemoryDrafts.pendingSingleMemorySavesAtom),
+            accountId,
+          ),
         );
         const syncedNext = IssueMemoryDrafts.syncDraftContext(next, {
           issueKey,

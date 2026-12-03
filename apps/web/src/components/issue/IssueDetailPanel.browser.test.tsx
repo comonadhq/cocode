@@ -744,4 +744,82 @@ describe("IssueDetailPanel", () => {
     expect(state.controlCalls).toHaveLength(2);
     expect(state.controlCalls[1]).toEqual(state.controlCalls[0]);
   });
+
+  it("preserves an ambiguous legacy individual save across closing and reopening Memorise", async () => {
+    const sharedProjId = SharedProjectId.make("sp-core");
+    const accountId = AccountId.make("acct-1");
+    setDetail(defaultDetail);
+    const legacyAccount = makeReadyAccount(accountId, sharedProjId);
+    state.accountView = {
+      ...legacyAccount,
+      overview: {
+        ...(legacyAccount.overview as Record<string, unknown>),
+        capabilities: {},
+      },
+    };
+    let draftAttempt = 0;
+    state.draftResponder = () => {
+      draftAttempt += 1;
+      return {
+        _tag: "drafts",
+        drafts: [
+          {
+            statement:
+              draftAttempt === 1
+                ? "Export worker streams 500-row chunks."
+                : "Regenerated wording after reopen.",
+            certainty: "clear",
+          },
+        ],
+        coverage: {
+          comments: { read: 1, older: false },
+          events: false,
+          linkedPullRequests: false,
+          internalNotes: false,
+          linkedThreads: 0,
+          truncated: null,
+        },
+      };
+    };
+    let controlAttempt = 0;
+    state.controlResponder = () => {
+      controlAttempt += 1;
+      if (controlAttempt === 1) {
+        return Promise.reject(new Error("Connection reset before reply"));
+      }
+      return {
+        actor: accountId,
+        accountRevision: AccountRevision.make(8),
+        outcome: { _tag: "replayed", originalRevision: AccountRevision.make(8) },
+      };
+    };
+
+    const registry = AtomRegistry.make();
+    using _disposeRegistry = { [Symbol.dispose]: () => registry.dispose() };
+
+    await using screen = await render(
+      <RegistryContext.Provider value={registry}>
+        <IssueDetailPanel environmentId={EnvironmentId.make("env-1")} reference={reference} />
+      </RegistryContext.Provider>,
+    );
+
+    await screen.getByRole("button", { name: "Memorise" }).click();
+    await page.getByRole("button", { name: "Save 1 memory" }).click();
+    await expect
+      .element(page.getByRole("button", { name: "Retry pending save" }))
+      .toBeInTheDocument();
+
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+
+    await screen.getByRole("button", { name: "Memorise" }).click();
+    const retryAfterReopen = page.getByRole("button", { name: "Retry pending save" });
+    await expect.element(retryAfterReopen).toBeInTheDocument();
+    await expect.element(page.getByRole("textbox", { name: "Memory 1 statement" })).toBeDisabled();
+
+    await retryAfterReopen.click();
+    expect(state.controlCalls).toHaveLength(2);
+    expect(state.controlCalls[1]).toEqual(state.controlCalls[0]);
+    await expect.element(page.getByRole("textbox", { name: "Memory 1 statement" })).toBeEnabled();
+  });
 });

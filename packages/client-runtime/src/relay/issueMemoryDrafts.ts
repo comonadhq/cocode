@@ -19,6 +19,7 @@ import {
   type SharedProjectId,
   type SingleControlOutcome,
 } from "@cocode/contracts/sharedContext";
+import { Atom, type AtomRegistry } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { ManagedRelaySharedContextError } from "./managedRelay.ts";
 import { isBatchControlSupported } from "./sharedContextBatch.ts";
@@ -48,7 +49,38 @@ export interface IssueMemoryPendingBatch {
 
 export interface IssueMemoryPendingSingle {
   readonly command: CorrectMemoryCommand;
-  readonly itemId: string;
+  readonly itemId: string | null;
+}
+
+export const pendingSingleMemorySavesAtom = Atom.make<ReadonlyMap<string, CorrectMemoryCommand>>(
+  new Map(),
+);
+
+export function getPendingSingleMemorySave(
+  pendingSingles: ReadonlyMap<string, CorrectMemoryCommand>,
+  accountId: string | null,
+): CorrectMemoryCommand | null {
+  if (accountId === null) return null;
+  return pendingSingles.get(accountId) ?? null;
+}
+
+export function setPendingSingleMemorySave(
+  registry: AtomRegistry.AtomRegistry,
+  accountId: string | null,
+  command: CorrectMemoryCommand | null,
+): void {
+  if (accountId === null) return;
+  registry.update(pendingSingleMemorySavesAtom, (current) => {
+    const existing = current.get(accountId) ?? null;
+    if (existing === command) return current;
+    const next = new Map(current);
+    if (command === null) {
+      next.delete(accountId);
+    } else {
+      next.set(accountId, command);
+    }
+    return next;
+  });
 }
 
 interface PendingBatchStatus {
@@ -67,6 +99,7 @@ export interface IssueProjectLinkSnapshot {
   readonly batchControlSupported: boolean;
   readonly hasUnresolvedBatch?: boolean | undefined;
   readonly pendingMemoryBatches?: ReadonlyArray<PendingBatchStatus> | undefined;
+  readonly pendingSingleCommand?: CorrectMemoryCommand | null | undefined;
 }
 
 export type IssueMemoryDraftPhase = "closed" | "loading" | "ready" | "unavailable" | "error";
@@ -125,10 +158,12 @@ export function resolveIssueProjectLinkSnapshot(
   environmentId: EnvironmentId,
   projectId: ProjectId,
   pendingBatches?: ReadonlyArray<PendingBatchStatus>,
+  pendingSingleCommand?: CorrectMemoryCommand | null,
 ): IssueProjectLinkSnapshot {
   const memoryBatches =
     pendingBatches === undefined ? undefined : unresolvedMemoryBatches(pendingBatches);
   const hasUnresolvedBatch = memoryBatches === undefined ? undefined : memoryBatches.length > 0;
+  const singleField = pendingSingleCommand === undefined ? {} : { pendingSingleCommand };
   if (overview === null) {
     return {
       linkedSharedProjectId: null,
@@ -140,6 +175,7 @@ export function resolveIssueProjectLinkSnapshot(
       ...(hasUnresolvedBatch === undefined
         ? {}
         : { hasUnresolvedBatch, pendingMemoryBatches: memoryBatches }),
+      ...singleField,
     };
   }
   const activeLink = overview.links.find(
@@ -168,6 +204,7 @@ export function resolveIssueProjectLinkSnapshot(
     ...(hasUnresolvedBatch === undefined
       ? {}
       : { hasUnresolvedBatch, pendingMemoryBatches: memoryBatches }),
+    ...singleField,
   };
 }
 
@@ -220,6 +257,18 @@ export function isDraftEditingLocked(state: IssueMemoryDraftSessionState): boole
   );
 }
 
+function syncPendingSingle(
+  current: IssueMemoryPendingSingle | null,
+  link: IssueProjectLinkSnapshot,
+): IssueMemoryPendingSingle | null {
+  if (link.pendingSingleCommand === undefined) return current;
+  if (link.pendingSingleCommand === null) {
+    return current?.itemId === null ? null : current;
+  }
+  if (current !== null) return current;
+  return { command: link.pendingSingleCommand, itemId: null };
+}
+
 export function syncDraftContext(
   state: IssueMemoryDraftSessionState,
   input: {
@@ -234,6 +283,7 @@ export function syncDraftContext(
   if (input.link === undefined || state.phase === "closed") {
     return state;
   }
+  const nextPendingSingle = syncPendingSingle(state.pendingSingle, input.link);
   const nextUnresolvedBatch =
     state.pendingBatch !== null ||
     (input.link.hasUnresolvedBatch === undefined
@@ -247,6 +297,7 @@ export function syncDraftContext(
       ...state,
       legacyRelay: nextLegacy,
       unresolvedBatch: nextUnresolvedBatch,
+      pendingSingle: nextPendingSingle,
       initialLinkKey: state.pendingLinkKey,
       pendingLinkKey: null,
       linkProject: false,
@@ -257,7 +308,8 @@ export function syncDraftContext(
   if (
     !relinkChanged &&
     nextLegacy === state.legacyRelay &&
-    nextUnresolvedBatch === state.unresolvedBatch
+    nextUnresolvedBatch === state.unresolvedBatch &&
+    nextPendingSingle === state.pendingSingle
   ) {
     return state;
   }
@@ -265,6 +317,7 @@ export function syncDraftContext(
     ...state,
     legacyRelay: nextLegacy,
     unresolvedBatch: nextUnresolvedBatch,
+    pendingSingle: nextPendingSingle,
     pendingLinkKey: relinkChanged ? null : state.pendingLinkKey,
     relinkPending: relinkChanged ? true : state.relinkPending,
     linkProject: input.link.linkedSharedProjectId !== null ? false : state.linkProject,
@@ -289,6 +342,10 @@ export function startDraftRequest(
   }
   const nextToken = state.requestToken + 1;
   const unresolvedBatch = input.link.hasUnresolvedBatch === true;
+  const pendingSingle =
+    input.link.pendingSingleCommand != null
+      ? { command: input.link.pendingSingleCommand, itemId: null }
+      : null;
   return {
     phase: "loading",
     issueKey: input.issueKey,
@@ -307,7 +364,7 @@ export function startDraftRequest(
     legacyRelay: !input.link.batchControlSupported && !unresolvedBatch,
     unresolvedBatch,
     pendingBatch: null,
-    pendingSingle: null,
+    pendingSingle,
     saving: false,
     savedCount: 0,
   };
@@ -331,6 +388,7 @@ export function receiveDraftResult(
   ) {
     return state;
   }
+  const pendingSingle = syncPendingSingle(state.pendingSingle, input.link);
   const unresolvedBatch =
     input.link.hasUnresolvedBatch === undefined
       ? state.unresolvedBatch
@@ -349,6 +407,7 @@ export function receiveDraftResult(
         coverage: null,
         legacyRelay,
         unresolvedBatch,
+        pendingSingle,
       };
     case "drafts": {
       const relinkChanged =
@@ -370,6 +429,7 @@ export function receiveDraftResult(
         relinkPending: relinkChanged,
         legacyRelay,
         unresolvedBatch,
+        pendingSingle,
       };
     }
     default: {
@@ -812,20 +872,33 @@ export async function executeDraftSave(input: {
       return {
         ...current,
         saving: false,
-        items: current.items.map((item) =>
-          item.id === itemId ? { ...item, lastError: result.message } : item,
-        ),
+        items:
+          itemId === null
+            ? current.items
+            : current.items.map((item) =>
+                item.id === itemId ? { ...item, lastError: result.message } : item,
+              ),
         errorMessage: result.message,
       };
     }
     const outcome = result.receipt.outcome;
+    const commandKey = memoryItemKey(command.scope, command.statement.trim());
+    const targetScope = memoryScopeFor(current.target);
+    const matchedId =
+      itemId ??
+      current.items.find((item) => memoryItemKey(targetScope, item.statement.trim()) === commandKey)
+        ?.id ??
+      null;
     if (outcome._tag !== "batch" && isAppliedSingleOutcome(outcome)) {
       return {
         ...current,
         saving: false,
         pendingSingle: null,
-        items: current.items.filter((item) => item.id !== itemId),
-        savedCount: current.savedCount + 1,
+        items:
+          matchedId === null
+            ? current.items
+            : current.items.filter((item) => item.id !== matchedId),
+        savedCount: matchedId === null ? current.savedCount : current.savedCount + 1,
         errorMessage: null,
       };
     }
@@ -834,9 +907,12 @@ export async function executeDraftSave(input: {
       ...current,
       saving: false,
       pendingSingle: null,
-      items: current.items.map((item) =>
-        item.id === itemId ? { ...item, lastError: detail } : item,
-      ),
+      items:
+        matchedId === null
+          ? current.items
+          : current.items.map((item) =>
+              item.id === matchedId ? { ...item, lastError: detail } : item,
+            ),
       errorMessage: detail,
     };
   }
