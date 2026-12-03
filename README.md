@@ -162,7 +162,7 @@ Clients (Web / Desktop / iOS / Outside MCP)
 Install [Vite+](https://viteplus.dev/guide/) (`vp`) first. See [first checkout](docs/operations/development.md#first-checkout) for platform prerequisites.
 
 ```bash
-git clone https://github.com/vahaah/cocode
+git clone https://github.com/comonadhq/cocode
 cd cocode
 vp i
 vp run dev
@@ -203,7 +203,7 @@ CoCode keeps compatibility paths for users moving from an existing T3 Code insta
 
 ### Upstream sync
 
-Raw `upstream/main` and renamed `upstream-cocode` mirror branches plus scheduled sync automation live in the private `vahaah/cocode-upstream` companion repository. Public `vahaah/cocode` stays clean on `main` and imports audited upstream changes selectively. See [docs/cocode/upstream-sync.md](docs/cocode/upstream-sync.md).
+Raw `upstream/main` and renamed `upstream-cocode` mirror branches plus scheduled sync automation live in the private `comonadhq/cocode-upstream` companion repository. Public `comonadhq/cocode` stays clean on `main` and imports audited upstream changes selectively. See [docs/cocode/upstream-sync.md](docs/cocode/upstream-sync.md).
 <!-- /upstream-credit -->
 
 ## Documentation

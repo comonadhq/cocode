@@ -27,7 +27,7 @@ concurrency:
 jobs:
   fingerprint:
     name: Native fingerprint diff
-    if: github.repository == 'vahaah/cocode' && (github.event.action != 'edited' || github.event.changes.base)
+    if: github.repository == 'comonadhq/cocode' && (github.event.action != 'edited' || github.event.changes.base)
     runs-on: ubuntu-latest
     permissions:
       contents: read

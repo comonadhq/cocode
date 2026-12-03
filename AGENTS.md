@@ -176,7 +176,7 @@ Most code changes do not need an internal documentation change. Agents can read 
 
 ### Issue tracker
 
-Tracker work uses GitHub Issues in `vahaah/cocode`. Read `docs/agents/issue-tracker.md` before ticket, spec, or Wayfinder operations.
+Tracker work uses GitHub Issues in `comonadhq/cocode`. Read `docs/agents/issue-tracker.md` before ticket, spec, or Wayfinder operations.
 
 ### Triage labels
 

@@ -15,7 +15,7 @@ permissions:
 jobs:
   rollback:
     name: Alias previous deployment
-    if: github.repository == 'vahaah/cocode'
+    if: github.repository == 'comonadhq/cocode'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:

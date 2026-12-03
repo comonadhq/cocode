@@ -197,6 +197,6 @@ It is not an `EnvironmentBatch`, which is the payload of one publication.
 
 **Selected snapshot**: The renamed upstream tree of one sync round, with skipped commits reverted and fork-owned paths left out. It is the incoming side of the three-way merge.
 
-**Upstream mirror repository**: The private `vahaah/cocode-upstream` repository that fetches `https://github.com/pingdotgg/t3code`, runs the rename script, and stores `upstream/main` and `upstream-cocode`.
+**Upstream mirror repository**: The private `comonadhq/cocode-upstream` repository that fetches `https://github.com/pingdotgg/t3code`, runs the rename script, and stores `upstream/main` and `upstream-cocode`.
 
 **Upstream credit block**: The single `<!-- upstream-credit -->` section in `README.md` permitted by `scripts/cocode-rename-check.mjs` to name the upstream origin and legacy migration paths.

@@ -8,7 +8,7 @@ import type {
 
 export type DesktopUpdateButtonAction = "download" | "install" | "none";
 
-const DEFAULT_DESKTOP_RELEASE_REPOSITORY = "vahaah/cocode";
+const DEFAULT_DESKTOP_RELEASE_REPOSITORY = "comonadhq/cocode";
 const GITHUB_REPOSITORY_SEGMENT = /^[A-Za-z0-9._-]+$/u;
 
 function isValidRepositorySegment(value: string | undefined): value is string {

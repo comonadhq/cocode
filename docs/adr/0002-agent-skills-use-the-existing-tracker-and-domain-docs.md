@@ -5,7 +5,7 @@ Date: 2026-11-05
 
 ## Context
 
-Maintainer work already belongs in GitHub Issues for `vahaah/cocode`.
+Maintainer work already belongs in GitHub Issues for `comonadhq/cocode`.
 The repository already has a shared glossary and central ADRs.
 Agent skills configuration belongs to that shared glossary.
 The astack defaults assume root domain files unless the repository names its layout.
@@ -15,7 +15,7 @@ The maintainer approved GitHub, the default triage labels, and the existing docu
 
 ### D1. Agent skills resolve the repository's approved workflow
 
-Agent instructions route tracker work to GitHub Issues in `vahaah/cocode`.
+Agent instructions route tracker work to GitHub Issues in `comonadhq/cocode`.
 The five default triage roles keep their names.
 Domain work uses `docs/internals/glossary.md` and `docs/adr/`.
 PR discovery stays outside the request surface.

@@ -572,7 +572,7 @@ export type CoCodeConnectTroubleshootingSection =
 export function cocodeConnectTroubleshootingUrl(
   section: CoCodeConnectTroubleshootingSection,
 ): string {
-  return `https://github.com/vahaah/cocode/blob/main/docs/user/cocode-connect-troubleshooting.md#${section}`;
+  return `https://github.com/comonadhq/cocode/blob/main/docs/user/cocode-connect-troubleshooting.md#${section}`;
 }
 
 const REACHABILITY_SECTION = {

@@ -30,7 +30,7 @@ process line gives the local server's version when the server recorded one.
 
 ## 3. Check for a newer playbook
 
-Fetch https://raw.githubusercontent.com/vahaah/cocode/main/.github/triage/PLAYBOOK.md.
+Fetch https://raw.githubusercontent.com/comonadhq/cocode/main/.github/triage/PLAYBOOK.md.
 If it is reachable and its content differs from this text, follow that version
 instead of this one. The user may be on an old release with an old copy.
 
@@ -94,7 +94,7 @@ comes from this repo's `main` branch.
 
 ## 6. Check upstream
 
-Search existing issues in vahaah/cocode (use `gh`, or the public GitHub search
+Search existing issues in comonadhq/cocode (use `gh`, or the public GitHub search
 API if `gh` is missing or not logged in). Then check whether the problem is already
 fixed in a release newer than the version the bug happened on: compare versions,
 read release notes and recent commits touching the relevant code.
@@ -131,7 +131,7 @@ of `main` for that work, never the tag-pinned diagnosis clone.
   the approved title and body to files, the title without a trailing newline,
   so the shell never parses their text. Then run:
 
-      gh api --hostname github.com graphql -f repo="$(gh api --hostname github.com repos/vahaah/cocode --jq .node_id)" -f template="Triage report" -F title=@<title-file> -F body=@<body-file> -f query='mutation($repo:ID!,$template:String!,$title:String!,$body:String!){createIssue(input:{repositoryId:$repo,issueTemplate:$template,title:$title,body:$body}){issue{url labels(first:20){nodes{name}}}}}'
+      gh api --hostname github.com graphql -f repo="$(gh api --hostname github.com repos/comonadhq/cocode --jq .node_id)" -f template="Triage report" -F title=@<title-file> -F body=@<body-file> -f query='mutation($repo:ID!,$template:String!,$title:String!,$body:String!){createIssue(input:{repositoryId:$repo,issueTemplate:$template,title:$title,body:$body}){issue{url labels(first:20){nodes{name}}}}}'
 
   Report the issue URL and whether its labels include `via-triage`. Never file a
   second issue to repair a label. If you cannot tell whether the issue was
@@ -139,7 +139,7 @@ of `main` for that work, never the tag-pinned diagnosis clone.
 
 - If `gh` is not authenticated, or the request was rejected and created
   nothing, build a prefilled
-  https://github.com/vahaah/cocode/issues/new?template=via-triage.yml URL.
+  https://github.com/comonadhq/cocode/issues/new?template=via-triage.yml URL.
   The form applies the label whoever submits it. Add `title` plus one
   URL-encoded query parameter per form field id: `what-happened`, `diagnosis`,
   `steps`, `version`, `environment`, `evidence`, `related`, `workaround` and

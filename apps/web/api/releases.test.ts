@@ -92,7 +92,7 @@ describe("release feed", () => {
     const response = await call("latest");
     expect(await response.text()).toBe("1.2.3\n");
     const [url, init] = github.mock.calls[0]!;
-    expect(url).toBe("https://api.github.com/repos/vahaah/cocode/releases/latest");
+    expect(url).toBe("https://api.github.com/repos/comonadhq/cocode/releases/latest");
     expect((init?.headers as Record<string, string>).Authorization).toBe("Bearer feed-token");
   });
 
@@ -130,8 +130,8 @@ describe("release feed", () => {
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toBe("https://signed.example/arm64");
     expect(github.mock.calls.map(([url]) => url)).toEqual([
-      "https://api.github.com/repos/vahaah/cocode/releases/tags/v1.2.3",
-      "https://api.github.com/repos/vahaah/cocode/releases/assets/2",
+      "https://api.github.com/repos/comonadhq/cocode/releases/tags/v1.2.3",
+      "https://api.github.com/repos/comonadhq/cocode/releases/assets/2",
     ]);
   });
 

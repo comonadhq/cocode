@@ -199,7 +199,7 @@ jobs:
         if: inputs.cli_archive
         shell: bash
         env:
-          COCODE_TELEMETRY_CHANNEL: ${{ github.repository == 'vahaah/cocode' && inputs.release_channel || 'dev' }}
+          COCODE_TELEMETRY_CHANNEL: ${{ github.repository == 'comonadhq/cocode' && inputs.release_channel || 'dev' }}
         run: node apps/server/scripts/cli.ts build-exe --verbose
 
       - name: Import macOS signing certificate for the CLI archive

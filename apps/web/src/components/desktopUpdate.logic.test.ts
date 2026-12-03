@@ -144,10 +144,10 @@ describe("desktop update UI helpers", () => {
     "falls back to upstream for an invalid configured repository: %s",
     (repository) => {
       expect(getDesktopUpdateReleaseHistoryUrl(repository)).toBe(
-        "https://github.com/vahaah/cocode/releases",
+        "https://github.com/comonadhq/cocode/releases",
       );
       expect(getDesktopUpdateReleaseUrl("1.2.3", repository)).toBe(
-        "https://github.com/vahaah/cocode/releases/tag/v1.2.3",
+        "https://github.com/comonadhq/cocode/releases/tag/v1.2.3",
       );
     },
   );

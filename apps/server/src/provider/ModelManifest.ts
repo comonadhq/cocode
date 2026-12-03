@@ -26,7 +26,7 @@ import {
 import * as ModelCatalog from "@cocode/provider-core/server/ModelCatalog";
 
 const MODEL_MANIFEST_URL =
-  "https://raw.githubusercontent.com/vahaah/cocode/main/apps/server/src/provider/model-manifest.json";
+  "https://raw.githubusercontent.com/comonadhq/cocode/main/apps/server/src/provider/model-manifest.json";
 
 const MANIFEST_TTL_MS = 60 * 60 * 1000;
 

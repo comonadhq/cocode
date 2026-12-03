@@ -17,7 +17,7 @@ import { fromJsonStringPretty } from "@cocode/shared/schemaJson";
 import serverPackageJson from "../apps/server/package.json" with { type: "json" };
 
 // npm trusted publishing requires repository.url to match the publishing GitHub repository.
-const REPOSITORY_URL = "git+https://github.com/vahaah/cocode.git";
+const REPOSITORY_URL = "git+https://github.com/comonadhq/cocode.git";
 
 const encodePackageJson = Schema.encodeEffect(fromJsonStringPretty(Schema.Unknown));
 
