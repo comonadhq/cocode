@@ -1,7 +1,7 @@
 {
   "version": 1,
   "change": "Shared context batch controls, union-closure bulk forget, client reconciliation, web multi-select, and mobile triage swipes (#110): add direct-only BatchControl (1 to 50 items), ForgetBatchPreview, and migration-gated OverviewCapabilities.batchControl; isolate batch receipts in RLS-protected relay_sc_batch_receipts; commit mixed batches atomically under withAccountWrite while refusing destructive pending-request approvals with requires-reviewed-digest; compute union-closure forget collateral while keeping per-memory Undo suppression rows; persist client batch idempotency keys across lost replies, restarts, and relay downgrades with A -> B -> A account isolation; ship web multi-select toolbars and one-tap review accepts; ship mobile ReanimatedSwipeable triage rows with useSwipeableScrollGate and loaded-page multi-select under MOBILE_LOCK_POLICY = every-flow-row",
-  "base": "aec6221bc4e76bb6fd45d85a2f25ad5b0b88ee5e",
+  "base": "9dea6f53fdc0e58ee6f62eea8d5d4f900dfad110",
   "scope": [
     {
       "path": ".astack/models/SharedContextBatchControl.cfg",

@@ -26,6 +26,7 @@ interface ThreadPreviewTabs {
   readonly revision: number;
   readonly sessions: ReadonlyArray<PreviewSessionSnapshot>;
   readonly listed: boolean;
+  readonly refreshCount: number;
 }
 
 const EMPTY_TABS: ThreadPreviewTabs = {
@@ -33,6 +34,7 @@ const EMPTY_TABS: ThreadPreviewTabs = {
   revision: 0,
   sessions: [],
   listed: false,
+  refreshCount: 0,
 };
 const emptyTabsAtom = Atom.make(EMPTY_TABS).pipe(Atom.withLabel("mobile-preview-tabs:empty"));
 
@@ -84,21 +86,34 @@ const threadPreviewTabsAtom = Atom.family((threadKey: string) => {
       state = next;
       get.setSelf(next);
     };
-    const applyList = (result: PreviewListResult) => {
-      if (list?.serverEpoch === result.serverEpoch && result.revision < list.revision) return;
+    const applyList = (result: PreviewListResult, fromSubscription: boolean) => {
+      const refreshCount = fromSubscription ? state.refreshCount + 1 : state.refreshCount;
+      if (list?.serverEpoch === result.serverEpoch && result.revision < list.revision) {
+        return fromSubscription ? { ...state, refreshCount } : undefined;
+      }
       list = result;
       events = events.filter(
         (event) => event.serverEpoch === result.serverEpoch && event.revision > result.revision,
       );
-      return events.reduce<ThreadPreviewTabs>(applyEvent, { ...result, listed: true });
+      return events.reduce<ThreadPreviewTabs>(applyEvent, {
+        ...result,
+        listed: true,
+        refreshCount,
+      });
     };
     get.addFinalizer(() => {
       disposed = true;
     });
     get.subscribe(listAtom, (result) => {
-      if (!AsyncResult.isSuccess(result)) return;
-      const next = applyList(result.value);
-      if (next) publish(next);
+      if (result.waiting) return;
+      if (AsyncResult.isSuccess(result)) {
+        const next = applyList(result.value, true);
+        if (next) publish(next);
+        return;
+      }
+      if (AsyncResult.isFailure(result)) {
+        publish({ ...state, refreshCount: state.refreshCount + 1 });
+      }
     });
     get.subscribe(eventsAtom, (result) => {
       if (!AsyncResult.isSuccess(result) || result.value.threadId !== ref.threadId) return;
@@ -115,7 +130,7 @@ const threadPreviewTabsAtom = Atom.family((threadKey: string) => {
     get.mount(listAtom);
     get.mount(eventsAtom);
     const cached = get.once(listAtom);
-    if (AsyncResult.isSuccess(cached)) state = applyList(cached.value) ?? state;
+    if (AsyncResult.isSuccess(cached)) state = applyList(cached.value, false) ?? state;
     queueMicrotask(() => {
       if (!disposed) get.refresh(listAtom);
     });
@@ -148,7 +163,27 @@ const emptyServerBrowserTabsAtom = Atom.make<ServerBrowserTabs>({ tabs: [], load
 const serverBrowserTabCountAtom = Atom.family((threadKey: string) =>
   Atom.make((get) => get(serverBrowserTabsAtom(threadKey)).tabs.length),
 );
+const threadPreviewRefreshCountAtom = Atom.family((threadKey: string) =>
+  Atom.make((get) => get(threadPreviewTabsAtom(threadKey)).refreshCount).pipe(
+    Atom.setIdleTTL(1_000),
+  ),
+);
 const noServerBrowserTabsAtom = Atom.make(0);
+
+export function useThreadPreviewRefreshCount(input: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+}): number {
+  return useAtomValue(
+    threadPreviewRefreshCountAtom(
+      scopedThreadKey({ environmentId: input.environmentId, threadId: input.threadId }),
+    ),
+  );
+}
+
+export function refreshThreadPreviewTabs(environmentId: EnvironmentId, threadId: ThreadId): void {
+  appAtomRegistry.refresh(previewEnvironment.list({ environmentId, input: { threadId } }));
+}
 
 export function useThreadServerBrowserTabs(input: {
   readonly environmentId: EnvironmentId;

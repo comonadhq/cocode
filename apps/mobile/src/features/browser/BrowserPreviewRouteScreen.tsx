@@ -14,7 +14,11 @@ import { Menu } from "../../components/ui/Menu";
 import { useContentTopInset } from "../../components/ui/useBarInset";
 import { useAppForeground } from "../../lib/appState";
 
-import { useThreadServerBrowserTabs } from "../../state/preview";
+import {
+  refreshThreadPreviewTabs,
+  useThreadPreviewRefreshCount,
+  useThreadServerBrowserTabs,
+} from "../../state/preview";
 import { usePreparedConnection } from "../../state/session";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { BrowserChrome } from "./BrowserBar";
@@ -43,6 +47,7 @@ export function BrowserPreviewRouteScreen({ route }: BrowserPreviewRouteScreenPr
   }
   return (
     <BrowserPreviewScreen
+      key={`${environmentId}:${threadId}:${route.params.tabId ?? ""}`}
       environmentId={EnvironmentId.make(environmentId)}
       threadId={ThreadId.make(threadId)}
       initialTabId={route.params.tabId ?? null}
@@ -86,7 +91,23 @@ function BrowserPreviewScreen({
   const [canControl, setCanControl] = useState(false);
   const streamRef = useRef<PreviewStreamRef>(null);
   const { tabs, loaded } = useThreadServerBrowserTabs({ environmentId, threadId, enabled: true });
-  const tab = tabs.find((entry) => entry.tabId === selectedTabId) ?? latestBrowserTab(tabs);
+  const refreshCount = useThreadPreviewRefreshCount({ environmentId, threadId });
+  const [pendingRequest, setPendingRequest] = useState<{
+    readonly tabId: string;
+    readonly baselineRefresh: number;
+  } | null>(() =>
+    initialTabId === null ? null : { tabId: initialTabId, baselineRefresh: refreshCount },
+  );
+  const hasPendingTab =
+    pendingRequest !== null && tabs.some((entry) => entry.tabId === pendingRequest.tabId);
+  if (pendingRequest !== null && (hasPendingTab || refreshCount > pendingRequest.baselineRefresh)) {
+    setPendingRequest(null);
+  }
+  const awaitingPendingTab =
+    pendingRequest !== null && !hasPendingTab && refreshCount <= pendingRequest.baselineRefresh;
+  const tab = awaitingPendingTab
+    ? undefined
+    : (tabs.find((entry) => entry.tabId === selectedTabId) ?? latestBrowserTab(tabs));
   const pdfUri =
     tab?.navStatus._tag === "Success" ? previewPdfAssetUrl(tab.navStatus.url, httpBaseUrl) : null;
   const tabId = tab?.tabId ?? null;
@@ -94,10 +115,14 @@ function BrowserPreviewScreen({
     setPictureInPicture(NO_PICTURE_IN_PICTURE);
     setSelectedTabId(tabId);
   }
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- refreshes the preview list atom when mounting for a pending tab absent from cache
+  useEffect(() => {
+    if (awaitingPendingTab) refreshThreadPreviewTabs(environmentId, threadId);
+  }, [awaitingPendingTab, environmentId, threadId]);
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- closes the focused route through the navigator once the thread has no browser tabs left
   useEffect(() => {
-    if (focused && loaded && tabs.length === 0) onClose();
-  }, [focused, loaded, tabs.length, onClose]);
+    if (focused && loaded && !awaitingPendingTab && tabs.length === 0) onClose();
+  }, [focused, loaded, awaitingPendingTab, tabs.length, onClose]);
   const onPictureInPicture = (state: PreviewPictureInPictureState, detail?: string) => {
     setPictureInPicture({ supported: state.supported, active: state.active });
     if (detail) Dialog.alert("Picture in picture is unavailable", detail);
