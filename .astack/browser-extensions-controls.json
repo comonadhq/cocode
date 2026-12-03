@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "specs": ["docs/adr/0037-per-profile-mv3-browser-extensions.md"],
+  "tests": [
+    "packages/contracts/src/browserExtension.test.ts",
+    "packages/shared/src/browserExtensions/crx3.test.ts",
+    "packages/shared/src/browserExtensions/importer.test.ts",
+    "apps/desktop/src/preview/DesktopBrowserExtensions.test.ts",
+    "apps/server/src/preview/ServerBrowser.test.ts",
+    "apps/server/src/preview/ServerBrowserContexts.test.ts",
+    "apps/server/src/cli/browser.test.ts",
+    "apps/web/src/components/settings/BrowserExtensionsSetting.browser.test.tsx",
+    "apps/mobile/src/features/settings/SettingsServerControlsRouteScreen.test.tsx"
+  ],
+  "links": [
+    {
+      "criterion": "B04-CONTRACTS",
+      "controls": ["b04-contracts"]
+    },
+    {
+      "criterion": "B04-IMPORTER",
+      "controls": ["b04-crx3", "b04-importer"]
+    },
+    {
+      "criterion": "B04-DESKTOP",
+      "controls": ["b04-desktop"]
+    },
+    {
+      "criterion": "B04-SERVER-CLI",
+      "controls": ["b04-server-cli", "b04-server-contexts", "b04-cli-setup"]
+    },
+    {
+      "criterion": "B04-UI-PROOF",
+      "controls": ["b04-web-ui", "b04-mobile-ui"]
+    }
+  ],
+  "exemptions": [
+    {
+      "control": "int-desktop-tab-unload",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "b03-server-profile-resolution",
+      "kind": "shared",
+      "reason": "Tracked in .astack/project-browser-profiles-controls.json."
+    },
+    {
+      "control": "int-browser-title",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "preview-worker-identity",
+      "kind": "shared",
+      "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "b03-mobile-settings-profile",
+      "kind": "shared",
+      "reason": "Tracked in .astack/project-browser-profiles-controls.json."
+    }
+  ]
+}

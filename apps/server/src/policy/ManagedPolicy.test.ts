@@ -51,16 +51,27 @@ it.layer(NodeServices.layer)("ManagedPolicy.load", (it) => {
             "storageCleanup.logsAfterDays": { value: 30, locked: true },
             defaultRuntimeMode: { value: "approval-required", locked: false },
           },
-          limits: { webhookTasks: false, previewTunnel: false, updates: { mode: "off" } },
+          limits: {
+            webhookTasks: false,
+            browserExtensions: false,
+            previewTunnel: false,
+            updates: { mode: "off" },
+          },
         }),
       );
       assert.deepEqual(policy.summary, {
         organization: "Example Corp",
         supportUrl: "https://it.example/cocode",
         lockedSettings: ["storageCleanup.logsAfterDays"],
-        limits: { webhookTasks: false, previewTunnel: false, updates: { mode: "off" } },
+        limits: {
+          webhookTasks: false,
+          browserExtensions: false,
+          previewTunnel: false,
+          updates: { mode: "off" },
+        },
       });
       assert.equal(ManagedPolicy.deniedBy(policy, "webhookTasks"), "Example Corp");
+      assert.equal(ManagedPolicy.deniedBy(policy, "browserExtensions"), "Example Corp");
       assert.isUndefined(ManagedPolicy.deniedBy(policy, "browserCookieImport"));
     }),
   );

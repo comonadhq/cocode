@@ -472,6 +472,7 @@ const POPUP_PROTOCOLS = new Set(["http:", "https:"]);
 const IN_PLACE_DENIED_PROTOCOLS = new Set([
   "about:",
   "chrome:",
+  "chrome-extension:",
   "data:",
   "devtools:",
   "file:",
@@ -3772,6 +3773,16 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       applyZoom(tabId, () => normalizeZoomFactor(zoomFactor)),
     revealArtifact,
     saveRecording,
+    reloadSessionGuests: Effect.fn("PreviewManager.reloadSessionGuests")(function* (
+      targetSession: Session,
+    ) {
+      const attached = yield* Ref.get(attachedRef);
+      for (const { webContents } of attached.values()) {
+        if (!webContents.isDestroyed() && webContents.session === targetSession) {
+          webContents.reload();
+        }
+      }
+    }),
     setAnnotationTheme,
     setAnnotationSendEnabled,
     setAudioMuted,
@@ -3953,6 +3964,7 @@ export class PreviewManager extends Context.Service<
       persistent?: boolean,
       namespace?: BrowserSession.BrowserSessionPartitionNamespace,
     ) => Effect.Effect<Session, PreviewManagerError>;
+    readonly reloadSessionGuests: (targetSession: Session) => Effect.Effect<void>;
     readonly isBrowserPartition: (partition: string) => boolean;
     readonly createTab: (
       tabId: string,
@@ -4135,6 +4147,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
         return session;
       },
     ),
+    reloadSessionGuests: operations.reloadSessionGuests,
     isBrowserPartition: browserSession.isPartition,
     createTab: operations.createTab,
     closeTab: operations.closeTab,

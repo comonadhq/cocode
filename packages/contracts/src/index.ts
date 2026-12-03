@@ -61,6 +61,7 @@ export * from "./assets.ts";
 export * from "./themeWallpaper.ts";
 export * from "./review.ts";
 export * from "./mcpApps.ts";
+export * from "./browserExtension.ts";
 export * from "./browserImport.ts";
 export * from "./browserProfile.ts";
 export * from "./device.ts";

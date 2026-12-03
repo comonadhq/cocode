@@ -4,6 +4,14 @@ import type { PreviewCaptureFailureEncoded } from "./previewCapture.ts";
 
 import { SnapShotSource } from "./chatAttachment.ts";
 import { EnvironmentId, PortSchema, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import {
+  BrowserExtensionId,
+  BrowserExtensionListResult,
+  BrowserExtensionSourceInput,
+  BrowserExtensionUpdateResult,
+  type InstalledBrowserExtension,
+  type StagedBrowserExtension,
+} from "./browserExtension.ts";
 import { BrowserProfileId } from "./browserProfile.ts";
 import type {
   BrowserImportResult,
@@ -1090,6 +1098,68 @@ export const DesktopPreviewRecordingSaveInputSchema = Schema.Struct({
   data: Schema.Uint8Array,
 });
 
+export const DesktopPreviewListExtensionsInputSchema = Schema.Struct({
+  environmentId: EnvironmentId,
+  profileId: BrowserProfileId,
+});
+
+export const DesktopPreviewStageExtensionInputSchema = Schema.Struct({
+  environmentId: EnvironmentId,
+  profileId: BrowserProfileId,
+  source: BrowserExtensionSourceInput,
+});
+
+export const DesktopPreviewInstallExtensionInputSchema = Schema.Struct({
+  environmentId: EnvironmentId,
+  profileId: BrowserProfileId,
+  stagingToken: TrimmedNonEmptyString,
+});
+
+export const DesktopPreviewSetExtensionEnabledInputSchema = Schema.Struct({
+  environmentId: EnvironmentId,
+  profileId: BrowserProfileId,
+  extensionId: BrowserExtensionId,
+  enabled: Schema.Boolean,
+});
+
+export const DesktopPreviewUninstallExtensionInputSchema = Schema.Struct({
+  environmentId: EnvironmentId,
+  profileId: BrowserProfileId,
+  extensionId: BrowserExtensionId,
+});
+
+export const DesktopPreviewUpdateExtensionInputSchema = Schema.Struct({
+  environmentId: EnvironmentId,
+  profileId: BrowserProfileId,
+  extensionId: BrowserExtensionId,
+});
+
+export const DesktopPreviewClearProfileExtensionsInputSchema = Schema.Struct({
+  environmentId: EnvironmentId,
+  profileId: BrowserProfileId,
+});
+
+export const DesktopPreviewPickExtensionSourceInputSchema = Schema.Struct({
+  kind: Schema.Literals(["unpacked", "archive"]),
+});
+
+export const DesktopPreviewPickedExtensionSourceSchema = Schema.NullOr(
+  Schema.Union([
+    Schema.Struct({
+      kind: Schema.Literal("unpacked"),
+      directoryPath: TrimmedNonEmptyString,
+    }),
+    Schema.Struct({
+      kind: Schema.Literal("archive"),
+      fileName: TrimmedNonEmptyString,
+      format: Schema.Literals(["zip", "crx"]),
+      bytesBase64: Schema.String,
+    }),
+  ]),
+);
+export type DesktopPreviewPickedExtensionSource =
+  typeof DesktopPreviewPickedExtensionSourceSchema.Type;
+
 export const DesktopMediaReadSchema = Schema.Struct({
   status: Schema.Number,
   mimeType: Schema.String,
@@ -1389,6 +1459,43 @@ export interface DesktopPreviewBridge {
     readonly sourceProfileDirectory: string;
     readonly targetProfileId: string;
   }) => Promise<BrowserImportResult>;
+  listExtensions: (input: {
+    readonly environmentId: EnvironmentId;
+    readonly profileId: string;
+  }) => Promise<BrowserExtensionListResult>;
+  stageExtension: (input: {
+    readonly environmentId: EnvironmentId;
+    readonly profileId: string;
+    readonly source: BrowserExtensionSourceInput;
+  }) => Promise<StagedBrowserExtension>;
+  installExtension: (input: {
+    readonly environmentId: EnvironmentId;
+    readonly profileId: string;
+    readonly stagingToken: string;
+  }) => Promise<InstalledBrowserExtension>;
+  setExtensionEnabled: (input: {
+    readonly environmentId: EnvironmentId;
+    readonly profileId: string;
+    readonly extensionId: string;
+    readonly enabled: boolean;
+  }) => Promise<InstalledBrowserExtension>;
+  uninstallExtension: (input: {
+    readonly environmentId: EnvironmentId;
+    readonly profileId: string;
+    readonly extensionId: string;
+  }) => Promise<void>;
+  updateExtension: (input: {
+    readonly environmentId: EnvironmentId;
+    readonly profileId: string;
+    readonly extensionId: string;
+  }) => Promise<BrowserExtensionUpdateResult>;
+  clearProfileExtensions: (input: {
+    readonly environmentId: EnvironmentId;
+    readonly profileId: string;
+  }) => Promise<void>;
+  pickExtensionSource: (
+    kind: "unpacked" | "archive",
+  ) => Promise<DesktopPreviewPickedExtensionSource>;
   setAnnotationTheme: (theme: DesktopPreviewAnnotationTheme) => Promise<void>;
   setAnnotationSendEnabled: (tabId: string, enabled: boolean) => Promise<void>;
   annotationVoice: {

@@ -1,4 +1,17 @@
 import {
+  BrowserExtensionError,
+  BrowserExtensionInstallInput,
+  BrowserExtensionListInput,
+  BrowserExtensionListResult,
+  BrowserExtensionSetEnabledInput,
+  BrowserExtensionStageInput,
+  BrowserExtensionUninstallInput,
+  BrowserExtensionUpdateInput,
+  BrowserExtensionUpdateResult,
+  InstalledBrowserExtension,
+  StagedBrowserExtension,
+} from "./browserExtension.ts";
+import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
@@ -571,6 +584,12 @@ export const WS_METHODS = {
   previewClose: "preview.close",
   previewList: "preview.list",
   previewListProfiles: "preview.listProfiles",
+  previewListExtensions: "preview.listExtensions",
+  previewStageExtension: "preview.stageExtension",
+  previewInstallExtension: "preview.installExtension",
+  previewSetExtensionEnabled: "preview.setExtensionEnabled",
+  previewUninstallExtension: "preview.uninstallExtension",
+  previewUpdateExtension: "preview.updateExtension",
   previewClearProfile: "preview.clearProfile",
   previewReportProfiles: "preview.reportProfiles",
   previewReportStatus: "preview.reportStatus",
@@ -2051,6 +2070,41 @@ const WsPreviewListProfilesRpc = Rpc.make(WS_METHODS.previewListProfiles, {
   error: EnvironmentAuthorizationError,
 });
 
+const WsPreviewListExtensionsRpc = Rpc.make(WS_METHODS.previewListExtensions, {
+  payload: BrowserExtensionListInput,
+  success: BrowserExtensionListResult,
+  error: Schema.Union([BrowserExtensionError, EnvironmentAuthorizationError]),
+});
+
+const WsPreviewStageExtensionRpc = Rpc.make(WS_METHODS.previewStageExtension, {
+  payload: BrowserExtensionStageInput,
+  success: StagedBrowserExtension,
+  error: Schema.Union([BrowserExtensionError, EnvironmentAuthorizationError]),
+});
+
+const WsPreviewInstallExtensionRpc = Rpc.make(WS_METHODS.previewInstallExtension, {
+  payload: BrowserExtensionInstallInput,
+  success: InstalledBrowserExtension,
+  error: Schema.Union([BrowserExtensionError, EnvironmentAuthorizationError]),
+});
+
+const WsPreviewSetExtensionEnabledRpc = Rpc.make(WS_METHODS.previewSetExtensionEnabled, {
+  payload: BrowserExtensionSetEnabledInput,
+  success: InstalledBrowserExtension,
+  error: Schema.Union([BrowserExtensionError, EnvironmentAuthorizationError]),
+});
+
+const WsPreviewUninstallExtensionRpc = Rpc.make(WS_METHODS.previewUninstallExtension, {
+  payload: BrowserExtensionUninstallInput,
+  error: Schema.Union([BrowserExtensionError, EnvironmentAuthorizationError]),
+});
+
+const WsPreviewUpdateExtensionRpc = Rpc.make(WS_METHODS.previewUpdateExtension, {
+  payload: BrowserExtensionUpdateInput,
+  success: BrowserExtensionUpdateResult,
+  error: Schema.Union([BrowserExtensionError, EnvironmentAuthorizationError]),
+});
+
 const WsPreviewClearProfileRpc = Rpc.make(WS_METHODS.previewClearProfile, {
   payload: PreviewClearProfileInput,
   error: Schema.Union([PreviewClearProfileError, EnvironmentAuthorizationError]),
@@ -2734,6 +2788,12 @@ export const WsRpcGroup = RpcGroup.make(
   WsPreviewCloseRpc,
   WsPreviewListRpc,
   WsPreviewListProfilesRpc,
+  WsPreviewListExtensionsRpc,
+  WsPreviewStageExtensionRpc,
+  WsPreviewInstallExtensionRpc,
+  WsPreviewSetExtensionEnabledRpc,
+  WsPreviewUninstallExtensionRpc,
+  WsPreviewUpdateExtensionRpc,
   WsPreviewClearProfileRpc,
   WsPreviewReportProfilesRpc,
   WsPreviewReportStatusRpc,

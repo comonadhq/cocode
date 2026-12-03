@@ -299,6 +299,146 @@ describe("ServerBrowserContexts", () => {
     await pool.close();
   });
 
+  it("[control:b04-server-contexts] launches full Chrome with --headless=new and extension args only for persistent profiles with extensions, and restarts cleanly without wiping data", async () => {
+    const first = makeContext();
+    const second = makeContext();
+    launches.persistent
+      .mockResolvedValueOnce(first as unknown as BrowserContext)
+      .mockResolvedValueOnce(second as unknown as BrowserContext);
+    launches.launch.mockResolvedValue(makeBrowser() as unknown as Browser);
+    const fullExecutable = vi.fn(async () => "/test/full-chrome");
+    let enabledDirs: ReadonlyArray<string> = ["/test/ext/a", "/test/ext/b"];
+    const base = options();
+    const pool = new ServerBrowserContexts({
+      ...base,
+      fullExecutable,
+      extensionsForProfile: async (profileId) => (profileId === "work" ? enabledDirs : []),
+    });
+
+    await pool.contextFor("work");
+    expect(fullExecutable).toHaveBeenCalledTimes(1);
+    expect(base.executable).not.toHaveBeenCalled();
+    expect(launches.persistent).toHaveBeenLastCalledWith(
+      "/test/profiles/work",
+      expect.objectContaining({
+        executablePath: "/test/full-chrome",
+        headless: false,
+        ignoreDefaultArgs: ["--enable-automation", "--disable-extensions"],
+        args: expect.arrayContaining([
+          "--headless=new",
+          "--disable-extensions-except=/test/ext/a,/test/ext/b",
+          "--load-extension=/test/ext/a,/test/ext/b",
+        ]),
+      }),
+    );
+
+    await pool.contextFor("work", "agent");
+    await pool.contextFor("incognito");
+    expect(base.executable).toHaveBeenCalledTimes(1);
+
+    enabledDirs = [];
+    const restartEvents: string[] = [];
+    first.close.mockImplementation(async () => {
+      restartEvents.push("close");
+    });
+    await pool.restartProfile("work", {
+      onBeforeClose: (context) => {
+        expect(context).toBe(first);
+        restartEvents.push("before-close");
+      },
+    });
+    expect(restartEvents).toEqual(["before-close", "close"]);
+    expect(first.close).toHaveBeenCalledTimes(1);
+    expect(launches.rm).not.toHaveBeenCalled();
+
+    await pool.contextFor("work");
+    expect(launches.persistent).toHaveBeenLastCalledWith(
+      "/test/profiles/work",
+      expect.objectContaining({
+        executablePath: "/test/chromium",
+        headless: true,
+        ignoreDefaultArgs: ["--enable-automation"],
+      }),
+    );
+    await pool.close();
+  });
+
+  it("serializes clearProfile cleanup hooks before queued opens and awaits in-flight transitions on close", async () => {
+    const first = makeContext();
+    const second = makeContext();
+    const closeGate = Promise.withResolvers<void>();
+    first.close.mockImplementation(async () => closeGate.promise);
+    launches.persistent
+      .mockResolvedValueOnce(first as unknown as BrowserContext)
+      .mockResolvedValueOnce(second as unknown as BrowserContext);
+
+    const events: string[] = [];
+    const pool = new ServerBrowserContexts({
+      ...options(),
+      extensionsForProfile: async () => {
+        events.push("read-extensions");
+        return [];
+      },
+    });
+    await pool.contextFor("work");
+    events.length = 0;
+
+    const clearing = pool.clearProfile("work", {
+      onBeforeReopen: async () => {
+        events.push("clear-bindings");
+      },
+    });
+    const reopening = pool.contextFor("work");
+    const closingPool = pool.close();
+    let poolClosed = false;
+    void closingPool.then(() => {
+      poolClosed = true;
+    });
+    await Promise.resolve();
+    expect(poolClosed).toBe(false);
+
+    closeGate.resolve();
+    await Promise.allSettled([clearing, reopening, closingPool]);
+    expect(events[0]).toBe("clear-bindings");
+    expect(poolClosed).toBe(true);
+  });
+
+  it("does not emit an unhandled rejection when profile clear cleanup fails", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    const pool = new ServerBrowserContexts(options());
+    try {
+      await expect(
+        pool.clearProfile("work", {
+          onBeforeReopen: async () => {
+            throw new Error("registry write failed");
+          },
+        }),
+      ).rejects.toThrow("registry write failed");
+      await new Promise<void>((resolve) => {
+        const channel = new MessageChannel();
+        channel.port1.addEventListener(
+          "message",
+          () => {
+            channel.port1.close();
+            channel.port2.close();
+            resolve();
+          },
+          { once: true },
+        );
+        channel.port1.start();
+        channel.port2.postMessage(null);
+      });
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+      await pool.close();
+    }
+  });
+
   it.each([undefined, "default"])(
     "never retries a failed %s launch with the sandbox disabled",
     async (profile) => {

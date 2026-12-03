@@ -48,6 +48,13 @@ describe("managed policy helpers", () => {
       "Example Corp's policy does not allow connecting from other devices.",
     ],
     ["clients with remote", { clients: ["desktop", "remote"] }, "remoteClients", undefined],
+    [
+      "browser extensions off",
+      { browserExtensions: false },
+      "browserExtensions",
+      "Example Corp's policy does not allow installing or running browser extensions.",
+    ],
+    ["browser extensions unset", {}, "browserExtensions", undefined],
   ] as const)("managedCapabilityDenial with %s", (_name, limits, capability, expected) => {
     expect(managedCapabilityDenial(summary(limits), capability)).toBe(expected);
   });

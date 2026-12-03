@@ -1,0 +1,78 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  computeExpandedPermissions,
+  isExtensionEligibleProfileId,
+  parseChromeWebStoreInput,
+} from "./browserExtension.ts";
+
+const VALID_ID = "cjpalhdlnbpafiamejdnhcphjbkeiagm";
+
+describe("browserExtension contracts", () => {
+  it.each([
+    ["bare ID", VALID_ID, { extensionId: VALID_ID }],
+    [
+      "chromewebstore.google.com detail URL with slug",
+      `https://chromewebstore.google.com/detail/ublock-origin-lite/${VALID_ID}`,
+      { extensionId: VALID_ID },
+    ],
+    [
+      "chromewebstore.google.com detail URL without slug",
+      `https://chromewebstore.google.com/detail/${VALID_ID}?hl=en`,
+      { extensionId: VALID_ID },
+    ],
+    [
+      "legacy chrome.google.com/webstore detail URL",
+      `https://chrome.google.com/webstore/detail/ext-name/${VALID_ID}`,
+      { extensionId: VALID_ID },
+    ],
+    ["uppercase ID rejected", VALID_ID.toUpperCase(), null],
+    ["non-a-p characters rejected", "zjpalhdlnbpafiamejdnhcphjbkeiagm", null],
+    ["http scheme rejected", `http://chromewebstore.google.com/detail/${VALID_ID}`, null],
+    ["unrelated host rejected", `https://evil.example.com/detail/${VALID_ID}`, null],
+    [
+      "non-detail store path rejected",
+      `https://chromewebstore.google.com/category/${VALID_ID}`,
+      null,
+    ],
+  ])("parseChromeWebStoreInput handles %s", (_label, input, expected) => {
+    expect(parseChromeWebStoreInput(input)).toEqual(expected);
+  });
+
+  it("[control:b04-contracts] computeExpandedPermissions identifies newly requested permissions and host patterns", () => {
+    expect(
+      computeExpandedPermissions(
+        {
+          permissions: ["storage", "tabs"],
+          optionalPermissions: [],
+          hostPermissions: ["https://example.com/*"],
+        },
+        {
+          permissions: ["storage", "cookies", "cookies"],
+          optionalPermissions: ["alarms"],
+          hostPermissions: ["https://example.com/*", "<all_urls>"],
+        },
+      ),
+    ).toEqual({
+      expandedPermissions: ["cookies"],
+      expandedHostPermissions: ["<all_urls>"],
+    });
+
+    expect(
+      computeExpandedPermissions(null, {
+        permissions: ["storage"],
+        optionalPermissions: [],
+        hostPermissions: ["https://docs.example.com/*"],
+      }),
+    ).toEqual({
+      expandedPermissions: ["storage"],
+      expandedHostPermissions: ["https://docs.example.com/*"],
+    });
+  });
+
+  it("rejects incognito profiles for extensions while allowing persistent profiles", () => {
+    expect(isExtensionEligibleProfileId("incognito")).toBe(false);
+    expect(isExtensionEligibleProfileId("default")).toBe(true);
+    expect(isExtensionEligibleProfileId("profile-work")).toBe(true);
+  });
+});

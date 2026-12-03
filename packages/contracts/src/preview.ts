@@ -239,6 +239,7 @@ export type PreviewListProfilesResult = typeof PreviewListProfilesResult.Type;
 
 export const PreviewClearProfileInput = Schema.Struct({
   profileId: BrowserProfileId,
+  removeExtensions: Schema.optionalKey(Schema.Boolean),
 });
 export type PreviewClearProfileInput = typeof PreviewClearProfileInput.Type;
 

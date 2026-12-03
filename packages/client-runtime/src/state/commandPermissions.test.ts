@@ -10,6 +10,7 @@ import {
   AuthAccessReadScope,
   AuthAccessWriteScope,
   AuthEnvironmentMaintainScope,
+  AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
   AuthTerminalOperateScope,
   AuthOrchestrationReadScope,
@@ -169,6 +170,11 @@ describe("command permissions", () => {
     { method: WS_METHODS.workspaceAddTaskFolderRepository, scope: AuthSourceControlWriteScope },
     { method: WS_METHODS.providerMcpSignInStart, scope: AuthProvidersManageScope },
     { method: WS_METHODS.providerMcpSignInComplete, scope: AuthProvidersManageScope },
+    { method: WS_METHODS.previewStageExtension, scope: AuthSettingsWriteScope },
+    { method: WS_METHODS.previewInstallExtension, scope: AuthSettingsWriteScope },
+    { method: WS_METHODS.previewSetExtensionEnabled, scope: AuthSettingsWriteScope },
+    { method: WS_METHODS.previewUninstallExtension, scope: AuthSettingsWriteScope },
+    { method: WS_METHODS.previewUpdateExtension, scope: AuthSettingsWriteScope },
   ])("requires the destination $scope grant for $method", ({ method, scope }) =>
     Effect.gen(function* () {
       const registry = yield* setup;
@@ -214,6 +220,65 @@ describe("command permissions", () => {
       expect(registry.get(check.permissionAtom(env))).toBe(true);
       yield* check.authorize(registry, env);
     }),
+  );
+
+  it.effect(
+    "requires filesystem read in addition to settings write when staging an unpacked server extension",
+    () =>
+      Effect.gen(function* () {
+        const registry = yield* setup;
+        const stage = createCommandPermissions(runtime, WS_METHODS.previewStageExtension);
+        const unpackedInput = {
+          profileId: "default",
+          source: { kind: "unpacked", directoryPath: "/tmp/ext" },
+        };
+        registry.set(
+          sessions(env),
+          AsyncResult.success({
+            ...grant(false),
+            scopes: [AuthSettingsWriteScope],
+            permissions: [AuthSettingsWriteScope],
+          }),
+        );
+        expect(registry.get(stage.permissionAtom(env))).toBe(true);
+        expect(registry.get(stage.permissionAtom(env, unpackedInput))).toBe(false);
+        expect((yield* stage.authorize(registry, env, unpackedInput).pipe(Effect.flip))._tag).toBe(
+          "EnvironmentAuthorizationError",
+        );
+        registry.set(
+          sessions(env),
+          AsyncResult.success({
+            ...grant(false),
+            scopes: [AuthSettingsWriteScope, AuthFilesystemReadScope],
+            permissions: [AuthSettingsWriteScope, AuthFilesystemReadScope],
+          }),
+        );
+        expect(registry.get(stage.permissionAtom(env, unpackedInput))).toBe(true);
+        yield* stage.authorize(registry, env, unpackedInput);
+
+        const clear = createCommandPermissions(runtime, WS_METHODS.previewClearProfile);
+        const removeExtInput = { profileId: "work", removeExtensions: true };
+        registry.set(
+          sessions(env),
+          AsyncResult.success({
+            ...grant(false),
+            scopes: [AuthPreviewOperateScope],
+            permissions: [AuthPreviewOperateScope],
+          }),
+        );
+        expect(registry.get(clear.permissionAtom(env, { profileId: "work" }))).toBe(true);
+        expect(registry.get(clear.permissionAtom(env, removeExtInput))).toBe(false);
+        registry.set(
+          sessions(env),
+          AsyncResult.success({
+            ...grant(false),
+            scopes: [AuthPreviewOperateScope, AuthSettingsWriteScope],
+            permissions: [AuthPreviewOperateScope, AuthSettingsWriteScope],
+          }),
+        );
+        expect(registry.get(clear.permissionAtom(env, removeExtInput))).toBe(true);
+        yield* clear.authorize(registry, env, removeExtInput);
+      }),
   );
 
   it.effect("requires the destination settings grant to connect or bind an issue tracker", () =>

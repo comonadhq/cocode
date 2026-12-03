@@ -31,7 +31,39 @@ describe("clearBrowserProfileData with server browsers", () => {
       environmentIds: [secondEnvironmentId],
       clear,
     });
-    expect(clear).toHaveBeenCalledExactlyOnceWith(secondEnvironmentId, "profile-a");
+    expect(clear).toHaveBeenCalledExactlyOnceWith(secondEnvironmentId, "profile-a", undefined);
+  });
+
+  it("removes installed extensions only when removeExtensions is requested", async () => {
+    const bridge = {
+      clearCookies: vi.fn().mockResolvedValue(undefined),
+      clearCache: vi.fn().mockResolvedValue(undefined),
+      clearProfileExtensions: vi.fn().mockResolvedValue(undefined),
+    };
+    const clear = vi.fn().mockResolvedValue(undefined);
+
+    await clearBrowserProfileData(bridge, [environmentId], "profile-a", {
+      environmentIds: [environmentId],
+      clear,
+    });
+    expect(bridge.clearProfileExtensions).not.toHaveBeenCalled();
+    expect(clear).toHaveBeenCalledExactlyOnceWith(environmentId, "profile-a", undefined);
+
+    clear.mockClear();
+    await clearBrowserProfileData(
+      bridge,
+      [environmentId],
+      "profile-a",
+      { environmentIds: [environmentId], clear },
+      { removeExtensions: true },
+    );
+    expect(bridge.clearProfileExtensions).toHaveBeenCalledExactlyOnceWith({
+      environmentId,
+      profileId: "profile-a",
+    });
+    expect(clear).toHaveBeenCalledExactlyOnceWith(environmentId, "profile-a", {
+      removeExtensions: true,
+    });
   });
 
   it("clears both copies and fails when the server copy fails", async () => {

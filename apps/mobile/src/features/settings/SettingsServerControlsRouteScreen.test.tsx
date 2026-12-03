@@ -4,6 +4,7 @@ import {
   ProjectId,
   resolveBrowserProfiles,
   type BrowserProfile,
+  type InstalledBrowserExtension,
   type ManagedPolicySummary,
   type ServerSettingsPatch,
 } from "@cocode/contracts";
@@ -19,6 +20,13 @@ const { Children, mocks } = vi.hoisted(() => ({
   mocks: {
     branchNaming: { onChange: (_patch: ServerSettingsPatch) => {} },
     updateSettings: vi.fn(),
+    stageExtension: vi.fn(),
+    installExtension: vi.fn(),
+    setExtensionEnabled: vi.fn(),
+    uninstallExtension: vi.fn(),
+    updateExtension: vi.fn(),
+    refreshExtensions: vi.fn(),
+    extensions: [] as InstalledBrowserExtension[],
     alert: vi.fn(),
     targets: [] as ReturnType<typeof environment>[],
     readOnly: new Set<string>(),
@@ -71,7 +79,22 @@ vi.mock("../../state/session", () => ({
     ),
 }));
 vi.mock("../../state/server", () => ({ serverEnvironment: { updateSettings: {} } }));
+vi.mock("../../state/query", () => ({
+  useEnvironmentQuery: () => ({
+    data: { extensions: mocks.extensions },
+    error: null,
+    refresh: mocks.refreshExtensions,
+  }),
+}));
 vi.mock("../../state/preview", () => ({
+  previewEnvironment: {
+    listExtensions: (args: unknown) => args,
+    stageExtension: "stageExtension",
+    installExtension: "installExtension",
+    setExtensionEnabled: "setExtensionEnabled",
+    uninstallExtension: "uninstallExtension",
+    updateExtension: "updateExtension",
+  },
   useEnvironmentBrowserProfiles: () => ({
     profiles: resolveBrowserProfiles(mocks.browserProfiles.profiles),
     fallbackProfileId: mocks.browserProfiles.fallbackProfileId,
@@ -80,14 +103,44 @@ vi.mock("../../state/preview", () => ({
 }));
 vi.mock("../../state/environments", () => ({ useEnvironments: () => ({ environments: [] }) }));
 vi.mock("../../state/use-atom-command", () => ({
-  useAtomCommand: () => mocks.updateSettings,
+  useAtomCommand: (command: unknown) => {
+    if (command === "stageExtension") return mocks.stageExtension;
+    if (command === "installExtension") return mocks.installExtension;
+    if (command === "setExtensionEnabled") return mocks.setExtensionEnabled;
+    if (command === "uninstallExtension") return mocks.uninstallExtension;
+    if (command === "updateExtension") return mocks.updateExtension;
+    return mocks.updateSettings;
+  },
 }));
 vi.mock("../threads/thread-settings-options", () => ({
   RUNTIME_MODE_CHOICES: [],
   withManagedRuntimeModeLimits: (choices: readonly unknown[]) => choices,
 }));
 vi.mock("../../components/ui/ScreenScrollView", () => ({ ScreenScrollView: Children }));
-vi.mock("../../components/ui/AppText", () => ({ AppText: Children }));
+vi.mock("../../components/ui/AppText", () => ({
+  AppText: Children,
+  AppTextInput: ({
+    value,
+    onChangeText,
+    editable,
+    accessibilityLabel,
+    placeholder,
+  }: {
+    value?: string;
+    onChangeText?: (text: string) => void;
+    editable?: boolean;
+    accessibilityLabel?: string;
+    placeholder?: string;
+  }) => (
+    <input
+      aria-label={accessibilityLabel}
+      placeholder={placeholder}
+      disabled={editable === false}
+      value={value ?? ""}
+      onChange={(event) => onChangeText?.(event.target.value)}
+    />
+  ),
+}));
 vi.mock("../../components/ui/Button", () => ({
   Button: ({
     label,
@@ -222,7 +275,11 @@ function environment(environmentId: string, label: string, managedPolicy?: Manag
         sidebarAutoSettleOnMerge: false,
       },
       environment: {
-        capabilities: { projectSettingsOverrides: true, threadAutoSettlement: true },
+        capabilities: {
+          projectSettingsOverrides: true,
+          threadAutoSettlement: true,
+          serverBrowserExtensions: false,
+        },
       },
       managedPolicy,
     },
@@ -247,6 +304,13 @@ beforeEach(() => {
   mocks.alert.mockReset();
   mocks.updateSettings.mockReset();
   mocks.updateSettings.mockResolvedValue(AsyncResult.success(undefined));
+  mocks.stageExtension.mockReset();
+  mocks.installExtension.mockReset();
+  mocks.setExtensionEnabled.mockReset();
+  mocks.uninstallExtension.mockReset();
+  mocks.updateExtension.mockReset();
+  mocks.refreshExtensions.mockReset();
+  mocks.extensions = [];
 });
 
 afterEach(() => {
@@ -425,5 +489,72 @@ describe("SettingsServerControlsRouteScreen", () => {
       container.querySelector('section[aria-label="Project browser profile"]'),
     );
     expect(incompleteSection.textContent).not.toContain("no longer available");
+  });
+
+  it("[control:b04-mobile-ui] manages server browser extensions and enforces browserExtensions policy denial", async () => {
+    const extId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const target = environment("local", "Local");
+    target.serverConfig.environment.capabilities.serverBrowserExtensions = true;
+    mocks.targets = [target];
+    mocks.extensions = [
+      {
+        extensionId: extId,
+        name: "Server Helper",
+        version: "1.0.0",
+        manifestVersion: 3,
+        sourceKind: "chrome-web-store",
+        storeId: extId,
+        artifactSha256: "a".repeat(64),
+        installedAt: "2026-12-02T00:00:00.000Z",
+        permissions: ["storage"],
+        optionalPermissions: [],
+        hostPermissions: [],
+        enabled: true,
+      },
+    ];
+    mocks.setExtensionEnabled.mockResolvedValue(AsyncResult.success(mocks.extensions[0]));
+
+    act(() => root.render(<SettingsThreadsRouteScreen />));
+
+    const section = requirePresent(
+      container.querySelector('section[aria-label="Browser extensions"]'),
+    );
+    const toggle = requirePresent(
+      [...section.querySelectorAll<HTMLButtonElement>('[role="switch"]')].find(
+        (button) => button.textContent === "Server Helper",
+      ),
+    );
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    await act(async () => toggle.click());
+    expect(mocks.setExtensionEnabled).toHaveBeenCalledWith({
+      environmentId: "local",
+      input: { profileId: DEFAULT_BROWSER_PROFILE_ID, extensionId: extId, enabled: false },
+    });
+
+    const denied = environment("local", "Local", {
+      organization: "Example Corp",
+      lockedSettings: [],
+      limits: { browserExtensions: false },
+    });
+    denied.serverConfig.environment.capabilities.serverBrowserExtensions = true;
+    mocks.targets = [denied];
+
+    act(() => root.render(<SettingsThreadsRouteScreen key="denied" />));
+    const deniedSection = requirePresent(
+      container.querySelector('section[aria-label="Browser extensions"]'),
+    );
+    expect(deniedSection.textContent).toContain(
+      "Example Corp's policy does not allow installing or running browser extensions.",
+    );
+    const deniedToggle = requirePresent(
+      [...deniedSection.querySelectorAll<HTMLButtonElement>('[role="switch"]')].find(
+        (button) => button.textContent === "Server Helper",
+      ),
+    );
+    expect(deniedToggle.disabled).toBe(true);
+
+    mocks.readOnly = new Set(["local"]);
+    act(() => root.render(<SettingsThreadsRouteScreen key="no-read" />));
+    expect(container.querySelector('section[aria-label="Browser extensions"]')).toBeNull();
   });
 });

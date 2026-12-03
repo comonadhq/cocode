@@ -297,6 +297,7 @@ export const make = Effect.gen(function* () {
       ...(serverSelfUpdate === "boot-service" ? { serverUpdateStaging: true } : {}),
       ...(desktopAppUpdate ? { desktopAppUpdate: true } : {}),
       serverBrowser: true,
+      serverBrowserExtensions: true,
       sharedContext: true,
       peerLinks: true,
       peerLinkPairingCodes: true,

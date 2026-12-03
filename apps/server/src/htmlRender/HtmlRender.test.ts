@@ -43,6 +43,8 @@ const layerHtmlRender = (
               ? Effect.die("This test has no preview browser.")
               : Effect.succeed(executable),
           installed,
+          fullExecutable: Effect.die("HtmlRender never uses full Chrome."),
+          fullInstalled: Effect.succeedNone,
         }),
       ),
     ),
