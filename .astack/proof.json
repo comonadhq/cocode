@@ -1,7 +1,7 @@
 {
   "version": 1,
   "change": "Link browser profiles to projects across contracts, server, MCP, web, desktop, and mobile (#112): add projectBrowserProfileId to ServerSettings, PROJECT_SCOPED_SERVER_SETTING_KEYS, and ProjectSettingsOverrides (never cocode.json; null removes override to inherit); add pure resolveEffectiveBrowserProfileId with explicit > project > fallback precedence and staleProfile detection; expose preview.listProfiles behind AuthOrchestrationReadScope; resolve thread project overrides in ServerBrowser and ws.ts for preview.open, MCP preview_open, and MCP preview_status; wire web/desktop preview, link, terminal, webview, toolbar badge, and per-tab pickers; add Project browser profile selectors with stale-profile warnings in web IntegrationsSettings and mobile SettingsServerControlsRouteScreen",
-  "base": "aec6221bc4e76bb6fd45d85a2f25ad5b0b88ee5e",
+  "base": "c912c6287a653ce226ac8b987d55ce2cfc0547b2",
   "scope": [
     {
       "path": ".astack/models/ProjectBrowserProfiles.cfg",

@@ -428,17 +428,20 @@ export interface ForgetPlan {
   }>;
 }
 
-export const planForget = (
-  target: MemoryEvidenceView,
+export const planForgetBatch = (
+  targets: ReadonlyArray<MemoryEvidenceView>,
   others: ReadonlyArray<MemoryEvidenceView>,
 ): ForgetPlan => {
-  const units = new Map(target.evidence.map((ref) => [ref.sourceUnitId, ref]));
+  const targetIds = new Set(targets.map((target) => target.ref.recordId));
+  const units = new Map(
+    targets.flatMap((target) => target.evidence).map((ref) => [ref.sourceUnitId, ref]),
+  );
   return {
     units: Array.from(units.values()),
     collateral: others
       .filter(
         (other) =>
-          other.ref.recordId !== target.ref.recordId &&
+          !targetIds.has(other.ref.recordId) &&
           other.evidence.some((ref) => units.has(ref.sourceUnitId)),
       )
       .map((other) => ({
@@ -449,6 +452,11 @@ export const planForget = (
       })),
   };
 };
+
+export const planForget = (
+  target: MemoryEvidenceView,
+  others: ReadonlyArray<MemoryEvidenceView>,
+): ForgetPlan => planForgetBatch([target], others);
 
 const normalizeClaimText = (text: string): string =>
   maskCredentials(text, { detectors: [], marks: [] }).text.trim().replace(/\s+/g, " ");

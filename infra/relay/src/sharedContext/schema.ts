@@ -552,6 +552,26 @@ export const relayScReceipts = pgTable.withRLS(
   (table) => [primaryKey({ columns: [table.accountId, table.idempotencyKey] })],
 );
 
+export const relayScBatchReceipts = pgTable.withRLS(
+  "relay_sc_batch_receipts",
+  {
+    accountId: accountId(),
+    idempotencyKey: varchar("idempotency_key", { length: 128 }).notNull(),
+    requestDigest: varchar("request_digest", { length: 64 }).notNull(),
+    receipt: jsonb("receipt").notNull().$type<Encoded<typeof ControlReceipt>>(),
+    accountRevision: revision("account_revision").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.accountId, table.idempotencyKey] }),
+    check("relay_sc_batch_receipts_revision_positive", sql`${table.accountRevision} > 0`),
+    check("relay_sc_batch_receipts_digest_len", sql`char_length(${table.requestDigest}) = 64`),
+    check(
+      "relay_sc_batch_receipts_outcome_tag",
+      sql`(${table.receipt}->'outcome'->>'_tag') IN ('batch', 'rejected')`,
+    ),
+  ],
+);
+
 export const relayScControlRequests = pgTable.withRLS(
   "relay_sc_control_requests",
   {

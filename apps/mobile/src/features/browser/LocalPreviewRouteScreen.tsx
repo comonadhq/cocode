@@ -1,7 +1,8 @@
-import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { EnvironmentId, ThreadId } from "@cocode/contracts";
+import { useAtomValue } from "@effect/atom-react";
+import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { AuthOrchestrationReadScope, EnvironmentId, ThreadId } from "@cocode/contracts";
 import { normalizePreviewUrl } from "@cocode/shared/preview";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -13,6 +14,7 @@ import { Notice } from "../../components/ui/Notice";
 import { useEnvironmentPreviewTunnelOff } from "../../state/entities";
 import { useEnvironments } from "../../state/environments";
 import { previewEnvironment } from "../../state/preview";
+import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { BrowserChrome } from "./BrowserBar";
@@ -62,14 +64,20 @@ export function LocalPreviewScreen(props: {
 }) {
   const { environmentId, onMaximize, streamedFrom } = props;
   const navigation = useNavigation();
+  const focused = useIsFocused();
   const insets = useSafeAreaInsets();
   const openStreamedTab = useAtomCommand(previewEnvironment.open, "streamed browser open");
+  const canOpenStreamedTab = useAtomValue(previewEnvironment.open.permissionAtom(environmentId));
+  const canReadStreamedTab = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
   const initialUrl = forDevice(props.url);
   const environmentLabel =
     useEnvironments().presentationById.get(environmentId)?.entry.target.label ?? "the environment";
   const { themeVariables } = useAppearancePreferences();
   const tunnelOff = useEnvironmentPreviewTunnelOff(environmentId);
   const webView = useRef<TunnelWebViewRef>(null);
+  const openStreamedControllerRef = useRef<AbortController | null>(null);
+  const [openingStreamed, setOpeningStreamed] = useState(false);
+  if (!focused && openingStreamed) setOpeningStreamed(false);
   const [requested, setRequested] = useState(initialUrl);
   const [page, setPage] = useState<TunnelNavigation | null>(null);
   const [failed, setFailed] = useState(false);
@@ -78,6 +86,17 @@ export function LocalPreviewScreen(props: {
   const [debug, setDebug] = useState<string | undefined>(undefined);
   const [unsupported, setUnsupported] = useState<string | null>(null);
   const [unroutable, setUnroutable] = useState<UnroutableLoad | null>(null);
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- aborts any in-flight streamed tab open when the screen blurs or unmounts
+  useEffect(() => {
+    if (!focused) {
+      openStreamedControllerRef.current?.abort();
+      openStreamedControllerRef.current = null;
+    }
+    return () => {
+      openStreamedControllerRef.current?.abort();
+      openStreamedControllerRef.current = null;
+    };
+  }, [focused]);
   // After a failed load the webview reports no URL, so the address stays on the one asked for.
   const current = (!failed && page?.url) || requested;
 
@@ -93,16 +112,35 @@ export function LocalPreviewScreen(props: {
     setRequested(next);
     void webView.current?.loadUrl(next);
   };
-  const openStreamed = async (source: StreamedSource) => {
-    const threadId = ThreadId.make(source.threadId);
-    let tabId = source.tabId;
-    if (tabId === undefined) {
-      const opened = await openStreamedTab({ environmentId, input: { threadId, url: current } });
-      if (opened._tag !== "Success") return;
-      tabId = opened.value.tabId;
-    }
+  const navigateToStreamedTab = (threadId: ThreadId, tabId: string) => {
     navigation.navigate("ThreadBrowserPreview", { environmentId, threadId, tabId });
   };
+  const openStreamed = async (source: StreamedSource) => {
+    if (openStreamedControllerRef.current !== null) return;
+    const threadId = ThreadId.make(source.threadId);
+    if (source.tabId !== undefined) {
+      if (!readEnvironmentScope(environmentId, AuthOrchestrationReadScope)) return;
+      navigateToStreamedTab(threadId, source.tabId);
+      return;
+    }
+    const controller = new AbortController();
+    openStreamedControllerRef.current = controller;
+    setOpeningStreamed(true);
+    const opened = await openStreamedTab(
+      { environmentId, input: { threadId, url: current, runtime: "server" } },
+      { signal: controller.signal },
+    ).finally(() => {
+      if (openStreamedControllerRef.current === controller) {
+        openStreamedControllerRef.current = null;
+        setOpeningStreamed(false);
+      }
+    });
+    if (controller.signal.aborted || opened._tag !== "Success") return;
+    navigateToStreamedTab(threadId, opened.value.tabId);
+  };
+  const canLaunchStreamed =
+    streamedFrom !== undefined &&
+    (streamedFrom.tabId !== undefined ? canReadStreamedTab : canOpenStreamedTab);
   const retry = () => {
     setFailed(false);
     void webView.current?.reload();
@@ -240,11 +278,12 @@ export function LocalPreviewScreen(props: {
                     onDismiss={() => setUnroutable(null)}
                   />
                 </View>
-                {streamedFrom ? (
+                {canLaunchStreamed ? (
                   <Button
                     label="Open in streamed browser"
                     tone="contrast"
                     size="compact"
+                    disabled={openingStreamed}
                     onPress={() => void openStreamed(streamedFrom)}
                   />
                 ) : null}

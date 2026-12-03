@@ -109,4 +109,4 @@ The `report` arrow maps a blocked element load to an unroutable load with the re
 
 #### Verification
 
-The runner loads a stand-in page with a static loopback image and the rules. It also loads an untrusted stand-in page that reads `crypto.subtle` and `navigator.clipboard`. The message handler receives one `loopback` report and one `insecure` report. The step 12 script sent no reports. The mobile typecheck covers the route params and the notice. A simulator or iPhone walk of the notice action is still open.
+The runner loads a stand-in page with a static loopback image and the rules. It also loads an untrusted stand-in page that reads `crypto.subtle` and `navigator.clipboard`. The message handler receives one `loopback` report and one `insecure` report. The step 12 script sent no reports. The mobile typecheck covers the route params and the notice. The iOS simulator walk of the notice action passes (see ADR 0033 D1); a real iPhone TestFlight walk remains open.

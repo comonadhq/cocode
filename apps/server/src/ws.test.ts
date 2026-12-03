@@ -22,6 +22,7 @@ import {
   EnvironmentId,
   EventId,
   GitManagerError,
+  IssueTrackerKind,
   MessageId,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   ORCHESTRATION_PROTOCOL_VERSION_TEXT,
@@ -30,6 +31,7 @@ import {
   PreviewTabId,
   ProjectId,
   ThreadId,
+  TrimmedNonEmptyString,
   TurnItemId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -129,6 +131,7 @@ import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
 import * as ProviderInstallationGate from "./provider/ProviderInstallationGate.ts";
 import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManager.ts";
 import * as PullRequestReviewGuideService from "./pullRequest/PullRequestReviewGuideService.ts";
+import * as IssueMemoryService from "./issue/IssueMemoryService.ts";
 import * as IssueService from "./issue/IssueService.ts";
 import * as ThreadIssueService from "./orchestration-v2/ThreadIssueService.ts";
 import * as IssueTrackerConnections from "./issue/IssueTrackerConnections.ts";
@@ -1063,6 +1066,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
   Layer.mock(PullRequestService.PullRequestService)({}),
   Layer.mock(IssueService.IssueService)({}),
+  Layer.mock(IssueMemoryService.IssueMemoryService)({}),
   Layer.mock(ThreadIssueService.ThreadIssueService)({}),
   Layer.mock(IssueTrackerConnections.IssueTrackerConnections)({}),
   Layer.mock(PullRequestSyncReactor.PullRequestSyncReactor)({}),
@@ -3577,5 +3581,78 @@ it.effect(
       });
       assert.equal(explicitOpen.profileId, "incognito");
       assert.deepEqual(openedInputs, [{ threadId }, { threadId, profileId: "incognito" }]);
+    }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+);
+
+it.effect(
+  "[control:b02-issue-draft-ws-auth] requires orchestration:operate for issues.memoryDrafts before touching IssueMemoryService",
+  () =>
+    Effect.gen(function* () {
+      let draftCalls = 0;
+      const issueMemoryRpc = WsRpcGroup.requests.get(WS_METHODS.issuesMemoryDrafts);
+      if (issueMemoryRpc === undefined) throw new Error("Missing issues.memoryDrafts RPC");
+      const issueMemoryRpcs = RpcGroup.make(issueMemoryRpc);
+      const makeIssueMemoryClient = (
+        scopes: ReadonlyArray<
+          typeof AuthOrchestrationReadScope | typeof AuthOrchestrationOperateScope
+        >,
+      ) => {
+        const services = Layer.mergeAll(
+          layerUnusedConfigRpcServices,
+          Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+          Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+          Layer.mock(UsageLimitSources.UsageLimitSources)({}),
+          Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+          Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+          Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
+          Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
+          Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+          Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+          ServerSettings.layerTest({}),
+          Layer.mock(IssueMemoryService.IssueMemoryService)({
+            draft: () =>
+              Effect.sync(() => {
+                draftCalls += 1;
+                return {
+                  _tag: "unavailable",
+                  reason: "no-text-generation-model",
+                } as const;
+              }),
+          }),
+        );
+        return Effect.gen(function* () {
+          return yield* RpcTest.makeClient(issueMemoryRpcs).pipe(
+            Effect.provide(
+              layerWsRpc(
+                {
+                  sessionId: AuthSessionId.make("issue-memory-auth-test"),
+                  subject: "issue-memory-auth-test",
+                  method: "browser-session-cookie",
+                  scopes,
+                },
+                yield* ServerBrowser.ServerBrowser,
+                () => Effect.void,
+                { secretReferences: true },
+              ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer(scopes))),
+            ),
+          );
+        });
+      };
+
+      const input = {
+        projectId: ProjectId.make("proj-1"),
+        tracker: IssueTrackerKind.make("github"),
+        scope: TrimmedNonEmptyString.make("acme/app"),
+        key: TrimmedNonEmptyString.make("42"),
+      };
+      const readOnly = yield* makeIssueMemoryClient([AuthOrchestrationReadScope]);
+      const denied = yield* readOnly[WS_METHODS.issuesMemoryDrafts](input).pipe(Effect.flip);
+      assert.strictEqual(denied._tag, "EnvironmentAuthorizationError");
+      assert.strictEqual(draftCalls, 0);
+
+      const operator = yield* makeIssueMemoryClient([AuthOrchestrationOperateScope]);
+      const allowed = yield* operator[WS_METHODS.issuesMemoryDrafts](input);
+      assert.deepEqual(allowed, { _tag: "unavailable", reason: "no-text-generation-model" });
+      assert.strictEqual(draftCalls, 1);
     }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
 );

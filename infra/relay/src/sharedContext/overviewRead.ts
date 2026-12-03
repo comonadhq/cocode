@@ -105,6 +105,7 @@ const CorePayload = Schema.Struct({
   suppressions: Schema.Array(CoreSuppressionRow),
   suppressionsTotal: Schema.Number,
   excludedThreads: Schema.Array(Sc.ThreadCaptureExclusion),
+  batchControlReady: Schema.Boolean,
 });
 const decodeCoreRows = Schema.decodeUnknownEffect(
   Schema.Tuple([Schema.Struct({ payload: CorePayload })]),
@@ -244,6 +245,7 @@ export interface OverviewRead {
 
 export interface OverviewReadOptions {
   readonly threadCaptureExclusion?: boolean;
+  readonly batchControl?: boolean;
 }
 
 export const make = Effect.fn("OverviewRead.make")(function* (
@@ -254,6 +256,7 @@ export const make = Effect.fn("OverviewRead.make")(function* (
   const transactions = yield* RelayDb.RelayTransactions;
   const Suppressions = Tables.relayScSuppressions;
   const threadCaptureExclusion = options?.threadCaptureExclusion ?? false;
+  const batchControlOverride = options?.batchControl;
 
   const read = Effect.fn("relay.shared_context.overview_read")(function* (
     accountId: Sc.AccountId,
@@ -426,7 +429,8 @@ export const make = Effect.fn("OverviewRead.make")(function* (
                     ORDER BY changed_at DESC, environment_id ASC, thread_key ASC
                     LIMIT $4::int
                   ) excluded_page
-                ), '[]'::jsonb)
+                ), '[]'::jsonb),
+                'batchControlReady', to_regclass('relay_sc_batch_receipts') IS NOT NULL
               ) AS payload`,
               [
                 accountId,
@@ -880,6 +884,9 @@ export const make = Effect.fn("OverviewRead.make")(function* (
                     renameSharedProject: true,
                     ...(threadCaptureExclusion ? { threadCaptureExclusion: true } : {}),
                     reviewedPreviewDigest: true,
+                    ...(batchControlOverride !== false && core.batchControlReady
+                      ? { batchControl: true }
+                      : {}),
                   },
                 }
               : {}),

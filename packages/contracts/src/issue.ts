@@ -752,3 +752,48 @@ export class IssueTrackerConnectionError extends Schema.TaggedError<IssueTracker
     return `${this.tracker} connection failed: ${this.detail}`;
   }
 }
+
+export const ISSUE_MEMORY_SOURCE_MAX_BYTES = 128 * 1024;
+export const ISSUE_MEMORY_COMMENT_LIMIT = 100;
+export const ISSUE_MEMORY_DRAFT_LIMIT = 20;
+
+export const IssueMemoryDraftInput = Schema.Struct({
+  ...IssueRef.fields,
+  includeInternalNotes: Schema.optional(Schema.Boolean),
+});
+export type IssueMemoryDraftInput = typeof IssueMemoryDraftInput.Type;
+
+export const IssueMemoryDraft = Schema.Struct({
+  statement: TrimmedNonEmptyString,
+  certainty: Schema.Literals(["clear", "uncertain"]),
+});
+export type IssueMemoryDraft = typeof IssueMemoryDraft.Type;
+
+export const IssueMemorySourceCoverage = Schema.Struct({
+  comments: Schema.Struct({
+    read: NonNegativeInt.check(Schema.isLessThanOrEqualTo(ISSUE_MEMORY_COMMENT_LIMIT)),
+    older: Schema.Boolean,
+  }),
+  events: Schema.Boolean,
+  linkedPullRequests: Schema.Boolean,
+  internalNotes: Schema.Boolean,
+  linkedThreads: NonNegativeInt,
+  truncated: Schema.NullOr(
+    Schema.Struct({
+      keptBytes: NonNegativeInt.check(Schema.isLessThanOrEqualTo(ISSUE_MEMORY_SOURCE_MAX_BYTES)),
+      totalBytes: NonNegativeInt,
+    }),
+  ),
+});
+export type IssueMemorySourceCoverage = typeof IssueMemorySourceCoverage.Type;
+
+export const IssueMemoryDraftResult = Schema.Union([
+  Schema.TaggedStruct("drafts", {
+    drafts: Schema.Array(IssueMemoryDraft).check(Schema.isMaxLength(ISSUE_MEMORY_DRAFT_LIMIT)),
+    coverage: IssueMemorySourceCoverage,
+  }),
+  Schema.TaggedStruct("unavailable", {
+    reason: Schema.Literals(["no-text-generation-model", "generation-failed"]),
+  }),
+]);
+export type IssueMemoryDraftResult = typeof IssueMemoryDraftResult.Type;

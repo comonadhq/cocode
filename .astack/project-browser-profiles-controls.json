@@ -72,6 +72,11 @@
       "control": "browser-device-preferences",
       "kind": "shared",
       "reason": "Tracked in .astack/integration-controls.json."
+    },
+    {
+      "control": "b02-issue-draft-ws-auth",
+      "kind": "shared",
+      "reason": "Tracked in .astack/shared-context-controls.json."
     }
   ]
 }

@@ -1,0 +1,122 @@
+diff --git a/ios/FileSystemModule.swift b/ios/FileSystemModule.swift
+index 4ff1bd7..63c0f52 100644
+--- a/ios/FileSystemModule.swift
++++ b/ios/FileSystemModule.swift
+@@ -568,7 +568,7 @@ public final class FileSystemModule: Module {
+ 
+       AsyncFunction("start") { (task: FileSystemUploadTask, url: URL, file: FileSystemFile, options: UploadTaskOptions, promise: Promise) in
+         task.start(url: url, file: file, options: options, promise: promise)
+-      }
++      }.runOnQueue(.main)
+ 
+       Function("cancel") { (task: FileSystemUploadTask) in
+         task.cancel()
+diff --git a/ios/FileSystemUploadTask.swift b/ios/FileSystemUploadTask.swift
+index cf8cfb5..2dbc2f9 100644
+--- a/ios/FileSystemUploadTask.swift
++++ b/ios/FileSystemUploadTask.swift
+@@ -34,20 +34,27 @@ struct UploadTaskResult: Record {
+  * A SharedObject that handles file uploads with progress tracking.
+  */
+ class FileSystemUploadTask: SharedObject {
+-  // The main queue clears the task when the upload completes, while `cancel()` and the release hook
+-  // run on the JS thread. See `FileSystemDownloadTask.downloadTask`.
+-  private let uploadTask = Mutex<URLSessionUploadTask?>(nil)
++  private struct TaskSlot {
++    var task: URLSessionUploadTask?
++    var cancelled = false
++  }
++
++  // The main queue runs `start`, `finishTask`, and `cleanup`, while `cancel()` and the release hook
++  // run on the JS thread. Keep the task handle and cancellation state under one lock.
++  private let taskSlot = Mutex<TaskSlot>(TaskSlot())
+   private var delegateKey: String?
+   private var sessionType: NetworkTaskSessionType = .background
+   private var sourceAccess: FileSystemScopedAccess?
+-  private var cancelled = false
+   private var tempFileURL: URL?
+   private var lastProgressTime: TimeInterval = 0
+   private let progressThrottleInterval: TimeInterval = 0.1 // 100ms
+ 
+   func start(url: URL, file: FileSystemFile, options: UploadTaskOptions, promise: Promise) {
++    if taskSlot.withLock({ $0.cancelled }) {
++      promise.reject(UploadCancelledException())
++      return
++    }
+     let sourceUrl = file.url
+-    cancelled = false
+     sessionType = options.sessionType
+ 
+     do {
+@@ -76,20 +83,26 @@ class FileSystemUploadTask: SharedObject {
+       } else {
+         task = session.uploadTask(with: request, fromFile: sourceUrl)
+       }
+-      uploadTask.withLock { $0 = task }
+-
+       let delegate = UploadTaskDelegate(sharedObject: self, promise: promise) {
+         self.finishTask()
+       }
+-      delegateKey = NetworkTaskSessionManager.shared.register(delegate: delegate, for: task, in: session)
++      let key = NetworkTaskSessionManager.shared.register(delegate: delegate, for: task, in: session)
++      let shouldResume = taskSlot.withLock { slot -> Bool in
++        if slot.cancelled {
++          return false
++        }
++        slot.task = task
++        return true
++      }
+ 
+-      guard !cancelled else {
+-        NetworkTaskSessionManager.shared.unregister(key: delegateKey)
++      guard shouldResume else {
++        NetworkTaskSessionManager.shared.unregister(key: key)
+         promise.reject(UploadCancelledException())
+         cleanup()
+         return
+       }
+ 
++      delegateKey = key
+       task.resume()
+     } catch {
+       promise.reject(UnableToUploadException(error.localizedDescription))
+@@ -98,21 +111,23 @@ class FileSystemUploadTask: SharedObject {
+   }
+ 
+   func cancel() {
+-    cancelled = true
+-    takeUploadTask()?.cancel()
++    takeUploadTask(markCancelled: true)?.cancel()
+   }
+ 
+   override func sharedObjectWillRelease() {
+-    takeUploadTask()?.cancel()
++    takeUploadTask(markCancelled: true)?.cancel()
+   }
+ 
+   /**
+    Takes the task out of its slot, so that only one caller can cancel it.
+    */
+-  private func takeUploadTask() -> URLSessionUploadTask? {
+-    return uploadTask.withLock { task in
+-      let result = task
+-      task = nil
++  private func takeUploadTask(markCancelled: Bool = false) -> URLSessionUploadTask? {
++    return taskSlot.withLock { slot in
++      if markCancelled {
++        slot.cancelled = true
++      }
++      let result = slot.task
++      slot.task = nil
+       return result
+     }
+   }
+@@ -139,7 +154,7 @@ class FileSystemUploadTask: SharedObject {
+       NetworkTaskSessionManager.shared.unregister(key: delegateKey)
+     }
+     delegateKey = nil
+-    uploadTask.withLock { $0 = nil }
++    taskSlot.withLock { $0.task = nil }
+     sourceAccess = nil
+     if let tempFileURL = tempFileURL {
+       try? FileManager.default.removeItem(at: tempFileURL)

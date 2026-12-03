@@ -1,7 +1,28 @@
-import { EnvironmentId, IssueTrackerKind, ProjectId, type IssueDetail } from "@cocode/contracts";
+import { RegistryContext } from "@effect/atom-react";
+import {
+  EnvironmentId,
+  IssueTrackerKind,
+  ProjectId,
+  type IssueDetail,
+  type IssueMemoryDraftInput,
+  type IssueMemoryDraftResult,
+} from "@cocode/contracts";
+import {
+  AccountId,
+  AccountOverview,
+  AccountRevision,
+  SharedProjectId,
+  type ControlReceipt,
+  type DirectAccountControlCommand,
+} from "@cocode/contracts/sharedContext";
+import * as Effect from "effect/Effect";
+import { AtomRegistry } from "effect/reactivity";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Schema from "effect/Schema";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
+
+import "~/index.css";
 
 import { act, render } from "../../../test/render";
 
@@ -56,10 +77,63 @@ const defaultDetail = vi.hoisted(() => ({
 const state = vi.hoisted(() => ({
   openLink: vi.fn(async () => {}),
   detail: null as IssueDetail | null,
+  accountView: { kind: "signed-out" } as Record<string, unknown>,
+  draftCalls: [] as Array<IssueMemoryDraftInput>,
+  draftResponder: null as
+    | ((input: IssueMemoryDraftInput) => IssueMemoryDraftResult | Promise<IssueMemoryDraftResult>)
+    | null,
+  controlCalls: [] as Array<DirectAccountControlCommand>,
+  controlKeys: [] as Array<string | undefined>,
+  controlResponder: null as
+    | ((command: DirectAccountControlCommand) => ControlReceipt | Promise<ControlReceipt>)
+    | null,
+  refreshAccount: vi.fn(),
 }));
 
 vi.mock(import("~/browser/useOpenLink"), () => ({ useOpenLink: () => state.openLink }));
 vi.mock(import("./IssueThreadLinks"), () => ({ IssueThreadLinks: (() => null) as never }));
+vi.mock(import("~/cloud/sharedContextState"), async (original) => {
+  const { ManagedRelay } = await import("@cocode/client-runtime/relay");
+  const { Atom } = await import("effect/reactivity");
+  const actual = await original();
+  return {
+    ...actual,
+    sharedContextAccount: {
+      ...actual.sharedContextAccount,
+      accountAtom: Atom.make(() => state.accountView) as never,
+      refresh: state.refreshAccount,
+      control: {
+        label: "mock:shared-context:control",
+        run: (
+          _registry: unknown,
+          input: {
+            readonly command: DirectAccountControlCommand;
+            readonly idempotencyKey?: string;
+          },
+        ) =>
+          Effect.suspend(() => {
+            state.controlCalls.push(input.command);
+            state.controlKeys.push(input.idempotencyKey);
+            if (state.controlResponder === null) {
+              return Effect.die(new Error("Unexpected control call"));
+            }
+            const response = state.controlResponder(input.command);
+            return response instanceof Promise
+              ? Effect.tryPromise({
+                  try: () => response,
+                  catch: (cause) =>
+                    new ManagedRelay.ManagedRelaySharedContextError({
+                      operation: "control",
+                      failure: "relay-unreachable",
+                      cause,
+                    }),
+                })
+              : Effect.succeed(response);
+          }),
+      } as never,
+    },
+  };
+});
 vi.mock(import("~/state/issues"), async (original) => {
   const { Atom } = await import("effect/reactivity");
   const actual = await original();
@@ -84,10 +158,26 @@ vi.mock(import("~/state/issues"), async (original) => {
       detail: (() => Atom.make(() => AsyncResult.success(state.detail ?? defaultDetail))) as never,
       candidates: (() => candidatesAtom) as never,
       comment: { ...actual.issueEnvironment.comment, permissionAtom: () => allowed },
+      memoryDrafts: {
+        label: "mock:issues:memory-drafts",
+        permissionAtom: () => allowed,
+        run: (_registry: unknown, arg: { readonly input: IssueMemoryDraftInput }) =>
+          Effect.suspend(() => {
+            state.draftCalls.push(arg.input);
+            if (state.draftResponder === null) {
+              return Effect.die(new Error("Unexpected memoryDrafts call"));
+            }
+            const response = state.draftResponder(arg.input);
+            return response instanceof Promise
+              ? Effect.promise(() => response)
+              : Effect.succeed(response);
+          }),
+      } as never,
     },
   };
 });
 
+import { sharedContextAccount } from "~/cloud/sharedContextState";
 import { RightPanelSheet } from "../RightPanelSheet";
 import { IssueDetailPanel } from "./IssueDetailPanel";
 
@@ -100,11 +190,60 @@ const reference = {
 
 function setDetail(next: IssueDetail) {
   state.openLink.mockClear();
+  state.refreshAccount.mockClear();
+  state.draftCalls = [];
+  state.controlCalls = [];
+  state.controlKeys = [];
+  state.draftResponder = null;
+  state.controlResponder = null;
+  state.accountView = { kind: "signed-out" };
   state.detail = next;
 }
 
 function setComments(comments: IssueDetail["comments"]) {
   setDetail({ ...defaultDetail, comments });
+}
+
+const decodeOverview = Schema.decodeSync(AccountOverview);
+
+function makeReadyAccount(accountId: AccountId, sharedProjectId: SharedProjectId) {
+  return {
+    kind: "ready" as const,
+    session: { accountId, relayOrigin: "https://relay.example" },
+    partition: { relayOrigin: "https://relay.example", sessionEpoch: 1 },
+    overview: decodeOverview({
+      accountId,
+      revision: 5,
+      controls: {
+        capturePaused: false,
+        captureChangedAt: 1,
+        routine: {
+          enabled: false,
+          schedule: { localTime: "02:00", timeZone: "Europe/London" },
+          profile: null,
+          changedAt: 1,
+        },
+        exposures: [],
+        providerRoots: [],
+      },
+      environments: [
+        {
+          environmentId: EnvironmentId.make("env-1"),
+          state: "bound",
+          lastSyncedRevision: 1,
+        },
+      ],
+      sharedProjects: [{ sharedProjectId, name: "Core", changedAt: 1 }],
+      links: [],
+      runs: [],
+      pendingRequests: [],
+      deletions: [],
+      suppressions: [],
+      reviewItems: 0,
+      usage: { storedBytes: 0, limitBytes: 1_000_000, state: "ok" },
+      capabilities: { batchControl: true },
+    }),
+  };
 }
 
 describe("IssueDetailPanel", () => {
@@ -281,5 +420,418 @@ describe("IssueDetailPanel", () => {
 
     await expect.element(page.getByRole("option", { name: "alice" })).toBeInTheDocument();
     await expect.element(page.getByRole("option", { name: "bob" })).not.toBeInTheDocument();
+  });
+
+  it("[control:b02-issue-draft-ui] opens Memorise, toggles opt-in internal notes, saves once on unlinked project, and retains edited drafts on partial failure", async () => {
+    const sharedProjId = SharedProjectId.make("sp-core");
+    const accountId = AccountId.make("acct-1");
+    setDetail({
+      ...defaultDetail,
+      tracker: IssueTrackerKind.make("jira"),
+      host: "acme.atlassian.net",
+      scope: "HELP",
+      key: "HELP-7",
+      displayKey: "HELP-7",
+      capabilities: {
+        ...defaultDetail.capabilities,
+        internalComments: true,
+      },
+    });
+    state.accountView = makeReadyAccount(accountId, sharedProjId);
+    state.draftResponder = (input) => ({
+      _tag: "drafts",
+      drafts: input.includeInternalNotes
+        ? [
+            { statement: "Export worker streams 500-row chunks.", certainty: "clear" },
+            { statement: "Staging DB pool size is 4.", certainty: "uncertain" },
+          ]
+        : [{ statement: "Export worker streams 500-row chunks.", certainty: "clear" }],
+      coverage: {
+        comments: { read: input.includeInternalNotes ? 3 : 2, older: true },
+        events: true,
+        linkedPullRequests: false,
+        internalNotes: input.includeInternalNotes === true,
+        linkedThreads: 1,
+        truncated: null,
+      },
+    });
+    let saveAttempt = 0;
+    state.controlResponder = () => {
+      saveAttempt += 1;
+      if (saveAttempt === 1) {
+        return {
+          actor: accountId,
+          accountRevision: AccountRevision.make(6),
+          outcome: {
+            _tag: "batch",
+            items: [
+              { _tag: "applied", refs: [] },
+              { _tag: "rejected", reason: "stale-revision" },
+            ],
+          },
+        };
+      }
+      return {
+        actor: accountId,
+        accountRevision: AccountRevision.make(7),
+        outcome: {
+          _tag: "batch",
+          items: [{ _tag: "applied", refs: [] }],
+        },
+      };
+    };
+
+    const jiraRef = {
+      projectId: ProjectId.make("project-1"),
+      tracker: IssueTrackerKind.make("jira"),
+      host: "acme.atlassian.net",
+      scope: "HELP",
+      key: "HELP-7",
+    };
+
+    const registry = AtomRegistry.make();
+    using _disposeRegistry = { [Symbol.dispose]: () => registry.dispose() };
+
+    await using screen = await render(
+      <RegistryContext.Provider value={registry}>
+        <IssueDetailPanel environmentId={EnvironmentId.make("env-1")} reference={jiraRef} />
+      </RegistryContext.Provider>,
+    );
+
+    await screen.getByRole("button", { name: "Memorise" }).click();
+    await expect
+      .element(page.getByText("Read 2 comments (older comments skipped) · 1 linked thread."))
+      .toBeInTheDocument();
+    expect(state.draftCalls[0]?.includeInternalNotes).toBeUndefined();
+
+    const internalToggle = page.getByRole("switch", { name: "Include internal notes" });
+    await expect.element(internalToggle).not.toBeChecked();
+    await internalToggle.click();
+    await expect
+      .element(
+        page.getByText(
+          "Read 3 comments (older comments skipped) · 1 linked thread · internal notes included.",
+        ),
+      )
+      .toBeInTheDocument();
+    expect(state.draftCalls[1]?.includeInternalNotes).toBe(true);
+
+    const linkCheckbox = page.getByRole("checkbox", { name: "Also link this project to Core" });
+    await expect.element(linkCheckbox).not.toBeChecked();
+
+    const secondTextarea = page.getByRole("textbox", { name: "Memory 2 statement" });
+    await userEvent.fill(secondTextarea, "Staging DB pool size is 4 (verified).");
+
+    await page.getByRole("button", { name: "Save 2 memories" }).click();
+    await expect.element(page.getByText(/Saved 1 memories\. 1 failed/)).toBeInTheDocument();
+    await expect
+      .element(page.getByRole("textbox", { name: "Memory 1 statement" }))
+      .toHaveValue("Staging DB pool size is 4 (verified).");
+
+    expect(state.controlCalls).toHaveLength(1);
+    expect(state.controlCalls[0]?._tag).toBe("batch-control");
+
+    await page.getByRole("button", { name: "Save 1 memory" }).click();
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    expect(state.controlCalls).toHaveLength(2);
+    expect(state.refreshAccount).toHaveBeenCalledTimes(2);
+  });
+
+  it("drops late Memorise replies after switching accounts or returning to the original account", async () => {
+    const sharedProjId = SharedProjectId.make("sp-core");
+    const accountA = AccountId.make("acct-a");
+    const accountB = AccountId.make("acct-b");
+    const draftWith = (statement: string): IssueMemoryDraftResult => ({
+      _tag: "drafts",
+      drafts: [{ statement, certainty: "clear" }],
+      coverage: {
+        comments: { read: 1, older: false },
+        events: false,
+        linkedPullRequests: false,
+        internalNotes: false,
+        linkedThreads: 0,
+        truncated: null,
+      },
+    });
+
+    setDetail(defaultDetail);
+    state.accountView = makeReadyAccount(accountA, sharedProjId);
+
+    let resolveFirstA: ((result: IssueMemoryDraftResult) => void) | null = null;
+    let resolveSecondA: ((result: IssueMemoryDraftResult) => void) | null = null;
+    let callIndex = 0;
+    state.draftResponder = () => {
+      callIndex += 1;
+      if (callIndex === 1) {
+        return new Promise<IssueMemoryDraftResult>((resolve) => {
+          resolveFirstA = resolve;
+        });
+      }
+      if (callIndex === 2) {
+        return draftWith("Account B memory.");
+      }
+      return new Promise<IssueMemoryDraftResult>((resolve) => {
+        resolveSecondA = resolve;
+      });
+    };
+
+    const registry = AtomRegistry.make();
+    using _disposeRegistry = { [Symbol.dispose]: () => registry.dispose() };
+
+    await using screen = await render(
+      <RegistryContext.Provider value={registry}>
+        <IssueDetailPanel environmentId={EnvironmentId.make("env-1")} reference={reference} />
+      </RegistryContext.Provider>,
+    );
+
+    await screen.getByRole("button", { name: "Memorise" }).click();
+    await expect
+      .element(page.getByText("Extracting memory drafts from issue history…"))
+      .toBeInTheDocument();
+
+    await act(() => {
+      state.accountView = makeReadyAccount(accountB, sharedProjId);
+      registry.refresh(sharedContextAccount.accountAtom);
+    });
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+
+    await screen.getByRole("button", { name: "Memorise" }).click();
+    await expect
+      .element(page.getByRole("textbox", { name: "Memory 1 statement" }))
+      .toHaveValue("Account B memory.");
+
+    await act(async () => {
+      resolveFirstA?.(draftWith("Stale Account A memory."));
+      await Promise.resolve();
+    });
+    await expect
+      .element(page.getByRole("textbox", { name: "Memory 1 statement" }))
+      .toHaveValue("Account B memory.");
+
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+
+    await act(() => {
+      state.accountView = makeReadyAccount(accountA, sharedProjId);
+      registry.refresh(sharedContextAccount.accountAtom);
+    });
+    await screen.getByRole("button", { name: "Memorise" }).click();
+    await expect
+      .element(page.getByText("Extracting memory drafts from issue history…"))
+      .toBeInTheDocument();
+
+    await act(() => {
+      state.accountView = makeReadyAccount(accountB, sharedProjId);
+      registry.refresh(sharedContextAccount.accountAtom);
+    });
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+
+    await act(() => {
+      state.accountView = makeReadyAccount(accountA, sharedProjId);
+      registry.refresh(sharedContextAccount.accountAtom);
+    });
+    await act(async () => {
+      resolveSecondA?.(draftWith("Resurrected Account A memory."));
+      await Promise.resolve();
+    });
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("ignores a second synchronous Save click while a Memorise save is already in flight", async () => {
+    const sharedProjId = SharedProjectId.make("sp-core");
+    const accountId = AccountId.make("acct-1");
+    setDetail(defaultDetail);
+    state.accountView = makeReadyAccount(accountId, sharedProjId);
+    state.draftResponder = () => ({
+      _tag: "drafts",
+      drafts: [{ statement: "Export worker streams 500-row chunks.", certainty: "clear" }],
+      coverage: {
+        comments: { read: 1, older: false },
+        events: false,
+        linkedPullRequests: false,
+        internalNotes: false,
+        linkedThreads: 0,
+        truncated: null,
+      },
+    });
+    let resolveSave: ((receipt: ControlReceipt) => void) | null = null;
+    state.controlResponder = () =>
+      new Promise<ControlReceipt>((resolve) => {
+        resolveSave = resolve;
+      });
+
+    const registry = AtomRegistry.make();
+    using _disposeRegistry = { [Symbol.dispose]: () => registry.dispose() };
+
+    await using screen = await render(
+      <RegistryContext.Provider value={registry}>
+        <IssueDetailPanel environmentId={EnvironmentId.make("env-1")} reference={reference} />
+      </RegistryContext.Provider>,
+    );
+
+    await screen.getByRole("button", { name: "Memorise" }).click();
+    const saveButton = page.getByRole("button", { name: "Save 1 memory" });
+    await expect.element(saveButton).toBeInTheDocument();
+
+    const buttonEl = (await saveButton.element()) as HTMLButtonElement;
+    await act(() => {
+      buttonEl.click();
+      buttonEl.click();
+    });
+
+    expect(state.controlCalls).toHaveLength(1);
+
+    await act(async () => {
+      resolveSave?.({
+        actor: accountId,
+        accountRevision: AccountRevision.make(6),
+        outcome: { _tag: "batch", items: [{ _tag: "applied", refs: [] }] },
+      });
+      await Promise.resolve();
+    });
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("locks draft editing after an ambiguous batch failure and replays the exact original payload", async () => {
+    const sharedProjId = SharedProjectId.make("sp-core");
+    const accountId = AccountId.make("acct-1");
+    setDetail(defaultDetail);
+    state.accountView = makeReadyAccount(accountId, sharedProjId);
+    state.draftResponder = () => ({
+      _tag: "drafts",
+      drafts: [
+        { statement: "Export worker streams 500-row chunks.", certainty: "clear" },
+        { statement: "Retry backoff starts at 2 seconds.", certainty: "uncertain" },
+      ],
+      coverage: {
+        comments: { read: 2, older: false },
+        events: false,
+        linkedPullRequests: false,
+        internalNotes: false,
+        linkedThreads: 0,
+        truncated: null,
+      },
+    });
+    let attempt = 0;
+    state.controlResponder = () => {
+      attempt += 1;
+      if (attempt === 1) {
+        return Promise.reject(new Error("Connection reset before reply"));
+      }
+      return {
+        actor: accountId,
+        accountRevision: AccountRevision.make(7),
+        outcome: {
+          _tag: "batch",
+          items: [
+            { _tag: "replayed", originalRevision: AccountRevision.make(7) },
+            { _tag: "replayed", originalRevision: AccountRevision.make(7) },
+          ],
+        },
+      };
+    };
+
+    const registry = AtomRegistry.make();
+    using _disposeRegistry = { [Symbol.dispose]: () => registry.dispose() };
+
+    await using screen = await render(
+      <RegistryContext.Provider value={registry}>
+        <IssueDetailPanel environmentId={EnvironmentId.make("env-1")} reference={reference} />
+      </RegistryContext.Provider>,
+    );
+
+    await screen.getByRole("button", { name: "Memorise" }).click();
+    await page.getByRole("button", { name: "Save 2 memories" }).click();
+
+    const retryButton = page.getByRole("button", { name: "Retry pending save" });
+    await expect.element(retryButton).toBeInTheDocument();
+    await expect.element(page.getByRole("checkbox", { name: "Select memory 1" })).toBeDisabled();
+    await expect.element(page.getByRole("textbox", { name: "Memory 1 statement" })).toBeDisabled();
+    await expect.element(page.getByRole("combobox", { name: "Save destination" })).toBeDisabled();
+
+    await retryButton.click();
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    expect(state.controlCalls).toHaveLength(2);
+    expect(state.controlCalls[1]).toEqual(state.controlCalls[0]);
+  });
+
+  it("preserves an ambiguous legacy individual save across closing and reopening Memorise", async () => {
+    const sharedProjId = SharedProjectId.make("sp-core");
+    const accountId = AccountId.make("acct-1");
+    setDetail(defaultDetail);
+    const legacyAccount = makeReadyAccount(accountId, sharedProjId);
+    state.accountView = {
+      ...legacyAccount,
+      overview: {
+        ...(legacyAccount.overview as Record<string, unknown>),
+        capabilities: {},
+      },
+    };
+    let draftAttempt = 0;
+    state.draftResponder = () => {
+      draftAttempt += 1;
+      return {
+        _tag: "drafts",
+        drafts: [
+          {
+            statement:
+              draftAttempt === 1
+                ? "Export worker streams 500-row chunks."
+                : "Regenerated wording after reopen.",
+            certainty: "clear",
+          },
+        ],
+        coverage: {
+          comments: { read: 1, older: false },
+          events: false,
+          linkedPullRequests: false,
+          internalNotes: false,
+          linkedThreads: 0,
+          truncated: null,
+        },
+      };
+    };
+    let controlAttempt = 0;
+    state.controlResponder = () => {
+      controlAttempt += 1;
+      if (controlAttempt === 1) {
+        return Promise.reject(new Error("Connection reset before reply"));
+      }
+      return {
+        actor: accountId,
+        accountRevision: AccountRevision.make(8),
+        outcome: { _tag: "replayed", originalRevision: AccountRevision.make(8) },
+      };
+    };
+
+    const registry = AtomRegistry.make();
+    using _disposeRegistry = { [Symbol.dispose]: () => registry.dispose() };
+
+    await using screen = await render(
+      <RegistryContext.Provider value={registry}>
+        <IssueDetailPanel environmentId={EnvironmentId.make("env-1")} reference={reference} />
+      </RegistryContext.Provider>,
+    );
+
+    await screen.getByRole("button", { name: "Memorise" }).click();
+    await page.getByRole("button", { name: "Save 1 memory" }).click();
+    await expect
+      .element(page.getByRole("button", { name: "Retry pending save" }))
+      .toBeInTheDocument();
+
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+
+    await screen.getByRole("button", { name: "Memorise" }).click();
+    const retryAfterReopen = page.getByRole("button", { name: "Retry pending save" });
+    await expect.element(retryAfterReopen).toBeInTheDocument();
+    await expect.element(page.getByRole("textbox", { name: "Memory 1 statement" })).toBeDisabled();
+
+    await retryAfterReopen.click();
+    expect(state.controlCalls).toHaveLength(2);
+    expect(state.controlCalls[1]).toEqual(state.controlCalls[0]);
+    expect(state.controlKeys[0]).toBeTruthy();
+    expect(state.controlKeys[1]).toBe(state.controlKeys[0]);
+    await expect.element(page.getByRole("textbox", { name: "Memory 1 statement" })).toBeEnabled();
   });
 });

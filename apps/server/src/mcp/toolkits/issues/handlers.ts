@@ -1,12 +1,15 @@
-import type {
-  IssueDetail,
-  IssueRef,
-  ProjectId,
-  ThreadId,
-  ThreadIssueLink,
+import {
+  IssueOperationError,
+  OrchestratorMcpFailure,
+  type IssueDetail,
+  type IssueRef,
+  type ProjectId,
+  type ThreadId,
+  type ThreadIssueLink,
 } from "@cocode/contracts";
 import * as Effect from "effect/Effect";
 
+import * as IssueMemoryService from "../../../issue/IssueMemoryService.ts";
 import * as IssueService from "../../../issue/IssueService.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as ThreadIssueService from "../../../orchestration-v2/ThreadIssueService.ts";
@@ -48,6 +51,7 @@ function listThreadIssues(issues: ReadonlyArray<ThreadIssueLink>): ListThreadIss
 const make = Effect.gen(function* () {
   const engine = yield* Orchestrator.OrchestratorV2;
   const issues = yield* IssueService.IssueService;
+  const issueMemories = yield* IssueMemoryService.IssueMemoryService;
   const threadIssues = yield* ThreadIssueService.ThreadIssueService;
 
   /** The caller's own thread, read when a tool defaults to it. */
@@ -91,7 +95,11 @@ const make = Effect.gen(function* () {
   /** Where a key-only reference is read: the named project's tracker, or the caller's thread's. */
   const requireProjectScope = Effect.fn("IssuesToolkit.requireProjectScope")(function* (
     requested: ProjectId | undefined,
-    select?: { readonly key?: string | undefined; readonly scope?: string | undefined },
+    select?: {
+      readonly key?: string | undefined;
+      readonly scope?: string | undefined;
+      readonly strictKeyScope?: boolean | undefined;
+    },
   ) {
     // A named project skips the caller's thread, so the capability is checked here too.
     yield* McpInvocationContext.requireMcpCapability("issues");
@@ -122,14 +130,34 @@ const make = Effect.gen(function* () {
 
   const resolveTarget = Effect.fn("IssuesToolkit.resolveTarget")(function* (
     input: IssueTargetInput,
+    options?: { readonly restrictToProjectId?: ProjectId },
   ) {
     yield* McpInvocationContext.requireMcpCapability("issues");
     if (input.url !== undefined) {
       const preferred = input.projectId ?? (yield* callerThread())?.projectId;
-      const resolved = yield* issues.resolveUrl(input.url, preferred);
+      const resolved = yield* issues.resolveUrl(input.url, preferred, options);
       return { ...resolved, url: input.url } satisfies ResolvedTarget;
     }
     if (input.key === undefined) return yield* new IssueTargetIncompleteError();
+    if (options?.restrictToProjectId !== undefined) {
+      if (input.projectId !== undefined && input.projectId !== options.restrictToProjectId) {
+        return yield* new IssueOperationError({
+          operation: "projectScope",
+          reason: "not-found",
+          detail: "This issue key is outside the calling project's bound scopes.",
+        });
+      }
+      const scope = yield* requireProjectScope(options.restrictToProjectId, {
+        key: input.key,
+        strictKeyScope: true,
+      });
+      return {
+        ...scope,
+        key: input.key,
+        url: null,
+        writable: true,
+      } satisfies ResolvedTarget;
+    }
     const scope = yield* requireProjectScope(input.projectId, { key: input.key });
     return {
       ...scope,
@@ -286,6 +314,62 @@ const make = Effect.gen(function* () {
         Effect.flatMap(threadIssues.list),
         Effect.map(listThreadIssues),
       ),
+    ),
+    draft_issue_memories: McpToolAccess.readsAsCaller((input) =>
+      Effect.gen(function* () {
+        const scope = yield* McpInvocationContext.requireMcpCapability("issues");
+        if (scope.client !== undefined) {
+          return yield* new OrchestratorMcpFailure({
+            code: "thread_credential_required",
+            message: "draft_issue_memories requires an authenticated CoCode thread caller.",
+          });
+        }
+        const thread = yield* callerThread();
+        if (thread === undefined) {
+          return yield* new OrchestratorMcpFailure({
+            code: "thread_not_found",
+            message: "The calling CoCode thread could not be loaded.",
+          });
+        }
+        if (input.projectId !== undefined && input.projectId !== thread.projectId) {
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: "draft_issue_memories only reads issues in the calling thread's project.",
+          });
+        }
+        const target = yield* resolveTarget(
+          {
+            ...(input.url === undefined ? {} : { url: input.url }),
+            ...(input.key === undefined ? {} : { key: input.key }),
+            projectId: thread.projectId,
+          },
+          { restrictToProjectId: thread.projectId },
+        ).pipe(
+          Effect.catchTags({
+            IssueOperationError: (error) =>
+              (error.operation === "resolveUrl" || error.operation === "projectScope") &&
+              error.reason === "not-found"
+                ? Effect.fail(
+                    new OrchestratorMcpFailure({
+                      code: "capability_denied",
+                      message:
+                        "draft_issue_memories only reads issues in the calling thread's project.",
+                    }),
+                  )
+                : Effect.fail(error),
+          }),
+        );
+        if (target.projectId !== thread.projectId || !target.writable) {
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: "draft_issue_memories only reads issues in the calling thread's project.",
+          });
+        }
+        return yield* issueMemories.draft({
+          ...refOf(target),
+          ...(input.includeInternalNotes === true ? { includeInternalNotes: true } : {}),
+        });
+      }),
     ),
   } satisfies McpToolAccess.Handlers<typeof IssuesToolkit.tools>;
 });

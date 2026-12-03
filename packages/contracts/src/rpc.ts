@@ -211,6 +211,8 @@ import {
   IssueCreateResult,
   IssueDetail,
   IssueLinkedThreadsResult,
+  IssueMemoryDraftInput,
+  IssueMemoryDraftResult,
   IssueDetailInput,
   IssueListInput,
   IssueListResult,
@@ -720,6 +722,7 @@ export const WS_METHODS = {
   issuesSetState: "issues.setState",
   issuesReact: "issues.react",
   issuesLinkedThreads: "issues.linkedThreads",
+  issuesMemoryDrafts: "issues.memoryDrafts",
   issueTrackersList: "issueTrackers.list",
   issueTrackersConnect: "issueTrackers.connect",
   issueTrackersBindProject: "issueTrackers.bindProject",
@@ -1521,6 +1524,12 @@ const WsIssuesDetailRpc = Rpc.make(WS_METHODS.issuesDetail, {
 const WsIssuesLinkedThreadsRpc = Rpc.make(WS_METHODS.issuesLinkedThreads, {
   payload: ThreadIssueKey,
   success: IssueLinkedThreadsResult,
+  error: IssueRpcError,
+});
+
+const WsIssuesMemoryDraftsRpc = Rpc.make(WS_METHODS.issuesMemoryDrafts, {
+  payload: IssueMemoryDraftInput,
+  success: IssueMemoryDraftResult,
   error: IssueRpcError,
 });
 
@@ -2512,6 +2521,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsIssuesTemplatesRpc,
   WsIssuesCandidatesRpc,
   WsIssuesLinkedThreadsRpc,
+  WsIssuesMemoryDraftsRpc,
   WsIssuesCreateRpc,
   WsIssuesCommentRpc,
   WsIssuesUpdateRpc,

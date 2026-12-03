@@ -93,7 +93,7 @@
     "expo-dev-client": "~58.0.21",
     "expo-device": "~58.0.5",
     "expo-document-picker": "~58.0.5",
-    "expo-file-system": "~58.0.14",
+    "expo-file-system": "58.0.15",
     "expo-font": "~58.0.12",
     "expo-glass-effect": "58.0.5",
     "expo-haptics": "~58.0.8",
@@ -177,6 +177,7 @@
         "react-native-reanimated",
         "@react-native-menu/menu",
         "expo-audio",
+        "expo-file-system",
         "expo-video",
         "expo-network"
       ],
