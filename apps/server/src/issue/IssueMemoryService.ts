@@ -245,12 +245,10 @@ const make = Effect.gen(function* () {
     let older = false;
     let includedInternalNotes = false;
 
-    const ingest = (pageComments: ReadonlyArray<IssueComment>): boolean => {
-      let sawUnseen = false;
+    const ingest = (pageComments: ReadonlyArray<IssueComment>): void => {
       for (const comment of pageComments) {
         if (seenRawIds.has(comment.id)) continue;
         seenRawIds.add(comment.id);
-        sawUnseen = true;
         if (comment.internal === true && !includeInternalNotes) continue;
         if (collected.length >= ISSUE_MEMORY_COMMENT_LIMIT) {
           older = true;
@@ -259,7 +257,6 @@ const make = Effect.gen(function* () {
         if (comment.internal === true) includedInternalNotes = true;
         collected.push(comment);
       }
-      return sawUnseen;
     };
 
     ingest(detail.comments);
@@ -287,9 +284,9 @@ const make = Effect.gen(function* () {
         older = true;
         break;
       }
-      const sawUnseen = ingest(page.comments);
-      if (!sawUnseen || page.nextCursor === cursor) {
-        if (page.nextCursor !== null) older = true;
+      ingest(page.comments);
+      if (page.nextCursor === cursor) {
+        older = true;
         break;
       }
       if (page.nextCursor !== null && seenCursors.has(page.nextCursor)) {

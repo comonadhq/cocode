@@ -659,4 +659,69 @@ describe("IssueMemoryService", () => {
         ).toEqual({ _tag: "unavailable", reason: "generation-failed" });
       }),
   );
+
+  it.effect(
+    "continues comment pagination through empty system-note pages when the cursor advances",
+    () =>
+      Effect.gen(function* () {
+        const prompts: Array<string> = [];
+        const cursorsSeen: Array<string> = [];
+        const emptyPageLayer = makeTestLayer({
+          detail: () =>
+            Effect.succeed(
+              makeDetail({
+                comments: [
+                  decodeIssueComment({
+                    id: "c-newest",
+                    author: actor("alice", "Alice"),
+                    body: "Newest comment",
+                    createdAt: "2026-11-02T11:00:00.000Z",
+                    url: null,
+                  }),
+                ],
+                commentsCursor: "page-2",
+              }),
+            ),
+          comments: ({ cursor }) => {
+            cursorsSeen.push(cursor);
+            if (cursor === "page-2") {
+              return Effect.succeed({ comments: [], nextCursor: "page-3" });
+            }
+            return Effect.succeed({
+              comments: [
+                decodeIssueComment({
+                  id: "c-older",
+                  author: actor("bob", "Bob"),
+                  body: "Durable decision after system notes.",
+                  createdAt: "2026-10-30T09:00:00.000Z",
+                  url: null,
+                }),
+              ],
+              nextCursor: null,
+            });
+          },
+          generateSharedContextProposals: ({ prompt }) => {
+            prompts.push(prompt);
+            return Effect.succeed({
+              candidates: [
+                {
+                  _tag: "memory",
+                  scope: { _tag: "personal" },
+                  claim: "Keep paging past system-note pages.",
+                },
+              ],
+            });
+          },
+        });
+
+        const result = yield* IssueMemoryService.IssueMemoryService.pipe(
+          Effect.flatMap((svc) => svc.draft(baseRef)),
+          Effect.provide(emptyPageLayer),
+        );
+        if (result._tag !== "drafts") throw new Error("Expected drafts result");
+        expect(cursorsSeen).toEqual(["page-2", "page-3"]);
+        expect(result.coverage.comments).toEqual({ read: 2, older: false });
+        expect(prompts[0]).toContain("Durable decision after system notes.");
+      }),
+  );
 });
