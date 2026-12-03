@@ -56,6 +56,7 @@ vi.mock("./ServerBrowserContexts.ts", () => ({
   presentAsChrome: async () => {},
   ServerBrowserContexts: class {
     private readonly onClose: ((context: BrowserContext) => void) | undefined;
+    private readonly openByProfile = new Map<string, Array<ReturnType<typeof makeContext>>>();
     constructor(options: { onContextClose?: (context: BrowserContext) => void }) {
       this.onClose = options.onContextClose;
     }
@@ -72,6 +73,11 @@ vi.mock("./ServerBrowserContexts.ts", () => ({
         };
       }
       contexts.push(context);
+      if (isolationKey === undefined && profileId !== "incognito") {
+        const list = this.openByProfile.get(profileId) ?? [];
+        list.push(context);
+        this.openByProfile.set(profileId, list);
+      }
       return context as unknown as BrowserContext;
     }
     async scratchPage() {
@@ -86,8 +92,19 @@ vi.mock("./ServerBrowserContexts.ts", () => ({
       await desktopConnectionGate?.promise;
       return { browser, page: context.page as unknown as Page };
     }
-    async restartProfile(profileId: string) {
+    async restartProfile(
+      profileId: string,
+      options?: {
+        readonly onBeforeClose?: (context: BrowserContext) => Promise<void> | void;
+      },
+    ) {
       restartedProfiles.push(profileId);
+      const open = this.openByProfile.get(profileId) ?? [];
+      this.openByProfile.delete(profileId);
+      for (const context of open) {
+        await options?.onBeforeClose?.(context as unknown as BrowserContext);
+        await context.close();
+      }
     }
     async clearProfile(
       profileId: string,
@@ -5142,5 +5159,111 @@ it.effect(
           .pipe(Effect.flip);
       }).pipe(Effect.provide(deniedLayer));
       expect(deniedErr.reason).toBe("policy-denied");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "preserves open tab sessions across threads and reconnects viewers when extension changes restart a profile",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-srv-ext-restart-" });
+      const extDir = path.join(tempDir, "sample-ext");
+      yield* fs.makeDirectory(extDir, { recursive: true });
+      yield* fs.writeFileString(
+        path.join(extDir, "manifest.json"),
+        JSON.stringify({
+          manifest_version: 3,
+          name: "Restart Preserver",
+          version: "1.0.0",
+          permissions: ["storage"],
+        }),
+      );
+
+      yield* Effect.gen(function* () {
+        const browser = yield* ServerBrowser.ServerBrowser;
+        const manager = yield* Manager.PreviewManager;
+        const threadOne = scope.thread.threadId;
+        const threadTwo = ThreadId.make("thread-ext-2");
+        const threadOther = ThreadId.make("thread-ext-other");
+
+        const tabOne = yield* browser.openPreview({
+          threadId: threadOne,
+          runtime: "server",
+          profileId: "work",
+          url: "https://app-one.test/dashboard",
+        });
+        const tabTwo = yield* browser.openPreview({
+          threadId: threadTwo,
+          runtime: "server",
+          profileId: "work",
+          url: "https://app-two.test/settings",
+        });
+        const tabOther = yield* browser.openPreview({
+          threadId: threadOther,
+          runtime: "server",
+          profileId: "default",
+          url: "https://other.test/",
+        });
+
+        const viewer = yield* browser.attachViewer(viewerInput(tabOne.tabId, true));
+        yield* browser.attachViewer({
+          ...viewerInput(tabTwo.tabId, true),
+          threadId: threadTwo,
+        });
+        yield* browser.attachViewer({
+          ...viewerInput(tabOther.tabId, true),
+          threadId: threadOther,
+        });
+        yield* Queue.takeAll(viewer.output);
+
+        const otherOriginalContext = contexts[2]!;
+        expect(otherOriginalContext.page.isClosed()).toBe(false);
+
+        const staged = yield* browser.stageExtension({
+          profileId: "work",
+          source: { kind: "unpacked", directoryPath: extDir },
+        });
+        const installed = yield* browser.installExtension({
+          profileId: "work",
+          stagingToken: staged.stagingToken,
+        });
+
+        const threadOneSessions = (yield* manager.list({ threadId: threadOne })).sessions;
+        const threadTwoSessions = (yield* manager.list({ threadId: threadTwo })).sessions;
+        expect(threadOneSessions.map((session) => session.tabId)).toEqual([tabOne.tabId]);
+        expect(threadTwoSessions.map((session) => session.tabId)).toEqual([tabTwo.tabId]);
+
+        const viewerMessages = yield* Queue.takeAll(viewer.output);
+        expect(viewerMessages).toContainEqual({ _tag: "reconnect" });
+        expect(viewerMessages).not.toContainEqual({ _tag: "gone" });
+
+        const reopenedContexts = contexts.slice(3);
+        expect(reopenedContexts).toHaveLength(2);
+        expect(reopenedContexts.map((ctx) => ctx.page.url()).sort()).toEqual([
+          "https://app-one.test/dashboard",
+          "https://app-two.test/settings",
+        ]);
+        expect(otherOriginalContext.page.isClosed()).toBe(false);
+
+        yield* browser.setExtensionEnabled({
+          profileId: "work",
+          extensionId: installed.extensionId,
+          enabled: false,
+        });
+        expect((yield* manager.list({ threadId: threadOne })).sessions.map((s) => s.tabId)).toEqual(
+          [tabOne.tabId],
+        );
+        expect((yield* manager.list({ threadId: threadTwo })).sessions.map((s) => s.tabId)).toEqual(
+          [tabTwo.tabId],
+        );
+        expect(
+          contexts
+            .slice(5)
+            .map((ctx) => ctx.page.url())
+            .sort(),
+        ).toEqual(["https://app-one.test/dashboard", "https://app-two.test/settings"]);
+      }).pipe(Effect.provide(layer));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

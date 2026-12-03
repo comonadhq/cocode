@@ -346,12 +346,22 @@ export class ServerBrowserContexts {
     return transition;
   }
 
-  async restartProfile(profileId: string) {
+  async restartProfile(
+    profileId: string,
+    options?: {
+      readonly onBeforeClose?: (context: BrowserContext) => Promise<void> | void;
+    },
+  ) {
     if (profileId === INCOGNITO_BROWSER_PROFILE_ID) return;
     await this.runProfileTransition(profileId, async (detached) => {
       if (!detached) return;
       const context = await detached.catch(() => undefined);
-      await context?.close().catch(constVoid);
+      if (!context) return;
+      try {
+        await options?.onBeforeClose?.(context);
+      } finally {
+        await context.close().catch(constVoid);
+      }
     });
   }
 

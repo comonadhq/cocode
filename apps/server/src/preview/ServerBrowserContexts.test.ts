@@ -337,7 +337,17 @@ describe("ServerBrowserContexts", () => {
     expect(base.executable).toHaveBeenCalledTimes(1);
 
     enabledDirs = [];
-    await pool.restartProfile("work");
+    const restartEvents: string[] = [];
+    first.close.mockImplementation(async () => {
+      restartEvents.push("close");
+    });
+    await pool.restartProfile("work", {
+      onBeforeClose: (context) => {
+        expect(context).toBe(first);
+        restartEvents.push("before-close");
+      },
+    });
+    expect(restartEvents).toEqual(["before-close", "close"]);
     expect(first.close).toHaveBeenCalledTimes(1);
     expect(launches.rm).not.toHaveBeenCalled();
 

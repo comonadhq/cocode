@@ -1351,10 +1351,11 @@ const make = Effect.gen(function* () {
   const createTab = async (
     snapshot: PreviewSessionSnapshot,
     crashedUrl?: string,
+    restoreUrl?: string,
   ): Promise<ServerTab> => {
     const opened: Array<() => Promise<void>> = [];
     try {
-      return await setUpTab(snapshot, opened, crashedUrl);
+      return await setUpTab(snapshot, opened, crashedUrl, restoreUrl);
     } catch (cause) {
       for (const close of opened.reverse()) await close().catch(constVoid);
       throw cause;
@@ -1365,6 +1366,7 @@ const make = Effect.gen(function* () {
     snapshot: PreviewSessionSnapshot,
     opened: Array<() => Promise<void>>,
     crashedUrl: string | undefined,
+    restoreUrl: string | undefined,
   ): Promise<ServerTab> => {
     const adopted = adoptedPages.get(tabKey(snapshot.threadId, snapshot.tabId));
     adoptedPages.delete(tabKey(snapshot.threadId, snapshot.tabId));
@@ -1677,20 +1679,25 @@ const make = Effect.gen(function* () {
     // A desktop page navigates on its own and can finish loading before these listeners attach.
     if (desktop) void page.waitForLoadState("load").then(() => reportLoaded(tab), constVoid);
     // Existing desktop and popup PDFs can start loading before interception attaches.
+    const initialNavigationUrl =
+      snapshot.navStatus._tag === "Loading"
+        ? snapshot.navStatus.url
+        : restoreUrl !== undefined && restoreUrl !== "" && restoreUrl !== "about:blank"
+          ? restoreUrl
+          : undefined;
     if (
-      snapshot.navStatus._tag === "Loading" &&
-      ((!adopted && !desktop) || isPdfAssetUrl(snapshot.navStatus.url))
+      initialNavigationUrl !== undefined &&
+      ((!adopted && !desktop) || isPdfAssetUrl(initialNavigationUrl))
     ) {
       tab.loading = true;
-      const initialUrl = URL.parse(snapshot.navStatus.url);
+      const initialUrl = URL.parse(initialNavigationUrl);
       if (initialUrl) initialUrl.hash = "";
       tab.pendingInitialRequestUrl = initialUrl?.href ?? null;
       const options = { waitUntil: "commit", timeout: NAVIGATION_TIMEOUT_MS } as const;
-      const url = snapshot.navStatus.url;
       tab.initialNavigation = settleOnAuth(tab, () =>
-        ((desktop || adopted) && page.url() === url
+        ((desktop || adopted) && page.url() === initialNavigationUrl
           ? page.reload(options)
-          : page.goto(url, options)
+          : page.goto(initialNavigationUrl, options)
         ).catch((cause: unknown) => {
           throw ServerBrowserPage.toOperationError(cause, NAVIGATION_TIMEOUT_MS);
         }),
@@ -4038,10 +4045,93 @@ const make = Effect.gen(function* () {
     }),
   );
 
+  const profileRestarts = new Map<string, Promise<void>>();
+
   const restartProfileForExtensions = Effect.fn("ServerBrowser.restartProfileForExtensions")(
     function* (profileId: string) {
+      const runRestart = async () => {
+        const reopenedTabs: Array<Promise<ServerTab | undefined>> = [];
+        const contextClosed = Promise.withResolvers<void>();
+        const preserveContextTabs = (context: BrowserContext) => {
+          const matching = [...tabs.values()].filter(
+            (tab) => !tab.desktop && !tab.isolatedContext && tab.page.context() === context,
+          );
+          for (const tab of matching) {
+            const key = tabKey(tab.threadId, tab.tabId);
+            const pageUrl = tab.page.url();
+            const restoreUrl =
+              tab.crash === undefined &&
+              tab.loadError === undefined &&
+              pageUrl !== "" &&
+              pageUrl !== "about:blank" &&
+              !pageUrl.startsWith("chrome-error://")
+                ? pageUrl
+                : undefined;
+            const reopening = (async () => {
+              await contextClosed.promise;
+              if (closedPendingTabs.has(key)) {
+                throw new ServerBrowserTabNotFoundError({
+                  threadId: tab.threadId,
+                  tabId: tab.tabId,
+                });
+              }
+              const { sessions } = await runPromise(manager.list({ threadId: tab.threadId }));
+              const snapshot = sessions.find(
+                (session) => session.tabId === tab.tabId && session.runtime === "server",
+              );
+              if (!snapshot) {
+                throw new ServerBrowserTabNotFoundError({
+                  threadId: tab.threadId,
+                  tabId: tab.tabId,
+                });
+              }
+              const nextUrl =
+                restoreUrl ??
+                (snapshot.navStatus._tag === "Success" ? snapshot.navStatus.url : undefined);
+              return createTab(snapshot, undefined, nextUrl);
+            })();
+            const tracked = reopening.finally(() => {
+              if (pendingTabs.get(key)?.promise === tracked) {
+                pendingTabs.delete(key);
+                closedPendingTabs.delete(key);
+              }
+            });
+            pendingTabs.set(key, { agentId: tab.control.agentId, promise: tracked });
+            dropTab(tab, false, true);
+            reopenedTabs.push(
+              tracked.catch((cause: unknown) => {
+                if (isTabNotFound(cause)) return undefined;
+                throw cause;
+              }),
+            );
+          }
+        };
+
+        try {
+          await contexts.restartProfile(profileId, {
+            onBeforeClose: preserveContextTabs,
+          });
+        } finally {
+          contextClosed.resolve();
+        }
+        if (reopenedTabs.length === 0) return;
+        const settled = await Promise.allSettled(reopenedTabs);
+        const failed = settled.find(
+          (result): result is PromiseRejectedResult => result.status === "rejected",
+        );
+        if (failed !== undefined) throw failed.reason;
+      };
+
+      const previous = profileRestarts.get(profileId)?.catch(constVoid) ?? Promise.resolve();
+      const restart = previous.then(runRestart);
+      profileRestarts.set(profileId, restart);
+      const cleanup = () => {
+        if (profileRestarts.get(profileId) === restart) profileRestarts.delete(profileId);
+      };
+      void restart.then(cleanup, cleanup);
+
       yield* Effect.tryPromise({
-        try: () => contexts.restartProfile(profileId),
+        try: () => restart,
         catch: (cause) =>
           new BrowserExtensionError({
             reason: "runtime-error",
