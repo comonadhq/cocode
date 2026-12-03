@@ -36,6 +36,7 @@ export function isDangerous(action: PanelAction): boolean {
   return (
     action.kind === "delete" ||
     action.kind === "forget" ||
+    action.kind === "forget-batch" ||
     (action.kind === "control" && action.destructive === true)
   );
 }
@@ -49,6 +50,7 @@ export function busyLabel(intent: Intent): string | null {
     case "retry-import":
       return "Queuing import…";
     case "forget":
+    case "forget-batch":
     case "delete":
     case "query":
       return "Loading preview…";

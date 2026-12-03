@@ -5,6 +5,7 @@ import {
   type AccountQuery,
   type AccountQueryResult,
   type ContentDigest,
+  type ControlReceipt,
   type DirectAccountControlCommand,
   type ProviderRootGrant,
   type RecordId,
@@ -142,6 +143,7 @@ interface Outcome {
   readonly step: Step | null;
   readonly notice: Notice | null;
   readonly cleared?: EnvironmentId;
+  readonly receipt?: ControlReceipt;
 }
 
 type Checked =
@@ -184,8 +186,10 @@ export function createFlow(ports: FlowPorts) {
     state = next;
     for (const listener of listeners) listener();
   };
-  const settle = async (work: (from: Step | null) => Promise<Outcome>) => {
-    if (state.pending || !ports.isCurrent()) return;
+  const settle = async (
+    work: (from: Step | null) => Promise<Outcome>,
+  ): Promise<ControlReceipt | null> => {
+    if (state.pending || !ports.isCurrent()) return null;
     const from = state.step;
     set({ ...state, notice: null, pending: true });
     const outcome = await work(from).catch((error: unknown): Outcome => ({
@@ -194,7 +198,7 @@ export function createFlow(ports: FlowPorts) {
     }));
     if (!ports.isCurrent()) {
       set(idle);
-      return;
+      return null;
     }
     set({
       ...state,
@@ -203,6 +207,7 @@ export function createFlow(ports: FlowPorts) {
       pending: false,
       checks: outcome.cleared === undefined ? state.checks : uncheck(state.checks, outcome.cleared),
     });
+    return outcome.receipt ?? null;
   };
   return {
     getSnapshot: () => state,
@@ -390,12 +395,22 @@ async function runIntent(
       };
     }
     case "forget":
+    case "forget-batch":
     case "delete":
     case "query": {
       if (data === null) return { step: from, notice: null };
       const result = await ports.query(previewQuery(intent));
       if (result._tag === "Failure")
         return { step: from, notice: failure(squashAtomCommandFailure(result)) };
+      if (intent.kind === "forget-batch" && result.value._tag === "not-enabled") {
+        return {
+          step: from,
+          notice: {
+            tone: "error",
+            text: "Batch actions are not available on this relay yet. Forget memories one at a time instead.",
+          },
+        };
+      }
       const exactKnown = await resolvePreviewRecords(result.value, data, ports);
       const { shown, extraLines } = displayPreviewResult(result.value);
       const preview = previewResult(
@@ -428,6 +443,12 @@ const matchesRecordRef = (record: SharedRecord, ref: RecordRef): boolean =>
   record.recordId === ref.recordId && record.revision === ref.revision;
 
 function previewTargetRefs(result: AccountQueryResult): ReadonlyArray<RecordRef> {
+  if (result._tag === "forget-batch-preview") {
+    return [
+      ...result.preview.records.slice(0, 5),
+      ...result.preview.collateral.slice(0, PREVIEW_LOOKUPS).map((item) => item.record),
+    ];
+  }
   if (result._tag === "forget-preview") {
     return [
       result.preview.record,
@@ -495,6 +516,20 @@ function displayPreviewResult(result: AccountQueryResult): {
   readonly shown: AccountQueryResult;
   readonly extraLines: ReadonlyArray<string>;
 } {
+  if (result._tag === "forget-batch-preview") {
+    const overflow = result.preview.collateral.slice(PREVIEW_LOOKUPS);
+    if (overflow.length === 0) return { shown: result, extraLines: [] };
+    return {
+      shown: {
+        _tag: "forget-batch-preview",
+        preview: {
+          ...result.preview,
+          collateral: result.preview.collateral.slice(0, PREVIEW_LOOKUPS),
+        },
+      },
+      extraLines: [formatOverflowLine(overflow.map((item) => item.record))],
+    };
+  }
   if (result._tag === "forget-preview") {
     const overflow = result.preview.collateral.slice(PREVIEW_LOOKUPS);
     if (overflow.length === 0) return { shown: result, extraLines: [] };
@@ -549,11 +584,13 @@ function appendExtraLines(text: string, extraLines: ReadonlyArray<string>): stri
 }
 
 function previewQuery(
-  intent: Extract<PanelAction, { readonly kind: "forget" | "delete" | "query" }>,
+  intent: Extract<PanelAction, { readonly kind: "forget" | "forget-batch" | "delete" | "query" }>,
 ): AccountQuery {
   switch (intent.kind) {
     case "forget":
       return { _tag: "forget-preview", record: intent.record };
+    case "forget-batch":
+      return { _tag: "forget-batch-preview", records: intent.records };
     case "delete":
       return intent.scope._tag === "account-archive"
         ? { _tag: "deletion-preview", scope: intent.scope, summary: true }
@@ -605,15 +642,36 @@ async function save(
   );
   if (result._tag === "Failure")
     return { step: from, notice: failure(squashAtomCommandFailure(result)) };
-  const text = receiptMessage(result.value, command);
-  const outcome = result.value.outcome;
-  if (outcome._tag !== "rejected") return { step: null, notice: { tone: "success", text } };
+  const receipt = result.value;
+  const text = receiptMessage(receipt, command);
+  const outcome = receipt.outcome;
+  if (outcome._tag === "batch") {
+    const applied = outcome.items.filter((item) => item._tag !== "rejected").length;
+    const failed = outcome.items.length - applied;
+    if (failed === 0) return { step: null, notice: { tone: "success", text }, receipt };
+    const stalePreview =
+      applied === 0 &&
+      outcome.items.some((item) => item._tag === "rejected" && item.reason === "stale-preview");
+    return {
+      step:
+        stalePreview && from?.kind === "review"
+          ? { ...from, confirm: null }
+          : applied === 0
+            ? from
+            : null,
+      notice: { tone: "error", text },
+      receipt,
+    };
+  }
+  if (outcome._tag !== "rejected")
+    return { step: null, notice: { tone: "success", text }, receipt };
   return {
     step:
       outcome.reason === "stale-preview" && from?.kind === "review"
         ? { ...from, confirm: null }
         : from,
     notice: { tone: "error", text },
+    receipt,
   };
 }
 

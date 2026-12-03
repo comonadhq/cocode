@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -18,9 +19,11 @@ import {
   ContentDigest,
   ControlReceipt,
   DirectAccountControlCommand,
+  IdempotencyKey,
   ImportGrantId,
   OVERVIEW_SUPPRESSION_LIMIT,
   RecordId,
+  RecordRevision,
   SharedRecordKind,
   Suppression,
   SuppressionId,
@@ -49,8 +52,12 @@ import { RECORD_FILTERS } from "./sharedContextPage/model.ts";
 import * as RpcHttp from "../rpc/http.ts";
 import {
   createSharedContextAccountManager,
+  createWebStoragePendingBatchStore,
   querySharedContextAccount,
+  type PendingBatchEntry,
+  type PendingBatchStore,
   type SharedContextAccountManager,
+  type SharedContextAccountManagerOptions,
   type SharedContextPageView,
 } from "./sharedContextState.ts";
 
@@ -261,6 +268,15 @@ type ReadyView = Extract<SharedContextPageView, { readonly kind: "ready" }>;
 const MEMORY_KINDS = ["memory", "correction"] as const satisfies ReadonlyArray<SharedRecordKind>;
 const REVIEW_KINDS = RECORD_FILTERS.review.kinds;
 
+const decodeSubFromToken = (token: string): string => {
+  const payload = token.split(".")[1] ?? "";
+  const decoded = atob(payload.replaceAll("-", "+").replaceAll("_", "/"));
+  return decoded.includes('"account-b"') ? "account-b" : "account-a";
+};
+
+const encodeDirectCmd = Schema.encodeSync(Schema.fromJsonString(DirectAccountControlCommand));
+const decodeIdempotencyKey = Schema.decodeSync(IdempotencyKey);
+
 const accountSession = () =>
   createManagedRelaySession({
     accountId: "account-a",
@@ -270,6 +286,7 @@ const accountSession = () =>
 const accountManager = (
   relay: ManagedRelay.ManagedRelayClient["Service"],
   clock: Layer.Layer<never> = Layer.empty,
+  options?: SharedContextAccountManagerOptions,
 ) =>
   createSharedContextAccountManager(
     Atom.runtime(
@@ -282,6 +299,7 @@ const accountManager = (
         clock,
       ),
     ),
+    options,
   );
 
 const holdRecords = () => {
@@ -3046,5 +3064,671 @@ describe("shared context account state", () => {
         expect(sent[2]?.reviewedPreviewDigest).toBe(digestC);
         expect(sent[2]?.idempotencyKey).not.toBe(sent[1]?.idempotencyKey);
       }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "[control:b02-batch-reconcile] preserves key and ordered payload across lost reply, restart, downgrade, conflict, and upgrade with 1 refresh wave",
+    () =>
+      Effect.gen(function* () {
+        const storageBacking = new Map<string, string>();
+        const pendingBatchStore = createWebStoragePendingBatchStore({
+          getItem: (key) => storageBacking.get(key) ?? null,
+          setItem: (key, value) => {
+            storageBacking.set(key, value);
+          },
+          removeItem: (key) => {
+            storageBacking.delete(key);
+          },
+        });
+        let relayMode:
+          | "drop-reply"
+          | "downgrade-unavailable"
+          | "downgrade-not-enabled"
+          | "upgraded" = "drop-reply";
+        let overviewCalls = 0;
+        let recordCalls = 0;
+        let currentRevision = 1;
+        const committed = new Map<
+          string,
+          { readonly payload: string; readonly receipt: ControlReceipt }
+        >();
+        const sentControls: Array<{
+          readonly idempotencyKey: string;
+          readonly payload: string;
+        }> = [];
+        const batchCmd = decodeDirectCommand({
+          _tag: "batch-control",
+          items: [
+            {
+              _tag: "resolve-review",
+              reviewItem: { recordId: "rev-1", revision: 1 },
+              resolution: "dismiss",
+            },
+            {
+              _tag: "resolve-review",
+              reviewItem: { recordId: "rev-2", revision: 1 },
+              resolution: "dismiss",
+            },
+          ],
+        });
+        const alteredBatchCmd = decodeDirectCommand({
+          _tag: "batch-control",
+          items: [
+            {
+              _tag: "resolve-review",
+              reviewItem: { recordId: "rev-2", revision: 1 },
+              resolution: "dismiss",
+            },
+            {
+              _tag: "resolve-review",
+              reviewItem: { recordId: "rev-1", revision: 1 },
+              resolution: "dismiss",
+            },
+          ],
+        });
+
+        const makeRelay = () =>
+          client(
+            (input) => {
+              if (input.query._tag === "overview") {
+                overviewCalls += 1;
+                return Effect.succeed(
+                  decodeResult({
+                    _tag: "overview",
+                    overview: {
+                      accountId: "account-a",
+                      revision: currentRevision,
+                      capabilities:
+                        relayMode === "downgrade-unavailable" ||
+                        relayMode === "downgrade-not-enabled"
+                          ? { summary: true }
+                          : { summary: true, batchControl: true },
+                      controls: {
+                        capturePaused: false,
+                        captureChangedAt: 1,
+                        routine: {
+                          enabled: false,
+                          schedule: { localTime: "03:00", timeZone: "Europe/London" },
+                          profile: null,
+                          changedAt: 1,
+                        },
+                        exposures: [],
+                        providerRoots: [],
+                      },
+                      sharedProjects: [],
+                      links: [],
+                      environments: [],
+                      runs: [],
+                      deletions: [],
+                      suppressions: [],
+                      pendingRequests: [],
+                      reviewItems: 0,
+                      usage: { storedBytes: 0, limitBytes: 26_214_400, state: "ok" },
+                    },
+                  }),
+                );
+              }
+              if (input.query._tag === "records") {
+                recordCalls += 1;
+                return Effect.succeed(recordsOf([]));
+              }
+              if (input.query._tag === "forget-batch-preview") {
+                if (relayMode === "downgrade-unavailable") {
+                  return Effect.fail(
+                    new ManagedRelay.ManagedRelaySharedContextError({
+                      operation: "query",
+                      failure: "unavailable",
+                      cause: "HTTP 400 legacy relay",
+                    }),
+                  );
+                }
+                if (relayMode === "downgrade-not-enabled") {
+                  return Effect.succeed(decodeResult({ _tag: "not-enabled" }));
+                }
+              }
+              return Effect.succeed(noGrants);
+            },
+            (input) => {
+              const payload = encodeDirectCmd(input.command);
+              sentControls.push({ idempotencyKey: input.idempotencyKey, payload });
+              if (relayMode === "drop-reply") {
+                currentRevision = 2;
+                committed.set(input.idempotencyKey, {
+                  payload,
+                  receipt: decodeReceipt({
+                    actor: "account-a",
+                    accountRevision: 2,
+                    outcome: {
+                      _tag: "batch",
+                      items: [
+                        { _tag: "applied", refs: [{ _tag: "record", recordId: "rev-1" }] },
+                        { _tag: "applied", refs: [{ _tag: "record", recordId: "rev-2" }] },
+                      ],
+                    },
+                  }),
+                });
+                return Effect.fail(
+                  new ManagedRelay.ManagedRelaySharedContextError({
+                    operation: "control",
+                    failure: "relay-unreachable",
+                    cause: "reply dropped after commit",
+                  }),
+                );
+              }
+              if (relayMode === "downgrade-unavailable") {
+                return Effect.fail(
+                  new ManagedRelay.ManagedRelaySharedContextError({
+                    operation: "control",
+                    failure: "unavailable",
+                    cause: "HTTP 400 on legacy relay",
+                  }),
+                );
+              }
+              if (relayMode === "downgrade-not-enabled") {
+                return Effect.succeed(
+                  decodeReceipt({
+                    actor: "account-a",
+                    accountRevision: 1,
+                    outcome: { _tag: "rejected", reason: "not-enabled" },
+                  }),
+                );
+              }
+              const existing = committed.get(input.idempotencyKey);
+              if (existing !== undefined) {
+                return Effect.succeed(
+                  existing.payload === payload
+                    ? existing.receipt
+                    : decodeReceipt({
+                        actor: "account-a",
+                        accountRevision: currentRevision,
+                        outcome: { _tag: "rejected", reason: "idempotency-conflict" },
+                      }),
+                );
+              }
+              return Effect.succeed(
+                decodeReceipt({
+                  actor: "account-a",
+                  accountRevision: currentRevision,
+                  outcome: { _tag: "applied", refs: [] },
+                }),
+              );
+            },
+          );
+
+        let uuidSeq = 0;
+        const distinctRandom = Layer.succeed(
+          SecureRandom.SecureRandom,
+          SecureRandom.make((size) => new Uint8Array(size).fill(++uuidSeq)),
+        );
+
+        const registry1 = AtomRegistry.make();
+        yield* Effect.addFinalizer(() => Effect.sync(() => registry1.dispose()));
+        const manager1 = accountManager(makeRelay(), distinctRandom, { pendingBatchStore });
+        const session1 = accountSession();
+        registry1.set(managedRelaySessionAtom, session1);
+        const lostExit = yield* Effect.exit(
+          manager1.control.run(registry1, { session: session1, command: batchCmd }),
+        );
+        expect(lostExit._tag).toBe("Failure");
+        const preservedKey = sentControls[0]?.idempotencyKey;
+        if (preservedKey === undefined) throw new Error("Expected preserved idempotency key");
+        expect(registry1.get(manager1.pendingBatchesAtom)).toMatchObject([
+          { idempotencyKey: preservedKey, ambiguous: true, unresolvedDowngrade: false },
+        ]);
+
+        const registry2 = AtomRegistry.make();
+        yield* Effect.addFinalizer(() => Effect.sync(() => registry2.dispose()));
+        const manager2 = accountManager(makeRelay(), distinctRandom, { pendingBatchStore });
+        const session2 = accountSession();
+        registry2.set(managedRelaySessionAtom, session2);
+        const page2 = manager2.pageAtom({ records: true });
+        const stop2 = registry2.mount(page2);
+        yield* Effect.addFinalizer(() => Effect.sync(stop2));
+        yield* AtomRegistry.toStream(registry2, page2).pipe(
+          Stream.filter((v): v is ReadyView => v.kind === "ready"),
+          Stream.runHead,
+          Effect.flatMap(Effect.fromOption),
+        );
+        expect(registry2.get(manager2.pendingBatchesAtom)).toMatchObject([
+          { idempotencyKey: preservedKey, ambiguous: true, unresolvedDowngrade: false },
+        ]);
+
+        relayMode = "downgrade-unavailable";
+        const downgradeExit1 = yield* Effect.exit(
+          manager2.control.run(registry2, { session: session2, command: batchCmd }),
+        );
+        expect(downgradeExit1._tag).toBe("Failure");
+        const afterDowngrade1 = registry2.get(page2);
+        expect(
+          afterDowngrade1.kind === "ready"
+            ? afterDowngrade1.data.overview.capabilities?.batchControl
+            : null,
+        ).toBe(false);
+        expect(registry2.get(manager2.pendingBatchesAtom)).toMatchObject([
+          { idempotencyKey: preservedKey, ambiguous: true, unresolvedDowngrade: true },
+        ]);
+
+        relayMode = "downgrade-not-enabled";
+        const downgradeExit2 = yield* Effect.exit(
+          manager2.control.run(registry2, { session: session2, command: batchCmd }),
+        );
+        expect(downgradeExit2._tag).toBe("Failure");
+        expect(registry2.get(manager2.pendingBatchesAtom)).toMatchObject([
+          { idempotencyKey: preservedKey, ambiguous: true, unresolvedDowngrade: true },
+        ]);
+
+        relayMode = "upgraded";
+        const conflictReceipt = yield* manager2.control.run(registry2, {
+          session: session2,
+          command: alteredBatchCmd,
+          idempotencyKey: decodeIdempotencyKey(preservedKey),
+        });
+        expect(conflictReceipt.outcome).toEqual({
+          _tag: "rejected",
+          reason: "idempotency-conflict",
+        });
+        expect(registry2.get(manager2.pendingBatchesAtom)).toMatchObject([
+          { idempotencyKey: preservedKey, ambiguous: true, unresolvedDowngrade: true },
+        ]);
+
+        const overviewBefore = overviewCalls;
+        const recordsBefore = recordCalls;
+        const settled = yield* manager2.control.run(registry2, {
+          session: session2,
+          command: batchCmd,
+        });
+        expect(settled.outcome._tag).toBe("batch");
+        expect(sentControls.at(-1)?.idempotencyKey).toBe(preservedKey);
+        expect(registry2.get(manager2.pendingBatchesAtom)).toEqual([]);
+        expect(storageBacking.size).toBe(0);
+        yield* AtomRegistry.toStream(registry2, page2).pipe(
+          Stream.filter(
+            (v): v is ReadyView =>
+              v.kind === "ready" && !v.refreshing && v.data.overview.revision === 2,
+          ),
+          Stream.runHead,
+          Effect.flatMap(Effect.fromOption),
+        );
+        expect(overviewCalls - overviewBefore).toBe(1);
+        expect(recordCalls - recordsBefore).toBe(1);
+
+        relayMode = "downgrade-not-enabled";
+        const previewRes = yield* manager2.query.run(registry2, {
+          session: session2,
+          query: {
+            _tag: "forget-batch-preview",
+            records: [{ recordId: RecordId.make("mem-1"), revision: RecordRevision.make(1) }],
+          },
+        });
+        expect(previewRes._tag).toBe("not-enabled");
+        const afterPreviewDowngrade = registry2.get(page2);
+        expect(
+          afterPreviewDowngrade.kind === "ready"
+            ? afterPreviewDowngrade.data.overview.capabilities?.batchControl
+            : null,
+        ).toBe(false);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "[control:b02-batch-session] isolates pending batches and drops late replies across A -> B -> A account switches",
+    () =>
+      Effect.gen(function* () {
+        const storageBacking = new Map<string, string>();
+        const pendingBatchStore = createWebStoragePendingBatchStore({
+          getItem: (key) => storageBacking.get(key) ?? null,
+          setItem: (key, value) => {
+            storageBacking.set(key, value);
+          },
+          removeItem: (key) => {
+            storageBacking.delete(key);
+          },
+        });
+        const releaseA = yield* Deferred.make<ControlReceipt>();
+        const inFlightEntered = yield* Deferred.make<void>();
+        let bOverviewCalls = 0;
+        const sentByAccount: Array<{ readonly actor: string; readonly key: string }> = [];
+        const batchCmd = decodeDirectCommand({
+          _tag: "batch-control",
+          items: [
+            {
+              _tag: "resolve-review",
+              reviewItem: { recordId: "rev-a", revision: 1 },
+              resolution: "dismiss",
+            },
+          ],
+        });
+        let firstCall = true;
+        const relay = client(
+          (input) => {
+            const sub = decodeSubFromToken(input.userAccessToken);
+            if (sub === "account-b" && input.query._tag === "overview") bOverviewCalls += 1;
+            if (input.query._tag === "records") return Effect.succeed(recordsOf([]));
+            return Effect.succeed(
+              decodeResult({
+                _tag: "overview",
+                overview: {
+                  accountId: sub,
+                  revision: 1,
+                  capabilities: { summary: true, batchControl: true },
+                  controls: {
+                    capturePaused: false,
+                    captureChangedAt: 1,
+                    routine: {
+                      enabled: false,
+                      schedule: { localTime: "03:00", timeZone: "Europe/London" },
+                      profile: null,
+                      changedAt: 1,
+                    },
+                    exposures: [],
+                    providerRoots: [],
+                  },
+                  sharedProjects: [],
+                  links: [],
+                  environments: [],
+                  runs: [],
+                  deletions: [],
+                  suppressions: [],
+                  pendingRequests: [],
+                  reviewItems: 0,
+                  usage: { storedBytes: 0, limitBytes: 26_214_400, state: "ok" },
+                },
+              }),
+            );
+          },
+          (input) => {
+            const actor = decodeSubFromToken(input.userAccessToken);
+            sentByAccount.push({ actor, key: input.idempotencyKey });
+            if (firstCall) {
+              firstCall = false;
+              return Deferred.succeed(inFlightEntered, undefined).pipe(
+                Effect.flatMap(() => Deferred.await(releaseA)),
+              );
+            }
+            return Effect.succeed(
+              decodeReceipt({
+                actor,
+                accountRevision: 2,
+                outcome: {
+                  _tag: "batch",
+                  items: [{ _tag: "applied", refs: [{ _tag: "record", recordId: "rev-a" }] }],
+                },
+              }),
+            );
+          },
+        );
+
+        let uuidSeq = 0;
+        const distinctRandom = Layer.succeed(
+          SecureRandom.SecureRandom,
+          SecureRandom.make((size) => new Uint8Array(size).fill(++uuidSeq)),
+        );
+        const registry = AtomRegistry.make();
+        yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+        const manager = accountManager(relay, distinctRandom, { pendingBatchStore });
+
+        const sessionA1 = createManagedRelaySession({
+          accountId: "account-a",
+          readClerkToken: async () => userToken("account-a"),
+        });
+        const sessionB = createManagedRelaySession({
+          accountId: "account-b",
+          readClerkToken: async () => userToken("account-b"),
+        });
+        const sessionA2 = createManagedRelaySession({
+          accountId: "account-a",
+          readClerkToken: async () => userToken("account-a"),
+        });
+
+        registry.set(managedRelaySessionAtom, sessionA1);
+        const fiberA = yield* Effect.forkChild(
+          Effect.exit(manager.control.run(registry, { session: sessionA1, command: batchCmd })),
+        );
+        yield* Deferred.await(inFlightEntered);
+        const keyA = sentByAccount[0]?.key;
+        if (keyA === undefined) throw new Error("Expected key for account A");
+
+        registry.set(managedRelaySessionAtom, sessionB);
+        const page = manager.pageAtom({ records: false });
+        const stop = registry.mount(page);
+        yield* Effect.addFinalizer(() => Effect.sync(stop));
+        yield* AtomRegistry.toStream(registry, page).pipe(
+          Stream.filter(
+            (v): v is ReadyView => v.kind === "ready" && v.data.overview.accountId === "account-b",
+          ),
+          Stream.runHead,
+          Effect.flatMap(Effect.fromOption),
+        );
+        const bCallsBeforeLateReply = bOverviewCalls;
+        expect(registry.get(manager.pendingBatchesAtom)).toEqual([]);
+
+        yield* Deferred.succeed(
+          releaseA,
+          decodeReceipt({
+            actor: "account-a",
+            accountRevision: 2,
+            outcome: {
+              _tag: "batch",
+              items: [{ _tag: "applied", refs: [{ _tag: "record", recordId: "rev-a" }] }],
+            },
+          }),
+        );
+        const exitA = yield* Fiber.join(fiberA);
+        expect(exitA._tag).toBe("Failure");
+        expect(registry.get(manager.pendingBatchesAtom)).toEqual([]);
+        expect(bOverviewCalls).toBe(bCallsBeforeLateReply);
+
+        registry.set(managedRelaySessionAtom, sessionA2);
+        yield* AtomRegistry.toStream(registry, page).pipe(
+          Stream.filter(
+            (v): v is ReadyView => v.kind === "ready" && v.data.overview.accountId === "account-a",
+          ),
+          Stream.runHead,
+          Effect.flatMap(Effect.fromOption),
+        );
+        expect(registry.get(manager.pendingBatchesAtom)).toMatchObject([
+          { accountId: "account-a", idempotencyKey: keyA },
+        ]);
+        const replayed = yield* manager.control.run(registry, {
+          session: sessionA2,
+          command: batchCmd,
+        });
+        expect(replayed.outcome._tag).toBe("batch");
+        expect(sentByAccount.at(-1)).toEqual({ actor: "account-a", key: keyA });
+        expect(registry.get(manager.pendingBatchesAtom)).toEqual([]);
+
+        const hydrateEntered = yield* Deferred.make<void>();
+        const releaseHydrate = yield* Deferred.make<ReadonlyArray<PendingBatchEntry>>();
+        let hydrateSaveCalls = 0;
+        let hydrateWireCalls = 0;
+        const slowStore: PendingBatchStore = {
+          load: () =>
+            Deferred.succeed(hydrateEntered, undefined).pipe(
+              Effect.flatMap(() => Deferred.await(releaseHydrate)),
+            ),
+          save: () =>
+            Effect.sync(() => {
+              hydrateSaveCalls += 1;
+            }),
+        };
+        const hydrateRelay = client(
+          () => Effect.succeed(recordsOf([])),
+          () =>
+            Effect.sync(() => {
+              hydrateWireCalls += 1;
+            }).pipe(
+              Effect.as(
+                decodeReceipt({
+                  actor: "account-a",
+                  accountRevision: 2,
+                  outcome: {
+                    _tag: "batch",
+                    items: [{ _tag: "applied", refs: [{ _tag: "record", recordId: "rev-a" }] }],
+                  },
+                }),
+              ),
+            ),
+        );
+        const hydrateRegistry = AtomRegistry.make();
+        yield* Effect.addFinalizer(() => Effect.sync(() => hydrateRegistry.dispose()));
+        const hydrateManager = accountManager(hydrateRelay, distinctRandom, {
+          pendingBatchStore: slowStore,
+        });
+        const sessionHydrateA = createManagedRelaySession({
+          accountId: "account-a",
+          readClerkToken: async () => userToken("account-a"),
+        });
+        const sessionHydrateB = createManagedRelaySession({
+          accountId: "account-b",
+          readClerkToken: async () => userToken("account-b"),
+        });
+        hydrateRegistry.set(managedRelaySessionAtom, sessionHydrateA);
+        const hydrateFiber = yield* Effect.forkChild(
+          Effect.exit(
+            hydrateManager.control.run(hydrateRegistry, {
+              session: sessionHydrateA,
+              command: batchCmd,
+            }),
+          ),
+        );
+        yield* Deferred.await(hydrateEntered);
+        hydrateRegistry.set(managedRelaySessionAtom, sessionHydrateB);
+        yield* Deferred.succeed(releaseHydrate, []);
+        const hydrateExit = yield* Fiber.join(hydrateFiber);
+        expect(hydrateExit._tag).toBe("Failure");
+        expect(hydrateWireCalls).toBe(0);
+        expect(hydrateSaveCalls).toBe(0);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("preserves pending batches written by another tab sharing web storage", () =>
+    Effect.gen(function* () {
+      const storageBacking = new Map<string, string>();
+      const sharedStore = createWebStoragePendingBatchStore({
+        getItem: (key) => storageBacking.get(key) ?? null,
+        setItem: (key, value) => {
+          storageBacking.set(key, value);
+        },
+        removeItem: (key) => {
+          storageBacking.delete(key);
+        },
+      });
+      const batchA = decodeDirectCommand({
+        _tag: "batch-control",
+        items: [
+          {
+            _tag: "resolve-review",
+            reviewItem: { recordId: "rev-tab-a", revision: 1 },
+            resolution: "dismiss",
+          },
+        ],
+      });
+      const batchB = decodeDirectCommand({
+        _tag: "batch-control",
+        items: [
+          {
+            _tag: "resolve-review",
+            reviewItem: { recordId: "rev-tab-b", revision: 1 },
+            resolution: "dismiss",
+          },
+        ],
+      });
+      const sentKeys: Array<{
+        readonly tab: string;
+        readonly key: string;
+        readonly payload: string;
+      }> = [];
+      const makeRelay = (tab: string, mode: "drop" | "apply") =>
+        client(
+          () => Effect.succeed(recordsOf([])),
+          (input) => {
+            sentKeys.push({
+              tab,
+              key: input.idempotencyKey,
+              payload: JSON.stringify(input.command),
+            });
+            if (mode === "drop") {
+              return Effect.fail(
+                new ManagedRelay.ManagedRelaySharedContextError({
+                  operation: "control",
+                  failure: "relay-unreachable",
+                  cause: new Error("lost reply"),
+                }),
+              );
+            }
+            return Effect.succeed(
+              decodeReceipt({
+                actor: "account-a",
+                accountRevision: 2,
+                outcome: {
+                  _tag: "batch",
+                  items: [{ _tag: "applied", refs: [{ _tag: "record", recordId: "rev-tab-b" }] }],
+                },
+              }),
+            );
+          },
+        );
+
+      const session = createManagedRelaySession({
+        accountId: "account-a",
+        readClerkToken: async () => userToken("account-a"),
+      });
+
+      const registryA = AtomRegistry.make();
+      const registryB = AtomRegistry.make();
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          registryA.dispose();
+          registryB.dispose();
+        }),
+      );
+
+      const warmupB = decodeDirectCommand({
+        _tag: "batch-control",
+        items: [
+          {
+            _tag: "resolve-review",
+            reviewItem: { recordId: "rev-tab-b-init", revision: 1 },
+            resolution: "dismiss",
+          },
+        ],
+      });
+      let uuidSeq = 0;
+      const distinctRandom = Layer.succeed(
+        SecureRandom.SecureRandom,
+        SecureRandom.make((size) => new Uint8Array(size).fill(++uuidSeq)),
+      );
+      const managerA = accountManager(makeRelay("A", "drop"), distinctRandom, {
+        pendingBatchStore: sharedStore,
+      });
+      const managerB = accountManager(makeRelay("B", "apply"), distinctRandom, {
+        pendingBatchStore: sharedStore,
+      });
+      registryA.set(managedRelaySessionAtom, session);
+      registryB.set(managedRelaySessionAtom, session);
+
+      const initB = yield* managerB.control.run(registryB, { session, command: warmupB });
+      expect(initB.outcome._tag).toBe("batch");
+
+      const exitA = yield* Effect.exit(
+        managerA.control.run(registryA, { session, command: batchA }),
+      );
+      expect(exitA._tag).toBe("Failure");
+      const keyA = sentKeys.at(-1)?.key;
+      expect(keyA).toBeDefined();
+
+      const receiptB = yield* managerB.control.run(registryB, { session, command: batchB });
+      expect(receiptB.outcome._tag).toBe("batch");
+
+      const persistedAfterB = yield* sharedStore.load("account-a", "https://relay.example.test");
+      expect(persistedAfterB).toHaveLength(1);
+      expect(persistedAfterB[0]?.idempotencyKey).toBe(keyA);
+      expect(persistedAfterB[0]?.command).toEqual(batchA);
+
+      const replayFromB = yield* managerB.control.run(registryB, { session, command: batchA });
+      expect(replayFromB.outcome._tag).toBe("batch");
+      expect(sentKeys.at(-1)?.key).toBe(keyA);
+      expect(yield* sharedStore.load("account-a", "https://relay.example.test")).toEqual([]);
+    }).pipe(Effect.scoped),
   );
 });

@@ -52,6 +52,20 @@ export interface ForgetSelection {
   readonly digest: Sc.ContentDigest;
 }
 
+export interface ForgetBatchTarget {
+  readonly ref: Sc.RecordRef;
+  readonly memory: Extract<Sc.SharedRecordBody, { readonly _tag: "memory" }>;
+  readonly units: ReadonlyArray<Sc.SourceUnitId>;
+}
+
+/** Null when any record is missing, inactive, at another revision, duplicated with mismatched revision, or not a memory. */
+export interface ForgetBatchSelection {
+  readonly targets: ReadonlyArray<ForgetBatchTarget>;
+  readonly units: ReadonlySet<Sc.SourceUnitId>;
+  readonly plan: Authority.ForgetPlan;
+  readonly digest: Sc.ContentDigest;
+}
+
 export type TopicOrigin = "working-snapshot" | "captured-source";
 
 export interface WorkScopePage {
@@ -189,6 +203,7 @@ export const completeFragments = (
   });
 
 const decodeRecord = Schema.decodeUnknownEffect(Sc.SharedRecord);
+const decodeRecordId = Schema.decodeUnknownEffect(Sc.RecordId);
 const decodeManifest = Schema.decodeUnknownEffect(Sc.SourceUnitManifest);
 const decodeRevision = Schema.decodeEffect(Sc.AccountRevision);
 const decodeContentDigest = Schema.decodeEffect(Sc.ContentDigest);
@@ -287,6 +302,10 @@ export interface AccountSelections {
     accountId: Sc.AccountId,
     ref: Sc.RecordRef,
   ) => Read<boolean>;
+  readonly activeSuppressionsForRecords: (
+    accountId: Sc.AccountId,
+    refs: ReadonlyArray<Sc.RecordRef>,
+  ) => Read<boolean>;
   readonly suppressionById: (
     accountId: Sc.AccountId,
     suppressionId: Sc.SuppressionId,
@@ -313,6 +332,11 @@ export interface AccountSelections {
     ref: Sc.RecordRef,
     head: Sc.AccountRevision,
   ) => Read<ForgetSelection | null>;
+  readonly forgetBatch: (
+    accountId: Sc.AccountId,
+    refs: ReadonlyArray<Sc.RecordRef>,
+    head: Sc.AccountRevision,
+  ) => Read<ForgetBatchSelection | null>;
   readonly workScopes: (
     accountId: Sc.AccountId,
     input: {
@@ -752,6 +776,127 @@ export const make = Effect.fn("AccountSelections.make")(function* (
       ...plan,
     });
     return { target, units, plan, digest };
+  });
+
+  const forgetBatch = Effect.fn("relay.shared_context.select_forget_batch")(function* (
+    accountId: Sc.AccountId,
+    refs: ReadonlyArray<Sc.RecordRef>,
+    head: Sc.AccountRevision,
+  ): Effect.fn.Return<ForgetBatchSelection | null, SharedContextLedgerPersistenceError> {
+    if (refs.length === 0) return null;
+    const deduped = new Map<Sc.RecordId, Sc.RecordRef>();
+    for (const ref of refs) {
+      const existing = deduped.get(ref.recordId);
+      if (existing !== undefined && existing.revision !== ref.revision) return null;
+      deduped.set(ref.recordId, ref);
+    }
+    const canonicalRefs = [...deduped.values()].toSorted((left, right) =>
+      compareJs(left.recordId, right.recordId),
+    );
+    const targetIds = canonicalRefs.map((ref) => ref.recordId);
+    const targetIdSet = new Set(targetIds);
+    const found = yield* records(accountId, targetIds);
+    const storedTargets: Array<{
+      readonly ref: Sc.RecordRef;
+      readonly memory: Extract<Sc.SharedRecordBody, { readonly _tag: "memory" }>;
+      readonly seedUnits: ReadonlyArray<Sc.SourceUnitId>;
+    }> = [];
+    const unionSeedUnits: Sc.SourceUnitId[] = [];
+    for (const ref of canonicalRefs) {
+      const target = found.get(ref.recordId);
+      if (
+        target === undefined ||
+        target.state !== "active" ||
+        target.record.revision !== ref.revision ||
+        target.record.body._tag !== "memory"
+      )
+        return null;
+      const seedUnits = target.record.body.evidence.map((item) => item.sourceUnitId);
+      storedTargets.push({ ref, memory: target.record.body, seedUnits });
+      unionSeedUnits.push(...seedUnits);
+    }
+    const { units, discovered } = yield* expandForwardCopyClosure(
+      accountId,
+      unionSeedUnits,
+      targetIds,
+    );
+    const byCopiedSource = new Map<Sc.SourceUnitId, Sc.SourceUnitId[]>();
+    const byCopiedRecord = new Map<Sc.RecordId, Sc.SourceUnitId[]>();
+    for (const source of discovered.values()) {
+      const id = source.manifest.sourceUnitId;
+      for (const copied of source.manifest.copiedSources ?? []) {
+        const list = byCopiedSource.get(copied.sourceUnitId);
+        if (list === undefined) byCopiedSource.set(copied.sourceUnitId, [id]);
+        else list.push(id);
+      }
+      for (const copied of source.manifest.copiedFrom ?? []) {
+        const list = byCopiedRecord.get(copied.recordId);
+        if (list === undefined) byCopiedRecord.set(copied.recordId, [id]);
+        else list.push(id);
+      }
+    }
+    const targets: ForgetBatchTarget[] = storedTargets.map(({ ref, memory, seedUnits }) => {
+      const owned = new Set<Sc.SourceUnitId>([
+        ...seedUnits,
+        ...(byCopiedRecord.get(ref.recordId) ?? []),
+      ]);
+      const queue = [...owned];
+      while (queue.length > 0) {
+        const current = queue.pop();
+        if (current === undefined) continue;
+        for (const next of byCopiedSource.get(current) ?? []) {
+          if (!owned.has(next)) {
+            owned.add(next);
+            queue.push(next);
+          }
+        }
+      }
+      return { ref, memory, units: [...owned].toSorted(compareJs) };
+    });
+    const unitList = [...units].toSorted(compareJs);
+    const collateralIds = new Set<Sc.RecordId>();
+    for (const batch of chunked(unitList, 200)) {
+      const rows = yield* db
+        .select({ recordId: Evidence.recordId })
+        .from(Evidence)
+        .where(and(eq(Evidence.accountId, accountId), inArray(Evidence.sourceUnitId, [...batch])))
+        .pipe(Effect.mapError(failed("select-forget-batch-collateral-ids")));
+      for (const row of rows) {
+        const id = yield* decodeRecordId(row.recordId).pipe(
+          Effect.mapError(failed("parse-forget-batch-collateral-id")),
+        );
+        if (!targetIdSet.has(id)) collateralIds.add(id);
+      }
+    }
+    const collateralRecords = yield* records(accountId, [...collateralIds]);
+    const others = [...collateralRecords.values()]
+      .filter((item) => item.state === "active")
+      .toSorted((left, right) => compareJs(left.record.recordId, right.record.recordId))
+      .map(({ record }) => ({
+        ref: { recordId: record.recordId, revision: record.revision },
+        evidence: evidenceOf(record.body),
+      }));
+    const rawPlan = Authority.planForgetBatch(
+      targets.map((item) => ({
+        ref: item.ref,
+        evidence: item.units.map((sourceUnitId) => ({ sourceUnitId })),
+      })),
+      others,
+    );
+    const plan: Authority.ForgetPlan = {
+      units: [...rawPlan.units].toSorted((left, right) =>
+        compareJs(left.sourceUnitId, right.sourceUnitId),
+      ),
+      collateral: rawPlan.collateral,
+    };
+    const digest = yield* digestValue({
+      kind: "forget-batch",
+      accountId,
+      revision: head,
+      records: canonicalRefs,
+      ...plan,
+    });
+    return { targets, units, plan, digest };
   });
 
   const deletion = Effect.fn("relay.shared_context.select_deletion")(function* (
@@ -2119,6 +2264,29 @@ export const make = Effect.fn("AccountSelections.make")(function* (
         return rows.length > 0;
       },
     ),
+    activeSuppressionsForRecords: Effect.fn(
+      "relay.shared_context.select_active_suppressions_for_records",
+    )(function* (accountId: Sc.AccountId, refs: ReadonlyArray<Sc.RecordRef>) {
+      if (refs.length === 0) return false;
+      const expected = new Map<string, Sc.RecordRevision>(
+        refs.map((ref) => [ref.recordId, ref.revision]),
+      );
+      const rows = yield* db
+        .select({
+          recordId: Suppressions.recordId,
+          recordRevision: Suppressions.recordRevision,
+        })
+        .from(Suppressions)
+        .where(
+          and(
+            eq(Suppressions.accountId, accountId),
+            eq(Suppressions.state, "active"),
+            inArray(Suppressions.recordId, [...expected.keys()]),
+          ),
+        )
+        .pipe(Effect.mapError(failed("select-active-suppressions-for-records")));
+      return rows.some((row) => expected.get(row.recordId) === row.recordRevision);
+    }),
     suppressionById: Effect.fn("relay.shared_context.select_suppression_by_id")(function* (
       accountId: Sc.AccountId,
       suppressionId: Sc.SuppressionId,
@@ -2180,6 +2348,7 @@ export const make = Effect.fn("AccountSelections.make")(function* (
     uploadDeletionConflict,
     deletion,
     forget,
+    forgetBatch,
     workScopes,
     workScope,
     evidenceFacts,

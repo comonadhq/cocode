@@ -62,8 +62,9 @@ export async function resolvePreviewOpenProfileId(input: {
       .get(environmentPresentations.serverConfigsAtom)
       .get(input.threadRef.environmentId)?.settings ?? null;
 
+  const isPersistedThread = threadShell !== null || quietThread !== null;
   if (input.runtime === "server") {
-    if (draftThread === undefined) {
+    if (isPersistedThread || draftThread === null) {
       return undefined;
     }
     const projectBrowserProfileId =

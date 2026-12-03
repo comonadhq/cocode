@@ -320,6 +320,16 @@ describe("openPreviewSession", () => {
       input: expect.objectContaining({ profileId: "default" }),
     });
 
+    appAtomRegistry.set(quietAtom, {
+      environmentId: threadRef.environmentId,
+      projection: projectionFor(projectId),
+    });
+    await openPreviewSession({ openPreview, threadRef, runtime: "server" });
+    expect(openPreview).toHaveBeenLastCalledWith({
+      environmentId: threadRef.environmentId,
+      input: expect.not.objectContaining({ profileId: expect.anything() }),
+    });
+
     appAtomRegistry.set(quietAtom, null);
     await openPreviewSession({ openPreview, threadRef, runtime: "server" });
     expect(openPreview).toHaveBeenLastCalledWith({

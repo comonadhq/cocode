@@ -1,5 +1,6 @@
 import {
   SharedContextAccountCache,
+  SharedContextBatch,
   SharedContextFlow,
   SharedContextPage,
   SharedContextPageCache,
@@ -13,6 +14,10 @@ import type { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts";
 import type {
   AccountId,
   AccountOverview,
+  ControlReceipt,
+  ControlRequestId,
+  DirectAccountControlCommand,
+  RecordId,
   SharedRecord,
   Suppression,
   SuppressionId,
@@ -27,6 +32,24 @@ import * as Option from "effect/Option";
 import type { AtomRegistry } from "effect/reactivity";
 
 export const MOBILE_LOCK_POLICY: SharedContextAccountCache.LockPolicy = "every-flow-row";
+
+export function mobileRecordSwipe(
+  row: SharedContextPage.RecordRow,
+  disabled: boolean,
+  selecting: boolean,
+): SharedContextBatch.RecordSwipeActions | null {
+  if (disabled || selecting) return null;
+  return SharedContextBatch.recordSwipeActions(row);
+}
+
+export function mobileRequestSwipe(
+  row: SharedContextPage.RequestRow,
+  disabled: boolean,
+  selecting: boolean,
+): SharedContextBatch.RequestSwipeActions | null {
+  if (disabled || selecting) return null;
+  return SharedContextBatch.requestSwipeActions(row);
+}
 
 export interface ActiveRow {
   readonly intent: SharedContextFlow.Intent;
@@ -315,6 +338,7 @@ export interface MobileFlowRunnerPorts {
     environmentId: EnvironmentId,
     input: typeof SharedContextEnqueueImportInput.Type,
   ) => Promise<AtomCommandResult<SharedContextEnqueueImportResult, unknown>>;
+  readonly onReceipt?: (command: DirectAccountControlCommand, receipt: ControlReceipt) => void;
 }
 
 export function createMobileFlowRunner(ports: MobileFlowRunnerPorts) {
@@ -344,7 +368,12 @@ export function createMobileFlowRunner(ports: MobileFlowRunnerPorts) {
           ...(activeScope === null ? {} : { busyScope: activeScope }),
         },
         { reportFailure: false },
-      ),
+      ).then((result) => {
+        if (result._tag === "Success") {
+          ports.onReceipt?.(command, result.value);
+        }
+        return result;
+      }),
     query: (query) =>
       runAtomCommand(
         ports.registry,
@@ -365,7 +394,7 @@ export function createMobileFlowRunner(ports: MobileFlowRunnerPorts) {
 
   const runScoped = async (
     scope: SharedContextAccountCache.BusyScope,
-    work: () => Promise<void>,
+    work: () => Promise<unknown>,
   ) => {
     const token = ports.manager.beginBusy(ports.registry, scope);
     if (token === null) return;
@@ -686,7 +715,31 @@ export function extractPreviewOmittedNotice(text: string): {
 
 export type RetryListTarget = "records" | "imports" | "suppressions";
 
+export interface MobileSectionBatchBar<Key extends string = string> {
+  readonly selecting: boolean;
+  readonly selectableCount: number;
+  readonly selectedCount: number;
+  readonly actions: ReadonlyArray<SharedContextBatch.BatchToolbarAction<Key>>;
+  readonly note?: string | null;
+}
+
 export type SharedContextListItem =
+  | {
+      readonly kind: "attention-batch-bar";
+      readonly key: string;
+      readonly batch: MobileSectionBatchBar<ControlRequestId>;
+    }
+  | {
+      readonly kind: "records-batch-bar";
+      readonly key: string;
+      readonly batch: MobileSectionBatchBar<RecordId>;
+    }
+  | {
+      readonly kind: "pending-batch";
+      readonly key: string;
+      readonly entry: SharedContextAccount.PendingBatchEntry;
+      readonly canRetry: boolean;
+    }
   | {
       readonly kind: "summary-coverage";
       readonly key: string;
@@ -865,6 +918,10 @@ interface BuildSharedContextSectionsBase {
   readonly omittedSuppressions: number;
   readonly records: ReadonlyArray<SharedRecord>;
   readonly checkingModels: boolean;
+  readonly attentionBatch?: MobileSectionBatchBar<ControlRequestId> | null | undefined;
+  readonly recordsBatch?: MobileSectionBatchBar<RecordId> | null | undefined;
+  readonly pendingBatches?: ReadonlyArray<SharedContextAccount.PendingBatchEntry> | undefined;
+  readonly batchEnabled?: boolean | undefined;
 }
 
 export type BuildSharedContextSectionsInput = BuildSharedContextSectionsBase &
@@ -909,7 +966,11 @@ export function createSharedContextSectionCache() {
         previousInput.suppressionsListState === input.suppressionsListState &&
         previousInput.omittedSuppressions === input.omittedSuppressions &&
         previousInput.records === input.records &&
-        previousInput.checkingModels === input.checkingModels
+        previousInput.checkingModels === input.checkingModels &&
+        previousInput.attentionBatch === input.attentionBatch &&
+        previousInput.recordsBatch === input.recordsBatch &&
+        previousInput.pendingBatches === input.pendingBatches &&
+        previousInput.batchEnabled === input.batchEnabled
       ) {
         return previousSections;
       }
@@ -938,11 +999,23 @@ function buildSummarySection(summary: SharedContextPage.Summary): SharedContextL
   };
 }
 
-function buildAttentionSection(attention: SharedContextPage.Attention): SharedContextListSection {
+function buildAttentionSection(
+  attention: SharedContextPage.Attention,
+  batch: MobileSectionBatchBar<ControlRequestId> | null | undefined,
+): SharedContextListSection {
   return {
     key: "attention",
     title: attention.title,
     data: [
+      ...(batch !== undefined && batch !== null && batch.selectableCount > 0
+        ? [
+            {
+              kind: "attention-batch-bar" as const,
+              key: "attention:batch",
+              batch,
+            },
+          ]
+        : []),
       ...attention.requests.map((request): SharedContextListItem => ({
         kind: "attention-request",
         key: `attention:${request.key}`,
@@ -973,6 +1046,8 @@ function buildRecordsSection(
     input.requestedFilter,
     input.filterFailure,
   );
+  const pendingBatches = input.pendingBatches ?? [];
+  const recordsBatch = input.recordsBatch;
   return {
     key: "records",
     title: records.title,
@@ -985,6 +1060,25 @@ function buildRecordsSection(
         filterState: currentFilterState,
         loadingText: input.loadingText,
       },
+      ...pendingBatches.map((entry): SharedContextListItem => ({
+        kind: "pending-batch",
+        key: `batch:${entry.idempotencyKey}`,
+        entry,
+        canRetry: input.batchEnabled === true,
+      })),
+      ...(records.list.kind === "loaded" &&
+      currentFilterState.kind !== "failed" &&
+      recordsBatch !== undefined &&
+      recordsBatch !== null &&
+      recordsBatch.selectableCount > 0
+        ? [
+            {
+              kind: "records-batch-bar" as const,
+              key: "records:batch",
+              batch: recordsBatch,
+            },
+          ]
+        : []),
       ...(records.list.kind === "loaded"
         ? []
         : [
@@ -1335,7 +1429,7 @@ export function buildSharedContextSections(
       case "overview":
         return markFirst([
           buildSummarySection(body.summary),
-          buildAttentionSection(body.attention),
+          buildAttentionSection(body.attention, input.attentionBatch),
           buildRecordsSection(body.records, input),
         ]);
       case "sources":
@@ -1368,7 +1462,7 @@ export function buildSharedContextSections(
       case "summary":
         return buildSummarySection(page.summary);
       case "attention":
-        return buildAttentionSection(page.attention);
+        return buildAttentionSection(page.attention, input.attentionBatch);
       case "records":
         return buildRecordsSection(page.records, input);
       case "projects":

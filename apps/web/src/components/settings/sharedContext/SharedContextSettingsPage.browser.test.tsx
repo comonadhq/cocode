@@ -346,6 +346,9 @@ const unexpected = new SharedContextAccount.SharedContextSessionError({
 });
 
 const decodeAccountOverview = Schema.decodeSync(AccountOverview);
+const decodeSharedRecord = Schema.decodeSync(SharedRecord);
+const decodeControlReceipt = Schema.decodeSync(ControlReceipt);
+const decodeQueryResult = Schema.decodeSync(AccountQueryResult);
 
 function readyView(
   patch: { readonly overview?: Partial<OverviewInput>; readonly view?: Partial<ReadyView> } = {},
@@ -1531,5 +1534,262 @@ it("shows Rename for shared projects only when capabilities.renameSharedProject 
         busyScope: { kind: "row", key: `excluded-thread:${macbook}:deleted-thread-42` },
       },
     ]);
+  }
+});
+
+it("[control:b02-batch-client-web] supports one-tap review accept, hides batch UI on legacy relays, runs batch dismiss and bulk forget preview, guards destructive requests, and keeps 0 URL state", async () => {
+  const initialSearch = window.location.search;
+  const initialHash = window.location.hash;
+  const suggestionTwo = decodeSharedRecord({
+    recordId: "review-b",
+    revision: 1,
+    changedAt: 1,
+    author: { _tag: "routine", runId: "run-a", claimEpoch: 1 },
+    body: {
+      _tag: "review-item",
+      reason: "uncertain-conflict",
+      scope: { _tag: "personal" },
+      candidate: "Prefer vp run check:changed before pushing.",
+      sources: [],
+      contests: null,
+    },
+  });
+  const memoryTwo = decodeSharedRecord({
+    recordId: "memory-b",
+    revision: 1,
+    changedAt: 1,
+    author: { _tag: "routine", runId: "run-a", claimEpoch: 1 },
+    body: {
+      _tag: "memory",
+      scope: { _tag: "personal" },
+      claim: "Keep tests deterministic with Deferred.",
+      basis: "repository-observation",
+      evidence: [],
+    },
+  });
+  const sent: Array<Parameters<typeof relay.control>[0]> = [];
+  const queries: Array<Parameters<typeof relay.query>[0]> = [];
+
+  setup({
+    overview: { reviewItems: 1 },
+    view: {
+      recordKinds: ["review-item", "plan-proposal"],
+      data: {
+        overview: decodeAccountOverview({ ...baseOverview, reviewItems: 1 }),
+        records: [suggestion],
+        nextRecords: null,
+        contestedRecords: { kind: "loaded", records: [] },
+        importGrants: [],
+        nextImportGrants: null,
+      },
+    },
+  });
+  relay.control = (input) => {
+    sent.push(input);
+    return Effect.succeed(applied);
+  };
+  {
+    await using _screen = await renderPage();
+    await expect.element(page.getByRole("button", { name: "Select all" })).not.toBeInTheDocument();
+    await expect.element(page.getByRole("checkbox")).not.toBeInTheDocument();
+    await userEvent.click(page.getByRole("button", { name: `Accept: ${candidate}` }));
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    expect(sent).toEqual([
+      {
+        session,
+        command: {
+          _tag: "resolve-review",
+          reviewItem: { recordId: "review-a", revision: 1 },
+          resolution: "accept-candidate",
+        },
+        busyScope: { kind: "row", key: "record:review-a" },
+      },
+    ]);
+  }
+
+  sent.length = 0;
+  const capableReviewOverview: Partial<OverviewInput> = {
+    capabilities: { batchControl: true },
+    reviewItems: 2,
+    pendingRequests: [
+      {
+        requestId: "req-forget",
+        environmentId: macbook,
+        proposer: { _tag: "routine", runId: "run-a" },
+        state: "pending",
+        changedAt: 2,
+        command: {
+          _tag: "forget-memory",
+          record: { recordId: "memory-a", revision: 1 },
+          previewDigest: "a".repeat(64),
+        },
+      },
+    ],
+  };
+  const decodedCapableOverview = decodeAccountOverview({
+    ...baseOverview,
+    ...capableReviewOverview,
+  });
+  setup({
+    overview: capableReviewOverview,
+    view: {
+      recordKinds: ["review-item", "plan-proposal"],
+      data: {
+        overview: decodedCapableOverview,
+        records: [suggestion, suggestionTwo],
+        nextRecords: null,
+        contestedRecords: { kind: "loaded", records: [] },
+        importGrants: [],
+        nextImportGrants: null,
+      },
+    },
+  });
+  relay.control = (input) => {
+    sent.push(input);
+    return Effect.succeed(
+      decodeControlReceipt({
+        actor: "account-a",
+        accountRevision: 6,
+        outcome: {
+          _tag: "batch",
+          items: [
+            { _tag: "applied", refs: [{ _tag: "record", recordId: "review-a" }] },
+            { _tag: "rejected", reason: "stale-revision" },
+          ],
+        },
+      }),
+    );
+  };
+  {
+    await using _screen = await renderPage();
+    await userEvent.click(page.getByRole("button", { name: "Select all", exact: true }));
+    const recordsToolbar = page.getByRole("region", { name: "Selected records" });
+    await expect.element(recordsToolbar).toBeVisible();
+    await expect.element(recordsToolbar.getByText("2 selected")).toBeVisible();
+    expect(window.location.search).toBe(initialSearch);
+    expect(window.location.hash).toBe(initialHash);
+
+    await userEvent.click(recordsToolbar.getByRole("button", { name: "Dismiss", exact: true }));
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.command).toEqual({
+      _tag: "batch-control",
+      items: [
+        {
+          _tag: "resolve-review",
+          reviewItem: { recordId: "review-a", revision: 1 },
+          resolution: "dismiss",
+        },
+        {
+          _tag: "resolve-review",
+          reviewItem: { recordId: "review-b", revision: 1 },
+          resolution: "dismiss",
+        },
+      ],
+    });
+    await expect.element(recordsToolbar.getByText("1 selected")).toBeVisible();
+
+    sent.length = 0;
+    await userEvent.click(page.getByRole("button", { name: "Select all requests" }));
+    const requestsToolbar = page.getByRole("region", { name: "Selected requests" });
+    await expect.element(requestsToolbar).toBeVisible();
+    await expect
+      .element(requestsToolbar.getByRole("button", { name: "Approve" }))
+      .not.toBeInTheDocument();
+    await expect
+      .element(requestsToolbar.getByText(/Destructive requests must be reviewed one by one/))
+      .toBeVisible();
+    await userEvent.click(requestsToolbar.getByRole("button", { name: "Reject", exact: true }));
+    expect(sent[0]?.command).toEqual({
+      _tag: "batch-control",
+      items: [{ _tag: "decide-control-request", requestId: "req-forget", decision: "reject" }],
+    });
+  }
+
+  sent.length = 0;
+  queries.length = 0;
+  const batchDigest = "b".repeat(64);
+  const capableMemoriesOverview = decodeAccountOverview({
+    ...baseOverview,
+    capabilities: { batchControl: true },
+  });
+  setup({
+    overview: { capabilities: { batchControl: true } },
+    view: {
+      recordKinds: ["memory", "correction"],
+      data: {
+        overview: capableMemoriesOverview,
+        records: [memory, memoryTwo],
+        nextRecords: null,
+        contestedRecords: { kind: "loaded", records: [] },
+        importGrants: [],
+        nextImportGrants: null,
+      },
+    },
+  });
+  relay.query = (input) => {
+    queries.push(input);
+    return Effect.succeed(
+      decodeQueryResult({
+        _tag: "forget-batch-preview",
+        preview: {
+          records: [
+            { recordId: "memory-a", revision: 1 },
+            { recordId: "memory-b", revision: 1 },
+          ],
+          units: [{ sourceUnitId: "unit-1" }],
+          collateral: [],
+          digest: batchDigest,
+        },
+      }),
+    );
+  };
+  relay.control = (input) => {
+    sent.push(input);
+    return Effect.succeed(
+      decodeControlReceipt({
+        actor: "account-a",
+        accountRevision: 7,
+        outcome: {
+          _tag: "batch",
+          items: [{ _tag: "applied", refs: [{ _tag: "suppression", suppressionId: "sup-1" }] }],
+        },
+      }),
+    );
+  };
+  {
+    await using _screen = await renderPage();
+    await userEvent.click(page.getByRole("button", { name: "Select all", exact: true }));
+    const recordsToolbar = page.getByRole("region", { name: "Selected records" });
+    await userEvent.click(recordsToolbar.getByRole("button", { name: "Forget", exact: true }));
+    const dialog = page.getByRole("alertdialog", { name: "Forget 2 memories?" });
+    await expect.element(dialog).toBeVisible();
+    await expect.element(dialog.getByText(/1 evidence item/)).toBeVisible();
+    await userEvent.click(dialog.getByRole("button", { name: "Forget 2 memories" }));
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(queries.map((entry) => entry.query)).toEqual([
+      {
+        _tag: "forget-batch-preview",
+        records: [
+          { recordId: "memory-a", revision: 1 },
+          { recordId: "memory-b", revision: 1 },
+        ],
+      },
+    ]);
+    expect(sent[0]?.command).toEqual({
+      _tag: "batch-control",
+      items: [
+        {
+          _tag: "forget-memories",
+          records: [
+            { recordId: "memory-a", revision: 1 },
+            { recordId: "memory-b", revision: 1 },
+          ],
+          previewDigest: batchDigest,
+        },
+      ],
+    });
+    await expect.element(recordsToolbar).not.toBeInTheDocument();
+    expect(window.location.search).toBe(initialSearch);
+    expect(window.location.hash).toBe(initialHash);
   }
 });

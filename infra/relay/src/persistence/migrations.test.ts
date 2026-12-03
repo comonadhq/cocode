@@ -217,6 +217,7 @@ describe("relay migrations", () => {
           ),
         }).toEqual({
           added: [
+            { relname: "relay_sc_batch_receipts" },
             { relname: "relay_sc_environment_sync" },
             { relname: "relay_sc_passes" },
             { relname: "relay_sc_thread_capture_policies" },
@@ -476,6 +477,11 @@ describe("relay migrations", () => {
               name: "idx_relay_sc_unit_tombstones_range",
               definition:
                 "CREATE INDEX idx_relay_sc_unit_tombstones_range ON public.relay_sc_unit_tombstones USING btree (account_id, stream_key, range_last, range_first, import_generation_floor)",
+            },
+            {
+              name: "relay_sc_batch_receipts_pkey",
+              definition:
+                "CREATE UNIQUE INDEX relay_sc_batch_receipts_pkey ON public.relay_sc_batch_receipts USING btree (account_id, idempotency_key)",
             },
             {
               name: "relay_sc_environment_sync_pkey",
@@ -1253,6 +1259,57 @@ describe("relay migrations", () => {
           )
           .pipe(Effect.flatMap(decodeTableNames));
         expect(migratedIndexes.map((row) => row.relname)).toEqual(drizzleConfig);
+      }).pipe(Effect.provide(PgliteRelayDb.layerMigrated)),
+  );
+
+  it.effect(
+    "[control:b02-batch-receipts-ddl] relay_sc_batch_receipts enforces RLS, positive revision, digest length, and batch or rejected outcome tags",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* RelayDb.RelayDb;
+        yield* db.$client.unsafe(
+          `INSERT INTO relay_sc_account_heads (account_id, enabled_at, updated_at)
+           VALUES ('acct-b02', '2026-12-02T00:00:00.000Z', '2026-12-02T00:00:00.000Z')`,
+        );
+
+        const rlsRows = yield* db.$client.unsafe(
+          `SELECT relrowsecurity AS enabled
+           FROM pg_class
+           WHERE relnamespace = 'public'::regnamespace
+             AND relname = 'relay_sc_batch_receipts'`,
+        );
+        expect(rlsRows).toEqual([{ enabled: true }]);
+
+        const digest = "a".repeat(64);
+        yield* db.$client.unsafe(
+          `INSERT INTO relay_sc_batch_receipts
+             (account_id, idempotency_key, request_digest, receipt, account_revision)
+           VALUES ('acct-b02', 'k-ok', $1, $2::jsonb, 2)`,
+          [
+            digest,
+            JSON.stringify({
+              actor: "acct-b02",
+              accountRevision: 2,
+              outcome: { _tag: "batch", items: [{ _tag: "applied", refs: [] }] },
+            }),
+          ],
+        );
+
+        const badRows = [
+          `INSERT INTO relay_sc_batch_receipts
+             (account_id, idempotency_key, request_digest, receipt, account_revision)
+           VALUES ('acct-b02', 'k-zero', '${digest}', '{"actor":"acct-b02","accountRevision":1,"outcome":{"_tag":"batch","items":[]}}'::jsonb, 0)`,
+          `INSERT INTO relay_sc_batch_receipts
+             (account_id, idempotency_key, request_digest, receipt, account_revision)
+           VALUES ('acct-b02', 'k-short', 'abc', '{"actor":"acct-b02","accountRevision":1,"outcome":{"_tag":"batch","items":[]}}'::jsonb, 1)`,
+          `INSERT INTO relay_sc_batch_receipts
+             (account_id, idempotency_key, request_digest, receipt, account_revision)
+           VALUES ('acct-b02', 'k-single', '${digest}', '{"actor":"acct-b02","accountRevision":1,"outcome":{"_tag":"applied","refs":[]}}'::jsonb, 1)`,
+        ];
+        for (const stmt of badRows) {
+          const outcome = yield* db.$client.unsafe(stmt).pipe(Effect.result);
+          expect(outcome._tag).toBe("Failure");
+        }
       }).pipe(Effect.provide(PgliteRelayDb.layerMigrated)),
   );
 });

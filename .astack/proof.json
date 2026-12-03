@@ -1,7 +1,7 @@
 {
   "version": 1,
   "change": "Add per-profile Manifest V3 browser extensions across Desktop Electron and ServerBrowser (#113): add ManagedPolicyLimits.browserExtensions, packages/contracts/src/browserExtension.ts, RPC/IPC schemas, and auth scopes; build shared MV3 importer, CRX3 RSA/ECDSA + Google publisher proof verifier, allowlisted Web Store client, and immutable version store in packages/shared; harden Desktop BrowserSession and Manager against chrome-extension: escapes and add DesktopBrowserExtensions pre-attach reconciliation and guest reload; add on-demand full Chrome for Testing (158.0.8127.88) with safe macOS .app symlink extraction, ServerBrowserContexts --headless=new and non-destructive restartProfile, ServerBrowser extension RPCs, and Linux cocode browser setup --extensions; add Web Settings -> Browser and Mobile Settings -> Threads extension management and profile-delete cleanup",
-  "base": "370ae5599e2b425e0e6f0b6c120cc2d564254fb7",
+  "base": "c5cc95b95472555d820b6cfa5d8d58d8fbef5114",
   "scope": [
     {
       "path": ".astack/browser-extensions-controls.json",

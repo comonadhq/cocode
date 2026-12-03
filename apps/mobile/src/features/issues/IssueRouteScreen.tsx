@@ -61,6 +61,7 @@ import { PullRequestSectionHeading } from "../pull-requests/PullRequestSectionHe
 import { pullRequestStatus } from "../pull-requests/pullRequestStatus";
 import { usePullRequestConnected } from "../pull-requests/usePullRequestConnected";
 import { IssueCommentComposer } from "./IssueCommentComposer";
+import { useIssueMemorise } from "./IssueMemoriseSheet";
 import { issueIdentity, issueParamsKey, issueTarget, type IssueParams } from "./issueParams";
 import {
   IssueLabelPill,
@@ -152,6 +153,7 @@ function IssueIdentity(props: {
   readonly onMove: (state: string) => void;
   readonly onEditLabels: () => void;
   readonly onEditAssignees: () => void;
+  readonly onMemorise?: (() => void) | undefined;
 }) {
   const { issue, access } = props;
   const canLabel = access?.labels === true;
@@ -221,6 +223,17 @@ function IssueIdentity(props: {
           />
         ) : null}
       </View>
+      {props.onMemorise ? (
+        <View className="flex-row flex-wrap items-center gap-2">
+          <Chip
+            label="Memorise"
+            icon="brain"
+            size="small"
+            accessibilityLabel="Memorise issue"
+            onPress={props.onMemorise}
+          />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -548,6 +561,11 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
     void run("state", () => setState({ ...target, input: { ...target.input, state } }));
 
   const showComposer = detail?.capabilities.comment === true;
+  const memorise = useIssueMemorise({
+    environmentId: issueTarget(params).environmentId,
+    reference: issueTarget(params).input,
+    detail,
+  });
   const commentBlocked =
     access?.comment === true ? null : (access?.blocked ?? "You cannot comment here.");
   const contentMaxWidth =
@@ -577,6 +595,16 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
               title: "Issue actions",
               icon: "ellipsis",
               items: [
+                ...(memorise.available
+                  ? [
+                      {
+                        id: "memorise",
+                        title: "Memorise",
+                        icon: "brain" as const,
+                        onPress: memorise.openMemorise,
+                      },
+                    ]
+                  : []),
                 ...(access?.edit
                   ? [
                       {
@@ -672,6 +700,7 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
                   onMove={moveTo}
                   onEditLabels={() => navigation.navigate("IssueLabels", identity)}
                   onEditAssignees={() => navigation.navigate("IssueAssignees", identity)}
+                  onMemorise={memorise.available ? memorise.openMemorise : undefined}
                 />
                 {mutationError || olderCommentsError || (detail && detailQuery.error) ? (
                   <Text selectable className="text-sm text-danger-foreground">
@@ -776,6 +805,7 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
               </View>
             </KeyboardStickyView>
           ) : null}
+          {memorise.sheet}
         </ScreenContent>
       </View>
     </PullRequestMarkdownRepository>

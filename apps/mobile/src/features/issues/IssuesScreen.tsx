@@ -98,6 +98,7 @@ const rowKey = (item: EnvironmentIssueEntry) =>
   issueParamsKey({
     environmentId: item.environmentId,
     projectId: item.projectId,
+    tracker: item.tracker,
     host: item.host,
     scope: item.scope,
     issueKey: item.key,
