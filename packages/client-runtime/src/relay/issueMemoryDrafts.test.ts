@@ -8,6 +8,7 @@ import {
   AccountId,
   AccountOverview,
   AccountRevision,
+  IdempotencyKey,
   SharedProjectId,
   type ControlReceipt,
   type DirectAccountControlCommand,
@@ -25,9 +26,11 @@ import {
   formatCoverageSummary,
   receiveDraftResult,
   resolveIssueProjectLinkSnapshot,
+  selectSaveTarget,
   setLinkProjectOption,
   startDraftRequest,
   syncDraftContext,
+  toggleDraftSelected,
   updateDraftStatement,
   type IssueMemoryControlSendResult,
 } from "./issueMemoryDrafts.ts";
@@ -404,7 +407,7 @@ describe("issueMemoryDrafts coordinator", () => {
           {
             _tag: "correct-memory" as const,
             scope: { _tag: "project" as const, sharedProjectId: sharedProjA },
-            statement: "Export worker uses 500-row batches.",
+            statement: "Export worker streams 500-row chunks.",
             supersedes: null,
           },
         ],
@@ -534,5 +537,181 @@ describe("issueMemoryDrafts coordinator", () => {
     expect(settled.items).toEqual([]);
     expect(settled.savedCount).toBe(2);
     expect(settled.errorMessage).toBeNull();
+  });
+
+  it("retains and replays the original batch payload before allowing modified draft saves", async () => {
+    const issueKey = issueIdentityKey(envId, {
+      projectId: projId,
+      tracker: IssueTrackerKind.make("github"),
+      host: "github.com",
+      scope: "acme/app",
+      key: "42",
+    });
+    const linkedBatch = resolveIssueProjectLinkSnapshot(
+      makeOverview({ linkedTo: sharedProjA, linkGeneration: 1, batchControl: true }),
+      envId,
+      projId,
+      [],
+    );
+    let state = startDraftRequest(createClosedDraftState(issueKey, accountA), {
+      issueKey,
+      accountId: accountA,
+      includeInternalNotes: false,
+      link: linkedBatch,
+    });
+    state = receiveDraftResult(state, {
+      requestToken: state.requestToken,
+      issueKey,
+      accountId: accountA,
+      result: sampleDrafts,
+      link: linkedBatch,
+    });
+
+    const sent: Array<DirectAccountControlCommand> = [];
+    const afterLostReply = await executeDraftSave({
+      state,
+      environmentId: envId,
+      projectId: projId,
+      link: linkedBatch,
+      sendControl: async (command) => {
+        sent.push(command);
+        return classifyControlError(
+          new ManagedRelaySharedContextError({
+            operation: "control",
+            failure: "relay-unreachable",
+            cause: new Error("socket closed"),
+          }),
+        );
+      },
+    });
+    expect(afterLostReply.unresolvedBatch).toBe(true);
+    expect(afterLostReply.legacyRelay).toBe(false);
+    expect(canSaveDrafts(afterLostReply)).toBe(true);
+
+    const firstId = afterLostReply.items[0]?.id ?? "";
+    const secondId = afterLostReply.items[1]?.id ?? "";
+    const attemptedEdit = selectSaveTarget(
+      updateDraftStatement(
+        toggleDraftSelected(afterLostReply, firstId),
+        secondId,
+        "Modified after lost reply.",
+      ),
+      { _tag: "personal" },
+      linkedBatch,
+    );
+    expect(attemptedEdit.items[0]?.selected).toBe(true);
+    expect(attemptedEdit.items[1]?.statement).toBe("Retry backoff starts at 2 seconds.");
+    expect(attemptedEdit.target).toEqual({ _tag: "project", sharedProjectId: sharedProjA });
+
+    const replayed: Array<DirectAccountControlCommand> = [];
+    const settled = await executeDraftSave({
+      state: {
+        ...afterLostReply,
+        items: afterLostReply.items.map((item) =>
+          item.id === firstId ? { ...item, selected: false } : item,
+        ),
+        target: { _tag: "personal" },
+      },
+      environmentId: envId,
+      projectId: projId,
+      link: linkedBatch,
+      sendControl: async (command) => {
+        replayed.push(command);
+        return receipt({
+          _tag: "batch",
+          items: [
+            { _tag: "replayed", originalRevision: AccountRevision.make(1) },
+            { _tag: "rejected", reason: "capacity" },
+          ],
+        });
+      },
+    });
+    expect(replayed).toEqual(sent);
+    expect(settled.unresolvedBatch).toBe(false);
+    expect(settled.savedCount).toBe(1);
+    expect(settled.items).toHaveLength(1);
+    expect(settled.items[0]?.id).toBe(secondId);
+    expect(settled.items[0]?.lastError).toContain("archive is full");
+
+    const unlockedEdit = updateDraftStatement(settled, secondId, "Trimmed memory after reconcile.");
+    expect(unlockedEdit.items[0]?.statement).toBe("Trimmed memory after reconcile.");
+  });
+
+  it("reconciles an external persisted memory batch before submitting a reopened draft session", async () => {
+    const issueKey = issueIdentityKey(envId, {
+      projectId: projId,
+      tracker: IssueTrackerKind.make("github"),
+      host: "github.com",
+      scope: "acme/app",
+      key: "42",
+    });
+    const persistedKey = IdempotencyKey.make("batch-key-1");
+    const persistedBatch = {
+      idempotencyKey: persistedKey,
+      command: {
+        _tag: "batch-control" as const,
+        items: [
+          {
+            _tag: "correct-memory" as const,
+            scope: { _tag: "project" as const, sharedProjectId: sharedProjA },
+            statement: "Export worker streams 500-row chunks.",
+            supersedes: null,
+          },
+        ],
+      },
+      ambiguous: true,
+      unresolvedDowngrade: false,
+    };
+    const linkWithPersisted = resolveIssueProjectLinkSnapshot(
+      makeOverview({ linkedTo: sharedProjA, linkGeneration: 1, batchControl: true }),
+      envId,
+      projId,
+      [persistedBatch],
+    );
+    let state = startDraftRequest(createClosedDraftState(issueKey, accountA), {
+      issueKey,
+      accountId: accountA,
+      includeInternalNotes: false,
+      link: linkWithPersisted,
+    });
+    state = receiveDraftResult(state, {
+      requestToken: state.requestToken,
+      issueKey,
+      accountId: accountA,
+      result: sampleDrafts,
+      link: linkWithPersisted,
+    });
+    expect(state.unresolvedBatch).toBe(true);
+    expect(toggleDraftSelected(state, state.items[0]?.id ?? "").items[0]?.selected).toBe(true);
+
+    const calls: Array<{
+      readonly command: DirectAccountControlCommand;
+      readonly idempotencyKey?: IdempotencyKey;
+    }> = [];
+    const reconciled = await executeDraftSave({
+      state,
+      environmentId: envId,
+      projectId: projId,
+      link: linkWithPersisted,
+      sendControl: async (command, options) => {
+        calls.push({
+          command,
+          ...(options?.idempotencyKey === undefined
+            ? {}
+            : { idempotencyKey: options.idempotencyKey }),
+        });
+        return receipt({
+          _tag: "batch",
+          items: [{ _tag: "replayed", originalRevision: AccountRevision.make(1) }],
+        });
+      },
+    });
+    expect(calls).toEqual([{ command: persistedBatch.command, idempotencyKey: persistedKey }]);
+    expect(reconciled.unresolvedBatch).toBe(false);
+    expect(reconciled.savedCount).toBe(1);
+    expect(reconciled.items.map((item) => item.statement)).toEqual([
+      "Retry backoff starts at 2 seconds.",
+    ]);
+    expect(reconciled.errorMessage).toBeNull();
   });
 });

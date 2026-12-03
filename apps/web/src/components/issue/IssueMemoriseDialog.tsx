@@ -3,7 +3,11 @@ import { IssueMemoryDrafts } from "@cocode/client-runtime/relay";
 import { issueIdentityKey } from "@cocode/client-runtime/state/issues";
 import { squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 import type { EnvironmentId, IssueDetail, IssueRef } from "@cocode/contracts";
-import { SharedProjectId, type DirectAccountControlCommand } from "@cocode/contracts/sharedContext";
+import {
+  SharedProjectId,
+  type DirectAccountControlCommand,
+  type IdempotencyKey,
+} from "@cocode/contracts/sharedContext";
 import { BrainIcon } from "lucide-react";
 import { useContext, useRef, useState } from "react";
 
@@ -163,8 +167,13 @@ function IssueMemoriseSession({
     );
   };
 
+  const editingLocked = IssueMemoryDrafts.isDraftEditingLocked(state);
+  const saveDisabled =
+    !IssueMemoryDrafts.canSaveDrafts(state) ||
+    (state.unresolvedBatch && !link.batchControlSupported);
+
   const handleSave = () => {
-    if (savingRef.current || session === null || !IssueMemoryDrafts.canSaveDrafts(state)) return;
+    if (savingRef.current || session === null || saveDisabled) return;
     savingRef.current = true;
     const token = state.requestToken;
     const beforeSavedCount = state.savedCount;
@@ -174,8 +183,17 @@ function IssueMemoriseSession({
       environmentId,
       projectId: fullRef.projectId,
       link,
-      sendControl: async (command: DirectAccountControlCommand) => {
-        const res = await runControl({ session, command });
+      sendControl: async (
+        command: DirectAccountControlCommand,
+        options?: { readonly idempotencyKey?: IdempotencyKey },
+      ) => {
+        const res = await runControl({
+          session,
+          command,
+          ...(options?.idempotencyKey === undefined
+            ? {}
+            : { idempotencyKey: options.idempotencyKey }),
+        });
         if (res._tag === "Failure") {
           return IssueMemoryDrafts.classifyControlError(squashAtomCommandFailure(res), {
             pendingBatches: registry.get(sharedContextAccount.pendingBatchesAtom),
@@ -185,19 +203,40 @@ function IssueMemoriseSession({
       },
     })
       .then((next) => {
-        if (next.savedCount > beforeSavedCount || (state.linkProject && !next.linkProject)) {
-          sharedContextAccount.refresh(registry);
-        }
         const liveAccount = registry.get(sharedContextAccount.accountAtom);
         const liveAccountId = liveAccount.kind === "ready" ? liveAccount.session.accountId : null;
-        const doneAll = next.errorMessage === null && next.items.length === 0;
+        const liveOverview = liveAccount.kind === "ready" ? liveAccount.overview : null;
+        const liveLink = IssueMemoryDrafts.resolveIssueProjectLinkSnapshot(
+          liveOverview,
+          environmentId,
+          fullRef.projectId,
+          registry.get(sharedContextAccount.pendingBatchesAtom),
+        );
+        const syncedNext = IssueMemoryDrafts.syncDraftContext(next, {
+          issueKey,
+          accountId,
+          link: liveLink,
+        });
+        if (
+          syncedNext.savedCount > beforeSavedCount ||
+          (state.linkProject && !syncedNext.linkProject) ||
+          (state.unresolvedBatch && !syncedNext.unresolvedBatch)
+        ) {
+          sharedContextAccount.refresh(registry);
+        }
+        const doneAll =
+          syncedNext.errorMessage === null &&
+          syncedNext.items.length === 0 &&
+          !syncedNext.unresolvedBatch;
         if (doneAll && liveAccountId === accountId) {
           toastManager.add({
             type: "success",
             title:
-              next.savedCount === 1
-                ? "Saved 1 memory to shared context"
-                : `Saved ${next.savedCount} memories to shared context`,
+              syncedNext.savedCount === 0
+                ? "Reconciled pending memory batch"
+                : syncedNext.savedCount === 1
+                  ? "Saved 1 memory to shared context"
+                  : `Saved ${syncedNext.savedCount} memories to shared context`,
           });
         }
         setRawState((latest) => {
@@ -211,7 +250,7 @@ function IssueMemoriseSession({
           }
           return doneAll
             ? IssueMemoryDrafts.createClosedDraftState(issueKey, accountId, token + 1)
-            : next;
+            : syncedNext;
         });
       })
       .finally(() => {
@@ -277,10 +316,21 @@ function IssueMemoriseSession({
                     id="issue-memorise-internal-notes"
                     size="sm"
                     checked={state.includeInternalNotes}
-                    disabled={state.phase === "loading" || state.saving}
+                    disabled={state.phase === "loading" || editingLocked}
                     onCheckedChange={(checked) => startLoad(checked)}
                   />
                 </div>
+              ) : null}
+
+              {state.unresolvedBatch ? (
+                <Alert variant="warning">
+                  <AlertTitle>Pending batch needs confirmation</AlertTitle>
+                  <AlertDescription>
+                    {link.batchControlSupported
+                      ? "An earlier batch save did not receive a reply. Editing is locked until you retry and confirm it."
+                      : "An earlier batch save could not be confirmed because this relay no longer supports batch saves. Wait until batch saves are available again."}
+                  </AlertDescription>
+                </Alert>
               ) : null}
 
               {state.legacyRelay ? (
@@ -306,6 +356,7 @@ function IssueMemoriseSession({
                         <Button
                           size="xs"
                           variant="outline"
+                          disabled={state.saving || state.pendingBatch !== null}
                           onClick={() =>
                             setRawState((latest) =>
                               IssueMemoryDrafts.confirmRelinkTarget(latest, link),
@@ -370,7 +421,7 @@ function IssueMemoriseSession({
                       id="issue-memorise-target"
                       value={currentTargetValue}
                       items={targetItems}
-                      disabled={state.saving}
+                      disabled={editingLocked}
                       onValueChange={(nextValue) => {
                         if (nextValue === null) return;
                         const nextTarget: IssueMemoryDrafts.IssueMemorySaveTarget =
@@ -404,7 +455,7 @@ function IssueMemoriseSession({
                       <label className="flex items-center gap-2 text-xs text-muted-foreground">
                         <Checkbox
                           checked={state.linkProject}
-                          disabled={state.saving}
+                          disabled={editingLocked}
                           onCheckedChange={(checked) =>
                             setRawState((latest) =>
                               IssueMemoryDrafts.setLinkProjectOption(
@@ -436,7 +487,7 @@ function IssueMemoriseSession({
                               <Checkbox
                                 aria-label={`Select memory ${index + 1}`}
                                 checked={item.selected}
-                                disabled={state.saving}
+                                disabled={editingLocked}
                                 onCheckedChange={() =>
                                   setRawState((latest) =>
                                     IssueMemoryDrafts.toggleDraftSelected(latest, item.id),
@@ -455,7 +506,7 @@ function IssueMemoriseSession({
                           <Textarea
                             aria-label={`Memory ${index + 1} statement`}
                             value={item.statement}
-                            disabled={state.saving}
+                            disabled={editingLocked}
                             rows={2}
                             onChange={(event) =>
                               setRawState((latest) =>
@@ -484,13 +535,17 @@ function IssueMemoriseSession({
               </Button>
               {state.phase === "error" || state.phase === "unavailable" ? (
                 <Button onClick={() => startLoad(state.includeInternalNotes)}>Try again</Button>
-              ) : state.phase === "ready" && state.items.length > 0 ? (
-                <Button disabled={!IssueMemoryDrafts.canSaveDrafts(state)} onClick={handleSave}>
-                  {state.saving
-                    ? "Saving…"
-                    : selectedCount === 1
-                      ? "Save 1 memory"
-                      : `Save ${selectedCount} memories`}
+              ) : state.phase === "ready" && (state.items.length > 0 || state.unresolvedBatch) ? (
+                <Button disabled={saveDisabled} onClick={handleSave}>
+                  {state.unresolvedBatch
+                    ? state.saving
+                      ? "Retrying…"
+                      : "Retry pending save"
+                    : state.saving
+                      ? "Saving…"
+                      : selectedCount === 1
+                        ? "Save 1 memory"
+                        : `Save ${selectedCount} memories`}
                 </Button>
               ) : null}
             </DialogFooter>

@@ -3,7 +3,7 @@ import { IssueMemoryDrafts } from "@cocode/client-runtime/relay";
 import { issueIdentityKey } from "@cocode/client-runtime/state/issues";
 import { squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 import type { EnvironmentId, IssueDetail, IssueRef } from "@cocode/contracts";
-import type { DirectAccountControlCommand } from "@cocode/contracts/sharedContext";
+import type { DirectAccountControlCommand, IdempotencyKey } from "@cocode/contracts/sharedContext";
 import { useContext, useRef, useState } from "react";
 import { Pressable, ScrollView, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -128,8 +128,13 @@ export function useIssueMemorise(props: {
     );
   };
 
+  const editingLocked = IssueMemoryDrafts.isDraftEditingLocked(state);
+  const saveDisabled =
+    !IssueMemoryDrafts.canSaveDrafts(state) ||
+    (state.unresolvedBatch && !link.batchControlSupported);
+
   const handleSave = () => {
-    if (savingRef.current || session === null || !IssueMemoryDrafts.canSaveDrafts(state)) return;
+    if (savingRef.current || session === null || saveDisabled) return;
     savingRef.current = true;
     const token = state.requestToken;
     const beforeSavedCount = state.savedCount;
@@ -139,8 +144,17 @@ export function useIssueMemorise(props: {
       environmentId,
       projectId: reference.projectId,
       link,
-      sendControl: async (command: DirectAccountControlCommand) => {
-        const res = await runControl({ session, command });
+      sendControl: async (
+        command: DirectAccountControlCommand,
+        options?: { readonly idempotencyKey?: IdempotencyKey },
+      ) => {
+        const res = await runControl({
+          session,
+          command,
+          ...(options?.idempotencyKey === undefined
+            ? {}
+            : { idempotencyKey: options.idempotencyKey }),
+        });
         if (res._tag === "Failure") {
           return IssueMemoryDrafts.classifyControlError(squashAtomCommandFailure(res), {
             pendingBatches: registry.get(sharedContextAccount.pendingBatchesAtom),
@@ -150,17 +164,38 @@ export function useIssueMemorise(props: {
       },
     })
       .then((next) => {
-        if (next.savedCount > beforeSavedCount || (state.linkProject && !next.linkProject)) {
-          sharedContextAccount.refresh(registry);
-        }
         const liveAccount = registry.get(sharedContextAccount.accountAtom);
         const liveAccountId = liveAccount.kind === "ready" ? liveAccount.session.accountId : null;
-        const doneAll = next.errorMessage === null && next.items.length === 0;
+        const liveOverview = liveAccount.kind === "ready" ? liveAccount.overview : null;
+        const liveLink = IssueMemoryDrafts.resolveIssueProjectLinkSnapshot(
+          liveOverview,
+          environmentId,
+          reference.projectId,
+          registry.get(sharedContextAccount.pendingBatchesAtom),
+        );
+        const syncedNext = IssueMemoryDrafts.syncDraftContext(next, {
+          issueKey,
+          accountId,
+          link: liveLink,
+        });
+        if (
+          syncedNext.savedCount > beforeSavedCount ||
+          (state.linkProject && !syncedNext.linkProject) ||
+          (state.unresolvedBatch && !syncedNext.unresolvedBatch)
+        ) {
+          sharedContextAccount.refresh(registry);
+        }
+        const doneAll =
+          syncedNext.errorMessage === null &&
+          syncedNext.items.length === 0 &&
+          !syncedNext.unresolvedBatch;
         if (doneAll && liveAccountId === accountId) {
           setSavedNotice(
-            next.savedCount === 1
-              ? "Saved 1 memory to shared context"
-              : `Saved ${next.savedCount} memories to shared context`,
+            syncedNext.savedCount === 0
+              ? "Reconciled pending memory batch"
+              : syncedNext.savedCount === 1
+                ? "Saved 1 memory to shared context"
+                : `Saved ${syncedNext.savedCount} memories to shared context`,
           );
         }
         setRawState((latest) => {
@@ -174,7 +209,7 @@ export function useIssueMemorise(props: {
           }
           return doneAll
             ? IssueMemoryDrafts.createClosedDraftState(issueKey, accountId, token + 1)
-            : next;
+            : syncedNext;
         });
       })
       .finally(() => {
@@ -230,10 +265,21 @@ export function useIssueMemorise(props: {
                 <ThemedSwitch
                   accessibilityLabel="Include internal notes"
                   value={state.includeInternalNotes}
-                  disabled={state.phase === "loading" || state.saving}
+                  disabled={state.phase === "loading" || editingLocked}
                   onValueChange={(nextValue) => startLoad(nextValue)}
                 />
               </View>
+            ) : null}
+
+            {state.unresolvedBatch ? (
+              <Notice
+                message={
+                  link.batchControlSupported
+                    ? "An earlier batch save did not receive a reply. Editing is locked until you retry and confirm it."
+                    : "An earlier batch save could not be confirmed because this relay no longer supports batch saves. Wait until batch saves are available again."
+                }
+                icon="exclamationmark.triangle"
+              />
             ) : null}
 
             {state.legacyRelay ? (
@@ -254,6 +300,7 @@ export function useIssueMemorise(props: {
                   label="Confirm target"
                   tone="secondary"
                   size="compact"
+                  disabled={state.saving || state.pendingBatch !== null}
                   onPress={() =>
                     setRawState((latest) => IssueMemoryDrafts.confirmRelinkTarget(latest, link))
                   }
@@ -330,7 +377,7 @@ export function useIssueMemorise(props: {
                           state.target._tag === "project" &&
                           state.target.sharedProjectId === project.sharedProjectId
                         }
-                        disabled={state.saving}
+                        disabled={editingLocked}
                         onPress={() =>
                           setRawState((latest) =>
                             IssueMemoryDrafts.selectSaveTarget(
@@ -345,7 +392,7 @@ export function useIssueMemorise(props: {
                     <Chip
                       label="Personal"
                       selected={state.target._tag === "personal"}
-                      disabled={state.saving}
+                      disabled={editingLocked}
                       onPress={() =>
                         setRawState((latest) =>
                           IssueMemoryDrafts.selectSaveTarget(latest, { _tag: "personal" }, link),
@@ -365,7 +412,7 @@ export function useIssueMemorise(props: {
                       <ThemedSwitch
                         accessibilityLabel={`Also link this project to ${targetProjectName}`}
                         value={state.linkProject}
-                        disabled={state.saving}
+                        disabled={editingLocked}
                         onValueChange={(nextValue) =>
                           setRawState((latest) =>
                             IssueMemoryDrafts.setLinkProjectOption(latest, nextValue, link),
@@ -377,9 +424,21 @@ export function useIssueMemorise(props: {
                 </View>
 
                 {state.items.length === 0 ? (
-                  <Text className="py-4 text-sm text-foreground-muted">
-                    No durable memories found in this issue.
-                  </Text>
+                  <View className="gap-3">
+                    <Text className="py-4 text-sm text-foreground-muted">
+                      No durable memories found in this issue.
+                    </Text>
+                    {state.unresolvedBatch ? (
+                      <Button
+                        label={state.saving ? "Retrying…" : "Retry pending save"}
+                        tone="primary"
+                        fullWidth
+                        loading={state.saving}
+                        disabled={saveDisabled}
+                        onPress={handleSave}
+                      />
+                    ) : null}
+                  </View>
                 ) : (
                   <View className="gap-3">
                     {state.items.map((item, index) => (
@@ -389,7 +448,7 @@ export function useIssueMemorise(props: {
                             accessibilityRole="checkbox"
                             accessibilityState={{ checked: item.selected }}
                             accessibilityLabel={`Select memory ${index + 1}`}
-                            disabled={state.saving}
+                            disabled={editingLocked}
                             onPress={() =>
                               setRawState((latest) =>
                                 IssueMemoryDrafts.toggleDraftSelected(latest, item.id),
@@ -413,7 +472,7 @@ export function useIssueMemorise(props: {
                         <TextInput
                           accessibilityLabel={`Memory ${index + 1} statement`}
                           value={item.statement}
-                          editable={!state.saving}
+                          editable={!editingLocked}
                           multiline
                           onChangeText={(nextText) =>
                             setRawState((latest) =>
@@ -429,16 +488,20 @@ export function useIssueMemorise(props: {
                     ))}
                     <Button
                       label={
-                        state.saving
-                          ? "Saving…"
-                          : selectedCount === 1
-                            ? "Save 1 memory"
-                            : `Save ${selectedCount} memories`
+                        state.unresolvedBatch
+                          ? state.saving
+                            ? "Retrying…"
+                            : "Retry pending save"
+                          : state.saving
+                            ? "Saving…"
+                            : selectedCount === 1
+                              ? "Save 1 memory"
+                              : `Save ${selectedCount} memories`
                       }
                       tone="primary"
                       fullWidth
                       loading={state.saving}
-                      disabled={!IssueMemoryDrafts.canSaveDrafts(state)}
+                      disabled={saveDisabled}
                       onPress={handleSave}
                     />
                   </View>

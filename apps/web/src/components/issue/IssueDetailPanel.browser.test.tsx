@@ -92,6 +92,7 @@ const state = vi.hoisted(() => ({
 vi.mock(import("~/browser/useOpenLink"), () => ({ useOpenLink: () => state.openLink }));
 vi.mock(import("./IssueThreadLinks"), () => ({ IssueThreadLinks: (() => null) as never }));
 vi.mock(import("~/cloud/sharedContextState"), async (original) => {
+  const { ManagedRelay } = await import("@cocode/client-runtime/relay");
   const { Atom } = await import("effect/reactivity");
   const actual = await original();
   return {
@@ -110,7 +111,15 @@ vi.mock(import("~/cloud/sharedContextState"), async (original) => {
             }
             const response = state.controlResponder(input.command);
             return response instanceof Promise
-              ? Effect.promise(() => response)
+              ? Effect.tryPromise({
+                  try: () => response,
+                  catch: (cause) =>
+                    new ManagedRelay.ManagedRelaySharedContextError({
+                      operation: "control",
+                      failure: "relay-unreachable",
+                      cause,
+                    }),
+                })
               : Effect.succeed(response);
           }),
       } as never,
@@ -671,5 +680,68 @@ describe("IssueDetailPanel", () => {
       await Promise.resolve();
     });
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("locks draft editing after an ambiguous batch failure and replays the exact original payload", async () => {
+    const sharedProjId = SharedProjectId.make("sp-core");
+    const accountId = AccountId.make("acct-1");
+    setDetail(defaultDetail);
+    state.accountView = makeReadyAccount(accountId, sharedProjId);
+    state.draftResponder = () => ({
+      _tag: "drafts",
+      drafts: [
+        { statement: "Export worker streams 500-row chunks.", certainty: "clear" },
+        { statement: "Retry backoff starts at 2 seconds.", certainty: "uncertain" },
+      ],
+      coverage: {
+        comments: { read: 2, older: false },
+        events: false,
+        linkedPullRequests: false,
+        internalNotes: false,
+        linkedThreads: 0,
+        truncated: null,
+      },
+    });
+    let attempt = 0;
+    state.controlResponder = () => {
+      attempt += 1;
+      if (attempt === 1) {
+        return Promise.reject(new Error("Connection reset before reply"));
+      }
+      return {
+        actor: accountId,
+        accountRevision: AccountRevision.make(7),
+        outcome: {
+          _tag: "batch",
+          items: [
+            { _tag: "replayed", originalRevision: AccountRevision.make(7) },
+            { _tag: "replayed", originalRevision: AccountRevision.make(7) },
+          ],
+        },
+      };
+    };
+
+    const registry = AtomRegistry.make();
+    using _disposeRegistry = { [Symbol.dispose]: () => registry.dispose() };
+
+    await using screen = await render(
+      <RegistryContext.Provider value={registry}>
+        <IssueDetailPanel environmentId={EnvironmentId.make("env-1")} reference={reference} />
+      </RegistryContext.Provider>,
+    );
+
+    await screen.getByRole("button", { name: "Memorise" }).click();
+    await page.getByRole("button", { name: "Save 2 memories" }).click();
+
+    const retryButton = page.getByRole("button", { name: "Retry pending save" });
+    await expect.element(retryButton).toBeInTheDocument();
+    await expect.element(page.getByRole("checkbox", { name: "Select memory 1" })).toBeDisabled();
+    await expect.element(page.getByRole("textbox", { name: "Memory 1 statement" })).toBeDisabled();
+    await expect.element(page.getByRole("combobox", { name: "Save destination" })).toBeDisabled();
+
+    await retryButton.click();
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    expect(state.controlCalls).toHaveLength(2);
+    expect(state.controlCalls[1]).toEqual(state.controlCalls[0]);
   });
 });
