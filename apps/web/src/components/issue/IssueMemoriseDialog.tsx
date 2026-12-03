@@ -81,6 +81,7 @@ function IssueMemoriseSession({
 }) {
   const registry = useContext(RegistryContext);
   const accountView = useAtomValue(sharedContextAccount.accountAtom);
+  const pendingBatches = useAtomValue(sharedContextAccount.pendingBatchesAtom);
   const runDrafts = useAtomCommand(issueEnvironment.memoryDrafts, { reportFailure: false });
   const runControl = useAtomCommand(sharedContextAccount.control, { reportFailure: false });
 
@@ -91,6 +92,7 @@ function IssueMemoriseSession({
     overview,
     environmentId,
     fullRef.projectId,
+    pendingBatches,
   );
 
   const [rawState, setRawState] = useState<IssueMemoryDrafts.IssueMemoryDraftSessionState>(() =>
@@ -125,6 +127,7 @@ function IssueMemoriseSession({
         liveOverview,
         environmentId,
         fullRef.projectId,
+        registry.get(sharedContextAccount.pendingBatchesAtom),
       );
       if (result._tag === "Failure") {
         const message = readableFailure(
@@ -174,7 +177,9 @@ function IssueMemoriseSession({
       sendControl: async (command: DirectAccountControlCommand) => {
         const res = await runControl({ session, command });
         if (res._tag === "Failure") {
-          return IssueMemoryDrafts.classifyControlError(squashAtomCommandFailure(res));
+          return IssueMemoryDrafts.classifyControlError(squashAtomCommandFailure(res), {
+            pendingBatches: registry.get(sharedContextAccount.pendingBatchesAtom),
+          });
         }
         return { _tag: "receipt", receipt: res.value };
       },

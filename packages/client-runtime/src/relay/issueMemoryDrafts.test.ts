@@ -15,8 +15,10 @@ import {
 import { describe, expect, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
 import { issueIdentityKey } from "../state/issues.ts";
+import { ManagedRelaySharedContextError } from "./managedRelay.ts";
 import {
   canSaveDrafts,
+  classifyControlError,
   confirmRelinkTarget,
   createClosedDraftState,
   executeDraftSave,
@@ -385,5 +387,152 @@ describe("issueMemoryDrafts coordinator", () => {
     expect(notEnabled.legacyRelay).toBe(true);
     expect(notEnabled.errorMessage).toContain("does not support batch saves");
     expect(notEnabled.items[0]?.statement).toBe("Export worker streams 250-row chunks.");
+  });
+
+  it("preserves unresolved batches instead of falling back to individual saves after a relay downgrade", async () => {
+    const issueKey = issueIdentityKey(envId, {
+      projectId: projId,
+      tracker: IssueTrackerKind.make("github"),
+      host: "github.com",
+      scope: "acme/app",
+      key: "42",
+    });
+    const pendingMemoryBatch = {
+      command: {
+        _tag: "batch-control" as const,
+        items: [
+          {
+            _tag: "correct-memory" as const,
+            scope: { _tag: "project" as const, sharedProjectId: sharedProjA },
+            statement: "Export worker uses 500-row batches.",
+            supersedes: null,
+          },
+        ],
+      },
+      ambiguous: true,
+      unresolvedDowngrade: true,
+    };
+
+    const unresolvedHttpError = new ManagedRelaySharedContextError({
+      operation: "control",
+      failure: "unavailable",
+      cause: new Error("HTTP 400"),
+    });
+    const unresolvedNotEnabledError = new ManagedRelaySharedContextError({
+      operation: "control",
+      failure: "unavailable",
+      cause: new Error(
+        "Batch control outcome is unresolved because this relay no longer supports batch controls.",
+      ),
+    });
+
+    expect(
+      classifyControlError(unresolvedHttpError, { pendingBatches: [pendingMemoryBatch] }),
+    ).toMatchObject({
+      _tag: "error",
+      batchUnsupported: false,
+      batchUnresolved: true,
+    });
+    expect(classifyControlError(unresolvedNotEnabledError)).toMatchObject({
+      _tag: "error",
+      batchUnsupported: false,
+      batchUnresolved: true,
+    });
+    expect(classifyControlError(unresolvedHttpError, { pendingBatches: [] })).toMatchObject({
+      _tag: "error",
+      batchUnsupported: true,
+      batchUnresolved: false,
+    });
+
+    const linkedBatch = resolveIssueProjectLinkSnapshot(
+      makeOverview({ linkedTo: sharedProjA, linkGeneration: 1, batchControl: true }),
+      envId,
+      projId,
+      [],
+    );
+    let state = startDraftRequest(createClosedDraftState(issueKey, accountA), {
+      issueKey,
+      accountId: accountA,
+      includeInternalNotes: false,
+      link: linkedBatch,
+    });
+    state = receiveDraftResult(state, {
+      requestToken: state.requestToken,
+      issueKey,
+      accountId: accountA,
+      result: sampleDrafts,
+      link: linkedBatch,
+    });
+
+    const afterDowngradeFailure = await executeDraftSave({
+      state,
+      environmentId: envId,
+      projectId: projId,
+      link: linkedBatch,
+      sendControl: async () =>
+        classifyControlError(unresolvedHttpError, { pendingBatches: [pendingMemoryBatch] }),
+    });
+    expect(afterDowngradeFailure.legacyRelay).toBe(false);
+    expect(afterDowngradeFailure.unresolvedBatch).toBe(true);
+    expect(afterDowngradeFailure.items).toHaveLength(2);
+
+    const downgradedLink = resolveIssueProjectLinkSnapshot(
+      makeOverview({ linkedTo: sharedProjA, linkGeneration: 1, batchControl: false }),
+      envId,
+      projId,
+      [pendingMemoryBatch],
+    );
+    const syncedDowngraded = syncDraftContext(afterDowngradeFailure, {
+      issueKey,
+      accountId: accountA,
+      link: downgradedLink,
+    });
+    expect(syncedDowngraded.legacyRelay).toBe(false);
+    expect(syncedDowngraded.unresolvedBatch).toBe(true);
+
+    const singleFallbackAttempts: Array<DirectAccountControlCommand> = [];
+    const blockedWhileDowngraded = await executeDraftSave({
+      state: syncedDowngraded,
+      environmentId: envId,
+      projectId: projId,
+      link: downgradedLink,
+      sendControl: async (command) => {
+        singleFallbackAttempts.push(command);
+        return receipt({ _tag: "applied", refs: [] });
+      },
+    });
+    expect(singleFallbackAttempts).toEqual([]);
+    expect(blockedWhileDowngraded.legacyRelay).toBe(false);
+    expect(blockedWhileDowngraded.unresolvedBatch).toBe(true);
+    expect(blockedWhileDowngraded.items).toHaveLength(2);
+
+    const upgradedLink = resolveIssueProjectLinkSnapshot(
+      makeOverview({ linkedTo: sharedProjA, linkGeneration: 1, batchControl: true }),
+      envId,
+      projId,
+      [pendingMemoryBatch],
+    );
+    const retryAfterUpgrade: Array<DirectAccountControlCommand> = [];
+    const settled = await executeDraftSave({
+      state: blockedWhileDowngraded,
+      environmentId: envId,
+      projectId: projId,
+      link: upgradedLink,
+      sendControl: async (command) => {
+        retryAfterUpgrade.push(command);
+        return receipt({
+          _tag: "batch",
+          items: [
+            { _tag: "replayed", originalRevision: AccountRevision.make(1) },
+            { _tag: "replayed", originalRevision: AccountRevision.make(1) },
+          ],
+        });
+      },
+    });
+    expect(retryAfterUpgrade.map((command) => command._tag)).toEqual(["batch-control"]);
+    expect(settled.unresolvedBatch).toBe(false);
+    expect(settled.items).toEqual([]);
+    expect(settled.savedCount).toBe(2);
+    expect(settled.errorMessage).toBeNull();
   });
 });

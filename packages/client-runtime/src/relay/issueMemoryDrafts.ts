@@ -39,6 +39,12 @@ export interface EditableIssueMemoryDraft {
   readonly lastError: string | null;
 }
 
+interface PendingBatchStatus {
+  readonly command: BatchControl;
+  readonly ambiguous: boolean;
+  readonly unresolvedDowngrade: boolean;
+}
+
 export interface IssueProjectLinkSnapshot {
   readonly linkedSharedProjectId: SharedProjectId | null;
   readonly expectedGeneration: LinkGeneration | null;
@@ -46,6 +52,7 @@ export interface IssueProjectLinkSnapshot {
   readonly linkKey: string;
   readonly sharedProjects: ReadonlyArray<SharedProject>;
   readonly batchControlSupported: boolean;
+  readonly hasUnresolvedBatch?: boolean | undefined;
 }
 
 export type IssueMemoryDraftPhase = "closed" | "loading" | "ready" | "unavailable" | "error";
@@ -66,6 +73,7 @@ export interface IssueMemoryDraftSessionState {
   readonly pendingLinkKey: string | null;
   readonly relinkPending: boolean;
   readonly legacyRelay: boolean;
+  readonly unresolvedBatch: boolean;
   readonly saving: boolean;
   readonly savedCount: number;
 }
@@ -76,13 +84,29 @@ export type IssueMemoryControlSendResult =
       readonly _tag: "error";
       readonly message: string;
       readonly batchUnsupported?: boolean;
+      readonly batchUnresolved?: boolean;
     };
+
+function hasUnresolvedMemoryBatch(
+  pendingBatches: ReadonlyArray<PendingBatchStatus> | undefined,
+): boolean {
+  return (
+    pendingBatches?.some(
+      (entry) =>
+        (entry.ambiguous || entry.unresolvedDowngrade) &&
+        entry.command.items.some((item) => item._tag === "correct-memory"),
+    ) === true
+  );
+}
 
 export function resolveIssueProjectLinkSnapshot(
   overview: AccountOverview | null,
   environmentId: EnvironmentId,
   projectId: ProjectId,
+  pendingBatches?: ReadonlyArray<PendingBatchStatus>,
 ): IssueProjectLinkSnapshot {
+  const hasUnresolvedBatch =
+    pendingBatches === undefined ? undefined : hasUnresolvedMemoryBatch(pendingBatches);
   if (overview === null) {
     return {
       linkedSharedProjectId: null,
@@ -91,6 +115,7 @@ export function resolveIssueProjectLinkSnapshot(
       linkKey: "none",
       sharedProjects: [],
       batchControlSupported: false,
+      ...(hasUnresolvedBatch === undefined ? {} : { hasUnresolvedBatch }),
     };
   }
   const activeLink = overview.links.find(
@@ -116,6 +141,7 @@ export function resolveIssueProjectLinkSnapshot(
     linkKey: `${linkedSharedProjectId ?? "unlinked"}:${expectedGeneration ?? "none"}`,
     sharedProjects: overview.sharedProjects,
     batchControlSupported: isBatchControlSupported(overview),
+    ...(hasUnresolvedBatch === undefined ? {} : { hasUnresolvedBatch }),
   };
 }
 
@@ -151,6 +177,7 @@ export function createClosedDraftState(
     pendingLinkKey: null,
     relinkPending: false,
     legacyRelay: false,
+    unresolvedBatch: false,
     saving: false,
     savedCount: 0,
   };
@@ -170,11 +197,18 @@ export function syncDraftContext(
   if (input.link === undefined || state.phase === "closed") {
     return state;
   }
-  const nextLegacy = state.legacyRelay || !input.link.batchControlSupported;
+  const nextUnresolvedBatch =
+    input.link.hasUnresolvedBatch === undefined
+      ? state.unresolvedBatch
+      : input.link.hasUnresolvedBatch;
+  const nextLegacy = nextUnresolvedBatch
+    ? false
+    : state.legacyRelay || !input.link.batchControlSupported;
   if (state.pendingLinkKey !== null && input.link.linkKey === state.pendingLinkKey) {
     return {
       ...state,
       legacyRelay: nextLegacy,
+      unresolvedBatch: nextUnresolvedBatch,
       initialLinkKey: state.pendingLinkKey,
       pendingLinkKey: null,
       linkProject: false,
@@ -182,12 +216,17 @@ export function syncDraftContext(
   }
   const relinkChanged =
     state.initialLinkKey !== null && input.link.linkKey !== state.initialLinkKey;
-  if (!relinkChanged && nextLegacy === state.legacyRelay) {
+  if (
+    !relinkChanged &&
+    nextLegacy === state.legacyRelay &&
+    nextUnresolvedBatch === state.unresolvedBatch
+  ) {
     return state;
   }
   return {
     ...state,
     legacyRelay: nextLegacy,
+    unresolvedBatch: nextUnresolvedBatch,
     pendingLinkKey: relinkChanged ? null : state.pendingLinkKey,
     relinkPending: relinkChanged ? true : state.relinkPending,
     linkProject: input.link.linkedSharedProjectId !== null ? false : state.linkProject,
@@ -208,6 +247,7 @@ export function startDraftRequest(
     state.issueKey === input.issueKey &&
     state.accountId === input.accountId &&
     state.phase !== "closed";
+  const unresolvedBatch = input.link.hasUnresolvedBatch === true;
   return {
     phase: "loading",
     issueKey: input.issueKey,
@@ -223,7 +263,8 @@ export function startDraftRequest(
     initialLinkKey: input.link.linkKey,
     pendingLinkKey: null,
     relinkPending: false,
-    legacyRelay: !input.link.batchControlSupported,
+    legacyRelay: !input.link.batchControlSupported && !unresolvedBatch,
+    unresolvedBatch,
     saving: false,
     savedCount: 0,
   };
@@ -247,6 +288,13 @@ export function receiveDraftResult(
   ) {
     return state;
   }
+  const unresolvedBatch =
+    input.link.hasUnresolvedBatch === undefined
+      ? state.unresolvedBatch
+      : input.link.hasUnresolvedBatch;
+  const legacyRelay = unresolvedBatch
+    ? false
+    : state.legacyRelay || !input.link.batchControlSupported;
   switch (input.result._tag) {
     case "unavailable":
       return {
@@ -256,7 +304,8 @@ export function receiveDraftResult(
         errorMessage: null,
         items: [],
         coverage: null,
-        legacyRelay: state.legacyRelay || !input.link.batchControlSupported,
+        legacyRelay,
+        unresolvedBatch,
       };
     case "drafts": {
       const relinkChanged =
@@ -276,7 +325,8 @@ export function receiveDraftResult(
           lastError: null,
         })),
         relinkPending: relinkChanged,
-        legacyRelay: state.legacyRelay || !input.link.batchControlSupported,
+        legacyRelay,
+        unresolvedBatch,
       };
     }
     default: {
@@ -468,6 +518,12 @@ function outcomeErrorMessage(outcome: SingleControlOutcome): string {
 
 const LEGACY_BATCH_UNSUPPORTED_MESSAGE =
   "This relay does not support batch saves. Your edits were kept; save again to submit one by one.";
+const UNRESOLVED_BATCH_MESSAGE =
+  "A previous batch save could not be confirmed because this relay no longer supports batch saves. Reconcile that batch before saving memories individually.";
+
+function isUnresolvedBatchDowngradeCause(cause: unknown): boolean {
+  return cause instanceof Error && cause.message.includes("Batch control outcome is unresolved");
+}
 
 function applyBatchSaveReceipt(
   state: IssueMemoryDraftSessionState,
@@ -639,15 +695,37 @@ export async function executeDraftSave(input: {
     };
   }
 
-  if (!current.legacyRelay && input.link.batchControlSupported) {
+  const hasUnresolvedBatch = current.unresolvedBatch || input.link.hasUnresolvedBatch === true;
+
+  if (hasUnresolvedBatch && !input.link.batchControlSupported) {
+    return {
+      ...current,
+      saving: false,
+      legacyRelay: false,
+      unresolvedBatch: true,
+      errorMessage: UNRESOLVED_BATCH_MESSAGE,
+    };
+  }
+
+  if ((!current.legacyRelay || hasUnresolvedBatch) && input.link.batchControlSupported) {
     const command = buildBatchSaveCommand(selected, current.target);
     const result = await input.sendControl(command);
     if (result._tag === "error") {
+      if (result.batchUnresolved === true) {
+        return {
+          ...current,
+          saving: false,
+          legacyRelay: false,
+          unresolvedBatch: true,
+          errorMessage: result.message,
+        };
+      }
       if (result.batchUnsupported === true) {
         return {
           ...current,
           saving: false,
           legacyRelay: true,
+          unresolvedBatch: false,
           errorMessage: LEGACY_BATCH_UNSUPPORTED_MESSAGE,
         };
       }
@@ -658,7 +736,7 @@ export async function executeDraftSave(input: {
       };
     }
     return applyBatchSaveReceipt(
-      current,
+      { ...current, unresolvedBatch: false },
       selected.map((item) => item.id),
       result.receipt.outcome,
     );
@@ -716,12 +794,28 @@ export async function executeDraftSave(input: {
 
 export function classifyControlError(
   error: unknown,
+  context?: {
+    readonly pendingBatches?: ReadonlyArray<PendingBatchStatus>;
+  },
 ): Extract<IssueMemoryControlSendResult, { readonly _tag: "error" }> {
   if (isManagedRelaySharedContextError(error)) {
+    const batchUnresolved =
+      error.failure === "unavailable" &&
+      (hasUnresolvedMemoryBatch(context?.pendingBatches) ||
+        isUnresolvedBatchDowngradeCause(error.cause));
+    if (batchUnresolved) {
+      return {
+        _tag: "error",
+        message: UNRESOLVED_BATCH_MESSAGE,
+        batchUnsupported: false,
+        batchUnresolved: true,
+      };
+    }
     return {
       _tag: "error",
       message: error.message,
       batchUnsupported: error.failure === "unavailable",
+      batchUnresolved: false,
     };
   }
   return {
@@ -731,6 +825,7 @@ export function classifyControlError(
         ? error.message
         : "Could not save memories to shared context.",
     batchUnsupported: false,
+    batchUnresolved: false,
   };
 }
 

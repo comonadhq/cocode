@@ -32,6 +32,7 @@ export function useIssueMemorise(props: {
   const insets = useSafeAreaInsets();
   const canDraft = useAtomValue(issueEnvironment.memoryDrafts.permissionAtom(environmentId));
   const accountView = useAtomValue(sharedContextAccount.accountAtom);
+  const pendingBatches = useAtomValue(sharedContextAccount.pendingBatchesAtom);
   const runDrafts = useAtomCommand(issueEnvironment.memoryDrafts, { reportFailure: false });
   const runControl = useAtomCommand(sharedContextAccount.control, { reportFailure: false });
 
@@ -51,6 +52,7 @@ export function useIssueMemorise(props: {
     overview,
     environmentId,
     reference.projectId,
+    pendingBatches,
   );
 
   const [rawState, setRawState] = useState<IssueMemoryDrafts.IssueMemoryDraftSessionState>(() =>
@@ -93,6 +95,7 @@ export function useIssueMemorise(props: {
         liveOverview,
         environmentId,
         reference.projectId,
+        registry.get(sharedContextAccount.pendingBatchesAtom),
       );
       if (result._tag === "Failure") {
         const message = issueCommandError(result) ?? "Could not extract memories from this issue.";
@@ -139,7 +142,9 @@ export function useIssueMemorise(props: {
       sendControl: async (command: DirectAccountControlCommand) => {
         const res = await runControl({ session, command });
         if (res._tag === "Failure") {
-          return IssueMemoryDrafts.classifyControlError(squashAtomCommandFailure(res));
+          return IssueMemoryDrafts.classifyControlError(squashAtomCommandFailure(res), {
+            pendingBatches: registry.get(sharedContextAccount.pendingBatchesAtom),
+          });
         }
         return { _tag: "receipt", receipt: res.value };
       },
