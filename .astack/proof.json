@@ -1,434 +1,376 @@
 {
   "version": 1,
-  "change": "iOS Connect devices settings screen and iPhone reachability fixes (#98, #74, #75, #76, #77): add pushed SettingsConnectDevicesRouteScreen from SettingsEnvironmentDetailRouteScreen with approval switch, verification codes, current-device badge hiding self-revoke, managed-policy reasons, and ordered 3-button revoke alert with live state re-checks; measure ReviewSelectionActionBar via onLayout to reserve its full vertical band while selecting; bound and scroll ordinary iOS composer notices via deriveComposerNoticeMaxHeight while keeping expanded PendingUserInputCard unclipped; migrate ReviewCommentComposerSheet onto FitSheet with avoidsKeyboard + stickyFooter (preserving Android sticky toolbar) and delete KeyboardSheetBody; scroll Home empty state through HomeScrollView (preserving iOS ScrollViewMarker) and WorkspaceEmptyDetail through centered ScrollView",
-  "base": "89c7ffee12cf69dc5c2aa39f67e418bf7f6e1e8e",
+  "change": "Mobile preview tunnel fallback and attachment upload crash fixes (#91, #121): guard WS_METHODS.previewOpen with AuthPreviewOperateScope in CLIENT_GUARDED_RPC_SCOPES; pass runtime server on new LocalPreviewScreen fallback tabs with preview:operate dispatch checks, read-only existing-tab opens, tap deduplication, unmount drop, and BrowserPreviewRouteScreen pending tab reconciliation; set sessionType foreground on mobile composer uploads with synchronous abort lease release and pre-start guards; patch expo-file-system@58.0.15 (built from source on iOS) so FileSystemUploadTask.start runs on the main queue with locked task and cancellation state",
+  "base": "aec6221bc4e76bb6fd45d85a2f25ad5b0b88ee5e",
   "scope": [
     {
-      "path": ".astack/models/IosConnectAndReachability.cfg",
-      "obligation": "S5-IOS-1",
+      "path": ".astack/b01-mobile-controls.json",
+      "obligation": "B01-PREVIEW-GUARD",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": ".astack/models/MobileFallbackAndUpload.cfg",
+      "obligation": "B01-PREVIEW-GUARD",
       "modelRefs": [
         "TypeOK",
-        "RevokeRespectsApprovalOrderAndNeverRollsBack",
-        "StaleAlertNeverMutatesWrongTarget",
-        "ReviewSelectionInsetMatchesState",
-        "NoticesAndSheetStayBounded"
+        "FallbackAlwaysUsesServerRuntimeAndGuardsAuth",
+        "FallbackHoldsPendingTabAndDropsLateNav",
+        "UploadRunsForegroundOnMainAndSettlesOnce"
       ]
     },
     {
-      "path": ".astack/models/IosConnectAndReachability.tla",
-      "obligation": "S5-IOS-1",
+      "path": ".astack/models/MobileFallbackAndUpload.tla",
+      "obligation": "B01-PREVIEW-GUARD",
       "modelRefs": [
         "TypeOK",
-        "RevokeRespectsApprovalOrderAndNeverRollsBack",
-        "StaleAlertNeverMutatesWrongTarget",
-        "ReviewSelectionInsetMatchesState",
-        "NoticesAndSheetStayBounded"
+        "FallbackAlwaysUsesServerRuntimeAndGuardsAuth",
+        "FallbackHoldsPendingTabAndDropsLateNav",
+        "UploadRunsForegroundOnMainAndSettlesOnce"
       ]
     },
     {
       "path": ".astack/proof.json",
-      "obligation": "S5-IOS-1",
+      "obligation": "B01-PREVIEW-GUARD",
       "modelRefs": ["TypeOK"]
     },
     {
-      "path": ".astack/s5-ios-controls.json",
-      "obligation": "S5-IOS-1",
-      "modelRefs": ["TypeOK"]
+      "path": "apps/mobile/package.json",
+      "obligation": "B01-UPLOAD-NOCRASH",
+      "modelRefs": ["UploadRunsForegroundOnMainAndSettlesOnce"]
     },
     {
-      "path": ".astack/sheet-bottom-reach.check.mjs",
-      "obligation": "S5-IOS-5",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
+      "path": "apps/mobile/src/features/browser/BrowserPreviewRouteScreen.test.tsx",
+      "obligation": "B01-PREVIEW-RECOVERY",
+      "modelRefs": ["FallbackHoldsPendingTabAndDropsLateNav"]
     },
     {
-      "path": "apps/mobile/src/Stack.tsx",
-      "obligation": "S5-IOS-1",
-      "modelRefs": ["StaleAlertNeverMutatesWrongTarget"]
+      "path": "apps/mobile/src/features/browser/BrowserPreviewRouteScreen.tsx",
+      "obligation": "B01-PREVIEW-RECOVERY",
+      "modelRefs": ["FallbackHoldsPendingTabAndDropsLateNav"]
     },
     {
-      "path": "apps/mobile/src/components/ui/FitSheet.android.tsx",
-      "obligation": "S5-IOS-5",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
-    },
-    {
-      "path": "apps/mobile/src/components/ui/FitSheet.tsx",
-      "obligation": "S5-IOS-5",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
-    },
-    {
-      "path": "apps/mobile/src/components/ui/FitSheet.types.ts",
-      "obligation": "S5-IOS-5",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
-    },
-    {
-      "path": "apps/mobile/src/components/ui/KeyboardSheetBody.android.tsx",
-      "obligation": "S5-IOS-5",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
-    },
-    {
-      "path": "apps/mobile/src/components/ui/KeyboardSheetBody.tsx",
-      "obligation": "S5-IOS-5",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
-    },
-    {
-      "path": "apps/mobile/src/components/ui/KeyboardSheetBody.types.ts",
-      "obligation": "S5-IOS-5",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
-    },
-    {
-      "path": "apps/mobile/src/features/connection/ConnectDeviceApprovalCoordinator.tsx",
-      "obligation": "S5-IOS-1",
-      "modelRefs": ["TypeOK"]
-    },
-    {
-      "path": "apps/mobile/src/features/connection/connectDeviceApproval.test.ts",
-      "obligation": "S5-IOS-1",
+      "path": "apps/mobile/src/features/browser/LocalPreviewRouteScreen.test.tsx",
+      "obligation": "B01-PREVIEW-RUNTIME",
       "modelRefs": [
-        "RevokeRespectsApprovalOrderAndNeverRollsBack",
-        "StaleAlertNeverMutatesWrongTarget"
+        "FallbackAlwaysUsesServerRuntimeAndGuardsAuth",
+        "FallbackHoldsPendingTabAndDropsLateNav"
       ]
     },
     {
-      "path": "apps/mobile/src/features/connection/connectDeviceSettings.ts",
-      "obligation": "S5-IOS-1",
+      "path": "apps/mobile/src/features/browser/LocalPreviewRouteScreen.tsx",
+      "obligation": "B01-PREVIEW-RUNTIME",
       "modelRefs": [
-        "RevokeRespectsApprovalOrderAndNeverRollsBack",
-        "StaleAlertNeverMutatesWrongTarget"
+        "FallbackAlwaysUsesServerRuntimeAndGuardsAuth",
+        "FallbackHoldsPendingTabAndDropsLateNav"
       ]
     },
     {
-      "path": "apps/mobile/src/features/home/HomeScreen.tsx",
-      "obligation": "S5-IOS-6",
+      "path": "apps/mobile/src/lib/attachmentUpload.test.ts",
+      "obligation": "B01-UPLOAD-INTERRUPT",
+      "modelRefs": ["UploadRunsForegroundOnMainAndSettlesOnce"]
+    },
+    {
+      "path": "apps/mobile/src/lib/attachmentUpload.ts",
+      "obligation": "B01-UPLOAD-NOCRASH",
+      "modelRefs": ["UploadRunsForegroundOnMainAndSettlesOnce"]
+    },
+    {
+      "path": "apps/mobile/src/state/composer-attachment-uploads.test.ts",
+      "obligation": "B01-UPLOAD-INTERRUPT",
+      "modelRefs": ["UploadRunsForegroundOnMainAndSettlesOnce"]
+    },
+    {
+      "path": "apps/mobile/src/state/preview.test.ts",
+      "obligation": "B01-PREVIEW-RECOVERY",
+      "modelRefs": ["FallbackHoldsPendingTabAndDropsLateNav"]
+    },
+    {
+      "path": "apps/mobile/src/state/preview.ts",
+      "obligation": "B01-PREVIEW-RECOVERY",
+      "modelRefs": ["FallbackHoldsPendingTabAndDropsLateNav"]
+    },
+    {
+      "path": "apps/mobile/vite.config.ts",
+      "obligation": "B01-PREVIEW-RECOVERY",
       "modelRefs": ["TypeOK"]
     },
     {
-      "path": "apps/mobile/src/features/home/home-empty-state.test.ts",
-      "obligation": "S5-IOS-6",
-      "modelRefs": ["TypeOK"]
+      "path": "apps/server/src/auth/RpcAuthorization.test.ts",
+      "obligation": "B01-PREVIEW-AUTH-RACE",
+      "modelRefs": ["FallbackAlwaysUsesServerRuntimeAndGuardsAuth"]
     },
     {
-      "path": "apps/mobile/src/features/home/home-empty-state.ts",
-      "obligation": "S5-IOS-6",
-      "modelRefs": ["TypeOK"]
+      "path": "docs/adr/0019-ios-preview-tunnel-rewrites-heads-only.md",
+      "obligation": "B01-PREVIEW-RUNTIME",
+      "modelRefs": ["FallbackAlwaysUsesServerRuntimeAndGuardsAuth"]
     },
     {
-      "path": "apps/mobile/src/features/layout/WorkspaceEmptyDetail.tsx",
-      "obligation": "S5-IOS-6",
-      "modelRefs": ["TypeOK"]
-    },
-    {
-      "path": "apps/mobile/src/features/review/ReviewCommentComposerSheet.tsx",
-      "obligation": "S5-IOS-5",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
-    },
-    {
-      "path": "apps/mobile/src/features/review/ReviewSheet.tsx",
-      "obligation": "S5-IOS-3",
-      "modelRefs": ["ReviewSelectionInsetMatchesState"]
-    },
-    {
-      "path": "apps/mobile/src/features/review/reviewCommentSelection.test.ts",
-      "obligation": "S5-IOS-3",
-      "modelRefs": ["ReviewSelectionInsetMatchesState"]
-    },
-    {
-      "path": "apps/mobile/src/features/review/reviewCommentSelection.ts",
-      "obligation": "S5-IOS-3",
-      "modelRefs": ["ReviewSelectionInsetMatchesState"]
-    },
-    {
-      "path": "apps/mobile/src/features/settings/SettingsConnectDevicesRouteScreen.tsx",
-      "obligation": "S5-IOS-2",
+      "path": "docs/adr/0033-mobile-preview-fallback-runtime-and-foreground-uploads.md",
+      "obligation": "B01-PREVIEW-GUARD",
       "modelRefs": [
-        "RevokeRespectsApprovalOrderAndNeverRollsBack",
-        "StaleAlertNeverMutatesWrongTarget"
-      ]
-    },
-    {
-      "path": "apps/mobile/src/features/settings/SettingsEnvironmentDetailRouteScreen.tsx",
-      "obligation": "S5-IOS-1",
-      "modelRefs": ["StaleAlertNeverMutatesWrongTarget"]
-    },
-    {
-      "path": "apps/mobile/src/features/settings/settings-search.ts",
-      "obligation": "S5-IOS-1",
-      "modelRefs": ["TypeOK"]
-    },
-    {
-      "path": "apps/mobile/src/features/threads/ThreadDetailScreen.tsx",
-      "obligation": "S5-IOS-4",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
-    },
-    {
-      "path": "apps/mobile/src/features/threads/pendingUserInputLayout.test.ts",
-      "obligation": "S5-IOS-4",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
-    },
-    {
-      "path": "apps/mobile/src/features/threads/pendingUserInputLayout.ts",
-      "obligation": "S5-IOS-4",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
-    },
-    {
-      "path": "docs/adr/0010-sheet-and-form-content-stays-reachable-on-ios.md",
-      "obligation": "S5-IOS-5",
-      "modelRefs": ["NoticesAndSheetStayBounded"]
-    },
-    {
-      "path": "docs/adr/0032-ios-connect-devices-and-iphone-reachability.md",
-      "obligation": "S5-IOS-1",
-      "modelRefs": [
-        "RevokeRespectsApprovalOrderAndNeverRollsBack",
-        "StaleAlertNeverMutatesWrongTarget",
-        "ReviewSelectionInsetMatchesState",
-        "NoticesAndSheetStayBounded"
+        "FallbackAlwaysUsesServerRuntimeAndGuardsAuth",
+        "FallbackHoldsPendingTabAndDropsLateNav",
+        "UploadRunsForegroundOnMainAndSettlesOnce"
       ]
     },
     {
       "path": "docs/adr/README.md",
-      "obligation": "S5-IOS-1",
+      "obligation": "B01-PREVIEW-GUARD",
       "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "packages/client-runtime/src/state/attachmentUploads.ts",
+      "obligation": "B01-UPLOAD-INTERRUPT",
+      "modelRefs": ["UploadRunsForegroundOnMainAndSettlesOnce"]
+    },
+    {
+      "path": "packages/client-runtime/src/state/commandPermissions.test.ts",
+      "obligation": "B01-PREVIEW-GUARD",
+      "modelRefs": ["FallbackAlwaysUsesServerRuntimeAndGuardsAuth"]
+    },
+    {
+      "path": "packages/contracts/src/clientRpcPermissions.ts",
+      "obligation": "B01-PREVIEW-GUARD",
+      "modelRefs": ["FallbackAlwaysUsesServerRuntimeAndGuardsAuth"]
+    },
+    {
+      "path": "patches/expo-file-system@58.0.15.patch",
+      "obligation": "B01-UPLOAD-NOCRASH",
+      "modelRefs": ["UploadRunsForegroundOnMainAndSettlesOnce"]
+    },
+    {
+      "path": "pnpm-lock.yaml",
+      "obligation": "B01-UPLOAD-NOCRASH",
+      "modelRefs": ["TypeOK"]
+    },
+    {
+      "path": "pnpm-workspace.yaml",
+      "obligation": "B01-UPLOAD-NOCRASH",
+      "modelRefs": ["UploadRunsForegroundOnMainAndSettlesOnce"]
     }
   ],
   "domain": {
     "context": "Client surfaces",
     "glossary": "docs/internals/glossary.md",
     "aggregate": {
-      "path": "apps/mobile/src/features/connection/connectDeviceSettings.ts",
-      "symbol": "executeConnectDeviceRevoke"
+      "path": "apps/mobile/src/lib/attachmentUpload.ts",
+      "symbol": "prepareTurnAttachments"
     },
-    "terms": [
-      "Connect device approval",
-      "Trusted device",
-      "Verification code",
-      "Managed reason",
-      "Route sheet"
-    ],
+    "terms": ["Stand-in host", "Unroutable load", "Route sheet"],
     "invariants": [
       {
-        "name": "Combined approval+revoke saves approval before revoking, never rolls back saved approval on revoke failure, and refreshes the target environment before reporting partial failure",
-        "modelRef": "RevokeRespectsApprovalOrderAndNeverRollsBack"
+        "name": "New mobile fallback tabs always pass runtime server and enforce preview:operate at render, dispatch, and server while existing streamed tab opens require orchestration:read only",
+        "modelRef": "FallbackAlwaysUsesServerRuntimeAndGuardsAuth"
       },
       {
-        "name": "Stale native revoke alerts re-check live environment, access:write grant, managed policy, and current-device state before any write",
-        "modelRef": "StaleAlertNeverMutatesWrongTarget"
+        "name": "BrowserPreviewRouteScreen holds a newly requested initialTabId across cached empty or older lists until a fresh refresh settles, and LocalPreviewScreen drops late navigation after unmount",
+        "modelRef": "FallbackHoldsPendingTabAndDropsLateNav"
       },
       {
-        "name": "Review diff bottom inset reserves the full covered selection bar band while active and immediately restores default clearance when cleared",
-        "modelRef": "ReviewSelectionInsetMatchesState"
-      },
-      {
-        "name": "Ordinary iOS composer notices stay bounded between header and composer/question, clamping to zero when expanded question + keyboard fill the viewport and recovering when space returns",
-        "modelRef": "NoticesAndSheetStayBounded"
+        "name": "Mobile composer uploads use foreground sessions on main-queue synchronized native tasks, settle once across aborts and failures, preserve local bytes, and release unused uploads",
+        "modelRef": "UploadRunsForegroundOnMainAndSettlesOnce"
       }
     ],
     "adrs": [
       {
-        "file": "docs/adr/0032-ios-connect-devices-and-iphone-reachability.md",
+        "file": "docs/adr/0019-ios-preview-tunnel-rewrites-heads-only.md",
+        "decision": "D4"
+      },
+      {
+        "file": "docs/adr/0033-mobile-preview-fallback-runtime-and-foreground-uploads.md",
         "decision": "D1"
       },
       {
-        "file": "docs/adr/0032-ios-connect-devices-and-iphone-reachability.md",
-        "decision": "D2"
-      },
-      {
-        "file": "docs/adr/0010-sheet-and-form-content-stays-reachable-on-ios.md",
+        "file": "docs/adr/0033-mobile-preview-fallback-runtime-and-foreground-uploads.md",
         "decision": "D2"
       }
     ],
     "controls": {
-      "matrix": ".astack/s5-ios-controls.json",
+      "matrix": ".astack/b01-mobile-controls.json",
       "criteria": [
-        "S5-IOS-1",
-        "S5-IOS-2",
-        "S5-IOS-3",
-        "S5-IOS-4",
-        "S5-IOS-5",
-        "S5-IOS-6",
-        "SHEET-ROOT-PINNED",
-        "KEYBOARD-INSET-REACH"
+        "B01-PREVIEW-GUARD",
+        "B01-PREVIEW-AUTH-RACE",
+        "B01-PREVIEW-RUNTIME",
+        "B01-PREVIEW-RECOVERY",
+        "B01-UPLOAD-NOCRASH",
+        "B01-UPLOAD-INTERRUPT"
       ]
     }
   },
   "category": {
     "carrier": {
       "kind": "artifact",
-      "contract": "Pure mobile decision arrows (executeConnectDeviceRevoke, deriveReviewDiffBottomInset, deriveComposerNoticeMaxHeight, homeEmptyContentContainerStyle) map live target/layout state to bounded mutations and scroll geometry."
+      "contract": "Mobile preview fallback and composer upload state transitions map scope-checked fallback actions and foreground upload requests to reconciled tab views and single-settlement attachment results."
     },
     "objects": [
       {
-        "name": "LiveConnectDeviceTargetState",
+        "name": "PrepareTurnAttachmentsResult",
         "link": {
-          "path": "apps/mobile/src/features/connection/connectDeviceSettings.ts",
-          "symbol": "LiveConnectDeviceTargetState"
+          "path": "apps/mobile/src/lib/attachmentUpload.ts",
+          "symbol": "PrepareTurnAttachmentsResult"
         }
       },
       {
-        "name": "ConnectDeviceRevokeExecutionResult",
+        "name": "AttachmentUploadLease",
         "link": {
-          "path": "apps/mobile/src/features/connection/connectDeviceSettings.ts",
-          "symbol": "ConnectDeviceRevokeExecutionResult"
+          "path": "packages/client-runtime/src/state/attachmentUploads.ts",
+          "symbol": "AttachmentUploadLease"
         }
       }
     ],
     "arrows": [
       {
-        "name": "executeConnectDeviceRevoke",
-        "from": "LiveConnectDeviceTargetState",
-        "to": "ConnectDeviceRevokeExecutionResult",
+        "name": "LocalPreviewScreen",
+        "from": "PrepareTurnAttachmentsResult",
+        "to": "AttachmentUploadLease",
         "link": {
-          "path": "apps/mobile/src/features/connection/connectDeviceSettings.ts",
-          "symbol": "executeConnectDeviceRevoke"
+          "path": "apps/mobile/src/features/browser/LocalPreviewRouteScreen.tsx",
+          "symbol": "LocalPreviewScreen"
         },
         "effects": ["network"]
       },
       {
-        "name": "deriveReviewDiffBottomInset",
-        "from": "LiveConnectDeviceTargetState",
-        "to": "ConnectDeviceRevokeExecutionResult",
+        "name": "BrowserPreviewRouteScreen",
+        "from": "PrepareTurnAttachmentsResult",
+        "to": "AttachmentUploadLease",
         "link": {
-          "path": "apps/mobile/src/features/review/reviewCommentSelection.ts",
-          "symbol": "deriveReviewDiffBottomInset"
+          "path": "apps/mobile/src/features/browser/BrowserPreviewRouteScreen.tsx",
+          "symbol": "BrowserPreviewRouteScreen"
         },
-        "effects": []
+        "effects": ["network"]
       },
       {
-        "name": "deriveComposerNoticeMaxHeight",
-        "from": "LiveConnectDeviceTargetState",
-        "to": "ConnectDeviceRevokeExecutionResult",
+        "name": "prepareTurnAttachments",
+        "from": "PrepareTurnAttachmentsResult",
+        "to": "AttachmentUploadLease",
         "link": {
-          "path": "apps/mobile/src/features/threads/pendingUserInputLayout.ts",
-          "symbol": "deriveComposerNoticeMaxHeight"
+          "path": "apps/mobile/src/lib/attachmentUpload.ts",
+          "symbol": "prepareTurnAttachments"
         },
-        "effects": []
+        "effects": ["network", "fs-read", "fs-write"]
       }
     ],
     "composites": [],
-    "equality": "Discrete mutation sequences, inset arithmetic, and bounded heights compare structurally.",
+    "equality": "Discrete preview fallback navigation states, upload settlement outcomes, and pending-upload cleanup counts compare structurally.",
     "laws": [
       {
         "law": "id-left",
         "status": "not_applicable",
-        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
+        "reason": "B01/S1 modifies independent mobile preview fallback and attachment upload boundaries without introducing a custom composite, functor, or monad."
       },
       {
         "law": "id-right",
         "status": "not_applicable",
-        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
+        "reason": "B01/S1 modifies independent mobile preview fallback and attachment upload boundaries without introducing a custom composite, functor, or monad."
       },
       {
         "law": "assoc",
         "status": "not_applicable",
-        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
+        "reason": "B01/S1 modifies independent mobile preview fallback and attachment upload boundaries without introducing a custom composite, functor, or monad."
       },
       {
         "law": "functor-id",
         "status": "not_applicable",
-        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
+        "reason": "B01/S1 modifies independent mobile preview fallback and attachment upload boundaries without introducing a custom composite, functor, or monad."
       },
       {
         "law": "functor-comp",
         "status": "not_applicable",
-        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
+        "reason": "B01/S1 modifies independent mobile preview fallback and attachment upload boundaries without introducing a custom composite, functor, or monad."
       },
       {
         "law": "monad-left",
         "status": "not_applicable",
-        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
+        "reason": "B01/S1 modifies independent mobile preview fallback and attachment upload boundaries without introducing a custom composite, functor, or monad."
       },
       {
         "law": "monad-right",
         "status": "not_applicable",
-        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
+        "reason": "B01/S1 modifies independent mobile preview fallback and attachment upload boundaries without introducing a custom composite, functor, or monad."
       },
       {
         "law": "monad-assoc",
         "status": "not_applicable",
-        "reason": "S5 defines independent mobile decision arrows across Connect settings, review diff insets, and composer notice bounds without a custom composite, functor, or monad."
+        "reason": "B01/S1 modifies independent mobile preview fallback and attachment upload boundaries without introducing a custom composite, functor, or monad."
       }
     ],
-    "typedWitness": "docs/adr/0032-ios-connect-devices-and-iphone-reachability.md"
+    "typedWitness": "docs/adr/0033-mobile-preview-fallback-runtime-and-foreground-uploads.md"
   },
   "abstraction": {
-    "hides": "connectDeviceSettings.ts hides live-target alert re-validation and ordered approval-then-revoke partial-failure handling; FitSheet hides platform-specific keyboard avoidance and Android reversed-column sticky footer placement.",
+    "hides": "BrowserPreviewRouteScreen hides post-mount tab-list reconciliation behind a pending initialTabId hold keyed by refreshCount; attachmentUpload.ts and patches/expo-file-system@58.0.15.patch hide foreground URLSession selection, synchronous lease aborts, and main-queue Swift mutex synchronization behind prepareTurnAttachments.",
     "callersKnow": [
-      "SettingsConnectDevicesRouteScreen delegates revoke alert planning and execution to connectDeviceSettings.ts, which consumes @cocode/client-runtime/connect-devices.",
-      "ReviewSheet computes contentInsetBottom via deriveReviewDiffBottomInset so delayed layout callbacks never leave stale clearance.",
-      "ThreadDetailScreen bounds only ordinary iOS composer notices via deriveComposerNoticeMaxHeight, preserving PendingUserInputCard overlay behavior.",
-      "ReviewCommentComposerSheet uses FitSheet with avoidsKeyboard + stickyFooter + automaticallyAdjustKeyboardInsets, eliminating KeyboardSheetBody while preserving Android sticky toolbar reachability."
+      "previewEnvironment.open.permissionAtom enforces AuthPreviewOperateScope through CLIENT_GUARDED_RPC_SCOPES for all web, desktop, and mobile callers.",
+      "LocalPreviewScreen passes runtime: server when creating a new fallback tab and checks orchestration:read when returning to an existing streamed tab.",
+      "BrowserPreviewRouteScreen holds a newly requested tab across cached empty or older server tab lists until a post-mount refresh settles.",
+      "prepareTurnAttachments uploads mobile composer attachments over foreground sessions with idempotent lease cleanup and retryable failure state."
     ],
-    "deletionTest": "Omitting the activeEnv/grant/current-device guard on alert confirmation (modeled by setting wrongTargetMutation' = TRUE in ConfirmStaleAborts) violates StaleAlertNeverMutatesWrongTarget.",
+    "deletionTest": "Removing the pending refreshCount guard in EvaluateBrowserScreenClose (modeled by setting prematureClose' = TRUE when pendingTab = tab1 and refreshCount <= baselineRefresh) violates FallbackHoldsPendingTabAndDropsLateNav.",
     "alternatives": [
       {
-        "name": "Inline Connect devices directly inside SettingsEnvironmentDetailRouteScreen",
-        "rejectedBecause": "Crowds environment detail with multi-row approval/revoke actions and duplicates section density; D7 places Connect devices on a pushed child screen."
+        "name": "Accept runtime: undefined in serverBrowserTabsAtom",
+        "rejectedBecause": "Widens the mobile tab projection contract to hide a caller omission instead of sending the explicit runtime: server field expected by ServerBrowser.ts."
       },
       {
-        "name": "Hardcode +78pt bottom inset in ReviewSheet while selecting",
-        "rejectedBecause": "Fails when the selection bar grows taller at AX3/AX5 text sizes or on differing safe-area heights; D13/D31 measure the bar via onLayout plus bottom offset."
-      },
-      {
-        "name": "Add a second ScrollView inside KeyboardSheetBody",
-        "rejectedBecause": "Duplicates FitSheet's scrolling and keyboard-avoidance contract across two sheet primitives; D22 unifies onto FitSheet while adding stickyFooter for Android parity."
+        "name": "Fix attachmentUpload.ts with sessionType: foreground without patching expo-file-system@58.0.15",
+        "rejectedBecause": "Leaves FileSystemUploadTask.start off the main queue and leaves JS-thread cancel() unsynchronized against start() and cleanup()."
       }
     ],
     "relation": [
       {
         "concrete": {
-          "path": "apps/mobile/src/features/connection/connectDeviceSettings.ts",
-          "symbol": "executeConnectDeviceRevoke"
+          "path": "apps/mobile/src/features/browser/LocalPreviewRouteScreen.tsx",
+          "symbol": "LocalPreviewScreen"
         },
-        "modelAction": "ConfirmStaleAborts"
+        "modelAction": "TapOpenNewFallback"
       },
       {
         "concrete": {
-          "path": "apps/mobile/src/features/review/reviewCommentSelection.ts",
-          "symbol": "deriveReviewDiffBottomInset"
+          "path": "apps/mobile/src/features/browser/BrowserPreviewRouteScreen.tsx",
+          "symbol": "BrowserPreviewRouteScreen"
         },
-        "modelAction": "MeasureBar"
+        "modelAction": "EvaluateBrowserScreenClose"
       },
       {
         "concrete": {
-          "path": "apps/mobile/src/features/threads/pendingUserInputLayout.ts",
-          "symbol": "deriveComposerNoticeMaxHeight"
+          "path": "apps/mobile/src/lib/attachmentUpload.ts",
+          "symbol": "prepareTurnAttachments"
         },
-        "modelAction": "ToggleQuestionExpanded"
+        "modelAction": "BeginNativeUpload"
       }
     ],
     "omitted": [
-      "IosConnectAndReachability.tla models discrete Connect-revoke state transitions and bounded inset/notice heights; UIKit ScrollViewMarker registration, Reanimated UI-thread keyboard frames, Yoga text wrapping at AX3/AX5, and iOS formSheet detents are verified on live iPhone 17e and iPhone 17 simulators."
+      "MobileFallbackAndUpload.tla models discrete fallback navigation, tab reconciliation, and upload settlement transitions; iOS WKWebView WKContentRuleList blocking, Swift os_unfair_lock scheduling, and real HTTP 204 multipart/binary transfers are verified on the live iPhone 17 (iOS 27.2) simulator."
     ]
   },
   "model": {
-    "module": ".astack/models/IosConnectAndReachability.tla",
-    "config": ".astack/models/IosConnectAndReachability.cfg",
+    "module": ".astack/models/MobileFallbackAndUpload.tla",
+    "config": ".astack/models/MobileFallbackAndUpload.cfg",
     "dependencies": [],
     "bounds": [
-      "2 environments (envA, envB), 3 alert states, boolean grant/policy/current/approval/revoke/keyboard/question states, and 2 measured bar heights (48, 86)."
+      "Boolean permission/activity/cancellation flags, 1 requested tab (tab1), refreshCount and baselineRefresh in 0..2, 6 upload phases, and settlementCount in 0..2."
     ],
     "fairness": [],
     "invariants": [
       "TypeOK",
-      "RevokeRespectsApprovalOrderAndNeverRollsBack",
-      "StaleAlertNeverMutatesWrongTarget",
-      "ReviewSelectionInsetMatchesState",
-      "NoticesAndSheetStayBounded"
+      "FallbackAlwaysUsesServerRuntimeAndGuardsAuth",
+      "FallbackHoldsPendingTabAndDropsLateNav",
+      "UploadRunsForegroundOnMainAndSettlesOnce"
     ],
     "properties": []
   },
   "negative": {
-    "file": ".astack/models/IosConnectAndReachability.tla",
-    "action": "ConfirmStaleAborts",
-    "original": "  /\\ wrongTargetMutation' = FALSE",
-    "replacement": "  /\\ wrongTargetMutation' = TRUE",
-    "defect": "Skipping live environment/grant/policy/current-device re-evaluation on native alert confirmation allows a stale alert to mutate the wrong host, unauthorized session, managed setting, or current device, violating StaleAlertNeverMutatesWrongTarget.",
+    "file": ".astack/models/MobileFallbackAndUpload.tla",
+    "action": "EvaluateBrowserScreenClose",
+    "original": "     ELSE IF pendingTab = \"tab1\" /\\ refreshCount <= baselineRefresh\n     THEN /\\ pendingTab' = \"tab1\"\n          /\\ browserScreenOpen' = TRUE\n          /\\ prematureClose' = FALSE",
+    "replacement": "     ELSE IF pendingTab = \"tab1\" /\\ refreshCount <= baselineRefresh\n     THEN /\\ pendingTab' = \"none\"\n          /\\ browserScreenOpen' = FALSE\n          /\\ prematureClose' = TRUE",
+    "defect": "Closing BrowserPreviewRouteScreen on a cached empty tab list before a post-mount refresh settles causes newly opened fallback tabs to close immediately, violating FallbackHoldsPendingTabAndDropsLateNav.",
     "expect": {
       "kind": "invariant",
-      "name": "StaleAlertNeverMutatesWrongTarget"
+      "name": "FallbackHoldsPendingTabAndDropsLateNav"
     }
   },
   "limits": [
-    "Finite TLA+ model checking does not render UIKit views, Yoga AX3/AX5 typography wrapping, or keyboard animation frames; live simulator captures on iPhone 17e and iPhone 17 at default, AX3, and AX5 text sizes verify the rendered layout.",
-    "Android sticky footer behavior is verified structurally in FitSheet.android.tsx and sheet-bottom-reach.check.mjs; shipping Android remains out of scope per D1."
+    "Finite TLA+ model checking does not execute real iOS WebKit proxy rules or Swift URLSession callbacks; live iPhone 17 (iOS 27.2) simulator runs verified both the pre-fix SIGTRAP crash and post-fix 4/4 HTTP 204 uploads plus the #91 fallback stream.",
+    "Real physical iPhone TestFlight verification remains an owner check after release build; issues #91 and #121 remain open until confirmed on a physical iPhone."
   ]
 }

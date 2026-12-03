@@ -16,12 +16,14 @@ import {
   TurnItemId,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+  AuthPreviewOperateScope,
   AuthSourceControlWriteScope,
   AuthTerminalReadScope,
   AuthTerminalOperateScope,
   CommandId,
   MessageId,
   ORCHESTRATION_V2_WS_METHODS,
+  PreviewTabId,
   RunId,
   WS_METHODS,
   WsRpcGroup,
@@ -205,6 +207,68 @@ it.effect("allows issue reads but requires a source-control grant before comment
     yield* writer[WS_METHODS.issuesComment](comment);
     expect(comments).toEqual(["Repro attached."]);
   }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "allows preview reads but requires preview:operate before opening a browser tab [control:b01-preview-auth-race]",
+  () =>
+    Effect.gen(function* () {
+      const tested = [WS_METHODS.previewList, WS_METHODS.previewOpen] as const;
+      const group = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, (typeof tested)[number]> =>
+            !tested.some((method) => method === tag),
+        ),
+      );
+      const opened: string[] = [];
+      const threadId = ThreadId.make("thread:preview");
+      const handlers = Layer.mergeAll(
+        group.toLayerHandler(WS_METHODS.previewList, () =>
+          Effect.succeed({ serverEpoch: "epoch-1", revision: 1, sessions: [] }),
+        ),
+        group.toLayerHandler(WS_METHODS.previewOpen, ({ url }) =>
+          Effect.sync(() => {
+            const target = url ?? "http://localhost:3000/";
+            opened.push(target);
+            return {
+              threadId,
+              tabId: PreviewTabId.make("tab-1"),
+              navStatus: { _tag: "Idle" as const },
+              canGoBack: false,
+              canGoForward: false,
+              runtime: "server" as const,
+              updatedAt: "2026-12-02T00:00:00.000Z",
+            };
+          }),
+        ),
+      );
+      const reader = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthOrchestrationReadScope]))),
+      );
+      const request = {
+        threadId,
+        url: "http://localhost:3000/",
+        runtime: "server" as const,
+      };
+
+      expect((yield* reader[WS_METHODS.previewList]({ threadId })).sessions).toEqual([]);
+      expect(yield* reader[WS_METHODS.previewOpen](request).pipe(Effect.flip)).toMatchObject({
+        _tag: "EnvironmentAuthorizationError",
+        requiredPermission: AuthPreviewOperateScope,
+      });
+      expect(opened).toEqual([]);
+
+      const operator = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.merge(
+            handlers,
+            RpcAuthorization.layer([AuthOrchestrationReadScope, AuthPreviewOperateScope]),
+          ),
+        ),
+      );
+      expect((yield* operator[WS_METHODS.previewOpen](request)).tabId).toBe("tab-1");
+      expect(opened).toEqual(["http://localhost:3000/"]);
+    }).pipe(Effect.scoped),
 );
 
 it.effect("reads a linked environment's thread only for a client that may read threads here", () =>
