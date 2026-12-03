@@ -222,7 +222,11 @@ export class IssueService extends Context.Service<
      */
     readonly projectScope: (
       projectId: ProjectId,
-      select?: { readonly key?: string | undefined; readonly scope?: string | undefined },
+      select?: {
+        readonly key?: string | undefined;
+        readonly scope?: string | undefined;
+        readonly strictKeyScope?: boolean | undefined;
+      },
     ) => Effect.Effect<IssueScopeRef & { readonly host: string }, IssueError>;
     /**
      * Resolve where a new issue is filed for a project. Settings bindings lead, proven same-server
@@ -880,17 +884,26 @@ const make = Effect.gen(function* () {
       return yield* new IssueUnavailableError({ reason: "tracker-unsupported" });
     }
     const named = select?.scope?.trim().toLowerCase();
-    const prefix = select?.key?.toLowerCase();
+    const trimmedKey = select?.key?.trim().toLowerCase();
+    const isStandaloneTracker = (tracker: IssueTrackerKind) =>
+      registry.standalone.some((candidate) => candidate.kind === tracker);
     const own =
       named === undefined
-        ? (supported.find((candidate) => prefix?.startsWith(`${candidate.scope.toLowerCase()}-`)) ??
-          supported[0])
+        ? (supported.find((candidate) =>
+            trimmedKey?.startsWith(`${candidate.scope.toLowerCase()}-`),
+          ) ??
+          (select?.strictKeyScope === true
+            ? trimmedKey !== undefined && /^[a-z][a-z0-9_]*-[1-9]\d*$/u.test(trimmedKey)
+              ? undefined
+              : supported.find((candidate) => !isStandaloneTracker(candidate.tracker))
+            : supported[0]))
         : supported.find((candidate) => candidate.scope.toLowerCase() === named);
     if (own === undefined) {
+      const requested = select?.scope?.trim() ?? select?.key?.trim() ?? "";
       return yield* new IssueOperationError({
         operation: "projectScope",
         reason: "not-found",
-        detail: `This project does not track ${select?.scope?.trim()}. Use one of: ${[...new Set(supported.map((candidate) => candidate.scope))].join(", ")}.`,
+        detail: `This project does not track ${requested}. Use one of: ${[...new Set(supported.map((candidate) => candidate.scope))].join(", ")}.`,
       });
     }
     return { projectId, tracker: own.tracker, host: own.host, scope: own.scope };

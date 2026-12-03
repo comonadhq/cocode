@@ -1011,8 +1011,37 @@ describe("issue toolkit handlers", () => {
           _tag: "OrchestratorMcpFailure",
           code: "capability_denied",
         });
+        const foreignKeyDenied = yield* realHarness
+          .call("draft_issue_memories", { key: "OPS-9" })
+          .pipe(Effect.flip);
+        expect(foreignKeyDenied).toMatchObject({
+          _tag: "OrchestratorMcpFailure",
+          code: "capability_denied",
+        });
+        const unprefixedStandaloneKeyDenied = yield* realHarness
+          .call("draft_issue_memories", { key: "10001" })
+          .pipe(Effect.flip);
+        expect(unprefixedStandaloneKeyDenied).toMatchObject({
+          _tag: "OrchestratorMcpFailure",
+          code: "capability_denied",
+        });
         expect(foreignReads).toBe(0);
         expect(draftCalls).toEqual([]);
+
+        const ownStandaloneDrafts = yield* realHarness.call("draft_issue_memories", {
+          key: "ENG-42",
+        });
+        expect(ownStandaloneDrafts).toMatchObject({
+          _tag: "drafts",
+          drafts: [{ statement: "Export worker uses 500-row batches.", certainty: "clear" }],
+        });
+        expect(draftCalls.pop()).toEqual({
+          projectId: PROJECT_ID,
+          tracker: linearKind,
+          host: "linear.app",
+          scope: "ENG",
+          key: "ENG-42",
+        });
 
         const defaultDrafts = yield* harness.call("draft_issue_memories", {
           url: "https://github.com/cocode/cocode/issues/7",
