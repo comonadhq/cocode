@@ -83,6 +83,7 @@ const state = vi.hoisted(() => ({
     | ((input: IssueMemoryDraftInput) => IssueMemoryDraftResult | Promise<IssueMemoryDraftResult>)
     | null,
   controlCalls: [] as Array<DirectAccountControlCommand>,
+  controlKeys: [] as Array<string | undefined>,
   controlResponder: null as
     | ((command: DirectAccountControlCommand) => ControlReceipt | Promise<ControlReceipt>)
     | null,
@@ -103,9 +104,16 @@ vi.mock(import("~/cloud/sharedContextState"), async (original) => {
       refresh: state.refreshAccount,
       control: {
         label: "mock:shared-context:control",
-        run: (_registry: unknown, input: { readonly command: DirectAccountControlCommand }) =>
+        run: (
+          _registry: unknown,
+          input: {
+            readonly command: DirectAccountControlCommand;
+            readonly idempotencyKey?: string;
+          },
+        ) =>
           Effect.suspend(() => {
             state.controlCalls.push(input.command);
+            state.controlKeys.push(input.idempotencyKey);
             if (state.controlResponder === null) {
               return Effect.die(new Error("Unexpected control call"));
             }
@@ -185,6 +193,7 @@ function setDetail(next: IssueDetail) {
   state.refreshAccount.mockClear();
   state.draftCalls = [];
   state.controlCalls = [];
+  state.controlKeys = [];
   state.draftResponder = null;
   state.controlResponder = null;
   state.accountView = { kind: "signed-out" };
@@ -201,6 +210,7 @@ function makeReadyAccount(accountId: AccountId, sharedProjectId: SharedProjectId
   return {
     kind: "ready" as const,
     session: { accountId, relayOrigin: "https://relay.example" },
+    partition: { relayOrigin: "https://relay.example", sessionEpoch: 1 },
     overview: decodeOverview({
       accountId,
       revision: 5,
@@ -820,6 +830,8 @@ describe("IssueDetailPanel", () => {
     await retryAfterReopen.click();
     expect(state.controlCalls).toHaveLength(2);
     expect(state.controlCalls[1]).toEqual(state.controlCalls[0]);
+    expect(state.controlKeys[0]).toBeTruthy();
+    expect(state.controlKeys[1]).toBe(state.controlKeys[0]);
     await expect.element(page.getByRole("textbox", { name: "Memory 1 statement" })).toBeEnabled();
   });
 });

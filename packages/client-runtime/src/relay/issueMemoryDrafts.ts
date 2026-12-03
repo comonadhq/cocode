@@ -13,7 +13,7 @@ import {
   type ControlReceipt,
   type ControlRejection,
   type DirectAccountControlCommand,
-  type IdempotencyKey,
+  IdempotencyKey,
   type LinkGeneration,
   type SharedProject,
   type SharedProjectId,
@@ -47,37 +47,53 @@ export interface IssueMemoryPendingBatch {
   readonly sentIds: ReadonlyArray<string>;
 }
 
-export interface IssueMemoryPendingSingle {
+export interface PendingSingleMemorySave {
   readonly command: CorrectMemoryCommand;
+  readonly idempotencyKey: IdempotencyKey;
+}
+
+export interface IssueMemoryPendingSingle extends PendingSingleMemorySave {
   readonly itemId: string | null;
 }
 
-export const pendingSingleMemorySavesAtom = Atom.make<ReadonlyMap<string, CorrectMemoryCommand>>(
+function pendingSingleMemorySaveKey(
+  accountId: string | null,
+  relayOrigin: string | null,
+): string | null {
+  if (accountId === null || relayOrigin === null) return null;
+  return `${accountId}\u0000${relayOrigin}`;
+}
+
+export const pendingSingleMemorySavesAtom = Atom.make<ReadonlyMap<string, PendingSingleMemorySave>>(
   new Map(),
 ).pipe(Atom.keepAlive);
 
 export function getPendingSingleMemorySave(
-  pendingSingles: ReadonlyMap<string, CorrectMemoryCommand>,
+  pendingSingles: ReadonlyMap<string, PendingSingleMemorySave>,
   accountId: string | null,
-): CorrectMemoryCommand | null {
-  if (accountId === null) return null;
-  return pendingSingles.get(accountId) ?? null;
+  relayOrigin: string | null,
+): PendingSingleMemorySave | null {
+  const key = pendingSingleMemorySaveKey(accountId, relayOrigin);
+  if (key === null) return null;
+  return pendingSingles.get(key) ?? null;
 }
 
 export function setPendingSingleMemorySave(
   registry: AtomRegistry.AtomRegistry,
   accountId: string | null,
-  command: CorrectMemoryCommand | null,
+  relayOrigin: string | null,
+  pending: PendingSingleMemorySave | null,
 ): void {
-  if (accountId === null) return;
+  const key = pendingSingleMemorySaveKey(accountId, relayOrigin);
+  if (key === null) return;
   registry.update(pendingSingleMemorySavesAtom, (current) => {
-    const existing = current.get(accountId) ?? null;
-    if (existing === command) return current;
+    const existing = current.get(key) ?? null;
+    if (existing === pending) return current;
     const next = new Map(current);
-    if (command === null) {
-      next.delete(accountId);
+    if (pending === null) {
+      next.delete(key);
     } else {
-      next.set(accountId, command);
+      next.set(key, pending);
     }
     return next;
   });
@@ -99,7 +115,7 @@ export interface IssueProjectLinkSnapshot {
   readonly batchControlSupported: boolean;
   readonly hasUnresolvedBatch?: boolean | undefined;
   readonly pendingMemoryBatches?: ReadonlyArray<PendingBatchStatus> | undefined;
-  readonly pendingSingleCommand?: CorrectMemoryCommand | null | undefined;
+  readonly pendingSingle?: PendingSingleMemorySave | null | undefined;
 }
 
 export type IssueMemoryDraftPhase = "closed" | "loading" | "ready" | "unavailable" | "error";
@@ -158,12 +174,12 @@ export function resolveIssueProjectLinkSnapshot(
   environmentId: EnvironmentId,
   projectId: ProjectId,
   pendingBatches?: ReadonlyArray<PendingBatchStatus>,
-  pendingSingleCommand?: CorrectMemoryCommand | null,
+  pendingSingle?: PendingSingleMemorySave | null,
 ): IssueProjectLinkSnapshot {
   const memoryBatches =
     pendingBatches === undefined ? undefined : unresolvedMemoryBatches(pendingBatches);
   const hasUnresolvedBatch = memoryBatches === undefined ? undefined : memoryBatches.length > 0;
-  const singleField = pendingSingleCommand === undefined ? {} : { pendingSingleCommand };
+  const singleField = pendingSingle === undefined ? {} : { pendingSingle };
   if (overview === null) {
     return {
       linkedSharedProjectId: null,
@@ -261,12 +277,16 @@ function syncPendingSingle(
   current: IssueMemoryPendingSingle | null,
   link: IssueProjectLinkSnapshot,
 ): IssueMemoryPendingSingle | null {
-  if (link.pendingSingleCommand === undefined) return current;
-  if (link.pendingSingleCommand === null) {
+  if (link.pendingSingle === undefined) return current;
+  if (link.pendingSingle === null) {
     return current?.itemId === null ? null : current;
   }
   if (current !== null) return current;
-  return { command: link.pendingSingleCommand, itemId: null };
+  return {
+    command: link.pendingSingle.command,
+    idempotencyKey: link.pendingSingle.idempotencyKey,
+    itemId: null,
+  };
 }
 
 export function syncDraftContext(
@@ -343,8 +363,12 @@ export function startDraftRequest(
   const nextToken = state.requestToken + 1;
   const unresolvedBatch = input.link.hasUnresolvedBatch === true;
   const pendingSingle =
-    input.link.pendingSingleCommand != null
-      ? { command: input.link.pendingSingleCommand, itemId: null }
+    input.link.pendingSingle != null
+      ? {
+          command: input.link.pendingSingle.command,
+          idempotencyKey: input.link.pendingSingle.idempotencyKey,
+          itemId: null,
+        }
       : null;
   return {
     phase: "loading",
@@ -849,11 +873,22 @@ function buildBatchSaveCommand(
   return { _tag: "batch-control", items: batchItems };
 }
 
+function defaultIdempotencyKey(): IdempotencyKey {
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40;
+  bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return IdempotencyKey.make(
+    `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`,
+  );
+}
+
 export async function executeDraftSave(input: {
   readonly state: IssueMemoryDraftSessionState;
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
   readonly link: IssueProjectLinkSnapshot;
+  readonly createIdempotencyKey?: () => IdempotencyKey;
   readonly sendControl: (
     command: DirectAccountControlCommand,
     options?: { readonly idempotencyKey?: IdempotencyKey },
@@ -866,8 +901,8 @@ export async function executeDraftSave(input: {
   });
 
   if (current.pendingSingle !== null) {
-    const { command, itemId } = current.pendingSingle;
-    const result = await input.sendControl(command);
+    const { command, idempotencyKey, itemId } = current.pendingSingle;
+    const result = await input.sendControl(command, { idempotencyKey });
     if (result._tag === "error") {
       return {
         ...current,
@@ -1097,6 +1132,7 @@ export async function executeDraftSave(input: {
   const errorsById = new Map<string, string>();
   let transportError: string | null = null;
   let pendingSingle: IssueMemoryPendingSingle | null = null;
+  const createKey = input.createIdempotencyKey ?? defaultIdempotencyKey;
   for (const item of selected) {
     const command: CorrectMemoryCommand = {
       _tag: "correct-memory",
@@ -1104,11 +1140,12 @@ export async function executeDraftSave(input: {
       statement: item.statement.trim(),
       supersedes: null,
     };
-    const result = await input.sendControl(command);
+    const idempotencyKey = createKey();
+    const result = await input.sendControl(command, { idempotencyKey });
     if (result._tag === "error") {
       transportError = result.message;
       errorsById.set(item.id, result.message);
-      pendingSingle = { command, itemId: item.id };
+      pendingSingle = { command, idempotencyKey, itemId: item.id };
       break;
     }
     const outcome = result.receipt.outcome;

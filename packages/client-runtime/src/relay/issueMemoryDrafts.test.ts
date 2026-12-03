@@ -747,14 +747,17 @@ describe("issueMemoryDrafts coordinator", () => {
       link: legacyLink,
     });
 
-    const sentFirst: Array<DirectAccountControlCommand> = [];
+    const sentFirst: Array<{
+      readonly command: DirectAccountControlCommand;
+      readonly idempotencyKey: IdempotencyKey | undefined;
+    }> = [];
     const afterLostSingle = await executeDraftSave({
       state,
       environmentId: envId,
       projectId: projId,
       link: legacyLink,
-      sendControl: async (command) => {
-        sentFirst.push(command);
+      sendControl: async (command, options) => {
+        sentFirst.push({ command, idempotencyKey: options?.idempotencyKey });
         if (sentFirst.length === 1) {
           return receipt({ _tag: "applied", refs: [] });
         }
@@ -771,6 +774,7 @@ describe("issueMemoryDrafts coordinator", () => {
     expect(afterLostSingle.items).toHaveLength(1);
     expect(afterLostSingle.legacyRelay).toBe(true);
     expect(canSaveDrafts(afterLostSingle)).toBe(true);
+    expect(sentFirst[1]?.idempotencyKey).toBeDefined();
 
     const remainingId = afterLostSingle.items[0]?.id ?? "";
     const attemptedEdit = selectSaveTarget(
@@ -786,7 +790,10 @@ describe("issueMemoryDrafts coordinator", () => {
     expect(attemptedEdit.items[0]?.statement).toBe("Retry backoff starts at 2 seconds.");
     expect(attemptedEdit.target).toEqual({ _tag: "project", sharedProjectId: sharedProjA });
 
-    const replayed: Array<DirectAccountControlCommand> = [];
+    const replayed: Array<{
+      readonly command: DirectAccountControlCommand;
+      readonly idempotencyKey: IdempotencyKey | undefined;
+    }> = [];
     const settled = await executeDraftSave({
       state: {
         ...afterLostSingle,
@@ -799,37 +806,96 @@ describe("issueMemoryDrafts coordinator", () => {
       environmentId: envId,
       projectId: projId,
       link: legacyLink,
-      sendControl: async (command) => {
-        replayed.push(command);
+      sendControl: async (command, options) => {
+        replayed.push({ command, idempotencyKey: options?.idempotencyKey });
         return receipt({ _tag: "replayed", originalRevision: AccountRevision.make(2) });
       },
     });
     expect(replayed).toEqual([sentFirst[1]]);
+    expect(replayed[0]?.idempotencyKey).toBe(sentFirst[1]?.idempotencyKey);
     expect(settled.items).toEqual([]);
     expect(settled.savedCount).toBe(2);
     expect(settled.errorMessage).toBeNull();
   });
 
-  it("keeps pendingSingleMemorySavesAtom alive after all issue subscribers unmount", async () => {
+  it("keeps pendingSingleMemorySavesAtom alive after all issue subscribers unmount and replays its idempotency key across sessions", async () => {
     const registry = AtomRegistry.make({ defaultIdleTTL: 0 });
     try {
-      const command = {
-        _tag: "correct-memory" as const,
-        scope: { _tag: "project" as const, sharedProjectId: sharedProjA },
-        statement: "Export worker streams 500-row chunks.",
-        supersedes: null,
+      const relayA = "https://relay-a.example";
+      const relayB = "https://relay-b.example";
+      const pending = {
+        command: {
+          _tag: "correct-memory" as const,
+          scope: { _tag: "project" as const, sharedProjectId: sharedProjA },
+          statement: "Export worker streams 500-row chunks.",
+          supersedes: null,
+        },
+        idempotencyKey: IdempotencyKey.make("single-key-1"),
       };
       const unsubscribe = registry.subscribe(pendingSingleMemorySavesAtom, () => {});
-      setPendingSingleMemorySave(registry, accountA, command);
+      setPendingSingleMemorySave(registry, accountA, relayA, pending);
       unsubscribe();
       await Promise.resolve();
       expect(pendingSingleMemorySavesAtom.keepAlive).toBe(true);
+      const restored = getPendingSingleMemorySave(
+        registry.get(pendingSingleMemorySavesAtom),
+        accountA,
+        relayA,
+      );
+      expect(restored).toEqual(pending);
       expect(
-        getPendingSingleMemorySave(registry.get(pendingSingleMemorySavesAtom), accountA),
-      ).toEqual(command);
-      expect(
-        getPendingSingleMemorySave(registry.get(pendingSingleMemorySavesAtom), accountB),
+        getPendingSingleMemorySave(registry.get(pendingSingleMemorySavesAtom), accountB, relayA),
       ).toBeNull();
+      expect(
+        getPendingSingleMemorySave(registry.get(pendingSingleMemorySavesAtom), accountA, relayB),
+      ).toBeNull();
+
+      const reopenedLink = resolveIssueProjectLinkSnapshot(
+        makeOverview({
+          linkedTo: sharedProjA,
+          linkGeneration: 1,
+          batchControl: false,
+        }),
+        envId,
+        projId,
+        [],
+        restored,
+      );
+      const issueKey = issueIdentityKey(envId, {
+        projectId: projId,
+        tracker: IssueTrackerKind.make("github"),
+        host: "github.com",
+        scope: "comonad/cocode",
+        key: "111",
+      });
+      let reopened = startDraftRequest(createClosedDraftState(issueKey, accountA), {
+        issueKey,
+        accountId: accountA,
+        includeInternalNotes: false,
+        link: reopenedLink,
+      });
+      reopened = receiveDraftResult(reopened, {
+        requestToken: reopened.requestToken,
+        issueKey,
+        accountId: accountA,
+        result: sampleDrafts,
+        link: reopenedLink,
+      });
+      const replayed: Array<{
+        readonly command: DirectAccountControlCommand;
+        readonly idempotencyKey: IdempotencyKey | undefined;
+      }> = [];
+      await executeDraftSave({
+        state: reopened,
+        environmentId: envId,
+        projectId: projId,
+        link: reopenedLink,
+        sendControl: async (command, options) => {
+          replayed.push({ command, idempotencyKey: options?.idempotencyKey });
+          return receipt({ _tag: "replayed", originalRevision: AccountRevision.make(3) });
+        },
+      });
+      expect(replayed).toEqual([pending]);
     } finally {
       registry.dispose();
     }

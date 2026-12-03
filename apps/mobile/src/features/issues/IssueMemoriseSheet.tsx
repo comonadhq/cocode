@@ -3,7 +3,7 @@ import { IssueMemoryDrafts } from "@cocode/client-runtime/relay";
 import { issueIdentityKey } from "@cocode/client-runtime/state/issues";
 import { squashAtomCommandFailure } from "@cocode/client-runtime/state/runtime";
 import type { EnvironmentId, IssueDetail, IssueRef } from "@cocode/contracts";
-import type { DirectAccountControlCommand, IdempotencyKey } from "@cocode/contracts/sharedContext";
+import { IdempotencyKey, type DirectAccountControlCommand } from "@cocode/contracts/sharedContext";
 import { useContext, useRef, useState } from "react";
 import { Pressable, ScrollView, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -17,6 +17,7 @@ import { Notice } from "../../components/ui/Notice";
 import { Sheet } from "../../components/ui/Sheet";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { Toast } from "../../components/ui/Toast";
+import { uuidv4 } from "../../lib/uuid";
 import { sharedContextAccount } from "../cloud/sharedContextState";
 import { issueEnvironment } from "../../state/issues";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -48,13 +49,14 @@ export function useIssueMemorise(props: {
   const issueKey = issueIdentityKey(environmentId, fullRef);
   const session = accountView.kind === "ready" ? accountView.session : null;
   const accountId = session?.accountId ?? null;
+  const relayOrigin = accountView.kind === "ready" ? accountView.partition.relayOrigin : null;
   const overview = accountView.kind === "ready" ? accountView.overview : null;
   const link = IssueMemoryDrafts.resolveIssueProjectLinkSnapshot(
     overview,
     environmentId,
     reference.projectId,
     pendingBatches,
-    IssueMemoryDrafts.getPendingSingleMemorySave(pendingSingles, accountId),
+    IssueMemoryDrafts.getPendingSingleMemorySave(pendingSingles, accountId, relayOrigin),
   );
 
   const [rawState, setRawState] = useState<IssueMemoryDrafts.IssueMemoryDraftSessionState>(() =>
@@ -89,7 +91,9 @@ export function useIssueMemorise(props: {
     }).then((result) => {
       const liveAccount = registry.get(sharedContextAccount.accountAtom);
       const liveAccountId = liveAccount.kind === "ready" ? liveAccount.session.accountId : null;
-      if (liveAccountId !== accountId) {
+      const liveRelayOrigin =
+        liveAccount.kind === "ready" ? liveAccount.partition.relayOrigin : null;
+      if (liveAccountId !== accountId || liveRelayOrigin !== relayOrigin) {
         return;
       }
       const liveOverview = liveAccount.kind === "ready" ? liveAccount.overview : null;
@@ -101,6 +105,7 @@ export function useIssueMemorise(props: {
         IssueMemoryDrafts.getPendingSingleMemorySave(
           registry.get(IssueMemoryDrafts.pendingSingleMemorySavesAtom),
           accountId,
+          relayOrigin,
         ),
       );
       if (result._tag === "Failure") {
@@ -151,6 +156,7 @@ export function useIssueMemorise(props: {
       environmentId,
       projectId: reference.projectId,
       link,
+      createIdempotencyKey: () => IdempotencyKey.make(uuidv4()),
       sendControl: async (
         command: DirectAccountControlCommand,
         options?: { readonly idempotencyKey?: IdempotencyKey },
@@ -172,16 +178,17 @@ export function useIssueMemorise(props: {
     })
       .then((next) => {
         if (next.pendingSingle !== null) {
-          IssueMemoryDrafts.setPendingSingleMemorySave(
-            registry,
-            accountId,
-            next.pendingSingle.command,
-          );
+          IssueMemoryDrafts.setPendingSingleMemorySave(registry, accountId, relayOrigin, {
+            command: next.pendingSingle.command,
+            idempotencyKey: next.pendingSingle.idempotencyKey,
+          });
         } else if (state.pendingSingle !== null) {
-          IssueMemoryDrafts.setPendingSingleMemorySave(registry, accountId, null);
+          IssueMemoryDrafts.setPendingSingleMemorySave(registry, accountId, relayOrigin, null);
         }
         const liveAccount = registry.get(sharedContextAccount.accountAtom);
         const liveAccountId = liveAccount.kind === "ready" ? liveAccount.session.accountId : null;
+        const liveRelayOrigin =
+          liveAccount.kind === "ready" ? liveAccount.partition.relayOrigin : null;
         const liveOverview = liveAccount.kind === "ready" ? liveAccount.overview : null;
         const liveLink = IssueMemoryDrafts.resolveIssueProjectLinkSnapshot(
           liveOverview,
@@ -191,6 +198,7 @@ export function useIssueMemorise(props: {
           IssueMemoryDrafts.getPendingSingleMemorySave(
             registry.get(IssueMemoryDrafts.pendingSingleMemorySavesAtom),
             accountId,
+            relayOrigin,
           ),
         );
         const syncedNext = IssueMemoryDrafts.syncDraftContext(next, {
@@ -211,7 +219,7 @@ export function useIssueMemorise(props: {
           syncedNext.items.length === 0 &&
           !syncedNext.unresolvedBatch &&
           syncedNext.pendingSingle === null;
-        if (doneAll && liveAccountId === accountId) {
+        if (doneAll && liveAccountId === accountId && liveRelayOrigin === relayOrigin) {
           setSavedNotice(
             syncedNext.savedCount === 0
               ? "Reconciled pending memory batch"
@@ -223,6 +231,7 @@ export function useIssueMemorise(props: {
         setRawState((latest) => {
           if (
             liveAccountId !== accountId ||
+            liveRelayOrigin !== relayOrigin ||
             latest.requestToken !== token ||
             latest.issueKey !== issueKey ||
             latest.accountId !== accountId
