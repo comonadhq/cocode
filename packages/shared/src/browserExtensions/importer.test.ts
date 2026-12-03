@@ -6,8 +6,10 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as NodeCrypto from "node:crypto";
-import { expect } from "vite-plus/test";
+import * as NodeFS from "node:fs";
+import { expect, vi } from "vite-plus/test";
 
+import * as HostProcess from "../HostProcess.ts";
 import { extensionIdFromPublicKeyDer } from "./crx3.ts";
 import { makeBrowserExtensionStore } from "./importer.ts";
 
@@ -728,5 +730,80 @@ it.layer(NodeServices.layer)("BrowserExtensionStore", (it) => {
         ) as { key?: string };
         expect(untouchedSource.key).toBeUndefined();
       }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "stages an unpacked extension on win32 without opening directories and still rejects symlinks",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-ext-win32-" });
+        const store = yield* makeBrowserExtensionStore({
+          storeDir: path.join(tempDir, "store"),
+          chromeVersion: "158.0.8127.88",
+          checkPolicy: () => Effect.void,
+        });
+
+        const unpackedDir = path.join(tempDir, "win-unpacked");
+        yield* fs.makeDirectory(path.join(unpackedDir, "scripts"), { recursive: true });
+        yield* fs.writeFileString(
+          path.join(unpackedDir, "manifest.json"),
+          JSON.stringify({
+            manifest_version: 3,
+            name: "Win Unpacked",
+            version: "1.0.0",
+            permissions: ["storage"],
+          }),
+        );
+        yield* fs.writeFileString(
+          path.join(unpackedDir, "scripts", "content.js"),
+          "console.log('ok');",
+        );
+
+        const realOpen = NodeFS.promises.open.bind(NodeFS.promises);
+        using openSpy = vi
+          .spyOn(NodeFS.promises, "open")
+          .mockImplementation(async (p, flags, m) => {
+            const stat = await NodeFS.promises.lstat(String(p));
+            if (stat.isDirectory()) {
+              const error = Object.assign(new Error("EPERM: operation not permitted, open"), {
+                code: "EPERM",
+              });
+              throw error;
+            }
+            return realOpen(p, flags, m);
+          });
+
+        const staged = yield* store.stage("work", "work", {
+          kind: "unpacked",
+          directoryPath: unpackedDir,
+        });
+        expect(staged.name).toBe("Win Unpacked");
+        expect(openSpy).toHaveBeenCalled();
+
+        const outsideFile = path.join(tempDir, "outside.txt");
+        yield* fs.writeFileString(outsideFile, "secret");
+        yield* fs.symlink(outsideFile, path.join(unpackedDir, "escape.txt"));
+        const symlinkErr = yield* store
+          .stage("work", "work", {
+            kind: "unpacked",
+            directoryPath: unpackedDir,
+          })
+          .pipe(Effect.flip);
+        expect(symlinkErr.reason).toBe("unsafe-archive");
+
+        yield* fs.remove(path.join(unpackedDir, "escape.txt"));
+        const outsideDir = path.join(tempDir, "outside-dir");
+        yield* fs.makeDirectory(outsideDir, { recursive: true });
+        yield* fs.symlink(outsideDir, path.join(unpackedDir, "linked-dir"));
+        const linkedDirErr = yield* store
+          .stage("work", "work", {
+            kind: "unpacked",
+            directoryPath: unpackedDir,
+          })
+          .pipe(Effect.flip);
+        expect(linkedDirErr.reason).toBe("unsafe-archive");
+      }).pipe(Effect.provideService(HostProcess.Platform, "win32"), Effect.scoped),
   );
 });

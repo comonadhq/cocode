@@ -26,6 +26,7 @@ import * as NodeFSP from "node:fs/promises";
 import type * as NodeStream from "node:stream";
 
 import { writeFileStringAtomically } from "../atomicWrite.ts";
+import * as HostProcess from "../HostProcess.ts";
 import { openZipArchiveFromBuffer } from "../zipArchive.ts";
 import { extensionIdFromPublicKeyDer, verifyCrx3 } from "./crx3.ts";
 import { downloadChromeWebStoreCrx } from "./storeClient.ts";
@@ -265,7 +266,9 @@ const copyUnpackedDirectorySafe = Effect.fn("browserExtensions.copyUnpackedDirec
   function* (sourceDir: string, destination: string) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
+    const platform = yield* HostProcess.Platform;
     const resolvedSource = path.resolve(sourceDir);
+    const resolvedDestination = path.resolve(destination);
     const rootStat = yield* Effect.tryPromise({
       try: () => NodeFSP.lstat(resolvedSource),
       catch: (cause) =>
@@ -281,8 +284,16 @@ const copyUnpackedDirectorySafe = Effect.fn("browserExtensions.copyUnpackedDirec
         detail: "Extension source must be a real directory, not a symlink or file.",
       });
     }
+    const win32RealRoot =
+      platform === "win32"
+        ? yield* Effect.tryPromise({
+            try: () => NodeFSP.realpath(resolvedSource),
+            catch: (cause) =>
+              unsafeArchiveError("Could not inspect unpacked extension folder.", cause),
+          })
+        : null;
 
-    yield* fs.makeDirectory(destination, { recursive: true });
+    yield* fs.makeDirectory(resolvedDestination, { recursive: true });
     let fileCount = 0;
     let totalBytes = 0;
     const queue: Array<{ readonly rel: string; readonly abs: string }> = [
@@ -298,22 +309,45 @@ const copyUnpackedDirectorySafe = Effect.fn("browserExtensions.copyUnpackedDirec
     while (queue.length > 0) {
       const current = queue.shift();
       if (current === undefined) break;
-      const dirHandle = yield* Effect.tryPromise({
-        try: () => NodeFSP.open(current.abs, openDirFlags),
-        catch: (cause) => unsafeArchiveError("Could not open unpacked extension folder.", cause),
-      });
-      yield* Effect.tryPromise({
-        try: async () => {
-          const stat = await dirHandle.stat();
-          if (!stat.isDirectory()) {
-            throw unsafeArchiveError("Extension folder entry is not a directory.");
-          }
-        },
-        catch: (cause) =>
-          isBrowserExtensionError(cause)
-            ? cause
-            : unsafeArchiveError("Could not inspect unpacked extension folder.", cause),
-      }).pipe(Effect.ensuring(Effect.promise(() => dirHandle.close()).pipe(Effect.ignore)));
+      if (win32RealRoot !== null) {
+        const dirStat = yield* Effect.tryPromise({
+          try: () => NodeFSP.lstat(current.abs),
+          catch: (cause) =>
+            unsafeArchiveError("Could not inspect unpacked extension folder.", cause),
+        });
+        if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
+          return yield* unsafeArchiveError("Extension folder entry is not a real directory.");
+        }
+        const realDir = yield* Effect.tryPromise({
+          try: () => NodeFSP.realpath(current.abs),
+          catch: (cause) =>
+            unsafeArchiveError("Could not inspect unpacked extension folder.", cause),
+        });
+        const expectedRealDir =
+          current.rel === "" ? win32RealRoot : path.resolve(win32RealRoot, current.rel);
+        if (realDir !== expectedRealDir) {
+          return yield* unsafeArchiveError(
+            "Extension folder contains a symbolic link or junction, which is not allowed.",
+          );
+        }
+      } else {
+        const dirHandle = yield* Effect.tryPromise({
+          try: () => NodeFS.promises.open(current.abs, openDirFlags),
+          catch: (cause) => unsafeArchiveError("Could not open unpacked extension folder.", cause),
+        });
+        yield* Effect.tryPromise({
+          try: async () => {
+            const stat = await dirHandle.stat();
+            if (!stat.isDirectory()) {
+              throw unsafeArchiveError("Extension folder entry is not a directory.");
+            }
+          },
+          catch: (cause) =>
+            isBrowserExtensionError(cause)
+              ? cause
+              : unsafeArchiveError("Could not inspect unpacked extension folder.", cause),
+        }).pipe(Effect.ensuring(Effect.promise(() => dirHandle.close()).pipe(Effect.ignore)));
+      }
       const entries = yield* Effect.tryPromise({
         try: () => NodeFSP.readdir(current.abs),
         catch: (cause) => unsafeArchiveError("Could not read unpacked extension folder.", cause),
@@ -325,8 +359,8 @@ const copyUnpackedDirectorySafe = Effect.fn("browserExtensions.copyUnpackedDirec
         }
         const srcEntry = path.join(current.abs, name);
         const relEntry = current.rel === "" ? name : `${current.rel}/${name}`;
-        const dstEntry = path.resolve(destination, relEntry);
-        if (!dstEntry.startsWith(`${destination}${path.sep}`)) {
+        const dstEntry = path.resolve(resolvedDestination, relEntry);
+        if (!dstEntry.startsWith(`${resolvedDestination}${path.sep}`)) {
           return yield* unsafeArchiveError("Extension folder entry escapes destination.");
         }
         const stat = yield* Effect.tryPromise({
@@ -356,9 +390,20 @@ const copyUnpackedDirectorySafe = Effect.fn("browserExtensions.copyUnpackedDirec
         if (stat.size > remainingBytes) {
           return yield* unsafeArchiveError("Unpacked extension exceeds the 50 MB size limit.");
         }
+        if (win32RealRoot !== null) {
+          const realEntry = yield* Effect.tryPromise({
+            try: () => NodeFSP.realpath(srcEntry),
+            catch: (cause) => unsafeArchiveError("Could not inspect extension file.", cause),
+          });
+          if (realEntry !== path.resolve(win32RealRoot, relEntry)) {
+            return yield* unsafeArchiveError(
+              `Extension folder contains a symbolic link (${relEntry}), which is not allowed.`,
+            );
+          }
+        }
         const bytes = yield* Effect.tryPromise({
           try: async () => {
-            const handle = await NodeFSP.open(srcEntry, openFileFlags);
+            const handle = await NodeFS.promises.open(srcEntry, openFileFlags);
             try {
               const fdStat = await handle.stat();
               if (!fdStat.isFile()) {
