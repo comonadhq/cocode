@@ -1540,6 +1540,11 @@
       "control": "s2-auth-current-snapshots",
       "kind": "shared",
       "reason": "Belongs to the ADR 0020 and ADR 0028 Connect auth matrix outside shared context."
+    },
+    {
+      "control": "b01-preview-open-guard",
+      "kind": "shared",
+      "reason": "Belongs to the ADR 0033 mobile preview fallback matrix outside shared context."
     }
   ]
 }

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "change": "Issue memory drafts across server, web, mobile, and MCP (#111): add IssueMemoryService.draft behind AuthOrchestrationOperateScope RPC (issues.memoryDrafts) and hiddenFromOutsideClients + readsAsCaller MCP tool (draft_issue_memories) scoped to same-project threads; enforce auth-first zero-read denial, repeated-cursor termination, maskCredentials before 128 KiB UTF-8 truncation and post-generation, 100-comment cap, opt-in Jira internal notes, and zero relay writes; add client single-flight command and IssueMemoryDrafts coordinator keyed by full (environmentId, projectId, tracker, host, scope, key) identity with route/account isolation, save-once defaults plus opt-in project link, relink re-confirmation, partial-save edit retention, and legacy-relay fallback; add Memorise UI on web IssueDetailPanel and mobile IssueRouteScreen plus mcp-tool-use eval fixtures",
-  "base": "012b39142e47e3fffdb064824076ab76d0c6e5cf",
+  "base": "e26fe55d18a6c59df4cc4e02d37f8e2b56b44c30",
   "scope": [
     {
       "path": ".astack/models/IssueMemoryDrafts.cfg",

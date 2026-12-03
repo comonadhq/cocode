@@ -104,25 +104,29 @@ export function createAttachmentUploadRegistry<Request, Result>(options: {
       const listener =
         reportProgress === undefined ? undefined : (progress: number) => reportProgress(progress);
       if (listener !== undefined) entry.progressListeners.add(listener);
-      let released = false;
+      let releasePromise: Promise<void> | undefined;
       pump(environmentId);
 
       return {
         result: entry.completion.promise,
         retain: () => {
-          if (!released) entry.retained = true;
+          if (releasePromise === undefined) entry.retained = true;
         },
-        release: async () => {
-          if (released) return;
-          released = true;
+        release: () => {
+          if (releasePromise !== undefined) return releasePromise;
           if (listener !== undefined) entry.progressListeners.delete(listener);
           entry.holders -= 1;
-          if (entry.holders !== 0) return;
+          if (entry.holders !== 0) {
+            releasePromise = Promise.resolve();
+            return releasePromise;
+          }
           transfers.delete(key);
           if (!entry.started) entry.completion.reject(new Error("Upload cancelled."));
           entry.controller.abort();
-          await entry.completion.promise.catch(() => undefined);
-          await releaseUnused(entry);
+          releasePromise = entry.completion.promise
+            .catch(() => undefined)
+            .then(() => releaseUnused(entry));
+          return releasePromise;
         },
       };
     },
