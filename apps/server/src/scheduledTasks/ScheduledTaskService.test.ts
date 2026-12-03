@@ -585,6 +585,106 @@ it.effect.each([
     ),
 );
 
+it.effect.each(["completed", "cancelled"] as const)(
+  "resumes watching a one-time run after a restart when the turn is %s",
+  (status) =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-11-01T07:00:00.000Z"));
+      const projectId = ProjectId.make("project:test");
+      const threadId = ThreadId.make("thread:once");
+      const id = ScheduledTaskId.make("task:once");
+      const sent = yield* Ref.make("");
+      const watched = yield* Deferred.make<void>();
+      const runId = "run:1";
+      const layer = (recovering: boolean) =>
+        ScheduledTaskService.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              ManagedPolicy.layerTest(),
+              Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
+              Layer.mock(ThreadManagementService.ThreadManagementService)({
+                sendToThread: (input) =>
+                  Ref.set(sent, input.messageId).pipe(Effect.as({} as never)),
+                getThreadShell: () => Effect.succeed(threadShell(projectId)),
+                getProjectThreadRecords: () =>
+                  Effect.map(
+                    Ref.get(sent),
+                    (userMessageId) =>
+                      ({
+                        runs: [{ id: runId, userMessageId, status: "running" }],
+                        messages: [{ id: userMessageId, runId }],
+                        turnItems: [],
+                      }) as never,
+                  ),
+                waitForThread: () =>
+                  recovering
+                    ? Effect.succeed({
+                        threadId,
+                        run: { id: runId, status, rootNodeId: "node:root" },
+                        timedOut: false,
+                      } as never)
+                    : Deferred.succeed(watched, undefined).pipe(Effect.andThen(Effect.never)),
+              }),
+              Layer.mock(SecretRequests.SecretRequests)({}),
+              Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+                namedProjectsRoot: "/projects",
+                isScratchProject: () => Effect.succeed(false),
+              }),
+              NodeCrypto.layer,
+              Scheduler.layer,
+            ),
+          ),
+        );
+      yield* Effect.gen(function* () {
+        const service = yield* ScheduledTaskService.ScheduledTaskService;
+        yield* service.upsert({
+          id,
+          title: "Release notes",
+          prompt: "Draft the release notes",
+          enabled: true,
+          schedule: { type: "once", runAt: "2026-11-01T07:01:00.000Z" },
+          projectId,
+          threadId,
+          workspaceStrategy: { type: "root" },
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+        });
+        yield* TestClock.setTime(Date.parse("2026-11-01T07:02:00.000Z"));
+        yield* service.runNow({ id });
+        yield* Deferred.await(watched);
+        const sql = yield* SqlClient.SqlClient;
+        const [row] = yield* sql<{
+          readonly pending_outcome_thread_id?: string;
+          readonly pending_outcome_message_id?: string;
+        }>`SELECT * FROM scheduled_tasks WHERE task_id = ${id}`;
+        assert.deepEqual(
+          [row?.pending_outcome_thread_id, row?.pending_outcome_message_id],
+          [threadId, yield* Ref.get(sent)],
+        );
+      }).pipe(Effect.provide(layer(false)));
+
+      yield* Effect.gen(function* () {
+        const service = yield* ScheduledTaskService.ScheduledTaskService;
+        const result = yield* service.subscribeList().pipe(
+          Stream.filter(({ tasks }) =>
+            status === "completed" ? tasks.length === 0 : tasks[0]?.lastRunStatus === "failed",
+          ),
+          Stream.runHead,
+        );
+        const tasks = Option.getOrThrow(result).tasks;
+        if (status === "completed") assert.lengthOf(tasks, 0);
+        else {
+          assert.equal(tasks[0]?.lastRunError, "The run was cancelled.");
+          assert.equal(tasks[0]?.runCount, 1);
+        }
+      }).pipe(Effect.provide(layer(true)));
+    }).pipe(
+      Effect.provideService(ServerActivation, Effect.never),
+      Effect.provide(SqlitePersistence.layerMemory),
+    ),
+);
+
 it.effect("a bound run follows its thread when promotion moves it mid-send", () =>
   Effect.gen(function* () {
     const scratch = ProjectId.make("project:scratch");

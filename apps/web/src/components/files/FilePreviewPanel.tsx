@@ -2026,6 +2026,12 @@ function LargeFileActions(props: {
 }) {
   const { copyToClipboard, isCopied } = useCopyToClipboard({
     target: props.name,
+    onError: (error) =>
+      toastManager.add({
+        type: "error",
+        title: "Could not copy file",
+        description: error.message,
+      }),
   });
   const [saving, setSaving] = useState(false);
   const refreshAssetUrl = useAssetUrlRefresh(

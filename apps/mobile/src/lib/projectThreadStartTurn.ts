@@ -14,6 +14,7 @@ import {
   threadTitleTextFromPrompt,
 } from "@cocode/client-runtime/operations";
 import { splitsSurrogatePair } from "@cocode/shared/assistantCitations";
+import { trimCutPrefix } from "@cocode/shared/String";
 
 import type { UploadedMobileAttachment } from "./attachmentUpload";
 
@@ -96,7 +97,7 @@ export function deriveThreadTitleFromPrompt(value: string): string {
   const title = threadTitleTextFromPrompt(value) || "New thread";
   if (title.length <= 72) return title;
   const end = splitsSurrogatePair(title, 69) ? 68 : 69;
-  return `${title.slice(0, end).trimEnd()}...`;
+  return `${trimCutPrefix(title.slice(0, end), title.slice(end))}...`;
 }
 
 /** Titles a new task the server has not created yet; one with only attachments shows their count. */

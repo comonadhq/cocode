@@ -23,6 +23,7 @@ import WorkflowRunTagsMigration from "../persistence/Migrations/118_WorkflowRunT
 import WorkflowMailSenderMigration from "../persistence/Migrations/120_WorkflowMailSender.ts";
 import WorkflowPoolsMigration from "../persistence/Migrations/121_WorkflowPools.ts";
 import WorkflowRunSubjectMigration from "../persistence/Migrations/122_WorkflowRunSubject.ts";
+import WorkflowRunTagIndexMigration from "../persistence/Migrations/126_WorkflowRunTagIndex.ts";
 import { type AgentResult, WorkflowAgents } from "./WorkflowAgents.ts";
 import * as WorkflowEngine from "./WorkflowEngine.ts";
 import * as WorkflowRuntime from "./WorkflowRuntime.ts";
@@ -63,6 +64,7 @@ const setup = Effect.fn("setup")(function* (
       Effect.andThen(WorkflowMailSenderMigration),
       Effect.andThen(WorkflowPoolsMigration),
       Effect.andThen(WorkflowRunSubjectMigration),
+      Effect.andThen(WorkflowRunTagIndexMigration),
     ),
     database,
   );
@@ -90,7 +92,15 @@ it.effect(
   "every file in the folder defines workflows, and a saved file is verified before it runs",
   () =>
     Effect.gen(function* () {
-      const { fileSystem, at, runtime } = yield* setup();
+      const changed = yield* Queue.unbounded<FileSystem.WatchEvent>();
+      const { fileSystem, at, runtime } = yield* setup((fileSystem) => ({
+        ...fileSystem,
+        watch: () => Stream.fromQueue(changed),
+      }));
+      const writeOutside = (name: string, contents: string) =>
+        fileSystem
+          .writeFileString(at(name), contents)
+          .pipe(Effect.andThen(Queue.offer(changed, { _tag: "Update", path: at(name) })));
 
       yield* Effect.gen(function* () {
         const workflows = yield* Workflows.Workflows;
@@ -155,7 +165,7 @@ it.effect(
             Stream.filter((snapshot) => (snapshot.definition?.problem != null) === wanted),
             Stream.runHead,
           );
-        yield* fileSystem.writeFileString(at("hold.ts"), greet("hello"));
+        yield* writeOutside("hold.ts", greet("hello"));
         yield* told(true);
         assert.deepStrictEqual(
           (yield* definitions.read).files.map((file) => file.workflows),
@@ -187,7 +197,7 @@ it.effect(
           changed: true,
           problems: [],
         });
-        yield* fileSystem.writeFileString(at("hold.ts"), hold);
+        yield* writeOutside("hold.ts", hold);
         yield* told(false);
 
         // A new file that passes is there from now on, and what it defines can be started.
@@ -209,7 +219,7 @@ it.effect(
             Stream.filter((snapshot) => (snapshot.definition?.problem != null) === wanted),
             Stream.runHead,
           );
-        yield* fileSystem.writeFileString(at("greet.ts"), "CoCode.workflow(");
+        yield* writeOutside("greet.ts", "CoCode.workflow(");
         yield* problem(true);
         const read = yield* definitions.read;
         assert.deepStrictEqual(
@@ -225,8 +235,8 @@ it.effect(
           "hello",
         );
         // And fixes it, saying something else, this time as the file's one default export.
-        yield* fileSystem.writeFileString(
-          at("greet.ts"),
+        yield* writeOutside(
+          "greet.ts",
           greet("hi").replace("\nworkflow(", "\nexport default workflow("),
         );
         yield* problem(false);

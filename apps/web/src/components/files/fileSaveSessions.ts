@@ -1,6 +1,14 @@
+import { thrownErrorMessage } from "@cocode/client-runtime/errors";
 import { AuthFilesystemWriteScope, type EnvironmentId } from "@cocode/contracts";
-import { type AtomCommandResult, runAtomCommand } from "@cocode/client-runtime/state/runtime";
+import {
+  type AtomCommandResult,
+  isAtomCommandInterrupted,
+  runAtomCommand,
+  squashAtomCommandFailure,
+} from "@cocode/client-runtime/state/runtime";
 import { useEffect } from "react";
+
+import { toastManager } from "~/components/ui/toast";
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { projectEnvironment } from "~/state/projects";
@@ -30,6 +38,12 @@ export interface FileSaveSessionDeps {
     contents: string,
   ) => Promise<AtomCommandResult<unknown, unknown>>;
   readonly confirm: (target: FileSaveTarget, contents: string) => boolean;
+  /** Shows a failed write until the user or a timeout dismisses it, then calls `onDismissed`. */
+  readonly reportFailure: (
+    target: FileSaveTarget,
+    result: AtomCommandResult<unknown, unknown>,
+    onDismissed: () => void,
+  ) => void;
   readonly readUnsaved: (target: FileSaveTarget) => string | null;
 }
 
@@ -41,6 +55,7 @@ interface FileSaveSession {
   leases: number;
   /** The last release flushed, and the session stays open until that settles. */
   flushingOnRelease: boolean;
+  failureVisible: boolean;
 }
 
 /**
@@ -70,6 +85,14 @@ export function createFileSaveSessions(deps: FileSaveSessionDeps) {
       },
       persist: (contents) => deps.persist(target, contents),
       onConfirmed: (contents) => deps.confirm(target, contents),
+      // One visible error per file: a draft that keeps failing while the user types does not stack errors.
+      onFailed: (result) => {
+        if (session.failureVisible) return;
+        session.failureVisible = true;
+        deps.reportFailure(target, result, () => {
+          session.failureVisible = false;
+        });
+      },
       onSettled: () => {
         if (!session.flushingOnRelease) return;
         session.flushingOnRelease = false;
@@ -89,6 +112,7 @@ export function createFileSaveSessions(deps: FileSaveSessionDeps) {
       unsubscribeWritable,
       leases: 0,
       flushingOnRelease: false,
+      failureVisible: false,
     };
     return session;
   };
@@ -157,6 +181,18 @@ const fileSaveSessions = createFileSaveSessions({
     }),
   confirm: ({ environmentId, cwd, relativePath }, contents) =>
     confirmProjectFileQueryData(environmentId, cwd, relativePath, contents),
+  reportFailure: (_target, result, onDismissed) => {
+    const reason =
+      result._tag === "Failure" && !isAtomCommandInterrupted(result)
+        ? thrownErrorMessage(squashAtomCommandFailure(result))
+        : null;
+    toastManager.add({
+      type: "error",
+      title: "Could not save file",
+      description: reason ?? "Please try again.",
+      onRemove: onDismissed,
+    });
+  },
   readUnsaved: ({ environmentId, cwd, relativePath }) =>
     getUnsavedProjectFileQueryData(environmentId, cwd, relativePath)?.contents ?? null,
 });

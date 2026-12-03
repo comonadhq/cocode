@@ -261,7 +261,7 @@ describe("installed migration identities", () => {
   });
 
   it("[control:int9-migration-ids] places round 9 upstream migrations at 114 to 123, after 113", () => {
-    expect(readRegistry(registrySource).filter(({ id }) => id > 113)).toEqual([
+    expect(readRegistry(registrySource).filter(({ id }) => id >= 114 && id <= 123)).toEqual([
       { id: 114, name: "SupersededRunAttemptIndex" },
       { id: 115, name: "LayoutCommandApprovals" },
       { id: 116, name: "WorkflowSkippedRuns" },
