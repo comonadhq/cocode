@@ -15,6 +15,7 @@ import { previewFailureText } from "./previewFailureMessages";
 import VirtualTablePreview from "./VirtualTablePreview";
 
 const FIRST_SCREEN_BYTES = 16 * 1024;
+const PREFIX_WAIT_MS = 1_000;
 
 function countLabel(count: number, noun: string, format: Intl.NumberFormat) {
   return `${format.format(count)} ${noun}${count === 1 ? "" : "s"}`;
@@ -121,8 +122,12 @@ export default function LargeTextViewer(props: {
       setPages(screen.pages);
       setMeta(screen.meta);
     };
+    let workerStarted = false;
+    let prefixTimer: ReturnType<typeof setTimeout> | undefined;
     const startWorker = () => {
-      if (controller.signal.aborted) return;
+      clearTimeout(prefixTimer);
+      if (workerStarted || controller.signal.aborted) return;
+      workerStarted = true;
       const engine = new Worker(new URL("./largeText.worker.ts", import.meta.url), {
         type: "module",
       });
@@ -213,10 +218,17 @@ export default function LargeTextViewer(props: {
       scheduleWorker();
     } else if (props.src) {
       const src = props.src;
+      // The worker can index while a stalled prefix request releases its connection.
+      const prefix = new AbortController();
+      controller.signal.addEventListener("abort", () => prefix.abort(), { once: true });
+      prefixTimer = setTimeout(() => {
+        prefix.abort();
+        startWorker();
+      }, PREFIX_WAIT_MS);
       void fetch(src, {
         headers: { Range: `bytes=0-${FIRST_SCREEN_BYTES - 1}` },
         cache: "no-store",
-        signal: controller.signal,
+        signal: prefix.signal,
       })
         .then(async (response) => {
           if (
@@ -229,6 +241,7 @@ export default function LargeTextViewer(props: {
           }
           const total = Number(response.headers.get("content-range")?.split("/")[1]);
           const text = await response.text();
+          if (prefix.signal.aborted) return;
           rememberFirstScreen(src, text, total <= FIRST_SCREEN_BYTES);
           paintFirstScreen(text, total <= FIRST_SCREEN_BYTES);
         })
@@ -239,6 +252,7 @@ export default function LargeTextViewer(props: {
     } else startWorker();
     return () => {
       controller.abort();
+      clearTimeout(prefixTimer);
       copyPending.current?.reject(new Error("Preview closed."));
       copyPending.current = null;
       worker.current?.terminate();

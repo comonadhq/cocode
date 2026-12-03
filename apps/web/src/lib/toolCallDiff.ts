@@ -7,7 +7,10 @@ function toolCallPatch(item: Pick<FileChange, "diffStr" | "fileName" | "changes"
   let patch = item.diffStr;
   if (!patch) return patch;
   const change = item.changes?.[0];
-  const rawFileOperation = change?.operation === "add" || change?.operation === "delete";
+  // OpenCode records a multi-file patch with an `Index:` line before each file.
+  const openCodePatch = (item.changes?.length ?? 0) > 1 && patch.startsWith("Index: ");
+  const rawFileOperation =
+    !openCodePatch && (change?.operation === "add" || change?.operation === "delete");
   if (patch.startsWith("diff --git ") || patch.startsWith("--- ")) {
     if (!rawFileOperation) return patch;
     const parsed = getRenderablePatch(patch, "tool-call-format");
@@ -15,8 +18,9 @@ function toolCallPatch(item: Pick<FileChange, "diffStr" | "fileName" | "changes"
       parsed?.kind === "files" &&
       parsed.files.every((file) => {
         const path = resolveFileDiffPath(file).replaceAll("\\", "/");
+        // A multi-file patch gives an empty added or deleted file a header and no hunk.
         return (
-          file.hunks.length > 0 &&
+          (file.hunks.length > 0 || (item.changes?.length ?? 0) > 1) &&
           item.changes?.some((recorded) => {
             const recordedPath = recorded.path.replaceAll("\\", "/");
             return (
@@ -57,19 +61,18 @@ function relativeHeaderPaths(patch: string | undefined, workspaceRoot: string | 
   const segments = workspaceRoot?.split(windows ? /[\\/]+/ : /\/+/);
   while (segments?.at(-1) === "") segments.pop();
   if (!patch || !segments?.some(Boolean)) return patch;
-  // Windows separates with / or \ (\\ in a quoted header); POSIX only with /, where a \ is part of
-  // a name and a quoted header doubles it.
   const separator = windows ? String.raw`[\\/]+` : "/+";
-  const root = segments
-    .map((segment) =>
-      segment
-        .split("\\")
-        .map((text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-        .join(String.raw`\\\\?`),
-    )
-    .join(separator);
-  const prefix = new RegExp(String.raw`^("?(?:[ab]/)?)${root}${separator}`, windows ? "i" : "");
-  const relative = (name: string) => name.replace(prefix, "$1");
+  const headerPrefix = (quoted: boolean) => {
+    const root = segments
+      .map((segment) => (quoted ? JSON.stringify(segment).slice(1, -1) : segment))
+      .map((segment) => segment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+      .join(separator);
+    return new RegExp(`^(${quoted ? '"' : ""}(?:[ab]/)?)${root}${separator}`, windows ? "i" : "");
+  };
+  const rawPrefix = headerPrefix(false);
+  const quotedPrefix = headerPrefix(true);
+  const relative = (name: string) =>
+    name.replace(name.startsWith('"') ? quotedPrefix : rawPrefix, "$1");
   let inHeader = true;
   return patch
     .split("\n")

@@ -1,3 +1,4 @@
+import * as NodeZlib from "node:zlib";
 import JSZip from "jszip";
 import { expect, it, vi } from "vite-plus/test";
 
@@ -225,6 +226,47 @@ it("reads GNU base-256 TAR modification dates, including ones before 1970", asyn
       "2242-03-16T12:56:32.000Z",
       null,
     ]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it.each([
+  { name: "backup.gz", magic: "ustar\x0000", tar: true, signed: false },
+  { name: "legacy.gz", magic: "", tar: true, signed: true },
+  { name: "notes.gz", magic: "ustar\x0000", tar: false, signed: false },
+])("recognizes TAR files under .gz names by their checksum ($name)", async (test) => {
+  const encode = (value: string) => new TextEncoder().encode(value);
+  const bytes = new Uint8Array(2048).fill(test.tar ? 0 : 97);
+  bytes.set(encode(test.magic), 257);
+  if (test.tar) {
+    bytes.set(encode("notes.txt"), 0);
+    bytes.set(encode("00000000003\0"), 124);
+    bytes.set(encode("00000000000\0"), 136);
+    bytes.fill(32, 148, 156);
+    bytes.set(encode("0"), 156);
+    if (test.signed) bytes[265] = 255;
+    const checksum = bytes
+      .subarray(0, 512)
+      .reduce((sum, byte) => sum + (test.signed && byte >= 128 ? byte - 256 : byte), 0);
+    bytes.set(encode(checksum.toString(8).padStart(6, "0") + "\0 "), 148);
+    bytes.set(encode("hi\n"), 512);
+  }
+  const gzip = NodeZlib.gzipSync(bytes);
+
+  try {
+    const request = await startWorker();
+    expect(
+      await request({
+        type: "open",
+        kind: "archive",
+        name: test.name,
+        bytes: Uint8Array.from(gzip).buffer,
+      }),
+    ).toMatchObject({
+      type: "archive",
+      entries: [test.tar ? { path: "notes.txt", size: 3 } : { path: "notes", size: 2048 }],
+    });
   } finally {
     vi.unstubAllGlobals();
   }

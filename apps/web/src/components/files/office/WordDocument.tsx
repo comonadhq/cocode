@@ -29,9 +29,14 @@ export default function WordDocument(props: {
   const { onError, bytes, onDetails } = props;
   const [opened, setOpened] = useState<Opened>();
   const scroll = useRef<((index: number, y?: number) => void) | null>(null);
+  const following = useRef<{ request: number; laidOut: boolean; pending?: string | undefined }>({
+    request: 0,
+    laidOut: false,
+  });
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Own the document worker and cancel its layout and painting requests when the document changes or unmounts.
   useEffect(() => {
     const controller = new AbortController();
+    const bookmarks = following.current;
     const worker = new Worker(new URL("./document.worker.ts", import.meta.url), { type: "module" });
     const engine = createWorkerClient<WordMethods>(worker);
     const fail = (error: unknown) => {
@@ -84,6 +89,7 @@ export default function WordDocument(props: {
         onDetails(
           `${first.pages.length}${first.loading ? "+" : ""} page${first.pages.length === 1 && !first.loading ? "" : "s"}`,
         );
+        bookmarks.laidOut = !first.loading;
         if (!first.loading) return;
         await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         while (!controller.signal.aborted) {
@@ -92,11 +98,25 @@ export default function WordDocument(props: {
           if (step.pages.length > 1000) throw new Error("Preview limited to 1,000 pages.");
           setOpened({ pages: step.pages, paint, engine });
           onDetails(`${step.pages.length} page${step.pages.length === 1 ? "" : "s"}`);
+          bookmarks.laidOut = true;
+          const { pending, request } = bookmarks;
+          bookmarks.pending = undefined;
+          if (pending !== undefined) {
+            const target = await engine.call(
+              "bookmark",
+              { name: pending },
+              { signal: controller.signal },
+            );
+            if (target && request === bookmarks.request) scroll.current?.(target.index, target.y);
+          }
           break;
         }
       })
       .catch(fail);
     return () => {
+      bookmarks.request++;
+      bookmarks.laidOut = false;
+      bookmarks.pending = undefined;
       controller.abort();
       engine.close();
     };
@@ -107,12 +127,25 @@ export default function WordDocument(props: {
       window.open(link.url, "_blank", "noopener,noreferrer");
       return;
     }
-    void opened.engine
-      .call("bookmark", { name: link.bookmark })
-      .then((target) => {
-        if (target) scroll.current?.(target.index, target.y);
+    const bookmarks = following.current;
+    const request = ++bookmarks.request;
+    bookmarks.pending = undefined;
+    const find = () => opened.engine.call("bookmark", { name: link.bookmark });
+    const laidOut = bookmarks.laidOut;
+    void find()
+      .then(async (found) => {
+        if (request !== bookmarks.request) return;
+        if (!found && !bookmarks.laidOut) {
+          bookmarks.pending = link.bookmark;
+          return;
+        }
+        // Layout may finish before the first lookup returns.
+        const target = found ?? (laidOut ? undefined : await find());
+        if (target && request === bookmarks.request) scroll.current?.(target.index, target.y);
       })
-      .catch(onError);
+      .catch((error) => {
+        if (request === bookmarks.request) onError(error);
+      });
   };
   return (
     <div

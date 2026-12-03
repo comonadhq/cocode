@@ -1,3 +1,4 @@
+import { trimAsciiWhitespace } from "@cocode/contracts";
 import { sanitizeFeatureBranchName } from "@cocode/shared/git";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { useState } from "react";
@@ -64,6 +65,7 @@ export function GitBranchesSheet(_props: GitBranchesSheetProps) {
   const worktreeBaseBranch =
     worktreeBaseBranchOverride ??
     (currentBranchLabel === "Detached HEAD" ? "main" : currentBranchLabel);
+  const baseBranch = trimAsciiWhitespace(worktreeBaseBranch);
   const [worktreeBranchName, setWorktreeBranchName] = useState("");
 
   const disabledExistingBranchNames: Array<string> = [];
@@ -126,11 +128,10 @@ export function GitBranchesSheet(_props: GitBranchesSheetProps) {
           disabled={
             !canChangeThreadBranch ||
             busy ||
-            worktreeBaseBranch.trim().length === 0 ||
+            baseBranch.length === 0 ||
             worktreeBranchName.trim().length === 0
           }
           onPress={() => {
-            const baseBranch = worktreeBaseBranch.trim();
             const newBranch = worktreeBranchName.trim();
             if (baseBranch.length === 0 || newBranch.length === 0) return;
             void gitActions

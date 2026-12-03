@@ -1274,31 +1274,37 @@ it.effect.each([
 );
 
 // regression: #22012 report Android emulator boot failures
-it.effect("includes nested hub boot diagnostics and bounds them to 2,000 characters", () =>
-  Effect.gen(function* () {
-    const diagnostic = "Error: emulator binary missing\n" + "diagnostic output\n".repeat(200);
-    const { service } = yield* fixture(Effect.void, {
-      error: "Failed to spawn emulator",
-      errors: [{ message: "Failed to launch emulator binary", error: diagnostic }],
-    });
-    yield* service.configure({ enabled: true });
-    const error = yield* service
-      .open({
-        threadId: ThreadId.make("nested-boot-failure"),
-        deviceId: "Pixel_API_35",
-        platform: "android",
-      })
-      .pipe(Effect.flip);
-    expect(error._tag).toBe("DeviceBootError");
-    if (error._tag !== "DeviceBootError") return;
-    const expected = `Failed to spawn emulator\n\nFailed to launch emulator binary\n\n${diagnostic}`;
-    expect(error.diagnostics).toBe(`${expected.slice(0, 1_999)}…`);
-    expect(error.diagnostics).toHaveLength(2_000);
-    expect(error.message).toContain(error.diagnostics);
-    const roundTrip = decodeBootError(encodeBootError(error));
-    expect(roundTrip.message).toBe(error.message);
-    expect((yield* service.state).bootingDevices).toEqual([]);
-  }),
+it.effect.each([
+  { boundary: "plain text", ending: "diagnostic output\n".repeat(200), limit: 1_999 },
+  { boundary: "an emoji", ending: `🚀${"b".repeat(10)}`, limit: 1_998 },
+] as const)(
+  "includes nested hub boot diagnostics and bounds them at $boundary",
+  ({ ending, limit }) =>
+    Effect.gen(function* () {
+      const prefix = "Failed to spawn emulator\n\nFailed to launch emulator binary\n\n";
+      const diagnostic = "a".repeat(1_998 - prefix.length) + ending;
+      const { service } = yield* fixture(Effect.void, {
+        error: "Failed to spawn emulator",
+        errors: [{ message: "Failed to launch emulator binary", error: diagnostic }],
+      });
+      yield* service.configure({ enabled: true });
+      const error = yield* service
+        .open({
+          threadId: ThreadId.make("nested-boot-failure"),
+          deviceId: "Pixel_API_35",
+          platform: "android",
+        })
+        .pipe(Effect.flip);
+      expect(error._tag).toBe("DeviceBootError");
+      if (error._tag !== "DeviceBootError") return;
+      expect(error.diagnostics).toBe(`${(prefix + diagnostic).slice(0, limit)}…`);
+      expect(error.diagnostics).toHaveLength(limit + 1);
+      expect(error.message).toContain(error.diagnostics);
+      const roundTrip = decodeBootError(encodeBootError(error));
+      expect(roundTrip.message).toBe(error.message);
+      expect(roundTrip.message.isWellFormed()).toBe(true);
+      expect((yield* service.state).bootingDevices).toEqual([]);
+    }),
 );
 
 it.effect("keeps shutdown successful when subsequent discovery fails", () =>
