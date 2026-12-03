@@ -7,11 +7,14 @@ import {
   BUILT_IN_BROWSER_PROFILES,
   DEFAULT_BROWSER_PROFILE_ID,
   DEFAULT_BROWSER_RECORDING_FRAME_RATE,
+  DEFAULT_SERVER_SETTINGS,
   FILL_PREVIEW_VIEWPORT,
   findBrowserProfile,
   INCOGNITO_BROWSER_PROFILE_ID,
   isBuiltInBrowserProfileId,
   resolveBrowserProfiles,
+  resolveEffectiveBrowserProfileId,
+  type PreviewListProfilesResult,
   type PreviewReportProfilesInput,
   type PreviewReportStatusInput,
   PREVIEW_AUTOMATION_SERVER_OPERATIONS,
@@ -42,7 +45,9 @@ import {
   type PreviewAutomationWaitForInput,
   PreviewClearProfileError,
   type PreviewEvent,
+  type PreviewError,
   type PreviewNavStatus,
+  type PreviewOpenInput,
   type PreviewSessionSnapshot,
   type PreviewViewportSetting,
   ThreadId,
@@ -56,6 +61,7 @@ import { writeFileStringAtomically } from "@cocode/shared/atomicWrite";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { appLinkUrl } from "@cocode/shared/appLinks";
 import { normalizePreviewUrl } from "@cocode/shared/preview";
+import { resolveProjectSettings } from "@cocode/shared/projectSettings";
 import { resolvePreviewViewport } from "@cocode/shared/previewViewport";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -90,6 +96,8 @@ import * as ServerConfig from "../config.ts";
 import { resolveRootCliCommand } from "../cli/invocation.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as PreviewAutomationBroker from "../mcp/PreviewAutomationBroker.ts";
+import * as ProjectionStoreV2 from "../orchestration-v2/ProjectionStore.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as DesktopBrowserChannel from "./DesktopBrowserChannel.ts";
 import * as PreviewAgentActivity from "./PreviewAgentActivity.ts";
 import * as PreviewManager from "./Manager.ts";
@@ -401,6 +409,12 @@ export class ServerBrowser extends Context.Service<
     readonly clearProfile: (profileId: string) => Effect.Effect<void, PreviewClearProfileError>;
 
     readonly profileReporter: Effect.Effect<ProfileReporter, never, Scope.Scope>;
+
+    readonly listProfiles: Effect.Effect<PreviewListProfilesResult>;
+
+    readonly openPreview: (
+      input: PreviewOpenInput,
+    ) => Effect.Effect<PreviewSessionSnapshot, PreviewError>;
   }
 >()("cocode/preview/ServerBrowser") {}
 
@@ -699,6 +713,8 @@ const make = Effect.gen(function* () {
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const previewBrowser = yield* PreviewBrowser.PreviewBrowser;
+  const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const projectionStore = yield* ProjectionStoreV2.ProjectionStoreV2;
   const desktopChannel = yield* DesktopBrowserChannel.DesktopBrowserChannel;
   const agentTurns = yield* (yield* PreviewAgentActivity.PreviewAgentActivity).changes;
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
@@ -2228,20 +2244,91 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  const profileStatus = () => {
-    const profiles = reportedProfiles?.profiles ?? BUILT_IN_BROWSER_PROFILES;
+  const listProfiles: ServerBrowser["Service"]["listProfiles"] = Effect.sync(() => ({
+    profiles: reportedProfiles?.profiles ?? BUILT_IN_BROWSER_PROFILES,
+    defaultProfileId: reportedProfiles?.defaultProfileId ?? DEFAULT_BROWSER_PROFILE_ID,
+  }));
+
+  const resolveThreadDefaultProfile = Effect.fn("ServerBrowser.resolveThreadDefaultProfile")(
+    function* (threadId: ThreadId) {
+      const profiles = reportedProfiles?.profiles ?? BUILT_IN_BROWSER_PROFILES;
+      const fallbackProfileId = reportedProfiles?.defaultProfileId ?? DEFAULT_BROWSER_PROFILE_ID;
+      const shell = yield* projectionStore.getThreadShell(threadId).pipe(
+        Effect.tapError((cause) =>
+          Effect.logWarning("failed to read thread shell for browser profile", {
+            threadId,
+            cause,
+          }),
+        ),
+        Effect.orElseSucceed(() => null),
+      );
+      const settings = yield* serverSettings.getSettings.pipe(
+        Effect.tapError((cause) =>
+          Effect.logWarning("failed to read server settings for browser profile", {
+            threadId,
+            cause,
+          }),
+        ),
+        Effect.orElseSucceed(() => DEFAULT_SERVER_SETTINGS),
+      );
+      const projectBrowserProfileId = resolveProjectSettings(settings, shell?.projectId ?? null)
+        .settings.projectBrowserProfileId;
+      const effective = resolveEffectiveBrowserProfileId({
+        profiles,
+        fallbackProfileId,
+        projectBrowserProfileId,
+      });
+      const hasExplicitDefault =
+        reportedProfiles !== null ||
+        (projectBrowserProfileId !== null && effective.staleProjectProfileId === null);
+      return {
+        profiles,
+        defaultProfileId: hasExplicitDefault ? effective.profileId : undefined,
+      };
+    },
+  );
+
+  const openPreview: ServerBrowser["Service"]["openPreview"] = Effect.fn(
+    "ServerBrowser.openPreview",
+  )(function* (input) {
+    if (input.profileId !== undefined) {
+      return yield* manager.open(input);
+    }
+    const resolved = yield* resolveThreadDefaultProfile(input.threadId);
+    return yield* manager.open(
+      resolved.defaultProfileId === undefined
+        ? input
+        : { ...input, profileId: resolved.defaultProfileId },
+    );
+  });
+
+  const profileStatus = async (threadId: ThreadId | undefined) => {
+    const resolved =
+      threadId === undefined
+        ? {
+            profiles: reportedProfiles?.profiles ?? BUILT_IN_BROWSER_PROFILES,
+            defaultProfileId: reportedProfiles?.defaultProfileId,
+          }
+        : await runPromise(resolveThreadDefaultProfile(threadId));
     return {
-      profiles: profiles.map((profile) => ({
+      profiles: resolved.profiles.map((profile) => ({
         id: profile.id,
         name: profile.name,
         ...(profile.kind === "incognito" ? { incognito: true } : {}),
       })),
-      ...(reportedProfiles ? { defaultProfileId: reportedProfiles.defaultProfileId } : {}),
+      ...(resolved.defaultProfileId === undefined
+        ? {}
+        : { defaultProfileId: resolved.defaultProfileId }),
     };
   };
 
-  const resolveOpenProfile = (requested: string | undefined): string | undefined => {
-    if (requested === undefined) return reportedProfiles?.defaultProfileId;
+  const resolveOpenProfile = async (
+    requested: string | undefined,
+    threadId: ThreadId,
+  ): Promise<string | undefined> => {
+    if (requested === undefined) {
+      return (await runPromise(resolveThreadDefaultProfile(threadId))).defaultProfileId;
+    }
     const profiles = reportedProfiles?.profiles ?? BUILT_IN_BROWSER_PROFILES;
     const wanted = requested.toLowerCase();
     const match =
@@ -2296,7 +2383,9 @@ const make = Effect.gen(function* () {
   const statusWithTitle = async (
     tab: ServerTab | undefined,
     agentSessionId?: string,
+    threadId?: ThreadId,
   ): Promise<PreviewAutomationStatus> => {
+    const targetThreadId = threadId ?? (tab ? ThreadId.make(tab.threadId) : undefined);
     if (!tab) {
       return {
         available: true,
@@ -2305,13 +2394,13 @@ const make = Effect.gen(function* () {
         url: null,
         title: null,
         loading: false,
-        ...profileStatus(),
+        ...(await profileStatus(targetThreadId)),
       };
     }
     const url = ServerBrowserPage.withoutDataPayload(tab.page.url());
     const loadError = loadErrorOf(tab);
     const statusUrl = loadError?.url ?? (url === "about:blank" ? null : url);
-    const [viewport, title] = await Promise.all([
+    const [viewport, title, profiles] = await Promise.all([
       tab.desktop
         ? withinStatusDeadline(desktopStatusViewport(tab), () => tab.desktopViewport)
         : tab.page.viewportSize(),
@@ -2321,6 +2410,7 @@ const make = Effect.gen(function* () {
             tab.page.title().catch(() => ""),
             () => "",
           ).then((title) => title || null),
+      profileStatus(targetThreadId),
     ]);
     return {
       available: true,
@@ -2356,7 +2446,7 @@ const make = Effect.gen(function* () {
           visible: isVisible(candidate),
           ...(candidate.profileId === undefined ? {} : { profileId: candidate.profileId }),
         })),
-      ...profileStatus(),
+      ...profiles,
       downloads: tab.downloads.map(({ fileName, path, sizeBytes, url, completedAt }) => ({
         fileName,
         path,
@@ -2751,6 +2841,7 @@ const make = Effect.gen(function* () {
             ? latestThreadTab(request.threadId, request.agentSessionId)
             : tabs.get(tabKey(request.threadId, request.tabId)),
           request.agentSessionId,
+          ThreadId.make(request.threadId),
         );
       case "open": {
         if (!request.agentSessionId)
@@ -2803,7 +2894,9 @@ const make = Effect.gen(function* () {
             ? found
             : undefined;
         const navigationTimeout = Math.min(request.timeoutMs, NAVIGATION_TIMEOUT_MS);
-        const profileId = existing ? undefined : resolveOpenProfile(open.profileId);
+        const profileId = existing
+          ? undefined
+          : await resolveOpenProfile(open.profileId, ThreadId.make(request.threadId));
         if (!existing) closeIdleAgentTabs();
         const tab =
           existing ??
@@ -3882,6 +3975,8 @@ const make = Effect.gen(function* () {
     attachViewer,
     clearProfile,
     profileReporter,
+    listProfiles,
+    openPreview,
     openDownload,
     answerFileChooser,
   });

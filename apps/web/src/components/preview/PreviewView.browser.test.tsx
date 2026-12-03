@@ -6,13 +6,16 @@ import {
   EnvironmentId,
   FILL_PREVIEW_VIEWPORT,
   ThreadId,
+  type PreviewListProfilesResult,
 } from "@cocode/contracts";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { type ComponentProps } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { act, render } from "../../../test/render";
+import { previewEnvironment } from "~/state/preview";
 
 import type { PreviewableServer } from "./useDiscoveredLocalServers";
 
@@ -41,6 +44,8 @@ const mocks = vi.hoisted(() => ({
   recordingTabIds: new Set<string>(),
   recordingRuntimeTabId: null as string | null,
   recordVisitForThread: vi.fn(),
+  snapshotProfileId: undefined as string | undefined,
+  supportsServerBrowser: false,
 }));
 
 const STUB_BROWSER_DEFAULTS = {
@@ -142,10 +147,17 @@ vi.mock(import("~/previewStateStore"), async (original) => ({
               navStatus: { _tag: "Success", url: "http://example.com/", title: "Example" },
               canGoBack: false,
               canGoForward: false,
+              ...(mocks.snapshotProfileId === undefined
+                ? {}
+                : { profileId: mocks.snapshotProfileId }),
               updatedAt: "2026-07-13T00:00:00.000Z",
             },
           },
   })) as never,
+}));
+vi.mock(import("~/state/entities"), async (original) => ({
+  ...(await original()),
+  useEnvironmentSupportsServerBrowser: () => mocks.supportsServerBrowser,
 }));
 vi.mock(import("~/state/environments"), async (original) => ({
   ...(await original()),
@@ -479,5 +491,32 @@ describe("PreviewView", () => {
     await expect.element(findBar).not.toBeInTheDocument();
     await screen.rerender(tabView("tab-1"));
     await expect.element(findBar).not.toBeInTheDocument();
+  });
+
+  it("names a server-reported profile reactively when serverBrowser capability is enabled on a tunneled environment", async () => {
+    setup();
+    mocks.streamedServerTab = true;
+    mocks.snapshotProfileId = "profile-remote-work";
+    mocks.supportsServerBrowser = true;
+    const listAtom = Atom.make(
+      AsyncResult.success<PreviewListProfilesResult>({
+        profiles: [
+          ...BUILT_IN_BROWSER_PROFILES,
+          { id: "profile-remote-work", name: "Remote Work", kind: "persistent" },
+        ],
+        defaultProfileId: DEFAULT_BROWSER_PROFILE_ID,
+      }),
+    );
+    vi.spyOn(previewEnvironment, "listProfiles").mockReturnValue(
+      listAtom as unknown as ReturnType<typeof previewEnvironment.listProfiles>,
+    );
+    try {
+      await using _screen = await render(view());
+      await expect.element(page.getByText("Remote Work")).toBeVisible();
+    } finally {
+      mocks.snapshotProfileId = undefined;
+      mocks.supportsServerBrowser = false;
+      vi.restoreAllMocks();
+    }
   });
 });

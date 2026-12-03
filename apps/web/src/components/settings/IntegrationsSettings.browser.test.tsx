@@ -153,6 +153,9 @@ it.each([
     expect(isInert(screen.getByRole("switch", { name: "Agent browser access" }).element())).toBe(
       false,
     );
+    expect(
+      isInert(screen.getByRole("combobox", { name: "Project browser profile" }).element()),
+    ).toBe(false);
     await expect.element(screen.getByRole("button", { name: "Add profile" })).toBeEnabled();
     await userEvent.click(screen.getByRole("button", { name: "Work options" }));
     const defaultProfile = page.getByRole("menuitem", { name: "Set as default" });
@@ -185,4 +188,176 @@ it("saves a typed default viewport size on Enter", async () => {
     width: 1440,
     height: 800,
   });
+});
+
+it("[control:b03-web-settings-profile] warns when a saved project browser profile is missing and offers available profiles", async () => {
+  await ensureClientSettingsHydrated();
+  await persistClientSettingsPatch(
+    {
+      browserProfiles: [{ id: "work", name: "Work", kind: "persistent" }],
+      browserDefaultProfileId: "default",
+    },
+    async () => {},
+  );
+  const staleConfig: ServerConfig = {
+    ...config,
+    settings: {
+      ...config.settings,
+      projectSettingsOverrides: {
+        [ProjectId.make("browser-project")]: { projectBrowserProfileId: "deleted-profile" },
+      },
+    },
+  };
+  environments[0] = { ...requirePresent(environments[0]), serverConfig: staleConfig };
+  try {
+    await using screen = await render(
+      <SettingsScopeProvider search={{ project: group.projectKey }} onChange={() => {}}>
+        <BrowserSettingsPanel />
+      </SettingsScopeProvider>,
+      { router: "/settings/browser" },
+    );
+
+    const picker = screen.getByRole("combobox", { name: "Project browser profile" });
+    await expect.element(picker).toHaveTextContent("Removed profile");
+    await expect
+      .element(
+        screen.getByText(
+          "The saved browser profile is no longer available. New tabs will fall back to Default until you pick another profile or reset.",
+        ),
+      )
+      .toBeVisible();
+    await userEvent.click(picker);
+    await expect.element(page.getByRole("option", { name: "Work" })).toBeVisible();
+    await expect.element(page.getByRole("option", { name: "Incognito" })).toBeVisible();
+    await expect.element(page.getByRole("option", { name: "Use default (Default)" })).toBeVisible();
+  } finally {
+    environments[0] = { ...requirePresent(environments[0]), serverConfig: config };
+  }
+});
+
+it("selects Inherit when a project inherits an environment browser profile and names stale inherited profiles", async () => {
+  await ensureClientSettingsHydrated();
+  await persistClientSettingsPatch(
+    {
+      browserProfiles: [{ id: "work", name: "Work", kind: "persistent" }],
+      browserDefaultProfileId: "default",
+    },
+    async () => {},
+  );
+  const envWorkConfig: ServerConfig = {
+    ...config,
+    settings: { ...config.settings, projectBrowserProfileId: "work" },
+  };
+  environments[0] = { ...requirePresent(environments[0]), serverConfig: envWorkConfig };
+  try {
+    await using screen = await render(
+      <SettingsScopeProvider search={{ project: group.projectKey }} onChange={() => {}}>
+        <BrowserSettingsPanel />
+      </SettingsScopeProvider>,
+      { router: "/settings/browser" },
+    );
+
+    const picker = screen.getByRole("combobox", { name: "Project browser profile" });
+    await expect.element(picker).toHaveTextContent("Inherit (Work)");
+  } finally {
+    environments[0] = { ...requirePresent(environments[0]), serverConfig: config };
+  }
+
+  const envStaleConfig: ServerConfig = {
+    ...config,
+    settings: { ...config.settings, projectBrowserProfileId: "deleted-env-profile" },
+  };
+  environments[0] = { ...requirePresent(environments[0]), serverConfig: envStaleConfig };
+  try {
+    await using screen = await render(
+      <SettingsScopeProvider search={{ project: group.projectKey }} onChange={() => {}}>
+        <BrowserSettingsPanel />
+      </SettingsScopeProvider>,
+      { router: "/settings/browser" },
+    );
+
+    const picker = screen.getByRole("combobox", { name: "Project browser profile" });
+    await expect.element(picker).toHaveTextContent("Inherit (Removed profile)");
+  } finally {
+    environments[0] = { ...requirePresent(environments[0]), serverConfig: config };
+  }
+});
+
+it("formats browser profile names instead of raw profile ids in the inheritance popover", async () => {
+  await ensureClientSettingsHydrated();
+  await persistClientSettingsPatch(
+    {
+      browserProfiles: [{ id: "profile-uuid-work", name: "Work", kind: "persistent" }],
+      browserDefaultProfileId: "default",
+    },
+    async () => {},
+  );
+  const overriddenConfig: ServerConfig = {
+    ...config,
+    settings: {
+      ...config.settings,
+      projectSettingsOverrides: {
+        [ProjectId.make("browser-project")]: { projectBrowserProfileId: "profile-uuid-work" },
+      },
+    },
+  };
+  environments[0] = { ...requirePresent(environments[0]), serverConfig: overriddenConfig };
+  try {
+    await using screen = await render(
+      <SettingsScopeProvider search={{ project: group.projectKey }} onChange={() => {}}>
+        <BrowserSettingsPanel />
+      </SettingsScopeProvider>,
+      { router: "/settings/browser" },
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: "Overridden for this project. Show where this value comes from",
+      }),
+    );
+    await expect.element(page.getByText("Use default")).toBeVisible();
+    await expect.element(page.getByText("profile-uuid-work")).not.toBeInTheDocument();
+  } finally {
+    environments[0] = { ...requirePresent(environments[0]), serverConfig: config };
+  }
+});
+
+it("suppresses stale profile warnings while a server-browser profile catalog has not loaded", async () => {
+  await ensureClientSettingsHydrated();
+  await persistClientSettingsPatch(
+    { browserProfiles: [], browserDefaultProfileId: "default" },
+    async () => {},
+  );
+  const remoteConfig: ServerConfig = {
+    ...config,
+    environment: {
+      ...config.environment,
+      capabilities: { ...config.environment.capabilities, serverBrowser: true },
+    },
+    settings: {
+      ...config.settings,
+      projectSettingsOverrides: {
+        [ProjectId.make("browser-project")]: { projectBrowserProfileId: "remote-work" },
+      },
+    },
+  };
+  environments[0] = { ...requirePresent(environments[0]), serverConfig: remoteConfig };
+  try {
+    await using screen = await render(
+      <SettingsScopeProvider search={{ project: group.projectKey }} onChange={() => {}}>
+        <BrowserSettingsPanel />
+      </SettingsScopeProvider>,
+      { router: "/settings/browser" },
+    );
+
+    await expect
+      .element(
+        screen.getByText(
+          "The saved browser profile is no longer available. New tabs will fall back to Default until you pick another profile or reset.",
+        ),
+      )
+      .not.toBeInTheDocument();
+  } finally {
+    environments[0] = { ...requirePresent(environments[0]), serverConfig: config };
+  }
 });

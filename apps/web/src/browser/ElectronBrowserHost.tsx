@@ -5,6 +5,7 @@ import {
   type DesktopPreviewOpenLinkEvent,
   type EnvironmentId,
   FILL_PREVIEW_VIEWPORT,
+  type ScopedThreadRef,
 } from "@cocode/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { runAtomCommand } from "@cocode/client-runtime/state/runtime";
@@ -26,12 +27,12 @@ import { readPreviewTunnelUrl } from "~/state/previewTunnel";
 import { useEnvironmentScope } from "~/state/session";
 
 import { readPreviewAnnotationTheme } from "./annotationTheme";
-import { useBrowserDefaults } from "./browserDefaults";
 import { useBrowserPointerStore } from "./browserPointerStore";
 import { HostedBrowserWebview } from "./HostedBrowserWebview";
 import { openUrlInPreview } from "./openFileInPreview";
 import { rendersServerTabNatively } from "./previewRuntime";
 import { previewRuntimeTabId } from "./previewRuntimeTabId";
+import { useThreadEffectiveBrowserProfileId } from "./projectBrowserProfile";
 
 /** Every session this window renders as a hosted webview, in a fixed (non-display) order. */
 function hostedBrowserSessions(
@@ -174,17 +175,23 @@ function AuthorizedBrowserWebview(props: ComponentProps<typeof HostedBrowserWebv
     props.threadRef.environmentId,
     AuthPreviewOperateScope,
   );
-  const profileId = useTabProfileId(props.profileId);
-  return canOperatePreview ? <HostedBrowserWebview {...props} profileId={profileId} /> : null;
+  const profileId = useTabProfileId(props.threadRef, props.profileId);
+  return canOperatePreview && profileId !== undefined ? (
+    <HostedBrowserWebview {...props} profileId={profileId} />
+  ) : null;
 }
 
 // Latch after hydration: Electron fixes the partition when the guest attaches.
-function useTabProfileId(profileId: string | undefined): string | undefined {
+function useTabProfileId(
+  threadRef: ScopedThreadRef,
+  profileId: string | undefined,
+): string | undefined {
   const hydrated = useClientSettingsHydrated();
-  const defaultProfileId = useBrowserDefaults().profileId;
   const [fallback, setFallback] = useState<string | undefined>(undefined);
-  if (profileId === undefined && hydrated && fallback === undefined) {
-    setFallback(defaultProfileId);
+  const needsFallback = profileId === undefined && fallback === undefined;
+  const resolution = useThreadEffectiveBrowserProfileId(threadRef, needsFallback);
+  if (needsFallback && hydrated && resolution.ready) {
+    setFallback(resolution.profileId);
   }
   return profileId ?? fallback;
 }

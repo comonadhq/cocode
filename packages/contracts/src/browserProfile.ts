@@ -57,3 +57,32 @@ export function findBrowserProfile(
 ): BrowserProfile | undefined {
   return id === undefined ? undefined : profiles.find((profile) => profile.id === id);
 }
+
+export interface EffectiveBrowserProfile {
+  readonly profileId: BrowserProfileId;
+  readonly staleProjectProfileId: BrowserProfileId | null;
+}
+
+export function resolveEffectiveBrowserProfileId(input: {
+  readonly profiles: ReadonlyArray<BrowserProfile>;
+  readonly fallbackProfileId: BrowserProfileId | undefined;
+  readonly projectBrowserProfileId: BrowserProfileId | null | undefined;
+  readonly explicitProfileId?: BrowserProfileId | undefined;
+}): EffectiveBrowserProfile {
+  if (input.explicitProfileId !== undefined) {
+    return { profileId: input.explicitProfileId, staleProjectProfileId: null };
+  }
+  const fallback =
+    input.profiles.find(
+      (profile) => profile.id === input.fallbackProfileId && profile.kind !== "incognito",
+    )?.id ?? DEFAULT_BROWSER_PROFILE_ID;
+  const projectProfileId = input.projectBrowserProfileId;
+  if (projectProfileId === null || projectProfileId === undefined) {
+    return { profileId: fallback, staleProjectProfileId: null };
+  }
+  const matched = findBrowserProfile(input.profiles, projectProfileId);
+  if (matched !== undefined) {
+    return { profileId: matched.id, staleProjectProfileId: null };
+  }
+  return { profileId: fallback, staleProjectProfileId: projectProfileId };
+}

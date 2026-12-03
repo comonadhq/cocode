@@ -26,6 +26,11 @@ export function createPreviewEnvironmentAtoms<R, E>(
       tag: WS_METHODS.previewList,
       staleTimeMs: 5_000,
     }),
+    listProfiles: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:preview:list-profiles",
+      tag: WS_METHODS.previewListProfiles,
+      staleTimeMs: 30_000,
+    }),
     events: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:preview:events",
       tag: WS_METHODS.subscribePreviewEvents,

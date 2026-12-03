@@ -1,8 +1,13 @@
 import {
+  DEFAULT_BROWSER_PROFILE_ID,
   DEFAULT_SERVER_SETTINGS,
+  ProjectId,
+  resolveBrowserProfiles,
+  type BrowserProfile,
   type ManagedPolicySummary,
   type ServerSettingsPatch,
 } from "@cocode/contracts";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { AsyncResult } from "effect/reactivity";
 import type { ReactNode } from "react";
 import { act } from "react";
@@ -18,6 +23,11 @@ const { Children, mocks } = vi.hoisted(() => ({
     targets: [] as ReturnType<typeof environment>[],
     readOnly: new Set<string>(),
     projectSelected: false,
+    browserProfiles: {
+      profiles: [] as ReadonlyArray<BrowserProfile>,
+      fallbackProfileId: "default",
+      catalogComplete: true,
+    },
   },
 }));
 
@@ -61,6 +71,13 @@ vi.mock("../../state/session", () => ({
     ),
 }));
 vi.mock("../../state/server", () => ({ serverEnvironment: { updateSettings: {} } }));
+vi.mock("../../state/preview", () => ({
+  useEnvironmentBrowserProfiles: () => ({
+    profiles: resolveBrowserProfiles(mocks.browserProfiles.profiles),
+    fallbackProfileId: mocks.browserProfiles.fallbackProfileId,
+    catalogComplete: mocks.browserProfiles.catalogComplete,
+  }),
+}));
 vi.mock("../../state/environments", () => ({ useEnvironments: () => ({ environments: [] }) }));
 vi.mock("../../state/use-atom-command", () => ({
   useAtomCommand: () => mocks.updateSettings,
@@ -99,8 +116,47 @@ vi.mock("./components/IssueTrackerSection", () => ({ IssueTrackerSection: () => 
 vi.mock("./components/SourceControlProvidersSection", () => ({
   SourceControlProvidersSection: () => null,
 }));
-vi.mock("./components/SettingsSection", () => ({ SettingsSection: Children }));
-vi.mock("../../components/ui/ListChoiceRow", () => ({ ListChoiceRow: () => null }));
+vi.mock("./components/SettingsSection", () => ({
+  SettingsSection: ({
+    title,
+    footer,
+    children,
+  }: {
+    title?: string;
+    footer?: string;
+    children?: ReactNode;
+  }) => (
+    <section aria-label={title}>
+      {children}
+      {footer ? <p>{footer}</p> : null}
+    </section>
+  ),
+}));
+vi.mock("../../components/ui/ListChoiceRow", () => ({
+  ListChoiceRow: ({
+    label,
+    description,
+    selected,
+    disabled,
+    onPress,
+  }: {
+    label: string;
+    description?: string;
+    selected?: boolean;
+    disabled?: boolean;
+    onPress: () => void;
+  }) => (
+    <button
+      role="radio"
+      aria-checked={Boolean(selected)}
+      aria-description={description}
+      disabled={disabled}
+      onClick={onPress}
+    >
+      {label}
+    </button>
+  ),
+}));
 vi.mock("./components/SettingsSwitchRow", () => ({
   SettingsSwitchRow: ({
     label,
@@ -183,6 +239,11 @@ beforeEach(() => {
   mocks.targets = [environment("local", "Local")];
   mocks.projectSelected = false;
   mocks.readOnly = new Set();
+  mocks.browserProfiles = {
+    profiles: [],
+    fallbackProfileId: DEFAULT_BROWSER_PROFILE_ID,
+    catalogComplete: true,
+  };
   mocks.alert.mockReset();
   mocks.updateSettings.mockReset();
   mocks.updateSettings.mockResolvedValue(AsyncResult.success(undefined));
@@ -273,5 +334,96 @@ describe("SettingsServerControlsRouteScreen", () => {
     expect(row("Snooze until limits reset").disabled).toBe(false);
     expect(row("Auto-settle inactive threads").disabled).toBe(false);
     expect(button("Apply auto-settle defaults")?.disabled).toBe(true);
+  });
+
+  it("[control:b03-mobile-settings-profile] selects, clears, and warns on stale project browser profiles", async () => {
+    mocks.projectSelected = true;
+    mocks.browserProfiles = {
+      profiles: [{ id: "work", name: "Work", kind: "persistent" }],
+      fallbackProfileId: DEFAULT_BROWSER_PROFILE_ID,
+      catalogComplete: true,
+    };
+    const target = environment("local", "Local");
+    target.serverConfig.settings.projectSettingsOverrides = {
+      [ProjectId.make("project")]: { projectBrowserProfileId: "removed-profile" },
+    };
+    mocks.targets = [target];
+    mocks.updateSettings.mockResolvedValue(AsyncResult.success(undefined));
+
+    act(() => root.render(<SettingsThreadsRouteScreen />));
+
+    const section = requirePresent(
+      container.querySelector('section[aria-label="Project browser profile"]'),
+    );
+    expect(section.textContent).toContain(
+      "The saved browser profile is no longer available. New tabs will fall back to Default until you pick another profile or reset.",
+    );
+    const radio = (label: string) =>
+      requirePresent(
+        [...section.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(
+          (button) => button.textContent === label,
+        ),
+      );
+    expect(radio("Removed profile").getAttribute("aria-checked")).toBe("true");
+
+    await act(async () => radio("Work").click());
+    expect(mocks.updateSettings).toHaveBeenLastCalledWith({
+      environmentId: "local",
+      input: {
+        patch: {
+          projectSettingsOverrides: {
+            project: { projectBrowserProfileId: "work" },
+          },
+        },
+      },
+    });
+
+    await act(async () => radio("Use default (Default)").click());
+    expect(mocks.updateSettings).toHaveBeenLastCalledWith({
+      environmentId: "local",
+      input: {
+        patch: {
+          projectSettingsOverrides: {
+            project: {},
+          },
+        },
+      },
+    });
+  });
+
+  it("keeps a single checked radio when a project inherits a stale environment browser profile and suppresses stale warnings when incomplete", () => {
+    mocks.projectSelected = true;
+    mocks.browserProfiles = {
+      profiles: [{ id: "work", name: "Work", kind: "persistent" }],
+      fallbackProfileId: DEFAULT_BROWSER_PROFILE_ID,
+      catalogComplete: true,
+    };
+    const target = environment("local", "Local");
+    target.serverConfig.settings.projectBrowserProfileId = "removed-env-profile";
+    mocks.targets = [target];
+
+    act(() => root.render(<SettingsThreadsRouteScreen />));
+
+    const section = requirePresent(
+      container.querySelector('section[aria-label="Project browser profile"]'),
+    );
+    const checked = [
+      ...section.querySelectorAll<HTMLButtonElement>('[role="radio"][aria-checked="true"]'),
+    ];
+    expect(checked.map((button) => button.textContent)).toEqual(["Inherit (Removed profile)"]);
+    expect(section.textContent).toContain(
+      "The environment's saved browser profile is no longer available. Pick a project override here or reset it at environment scope.",
+    );
+
+    mocks.browserProfiles = {
+      profiles: [],
+      fallbackProfileId: DEFAULT_BROWSER_PROFILE_ID,
+      catalogComplete: false,
+    };
+    act(() => root.render(<SettingsThreadsRouteScreen key="incomplete" />));
+    const incompleteSection = requirePresent(
+      container.querySelector('section[aria-label="Project browser profile"]'),
+    );
+    expect(incompleteSection.textContent).not.toContain("no longer available");
   });
 });

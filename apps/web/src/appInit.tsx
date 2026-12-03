@@ -269,7 +269,7 @@ export function startAppServices(): AppRouter {
   startAgentOpenedPreviews();
   if (isElectron) startElectronBrowserHost();
   startPreviewTitleRecording();
-  startBrowserProfileReporting();
+  if (isElectron) startBrowserProfileReporting();
   installChatRouteCommands(router);
   installCommandPaletteCommands(router);
   registerOpenFavoriteEditorCommand();

@@ -1,7 +1,12 @@
 import { useNavigation } from "@react-navigation/native";
 import { SettingsRow } from "./components/SettingsRow";
-import { AuthSettingsWriteScope } from "@cocode/contracts";
+import {
+  AuthOrchestrationReadScope,
+  AuthSettingsWriteScope,
+  findBrowserProfile,
+} from "@cocode/contracts";
 import { readEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
+import { useEnvironmentBrowserProfiles } from "../../state/preview";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { AppText as Text } from "../../components/ui/AppText";
 import {
@@ -60,6 +65,7 @@ const PAGE_PROJECT_KEYS: Record<SettingsPage, readonly ProjectScopedServerSettin
     "defaultRuntimeMode",
     "responseStreamingMode",
     "enableAgentBrowserAccess",
+    "projectBrowserProfileId",
     "sidebarAutoSettleOnMerge",
     "sidebarAutoSettleAfterDays",
   ],
@@ -181,11 +187,22 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
   const { selectedTargets, projectGroups, selectedProjectKey } = useSettingsEnvironmentFilter();
   const selectedProject = projectGroups.find((group) => group.key === selectedProjectKey);
   const writableEnvironments = useEnvironmentsWithScope(selectedTargets, AuthSettingsWriteScope);
+  const readableEnvironments = useEnvironmentsWithScope(
+    selectedTargets,
+    AuthOrchestrationReadScope,
+  );
   const projectSelected = selectedProjectKey !== null;
   const targets = resolveMobileSettingsTargets(
     selectedTargets,
     projectSelected ? (selectedProject?.members.map((member) => member.project) ?? []) : null,
   );
+  const browserProfileEnvironmentIds =
+    props.page === "threads"
+      ? targets
+          .map((target) => target.environment.environmentId)
+          .filter((environmentId) => readableEnvironments.has(environmentId))
+      : [];
+  const browserProfiles = useEnvironmentBrowserProfiles(browserProfileEnvironmentIds);
   const [pendingWrites, setPendingWrites] = useState(0);
   const writeInFlight = useRef(false);
   // Closing views can save after controls disable; queue those patches behind the pending write.
@@ -264,6 +281,41 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
   };
   const disabled = !canWriteSettings || pendingWrites > 0 || !hasConnectedSelection;
   const managed = (...keys: string[]) => managedSettingReason(targets, ...keys);
+  const browserProfileMixed = isMixed("projectBrowserProfileId");
+  const selectedBrowserProfileId = browserProfileMixed
+    ? null
+    : (reference?.settings.projectBrowserProfileId ?? null);
+  const hasProjectBrowserProfileOverride =
+    projectSelected &&
+    displayTargets.some((target) => target.sources.projectBrowserProfileId === "project");
+  const environmentBrowserProfileId =
+    reference?.environment.serverConfig.settings.projectBrowserProfileId ?? null;
+  const allTargetsReadable =
+    targets.length > 0 &&
+    targets.every((target) => readableEnvironments.has(target.environment.environmentId));
+  const browserProfileCatalogComplete = allTargetsReadable && browserProfiles.catalogComplete;
+  const fallbackBrowserProfileName =
+    findBrowserProfile(browserProfiles.profiles, browserProfiles.fallbackProfileId)?.name ??
+    "Default";
+  const inheritedBrowserProfileName =
+    environmentBrowserProfileId === null
+      ? fallbackBrowserProfileName
+      : (findBrowserProfile(browserProfiles.profiles, environmentBrowserProfileId)?.name ??
+        (browserProfileCatalogComplete ? "Removed profile" : fallbackBrowserProfileName));
+  const staleBrowserProfile =
+    !browserProfileMixed &&
+    selectedBrowserProfileId !== null &&
+    browserProfileCatalogComplete &&
+    !browserProfiles.profiles.some((profile) => profile.id === selectedBrowserProfileId);
+  const browserProfileFooter =
+    managed("projectBrowserProfileId") ??
+    (staleBrowserProfile
+      ? projectSelected && !hasProjectBrowserProfileOverride
+        ? "The environment's saved browser profile is no longer available. Pick a project override here or reset it at environment scope."
+        : `The saved browser profile is no longer available. New tabs will fall back to ${fallbackBrowserProfileName} until you pick another profile or reset.`
+      : projectSelected
+        ? "Profile used when opening browser previews in this project."
+        : "Default browser profile for projects on this environment.");
   const runtimeModeChoices = withManagedRuntimeModeLimits(
     RUNTIME_MODE_CHOICES,
     targets.map((target) => target.environment.serverConfig.managedPolicy),
@@ -387,6 +439,67 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     disabled={disabledFor("enableAgentBrowserAccess")}
                     onValueChange={(value) => write({ enableAgentBrowserAccess: value })}
                   />
+                </SettingsSection>
+                <SettingsSection
+                  title="Project browser profile"
+                  footer={browserProfileFooter}
+                  trailing={
+                    pendingWrites === 0 && browserProfileMixed ? (
+                      <MixedValuesLabel projectSelected={projectSelected} />
+                    ) : null
+                  }
+                >
+                  <SettingsChoiceRow
+                    label={
+                      projectSelected && environmentBrowserProfileId !== null
+                        ? `Inherit (${inheritedBrowserProfileName})`
+                        : `Use default (${fallbackBrowserProfileName})`
+                    }
+                    description={
+                      projectSelected
+                        ? "Follow the environment or device default profile."
+                        : "Use the device default browser profile."
+                    }
+                    selected={
+                      !browserProfileMixed &&
+                      (projectSelected
+                        ? !hasProjectBrowserProfileOverride
+                        : selectedBrowserProfileId === null)
+                    }
+                    disabled={disabledFor("projectBrowserProfileId")}
+                    onPress={() => write({ projectBrowserProfileId: null })}
+                  />
+                  {browserProfiles.profiles.map((profile) => (
+                    <SettingsChoiceRow
+                      key={profile.id}
+                      label={profile.name}
+                      description={
+                        profile.kind === "incognito"
+                          ? "Do not persist cookies or site data."
+                          : undefined
+                      }
+                      selected={
+                        !browserProfileMixed &&
+                        (projectSelected
+                          ? hasProjectBrowserProfileOverride &&
+                            selectedBrowserProfileId === profile.id
+                          : selectedBrowserProfileId === profile.id)
+                      }
+                      separated
+                      disabled={disabledFor("projectBrowserProfileId")}
+                      onPress={() => write({ projectBrowserProfileId: profile.id })}
+                    />
+                  ))}
+                  {staleBrowserProfile && (!projectSelected || hasProjectBrowserProfileOverride) ? (
+                    <SettingsChoiceRow
+                      label="Removed profile"
+                      description="No longer available on this environment."
+                      selected
+                      separated
+                      disabled
+                      onPress={() => {}}
+                    />
+                  ) : null}
                 </SettingsSection>
                 <AutoSettleSettingsRows write={write} pending={pendingWrites > 0} />
               </>

@@ -1128,6 +1128,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     targetId: "browser-profiles",
   },
   {
+    id: "browser-project-profile",
+    title: "Project browser profile",
+    to: "/settings/browser",
+    scope: "project-defaults",
+    searchTerms: ["profile link session cookies login incognito override project default"],
+  },
+  {
     id: "browser-default-viewport",
     title: "Default browser viewport",
     to: "/settings/browser",

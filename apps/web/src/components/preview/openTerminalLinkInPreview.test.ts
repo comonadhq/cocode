@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@cocode/contracts";
+import { resolveBrowserProfiles, type ScopedThreadRef } from "@cocode/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -22,7 +22,8 @@ const browserDefaultsMocks = vi.hoisted(() => ({
   resolve: vi.fn(),
 }));
 
-vi.mock("~/browser/browserDefaults", () => ({
+vi.mock(import("~/browser/browserDefaults"), async (importOriginal) => ({
+  ...(await importOriginal()),
   resolveBrowserDefaults: browserDefaultsMocks.resolve,
 }));
 
@@ -37,9 +38,11 @@ vi.mock("~/browser/browserLinkTarget", () => ({
 
 const hydratedDefaults = {
   viewport: { _tag: "fixed", width: 1280, height: 720 } as const,
+  profiles: resolveBrowserProfiles([{ id: "work", name: "Work", kind: "persistent" }]),
   profileId: "work",
   zoomFactor: 0.8,
   appearance: "dark",
+  autoShowFloatingPreview: true,
 };
 
 const threadRef = {

@@ -1,5 +1,6 @@
 import {
   DEFAULT_SERVER_SETTINGS,
+  isNullableProjectSettingsOverride,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -71,6 +72,24 @@ describe("resolveProjectSettings", () => {
     expect(resolved.sources.sidebarAutoSettleAfterDays).toBe("project");
     expect(resolved.sources.defaultThreadEnvMode).toBe("environment");
     expect(resolveProjectSettings(settings, otherProjectId).settings.defaultAutoPull).toBe(true);
+  });
+
+  it("resolves projectBrowserProfileId per project and treats null as clearing the override", () => {
+    expect(isNullableProjectSettingsOverride("projectBrowserProfileId")).toBe(false);
+    const linked = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      projectSettingsOverrides: {
+        [projectId]: { projectBrowserProfileId: "profile-work" },
+      },
+    });
+    const resolvedA = resolveProjectSettings(linked, projectId);
+    const resolvedB = resolveProjectSettings(linked, otherProjectId);
+    expect(resolvedA.settings.projectBrowserProfileId).toBe("profile-work");
+    expect(resolvedA.sources.projectBrowserProfileId).toBe("project");
+    expect(resolvedB.settings.projectBrowserProfileId).toBeNull();
+    expect(resolvedB.sources.projectBrowserProfileId).toBe("environment");
+
+    const cleared = clearProjectSettingsOverrides(linked, projectId, ["projectBrowserProfileId"]);
+    expect(cleared).toBeNull();
   });
 
   it("honours the aggregate's own fields only until the server has folded them", () => {

@@ -56,8 +56,15 @@ export function alternatePreviewRuntime(
   return "server";
 }
 
-export function useDesktopLoadsLoopback(environmentId: EnvironmentId): boolean {
-  return useAtomValue(desktopLoadsLoopbackAtom(environmentId));
+const ALWAYS_LOADS_LOOPBACK_ATOM = Atom.make(true).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("preview:desktop-loads-loopback:always"),
+);
+
+export function useDesktopLoadsLoopback(environmentId: EnvironmentId | null): boolean {
+  return useAtomValue(
+    environmentId === null ? ALWAYS_LOADS_LOOPBACK_ATOM : desktopLoadsLoopbackAtom(environmentId),
+  );
 }
 
 export function isPreviewAvailableFor(environmentId: EnvironmentId): boolean {
