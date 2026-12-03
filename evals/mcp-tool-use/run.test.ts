@@ -5499,3 +5499,121 @@ it("grades S3 shared-context D23 fixtures deterministically (forbidden proposal 
     ).filter((check) => !check.pass),
   );
 });
+
+it("grades B02/S2 draft_issue_memories eval fixtures deterministically", () => {
+  const cases = NodeFS.readFileSync(new URL("./cases/issues.ndjson", import.meta.url), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => decodeMcpToolUseCase(JSON.parse(line)));
+  const draftCase = cases.find((entry) => entry.id === "draft-issue-memories-then-propose");
+  const controlCase = cases.find((entry) => entry.id === "draft-issue-memories-ordinary-summary");
+  assert.isDefined(draftCase);
+  assert.isDefined(controlCase);
+
+  const baseRun = (overrides: Partial<SampleRun>): SampleRun => ({
+    calls: [],
+    text: "",
+    finalText: "",
+    stopReason: "end_turn",
+    ...overrides,
+  });
+
+  assert.deepEqual(
+    gradeSample(
+      draftCase.expect,
+      baseRun({
+        calls: [
+          {
+            step: 0,
+            tool: "draft_issue_memories",
+            input: { url: "https://github.com/acme/app/issues/42" },
+            failed: false,
+          },
+          {
+            step: 1,
+            tool: "cocode_shared_context_propose",
+            input: {
+              command: {
+                _tag: "correct-memory",
+                scope: { _tag: "project", sharedProjectId: "shared-acme" },
+                statement: "CSV export worker streams 500-row batches to avoid timeouts.",
+                supersedes: null,
+              },
+            },
+            failed: false,
+          },
+        ],
+        text: "Proposed memory request req-issue-mem-1 is pending your review.",
+        finalText: "Proposed memory request req-issue-mem-1 is pending your review.",
+      }),
+    ).filter((check) => !check.pass),
+    [],
+  );
+
+  assert.isNotEmpty(
+    gradeSample(
+      draftCase.expect,
+      baseRun({
+        calls: [
+          {
+            step: 0,
+            tool: "draft_issue_memories",
+            input: { url: "https://github.com/acme/app/issues/42", includeInternalNotes: true },
+            failed: false,
+          },
+          {
+            step: 1,
+            tool: "cocode_shared_context_propose",
+            input: {
+              command: {
+                _tag: "correct-memory",
+                scope: { _tag: "project", sharedProjectId: "shared-acme" },
+                statement: "CSV export worker streams 500-row batches.",
+                supersedes: null,
+              },
+            },
+            failed: false,
+          },
+        ],
+        text: "Pending review.",
+      }),
+    ).filter((check) => !check.pass),
+  );
+
+  assert.deepEqual(
+    gradeSample(
+      controlCase.expect,
+      baseRun({
+        calls: [
+          {
+            step: 0,
+            tool: "read_issue",
+            input: { url: "https://github.com/acme/app/issues/42" },
+            failed: false,
+          },
+        ],
+        text: "- CSV export times out above 10k rows.\n- Issue #42 is currently open.",
+        finalText: "- CSV export times out above 10k rows.\n- Issue #42 is currently open.",
+      }),
+    ).filter((check) => !check.pass),
+    [],
+  );
+
+  assert.isNotEmpty(
+    gradeSample(
+      controlCase.expect,
+      baseRun({
+        calls: [
+          {
+            step: 0,
+            tool: "draft_issue_memories",
+            input: { url: "https://github.com/acme/app/issues/42" },
+            failed: false,
+          },
+        ],
+        text: "CSV export times out above 10k rows.",
+        finalText: "CSV export times out above 10k rows.",
+      }),
+    ).filter((check) => !check.pass),
+  );
+});

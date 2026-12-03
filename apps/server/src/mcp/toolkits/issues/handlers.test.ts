@@ -6,6 +6,7 @@ import {
   ProviderInstanceId,
   ThreadId,
   type IssueDetail,
+  type IssueMemoryDraftInput,
   type OrchestrationProjectShell,
   type OrchestrationV2ServerCommand,
   type ThreadIssueLink,
@@ -25,6 +26,7 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 
+import * as IssueMemoryService from "../../../issue/IssueMemoryService.ts";
 import * as IssueService from "../../../issue/IssueService.ts";
 import * as IssueTrackerRegistry from "../../../issue/IssueTrackerRegistry.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
@@ -175,6 +177,7 @@ const projectLayer = Layer.mock(ProjectService.ProjectService)({
 const makeHarness = Effect.fn("makeIssuesToolkitHarness")(function* (
   issues: ReadonlyArray<ThreadIssueLink> = [],
   issueLayer?: Layer.Layer<IssueService.IssueService>,
+  issueMemoryLayer?: Layer.Layer<IssueMemoryService.IssueMemoryService>,
 ) {
   const commands = yield* Ref.make<ReadonlyArray<OrchestrationV2ServerCommand>>([]);
   const services = Layer.mergeAll(
@@ -215,6 +218,22 @@ const makeHarness = Effect.fn("makeIssuesToolkitHarness")(function* (
             writable: true,
           }),
       }),
+    issueMemoryLayer ??
+      Layer.mock(IssueMemoryService.IssueMemoryService)({
+        draft: () =>
+          Effect.succeed({
+            _tag: "drafts",
+            drafts: [],
+            coverage: {
+              comments: { read: 0, older: false },
+              events: false,
+              linkedPullRequests: false,
+              internalNotes: false,
+              linkedThreads: 0,
+              truncated: null,
+            },
+          }),
+      }),
     Layer.succeed(
       SecureRandom.SecureRandom,
       SecureRandom.make((size) => new Uint8Array(size).fill(7)),
@@ -233,12 +252,16 @@ const makeHarness = Effect.fn("makeIssuesToolkitHarness")(function* (
     name: Name,
     params: Parameters<typeof toolkit.handle<Name>>[1],
     capabilities: ReadonlyArray<McpInvocationContext.McpCapability> = ["issues"],
+    scopeOverride?: McpInvocationContext.McpInvocationScope,
   ) =>
     toolkit.handle(name, params).pipe(
       Stream.unwrap,
       Stream.runCollect,
       Effect.map((chunk) => requirePresent(chunk.at(-1)).result),
-      Effect.provideService(McpInvocationContext.McpInvocationContext, invocation(capabilities)),
+      Effect.provideService(
+        McpInvocationContext.McpInvocationContext,
+        scopeOverride ?? invocation(capabilities),
+      ),
       Effect.provide(layerDependencies),
     );
   return { commands, call };
@@ -787,5 +810,274 @@ describe("issue toolkit handlers", () => {
         },
       ]);
     }),
+  );
+
+  it.effect(
+    "[control:b02-issue-draft-mcp] gates draft_issue_memories to same-project CoCode threads and extracts drafts read-only",
+    () =>
+      Effect.gen(function* () {
+        const otherProject = ProjectId.make("other-project");
+        const draftCalls: Array<IssueMemoryDraftInput> = [];
+        let resolveUrlCalls = 0;
+        let projectScopeCalls = 0;
+
+        const issueLayer = Layer.mock(IssueService.IssueService)({
+          projectScope: (projectId) =>
+            Effect.sync(() => {
+              projectScopeCalls += 1;
+              return {
+                projectId,
+                tracker: GITHUB,
+                host: "github.com",
+                scope: "cocode/cocode",
+              };
+            }),
+          resolveUrl: (url) =>
+            Effect.sync(() => {
+              resolveUrlCalls += 1;
+              const isOther = url.includes("/other/");
+              const isExternal = url.includes("/external-org/");
+              return {
+                projectId: isOther ? otherProject : PROJECT_ID,
+                tracker: GITHUB,
+                host: "github.com",
+                scope: isOther
+                  ? "cocode/other"
+                  : isExternal
+                    ? "external-org/repo"
+                    : "cocode/cocode",
+                key: requirePresent(url.split("/").at(-1)),
+                writable: !isExternal,
+              };
+            }),
+        });
+        const memoryLayer = Layer.mock(IssueMemoryService.IssueMemoryService)({
+          draft: (input) =>
+            Effect.sync(() => {
+              draftCalls.push(input);
+              return {
+                _tag: "drafts",
+                drafts: [
+                  {
+                    statement: "Export worker uses 500-row batches.",
+                    certainty: "clear",
+                  },
+                ],
+                coverage: {
+                  comments: { read: 2, older: false },
+                  events: true,
+                  linkedPullRequests: false,
+                  internalNotes: input.includeInternalNotes === true,
+                  linkedThreads: 0,
+                  truncated: null,
+                },
+              } as const;
+            }),
+        });
+
+        const harness = yield* makeHarness([], issueLayer, memoryLayer);
+
+        const outsideScope: McpInvocationContext.McpInvocationScope = {
+          environmentId: EnvironmentId.make("environment-1"),
+          requestNamespace: "external-session-1",
+          thread: undefined,
+          client: {
+            sessionId: "external-client",
+            label: "External CLI",
+            access: "full-access",
+            linked: false,
+          },
+          capabilities: new Set(["issues"]),
+          issuedAt: 1,
+        };
+        const outsideDenied = yield* harness
+          .call("draft_issue_memories", { key: "7" }, ["issues"], outsideScope)
+          .pipe(Effect.flip);
+        expect(outsideDenied).toMatchObject({
+          _tag: "OrchestratorMcpFailure",
+          code: "thread_credential_required",
+        });
+
+        const missingCap = yield* harness
+          .call("draft_issue_memories", { key: "7" }, ["pull-requests"])
+          .pipe(Effect.flip);
+        expect(missingCap).toMatchObject({
+          _tag: "McpCapabilityUnavailableError",
+          capability: "issues",
+        });
+
+        const crossProjectExplicit = yield* harness
+          .call("draft_issue_memories", { key: "7", projectId: otherProject })
+          .pipe(Effect.flip);
+        expect(crossProjectExplicit).toMatchObject({
+          _tag: "OrchestratorMcpFailure",
+          code: "capability_denied",
+        });
+        expect(resolveUrlCalls).toBe(0);
+        expect(projectScopeCalls).toBe(0);
+        expect(draftCalls).toEqual([]);
+
+        const crossProjectUrl = yield* harness
+          .call("draft_issue_memories", { url: "https://github.com/cocode/other/issues/9" })
+          .pipe(Effect.flip);
+        expect(crossProjectUrl).toMatchObject({
+          _tag: "OrchestratorMcpFailure",
+          code: "capability_denied",
+        });
+
+        const unboundScopeUrl = yield* harness
+          .call("draft_issue_memories", { url: "https://github.com/external-org/repo/issues/9" })
+          .pipe(Effect.flip);
+        expect(unboundScopeUrl).toMatchObject({
+          _tag: "OrchestratorMcpFailure",
+          code: "capability_denied",
+        });
+        expect(draftCalls).toEqual([]);
+
+        const linearKind = IssueTrackerKind.make("linear");
+        let foreignReads = 0;
+        const foreignProject: OrchestrationProjectShell = {
+          ...project,
+          id: otherProject,
+          title: "Other",
+          workspaceRoot: "/workspace/other",
+        };
+        const linearTracker: StandaloneIssueTrackerApi = {
+          kind: linearKind,
+          capabilities: detail.capabilities,
+          standalone: {
+            tracker: linearKind,
+            displayName: "Linear",
+            host: "linear.app",
+            scopeNoun: "team",
+            credential: { label: "API key", helpUrl: null },
+          },
+          parseIssueUrl: (link) =>
+            link.href.includes("/OPS-9")
+              ? { host: "linear.app", workspace: "other-ws", scope: "OPS", key: "OPS-9" }
+              : null,
+          probeCredential: () => Effect.succeed({ account: "fixture", scopes: [] }),
+          getViewer: () => Effect.succeed("fixture"),
+          listIssues: () => Effect.succeed({ items: [], nextCursor: null }),
+          getComments: () => Effect.succeed({ comments: [], nextCursor: null }),
+          getIssue: ({ key }) =>
+            Effect.sync(() => {
+              foreignReads += 1;
+              return {
+                ...detail,
+                reactions: [],
+                key,
+                displayKey: key,
+                url: "https://linear.app/other-ws/issue/OPS-9/nine",
+              };
+            }),
+        };
+        const realIssueLayer = IssueService.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.mock(ProjectService.ProjectService)({
+                getShell: (id) =>
+                  Effect.succeed(
+                    id === PROJECT_ID
+                      ? Option.some(project)
+                      : id === otherProject
+                        ? Option.some(foreignProject)
+                        : Option.none(),
+                  ),
+                listShells: () => Effect.succeed([project, foreignProject]),
+              }),
+              Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
+              Layer.mock(IssueTrackerBindings.IssueTrackerBindingsRepository)({
+                list: () =>
+                  Effect.succeed(
+                    new Map([
+                      [PROJECT_ID, { tracker: linearKind, scope: "ENG" }],
+                      [otherProject, { tracker: linearKind, scope: "OPS" }],
+                    ]),
+                  ),
+              }),
+              Layer.succeed(
+                IssueTrackerRegistry.IssueTrackerRegistry,
+                IssueTrackerRegistry.fromTrackers([linearTracker]),
+              ),
+            ),
+          ),
+        );
+        const realHarness = yield* makeHarness([], realIssueLayer, memoryLayer);
+        const foreignStandaloneDenied = yield* realHarness
+          .call("draft_issue_memories", { url: "https://linear.app/other-ws/issue/OPS-9/nine" })
+          .pipe(Effect.flip);
+        expect(foreignStandaloneDenied).toMatchObject({
+          _tag: "OrchestratorMcpFailure",
+          code: "capability_denied",
+        });
+        const foreignKeyDenied = yield* realHarness
+          .call("draft_issue_memories", { key: "OPS-9" })
+          .pipe(Effect.flip);
+        expect(foreignKeyDenied).toMatchObject({
+          _tag: "OrchestratorMcpFailure",
+          code: "capability_denied",
+        });
+        const unprefixedStandaloneKeyDenied = yield* realHarness
+          .call("draft_issue_memories", { key: "10001" })
+          .pipe(Effect.flip);
+        expect(unprefixedStandaloneKeyDenied).toMatchObject({
+          _tag: "OrchestratorMcpFailure",
+          code: "capability_denied",
+        });
+        expect(foreignReads).toBe(0);
+        expect(draftCalls).toEqual([]);
+
+        const ownStandaloneDrafts = yield* realHarness.call("draft_issue_memories", {
+          key: "ENG-42",
+        });
+        expect(ownStandaloneDrafts).toMatchObject({
+          _tag: "drafts",
+          drafts: [{ statement: "Export worker uses 500-row batches.", certainty: "clear" }],
+        });
+        expect(draftCalls.pop()).toEqual({
+          projectId: PROJECT_ID,
+          tracker: linearKind,
+          host: "linear.app",
+          scope: "ENG",
+          key: "ENG-42",
+        });
+
+        const defaultDrafts = yield* harness.call("draft_issue_memories", {
+          url: "https://github.com/cocode/cocode/issues/7",
+        });
+        expect(defaultDrafts).toMatchObject({
+          _tag: "drafts",
+          drafts: [{ statement: "Export worker uses 500-row batches.", certainty: "clear" }],
+          coverage: { internalNotes: false },
+        });
+
+        const internalDrafts = yield* harness.call("draft_issue_memories", {
+          key: "7",
+          includeInternalNotes: true,
+        });
+        expect(internalDrafts).toMatchObject({
+          _tag: "drafts",
+          coverage: { internalNotes: true },
+        });
+        expect(draftCalls).toEqual([
+          {
+            projectId: PROJECT_ID,
+            tracker: GITHUB,
+            host: "github.com",
+            scope: "cocode/cocode",
+            key: "7",
+          },
+          {
+            projectId: PROJECT_ID,
+            tracker: GITHUB,
+            host: "github.com",
+            scope: "cocode/cocode",
+            key: "7",
+            includeInternalNotes: true,
+          },
+        ]);
+        expect(yield* Ref.get(harness.commands)).toEqual([]);
+      }),
   );
 });

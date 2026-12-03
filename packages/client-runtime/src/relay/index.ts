@@ -7,6 +7,7 @@ export * from "./managedRelayState.ts";
 export * as SharedContextAccount from "./sharedContextState.ts";
 export * as SharedContextAccountCache from "./sharedContextAccountCache.ts";
 export * as SharedContextBatch from "./sharedContextBatch.ts";
+export * as IssueMemoryDrafts from "./issueMemoryDrafts.ts";
 export * as SharedContextFlow from "./sharedContextFlow.ts";
 export * as SharedContextPanel from "./sharedContextPanel.ts";
 export * as SharedContextLocal from "./sharedContextLocal.ts";

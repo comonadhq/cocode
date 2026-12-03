@@ -222,7 +222,11 @@ export class IssueService extends Context.Service<
      */
     readonly projectScope: (
       projectId: ProjectId,
-      select?: { readonly key?: string | undefined; readonly scope?: string | undefined },
+      select?: {
+        readonly key?: string | undefined;
+        readonly scope?: string | undefined;
+        readonly strictKeyScope?: boolean | undefined;
+      },
     ) => Effect.Effect<IssueScopeRef & { readonly host: string }, IssueError>;
     /**
      * Resolve where a new issue is filed for a project. Settings bindings lead, proven same-server
@@ -241,6 +245,7 @@ export class IssueService extends Context.Service<
     readonly resolveUrl: (
       url: string,
       preferredProjectId?: ProjectId,
+      options?: { readonly restrictToProjectId?: ProjectId },
     ) => Effect.Effect<
       IssueRef & {
         readonly host: string;
@@ -879,17 +884,26 @@ const make = Effect.gen(function* () {
       return yield* new IssueUnavailableError({ reason: "tracker-unsupported" });
     }
     const named = select?.scope?.trim().toLowerCase();
-    const prefix = select?.key?.toLowerCase();
+    const trimmedKey = select?.key?.trim().toLowerCase();
+    const isStandaloneTracker = (tracker: IssueTrackerKind) =>
+      registry.standalone.some((candidate) => candidate.kind === tracker);
     const own =
       named === undefined
-        ? (supported.find((candidate) => prefix?.startsWith(`${candidate.scope.toLowerCase()}-`)) ??
-          supported[0])
+        ? (supported.find((candidate) =>
+            trimmedKey?.startsWith(`${candidate.scope.toLowerCase()}-`),
+          ) ??
+          (select?.strictKeyScope === true
+            ? trimmedKey !== undefined && /^[a-z][a-z0-9_]*-[1-9]\d*$/u.test(trimmedKey)
+              ? undefined
+              : supported.find((candidate) => !isStandaloneTracker(candidate.tracker))
+            : supported[0]))
         : supported.find((candidate) => candidate.scope.toLowerCase() === named);
     if (own === undefined) {
+      const requested = select?.scope?.trim() ?? select?.key?.trim() ?? "";
       return yield* new IssueOperationError({
         operation: "projectScope",
         reason: "not-found",
-        detail: `This project does not track ${select?.scope?.trim()}. Use one of: ${[...new Set(supported.map((candidate) => candidate.scope))].join(", ")}.`,
+        detail: `This project does not track ${requested}. Use one of: ${[...new Set(supported.map((candidate) => candidate.scope))].join(", ")}.`,
       });
     }
     return { projectId, tracker: own.tracker, host: own.host, scope: own.scope };
@@ -979,7 +993,7 @@ const make = Effect.gen(function* () {
   });
 
   const resolveUrl: IssueService["Service"]["resolveUrl"] = Effect.fn("IssueService.resolveUrl")(
-    function* (url, preferredProjectId) {
+    function* (url, preferredProjectId, options) {
       const address = parseUrl(url);
       const webAddress =
         address?.protocol === "http:" || address?.protocol === "https:" ? address : null;
@@ -1016,10 +1030,27 @@ const make = Effect.gen(function* () {
       // A link names its server's port; a binding does only when its remote or web URL did.
       const onHost = supported.filter((project) => project.tracker === tracker);
       const onAuthority = onHost.filter((project) => project.host === authority);
-      const onTracker = onAuthority.length > 0 ? onAuthority : onHost;
+      const restrictToProjectId = options?.restrictToProjectId;
+      const scope = link.scope.toLowerCase();
+      const onTrackerBase = onAuthority.length > 0 ? onAuthority : onHost;
+      const onTracker =
+        restrictToProjectId === undefined
+          ? onTrackerBase
+          : onTrackerBase.filter(
+              (project) =>
+                project.project.id === restrictToProjectId &&
+                (project.scope.toLowerCase() === scope ||
+                  project.scope.toLowerCase() === gitHost?.link.scopeAlias),
+            );
+      if (restrictToProjectId !== undefined && onTracker.length === 0) {
+        return yield* new IssueOperationError({
+          operation: "resolveUrl",
+          reason: "not-found",
+          detail: "This issue URL is outside the calling project's bound scopes.",
+        });
+      }
       const preferFirst = (projects: ReadonlyArray<SupportedProject>) =>
         projects.find((project) => project.project.id === preferredProjectId) ?? projects[0];
-      const scope = link.scope.toLowerCase();
       const serve = (candidates: ReadonlyArray<SupportedProject>) => {
         const own =
           preferFirst(candidates.filter((project) => project.scope.toLowerCase() === scope)) ??
