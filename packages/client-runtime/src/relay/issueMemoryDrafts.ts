@@ -54,7 +54,7 @@ export interface IssueMemoryPendingSingle {
 
 export const pendingSingleMemorySavesAtom = Atom.make<ReadonlyMap<string, CorrectMemoryCommand>>(
   new Map(),
-);
+).pipe(Atom.keepAlive);
 
 export function getPendingSingleMemorySave(
   pendingSingles: ReadonlyMap<string, CorrectMemoryCommand>,

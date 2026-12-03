@@ -14,6 +14,7 @@ import {
   type DirectAccountControlCommand,
 } from "@cocode/contracts/sharedContext";
 import { describe, expect, it } from "@effect/vitest";
+import { AtomRegistry } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { issueIdentityKey } from "../state/issues.ts";
 import { ManagedRelaySharedContextError } from "./managedRelay.ts";
@@ -24,10 +25,13 @@ import {
   createClosedDraftState,
   executeDraftSave,
   formatCoverageSummary,
+  getPendingSingleMemorySave,
+  pendingSingleMemorySavesAtom,
   receiveDraftResult,
   resolveIssueProjectLinkSnapshot,
   selectSaveTarget,
   setLinkProjectOption,
+  setPendingSingleMemorySave,
   startDraftRequest,
   syncDraftContext,
   toggleDraftSelected,
@@ -804,5 +808,30 @@ describe("issueMemoryDrafts coordinator", () => {
     expect(settled.items).toEqual([]);
     expect(settled.savedCount).toBe(2);
     expect(settled.errorMessage).toBeNull();
+  });
+
+  it("keeps pendingSingleMemorySavesAtom alive after all issue subscribers unmount", async () => {
+    const registry = AtomRegistry.make({ defaultIdleTTL: 0 });
+    try {
+      const command = {
+        _tag: "correct-memory" as const,
+        scope: { _tag: "project" as const, sharedProjectId: sharedProjA },
+        statement: "Export worker streams 500-row chunks.",
+        supersedes: null,
+      };
+      const unsubscribe = registry.subscribe(pendingSingleMemorySavesAtom, () => {});
+      setPendingSingleMemorySave(registry, accountA, command);
+      unsubscribe();
+      await Promise.resolve();
+      expect(pendingSingleMemorySavesAtom.keepAlive).toBe(true);
+      expect(
+        getPendingSingleMemorySave(registry.get(pendingSingleMemorySavesAtom), accountA),
+      ).toEqual(command);
+      expect(
+        getPendingSingleMemorySave(registry.get(pendingSingleMemorySavesAtom), accountB),
+      ).toBeNull();
+    } finally {
+      registry.dispose();
+    }
   });
 });
