@@ -3600,4 +3600,135 @@ describe("shared context account state", () => {
         expect(hydrateSaveCalls).toBe(0);
       }).pipe(Effect.scoped),
   );
+
+  it.effect("preserves pending batches written by another tab sharing web storage", () =>
+    Effect.gen(function* () {
+      const storageBacking = new Map<string, string>();
+      const sharedStore = createWebStoragePendingBatchStore({
+        getItem: (key) => storageBacking.get(key) ?? null,
+        setItem: (key, value) => {
+          storageBacking.set(key, value);
+        },
+        removeItem: (key) => {
+          storageBacking.delete(key);
+        },
+      });
+      const batchA = decodeDirectCommand({
+        _tag: "batch-control",
+        items: [
+          {
+            _tag: "resolve-review",
+            reviewItem: { recordId: "rev-tab-a", revision: 1 },
+            resolution: "dismiss",
+          },
+        ],
+      });
+      const batchB = decodeDirectCommand({
+        _tag: "batch-control",
+        items: [
+          {
+            _tag: "resolve-review",
+            reviewItem: { recordId: "rev-tab-b", revision: 1 },
+            resolution: "dismiss",
+          },
+        ],
+      });
+      const sentKeys: Array<{
+        readonly tab: string;
+        readonly key: string;
+        readonly payload: string;
+      }> = [];
+      const makeRelay = (tab: string, mode: "drop" | "apply") =>
+        client(
+          () => Effect.succeed(recordsOf([])),
+          (input) => {
+            sentKeys.push({
+              tab,
+              key: input.idempotencyKey,
+              payload: JSON.stringify(input.command),
+            });
+            if (mode === "drop") {
+              return Effect.fail(
+                new ManagedRelay.ManagedRelaySharedContextError({
+                  operation: "control",
+                  failure: "relay-unreachable",
+                  cause: new Error("lost reply"),
+                }),
+              );
+            }
+            return Effect.succeed(
+              decodeReceipt({
+                actor: "account-a",
+                accountRevision: 2,
+                outcome: {
+                  _tag: "batch",
+                  items: [{ _tag: "applied", refs: [{ _tag: "record", recordId: "rev-tab-b" }] }],
+                },
+              }),
+            );
+          },
+        );
+
+      const session = createManagedRelaySession({
+        accountId: "account-a",
+        readClerkToken: async () => userToken("account-a"),
+      });
+
+      const registryA = AtomRegistry.make();
+      const registryB = AtomRegistry.make();
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          registryA.dispose();
+          registryB.dispose();
+        }),
+      );
+
+      const warmupB = decodeDirectCommand({
+        _tag: "batch-control",
+        items: [
+          {
+            _tag: "resolve-review",
+            reviewItem: { recordId: "rev-tab-b-init", revision: 1 },
+            resolution: "dismiss",
+          },
+        ],
+      });
+      let uuidSeq = 0;
+      const distinctRandom = Layer.succeed(
+        SecureRandom.SecureRandom,
+        SecureRandom.make((size) => new Uint8Array(size).fill(++uuidSeq)),
+      );
+      const managerA = accountManager(makeRelay("A", "drop"), distinctRandom, {
+        pendingBatchStore: sharedStore,
+      });
+      const managerB = accountManager(makeRelay("B", "apply"), distinctRandom, {
+        pendingBatchStore: sharedStore,
+      });
+      registryA.set(managedRelaySessionAtom, session);
+      registryB.set(managedRelaySessionAtom, session);
+
+      const initB = yield* managerB.control.run(registryB, { session, command: warmupB });
+      expect(initB.outcome._tag).toBe("batch");
+
+      const exitA = yield* Effect.exit(
+        managerA.control.run(registryA, { session, command: batchA }),
+      );
+      expect(exitA._tag).toBe("Failure");
+      const keyA = sentKeys.at(-1)?.key;
+      expect(keyA).toBeDefined();
+
+      const receiptB = yield* managerB.control.run(registryB, { session, command: batchB });
+      expect(receiptB.outcome._tag).toBe("batch");
+
+      const persistedAfterB = yield* sharedStore.load("account-a", "https://relay.example.test");
+      expect(persistedAfterB).toHaveLength(1);
+      expect(persistedAfterB[0]?.idempotencyKey).toBe(keyA);
+      expect(persistedAfterB[0]?.command).toEqual(batchA);
+
+      const replayFromB = yield* managerB.control.run(registryB, { session, command: batchA });
+      expect(replayFromB.outcome._tag).toBe("batch");
+      expect(sentKeys.at(-1)?.key).toBe(keyA);
+      expect(yield* sharedStore.load("account-a", "https://relay.example.test")).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
 });
