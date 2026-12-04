@@ -1,11 +1,10 @@
 import type { NativeStackNavigationOptions } from "@react-navigation/native-stack";
-import { Platform } from "react-native";
 
 import { brandTitleOffset, CompactBrandTitle } from "../../../components/CompactBrandTitle";
 import { WorkspaceConnectionTitle } from "../../home/WorkspaceConnectionTitle";
 
 function renderCompactBrandTitle() {
-  return <CompactBrandTitle allowFontScaling={Platform.OS === "ios"} />;
+  return <CompactBrandTitle />;
 }
 
 export function getCompactBrandHeaderOptions(

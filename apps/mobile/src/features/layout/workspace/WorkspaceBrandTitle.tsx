@@ -9,13 +9,7 @@ export function WorkspaceBrandTitle(props: {
     <WorkspaceConnectionTitle
       grow
       onPress={props.onOpenEnvironments}
-      brand={
-        <CompactBrandTitle
-          allowFontScaling={false}
-          accessibilityLabel={props.accessibilityLabel}
-          fit
-        />
-      }
+      brand={<CompactBrandTitle accessibilityLabel={props.accessibilityLabel} />}
     />
   );
 }
