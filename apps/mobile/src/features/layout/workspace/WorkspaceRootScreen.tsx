@@ -71,7 +71,7 @@ function WorkspaceRootTitle(props: {
           !settingsOpen && isSharedSlotTab(state.selectedTab) ? (
             <SharedSlotTitle tab={state.selectedTab} />
           ) : (
-            <CompactBrandTitle accessibilityLabel={`CoCode, ${tabTitle}`} fit />
+            <CompactBrandTitle accessibilityLabel={`CoCode, ${tabTitle}`} />
           )
         }
         maxWidth={maxWidth}
