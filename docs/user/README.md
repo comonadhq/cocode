@@ -1,5 +1,7 @@
 # CoCode User Guide
 
+> **Experiment.** CoCode is an experiment maintained by Comonad and is not recommended for stable or production use. It is a fork of <https://github.com/pingdotgg/t3code>. The [repository README](../../README.md) names that upstream project.
+
 Welcome to CoCode. This guide explains how CoCode works, what you need before starting, what to expect, and where to find documentation for every feature.
 
 ## How CoCode works
