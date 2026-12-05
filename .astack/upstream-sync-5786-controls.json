@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "specs": [".astack/upstream-sync-5786-contract.md"],
+  "tests": [
+    ".astack/integration-selection.test.ts",
+    "apps/server/src/orchestration-v2/ProjectionStore.test.ts",
+    "apps/server/src/relay/AgentAwarenessRelay.test.ts"
+  ],
+  "links": [
+    {
+      "criterion": "SYNC-5786-SELECTION",
+      "controls": [
+        "int-selection-android-voice",
+        "int-selection-android-drag",
+        "int-selection-deferred-r4",
+        "int-selection-forbidden-vendors",
+        "int7-selection-excluded"
+      ]
+    },
+    {
+      "criterion": "SYNC-5786-SCHEDULED-RUN",
+      "controls": ["int-scheduled-run-lookup"]
+    },
+    {
+      "criterion": "SYNC-5786-RESTART-RUN",
+      "controls": ["int-bounded-restart-chain"]
+    },
+    {
+      "criterion": "SYNC-5786-AWARENESS",
+      "controls": ["int-agent-awareness-read", "int-agent-awareness-payload"]
+    }
+  ],
+  "exemptions": [
+    {
+      "control": "int-active-shell-upgrade",
+      "kind": "shared",
+      "reason": "Checks the prior active-shell storage migration."
+    },
+    {
+      "control": "int-compact-earlier-conversation",
+      "kind": "shared",
+      "reason": "Checks the existing conversation projection read."
+    },
+    {
+      "control": "int-cold-timeline",
+      "kind": "shared",
+      "reason": "Checks retention of unsettled work outside the timeline window."
+    },
+    {
+      "control": "sco-s2-guest-expiry-shell",
+      "kind": "shared",
+      "reason": "Checks guest expiry in the existing shell projection."
+    }
+  ]
+}

@@ -1,16 +1,21 @@
 # MCP servers and skills
 
 CoCode can add MCP servers to the agent sessions on an environment and hide skills from its
-agents. There's no settings page for this yet. Ask an agent to add a server: it asks you for any key
-in a private card, and CoCode keeps the key in its secret store, never in settings.json. You can also edit
-the environment's `<cocode-home>/userdata/settings.json` (`~/.cocode/userdata/settings.json` by default)
-yourself. CoCode reads the file as soon as it's saved. Agent sessions get the change when they
-next start.
+agents. Ask an agent to add a server. It asks you for a key in a private card, and CoCode keeps the
+key in its secret store. You can edit the environment's `<cocode-home>/userdata/settings.json`
+(`~/.cocode/userdata/settings.json` by default). CoCode reads the file after you save it. Agent sessions
+get the change when they next start.
 
 If the file isn't valid JSON or holds a value CoCode can't read, CoCode runs on default settings
 until the file is fixed. The server log says what it couldn't read.
 
 ## MCP servers
+
+In the web or desktop app, open **Providers** in **Settings**. Click **Find servers** under
+**MCP servers** to read the Claude Code and Codex user settings on the selected machine. Select a
+checkout to limit the import to its project. CoCode copies environment references and saves servers
+with omitted values as disabled. Ask an agent to add missing values through a private card before
+you enable the server.
 
 Servers go under `mcpServers`, keyed by name. A name starts with a lowercase letter and uses only
 lowercase letters, digits, `-` and `_`, up to 48 characters. Otherwise the JSON from a server's docs

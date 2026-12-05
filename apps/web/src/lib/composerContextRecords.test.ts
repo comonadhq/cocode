@@ -1,3 +1,4 @@
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import {
   type ComposerContextId,
   EnvironmentId,
@@ -8,6 +9,7 @@ import {
   type PreviewAnnotationPayload,
 } from "@cocode/contracts";
 import * as Schema from "effect/Schema";
+import { decodeComposerContextFragment } from "@cocode/shared/composerContextClipboard";
 import { upgradeLegacyContextMessage } from "@cocode/shared/composerContextLegacy";
 
 import {
@@ -514,5 +516,54 @@ describe("selectedMessageContextFragment", () => {
 
     expect(fragment).toContain(review.contextId);
     expect(fragment).not.toContain(terminal.contextId);
+  });
+
+  it("keeps a selected preview annotation's screenshot without pulling in unselected images", () => {
+    const unselected = { ...annotation, id: "ann_2" };
+    const image = (id: string, attachmentId: string) => ({
+      attachment: {
+        type: "image" as const,
+        id,
+        name: `${id}.png`,
+        mimeType: "image/png",
+        sizeBytes: 1,
+        file: null,
+        previewUrl: `blob:${id}`,
+      },
+      attachmentId,
+    });
+    const context = requirePresent(
+      buildMessageContext({
+        terminalContexts: [],
+        reviewComments: [],
+        previewAnnotations: [annotation, unselected],
+        attachments: [
+          image(annotation.id, "uploaded-shot"),
+          image(unselected.id, "uploaded-unselected-shot"),
+          image("standalone", "uploaded-standalone"),
+        ],
+      }),
+    );
+    const selected = requirePresent(
+      context.records.find((record) => {
+        const known = asKnownContextRecord(record);
+        return known?.kind === "preview-annotation" && known.annotationId === annotation.id;
+      }),
+    );
+    const screenshot = requirePresent(
+      context.records.find((record) => {
+        const known = asKnownContextRecord(record);
+        return known?.kind === "image" && known.attachmentId === "uploaded-shot";
+      }),
+    );
+    const fragment = selectedMessageContextFragment({
+      ...input,
+      records: context.records,
+      markdown: `Check ${formatInlineContextReference(selected)}`,
+    });
+
+    expect(
+      decodeComposerContextFragment(fragment ?? "")?.records.map((record) => record.contextId),
+    ).toEqual([selected.contextId, screenshot.contextId]);
   });
 });

@@ -1,4 +1,5 @@
 import { attachSidebarTree } from "../lib/sidebarTree";
+import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
 import { type EnvironmentId, type ScopedProjectRef } from "@cocode/contracts";
 import type { EnvironmentServerConfig } from "@cocode/client-runtime/connection";
 import {
@@ -1418,10 +1419,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   };
 
   const clearThreadSearch = () => {
+    useSearchQueryHistoryStore.getState().remember(threadSearchQuery);
     setThreadSearchQuery("");
     setSearchHighlightKey(null);
   };
   const selectThreadSearchResult = (thread: EnvironmentThreadShell) => {
+    useSearchQueryHistoryStore.getState().remember(threadSearchQuery);
     const ref = scopeThreadRef(thread.environmentId, thread.id);
     // A row listed for a message match opens find on it, as the palette does.
     const match = threadSearchMatchByKey.get(
@@ -1439,7 +1442,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       clearThreadSearch();
       return;
     }
-    if (threadSearchResults.length === 0) return;
+    if (threadSearchResults.length === 0) {
+      if (event.key === "Enter" && isSearchingThreads) {
+        useSearchQueryHistoryStore.getState().remember(threadSearchQuery);
+      }
+      return;
+    }
     if (event.key === "ArrowDown") {
       event.preventDefault();
       moveSearchHighlight(1);

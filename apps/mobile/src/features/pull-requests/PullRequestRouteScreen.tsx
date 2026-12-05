@@ -1021,7 +1021,7 @@ function PullRequestFileRouteContent({
   const filter = usePullRequestFileFilter(
     result.parsed,
     viewed,
-    linkPath ?? (route.params.focus ? route.params.path : undefined),
+    linkPath ?? (route.params.path || undefined),
     [
       route.params.path,
       ...reviewDraft.draft.comments.map((comment) => comment.path),

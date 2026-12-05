@@ -8129,13 +8129,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       projection.thread.worktreePath === null
         ? latestRun
         : undefined;
-    // A launch without a message prepares its worktree with no run to queue behind; a message
-    // now would start in the project checkout and lose its turn when the worktree is bound.
     if (
       activeRun === undefined &&
       worktreeMissingRun === undefined &&
       (dispatchMode.type === "queue_after_active" || dispatchMode.type === "start_immediately") &&
-      projection.thread.worktreePath === null &&
       (yield* worktreeSetupTracker.workspaceIsHeld(command.threadId))
     ) {
       return yield* new OrchestratorDispatchError({
@@ -16518,8 +16515,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           events: plans.flatMap((plan) => plan.events),
           effects: plans.flatMap((plan) => plan.effects),
           // A continuation would hold off the purge, and a late title would bring text back.
+          // A start still opening its session would attach it after the detach above ran.
           cancelUnsettledEffects: {
-            effectTypes: ["provider-runtime.continue", "thread-title.generate"],
+            effectTypes: [
+              "provider-runtime.continue",
+              "thread-title.generate",
+              "provider-turn.start",
+              "provider-turn.restart",
+            ],
             reason: "Thread deleted.",
           },
         };

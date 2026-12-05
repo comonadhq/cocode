@@ -72,6 +72,7 @@ import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 
@@ -192,8 +193,10 @@ export class TerminalCwdRecovery extends Context.Reference<
 export class TerminalManager extends Context.Service<
   TerminalManager,
   {
+    /** `closeOnInterrupt` closes what a cancelled open started before another open can reuse it. */
     readonly open: (
       input: TerminalOpenInput,
+      options?: { readonly closeOnInterrupt?: boolean },
     ) => Effect.Effect<TerminalSessionSnapshot, TerminalError>;
 
     readonly getShell: (input: TerminalObserveInput) => Effect.Effect<string, TerminalError>;
@@ -232,7 +235,7 @@ export class TerminalManager extends Context.Service<
     ) => Effect.Effect<() => void, TerminalError>;
 
     /**
-     * Attached viewers share one reply owner per PTY until it detaches. Marked replies
+     * Attached viewers share one reply owner per PTY until it detaches or falls behind. Marked replies
      * from other or detached viewer IDs are dropped; identity-free writes do not claim ownership.
      */
     readonly write: (
@@ -356,6 +359,8 @@ interface TerminalViewer {
   streams: number;
   grid: TerminalGrid | null;
   answersQueries: boolean;
+  /** Output streams that overflowed and have not resumed; such a viewer misses queries. */
+  behindStreams: number;
 }
 
 interface PersistHistoryRequest {
@@ -2193,7 +2198,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       // After a viewer's first size, resizes own it; attach retries resend the original size.
       viewer.grid ??= grid;
     } else {
-      viewers.set(viewerId, { streams: 1, grid, answersQueries: false });
+      viewers.set(viewerId, { streams: 1, grid, answersQueries: false, behindStreams: 0 });
     }
   };
 
@@ -2209,15 +2214,16 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     return true;
   };
 
-  // The first attached viewer to answer a query keeps answering until it detaches.
+  // The first attached viewer to answer a query keeps answering until it detaches or falls behind.
   const acceptsQueryReply = (sessionKey: string, viewerId: string | undefined) => {
     const viewers = terminalViewers.get(sessionKey);
     const viewer = viewerId === undefined ? undefined : viewers?.get(viewerId);
-    if (viewerId !== undefined && !viewer) return false;
+    if (viewerId !== undefined && (!viewer || viewer.behindStreams > 0)) return false;
     if (viewer?.answersQueries) return true;
     for (const other of viewers?.values() ?? []) {
-      if (other.answersQueries) return false;
+      if (other.answersQueries && other.behindStreams === 0) return false;
     }
+    for (const other of viewers?.values() ?? []) other.answersQueries = false;
     if (viewer) viewer.answersQueries = true;
     return true;
   };
@@ -2426,6 +2432,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   });
 
   const persistedHistory = new WeakMap<BoundedTerminalHistory, TerminalHistoryPersistenceCursor>();
+  // Flushes run outside the worker's dispatcher; writes stay one at a time, as when it ran them
+  // all. Distinct terminal ids can also share a file on case-insensitive filesystems.
+  const historyWrites = yield* Semaphore.make(1);
   const persistWorker = yield* makeKeyedCoalescingWorker<
     string,
     PersistHistoryRequest,
@@ -2458,6 +2467,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           flag: update.append ? "a" : "w",
         })
         .pipe(
+          historyWrites.withPermits(1),
           Effect.tap(() => Effect.sync(() => persistedHistory.set(request.history, update.cursor))),
           Effect.catch((error) =>
             Effect.logWarning("failed to persist terminal history", {
@@ -2470,7 +2480,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     }),
   });
 
-  const queuePersist = Effect.fn("terminal.queuePersist")(function* (
+  // A span per output chunk fills the trace history.
+  const queuePersist = Effect.fnUntraced(function* (
     threadId: string,
     terminalId: string,
     history: BoundedTerminalHistory,
@@ -2497,7 +2508,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       history,
       immediate: true,
     });
-    yield* flushPersist(threadId, terminalId);
+    yield* persistWorker.flushKey(toSessionKey(threadId, terminalId));
   });
 
   const readHistoryTail = Effect.fn("terminal.readHistoryTail")(function* (filePath: string) {
@@ -2747,7 +2758,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     },
   );
 
-  const drainProcessEvents = Effect.fn("terminal.drainProcessEvents")(function* (
+  // Output bursts share the terminal operation span.
+  const drainProcessEvents = Effect.fnUntraced(function* (
     session: TerminalSessionState,
     expectedPid: number,
   ) {
@@ -3616,10 +3628,17 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       ),
     );
 
-  const open: TerminalManager["Service"]["open"] = (input) =>
+  const open: TerminalManager["Service"]["open"] = (input, options) =>
     withThreadLock(
       input.threadId,
-      resolveLaunchInputEnvironment(input).pipe(Effect.flatMap(openLocked)),
+      resolveLaunchInputEnvironment(input).pipe(
+        Effect.flatMap(openLocked),
+        options?.closeOnInterrupt
+          ? Effect.onInterrupt(() =>
+              closeSession(input.threadId, input.terminalId, false).pipe(Effect.ignore),
+            )
+          : (effect) => effect,
+      ),
     );
 
   const getShell = Effect.fn("terminal.getShell")(function* (input: TerminalObserveInput) {
@@ -3894,16 +3913,40 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
               },
             });
           };
+    const sessionKey = toSessionKey(input.threadId, input.terminalId);
+    let behind = false;
+    let ended = false;
+    const setBehind = (value: boolean) => {
+      if (ended || behind === value) return;
+      behind = value;
+      const viewer = terminalViewers.get(sessionKey)?.get(viewerId);
+      if (!viewer) return;
+      viewer.behindStreams += value ? 1 : -1;
+    };
+    const stopsBehind = (registerCleanup: (stop: () => void) => void) => (stop: () => void) =>
+      registerCleanup(() => {
+        stop();
+        setBehind(true);
+      });
     return Stream.unwrap(
       Effect.acquireRelease(
         Effect.sync(() => retainViewerOnce(input, viewerId, null)),
-        (release) => Effect.sync(release),
+        (release) =>
+          Effect.sync(() => {
+            setBehind(false);
+            ended = true;
+            release();
+          }),
       ).pipe(
         Effect.as(
           terminalOutputStream(
             (listener, registerCleanup) =>
-              attachStream(input, retained(listener), registerCleanup, viewerId),
-            (listener, registerCleanup) => resyncStream(input, retained(listener), registerCleanup),
+              attachStream(input, retained(listener), stopsBehind(registerCleanup), viewerId),
+            (listener, registerCleanup) =>
+              Effect.suspend(() => {
+                setBehind(false);
+                return resyncStream(input, retained(listener), stopsBehind(registerCleanup));
+              }),
           ),
         ),
       ),

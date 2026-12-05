@@ -90,6 +90,7 @@ import { ScrollArea } from "../ui/scroll-area";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { AddProviderInstanceDialog } from "./AddProviderInstanceDialog";
+import { AgentMcpImportSettings } from "./AgentMcpImportSettings";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { ExpandableText } from "./ExpandableText";
 import { IntervalSecondsField } from "./IntervalSecondsField";
@@ -457,7 +458,7 @@ function ProviderSettingsPanelContent(target: ProviderSettingsTarget) {
               ? target.instanceId
               : undefined
           }
-          projectIds={target.projectIds ?? []}
+          projectIds={target.projectIds}
         />
       ) : null}
     </>
@@ -473,7 +474,7 @@ function RemoteSessionGatedProviderSettings({
   readonly environment: EnvironmentPresentation;
   readonly deviceTabs?: ReactNode;
   readonly targetInstanceId?: ProviderInstanceId | undefined;
-  readonly projectIds: readonly ProjectId[];
+  readonly projectIds: readonly ProjectId[] | undefined;
 }) {
   const sessionState = useEnvironmentSessionState(environment.environmentId);
   const operateAccess = resolveRemoteOperateAccess({
@@ -503,7 +504,7 @@ function AccessGatedProviderSettings({
   readonly operateAccess: ProviderOperateAccess;
   readonly deviceTabs?: ReactNode;
   readonly targetInstanceId?: ProviderInstanceId | undefined;
-  readonly projectIds: readonly ProjectId[];
+  readonly projectIds: readonly ProjectId[] | undefined;
 }) {
   const access = classifyProviderEnvironmentAccess({
     connectionPhase: environment.connection.phase,
@@ -540,15 +541,16 @@ export function EnvironmentProviderSettings({
   readOnly = false,
   deviceTabs,
   targetInstanceId,
-  projectIds = NO_PROJECT_IDS,
+  projectIds: scopedProjectIds,
 }: {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
   readonly deviceTabs?: ReactNode;
   readonly targetInstanceId?: ProviderInstanceId | undefined;
-  readonly projectIds?: readonly ProjectId[];
+  readonly projectIds?: readonly ProjectId[] | undefined;
   readonly readOnly?: boolean;
 }) {
+  const projectIds = scopedProjectIds ?? NO_PROJECT_IDS;
   const settings = useEnvironmentSettings(environmentId);
   const managedPolicy = useManagedPolicy(environmentId);
   const canAddProvider =
@@ -564,6 +566,10 @@ export function EnvironmentProviderSettings({
   const supportsProjectProviderOverrides = useAtomValue(
     serverEnvironment.configValueAtom(environmentId),
     (config) => config?.environment.capabilities.projectProviderInstanceOverrides === true,
+  );
+  const supportsMcpImport = useAtomValue(
+    serverEnvironment.configValueAtom(environmentId),
+    (config) => config?.environment.capabilities.agentMcpImport === true,
   );
   const refreshServerProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
@@ -1082,6 +1088,25 @@ export function EnvironmentProviderSettings({
           </div>
         </SettingsGroup>
       </SettingsSection>
+
+      {supportsMcpImport && !readOnly ? (
+        <SettingsSection title="MCP servers">
+          {scopedProjectIds === undefined || scopedProjectIds.length === 1 ? (
+            <AgentMcpImportSettings
+              key={JSON.stringify([environmentId, representativeProjectId ?? null])}
+              environmentId={environmentId}
+              environmentLabel={environmentLabel}
+              projectId={representativeProjectId}
+              canWriteSettings={canWriteSettings}
+            />
+          ) : (
+            <SettingsRow
+              title="Import from agents"
+              description="Select one checkout to import MCP servers."
+            />
+          )}
+        </SettingsSection>
+      ) : null}
 
       <UsageProviderSettings
         key={environmentId}

@@ -43,6 +43,12 @@ it.each([
   ["https://github.com/CoCodeTools/cocode.git", "CoCodeTools/cocode"],
   ["https://github.com/CoCodeTools/cocode.git?view=compact", "CoCodeTools/cocode"],
   ["https://github.com/CoCodeTools/cocode.git#section", "CoCodeTools/cocode"],
+  ["https://dev.azure.com/Acme/My Project/_git/My Repo", "Acme/My Project/_git/My Repo"],
+  ["git@ssh.dev.azure.com:v3/Acme/My Project/My Repo", "v3/Acme/My Project/My Repo"],
+  ["ssh://git@git.example.test/Team Repos/My App.git", "Team Repos/My App"],
+  ["https://dev azure.com/Acme/Repo", null],
+  ["https://dev.azure.com/Acme/My\tProject/_git/My Repo", null],
+  ["https://dev.azure.com/Acme/ /My Repo", null],
   ["C:/repos/cocode", null],
   ["file:///tmp/CoCodeTools/cocode.git", null],
 ])("reads the repository path of %s", (remoteUrl, expected) => {

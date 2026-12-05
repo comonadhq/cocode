@@ -214,14 +214,11 @@ const makeTestRelay = Effect.fnUntraced(function* (
       threadId === undefined
         ? Effect.sync(() => {
             catchUp.activitySnapshotReads += 1;
-            return { snapshotSequence: 1, threads: options.catchUpThreads ?? [] };
+            return { threads: options.catchUpThreads ?? [] };
           })
         : Effect.sync(() => shellReads.push(threadId)).pipe(
             Effect.andThen(options.readShell?.(threadId) ?? Ref.get(currentShell)),
-            Effect.map((thread) => ({
-              snapshotSequence: 1,
-              threads: thread === null ? [] : [thread],
-            })),
+            Effect.map((thread) => ({ threads: thread === null ? [] : [thread] })),
           ),
     listActiveSubagentThreadIds: unused,
     listAppOwnedChildThreadIds: unused,
@@ -1203,7 +1200,7 @@ describe("AgentAwarenessRelay", () => {
   );
 });
 
-it.effect("catches up after startup without polling after success", () =>
+it.effect("[control:int-agent-awareness-payload] publishes startup activity then idles", () =>
   Effect.gen(function* () {
     const { relay, secrets, secretReads, catchUp, publications } = yield* makeTestRelay({
       catchUpThreads: [shell()],
@@ -1213,11 +1210,16 @@ it.effect("catches up after startup without polling after success", () =>
     yield* relay.drain;
     assert.equal(catchUp.activitySnapshotReads, 1);
     assert.equal(publications.length, 1);
-    assert.include(publications[0]?.state, {
+    assert.deepEqual(publications[0]?.state, {
+      environmentId: EnvironmentId.make("relay-environment"),
       threadId: THREAD_ID,
       projectTitle: "Project",
       threadTitle: "Thread",
       phase: "running",
+      headline: "Agent is working",
+      modelTitle: "test-model",
+      updatedAt: NOW,
+      deepLink: "/threads/relay-environment/relay-thread",
     });
 
     yield* secrets.set(PUBLISH_AGENT_ACTIVITY_SECRET, new TextEncoder().encode("false"));

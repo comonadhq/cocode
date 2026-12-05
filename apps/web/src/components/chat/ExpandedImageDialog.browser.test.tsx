@@ -305,6 +305,88 @@ describe("ExpandedImageDialog", () => {
     await expect.element(done).not.toBeInTheDocument();
   });
 
+  it("saves a drawn arrow and recolored label into the attachment pixels", async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 160;
+    canvas.height = 120;
+    const src = canvas.toDataURL("image/png");
+    const file = new File([await (await fetch(src)).blob()], "shot.png", { type: "image/png" });
+    const save = vi.fn(async (saved: File) => ({ src, file: saved }));
+    const edit = { file, name: "shot.png", mimeType: "image/png", save };
+    await using screen = await render(
+      <ExpandedImageDialog
+        preview={{ images: [{ src, name: "shot.png", mimeType: "image/png", edit }], index: 0 }}
+        onClose={vi.fn()}
+      />,
+      // The dialog renders no links and reads no route.
+      { router: false },
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Draw on image" }));
+    const arrow = screen.getByRole("button", { name: "Draw an arrow (A)" });
+    await expect.element(arrow).toBeVisible();
+    await userEvent.click(arrow);
+    await userEvent.click(screen.getByRole("radio", { name: "Red" }));
+
+    const overlay = screen.getByRole("img", { name: "Draw on shot.png" });
+    const frame = window.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 };
+    const box = overlay.element().getBoundingClientRect();
+    for (const [type, x] of [
+      ["mousePressed", 20],
+      ["mouseMoved", 140],
+      ["mouseReleased", 140],
+    ] as const) {
+      await cdp().send("Input.dispatchMouseEvent", {
+        type,
+        x: frame.left + box.left + (x / canvas.width) * box.width,
+        y: frame.top + box.top + (70 / canvas.height) * box.height,
+        button: "left",
+        buttons: type === "mouseReleased" ? 0 : 1,
+        clickCount: 1,
+      });
+    }
+
+    await userEvent.click(screen.getByRole("button", { name: "Add a text label (T)" }));
+    await userEvent.click(overlay, { position: { x: 12, y: 12 } });
+    const label = screen.getByRole("textbox", { name: "Text label" });
+    await expect.element(label).toHaveFocus();
+    await userEvent.fill(label, "Discard");
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await expect.element(label).not.toBeInTheDocument();
+
+    await userEvent.click(overlay, { position: { x: 12, y: 12 } });
+    await expect.element(label).toHaveValue("");
+    await userEvent.fill(label, "Review");
+    await userEvent.click(screen.getByRole("radio", { name: "Green" }));
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
+
+    await expect.element(screen.getByRole("button", { name: "Done" })).not.toBeInTheDocument();
+    expect(save).toHaveBeenCalledOnce();
+    const saved = save.mock.calls[0]?.[0];
+    if (!saved) throw new Error("Expected a saved annotation");
+    expect(saved.name).toBe("shot.png");
+    expect(saved.type).toBe("image/png");
+    const bitmap = await createImageBitmap(saved);
+    using _bitmap = { [Symbol.dispose]: () => bitmap.close() };
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Expected a canvas context");
+    context.drawImage(bitmap, 0, 0);
+
+    expect(Array.from(context.getImageData(70, 70, 1, 1).data)).toEqual([239, 68, 68, 255]);
+    expect(Array.from(context.getImageData(131, 66, 1, 1).data)).toEqual([239, 68, 68, 255]);
+    const labelPixels = context.getImageData(0, 0, canvas.width, 45).data;
+    expect(
+      labelPixels.some(
+        (red, index) =>
+          index % 4 === 0 &&
+          red === 34 &&
+          labelPixels[index + 1] === 197 &&
+          labelPixels[index + 2] === 94 &&
+          labelPixels[index + 3] === 255,
+      ),
+    ).toBe(true);
+  });
+
   it.each([
     { gesture: "backdrop to image", closes: false },
     { gesture: "image to backdrop", closes: false },

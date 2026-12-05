@@ -1,4 +1,5 @@
 import { ThreadDetailsIssueRows } from "./ThreadDetailsIssueRows";
+import { scopeThreadRef } from "@cocode/client-runtime/environment";
 import type { EnvironmentProject } from "@cocode/client-runtime/state/shell";
 import {
   EnvironmentId,
@@ -14,6 +15,7 @@ import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { DraftId } from "~/composerDraftStore";
 import { AsyncResult } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
+import { removeThreadDetailsExpanded } from "~/threadDetailsExpandedStore";
 
 const state = vi.hoisted(() => ({
   issuesSupported: false,
@@ -279,6 +281,7 @@ async function setup() {
   state.mergeMethods = ["merge"];
   state.projects = [];
   state.pullRequests = [];
+  removeThreadDetailsExpanded(threadRef);
   state.projectMergeMethods = {};
   useComposerDraftStore.getState().clearComposerContent(threadRef);
   useUiStateStore.getState().setPullRequestMergeMethod("merge");
@@ -417,22 +420,18 @@ it("names the first linked issue and reveals more issues on demand", async () =>
     displayKey: "#123",
     title: "Sidebar flickers on resize",
   };
+  const links = [
+    issue,
+    {
+      ...issue,
+      key: "124",
+      displayKey: "#124",
+      url: "https://github.com/owner/repo/issues/124",
+      title: "Tab list jumps",
+    },
+  ];
   await act(async () => {
-    await screen.rerender(
-      <ThreadDetailsIssueRows
-        links={[
-          issue,
-          {
-            ...issue,
-            key: "124",
-            displayKey: "#124",
-            url: "https://github.com/owner/repo/issues/124",
-            title: "Tab list jumps",
-          },
-        ]}
-        threadRef={threadRef}
-      />,
-    );
+    await screen.rerender(<ThreadDetailsIssueRows links={links} threadRef={threadRef} />);
   });
   const row = requirePresent(
     [...screen.container.querySelectorAll("a")].find((anchor) =>
@@ -462,6 +461,17 @@ it("names the first linked issue and reveals more issues on demand", async () =>
   await expect.element(extra).toBeVisible();
   // The details card leaves this list out of its density measurement.
   expect(extra.element().closest("[data-thread-details-issue-list]")).not.toBeNull();
+  await screen.rerender(null);
+  await screen.rerender(
+    <ThreadDetailsIssueRows
+      links={links}
+      threadRef={scopeThreadRef(EnvironmentId.make("other-environment"), threadRef.threadId)}
+    />,
+  );
+  await expect.element(extra).not.toBeInTheDocument();
+  await screen.rerender(null);
+  await screen.rerender(<ThreadDetailsIssueRows links={links} threadRef={threadRef} />);
+  await expect.element(extra).toBeVisible();
   await screen.getByRole("button", { name: "Show less" }).click();
   await expect.element(extra).not.toBeInTheDocument();
 });

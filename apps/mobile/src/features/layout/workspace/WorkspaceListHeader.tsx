@@ -3,6 +3,7 @@ import type { SearchBarCommands } from "react-native-screens";
 
 import { NativeStackScreenOptions } from "../../../native/StackHeader";
 import { useHardwareKeyboardCommand } from "../../keyboard/hardwareKeyboardCommands";
+import { useThreadSearchHistory } from "../../home/useThreadSearchHistory";
 import { getConnectionAwareBrandHeaderOptions } from "./brand-header-options";
 import { createWorkspaceListHeaderItems } from "./workspace-list-header-items";
 import {
@@ -21,6 +22,17 @@ function SidebarColumnHeader(
 ) {
   const { search, sidebar } = props;
   const searchBarRef = useRef<SearchBarCommands>(null);
+  const history = useThreadSearchHistory(
+    (query) => {
+      searchBarRef.current?.setText(query);
+      search.onChangeText(query);
+      searchBarRef.current?.focus();
+    },
+    () => {
+      searchBarRef.current?.setText("");
+      search.onChangeText("");
+    },
+  );
   useHardwareKeyboardCommand("focusSearch", () => {
     const focus = () => searchBarRef.current?.focus();
     if (!sidebar.visible) {
@@ -36,7 +48,12 @@ function SidebarColumnHeader(
       accessibilityLabel: "Filter threads",
       icon: workspaceListFilterIcon(props.filter.customized),
       title: "Thread list options",
-      items: props.filter.items,
+      items: history.menu
+        ? [
+            ...props.filter.items,
+            { id: "search-history", title: history.menu.title, items: history.menu.items },
+          ]
+        : props.filter.items,
     },
     onOpenSettings: props.onOpenSettings,
   });
@@ -59,7 +76,11 @@ function SidebarColumnHeader(
           obscureBackground: false,
           placeholder: search.placeholder,
           placement: "stacked",
-          onCancelButtonPress: () => search.onChangeText(""),
+          onCancelButtonPress: () => {
+            history.remember(search.value);
+            search.onChangeText("");
+          },
+          onSearchButtonPress: ({ nativeEvent }) => history.remember(nativeEvent.text),
           onChangeText: (event) => search.onChangeText(event.nativeEvent.text),
         },
         unstable_headerRightItems: () => items,

@@ -253,6 +253,7 @@ export const make = Effect.gen(function* () {
       threadRestartContinuation: true,
       projectSettingsOverrides: true,
       projectProviderInstanceOverrides: true,
+      agentMcpImport: true,
       threadSnooze: true,
       threadForceStop: true,
       hostPressure: true,

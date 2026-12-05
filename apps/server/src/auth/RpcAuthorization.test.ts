@@ -210,6 +210,53 @@ it.effect("allows issue reads but requires a source-control grant before comment
 );
 
 it.effect(
+  "requires provider authority to import MCP servers and settings authority for a project",
+  () =>
+    Effect.gen(function* () {
+      const method = WS_METHODS.toolsImportMcpServer;
+      const group = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof method> => tag !== method,
+        ),
+      );
+      const calls: string[] = [];
+      const handlers = group.toLayerHandler(method, (request) =>
+        Effect.sync(() => {
+          if (request.kind === "preview") {
+            calls.push("preview");
+            return { kind: "preview" as const, candidates: [] };
+          }
+          calls.push(request.selection.projectId ?? "environment");
+          return { kind: "imported" as const, name: request.selection.name };
+        }),
+      );
+      const clientWith = (scopes: Parameters<typeof RpcAuthorization.layer>[0]) =>
+        RpcTest.makeClient(group).pipe(
+          Effect.provide(Layer.merge(handlers, RpcAuthorization.layer(scopes))),
+        );
+      const selection = { source: "codex" as const, name: "notes", revision: "0".repeat(64) };
+      const preview = { kind: "preview" as const };
+      const projectImport = {
+        kind: "import" as const,
+        selection: { ...selection, projectId: ProjectId.make("project") },
+      };
+      const settingsOnly = yield* clientWith([AuthSettingsWriteScope]);
+      expect(yield* settingsOnly[method](preview).pipe(Effect.flip)).toMatchObject({
+        requiredPermission: AuthProvidersManageScope,
+      });
+      const providersOnly = yield* clientWith([AuthProvidersManageScope]);
+      yield* providersOnly[method](preview);
+      yield* providersOnly[method]({ kind: "import", selection });
+      expect(yield* providersOnly[method](projectImport).pipe(Effect.flip)).toMatchObject({
+        requiredPermission: AuthSettingsWriteScope,
+      });
+      const owner = yield* clientWith([AuthSettingsWriteScope, AuthProvidersManageScope]);
+      yield* owner[method](projectImport);
+      expect(calls).toEqual(["preview", "environment", "project"]);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
   "allows preview reads but requires preview:operate before opening a browser tab [control:b01-preview-auth-race]",
   () =>
     Effect.gen(function* () {

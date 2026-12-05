@@ -21,6 +21,7 @@ import {
   ThreadId,
   EnvironmentId,
   ORCHESTRATION_V2_WS_METHODS,
+  ProjectId,
   ScheduledTaskId,
   WS_METHODS,
   type AuthSessionState,
@@ -219,6 +220,38 @@ describe("command permissions", () => {
       hold(scopes);
       expect(registry.get(check.permissionAtom(env))).toBe(true);
       yield* check.authorize(registry, env);
+    }),
+  );
+
+  it.effect("requires settings authority on the destination for a project MCP import", () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      const command = createCommandPermissions(runtime, WS_METHODS.toolsImportMcpServer);
+      const importIntoProject = {
+        kind: "import",
+        selection: {
+          source: "codex",
+          name: "notes",
+          revision: "0".repeat(64),
+          projectId: ProjectId.make("checkout"),
+        },
+      };
+      const grantScopes = (scopes: NonNullable<AuthSessionState["scopes"]>) =>
+        registry.set(
+          sessions(env),
+          AsyncResult.success({ ...grant(false), scopes, permissions: scopes }),
+        );
+      grantScopes([AuthProvidersManageScope]);
+      expect(registry.get(command.permissionAtom(env, { kind: "preview" }))).toBe(true);
+      expect(registry.get(command.permissionAtom(env, importIntoProject))).toBe(false);
+      expect(
+        yield* command.authorize(registry, env, importIntoProject).pipe(Effect.flip),
+      ).toMatchObject({
+        requiredPermission: AuthSettingsWriteScope,
+      });
+      grantScopes([AuthProvidersManageScope, AuthSettingsWriteScope]);
+      yield* command.authorize(registry, env, importIntoProject);
+      expect(registry.get(command.permissionAtom(env, importIntoProject))).toBe(true);
     }),
   );
 

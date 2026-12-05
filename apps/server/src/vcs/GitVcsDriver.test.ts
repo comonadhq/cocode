@@ -332,12 +332,17 @@ it.effect.each(["interrupt", "timeout", "success"] as const)(
           ),
         ),
       );
-      const packs = (yield* fs.readDirectory(path.join(objectDirectory, "pack"))).filter(
-        (name) => name.startsWith("tmp_pack_") && name !== "tmp_pack_other_operation",
+      const packs = (yield* fs.readDirectory(objectDirectory, { recursive: true })).filter(
+        (entry) =>
+          path.basename(path.dirname(entry)) === "pack" &&
+          path.basename(entry).startsWith("tmp_pack_") &&
+          path.basename(entry) !== "tmp_pack_other_operation",
       );
       assert.strictEqual(packs.length, 1);
+      const [temporaryPack] = packs;
+      if (temporaryPack === undefined) throw new Error("Expected an operation-owned Git pack");
       assert.isAbove(
-        Number((yield* fs.stat(path.join(objectDirectory, "pack", packs[0]!))).size),
+        Number((yield* fs.stat(path.join(objectDirectory, temporaryPack))).size),
         1024 * 1024,
       );
       // An overlapping capture publishes the same large blob while the first
@@ -3385,6 +3390,29 @@ it.effect("GitVcsDriver reports no repository for a deleted cwd or a bare reposi
       assert.equal(yield* driver.isInsideWorkTree(cwd), false, cwd);
       assert.equal(yield* driver.detectRepository(cwd), null, cwd);
     }
+  }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
+);
+
+it.effect("GitVcsDriver reports when Git redirects the work tree away from the project", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fileSystem.makeTempDirectoryScoped({
+      prefix: "cocode-redirected-work-tree-",
+    });
+    const cwd = path.join(root, "project");
+    const other = path.join(root, "other");
+    yield* fileSystem.makeDirectory(cwd);
+    yield* fileSystem.makeDirectory(other);
+    yield* runGit(cwd, ["init"]);
+    yield* runGit(cwd, ["config", "--local", "core.worktree", other]);
+    const driver = yield* GitVcsDriver.makeVcsDriverShape();
+
+    assert.isNull(yield* driver.detectRepository(path.join(cwd, ".git")));
+    const error = yield* driver.detectRepository(cwd).pipe(Effect.flip);
+    assert.strictEqual(error._tag, "VcsRepositoryDetectionError");
+    assert.include(error.message, "core.worktree");
+    assert.include(error.message, "work tree");
   }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
 );
 

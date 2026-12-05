@@ -25,6 +25,7 @@ import { issues, pullRequests } from "./forgeApi.ts";
 import { cancel, runs, signalAll, start, withdraw } from "./stepServices.ts";
 import {
   type InRun,
+  type WorkflowDefinition,
   invoke,
   skip,
   sleep,
@@ -1034,7 +1035,7 @@ const harness = Effect.fnUntraced(function* (store?: typeof WorkflowStore.layer)
   // One database file, so a second engine built from it is the server after a restart.
   const agents = fakeAgents();
   const forge = fakeForge();
-  const all = [
+  const all: ReadonlyArray<WorkflowDefinition> = [
     triage,
     land,
     ...definitions(counts, failures, latch),
@@ -2441,23 +2442,43 @@ it.effect("a wait on a pull request ends when its checks have, and says how", ()
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
 
-it.effect("a step or sleep with an option it cannot read says which and what it takes", () =>
+it.effect("a step or sleep with an option it cannot use says which and what it takes", () =>
   Effect.gen(function* () {
+    const retry = { times: 2, shedule: 1 };
     assert.throws(
-      () =>
-        step(
-          "push",
-          { returns: Schema.Void, retry: { times: 2, shedule: 1 } as never },
-          Effect.void,
-        ),
+      () => step("push", { returns: Schema.Void, retry }, Effect.void),
       'step("push")\'s retry does not take `shedule`',
     );
-    const slept = yield* Effect.exit(sleep("z", "soon" as never) as unknown as Effect.Effect<void>);
-    assert.include(
-      String(Exit.isFailure(slept) ? Cause.squash(slept.cause) : ""),
-      'sleep("z") cannot read "soon" as a duration. Write one such as "5 minutes".',
+    const { boot } = yield* harness();
+    const payload = Schema.Struct({ duration: Schema.Literals(["1e1 minutes", "Infinity"]) });
+    const definition = workflow("bad-sleep", { version: 1, payload }, ({ duration }) =>
+      sleep("z", duration),
     );
-  }),
+    yield* boot(
+      Effect.gen(function* () {
+        const workflows = yield* Workflows.Workflows;
+        const cases = [
+          [
+            "1e1 minutes",
+            'sleep("z") cannot read "1e1 minutes" as a duration. Write one such as "5 minutes".',
+          ],
+          [
+            "Infinity",
+            'sleep("z") needs a finite duration. Use wait(...) to wait without a timeout.',
+          ],
+        ] as const;
+        for (const [duration, detail] of cases) {
+          const { runId } = yield* workflows.start(
+            "bad-sleep",
+            { duration },
+            { idempotencyKey: duration },
+          );
+          assert.equal((yield* workflows.waitFor(runId, status("paused"))).detail, detail);
+        }
+      }),
+      [definition],
+    );
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
 
 it("hooks of different workflows never share an id", () => {

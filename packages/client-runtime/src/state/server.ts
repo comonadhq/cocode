@@ -1468,6 +1468,10 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.toolsList,
       refreshTrigger: ({ environmentId }) => toolsListInputs(environmentId),
     }),
+    importMcpServer: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:tools:import-mcp-server",
+      tag: WS_METHODS.toolsImportMcpServer,
+    }),
     providerAuthState: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:provider:auth-state",
       tag: WS_METHODS.providerAuthSubscribe,

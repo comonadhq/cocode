@@ -62,4 +62,26 @@ it("keeps the search query and results after opening a result", async () => {
   });
   await expect.element(search).toHaveValue("search-");
   await expect.element(results.getByRole("option")).toHaveLength(2);
+
+  await userEvent.fill(search, "unmatched search");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(search).toHaveValue("");
+  const recent = screen.getByRole("button", { name: "Recent searches" });
+  await expect.element(recent).toBeVisible();
+  await recent.click();
+  await expect
+    .element(page.getByRole("menuitem", { name: "unmatched search", exact: true }))
+    .toBeVisible();
+  const savedSearch = page.getByRole("menuitem", { name: "search-", exact: true });
+  await savedSearch.click();
+  await expect.element(search).toHaveFocus();
+  await expect.element(search).toHaveValue("search-");
+  await expect.element(results.getByRole("option")).toHaveLength(2);
+
+  await screen.getByRole("button", { name: "Clear thread search" }).click();
+  await recent.click();
+  await expect.element(savedSearch).toHaveLength(1);
+  await page.getByRole("menuitem", { name: "Clear search history" }).click();
+  await expect.element(recent).not.toBeInTheDocument();
+  await expect.element(search).toHaveValue("");
 });

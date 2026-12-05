@@ -453,15 +453,22 @@ it.effect.each([
             Layer.mock(ThreadManagementService.ThreadManagementService)({
               sendToThread: (input) => Ref.set(sent, input.messageId).pipe(Effect.as({} as never)),
               getThreadShell: () => Effect.succeed(threadShell(projectId)),
-              getProjectThreadRecords: () =>
+              getProjectThreadRecords: (_thread, _fields, filter) =>
                 Effect.map(
                   Ref.get(sent),
                   (userMessageId) =>
                     ({
-                      runs: [
-                        { id: "run:1", status: "completed", userMessageId: "message:earlier" },
-                        { ...run, userMessageId },
-                      ],
+                      runs:
+                        filter?.firstRunForScheduledMessageId === userMessageId
+                          ? [{ ...run, userMessageId }]
+                          : [
+                              {
+                                id: "run:1",
+                                status: "completed",
+                                userMessageId: "message:earlier",
+                              },
+                              { ...run, userMessageId },
+                            ],
                       messages: [{ id: userMessageId, runId: "run:2" }],
                       turnItems: [
                         {

@@ -1,0 +1,1343 @@
+{
+  "version": 1,
+  "change": "Import compatible upstream stable and nightly changes through 5786",
+  "base": "7d8b3cbecb0bbd597383e5711713e347610a5f2d",
+  "scope": [
+    {
+      "path": ".astack/models/UpstreamSync5786.cfg",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": ".astack/models/UpstreamSync5786.tla",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": ".astack/proof.json",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": ".astack/proof/upstream-sync-5786.json",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": ".astack/upstream-sync-5786-contract.md",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": ".astack/upstream-sync-5786-controls.json",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/app/DesktopObservability.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/app/DesktopObservability.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/preview/GuestInput.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/preview/GuestInput.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/preview/LoopbackTunnel.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/window/ContextMenuImage.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/desktop/src/window/ContextMenuImage.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/AppBar.android.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/AppBar.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/AppBar.types.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/components/ui/SearchField.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/home/HomeRouteScreen.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/home/useThreadSearchHistory.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/issues/IssueRouteScreen.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/layout/workspace/WorkspaceListHeader.android.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/layout/workspace/WorkspaceListHeader.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/layout/workspace/WorkspaceToolbar.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/layout/workspace/workspace-tab-navigation.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/layout/workspace/workspace-tab-navigation.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/pull-requests/PullRequestRouteScreen.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/pull-requests/usePullRequestDiff.test.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/pull-requests/usePullRequestDiff.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadComposer.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadNavigationSidebar.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/use-composer-command-menu.select.test.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/use-composer-command-menu.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/i18n/translations/en.json",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/persistence/mobile-preferences.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/mobile/src/state/preferences.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/package.json",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/auth/RpcAuthorization.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/binMain.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/device/DeviceService.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/environment/ServerEnvironment.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/git/GitWorkflowService.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/git/GitWorkflowService.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/htmlRender/HtmlRender.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/htmlRender/HtmlRender.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/issue/IssueMemoryService.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/AgentMcpServers.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/AgentMcpServers.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/issues/handlers.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/issues/tools.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/observability/RpcInstrumentation.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/AcpAdapterV2.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/AntigravityAdapterV2.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ContextHandoffBudget.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Orchestrator.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProjectCommands.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProjectCommands.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProjectionStore.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProjectionStore.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProviderSessionManager.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProviderSessionManager.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/PullRequestSyncReactor.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/PullRequestSyncReactor.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/SelectionRestart.integration.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadLaunchService.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadManagementService.ts",
+      "obligation": "SYNC-5786-RESTART-RUN"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadSettlementService.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/runtimeLayer.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/runtimeLayer.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/testkit/ProviderReplayHarness.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations/100_RepairLegacyModelSelectionOptions.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations/129_ScheduledRunPromptIndex.ts",
+      "obligation": "SYNC-5786-SCHEDULED-RUN"
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations/130_RunRestartContinuationIndex.ts",
+      "obligation": "SYNC-5786-RESTART-RUN"
+    },
+    {
+      "path": "apps/server/src/persistence/reconcileV2PreviewMigration.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/preview/ServerBrowserStream.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/preview/ServerBrowserStream.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/project/ProjectSetupScriptRunner.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/provider/Drivers/ClaudeExecutable.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/provider/Drivers/ClaudeExecutable.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/provider/Drivers/CodexDriver.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/provider/Drivers/CodexDriver.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/provider/ProviderRegistry.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/provider/acp/AntigravityProtocol.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/provider/acp/AntigravityProtocol.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/provider/documentTextWorker.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/provider/userInputAttachments.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/relay/AgentAwarenessRelay.test.ts",
+      "obligation": "SYNC-5786-AWARENESS"
+    },
+    {
+      "path": "apps/server/src/scheduledTasks/ScheduledTaskService.test.ts",
+      "obligation": "SYNC-5786-SCHEDULED-RUN"
+    },
+    {
+      "path": "apps/server/src/scheduledTasks/ScheduledTaskService.ts",
+      "obligation": "SYNC-5786-SCHEDULED-RUN"
+    },
+    {
+      "path": "apps/server/src/server.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/serverSettings.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/terminal/Manager.startup.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/terminal/Manager.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/terminal/Manager.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/vcs/GitVcsDriver.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/vcs/GitVcsDriver.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/vcs/GitVcsDriverCore.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/vcs/GitVcsDriverCore.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/vcs/VcsDriverRegistry.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/workflows/WorkflowAgentThreads.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/workflows/WorkflowRuntime.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/workflows/WorkflowRuntime.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/workflows/WorkflowStore.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/workflows/WorkflowStore.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/workflows/Workflows.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/workflows/workflow.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/workspace/WorkspaceEntries.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/workspace/WorkspaceEntries.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/ws.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/server/src/ws.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/browser/browserLinkTarget.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/browser/browserLinkTarget.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/browser/useOpenLink.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/ChatView.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/PersistentThreadTerminals.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/ReopenClosedViewShortcut.browser.test.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/ReopenClosedViewShortcut.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/Sidebar.search.browser.test.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/Sidebar.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/ChatOverlayHosts.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/ComposerStashMenu.browser.test.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/ComposerStashMenu.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/ExpandedImageDialog.browser.test.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/ImageAnnotationOverlay.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadDetailsIssueRows.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadDetailsPrRow.browser.test.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadDetailsPrRows.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/V2ItemInspector.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/ZoomableImage.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/threadFindHighlights.browser.test.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/threadFindHighlights.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/useComposerMenuItems.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/chat/useTimelineFollow.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/diffs/DiffCommentAnnotation.browser.test.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/diffs/DiffCommentAnnotation.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/DocumentPages.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/FilePreviewPanel.browser.test.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/FilePreviewPanel.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/FilePreviewPanel.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/documentPreviewXml.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/extendedDocumentPreview.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/fileContentRevision.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/fileContentRevision.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/fileSaveSessions.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/fileSaveSessions.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/files/office/Spreadsheet.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/guest/GuestPage.browser.test.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/guest/GuestPage.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/issue/IssueDetailPanel.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/LinkPullRequestDialog.browser.test.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/LinkPullRequestDialog.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestMarkdownEditor.browser.test.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/PullRequestMarkdownTextarea.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/pullRequestReviewStore.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/pullRequest/pullRequestReviewStore.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/search/ProjectContentSearchDialog.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/AgentMcpImportSettings.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/DiagnosticsSettings.logic.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/DiagnosticsSettings.logic.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/EnvironmentsMap.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProviderSettingsPanel.environment.browser.test.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProviderSettingsPanel.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/settings/colorPickers.browser.test.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/sidebar/SidebarThreadHeader.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/ui/color-picker.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/ui/wizard.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/usage/usagePriceForm.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/components/usage/usagePriceForm.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/composer-code-block.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/composer-code-block.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/composerDraftStore.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/composerDraftStore.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/diffFileActions.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/diffFileActions.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/hooks/useThreadActions.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/i18n/translations/en.json",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/lib/composerContextRecords.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/lib/composerContextRecords.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/lib/contextWindow.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/lib/contextWindow.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/lib/imageCompression.browser.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/lib/imageCompression.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/lib/toolCallDiff.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/lib/toolCallDiff.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/markdown-clipboard.browser.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/markdown-clipboard.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/markdown-clipboard.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/rightPanelStore.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/rightPanelStore.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/routes/_chat.settings.providers.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/searchQueryHistoryStore.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/shortcuts/dispatcher.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/terminal/ghostty/core.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/terminal/ghostty/keyCodes.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/terminal/ghostty/keyCodes.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "apps/web/src/threadDetailsExpandedStore.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "docs/adr/0003-shared-context-uses-account-authority-through-the-relay.md",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "docs/user/composer.md",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "docs/user/source-control.md",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "docs/user/tools.md",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/package.json",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/composerThreadItems.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/pullRequestMarkdown.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/pullRequestMarkdown.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/searchQueryHistory.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/state/commandPermissions.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/state/server.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/work-log/itemDetail.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/client-runtime/src/work-log/itemDetail.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/contracts/src/agentTools.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/contracts/src/clientRpcPermissions.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/contracts/src/environment.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/contracts/src/issue.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/contracts/src/model.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/contracts/src/orchestrationV2.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/contracts/src/rpc.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/contracts/src/settings.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/provider-acp-registry/src/server/auth.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/provider-acp-registry/src/server/auth.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/provider-acp-registry/src/server/textGeneration.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/provider-acp/src/server/adapter.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/provider-core/src/server/handoffBudget.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/provider-cursor/src/server/CursorUsageAccounts.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/provider-cursor/src/server/accountUsage.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/provider-cursor/src/server/accountUsage.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/provider-opencode/src/server/OpenCodeRuntime.permissions.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/provider-opencode/src/server/OpenCodeRuntime.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/provider-opencode/src/server/adapter.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/provider-opencode/src/server/adapter.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/provider-opencode/src/server/status.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/provider-opencode/src/server/status.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/provider-pi/src/server/mcpInjection.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/provider-pi/src/server/mcpInjection.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/provider-pi/src/settings.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/KeyedCoalescingWorker.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/KeyedCoalescingWorker.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/String.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/String.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/imageDimensions.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/imageDimensions.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/markdownChunks.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/markdownChunks.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/markdownLinks.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/markdownLinks.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/path.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/schemaJson.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/schemaJson.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/serverSettings.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/shell.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/shared/src/shell.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/source-control-azure-devops/src/server/AzureDevOpsSourceControlProvider.git.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/source-control-azure-devops/src/server/AzureDevOpsSourceControlProvider.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/source-control-core/src/server/IssueTracker.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/source-control-core/src/server/SourceControlProvider.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/source-control-core/src/server/SourceControlProvider.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/source-control-core/src/server/mergeMessage.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/source-control-core/src/server/mergeMessage.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/source-control-forgejo/src/server/ForgejoSourceControlProvider.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/source-control-forgejo/src/server/ForgejoSourceControlProvider.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/source-control-gitcafe/src/server/GitCafeIssueTracker.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/source-control-gitcafe/src/server/GitCafeIssueTracker.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/source-control-gitcafe/src/server/GitCafePullRequestProvider.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/source-control-gitcafe/src/server/driver.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/source-control-gitcafe/src/server/gitCafePullRequestJson.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/source-control-gitcafe/src/shared/definition.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/source-control-gitcafe/src/shared/definition.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/source-control-gitlab/src/server/GitLabPullRequestProvider.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "packages/source-control-gitlab/src/server/GitLabPullRequestProvider.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "pnpm-lock.yaml",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "scripts/cocode-rename.mjs",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "scripts/cocode-rename.test.mjs",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/acp-sign-in-error-keeps-whole-characters.e2e.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/acp-title-uses-replacement-after-clear.e2e.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/chat-link-modifiers.e2e.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/cocode.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/codex-login-after-missing-home.e2e.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/delete-keeps-worktree-of-archived-thread.e2e.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/diff-comment-escape-from-button-keeps-sheet.e2e.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/finished-pr-checkout-keeps-new-dialog.e2e.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/ignored-bracket-path-keeps-file-tree-status.e2e.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/scroll-to-end-stays-with-its-thread.e2e.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/terminal-closed-behind-file-tab.e2e.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/thread-title-keeps-old-hangul-syllable.e2e.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
+      "path": "scripts/scenarios/usage-counts-pi-session-directory-with-escaped-space.e2e.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    }
+  ],
+  "domain": {
+    "context": "Upstream sync",
+    "glossary": "docs/internals/glossary.md",
+    "aggregate": {
+      "path": "apps/server/src/persistence/Migrations.ts",
+      "symbol": "migrationManifest"
+    },
+    "terms": ["Selected snapshot", "Upstream mirror repository"],
+    "invariants": [
+      {
+        "name": "Excluded upstream integrations stay out of the selected import.",
+        "modelRef": "ExcludedArtifactsStayOut"
+      },
+      {
+        "name": "Installed migration identities stay fixed after both new indexes apply.",
+        "modelRef": "InstalledIdentitiesStable"
+      },
+      {
+        "name": "The restart upgrade retains the scheduled lookup index identity.",
+        "modelRef": "ScheduledIndexStable"
+      }
+    ],
+    "adrs": [
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D1"
+      },
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D2"
+      },
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D3"
+      },
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D4"
+      },
+      {
+        "file": "docs/adr/0021-the-server-reads-one-managed-policy-and-enforces-it-for-every-client.md",
+        "decision": "D1"
+      }
+    ],
+    "controls": {
+      "matrix": ".astack/upstream-sync-5786-controls.json",
+      "criteria": [
+        "SYNC-5786-SELECTION",
+        "SYNC-5786-SCHEDULED-RUN",
+        "SYNC-5786-RESTART-RUN",
+        "SYNC-5786-AWARENESS"
+      ]
+    }
+  },
+  "category": {
+    "carrier": {
+      "kind": "artifact",
+      "contract": "The selected artifact set keeps excluded integrations outside CoCode."
+    },
+    "objects": [
+      {
+        "name": "Selected repository files",
+        "link": {
+          "path": "scripts/tracking-check.mjs",
+          "symbol": "readRepoFiles"
+        }
+      },
+      {
+        "name": "Vendor findings",
+        "link": {
+          "path": "scripts/tracking-check.mjs",
+          "symbol": "TRACKING_PATTERNS"
+        }
+      }
+    ],
+    "arrows": [
+      {
+        "name": "findTrackingViolations",
+        "from": "Selected repository files",
+        "to": "Vendor findings",
+        "link": {
+          "path": "scripts/tracking-check.mjs",
+          "symbol": "findTrackingViolations"
+        },
+        "effects": []
+      }
+    ],
+    "composites": [],
+    "equality": "Repository paths and lists of tracking violations compare by value.",
+    "laws": [
+      {
+        "law": "id-left",
+        "status": "not_applicable",
+        "reason": "The artifact relation has one interpretation arrow."
+      },
+      {
+        "law": "id-right",
+        "status": "not_applicable",
+        "reason": "The artifact relation has one interpretation arrow."
+      },
+      {
+        "law": "assoc",
+        "status": "not_applicable",
+        "reason": "The artifact relation has one interpretation arrow."
+      },
+      {
+        "law": "functor-id",
+        "status": "not_applicable",
+        "reason": "The artifact relation has one interpretation arrow."
+      },
+      {
+        "law": "functor-comp",
+        "status": "not_applicable",
+        "reason": "The artifact relation has one interpretation arrow."
+      },
+      {
+        "law": "monad-left",
+        "status": "not_applicable",
+        "reason": "The artifact relation has one interpretation arrow."
+      },
+      {
+        "law": "monad-right",
+        "status": "not_applicable",
+        "reason": "The artifact relation has one interpretation arrow."
+      },
+      {
+        "law": "monad-assoc",
+        "status": "not_applicable",
+        "reason": "The artifact relation has one interpretation arrow."
+      }
+    ],
+    "typedWitness": ".astack/upstream-sync-5786-contract.md"
+  },
+  "abstraction": {
+    "hides": "The import uses the selected mirror changes and the local SQLite migration numbers.",
+    "callersKnow": [
+      "The selected tree must pass the fork selection checks.",
+      "The migrated database preserves installed operations and keeps the earliest matching run."
+    ],
+    "deletionTest": "Reusing an installed migration identity violates InstalledIdentitiesStable.",
+    "alternatives": [
+      {
+        "name": "Import an upstream snapshot wholesale",
+        "rejectedBecause": "It contains excluded integrations and conflicts with the fork's migration sequence."
+      }
+    ],
+    "relation": [
+      {
+        "concrete": {
+          "path": "scripts/tracking-check.mjs",
+          "symbol": "findTrackingViolations"
+        },
+        "modelAction": "Next"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/persistence/Migrations.ts",
+          "symbol": "migrationManifest"
+        },
+        "modelAction": "RecordScheduledRunIndex"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/persistence/Migrations.ts",
+          "symbol": "makeMigrationLoader"
+        },
+        "modelAction": "RecordRestartIndex"
+      }
+    ],
+    "omitted": ["Runtime dispatch, provider behavior, and client rendering use executable tests."]
+  },
+  "model": {
+    "module": ".astack/models/UpstreamSync5786.tla",
+    "config": ".astack/models/UpstreamSync5786.cfg",
+    "dependencies": [".astack/models/IntegrationSelection.tla"],
+    "bounds": ["The existing selection states and migration identities through 130."],
+    "fairness": [],
+    "invariants": [
+      "InstalledIdentitiesStable",
+      "ExcludedArtifactsStayOut",
+      "ScheduledIndexStable",
+      "TypeOK"
+    ],
+    "properties": []
+  },
+  "negative": {
+    "file": ".astack/models/UpstreamSync5786.tla",
+    "action": "RecordScheduledRunIndex",
+    "original": "  /\\ registry' = WithScheduledIndex",
+    "replacement": "  /\\ registry' = [WithScheduledIndex EXCEPT ![128] = 129]",
+    "defect": "Reusing migration 128 replaces an installed identity.",
+    "expect": {
+      "kind": "invariant",
+      "name": "InstalledIdentitiesStable"
+    }
+  },
+  "limits": [
+    "The model checks the selection and migration claims.",
+    "Feature and performance checks apply to the recorded fixtures and clients."
+  ]
+}

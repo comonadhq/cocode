@@ -32,6 +32,7 @@ import {
   sortHomeProjectScopes,
 } from "./homeThreadList";
 import { usePendingTaskListActions } from "./usePendingTaskListActions";
+import { useRememberThreadSearch } from "./useThreadSearchHistory";
 import { useThreadListActions } from "./useThreadListActions";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { openSettings } from "../settings/settings-navigation";
@@ -75,8 +76,11 @@ export function HomeRouteScreen() {
       runWhenHomeCovered(() => workspace.cancelSearch("threads"));
     selectDetail({ name: "Thread", params });
   };
-  const handleSelectThread = (thread: EnvironmentThreadShell) =>
+  const rememberSearch = useRememberThreadSearch();
+  const handleSelectThread = (thread: EnvironmentThreadShell) => {
+    rememberSearch(searchQuery);
     selectThreadRoute({ environmentId: String(thread.environmentId), threadId: String(thread.id) });
+  };
   const handleNewThreadOnBranch = (thread: EnvironmentThreadShell) => {
     selectThreadRoute({
       draft: {

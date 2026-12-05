@@ -36,12 +36,85 @@ const makeGuest = ({
   };
 };
 
+function pageContents(
+  overrides: Partial<Parameters<typeof sendPageCommand>[0]>,
+): Parameters<typeof sendPageCommand>[0] {
+  const unexpected = (): never => {
+    throw new Error("Unexpected guest WebContents call");
+  };
+  return {
+    id: 7,
+    focusedFrame: null,
+    reload: unexpected,
+    reloadIgnoringCache: unexpected,
+    insertText: unexpected,
+    sendInputEvent: unexpected,
+    stop: unexpected,
+    ...overrides,
+  };
+}
+
 describe("preview guest input", () => {
   it("types into an unfocused guest's own page, not the app's focused field", async () => {
     const guest = makeGuest({ focused: false });
     await guest.send("Input.insertText", { text: "pairing-code" });
     expect(guest.webContents.insertText).toHaveBeenCalledWith("pairing-code");
     expect(guest.sendCommand).not.toHaveBeenCalledWith("Input.insertText", expect.anything());
+  });
+
+  it("preserves an edit when the page handles the viewer's undo shortcut", async () => {
+    const field = new EventTarget();
+    let value = "Original note revised";
+    let status = "";
+    let pageHandles = true;
+    field.addEventListener("keydown", (event) => {
+      if (!pageHandles) return;
+      status = "The page handled Undo";
+      event.preventDefault();
+      event.stopPropagation();
+    });
+    const document = {
+      activeElement: field,
+      defaultView: field,
+      execCommand: (command: string) => {
+        if (command === "undo") value = "Original note";
+      },
+    };
+    const renderer = NodeVM.createContext({ document });
+    const webContents = {
+      focusedFrame: null,
+      sendInputEvent: (event: Electron.KeyboardInputEvent) => {
+        if (event.type === "rawKeyDown") {
+          field.dispatchEvent(new Event("keydown", { cancelable: true }));
+        }
+      },
+    };
+    const debuggee = {
+      sendCommand: async (_method: string, params?: { expression?: string }) => ({
+        result: { value: NodeVM.runInContext(params?.expression ?? "", renderer) },
+      }),
+    };
+    const contents = pageContents(webContents);
+
+    await sendPageCommand(contents, debuggee, "Input.dispatchKeyEvent", {
+      type: "rawKeyDown",
+      key: "z",
+      code: "KeyZ",
+      modifiers: 4,
+      commands: ["undo"],
+    });
+
+    expect(status).toBe("The page handled Undo");
+    expect(value).toBe("Original note revised");
+    pageHandles = false;
+    await sendPageCommand(contents, debuggee, "Input.dispatchKeyEvent", {
+      type: "rawKeyDown",
+      key: "z",
+      code: "KeyZ",
+      modifiers: 4,
+      commands: ["undo"],
+    });
+    expect(value).toBe("Original note");
   });
 
   it("stops the guest navigation without stopping its embedder", async () => {
@@ -183,8 +256,8 @@ describe("preview guest input", () => {
           },
         };
         return sendPageCommand(
-          { id, focusedFrame: null, hostWebContents: host } as unknown as Electron.WebContents,
-          debuggee as unknown as Electron.Debugger,
+          pageContents({ id, hostWebContents: host }),
+          debuggee,
           "Input.dispatchMouseEvent",
           { type: "mousePressed", x: 10, y: 10, button: "left" },
         );
@@ -243,13 +316,8 @@ describe("preview guest input", () => {
           return {};
         },
       };
-      const send = (type: string) =>
-        sendPageCommand(
-          guest as unknown as Electron.WebContents,
-          debuggee as unknown as Electron.Debugger,
-          method,
-          { type },
-        );
+      const contents = pageContents(guest);
+      const send = (type: string) => sendPageCommand(contents, debuggee, method, { type });
       const pressed = send(press);
       await captureStarted.promise;
       const released = send(release);

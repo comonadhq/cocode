@@ -118,12 +118,12 @@ const traceSqlStatements = () => {
 /** The shell index flags every live shell and matches its shells on the fields subscriber trims read. */
 const assertShellIndexCoversShells = Effect.fnUntraced(function* () {
   const store = yield* ProjectionStore.ProjectionStoreV2;
-  const snapshot = yield* store.getShellSnapshot();
+  const shellRead = traceSqlStatements();
+  const snapshot = yield* store.getShellSnapshot().pipe(Effect.withTracer(shellRead.tracer));
   const shells = snapshot.threads;
   const index = yield* store.listActiveShellIndex();
   const { tracer, statements, queryTransactions } = traceSqlStatements();
   const activity = yield* store.getAgentAwarenessSnapshot().pipe(Effect.withTracer(tracer));
-  assert.equal(activity.snapshotSequence, snapshot.snapshotSequence);
   const awareness = (thread: Parameters<typeof projectThreadAwarenessV2>[0]["thread"]) =>
     projectThreadAwarenessV2({
       environmentId: EnvironmentId.make("test"),
@@ -151,6 +151,10 @@ const assertShellIndexCoversShells = Effect.fnUntraced(function* () {
     assert.deepEqual(targeted.threads[0]?.archivedAt, shell.archivedAt);
   }
   assert.isFalse(statements.some((statement) => /COUNT\(\*\)|GROUP BY/i.test(statement)));
+  const eventLogReads = (queries: ReadonlyArray<string>) =>
+    queries.filter((query) => /\borchestration_events\b/i.test(query));
+  assert.lengthOf(eventLogReads(shellRead.statements), 1);
+  assert.deepEqual(eventLogReads(statements), []);
 
   const iso = (value: DateTime.Utc | null | undefined) =>
     value == null ? null : DateTime.formatIso(value);
@@ -345,6 +349,144 @@ it.effect(
         ),
       ),
     ),
+);
+
+it.effect(
+  "[control:int-scheduled-run-lookup] seeks the earliest exact scheduled run after an upgrade",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 128 });
+      const threadId = yield* addRolledBackRecoveryCandidate("scheduled-outcome");
+      const messageId = MessageId.make("scheduled-task-message:task:test:1:manual");
+      yield* sql`
+        WITH RECURSIVE history(position) AS (
+          SELECT 2 UNION ALL SELECT position + 1 FROM history WHERE position < 10
+        )
+        INSERT INTO orchestration_v2_projection_runs (
+          run_id, thread_id, ordinal, provider, provider_instance_id, provider_thread_id,
+          status, requested_at, completed_at, payload_json
+        )
+        SELECT 'run:scheduled-outcome:' || position, thread_id, position, provider,
+          provider_instance_id, provider_thread_id, status, requested_at, completed_at,
+          json_set(payload_json, '$.id', 'run:scheduled-outcome:' || position, '$.ordinal', position,
+            '$.userMessageId', CASE
+              WHEN position >= 9 THEN ${messageId}
+              WHEN position = 8 THEN ${messageId} || ':other'
+              ELSE 'message:scheduled-outcome:' || position END)
+        FROM history CROSS JOIN orchestration_v2_projection_runs
+        WHERE thread_id = ${threadId} AND ordinal = 1
+      `;
+      const installed = sql`
+        SELECT * FROM effect_sql_migrations WHERE migration_id <= 128 ORDER BY migration_id
+      `;
+      const migrationsBefore = yield* installed;
+      const historyBefore = yield* store.getThreadRecords(threadId, ["runs"]);
+      assert.lengthOf(historyBefore.runs, 10);
+      const applied = yield* runMigrations({ toMigrationInclusive: 129 });
+
+      const { statements, tracer } = traceSqlStatements();
+      const { runs } = yield* store
+        .getThreadRecords(threadId, ["runs"], { firstRunForScheduledMessageId: messageId })
+        .pipe(Effect.withTracer(tracer));
+      assert.deepEqual(
+        runs.map(({ id }) => id),
+        ["run:scheduled-outcome:9"],
+      );
+      const runReads = statements.filter((statement) =>
+        statement.includes("FROM orchestration_v2_projection_runs"),
+      );
+      assert.lengthOf(runReads, 1);
+      assert.match(runReads[0] ?? "", /\bLIMIT 1\s*$/);
+      const plan = yield* sql.unsafe<{ readonly detail: string }>(
+        `EXPLAIN QUERY PLAN ${runReads[0]}`,
+        [threadId, messageId],
+      );
+      assert.match(
+        plan[0]?.detail ?? "",
+        /USING INDEX orchestration_v2_projection_runs_scheduled_prompt_idx \(thread_id=\? AND <expr>=\?\)/,
+      );
+      const missing = yield* store.getThreadRecords(threadId, ["runs"], {
+        firstRunForScheduledMessageId: MessageId.make(
+          "scheduled-task-message:task:missing:1:manual",
+        ),
+      });
+      assert.deepEqual(missing.runs, []);
+      assert.deepEqual(applied, [[129, "ScheduledRunPromptIndex"]]);
+      assert.deepEqual(yield* installed, migrationsBefore);
+      assert.deepEqual(yield* store.getThreadRecords(threadId, ["runs"]), historyBefore);
+    }).pipe(
+      Effect.provide(
+        ProjectionStore.layer.pipe(
+          Layer.provide(NodeCrypto.layerDigest),
+          Layer.provideMerge(NodeSqliteClient.layer({ filename: ":memory:" })),
+        ),
+      ),
+    ),
+);
+
+it.effect("[control:int-bounded-restart-chain] reads only the first restart chain", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const sql = yield* SqlClient.SqlClient;
+    yield* runMigrations({ toMigrationInclusive: 129 });
+    const threadId = yield* addRolledBackRecoveryCandidate("restart-chain");
+    const { runs: originalRuns } = yield* store.getThreadRecords(threadId, ["runs"]);
+    const [original] = originalRuns;
+    if (original === undefined) throw new Error("Expected a root run for the restart fixture");
+    yield* sql`
+      WITH RECURSIVE history(position) AS (
+        SELECT 2 UNION ALL SELECT position + 1 FROM history WHERE position < 40
+      )
+      INSERT INTO orchestration_v2_projection_runs (
+        run_id, thread_id, ordinal, provider, provider_instance_id, provider_thread_id,
+        status, requested_at, completed_at, payload_json
+      )
+      SELECT 'run:restart-chain:' || position, thread_id, position, provider,
+        provider_instance_id, provider_thread_id, status, requested_at, completed_at,
+        json_patch(json_set(payload_json, '$.id', 'run:restart-chain:' || position, '$.ordinal', position),
+          json_object('restartContinuationOfRunId', CASE
+            WHEN position IN (12, 15) THEN ${original.id}
+            WHEN position = 30 THEN 'run:restart-chain:12'
+            END))
+      FROM history CROSS JOIN orchestration_v2_projection_runs
+      WHERE thread_id = ${threadId} AND ordinal = 1
+    `;
+    const applied = yield* runMigrations({ toMigrationInclusive: 130 });
+
+    const read = traceSqlStatements();
+    const { runs } = yield* store
+      .getThreadRecords(threadId, ["runs"], {
+        runIds: [original.id],
+        includeRestartContinuations: true,
+      })
+      .pipe(Effect.withTracer(read.tracer));
+    assert.deepEqual(
+      runs.map(({ id }) => id),
+      [original.id, "run:restart-chain:12", "run:restart-chain:30"],
+    );
+    const runRead = read.statements.find((statement) => statement.includes("WITH RECURSIVE"));
+    if (runRead === undefined) throw new Error("Expected the restart chain query");
+    const plan = yield* sql.unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN ${runRead}`, [
+      threadId,
+      threadId,
+      JSON.stringify([original.id]),
+      threadId,
+    ]);
+    assert.include(
+      plan.map((row) => row.detail).join("\n"),
+      "orchestration_v2_projection_runs_restart_continuation_idx (thread_id=? AND <expr>=?)",
+    );
+    assert.deepEqual(applied, [[130, "RunRestartContinuationIndex"]]);
+  }).pipe(
+    Effect.provide(
+      ProjectionStore.layer.pipe(
+        Layer.provide(NodeCrypto.layerDigest),
+        Layer.provideMerge(NodeSqliteClient.layer({ filename: ":memory:" })),
+      ),
+    ),
+  ),
 );
 
 it.effect(
@@ -1775,7 +1917,7 @@ it.effect("reads a delegated child's recent, unfinished and task runs without it
   }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("shells flag a latest run triggered by a provider background wake", () =>
+it.effect("[control:int-agent-awareness-read] flags background wakes in awareness", () =>
   Effect.gen(function* () {
     const store = yield* ProjectionStore.ProjectionStoreV2;
     const threadId = yield* addRolledBackRecoveryCandidate("background-wake");

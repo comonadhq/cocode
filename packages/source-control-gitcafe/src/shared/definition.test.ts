@@ -96,3 +96,16 @@ describe("GitCafe remotes", () => {
     expect(recognizeRemoteWith(definition, "https://cafe.example/a/b")).toBeNull();
   });
 });
+
+it("recognizes issue links on GitCafe hosts only", () => {
+  expect(
+    definition.parseIssueUrl?.(new URL("https://staging.git.cafe/Acme/Web/issues/42")),
+  ).toEqual({
+    host: "staging.git.cafe",
+    scope: "acme/web",
+    key: "42",
+  });
+  expect(
+    definition.parseIssueUrl?.(new URL("https://other.example/team/repo/issues/42")),
+  ).toBeNull();
+});

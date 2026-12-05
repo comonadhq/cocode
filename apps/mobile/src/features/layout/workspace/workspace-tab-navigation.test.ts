@@ -1,3 +1,4 @@
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import * as NodeModule from "node:module";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -219,6 +220,31 @@ describe("Settings links", () => {
     const appearance = follow("settings/appearance");
     expect(names(appearance)).toEqual(["Home", "Settings", "SettingsAppearance"]);
     expect(appearance.routes[1]!.key).toBe(open.routes[1]!.key);
+  });
+
+  it("keeps a linked page's params when the Settings tab is opened again", () => {
+    const screens = { Home: "", Settings: "settings", SettingsUsage: "settings/usage" };
+    const router = StackRouter({});
+    const options = { routeNames: Object.keys(screens), routeParamList: {}, routeGetIdList: {} };
+    const open = router.getRehydratedState({ routes: [{ name: "Home" }] }, options);
+    const link = requirePresent(
+      getStateFromPath("settings/usage?tab=usage", {
+        initialRouteName: "Home",
+        screens,
+      }),
+    );
+    const action = requirePresent(settingsLinkAction(link, open));
+    const linked = requirePresent(router.getStateForAction(open, action, options));
+    const usage = requirePresent(linked.routes.at(-1));
+    expect(usage).toMatchObject({ name: "SettingsUsage", params: { tab: "usage" } });
+
+    const again = workspaceTabNavigationState(
+      linked,
+      "settings",
+      workspaceSelectionsIn(linked.routes, {}),
+      { columns: true, check: available },
+    );
+    expect(again.routes.at(-1)).toEqual(usage);
   });
 
   it("opens the sign-in link as a modal over the workspace", () => {

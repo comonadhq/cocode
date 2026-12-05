@@ -2286,6 +2286,19 @@ describe("PullRequestSyncReactor", () => {
       linked: [42],
     },
     {
+      name: "a create after a here-string writes its body file",
+      input:
+        'base64 --decode <<<VXBkYXRlCg== > /tmp/body.md\ngh pr create --repo owner/another-repository --head feature --title "Update" --body-file /tmp/body.md',
+      output: "https://github.com/owner/another-repository/pull/124",
+      linked: [124],
+    },
+    {
+      name: "a create inside a heredoc after an escaped less-than sign",
+      input: 'printf "%s\\n" "$PR_URL" \\<<<EOF\ngh pr create --fill\nEOF',
+      output: "https://github.com/owner/repository/pull/124\n<",
+      linked: [],
+    },
+    {
       name: "a read with no create",
       input: "gh pr view 124 --json url --jq .url",
       output: "https://github.com/owner/repository/pull/124",

@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { AgentMcpImportRequest } from "./agentTools.ts";
 import { BrowserExtensionStageInput } from "./browserExtension.ts";
 import { GitPreparePullRequestThreadInput, GitRunStackedActionInput } from "./git.ts";
 import {
@@ -34,6 +35,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // An MCP sign-in stores a credential for the agent, as an account sign-in does.
   [WS_METHODS.providerMcpSignInStart]: AuthProvidersManageScope,
   [WS_METHODS.providerMcpSignInComplete]: AuthProvidersManageScope,
+  [WS_METHODS.toolsImportMcpServer]: AuthProvidersManageScope,
   [WS_METHODS.previewOpen]: AuthPreviewOperateScope,
   [WS_METHODS.previewClose]: AuthPreviewOperateScope,
   [WS_METHODS.previewClearProfile]: AuthPreviewOperateScope,
@@ -127,6 +129,7 @@ const decodeListTextGeneratorModels = Schema.decodeUnknownSync(ListTextGenerator
 const decodeLinkPairing = Schema.decodeUnknownSync(PeerLinkLinkPairingInput);
 const decodeStageExtension = Schema.decodeUnknownSync(BrowserExtensionStageInput);
 const decodeClearProfile = Schema.decodeUnknownSync(PreviewClearProfileInput);
+const decodeAgentMcpImport = Schema.decodeUnknownSync(AgentMcpImportRequest);
 
 export function clientRpcRequiredScopes(
   method: string,
@@ -142,6 +145,12 @@ export function clientRpcRequiredScopes(
     const payload = decodeClearProfile(input);
     if (payload.removeExtensions === true) {
       return [AuthPreviewOperateScope, AuthSettingsWriteScope];
+    }
+  }
+  if (method === WS_METHODS.toolsImportMcpServer && input !== undefined) {
+    const request = decodeAgentMcpImport(input);
+    if (request.kind === "import" && request.selection.projectId !== undefined) {
+      return [AuthProvidersManageScope, AuthSettingsWriteScope];
     }
   }
   if (method === WS_METHODS.gitPreparePullRequestThread && input !== undefined) {

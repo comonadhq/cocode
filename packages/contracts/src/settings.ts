@@ -1788,6 +1788,7 @@ export const ServerSettingsOperation = Schema.Literals([
   "normalize",
   "check-exists",
   "create-provider-instance",
+  "import-mcp-server-name-in-use",
   "read-file",
   "read-provider-history",
   "read-project-settings",
@@ -1821,6 +1822,9 @@ export class ServerSettingsError extends Schema.TaggedError<ServerSettingsError>
   },
 ) {
   override get message(): string {
+    if (this.operation === "import-mcp-server-name-in-use") {
+      return "An MCP server with this name already exists in the destination.";
+    }
     if (this.operation === "write-managed-setting") {
       return `${this.managedSetting ?? "This setting"} is managed by ${this.managedBy ?? "your organization"} and cannot be changed.`;
     }

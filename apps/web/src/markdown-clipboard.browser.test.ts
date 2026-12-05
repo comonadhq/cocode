@@ -1,7 +1,9 @@
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { describe, expect, it } from "vite-plus/test";
 
 import { markdownTree } from "./markdown/wordsHast";
 import {
+  chatMarkdownClipboardPayload,
   restorePastedMarkdownLinks,
   serializeTableElementToCsv,
   serializeTableElementToMarkdown,
@@ -75,6 +77,37 @@ describe("restoring pasted Markdown links", () => {
         },
       ],
     });
+  });
+});
+
+describe("copying rendered inline code boundaries", () => {
+  it.each([
+    { edge: "before", nativeText: "before " },
+    { edge: "after", nativeText: " after" },
+  ])("copies prose $edge inline code without stray backticks", ({ edge, nativeText }) => {
+    const container = document.createElement("div");
+    container.innerHTML = "<p>before <code>middle</code> after</p>";
+    const paragraph = requirePresent(container.querySelector("p"));
+    const code = requirePresent(paragraph.querySelector("code")?.firstChild);
+    const range = document.createRange();
+    if (edge === "before") {
+      range.setStart(requirePresent(paragraph.firstChild), 0);
+      range.setEnd(code, 0);
+    } else {
+      range.setStart(code, 6);
+      range.setEnd(requirePresent(paragraph.lastChild), 6);
+    }
+    const selection = requirePresent(window.getSelection());
+    document.body.append(container);
+    try {
+      selection.removeAllRanges();
+      selection.addRange(range);
+      expect(selection.toString()).toBe(nativeText);
+      expect(chatMarkdownClipboardPayload(selection)?.text).toBe(edge);
+    } finally {
+      selection.removeAllRanges();
+      container.remove();
+    }
   });
 });
 

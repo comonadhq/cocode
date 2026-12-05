@@ -92,6 +92,48 @@ export const McpServerProjectOverride = Schema.Struct({
 });
 export type McpServerProjectOverride = typeof McpServerProjectOverride.Type;
 
+export const AgentMcpSource = Schema.Literals(["claude", "codex"]);
+export type AgentMcpSource = typeof AgentMcpSource.Type;
+
+const AgentMcpSelection = Schema.Struct({
+  source: AgentMcpSource,
+  name: McpServerName,
+  revision: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/)),
+});
+export const AgentMcpCandidate = Schema.Struct({
+  ...AgentMcpSelection.fields,
+  transport: Schema.Literals(["stdio", "http"]),
+  enabled: Schema.Boolean,
+  omittedValues: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+});
+export type AgentMcpCandidate = typeof AgentMcpCandidate.Type;
+
+const AgentMcpImport = Schema.Struct({
+  ...AgentMcpSelection.fields,
+  projectId: Schema.optionalKey(ProjectId),
+});
+export type AgentMcpImport = typeof AgentMcpImport.Type;
+
+export const AgentMcpImportRequest = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("preview") }),
+  Schema.Struct({ kind: Schema.Literal("import"), selection: AgentMcpImport }),
+]);
+export const AgentMcpImportResult = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("preview"), candidates: Schema.Array(AgentMcpCandidate) }),
+  Schema.Struct({ kind: Schema.Literal("imported"), name: McpServerName }),
+]);
+
+export class AgentMcpImportError extends Schema.TaggedError<AgentMcpImportError>()(
+  "AgentMcpImportError",
+  { reason: Schema.Literals(["config-changed", "project-unavailable"]) },
+) {
+  override get message(): string {
+    return this.reason === "project-unavailable"
+      ? "The destination project is unavailable."
+      : "The provider configuration changed. Refresh the preview.";
+  }
+}
+
 export const McpServers = Schema.Record(McpServerName, McpServerConfig);
 export type McpServers = typeof McpServers.Type;
 
