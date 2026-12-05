@@ -34,7 +34,7 @@ jobs:
 
       - id: resolve
         name: Resolve PR and baseline artifacts
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const reporter = require("./.github/scripts/thread-transfer-report.cjs");
@@ -60,7 +60,7 @@ jobs:
 
       - name: Update thread transfer comment
         if: steps.resolve.outputs.publish == 'true'
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           PR_NUMBER: ${{ steps.resolve.outputs.pull_number }}
           PR_SHA: ${{ steps.resolve.outputs.pr_sha }}
