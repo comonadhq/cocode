@@ -225,4 +225,19 @@ whenever a new flag or security fix needs it.
 
 ## Sign-in
 
-Clients use Supabase email OTP. The hosted app is `https://code.comonad.co.uk`. Loopback CLI approval is `/connect` and the device page is `/device` on that host. SSH and headless sessions use the device authorization grant because the browser cannot ordinarily reach a listener on the remote machine. The [shared flow](../../packages/shared/src/connectAuth.ts) preserves PKCE and state for the loopback callback. The relay checks access tokens against the project JWKS.
+Clients sign in with Google through Supabase OAuth with PKCE. Signups stay off. Google links to the existing user by verified email, and Supabase refuses a Google account that matches no user. [`readAuthCallback`](../../packages/shared/src/auth/deviceCode.ts) reads the code or the error from each client's callback.
+
+- Web returns to `/auth/callback`, not to the current page, because the Supabase `?code=` return clashes with the `/device?code=` user code. The [web return](../../apps/web/src/auth/googleSignIn.ts) restores the saved path, query, and hash, so `/connect` and `/device` survive the round trip.
+- Desktop opens the system browser, because Google blocks OAuth in embedded browsers. It returns on `cocode://auth/callback`, or `cocode-dev://auth/callback` in dev. Packaged builds also claim `cocode-dev`, so close the packaged app before you sign in to a dev build.
+- iOS uses an auth session that returns on `<scheme>://auth/callback`, with the scheme of the build variant in the [app config](../../apps/mobile/app.config.ts).
+
+The Supabase redirect allow list holds every client callback and nothing broader:
+
+- `https://code.comonad.co.uk/auth/callback` and `https://latest.code.comonad.co.uk/auth/callback`
+- `https://*.code.comonad.co.uk/auth/callback` for tunnel hosts
+- `cocode://auth/callback`, `cocode-dev://auth/callback`, and `cocode-preview://auth/callback`
+- `http://localhost:*/auth/callback` and `http://127.0.0.1:*/auth/callback`
+
+A broad wildcard such as `https://**` is unsafe. An authorize link without a PKCE challenge uses the implicit flow. Then anyone can craft a link that sends a user's tokens to any allowed host. The tunnel pattern is safe only while signups stay off, because each tunnel host then belongs to an allowlisted user. Supabase replaces a redirect outside the list with the Site URL and reports no error. So only the web origins above can start Google sign-in ([`canStartGoogleSignIn`](../../apps/web/src/auth/signInGate.ts)). Other origins tell the user to sign in at the hosted app or in the desktop app.
+
+The hosted app is `https://code.comonad.co.uk`. Loopback CLI approval is `/connect` and the device page is `/device` on that host. SSH and headless sessions use the device authorization grant because the browser cannot ordinarily reach a listener on the remote machine. The [shared flow](../../packages/shared/src/connectAuth.ts) preserves PKCE and state for the loopback callback. The relay checks access tokens against the project JWKS.

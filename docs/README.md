@@ -1,6 +1,6 @@
 # CoCode docs
 
-CoCode is Comonad's fork. The web app is [code.comonad.co.uk](https://code.comonad.co.uk). Auth is Supabase email OTP. The relay, desktop releases, and EAS builds are Comonad's.
+CoCode is Comonad's fork. The web app is [code.comonad.co.uk](https://code.comonad.co.uk). Sign-in is Google through Supabase OAuth. The relay, desktop releases, and EAS builds are Comonad's.
 
 - [Signing and releases](./cocode/signing-and-releases.md)
 - [Upstream sync](./cocode/upstream-sync.md)
