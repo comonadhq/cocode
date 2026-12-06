@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "change": "Import compatible T3 Code stable and nightly changes",
+  "change": "Import compatible upstream stable and nightly changes",
   "base": "7d8b3cbecb0bbd597383e5711713e347610a5f2d",
   "scope": [
     {
