@@ -14,6 +14,8 @@ A move keeps an idle thread and its scheduled task in the same project. [criteri
 
 A handoff retries to one destination thread and keeps the destination link fence until adoption. The move requires a Git commit and uses the destination's submodule setting. A handoff with a continuation prompt requires an enabled provider adapter before it creates a thread or checkout. [criterion:SYNC-5786-HANDOFF]
 
+The handoff keeps files that the user added with `git add --force`. It keeps new files in the destination index when ignore rules match them.
+
 Provider sessions share an MCP account grant. Revocation removes access. [criterion:SYNC-5786-MCP-GATEWAY]
 
 Option selection moves answer attachments aside. Restoring the answer restores its attachments. [criterion:SYNC-5786-QUESTION-ATTACHMENTS]

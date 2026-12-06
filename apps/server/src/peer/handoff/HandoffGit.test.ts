@@ -1212,6 +1212,9 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
         const handoff = yield* HandoffGit.HandoffGit;
         const { laptop, box, outDir, root } = yield* repos;
         yield* workOnLaptop(laptop);
+        yield* fileSystem.writeFileString(path.join(laptop, ".gitignore"), ".env\n*.log\n");
+        yield* fileSystem.writeFileString(path.join(laptop, "checked.log"), "staged results\n");
+        yield* sh(laptop, ["add", "--force", "--", "checked.log"]);
         const stagedBefore = yield* sh(laptop, ["diff", "--cached", "--name-only"]);
 
         const packed = yield* handoff.pack({ cwd: laptop, handoffId: "h1", outDir });
@@ -1244,11 +1247,16 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
           yield* fileSystem.readFileString(path.join(worktree, "new.ts")),
           "export const fresh = true;\n",
         );
+        assert.equal(
+          yield* fileSystem.readFileString(path.join(worktree, "checked.log")),
+          "staged results\n",
+        );
         assert.deepEqual(yield* status(worktree), [
           " D old.ts",
           " M app.ts",
           "?? .gitignore",
           "?? new.ts",
+          "A  checked.log",
         ]);
         // Ignored files stay where they were.
         assert.isFalse(yield* fileSystem.exists(path.join(worktree, ".env")));

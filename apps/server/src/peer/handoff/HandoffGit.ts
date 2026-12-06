@@ -350,6 +350,7 @@ const make = Effect.gen(function* () {
       readonly onStdoutChunk?: (chunk: Uint8Array) => void;
       readonly timeoutMs?: number;
       readonly outputMode?: "error" | "truncate";
+      readonly stdin?: string;
     } = {},
   ) =>
     processes
@@ -362,6 +363,7 @@ const make = Effect.gen(function* () {
         ...(options.env === undefined ? {} : { env: options.env }),
         ...(options.onStdoutChunk === undefined ? {} : { onStdoutChunk: options.onStdoutChunk }),
         ...(options.outputMode === undefined ? {} : { outputMode: options.outputMode }),
+        ...(options.stdin === undefined ? {} : { stdin: options.stdin }),
         ...(options.allowNonZeroExit === undefined
           ? {}
           : { allowNonZeroExit: options.allowNonZeroExit }),
@@ -450,6 +452,32 @@ const make = Effect.gen(function* () {
         else staged.set(entryPath, sha);
       }).pipe(Effect.map(() => ({ staged, unmerged: [...unmerged].sort() })));
     });
+
+  const stagedIgnoredEntries = Effect.fn("HandoffGit.stagedIgnoredEntries")(function* (
+    cwd: string,
+  ) {
+    const entries: string[] = [];
+    yield* streamNullRecords(
+      cwd,
+      ["ls-files", "--stage", "--cached", "--ignored", "--exclude-standard", "-z"],
+      (entry) => {
+        if (/^(?:100644|100755|120000) [0-9a-f]+ 0\t/.test(entry)) entries.push(entry);
+      },
+    );
+    return entries;
+  });
+
+  const addIndexEntries = Effect.fn("HandoffGit.addIndexEntries")(function* (
+    cwd: string,
+    entries: ReadonlyArray<string>,
+    env: NodeJS.ProcessEnv,
+  ) {
+    if (entries.length === 0) return;
+    yield* git(cwd, [...NO_HOOKS_ARGS, "update-index", "-z", "--index-info"], {
+      env,
+      stdin: `${entries.join("\0")}\0`,
+    });
+  });
 
   const readGitmodules = Effect.fn("HandoffGit.readGitmodules")(function* (
     repoRoot: string,
@@ -863,11 +891,10 @@ const make = Effect.gen(function* () {
       hostPlatform,
     );
     const indexPath = path.join(gitDir, `cocode-handoff-index-${input.handoffId}`);
-    // The working tree as a commit on top of the tip, in a private index so
-    // the user's staging is untouched. Ignored files stay behind.
     const snapshot = yield* Effect.gen(function* () {
       const env = { ...packNoHooksEnv, GIT_INDEX_FILE: indexPath, ...IDENTITY };
       yield* git(topLevel, [...NO_HOOKS_ARGS, "read-tree", "HEAD"], { env });
+      yield* addIndexEntries(topLevel, yield* stagedIgnoredEntries(topLevel), env);
       // `:/` is the whole working tree, wherever in it the thread's checkout sits.
       yield* git(topLevel, [...NO_HOOKS_ARGS, "add", "--all", "--", ":/"], { env });
       const tree = (yield* git(topLevel, [...NO_HOOKS_ARGS, "write-tree"], { env })).stdout.trim();
@@ -1690,6 +1717,26 @@ const make = Effect.gen(function* () {
           0,
         );
       }
+      const ignoredEntries = snapshotHasFiles
+        ? yield* stagedIgnoredEntries(input.worktreePath)
+        : [];
+      const addedSnapshotPaths = new Set<string>();
+      if (ignoredEntries.length > 0) {
+        yield* streamNullRecords(
+          input.worktreePath,
+          [
+            "diff",
+            "--cached",
+            "--no-renames",
+            "--diff-filter=A",
+            "--name-only",
+            "-z",
+            input.tip,
+            "--",
+          ],
+          (entryPath) => addedSnapshotPaths.add(entryPath),
+        );
+      }
       // By path, so the index is reset without writing the branch someone may have moved since.
       yield* git(
         input.worktreePath,
@@ -1703,6 +1750,13 @@ const make = Effect.gen(function* () {
           ".",
         ],
         { env: worktreeNoHooksEnv },
+      );
+      yield* addIndexEntries(
+        input.worktreePath,
+        ignoredEntries.filter((entry) =>
+          addedSnapshotPaths.has(entry.slice(entry.indexOf("\t") + 1)),
+        ),
+        worktreeNoHooksEnv,
       );
       yield* git(repoRoot, [...NO_HOOKS_ARGS, "update-ref", "-d", fetched], {
         env: noHooksEnv,
