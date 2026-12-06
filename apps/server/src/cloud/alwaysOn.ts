@@ -5,20 +5,15 @@ import * as Schema from "effect/Schema";
 
 import type * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 
-/** Not a secret. The secret store is the one file store both the check and the descriptor reach. */
 const UPTIME_HISTORY_SECRET = "environment-uptime";
 
-// One slot per periodic reachability check.
 const SLOT_MILLIS = 5 * 60_000;
 const SLOTS_PER_DAY = 288;
 const HISTORY_DAYS = 3;
-// 22 of 24 hours. A portable machine rarely stays awake that long; a restart or an update fits.
 const ALWAYS_ON_SLOTS_PER_DAY = 264;
 
 export const UptimeHistory = Schema.Struct({
-  /** The first slot this server measured. Days before it are unknown, not offline. */
   since: Schema.Int,
-  /** The slots (epoch time / five minutes) in which this machine answered, ascending. */
   slots: Schema.Array(Schema.Int),
 });
 export type UptimeHistory = typeof UptimeHistory.Type;
@@ -30,7 +25,6 @@ export function recordUptime(history: UptimeHistory | null, nowMillis: number): 
   const slot = slotOf(nowMillis);
   if (history !== null && history.slots.at(-1) === slot) return history;
   const oldest = slot - SLOTS_PER_DAY * HISTORY_DAYS;
-  // A slot after this one comes from a clock that moved back.
   const kept = (history?.slots ?? []).filter((recorded) => recorded >= oldest && recorded < slot);
   return { since: Math.min(history?.since ?? slot, slot), slots: [...kept, slot] };
 }

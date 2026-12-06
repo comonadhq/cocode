@@ -34,7 +34,6 @@ const REMEMBERS = Platform.OS === "ios";
 let selections: WorkspaceSelections = {};
 let saved = selections;
 let hydration: Promise<void> | null = null;
-// The chat a tab switch or a cold start reopened by itself, until the user opens something.
 let reopened: WorkspaceSelections["threads"];
 let reopenings = 0;
 
@@ -89,7 +88,6 @@ export function recordWorkspaceSelections(state: NavigationState | undefined) {
   if (!REMEMBERS || !state) return;
   const routes = state.routes.slice(0, state.index + 1);
   selections = workspaceSelectionsIn(routes, selections);
-  // Opening another chat, or anything from the reopened one, makes what is on screen the user's.
   if (
     reopened &&
     (!sameThread(reopened, selections.threads) || threadHasPageOpened(routes, reopened))

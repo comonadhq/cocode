@@ -514,7 +514,6 @@ it.effect("clears and cancels pending host enrollment on unlink and skips stale 
       onHttpRequest: (url, stored) => {
         seenUrls.push(url);
         if (url.endsWith("/link")) {
-          // Simulate CLI `cocode connect unlink` removing the request while `/link` is in flight.
           stored.delete(CLOUD_HOST_REQUEST_SECRET);
           return Response.json({
             ok: true,
@@ -560,7 +559,6 @@ it.effect("clears and cancels pending host enrollment on unlink and skips stale 
           "https://relay.test/v1/host-requests/hr_AAAAAAAAAAAAAAAAAAAAAA/cancel",
         ]);
 
-        // An in-flight host enrollment step that lost the race to unlink must not contact the relay.
         assert.isFalse(
           yield* link.linkFromHostRequest("http://127.0.0.1:3773", {
             relayUrl: "https://relay.test",
@@ -572,7 +570,6 @@ it.effect("clears and cancels pending host enrollment on unlink and skips stale 
           "https://relay.test/v1/host-requests/hr_AAAAAAAAAAAAAAAAAAAAAA/cancel",
         ]);
 
-        // If unlink removes the request while `/link` is in flight, local credentials must not be installed.
         stored.set(CLOUD_HOST_REQUEST_SECRET, makeRecord("hr_BBBBBBBBBBBBBBBBBBBBBB"));
         assert.isFalse(
           yield* link.linkFromHostRequest("http://127.0.0.1:3773", {

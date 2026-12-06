@@ -773,7 +773,6 @@ export const make = Effect.gen(function* () {
   });
   const snapshotMutex = yield* Semaphore.make(1);
   const configurationMutex = yield* Semaphore.make(1);
-  // Early IPC reads wait for saved shortcut state; later permission dialogs must not block them.
   const startupReady = yield* Latch.make(true);
   const context = yield* Effect.context<
     DesktopEnvironment.DesktopEnvironment | DesktopWindow.DesktopWindow

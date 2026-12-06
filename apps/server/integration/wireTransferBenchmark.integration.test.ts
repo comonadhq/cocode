@@ -2507,7 +2507,6 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
       );
       yield* wsShortResume.close;
 
-      // Real TerminalManager + OutputProtocol + Ws.layer terminalAttach burst + detach + re-attach.
       const wsTerm1 = yield* openWs();
       const termQueue1 = yield* Queue.unbounded<TerminalAttachStreamEvent>();
       yield* wsTerm1.client[WS_METHODS.terminalAttach]({

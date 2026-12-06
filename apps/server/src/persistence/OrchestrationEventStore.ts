@@ -108,13 +108,8 @@ export class OrchestrationEventStore extends Context.Service<
       readonly skipUnknownEventTypes?: boolean;
     }) => Stream.Stream<ApplicationStoredEvent, OrchestrationEventStoreError>;
 
-    /**
-     * The projects and threads changed after a shell cursor, from this process's log of committed
-     * events; undefined when that log cannot vouch for the cursor.
-     */
     readonly shellChangesAfter: (afterSequence: number) => Effect.Effect<ShellChanges | undefined>;
 
-    /** Publish only after the surrounding event/projection transaction commits, in sequence order. */
     readonly publishCommitted: (
       events: ReadonlyArray<ApplicationStoredEvent>,
     ) => Effect.Effect<void>;
@@ -792,7 +787,6 @@ const makeEventStore = Effect.gen(function* () {
     readApplicationEvents: catchUpApplicationEvents,
     shellChangesAfter: (afterSequence) =>
       Effect.sync(() => shellChanges.changesAfter(afterSequence)),
-    // Record first, so no cursor a live subscriber reaches is past the log's head.
     publishCommitted: (events) =>
       Effect.sync(() => shellChanges.record(events)).pipe(
         Effect.andThen(PubSub.publishAll(committedEvents, events)),

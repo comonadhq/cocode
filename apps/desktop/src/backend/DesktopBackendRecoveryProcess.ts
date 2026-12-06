@@ -98,7 +98,6 @@ export function make(input: {
     },
     recover: async (signal: AbortSignal) => {
       if (signal.aborted) return;
-      // Clean exits remove the last record; fall back to the worker if the probe is slow or uncertain.
       const skipWorker = await new Promise<boolean>((resolve) => {
         let settled = false;
         const finish = (value: boolean) => {

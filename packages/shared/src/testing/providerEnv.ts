@@ -5,7 +5,6 @@
 const PROVIDER_ENV_PREFIXES = ["ANTHROPIC_", "CLAUDE_", "CODEX_", "OPENAI_", "COCODE_"];
 
 const KEPT_ENV = new Set([
-  // CI sets these so the transfer budget and wire benchmark tests write reports for the job summary.
   "COCODE_TRANSFER_BUDGET_REPORT_PATH",
   "COCODE_TRANSFER_BUDGET_RESULT_PATH",
   "COCODE_TRANSFER_BUDGET_SCENARIOS_PATH",

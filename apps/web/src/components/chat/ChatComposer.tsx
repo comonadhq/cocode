@@ -555,8 +555,6 @@ export interface ChatComposerProps {
 const NO_PROVIDER_SKILLS: ServerProvider["skills"] = [];
 const NO_PROVIDER_SLASH_COMMANDS: ServerProvider["slashCommands"] = [];
 
-// Component-local cursor clamp cache: avoids re-tokenizing unchanged prompts on caret moves
-// and reuses already-bounded selections emitted by the Tiptap editor on edits.
 function createPromptCursorClamper() {
   let cachedPrompt: string | undefined;
   let cachedCollapsedLength = 0;

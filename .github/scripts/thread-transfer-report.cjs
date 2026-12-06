@@ -34,7 +34,6 @@ const WIRE_SCENARIO_KEYS = [
 ];
 const WIRE_BUCKET_KEYS = ["id", "label", "weight", "raw", "weighted", "scenarios"];
 const CLIENT_WIRE_METRIC_KEYS = ["id", "label", "unit", "observed", "ceiling"];
-// Canonical required server scenario and client metric IDs so partial artifacts cannot omit coverage.
 const REQUIRED_WIRE_SCENARIO_IDS = [
   "config-cold-open",
   "config-late-discovery",
@@ -502,10 +501,6 @@ function providerLabel(provider) {
   return provider === "codex" ? "Codex" : "Claude";
 }
 
-/**
- * The scenario rows of a run against the same rows on `main`. Rows that fail or differ from
- * `main` are listed in the open; the full table is collapsed below them.
- */
 function renderScenarios(current, baseline, ceilingChanges) {
   if (!current) return { lines: [], failed: false };
   const header = [
@@ -1060,7 +1055,6 @@ async function resolve({ github, context, core }) {
   const sourceArtifact = findResultArtifact(sourceArtifacts);
   const sourceWireArtifact = findArtifact(sourceArtifacts, WIRE_ARTIFACT_NAME);
   const sourceClientWireArtifact = findArtifact(sourceArtifacts, CLIENT_WIRE_ARTIFACT_NAME);
-  // Successful server/client runs require their artifacts; absence means CI skipped them.
   if (
     !sourceArtifact &&
     !sourceWireArtifact &&
@@ -1071,8 +1065,6 @@ async function resolve({ github, context, core }) {
     core.setOutput("publish", "false");
     return;
   }
-  // One page each for the exact base and the newest runs; paging through
-  // every successful main run costs up to ten requests to keep 20.
   const listRuns = async (filters) => {
     const { data } = await github.rest.actions.listWorkflowRuns({
       owner,

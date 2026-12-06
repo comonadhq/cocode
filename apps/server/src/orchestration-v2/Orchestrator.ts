@@ -7003,7 +7003,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           },
         });
       }
-      // User steers unblock a waiting `request_secret` call; background wakes and scheduled runs leave the card open.
       if (
         steerCarriesSelection &&
         input.createdBy === "user" &&

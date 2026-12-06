@@ -435,8 +435,6 @@ const make = Effect.gen(function* () {
     if (result.status === "reachable") {
       yield* Ref.update(lastHealthyOrder, (healthy) => Math.max(healthy, order));
     }
-    // Without CoCode Connect nothing measures reachability, so a running server counts. A machine
-    // that sleeps runs no check, and that leaves the gap.
     if (result.status === "reachable" || result.cause === "not_linked") {
       yield* saveUptime(secrets);
     }

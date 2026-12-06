@@ -488,8 +488,6 @@ export const disconnectCloud = Effect.fn("cloud.cli.disconnect")(function* (opti
   readonly clearAuthorization: boolean;
 }) {
   yield* CliState.setCliDesiredCloudLink(false);
-  // Drop any open host request first, under its lock, so the server cannot
-  // activate it after the live unlink below.
   const hostRequest = yield* HostEnrollment.withHostRequestLock(
     HostEnrollment.removeLocalHostRequestUnlocked(),
   );

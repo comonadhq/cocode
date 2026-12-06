@@ -1426,7 +1426,6 @@ const layerMakeServer = Layer.unwrap(
                     challenge,
                   })
                   .pipe(
-                    // A failed install can still leave a usable link; let registration recover it.
                     Effect.tapError(() => registerAfterLink),
                     Effect.tap((linked) =>
                       linked

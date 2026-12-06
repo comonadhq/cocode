@@ -946,7 +946,6 @@ const hostRequestErrorCases = {
     }),
 } as const;
 
-/** What the relay saw of the caller's network. Never the address itself. */
 const observedHostNetwork = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const cf: unknown = request.source instanceof Request ? Reflect.get(request.source, "cf") : null;

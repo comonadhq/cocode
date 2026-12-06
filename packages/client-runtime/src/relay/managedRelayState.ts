@@ -403,8 +403,6 @@ export function createManagedRelayQueryManager(
             relay.listHostRequests({ userAccessToken }),
           );
           const ids = new Set(requests.map((request) => request.requestId));
-          // A claim removes the request before provisioning finishes, sometimes between polls.
-          // A cancellation on another device looks the same, so bound the extra reads.
           for (const request of lastListed) {
             if (!ids.has(request.requestId) && !rejectedRequests.has(request)) {
               pollsLeft.set(request.environmentId, HOST_LINK_FOLLOW_UP_POLLS + 1);

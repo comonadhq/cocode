@@ -485,7 +485,6 @@ export class CloudLink extends Context.Service<
       | EnvironmentAuth.ServerAuthInternalError
       | CliTokenManager.CloudCliTokenManagerError
     >;
-    /** Links with an approved host request's challenge. Returns false when the request is gone. */
     readonly linkFromHostRequest: (
       localOrigin: string,
       request: {
@@ -838,8 +837,6 @@ const make = Effect.gen(function* () {
       if (endpointRuntimeJson !== null) {
         yield* secrets.set(CLOUD_ENDPOINT_RUNTIME_CONFIG, stringToBytes(endpointRuntimeJson));
       }
-      // The linked user goes last: it marks a complete link that startup can recover. After a
-      // partial write the machine stays unlinked, recovery skips it, and `--for` can ask again.
       yield* secrets.set(CLOUD_LINKED_USER_ID, stringToBytes(payload.cloudUserId));
       yield* awarenessRelay.requestCatchUp();
       yield* mcpClientMirror.requestCatchUp();
@@ -868,7 +865,6 @@ const make = Effect.gen(function* () {
 
   const relayClientRequest = <A>(input: {
     readonly url: string;
-    /** Omitted for host-request calls, which a signed proof in the body authorizes. */
     readonly token?: string;
     readonly payload: unknown;
     readonly schema: Schema.Decoder<A>;
@@ -902,7 +898,6 @@ const make = Effect.gen(function* () {
       origin: parsedOrigin.origin,
     });
 
-  /** Installs the credentials from a relay link response. The caller holds the link-state lock. */
   const installLink = (
     relayUrl: string,
     link: RelayEnvironmentLinkResponse,
@@ -990,7 +985,6 @@ const make = Effect.gen(function* () {
       });
       return yield* endpointRuntime.withLinkStateLock(
         Effect.gen(function* () {
-          // Unlink or cancel may have cleared the request since the poll.
           if (!(yield* HostEnrollment.isCurrentHostRequest(request.requestId).pipe(withSecrets))) {
             return false;
           }
@@ -1006,7 +1000,6 @@ const make = Effect.gen(function* () {
             schema: RelayEnvironmentLinkResponse,
             timeout: MANAGED_ENDPOINT_PROVISION_REQUEST_TIMEOUT,
           });
-          // Rechecks under the host-request lock: an unlink that finished during `/link` wins.
           return yield* HostEnrollment.activateHostRequest(
             request.requestId,
             installLink(request.relayUrl, link, {
@@ -1450,7 +1443,6 @@ const make = Effect.gen(function* () {
     function* () {
       const result = yield* endpointRuntime.withLinkStateLock(
         Effect.gen(function* () {
-          // Drop any open host request under its lock so an in-flight approval cannot reinstall a link.
           const hostRequest = yield* HostEnrollment.withHostRequestLock(
             HostEnrollment.removeLocalHostRequestUnlocked(),
           ).pipe(withSecrets);

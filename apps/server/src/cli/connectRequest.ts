@@ -96,7 +96,6 @@ export const requestHostEnrollment = Effect.fn("cli.connect.request_host")(funct
   yield* requireConnectAllowed;
   const address = flags.address.trim();
   if (!ADDRESS_PATTERN.test(address)) return yield* fail("Enter a valid email address.");
-  // An existing link stays. Unlinking first is an explicit choice.
   if (yield* HostEnrollment.isLinkedLocally) {
     return yield* Console.log(flags.json ? ALREADY_LINKED_JSON : ALREADY_LINKED);
   }
@@ -177,7 +176,6 @@ const requestStatusCommand = Command.make("status", {
     runCloudCommand(
       flags,
       Effect.gen(function* () {
-        // The background server keeps this record current. Only expiry is derived here.
         const saved = yield* requireRecord;
         const expired =
           HostEnrollment.isActiveHostRequestStatus(saved.status) &&
@@ -224,7 +222,6 @@ const requestCancelCommand = Command.make("cancel", {
               HostEnrollmentUnavailableError: (error) => fail(error.message),
             }),
           );
-          // A spent approval stays with the server, which finishes linking.
           if (status !== "linked") {
             next =
               (yield* HostEnrollment.updateHostRequestIfCurrent(record.requestId, { status })) ??

@@ -101,7 +101,6 @@ export const readLocalHostRequest = Effect.gen(function* () {
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const bytes = yield* secrets.get(CLOUD_HOST_REQUEST_SECRET);
   if (Option.isNone(bytes)) return null;
-  // A record this version cannot read counts as absent, so a new request can replace it.
   return yield* decodeLocal(new TextDecoder().decode(bytes.value)).pipe(
     Effect.orElseSucceed(() => null),
   );
@@ -274,7 +273,6 @@ export const createHostRequest = Effect.fn("cloud.host_enrollment.create")(funct
 }) {
   const thumbprint = hostKeyThumbprint((yield* EnvironmentSigningKey).publicKey);
   if (thumbprint === null) return yield* Effect.die("environment signing key is not SPKI PEM");
-  // Hold the lock across the relay call so an unlink cannot finish between create and save.
   const { record, previous } = yield* withHostRequestLock(
     Effect.gen(function* () {
       const previous = yield* readLocalHostRequest;
@@ -319,7 +317,6 @@ export const stepHostEnrollment = Effect.fn("cloud.host_enrollment.step")(functi
   const view = yield* postAction(record, "poll").pipe(
     Effect.catchTags({
       HostEnrollmentRefusedError: (error) => {
-        // Rate limits and proof refusals such as clock skew keep the request open.
         const terminal = terminalStatusForRefusal(error);
         return update(
           terminal === null
@@ -331,8 +328,6 @@ export const stepHostEnrollment = Effect.fn("cloud.host_enrollment.step")(functi
   );
   if (view === null) return true;
 
-  // The approval is spent. A failed install that still wrote the link counts; the normal startup
-  // flow finishes the tunnel. Anything else needs a fresh request.
   if (view.status === "linked") {
     yield* update(
       (yield* isLinkedLocally)
@@ -344,7 +339,6 @@ export const stepHostEnrollment = Effect.fn("cloud.host_enrollment.step")(functi
     );
     return false;
   }
-  // Linked another way meanwhile. Withdraw so a later approval cannot link a second time.
   if (yield* isLinkedLocally) {
     yield* cancelHostRequest(record).pipe(Effect.ignore);
     yield* update({ status: "cancelled", lastError: "This machine is already linked." });

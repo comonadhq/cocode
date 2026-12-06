@@ -744,8 +744,6 @@ export function useThreadListActions(): {
   ) => {
     if (!checkThreadOperationPermission(thread, "Could not move thread")) return false;
     if (getPendingThreadOrder() !== null || appAtomRegistry.get(threadDropBusyAtom)) return false;
-    // Held rows could carry a pin or an order key that the server has replaced, so a move
-    // first shows the latest rows. A replay still holds rows until it is live; then it waits.
     if (appAtomRegistry.get(steadyShellsHoldingAtom)) showLatestThreadRows();
     if (appAtomRegistry.get(steadyShellsHoldingAtom)) return false;
     const shells = appAtomRegistry.get(steadyNavigationThreadShellsAtom);

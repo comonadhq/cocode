@@ -81,7 +81,6 @@ const encodeCompactEnvelope = Schema.encodeEffect(
 );
 const encodeMessageChunk = Schema.encodeEffect(OrchestrationV2ThreadProjectionJson.fields.messages);
 const encodeRunChunk = Schema.encodeEffect(OrchestrationV2ThreadProjectionJson.fields.runs);
-// Projection array codecs also filter unknown union members on decode; encode known rows directly.
 const encodeTurnItemChunk = Schema.encodeEffect(Schema.Array(OrchestrationV2TurnItemJson));
 const encodeVisibleRowHeaders = Schema.encodeEffect(
   Schema.Array(
@@ -193,7 +192,6 @@ export function makeStoredThreadSnapshotEncoder(options: {
     const encodeVisibleRowsChunk = Effect.fnUntraced(function* (
       rows: ReadonlyArray<Projection["visibleTurnItems"][number]>,
     ) {
-      // Reuse encoded turnItems only by exact object identity; inherited rows can share IDs.
       const reusedIndices: Array<number> = [];
       const reusedHeaders: Array<
         Omit<Projection["visibleTurnItems"][number], "item"> & { readonly item: unknown }

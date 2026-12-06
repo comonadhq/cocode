@@ -1302,7 +1302,6 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
       afterSequence: number,
       replayed?: ReadonlyArray<ShellApplicationEvent>,
     ) => {
-      // A verified replay advances the cursor even when every event was filtered out.
       const marker = completionMarker(replayed === undefined ? undefined : afterSequence);
       const live = liveFrom(afterSequence);
       if (!replayed?.length) return Stream.concat(marker, live);
@@ -1363,8 +1362,6 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
         if (resume.kind === "changes") {
           replayed = shellReplayFromChanges(resume.changes, input.afterSequence, subagentThreadIds);
         } else {
-          // Read before replying: the range is budgeted above, and a prune pass during the read
-          // publishes its boundary first, so the recheck below catches deleted rows.
           const events = yield* applicationEvents
             .readApplicationEvents({
               afterSequence: input.afterSequence,
@@ -1403,7 +1400,6 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
       ),
     );
 
-    // Trimmed snapshots leave out chains that a child waking later needs again.
     const guarded =
       input.omitIdleSubagents === true || input.omitOlderSettled === true
         ? stream.pipe(

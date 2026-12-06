@@ -57,18 +57,12 @@ type SteadyShellMode = "following" | "waiting" | "parked";
 
 type ThreadShell = OrchestrationV2ShellSnapshot["threads"][number];
 
-/**
- * The rows that a late catch-up changed or added, kept where they were until the trailing
- * update. A row shows its server version sooner when that changes again.
- */
 interface HeldRows {
   readonly threads: ReadonlyMap<ThreadId, HeldRow>;
-  /** The live snapshot the shown rows were built from. */
   readonly source: OrchestrationV2ShellSnapshot;
 }
 
 interface HeldRow {
-  /** Null for a new thread, which stays out of the list unless a request rolls up through it. */
   readonly shown: ThreadShell | null;
   readonly live: ThreadShell;
 }
@@ -79,16 +73,9 @@ interface SteadyShell {
   readonly shownGeneration: number;
   readonly held: HeldRows | null;
   readonly mode: SteadyShellMode;
-  /** A server snapshot came while the connection synchronizes, so the rows are current. */
   readonly caughtUp: boolean;
-  /**
-   * Read live when the app came back, and has not shown since that it still works: a socket
-   * that died or stalled in the background reads live until it is replaced.
-   */
   readonly unconfirmed: boolean;
-  /** The `rowActions` count when the rows last showed while live. */
   readonly rowActions: number;
-  /** The input's `confirmedResumes` at the last step. */
   readonly confirmedResumes: number;
 }
 
@@ -110,7 +97,6 @@ export const EMPTY_STEADY_SHELLS_STATE: SteadyShellsState = {
   requests: 0,
 };
 
-/** The environment can bring its rows by `deadline`: it connects, or its retry starts by then. */
 function catchingUp(input: SteadyShellInput, deadline: number): boolean {
   return input.active || (input.retryAt !== null && input.retryAt <= deadline);
 }
@@ -134,7 +120,6 @@ interface ShellView {
   readonly held: HeldRows | null;
 }
 
-/** The row asks the user for something, or its shown version did. Such a row never waits. */
 function asksUser(shown: ThreadShell | undefined, live: ThreadShell): boolean {
   return (
     live.pendingRuntimeRequest !== null ||
@@ -154,7 +139,6 @@ function holdChangedRows(
     if (
       previous === thread ||
       asksUser(previous, thread) ||
-      // A full snapshot replaces every object, changed or not.
       (previous !== undefined &&
         sameQuietThread(previous, thread, threadRuntimeIsActive(shellRuntime(thread))))
     ) {
@@ -165,10 +149,6 @@ function holdChangedRows(
   return showHeldRows(threads, live);
 }
 
-/**
- * The result of `showUrgentRows` for each live snapshot. That result is its own fixed point, so
- * each step that another environment causes skips the scan.
- */
 const urgentRowsShown = new WeakMap<
   OrchestrationV2ShellSnapshot,
   OrchestrationV2ShellSnapshot | null
@@ -195,7 +175,6 @@ function showUrgentRows(
   return next;
 }
 
-/** `live` with the held rows in place of their server versions. */
 function showHeldRows(
   held: ReadonlyMap<ThreadId, HeldRow>,
   live: OrchestrationV2ShellSnapshot | null,
@@ -208,9 +187,7 @@ function showHeldRows(
     const hold = held.get(thread.id);
     if (
       hold === undefined ||
-      // A full snapshot, such as a socket's after a reload, replaces every object.
       (hold.live !== thread && !sameData(hold.live, thread)) ||
-      // A held new parent would cut the walk from a subagent's request to its listed row.
       (hold.shown === null &&
         (rolledUp ??= pendingSubagentRequestsByThread(live.threads)).has(thread.id))
     ) {
@@ -260,7 +237,6 @@ export function stepSteadyShells(
     confirmedResumes: input.confirmedResumes,
     ...rest,
   });
-  // Ready and held rows of each environment, for the update below.
   const ready = new Set<EnvironmentId>();
   const held = new Set<EnvironmentId>();
   let waitingRows = false;
@@ -279,8 +255,6 @@ export function stepSteadyShells(
       continue;
     }
     const newSnapshot = input.generation > current.shownGeneration;
-    // Only the probe's answer confirms a socket. Server data does not: a socket the supervisor
-    // gave up on can still deliver some while it closes. A replacement's shell synchronizes.
     const unconfirmed =
       input.status === "live" &&
       input.confirmedResumes === current.confirmedResumes &&
@@ -288,19 +262,13 @@ export function stepSteadyShells(
     const live = input.status === "live" && !unconfirmed;
     const caughtUp = input.status === "synchronizing" && (current.caughtUp || newSnapshot);
     const isReady = live || caughtUp;
-    // Replayed events are complete only when the environment is live or a server snapshot came.
     const complete = input.status !== "synchronizing" || caughtUp;
-    // Without new server data the change is local (cached links, rows loaded on demand), and
-    // an environment that shows nothing (its cache is not read yet) has nothing to hold back.
     const local =
       current.shown === null || (input.serverSequence === current.shownSequence && !newSnapshot);
     let mode: SteadyShellMode = resumed ? "waiting" : current.mode;
     if (mode === "following" && !isReady) mode = "waiting";
-    // A parked environment finished catching up after the update.
     const late = mode === "parked" && live;
     if (late) mode = "following";
-    // The hold stops changes the user did not cause. After the user moves or removes a row,
-    // the environment's rows follow the live data until it is live.
     const userActed = input.rowActions !== current.rowActions;
     const rowActions = live ? input.rowActions : current.rowActions;
 
@@ -322,14 +290,11 @@ export function stepSteadyShells(
             ? { shown: current.shown, held: current.held }
             : showHeldRows(current.held.threads, input.snapshot);
       next = show(input, { mode, caughtUp, unconfirmed, rowActions }, view);
-      // Held rows show with the next update, such as the one after a resume.
       waitingRows ||= mode === "waiting" && next.held !== null;
     } else if (!signals.onScreen && complete) {
       mode = isReady ? "following" : "waiting";
       next = show(input, { mode, caughtUp, unconfirmed, rowActions });
     } else {
-      // This includes a following environment finishing a sync it already showed: it holds the
-      // replayed events until it is live, like any other replay.
       held.add(input.environmentId);
       waitingRows ||= mode === "waiting" && complete;
       next = {
@@ -350,11 +315,8 @@ export function stepSteadyShells(
 
   let releaseAt = waitingRows ? releaseBy : null;
   let trailingAt = trailingBy;
-  // The trailing update, or a request, ends the wait for what missed the last update.
   const final = requested || (trailingBy !== null && (!trailingOwed || now >= trailingBy));
   if (final || (waitingRows && (!owed || now >= releaseBy))) {
-    // The update: everything complete shows, rows a late catch-up held included. What is still
-    // catching up is parked for the trailing update, or after that one waits like any reconnect.
     releaseAt = null;
     trailingAt = null;
     for (const input of inputs) {
@@ -370,9 +332,7 @@ export function stepSteadyShells(
       }
       const isReady = ready.has(input.environmentId);
       const mode: SteadyShellMode = isReady ? "following" : final ? "waiting" : "parked";
-      // Set once: a later update does not move the trailing one.
       if (mode === "parked") trailingAt = trailingBy ?? now + STEADY_SHELL_TRAILING_WINDOW_MS;
-      // A socket that has still not shown it works stays unconfirmed, so it parks until it does.
       const rest = { mode, caughtUp: shell.caughtUp, unconfirmed: shell.unconfirmed };
       const complete = isReady || input.status !== "synchronizing";
       put(
@@ -402,17 +362,12 @@ export function stepSteadyShells(
       };
 }
 
-/**
- * The connection can bring fresh rows soon. An enabled environment starts out connecting,
- * before its supervisor reports. `alwaysOn` false: only a connected socket counts.
- */
 function activeConnection(connection: SupervisorConnectionState, alwaysOn: boolean): boolean {
   if (connection === AVAILABLE_CONNECTION_STATE) return alwaysOn;
   if (connection.lastFailure?.reason === "approval-pending") return false;
   return connection.phase === "connected" || (connection.phase === "connecting" && alwaysOn);
 }
 
-/** When a retry that waits out its delay connects again. Not for a host that must approve it. */
 function retryingAt(connection: SupervisorConnectionState): number | null {
   return connection.phase === "backoff" && connection.lastFailure?.reason !== "approval-pending"
     ? connection.retryAt
@@ -440,7 +395,6 @@ export function createSteadyShellAtoms<E>(input: {
   /** Whether a list shows the rows. Without it, one always does. */
   readonly onScreenAtom?: Atom.Atom<boolean>;
 }) {
-  // Config pushes arrive every few minutes; this value changes about once a day.
   const alwaysOnAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) => get(input.serverConfigValueAtom(environmentId))?.environment.alwaysOn),
   );
@@ -452,7 +406,6 @@ export function createSteadyShellAtoms<E>(input: {
     Atom.keepAlive,
     Atom.withLabel("steady-shells-latest-requests"),
   );
-  // Outlives the atom's rebuilds, and its unmount while no list is on screen.
   let state = EMPTY_STEADY_SHELLS_STATE;
   const stateAtom = Atom.make((get) => {
     const inputs: Array<SteadyShellInput> = [];
@@ -470,7 +423,6 @@ export function createSteadyShellAtoms<E>(input: {
         serverSequence: snapshot?.snapshotSequence ?? null,
         status: shell.status,
         generation: shell.generation,
-        // A machine that is often offline (`alwaysOn: false`) is not waited for until it connects.
         active: activeConnection(connection, alwaysOn),
         retryAt: alwaysOn ? retryingAt(connection) : null,
         rowActions: get(input.rowActionsAtom(environmentId)),
@@ -497,7 +449,6 @@ export function createSteadyShellAtoms<E>(input: {
     ).pipe(Atom.withLabel(`steady-shell-snapshot:${environmentId}`)),
   );
 
-  // Reads the live snapshots too, so it is current when a handler reads it once.
   const holdingAtom = Atom.make((get) => {
     const { shells } = get(stateAtom);
     for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {

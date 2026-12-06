@@ -437,7 +437,6 @@ const PROMPT_NARROWING_BLOCKING_FILTERS = [
 
 export interface ProjectionRecordFilter {
   readonly providerThreadIds?: ReadonlyArray<ProviderThreadId>;
-  /** Only provider threads visible to this thread with pending background tasks. */
   readonly providerThreadsWithPendingBackgroundTasksOnly?: true;
   readonly providerTurnIds?: ReadonlyArray<ProviderTurnId>;
   readonly providerTurnAttemptIds?: ReadonlyArray<RunAttemptId>;
@@ -455,13 +454,9 @@ export interface ProjectionRecordFilter {
   readonly turnItemNodeIds?: ReadonlyArray<NodeId>;
   readonly runIds?: ReadonlyArray<RunId>;
   readonly includeRestartContinuations?: true;
-  /** Keeps only the run referenced by this message's current `run_id`. */
   readonly runForMessageId?: MessageId;
-  /** Keeps only the earliest `user_message` turn item for this message, in ordinal then ID order. */
   readonly firstUserMessageItemForMessageId?: MessageId;
-  /** Keeps only the earliest run started by this scheduled task message. */
   readonly firstRunForScheduledMessageId?: MessageId;
-  /** Without `includeLatestRun`, reads through a status index and sorts the matches, so keep it to statuses few runs hold. */
   readonly runStatuses?: ReadonlyArray<OrchestrationV2Run["status"]>;
   readonly includeLatestRun?: true;
   /** Keeps the run `latestExecutedRun` picks even when `runStatuses` excludes it. Ignores `includeLatestRun`. */
@@ -680,7 +675,6 @@ export interface ProjectionStoreV2Shape {
   readonly getAgentAwarenessSnapshot: (
     threadId?: ThreadId,
     options?: {
-      /** Limits catch-up scans to active listed threads that may be live or completed after this UTC ISO cutoff, plus live subagent children. */
       readonly completedAfter?: string;
     },
   ) => Effect.Effect<
@@ -5757,7 +5751,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               INDEXED BY sqlite_autoindex_orchestration_v2_projection_nodes_1
               WHERE thread_id = ${threadId} AND node_id IN (SELECT json_extract(payload_json, '$.rootNodeId') FROM orchestration_v2_projection_runs WHERE thread_id = ${threadId} AND run_id = ${runId}) ORDER BY node_id ASC
             `.pipe(Effect.flatMap(decodeRows(decodeNodePayload, threadId)));
-            // Only the completed provider-native ones are routed, and routing only needs their IDs.
             const routableSubagents = yield* sql`
               SELECT child_thread_id AS "childThreadId", provider_thread_id AS "providerThreadId"
               FROM orchestration_v2_projection_subagents
@@ -8138,8 +8131,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           if (throughEntryId === undefined) return null;
           const lower = ends.find((row) => row.turn_item_id === throughEntryId)?.ordinal;
           if (lower === undefined) return null;
-          // Page backward from the cursor so expanding a long work group reads near one page per
-          // request instead of re-reading every metadata row back to the first item each time.
           let chunkSize = THREAD_HISTORY_PAGE_POLICY.maxItems + 2;
           let items: Array<TimelineIndexItem> = [];
           let reachedLower = false;

@@ -311,8 +311,6 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
     threadIdRaw !== null
       ? workspaceThreadReopening(environmentId, ThreadId.make(threadIdRaw))
       : null;
-  // A row of the synced shell proves a reopened chat exists; a cached row can predate its removal.
-  // Until that proof arrives, its detail can still close it.
   const [provenReopening, setProvenReopening] = useState<number | null>(null);
   if (
     reopening !== null &&
@@ -351,7 +349,6 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
   });
   const reopened = reopenedUnproven
     ? reopenedThreadOutcome({
-        // A subagent opened beside the chat lives in this route's params, not on a route above.
         alone: focused && params.inspector === undefined,
         removed: removedByShell,
         isLoadingConnections: !connectionsReady,
@@ -370,7 +367,6 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
   if (reopened === "wait") return <OpeningThreadLoadingScreen />;
 
   if (routeThreadShown) {
-    // ThreadRouteContent draws its own inspector header so it can show the sync status.
     return (
       <InspectorHeaderShownContext value={props.inspectorPresentation !== undefined}>
         <ThreadRouteContent {...props} selectedThreadDetailState={selectedThreadDetailState} />

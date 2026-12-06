@@ -220,7 +220,6 @@ const serveDesktopAsset = Effect.fn("desktop.protocol.serveAsset")(function* (
   if (assetPath !== root && !assetPath.startsWith(root + path.sep)) {
     return new Response(null, { status: 404 });
   }
-  // Only app routes fall back to index.html; bundled chunks can skip stat and rely on readFile.
   const mayFallbackToIndex =
     path.extname(assetPath) === "" || request.headers.get("accept")?.includes("text/html") === true;
   let filePath = assetPath;

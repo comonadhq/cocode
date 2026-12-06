@@ -153,7 +153,6 @@ const appLinking = {
   ): ReturnType<typeof getActionFromState> => {
     const current = rootNavigationRef.isReady() ? rootNavigationRef.getRootState() : undefined;
     const selection = workspaceDetailLinkAction(state, current);
-    // A link to a chat is a choice of that chat, also when the app had reopened that same chat.
     if (selection !== undefined && state.routes.some((route) => route.name === "Thread"))
       markWorkspaceThreadReopened(undefined);
     return (

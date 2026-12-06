@@ -82,7 +82,6 @@ export function threadDetailErrorIsCurrent<E>(input: {
  */
 export function reopenedThreadOutcome(input: {
   readonly alone: boolean;
-  /** The shell applied the chat's removal in this session, after the app reopened it. */
   readonly removed: boolean;
   readonly isLoadingConnections: boolean;
   readonly environmentRegistered: boolean;

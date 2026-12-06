@@ -65,7 +65,6 @@ export const planShellResume = Effect.fnUntraced(function* (
   afterSequence: number,
   headSequence: number,
 ) {
-  // A cursor at the head missed nothing, even where pruning has passed the head.
   if (afterSequence === headSequence) {
     return { kind: "events", throughSequence: headSequence } satisfies ShellResumePlan;
   }
@@ -188,10 +187,6 @@ type ShellTrimRow = Pick<
 interface ShellTrimFacts {
   readonly subagentThreadIds: Set<string>;
   readonly remoteTaskParentIds: ReadonlySet<string>;
-  /**
-   * The parent and root of every subagent with children of its own. Snapshots once kept those
-   * subagents, and so the older settled threads above them; these ids keep those threads listed.
-   */
   readonly nestedSubagentAncestorIds: ReadonlySet<string>;
   /** Undefined when no thread is settled, so none is older. */
   readonly olderSettledBeforeMs: number | undefined;
@@ -244,10 +239,6 @@ function shellTrimFacts(rows: ReadonlyArray<ShellTrimRow>): ShellTrimFacts {
   };
 }
 
-/**
- * The subagents `keep` picks and every subagent above them, so a walk from a kept child to the
- * row that badges it never meets a gap.
- */
 function subagentChainIds<Row extends Pick<OrchestrationV2ThreadShell, "id" | "lineage">>(
   rows: ReadonlyArray<Row>,
   keep: (row: Row) => boolean,
@@ -800,7 +791,6 @@ export function skipUnchangedThreadShells<A extends OrchestrationV2ShellStreamIt
       Stream.filterEffect((item) =>
         Effect.map(Clock.currentTimeMillis, (now) => {
           if (item.kind === "snapshot") {
-            // The client now holds the snapshot's rows, not the ones sent before it.
             if (item.resolvedRepositoryIdentityRoots === undefined) lastSent.clear();
             return true;
           }
@@ -862,11 +852,9 @@ export function shellStreamItemFromThreadShell(input: {
   };
 }
 
-/** Where a client's walk from a row goes next: its parent, or nowhere once the row is listed. */
 const nextInWalk = (thread: OrchestrationV2ThreadShell) =>
   isListedThreadLineage(thread.lineage) ? null : thread.lineage.parentThreadId;
 
-/** A live child row's walk must reach its listed ancestor to show what it is doing there. */
 const needsChain = (thread: OrchestrationV2ThreadShell) =>
   !isListedThreadLineage(thread.lineage) && isLiveSubagentShell(thread);
 
@@ -886,16 +874,9 @@ function firstMissingAncestor(
 }
 
 interface ShellChainState {
-  /** Rows the client holds, each with where its walk goes next. */
   held: Map<string, string | null>;
-  /** Whether `held` is every row the client holds, as after a snapshot. */
   complete: boolean;
-  /** The latest snapshot's sequence; items at or below it are already in it. */
   coveredThrough: number;
-  /**
-   * Ancestors the latest snapshot left out of its own live chains. They are archived or deleted,
-   * so another snapshot would not hold them either.
-   */
   absent: ReadonlySet<string>;
 }
 

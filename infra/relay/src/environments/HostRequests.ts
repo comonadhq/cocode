@@ -40,7 +40,6 @@ const REQUEST_LIFETIME = { days: 7 } as const;
 const RETENTION_AFTER_EXPIRY = { days: 7 } as const;
 const MAX_PENDING_PER_ADDRESS = 10;
 const HOST_PROOF_MAX_AGE_SECONDS = 5 * 60;
-// Matches `verifyRelayJwt` clock tolerance so replay rows survive the full acceptance window.
 const HOST_PROOF_CLOCK_TOLERANCE_SECONDS = 60;
 export const HOST_REQUEST_CREATE_RATE_LIMIT = { limit: 20, periodSeconds: 60 } as const;
 const ACTIVE = ["pending", "approved"] as const satisfies ReadonlyArray<RelayHostRequestStatus>;
@@ -180,7 +179,6 @@ export const layerStore = Layer.effect(
               yield* db.execute(
                 sql`select pg_advisory_xact_lock(2, hashtext(${`${row.environmentId}:${row.hostKeyThumbprint}`}))`,
               );
-              // Frees the active-key unique index from rows that expired before the cron ran.
               yield* db
                 .update(t)
                 .set({ status: "expired" })
@@ -211,7 +209,6 @@ export const layerStore = Layer.effect(
                     eq(t.addressDigest, row.addressDigest),
                     eq(t.status, "pending"),
                     gt(t.expiresAt, now),
-                    // This key's own request is about to be replaced, so it does not count.
                     or(
                       ne(t.environmentId, row.environmentId),
                       ne(t.hostKeyThumbprint, row.hostKeyThumbprint),
@@ -221,7 +218,6 @@ export const layerStore = Layer.effect(
               if ((pending?.count ?? 0) >= maxPendingPerAddress) {
                 return { _tag: "rate_limited" } satisfies HostRequestCreateResult;
               }
-              // The key owner could cancel these anyway; a new address or capability replaces them.
               yield* db.update(t).set({ status: "cancelled", decidedAt: now }).where(forKey);
               const [created] = yield* db.insert(t).values(row).returning();
               if (created === undefined)
@@ -449,7 +445,6 @@ const make = Effect.gen(function* () {
     if (verified.sub !== environmentId || verified.environmentId !== environmentId) {
       return yield* invalidProof();
     }
-    // Keep the replay row for the whole acceptance window, and no longer, even with a far-future `exp`.
     const replayExpiresAt = DateTime.make(
       (Math.min(verified.exp, verified.iat + HOST_PROOF_MAX_AGE_SECONDS) +
         HOST_PROOF_CLOCK_TOLERANCE_SECONDS +
@@ -572,7 +567,6 @@ const make = Effect.gen(function* () {
       const row = yield* authorizeHostAction(input.requestId, input.proof, "poll");
       const now = yield* nowIso;
       yield* store.touch({ requestId: row.requestId, lastSeenAt: now, observed: input.observed });
-      // Only a live, unclaimed approval yields a challenge. `linked` never does.
       const challenge =
         effectiveStatus(row, now) === "approved" && row.approverUserId !== null
           ? yield* issueChallenge(row, row.approverUserId)
@@ -605,8 +599,6 @@ const make = Effect.gen(function* () {
       if (effectiveStatus(row, now) !== "approved" || approverUserId === null) {
         return yield* new HostRequestConflict({ status: effectiveStatus(row, now) });
       }
-      // Check everything the claim depends on before spending it, so a stranger who knows the
-      // request id, or a stale challenge, cannot burn the approval. The linker checks again.
       const claimed = yield* decodeRelayJwt(input.proof).pipe(
         Effect.flatMap(decodeLinkPayload),
         Effect.mapError(invalidProof),
@@ -676,7 +668,6 @@ const make = Effect.gen(function* () {
       }
       const now = yield* DateTime.now;
       const nowText = DateTime.formatIso(now);
-      // An approval gets a full lifetime of its own, so a host that is offline for a while still links.
       const approved = yield* store.transition({
         requestId: row.requestId,
         from: ["pending"],
@@ -698,7 +689,6 @@ const make = Effect.gen(function* () {
     function* (input) {
       const row = yield* getOwned(input.userId, input.requestId);
       const now = yield* nowIso;
-      // Rejecting an approval that has not been claimed yet takes it back.
       const rejected = yield* store.transition({
         requestId: row.requestId,
         from: ACTIVE,

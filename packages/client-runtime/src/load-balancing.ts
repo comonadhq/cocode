@@ -15,7 +15,6 @@ export function chooseLoadBalancedEnvironment(
 ): string | null {
   let selected: string | null = null;
   let bestScore = 0;
-  // A machine that is often offline can leave in the middle of the work it is given.
   let selectedStays = false;
   for (const { environmentId, resources, receivedAt, weight, alwaysOn } of candidates) {
     const sampledAt = receivedAt ?? resources?.sampledAt ?? 0;

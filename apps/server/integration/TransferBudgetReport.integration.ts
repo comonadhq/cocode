@@ -125,7 +125,6 @@ const SOCKET_BUDGETS = {
   idleThreadResume: { decodedBytes: 200, messages: 1 },
   fleetShellSubscribe: { decodedBytes: 200, messages: 1 },
   staleShellResume: { decodedBytes: 400, messages: 2 },
-  // One changed chat replays in 1.9 KB. The snapshot in its place is 42 KB.
   longGapShellReplay: { decodedBytes: 2_250, messages: 2 },
 };
 

@@ -29,7 +29,6 @@ export function recoveryDirectory(appDataDirectory: string) {
         await using dir = await NodeFSP.opendir(directoryPath, { bufferSize: 1 });
         return (await dir.read()) === null;
       } catch (error) {
-        // Defer every anomaly (permissions, symlink, I/O error) to the isolated recovery worker.
         return (
           typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT"
         );

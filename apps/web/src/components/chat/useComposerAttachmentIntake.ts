@@ -190,7 +190,6 @@ export function useComposerAttachmentIntake(input: {
       const attachmentKind = classifyComposerAttachmentFile(file);
       const fileMimeType =
         attachmentKind === "file" ? composerFileAttachmentMimeType(file) : file.type;
-      // Rejected before it reserves a slot that a readable image later in the batch needs.
       if (attachmentKind === "image" && file.size === 0) {
         error = `'${file.name}' could not be read as an image.`;
         continue;

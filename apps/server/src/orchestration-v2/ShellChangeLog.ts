@@ -13,11 +13,8 @@ type ProjectChange = Extract<ShellApplicationEvent, { readonly aggregateKind: "p
 interface ThreadChange {
   readonly threadId: ThreadId;
   readonly sequence: number;
-  /** The last event a subagent's shell row keeps; 0 when none. */
   readonly subagentSequence: number;
-  /** The last event that acknowledges a command; 0 when none. */
   readonly acknowledgedSequence: number;
-  /** Its `thread.created` as a subagent; 0 when not seen. */
   readonly subagentCreatedSequence: number;
 }
 
@@ -25,7 +22,6 @@ type ShellChange = ProjectChange | ThreadChange;
 
 /** The last change of each project and thread after a cursor, oldest first. */
 export interface ShellChanges {
-  /** Every change through this sequence is listed, so the live tail resumes after it. */
   readonly throughSequence: number;
   readonly changes: ReadonlyArray<ShellChange>;
 }
@@ -36,7 +32,6 @@ export interface ShellChanges {
  * leaves no gaps, so a gap, a repeat or an eviction moves its lower bound past that point.
  */
 export function makeShellChangeLog(maxChanges = MAX_CHANGED_AGGREGATES) {
-  // Ordered by each key's last change, oldest first.
   const changes = new Map<string, ShellChange>();
   let head: number | undefined;
   let coveredAfter = Number.POSITIVE_INFINITY;
@@ -64,7 +59,6 @@ export function makeShellChangeLog(maxChanges = MAX_CHANGED_AGGREGATES) {
   };
 
   return {
-    /** Records committed events in the order they were published. */
     record(events: ReadonlyArray<ApplicationStoredEvent>): void {
       for (const stored of events) {
         if (head === undefined) {
@@ -103,7 +97,6 @@ export function makeShellChangeLog(maxChanges = MAX_CHANGED_AGGREGATES) {
       }
     },
 
-    /** The changes after a cursor, or undefined when the log cannot vouch for every one. */
     changesAfter(afterSequence: number): ShellChanges | undefined {
       if (head === undefined || afterSequence < coveredAfter || afterSequence > head) {
         return undefined;

@@ -172,7 +172,6 @@ export function useThreadListV2(input: {
       observeInbox(workingShelfEnabled && !projectFoldersEnabled ? threads : null, inboxVersion),
     [threads, workingShelfEnabled, projectFoldersEnabled, inboxVersion],
   );
-  // Section order does not depend on reorder permissions, so host readiness updates skip re-sorting.
   const orderedReorderSections = useMemo(
     () => ({
       pinned: getThreadListV2OrderedSection({
@@ -214,7 +213,6 @@ export function useThreadListV2(input: {
     input.pendingOrder != null || activeReorderDisabled
       ? ""
       : reorderableSectionMask(orderedReorderSections.active, input.activeReorderEnvironmentIds);
-  // Compute move availability per section; per-row planning is quadratic.
   const moveAvailability = useMemo(() => {
     const sectionAvailability = (
       section: "pinned" | "active",

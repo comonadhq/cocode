@@ -19,7 +19,6 @@ export interface WireBenchmarkBucketDefinition {
   readonly weight: number;
 }
 
-// Weights approximate one 30-minute active coding session across all 6 traffic areas.
 export const WIRE_BENCHMARK_BUCKETS: ReadonlyArray<WireBenchmarkBucketDefinition> = [
   { id: "cold-connect-config", label: "Cold Connect and Config", weight: 1 },
   { id: "thread-open-paging", label: "Thread Open and Paging", weight: 3 },
