@@ -5,7 +5,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Scope from "effect/Scope";
 
-import { readAuthCallbackCode } from "@cocode/shared/auth";
+import { desktopAuthRedirect, readAuthCallback } from "@cocode/shared/auth";
 import { codexAuthDeliveryUrl, readCodexAuthHandoff } from "@cocode/shared/codexAuthHandoff";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { promptLinkAppPath } from "@cocode/shared/promptLinks";
@@ -140,8 +140,9 @@ export const make = Effect.gen(function* () {
         ),
       );
 
+      const authRedirectUri = desktopAuthRedirect(desktopScheme);
       const deliverAuthCallback = (value: string | undefined) => {
-        if (!value || readAuthCallbackCode(value) === null) return false;
+        if (!value || readAuthCallback(value, authRedirectUri) === null) return false;
         pendingAuthCallbacks.push(value);
         void runPromise(flushAuthCallbacks);
         return true;

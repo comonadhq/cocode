@@ -1,6 +1,6 @@
 # Android notifications
 
-> Sign-in is Supabase email OTP. See [CoCode Connect setup](./connect-setup.md) for client settings (Comonad's Supabase setup lives in private ops docs).
+> Sign-in is Google through Supabase OAuth. See [CoCode Connect setup](./connect-setup.md) for client settings (Comonad's Supabase setup lives in private ops docs).
 
 The Android app receives Firebase Cloud Messaging (FCM) data messages. The relay sends them directly through FCM HTTP v1; an Expo Push account is not required.
 

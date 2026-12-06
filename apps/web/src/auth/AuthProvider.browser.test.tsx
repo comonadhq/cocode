@@ -4,11 +4,13 @@ import {
   type AuthChangeEvent,
   type AuthError,
   type Session,
+  type SignInWithOAuthCredentials,
 } from "@supabase/supabase-js";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { act, render } from "../../test/render";
+import { act, render, stubGlobal } from "../../test/render";
+import "~/index.css";
 
 type AuthListener = (event: AuthChangeEvent, session: Session | null) => void;
 
@@ -46,7 +48,10 @@ vi.mock("@supabase/supabase-js", async (importOriginal) => ({
               data: { session: fakeAuth.storedSession },
               error: fakeAuth.sessionError,
             }),
-      signInWithOtp: async () => ({ data: { user: null, session: null }, error: null }),
+      signInWithOAuth: async (credentials: SignInWithOAuthCredentials) => ({
+        data: { provider: credentials.provider, url: "https://supabase.test/authorize" },
+        error: null,
+      }),
       onAuthStateChange: (listener: AuthListener) => {
         fakeAuth.listener = listener;
         return { data: { subscription: { unsubscribe: () => {} } } };
@@ -124,6 +129,37 @@ function SignedInEmail() {
 
 const signInDialog = () => page.getByRole("dialog");
 
+const NOT_LINKED =
+  "This Google account is not linked to a CoCode account. Choose another account and try again.";
+
+function stubDesktopAuthBridge() {
+  const listeners: Array<(url: string) => void> = [];
+  const bridge = stubGlobal("desktopBridge", {
+    openExternal: async () => true,
+    onAuthCallback: (listener: (url: string) => void) => {
+      listeners.push(listener);
+      return () => listeners.splice(listeners.indexOf(listener), 1);
+    },
+  });
+  return {
+    deliver: (url: string) => {
+      for (const listener of listeners) listener(url);
+    },
+    [Symbol.dispose]: () => bridge[Symbol.dispose](),
+  };
+}
+
+function sessionStorageScope(): Disposable {
+  const before = new Set(Object.keys(window.sessionStorage));
+  return {
+    [Symbol.dispose]: () => {
+      for (const key of Object.keys(window.sessionStorage)) {
+        if (!before.has(key)) window.sessionStorage.removeItem(key);
+      }
+    },
+  };
+}
+
 describe("AuthProvider sign-in dialog", () => {
   it("closes when a session arrives from another tab and stays closed after a later sign-out", async () => {
     setup(null);
@@ -160,25 +196,77 @@ describe("AuthProvider sign-in dialog", () => {
     await expect.element(signInDialog()).not.toBeInTheDocument();
   });
 
-  it("reopens on an empty email step after a close on the code step", async () => {
+  it("holds the Google button while it opens Google and re-enables it when Back restores the page", async () => {
     setup(null);
     await using _screen = await render(
       <AuthProvider>
         <SignedInEmail />
       </AuthProvider>,
     );
+    using _storage = sessionStorageScope();
     await act(() => requestSignInDialog());
-    await userEvent.type(
-      signInDialog().getByRole("textbox", { name: "Email" }),
-      "reopen@example.com{Enter}",
+    await userEvent.click(signInDialog().getByRole("button", { name: "Continue with Google" }));
+
+    await expect
+      .element(signInDialog().getByRole("button", { name: "Opening Google…" }))
+      .toBeDisabled();
+
+    await act(() => {
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    });
+    await expect
+      .element(signInDialog().getByRole("button", { name: "Continue with Google" }))
+      .toBeEnabled();
+  });
+
+  it("shows a refused Google account with an enabled retry, and clears it after a close", async () => {
+    setup(null);
+    await using _screen = await render(
+      <AuthProvider authReturn={{ kind: "error", message: NOT_LINKED }}>
+        <SignedInEmail />
+      </AuthProvider>,
     );
-    await expect.element(signInDialog().getByRole("textbox", { name: "Code" })).toBeVisible();
+
+    await expect.element(signInDialog().getByText(NOT_LINKED)).toBeVisible();
+    await expect
+      .element(signInDialog().getByRole("button", { name: "Continue with Google" }))
+      .toBeEnabled();
 
     await userEvent.keyboard("{Escape}");
     await expect.element(signInDialog()).not.toBeInTheDocument();
-
     await act(() => requestSignInDialog());
-    await expect.element(signInDialog().getByRole("textbox", { name: "Email" })).toHaveValue("");
+    await expect
+      .element(signInDialog().getByRole("button", { name: "Continue with Google" }))
+      .toBeEnabled();
+    await expect.element(signInDialog().getByText(NOT_LINKED)).not.toBeInTheDocument();
+  });
+
+  it("ignores a desktop auth callback until this app opens Google, even after a close", async () => {
+    setup(null);
+    using desktop = stubDesktopAuthBridge();
+    await using _screen = await render(
+      <AuthProvider>
+        <SignedInEmail />
+      </AuthProvider>,
+    );
+    const refused = `${window.location.protocol}//auth/callback?error=access_denied&error_code=signup_disabled&error_description=Verify+at+evil.example`;
+
+    await act(() => desktop.deliver(refused));
+    await act(() => requestSignInDialog());
+    await expect
+      .element(signInDialog().getByRole("button", { name: "Continue with Google" }))
+      .toBeEnabled();
+    await expect.element(signInDialog().getByRole("alert")).not.toBeInTheDocument();
+
+    await userEvent.click(signInDialog().getByRole("button", { name: "Continue with Google" }));
+    await expect
+      .element(signInDialog().getByText(/Finish signing in in your browser/))
+      .toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(signInDialog()).not.toBeInTheDocument();
+
+    await act(() => desktop.deliver(refused));
+    await expect.element(signInDialog().getByText(NOT_LINKED)).toBeVisible();
   });
 });
 

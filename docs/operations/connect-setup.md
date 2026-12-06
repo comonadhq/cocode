@@ -1,6 +1,6 @@
 # CoCode Connect setup
 
-Sign-in is Supabase email OTP. Client keys, the relay JWKS check, and the allowlist are configured on the Supabase project and relay (Comonad's instance setup lives in private ops docs). Relay provisioning is in the [relay README](../../infra/relay/README.md#deployment).
+Sign-in is Google through Supabase OAuth. The Supabase project holds the client keys and the redirect allow list. The relay holds the JWKS check and the user allowlist. Comonad's instance setup lives in private ops docs. [Sign-in](../internals/cocode-connect.md#sign-in) lists the callback URLs that the redirect allow list needs. Relay provisioning is in the [relay README](../../infra/relay/README.md#deployment).
 
 Copy the repository-root example before a local build that should talk to the hosted relay:
 

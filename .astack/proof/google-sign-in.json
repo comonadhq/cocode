@@ -1,0 +1,470 @@
+{
+  "version": 1,
+  "change": "Replace email one-time-code sign-in with Google OAuth on web, desktop and iOS",
+  "base": "7cfcedd67f515007501848b386d108041b5b0353",
+  "scope": [
+    {
+      "path": ".astack/google-sign-in-controls.json",
+      "obligation": "GSI-STARTED-ONLY"
+    },
+    {
+      "path": ".astack/models/GoogleSignIn.cfg",
+      "obligation": "GSI-STARTED-ONLY"
+    },
+    {
+      "path": ".astack/models/GoogleSignIn.tla",
+      "obligation": "GSI-STARTED-ONLY"
+    },
+    {
+      "path": ".astack/proof/google-sign-in.json",
+      "obligation": "GSI-STARTED-ONLY"
+    },
+    {
+      "path": ".astack/proof/upstream-sync-5786.json",
+      "obligation": "GSI-STARTED-ONLY"
+    },
+    {
+      "path": ".env.example",
+      "obligation": "GSI-START"
+    },
+    {
+      "path": "apps/desktop/src/app/DesktopClerk.test.ts",
+      "obligation": "GSI-RETRY"
+    },
+    {
+      "path": "apps/desktop/src/app/DesktopClerk.ts",
+      "obligation": "GSI-RETRY"
+    },
+    {
+      "path": "apps/mobile/src/features/cloud/supabaseAuth.test.ts",
+      "obligation": "GSI-RETRY"
+    },
+    {
+      "path": "apps/mobile/src/features/cloud/supabaseAuth.tsx",
+      "obligation": "GSI-RETRY"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsAuthRouteScreen.tsx",
+      "obligation": "GSI-START"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/settings-search.ts",
+      "obligation": "GSI-START"
+    },
+    {
+      "path": "apps/web/src/auth/AuthProvider.browser.test.tsx",
+      "obligation": "GSI-RETRY"
+    },
+    {
+      "path": "apps/web/src/auth/AuthProvider.tsx",
+      "obligation": "GSI-STARTED-ONLY"
+    },
+    {
+      "path": "apps/web/src/auth/SignInScreen.tsx",
+      "obligation": "GSI-START"
+    },
+    {
+      "path": "apps/web/src/auth/googleSignIn.browser.test.ts",
+      "obligation": "GSI-DEVICE-CODE"
+    },
+    {
+      "path": "apps/web/src/auth/googleSignIn.test.ts",
+      "obligation": "GSI-RETURN-PATH"
+    },
+    {
+      "path": "apps/web/src/auth/googleSignIn.ts",
+      "obligation": "GSI-RETURN-PATH"
+    },
+    {
+      "path": "apps/web/src/auth/signInForm.test.ts",
+      "obligation": "GSI-START"
+    },
+    {
+      "path": "apps/web/src/auth/signInForm.ts",
+      "obligation": "GSI-START"
+    },
+    {
+      "path": "apps/web/src/auth/signInGate.test.ts",
+      "obligation": "GSI-START"
+    },
+    {
+      "path": "apps/web/src/auth/signInGate.ts",
+      "obligation": "GSI-START"
+    },
+    {
+      "path": "apps/web/src/components/clerk/BrowserManagedAuthShell.tsx",
+      "obligation": "GSI-RETURN-PATH"
+    },
+    {
+      "path": "apps/web/src/components/clerk/ElectronManagedAuthShell.tsx",
+      "obligation": "GSI-RETURN-PATH"
+    },
+    {
+      "path": "apps/web/src/main.tsx",
+      "obligation": "GSI-RETURN-PATH"
+    },
+    {
+      "path": "docs/README.md",
+      "obligation": "GSI-START"
+    },
+    {
+      "path": "docs/cocode/supabase-email-template.html",
+      "obligation": "GSI-START"
+    },
+    {
+      "path": "docs/internals/cocode-connect.md",
+      "obligation": "GSI-RETURN-PATH"
+    },
+    {
+      "path": "docs/operations/android-notifications.md",
+      "obligation": "GSI-START"
+    },
+    {
+      "path": "docs/operations/connect-setup.md",
+      "obligation": "GSI-START"
+    },
+    {
+      "path": "packages/client-runtime/package.json",
+      "obligation": "GSI-ONE-EXCHANGE"
+    },
+    {
+      "path": "packages/client-runtime/src/googleSignIn.test.ts",
+      "obligation": "GSI-ONE-EXCHANGE"
+    },
+    {
+      "path": "packages/client-runtime/src/googleSignIn.ts",
+      "obligation": "GSI-ONE-EXCHANGE"
+    },
+    {
+      "path": "packages/shared/src/auth/deviceCode.test.ts",
+      "obligation": "GSI-DEVICE-CODE"
+    },
+    {
+      "path": "packages/shared/src/auth/deviceCode.ts",
+      "obligation": "GSI-DEVICE-CODE"
+    },
+    {
+      "path": "packages/shared/src/auth/index.ts",
+      "obligation": "GSI-DEVICE-CODE"
+    },
+    {
+      "path": "pnpm-lock.yaml",
+      "obligation": "GSI-ONE-EXCHANGE"
+    }
+  ],
+  "domain": {
+    "context": "CoCode Connect",
+    "glossary": "docs/internals/glossary.md",
+    "aggregate": {
+      "path": "packages/shared/src/auth/deviceCode.ts",
+      "symbol": "AuthCallback"
+    },
+    "terms": ["Relay"],
+    "invariants": [
+      {
+        "name": "One issued Google code reaches the token endpoint at most once in one renderer load.",
+        "modelRef": "AtMostOneExchangePerLoad"
+      },
+      {
+        "name": "A callback code reaches the token endpoint only after this client started Google sign-in.",
+        "modelRef": "ExchangeOnlyForStartedFlow"
+      },
+      {
+        "name": "The /device user code never reaches the token endpoint.",
+        "modelRef": "DeviceQueryNeverExchanged"
+      },
+      {
+        "name": "A web return lands on the saved path, query and hash.",
+        "modelRef": "ReturnPathPreserved"
+      },
+      {
+        "name": "Every failure shows retry text, and a quiet client has an enabled button and shows each refusal.",
+        "modelRef": "FailureLeavesRetryEnabled"
+      },
+      {
+        "name": "Google returns each web start to the origin that started it.",
+        "modelRef": "ReturnStaysOnOrigin"
+      }
+    ],
+    "adrs": [
+      {
+        "file": "docs/adr/0027-relay-openapi-prod-only-deploy-login-expiry-and-rls.md",
+        "decision": "D3"
+      }
+    ],
+    "controls": {
+      "matrix": ".astack/google-sign-in-controls.json",
+      "criteria": [
+        "GSI-ONE-EXCHANGE",
+        "GSI-STARTED-ONLY",
+        "GSI-DEVICE-CODE",
+        "GSI-RETURN-PATH",
+        "GSI-RETRY",
+        "GSI-START"
+      ]
+    }
+  },
+  "category": {
+    "carrier": {
+      "kind": "artifact",
+      "contract": "A callback URL gives one sign-in status, and one issued code reaches the token endpoint at most once in one renderer load."
+    },
+    "objects": [
+      {
+        "name": "Callback URL",
+        "link": {
+          "path": "packages/shared/src/url.ts",
+          "symbol": "parseUrl"
+        }
+      },
+      {
+        "name": "AuthCallback or null",
+        "link": {
+          "path": "packages/shared/src/auth/deviceCode.ts",
+          "symbol": "AuthCallback"
+        }
+      },
+      {
+        "name": "AuthCallback",
+        "link": {
+          "path": "packages/shared/src/auth/deviceCode.ts",
+          "symbol": "AuthCallback"
+        }
+      },
+      {
+        "name": "GoogleSignInOutcome",
+        "link": {
+          "path": "packages/client-runtime/src/googleSignIn.ts",
+          "symbol": "GoogleSignInOutcome"
+        }
+      }
+    ],
+    "arrows": [
+      {
+        "name": "readAuthCallback",
+        "from": "Callback URL",
+        "to": "AuthCallback or null",
+        "link": {
+          "path": "packages/shared/src/auth/deviceCode.ts",
+          "symbol": "readAuthCallback"
+        },
+        "effects": []
+      },
+      {
+        "name": "completeAuthCallback",
+        "from": "AuthCallback",
+        "to": "GoogleSignInOutcome",
+        "link": {
+          "path": "packages/client-runtime/src/googleSignIn.ts",
+          "symbol": "completeAuthCallback"
+        },
+        "effects": ["network"]
+      }
+    ],
+    "composites": [],
+    "equality": "AuthCallback and GoogleSignInOutcome values compare by kind and field values. A repeated completeAuthCallback call for one code returns the same Promise.",
+    "laws": [
+      {
+        "law": "id-left",
+        "status": "not_applicable",
+        "reason": "The change declares no composite. Each caller drops a null reading before it calls completeAuthCallback."
+      },
+      {
+        "law": "id-right",
+        "status": "not_applicable",
+        "reason": "The change declares no composite. Each caller drops a null reading before it calls completeAuthCallback."
+      },
+      {
+        "law": "assoc",
+        "status": "not_applicable",
+        "reason": "The change declares no composite. Each caller drops a null reading before it calls completeAuthCallback."
+      }
+    ],
+    "typedWitness": "apps/web/src/auth/AuthProvider.tsx"
+  },
+  "abstraction": {
+    "hides": "How a client turns a Google return into one sign-in status: the redirect URI match, the fixed error text and the exchange cache for each code.",
+    "callersKnow": [
+      "readAuthCallback returns a code, an error with fixed text, or null for a URL off the redirect URI.",
+      "completeAuthCallback never rejects. It resolves to idle or to failed with retry text.",
+      "A caller passes a callback only after its own started-flow check."
+    ],
+    "deletionTest": "Without the two functions, web, desktop and iOS would each match the redirect URI, map Supabase errors and dedupe the code exchange.",
+    "alternatives": [
+      {
+        "name": "One callback parser in each client",
+        "rejectedBecause": "The clients drift apart. Plan D6 chose one pure parser in @cocode/shared/auth."
+      },
+      {
+        "name": "Return the web flow to the full current URL",
+        "rejectedBecause": "The Supabase ?code= return clashes with the /device?code= user code. Plan D5 chose /auth/callback with a saved return path."
+      },
+      {
+        "name": "Show the raw supabase-js error",
+        "rejectedBecause": "Plan D13 asks for fixed retry text and an enabled button after every failure."
+      }
+    ],
+    "relation": [
+      {
+        "concrete": {
+          "path": "apps/web/src/auth/googleSignIn.ts",
+          "symbol": "startGoogleSignIn"
+        },
+        "modelAction": "WebStart"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/auth/signInGate.ts",
+          "symbol": "canStartGoogleSignIn"
+        },
+        "modelAction": "WebStart"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/auth/googleSignIn.ts",
+          "symbol": "takeWebAuthReturn"
+        },
+        "modelAction": "WebTakeReturn"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/auth/AuthProvider.tsx",
+          "symbol": "onPageShow"
+        },
+        "modelAction": "WebPageShow"
+      },
+      {
+        "concrete": {
+          "path": "packages/client-runtime/src/googleSignIn.ts",
+          "symbol": "completeAuthCallback"
+        },
+        "modelAction": "WebCompleteEffect"
+      },
+      {
+        "concrete": {
+          "path": "packages/client-runtime/src/googleSignIn.ts",
+          "symbol": "exchangeCode"
+        },
+        "modelAction": "ExchangeResolve"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/auth/googleSignIn.ts",
+          "symbol": "startInDesktopShell"
+        },
+        "modelAction": "DesktopStart"
+      },
+      {
+        "concrete": {
+          "path": "apps/desktop/src/app/DesktopClerk.ts",
+          "symbol": "deliverAuthCallback"
+        },
+        "modelAction": "DesktopDeliver"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/auth/AuthProvider.tsx",
+          "symbol": "isWaitingForBrowser"
+        },
+        "modelAction": "DesktopDeliver"
+      },
+      {
+        "concrete": {
+          "path": "apps/web/src/auth/AuthProvider.tsx",
+          "symbol": "supabaseClient"
+        },
+        "modelAction": "SupabaseReadsUrl"
+      },
+      {
+        "concrete": {
+          "path": "apps/desktop/src/window/DesktopApplicationMenu.ts",
+          "symbol": "mainContentsClick"
+        },
+        "modelAction": "DesktopReload"
+      },
+      {
+        "concrete": {
+          "path": "apps/desktop/src/window/DesktopWindow.ts",
+          "symbol": "loadApplication"
+        },
+        "modelAction": "DesktopReload"
+      },
+      {
+        "concrete": {
+          "path": "apps/mobile/src/features/cloud/supabaseAuth.tsx",
+          "symbol": "googleSignInOutcome"
+        },
+        "modelAction": "IosStart"
+      },
+      {
+        "concrete": {
+          "path": "apps/mobile/src/features/cloud/supabaseAuth.tsx",
+          "symbol": "googleSignInOutcome"
+        },
+        "modelAction": "IosSessionEnds"
+      }
+    ],
+    "omitted": [
+      "Google consent, the Supabase server and PKCE hashing are abstract. An exchange gives a session only for the code of the stored verifier.",
+      "GoTrue errors in the hash, URL schemes and trailing slashes collapse to one callback path.",
+      "The hostname rule of canStartGoogleSignIn collapses to four origin classes.",
+      "Every saved model path is a same-origin path, so the home fallback of isSameOriginPath is not modeled. googleSignIn.test.ts covers it.",
+      "Sign-out, token refresh and the sign-in dialog are not modeled."
+    ]
+  },
+  "model": {
+    "module": ".astack/models/GoogleSignIn.tla",
+    "config": ".astack/models/GoogleSignIn.cfg",
+    "dependencies": [],
+    "bounds": [
+      "One surface per behavior: web, desktop or iOS.",
+      "At most 2 sign-in starts, the issued codes g1 and g2, one foreign code and the /device user code.",
+      "One opened link for each web tab, and at most 2 completion effect runs for each page load.",
+      "Any number of desktop renderer reloads."
+    ],
+    "fairness": [],
+    "invariants": [
+      "TypeOK",
+      "DeviceQueryNeverExchanged",
+      "AtMostOneExchangePerLoad",
+      "ExchangeOnlyForStartedFlow",
+      "ReturnPathPreserved",
+      "ReturnStaysOnOrigin",
+      "FailureLeavesRetryEnabled"
+    ],
+    "properties": []
+  },
+  "negative": {
+    "file": ".astack/models/GoogleSignIn.tla",
+    "action": "WebTakeReturn",
+    "original": "/\\ returnTo # NonePage",
+    "replacement": "/\\ TRUE",
+    "defect": "The web return accepts /auth/callback?code= in a tab that never started Google sign-in.",
+    "expect": {
+      "kind": "invariant",
+      "name": "ExchangeOnlyForStartedFlow"
+    }
+  },
+  "limits": [
+    "TLC checks only the finite model. Vitest and browser tests check that the TypeScript matches the actions.",
+    "The changed vitest files carry no control markers, so the matrix links only the model checks.",
+    "On web the started flag of the model is the saved return path, so ExchangeOnlyForStartedFlow restates that guard. The negative control shows that the guard carries the claim.",
+    "AtMostOneExchangePerLoad covers issued codes only. A forged code that a started tab opens in a new page load can reach the token endpoint again, and Supabase refuses it.",
+    "AtMostOneExchangePerLoad holds for one renderer load. DesktopReload models the View menu reload and renderer crash recovery, which clear the exchanges Map of completeAuthCallback.",
+    "After a desktop reload, a repeated delivery of an old code reaches Supabase again. Supabase rejects a used code or a verifier mismatch.",
+    "exchangeCode then gives failed with retry text, or idle when a session already exists. On web and iOS the model never resets the count, so there the check spans page loads.",
+    "ReturnPathPreserved fails when WebStart drops page.hash from returnTo. No TLC control runs that mutation, because the one negative control guards ExchangeOnlyForStartedFlow, a security claim.",
+    "apps/web/src/auth/googleSignIn.test.ts guards the hash with \"redirects a web page and saves its path, query and hash\" and \"restores the CLI connect hash after a code\".",
+    "ReturnStaysOnOrigin holds because CanStartGoogleSignIn and RedirectAllowList are the same set. So the allowed = FALSE branch of WebGoogleReturn cannot be reached.",
+    "The start guard canStartGoogleSignIn carries ReturnStaysOnOrigin, and no TLC control removes it. The \"Google sign-in origin rule\" cases of apps/web/src/auth/signInGate.test.ts guard it.",
+    "On desktop, ExchangeOnlyForStartedFlow rests on the status = \"waiting\" guard of DesktopDeliver. That guard is isWaitingForBrowser in apps/web/src/auth/AuthProvider.tsx, and no TLC control removes it.",
+    "The AuthProvider.browser.test.tsx test \"ignores a desktop auth callback until this app opens Google, even after a close\" guards it with a refused callback. The guard runs before the URL is read, so it also stops codes.",
+    "No ADR records the Google sign-in decisions. Plan D1 to D18 hold them outside the repository. ADR 0027 D3 governs the CLI login codes that /connect and /device approve.",
+    "The model has no email action. The plan proof uses git grep to check that no email-code call site remains.",
+    "WebStart commits the web redirect in one step. If the user stops the navigation before Google loads, the page keeps status redirecting and a disabled \"Opening Google…\" button. On a gated origin only a reload recovers. Nothing checks this path.",
+    "The refusal obligation of FailureLeavesRetryEnabled holds inside one renderer or page load. DesktopReload clears owed, so a refusal that arrives after a View menu reload or a crash reload is dropped with no message. On web, a chunk-error reload after takeWebAuthReturn also drops the return with no message. Nothing checks these paths.",
+    "The model checks safety only. It has no fairness and no temporal property, so TLC does not check that a start or an exchange settles. A token request that never settles keeps \"Signing in…\" disabled.",
+    "RedirectAllowList copies the allow list in docs/internals/cocode-connect.md. Nothing reads the live Supabase setting. canStartGoogleSignIn checks only the hostname, and the allow list also fixes the scheme and the port, so an origin such as https://localhost:5173 can start sign-in and then falls back to the Supabase site URL.",
+    "DesktopDeliver reads the waiting status and commits completing in one step. In the code, two IPC callbacks that arrive before React renders again both pass isWaitingForBrowser. The exchanges Map stops a duplicate code, but two different codes both reach the token endpoint after one start."
+  ]
+}
