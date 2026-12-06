@@ -20498,7 +20498,6 @@ describe("ClaudeAdapterV2 query message stream", () => {
       let releaseRead = () => {};
       const readStarted = Promise.withResolvers<void>();
       // Keep the read pending until close() releases it.
-      // oxlint-disable-next-line require-yield
       async function* sdkMessages(): AsyncGenerator<SDKMessage, void> {
         for (;;) {
           if (closed) return;
