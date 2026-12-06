@@ -106,15 +106,11 @@ describe("Google sign-in with the real Supabase client", () => {
   it("opens the sign-in dialog with retry text when the Google return is refused", async () => {
     using _supabase = stubSupabaseFetch();
     await using _screen = await render(
-      signedInApp({ kind: "error", message: "Signups not allowed for this instance" }),
+      signedInApp({ kind: "error", message: "Choose another account and try again." }),
     );
 
     await expect
-      .element(
-        page
-          .getByRole("dialog")
-          .getByText("Google sign-in failed: Signups not allowed for this instance. Try again."),
-      )
+      .element(page.getByRole("dialog").getByText("Choose another account and try again."))
       .toBeVisible();
   });
 });

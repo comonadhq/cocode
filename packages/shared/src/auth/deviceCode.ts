@@ -278,14 +278,23 @@ export type AuthCallback =
   | { readonly kind: "code"; readonly code: string }
   | { readonly kind: "error"; readonly message: string };
 
+export const GOOGLE_SIGN_IN_DID_NOT_FINISH = "Google sign-in did not finish. Try again.";
+const GOOGLE_ACCOUNT_NOT_LINKED =
+  "This Google account is not linked to a CoCode account. Choose another account and try again.";
+
 const callbackPath = (url: URL) => url.pathname.replace(/\/+$/u, "");
 
-const readAuthError = (params: URLSearchParams): string | undefined =>
-  params.get("error_description")?.trim() || params.get("error")?.trim() || undefined;
+const readAuthError = (params: URLSearchParams): string | undefined => {
+  if (!params.has("error") && !params.has("error_description")) return undefined;
+  return params.get("error_code") === "signup_disabled"
+    ? GOOGLE_ACCOUNT_NOT_LINKED
+    : GOOGLE_SIGN_IN_DID_NOT_FINISH;
+};
 
 /**
  * The Supabase OAuth result of a URL with the protocol, host and path of `redirectUri`, else null.
- * GoTrue can put `error_description` or `error` in the query or the hash, so it reads both.
+ * GoTrue can put the error in the query or the hash, so it reads both.
+ * An error `message` is fixed text, never the URL's `error_description`.
  */
 export function readAuthCallback(value: string, redirectUri: string): AuthCallback | null {
   const url = parseUrl(value);

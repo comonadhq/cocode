@@ -121,10 +121,10 @@ describe("readWebAuthReturn", () => {
       { callback: { kind: "code", code: "pkce-code" }, returnTo: "/" },
     ],
     [
-      "returns home without a saved page",
-      `${ORIGIN}/auth/callback?code=pkce-code`,
+      "ignores a callback that no sign-in in this tab started",
+      `${ORIGIN}/auth/callback?error=access_denied&error_description=Verify+at+evil.example`,
       null,
-      { callback: { kind: "code", code: "pkce-code" }, returnTo: "/" },
+      null,
     ],
   ] satisfies ReadonlyArray<readonly [string, string, string | null, WebAuthReturn | null]>)(
     "%s",
@@ -314,14 +314,11 @@ describe("completeAuthCallback", () => {
       didNotFinish,
     ],
     [
-      "shows a refused account with retry text",
-      { kind: "error", message: "Signups not allowed for this instance" },
+      "shows the callback text as is for a refused account",
+      { kind: "error", message: "Choose another account and try again." },
       async () => signedIn,
       null,
-      {
-        kind: "failed",
-        message: "Google sign-in failed: Signups not allowed for this instance. Try again.",
-      },
+      { kind: "failed", message: "Choose another account and try again." },
     ],
     [
       "treats a failed duplicate exchange as done while a session exists",

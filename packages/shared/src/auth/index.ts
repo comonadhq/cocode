@@ -17,6 +17,7 @@ export {
   DEVICE_POLL_INTERVAL_SECONDS,
   deviceVerificationUrls,
   formatUserCode,
+  GOOGLE_SIGN_IN_DID_NOT_FINISH,
   issueDeviceCode,
   issueLoopbackCode,
   normalizeUserCode,

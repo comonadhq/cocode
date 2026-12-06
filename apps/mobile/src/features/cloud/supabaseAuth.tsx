@@ -4,7 +4,7 @@ import {
   type Session,
   type SupabaseClient,
 } from "@supabase/supabase-js";
-import { readAuthCallback } from "@cocode/shared/auth";
+import { GOOGLE_SIGN_IN_DID_NOT_FINISH, readAuthCallback } from "@cocode/shared/auth";
 import * as Linking from "expo-linking";
 import * as Network from "expo-network";
 import * as SecureStore from "expo-secure-store";
@@ -54,8 +54,6 @@ function createSupabaseAuthClient(url: string, publishableKey: string) {
   });
 }
 
-const GOOGLE_SIGN_IN_RETRY = "Google sign-in did not finish. Try again.";
-
 export async function signInWithGoogle(client: {
   readonly auth: Pick<SupabaseClient["auth"], "signInWithOAuth" | "exchangeCodeForSession">;
 }): Promise<void> {
@@ -68,16 +66,14 @@ export async function signInWithGoogle(client: {
       queryParams: { prompt: "select_account" },
     },
   });
-  if (authorize.error) throw new Error(GOOGLE_SIGN_IN_RETRY);
+  if (authorize.error) throw new Error(GOOGLE_SIGN_IN_DID_NOT_FINISH);
   const result = await WebBrowser.openAuthSessionAsync(authorize.data.url, redirectUri);
   if (result.type !== "success") return;
   const callback = readAuthCallback(result.url, redirectUri);
-  if (callback === null) throw new Error(GOOGLE_SIGN_IN_RETRY);
-  if (callback.kind === "error") {
-    throw new Error(`Google sign-in failed: ${callback.message}. Try again.`);
-  }
+  if (callback === null) throw new Error(GOOGLE_SIGN_IN_DID_NOT_FINISH);
+  if (callback.kind === "error") throw new Error(callback.message);
   const exchange = await client.auth.exchangeCodeForSession(callback.code);
-  if (exchange.error) throw new Error(GOOGLE_SIGN_IN_RETRY);
+  if (exchange.error) throw new Error(GOOGLE_SIGN_IN_DID_NOT_FINISH);
 }
 
 export async function signOut(client: SupabaseClient): Promise<void> {

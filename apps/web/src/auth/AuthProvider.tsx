@@ -5,7 +5,14 @@ import {
   type SupabaseClient,
 } from "@supabase/supabase-js";
 import { desktopAuthRedirect, readAuthCallback, type AuthCallback } from "@cocode/shared/auth";
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useState,
+  type ReactNode,
+} from "react";
 
 import { resolveCloudPublicConfig } from "../cloud/publicConfig";
 import { completeAuthCallback, startGoogleSignIn, type GoogleSignInStatus } from "./googleSignIn";
@@ -233,6 +240,8 @@ export function AuthProvider({
     void window.desktopBridge?.setUpdateFeedToken?.(accessToken).catch(() => {});
   }, [accessToken, loaded]);
 
+  const isWaitingForBrowser = useEffectEvent(() => signInStatus.kind === "waiting-for-browser");
+
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Settles each return from Google while mounted: the web auth return, desktop auth callbacks, and a Back that restores this page from the back/forward cache.
   useEffect(() => {
     if (!client) return;
@@ -243,6 +252,7 @@ export function AuthProvider({
       });
     if (authReturn !== null) complete(authReturn);
     const unsubscribe = window.desktopBridge?.onAuthCallback?.((url) => {
+      if (!isWaitingForBrowser()) return;
       const callback = readAuthCallback(url, desktopAuthRedirect(window.location.protocol));
       if (callback === null) return;
       setSignInStatus({ kind: "completing" });
@@ -291,7 +301,10 @@ export function AuthProvider({
 
   const onSignInOpenChange = (open: boolean) => {
     setSignInOpen(open);
-    if (!open && signInStatus.kind !== "completing") setSignInStatus({ kind: "idle" });
+    if (open || signInStatus.kind === "completing" || signInStatus.kind === "waiting-for-browser") {
+      return;
+    }
+    setSignInStatus({ kind: "idle" });
   };
 
   return (

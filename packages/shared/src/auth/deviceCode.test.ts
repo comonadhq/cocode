@@ -141,16 +141,20 @@ describe("device code flow", () => {
       { kind: "code", code: "web" },
     ],
     [
-      "prefers error_description in the query",
+      "names a refused account as not linked, with fixed text",
       "cocode://auth/callback?error=access_denied&error_code=signup_disabled&error_description=Signups+not+allowed+for+this+instance",
       DESKTOP_CALLBACK,
-      { kind: "error", message: "Signups not allowed for this instance" },
+      {
+        kind: "error",
+        message:
+          "This Google account is not linked to a CoCode account. Choose another account and try again.",
+      },
     ],
     [
-      "falls back to error in the hash",
-      "https://code.comonad.co.uk/auth/callback#error=server_error",
+      "reads an error in the hash and never shows its error_description",
+      "https://code.comonad.co.uk/auth/callback#error=server_error&error_description=Your+session+expired.+Verify+at+evil.example",
       WEB_CALLBACK,
-      { kind: "error", message: "server_error" },
+      { kind: "error", message: "Google sign-in did not finish. Try again." },
     ],
     [
       "ignores a /device user code",
