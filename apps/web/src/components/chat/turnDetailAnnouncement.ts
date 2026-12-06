@@ -128,7 +128,7 @@ export function turnDetail(
     messages: (tailKnown
       ? messages
       : messages.map((message) => ({ ...message, fresh: false }))
-    ).reverse(),
+    ).toReversed(),
     tailId: entries.at(-1)?.id ?? null,
   };
 }
