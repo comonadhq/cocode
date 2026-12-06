@@ -632,6 +632,15 @@ export class InlinedNativePackageError extends Schema.TaggedError<InlinedNativeP
   }
 }
 
+export class PackageStoreMissingError extends Schema.TaggedError<PackageStoreMissingError>()(
+  "PackageStoreMissingError",
+  { storeDir: Schema.String },
+) {
+  override get message(): string {
+    return `No package store at ${this.storeDir}, so the native-package scan cannot inspect the inlined packages. Run \`bun install\` at the repo root first.`;
+  }
+}
+
 export class InlinedExternalPackageError extends Schema.TaggedError<InlinedExternalPackageError>()(
   "InlinedExternalPackageError",
   { packages: Schema.Array(Schema.String) },
@@ -2022,24 +2031,17 @@ const decodeNativeMarkerManifest = Schema.decodeUnknownOption(
 );
 
 const findStorePackageDirectory = Effect.fn("findStorePackageDirectory")(function* (
-  repoRoot: string,
+  storeDir: string,
+  storeEntries: ReadonlyArray<string>,
   packageName: string,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const storeDir = path.join(repoRoot, "node_modules/.pnpm");
-  const exists = (candidate: string) =>
-    fs.exists(candidate).pipe(Effect.orElseSucceed(() => false));
-  if (!(yield* exists(storeDir))) return null;
-
   const flattened = `${packageName.replace("/", "+")}@`;
-  const entries = yield* fs
-    .readDirectory(storeDir)
-    .pipe(Effect.orElseSucceed(() => [] as string[]));
-  for (const entry of entries) {
+  for (const entry of storeEntries) {
     if (!entry.startsWith(flattened)) continue;
     const candidate = path.join(storeDir, entry, "node_modules", packageName);
-    if (yield* exists(candidate)) return candidate;
+    if (yield* fs.exists(candidate)) return candidate;
   }
   return null;
 });
@@ -2063,6 +2065,28 @@ const hasNativeLoaderMarkers = Effect.fn("hasNativeLoaderMarkers")(function* (pa
     ...manifest.value.dependencies,
     ...manifest.value.optionalDependencies,
   }).some((dependency) => dependency.startsWith("node-gyp-build"));
+});
+
+export const rejectInlinedNativePackages = Effect.fn("rejectInlinedNativePackages")(function* (
+  repoRoot: string,
+  packageNames: ReadonlyArray<string>,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const storeDir = path.join(repoRoot, "node_modules/.bun");
+  if (!(yield* fs.exists(storeDir))) {
+    return yield* new PackageStoreMissingError({ storeDir });
+  }
+  const storeEntries = yield* fs.readDirectory(storeDir);
+  const nativeInlined: string[] = [];
+  for (const name of [...packageNames].sort()) {
+    const packageDir = yield* findStorePackageDirectory(storeDir, storeEntries, name);
+    if (packageDir === null) continue;
+    if (yield* hasNativeLoaderMarkers(packageDir)) nativeInlined.push(name);
+  }
+  if (nativeInlined.length > 0) {
+    return yield* new InlinedNativePackageError({ packages: nativeInlined });
+  }
 });
 
 export const copyDirectoryPreservingSymlinks = Effect.fn("copyDirectoryPreservingSymlinks")(
@@ -3680,15 +3704,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
         packages: ["<no module regions found; the bundle scan needs updating>"],
       });
     }
-    const nativeInlined: string[] = [];
-    for (const name of [...inlinedPackages].sort()) {
-      const packageDir = yield* findStorePackageDirectory(repoRoot, name);
-      if (packageDir === null) continue;
-      if (yield* hasNativeLoaderMarkers(packageDir)) nativeInlined.push(name);
-    }
-    if (nativeInlined.length > 0) {
-      return yield* new InlinedNativePackageError({ packages: nativeInlined });
-    }
+    yield* rejectInlinedNativePackages(repoRoot, [...inlinedPackages]);
 
     if (!inlinedPackages.has(BUNDLE_SELF_CONTAINED_SENTINEL)) {
       return yield* new ExternalizedBundleError({

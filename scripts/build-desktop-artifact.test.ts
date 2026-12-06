@@ -21,8 +21,11 @@ import {
   createBuildConfig,
   isTransientNotarizationTimeout,
   DESKTOP_FILE_EXCLUSIONS,
+  InlinedNativePackageError,
   InvalidMacPasskeyRpDomainError,
   MissingMacPasskeyDomainConfigurationError,
+  PackageStoreMissingError,
+  rejectInlinedNativePackages,
   UnsupportedDesktopBuildArchitectureError,
   UnsupportedDesktopBuildPlatformError,
   MissingMacPasskeyProvisioningProfileError,
@@ -823,6 +826,47 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
 
         assert.instanceOf(error, BundleNotSelfContainedError);
         assert.include(error.output, "cocode-deliberately-missing-package");
+      }),
+    ),
+  );
+
+  it.effect("rejects an inlined package whose Bun store copy loads a native binary", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-native-scan-" });
+        const store = path.join(root, "node_modules/.bun");
+        for (const [entry, name, file] of [
+          ["native-addon@1.0.0", "native-addon", "binding.gyp"],
+          ["@scope+pure-js@2.0.0+0123abcd", "@scope/pure-js", "index.js"],
+        ] as const) {
+          const packageDir = path.join(store, entry, "node_modules", name);
+          yield* fs.makeDirectory(packageDir, { recursive: true });
+          yield* fs.writeFileString(path.join(packageDir, "package.json"), `{"name":"${name}"}`);
+          yield* fs.writeFileString(path.join(packageDir, file), "");
+        }
+
+        const error = yield* rejectInlinedNativePackages(root, [
+          "@scope/pure-js",
+          "native-addon",
+        ]).pipe(Effect.flip);
+
+        assert.instanceOf(error, InlinedNativePackageError);
+        assert.deepStrictEqual(error.packages, ["native-addon"]);
+      }),
+    ),
+  );
+
+  it.effect("fails the native-package scan when the Bun store is missing", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-native-scan-" });
+
+        const error = yield* rejectInlinedNativePackages(root, ["native-addon"]).pipe(Effect.flip);
+
+        assert.instanceOf(error, PackageStoreMissingError);
       }),
     ),
   );
