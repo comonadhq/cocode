@@ -93,10 +93,10 @@ describe("signInWithGoogle", () => {
 
   it.each([
     {
-      name: "a refused Google account shows the refusal",
+      name: "a refused Google account shows the refusal and asks for a retry",
       url: `${REDIRECT_URI}?error=access_denied&error_description=Signups%20not%20allowed`,
       exchange: signedIn,
-      message: "Signups not allowed",
+      message: "Google sign-in failed: Signups not allowed. Try again.",
     },
     {
       name: "a return without a code asks for a retry",

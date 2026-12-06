@@ -73,7 +73,9 @@ export async function signInWithGoogle(client: {
   if (result.type !== "success") return;
   const callback = readAuthCallback(result.url, redirectUri);
   if (callback === null) throw new Error(GOOGLE_SIGN_IN_RETRY);
-  if (callback.kind === "error") throw new Error(callback.message);
+  if (callback.kind === "error") {
+    throw new Error(`Google sign-in failed: ${callback.message}. Try again.`);
+  }
   const exchange = await client.auth.exchangeCodeForSession(callback.code);
   if (exchange.error) throw new Error(GOOGLE_SIGN_IN_RETRY);
 }
