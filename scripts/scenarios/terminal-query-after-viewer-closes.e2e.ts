@@ -59,8 +59,7 @@ test(
           data.includes('"data":"x"')
         ) {
           document.body.dataset.terminalWritePending = "true";
-          const socket = this;
-          window.addEventListener("release-terminal-write", () => send.call(socket, data), {
+          window.addEventListener("release-terminal-write", () => send.call(this, data), {
             once: true,
           });
           return;
