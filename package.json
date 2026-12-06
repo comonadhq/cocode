@@ -102,6 +102,7 @@
     "report:server": "node scripts/metrics/server/server-metrics.ts",
     "report:client": "node scripts/metrics/web/client-metrics.ts",
     "lint": "vp lint --report-unused-disable-directives",
+    "doctor": "react-doctor --no-score --no-supply-chain",
     "knip": "knip --preprocessor ./scripts/knip-schemas.ts",
     "knip:check": "vp run knip:check:all",
     "knip:check:files": "knip --include files,dependencies --no-config-hints",
@@ -131,6 +132,7 @@
     "@shadcn/lint": "0.1.5",
     "@types/node": "catalog:",
     "knip": "6.34.0",
+    "react-doctor": "0.9.23",
     "vite-plus": "catalog:"
   },
   "overrides": {
