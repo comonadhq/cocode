@@ -1,7 +1,6 @@
 import { SourceControlProviderKind } from "@cocode/contracts";
 import { assert, it, describe } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as ByteSize from "effect/ByteSize";
 import * as Deferred from "effect/Deferred";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -1486,23 +1485,6 @@ describe("VcsStatusBroadcaster", () => {
       }).pipe(Effect.provide(layerTestFor(state)), Effect.scoped);
     }),
   );
-
-  const fakeDirectoryInfo: FileSystem.File.Info = {
-    type: "Directory",
-    mtime: Option.none(),
-    atime: Option.none(),
-    birthtime: Option.none(),
-    dev: 0n,
-    ino: Option.none(),
-    mode: 0o755,
-    nlink: Option.none(),
-    uid: Option.none(),
-    gid: Option.none(),
-    rdev: Option.none(),
-    size: ByteSize.bytes(0),
-    blksize: Option.none(),
-    blocks: Option.none(),
-  };
 
   it.effect("releases remote demand while passive observers remain", () => {
     const state = {

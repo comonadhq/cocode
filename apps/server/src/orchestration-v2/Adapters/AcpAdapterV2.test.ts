@@ -2239,7 +2239,7 @@ describe("AcpAdapterV2", () => {
       scenario: "OpenCode required choice left unanswered is cancelled",
       settings: OPENCODE_SETTINGS,
       schema: { ...openCodeSchema, required: ["q0"] },
-      questions: openCodeQuestions.map(({ required: _, ...question }) => question),
+      questions: openCodeQuestions.map(({ required: _required, ...question }) => question),
       answers: {},
       result: { action: "cancel" },
     },

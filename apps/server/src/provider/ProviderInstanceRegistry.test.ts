@@ -819,10 +819,6 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
   );
 });
 
-const DisabledByDefaultConfig = Schema.Struct({
-  enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-});
-
 describe("ProviderInstanceRegistry secret environment", () => {
   const driverKind = ProviderDriverKind.make("fake");
   const instanceId = ProviderInstanceId.make("fake_main");

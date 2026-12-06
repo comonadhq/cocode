@@ -2026,7 +2026,7 @@ export const make = Effect.gen(function* () {
             closedAt: changeRequest.closedAt,
             reviewers: changeRequest.reviewers,
             labels: changeRequest.labels,
-            checks: changeRequest.checks.map(({ nativeId: _, ...check }) => check),
+            checks: changeRequest.checks.map(({ nativeId: _nativeId, ...check }) => check),
             mergeCapabilities: changeRequest.mergeCapabilities,
             viewerPermissions: changeRequest.viewerPermissions,
             ...(viewer === null || viewer.trim().length === 0 ? {} : { viewer }),
@@ -3474,7 +3474,7 @@ export const make = Effect.gen(function* () {
                       observedAt,
                     }): PullRequestChecks & { readonly observedAt: number } => ({
                       ...value,
-                      checks: value.checks.map(({ nativeId: _, ...check }) => check),
+                      checks: value.checks.map(({ nativeId: _nativeId, ...check }) => check),
                       observedAt,
                     }),
                   ),

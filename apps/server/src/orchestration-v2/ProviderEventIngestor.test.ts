@@ -110,10 +110,6 @@ const lockTimeout = new EventSink.EventSinkWriteError({
   eventCount: 1,
   cause: new SqlError.SqlError({ reason: new SqlError.LockTimeoutError({ cause: null }) }),
 });
-const constraintFailure = new EventSink.EventSinkWriteError({
-  eventCount: 1,
-  cause: new SqlError.SqlError({ reason: new SqlError.ConstraintError({ cause: null }) }),
-});
 
 /** The ingestor's next sink writes of `events` fail with `errors`, in order; the rest go through. */
 const layerFailingWrites = (

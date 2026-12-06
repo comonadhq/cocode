@@ -22,12 +22,6 @@ const makeTempDir = Effect.gen(function* () {
   });
 });
 
-const writeProjectFile = Effect.fn("writeProjectFile")(function* (cwd: string, contents: string) {
-  const fileSystem = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  yield* fileSystem.writeFileString(path.join(cwd, "cocode.json"), contents).pipe(Effect.orDie);
-});
-
 it.layer(layerTest)("CoCodeProjectFileLoader", (it) => {
   describe("load", () => {
     it.effect("reads a legacy cocode.json when cocode.json is absent", () =>

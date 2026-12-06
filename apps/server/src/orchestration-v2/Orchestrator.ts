@@ -1277,7 +1277,7 @@ function currentPullRequestWatchWake(
   };
 }
 
-function withoutSection({ section: _, ...stamp }: MonitorPullRequestStamp) {
+function withoutSection({ section: _section, ...stamp }: MonitorPullRequestStamp) {
   return stamp;
 }
 

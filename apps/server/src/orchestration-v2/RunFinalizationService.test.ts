@@ -2,7 +2,6 @@ import { assert, it } from "@effect/vitest";
 import {
   CheckpointRef,
   CheckpointScopeId,
-  ProjectId,
   RunId,
   ThreadId,
   type OrchestrationV2ThreadShell,
