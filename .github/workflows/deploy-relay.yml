@@ -93,9 +93,11 @@ jobs:
         with:
           node-version-file: package.json
           cache: true
+          cache-dependency-path: bun.lock
           run-install: |
             args:
-              - --filter=cocode-relay...
+              - --frozen-lockfile
+              - --filter=cocode-relay
 
       - name: Deploy production relay stage
         run: vp run --filter cocode-relay deploy --stage prod --yes --no-input ${{ inputs.force && '--force' || '' }}

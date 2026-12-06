@@ -85,8 +85,6 @@ jobs:
 
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
-        env:
-          pnpm_config_cache_dir: ${{ runner.temp }}/pnpm-metadata
 
       - id: release_meta
         name: Resolve release version
@@ -139,14 +137,6 @@ jobs:
             --channel "${{ steps.release_meta.outputs.release_channel }}" \
             --current-tag "${{ steps.release_meta.outputs.tag }}" \
             --github-output
-
-      # Share only the verification results, not the large registry metadata cache.
-      - name: Upload dependency verification
-        continue-on-error: true
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        with:
-          name: release-dependency-verification
-          path: ${{ runner.temp }}/pnpm-metadata/lockfile-verified.jsonl
 
   quality:
     name: Release quality checks
@@ -385,21 +375,10 @@ jobs:
             !/.repos/
           sparse-checkout-cone-mode: false
 
-      # pnpm checks the lockfile and policy before reusing this result. A missing
-      # artifact leaves the cache empty, so installation runs the checks again.
-      - name: Download dependency verification
-        continue-on-error: true
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
-        with:
-          name: release-dependency-verification
-          path: ${{ runner.temp }}/pnpm-metadata
-
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
         with:
-          install-args: --filter=cocode... --filter=@cocode/web... --filter=@cocode/desktop... --filter=@cocode/scripts...
-        env:
-          pnpm_config_cache_dir: ${{ runner.temp }}/pnpm-metadata
+          install-args: --filter=cocode --filter=@cocode/web --filter=@cocode/desktop --filter=@cocode/scripts
 
       - name: Align package versions to release version
         run: node scripts/update-release-package-versions.ts "${{ needs.preflight.outputs.version }}"
@@ -506,19 +485,10 @@ jobs:
             !/.repos/
           sparse-checkout-cone-mode: false
 
-      - name: Download dependency verification
-        continue-on-error: true
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
-        with:
-          name: release-dependency-verification
-          path: ${{ runner.temp }}/pnpm-metadata
-
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
         with:
-          install-args: --filter=cocode... --filter=@cocode/scripts...
-        env:
-          pnpm_config_cache_dir: ${{ runner.temp }}/pnpm-metadata
+          install-args: --filter=cocode --filter=@cocode/scripts
 
       - name: Cache resource monitor
         id: resource_monitor_cache
@@ -618,7 +588,7 @@ jobs:
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
         with:
-          install-args: --filter=@cocode/scripts...
+          install-args: --filter=@cocode/scripts
 
       - name: Download all desktop artifacts
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
@@ -781,7 +751,6 @@ jobs:
           sparse-checkout: |
             /.github/actions/setup-ci-deps/
             /package.json
-            /pnpm-workspace.yaml
           sparse-checkout-cone-mode: false
 
       - name: Setup Node.js
@@ -1006,7 +975,7 @@ jobs:
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
         with:
-          install-args: --filter=@cocode/scripts... --filter=@cocode/web...
+          install-args: --filter=@cocode/scripts --filter=@cocode/web
 
       - name: Align package versions to release version
         run: node scripts/update-release-package-versions.ts "${{ needs.preflight.outputs.version }}"
@@ -1080,7 +1049,6 @@ jobs:
           sparse-checkout: |
             /.github/actions/setup-ci-deps/
             /package.json
-            /pnpm-workspace.yaml
           sparse-checkout-cone-mode: false
 
       - name: Setup Vite+
@@ -1175,7 +1143,7 @@ jobs:
         if: env.HAS_RELEASE_APP == 'true'
         uses: ./.github/actions/setup-ci-deps
         with:
-          install-args: --filter=@cocode/scripts... --filter=@cocode/oxlint-plugin-cocode...
+          install-args: --filter=@cocode/scripts --filter=@cocode/oxlint-plugin-cocode
 
       - id: update_versions
         if: env.HAS_RELEASE_APP == 'true'
@@ -1198,7 +1166,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
         run: |
-          if git diff --quiet -- apps/server/package.json apps/desktop/package.json apps/web/package.json packages/contracts/package.json pnpm-lock.yaml; then
+          if git diff --quiet -- apps/server/package.json apps/desktop/package.json apps/web/package.json packages/contracts/package.json bun.lock; then
             echo "No version changes to commit."
             exit 0
           fi
@@ -1206,6 +1174,6 @@ jobs:
           git config user.name "${{ steps.app_bot.outputs.name }}"
           git config user.email "${{ steps.app_bot.outputs.email }}"
 
-          git add apps/server/package.json apps/desktop/package.json apps/web/package.json packages/contracts/package.json pnpm-lock.yaml
+          git add apps/server/package.json apps/desktop/package.json apps/web/package.json packages/contracts/package.json bun.lock
           git commit --no-verify -m "chore(release): prepare $RELEASE_TAG"
           git push origin HEAD:main

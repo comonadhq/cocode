@@ -11,7 +11,7 @@ export const config: VercelConfig = {
     deploymentEnabled: false,
   },
   installCommand:
-    "npm install -g vite-plus && vp install --ignore-scripts --filter '@cocode/scripts...' --filter '@cocode/web...'",
+    "npm install -g vite-plus && vp install --frozen-lockfile --ignore-scripts --filter @cocode/scripts --filter @cocode/web",
   routes: [
     // The release feed (desktop updates, install.sh, `cocode update`) is
     // served by api/releases.ts on every host, before host routing.
