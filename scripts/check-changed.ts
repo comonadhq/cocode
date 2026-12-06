@@ -168,6 +168,27 @@ const decodeRootPackageJson = Schema.decodeEffect(
 const decodeAppPackageJson = Schema.decodeEffect(
   Schema.fromJsonString(Schema.Struct({ dependencies: Schema.optionalKey(Dependencies) })),
 );
+const decodeDoctorReport = Schema.decodeEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      projects: Schema.Array(
+        Schema.Struct({
+          directory: Schema.String,
+          diagnostics: Schema.Array(
+            Schema.Struct({
+              filePath: Schema.String,
+              line: Schema.Number,
+              plugin: Schema.String,
+              rule: Schema.String,
+              severity: Schema.Literals(["error", "warning"]),
+              title: Schema.String,
+            }),
+          ),
+        }),
+      ),
+    }),
+  ),
+);
 
 interface PackageVersion {
   readonly name: string;
@@ -741,6 +762,39 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     }),
   ).pipe(Effect.catch((error) => Effect.succeed({ ok: false, output: error.message })));
 
+  const runDoctor = files.some(
+    (file) =>
+      file.startsWith("apps/web/") ||
+      file.startsWith("apps/mobile/") ||
+      file === "doctor.config.ts",
+  );
+
+  // With --json, React Doctor prints no text report, so this step lists the errors.
+  const checkDoctor = Effect.scoped(
+    Effect.gen(function* () {
+      const temp = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-doctor-" });
+      const reportPath = path.join(temp, "report.json");
+      const result = yield* vp(["run", "doctor", "--json", "--json-out", reportPath]);
+      return yield* fs.readFileString(reportPath).pipe(
+        Effect.flatMap(decodeDoctorReport),
+        Effect.map((report) => {
+          const errors = report.projects.flatMap(({ directory, diagnostics }) =>
+            diagnostics
+              .filter((diagnostic) => diagnostic.severity === "error")
+              .map(({ filePath, line, plugin, rule, title }) => {
+                const file = path.relative(root, path.resolve(directory, filePath));
+                return `${file}:${line} ${plugin}/${rule} ${title}`;
+              }),
+          );
+          return { ok: result.ok, output: errors.join("\n") };
+        }),
+        Effect.catch((error) =>
+          Effect.succeed({ ok: false, output: `${result.output}\n${error.message}` }),
+        ),
+      );
+    }),
+  ).pipe(Effect.catch((error) => Effect.succeed({ ok: false, output: error.message })));
+
   // CI's Lint job checks that generated GraphQL operations match their sources.
   const graphql = [
     "apps/server",
@@ -762,6 +816,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     ...(runKnip
       ? knipPasses.map((args, index) => command(`knip ${index + 1}/${knipPasses.length}`, args))
       : []),
+    ...(runDoctor ? [{ name: "doctor", run: checkDoctor }] : []),
     ...graphql.map((dir) =>
       command(`graphql (${dir})`, ["run", "--filter", `./${dir}`, "generate", "--check"]),
     ),
@@ -846,6 +901,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   if (ciOnly.length > 0) summary.push(`  CI also runs: ${ciOnly.join(", ")}`);
   if (!runInstallCheck) summary.push("  install check skipped: no dependency files changed");
   if (!runKnip) summary.push("  knip skipped: no code or manifest changed");
+  if (!runDoctor) summary.push("  React Doctor skipped: no web or mobile files changed");
   yield* Console.log(`\n${summary.join("\n")}`);
 
   if (results.some((result) => result.outcome !== "pass")) return false;

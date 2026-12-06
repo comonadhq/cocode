@@ -277,6 +277,7 @@ function launcherFixture() {
       fs.writeFileSync(dest, 'export declare const generated: number;\\n');
     }
     if (args[0] === 'install' && process.env.INSTALL_OUTPUT) console.log(process.env.INSTALL_OUTPUT);
+    if (args[1] === 'doctor' && process.env.DOCTOR_REPORT) fs.writeFileSync(args[args.indexOf('--json-out') + 1], process.env.DOCTOR_REPORT);
     if (process.env.NOISY_STEP === args[0]) {
       for (let i = 1; i <= 50; i += 1) console.log('✓ ok line ' + i);
       console.log('FAIL packages/example/foo.test.ts');
@@ -285,7 +286,7 @@ function launcherFixture() {
       console.log('fixture stdout: ' + args[0]);
       console.error('fixture stderr: ' + args[0]);
     }
-    process.exit(args[0] === process.env.FAIL_STEP ? 23 : 0);
+    process.exit([args[0], args[1]].includes(process.env.FAIL_STEP) ? 23 : 0);
   `,
   );
   for (const name of ["effect", "@effect/platform-node", "@cocode/shared"]) {
@@ -366,6 +367,7 @@ it("checks changed source paths through the native launcher", () => {
   expect(calls.some(({ args }) => args[0] === "fmt" && args.includes(project.source))).toBe(true);
   expect(calls.some(({ args }) => args[0] === "run" && args.includes("typecheck"))).toBe(true);
   expect(calls.some(({ args }) => args[0] === "install")).toBe(false);
+  expect(calls.some(({ args }) => args[1] === "doctor")).toBe(false);
   expect(calls.some(({ args }) => args.some((arg) => arg.startsWith(".repos/")))).toBe(false);
   expect(result.stdout).toContain("fixture stdout: lint");
   expect(result.stdout).toContain("fixture stderr: lint");
@@ -455,6 +457,46 @@ it("fails the install step on a patch for a fork that ships as a tarball", () =>
   expect(result.stdout).toContain(
     "patchedDependencies patches @pierre/words@0.2.2, which ships as a fork tarball.",
   );
+});
+
+const propCallbackInRender = {
+  filePath: "src/App.tsx",
+  line: 3,
+  plugin: "react-doctor",
+  rule: "no-prop-callback-in-render",
+  severity: "error",
+  title: "Prop callback invoked during render",
+};
+
+it.each([
+  {
+    problem: "an error",
+    failStep: "doctor",
+    project: { complete: true, diagnostics: [propCallbackInRender] },
+    status: 1,
+    report: [
+      "FAIL  doctor",
+      "apps/web/src/App.tsx:3 react-doctor/no-prop-callback-in-render Prop callback invoked during render",
+    ],
+  },
+  {
+    problem: "a warning",
+    failStep: "",
+    project: { complete: true, diagnostics: [{ ...propCallbackInRender, severity: "warning" }] },
+    status: 0,
+    report: ["pass  doctor"],
+  },
+])("exits $status on $problem from React Doctor", ({ failStep, project: scan, status, report }) => {
+  using project = launcherFixture();
+  project.write("apps/web/src/App.tsx", "export const App = () => null;\n");
+  const doctorReport = {
+    projects: [{ directory: NodePath.join(project.root, "apps/web"), ...scan }],
+  };
+  const result = project.run(failStep, [], { DOCTOR_REPORT: JSON.stringify(doctorReport) });
+  expect(result.status, result.stdout + result.stderr).toBe(status);
+  const doctor = project.calls().find(({ args }) => args[1] === "doctor");
+  expect(doctor?.args.slice(0, 4)).toEqual(["run", "doctor", "--json", "--json-out"]);
+  for (const line of report) expect(result.stdout).toContain(line);
 });
 
 it("misses the cache when only the Bun install state changes", () => {
