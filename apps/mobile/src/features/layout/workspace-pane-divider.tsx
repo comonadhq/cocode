@@ -1,7 +1,6 @@
-import { useEffectEvent, useState } from "react";
+import { useState } from "react";
 import { Platform, Pressable, StyleSheet, View, type AccessibilityActionEvent } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
-import { runOnJS } from "react-native-reanimated";
 import { cn } from "../../lib/cn";
 
 const ACCESSIBILITY_RESIZE_STEP = 24;
@@ -17,31 +16,21 @@ interface WorkspacePaneDividerProps {
 
 export function WorkspacePaneDivider(props: WorkspacePaneDividerProps) {
   const [dragging, setDragging] = useState(false);
-  const handleResizeStart = useEffectEvent(() => {
-    setDragging(true);
-    props.onResizeStart?.();
-  });
-  const handleResize = useEffectEvent((translationX: number) => {
-    props.onResizeBy(translationX * props.resizeDirection);
-  });
-  const handleResizeEnd = useEffectEvent(() => {
-    setDragging(false);
-    props.onResizeEnd?.();
-  });
-  const [resizeGesture] = useState(() =>
-    Gesture.Pan()
-      .activeOffsetX([-4, 4])
-      .failOffsetY([-24, 24])
-      .onStart(() => {
-        runOnJS(handleResizeStart)();
-      })
-      .onUpdate((event) => {
-        runOnJS(handleResize)(event.translationX);
-      })
-      .onFinalize(() => {
-        runOnJS(handleResizeEnd)();
-      }),
-  );
+  const resizeGesture = Gesture.Pan()
+    .activeOffsetX([-4, 4])
+    .failOffsetY([-24, 24])
+    .runOnJS(true)
+    .onStart(() => {
+      setDragging(true);
+      props.onResizeStart?.();
+    })
+    .onUpdate((event) => {
+      props.onResizeBy(event.translationX * props.resizeDirection);
+    })
+    .onFinalize(() => {
+      setDragging(false);
+      props.onResizeEnd?.();
+    });
 
   const handleAccessibilityAction = (event: AccessibilityActionEvent) => {
     props.onResizeStart?.();
