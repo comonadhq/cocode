@@ -812,7 +812,8 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
         const unsupported = yield* harness.nextPublish(
           (snapshot) => snapshot.usageLimits?.unavailable?.reason === "unsupported",
         );
-        yield* harness.provider.snapshot.refresh;
+        yield* harness.provider.onSignedIn;
+        yield* harness.provider.onSessionStarted(started);
         expect((yield* unsupported)?.usageLimits?.windows).toEqual([]);
       }),
   );
@@ -938,25 +939,30 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
     }),
   );
 
-  it.effect("an explicit usage refresh reads nothing for a signed-out instance", () =>
-    Effect.gen(function* () {
-      const reads = yield* Ref.make(0);
-      const harness = yield* makeHarness({
-        probeUsage: Ref.update(reads, (count) => count + 1).pipe(
-          Effect.as({
-            checkedAt: "2026-10-09T12:00:00.000Z",
-            windows: [],
-          } satisfies ServerProviderUsageLimits),
-        ),
-      });
-      const published = yield* harness.nextPublish((snapshot) => !!snapshot.usageLimits);
-      yield* harness.initialize;
-      yield* published;
-      yield* harness.provider.onSignedOut;
-      yield* harness.provider.snapshot.refreshUsage;
-      expect(yield* Ref.get(reads)).toBe(1);
-      expect((yield* harness.provider.snapshot.getSnapshot).usageLimits).toBeUndefined();
-    }),
+  it.effect(
+    "[control:post-140-antigravity-refresh-after-auth-loss] provider and usage refreshes read nothing after an authentication failure",
+    () =>
+      Effect.gen(function* () {
+        const reads = yield* Ref.make(0);
+        const harness = yield* makeHarness({
+          probeUsage: Ref.update(reads, (count) => count + 1).pipe(
+            Effect.as({
+              checkedAt: "2026-10-09T12:00:00.000Z",
+              windows: [],
+            } satisfies ServerProviderUsageLimits),
+          ),
+        });
+        const published = yield* harness.nextPublish((snapshot) => !!snapshot.usageLimits);
+        yield* harness.initialize;
+        yield* published;
+        yield* Ref.set(harness.probe, Effect.succeed(initializeResult));
+        yield* harness.provider.onAuthRequired;
+        yield* harness.provider.snapshot.refreshUsage;
+        yield* harness.provider.snapshot.refresh;
+        yield* TestClock.adjust(1);
+        expect(yield* Ref.get(reads)).toBe(1);
+        expect((yield* harness.provider.snapshot.getSnapshot).usageLimits).toBeUndefined();
+      }),
   );
 });
 

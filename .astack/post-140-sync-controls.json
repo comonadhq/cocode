@@ -9,11 +9,13 @@
     "apps/mobile/src/features/layout/workspace/workspace-selection-store.test.ts",
     "apps/mobile/src/features/threads/threadListV2.test.ts",
     "apps/server/integration/WireTransferBenchmarkReport.test.ts",
+    "apps/server/src/cli/up.connect.test.ts",
     "apps/server/src/cloud/alwaysOn.test.ts",
     "apps/server/src/mcpApps/McpSignIn.test.ts",
     "apps/server/src/orchestration-v2/SecretRequestRecord.test.ts",
     "apps/server/src/orchestration-v2/ShellChangeLog.test.ts",
     "apps/server/src/persistence/Migrations.test.ts",
+    "apps/server/src/provider/AntigravityProvider.test.ts",
     "apps/server/src/provider/antigravityUsageLimits.test.ts",
     "apps/server/src/usage/UsageService.test.ts",
     "apps/web/src/components/ThreadRouteView.browser.test.tsx",
@@ -56,7 +58,8 @@
         "post-140-legacy-history",
         "post-140-legacy-denial",
         "post-140-antigravity-quota",
-        "post-140-antigravity-missing-sign-in"
+        "post-140-antigravity-missing-sign-in",
+        "post-140-antigravity-refresh-after-auth-loss"
       ]
     },
     {
@@ -89,7 +92,7 @@
     },
     {
       "criterion": "POST-140-HOST-REQUEST",
-      "controls": ["post-140-host-request-single-claim"]
+      "controls": ["post-140-host-request-single-claim", "post-140-host-request-disconnect"]
     },
     {
       "criterion": "POST-140-ACCOUNT-CONNECTIONS",

@@ -332,8 +332,12 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     Effect.forkIn(scope),
   );
   let lastUsageReadAt: number | undefined;
-  const applyProbedUsage = (probed: ServerProviderUsageLimits) =>
+  let usageAccountRevision = 0;
+  const applyProbedUsage = (probed: ServerProviderUsageLimits, revision: number) =>
     SubscriptionRef.modify(metadata, (state) => {
+      if (revision !== usageAccountRevision || state.draft.auth.status === "unauthenticated") {
+        return [false, state] as const;
+      }
       const published = state.draft.usageLimits;
       if (probed.needsUsageAccess === true && published?.needsUsageAccess === true) {
         return [false, state] as const;
@@ -344,38 +348,39 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
           : resolveUsageLimitsAfterProbe({ published, probed });
       return [true, { ...state, draft: { ...state.draft, usageLimits } }] as const;
     });
-  const readUsage = (probeUsage: Effect.Effect<ServerProviderUsageLimits>) =>
-    probeUsage.pipe(
-      Effect.flatMap(applyProbedUsage),
-      Effect.flatMap((changed) => (changed ? republishInBackground : Effect.void)),
-    );
-  const refreshUsage = Effect.fn("AntigravityProvider.refreshUsage")(function* (throttled = false) {
-    if (!options.probeUsage || (yield* PublishingUsage)) return;
+  const readUsage = Effect.fn("AntigravityProvider.readUsage")(function* (
+    probeUsage: Effect.Effect<ServerProviderUsageLimits>,
+    revision: number,
+  ) {
+    if (revision !== usageAccountRevision) return;
+    const probed = yield* probeUsage;
+    if (yield* applyProbedUsage(probed, revision)) yield* republishInBackground;
+  });
+  const refreshUsage = Effect.fn("AntigravityProvider.refreshUsage")(function* (
+    source: "health-check" | "session-start" | "explicit",
+  ) {
+    const probeUsage = options.probeUsage;
+    if (!settings.enabled || !probeUsage || (yield* PublishingUsage)) return;
+    const revision = usageAccountRevision;
+    const { draft } = yield* SubscriptionRef.get(metadata);
+    if (!draft.installed || draft.auth.status === "unauthenticated") return;
     const now = yield* Clock.currentTimeMillis;
     if (
-      throttled &&
+      source === "health-check" &&
       lastUsageReadAt !== undefined &&
       now - lastUsageReadAt < USAGE_REFRESH_INTERVAL_MS
     ) {
       return;
     }
     lastUsageReadAt = now;
-    yield* FiberHandle.run(usageRead, readUsage(options.probeUsage), {
-      onlyIfMissing: true,
+    const read = yield* FiberHandle.run(usageRead, readUsage(probeUsage, revision), {
+      onlyIfMissing: source !== "explicit",
       startImmediately: false,
     });
-  });
-  const refreshUsageNow = Effect.fn("AntigravityProvider.refreshUsageNow")(function* () {
-    if (!settings.enabled || !options.probeUsage) return;
-    const { draft } = yield* SubscriptionRef.get(metadata);
-    if (!draft.installed || draft.auth.status === "unauthenticated") return;
-    lastUsageReadAt = yield* Clock.currentTimeMillis;
-    const read = yield* FiberHandle.run(usageRead, readUsage(options.probeUsage), {
-      startImmediately: false,
-    });
-    yield* Fiber.await(read);
+    if (source === "explicit") yield* Fiber.await(read);
   });
   const resetUsage = Effect.gen(function* () {
+    usageAccountRevision += 1;
     lastUsageReadAt = undefined;
     yield* FiberHandle.clear(usageRead);
     if (options.clearUsage) yield* options.clearUsage;
@@ -459,7 +464,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       const stored = deferFailure && state.draft.status === "ready" ? state : checked;
       return [checked, stored === state ? Option.none() : Option.some(stored)];
     });
-    if (initialized !== undefined) yield* refreshUsage(true);
+    if (initialized !== undefined) yield* refreshUsage("health-check");
     return yield* options.stampIdentity(next.draft);
   });
 
@@ -551,7 +556,9 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       return [draft.supportedRuntimeModes, next] as const;
     });
     yield* rememberRuntimeModes(previousModes, supportedRuntimeModes);
-    if (!before.draft.usageLimits || before.draft.usageLimits.unavailable) yield* refreshUsage();
+    if (!before.draft.usageLimits || before.draft.usageLimits.unavailable) {
+      yield* refreshUsage("session-start");
+    }
   });
 
   const onConfigOptionsUpdated = Effect.fn("AntigravityProvider.onConfigOptionsUpdated")(function* (
@@ -611,8 +618,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
   });
 
   const clearAccountMetadata = Effect.fn("AntigravityProvider.clearAccountMetadata")(function* () {
-    yield* resetUsage;
-    if (!settings.enabled) return;
+    if (!settings.enabled) return yield* resetUsage;
     const updatedAt = DateTime.formatIso(yield* DateTime.now);
     const previousModes = yield* SubscriptionRef.modify(metadata, (state) => [
       state.draft.supportedRuntimeModes,
@@ -637,6 +643,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
         },
       } satisfies AntigravityProviderState,
     ]);
+    yield* resetUsage;
     yield* rememberRuntimeModes(previousModes, RUNTIME_MODES_WITHOUT_AUTO);
     yield* republishInBackground;
     discoveredSkills.clear();
@@ -677,7 +684,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
   });
 
   return {
-    snapshot: { ...managed, getSnapshot, refreshUsage: refreshUsageNow() },
+    snapshot: { ...managed, getSnapshot, refreshUsage: refreshUsage("explicit") },
     onSessionStarted,
     onConfigOptionsUpdated,
     onAvailableCommands,
