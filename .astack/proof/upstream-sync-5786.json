@@ -1556,6 +1556,10 @@
       "obligation": "SYNC-5786-SELECTION"
     },
     {
+      "path": "apps/mobile/src/lib/filePreview.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
       "path": "apps/mobile/src/lib/filePreviewGallery.test.ts",
       "obligation": "SYNC-5786-SELECTION"
     },
