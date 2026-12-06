@@ -673,7 +673,7 @@ jobs:
           run-install: |
             args:
               - --frozen-lockfile
-              - --filter=@cocode/scripts...
+              - --filter=@cocode/scripts
 
       - name: Install mobile native static analysis tools
         run: brew bundle install --file apps/mobile/Brewfile
