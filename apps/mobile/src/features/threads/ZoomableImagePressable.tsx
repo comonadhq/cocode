@@ -1,4 +1,4 @@
-import { useEffectEvent, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Platform, Pressable, StyleSheet } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, { runOnJS, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
@@ -24,6 +24,19 @@ function clampZoom(zoom: Zoom, size: Size): Zoom {
   };
 }
 
+function createTouchGestureTracker() {
+  let gestured = false;
+  return {
+    startTouch: (touchCount: number) => {
+      gestured = touchCount > 1;
+    },
+    markGestured: () => {
+      gestured = true;
+    },
+    isGestured: () => gestured,
+  };
+}
+
 type ZoomableImagePressableProps = Omit<ComponentProps<typeof Pressable>, "children"> & {
   readonly children: ReactNode;
 };
@@ -40,7 +53,7 @@ function IosZoomableImagePressable({
   onLayout,
   ...pressableProps
 }: ZoomableImagePressableProps) {
-  const gestured = useRef(false);
+  const [{ startTouch, markGestured, isGestured }] = useState(createTouchGestureTracker);
   const layoutSize = useRef<Size | null>(null);
   const zoom = useSharedValue(FIT);
   const size = useSharedValue<Size>({ width: 0, height: 0 });
@@ -48,9 +61,6 @@ function IosZoomableImagePressable({
   const pinchStart = useSharedValue({ zoom: FIT, focalX: 0, focalY: 0, scale: 1, pointers: 0 });
   const panStart = useSharedValue({ zoom: FIT, translationX: 0, translationY: 0 });
 
-  const markGestured = useEffectEvent(() => {
-    gestured.current = true;
-  });
   const [gesture] = useState(() => {
     // Focal points arrive in the untransformed frame; the transform is about its center.
     const pinch = Gesture.Pinch()
@@ -142,12 +152,12 @@ function IosZoomableImagePressable({
       <Pressable
         {...pressableProps}
         onTouchStart={(event) => {
-          gestured.current = event.nativeEvent.touches.length > 1;
+          startTouch(event.nativeEvent.touches.length);
           onTouchStart?.(event);
         }}
         onPress={(event) => {
           // Accessibility activation carries no touch identifier and no gesture.
-          if (typeof event.nativeEvent.identifier === "number" && gestured.current) return;
+          if (typeof event.nativeEvent.identifier === "number" && isGestured()) return;
           onPress?.(event);
         }}
         onLayout={(event) => {
