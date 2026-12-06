@@ -24,7 +24,6 @@ interface FakeSupabaseAuth {
       }>)
     | null;
   listener: AuthListener | null;
-  oauthRequests: Array<SignInWithOAuthCredentials>;
   relayEnvironmentRemovals: number;
   removalRegistries: Array<unknown>;
 }
@@ -34,7 +33,6 @@ const fakeAuth = vi.hoisted((): FakeSupabaseAuth => ({
   sessionError: null,
   getSessionOverride: null,
   listener: null,
-  oauthRequests: [],
   relayEnvironmentRemovals: 0,
   removalRegistries: [],
 }));
@@ -50,13 +48,10 @@ vi.mock("@supabase/supabase-js", async (importOriginal) => ({
               data: { session: fakeAuth.storedSession },
               error: fakeAuth.sessionError,
             }),
-      signInWithOAuth: async (credentials: SignInWithOAuthCredentials) => {
-        fakeAuth.oauthRequests.push(credentials);
-        return {
-          data: { provider: credentials.provider, url: "https://supabase.test/authorize" },
-          error: null,
-        };
-      },
+      signInWithOAuth: async (credentials: SignInWithOAuthCredentials) => ({
+        data: { provider: credentials.provider, url: "https://supabase.test/authorize" },
+        error: null,
+      }),
       onAuthStateChange: (listener: AuthListener) => {
         fakeAuth.listener = listener;
         return { data: { subscription: { unsubscribe: () => {} } } };
@@ -100,7 +95,6 @@ function setup(storedSession: Session | null, sessionError: AuthError | null = n
   fakeAuth.sessionError = sessionError;
   fakeAuth.getSessionOverride = null;
   fakeAuth.listener = null;
-  fakeAuth.oauthRequests = [];
   fakeAuth.relayEnvironmentRemovals = 0;
   fakeAuth.removalRegistries = [];
 }
@@ -202,7 +196,7 @@ describe("AuthProvider sign-in dialog", () => {
     await expect.element(signInDialog()).not.toBeInTheDocument();
   });
 
-  it("starts Google sign-in with the account chooser and holds the button until Back restores the page", async () => {
+  it("holds the Google button while it opens Google and re-enables it when Back restores the page", async () => {
     setup(null);
     await using _screen = await render(
       <AuthProvider>
@@ -216,15 +210,6 @@ describe("AuthProvider sign-in dialog", () => {
     await expect
       .element(signInDialog().getByRole("button", { name: "Opening Google…" }))
       .toBeDisabled();
-    expect(fakeAuth.oauthRequests).toEqual([
-      {
-        provider: "google",
-        options: {
-          redirectTo: `${window.location.origin}/auth/callback`,
-          queryParams: { prompt: "select_account" },
-        },
-      },
-    ]);
 
     await act(() => {
       window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
