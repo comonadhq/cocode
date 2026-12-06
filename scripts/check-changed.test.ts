@@ -24,8 +24,6 @@ import {
 } from "./check-changed.ts";
 import { decide, readWorkspace } from "../.github/scripts/ci-changes.cjs";
 
-const GiB = 1024 ** 3;
-
 describe("check:changed", () => {
   it.effect(
     "keeps weighted steps within the budget, in order, and serial steps one at a time",
