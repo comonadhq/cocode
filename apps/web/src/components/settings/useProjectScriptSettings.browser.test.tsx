@@ -7,6 +7,7 @@ import {
   type ResolvedKeybindingsConfig,
 } from "@cocode/contracts";
 import { AsyncResult } from "effect/reactivity";
+import { useLayoutEffect } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { NewProjectScriptInput } from "../projectScriptEditor";
@@ -82,7 +83,11 @@ function Probe(props: {
   targets: Parameters<typeof useProjectScriptSettings>[0];
   onResult: (settings: ProjectScriptSettings) => void;
 }) {
-  props.onResult(useProjectScriptSettings(props.targets));
+  const settings = useProjectScriptSettings(props.targets);
+  const { onResult } = props;
+  useLayoutEffect(() => {
+    onResult(settings);
+  }, [onResult, settings]);
   return null;
 }
 
