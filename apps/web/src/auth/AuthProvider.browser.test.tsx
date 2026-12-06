@@ -182,7 +182,7 @@ describe("AuthProvider sign-in dialog", () => {
     await expect.element(signInDialog()).not.toBeInTheDocument();
   });
 
-  it("starts Google sign-in with the account chooser and holds the button while redirecting", async () => {
+  it("starts Google sign-in with the account chooser and holds the button until Back restores the page", async () => {
     setup(null);
     await using _screen = await render(
       <AuthProvider>
@@ -205,6 +205,13 @@ describe("AuthProvider sign-in dialog", () => {
         },
       },
     ]);
+
+    await act(() => {
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    });
+    await expect
+      .element(signInDialog().getByRole("button", { name: "Continue with Google" }))
+      .toBeEnabled();
   });
 
   it("shows a refused Google account with an enabled retry, and clears it after a close", async () => {

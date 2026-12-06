@@ -233,7 +233,7 @@ export function AuthProvider({
     void window.desktopBridge?.setUpdateFeedToken?.(accessToken).catch(() => {});
   }, [accessToken, loaded]);
 
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Completes the web auth return and listens for desktop auth callbacks while mounted.
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Settles each return from Google while mounted: the web auth return, desktop auth callbacks, and a Back that restores this page from the back/forward cache.
   useEffect(() => {
     if (!client) return;
     let active = true;
@@ -248,9 +248,15 @@ export function AuthProvider({
       setSignInStatus({ kind: "completing" });
       complete(callback);
     });
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      setSignInStatus((status) => (status.kind === "redirecting" ? { kind: "idle" } : status));
+    };
+    window.addEventListener("pageshow", onPageShow);
     return () => {
       active = false;
       unsubscribe?.();
+      window.removeEventListener("pageshow", onPageShow);
     };
   }, [authReturn, client]);
 
