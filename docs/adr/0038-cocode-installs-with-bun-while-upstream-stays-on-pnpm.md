@@ -71,6 +71,7 @@ rung R2
 - Each upstream import that touches dependencies needs a manual port. Approximately 1 in 30 upstream commits touches the lockfile.
 - Peer problems surface in `vp run check:changed`, not in the install. Bun reports an unmet peer only when it links a fresh resolution with `--verbose`.
 - The reasons for the pins move from YAML comments to a documentation page, which can drift from `package.json`.
+- A Windows install no longer adds the Linux x64 glibc binaries that a WSL backend reads from a shared `node_modules`. `.pnpmfile.cjs` added them, and Bun has no install hook. Bun's `--os`, `--cpu` and `--libc` install flags can add optional binaries for another platform.
 
 ## Alternatives considered
 
