@@ -4,7 +4,7 @@ import { parseThreadKey, threadKey } from "@cocode/client-runtime/state/entities
 import { visibilityParentKey } from "@cocode/client-runtime/state/threads";
 import type { ScopedThreadRef } from "@cocode/contracts";
 import * as Option from "effect/Option";
-import { Link, Navigate, useNavigate } from "@tanstack/react-router";
+import { Link, Navigate, useNavigate, useRouterState } from "@tanstack/react-router";
 import { T } from "gt-react";
 import { useEffect, useState } from "react";
 
@@ -15,11 +15,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "
 import { SidebarInset } from "./ui/sidebar";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
-import {
-  useEnvironmentThreadRefs,
-  useAnyEnvironmentHiding,
-  useQuietThreadShell,
-} from "../state/entities";
+import { useAnyEnvironmentHiding, useQuietThreadShell } from "../state/entities";
 import { environmentUnreachableAtom } from "../state/presentation";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useEnvironmentShellStatus } from "../state/shell";
@@ -58,6 +54,7 @@ export function ThreadRouteView({
   background?: boolean;
 }) {
   const navigate = useNavigate();
+  const navigating = useRouterState({ select: (state) => state.isLoading });
   const draftId = target.kind === "draft" ? target.draftId : null;
   const draftSession = useComposerDraftStore((store) =>
     draftId === null ? null : store.getDraftSession(draftId),
@@ -68,7 +65,6 @@ export function ThreadRouteView({
   const serverThreadRef = target.kind === "server" ? target.threadRef : null;
   const serverThreadShell = useQuietThreadShell(serverThreadRef);
   const shellStatus = useEnvironmentShellStatus(serverThreadRef?.environmentId ?? null);
-  const environmentThreadRefs = useEnvironmentThreadRefs(serverThreadRef?.environmentId ?? null);
   const environmentUnreachable = useAtomValue(
     environmentUnreachableAtom(serverThreadRef?.environmentId ?? null),
   );
@@ -96,9 +92,6 @@ export function ThreadRouteView({
   if (nextHandoffKey !== handoffKey) {
     setHandoffKey(nextHandoffKey);
   }
-  const environmentHasDraftThreads = useComposerDraftStore((store) =>
-    serverThreadRef ? store.hasDraftThreadsInEnvironment(serverThreadRef.environmentId) : false,
-  );
   // Until the shell lists the thread, its own load (HTTP, then the socket)
   // decides whether it exists. Read only then: once listed, ChatView keeps
   // this stream open and its updates need not re-render the route.
@@ -139,8 +132,6 @@ export function ThreadRouteView({
     draftThreadExists: draftThread !== null,
     environmentUnreachable,
   });
-  const environmentHasAnyThreads = environmentThreadRefs.length > 0 || environmentHasDraftThreads;
-
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- clears pending file drops and navigates the router home once a server thread is confirmed missing
   useEffect(() => {
     if (target.kind !== "server" || !bootstrapComplete) {
@@ -149,11 +140,11 @@ export function ThreadRouteView({
     if (renderState === "missing") {
       const { clearPendingFileDropsForThread } = useSidebarPendingFileDropStore.getState();
       clearPendingFileDropsForThread(target.threadRef);
-      if (environmentHasAnyThreads && !background) {
+      if (!background && !navigating) {
         void navigate({ to: "/", replace: true });
       }
     }
-  }, [background, bootstrapComplete, environmentHasAnyThreads, navigate, renderState, target]);
+  }, [background, bootstrapComplete, navigate, navigating, renderState, target]);
 
   let view: React.ReactNode = null;
   let redirect: React.ReactNode = null;

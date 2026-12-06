@@ -120,6 +120,16 @@ export function isWorkspaceImagePreviewPath(path: string): boolean {
   return WORKSPACE_IMAGE_PREVIEW_EXTENSIONS.some((extension) => literalPath.endsWith(extension));
 }
 
+export function viewedImagePreviewPath(path: unknown): string | undefined {
+  const trimmed = typeof path === "string" ? path.trim() : "";
+  return trimmed.length <= 4096 &&
+    !/[\r\n]/.test(trimmed) &&
+    !/^(?!file:)[a-z][a-z\d+.-]+:\/\//i.test(trimmed) &&
+    isWorkspaceImagePreviewPath(trimmed)
+    ? trimmed
+    : undefined;
+}
+
 export function isWorkspaceAudioPreviewPath(path: string): boolean {
   const extensionIndex = path.lastIndexOf(".");
   return extensionIndex >= 0 && audioMimeTypeFromExtension(path.slice(extensionIndex)) !== null;

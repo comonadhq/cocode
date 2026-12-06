@@ -4,6 +4,9 @@ import { useNavigation, type StaticScreenProps } from "@react-navigation/native"
 import {
   AuthProvidersManageScope,
   AuthOrchestrationReadScope,
+  AuthSettingsWriteScope,
+  ENVIRONMENT_NAME_MAX_LENGTH,
+  isManagedSettingPath,
   managedUpdatesDenial,
   type EnvironmentId,
   type ServerProvider,
@@ -75,6 +78,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
   const updateServer = useAtomCommand(serverEnvironment.updateServer);
   const updateProvider = useAtomCommand(serverEnvironment.updateProvider);
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders);
+  const updateSettings = useAtomCommand(serverEnvironment.updateSettings);
   const [connectionExpanded, setConnectionExpanded] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
   const pendingRef = useRef(false);
@@ -96,12 +100,18 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
     ) ?? false;
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const canRead = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
+  const canWriteSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const busy = !connected || pending !== null || running || providerBusy;
   const disabled = !allowed || busy;
   const version = config?.environment.serverVersion;
   const checkedRelease = release?.fromVersion === version ? release : null;
   const capabilities = config?.environment.capabilities;
   const managedPolicy = config?.managedPolicy;
+  const canRename =
+    connected &&
+    canWriteSettings &&
+    capabilities?.environmentName === true &&
+    (managedPolicy === undefined || !isManagedSettingPath(managedPolicy, "environmentName"));
   const supportUrl = managedPolicy?.supportUrl;
   const updatesDenial = managedUpdatesDenial(managedPolicy);
   const connectDeviceApproval = connectDeviceApprovalSetting(config);
@@ -121,6 +131,34 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
         cause instanceof Error ? cause.message : "The action could not be completed. Try again.",
       );
     }
+  }
+
+  function requestRename() {
+    if (!canRename || busy || !config) return;
+    Dialog.prompt({
+      title: "Rename environment",
+      message: "Clear the name to use the machine name.",
+      initialValue: config.environment.label,
+      confirmText: "Save",
+      onConfirm: (input) => {
+        const name = input.trim();
+        if (name.length > ENVIRONMENT_NAME_MAX_LENGTH) {
+          Dialog.alert(
+            "Name is too long",
+            `Use ${ENVIRONMENT_NAME_MAX_LENGTH} characters or fewer.`,
+          );
+          return;
+        }
+        if (name === config.environment.label) return;
+        void run("rename", async () => {
+          const result = await updateSettings({
+            environmentId,
+            input: { patch: { environmentName: name } },
+          });
+          if (AsyncResult.isFailure(result)) throw squashAtomCommandFailure(result);
+        });
+      },
+    });
   }
 
   function requestServerUpdate() {
@@ -200,6 +238,13 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                 onRemove={connections.onRemoveEnvironmentPress}
                 onSetEnabled={connections.onSetEnvironmentEnabled}
                 onUpdate={connections.onUpdateEnvironment}
+              />
+              <SettingsActionRow
+                icon="pencil"
+                label="Rename environment"
+                disabled={!canRename || busy}
+                loading={pending === "rename"}
+                onPress={requestRename}
               />
             </SettingsSection>
             <EnvironmentRoutesSection

@@ -1,0 +1,156 @@
+{
+  "version": 1,
+  "specs": [".astack/post-140-sync-contract.md"],
+  "tests": [
+    ".astack/integration-migrations.test.ts",
+    ".astack/integration-selection.test.ts",
+    "apps/desktop/src/app/DesktopApp.test.ts",
+    "apps/desktop/src/snapShot/DesktopSnapShot.test.ts",
+    "apps/mobile/src/features/layout/workspace/workspace-selection-store.test.ts",
+    "apps/mobile/src/features/threads/threadListV2.test.ts",
+    "apps/server/integration/WireTransferBenchmarkReport.test.ts",
+    "apps/server/src/cloud/alwaysOn.test.ts",
+    "apps/server/src/mcpApps/McpSignIn.test.ts",
+    "apps/server/src/orchestration-v2/SecretRequestRecord.test.ts",
+    "apps/server/src/orchestration-v2/ShellChangeLog.test.ts",
+    "apps/server/src/persistence/Migrations.test.ts",
+    "apps/server/src/provider/antigravityUsageLimits.test.ts",
+    "apps/server/src/usage/UsageService.test.ts",
+    "apps/web/src/components/ThreadRouteView.browser.test.tsx",
+    "apps/web/src/components/sidebar/routeReveal.browser.test.tsx",
+    "apps/web/src/keybindings.test.ts",
+    "infra/relay/src/environments/HostRequests.test.ts",
+    "packages/client-runtime/src/connection/registry.test.ts",
+    "packages/client-runtime/src/platform/threadCacheEncoding.test.ts",
+    "packages/client-runtime/src/state/shell-sync.test.ts",
+    "packages/shared/src/model.test.ts",
+    "packages/shared/src/threadLinks.test.ts"
+  ],
+  "links": [
+    {
+      "criterion": "POST-140-SELECTION",
+      "controls": [
+        "int-selection-android-voice",
+        "int-selection-android-drag",
+        "int-selection-deferred-r4",
+        "int-selection-forbidden-vendors",
+        "int7-selection-excluded"
+      ]
+    },
+    {
+      "criterion": "POST-140-SQLITE",
+      "controls": [
+        "post-140-migration-identities",
+        "int-migrations-installed-identities",
+        "int-migrations-installed-files",
+        "int7-migration-ids",
+        "auth-connect-migration-id",
+        "int8-migration-ids",
+        "int9-migration-ids",
+        "post-140-sqlite-upgrade"
+      ]
+    },
+    {
+      "criterion": "POST-140-QUOTA",
+      "controls": [
+        "post-140-legacy-history",
+        "post-140-legacy-denial",
+        "post-140-antigravity-quota",
+        "post-140-antigravity-missing-sign-in"
+      ]
+    },
+    {
+      "criterion": "POST-140-SHELL",
+      "controls": ["post-140-shell-long-gap", "post-140-shell-fallback", "post-140-shell-cursor"]
+    },
+    {
+      "criterion": "POST-140-MOBILE",
+      "controls": ["post-140-mobile-reopen"]
+    },
+    {
+      "criterion": "POST-140-ONLINE",
+      "controls": ["post-140-always-on"]
+    },
+    {
+      "criterion": "POST-140-SERVER",
+      "controls": ["post-140-steer-secret"]
+    },
+    {
+      "criterion": "POST-140-WEB",
+      "controls": ["post-140-send-next"]
+    },
+    {
+      "criterion": "POST-140-MCP",
+      "controls": ["post-140-mcp-statuses"]
+    },
+    {
+      "criterion": "POST-140-WIRE",
+      "controls": ["post-140-wire-totals", "post-140-wire-violations"]
+    },
+    {
+      "criterion": "POST-140-HOST-REQUEST",
+      "controls": ["post-140-host-request-single-claim"]
+    },
+    {
+      "criterion": "POST-140-ACCOUNT-CONNECTIONS",
+      "controls": ["post-140-account-connections"]
+    },
+    {
+      "criterion": "POST-140-ENVIRONMENT-RENAME",
+      "controls": ["post-140-environment-rename"]
+    },
+    {
+      "criterion": "POST-140-PROJECT-FOLDERS",
+      "controls": ["post-140-mobile-project-folders"]
+    },
+    {
+      "criterion": "POST-140-THREAD-CONTENT",
+      "controls": [
+        "post-140-missing-thread",
+        "post-140-prompt-indentation",
+        "post-140-thread-link-title"
+      ]
+    },
+    {
+      "criterion": "POST-140-PERFORMANCE",
+      "controls": [
+        "selected-desktop-ready",
+        "post-140-shortcut-read",
+        "post-140-sidebar-reveal",
+        "post-140-cache-encoding"
+      ]
+    }
+  ],
+  "exemptions": [
+    {
+      "control": "selected-retention",
+      "kind": "shared",
+      "reason": "Checks existing usage retention."
+    },
+    {
+      "control": "int-queued-index-repair",
+      "kind": "shared",
+      "reason": "Checks the earlier repair of the queued input index."
+    },
+    {
+      "control": "s3-prune-migration-bounds",
+      "kind": "shared",
+      "reason": "Checks the earlier receipt backfill and restart bounds."
+    },
+    {
+      "control": "seen-failure-badge",
+      "kind": "shared",
+      "reason": "Checks the existing failure badge lifecycle."
+    },
+    {
+      "control": "compat-spoken-status",
+      "kind": "shared",
+      "reason": "Checks existing spoken thread status."
+    },
+    {
+      "control": "compat-settings-traits",
+      "kind": "shared",
+      "reason": "Checks existing provider compatibility settings."
+    }
+  ]
+}

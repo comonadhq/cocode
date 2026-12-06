@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { trimMessageText } from "@cocode/shared/model";
 import { makeQueuedRunEditStore, makeQueuedRunsAtom } from "@cocode/client-runtime/queued-run-edit";
 import type { ThreadStructure } from "@cocode/client-runtime/state/shell";
 import { deriveThreadQueueWorkflowState } from "@cocode/client-runtime/state/thread-workflows";
@@ -114,7 +115,7 @@ async function submitQueuedRunEdit(input: {
   readonly draftChanged: () => boolean;
 }): Promise<string | null> {
   const { environmentId, draftTarget, editing, content } = input;
-  const editText = content.prompt.trim();
+  const editText = trimMessageText(content.prompt);
   const newAttachments = [...content.images, ...content.files];
   const uploadFiles = async (files: ReadonlyArray<ComposerFileAttachment>) => {
     const validateFiles = () => {

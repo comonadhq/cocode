@@ -165,7 +165,7 @@ describe("relay migrations", () => {
   );
 
   it.effect(
-    "[control:sc-migration-additive] migrations after the day dream request time add only the sync cursor and pass tables and the listed indexes, rewrite no table or index, accept old Worker writes and backfill the publish time from the last staged chunk",
+    "[control:sc-migration-additive] adds the listed tables and indexes without rewriting storage, accepts old Worker writes, and backfills the publish time",
     () =>
       Effect.gen(function* () {
         const db = yield* RelayDb.RelayDb;
@@ -217,12 +217,28 @@ describe("relay migrations", () => {
           ),
         }).toEqual({
           added: [
+            { relname: "relay_host_requests" },
             { relname: "relay_sc_batch_receipts" },
             { relname: "relay_sc_environment_sync" },
             { relname: "relay_sc_passes" },
             { relname: "relay_sc_thread_capture_policies" },
           ],
           addedIndexes: [
+            {
+              name: "idx_relay_host_requests_active_key",
+              definition:
+                "CREATE UNIQUE INDEX idx_relay_host_requests_active_key ON public.relay_host_requests USING btree (environment_id, host_key_thumbprint) WHERE ((status)::text = ANY ((ARRAY['pending'::character varying, 'approved'::character varying])::text[]))",
+            },
+            {
+              name: "idx_relay_host_requests_address",
+              definition:
+                "CREATE INDEX idx_relay_host_requests_address ON public.relay_host_requests USING btree (address_digest, created_at)",
+            },
+            {
+              name: "idx_relay_host_requests_expires",
+              definition:
+                "CREATE INDEX idx_relay_host_requests_expires ON public.relay_host_requests USING btree (expires_at)",
+            },
             {
               name: "idx_relay_sc_control_requests_pending",
               definition:
@@ -477,6 +493,11 @@ describe("relay migrations", () => {
               name: "idx_relay_sc_unit_tombstones_range",
               definition:
                 "CREATE INDEX idx_relay_sc_unit_tombstones_range ON public.relay_sc_unit_tombstones USING btree (account_id, stream_key, range_last, range_first, import_generation_floor)",
+            },
+            {
+              name: "relay_host_requests_pkey",
+              definition:
+                "CREATE UNIQUE INDEX relay_host_requests_pkey ON public.relay_host_requests USING btree (request_id)",
             },
             {
               name: "relay_sc_batch_receipts_pkey",

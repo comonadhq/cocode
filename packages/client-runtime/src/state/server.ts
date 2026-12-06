@@ -1,6 +1,7 @@
 import {
   type DesktopUpdateChannel,
   type EnvironmentId,
+  type ProjectId,
   type ProviderInstanceId,
   type ServerConfig,
   type ServerConfigStreamEvent,
@@ -1433,6 +1434,36 @@ export function createServerEnvironmentAtoms<R, E>(
     scheduler: configScheduler,
     concurrency: configConcurrency,
   });
+  const configureMcpServer = createEnvironmentRpcCommand(runtime, {
+    label: "environment-data:tools:configure-mcp-server",
+    tag: WS_METHODS.toolsConfigureMcpServer,
+  });
+  const mcpServerSignInStatuses = createEnvironmentQueryAtomFamily(runtime, {
+    label: "environment-data:tools:mcp-server-sign-in-statuses",
+    idleTtlMs: 0,
+    refreshTrigger: ({ environmentId, input }) =>
+      configValueAtom(environmentId).pipe(
+        Atom.map((config) =>
+          JSON.stringify([
+            config?.settings.mcpGatewayEnabled,
+            config?.settings.mcpServers,
+            input.projectId === undefined
+              ? null
+              : config?.settings.projectSettingsOverrides[input.projectId]?.mcpServers,
+          ]),
+        ),
+      ),
+    execute: (input: { readonly environmentId: EnvironmentId; readonly projectId?: ProjectId }) =>
+      Effect.flatMap(AtomRegistry.AtomRegistry, (registry) =>
+        configureMcpServer.run(registry, {
+          environmentId: input.environmentId,
+          input: {
+            kind: "statuses",
+            ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
+          },
+        }),
+      ),
+  });
 
   return {
     configValueAtom,
@@ -1473,10 +1504,8 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:tools:import-mcp-server",
       tag: WS_METHODS.toolsImportMcpServer,
     }),
-    configureMcpServer: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:tools:configure-mcp-server",
-      tag: WS_METHODS.toolsConfigureMcpServer,
-    }),
+    configureMcpServer,
+    mcpServerSignInStatuses,
     providerAuthState: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:provider:auth-state",
       tag: WS_METHODS.providerAuthSubscribe,

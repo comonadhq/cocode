@@ -3,15 +3,77 @@ import {
   type EnvironmentThreadShell,
 } from "@cocode/client-runtime/state/shell";
 import {
+  DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
+  IsoDateTime,
   ProjectId,
   ProviderInstanceId,
   ThreadId,
   type OrchestrationV2ThreadShell,
+  type ServerConfig,
+  type ServerProvider,
 } from "@cocode/contracts";
 import * as DateTime from "effect/DateTime";
 
 const DEFAULT_TIMESTAMP = "2026-01-01T00:00:00.000Z";
+
+export function makeThreadListConfig(input: {
+  readonly providers: ReadonlyArray<
+    Partial<ServerProvider> & Pick<ServerProvider, "instanceId" | "driver">
+  >;
+  readonly machine?: NonNullable<ServerConfig["environment"]["platform"]["machine"]>;
+  readonly threadAutoSettleOptOut?: boolean;
+  readonly snoozePresets?: ServerConfig["settings"]["snoozePresets"];
+}): ServerConfig {
+  return {
+    environment: {
+      environmentId: EnvironmentId.make("environment-test"),
+      label: "Fixture",
+      platform: { os: "linux", arch: "arm64", machine: input.machine ?? "laptop" },
+      serverVersion: "0.0.0",
+      capabilities: {
+        repositoryIdentity: true,
+        ...(input.threadAutoSettleOptOut === undefined
+          ? {}
+          : { threadAutoSettleOptOut: input.threadAutoSettleOptOut }),
+      },
+    },
+    auth: {
+      policy: "loopback-browser",
+      bootstrapMethods: [],
+      sessionMethods: [],
+      sessionCookieName: "cocode-fixture",
+    },
+    cwd: "/fixture",
+    keybindingsConfigPath: "/fixture/keybindings.json",
+    keybindings: [],
+    issues: [],
+    providers: input.providers.map((provider) => ({
+      enabled: true,
+      installed: true,
+      status: "ready",
+      version: null,
+      auth: { status: "unknown" },
+      checkedAt: IsoDateTime.make(DEFAULT_TIMESTAMP),
+      models: [],
+      slashCommands: [],
+      skills: [],
+      ...provider,
+    })),
+    availableEditors: [],
+    observability: {
+      logsDirectoryPath: "/fixture/logs",
+      localTracingEnabled: false,
+      otlpTracesEnabled: false,
+      otlpMetricsEnabled: false,
+      otlpLogsEnabled: false,
+    },
+    settings: {
+      ...DEFAULT_SERVER_SETTINGS,
+      ...(input.snoozePresets === undefined ? {} : { snoozePresets: input.snoozePresets }),
+    },
+  };
+}
 
 export function makeRawThreadShell(
   input: Partial<OrchestrationV2ThreadShell> = {},

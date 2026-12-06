@@ -7138,6 +7138,9 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           },
         });
         const nativeId = NodeId.make("subagent:turn-start-commands:native");
+        const nativeProviderThreadId = ProviderThreadId.make(
+          "provider-thread:turn-start-commands:native",
+        );
         yield* projectionStore.apply({
           id: EventId.make("event:turn-start-commands:native"),
           type: "subagent.updated",
@@ -7159,7 +7162,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             createdBy: "agent",
             driver,
             providerInstanceId,
-            providerThreadId: null,
+            providerThreadId: nativeProviderThreadId,
             childThreadId: null,
             nativeTaskRef: null,
             prompt: "Do the work",
@@ -7204,10 +7207,9 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             "message:turn-start-commands:rolled-back",
           ],
         );
-        assert.deepEqual(
-          context.subagents.map((task) => task.id),
-          [nativeId],
-        );
+        assert.deepEqual(context.routableSubagents, [
+          { childThreadId: null, providerThreadId: nativeProviderThreadId },
+        ]);
         assert.deepEqual(
           context.contextTransfers.map((item) => item.id),
           ["transfer:turn-start-commands:fork", "transfer:turn-start-commands:referenced"],

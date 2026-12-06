@@ -42,7 +42,7 @@ import { AgentScope, AgentScopeThreadId } from "@cocode/shared/AgentScope";
 import { parseGrepOutput } from "@cocode/shared/grepOutput";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { HTML_RENDER_TOOL_NAME } from "@cocode/shared/htmlRender";
-import { modelSelectionsEqual } from "@cocode/shared/model";
+import { modelSelectionsEqual, trimMessageText } from "@cocode/shared/model";
 import { type SelfInvocation, selfInvocationArgs } from "@cocode/shared/nodeRuntime";
 import { resolveCoCodeMcpToolId } from "@cocode/shared/cocodeMcpToolPresentation";
 import {
@@ -10444,7 +10444,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             !isNativeSlashCommand &&
             (compactionMarker !== undefined ||
               (yield* Ref.get(promptRuntimeInstructions)).get(sessionId) !== runtimeInstructions);
-          const promptText = flavor.buildAttachmentPrompt ? text.trim() : text;
+          const promptText = flavor.buildAttachmentPrompt ? trimMessageText(text) : text;
           const prompt: Array<EffectAcpSchema.ContentBlock> =
             promptText.length > 0 ? [{ type: "text", text: promptText }] : [];
           prompt.push(...attachmentBlocks);

@@ -6756,10 +6756,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       });
     }
     const targetBranch = input.newRefName ?? input.refName;
-    // Resolve sub/.. before taking the basename.
-    const repoName = path.basename(path.resolve(input.cwd));
-    let worktreePath = input.path;
-    if (worktreePath == null) {
+    const resolveWorktreePath = Effect.gen(function* () {
+      if (input.path != null) return input.path;
+      const repoName = path.basename(path.resolve(input.cwd));
       const parentDir = resolveWorktreesDirectory(
         options?.worktreesDirectory ?? "",
         worktreesDir,
@@ -6783,28 +6782,34 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         prefix += character;
       }
       const basePath = path.join(parentDir, repoName, `${prefix}-${Hex.encode(hash).slice(0, 16)}`);
-      worktreePath = basePath;
+      let candidate = basePath;
       for (
         let suffix = 2;
-        yield* fileSystem.exists(worktreePath).pipe(Effect.orElseSucceed(() => false));
+        yield* fileSystem.exists(candidate).pipe(Effect.orElseSucceed(() => false));
         suffix++
       ) {
-        worktreePath = `${basePath}-${suffix}`;
+        candidate = `${basePath}-${suffix}`;
       }
-    }
-    worktreePath = path.resolve(input.cwd, worktreePath);
-    const sparseCheckout = yield* readWorktreeSparseCheckout(input.cwd, input.refName);
+      return candidate;
+    });
     const newRefName = input.newRefName;
     // Older Git still creates worktrees normally, but cannot prove ownership for cancellation.
-    const addHelp =
-      newRefName || sparseCheckout !== null
-        ? yield* executeGit(
-            "GitVcsDriver.createWorktree.capabilities",
-            input.cwd,
-            ["worktree", "add", "-h"],
-            { allowNonZeroExit: true },
-          )
-        : null;
+    const readAddHelp = executeGit(
+      "GitVcsDriver.createWorktree.capabilities",
+      input.cwd,
+      ["worktree", "add", "-h"],
+      { allowNonZeroExit: true },
+    );
+    const [rawWorktreePath, sparseCheckout, branchAddHelp] = yield* Effect.all(
+      [
+        resolveWorktreePath,
+        readWorktreeSparseCheckout(input.cwd, input.refName),
+        newRefName ? readAddHelp : Effect.succeed(null),
+      ],
+      { concurrency: 3 },
+    );
+    const worktreePath = path.resolve(input.cwd, rawWorktreePath);
+    const addHelp = !newRefName && sparseCheckout !== null ? yield* readAddHelp : branchAddHelp;
     const lockReason =
       addHelp && `${addHelp.stdout}\n${addHelp.stderr}`.includes("--reason")
         ? `cocode-create-${yield* random.uuidV4()}`

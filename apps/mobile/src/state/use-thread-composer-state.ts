@@ -48,6 +48,7 @@ import { resolveThreadWorkingStartedAt } from "@cocode/client-runtime/state/mode
 import { deriveThreadTitleSeed } from "@cocode/client-runtime/operations";
 import { upgradeLegacyContextMessage } from "@cocode/shared/composerContextLegacy";
 import { restoreAttachmentOnlyBootstrapPrompt } from "@cocode/shared/composerContextReferences";
+import { trimMessageText } from "@cocode/shared/model";
 import {
   composerContextSendBlockReason,
   reidentifyComposerContext,
@@ -490,7 +491,7 @@ export function useThreadComposerState(input: {
     const edit = getQueuedRunEdit(threadKey);
     if (edit === null) return;
     const draft = getComposerDraftSnapshot(queuedEditDraftKey(threadKey, edit.runId));
-    const text = draft.text.trim();
+    const text = trimMessageText(draft.text);
     if (
       text.length === 0 &&
       edit.existingAttachments.length === 0 &&
@@ -623,7 +624,7 @@ export function useThreadComposerState(input: {
     const draft = getComposerDraftSnapshot(threadKey);
     if (appAtomRegistry.get(composerContextImportsAtom)[threadKey]) return null;
     const thread = selectedThreadShell;
-    const text = draft.text.trim();
+    const text = trimMessageText(draft.text);
     const attachments = draft.attachments;
     if (
       composerAttachmentUploadBlockReason({

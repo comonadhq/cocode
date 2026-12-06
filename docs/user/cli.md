@@ -6,15 +6,15 @@ See [Install CoCode](./install.md#command-line) for installation.
 
 ## Running and connecting
 
-| Command                          | Description                                                                                                                          |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `cocode [path]` / `cocode start` | Start a foreground server and open the web app (optionally in a project directory).                                                  |
-| `cocode serve`                   | Start the server without opening a browser (`--lan`, `--tailscale-serve`, `--host`, `--port`, `--base-dir`).                         |
-| `cocode app [path]`              | Open a directory as a project/thread in the running desktop app.                                                                     |
-| `cocode up`                      | Interactive setup for remote access (CoCode Connect and/or LAN) plus background service (`--connect`, `--lan`, `--no-lan`, `--yes`). |
-| `cocode connect`                 | Manage CoCode Connect (`cocode connect`, `status`, `login`, `logout`, `link`, `unlink`).                                             |
-| `cocode status`                  | Show how other devices can reach this host (`--json`).                                                                               |
-| `cocode pair`                    | Generate a one-time pairing URL / QR code (`--tailscale`, `--scope <scope>`).                                                        |
+| Command                          | Description                                                                                                                                                                                           |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cocode [path]` / `cocode start` | Start a foreground server and open the web app (optionally in a project directory).                                                                                                                   |
+| `cocode serve`                   | Start the server without opening a browser (`--lan`, `--tailscale-serve`, `--host`, `--port`, `--base-dir`).                                                                                          |
+| `cocode app [path]`              | Open a directory as a project/thread in the running desktop app.                                                                                                                                      |
+| `cocode up`                      | Interactive setup for remote access (CoCode Connect and/or LAN) plus background service (`--connect`, `--lan`, `--no-lan`, `--yes`).                                                                  |
+| `cocode connect`                 | Manage CoCode Connect (`cocode connect`, `status`, `login`, `logout`, `link`, `unlink`). Use `--for <email>` to request host approval and `request status` or `request cancel` to manage the request. |
+| `cocode status`                  | Show how other devices can reach this host (`--json`).                                                                                                                                                |
+| `cocode pair`                    | Generate a one-time pairing URL / QR code (`--tailscale`, `--scope <scope>`).                                                                                                                         |
 
 ## Background service and updates
 
@@ -36,7 +36,7 @@ See [Install CoCode](./install.md#command-line) for installation.
 
 | Command              | Description                                                                                                                                                                                           |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cocode environment` | Link or manage peer environments (`cocode environment link <addr> --pairing-code <code> --access <mode>`, `--from <file>`).                                                                           |
+| `cocode environment` | Link or manage peer environments (`cocode environment link <addr> --pairing-code <code> --access <mode>`, `--from <file>`). Use `name [<name>]` or `name --reset` to manage this host's shared name.  |
 | `cocode auth`        | Manage pairing codes, sessions, access tokens, and CoCode Connect device approvals (`pairing create`, `session list/revoke/issue`, `token create/list/revoke`, `connect-device list/approve/revoke`). |
 | `cocode theme`       | Manage server-published themes (`set <id>`, `clear`, `show`). See [Appearance](./appearance.md#environment-themes).                                                                                   |
 | `cocode policy`      | Validate, inspect, and generate MDM templates for [managed policies](./managed-policy.md) (`check`, `show`, `settings`, `templates`).                                                                 |

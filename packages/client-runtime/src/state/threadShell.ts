@@ -17,6 +17,7 @@ import { Atom } from "effect/reactivity";
 
 import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
 import { presentThreadShell, threadRuntimeIsActive } from "./models.ts";
+import { sameData } from "./sameData.ts";
 import { hiddenThreadKeys, NO_HIDDEN_THREADS } from "./threadTagFilter.ts";
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
@@ -179,7 +180,7 @@ const asksParent = (thread: OrchestrationV2ThreadShell) =>
  * environment's threads delegated to linked environments, with what each one, or its
  * own subagents, asks.
  */
-function pendingSubagentRequestsByThread(
+export function pendingSubagentRequestsByThread(
   threads: ReadonlyArray<OrchestrationV2ThreadShell>,
   delegated: ReadonlyArray<{
     readonly parentThreadId: ThreadId;
@@ -260,6 +261,18 @@ function sameQuietThreadShell(
   const after = next.source;
   if (!holdStreaming || !threadRuntimeIsActive(next.runtime)) {
     return before.opens !== after.opens && sameShellApartFromOpens(before, after);
+  }
+  return sameQuietThread(before, after, true);
+}
+
+/** The server's side of `sameQuietThreadShell`. `running`: the run of `after` is active. */
+export function sameQuietThread(
+  before: OrchestrationV2ThreadShell,
+  after: OrchestrationV2ThreadShell,
+  running: boolean,
+): boolean {
+  if (!running) {
+    return sameData({ ...before, opens: after.opens }, after);
   }
   return (
     before.itemCount > 0 === after.itemCount > 0 &&

@@ -17,6 +17,7 @@ export const RELAY_ACTIVITY_PUBLISH_TYP = "cocode-env-activity+jwt";
 export const RELAY_MCP_CLIENTS_PUBLISH_TYP = "cocode-env-mcp-clients+jwt";
 export const RELAY_MANAGED_TUNNEL_RECOVERY_TYP = "cocode-env-managed-tunnel-recovery+jwt";
 export const RELAY_HOOK_DELIVERY_TYP = "cocode-relay-hook-delivery+jwt";
+export const RELAY_HOST_REQUEST_TYP = "cocode-env-host-request+jwt";
 export const RELAY_HOOK_DELIVERY_HEADER = "x-cocode-relay-delivery";
 
 export class RelayJwtError extends Schema.TaggedError<RelayJwtError>()("RelayJwtError", {

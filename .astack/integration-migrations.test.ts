@@ -176,6 +176,33 @@ function registryProblems(source: string) {
 const registrySource = NodeFS.readFileSync(NodePath.join(persistence, "Migrations.ts"), "utf8");
 
 describe("installed migration identities", () => {
+  it("[control:post-140-migration-identities] preserves the installed registry and files through 130", () => {
+    const entries = readRegistry(registrySource);
+    const installed = entries.filter(({ id }) => id <= 130);
+    expect(installed.map(({ id }) => id)).toEqual(
+      Array.from({ length: 130 }, (_, index) => index + 1),
+    );
+    const digest = NodeCrypto.createHash("sha256");
+    for (const { id, name } of installed) {
+      const file = NodePath.join(
+        persistence,
+        "Migrations",
+        `${String(id).padStart(3, "0")}_${name}.ts`,
+      );
+      const sha256 = NodeCrypto.createHash("sha256")
+        .update(NodeFS.readFileSync(file))
+        .digest("hex");
+      digest.update(`${id}:${name}:${sha256}\n`);
+    }
+    expect(digest.digest("hex")).toBe(
+      "fde80f20bed80f7edcd03d0d2a69f359ddc7e806525ce0f5e8c8c717836a2519",
+    );
+    expect(entries.slice(installed.length)).toEqual([
+      { id: 131, name: "DropCommandReceiptSequenceIndex" },
+      { id: 132, name: "StripStoredToolOutputImageBytes" },
+    ]);
+  });
+
   it("[control:int-migrations-installed-identities] keeps ids 77 to 93 and rejects an overwrite", () => {
     expect(readRegistry(registrySource).slice(0, 93)).toEqual(
       Array.from({ length: 93 }, (_, index) => ({

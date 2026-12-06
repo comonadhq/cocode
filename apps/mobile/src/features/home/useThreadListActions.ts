@@ -30,6 +30,7 @@ import { readEnvironmentScope, readEnvironmentScopeDenied } from "../../state/se
 import { clearComposerDraft } from "../../state/use-composer-drafts";
 import {
   environmentThreadShells,
+  showLatestThreadRows,
   steadyNavigationThreadShellsAtom,
   steadyShellsHoldingAtom,
   threadEnvironment,
@@ -284,6 +285,7 @@ export function useThreadListActions(): {
   readonly moveThread: (
     thread: EnvironmentThreadShell,
     direction: ThreadMoveDestination,
+    options?: { readonly skipActiveReorder?: boolean },
   ) => Promise<boolean>;
   readonly renameThread: (thread: EnvironmentThreadShell) => void;
   readonly regenerateThreadTitle: (thread: EnvironmentThreadShell) => Promise<boolean>;
@@ -735,9 +737,16 @@ export function useThreadListActions(): {
   const reorderActiveMutation = useAtomCommand(threadEnvironment.reorderActive, {
     reportFailure: false,
   });
-  const moveThread = async (thread: EnvironmentThreadShell, direction: ThreadMoveDestination) => {
+  const moveThread = async (
+    thread: EnvironmentThreadShell,
+    direction: ThreadMoveDestination,
+    options?: { readonly skipActiveReorder?: boolean },
+  ) => {
     if (!checkThreadOperationPermission(thread, "Could not move thread")) return false;
     if (getPendingThreadOrder() !== null || appAtomRegistry.get(threadDropBusyAtom)) return false;
+    // Held rows could carry a pin or an order key that the server has replaced, so a move
+    // first shows the latest rows. A replay still holds rows until it is live; then it waits.
+    if (appAtomRegistry.get(steadyShellsHoldingAtom)) showLatestThreadRows();
     if (appAtomRegistry.get(steadyShellsHoldingAtom)) return false;
     const shells = appAtomRegistry.get(steadyNavigationThreadShellsAtom);
     const current = shells.find(
@@ -770,10 +779,23 @@ export function useThreadListActions(): {
       );
       return false;
     }
+    const now = new Date().toISOString();
+    const lifecycle = threadDropLifecycle(thread, section, now);
+    const returnToActive = async () =>
+      (!lifecycle.unpin || (await unpinThread(thread))) &&
+      (!lifecycle.unsettle || (await unsettleThread(thread))) &&
+      (!lifecycle.unsnooze || (await unsnoozeThread(thread)));
+    if (section === "active" && options?.skipActiveReorder === true) {
+      if (!lifecycle.unpin && !lifecycle.unsettle && !lifecycle.unsnooze) return false;
+      appAtomRegistry.set(threadDropBusyAtom, true);
+      return returnToActive().finally(() => {
+        appAtomRegistry.set(threadDropBusyAtom, false);
+      });
+    }
     const ordered = getThreadListV2OrderedSection({
       threads: shells,
       section,
-      now: new Date().toISOString(),
+      now,
       queuedThreadKeys: appAtomRegistry.get(queuedThreadKeysAtom),
       settlementEnvironmentIds: new Set(configs.keys()),
       snoozeEnvironmentIds: new Set(configs.keys()),
@@ -787,7 +809,6 @@ export function useThreadListActions(): {
       ),
     })(scopedThreadKey(thread.environmentId, thread.id), direction);
     if (assignments === null) return false;
-    const lifecycle = threadDropLifecycle(thread, section, new Date().toISOString());
     const crossSection = !ordered.some(
       (row) => row.id === thread.id && row.environmentId === thread.environmentId,
     );
@@ -830,10 +851,8 @@ export function useThreadListActions(): {
             Dialog.alert("Could not pin thread", String(Cause.squash(result.cause)));
             return false;
           }
-        } else {
-          if (lifecycle.unpin && !(await unpinThread(thread))) return false;
-          if (lifecycle.unsettle && !(await unsettleThread(thread))) return false;
-          if (lifecycle.unsnooze && !(await unsnoozeThread(thread))) return false;
+        } else if (!(await returnToActive())) {
+          return false;
         }
       }
       for (const assignment of assignments) {

@@ -29,10 +29,11 @@ import * as CloudLink from "./CloudLink.ts";
 import * as ConnectReachability from "./ConnectReachability.ts";
 import * as ManagedEndpointRuntime from "./ManagedEndpointRuntime.ts";
 import {
+  CLOUD_ENDPOINT_RUNTIME_CONFIG,
+  CLOUD_HOST_REQUEST_SECRET,
   CLOUD_LINKED_USER_ID,
   CLOUD_MINT_PUBLIC_KEY,
   CLOUD_LINK_REVOKED,
-  CLOUD_ENDPOINT_RUNTIME_CONFIG,
   HOLD_WEBHOOKS_WHILE_OFFLINE_SECRET,
   PUBLISH_AGENT_ACTIVITY_SECRET,
   RELAY_ENVIRONMENT_CREDENTIAL_SECRET,
@@ -46,6 +47,7 @@ const withService = <A, E>(
   options: {
     readonly failHoldWrite?: boolean;
     readonly failActivityWrite?: boolean;
+    readonly failWriteOf?: string;
     readonly relayFails?: boolean;
     readonly failActivityRead?: boolean;
     readonly failHoldRead?: boolean;
@@ -55,6 +57,7 @@ const withService = <A, E>(
       readonly started: () => void;
       readonly released: Promise<void>;
     };
+    readonly onHttpRequest?: (url: string, stored: Map<string, Uint8Array>) => Response;
   },
   body: (input: {
     readonly preferences: { readonly update: CloudLink.CloudLink["Service"]["updatePreferences"] };
@@ -105,7 +108,8 @@ const withService = <A, E>(
             : Effect.sync(() => Option.fromNullishOr(stored.get(name))),
         set: (name, value) =>
           (options.failHoldWrite && name === HOLD_WEBHOOKS_WHILE_OFFLINE_SECRET) ||
-          (options.failActivityWrite && name === PUBLISH_AGENT_ACTIVITY_SECRET)
+          (options.failActivityWrite && name === PUBLISH_AGENT_ACTIVITY_SECRET) ||
+          name === options.failWriteOf
             ? Effect.fail(
                 new ServerSecretStore.SecretStorePersistError({
                   resource: name,
@@ -114,6 +118,7 @@ const withService = <A, E>(
               )
             : Effect.sync(() => void stored.set(name, value)),
         create: (name, value) => Effect.sync(() => void stored.set(name, value)),
+        remove: (name) => Effect.sync(() => void stored.delete(name)),
       }),
       ServerSettings.ServerSettingsService.layerTest({
         requireConnectDeviceApproval: options.requireConnectDeviceApproval ?? false,
@@ -121,10 +126,19 @@ const withService = <A, E>(
       ManagedPolicy.layerTest(),
       Layer.mock(ServerEnvironment.ServerEnvironment)({
         getEnvironmentId: Effect.succeed(EnvironmentId.make("environment-1")),
+        getDescriptor: Effect.succeed({
+          environmentId: EnvironmentId.make("environment-1"),
+          label: "test-host",
+          platform: { os: "linux", arch: "x64" },
+          serverVersion: "0.0.0",
+          capabilities: { repositoryIdentity: false },
+        }),
       }),
       Layer.mock(AgentAwarenessRelay.AgentAwarenessRelay)({ requestCatchUp: () => Effect.void }),
-      Layer.mock(McpClientMirror.McpClientMirror)({}),
+      Layer.mock(McpClientMirror.McpClientMirror)({ requestCatchUp: () => Effect.void }),
       Layer.mock(ManagedEndpointRuntime.CloudManagedEndpointRuntime)({
+        withLinkStateLock: (effect) => effect,
+        applyConfig: () => Effect.succeed({ status: "disabled" }),
         inspectConnector: Effect.succeed(
           options.connectorHostname === undefined
             ? null
@@ -154,7 +168,13 @@ const withService = <A, E>(
       Layer.mock(ServerConfig.ServerConfig)({} as ServerConfig.ServerConfig["Service"]),
       Layer.succeed(
         HttpClient.HttpClient,
-        HttpClient.make(() => Effect.die("unused")),
+        HttpClient.make((request) =>
+          options.onHttpRequest
+            ? Effect.succeed(
+                HttpClientResponse.fromWeb(request, options.onHttpRequest(request.url, stored)),
+              )
+            : Effect.die("unused"),
+        ),
       ),
       NodeServices.layer,
       NodeCrypto.layer,
@@ -481,4 +501,112 @@ it.effect(
         assert.isFalse((yield* link.linkState()).linked);
       }).pipe(Effect.provide(CloudLink.layer.pipe(Layer.provide(layerDependencies))));
     }),
+);
+
+const hostEnrollmentCloudMintPublicKey = `-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEAGb9ECWmEzf6FQbrBZ9w7lshQhqowtrbLDFw4rXAxZuE=
+-----END PUBLIC KEY-----`;
+
+it.effect("clears and cancels pending host enrollment on unlink and skips stale host links", () => {
+  const seenUrls: Array<string> = [];
+  return withService(
+    {
+      onHttpRequest: (url, stored) => {
+        seenUrls.push(url);
+        if (url.endsWith("/link")) {
+          // Simulate CLI `cocode connect unlink` removing the request while `/link` is in flight.
+          stored.delete(CLOUD_HOST_REQUEST_SECRET);
+          return Response.json({
+            ok: true,
+            environmentId: "environment-1",
+            cloudUserId: "cloud-user-2",
+            endpoint: {
+              httpBaseUrl: "http://127.0.0.1:3773",
+              wsBaseUrl: "ws://127.0.0.1:3773",
+              providerKind: "manual",
+            },
+            endpointRuntime: null,
+            relayIssuer: "https://relay.test",
+            environmentCredential: "t3env_new_credential",
+            cloudMintPublicKey: hostEnrollmentCloudMintPublicKey,
+          });
+        }
+        return Response.json({
+          requestId: "hr_AAAAAAAAAAAAAAAAAAAAAA",
+          status: "cancelled",
+          expiresAt: "2026-12-12T00:00:00.000Z",
+          challenge: null,
+        });
+      },
+    },
+    ({ link, stored }) =>
+      Effect.gen(function* () {
+        const makeRecord = (requestId: string) =>
+          encode(
+            JSON.stringify({
+              requestId,
+              relayUrl: "https://relay.test",
+              hostKeyThumbprint: "thumbprint",
+              maskedAddress: "t***@example.com",
+              status: "approved",
+              expiresAt: "2026-12-12T00:00:00.000Z",
+              lastError: null,
+            }),
+          );
+        stored.set(CLOUD_HOST_REQUEST_SECRET, makeRecord("hr_AAAAAAAAAAAAAAAAAAAAAA"));
+        yield* link.unlink();
+        assert.isFalse(stored.has(CLOUD_HOST_REQUEST_SECRET));
+        assert.deepEqual(seenUrls, [
+          "https://relay.test/v1/host-requests/hr_AAAAAAAAAAAAAAAAAAAAAA/cancel",
+        ]);
+
+        // An in-flight host enrollment step that lost the race to unlink must not contact the relay.
+        assert.isFalse(
+          yield* link.linkFromHostRequest("http://127.0.0.1:3773", {
+            relayUrl: "https://relay.test",
+            requestId: "hr_AAAAAAAAAAAAAAAAAAAAAA",
+            challenge: "stale-challenge",
+          }),
+        );
+        assert.deepEqual(seenUrls, [
+          "https://relay.test/v1/host-requests/hr_AAAAAAAAAAAAAAAAAAAAAA/cancel",
+        ]);
+
+        // If unlink removes the request while `/link` is in flight, local credentials must not be installed.
+        stored.set(CLOUD_HOST_REQUEST_SECRET, makeRecord("hr_BBBBBBBBBBBBBBBBBBBBBB"));
+        assert.isFalse(
+          yield* link.linkFromHostRequest("http://127.0.0.1:3773", {
+            relayUrl: "https://relay.test",
+            requestId: "hr_BBBBBBBBBBBBBBBBBBBBBB",
+            challenge: "in-flight-challenge",
+          }),
+        );
+        assert.deepEqual(seenUrls, [
+          "https://relay.test/v1/host-requests/hr_AAAAAAAAAAAAAAAAAAAAAA/cancel",
+          "https://relay.test/v1/host-requests/hr_BBBBBBBBBBBBBBBBBBBBBB/link",
+        ]);
+        assert.isFalse(stored.has(CLOUD_LINKED_USER_ID));
+        assert.isFalse(stored.has(RELAY_ENVIRONMENT_CREDENTIAL_SECRET));
+      }),
+  );
+});
+
+it.effect("keeps a new link retryable when the tunnel config cannot be saved", () =>
+  withService({ failWriteOf: CLOUD_ENDPOINT_RUNTIME_CONFIG }, ({ link, stored }) =>
+    Effect.gen(function* () {
+      stored.clear();
+      const error = yield* link
+        .applyRelayConfig({
+          relayUrl: "https://relay.test",
+          cloudUserId: "cloud-user-2",
+          environmentCredential: "t3env_new_credential",
+          cloudMintPublicKey: hostEnrollmentCloudMintPublicKey,
+          endpointRuntime: { providerKind: "cloudflare_tunnel", connectorToken: "test-token" },
+        })
+        .pipe(Effect.flip);
+      assert.strictEqual(error._tag, "CloudLinkInternalError");
+      assert.isTrue(stored.has(RELAY_ENVIRONMENT_CREDENTIAL_SECRET));
+      assert.isFalse(stored.has(CLOUD_LINKED_USER_ID));
+    }),
+  ),
 );

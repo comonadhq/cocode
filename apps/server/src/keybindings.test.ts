@@ -428,6 +428,36 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
     }).pipe(Effect.provide(layerKeybindings())),
   );
 
+  it.effect(
+    "adds Ctrl+Enter beside the installed Send now shortcut and preserves an explicit unbind",
+    () =>
+      Effect.gen(function* () {
+        const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
+        const keybindings = yield* Keybindings.Keybindings;
+        const alongside = {
+          command: "thread.steerQueuedMessage",
+          key: "mod+shift+enter",
+          when: "!terminalFocus",
+        } as const;
+        const added = {
+          command: "thread.steerQueuedMessage",
+          key: "ctrl+enter",
+          when: "!terminalFocus && (!editableFocus || composerFocus) && (isMac || !composerFocus || composerEmpty)",
+        } as const;
+        yield* writeKeybindingsConfig(keybindingsConfigPath, [alongside]);
+        yield* keybindings.syncDefaultKeybindingsOnStartup;
+        const sendNowShortcuts = () =>
+          readKeybindingsConfig(keybindingsConfigPath).pipe(
+            Effect.map((rules) => rules.filter(({ command }) => command === alongside.command)),
+          );
+        assert.deepEqual(yield* sendNowShortcuts(), [added, alongside]);
+
+        yield* keybindings.removeKeybindingRule(added);
+        yield* keybindings.syncDefaultKeybindingsOnStartup;
+        assert.deepEqual(yield* sendNowShortcuts(), [alongside]);
+      }).pipe(Effect.provide(layerKeybindings())),
+  );
+
   it.effect("keeps entries it cannot decode when editing other keybindings", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

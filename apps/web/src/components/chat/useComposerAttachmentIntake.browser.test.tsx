@@ -4,6 +4,7 @@ import {
   EnvironmentId,
   ProjectId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+  PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   RuntimeRequestId,
   ThreadId,
 } from "@cocode/contracts";
@@ -23,11 +24,15 @@ import { showThreadUndoNotice } from "../../hooks/showThreadUndoNotice";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
 import { questionAttachmentDraftId } from "../../questionAttachments";
 import { readComposerImageBytes } from "./composerAttachmentFiles";
+import { MAX_COMPRESSIBLE_SOURCE_BYTES } from "../../lib/imageCompression";
 import {
   getPreparingComposerImages,
   useSubmitAfterPreparingImages,
 } from "./preparingComposerImages";
-import { useComposerAttachmentIntake } from "./useComposerAttachmentIntake";
+import {
+  type LocalFilePathFallbackEntry,
+  useComposerAttachmentIntake,
+} from "./useComposerAttachmentIntake";
 
 const compression = vi.hoisted(() => ({ prepare: vi.fn() }));
 vi.mock("../../lib/imageCompression", async (importOriginal) => ({
@@ -367,3 +372,135 @@ it.each(["thread", "session"] as const)(
     expect(restored?.images).toEqual([]);
   },
 );
+
+function oversizedFile(name: string, sizeBytes: number, type = "application/x-7z-compressed") {
+  const file = new File(["x"], name, { type });
+  Object.defineProperty(file, "size", { value: sizeBytes });
+  return file;
+}
+
+it("falls back to local file paths when files exceed attachment limits", async () => {
+  const target = DraftId.make("intake-local-path-fallback");
+  const threadId = ThreadId.make("thread");
+  const limit = 1024 * 1024;
+  const setThreadError = vi.fn();
+  const addComposerFilesToDraft = vi.fn(() => []);
+  const pathsByFile = new Map<File, string>();
+  const insertLocalFileFallbackPaths = vi.fn<
+    (
+      entries: ReadonlyArray<LocalFilePathFallbackEntry>,
+      options: {
+        readonly originTargetKey: string;
+        readonly selection?: { start: number; end: number };
+      },
+    ) => Promise<{
+      readonly insertedCount: number;
+      readonly failedEntries: ReadonlyArray<LocalFilePathFallbackEntry>;
+    }>
+  >(async (entries) => ({
+    insertedCount: entries.length,
+    failedEntries: [],
+  }));
+  const input = {
+    activeThreadId: threadId,
+    activePendingProgress: null,
+    activePendingIsResponding: false,
+    pendingUserInputs: [],
+    supportsQuestionAttachments: false,
+    isLiteralPendingAnswer: false,
+    projectSelectionRequired: false,
+    questionAttachmentTarget: null,
+    attachmentTargetKey: target,
+    fileStagingLimit: limit,
+    promptRef: { current: "" },
+    composerImagesRef: { current: [] },
+    composerFilesRef: { current: [] },
+    composerEditorRef: { current: null },
+    isRevertingCheckpointRef: { current: false },
+    setThreadError,
+    countReservedAttachments: () => PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+    addComposerImage: () => [],
+    addComposerImagesToDraft: () => [],
+    addComposerFilesToDraft,
+    removeComposerImageFromDraft: () => {},
+    insertAttachmentReferences: () => false,
+    createLocalFileFallbackPathResolver: () => (file) => pathsByFile.get(file) ?? null,
+    insertLocalFileFallbackPaths,
+  } satisfies IntakeInput;
+
+  let intake: Intake | undefined;
+  await using _screen = await render(
+    <Harness
+      input={input}
+      ready={(value) => {
+        intake = value;
+      }}
+    />,
+  );
+
+  const archive = oversizedFile("Fight Night Round 3 (USA).7z", limit + 1);
+  const hugePng = oversizedFile("panorama.png", MAX_COMPRESSIBLE_SOURCE_BYTES + 1, "image/png");
+  const compressibleWebp = oversizedFile(
+    "photo.webp",
+    PROVIDER_SEND_TURN_MAX_IMAGE_BYTES + 1,
+    "image/webp",
+  );
+  pathsByFile.set(archive, "/Users/test/Downloads/Fight Night Round 3 (USA).7z");
+  pathsByFile.set(hugePng, "/Users/test/Pictures/panorama.png");
+  pathsByFile.set(compressibleWebp, "/Users/test/Pictures/photo.webp");
+
+  const result = await act(() => requirePresent(intake).addComposerAttachments([archive, hugePng]));
+  expect(result).toBe(true);
+  expect(addComposerFilesToDraft).not.toHaveBeenCalled();
+  expect(setThreadError).toHaveBeenLastCalledWith(threadId, null);
+  expect(insertLocalFileFallbackPaths).toHaveBeenLastCalledWith(
+    [
+      {
+        path: "/Users/test/Downloads/Fight Night Round 3 (USA).7z",
+        fallbackError: "'Fight Night Round 3 (USA).7z' exceeds the 1 MB attachment limit.",
+      },
+      {
+        path: "/Users/test/Pictures/panorama.png",
+        fallbackError: "'panorama.png' is too large to attach, even after compression.",
+      },
+    ],
+    { originTargetKey: target },
+  );
+
+  insertLocalFileFallbackPaths.mockClear();
+  const webpResult = await act(() =>
+    requirePresent(intake).addComposerAttachments([compressibleWebp]),
+  );
+  expect(webpResult).toBe(false);
+  expect(insertLocalFileFallbackPaths).not.toHaveBeenCalled();
+  expect(setThreadError).toHaveBeenLastCalledWith(
+    threadId,
+    `You can attach up to ${PROVIDER_SEND_TURN_MAX_ATTACHMENTS} files per message.`,
+  );
+
+  insertLocalFileFallbackPaths.mockResolvedValueOnce({
+    insertedCount: 0,
+    failedEntries: [
+      {
+        path: "/Users/test/Downloads/Fight Night Round 3 (USA).7z",
+        fallbackError: "'Fight Night Round 3 (USA).7z' exceeds the 1 MB attachment limit.",
+      },
+    ],
+  });
+  const failed = await act(() => requirePresent(intake).addComposerAttachments([archive]));
+  expect(failed).toBe(false);
+  expect(setThreadError).toHaveBeenLastCalledWith(
+    threadId,
+    "'Fight Night Round 3 (USA).7z' exceeds the 1 MB attachment limit.",
+  );
+
+  const synthetic = oversizedFile("synthetic.bin", limit + 1, "application/octet-stream");
+  insertLocalFileFallbackPaths.mockClear();
+  const nonLocal = await act(() => requirePresent(intake).addComposerAttachments([synthetic]));
+  expect(nonLocal).toBe(false);
+  expect(insertLocalFileFallbackPaths).not.toHaveBeenCalled();
+  expect(setThreadError).toHaveBeenLastCalledWith(
+    threadId,
+    `You can attach up to ${PROVIDER_SEND_TURN_MAX_ATTACHMENTS} files per message.`,
+  );
+});

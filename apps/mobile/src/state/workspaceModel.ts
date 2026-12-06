@@ -63,13 +63,40 @@ function overallConnectionState(
   return "available";
 }
 
+export function leftOutEnvironmentIds(
+  environments: ReadonlyArray<WorkspaceEnvironment>,
+): ReadonlySet<EnvironmentId> {
+  const active = environments.filter((environment) => environment.isEnabled);
+  const hasAlternative = active.some(
+    (environment) =>
+      !environment.isExpectedOffline &&
+      (environment.connectionState === "connected" ||
+        environment.connectionState === "connecting" ||
+        environment.connectionState === "reconnecting"),
+  );
+  return new Set(
+    hasAlternative
+      ? active
+          .filter((environment) => environment.isExpectedOffline)
+          .map((environment) => environment.environmentId)
+      : [],
+  );
+}
+
 export function projectWorkspaceConnectionState(input: {
   readonly isReady: boolean;
   readonly networkStatus: NetworkStatus;
   readonly environments: ReadonlyArray<WorkspaceEnvironment>;
 }): WorkspaceConnectionState {
   const activeEnvironments = input.environments.filter((environment) => environment.isEnabled);
-  const connectingEnvironments = activeEnvironments.filter(
+  const leftOut = leftOutEnvironmentIds(input.environments);
+  const reportedEnvironments = activeEnvironments.filter(
+    (environment) => !leftOut.has(environment.environmentId),
+  );
+  const failedEnvironment = reportedEnvironments.find(
+    (environment) => environment.connectionError !== null,
+  );
+  const connectingEnvironments = reportedEnvironments.filter(
     (environment) =>
       environment.connectionState === "connecting" ||
       environment.connectionState === "reconnecting",
@@ -83,10 +110,8 @@ export function projectWorkspaceConnectionState(input: {
       activeEnvironments.some((environment) => environment.connectionState === "connected"),
     hasConnectingEnvironment: connectingEnvironments.length > 0,
     connectingEnvironments,
-    connectionState: overallConnectionState(activeEnvironments, input.networkStatus),
-    connectionError:
-      activeEnvironments.find((environment) => environment.connectionError !== null)
-        ?.connectionError ?? null,
+    connectionState: overallConnectionState(reportedEnvironments, input.networkStatus),
+    connectionError: failedEnvironment?.connectionError ?? null,
     networkStatus: input.networkStatus,
   };
 }

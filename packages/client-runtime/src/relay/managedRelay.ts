@@ -21,6 +21,8 @@ import {
   type RelayLiveActivityRegistrationRequest,
   RelayMobileRegistrationScope,
   type RelayOkResponse,
+  type RelayHostRequest,
+  type RelayHostRequestId,
   type RelayPublicClientId,
   RelayRegisterDeviceEndpoint,
   RelayAgentActivitySnapshotEndpoint,
@@ -102,6 +104,9 @@ export const ManagedRelayRequestAction = Schema.Literals([
   "list relay-managed environments",
   "list relay MCP client snapshots",
   "list relay client devices",
+  "list relay host requests",
+  "approve relay host request",
+  "reject relay host request",
   "create relay environment link challenge",
   "link relay environment",
   "unlink relay environment",
@@ -119,6 +124,9 @@ export const ManagedRelayRequestActivity = Schema.Literals([
   "Relay environment listing",
   "Relay MCP client listing",
   "Relay client device listing",
+  "Relay host request listing",
+  "Relay host request approval",
+  "Relay host request rejection",
   "Relay environment link challenge",
   "Relay environment linking",
   "Relay environment unlinking",
@@ -339,6 +347,18 @@ export class ManagedRelayClient extends Context.Service<
     readonly listDevices: (input: {
       readonly clerkToken: string;
     }) => Effect.Effect<ReadonlyArray<RelayClientDeviceRecord>, ManagedRelayClientError>;
+    readonly listHostRequests: (input: {
+      readonly userAccessToken: string;
+    }) => Effect.Effect<ReadonlyArray<RelayHostRequest>, ManagedRelayClientError>;
+    readonly approveHostRequest: (input: {
+      readonly userAccessToken: string;
+      readonly requestId: RelayHostRequestId;
+      readonly hostKeyThumbprint: string;
+    }) => Effect.Effect<RelayHostRequest, ManagedRelayClientError>;
+    readonly rejectHostRequest: (input: {
+      readonly userAccessToken: string;
+      readonly requestId: RelayHostRequestId;
+    }) => Effect.Effect<RelayHostRequest, ManagedRelayClientError>;
     readonly createEnvironmentLinkChallenge: (input: {
       readonly clerkToken: string;
       readonly payload: RelayEnvironmentLinkChallengeRequest;
@@ -537,6 +557,9 @@ function disabledManagedRelayClient(relayUrl: string): ManagedRelayClient["Servi
     querySuppressions: unavailable("clientRuntime.managedRelay.querySuppressions"),
     listEnvironments: unavailable("clientRuntime.managedRelay.listEnvironments"),
     listDevices: unavailable("clientRuntime.managedRelay.listDevices"),
+    listHostRequests: unavailable("clientRuntime.managedRelay.listHostRequests"),
+    approveHostRequest: unavailable("clientRuntime.managedRelay.approveHostRequest"),
+    rejectHostRequest: unavailable("clientRuntime.managedRelay.rejectHostRequest"),
     createEnvironmentLinkChallenge: unavailable(
       "clientRuntime.managedRelay.createEnvironmentLinkChallenge",
     ),
@@ -935,6 +958,45 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
           timeoutRelayRequest("Relay client device listing"),
         );
     }, Effect.withSpan("clientRuntime.managedRelay.listDevices")),
+    listHostRequests: Effect.fnUntraced(function* (input) {
+      return yield* client.hostRequestClient
+        .listHostRequests({ headers: bearerHeaders(input.userAccessToken) })
+        .pipe(
+          Effect.map((response) => response.requests),
+          Effect.mapError(relayRequestError("list relay host requests")),
+          Effect.catchIf(
+            (error) =>
+              error._tag === "ManagedRelayRequestFailedError" &&
+              error.status === 404 &&
+              error.relayError === undefined,
+            () => Effect.succeed([]),
+          ),
+          timeoutRelayRequest("Relay host request listing"),
+        );
+    }, Effect.withSpan("clientRuntime.managedRelay.listHostRequests")),
+    approveHostRequest: Effect.fnUntraced(function* (input) {
+      return yield* client.hostRequestClient
+        .approveHostRequest({
+          headers: bearerHeaders(input.userAccessToken),
+          params: { requestId: input.requestId },
+          payload: { hostKeyThumbprint: input.hostKeyThumbprint },
+        })
+        .pipe(
+          Effect.mapError(relayRequestError("approve relay host request")),
+          timeoutRelayRequest("Relay host request approval"),
+        );
+    }, Effect.withSpan("clientRuntime.managedRelay.approveHostRequest")),
+    rejectHostRequest: Effect.fnUntraced(function* (input) {
+      return yield* client.hostRequestClient
+        .rejectHostRequest({
+          headers: bearerHeaders(input.userAccessToken),
+          params: { requestId: input.requestId },
+        })
+        .pipe(
+          Effect.mapError(relayRequestError("reject relay host request")),
+          timeoutRelayRequest("Relay host request rejection"),
+        );
+    }, Effect.withSpan("clientRuntime.managedRelay.rejectHostRequest")),
     createEnvironmentLinkChallenge: Effect.fnUntraced(function* (input) {
       return yield* client.client
         .createEnvironmentLinkChallenge({

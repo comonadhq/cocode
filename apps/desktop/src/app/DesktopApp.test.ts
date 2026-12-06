@@ -21,6 +21,9 @@ vi.mock("../ipc/DesktopIpcHandlers.ts", () => ({
   installDesktopIpcHandlers: () => Effect.void,
 }));
 vi.mock("../updates/DesktopRemoteUpdates.ts", () => ({ listen: Effect.void }));
+vi.mock("../backend/DesktopBackendRecoveryProcess.ts", () => ({
+  make: () => ({ recover: async () => undefined }),
+}));
 vi.mock("./DesktopStartupRecovery.ts", () => ({ listen: Effect.void }));
 
 import * as DesktopApp from "./DesktopApp.ts";
@@ -314,10 +317,12 @@ it.effect.each([
       yield* Deferred.await(urlRegistrationStarted);
       yield* Deferred.await(snapshotStarted);
       if (localEnvironmentEnabled) yield* Deferred.await(exposureStarted);
-      const beforeSnapshot = [...events];
-      yield* Deferred.succeed(releaseSnapshot, undefined);
       yield* Deferred.await(windowStarted);
+      const beforeSnapshot = [...events];
+      assert.isFalse(yield* Deferred.isDone(activationStarted));
       const openedDuringUrlRegistration = yield* Deferred.isDone(windowStarted);
+      yield* Deferred.succeed(releaseSnapshot, undefined);
+      yield* Deferred.await(activationStarted);
       yield* Deferred.succeed(releaseUrlRegistration, undefined);
       const shutdown = yield* DesktopShutdown.DesktopShutdown;
       yield* shutdown.request;
@@ -336,15 +341,11 @@ it.effect.each([
         "ready",
         "identity",
         "snapshot start",
-        ...(localEnvironmentEnabled ? ["exposure"] : []),
-      ]);
-      assert.isTrue(openedDuringUrlRegistration);
-      assert.deepEqual(events, [
-        ...beforeSnapshot,
-        "snapshot ready",
-        ...(localEnvironmentEnabled ? ["backend"] : []),
+        ...(localEnvironmentEnabled ? ["exposure", "backend"] : []),
         "window",
       ]);
+      assert.isTrue(openedDuringUrlRegistration);
+      assert.deepEqual(events, [...beforeSnapshot, "snapshot ready"]);
       assert.isTrue(yield* shutdown.isComplete);
       if (!localEnvironmentEnabled) {
         const contents = yield* fs.readFileString(shimPath);

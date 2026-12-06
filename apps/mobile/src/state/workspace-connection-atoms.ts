@@ -4,7 +4,7 @@ import type { EnvironmentId } from "@cocode/contracts";
 import { createEnvironmentSummaryAtoms } from "@cocode/client-runtime/state/presentation";
 import { Atom } from "effect/reactivity";
 
-import { projectWorkspaceConnectionState } from "./workspaceModel";
+import { leftOutEnvironmentIds, projectWorkspaceConnectionState } from "./workspaceModel";
 
 export function createWorkspaceConnectionAtoms(input: {
   readonly catalogValueAtom: Atom.Atom<EnvironmentCatalogState>;
@@ -14,6 +14,7 @@ export function createWorkspaceConnectionAtoms(input: {
   ) => Atom.Atom<EnvironmentPresentation | null>;
 }) {
   const { environmentsAtom } = createEnvironmentSummaryAtoms(input);
+  const leftOutEnvironmentIdsAtom = environmentsAtom.pipe(Atom.map(leftOutEnvironmentIds));
   const isReadyAtom = input.catalogValueAtom.pipe(Atom.map((catalog) => catalog.isReady));
   const stateAtom = Atom.make((get) =>
     projectWorkspaceConnectionState({
@@ -22,5 +23,5 @@ export function createWorkspaceConnectionAtoms(input: {
       environments: get(environmentsAtom),
     }),
   ).pipe(Atom.withLabel("mobile:workspace-connection-state"));
-  return { environmentsAtom, stateAtom, isReadyAtom };
+  return { environmentsAtom, stateAtom, isReadyAtom, leftOutEnvironmentIdsAtom };
 }

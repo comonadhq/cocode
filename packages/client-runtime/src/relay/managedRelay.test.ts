@@ -56,6 +56,27 @@ const disableThreadCapture = Schema.decodeSync(DirectAccountControlCommand)({
 const sharedContextRequestId = Schema.decodeSync(IdempotencyKey)("settings-enable-1");
 
 describe("ManagedRelayClient", () => {
+  it.effect("allows the Connect profile to load when the relay has no host request routes", () => {
+    const requests: Array<{ readonly url: string; readonly authorization: string | null }> = [];
+    const fetchFn = ((url, init) => {
+      requests.push({
+        url: String(url),
+        authorization: new Headers(init?.headers).get("authorization"),
+      });
+      return Promise.resolve(new Response(null, { status: 404 }));
+    }) satisfies typeof globalThis.fetch;
+    return Effect.gen(function* () {
+      const relay = yield* ManagedRelay.ManagedRelayClient;
+      expect(yield* relay.listHostRequests({ userAccessToken: "fixture-token" })).toEqual([]);
+      expect(requests).toEqual([
+        {
+          url: "https://relay.example.test/v1/client/host-requests",
+          authorization: "Bearer fixture-token",
+        },
+      ]);
+    }).pipe(Effect.provide(layerManagedRelayTest(fetchFn)));
+  });
+
   it.effect(
     "[control:sc-rollout-client-unavailable] distinguishes recovery holds from unsupported account endpoints",
     () =>

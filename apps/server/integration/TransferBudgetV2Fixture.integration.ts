@@ -75,6 +75,7 @@ export function turnEvents(
   provider: ProviderDriverKind,
   index: number,
   measured: boolean,
+  threadId: ThreadId = THREAD_ID,
 ): ReadonlyArray<OrchestrationV2DomainEvent> {
   const now = DateTime.makeUnsafe(`2026-06-01T00:${String(index + 1).padStart(2, "0")}:00Z`);
   const runId = RunId.make(`run-${index}`);
@@ -83,7 +84,7 @@ export function turnEvents(
   const providerInstanceId = ProviderInstanceId.make(provider);
   const run = {
     id: runId,
-    threadId: THREAD_ID,
+    threadId,
     ordinal: index + 1,
     providerInstanceId,
     modelSelection: {
@@ -102,7 +103,7 @@ export function turnEvents(
     contextHandoffId: null,
   };
   const common = {
-    threadId: THREAD_ID,
+    threadId,
     runId,
     nodeId,
     driver: provider,
@@ -122,7 +123,7 @@ export function turnEvents(
       type: "message.updated",
       payload: {
         id: MessageId.make(`${role}-${index}`),
-        threadId: THREAD_ID,
+        threadId,
         runId,
         nodeId,
         role,
@@ -139,7 +140,7 @@ export function turnEvents(
   const toolCount = measured ? TRANSFER_MEASURED_TOOLS : TRANSFER_HISTORY_TOOLS_PER_TURN;
   const item = (id: string, ordinal: number, title: string | null) => ({
     id: TurnItemId.make(id),
-    threadId: THREAD_ID,
+    threadId,
     runId,
     nodeId,
     providerThreadId: null,

@@ -221,7 +221,7 @@
   "bdce0ad68690fdc1": "Reads its session history, and its sign-in to match limits to your account and ask Anthropic for your reset credits.",
   "845c5d64893a2cd1": "Reads its session history, and its sign-in to ask xAI for your credits.",
   "693a46777fff9c2c": "Reads its usage database, and its Go key to ask OpenCode for your Go limits.",
-  "53e3445f40979e50": "Reads its conversation history.",
+  "bfe10a8f30fdf5a5": "Reads its conversation history, and its sign-in to ask Google for your Gemini and Claude/GPT limits.",
   "4bdace229b6113ad": "Asks Cursor for your account's usage, using the API key you gave CoCode.",
   "dd05e52097323d6a": "Reads its session history.",
   "46d614fa7b4bf1e5": "Workflow runs"
