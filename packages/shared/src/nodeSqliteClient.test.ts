@@ -92,8 +92,6 @@ layer("NodeSqliteClient", (it) => {
   );
 });
 
-const largeText = "x".repeat(64 * 1024 + 1);
-
 const makeTempDatabase = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;

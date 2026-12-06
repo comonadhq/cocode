@@ -44,8 +44,6 @@ const RequestPermissionRequest = jsonRpcRequest(
   AcpSchema.RequestPermissionRequest,
 );
 const RequestPermissionResponse = jsonRpcResponse(AcpSchema.RequestPermissionResponse);
-const ExtRequest = jsonRpcRequest("x/test", Schema.Struct({ hello: Schema.String }));
-const ExtResponse = jsonRpcResponse(Schema.Struct({ ok: Schema.Boolean }));
 const decodeSessionCancelNotification = Schema.decodeEffect(
   Schema.fromJsonString(SessionCancelNotification),
 );
@@ -54,7 +52,6 @@ const decodeRequestPermissionResponse = Schema.decodeEffect(
 );
 const encodeUnknownJsonString = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
 const encoder = new TextEncoder();
-const MIB = 1024 * 1024;
 const mockPeerPath = Effect.map(Effect.service(Path.Path), (path) =>
   path.join(import.meta.dirname, "../test/fixtures/acp-mock-peer.ts"),
 );

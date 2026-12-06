@@ -211,18 +211,6 @@ it.effect.each([
   ),
 );
 
-const tiedStatuses = [
-  { id: 15, status: "success" },
-  { id: 14, status: "pending" },
-].map(({ id, status }) => ({
-  id,
-  context: "ci/required-build",
-  status,
-  description: null,
-  target_url: null,
-  updated_at: "2026-10-12T10:14:29Z",
-}));
-
 const forgejoMergeProvider = (repository: Effect.Effect<string, ForgejoCli.ForgejoCliError>) => {
   const writes: Array<ForgejoCli.ForgejoApiInput> = [];
   const provider = ForgejoPullRequestProvider.make.pipe(

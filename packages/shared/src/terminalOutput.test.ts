@@ -150,8 +150,6 @@ describe("appendTerminalOutput", () => {
 });
 
 describe("appendTerminalOutput edge cases from review", () => {
-  const boldRed = { color: TERMINAL_PALETTES.dark[1], fontWeight: "600" } as const;
-
   it("keeps the whole window within the tail when every line is long", () => {
     const long = `${"x".repeat(900)}\n`;
     const state = feed([long.repeat(64)], 4_096);

@@ -1,10 +1,8 @@
 import { trimOptionalString } from "@cocode/source-control-core/server/pullRequestUtils";
 import * as DateTime from "effect/DateTime";
-import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { PositiveInt, TrimmedNonEmptyString } from "@cocode/contracts";
-import { decodeJsonResult } from "@cocode/shared/schemaJson";
 
 export interface NormalizedGitHubPullRequestRecord {
   readonly number: number;
@@ -105,6 +103,3 @@ export function normalizeGitHubPullRequestRecord(
     ...(headRepositoryOwnerLogin ? { headRepositoryOwnerLogin } : {}),
   };
 }
-
-const decodeGitHubPullRequestList = decodeJsonResult(Schema.Array(Schema.Unknown));
-const decodeGitHubPullRequestEntry = Schema.decodeUnknownExit(GitHubPullRequestSchema);

@@ -1,3 +1,4 @@
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as SchemaGetter from "effect/SchemaGetter";
 
@@ -83,7 +84,7 @@ function expandRecordIds(container: JsonObject, ids: ReadonlyArray<unknown>): vo
 
 // `toCodecJson` turns `Schema.Unknown` into a recursive JSON check of the whole
 // tree. The input is parsed JSON and the inner codec validates it anyway.
-const ParsedJson = Schema.declare((_: unknown): _ is unknown => true, {
+const ParsedJson = Schema.declare(Predicate.isUnknown, {
   toCodecJson: () => undefined,
 });
 

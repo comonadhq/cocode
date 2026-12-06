@@ -11,10 +11,8 @@ import {
   decodePullRequestStacksJson,
   LenientPullRequestList,
   reviewThreadConversation,
-  toLabelCandidates,
   toPullRequestActivityPage,
   toPullRequestCore,
-  toPullRequestFilesViewedPage,
   toPullRequestRows,
   toReviewerCandidates,
   toReviewThreadCommentsPage,
@@ -23,10 +21,8 @@ import {
 } from "./gitHubPullRequestJson.ts";
 import { PullRequestWatchFingerprint } from "./pullRequestBatches.graphql.ts";
 import {
-  LabelCandidates,
   PullRequestActivity,
   PullRequestCore,
-  PullRequestFilesViewed,
   ReviewerCandidates,
   ViewerPermissions,
 } from "./pullRequestReads.graphql.ts";
@@ -207,12 +203,7 @@ const decodeReviewThreadsJson = (raw: string) =>
 const decodeReviewThreadCommentsJson = (raw: string) =>
   through(ReviewThreadComments.result, toReviewThreadCommentsPage)(withReviewDefaults(raw));
 const decodeViewerPermissionsJson = through(ViewerPermissions.result, toViewerPermissions);
-const decodeLabelCandidatesJson = through(LabelCandidates.result, toLabelCandidates);
 const decodeReviewerCandidatesJson = through(ReviewerCandidates.result, toReviewerCandidates);
-const decodePullRequestFilesViewedJson = through(
-  PullRequestFilesViewed.result,
-  toPullRequestFilesViewedPage,
-);
 
 function listJson(entries: ReadonlyArray<Record<string, unknown>>): string {
   return JSON.stringify({
