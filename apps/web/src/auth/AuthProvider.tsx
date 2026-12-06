@@ -4,6 +4,7 @@ import {
   type Session,
   type SupabaseClient,
 } from "@supabase/supabase-js";
+import { completeAuthCallback } from "@cocode/client-runtime/google-sign-in";
 import { desktopAuthRedirect, readAuthCallback, type AuthCallback } from "@cocode/shared/auth";
 import {
   createContext,
@@ -15,7 +16,7 @@ import {
 } from "react";
 
 import { resolveCloudPublicConfig } from "../cloud/publicConfig";
-import { completeAuthCallback, startGoogleSignIn, type GoogleSignInStatus } from "./googleSignIn";
+import { startGoogleSignIn, type GoogleSignInStatus } from "./googleSignIn";
 import { SignInScreen, type SignInMethod } from "./SignInScreen";
 import { canStartGoogleSignIn, requiresSignInGate } from "./signInGate";
 import { Dialog, DialogPopup } from "../components/ui/dialog";

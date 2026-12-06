@@ -1,18 +1,17 @@
-import type { DesktopBridge } from "@cocode/contracts";
 import {
-  desktopAuthRedirect,
-  GOOGLE_SIGN_IN_DID_NOT_FINISH,
-  readAuthCallback,
-  type AuthCallback,
-} from "@cocode/shared/auth";
-import { isAuthRetryableFetchError, type SupabaseClient } from "@supabase/supabase-js";
+  GOOGLE_SIGN_IN_NOT_STARTED,
+  requestGoogleSignIn,
+  type GoogleSignInOutcome,
+} from "@cocode/client-runtime/google-sign-in";
+import type { DesktopBridge } from "@cocode/contracts";
+import { desktopAuthRedirect, readAuthCallback, type AuthCallback } from "@cocode/shared/auth";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 export type GoogleSignInStatus =
-  | { readonly kind: "idle" }
+  | GoogleSignInOutcome
   | { readonly kind: "redirecting" }
   | { readonly kind: "waiting-for-browser" }
-  | { readonly kind: "completing" }
-  | { readonly kind: "failed"; readonly message: string };
+  | { readonly kind: "completing" };
 
 export interface WebAuthReturn {
   readonly callback: AuthCallback;
@@ -20,21 +19,13 @@ export interface WebAuthReturn {
 }
 
 interface GoogleSignInClient {
-  readonly auth: Pick<
-    SupabaseClient["auth"],
-    "signInWithOAuth" | "exchangeCodeForSession" | "getSession"
-  >;
+  readonly auth: Pick<SupabaseClient["auth"], "signInWithOAuth">;
 }
 
 const WEB_CALLBACK_PATH = "/auth/callback";
 const RETURN_TO_KEY = "cocode:google-sign-in-return-to";
-const SELECT_ACCOUNT = { prompt: "select_account" };
-
-const START_FAILED = "Could not start Google sign-in. Try again.";
 const BROWSER_FAILED = "Could not open your browser for Google sign-in. Try again.";
-const OFFLINE = "Could not reach the sign-in service. Check your connection and try again.";
 
-const idle: GoogleSignInStatus = { kind: "idle" };
 const failed = (message: string): GoogleSignInStatus => ({ kind: "failed", message });
 
 const isSameOriginPath = (path: string) => path.startsWith("/") && !path.startsWith("//");
@@ -68,7 +59,7 @@ export async function startGoogleSignIn(client: GoogleSignInClient): Promise<Goo
       ? await startOnWeb(client)
       : await startInDesktopShell(client, bridge);
   } catch {
-    return failed(START_FAILED);
+    return failed(GOOGLE_SIGN_IN_NOT_STARTED);
   }
 }
 
@@ -78,53 +69,22 @@ async function startOnWeb(client: GoogleSignInClient): Promise<GoogleSignInStatu
     RETURN_TO_KEY,
     `${location.pathname}${location.search}${location.hash}`,
   );
-  const { error } = await client.auth.signInWithOAuth({
-    provider: "google",
-    options: { redirectTo: `${location.origin}${WEB_CALLBACK_PATH}`, queryParams: SELECT_ACCOUNT },
+  const start = await requestGoogleSignIn(client, {
+    redirectTo: `${location.origin}${WEB_CALLBACK_PATH}`,
   });
-  return error === null ? { kind: "redirecting" } : failed(START_FAILED);
+  return start.kind === "started" ? { kind: "redirecting" } : start;
 }
 
 async function startInDesktopShell(
   client: GoogleSignInClient,
   bridge: Pick<DesktopBridge, "openExternal">,
 ): Promise<GoogleSignInStatus> {
-  const { data, error } = await client.auth.signInWithOAuth({
-    provider: "google",
-    options: {
-      redirectTo: desktopAuthRedirect(window.location.protocol),
-      skipBrowserRedirect: true,
-      queryParams: SELECT_ACCOUNT,
-    },
+  const start = await requestGoogleSignIn(client, {
+    redirectTo: desktopAuthRedirect(window.location.protocol),
+    skipBrowserRedirect: true,
   });
-  if (error !== null) return failed(START_FAILED);
-  return (await bridge.openExternal(data.url))
+  if (start.kind === "failed") return start;
+  return (await bridge.openExternal(start.url))
     ? { kind: "waiting-for-browser" }
     : failed(BROWSER_FAILED);
-}
-
-const exchanges = new Map<string, Promise<GoogleSignInStatus>>();
-
-export function completeAuthCallback(
-  client: GoogleSignInClient,
-  callback: AuthCallback,
-): Promise<GoogleSignInStatus> {
-  if (callback.kind === "error") return Promise.resolve(failed(callback.message));
-  const pending = exchanges.get(callback.code);
-  if (pending !== undefined) return pending;
-  const exchange = exchangeCode(client, callback.code);
-  exchanges.set(callback.code, exchange);
-  return exchange;
-}
-
-async function exchangeCode(client: GoogleSignInClient, code: string): Promise<GoogleSignInStatus> {
-  try {
-    const { error } = await client.auth.exchangeCodeForSession(code);
-    if (error === null) return idle;
-    const { data } = await client.auth.getSession();
-    if (data.session !== null) return idle;
-    return failed(isAuthRetryableFetchError(error) ? OFFLINE : GOOGLE_SIGN_IN_DID_NOT_FINISH);
-  } catch {
-    return failed(GOOGLE_SIGN_IN_DID_NOT_FINISH);
-  }
 }

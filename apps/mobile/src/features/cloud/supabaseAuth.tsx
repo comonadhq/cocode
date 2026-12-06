@@ -4,6 +4,11 @@ import {
   type Session,
   type SupabaseClient,
 } from "@supabase/supabase-js";
+import {
+  completeAuthCallback,
+  requestGoogleSignIn,
+  type GoogleSignInOutcome,
+} from "@cocode/client-runtime/google-sign-in";
 import { GOOGLE_SIGN_IN_DID_NOT_FINISH, readAuthCallback } from "@cocode/shared/auth";
 import * as Linking from "expo-linking";
 import * as Network from "expo-network";
@@ -55,32 +60,33 @@ function createSupabaseAuthClient(url: string, publishableKey: string) {
 }
 
 interface GoogleSignInClient {
-  readonly auth: Pick<SupabaseClient["auth"], "signInWithOAuth" | "exchangeCodeForSession">;
+  readonly auth: Pick<
+    SupabaseClient["auth"],
+    "signInWithOAuth" | "exchangeCodeForSession" | "getSession"
+  >;
 }
+
+const didNotFinish: GoogleSignInOutcome = {
+  kind: "failed",
+  message: GOOGLE_SIGN_IN_DID_NOT_FINISH,
+};
 
 export async function signInWithGoogle(client: GoogleSignInClient): Promise<void> {
-  const failure = await googleSignInFailure(client).catch(() => GOOGLE_SIGN_IN_DID_NOT_FINISH);
-  if (failure !== undefined) throw new Error(failure);
+  const outcome = await googleSignInOutcome(client).catch(() => didNotFinish);
+  if (outcome.kind === "failed") throw new Error(outcome.message);
 }
 
-async function googleSignInFailure(client: GoogleSignInClient): Promise<string | undefined> {
+async function googleSignInOutcome(client: GoogleSignInClient): Promise<GoogleSignInOutcome> {
   const redirectUri = Linking.createURL("auth/callback");
-  const authorize = await client.auth.signInWithOAuth({
-    provider: "google",
-    options: {
-      redirectTo: redirectUri,
-      skipBrowserRedirect: true,
-      queryParams: { prompt: "select_account" },
-    },
+  const start = await requestGoogleSignIn(client, {
+    redirectTo: redirectUri,
+    skipBrowserRedirect: true,
   });
-  if (authorize.error) return GOOGLE_SIGN_IN_DID_NOT_FINISH;
-  const result = await WebBrowser.openAuthSessionAsync(authorize.data.url, redirectUri);
-  if (result.type !== "success") return undefined;
+  if (start.kind === "failed") return start;
+  const result = await WebBrowser.openAuthSessionAsync(start.url, redirectUri);
+  if (result.type !== "success") return { kind: "idle" };
   const callback = readAuthCallback(result.url, redirectUri);
-  if (callback === null) return GOOGLE_SIGN_IN_DID_NOT_FINISH;
-  if (callback.kind === "error") return callback.message;
-  const exchange = await client.auth.exchangeCodeForSession(callback.code);
-  return exchange.error ? GOOGLE_SIGN_IN_DID_NOT_FINISH : undefined;
+  return callback === null ? didNotFinish : completeAuthCallback(client, callback);
 }
 
 export async function signOut(client: SupabaseClient): Promise<void> {

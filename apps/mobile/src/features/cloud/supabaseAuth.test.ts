@@ -1,5 +1,5 @@
 import {
-  AuthError,
+  AuthRetryableFetchError,
   type AuthTokenResponse,
   type OAuthResponse,
   type Session,
@@ -39,26 +39,26 @@ const session: Session = {
 const signedIn: AuthTokenResponse = { data: { user: session.user, session }, error: null };
 
 function setup(
-  browser: WebBrowser.WebBrowserAuthSessionResult,
-  exchange: AuthTokenResponse | Error = signedIn,
+  browser: WebBrowser.WebBrowserAuthSessionResult | Error,
+  exchange: AuthTokenResponse = signedIn,
 ) {
-  vi.mocked(WebBrowser.openAuthSessionAsync).mockReset().mockResolvedValue(browser);
+  const openAuthSession = vi.mocked(WebBrowser.openAuthSessionAsync).mockReset();
+  if (browser instanceof Error) openAuthSession.mockRejectedValue(browser);
+  else openAuthSession.mockResolvedValue(browser);
   const signInWithOAuth = vi.fn(
     async (_credentials: SignInWithOAuthCredentials): Promise<OAuthResponse> => ({
       data: { provider: "google", url: AUTHORIZE_URL },
       error: null,
     }),
   );
-  const exchangeCodeForSession = vi.fn(async (_code: string) => {
-    if (exchange instanceof Error) throw exchange;
-    return exchange;
-  });
-  return { auth: { signInWithOAuth, exchangeCodeForSession } };
+  const exchangeCodeForSession = vi.fn(async (_code: string) => exchange);
+  const getSession = vi.fn(async () => ({ data: { session: null }, error: null }));
+  return { auth: { signInWithOAuth, exchangeCodeForSession, getSession } };
 }
 
 describe("signInWithGoogle", () => {
   it("asks Google for the account chooser and keeps the redirect inside the auth session", async () => {
-    const client = setup({ type: "success", url: `${REDIRECT_URI}?code=pkce-code` });
+    const client = setup({ type: "success", url: `${REDIRECT_URI}?code=chooser-code` });
 
     await signInWithGoogle(client);
 
@@ -80,11 +80,11 @@ describe("signInWithGoogle", () => {
   });
 
   it("exchanges the returned code exactly once", async () => {
-    const client = setup({ type: "success", url: `${REDIRECT_URI}?code=pkce-code` });
+    const client = setup({ type: "success", url: `${REDIRECT_URI}?code=once-code` });
 
     await signInWithGoogle(client);
 
-    expect(client.auth.exchangeCodeForSession.mock.calls).toEqual([["pkce-code"]]);
+    expect(client.auth.exchangeCodeForSession.mock.calls).toEqual([["once-code"]]);
   });
 
   it.each([WebBrowser.WebBrowserResultType.CANCEL, WebBrowser.WebBrowserResultType.DISMISS])(
@@ -100,39 +100,39 @@ describe("signInWithGoogle", () => {
   it.each([
     {
       name: "a refused Google account says it is not linked and asks for another account",
-      url: `${REDIRECT_URI}?error=access_denied&error_code=signup_disabled&error_description=Signups%20not%20allowed`,
-      exchange: signedIn,
+      browser: {
+        type: "success",
+        url: `${REDIRECT_URI}?error=access_denied&error_code=signup_disabled&error_description=Signups%20not%20allowed`,
+      },
       message:
         "This Google account is not linked to a CoCode account. Choose another account and try again.",
     },
     {
       name: "a return without a code asks for a retry",
-      url: REDIRECT_URI,
-      exchange: signedIn,
+      browser: { type: "success", url: REDIRECT_URI },
       message: "Google sign-in did not finish. Try again.",
     },
     {
-      name: "a failed code exchange asks for a retry",
-      url: `${REDIRECT_URI}?code=pkce-code`,
+      name: "an offline code exchange asks to check the connection, as on web",
+      browser: { type: "success", url: `${REDIRECT_URI}?code=offline-code` },
       exchange: {
         data: { user: null, session: null },
-        error: new AuthError("invalid flow state, no valid flow state found"),
+        error: new AuthRetryableFetchError("Failed to fetch", 0),
       },
-      message: "Google sign-in did not finish. Try again.",
+      message: "Could not reach the sign-in service. Check your connection and try again.",
     },
     {
-      name: "a code exchange that throws asks for a retry, not the library text",
-      url: `${REDIRECT_URI}?code=pkce-code`,
-      exchange: new Error("User interaction is not allowed."),
+      name: "an auth session that throws asks for a retry, not the library text",
+      browser: new Error("User interaction is not allowed."),
       message: "Google sign-in did not finish. Try again.",
     },
   ] satisfies ReadonlyArray<{
     readonly name: string;
-    readonly url: string;
-    readonly exchange: AuthTokenResponse | Error;
+    readonly browser: WebBrowser.WebBrowserAuthSessionResult | Error;
+    readonly exchange?: AuthTokenResponse;
     readonly message: string;
-  }>)("$name", async ({ url, exchange, message }) => {
-    const client = setup({ type: "success", url }, exchange);
+  }>)("$name", async ({ browser, exchange, message }) => {
+    const client = setup(browser, exchange);
 
     await expect(signInWithGoogle(client)).rejects.toThrow(new Error(message));
   });
