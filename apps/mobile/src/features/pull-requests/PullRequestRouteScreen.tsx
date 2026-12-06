@@ -438,19 +438,12 @@ export function PullRequestRouteScreen({ route }: StaticScreenProps<PullRequestP
   const bodyY = useRef(0);
   const [headerHeight, setHeaderHeight] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(0);
-  const scrollViews = useRef<Partial<Record<typeof section, LegendListRef | null>>>({});
   // AnimatedLegendList re-attaches its handle and sets state whenever its ref changes,
   // so an inline ref in the tab map loops the screen into "Maximum update depth exceeded".
-  const [listRefs] = useState(() => {
-    const listRef = (tab: typeof section) => (list: LegendListRef | null) => {
-      scrollViews.current[tab] = list;
-    };
-    return {
-      overview: listRef("overview"),
-      guide: listRef("guide"),
-      activity: listRef("activity"),
-    };
-  });
+  const overviewList = useRef<LegendListRef>(null);
+  const guideList = useRef<LegendListRef>(null);
+  const activityList = useRef<LegendListRef>(null);
+  const scrollViews = { overview: overviewList, guide: guideList, activity: activityList };
   const selectSection = (next: typeof section) => {
     if (next === section) return;
     const from = shown(requestedSection.current);
@@ -464,7 +457,7 @@ export function PullRequestRouteScreen({ route }: StaticScreenProps<PullRequestP
     requestedSection.current = next;
     scrollOffsets.current[next] = offset;
     currentScrollOffset.current = { tab: next, offset };
-    scrollViews.current[next]?.scrollToOffset({ offset, animated: false });
+    scrollViews[next].current?.scrollToOffset({ offset, animated: false });
     setSection(next);
   };
   const followLink = useEffectEvent(() => {
@@ -484,7 +477,7 @@ export function PullRequestRouteScreen({ route }: StaticScreenProps<PullRequestP
       activity.showCommits();
     } else if (target?.kind === "checks") {
       selectSection("overview");
-      scrollViews.current.overview?.scrollToOffset({ offset: -contentTopInset, animated: false });
+      scrollViews.overview.current?.scrollToOffset({ offset: -contentTopInset, animated: false });
     } else if (target?.kind === "summary") {
       selectSection("overview");
     }
@@ -503,7 +496,7 @@ export function PullRequestRouteScreen({ route }: StaticScreenProps<PullRequestP
   const positionedActivity = useRef<string | null>(null);
   const heldActivityRow = useRef<number | null>(null);
   const positionActivityRow = (index: number) =>
-    void scrollViews.current.activity?.scrollToIndex({
+    void scrollViews.activity.current?.scrollToIndex({
       index,
       viewPosition: 0,
       viewOffset: contentTopInset + 12,
@@ -588,7 +581,7 @@ export function PullRequestRouteScreen({ route }: StaticScreenProps<PullRequestP
       filesContent.refresh();
     });
   const jumpToFiles = () => {
-    scrollViews.current.overview?.scrollToIndex({
+    scrollViews.overview.current?.scrollToIndex({
       index: 0,
       viewPosition: 0,
       viewOffset: -filesY.current,
@@ -799,7 +792,7 @@ export function PullRequestRouteScreen({ route }: StaticScreenProps<PullRequestP
                 importantForAccessibility={section === tab ? "auto" : "no-hide-descendants"}
               >
                 <AnimatedLegendList
-                  ref={listRefs[tab]}
+                  ref={scrollViews[tab]}
                   // The scroll view owns its resting offset. LegendList keeps the first
                   // initialScrollOffset it gets, and the first render has the window's top
                   // inset (0 on the folded iPhone Duo), not the header's.
@@ -847,7 +840,7 @@ export function PullRequestRouteScreen({ route }: StaticScreenProps<PullRequestP
                     )
                       return;
                     pendingDescriptionJump.current = false;
-                    scrollViews.current.overview?.scrollToIndex({
+                    scrollViews.overview.current?.scrollToIndex({
                       index: 0,
                       viewPosition: 0,
                       viewOffset: -descriptionY.current,
