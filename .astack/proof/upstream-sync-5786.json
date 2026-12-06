@@ -4428,6 +4428,10 @@
       "obligation": "SYNC-5786-SELECTION"
     },
     {
+      "path": "apps/web/src/components/ChatView.imageOnlyRecovery.browser.test.tsx",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
       "path": "apps/web/src/components/ChatView.logic.browser.test.ts",
       "obligation": "SYNC-5786-SELECTION"
     },
