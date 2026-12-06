@@ -36,6 +36,9 @@ vp run dev
 Open the pairing URL printed by the dev runner. The bare origin does not authenticate
 a new browser.
 
+`vp i` installs with the Bun version that `packageManager` in `package.json` pins. Before you
+change an override, a patch or a catalog pin there, read [dependency pins](../internals/dependency-pins.md).
+
 Prefer a container? See [Dev container](../internals/devcontainer.md) for VS Code and Codespaces setup.
 
 ## Remotes
