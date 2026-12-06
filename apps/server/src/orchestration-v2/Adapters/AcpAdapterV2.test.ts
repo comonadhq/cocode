@@ -4878,7 +4878,7 @@ describe("AcpAdapterV2", () => {
       );
       assert.isTrue(items.some((item) => item.type === "user_message" && item.text.length === 0));
       assert.equal(
-        items.filter((item) => item.type === "assistant_message").at(-1)?.text,
+        items.findLast((item) => item.type === "assistant_message")?.text,
         "authoritative answer",
       );
       assert.isTrue(

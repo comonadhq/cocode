@@ -110,7 +110,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
             requireApproval: true,
           });
           yield* spendConnect(environmentAuth, approved.credential).pipe(Effect.flip);
-          const [request] = (yield* environmentAuth.listPairingLinks()).filter(
+          const request = (yield* environmentAuth.listPairingLinks()).find(
             (link) => link.connectDeviceRequest !== undefined,
           );
           assert.isDefined(request);

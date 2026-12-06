@@ -324,7 +324,7 @@ it.live(
         expect(waiting.status).toBe(403);
         expect(yield* bodyOf(waiting)).toMatchObject({ code: "connect_approval_pending" });
 
-        const [request] = (yield* environmentAuth.listPairingLinks()).filter(
+        const request = (yield* environmentAuth.listPairingLinks()).find(
           (link) => link.connectDeviceRequest !== undefined,
         );
         assert.isDefined(request);
@@ -349,7 +349,7 @@ it.live(
           proofKeyThumbprint: "waiting-device-key",
           requireApproval: true,
         });
-        const [request] = (yield* environmentAuth.listPairingLinks()).filter(
+        const request = (yield* environmentAuth.listPairingLinks()).find(
           (link) => link.connectDeviceRequest !== undefined,
         );
         assert.isDefined(request);

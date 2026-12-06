@@ -17518,9 +17518,9 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         "the fork's Bash call never reached its subagent thread",
       );
       assert.include(routing.assistantTexts(routing.childThreadId), "FORK-REPORT greetings");
-      const subagent = harness.events
-        .filter((event) => event.type === "subagent.updated")
-        .at(-1)?.subagent;
+      const subagent = harness.events.findLast(
+        (event) => event.type === "subagent.updated",
+      )?.subagent;
       assert.notEqual(subagent?.result, "/fork-probe", "the skill's name became its result");
     }).pipe(
       Effect.provide(

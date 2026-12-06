@@ -443,7 +443,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
             { proofKeyThumbprint: deviceKey },
           )
           .pipe(Effect.flip);
-        const [request] = (yield* serverAuth.listPairingLinks()).filter(
+        const request = (yield* serverAuth.listPairingLinks()).find(
           (link) => link.connectDeviceRequest !== undefined,
         );
         assert.isDefined(request);
@@ -1800,7 +1800,7 @@ it.live(
         proofKeyThumbprint: fileEditKey,
         requireApproval: true,
       });
-      const [waitingLink] = (yield* serverAuth.listPairingLinks()).filter(
+      const waitingLink = (yield* serverAuth.listPairingLinks()).find(
         (link) =>
           link.connectDeviceRequest?.verificationCode ===
           connectDeviceVerificationCode(fileEditKey),
