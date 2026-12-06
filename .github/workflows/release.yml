@@ -161,7 +161,10 @@ jobs:
         run: vp run --filter @cocode/desktop ensure:electron
 
       - name: Check
-        run: vp check
+        run: vp check --deny-warnings
+
+      - name: React Doctor
+        run: vp run doctor
 
       - name: Typecheck
         run: vp run typecheck
