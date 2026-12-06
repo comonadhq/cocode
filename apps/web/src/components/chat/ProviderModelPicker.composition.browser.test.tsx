@@ -12,8 +12,9 @@ import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { ProviderModelPicker } from "./ProviderModelPicker";
 
 const instanceId = ProviderInstanceId.make("codex");
+const EMPTY_KEYBINDINGS: ResolvedKeybindingsConfig = [];
 
-function Picker({ keybindings = [] }: { keybindings?: ResolvedKeybindingsConfig }) {
+function Picker({ keybindings = EMPTY_KEYBINDINGS }: { keybindings?: ResolvedKeybindingsConfig }) {
   const [model, setModel] = useState("original");
   return (
     <>

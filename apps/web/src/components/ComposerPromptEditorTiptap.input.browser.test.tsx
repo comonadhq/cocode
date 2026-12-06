@@ -58,12 +58,14 @@ const babysit: ServerProviderSkill = {
   enabled: true,
 };
 
+const ignoreCommandKey = () => false;
+
 function Composer({
   value,
   richTextEnabled,
   skills,
   onChange,
-  onCommandKeyDown = () => false,
+  onCommandKeyDown = ignoreCommandKey,
   importContextFragment,
   literalText = false,
   disabled = false,
