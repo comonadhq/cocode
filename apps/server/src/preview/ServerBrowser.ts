@@ -1357,7 +1357,7 @@ const make = Effect.gen(function* () {
     try {
       return await setUpTab(snapshot, opened, crashedUrl, restoreUrl);
     } catch (cause) {
-      for (const close of opened.reverse()) await close().catch(constVoid);
+      for (const close of opened.toReversed()) await close().catch(constVoid);
       throw cause;
     }
   };

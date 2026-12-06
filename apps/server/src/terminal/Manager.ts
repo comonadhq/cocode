@@ -593,7 +593,7 @@ const normalizeShellCommand = Effect.fn("terminal.normalizeShellCommand")(functi
     const fs = yield* FileSystem.FileSystem;
     const ends = [...trimmed.matchAll(/\s+/g)].map((match) => match.index);
     // Unquoted paths are ambiguous; prefer the longest existing file over flag syntax.
-    for (const end of [trimmed.length, ...ends.reverse()]) {
+    for (const end of [trimmed.length, ...ends.toReversed()]) {
       const candidate = trimmed.slice(0, end);
       const info = yield* fs
         .stat(candidate)

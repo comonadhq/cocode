@@ -2035,7 +2035,7 @@ describe("UsageService", () => {
               service.readSummary({ ...WINDOW, modelFilter: include }),
               service.readSummary({
                 ...WINDOW,
-                modelFilter: { include: [...include.include].reverse() },
+                modelFilter: { include: include.include.toReversed() },
               }),
               service.readSummary({ ...WINDOW, modelFilter: exclude }),
               service.readSummary({ ...HOURLY, modelFilter: include }),
