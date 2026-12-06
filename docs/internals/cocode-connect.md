@@ -231,7 +231,7 @@ Clients sign in with Google through Supabase OAuth with PKCE. Signups stay off. 
 - Desktop opens the system browser, because Google blocks OAuth in embedded browsers. It returns on `cocode://auth/callback`, or `cocode-dev://auth/callback` in dev. Packaged builds also claim `cocode-dev`, so close the packaged app before you sign in to a dev build.
 - iOS uses an auth session that returns on `<scheme>://auth/callback`, with the scheme of the build variant in the [app config](../../apps/mobile/app.config.ts).
 
-The Supabase redirect allow list holds every client callback and nothing broader:
+The Supabase redirect allow list must hold each client callback:
 
 - `https://code.comonad.co.uk/auth/callback` and `https://latest.code.comonad.co.uk/auth/callback`
 - `https://*.code.comonad.co.uk/auth/callback` for tunnel hosts
