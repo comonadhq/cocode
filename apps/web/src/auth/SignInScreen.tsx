@@ -38,7 +38,7 @@ function googleSignInView(status: GoogleSignInStatus): GoogleSignInView {
     case "waiting-for-browser":
       return {
         description:
-          "Finish signing in in your browser. If no browser window opened, continue with Google again.",
+          "Finish signing in in your browser. If no browser window opened, continue with Google again. Google blocks sign-in inside CoCode, so if CoCode is your default browser, choose another default browser first.",
         action: CONTINUE,
         pending: false,
       };
