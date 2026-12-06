@@ -13,6 +13,7 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as BootService from "../cloud/bootService.ts";
 import * as CliState from "../cloud/CliState.ts";
 import { CLOUD_ENDPOINT_RUNTIME_CONFIG, CLOUD_LINK_REVOKED } from "../cloud/config.ts";
+import * as HostEnrollment from "../cloud/HostEnrollment.ts";
 import { hasCloudPublicConfig } from "../cloud/publicConfig.ts";
 import { compareExactServiceVersions } from "../cloud/serviceProtocol.ts";
 import * as ServerConfig from "../config.ts";
@@ -290,9 +291,16 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
       return yield* ManagedLimits.refuseRemoteClients(policy);
     }
   }
+  const shouldDisconnect =
+    !routes.connect &&
+    (current.connect ||
+      before.connectRevoked ||
+      (before.connect !== null &&
+        Option.contains(flags.connect, false) &&
+        (yield* HostEnrollment.readLocalHostRequest) !== null));
   // Nothing to run in the background, but a route left on still gets turned off.
   if (!before.service.installed && !routes.connect && !routes.lan) {
-    if (current.connect || before.connectRevoked) {
+    if (shouldDisconnect) {
       yield* disconnectCloud({ clearAuthorization: false });
     }
     if (current.lan) yield* CliService.writeServiceEnv(baseDir, { COCODE_LAN: "false" });
@@ -337,9 +345,7 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
   }
   // A running server unlinks live; when that fails, only a restart stops its tunnel.
   const unlinkFailed =
-    !routes.connect && (current.connect || before.connectRevoked)
-      ? (yield* disconnectCloud({ clearAuthorization: false })).status === "failed"
-      : false;
+    shouldDisconnect && (yield* disconnectCloud({ clearAuthorization: false })).status === "failed";
   const previousLan = (yield* CliService.readServiceEnv(baseDir)).entries.COCODE_LAN;
   // Also with no service manager: the file records the choice that `cocode status` shows.
   yield* CliService.writeServiceEnv(baseDir, { COCODE_LAN: String(routes.lan) });

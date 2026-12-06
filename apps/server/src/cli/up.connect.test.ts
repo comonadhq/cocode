@@ -13,6 +13,8 @@ import { vi } from "vite-plus/test";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as BootService from "../cloud/bootService.ts";
+import { CLOUD_HOST_REQUEST_SECRET } from "../cloud/config.ts";
+import type { LocalHostRequest } from "../cloud/HostEnrollment.ts";
 import { upCommand } from "./up.ts";
 
 // CoCode Connect's flows run only in builds with its public config, and they call
@@ -60,6 +62,54 @@ vi.mock("./connect.ts", async (importOriginal) => {
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))(
   "cocode up with CoCode Connect",
   (it) => {
+    it.effect.each([{ installed: false }, { installed: true }])(
+      "[control:post-140-host-request-disconnect] withdraws the pending request on --no-connect (service installed: $installed)",
+      ({ installed }) =>
+        Effect.gen(function* () {
+          events.length = 0;
+          link.desired = false;
+          link.mode = "managed";
+          const fs = yield* FileSystem.FileSystem;
+          const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-up-connect-test-" });
+          const secretsDir = `${baseDir}/userdata/secrets`;
+          yield* fs.makeDirectory(secretsDir, { recursive: true });
+          yield* fs.writeFileString(`${baseDir}/service.env`, "COCODE_LAN=false\n");
+          yield* fs.writeFileString(
+            `${secretsDir}/${CLOUD_HOST_REQUEST_SECRET}.bin`,
+            JSON.stringify({
+              requestId: "fixture-request",
+              relayUrl: "https://relay.example.test",
+              hostKeyThumbprint: "fixture-key",
+              maskedAddress: "u***@example.test",
+              status: "pending",
+              expiresAt: "2030-12-01T00:00:00.000Z",
+              lastError: null,
+            } satisfies LocalHostRequest),
+          );
+          using _layer = vi.spyOn(BootService, "layer").mockReturnValue(
+            Layer.mock(BootService.BootService)({
+              status: Effect.succeed({ supported: true, installed, current: installed }),
+            }),
+          );
+
+          yield* Command.runWith(upCommand, { version: packageJson.version })([
+            "--base-dir",
+            baseDir,
+            "--no-connect",
+          ]).pipe(
+            Effect.provideService(HostProcess.Environment, {}),
+            Effect.provide(
+              Layer.mergeAll(
+                ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })),
+                Layer.fresh(TestConsole.layer),
+              ),
+            ),
+          );
+
+          expect(events).toEqual(["unlink"]);
+        }),
+    );
+
     it.effect.each([
       { label: "no link", prior: null, events: ["link", "restart", "unlink", "restart"] },
     ])("a failed restart after --connect undoes it, then restarts: $label before", (input) =>

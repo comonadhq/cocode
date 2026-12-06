@@ -384,6 +384,10 @@
       "obligation": "POST-140-ENVIRONMENT-RENAME"
     },
     {
+      "path": "apps/server/src/cli/up.connect.test.ts",
+      "obligation": "POST-140-HOST-REQUEST"
+    },
+    {
       "path": "apps/server/src/cli/up.ts",
       "obligation": "POST-140-HOST-REQUEST"
     },

@@ -21,7 +21,7 @@ Group MCP servers by stored sign-in state for the selected environment or projec
 
 Measure received and transmitted bytes per scenario. Apply the scenario and weighted composite ceilings to both transport modes. [criterion:POST-140-WIRE]
 
-A verified account can approve a pending host request addressed to it. Only the host that holds the request key can claim it. A successful claim consumes the approval. [criterion:POST-140-HOST-REQUEST]
+A verified account can approve a pending host request addressed to it. Only the host that holds the request key can claim it. A successful claim consumes the approval. Turning off Connect with `--no-connect` withdraws a pending request. [criterion:POST-140-HOST-REQUEST]
 
 Add discoverable machines on the signed-in account. An explicit removal persists on the device until the account session ends or the user restores the machine. [criterion:POST-140-ACCOUNT-CONNECTIONS]
 
