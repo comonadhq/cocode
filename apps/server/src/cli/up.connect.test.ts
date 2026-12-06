@@ -88,7 +88,13 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
           );
           using _layer = vi.spyOn(BootService, "layer").mockReturnValue(
             Layer.mock(BootService.BootService)({
-              status: Effect.succeed({ supported: true, installed, current: installed }),
+              status: Effect.succeed({
+                supported: true,
+                installed,
+                current: installed,
+                unitPath: `${baseDir}/cocode.service`,
+                logPath: `${baseDir}/boot-service.log`,
+              }),
             }),
           );
 
