@@ -362,7 +362,7 @@ const encodings = (value: string) =>
     Buffer.from(value).toString("base64").replace(/=+$/, ""),
     encodeURIComponent(value),
     Buffer.from(value).toString("hex"),
-    ...(value.length >= 8 ? [[...value].reverse().join("")] : []),
+    ...(value.length >= 8 ? [[...value].toReversed().join("")] : []),
   ].filter((form, i, all) => all.indexOf(form) === i);
 const fragments = (value: string) => {
   if (value.length < 8) return [];
