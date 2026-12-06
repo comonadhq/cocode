@@ -46,10 +46,8 @@ if (!projectRoot) {
   throw new Error("COCODE_PROJECT_ROOT is not set. Run this through the cocode.json setup action.");
 }
 
-// Use the shell for Windows vp shims. Unattended installs need pnpm's confirmation
-// flag and closed stdin so other prompts fail. A stale lockfile must fail, not be rewritten.
-// Pipe output so the failure marker can keep its tail.
-const install = NodeChildProcess.spawn("vp i --frozen-lockfile -- --yes", {
+// Windows runs vp through a shim, so the install needs a shell.
+const install = NodeChildProcess.spawn("vp i --frozen-lockfile", {
   cwd: worktree,
   shell: true,
   stdio: ["ignore", "pipe", "pipe"],
@@ -73,30 +71,6 @@ if (installStatus !== 0 || cancelSignal) {
     ? `Cancelled by ${cancelSignal}.`
     : installOutput.trimEnd().split("\n").slice(-30).join("\n");
   process.exit(installStatus || 1);
-}
-
-// pnpm cannot clone or hardlink across filesystems, so a store on another
-// device silently turns every worktree install into a full copy.
-const storeDir: unknown = JSON.parse(
-  NodeFS.readFileSync(NodePath.join(worktree, "node_modules", ".modules.yaml"), "utf8"),
-).storeDir;
-if (
-  typeof storeDir === "string" &&
-  NodeFS.statSync(storeDir).dev !== NodeFS.statSync(NodePath.join(worktree, "node_modules")).dev
-) {
-  process.stderr.write(
-    [
-      "",
-      "WARNING: the pnpm store is on a different filesystem than this worktree.",
-      `  store:    ${storeDir}`,
-      `  worktree: ${worktree}`,
-      "pnpm cannot hardlink or clone across filesystems, so it copied every package into node_modules.",
-      "Fix: put the store on the worktree's filesystem, for example:",
-      `  pnpm config set store-dir ${JSON.stringify(NodePath.join(NodePath.dirname(worktree), ".pnpm-store"))} --global`,
-      "",
-      "",
-    ].join("\n"),
-  );
 }
 
 // Worktrees link main-checkout env files; replace only symlinks so real files always survive.
