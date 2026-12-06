@@ -642,6 +642,7 @@ export default defineConfig({
           "packages/shared/src/**",
         ],
         excludeFiles: ["**/*.test.ts", "**/*.test.tsx"],
+        // Hermes has no Array#toReversed, so this code reverses a copy, which no-array-reverse flags.
         rules: { "cocode/no-hermes-unsupported-apis": "error", "unicorn/no-array-reverse": "off" },
       },
       {
