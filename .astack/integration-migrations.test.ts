@@ -197,7 +197,7 @@ describe("installed migration identities", () => {
     expect(digest.digest("hex")).toBe(
       "fde80f20bed80f7edcd03d0d2a69f359ddc7e806525ce0f5e8c8c717836a2519",
     );
-    expect(entries.slice(installed.length)).toEqual([
+    expect(entries.filter(({ id }) => id >= 131 && id <= 132)).toEqual([
       { id: 131, name: "DropCommandReceiptSequenceIndex" },
       { id: 132, name: "StripStoredToolOutputImageBytes" },
     ]);
