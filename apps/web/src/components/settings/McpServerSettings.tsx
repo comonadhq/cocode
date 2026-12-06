@@ -11,7 +11,7 @@ import { resolveProjectSettings } from "@cocode/shared/projectSettings";
 import { useAtomValue } from "@effect/atom-react";
 import { useId, useState } from "react";
 
-import { formatEnvironmentQueryError } from "../../state/query";
+import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useMcpSignInDialog } from "../chat/McpSignInDialog";
@@ -27,6 +27,7 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
 import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
 import {
@@ -67,49 +68,118 @@ export function McpServerSettings({
     projectId === undefined ? undefined : settings.projectSettingsOverrides[projectId]?.mcpServers;
   const owned = projectId === undefined ? settings.mcpServers : projectEntries;
   const effective = resolveProjectSettings(settings, projectId ?? null).settings.mcpServers;
-  const run = (input: McpServerSettingsInput) => runCommand({ environmentId, input });
   const selection = projectId === undefined ? {} : { projectId };
   const canEdit = allowed && !editingDisabled;
+  const servers = Object.entries(effective).sort(([left], [right]) => left.localeCompare(right));
+  const canSignIn = allowed && settings.mcpGatewayEnabled;
+  const statuses = useEnvironmentQuery(
+    canSignIn && servers.some(([, config]) => config.transport.type === "http")
+      ? serverEnvironment.mcpServerSignInStatuses({
+          environmentId,
+          input: { environmentId, ...selection },
+        })
+      : null,
+  );
+  const signInByName = new Map(
+    statuses.data?.kind === "statuses"
+      ? statuses.data.servers.map(({ server, signedIn }) => [server, signedIn])
+      : [],
+  );
+  const groups = {
+    "Signed in": new Array<(typeof servers)[number]>(),
+    "Available for sign-in": new Array<(typeof servers)[number]>(),
+    "Other servers": new Array<(typeof servers)[number]>(),
+  };
+  for (const entry of servers) {
+    const [name, config] = entry;
+    const status = signInByName.get(name);
+    const group =
+      config.transport.type === "http" && status === true
+        ? "Signed in"
+        : config.transport.type === "http" && config.enabled && status === false
+          ? "Available for sign-in"
+          : "Other servers";
+    groups[group].push(entry);
+  }
+  const run = async (input: McpServerSettingsInput) => {
+    const result = await runCommand({ environmentId, input });
+    if (
+      result._tag === "Success" &&
+      (result.value.kind === "saved" ||
+        result.value.kind === "signedIn" ||
+        result.value.kind === "signedOut")
+    ) {
+      statuses.refresh();
+    }
+    return result;
+  };
 
   return (
     <>
-      {Object.entries(effective)
-        .sort(([left], [right]) => left.localeCompare(right))
-        .map(([name, config]) => (
-          <SettingsRow
-            key={name}
-            title={name}
-            description={[
-              config.transport.type === "http" ? "HTTP" : "Command",
-              config.enabled ? "Enabled" : "Disabled",
-              ...(projectId !== undefined && projectEntries?.[name]?.transport === undefined
-                ? ["Inherited"]
-                : []),
-            ].join(" · ")}
-            control={
-              <div className="flex flex-wrap justify-end gap-2">
-                {allowed && settings.mcpGatewayEnabled && config.transport.type === "http" ? (
-                  <McpServerAccount
-                    server={name}
-                    projectId={projectId}
-                    run={run}
-                    enabled={config.enabled}
-                  />
-                ) : null}
-                {canEdit && owned?.[name]?.transport !== undefined ? (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    aria-label={`Edit ${name}`}
-                    onClick={() => setEditor({ name, config })}
-                  >
-                    Edit
-                  </Button>
-                ) : null}
-              </div>
-            }
-          />
-        ))}
+      {servers.length > 0 ? (
+        <Table aria-label="MCP servers">
+          <TableHeader>
+            <TableRow>
+              <TableHead scope="col">Server</TableHead>
+              <TableHead scope="col">Configuration</TableHead>
+              <TableHead scope="col">
+                <span className="sr-only">Actions</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          {Object.entries(groups).map(([label, entries]) =>
+            entries.length === 0 ? null : (
+              <TableBody key={label} aria-label={label}>
+                {label === "Other servers" && entries.length === servers.length ? null : (
+                  <TableRow>
+                    <TableHead scope="rowgroup" colSpan={3}>
+                      {label}
+                    </TableHead>
+                  </TableRow>
+                )}
+                {entries.map(([name, config]) => (
+                  <TableRow key={name}>
+                    <TableHead scope="row">{name}</TableHead>
+                    <TableCell>
+                      {[
+                        config.transport.type === "http" ? "HTTP" : "Command",
+                        config.enabled ? "Enabled" : "Disabled",
+                        ...(projectId !== undefined &&
+                        projectEntries?.[name]?.transport === undefined
+                          ? ["Inherited"]
+                          : []),
+                      ].join(" · ")}
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-wrap justify-end gap-2">
+                        {canSignIn && config.transport.type === "http" ? (
+                          <McpServerAccount
+                            server={name}
+                            projectId={projectId}
+                            run={run}
+                            enabled={config.enabled}
+                            signedIn={signInByName.get(name)}
+                          />
+                        ) : null}
+                        {canEdit && owned?.[name]?.transport !== undefined ? (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            aria-label={`Edit ${name}`}
+                            onClick={() => setEditor({ name, config })}
+                          >
+                            Edit
+                          </Button>
+                        ) : null}
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            ),
+          )}
+        </Table>
+      ) : null}
       {canEdit ? (
         <SettingsRow
           title="Add an MCP server"
@@ -147,11 +217,13 @@ function McpServerAccount({
   server,
   projectId,
   enabled,
+  signedIn,
   run,
 }: {
   readonly server: string;
   readonly projectId: ProjectId | undefined;
   readonly enabled: boolean;
+  readonly signedIn: boolean | undefined;
   readonly run: RunServerSettings;
 }) {
   const target = { server, ...(projectId === undefined ? {} : { projectId }) };
@@ -193,24 +265,28 @@ function McpServerAccount({
   };
   return (
     <>
-      <Button
-        variant="outline"
-        size="sm"
-        aria-label={`Sign in to ${server}`}
-        disabled={!enabled || signingOut}
-        onClick={() => void signIn.begin()}
-      >
-        Sign in
-      </Button>
-      <Button
-        variant="ghost"
-        size="sm"
-        aria-label={`Sign out of ${server}`}
-        disabled={signingOut}
-        onClick={() => void signOut()}
-      >
-        Sign out
-      </Button>
+      {signedIn === true ? null : (
+        <Button
+          variant="outline"
+          size="sm"
+          aria-label={`Sign in to ${server}`}
+          disabled={!enabled || signingOut}
+          onClick={() => void signIn.begin()}
+        >
+          Sign in
+        </Button>
+      )}
+      {signedIn === false ? null : (
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label={`Sign out of ${server}`}
+          disabled={signingOut}
+          onClick={() => void signOut()}
+        >
+          Sign out
+        </Button>
+      )}
       {signIn.dialog}
     </>
   );

@@ -71,6 +71,16 @@ describe("thread links", () => {
     ).toBe("[There](cocode-thread://v2/there/t1) and [Here](cocode-thread://v2/local/t1)");
   });
 
+  it("[control:post-140-thread-link-title] preserves square brackets in a thread title", () => {
+    expect(
+      relabelThreadLinks(
+        "See <cocode-thread://v2/local/t1>",
+        local,
+        () => "[Project] Set up API key",
+      ),
+    ).toBe(String.raw`See [\[Project\] Set up API key](cocode-thread://v2/local/t1)`);
+  });
+
   it("turns a v2 link it cannot resolve into plain text, never the raw link", () => {
     expect(
       relabelThreadLinks(

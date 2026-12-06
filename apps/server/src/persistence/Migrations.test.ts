@@ -56,6 +56,71 @@ const v2TableCount = Effect.gen(function* () {
 });
 
 describe("runMigrations", () => {
+  it.effect.each(["image/png", "IMAGE/PNG"])(
+    "[control:post-140-sqlite-upgrade] strips %s bytes from projections and the event log on upgrade",
+    (mimeType) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* runMigrations({ toMigrationInclusive: 130 });
+        const receiptIndex = sql`
+        SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_orch_command_receipts_sequence'
+      `;
+        assert.deepStrictEqual(yield* receiptIndex, [
+          { name: "idx_orch_command_receipts_sequence" },
+        ]);
+        const data = "iVBORw0KGgo".padEnd(4096, "A");
+        const payload = JSON.stringify({
+          id: "item-read",
+          threadId: "thread-1",
+          type: "dynamic_tool",
+          status: "completed",
+          toolName: "Read",
+          viewedImagePath: "/repo/shot.png",
+          output:
+            mimeType === "image/png"
+              ? {
+                  content: [
+                    { type: "image", source: { type: "base64", data, media_type: mimeType } },
+                  ],
+                  structuredContent: { type: "image", file: { type: mimeType, sizeBytes: 3072 } },
+                }
+              : { result: { mimeType, data } },
+        });
+        yield* sql`
+        INSERT INTO orchestration_v2_projection_turn_items (
+          turn_item_id, thread_id, ordinal, type, status, updated_at, payload_json
+        ) VALUES (
+          'item-read', 'thread-1', 1, 'dynamic_tool', 'completed', '2026-12-01T00:00:00.000Z', ${payload}
+        )
+      `;
+        yield* sql`
+        INSERT INTO orchestration_events (
+          event_id, aggregate_kind, stream_id, stream_version, event_type, occurred_at,
+          command_id, causation_event_id, correlation_id, actor_kind, payload_json, metadata_json,
+          application_event_version
+        ) VALUES (
+          'event-read', 'thread', 'thread-1', 0, 'turn-item.updated', '2026-12-01T00:00:00.000Z',
+          NULL, NULL, NULL, 'provider', ${payload}, '{}', 2
+        )
+      `;
+
+        yield* runMigrations();
+
+        const [row] = yield* sql<{ readonly payload_json: string }>`
+        SELECT payload_json FROM orchestration_v2_projection_turn_items WHERE turn_item_id = 'item-read'
+      `;
+        assert.isDefined(row);
+        assert.notInclude(row?.payload_json ?? "", data);
+        assert.include(row?.payload_json ?? "", '"viewedImagePath":"/repo/shot.png"');
+        assert.include(row?.payload_json ?? "", '"sizeBytes":3072');
+        const [event] = yield* sql<{ readonly payload_json: string }>`
+        SELECT payload_json FROM orchestration_events WHERE event_id = 'event-read'
+      `;
+        assert.strictEqual(event?.payload_json, row?.payload_json);
+        assert.deepStrictEqual(yield* receiptIndex, []);
+      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
   it.effect("refuses to start when another migration took a V2 id", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;

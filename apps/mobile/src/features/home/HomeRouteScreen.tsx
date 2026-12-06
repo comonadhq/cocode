@@ -11,12 +11,13 @@ import { pickableProjectGroups } from "@cocode/client-runtime/state/project-grou
 
 import { useProjects } from "../../state/entities";
 import {
-  steadyLiveNavigationThreadShellsAtom,
+  searchThreadShellsAtom,
   steadyNavigationThreadShellsAtom,
+  useThreadListOnScreen,
 } from "../../state/threads";
 import { useLaunchingThreads, usePendingNewTasks } from "../../state/use-pending-new-tasks";
-import { useWorkspaceState } from "../../state/workspace";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
+import { useWorkspaceState } from "../../state/workspace";
 import {
   useAdaptiveWorkspaceLayout,
   useWorkspacePaneState,
@@ -63,11 +64,13 @@ export function HomeRouteScreen() {
     Platform.OS === "android"
       ? primarySidebarSearchQuery
       : (workspace?.state.tabs.threads.query ?? localSearchQuery);
+  const searching = searchQuery.trim().length > 0;
+  useThreadListOnScreen(
+    visible && !searching && (!layout.usesSplitView || Boolean(nativePrimaryColumn)),
+  );
   const threads = useLaunchingThreads(
     useAtomValueWhileVisible(
-      searchQuery.trim().length > 0
-        ? steadyLiveNavigationThreadShellsAtom
-        : steadyNavigationThreadShellsAtom,
+      searching ? searchThreadShellsAtom : steadyNavigationThreadShellsAtom,
       visible,
     ),
   );
@@ -194,6 +197,7 @@ export function HomeRouteScreen() {
         <HomeScreen
           catalogState={catalogState}
           environments={environments}
+          savedConnectionsById={savedConnectionsById}
           onAddConnection={() => openSettings(navigation, "SettingsEnvironmentNew")}
           onArchiveThread={archiveThread}
           onDeleteThread={confirmDeleteThread}
@@ -230,7 +234,6 @@ export function HomeRouteScreen() {
           projectGroupingMode={listOptions.projectGroupingMode}
           projects={projects}
           projectSortOrder={listOptions.projectSortOrder}
-          savedConnectionsById={savedConnectionsById}
           searchQuery={searchQuery}
           selectedEnvironmentId={selectedEnvironmentId}
           selectedProjectKey={selectedProjectKey}

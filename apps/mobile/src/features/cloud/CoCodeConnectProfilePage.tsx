@@ -18,9 +18,11 @@ import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { relayEnvironmentDiscovery } from "../../state/relay";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { HostRequestsSection } from "./HostRequestsSection";
 import {
   deregisterManagedRelayEnvironmentCommand,
   useManagedRelayEnvironments,
+  useManagedRelayHostRequests,
 } from "./managedRelayState";
 
 function linkedAtLabel(value: string, locale: string): string {
@@ -45,6 +47,7 @@ function confirmDeregister(environment: RelayClientEnvironmentRecord, onConfirm:
 export function CoCodeConnectProfilePage() {
   const locale = useFormattingLocale();
   const environmentsState = useManagedRelayEnvironments();
+  const hostRequests = useManagedRelayHostRequests();
   const deregisterEnvironment = useAtomCommand(deregisterManagedRelayEnvironmentCommand, {
     reportFailure: false,
   });
@@ -129,10 +132,14 @@ export function CoCodeConnectProfilePage() {
       refreshControl={
         <RefreshControl
           refreshing={environmentsState.isPending && environmentsState.data !== null}
-          onRefresh={environmentsState.refresh}
+          onRefresh={() => {
+            environmentsState.refresh();
+            hostRequests.refresh();
+          }}
         />
       }
     >
+      <HostRequestsSection />
       <SectionHeader>Registered servers</SectionHeader>
 
       {environmentsState.error ? (

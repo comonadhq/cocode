@@ -102,6 +102,10 @@ export type McpServerConfig = typeof McpServerConfig.Type;
 const McpServerSettingsTarget = { server: McpServerName, projectId: Schema.optionalKey(ProjectId) };
 export const McpServerSettingsInput = Schema.Union([
   Schema.Struct({
+    kind: Schema.Literal("statuses"),
+    projectId: Schema.optionalKey(ProjectId),
+  }),
+  Schema.Struct({
     ...McpServerSettingsTarget,
     kind: Schema.Literal("save"),
     config: Schema.NullOr(McpServerConfig),
@@ -122,6 +126,10 @@ export const McpServerSettingsResult = Schema.Union([
   Schema.Struct({ kind: Schema.Literals(["saved", "signedIn", "signedOut"]) }),
   Schema.Struct({ kind: Schema.Literal("started"), authorizationUrl: SignInUrl }),
   Schema.Struct({ kind: Schema.Literal("status"), signedIn: Schema.Boolean }),
+  Schema.Struct({
+    kind: Schema.Literal("statuses"),
+    servers: Schema.Array(Schema.Struct({ server: McpServerName, signedIn: Schema.Boolean })),
+  }),
 ]);
 export type McpServerSettingsResult = typeof McpServerSettingsResult.Type;
 

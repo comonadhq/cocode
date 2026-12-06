@@ -24,6 +24,7 @@ const state = vi.hoisted(() => ({
   pendingOrder: null as object | null,
   dropBusy: false,
   holdingRows: false,
+  heldReplay: false,
   failedAction: null as string | null,
   titleOutcome: null as ThreadTitleRegenerationOutcome | null,
   archivedRefreshes: [] as string[],
@@ -181,6 +182,9 @@ vi.mock("../../state/thread-order", () => ({
 }));
 vi.mock("../../state/threads", () => ({
   environmentThreadShells: { threadShellsAtom: "thread-shells" },
+  showLatestThreadRows: () => {
+    state.holdingRows = state.heldReplay;
+  },
   steadyNavigationThreadShellsAtom: "thread-shells",
   steadyShellsHoldingAtom: "steady-shells-holding",
   threadEnvironment: {
@@ -264,6 +268,7 @@ beforeEach(() => {
   state.pendingOrder = null;
   state.dropBusy = false;
   state.holdingRows = false;
+  state.heldReplay = false;
   state.scopes = new Map([
     [primaryEnvironmentId, new Set([AuthOrchestrationOperateScope])],
     [otherEnvironmentId, new Set<string>()],
@@ -326,9 +331,10 @@ describe("pinned thread operation permissions", () => {
     ];
 
     state.holdingRows = true;
+    state.heldReplay = true;
     expect(await useThreadListActions().moveThread(moved, "up")).toBe(false);
     expect(state.requests).toEqual([]);
-    state.holdingRows = false;
+    state.heldReplay = false;
 
     expect(await useThreadListActions().moveThread(moved, "up")).toBe(true);
     expect(state.requests).toEqual([
@@ -338,6 +344,26 @@ describe("pinned thread operation permissions", () => {
 });
 
 describe("thread reorder connection availability", () => {
+  it("returns a pinned thread to auto-sorted Active without writing an order key", async () => {
+    const thread = makeThread({ pinnedAt: "2026-09-02T00:00:00.000Z", pinOrderKey: "m" });
+    state.shells = [thread];
+
+    expect(
+      await useThreadListActions().moveThread(
+        thread,
+        { section: "active", targetId: null, placement: "before" },
+        { skipActiveReorder: true },
+      ),
+    ).toBe(true);
+    expect(state.requests).toEqual([
+      {
+        action: "unpin",
+        environmentId: primaryEnvironmentId,
+        input: { threadId: thread.id },
+      },
+    ]);
+  });
+
   const offlineNeighborCase = (pinnedAt: string | null) => {
     const moved = makeThread({ pinnedAt });
     state.shells = [

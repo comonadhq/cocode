@@ -76,9 +76,16 @@ function matchListItemFence(line: string): { marker: string; indent: number } | 
   return fence ? { marker: fence[2]!, indent: col } : null;
 }
 
+function extendsPrefix(text: string, prefix: string): boolean {
+  if (prefix.length === 0) return true;
+  if (text.length < prefix.length) return false;
+  return text.length === prefix.length ? text === prefix : text.slice(0, prefix.length) === prefix;
+}
+
 /** Scans the terminated lines of `text`, resuming after `previous` when `text` extends it. */
 function advanceScan(previous: AssistantTextScan, text: string): AssistantTextScan {
-  const resumed = text.startsWith(previous.text);
+  if (text === previous.text) return previous;
+  const resumed = extendsPrefix(text, previous.text);
   let { openFence, boundary, lineStart, titleAwaitingContent } = resumed ? previous : EMPTY_SCAN;
   let searchFrom = resumed ? previous.text.length : 0;
   if (resumed && text.charCodeAt(searchFrom - 1) === 13 && text.charCodeAt(searchFrom) === 10) {
@@ -245,7 +252,7 @@ export function makeAssistantStreamingFilter(
       const scan = advanceScan(previous?.scan ?? EMPTY_SCAN, message.text);
       const boundary = readyBoundary(scan);
       const ready = boundary === -1 ? "" : message.text.slice(0, boundary);
-      if (delivered.startsWith(ready)) return hold(scan);
+      if (extendsPrefix(delivered, ready)) return hold(scan);
       track(key, {
         text: ready,
         at: now,

@@ -29,6 +29,7 @@ export const ConnectionCatalogDocument = Schema.Struct({
   disabledEnvironmentIds: Schema.Array(EnvironmentId).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed([])),
   ),
+  removedEnvironmentIds: Schema.optionalKey(Schema.Array(EnvironmentId)),
 });
 export type ConnectionCatalogDocument = typeof ConnectionCatalogDocument.Type;
 
@@ -129,7 +130,15 @@ export function registerConnectionInCatalog(
   registration: ConnectionRegistration,
   routes: ReadonlyArray<PersistedConnectionTarget> = [registration.target],
 ): ConnectionCatalogDocument {
-  const next = setRoutesInCatalog(document, registration.target.environmentId, routes);
+  const environmentId = registration.target.environmentId;
+  const routed = setRoutesInCatalog(document, environmentId, routes);
+  const next =
+    routed.removedEnvironmentIds?.includes(environmentId) === true
+      ? {
+          ...routed,
+          removedEnvironmentIds: routed.removedEnvironmentIds.filter((id) => id !== environmentId),
+        }
+      : routed;
 
   switch (registration._tag) {
     case "RelayConnectionRegistration":
@@ -158,6 +167,10 @@ export function removeConnectionFromCatalog(
   const next = setRoutesInCatalog(document, environmentId, []);
   return {
     ...next,
+    removedEnvironmentIds: [
+      ...(next.removedEnvironmentIds ?? []).filter((id) => id !== environmentId),
+      environmentId,
+    ],
     remoteDpopTokens: removeCatalogValue(
       next.remoteDpopTokens,
       (value) => value.environmentId,
@@ -193,6 +206,13 @@ export function setConnectionEnabledInCatalog(
     ...document,
     disabledEnvironmentIds: registered && !enabled ? [...without, environmentId] : without,
   };
+}
+
+export function forgetRemovedConnectionsInCatalog(
+  document: ConnectionCatalogDocument,
+): ConnectionCatalogDocument {
+  if ((document.removedEnvironmentIds ?? []).length === 0) return document;
+  return { ...document, removedEnvironmentIds: [] };
 }
 
 export function putRemoteDpopTokenInCatalog(

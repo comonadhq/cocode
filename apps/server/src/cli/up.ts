@@ -13,6 +13,7 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as BootService from "../cloud/bootService.ts";
 import * as CliState from "../cloud/CliState.ts";
 import { CLOUD_ENDPOINT_RUNTIME_CONFIG, CLOUD_LINK_REVOKED } from "../cloud/config.ts";
+import * as HostEnrollment from "../cloud/HostEnrollment.ts";
 import { hasCloudPublicConfig } from "../cloud/publicConfig.ts";
 import { compareExactServiceVersions } from "../cloud/serviceProtocol.ts";
 import * as ServerConfig from "../config.ts";
@@ -26,6 +27,11 @@ import {
   runCloudCommand,
   waitForReachability,
 } from "./connect.ts";
+import {
+  connectRequestCommand,
+  hostRequestFlags,
+  requestHostEnrollment,
+} from "./connectRequest.ts";
 import { resolveHostCliCommand } from "./invocation.ts";
 import * as CliService from "./service.ts";
 import * as ManagedLimits from "../policy/managedLimits.ts";
@@ -285,9 +291,16 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
       return yield* ManagedLimits.refuseRemoteClients(policy);
     }
   }
+  const shouldDisconnect =
+    !routes.connect &&
+    (current.connect ||
+      before.connectRevoked ||
+      (before.connect !== null &&
+        Option.contains(flags.connect, false) &&
+        (yield* HostEnrollment.readLocalHostRequest) !== null));
   // Nothing to run in the background, but a route left on still gets turned off.
   if (!before.service.installed && !routes.connect && !routes.lan) {
-    if (current.connect || before.connectRevoked) {
+    if (shouldDisconnect) {
       yield* disconnectCloud({ clearAuthorization: false });
     }
     if (current.lan) yield* CliService.writeServiceEnv(baseDir, { COCODE_LAN: "false" });
@@ -332,9 +345,7 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
   }
   // A running server unlinks live; when that fails, only a restart stops its tunnel.
   const unlinkFailed =
-    !routes.connect && (current.connect || before.connectRevoked)
-      ? (yield* disconnectCloud({ clearAuthorization: false })).status === "failed"
-      : false;
+    shouldDisconnect && (yield* disconnectCloud({ clearAuthorization: false })).status === "failed";
   const previousLan = (yield* CliService.readServiceEnv(baseDir)).entries.COCODE_LAN;
   // Also with no service manager: the file records the choice that `cocode status` shows.
   yield* CliService.writeServiceEnv(baseDir, { COCODE_LAN: String(routes.lan) });
@@ -493,16 +504,47 @@ export const upCommand = Command.make("up", {
 export const connectCommand = Command.make("connect", {
   ...projectLocationFlags,
   headless: headlessFlag,
+  ...hostRequestFlags,
 }).pipe(
-  Command.withDescription("Set up CoCode Connect for this machine. Same as `cocode up --connect`."),
+  Command.withDescription(
+    "Set up CoCode Connect for this machine. Same as `cocode up --connect`. With --for, ask a signed-in device to add it instead of signing in here.",
+  ),
+  Command.withExamples([
+    { command: "cocode connect", description: "Sign in here and turn on CoCode Connect." },
+    {
+      command: "cocode connect --for you@example.com --json",
+      description: "Ask to join that account. Approve from a signed-in device, even hours later.",
+    },
+    { command: "cocode connect request status", description: "Check that request." },
+  ]),
   Command.withHandler((flags) =>
     runCloudCommand(
       flags,
-      setUp({ ...flags, connect: Option.some(true), lan: Option.none(), yes: false }),
+      Effect.gen(function* () {
+        if (Option.isSome(flags.for)) {
+          return yield* requestHostEnrollment({
+            baseDir: flags.baseDir,
+            address: flags.for.value,
+            json: flags.json,
+          });
+        }
+        if (flags.json) {
+          return yield* new CliError.UserError({
+            cause: "connect",
+            userMessage: "--json needs --for.",
+          });
+        }
+        return yield* setUp({
+          ...flags,
+          connect: Option.some(true),
+          lan: Option.none(),
+          yes: false,
+        });
+      }),
       { quietLogs: true },
     ),
   ),
-  Command.withSubcommands(connectSubcommands),
+  Command.withSubcommands([...connectSubcommands, connectRequestCommand]),
 );
 
 /** `cocode status --json`, for scripts and agents. */

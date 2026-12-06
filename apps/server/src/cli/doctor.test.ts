@@ -196,7 +196,7 @@ it.effect("warns how long reclaiming can take and reports each step with its ela
             inspect: () =>
               Effect.succeed({
                 databaseBytes: 12.8 * 1024 ** 3,
-                reclaimableBytes: 0,
+                reclaimableBytes: 12.8 * 1024 ** 3 - 1024,
                 incrementalVacuumEnabled: false,
                 legacyDatabaseBytes: null,
                 legacyOnlyRecords: null,
@@ -243,4 +243,74 @@ it.effect("warns how long reclaiming can take and reports each step with its ela
       "each compaction step must print one line with the elapsed time as it starts",
     );
   }).pipe(Effect.provide(layerHost)),
+);
+
+it.effect.each([
+  {
+    databaseDirectory: ".",
+    reason: "DatabaseInsufficientSpaceError",
+    message: "of free disk space in ",
+  },
+  {
+    databaseDirectory: "missing",
+    reason: "DiskSpaceCheckError",
+    message: "Could not check free disk space.",
+  },
+])(
+  "--fix refuses to pause for database repair on $reason",
+  ({ databaseDirectory, reason, message }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-doctor-space-" });
+      const calls: string[] = [];
+      const hugeLiveBytes = 1024 ** 5;
+      const refused = yield* runDoctor(
+        {
+          dbPath: path.join(stateDir, databaseDirectory, "statev2.sqlite"),
+          serverRuntimeStatePath: path.join(stateDir, "server-runtime.json"),
+        },
+        { fix: true, dryRun: false, interactive: false },
+      ).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            Layer.mock(BootService.BootService)({
+              withStopped: (operation) =>
+                Effect.sync(() => calls.push("pause")).pipe(
+                  Effect.andThen(operation),
+                  Effect.ensuring(Effect.sync(() => calls.push("resume"))),
+                ),
+            }),
+            Layer.succeed(DatabaseMaintenance, {
+              inspect: () =>
+                Effect.succeed({
+                  databaseBytes: hugeLiveBytes,
+                  reclaimableBytes: 0,
+                  incrementalVacuumEnabled: false,
+                  legacyDatabaseBytes: null,
+                  legacyOnlyRecords: null,
+                }),
+              compact: () =>
+                Effect.sync(() => {
+                  calls.push("compact");
+                  return {
+                    beforeBytes: hugeLiveBytes,
+                    afterBytes: hugeLiveBytes,
+                    deletedEventCount: 0,
+                    deletedReceiptCount: 0,
+                  };
+                }),
+              removeLegacyDatabase: () => Effect.void,
+            }),
+          ),
+        ),
+        Effect.result,
+      );
+      assert.deepEqual(calls, []);
+      assert.equal(refused._tag, "Failure");
+      if (refused._tag === "Failure") {
+        assert.equal(refused.failure._tag, reason);
+        assert.include(refused.failure.message, message);
+      }
+    }).pipe(Effect.provide(layerHost)),
 );

@@ -10,6 +10,7 @@ import {
   type ProviderMcpSignInCompleteResult,
   type ProviderMcpSignInStartInput,
   type ProviderMcpSignInStartResult,
+  type ResolvedMcpServer,
 } from "@cocode/contracts";
 import * as McpProviderSessions from "@cocode/provider-core/server/McpProviderSessions";
 import { resolveProjectSettings } from "@cocode/shared/projectSettings";
@@ -53,6 +54,18 @@ export class McpSignIn extends Context.Service<
 
 const isSignInError = Schema.is(ProviderMcpSignInError);
 const signInOwner = (...parts: ReadonlyArray<string | null>) => JSON.stringify(parts);
+
+function settingsSignInTargets(
+  servers: ReadonlyArray<ResolvedMcpServer>,
+  environmentId: EnvironmentId,
+  accountId: string,
+): ReadonlyArray<McpClientOAuth.McpOAuthServer> {
+  return servers.flatMap(({ name, transport }) =>
+    transport.type === "http" && parseCredentialDestination(transport.url) !== undefined
+      ? [{ name, transport, environmentId, accountId }]
+      : [],
+  );
+}
 
 const make = Effect.gen(function* () {
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
@@ -295,8 +308,9 @@ const make = Effect.gen(function* () {
     input: McpServerSettingsInput,
     caller: { readonly environmentId: EnvironmentId; readonly sessionId: AuthSessionId },
   ): Effect.fn.Return<McpServerSettingsResult, ProviderMcpSignInError | ServerSettingsError> {
+    const serverName = input.kind === "statuses" ? "MCP servers" : input.server;
     if (settings === undefined)
-      return yield* fail(input.server, "MCP server settings are unavailable.");
+      return yield* fail(serverName, "MCP server settings are unavailable.");
     const projectId = input.projectId;
     if (
       projectId !== undefined &&
@@ -305,7 +319,7 @@ const make = Effect.gen(function* () {
           yield* projects.get(projectId).pipe(Effect.orElseSucceed(() => Option.none())),
         ))
     ) {
-      return yield* fail(input.server, "The selected project is unavailable.");
+      return yield* fail(serverName, "The selected project is unavailable.");
     }
     if (input.kind === "save") {
       yield* projectId === undefined
@@ -314,43 +328,50 @@ const make = Effect.gen(function* () {
       return { kind: "saved" };
     }
     if (gateway === undefined || oauth === undefined)
-      return yield* fail(input.server, "Shared MCP sign-in is unavailable.");
+      return yield* fail(serverName, "Shared MCP sign-in is unavailable.");
     const account = yield* gateway.account;
     if (account === undefined)
       return yield* fail(
-        input.server,
+        serverName,
         "Link this environment to your CoCode account to use shared MCP sign-in.",
       );
     const config = yield* settings.getSettings;
     if (!config.mcpGatewayEnabled && input.kind !== "signOut")
-      return yield* fail(input.server, "Turn on shared MCP sign-in in Labs.");
-    const selected = resolveProjectSettings(config, projectId ?? null).settings.mcpServers[
-      input.server
-    ];
+      return yield* fail(serverName, "Turn on shared MCP sign-in in Labs.");
+    const servers = resolveProjectSettings(config, projectId ?? null).settings.mcpServers;
+    if (input.kind === "statuses") {
+      const { servers: resolved } = yield* resolveMcpEnvironmentReferences(
+        Object.entries(servers).flatMap(([name, { transport }]) =>
+          transport.type === "http" ? [{ name, transport }] : [],
+        ),
+      );
+      const statuses = yield* Effect.forEach(
+        settingsSignInTargets(resolved, caller.environmentId, account.id),
+        (target) =>
+          oauth
+            .holdsToken(target)
+            .pipe(Effect.map((signedIn) => ({ server: target.name, signedIn }))),
+        { concurrency: 4 },
+      );
+      return { kind: "statuses", servers: statuses };
+    }
+    const selected = servers[input.server];
     if (
       selected?.transport.type !== "http" ||
       (!selected.enabled && (input.kind === "start" || input.kind === "complete"))
     ) {
       return yield* fail(input.server, "Enable this HTTP MCP server before signing in.");
     }
-    const [server] = (yield* resolveMcpEnvironmentReferences([
+    const { servers: resolved } = yield* resolveMcpEnvironmentReferences([
       { name: input.server, transport: selected.transport },
-    ])).servers;
-    if (
-      server?.transport.type !== "http" ||
-      parseCredentialDestination(server.transport.url) === undefined
-    ) {
+    ]);
+    const [target] = settingsSignInTargets(resolved, caller.environmentId, account.id);
+    if (target === undefined) {
       return yield* fail(
         input.server,
         "The MCP server needs a valid HTTPS or loopback HTTP address.",
       );
     }
-    const target = {
-      ...server,
-      transport: server.transport,
-      environmentId: caller.environmentId,
-      accountId: account.id,
-    };
     const owner = signInOwner(caller.sessionId, account.linkStamp, projectId ?? null);
     const authorized = Effect.gen(function* () {
       const liveAccount = yield* gateway.account;

@@ -69,6 +69,7 @@ import * as ApnsDeliveries from "./agentActivity/ApnsDeliveries.ts";
 import * as CloudflareApiPause from "./environments/CloudflareApiPause.ts";
 import * as EnvironmentConnector from "./environments/EnvironmentConnector.ts";
 import * as EnvironmentLinker from "./environments/EnvironmentLinker.ts";
+import * as HostRequests from "./environments/HostRequests.ts";
 import * as EnvironmentPublishSignatures from "./environments/EnvironmentPublishSignatures.ts";
 import * as ManagedEndpointProvider from "./environments/ManagedEndpointProvider.ts";
 import * as ManagedEndpointReaper from "./environments/ManagedEndpointReaper.ts";
@@ -111,6 +112,8 @@ const layerRelayApi = Layer.mergeAll(
   RelayHttpApi.layerTokenApi,
   RelayHttpApi.layerDpopClientApi,
   RelayHttpApi.layerServerApi,
+  RelayHttpApi.layerHostEnrollmentApi,
+  RelayHttpApi.layerHostRequestClientApi,
   SharedContextHttp.layerSharedContextAccountApi,
   SharedContextHttp.layerSharedContextEnvironmentApi,
 );
@@ -222,6 +225,13 @@ export const layer = Api.make(
         period: HookForwarder.RELAY_HOOK_ENDPOINT_RATE_LIMIT.periodSeconds,
       },
     });
+    const hostRequestRateLimit = yield* Cloudflare.RateLimit("HOST_REQUEST_CREATE_RATE_LIMIT", {
+      namespaceId: 1004,
+      simple: {
+        limit: HostRequests.HOST_REQUEST_CREATE_RATE_LIMIT.limit,
+        period: HostRequests.HOST_REQUEST_CREATE_RATE_LIMIT.periodSeconds,
+      },
+    });
     const hookInboxes = yield* HookInboxObject.HookInboxObject;
 
     const alchemyRuntimeContext: Alchemy.BaseRuntimeContext = yield* Cloudflare.Worker;
@@ -285,7 +295,14 @@ export const layer = Api.make(
       Layer.provideMerge(MobileRegistrations.layer),
       Layer.provideMerge(AgentActivityPublisher.layer),
       Layer.provideMerge(EnvironmentConnector.layer),
-      Layer.provideMerge(Layer.merge(EnvironmentLinker.layer, SharedContextLedger.layer)),
+      Layer.provideMerge(
+        HostRequests.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(HostRequests.layerStore, HostRequests.layerSupabaseAccountAddresses),
+          ),
+          Layer.provideMerge(Layer.merge(EnvironmentLinker.layer, SharedContextLedger.layer)),
+        ),
+      ),
       Layer.provideMerge(
         Layer.mergeAll(
           EnvironmentPublishSignatures.layer,
@@ -371,9 +388,20 @@ export const layer = Api.make(
       allowHook: allowWith(hookRateLimit),
       allowEndpoint: allowWith(hookEndpointRateLimit),
     });
+    const layerHostRequestRateLimiter = Layer.succeed(HostRequests.HostRequestRateLimiter, {
+      allowCreate: Effect.fn("HostRequestRateLimiter.allowCreate")((key) =>
+        hostRequestRateLimit.limit({ key }).pipe(
+          Effect.map((result) => result.success),
+          Effect.provideService(Alchemy.RuntimeContext, alchemyRuntimeContext),
+          Effect.catch(() =>
+            Effect.logWarning("Host request rate limiter unavailable").pipe(Effect.as(false)),
+          ),
+        ),
+      ),
+    });
 
     const layerApp = Layer.merge(
-      layerRelayApi,
+      layerRelayApi.pipe(Layer.provide(layerHostRequestRateLimiter)),
       HookForwarder.layerApi.pipe(
         Layer.provide(HookForwarder.layer),
         Layer.provide(layerHookRateLimiter),

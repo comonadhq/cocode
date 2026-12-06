@@ -1,7 +1,12 @@
+import type { EnvironmentId } from "@cocode/contracts";
+import { sql } from "drizzle-orm";
 import type {
   RelayAgentActivityAggregateState,
   RelayAgentActivityState,
   RelayAgentAwarenessPreferences,
+  RelayHostRequestObserved,
+  RelayHostRequestReported,
+  RelayHostRequestStatus,
   RelayManagedEndpointOrigin,
 } from "@cocode/contracts/relay";
 export * from "../sharedContext/schema.ts";
@@ -238,5 +243,32 @@ export const relayDpopProofs = pgTable.withRLS(
     // No index on expires_at: pruning a few minutes of proofs is cheaper as a scan than
     // maintaining a second index on every request's insert.
     primaryKey({ columns: [table.thumbprint, table.jti] }),
+  ],
+);
+
+export const relayHostRequests = pgTable.withRLS(
+  "relay_host_requests",
+  {
+    requestId: varchar("request_id", { length: 64 }).primaryKey(),
+    environmentId: varchar("environment_id", { length: 191 }).notNull().$type<EnvironmentId>(),
+    environmentPublicKey: text("environment_public_key").notNull(),
+    hostKeyThumbprint: varchar("host_key_thumbprint", { length: 64 }).notNull(),
+    addressDigest: varchar("address_digest", { length: 64 }).notNull(),
+    managedTunnelsEnabled: boolean("managed_tunnels_enabled").notNull(),
+    reportedJson: jsonb("reported_json").notNull().$type<RelayHostRequestReported>(),
+    observedJson: jsonb("observed_json").$type<RelayHostRequestObserved>(),
+    status: varchar("status", { length: 16 }).notNull().$type<RelayHostRequestStatus>(),
+    approverUserId: varchar("approver_user_id", { length: 255 }),
+    createdAt: varchar("created_at", { length: 64 }).notNull(),
+    lastSeenAt: varchar("last_seen_at", { length: 64 }).notNull(),
+    expiresAt: varchar("expires_at", { length: 64 }).notNull(),
+    decidedAt: varchar("decided_at", { length: 64 }),
+  },
+  (table) => [
+    index("idx_relay_host_requests_address").on(table.addressDigest, table.createdAt),
+    uniqueIndex("idx_relay_host_requests_active_key")
+      .on(table.environmentId, table.hostKeyThumbprint)
+      .where(sql`${table.status} in ('pending', 'approved')`),
+    index("idx_relay_host_requests_expires").on(table.expiresAt),
   ],
 );

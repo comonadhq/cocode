@@ -34,6 +34,10 @@ import {
 
 export function SettingsLabsRouteScreen() {
   const insets = useSafeAreaInsets();
+  const savePreferences = useAtomCommand(saveMobilePreferences);
+  const preferences = useAtomValue(mobilePreferencesAtom);
+  const boringSidebarEnabled =
+    AsyncResult.isSuccess(preferences) && preferences.value.boringSidebarEnabled === true;
 
   return (
     <SettingsScreen title="Labs">
@@ -44,6 +48,23 @@ export function SettingsLabsRouteScreen() {
         contentContainerClassName="gap-6 px-5 pt-4"
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
+        <View className="gap-3">
+          <SettingsSection title="Sidebar">
+            <SettingsSwitchRow
+              icon="folder"
+              label="Boring sidebar (group by project)"
+              disabled={!AsyncResult.isSuccess(preferences)}
+              value={boringSidebarEnabled}
+              onValueChange={(value) => {
+                void savePreferences({ boringSidebarEnabled: value });
+              }}
+            />
+          </SettingsSection>
+          <Text className="px-2 text-sm text-foreground-muted">
+            Group active threads into project folders. Pinned threads stay above the folders.
+            Snoozed and Settled stay below them.
+          </Text>
+        </View>
         <MachineBetaSection
           title="Shared MCP sign-in"
           icon="link"

@@ -37,6 +37,33 @@ const serveMachine = (descriptor: ExecutionEnvironmentDescriptor) =>
     ),
   );
 
+it.effect("names an environment without changing unrelated settings", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const baseDir = yield* fs.makeTempDirectoryScoped();
+      const { settingsPath } = yield* ServerConfig.deriveServerPaths(baseDir, undefined);
+      yield* fs.makeDirectory(NodePath.dirname(settingsPath), { recursive: true });
+      yield* fs.writeFileString(settingsPath, '{"linkedEnvironmentsEnabled":true}\n');
+
+      const name = (...args: ReadonlyArray<string>) =>
+        runCli(["environment", "name", "--base-dir", baseDir, ...args]);
+      yield* name("  Studio  ");
+      expect(JSON.parse(yield* fs.readFileString(settingsPath))).toEqual({
+        linkedEnvironmentsEnabled: true,
+        environmentName: "Studio",
+      });
+      yield* name();
+      expect((yield* TestConsole.logLines).at(-1)).toBe("Studio\n");
+
+      yield* name("--reset");
+      expect(JSON.parse(yield* fs.readFileString(settingsPath))).toEqual({
+        linkedEnvironmentsEnabled: true,
+      });
+    }),
+  ).pipe(Effect.provide(Layer.mergeAll(layerCliRuntime, TestConsole.layer))),
+);
+
 it.effect("links a file of environments, reports each line, and fails when one did not link", () =>
   Effect.scoped(
     Effect.gen(function* () {

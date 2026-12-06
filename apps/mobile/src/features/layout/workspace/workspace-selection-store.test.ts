@@ -57,7 +57,6 @@ vi.mock("../../../native/NativeWorkspaceColumns", () => ({
   nativeWorkspaceColumnsSupportedFor: () => true,
 }));
 vi.mock("../../../lib/layout", () => ({ deriveLayout: () => ({ usesSplitView: true }) }));
-// The environment catalog and the chat's snapshot have not loaded yet, as on a cold start.
 vi.mock("../../../connection/catalog", () => ({
   environmentCatalog: { catalogValueAtom: { isReady: false } },
 }));
@@ -65,15 +64,17 @@ vi.mock("../../../state/presentation", () => ({ environmentPresentations: {} }))
 vi.mock("../../../state/atom-registry", () => ({
   appAtomRegistry: { get: (atom: unknown) => atom },
 }));
+vi.mock("../../../state/shell", () => ({
+  environmentShell: { stateValueAtom: () => ({ removedAt: new Map() }) },
+}));
 vi.mock("../../../state/threads", () => ({
-  environmentThreadShells: {},
+  environmentThreadShells: { environmentThreadIndexAtom: () => new Map() },
   startOpeningEnvironmentThread: vi.fn(),
-  threadEnvironment: { snapshotAtom: () => undefined },
 }));
 
 import { launchWorkspaceURL } from "./workspace-selection-store";
 
-it("reopens a remembered chat whose id has reserved characters at that same chat", async () => {
+it("[control:post-140-mobile-reopen] reopens a remembered chat whose id has reserved characters at that same chat", async () => {
   const url = await launchWorkspaceURL();
   expect(url).not.toBeNull();
 

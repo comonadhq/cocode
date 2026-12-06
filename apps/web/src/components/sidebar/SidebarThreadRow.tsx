@@ -24,9 +24,12 @@ import {
   resolveThreadActivityTimestamp,
 } from "@cocode/client-runtime/state/thread-sort";
 import { type EnvironmentThreadSearchMatch } from "@cocode/client-runtime/state/thread-search";
-import { formatWorkingDurationLabel } from "@cocode/client-runtime/state/models";
+import {
+  formatWorkingDurationLabel,
+  workingDurationShownMs,
+} from "@cocode/client-runtime/state/models";
 import { scopeThreadRef, scopedThreadKey } from "@cocode/client-runtime/environment";
-import { toServerClock } from "@cocode/client-runtime/clock";
+import { secondTick, toServerClock } from "@cocode/client-runtime/clock";
 import {
   AuthOrchestrationOperateScope,
   type ContextMenuSource,
@@ -65,6 +68,7 @@ import {
   Fragment,
   useRef,
   useState,
+  useSyncExternalStore,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -77,7 +81,6 @@ import { useOpenPrLink } from "../../lib/openPullRequestLink";
 import { useUiStateStore } from "../../uiStateStore";
 import { useThreadSelectionStore } from "../../threadSelectionStore";
 import { useNowMinute } from "../../hooks/useNowMinute";
-import { useNowSecond } from "../../hooks/useNowSecond";
 import { vcsEnvironment, vcsBranchRevalidation } from "../../state/vcs";
 import { useSidebarLinkedIssueState } from "../../state/issues";
 import { useEnvironmentQuery } from "../../state/query";
@@ -208,15 +211,13 @@ function WorkingDuration(props: { environmentId: EnvironmentId; startedAt: strin
   return <WorkingDurationLabel environmentId={props.environmentId} startedMs={startedMs} />;
 }
 
-// Self-ticking so only this span re-renders each second, not the whole row;
-// the shared tick lands every working row's update in the same frame.
 function WorkingDurationLabel(props: { environmentId: EnvironmentId; startedMs: number }) {
-  const nowMs = useNowSecond();
-  return (
-    <span className="tabular-nums">
-      {formatWorkingDurationLabel(toServerClock(props.environmentId, nowMs) - props.startedMs)}
-    </span>
-  );
+  const readShownMs = () =>
+    workingDurationShownMs(
+      toServerClock(props.environmentId, secondTick.getSnapshot()) - props.startedMs,
+    );
+  const shownMs = useSyncExternalStore(secondTick.subscribe, readShownMs, readShownMs);
+  return <span className="tabular-nums">{formatWorkingDurationLabel(shownMs)}</span>;
 }
 
 function terminalProcessLabel(count: number): string {

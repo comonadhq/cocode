@@ -68,6 +68,16 @@ export function relayProtectedErrorMessage(error: RelayProtectedError): string {
       return "Relay rejected an expired agent activity publish proof.";
     case "RelayAgentActivityPublishProofInvalidError":
       return `Relay rejected the agent activity publish proof (${error.reason}).`;
+    case "RelayHostRequestInvalidError":
+      return error.reason === "key_mismatch"
+        ? "The machine key does not match this request."
+        : "Relay rejected the machine request.";
+    case "RelayHostRequestNotFoundError":
+      return "Relay could not find this machine request.";
+    case "RelayHostRequestConflictError":
+      return `This machine request is already ${error.status}.`;
+    case "RelayHostRequestRateLimitedError":
+      return "There are too many pending machine requests. Try again later.";
     case "RelayInternalError":
       return `Relay encountered an internal error (${error.reason}).`;
   }

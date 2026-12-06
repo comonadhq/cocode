@@ -888,8 +888,9 @@ export const layer = Layer.effect(
       taskId: ScheduledTaskId,
       threadId: ThreadId,
     ) {
-      const { runs } = yield* threadManagement.getThreadRecords(threadId, ["runs"]);
-      const queued = runs.filter((run) => run.status === "queued");
+      const { runs: queued } = yield* threadManagement.getThreadRecords(threadId, ["runs"], {
+        runStatuses: ["queued"],
+      });
       if (queued.length === 0) return null;
       const queuedMessageIds = new Set(queued.map((run) => run.userMessageId));
       const { messages } = yield* threadManagement.getThreadRecords(threadId, ["messages"], {

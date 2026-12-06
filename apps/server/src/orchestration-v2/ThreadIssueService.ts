@@ -131,18 +131,35 @@ const make = Effect.gen(function* () {
     const projectId = input.projectId ?? threadProjectId;
     if (input.issue.kind === "url") {
       const resolved = yield* issues.resolveUrl(input.issue.url, projectId);
-      return { ref: identityOf(resolved), url: input.issue.url, verifiedIssue: resolved.issue };
+      return {
+        ref: identityOf(resolved),
+        url: input.issue.url,
+        verifiedIssue: resolved.issue,
+        trackerlessProjectId:
+          !resolved.writable && resolved.projectId !== projectId ? projectId : undefined,
+      };
     }
     const scope = yield* issues
       .projectScope(projectId)
       .pipe(Effect.mapError(() => new IssueService.IssueProjectNotFoundError({ projectId })));
-    return { ref: { ...scope, key: input.issue.key }, url: undefined, verifiedIssue: undefined };
+    return {
+      ref: { ...scope, key: input.issue.key },
+      url: undefined,
+      verifiedIssue: undefined,
+      trackerlessProjectId: undefined,
+    };
   });
 
   const link: ThreadIssueService["Service"]["link"] = Effect.fn("ThreadIssueService.link")(
     function* (input) {
       const thread = yield* requireThread(input.threadId);
       const target = yield* resolveTarget(input, thread.projectId);
+      if (target.trackerlessProjectId !== undefined) {
+        return yield* new IssueOperationError({
+          operation: "link",
+          detail: `Project ${target.trackerlessProjectId} has no ${target.ref.host} issue tracker for ${target.ref.scope}.`,
+        });
+      }
       const issue = target.verifiedIssue ?? (yield* issues.detail(target.ref));
       const url = target.url ?? issue.url;
       const latest = yield* requireThread(thread.id);

@@ -10,6 +10,10 @@ It exercises the real v2 projection and client reducers. This matters because th
 built-app benchmark fixtures seed v1 orchestration events; running those fixtures against a v2
 client can produce reassuring timings while missing the active transport path.
 
+Use `vp run report:wire run --out <path>` to record bidirectional HTTP and WebSocket bytes in compressed and uncompressed modes.
+Use `vp run report:wire compare <before> <after>` to compare snapshots.
+The server and client fixtures enforce byte ceilings. The PR report compares results with the latest available baseline from the base branch.
+
 The v2 checks pin these invariants:
 
 - Cold opens and history pages stop at about 1 MiB of encoded rows. A window that holds a user

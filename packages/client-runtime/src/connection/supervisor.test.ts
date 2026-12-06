@@ -876,6 +876,7 @@ describe("EnvironmentSupervisor", () => {
       expect(yield* SubscriptionRef.get(supervisor.state)).toMatchObject({
         phase: "connected",
         generation: 1,
+        confirmedResumes: 1,
       });
     }).pipe(Effect.provide(TestClock.layer())),
   );
@@ -1526,6 +1527,9 @@ describe("EnvironmentSupervisor", () => {
         relayUrl: "https://relay.example.test",
         listEnvironments: unused,
         listDevices: unused,
+        listHostRequests: unused,
+        approveHostRequest: unused,
+        rejectHostRequest: unused,
         createEnvironmentLinkChallenge: unused,
         linkEnvironment: unused,
         unlinkEnvironment: unused,
