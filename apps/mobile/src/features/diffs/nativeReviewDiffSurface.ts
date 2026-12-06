@@ -289,7 +289,7 @@ function getExpoViewConfig(moduleName: string) {
   );
 }
 
-function NativeReviewDiffView(props: NativeReviewDiffViewProps) {
+export function NativeReviewDiffView(props: NativeReviewDiffViewProps) {
   const [failedRowsJson, setFailedRowsJson] = useState<string | null>(null);
   const onRowsFailure = useCallback(() => setFailedRowsJson(props.rowsJson), [props.rowsJson]);
   if (failedRowsJson !== null && failedRowsJson !== props.rowsJson) setFailedRowsJson(null);

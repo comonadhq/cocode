@@ -42,6 +42,7 @@ import { useSelectedThreadWorktree } from "../../state/use-selected-thread-workt
 import { useReviewCacheForThread } from "./reviewState";
 import {
   isNativeReviewDiffDrawEvent,
+  NativeReviewDiffView,
   type NativeReviewDiffViewHandle,
   resolveNativeReviewDiffView,
 } from "../diffs/nativeReviewDiffSurface";
@@ -466,7 +467,7 @@ export function ReviewSheet(props: ReviewSheetProps) {
           },
   });
   // Expo may return null before registration or in older binaries; use the fallback.
-  const NativeReviewDiffView = resolveNativeReviewDiffView();
+  const nativeReviewDiffAvailable = resolveNativeReviewDiffView() !== null;
   const nativeReviewDiffViewRef = useRef<NativeReviewDiffViewHandle>(null);
   const showcasedReviewDrawRef = useRef<string | null>(null);
   const [isPullRefreshing, setIsPullRefreshing] = useState(false);
@@ -636,7 +637,7 @@ export function ReviewSheet(props: ReviewSheetProps) {
     !showConnectionNotice &&
     selectedSection !== null &&
     parsedDiff.kind === "files" &&
-    NativeReviewDiffView !== null;
+    nativeReviewDiffAvailable;
   const showChangedFilesToggle = panes.supportsAuxiliaryPane && showChangedFilesPane;
 
   const allFilesHidden = reviewFiles.length === 0 && fileFilter.hiddenCount > 0;
@@ -742,7 +743,7 @@ export function ReviewSheet(props: ReviewSheetProps) {
             </View>
           ) : selectedSection &&
             parsedDiff.kind === "files" &&
-            NativeReviewDiffView &&
+            nativeReviewDiffAvailable &&
             !allFilesHidden ? (
             <View
               className="flex-1"
@@ -756,7 +757,6 @@ export function ReviewSheet(props: ReviewSheetProps) {
               >
                 {listHeader}
                 <View className="min-w-0 flex-1" collapsable={false}>
-                  {/* oxlint-disable-next-line react/static-components -- The resolver returns a cached native component with stable identity. */}
                   <NativeReviewDiffView
                     collapsable={false}
                     testID="review-native-diff-view"
