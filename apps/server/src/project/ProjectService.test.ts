@@ -673,7 +673,7 @@ it.layer(layerTest)("ProjectService", (it) => {
           title: "No project",
           workspaceRoot: path.resolve(config.baseDir, "scratch"),
         });
-        const source: "mcp" = "mcp";
+        const source = "mcp" as const;
         const request = {
           commandId: CommandId.make("command:protected-scratch:mcp"),
           projectId,
