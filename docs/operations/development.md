@@ -140,8 +140,9 @@ when changing this setup:
   startup chain when the server starts. Renaming or moving a startup route or the app entry
   silently drops it from that list.
 - Bundled dev and `--built` hand Rolldown its own watcher, which skips Vite's default
-  `node_modules` ignore. Those files are pnpm-store hardlinks, so another worktree's install or
-  removal rebuilds every long-running server and leaks memory. Keep `node_modules` excluded.
+  `node_modules` ignore. On Linux and Windows, Bun hardlinks those files from its global cache, so
+  another worktree's install or removal rebuilds every long-running server and leaks memory. Keep
+  `node_modules` excluded.
 
 The workarounds live in the [web entry](../../apps/web/src/bootstrap.ts),
 [Tailwind plugin](../../apps/web/vite/tailwind.ts), and

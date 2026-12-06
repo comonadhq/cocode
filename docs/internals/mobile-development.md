@@ -23,11 +23,12 @@ are unchanged. Skipping compilation would lose new classes; invalidating every
 consumer for unchanged output makes an ordinary component edit refresh the whole
 app. The fingerprint is recorded only after initialization succeeds.
 
-The native modules under `apps/mobile/modules/` are `file:` dependencies, and pnpm
-copies those into its virtual store instead of linking them. Metro bundles the copy,
-so an edit to a module's TypeScript is invisible to a running dev client until
-`vp i` re-syncs it, while Gradle and CocoaPods compile the worktree directory
-directly. A JavaScript change that "has no effect" on device is usually this.
+The native modules under `apps/mobile/modules/` are `file:` dependencies, and Bun
+hardlinks their files into its store under `node_modules/.bun` instead of linking the
+folder. Metro bundles the store copy. An atomic save writes a new file, so a running dev
+client does not see that edit until `vp i` re-syncs it. Gradle and CocoaPods compile the
+worktree directory directly. A JavaScript change that "has no effect" on device is usually
+this.
 
 ## Measuring renders
 
