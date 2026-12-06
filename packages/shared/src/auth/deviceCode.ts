@@ -1,3 +1,5 @@
+import { parseUrl } from "../url.ts";
+
 export const DEVICE_CODE_TTL_MS = 10 * 60 * 1000;
 export const DEVICE_POLL_INTERVAL_SECONDS = 5;
 const DEVICE_SLOW_DOWN_INCREMENT_SECONDS = 5;
@@ -286,8 +288,8 @@ const readAuthError = (params: URLSearchParams): string | undefined =>
  * GoTrue can put `error_description` or `error` in the query or the hash, so it reads both.
  */
 export function readAuthCallback(value: string, redirectUri: string): AuthCallback | null {
-  const url = URL.parse(value);
-  const redirect = URL.parse(redirectUri);
+  const url = parseUrl(value);
+  const redirect = parseUrl(redirectUri);
   if (
     url === null ||
     redirect === null ||

@@ -178,4 +178,17 @@ describe("device code flow", () => {
       expect(readAuthCallback(value, redirectUri)).toEqual(expected);
     },
   );
+
+  it("reads the web callback on Safari 17, where URL.parse is missing", () => {
+    const parse = URL.parse;
+    Reflect.deleteProperty(URL, "parse");
+    try {
+      expect(readAuthCallback(`${WEB_CALLBACK}?code=web`, WEB_CALLBACK)).toEqual({
+        kind: "code",
+        code: "web",
+      });
+    } finally {
+      URL.parse = parse;
+    }
+  });
 });
