@@ -56,9 +56,9 @@ const v2TableCount = Effect.gen(function* () {
 });
 
 describe("runMigrations", () => {
-  it.effect(
-    "[control:post-140-sqlite-upgrade] strips stored tool image bytes from projections and the event log on upgrade",
-    () =>
+  it.effect.each(["image/png", "IMAGE/PNG"])(
+    "[control:post-140-sqlite-upgrade] strips %s bytes from projections and the event log on upgrade",
+    (mimeType) =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* runMigrations({ toMigrationInclusive: 130 });
@@ -76,10 +76,15 @@ describe("runMigrations", () => {
           status: "completed",
           toolName: "Read",
           viewedImagePath: "/repo/shot.png",
-          output: {
-            content: [{ type: "image", source: { type: "base64", data, media_type: "image/png" } }],
-            structuredContent: { type: "image", file: { type: "image/png", sizeBytes: 3072 } },
-          },
+          output:
+            mimeType === "image/png"
+              ? {
+                  content: [
+                    { type: "image", source: { type: "base64", data, media_type: mimeType } },
+                  ],
+                  structuredContent: { type: "image", file: { type: mimeType, sizeBytes: 3072 } },
+                }
+              : { result: { mimeType, data } },
         });
         yield* sql`
         INSERT INTO orchestration_v2_projection_turn_items (

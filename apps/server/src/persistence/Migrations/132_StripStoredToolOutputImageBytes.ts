@@ -24,7 +24,7 @@ export default Effect.gen(function* () {
     const rows = yield* sql<{ readonly turn_item_id: string }>`
       SELECT turn_item_id FROM orchestration_v2_projection_turn_items
       WHERE turn_item_id > ${afterItemId} AND type = 'dynamic_tool'
-        AND instr(payload_json, 'image') > 0 AND json_valid(payload_json)
+        AND payload_json LIKE '%image%' AND json_valid(payload_json)
       ORDER BY turn_item_id LIMIT ${KEY_PAGE_SIZE}
     `;
     for (const row of rows) {
@@ -50,7 +50,7 @@ export default Effect.gen(function* () {
       SELECT sequence FROM orchestration_events
       WHERE sequence > ${afterSequence} AND application_event_version = 2
         AND aggregate_kind = 'thread' AND event_type = 'turn-item.updated'
-        AND instr(payload_json, 'image') > 0 AND json_valid(payload_json)
+        AND payload_json LIKE '%image%' AND json_valid(payload_json)
         AND json_extract(payload_json, '$.type') = 'dynamic_tool'
       ORDER BY sequence LIMIT ${KEY_PAGE_SIZE}
     `;
