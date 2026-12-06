@@ -188,14 +188,19 @@ export function createComposerAttachmentUploadWorker(
               if (message.environmentId !== environmentId || !message.attachments.some(matchesFile))
                 continue;
               const threadKey = scopedThreadKey(environmentId, message.threadId);
-              const canRecord = () =>
-                mayUpload() &&
-                !appAtomRegistry.get(editingQueuedMessageIdsAtom)[message.messageId] &&
-                appAtomRegistry.get(dispatchingQueuedMessageIdsAtom)[message.messageId] ===
-                  undefined &&
-                appAtomRegistry
-                  .get(threadOutboxManager.queuedMessagesByThreadKeyAtom)
-                  [threadKey]?.some((current) => current === message) === true;
+              const canRecord = () => {
+                if (
+                  !mayUpload() ||
+                  appAtomRegistry.get(editingQueuedMessageIdsAtom)[message.messageId] ||
+                  appAtomRegistry.get(dispatchingQueuedMessageIdsAtom)[message.messageId] !==
+                    undefined
+                )
+                  return false;
+                const queuedByThreadKey = appAtomRegistry.get(
+                  threadOutboxManager.queuedMessagesByThreadKeyAtom,
+                );
+                return queuedByThreadKey[threadKey]?.includes(message) === true;
+              };
               if (!canRecord()) continue;
               const revision = threadOutboxManager.revisionOf(message.messageId);
               const attachments = message.attachments.map((candidate) =>
