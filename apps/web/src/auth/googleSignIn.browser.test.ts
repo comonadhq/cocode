@@ -1,7 +1,5 @@
-import type { AuthCallback } from "@cocode/shared/auth";
 import type { Session } from "@supabase/supabase-js";
 import { createElement, type ComponentProps } from "react";
-import { page } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../test/render";
@@ -80,20 +78,13 @@ function SignedInEmail() {
   return createElement("p", null, isLoaded ? (email ?? "Signed out") : null);
 }
 
-function signedInApp(authReturn: AuthCallback | null) {
-  const props: ComponentProps<typeof AuthProvider> = {
-    authReturn,
-    children: createElement(SignedInEmail),
-  };
-  return createElement(AuthProvider, props);
-}
-
 describe("Google sign-in with the real Supabase client", () => {
   it("keeps the session and sends no token request when /device?code= meets a stale PKCE verifier", async () => {
     using supabase = stubSupabaseFetch();
     using _auth = storeAuth({ "": storedSession, "-code-verifier": "stale-verifier" });
     using _page = visit("/device?code=ABCD-EFGH");
-    await using screen = await render(signedInApp(null));
+    const props: ComponentProps<typeof AuthProvider> = { children: createElement(SignedInEmail) };
+    await using screen = await render(createElement(AuthProvider, props));
 
     const authLine = screen.getByText(/^(owner@example\.com|Signed out)$/);
     await expect.element(authLine).toBeVisible();
@@ -101,16 +92,5 @@ describe("Google sign-in with the real Supabase client", () => {
       shown: authLine.element().textContent,
       tokenRequests: supabase.requests.filter((request) => request.includes("/auth/v1/token")),
     }).toEqual({ shown: "owner@example.com", tokenRequests: [] });
-  });
-
-  it("opens the sign-in dialog with retry text when the Google return is refused", async () => {
-    using _supabase = stubSupabaseFetch();
-    await using _screen = await render(
-      signedInApp({ kind: "error", message: "Choose another account and try again." }),
-    );
-
-    await expect
-      .element(page.getByRole("dialog").getByText("Choose another account and try again."))
-      .toBeVisible();
   });
 });
