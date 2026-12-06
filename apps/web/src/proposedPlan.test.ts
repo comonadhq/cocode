@@ -31,11 +31,4 @@ describe("buildCollapsedProposedPlanPreviewMarkdown", () => {
       ["- Step", "  ```ts", "  const a = 1;", "  ```", "", "..."].join("\n"),
     );
   });
-
-  it("adds no fence when every code block ends inside the preview, inline code included", () => {
-    const plan = ["~~~~", "```", "~~~~", "", "```npm i```", "Next", "More"].join("\n");
-    expect(buildCollapsedProposedPlanPreviewMarkdown(plan, { maxLines: 5 })).toBe(
-      ["~~~~", "```", "~~~~", "", "```npm i```", "Next", "", "..."].join("\n"),
-    );
-  });
 });

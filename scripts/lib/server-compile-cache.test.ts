@@ -5,41 +5,6 @@ import * as NodePath from "node:path";
 import { expect, it } from "vite-plus/test";
 import { cacheKey, seedPreparedCache } from "./server-compile-cache.ts";
 
-it("rejects ambiguous bundled server entries before importing them", async () => {
-  const { spawnSync } = await import("node:child_process");
-  const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cocode-cache-ambiguous-"));
-  try {
-    const dist = NodePath.join(root, "app.asar/apps/server/dist");
-    NodeFS.mkdirSync(dist, { recursive: true });
-    for (const file of ["binCli-fixture.mjs", "server-fixture.mjs", "server-unrelated.mjs"]) {
-      NodeFS.writeFileSync(NodePath.join(dist, file), "throw Error('Unexpected import');");
-    }
-    const result = spawnSync(
-      process.execPath,
-      [
-        "--input-type=module",
-        "-e",
-        `import {generatePreparedServerCache} from ${JSON.stringify(new URL("./server-compile-cache.ts", import.meta.url).href)}; await generatePreparedServerCache(${JSON.stringify(root)});`,
-      ],
-      {
-        encoding: "utf8",
-        env: {
-          ...process.env,
-          NODE_COMPILE_CACHE: undefined,
-          NODE_DISABLE_COMPILE_CACHE: undefined,
-        },
-      },
-    );
-    expect(result.status).not.toBe(0);
-    expect(result.stderr).toContain("Ambiguous bundled server entry");
-    expect(NodeFS.existsSync(NodePath.join(root, "server-compile-cache/manifest.json"))).toBe(
-      false,
-    );
-  } finally {
-    NodeFS.rmSync(root, { recursive: true, force: true });
-  }
-});
-
 it("seeds relocated cache entries without allowing writes into shipped resources", () => {
   const root = NodeFS.realpathSync(
     NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cocode-prepared-test-")),

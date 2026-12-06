@@ -16,6 +16,12 @@ Threads don't require a project. Pick **No project** (or press `mod+alt+n` on we
 - Git branch, worktree, and diff controls are hidden (and scratch threads are unavailable if your CoCode data directory itself is inside a Git repo).
 - Choose **Turn into project** from the thread menu to promote the folder into a real project in place, then **Initialize Git** if needed.
 
+### Move a thread or repair its workspace
+
+Finish or stop the current work. Choose **Move to project…** from the thread menu, then pick a project on the same machine or **No project**. CoCode keeps the conversation and leaves the files in their current folder.
+
+If CoCode reports a missing workspace, choose **Choose folder** to select a folder for this thread. **Change project folder** changes the folder for all threads that use the project root. If you restore the original folder, select **Check again**.
+
 ### Start in the background and multi-model runs
 
 - **Background start** (web/desktop): Press `Cmd+Enter` (macOS) or `Ctrl+Enter` (Linux) in a new thread to submit it and immediately open another draft with the same workspace mode and base branch.

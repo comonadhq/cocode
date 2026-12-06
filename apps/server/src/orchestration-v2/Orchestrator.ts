@@ -320,6 +320,23 @@ export class OrchestratorSubagentThreadReadOnlyError extends Schema.TaggedError<
   }
 }
 
+/** The thread is moving, or has moved, to a linked environment and takes no new turns here. */
+export class OrchestratorThreadMovedError extends Schema.TaggedError<OrchestratorThreadMovedError>()(
+  "OrchestratorThreadMovedError",
+  {
+    commandId: CommandId,
+    threadId: ThreadId,
+    label: Schema.String,
+    state: Schema.Literals(["departing", "departed"]),
+  },
+) {
+  override get message(): string {
+    return this.state === "departed"
+      ? `This thread moved to ${this.label}. Continue it there.`
+      : `This thread is moving to ${this.label}.`;
+  }
+}
+
 export class OrchestratorThreadAboveModeLimitError extends Schema.TaggedError<OrchestratorThreadAboveModeLimitError>()(
   "OrchestratorThreadAboveModeLimitError",
   {
@@ -407,6 +424,7 @@ export const OrchestratorV2Error = Schema.Union([
   OrchestratorCommandPreviouslyRejectedError,
   OrchestratorCommandIdConflictError,
   OrchestratorSubagentThreadReadOnlyError,
+  OrchestratorThreadMovedError,
   OrchestratorThreadAboveModeLimitError,
   OrchestratorProviderSelectionBusyError,
   OrchestratorRuntimeModeAboveCeilingError,
@@ -487,6 +505,12 @@ export interface OrchestratorV2Shape {
     fields: ReadonlyArray<K>,
     filter?: ProjectionRecordFilter,
   ) => Effect.Effect<ProjectionRecords<K>, OrchestratorV2Error>;
+  readonly getWorkspaceMoveBlocker: (
+    records: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "runtimeRequests">,
+  ) => Effect.Effect<"unfinished-work" | "checkpoint-capture" | null, OrchestratorProjectionError>;
+  readonly hasUnsettledCheckpointCapture: (
+    threadId: ThreadId,
+  ) => Effect.Effect<boolean, OrchestratorProjectionError>;
   readonly getThreadRunSummary: (
     threadId: ThreadId,
     options: Parameters<ProjectionStoreV2["Service"]["getThreadRunSummary"]>[1],
@@ -687,6 +711,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.pull-request-watch.checks-reopen":
     case "thread.pull-request.sync":
     case "thread.title.regeneration.complete":
+    case "thread.workspace.move":
     case "thread.project.adopt-folder":
     case "thread.runtime-mode.set":
     case "thread.interaction-mode.set":
@@ -715,6 +740,8 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.background-work.settle":
     case "thread.interrupt.unresponsive":
     case "thread.stop":
+    case "thread.handoff.update":
+    case "thread.link-origin.adopt":
     case "provider.switch":
       return command.threadId;
     case "delegated_task.request":
@@ -730,6 +757,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "questionnaire.close":
     case "secret_request.record":
     case "link_request.record":
+    case "handoff_request.record":
       return command.threadId;
     case "thread.fork":
     case "thread.merge_back":
@@ -1402,7 +1430,7 @@ function providerThreadForRun(
     : projection.providerThreads.find((candidate) => candidate.id === run.providerThreadId);
 }
 
-export function providerTurnForRun(
+function providerTurnForRun(
   projection: Pick<OrchestrationV2ThreadProjection, "providerTurns" | "attempts">,
   run: OrchestrationV2Run,
 ): OrchestrationV2ProviderTurn | undefined {
@@ -1500,7 +1528,7 @@ function latestContextTransfer(
   }, undefined);
 }
 
-export function shouldPrepareLegacyImportHandoff(input: {
+function shouldPrepareLegacyImportHandoff(input: {
   readonly hasNativeHistory?: boolean;
   readonly hasCompletedRun: boolean;
   readonly historyOrigin: OrchestrationV2AppThread["historyOrigin"];
@@ -2550,6 +2578,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (
         projection.thread.archivedAt !== null ||
         projection.thread.deletedAt !== null ||
+        // A thread waiting to move, moving or moved starts nothing more here.
+        (projection.thread.handoff !== undefined && projection.thread.handoff.state !== "failed") ||
         projection.runs.some(isActiveRun)
       ) {
         return;
@@ -3561,6 +3591,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           Effect.orElseSucceed(() => false),
         );
 
+  const hasUnsettledCheckpointCapture = Effect.fn("Orchestrator.hasUnsettledCheckpointCapture")(
+    (threadId: ThreadId) =>
+      effectOutbox
+        .hasUnsettledCheckpointCapture(threadId)
+        .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause }))),
+  );
+
+  const getWorkspaceMoveBlocker: OrchestratorV2Shape["getWorkspaceMoveBlocker"] = Effect.fn(
+    "Orchestrator.getWorkspaceMoveBlocker",
+  )(function* (records) {
+    if (threadHasUnfinishedWork(records)) return "unfinished-work" as const;
+    return (yield* hasUnsettledCheckpointCapture(records.thread.id))
+      ? ("checkpoint-capture" as const)
+      : null;
+  });
+
   const awaitLatestRunCapture = Effect.fn("Orchestrator.awaitLatestRunCapture")(
     function* (threadId: ThreadId) {
       const { runs } = yield* projectionStore.getThreadRecords(threadId, ["runs"]);
@@ -4507,6 +4553,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           | "thread.active.reorder"
           | "thread.mark-unread"
           | "thread.metadata.update"
+          | "thread.workspace.move"
           | "thread.pull-request.link"
           | "thread.pull-request.unlink"
           | "thread.pull-request-link.sync"
@@ -4844,6 +4891,62 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
     }
 
+    let workspaceChanged = false;
+    let workspaceCwd: string | undefined;
+    if (command.type === "thread.workspace.move") {
+      const reject = (cause: string) =>
+        new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause,
+        });
+      if (
+        thread.projectId !== command.expectedProjectId ||
+        thread.worktreePath !== command.expectedWorktreePath
+      ) {
+        return yield* reject("The thread's workspace changed. Try again.");
+      }
+      if (thread.archivedAt !== null || thread.lineage.relationshipToParent === "subagent") {
+        return yield* reject(
+          "Only active threads outside a subagent session can change workspace.",
+        );
+      }
+      const records = yield* loadProjectionForCommand(command, ["runs", "runtimeRequests"], {
+        turnItemTypes: [],
+      });
+      const blocker = yield* getWorkspaceMoveBlocker(records);
+      if (blocker !== null) {
+        return yield* reject(
+          blocker === "unfinished-work"
+            ? "Finish or stop the thread's current work before moving it."
+            : "This thread is still saving a checkpoint. Try again after it finishes.",
+        );
+      }
+      const target = yield* projects.get(command.projectId).pipe(mapDispatchError(command));
+      if (
+        Option.isNone(target) ||
+        target.value.deletedAt !== null ||
+        target.value.archivedAt != null
+      ) {
+        return yield* reject("The destination project is unavailable.");
+      }
+      const cwd = command.worktreePath ?? target.value.workspaceRoot;
+      if (
+        !(yield* fileSystem.stat(cwd).pipe(
+          Effect.map((stat) => stat.type === "Directory"),
+          Effect.orElseSucceed(() => false),
+        ))
+      ) {
+        return yield* reject(`The destination directory is unavailable: ${cwd}`);
+      }
+      workspaceChanged =
+        command.projectId !== thread.projectId || command.worktreePath !== thread.worktreePath;
+      workspaceCwd = cwd;
+    } else if (command.type === "thread.metadata.update") {
+      workspaceChanged =
+        command.worktreePath !== undefined && command.worktreePath !== thread.worktreePath;
+    }
+    const workspaceSessionsDetach = workspaceChanged || workspaceCwd !== undefined;
     const toolOverridesChanged =
       command.type === "thread.tool-overrides.set" &&
       !threadToolOverridesEqual(command.toolOverrides, thread.toolOverrides);
@@ -4854,9 +4957,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       command.type === "provider.switch" ||
       command.type === "thread.archive" ||
       command.type === "thread.settle" ||
-      (command.type === "thread.metadata.update" &&
-        command.worktreePath !== undefined &&
-        command.worktreePath !== thread.worktreePath);
+      workspaceSessionsDetach;
     const providerContext = needsProviderState
       ? yield* projectionStore
           .getThreadProviderContext(
@@ -4906,10 +5007,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const detachSessionIds = new Set(
       command.type === "thread.archive" || command.type === "thread.settle"
         ? (providerContext?.providerSessions ?? []).map((session) => session.id)
-        : command.type === "thread.metadata.update" &&
-            command.worktreePath !== undefined &&
-            command.worktreePath !== thread.worktreePath
-          ? (providerContext?.providerSessions ?? []).map((session) => session.id)
+        : workspaceSessionsDetach
+          ? (providerContext?.providerSessions ?? [])
+              .filter((session) => workspaceChanged || session.cwd !== workspaceCwd)
+              .map((session) => session.id)
           : command.type === "thread.runtime-mode.set"
             ? (providerContext?.providerSessions ?? [])
                 .filter(
@@ -5275,6 +5376,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               : {}),
           };
         }
+        case "thread.workspace.move":
+          return {
+            ...thread,
+            projectId: command.projectId,
+            worktreePath: command.worktreePath,
+            ...(workspaceChanged ? { branch: null, branchPullRequest: null, updatedAt: now } : {}),
+          };
         case "thread.metadata.update": {
           const previousRecovery =
             thread.limitRecovery?.runId === command.limitRecovery?.runId &&
@@ -5731,6 +5839,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return "thread.tool-overrides-updated" as const;
         case "thread.mark-unread":
           return "thread.marked-unread" as const;
+        case "thread.workspace.move":
         case "thread.metadata.update":
         case "thread.title.regeneration.complete":
           return "thread.metadata-updated" as const;
@@ -5954,7 +6063,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                     ? "Thread archived."
                     : command.type === "thread.settle"
                       ? "Thread settled."
-                      : command.type === "thread.metadata.update"
+                      : workspaceSessionsDetach
                         ? "Workspace changed."
                         : command.type === "thread.runtime-mode.set"
                           ? "Runtime mode changed."
@@ -5975,7 +6084,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                     ? "Thread archived."
                     : command.type === "thread.settle"
                       ? "Thread settled."
-                      : command.type === "thread.metadata.update"
+                      : workspaceSessionsDetach
                         ? "Workspace changed."
                         : command.type === "thread.runtime-mode.set"
                           ? "Runtime mode changed."
@@ -7362,6 +7471,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     }
     return thread;
+  });
+
+  const refuseMovedThread = Effect.fnUntraced(function* (
+    command: { readonly commandId: CommandId; readonly threadId: ThreadId },
+    handoff: OrchestrationV2ThreadProjection["thread"]["handoff"],
+  ) {
+    if (handoff?.state === "departing" || handoff?.state === "departed") {
+      return yield* new OrchestratorThreadMovedError({
+        commandId: command.commandId,
+        threadId: command.threadId,
+        label: handoff.label,
+        state: handoff.state,
+      });
+    }
   });
 
   const dispatchMessage = Effect.fn("Orchestrator.dispatchMessage")(function* (
@@ -10651,6 +10774,147 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     });
   });
 
+  /** Lifts the fence from a thread that was moved here; see the command. */
+  const dispatchThreadLinkOriginAdopt = Effect.fn("orchestrationV2.dispatch.threadLinkOriginAdopt")(
+    function* (
+      command: Extract<
+        OrchestrationV2InternalCommand,
+        { readonly type: "thread.link-origin.adopt" }
+      >,
+      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    ) {
+      const { thread } = yield* projectionStore
+        .getThreadRecords(command.threadId, [])
+        .pipe(
+          Effect.mapError(
+            (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
+          ),
+        );
+      if (thread.deletedAt !== null) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `Thread ${thread.id} is deleted.`,
+        });
+      }
+      if (thread.linkOrigin === undefined || thread.linkOrigin.adopted === true) return;
+      const now = yield* DateTime.now;
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.metadata-updated",
+        threadId: command.threadId,
+        providerInstanceId: thread.providerInstanceId,
+        occurredAt: now,
+        payload: { ...thread, linkOrigin: { ...thread.linkOrigin, adopted: true }, updatedAt: now },
+      });
+    },
+  );
+
+  /** Moves a thread through a handoff to a linked environment; see the command. */
+  const dispatchThreadHandoffUpdate = Effect.fn("orchestrationV2.dispatch.threadHandoffUpdate")(
+    function* (
+      command: Extract<OrchestrationV2InternalCommand, { readonly type: "thread.handoff.update" }>,
+      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    ) {
+      const projection = yield* projectionStore
+        .getThreadRecords(command.threadId, ["runs"])
+        .pipe(
+          Effect.mapError(
+            (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
+          ),
+        );
+      const thread = projection.thread;
+      const reject = (cause: string) =>
+        new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause,
+        });
+      if (thread.deletedAt !== null) return yield* reject(`Thread ${thread.id} is deleted.`);
+      const current = thread.handoff?.state ?? null;
+      if (thread.handoff?.handoffId !== command.expectedHandoffId) {
+        return yield* reject("This thread's move changed before this action.");
+      }
+      if (current !== command.expected) {
+        return yield* reject(
+          current === null
+            ? "This thread is not being moved."
+            : `This thread's move is ${current}, not ${command.expected ?? "absent"}.`,
+        );
+      }
+      const next = command.handoff?.state ?? null;
+      if (
+        next === "departing" &&
+        projection.runs.some((run) => isActiveRun(run) || run.status === "queued")
+      ) {
+        return yield* reject("A thread moves only while no turn runs or waits on it.");
+      }
+      const now = yield* DateTime.now;
+      if (command.acceptRequestId !== undefined) {
+        const handoff = command.handoff;
+        if (handoff?.state !== "pending" && handoff?.state !== "departing") {
+          return yield* reject("A move request can only be accepted when starting a move.");
+        }
+        const request = yield* projectionStore
+          .getTurnItem({ threadId: command.threadId, itemId: command.acceptRequestId })
+          .pipe(
+            Effect.mapError(
+              (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
+            ),
+          );
+        if (request?.type !== "handoff_request" || request.handoffStatus !== "pending") {
+          return yield* reject("This request to move the thread was already answered.");
+        }
+        const run = projection.runs.find((candidate) => candidate.id === request.runId);
+        if (run === undefined) return yield* reject("The move request's run no longer exists.");
+        if (
+          projection.runs.some((candidate) => candidate.id !== run.id && isActiveRun(candidate))
+        ) {
+          return yield* reject(
+            "The request belongs to an earlier turn. Stop this turn to move the thread.",
+          );
+        }
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "turn-item.updated",
+          threadId: command.threadId,
+          runId: run.id,
+          ...(request.nodeId === null ? {} : { nodeId: request.nodeId }),
+          providerInstanceId: run.providerInstanceId,
+          occurredAt: now,
+          payload: {
+            ...request,
+            handoffStatus: "accepted",
+            status: "completed",
+            completedAt: now,
+            updatedAt: now,
+            acceptedEnvironmentId: handoff.environmentId,
+            acceptedLabel: handoff.label,
+          },
+        });
+      }
+      const { handoff: _previous, ...rest } = thread;
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.metadata-updated",
+        threadId: command.threadId,
+        providerInstanceId: thread.providerInstanceId,
+        occurredAt: now,
+        payload: {
+          ...rest,
+          ...(command.handoff === null ? {} : { handoff: command.handoff }),
+          updatedAt: now,
+        },
+      });
+    },
+  );
+
   /**
    * Records a task that runs in a linked environment on its parent: the
    * task, its node and its turn item, as a local delegation does, but no child
@@ -11638,6 +11902,104 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  /** Records or updates the card for a move an agent asked the user to make. */
+  const dispatchHandoffRequestRecord = Effect.fn("orchestrationV2.dispatch.handoffRequestRecord")(
+    function* (
+      command: Extract<OrchestrationV2InternalCommand, { readonly type: "handoff_request.record" }>,
+      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    ) {
+      const projection = yield* projectionStore
+        .getThreadRecords(
+          command.threadId,
+          ["runs", "nodes", "turnItems", "attempts", "providerTurns"],
+          { turnItemTypes: ["handoff_request"], messageRoles: [] },
+        )
+        .pipe(
+          Effect.mapError(
+            (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
+          ),
+        );
+      const fail = (cause: string) =>
+        new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause,
+        });
+      const run = projection.runs.find((candidate) => candidate.id === command.runId);
+      const existing = projection.turnItems.find((item) => item.id === command.turnItemId);
+      if (
+        existing !== undefined &&
+        (existing.type !== "handoff_request" || existing.runId !== command.runId)
+      ) {
+        return yield* fail(
+          `Turn item ${command.turnItemId} is not a move request of run ${command.runId}.`,
+        );
+      }
+      // An answered card stays answered, so a late close cannot reopen or relabel it.
+      if (existing !== undefined && existing.handoffStatus !== "pending") {
+        if (command.handoffStatus === "declined") {
+          return yield* fail("This request to move the thread was already answered.");
+        }
+        return;
+      }
+      if (existing !== undefined && command.handoffStatus === "pending") return;
+      if (run === undefined) return yield* fail(`Run ${command.runId} does not exist.`);
+      // Only a new card must sit on the run's current root: a steering restart can replace it.
+      if (existing === undefined && run.rootNodeId !== command.nodeId) {
+        return yield* fail(`Node ${command.nodeId} is not the root of run ${command.runId}.`);
+      }
+      const nodeId = existing?.nodeId ?? command.nodeId;
+      const now = yield* DateTime.now;
+      const pending = command.handoffStatus === "pending";
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "turn-item.updated",
+        threadId: command.threadId,
+        runId: command.runId,
+        ...(nodeId === null ? {} : { nodeId }),
+        providerInstanceId: run.providerInstanceId,
+        occurredAt: now,
+        payload: {
+          id: command.turnItemId,
+          threadId: command.threadId,
+          runId: command.runId,
+          nodeId,
+          providerThreadId: existing?.providerThreadId ?? run.providerThreadId,
+          providerTurnId:
+            existing === undefined
+              ? (providerTurnForRun(projection, run)?.id ?? null)
+              : existing.providerTurnId,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: existing?.ordinal ?? (yield* nextTurnItemOrdinal(projection)),
+          status: pending
+            ? "waiting"
+            : command.handoffStatus === "accepted"
+              ? "completed"
+              : "cancelled",
+          title: "Move this thread",
+          startedAt: existing?.startedAt ?? now,
+          completedAt: pending ? null : now,
+          updatedAt: now,
+          type: "handoff_request",
+          ...(command.environmentId === undefined ? {} : { environmentId: command.environmentId }),
+          ...(command.label === undefined ? {} : { label: command.label }),
+          ...(command.projectId === undefined ? {} : { projectId: command.projectId }),
+          ...(command.continuationPrompt === undefined
+            ? {}
+            : { continuationPrompt: command.continuationPrompt }),
+          handoffStatus: command.handoffStatus,
+          ...(command.acceptedEnvironmentId === undefined
+            ? {}
+            : { acceptedEnvironmentId: command.acceptedEnvironmentId }),
+          ...(command.acceptedLabel === undefined ? {} : { acceptedLabel: command.acceptedLabel }),
+        },
+      });
+    },
+  );
+
   /**
    * Records or updates the card for a link an agent asked the user to make.
    * The pairing code goes straight to the link and never through orchestration.
@@ -12031,6 +12393,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const thread = yield* projectionStore
           .getThread(command.threadId)
           .pipe(mapDispatchError(command));
+        yield* refuseMovedThread(command, thread.handoff);
         const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
         if (
           !resolveProjectProviderInstanceEnabled(
@@ -13060,7 +13423,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
 
   const loadProjectionForCommand = <K extends ProjectionRecordField>(
-    command: OrchestrationV2Command,
+    command: OrchestrationV2ServerCommand,
     fields: ReadonlyArray<K>,
     filter?: ProjectionRecordFilter,
   ) =>
@@ -13352,6 +13715,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ["runs", "attempts", "nodes", "providerThreads", "turnItems"],
       { turnItemTypes: ["command_execution", "error"], turnItemRunId: command.runId },
     );
+    const handoff = projection.thread.handoff;
+    if (handoff?.state === "departing" || handoff?.state === "departed") {
+      return yield* new OrchestratorThreadMovedError({
+        commandId: command.commandId,
+        threadId: command.threadId,
+        label: handoff.label,
+        state: handoff.state,
+      });
+    }
     const state = preparedRunState(command, projection);
     const failureItem = projection.turnItems.find(
       (candidate): candidate is Extract<OrchestrationV2TurnItem, { readonly type: "error" }> =>
@@ -16581,6 +16953,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.pull-request.watch":
       case "thread.pull-request.sync":
       case "thread.title.regeneration.complete":
+      case "thread.workspace.move":
       case "thread.runtime-mode.set":
       case "thread.interaction-mode.set":
       case "thread.model-selection.set":
@@ -16589,7 +16962,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       case "thread.metadata.update": {
         const continuation = metadataUpdateContinuation(command);
-        if (continuation !== undefined) yield* refuseNativeSubagentMessage(command);
+        if (continuation !== undefined) {
+          const thread = yield* refuseNativeSubagentMessage(command);
+          yield* refuseMovedThread(command, thread.handoff);
+        }
         yield* dispatchThreadMutation(command, events, effects);
         if (continuation !== undefined) {
           cancelUnsettledEffects = yield* dispatchMessage(continuation, events, effects);
@@ -16618,6 +16994,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       case "message.dispatch": {
         const thread = yield* refuseNativeSubagentMessage(command);
+        yield* refuseMovedThread(command, thread.handoff);
         const guestSend =
           command.guestMessageId === undefined
             ? undefined
@@ -16822,6 +17199,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "delegated_task.remote.request":
         yield* dispatchRemoteDelegatedTaskRequest(command, events);
         break;
+      case "thread.handoff.update":
+        yield* dispatchThreadHandoffUpdate(command, events);
+        break;
+      case "thread.link-origin.adopt":
+        yield* dispatchThreadLinkOriginAdopt(command, events);
+        break;
       case "delegated_task.remote.complete":
         yield* dispatchRemoteDelegatedTaskComplete(command, events);
         break;
@@ -16850,6 +17233,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       case "secret_request.record":
         yield* dispatchSecretRequestRecord(command, events);
+        break;
+      case "handoff_request.record":
+        yield* dispatchHandoffRequestRecord(command, events);
         break;
       case "link_request.record":
         yield* dispatchLinkRequestRecord(command, events, effects);
@@ -17164,7 +17550,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       yield* mapDispatchError(command)(offerDelegatedCompletionDeliveries(command.parentThreadId));
     }
 
-    if (command.type === "message.dispatch" && command.steerFollowUpOfRunId !== undefined) {
+    if (
+      (command.type === "message.dispatch" && command.steerFollowUpOfRunId !== undefined) ||
+      (command.type === "thread.handoff.update" &&
+        command.expected === "pending" &&
+        (command.handoff === null || command.handoff.state === "failed"))
+    ) {
       yield* mapDispatchError(command)(
         startNextQueuedRun(command.threadId, { latestRunEnded: true }),
       );
@@ -17895,6 +18286,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
       },
     ),
+    getWorkspaceMoveBlocker,
+    hasUnsettledCheckpointCapture,
     listAppOwnedChildThreadIds: Effect.fn("OrchestratorV2.listAppOwnedChildThreadIds")(
       function (threadId) {
         return projectionStore

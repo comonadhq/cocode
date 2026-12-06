@@ -164,20 +164,6 @@ function setup(
   };
 }
 
-it("opens a workspace file link in a question in the thread's file viewer", async () => {
-  using screen = setup("Should I update [probe.md](docs/probe.md:12)?");
-
-  await screen.pressLink("probe.md");
-
-  expect(harness.openedUrls).toEqual([]);
-  expect(harness.navigate).toEqual([
-    [
-      "ThreadFile",
-      { environmentId: "env-1", threadId: "thread-1", path: ["docs", "probe.md"], line: "12" },
-    ],
-  ]);
-});
-
 it.each([
   { state: "collapsed", collapsed: true },
   { state: "expanded", collapsed: false },

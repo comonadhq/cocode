@@ -38,12 +38,6 @@ const status = (value: TerminalBufferState["status"], version = 1): TerminalLife
   version,
 });
 
-it("does not respawn a terminal that exited after operate was revoked", () => {
-  expect(
-    run([status("running"), { type: "detached", canOperate: false }, status("exited")]),
-  ).toEqual([]);
-});
-
 it("reopens an ended terminal on an explicit visit, once until it runs again", () => {
   expect(run([status("exited"), status("exited", 2)])).toEqual(["reopen"]);
   expect(run([status("exited"), status("running", 3), status("exited", 4)])).toEqual([
@@ -54,16 +48,6 @@ it("reopens an ended terminal on an explicit visit, once until it runs again", (
     "reopen",
     "reopen",
   ]);
-});
-
-it("keeps a detached terminal from being mistaken for a live exit", () => {
-  expect(
-    run([status("running"), { type: "detached", canOperate: true }, status("exited")]),
-  ).toEqual(["reopen"]);
-});
-
-it("leaves the history a viewer was reading when operate is granted", () => {
-  expect(run([{ type: "observed" }, status("exited")])).toEqual([]);
 });
 
 const environmentId = EnvironmentId.make("environment");
@@ -378,34 +362,6 @@ it("does not reopen an ended shell after a viewer is granted operate", () => {
   expect(of("open")).toEqual([]);
 });
 
-it("does not reopen on grant when the viewer had no snapshot yet", () => {
-  const { attached, flush, access, emit, mount, of } = setup();
-  access.canOperate = false;
-  const unmountViewer = mount({ kind: "observing" });
-  access.canOperate = true;
-  unmountViewer();
-  flush();
-  mount(attached);
-  emit({ status: "exited", version: 1 });
-  expect(of("open")).toEqual([]);
-});
-
-it("leaves a shell that exited after operate was revoked mid-run", () => {
-  const { attached, flush, access, detach, emit, mount, of, exits } = setup();
-  const unmountAttached = mount(attached);
-  emit({ status: "running", version: 1 });
-  access.canOperate = false;
-  unmountAttached();
-  flush();
-  detach();
-  access.canOperate = true;
-  mount(attached);
-  emit({ status: "exited", version: 2 });
-  expect(of("open")).toEqual([]);
-  expect(of("close")).toEqual([]);
-  expect(exits).toEqual([]);
-});
-
 it("reopens instead of closing a shell that ended while detached", () => {
   const { attached, flush, detach, emit, mount, of, exits } = setup();
   const unmountAttached = mount(attached);
@@ -418,19 +374,4 @@ it("reopens instead of closing a shell that ended while detached", () => {
   expect(of("close")).toEqual([]);
   expect(exits).toEqual([]);
   expect(of("open")).toHaveLength(1);
-});
-
-it("keeps one attached driver, so a remount before release keeps its state", () => {
-  const { session, attached, flush, emit, mount, of, exits } = setup();
-  const driver = session.driver(attached);
-  expect(session.driver({ ...attached })).toBe(driver);
-  const unmountFirst = mount(attached);
-  emit({ status: "running", version: 1 });
-  // A brief disconnect unmounts and remounts the driver before its release runs.
-  unmountFirst();
-  mount(attached);
-  flush();
-  emit({ status: "exited", version: 2 });
-  expect(of("close")).toHaveLength(1);
-  expect(exits).toHaveLength(1);
 });

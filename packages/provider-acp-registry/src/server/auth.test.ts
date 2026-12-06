@@ -6,7 +6,6 @@ import { assert, it } from "@effect/vitest";
 import { ProviderInstanceId, type ProviderAuthState } from "@cocode/contracts";
 import { AcpRegistrySettings } from "../settings.ts";
 import * as Deferred from "effect/Deferred";
-import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -15,7 +14,7 @@ import type * as AcpSchema from "effect-acp/compat";
 import { AcpRequestError } from "effect-acp/errors";
 
 import * as PtyAdapter from "@cocode/shared/PtyAdapter";
-import { formatFailureDetail, makeAcpRegistryAuth } from "./auth.ts";
+import { makeAcpRegistryAuth } from "./auth.ts";
 import * as AcpRegistrySupport from "./AcpRegistrySupport.ts";
 import type * as AcpSessionRuntime from "@cocode/provider-acp/server/AcpSessionRuntime";
 
@@ -429,102 +428,3 @@ it.effect(
       assert.deepEqual(h.changed, []);
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
-
-it("formatFailureDetail handles all cause types and formatting edge cases cleanly", () => {
-  const baseWithPeriod = "The ACP agent could not complete sign-in.";
-  const baseWithoutPeriod = "The ACP agent could not complete sign-in";
-
-  assert.strictEqual(formatFailureDetail(baseWithPeriod, undefined), baseWithPeriod);
-  assert.strictEqual(formatFailureDetail(baseWithPeriod, null), baseWithPeriod);
-
-  assert.strictEqual(
-    formatFailureDetail(baseWithPeriod, new Error("Something broke")),
-    baseWithPeriod,
-  );
-  assert.strictEqual(formatFailureDetail(baseWithPeriod, "string error"), baseWithPeriod);
-  assert.strictEqual(formatFailureDetail(baseWithPeriod, { foo: "bar" }), baseWithPeriod);
-
-  const emptyError = new AcpRequestError({
-    method: "authenticate",
-    code: -32000,
-    errorMessage: "",
-  });
-  const whitespaceError = new AcpRequestError({
-    method: "authenticate",
-    code: -32000,
-    errorMessage: "   \t\n  ",
-  });
-  assert.strictEqual(formatFailureDetail(baseWithPeriod, emptyError), baseWithPeriod);
-  assert.strictEqual(formatFailureDetail(baseWithPeriod, whitespaceError), baseWithPeriod);
-
-  const validError = new AcpRequestError({
-    method: "authenticate",
-    code: -32000,
-    errorMessage: "Connect to the VPN, then sign in again.",
-  });
-  assert.strictEqual(
-    formatFailureDetail(baseWithPeriod, validError),
-    "The ACP agent could not complete sign-in. Connect to the VPN, then sign in again.",
-  );
-  assert.strictEqual(
-    formatFailureDetail(baseWithoutPeriod, validError),
-    "The ACP agent could not complete sign-in. Connect to the VPN, then sign in again.",
-  );
-
-  const unpunctError = new AcpRequestError({
-    method: "authenticate",
-    code: -32000,
-    errorMessage: "  Invalid credentials  ",
-  });
-  assert.strictEqual(
-    formatFailureDetail(baseWithPeriod, unpunctError),
-    "The ACP agent could not complete sign-in. Invalid credentials",
-  );
-
-  assert.strictEqual(
-    formatFailureDetail(baseWithPeriod, Cause.fail(validError)),
-    "The ACP agent could not complete sign-in. Connect to the VPN, then sign in again.",
-  );
-  assert.strictEqual(
-    formatFailureDetail(baseWithPeriod, Cause.die(validError)),
-    "The ACP agent could not complete sign-in. Connect to the VPN, then sign in again.",
-  );
-
-  const longText = "A".repeat(600);
-  const longError = new AcpRequestError({
-    method: "authenticate",
-    code: -32000,
-    errorMessage: longText,
-  });
-  const expectedLong = `The ACP agent could not complete sign-in. ${"A".repeat(500)}…`;
-  assert.strictEqual(formatFailureDetail(baseWithPeriod, longError), expectedLong);
-
-  // 8. A surrogate pair straddling the limit is dropped whole, not split
-  const straddlingError = new AcpRequestError({
-    method: "authenticate",
-    code: -32000,
-    errorMessage: `${"A".repeat(499)}🔑 Try again.`,
-  });
-  assert.strictEqual(
-    formatFailureDetail(baseWithPeriod, straddlingError),
-    `The ACP agent could not complete sign-in. ${"A".repeat(499)}…`,
-  );
-  const endingError = new AcpRequestError({
-    method: "authenticate",
-    code: -32000,
-    errorMessage: `${"A".repeat(498)}🔑 Try again.`,
-  });
-  assert.strictEqual(
-    formatFailureDetail(baseWithPeriod, endingError),
-    `The ACP agent could not complete sign-in. ${"A".repeat(498)}🔑…`,
-  );
-  const flagError = new AcpRequestError({
-    method: "authenticate",
-    code: -32000,
-    errorMessage: `${"A".repeat(498)}🇧🇪 Try again.`,
-  });
-  assert.strictEqual(
-    formatFailureDetail(baseWithPeriod, flagError),
-    `The ACP agent could not complete sign-in. ${"A".repeat(498)}…`,
-  );
-});

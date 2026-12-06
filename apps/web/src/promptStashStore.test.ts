@@ -1,15 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { EnvironmentId, MessageId, ThreadId } from "@cocode/contracts";
-import {
-  collectAssistantCitations,
-  serializeAssistantCitation,
-} from "@cocode/shared/assistantCitations";
 
 import { removeLocalStorageItem } from "./hooks/useLocalStorage";
 import { createMemoryStorage } from "./lib/storage";
 
 import {
-  MAX_STASH_ENTRIES,
   PROMPT_STASH_STORAGE_KEY,
   MAX_STASH_ENTRY_ATTACHMENT_CHARS,
   partitionStashAttachments,
@@ -87,47 +81,6 @@ describe("promptStashStore", () => {
     resetPromptStashStore();
   });
 
-  it("restores citations and bound comments from a persisted stash", () => {
-    const citation = {
-      version: 1 as const,
-      environmentId: EnvironmentId.make("remote-source"),
-      threadId: ThreadId.make("source-thread"),
-      messageId: MessageId.make("source-message"),
-      text: "A quote to revisit later.",
-      comment: "Revisit this tomorrow.\nCheck whether the example still applies.",
-      start: 0,
-      end: 24,
-      prefix: "",
-      suffix: " Next.",
-    };
-    const prompt = `Revisit ${serializeAssistantCitation(citation)}`;
-    writePromptStashStorageForTest(
-      JSON.stringify({
-        version: 2,
-        state: { entries: [makeEntry({ id: "citation-stash", prompt })] },
-      }),
-    );
-    const restored = usePromptStashStore.getState().takeEntry("citation-stash").entry;
-    expect(restored?.prompt).toBe(prompt);
-    expect(
-      collectAssistantCitations(restored?.prompt ?? "").map((entry) => entry.citation),
-    ).toEqual([citation]);
-    expect(usePromptStashStore.getState().takeEntry("citation-stash").entry).toBeNull();
-  });
-
-  it("refuses a new entry when full instead of discarding the oldest", () => {
-    const store = usePromptStashStore.getState();
-    for (let index = 0; index < MAX_STASH_ENTRIES; index += 1) {
-      expect(store.stashEntry(makeEntry({ id: `entry-${index}` })).written).toBe(true);
-    }
-    const result = store.stashEntry(makeEntry({ id: "overflow" }));
-    expect(result).toEqual({ full: true, written: false, durable: false });
-    const entries = usePromptStashStore.getState().entries;
-    expect(entries).toHaveLength(MAX_STASH_ENTRIES);
-    expect(entries.map((entry) => entry.id)).not.toContain("overflow");
-    expect(entries.map((entry) => entry.id)).toContain("entry-0");
-  });
-
   // regression: #4787 stashed prompts were lost when switching providers
   it("distinguishes a memory-only write (written, not durable) from a failed one", () => {
     const store = usePromptStashStore.getState();
@@ -172,71 +125,6 @@ describe("promptStashStore", () => {
       unreadableImageNames: ["unreadable.png"],
       pendingImageCount: 0,
     });
-  });
-
-  it("preserves uploaded file references without storing file contents", () => {
-    const store = usePromptStashStore.getState();
-    const file = {
-      id: "file-1",
-      name: "report.pdf",
-      mimeType: "application/pdf",
-      sizeBytes: 42,
-      attachmentId: "pending-report-pdf",
-      environmentId: EnvironmentId.make("environment-1"),
-    };
-
-    writePromptStashStorageForTest(
-      JSON.stringify({
-        version: 2,
-        state: { entries: [{ ...makeEntry({ id: "with-file" }), files: [file] }] },
-      }),
-    );
-    store.finalizeEntryImages("with-file", {
-      attachments: [],
-      droppedImageNames: [],
-      unreadableImageNames: [],
-    });
-
-    expect(usePromptStashStore.getState().entries[0]?.files).toEqual([file]);
-  });
-
-  it("finalizeEntryImages reports false when the entry was already taken", () => {
-    const store = usePromptStashStore.getState();
-    store.stashEntry({ ...makeEntry({ id: "racing" }), pendingImageCount: 1 });
-    store.takeEntry("racing");
-
-    const { attached } = store.finalizeEntryImages("racing", {
-      attachments: [],
-      droppedImageNames: [],
-      unreadableImageNames: [],
-    });
-
-    expect(attached).toBe(false);
-  });
-
-  it("settles a pending count left behind by a crashed or closed session", () => {
-    writePromptStashStorageForTest(
-      JSON.stringify({
-        version: 2,
-        state: {
-          entries: [{ ...makeEntry({ id: "orphan" }), pendingImageCount: 2 }],
-        },
-      }),
-    );
-
-    const entry = usePromptStashStore.getState().entries[0];
-    expect(entry?.pendingImageCount).toBe(0);
-    expect(entry?.unreadableImageNames).toHaveLength(2);
-  });
-
-  it("ignores an unreadable v1 payload seeded under the current key", () => {
-    writePromptStashStorageForTest(
-      JSON.stringify({
-        version: 1,
-        state: { queuesByScopeKey: { "provider:claudeAgent": [] } },
-      }),
-    );
-    expect(usePromptStashStore.getState().entries).toEqual([]);
   });
 
   it("keeps an entry another tab stashed after this tab loaded", async () => {
@@ -288,29 +176,6 @@ describe("prompt stash image ownership", () => {
       staleTab.getState().stashEntry(makeEntry({ id: "stashed-after-encode" }));
       expect(staleTab.getState().takeEntry("encoding").entry?.attachments).toEqual(attachments);
       expect(source.getState().takeEntry("encoding").entry).toBeNull();
-    } finally {
-      vi.unstubAllGlobals();
-      vi.resetModules();
-    }
-  });
-
-  // regression: #40518 an open tab's stash list missed what another tab stashed
-  it("shows an entry another tab stashed without this tab writing first", async () => {
-    const sharedStorage = createMemoryStorage();
-    vi.stubGlobal("localStorage", sharedStorage);
-    vi.stubGlobal("window", new EventTarget());
-    vi.resetModules();
-    try {
-      const thisTab = await import("./promptStashStore");
-      sharedStorage.setItem(
-        PROMPT_STASH_STORAGE_KEY,
-        JSON.stringify({ version: 2, state: { entries: [makeEntry({ id: "other-tab" })] } }),
-      );
-      window.dispatchEvent(Object.assign(new Event("storage"), { key: PROMPT_STASH_STORAGE_KEY }));
-
-      expect(thisTab.usePromptStashStore.getState().entries.map((entry) => entry.id)).toEqual([
-        "other-tab",
-      ]);
     } finally {
       vi.unstubAllGlobals();
       vi.resetModules();

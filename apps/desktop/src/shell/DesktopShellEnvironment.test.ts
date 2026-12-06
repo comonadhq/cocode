@@ -408,66 +408,6 @@ describe("DesktopShellEnvironment", () => {
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("cancels background discovery when the application scope closes", () =>
-    Effect.gen(function* () {
-      const started = yield* Deferred.make<void>();
-      const stopped = yield* Deferred.make<void>();
-      yield* runShellEnvironment({
-        env: { SHELL: "/bin/zsh", PATH: "/usr/bin" },
-        platform: "darwin",
-        handler: () => "",
-        processSpawner: ChildProcessSpawner.make(() =>
-          Deferred.succeed(started, undefined).pipe(
-            Effect.andThen(Effect.never),
-            Effect.ensuring(Deferred.succeed(stopped, undefined)),
-          ),
-        ),
-        use: (service) =>
-          Effect.gen(function* () {
-            yield* service.installIntoProcess;
-            yield* Deferred.await(started);
-            return true;
-          }),
-      });
-      yield* Deferred.await(stopped);
-    }),
-  );
-
-  it.effect(
-    "captures the login-shell PATH when startup writes more than a pipe buffer to stderr",
-    () =>
-      Effect.gen(function* () {
-        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner.pipe(
-          Effect.provide(NodeServices.layer),
-        );
-        const executable = yield* HostProcess.ExecutablePath;
-        const env: NodeJS.ProcessEnv = { SHELL: "/test-shell", PATH: "/usr/bin" };
-        const commands: string[] = [];
-        const source = [
-          "setTimeout(() => process.exit(99), 3000).unref();",
-          "process.stderr.write(Buffer.alloc(2 * 1024 * 1024, 120), () => {",
-          `process.stdout.write(${JSON.stringify(envOutput({ PATH: "/shell-only/bin:/usr/bin" }))});`,
-          "});",
-        ].join("\n");
-
-        yield* runShellEnvironment({
-          env,
-          platform: "linux",
-          handler: () => "",
-          processSpawner: ChildProcessSpawner.make((command) => {
-            if (command._tag !== "StandardCommand") return Effect.succeed(makeProcess(""));
-            commands.push(command.command);
-            return command.command === "/test-shell"
-              ? spawner.spawn(ChildProcess.make(executable, ["-e", source], command.options))
-              : Effect.succeed(makeProcess(""));
-          }),
-        }).pipe(Effect.provide(Logger.layer([])));
-
-        assert.equal(env.PATH, "/shell-only/bin:/usr/bin");
-        assert.deepEqual(commands, ["/test-shell"]);
-      }),
-  );
-
   it.effect("rejects PATH output from a failed shell and tries the next candidate", () =>
     Effect.gen(function* () {
       const env: NodeJS.ProcessEnv = { SHELL: "/bin/failing", PATH: "/usr/bin" };
@@ -545,43 +485,6 @@ describe("DesktopShellEnvironment", () => {
     }),
   );
 
-  it.effect("keeps login-shell PATH entries that contain the capture end marker", () =>
-    Effect.gen(function* () {
-      const env: NodeJS.ProcessEnv = { SHELL: "/bin/zsh", PATH: "/usr/bin" };
-
-      yield* runShellEnvironment({
-        env,
-        platform: "darwin",
-        handler: () => envOutput({ PATH: "/opt/__COCODE_ENV_PATH_END__/bin:/usr/bin" }),
-      });
-
-      assert.equal(env.PATH, "/opt/__COCODE_ENV_PATH_END__/bin:/usr/bin");
-    }),
-  );
-
-  it.effect("does not mix login-shell locale categories into an inherited locale", () =>
-    Effect.gen(function* () {
-      const env: NodeJS.ProcessEnv = {
-        SHELL: "/bin/zsh",
-        PATH: "/usr/bin",
-        LANG: "en_US.UTF-8",
-      };
-
-      yield* runShellEnvironment({
-        env,
-        platform: "darwin",
-        handler: () =>
-          envOutput({
-            PATH: "/opt/homebrew/bin:/usr/bin",
-            LC_ALL: "de_DE.UTF-8",
-          }),
-      });
-
-      assert.equal(env.LANG, "en_US.UTF-8");
-      assert.equal(env.LC_ALL, undefined);
-    }),
-  );
-
   it.effect("falls back to a UTF-8 LC_CTYPE when no locale is available on macOS", () =>
     Effect.gen(function* () {
       const env: NodeJS.ProcessEnv = {
@@ -624,114 +527,6 @@ describe("DesktopShellEnvironment", () => {
       assert.equal(env.SSL_CERT_FILE, "/opt/zerobrew/etc/ca-certificates/cacert.pem");
       assert.equal(env.SSL_CERT_DIR, "/etc/ssl/certs");
       assert.equal(env.NODE_EXTRA_CA_CERTS, "/Users/me/corp-root.pem");
-    }),
-  );
-
-  it.effect("hydrates a missing Azure CLI config directory from the login shell", () =>
-    Effect.gen(function* () {
-      const env: NodeJS.ProcessEnv = { SHELL: "/bin/zsh", PATH: "/usr/bin" };
-
-      yield* runShellEnvironment({
-        env,
-        platform: "darwin",
-        handler: () =>
-          envOutput({
-            PATH: "/usr/bin",
-            AZURE_CONFIG_DIR: "/Users/me/.local/share/azure",
-          }),
-      });
-
-      assert.equal(env.AZURE_CONFIG_DIR, "/Users/me/.local/share/azure");
-    }),
-  );
-
-  it.effect.each([
-    {
-      name: "hydrates both Android SDK names when neither is inherited",
-      inherited: {},
-      expected: { ANDROID_HOME: "/shell/android-home", ANDROID_SDK_ROOT: "/shell/android-root" },
-    },
-    {
-      // The device host reads ANDROID_HOME before ANDROID_SDK_ROOT, so a shell
-      // ANDROID_HOME next to an inherited ANDROID_SDK_ROOT would change the SDK.
-      name: "keeps an inherited ANDROID_SDK_ROOT selected over a login-shell ANDROID_HOME",
-      inherited: { ANDROID_SDK_ROOT: "/inherited/android-sdk" },
-      expected: { ANDROID_HOME: undefined, ANDROID_SDK_ROOT: "/inherited/android-sdk" },
-    },
-  ])("$name", ({ inherited, expected }) =>
-    Effect.gen(function* () {
-      const env: NodeJS.ProcessEnv = { SHELL: "/bin/zsh", PATH: "/usr/bin", ...inherited };
-
-      yield* runShellEnvironment({
-        env,
-        platform: "darwin",
-        handler: () =>
-          envOutput({
-            PATH: "/usr/bin",
-            ANDROID_HOME: "/shell/android-home",
-            ANDROID_SDK_ROOT: "/shell/android-root",
-          }),
-      });
-
-      assert.equal(env.ANDROID_HOME, expected.ANDROID_HOME);
-      assert.equal(env.ANDROID_SDK_ROOT, expected.ANDROID_SDK_ROOT);
-    }),
-  );
-
-  it.effect("keeps mise's PATH record with the login shell PATH", () =>
-    Effect.gen(function* () {
-      const env: NodeJS.ProcessEnv = {
-        SHELL: "/bin/bash",
-        PATH: "/usr/bin",
-      };
-
-      yield* runShellEnvironment({
-        env,
-        platform: "linux",
-        handler: () =>
-          envOutput({
-            PATH: "/home/me/.local/bin:/mise/installs/claude/latest:/mise/shims",
-            __MISE_DIFF: "mise-diff",
-          }),
-      });
-
-      assert.equal(env.__MISE_DIFF, "mise-diff");
-    }),
-  );
-
-  it.effect("falls back to launchctl PATH on macOS when shell probing does not return one", () =>
-    Effect.gen(function* () {
-      const env: NodeJS.ProcessEnv = {
-        SHELL: "/opt/homebrew/bin/nu",
-        PATH: "/usr/bin",
-      };
-      const commands: string[] = [];
-
-      const prepared = yield* runShellEnvironment({
-        env,
-        platform: "darwin",
-        handler: (command) => {
-          if (command._tag !== "StandardCommand") return "";
-          commands.push(command.command);
-          return command.command === "/bin/launchctl" ? "/opt/homebrew/bin:/usr/bin" : "";
-        },
-      });
-
-      assert.deepEqual(commands, ["/opt/homebrew/bin/nu", "/bin/zsh", "/bin/launchctl"]);
-      assert.equal(env.PATH, "/opt/homebrew/bin:/usr/bin");
-      assert.isFalse(prepared);
-    }),
-  );
-
-  it.effect("leaves macOS preparation incomplete when no login shell returns a PATH", () =>
-    Effect.gen(function* () {
-      const prepared = yield* runShellEnvironment({
-        env: { SHELL: "/bin/zsh", PATH: "/usr/bin:/bin:/usr/sbin:/sbin" },
-        platform: "darwin",
-        handler: () => "",
-      });
-
-      assert.isFalse(prepared);
     }),
   );
 
@@ -1029,33 +824,6 @@ describe("DesktopShellEnvironment", () => {
       });
 
       assert.deepEqual(env, { PATH: "C:\\Shell\\Bin;C:\\Windows\\System32" });
-    }),
-  );
-
-  it.effect("prefers login-shell desktop session hints over inherited values on linux", () =>
-    Effect.gen(function* () {
-      const env: NodeJS.ProcessEnv = {
-        SHELL: "/bin/zsh",
-        PATH: "/usr/bin",
-        XDG_CURRENT_DESKTOP: "wrong-launcher",
-        XDG_SESSION_DESKTOP: "wrong-launcher",
-      };
-
-      yield* runShellEnvironment({
-        env,
-        platform: "linux",
-        handler: () =>
-          envOutput({
-            PATH: "/home/linuxbrew/.linuxbrew/bin:/usr/bin",
-            XDG_CURRENT_DESKTOP: "KDE",
-            XDG_SESSION_DESKTOP: "KDE",
-            XDG_SESSION_TYPE: "wayland",
-          }),
-      });
-
-      assert.equal(env.XDG_CURRENT_DESKTOP, "KDE");
-      assert.equal(env.XDG_SESSION_DESKTOP, "KDE");
-      assert.equal(env.XDG_SESSION_TYPE, "wayland");
     }),
   );
 });

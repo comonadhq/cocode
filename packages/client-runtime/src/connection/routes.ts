@@ -203,7 +203,10 @@ function routeAddressKey(route: ConnectionRoute): string | null {
   }
 }
 
-export function connectionRouteLabel(route: ConnectionRoute): string {
+export function connectionRouteLabel(
+  route: ConnectionRoute,
+  tailscaleHttpsLabel = "Tailscale HTTPS",
+): string {
   switch (connectionRouteKind(route)) {
     case "relay":
       return "CoCode Connect";
@@ -215,7 +218,7 @@ export function connectionRouteLabel(route: ConnectionRoute): string {
       // Tailscale Serve answers over HTTPS on the machine's name; the same machine's
       // plain address is another route, so the two are told apart.
       return routeHttpBaseUrl(route)?.startsWith("https:") === true
-        ? "Tailscale HTTPS"
+        ? tailscaleHttpsLabel
         : "Tailscale";
     case "vpn":
       return "VPN";

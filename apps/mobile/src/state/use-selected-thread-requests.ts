@@ -310,6 +310,30 @@ export function useSelectedThreadRequests() {
       selectedThreadShell.id,
       requestId,
     );
+    if (question.allowCustomAnswer !== false) {
+      const key = questionAttachmentDraftKey(
+        selectedThreadShell.environmentId,
+        selectedThreadShell.id,
+        requestId,
+        question.id,
+      );
+      if ((appAtomRegistry.get(questionAttachmentPreparationAtom)[key] ?? 0) > 0) {
+        Dialog.alert("Attachments are not ready");
+        return;
+      }
+      const attachments = appAtomRegistry.get(composerDraftsAtom)[key]?.attachments ?? [];
+      if (attachments.length > 0) {
+        const threadKey = scopedThreadKey(
+          selectedThreadShell.environmentId,
+          selectedThreadShell.id,
+        );
+        if (appendUnsentQuestionAttachments(threadKey, attachments, "move") > 0) {
+          Dialog.alert("Too many attachments");
+          return;
+        }
+        clearComposerDraft(key);
+      }
+    }
     setUserInputDraftOption(requestKey, question, value);
   };
 

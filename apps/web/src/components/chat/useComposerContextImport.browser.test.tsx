@@ -22,6 +22,8 @@ import { formatInlineContextReference } from "../../lib/composerContextReference
 import { rememberCopiedComposerAttachments } from "../../lib/copiedComposerAttachments";
 import {
   questionAttachmentDraftId,
+  changeQuestionAttachmentPreparation,
+  clearQuestionAttachmentDraft,
   countQuestionAttachments,
   useQuestionAttachmentPreparation,
 } from "../../questionAttachments";
@@ -74,6 +76,7 @@ it.each([
   { kind: "image", edit: "question" },
   { kind: "image", edit: "question-switch" },
   { kind: "image", edit: "question-close" },
+  { kind: "file", edit: "question-replaced-download" },
   { kind: "image", edit: "question-close-during-serialization" },
   { kind: "image", edit: "annotation" },
   { kind: "image", edit: "delete-annotation" },
@@ -115,7 +118,8 @@ it.each([
   const store = useComposerDraftStore.getState();
   using _draft = {
     [Symbol.dispose]: () => {
-      store.clearComposerContent(target);
+      if (isQuestion) clearQuestionAttachmentDraft(target);
+      else store.clearComposerContent(target);
       store.clearComposerContent(thread);
     },
   };
@@ -258,6 +262,10 @@ it.each([
     announce([{ id: requestId, status: "cancelled" }]);
   };
   if (edit === "question-close") closeQuestion();
+  if (edit === "question-replaced-download") {
+    clearQuestionAttachmentDraft(target);
+    changeQuestionAttachmentPreparation(target, 1);
+  }
   let slotsDuringSerialization: number | undefined;
   await act(async () => {
     downloaded.resolve(new Response("notes", { headers: { "Content-Type": attachment.mimeType } }));
@@ -277,6 +285,11 @@ it.each([
     expect(reader).not.toHaveBeenCalled();
   }
   if (pauseSerialization) expect(slotsDuringSerialization).toBe(1);
+  if (edit === "question-replaced-download") {
+    expect(store.getComposerDraft(target)?.files ?? []).toEqual([]);
+    expect(countQuestionAttachments([target])).toBe(1);
+    return;
+  }
   if (isQuestion) expect(useQuestionAttachmentPreparation.getState().counts[target] ?? 0).toBe(0);
   if (edit === "reload") {
     const inMemoryFile = store.getComposerDraft(target)?.images[0]?.file;

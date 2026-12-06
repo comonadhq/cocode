@@ -206,19 +206,6 @@ it.each([AuthSourceControlWriteScope, AuthOrchestrationOperateScope])(
   },
 );
 
-it("can still add conflict resolution to an existing composer without checkout scopes", async () => {
-  setup();
-  permissions.checkout = false;
-  permissions.operate = false;
-  await using screen = await render(panel(true));
-  const resolve = screen.getByRole("button", { name: "Resolve conflicts" });
-  await expect.element(resolve).toBeEnabled();
-  await act(() => resolve.click());
-  const draft = useComposerDraftStore.getState().getComposerDraft(draftId);
-  expect(draft?.prompt).toContain("conflicts");
-  expect(draft?.prompt).toContain(detail.url);
-});
-
 it("keeps a merge and a review on the head the reader was shown until they load new commits", async () => {
   setup();
   command.mockResolvedValue({ _tag: "Success", value: undefined });

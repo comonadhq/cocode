@@ -1,9 +1,7 @@
 import { trimOptionalString } from "@cocode/source-control-core/server/pullRequestUtils";
-import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
-import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { PositiveInt, TrimmedNonEmptyString } from "@cocode/contracts";
 import { decodeJsonResult } from "@cocode/shared/schemaJson";
@@ -110,25 +108,3 @@ export function normalizeGitHubPullRequestRecord(
 
 const decodeGitHubPullRequestList = decodeJsonResult(Schema.Array(Schema.Unknown));
 const decodeGitHubPullRequestEntry = Schema.decodeUnknownExit(GitHubPullRequestSchema);
-
-function decodeGitHubPullRequestEntries(
-  entries: ReadonlyArray<unknown>,
-): ReadonlyArray<NormalizedGitHubPullRequestRecord> {
-  const pullRequests: NormalizedGitHubPullRequestRecord[] = [];
-  for (const entry of entries) {
-    const decodedEntry = decodeGitHubPullRequestEntry(entry);
-    if (Exit.isSuccess(decodedEntry)) {
-      pullRequests.push(normalizeGitHubPullRequestRecord(decodedEntry.value));
-    }
-  }
-  return pullRequests;
-}
-
-export function decodeGitHubPullRequestListJson(
-  raw: string,
-): Result.Result<
-  ReadonlyArray<NormalizedGitHubPullRequestRecord>,
-  Cause.Cause<Schema.SchemaError>
-> {
-  return Result.map(decodeGitHubPullRequestList(raw), decodeGitHubPullRequestEntries);
-}

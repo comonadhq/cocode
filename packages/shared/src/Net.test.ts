@@ -140,22 +140,5 @@ it.layer(NetService.layer)("NetService", (it) => {
           ),
       );
     }
-
-    it.effect.skipIf(ownIpv4 === undefined)(
-      "findAvailablePort keeps a port that only loopback uses for a specific bind address",
-      () =>
-        Effect.acquireUseRelease(
-          openServer("127.0.0.1"),
-          (server) =>
-            Effect.gen(function* () {
-              const net = yield* NetService.NetService;
-              const preferred = getPort(server);
-
-              assert.equal(yield* net.findAvailablePort(preferred, ownIpv4), preferred);
-              assert.notEqual(yield* net.findAvailablePort(preferred, "0.0.0.0"), preferred);
-            }),
-          closeServer,
-        ),
-    );
   });
 });

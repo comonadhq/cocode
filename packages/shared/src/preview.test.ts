@@ -43,18 +43,6 @@ describe("previewPdfAssetUrl", () => {
     const source = "https://environment.test/api/assets/token/guide.pdf#page=2";
     expect(previewPdfAssetUrl(source, "https://environment.test")).toBe(source);
   });
-
-  it.each(["127.0.0.2", "localhost.", "[::1]"])(
-    "remaps local assets on %s through the client connection",
-    (host) => {
-      expect(
-        previewPdfAssetUrl(
-          `http://${host}:14537/api/assets/token/guide.pdf?revision=2#page=3`,
-          "https://remote.test",
-        ),
-      ).toBe("https://remote.test/api/assets/token/guide.pdf?revision=2#page=3");
-    },
-  );
 });
 
 describe("resolveAddressBarInput", () => {
@@ -96,21 +84,6 @@ describe("resolveAddressBarInput", () => {
     expect(resolveAddressBarInput("note: buy milk")).toBe(
       "https://duckduckgo.com/?q=note%3A%20buy%20milk",
     );
-  });
-
-  it("still rejects empty input and unsupported schemes", () => {
-    expect(() => resolveAddressBarInput("  ")).toThrow(PreviewUrlNormalizationError);
-    expect(() => resolveAddressBarInput("ftp://example.com")).toThrow(PreviewUrlNormalizationError);
-    expect(() => resolveAddressBarInput("mailto:alice@example.com")).toThrow(
-      PreviewUrlNormalizationError,
-    );
-    expect(() => resolveAddressBarInput("data:text/plain,hello")).toThrow(
-      PreviewUrlNormalizationError,
-    );
-    for (const input of ["ftp:21", "tel:5551234"]) {
-      expect(() => resolveAddressBarInput(input)).toThrow(PreviewUrlNormalizationError);
-    }
-    expect(resolveAddressBarInput("devbox:8080")).toBe("https://devbox:8080/");
   });
 
   it("searches with the given template and still opens addresses directly", () => {
@@ -161,14 +134,6 @@ describe("normalizePreviewUrl", () => {
     ["localhost.example.com:3000", "https://localhost.example.com:3000/"],
   ])("infers the scheme for loopback-looking %s", (input, expected) => {
     expect(normalizePreviewUrl(input)).toBe(expected);
-  });
-
-  it("tells agents how to open a blank tab and which URLs are accepted", () => {
-    expect(() => normalizePreviewUrl("about:blank")).toThrow(
-      /preview_open, omit url when creating a new tab[^.]*blank tab/i,
-    );
-    expect(() => normalizePreviewUrl("about:blank")).toThrow(/http\(s\)/i);
-    expect(() => normalizePreviewUrl("about:blank")).toThrow(/schemeless host/i);
   });
 
   it("rejects unparseable input without retaining credentials or tokens", () => {

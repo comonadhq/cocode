@@ -38,7 +38,7 @@ export type CloudAccountStep =
  * while the app was closed does not linger. The service only plans that step
  * once the auth service has confirmed the sign-out.
  */
-export function planCloudAccountStep(
+function planCloudAccountStep(
   previous: string | null | undefined,
   next: string | null,
 ): CloudAccountStep {

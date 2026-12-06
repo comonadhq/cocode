@@ -15,6 +15,10 @@ import { parseThreadKey, threadKey } from "@cocode/client-runtime/state/entities
 import { createThreadVisitTracker } from "@cocode/client-runtime/state/thread-visits";
 import { useChildThreadInputs, useThreadReportedModelSelection } from "../../state/entities";
 import { UsageLimitRecoveryCard } from "./UsageLimitRecoveryCard";
+import { MissingWorkspaceCard } from "./ThreadWorkspaceSheet";
+import type { useMissingWorkspace } from "./useThreadWorkspace";
+import { threadHandoffClosesComposer } from "@cocode/client-runtime/state/peerLinks";
+import { ThreadHandoffCard } from "./ThreadHandoffCard";
 import { useFocusEffect, useIsFocused, useNavigation } from "@react-navigation/native";
 import { useAppActive } from "../../lib/appState";
 import {
@@ -314,6 +318,7 @@ export interface ThreadDetailScreenProps {
   readonly onStopThread: () => void;
   /** Present while the thread's queue is held. */
   readonly onResumeQueue: (() => Promise<void>) | null;
+  readonly missingWorkspace?: ReturnType<typeof useMissingWorkspace>;
   readonly offersSideChat: boolean;
   readonly onSendMessage: (
     followUp?: ActiveTurnComposerAction,
@@ -1029,10 +1034,13 @@ function ThreadDetailBody(
   const activeUserInputRequestId = props.activePendingUserInput?.requestId ?? null;
   const questionInFlow = Platform.OS === "android" && activeUserInputRequestId !== null;
   const composerSlotHidden =
-    activeUserInputRequestId !== null || props.creationState?.kind === "failed";
+    activeUserInputRequestId !== null ||
+    props.creationState?.kind === "failed" ||
+    threadHandoffClosesComposer(props.selectedThread.handoff);
   const pendingMessageEditBlocked =
+    composerSlotHidden ||
     queuedRunEditBlockedReason({ openQuestionCount: activeUserInputRequestId === null ? 0 : 1 }) !==
-    null;
+      null;
   const [usageLimitsPanel, setUsageLimitsPanel] = useState<{
     readonly key: string;
     readonly threadKey: string;
@@ -1569,6 +1577,7 @@ function ThreadDetailBody(
 
   const ordinaryComposerNotices = (
     <>
+      <ThreadHandoffCard thread={props.selectedThread} />
       {props.queuedRunEdit !== null ? (
         <Animated.View
           className="shrink-0"
@@ -1715,6 +1724,14 @@ function ThreadDetailBody(
                   feed={props.selectedThreadFeed}
                   pendingHandoff={props.pendingHandoff}
                   statusLines={statusLines}
+                  footer={
+                    props.missingWorkspace ? (
+                      <MissingWorkspaceCard
+                        thread={props.selectedThread}
+                        workspace={props.missingWorkspace}
+                      />
+                    ) : null
+                  }
                   worktreeSetup={props.worktreeSetup}
                   preparingWorktree={preparingWorktree}
                   mayShowPendingTurn={mayShowPendingTurn}
@@ -2058,10 +2075,12 @@ function ThreadDetailBody(
                         sendBlockedReason={
                           props.draftMode
                             ? props.draftMode.sendBlockedReason
-                            : props.creationState?.kind === "preparing" &&
-                                !props.creationState.serverOwned
-                              ? "Starting the task…"
-                              : null
+                            : props.missingWorkspace && props.queuedRunEdit === null
+                              ? "Workspace folder missing"
+                              : props.creationState?.kind === "preparing" &&
+                                  !props.creationState.serverOwned
+                                ? "Starting the task…"
+                                : null
                         }
                         interactionLocked={props.draftMode?.interactionLocked}
                         draftKey={props.composerDraftKey ?? undefined}

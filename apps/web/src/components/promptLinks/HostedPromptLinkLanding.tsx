@@ -1,9 +1,10 @@
+import { parseNewThreadLink } from "@cocode/client-runtime/prompt-links";
 import {
   type LinkedPrompt,
-  parseNewThreadLink,
   parseThreadLinkPrompt,
   promptLinkAppPath,
   promptLinkDeepLink,
+  promptLinkRepositoryName,
 } from "@cocode/shared/promptLinks";
 import { useLocation } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
@@ -56,13 +57,13 @@ function summarize(
   const link = parseNewThreadLink(url.search);
   if (!link.ok) return link;
   if (link.value.kind === "pull-request") {
-    const { owner, name, number } = link.value.pullRequest;
+    const { repository, number } = link.value.pullRequest;
     return {
       ok: true,
       value: {
         ...PROMPT_HEADER,
         prompt: link.value.prompt,
-        details: [`Pull request ${owner}/${name}#${number}`],
+        details: [`Pull request ${promptLinkRepositoryName(repository)}#${number}`],
       },
     };
   }
@@ -73,7 +74,7 @@ function summarize(
       ...PROMPT_HEADER,
       prompt: link.value.prompt,
       details: [
-        repository ? `Repository ${repository.owner}/${repository.name}` : "No project",
+        repository ? `Repository ${promptLinkRepositoryName(repository)}` : "No project",
         ...(provider ? [`Model ${model ? `${provider} ${model}` : provider}`] : []),
       ],
     },

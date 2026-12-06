@@ -33,6 +33,8 @@ import { Menu } from "../../components/ui/Menu";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useAssetUrl } from "../../state/assets";
+import { useMissingWorkspace } from "./useThreadWorkspace";
+import { useThreadShell } from "../../state/entities";
 import { useQuietThreadShell } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
@@ -129,6 +131,7 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const workflow = useThreadQueueWorkflow(target);
+  const workspaceMissing = useMissingWorkspace(useThreadShell(target)) !== null;
   const threadKey = scopedThreadKey(target.environmentId, target.threadId);
   const editing = useQueuedRunEdit(threadKey);
   const pendingRequests = useAtomValue(environmentThreadDetails.pendingRequestsAtom(target));
@@ -193,6 +196,7 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
       return;
     }
     if (action !== "steer" && action !== "remove") return;
+    if (action === "steer" && workspaceMissing) return;
     busyRef.current = true;
     setBusyRunId(runId);
     void Haptics.selectionAsync();
@@ -236,9 +240,9 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
           <Text className="text-sm text-foreground-muted">Queue paused</Text>
           <Button
             label="Resume queue"
-            disabled={resuming || busyRunId !== null}
+            disabled={resuming || busyRunId !== null || workspaceMissing}
             onPress={async () => {
-              if (busyRef.current) return;
+              if (busyRef.current || workspaceMissing) return;
               busyRef.current = true;
               setResuming(true);
               const result = await resumeHeldQueue({
@@ -270,10 +274,11 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
         const controls = resolveThreadQueueRowControls({
           busy: busyRunId !== null,
           canPromoteToSteer:
+            !workspaceMissing &&
             (workflow?.canPromoteToSteer ?? false) &&
             !queuedRuns[index]!.stopBlocksPromotion &&
             (run.freshContext !== true || workflow?.promoteSkipsCompaction === true),
-          canSendNow: workflow?.canSendNow ?? false,
+          canSendNow: !workspaceMissing && workflow?.canSendNow === true,
           editBlocked: editBlockedReason !== null,
           isEditing: editing?.runId === run.id,
           isGuestMessage: context?.guest !== undefined,

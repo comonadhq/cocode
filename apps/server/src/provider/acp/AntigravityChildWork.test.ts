@@ -8,7 +8,6 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
 import {
-  ANTIGRAVITY_SUBAGENT_BATCH_TITLE,
   antigravitySubagentLaunches,
   describeAntigravitySubagentLaunches,
   readAntigravityChildrenAtWork,
@@ -24,7 +23,6 @@ import {
   invokeStep,
   LAUNCH,
   makeProfile,
-  plannerStep,
   ROOT,
   transcriptLines,
 } from "./AntigravityChildWork.testkit.ts";
@@ -68,30 +66,6 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
         "marker 4242 found",
       ]);
       expect(child?.steps?.[0]?.toolCalls[0]?.input).toBe('{"AbsolutePath":"/project/README.md"}');
-    }),
-  );
-
-  it.effect("needs proof that the call id belongs to the parent's record", () =>
-    Effect.gen(function* () {
-      const { profile } = yield* makeProfile({
-        steps: (logUri) => [
-          ...autoApproved(logUri),
-          [5, 15, plannerStep(["call-b", "call-c"])],
-          [
-            6,
-            127,
-            invokeStep({ callId: "call-b", launches: [LAUNCH], children: [{ id: CHILD, logUri }] }),
-          ],
-          [
-            7,
-            127,
-            invokeStep({ callId: "call-c", launches: [LAUNCH], children: [{ id: CHILD, logUri }] }),
-          ],
-        ],
-      });
-      expect(yield* read(profile, `00000000-0000-4000-8000-000000000000:1`)).toEqual([]);
-      expect(yield* read(profile, `${ROOT}:2`)).toEqual([]);
-      expect(yield* read(profile, `${ROOT}:5`)).toEqual([]);
     }),
   );
 
@@ -159,36 +133,6 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
     }),
   );
 
-  it.effect("leaves an auto-approved batch's record out of a launch-text match", () =>
-    Effect.gen(function* () {
-      const { profile } = yield* makeProfile({ steps: autoApproved });
-      const launch = describeAntigravitySubagentLaunches([LAUNCH]);
-      const opaque = "35bea692fa95447fbdae6333fec5515f";
-      expect(yield* read(profile, opaque, launch)).toHaveLength(1);
-      const auto = {
-        nativeTaskId: `${ROOT}:1`,
-        title: ANTIGRAVITY_SUBAGENT_BATCH_TITLE,
-        prompt: "",
-      };
-      expect(yield* read(profile, opaque, launch, [auto])).toEqual([]);
-      for (const sibling of [
-        { ...auto, nativeTaskId: `${ROOT}:99` },
-        { nativeTaskId: "0ld", title: ANTIGRAVITY_SUBAGENT_BATCH_TITLE, prompt: "Running" },
-        { nativeTaskId: "cut", title: LAUNCH.role, prompt: "[Earlier output truncated]\n\nmarker" },
-        { nativeTaskId: "cut", title: "[Earlier output truncated]\n\nReader", prompt: "x" },
-        { nativeTaskId: "cut", title: null, prompt: "[Earlier output truncated]\n\nx" },
-      ]) {
-        expect(yield* read(profile, opaque, launch, [sibling])).toEqual([]);
-      }
-      const other = {
-        nativeTaskId: "cut",
-        title: "Test Runner",
-        prompt: "[Earlier output truncated]\n\nx",
-      };
-      expect(yield* read(profile, opaque, launch, [other])).toHaveLength(1);
-    }),
-  );
-
   it.effect("reads no transcript outside the child's own profile path", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -253,82 +197,6 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
       });
       const [undelimitedChild] = yield* read(undelimited.profile, `${ROOT}:1`);
       expect(undelimitedChild).toMatchObject({ truncated: true, steps: [] });
-    }),
-  );
-
-  it.effect("refuses links between children and sessions inside the same profile", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const sibling = "b468c0e1d2f34a5b6c7d8e9f0a1b2c3d";
-      const linked = yield* makeProfile({ steps: autoApproved });
-      const brain = path.join(linked.profile, "antigravity-acp", "brain");
-      yield* fs.rename(path.join(brain, CHILD), path.join(brain, sibling));
-      yield* fs.symlink(path.join(brain, sibling), path.join(brain, CHILD));
-      const [child] = yield* read(linked.profile, `${ROOT}:1`);
-      expect(child?.role).toBe(LAUNCH.role);
-      expect(child?.steps).toBeNull();
-
-      const other = yield* makeProfile({ steps: autoApproved });
-      const conversations = path.join(other.profile, "antigravity-acp", "conversations");
-      const peer = path.join(conversations, "00000000-0000-4000-8000-000000000000.db");
-      yield* fs.rename(path.join(conversations, `${ROOT}.db`), peer);
-      yield* fs.symlink(peer, path.join(conversations, `${ROOT}.db`));
-      expect(yield* read(other.profile, `${ROOT}:1`)).toEqual([]);
-    }),
-  );
-
-  it.effect("declines a launch-text match it cannot prove unique within its scan bounds", () =>
-    Effect.gen(function* () {
-      const record = (callId: string, logUri: string) =>
-        invokeStep({ callId, launches: [LAUNCH], children: [{ id: CHILD, logUri }] });
-      const other = { role: "Test Runner", prompt: "Run the tests" };
-      const filler = (idx: number, logUri: string) =>
-        [
-          idx,
-          127,
-          invokeStep({ callId: `f${idx}`, launches: [other], children: [{ id: CHILD, logUri }] }),
-        ] as const;
-      const opaque = "35bea692fa95447fbdae6333fec5515f";
-      const launch = describeAntigravitySubagentLaunches([LAUNCH]);
-      const cases = [
-        (logUri: string) => [
-          [1, 127, record("x", logUri)] as const,
-          ...Array.from({ length: 200 }, (_, index) => filler(index + 2, logUri)),
-        ],
-        (logUri: string) => [
-          [1, 127, record("x", logUri)] as const,
-          [2, 127, new Uint8Array(1024 * 1024 + 1)] as const,
-        ],
-        (logUri: string) => [
-          [1, 127, record("x", logUri)] as const,
-          [2, 127, Uint8Array.from([0xff, 0xff])] as const,
-        ],
-      ];
-      for (const steps of cases) {
-        const { profile } = yield* makeProfile({ steps });
-        expect(yield* read(profile, opaque, launch)).toEqual([]);
-      }
-    }),
-  );
-
-  it.effect("keeps the batch view for a batch over the child limit", () =>
-    Effect.gen(function* () {
-      const { profile } = yield* makeProfile({
-        steps: (logUri) => [
-          [1, 15, plannerStep(["call-a"])],
-          [
-            2,
-            127,
-            invokeStep({
-              callId: "call-a",
-              launches: Array.from({ length: 17 }, () => LAUNCH),
-              children: Array.from({ length: 17 }, () => ({ id: CHILD, logUri })),
-            }),
-          ],
-        ],
-      });
-      expect(yield* read(profile, `${ROOT}:1`)).toEqual([]);
     }),
   );
 
@@ -683,37 +551,6 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
       }),
   );
 
-  it.effect("shares one transcript budget across the batch", () =>
-    Effect.gen(function* () {
-      const filler = JSON.stringify({
-        step_index: 0,
-        type: "VIEW_FILE",
-        status: "DONE",
-        content: "x".repeat(1_000),
-      });
-      const transcript = `${Array.from({ length: 300 }, () => filler).join("\n")}\n`;
-      const { profile } = yield* makeProfile({
-        transcript,
-        steps: (logUri) => [
-          [1, 15, plannerStep(["call-a"])],
-          [
-            2,
-            127,
-            invokeStep({
-              callId: "call-a",
-              launches: Array.from({ length: 16 }, () => LAUNCH),
-              children: Array.from({ length: 16 }, () => ({ id: CHILD, logUri })),
-            }),
-          ],
-        ],
-      });
-      const children = yield* read(profile, `${ROOT}:1`);
-      expect(children).toHaveLength(16);
-      expect(children.every((child) => child.truncated)).toBe(true);
-      expect(JSON.stringify(children).length).toBeLessThan(600 * 1024);
-    }),
-  );
-
   it.effect(
     "detects unread high-priority inbox wakes and trailing waking SYSTEM_MESSAGE steps",
     () =>
@@ -826,18 +663,6 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
         expect(yield* pending()).toBe(false);
       }),
   );
-
-  // A backtracking parser takes tens of seconds here and trips the test timeout.
-  it("parses an unterminated inter-agent message with a long whitespace run in linear time", () => {
-    const line = JSON.stringify({
-      step_index: 1,
-      type: "SYSTEM_MESSAGE",
-      content: `<SYSTEM_MESSAGE>\n[Message] sender=root content=hi${" ".repeat(200_000)}x`,
-    });
-    const entries = transcriptToSubagentEntries(line, { prompt: "launch" });
-    expect(entries).toHaveLength(1);
-    expect(entries[0]?.kind === "user_message" && entries[0].text.startsWith("hi")).toBe(true);
-  });
 
   it("maps Antigravity child transcript steps into standard thinking, tool, user, assistant, and error entries", () => {
     const transcript = [

@@ -35,7 +35,6 @@ import * as FiberSet from "effect/FiberSet";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
@@ -58,17 +57,14 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as McpProviderSessions from "@cocode/provider-core/server/McpProviderSessions";
 import {
   EMPTY_MCP_PROVIDER_SESSION_TOOLS,
+  type McpProviderSessionConfig,
   type McpProviderSessionTools,
 } from "@cocode/provider-core/server/mcpSession";
-import * as HostProcess from "@cocode/shared/HostProcess";
 import { agentTools, resolveAgentTools } from "../mcp/resolveAgentTools.ts";
-import {
-  environmentReferenceNames,
-  expandEnvironmentReferences,
-} from "../mcp/mcpEnvironmentReferences.ts";
-import { readLoginShellVariables } from "../os-jank.ts";
+import { resolveMcpEnvironmentReferences } from "../mcp/mcpEnvironmentReferences.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
+import * as McpGateway from "../mcp/McpGateway.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import {
@@ -130,7 +126,7 @@ const WORKING_RUN_STATUSES: ReadonlySet<string> = new Set([
   "waiting",
 ]);
 
-export const delegatedTaskWillWake = (records: {
+const delegatedTaskWillWake = (records: {
   readonly thread: Pick<OrchestrationV2AppThread, "archivedAt" | "deletedAt">;
   readonly runs: ReadonlyArray<Pick<OrchestrationV2Run, "id" | "delegatedCompletion">>;
   readonly subagents: ReadonlyArray<
@@ -502,35 +498,23 @@ export const layerWithOptions = (
       const fileSystem = yield* FileSystem.FileSystem;
       const mcpSessionRegistry = yield* McpSessionRegistry.McpSessionRegistry;
       const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+      const gateway = Option.getOrUndefined(yield* Effect.serviceOption(McpGateway.McpGateway));
       /** Unreadable settings must preserve explicit browser-access opt-outs. */
       const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
       const projectService = yield* Effect.serviceOption(ProjectService.ProjectService);
-      const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner);
       const withEnvironmentReferences = Effect.fn(
         "ProviderSessionManagerV2.withEnvironmentReferences",
       )(function* (threadId: ThreadId, tools: McpProviderSessionTools) {
-        const names = environmentReferenceNames(tools.servers);
-        if (names.length === 0) return tools;
-        const environment = yield* HostProcess.Environment;
-        // Read each time, so a token rotated in the shell profile reaches the next session.
-        const unset = names.filter((name) => environment[name] === undefined);
-        const shell: Partial<Record<string, string>> =
-          unset.length === 0 || Option.isNone(spawner)
-            ? {}
-            : yield* readLoginShellVariables(unset).pipe(
-                Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner.value),
-              );
-        const expanded = expandEnvironmentReferences(
-          tools.servers,
-          (name) => environment[name] ?? shell[name],
-        );
+        const expanded = yield* resolveMcpEnvironmentReferences(tools.servers);
         if (expanded.missing.length > 0) {
           yield* Effect.logWarning("Left out MCP servers whose environment variables aren't set.", {
             threadId,
             missing: expanded.missing,
           });
         }
-        return agentTools(expanded.servers, tools.disabledSkills);
+        return expanded.servers === tools.servers
+          ? tools
+          : agentTools(expanded.servers, tools.disabledSkills);
       });
       const eventSink = yield* EventSink.EventSinkV2;
       const commandOutput = yield* CommandOutputHub.CommandOutputHub;
@@ -558,10 +542,23 @@ export const layerWithOptions = (
               browser: true,
               device: false,
               tools: EMPTY_MCP_PROVIDER_SESSION_TOOLS,
+              configuredTools: EMPTY_MCP_PROVIDER_SESSION_TOOLS,
+              gatewayEnabled: false,
             };
           return yield* Effect.gen(function* () {
             const settings = yield* serverSettings.value.getSettings;
             const thread = yield* projectionStore.getThread(threadId);
+            const configuredTools = resolveAgentTools(
+              settings,
+              thread.projectId,
+              thread.toolOverrides,
+            );
+            const tools = yield* withEnvironmentReferences(threadId, configuredTools);
+            const toolsSettings = {
+              tools,
+              configuredTools,
+              gatewayEnabled: settings.mcpGatewayEnabled && thread.linkOrigin === undefined,
+            };
             const entries = Object.values(settings.projectSettingsOverrides);
             const browserOverridden = entries.some(
               (entry) => entry.enableAgentBrowserAccess !== undefined,
@@ -581,20 +578,14 @@ export const layerWithOptions = (
                     !deviceOverridden &&
                     settings.enableAgentDeviceAccess,
                   // Project tool settings are keyed by id, so they apply without the project.
-                  tools: yield* withEnvironmentReferences(
-                    threadId,
-                    resolveAgentTools(settings, thread.projectId, thread.toolOverrides),
-                  ),
+                  ...toolsSettings,
                 };
             }
             const effective = resolveProjectSettings(settings, thread.projectId).settings;
             return {
               browser: effective.enableAgentBrowserAccess,
               device: settings.enableDeviceSupport && effective.enableAgentDeviceAccess,
-              tools: yield* withEnvironmentReferences(
-                threadId,
-                resolveAgentTools(settings, thread.projectId, thread.toolOverrides),
-              ),
+              ...toolsSettings,
             };
           }).pipe(
             Effect.catch((cause) =>
@@ -618,6 +609,8 @@ export const layerWithOptions = (
                   browser: false,
                   device: false,
                   tools: agentTools([], [...lastKnown, ...threadOff]),
+                  configuredTools: EMPTY_MCP_PROVIDER_SESSION_TOOLS,
+                  gatewayEnabled: false,
                 };
               }),
             ),
@@ -708,7 +701,25 @@ export const layerWithOptions = (
                   browser: browserToolsAvailable,
                   device: deviceToolsAvailable,
                   tools,
+                  configuredTools,
+                  gatewayEnabled,
                 } = yield* agentAccessSettings(threadId);
+                const configure = (credential: McpProviderSessionConfig) =>
+                  (gateway === undefined
+                    ? Effect.succeed(tools)
+                    : gateway.route({ enabled: gatewayEnabled, credential, tools, configuredTools })
+                  ).pipe(
+                    Effect.map((tools) => ({
+                      ...credential,
+                      tools,
+                      ...(gateway === undefined
+                        ? {}
+                        : {
+                            gatewaySignInRequired: (name: string) =>
+                              gateway.signInRequired(credential, name),
+                          }),
+                    })),
+                  );
                 const capabilities = new Set<
                   import("../mcp/McpInvocationContext.ts").McpCapability
                 >(["orchestration", "worktree", "pull-requests", "issues"]);
@@ -755,12 +766,24 @@ export const layerWithOptions = (
                   ) {
                     // The credential stays; the user's tools are re-read on
                     // every prepare so a reopened process picks up an edit.
-                    yield* mcpSessions.set({ ...existing, tools });
+                    yield* configure(existing).pipe(
+                      Effect.flatMap(mcpSessions.set),
+                      Effect.onInterrupt(() =>
+                        Effect.sync(() =>
+                          dropMcpCredentialReservation(threadId, existing.providerSessionId),
+                        ),
+                      ),
+                    );
                     return { mcpCredentialId: existing.providerSessionId, issued: false };
                   }
                   dropMcpCredentialReservation(threadId, existing.providerSessionId);
                 }
-                yield* mcpSessionRegistry.revokeThread(threadId);
+                yield* mcpSessionRegistry
+                  .revokeThread(threadId)
+                  .pipe(
+                    Effect.andThen(gateway?.forgetThread(threadId) ?? Effect.void),
+                    Effect.uninterruptible,
+                  );
                 const credential = yield* mcpSessionRegistry.issue({
                   threadId,
                   providerInstanceId,
@@ -768,9 +791,20 @@ export const layerWithOptions = (
                   capabilities,
                   subagent,
                 });
+                const configured = yield* configure(credential.config).pipe(
+                  Effect.onInterrupt(() =>
+                    mcpSessionRegistry
+                      .revokeProviderSession(credential.config.providerSessionId)
+                      .pipe(
+                        Effect.andThen(
+                          gateway?.revokeCredential(credential.config.providerSessionId) ??
+                            Effect.void,
+                        ),
+                      ),
+                  ),
+                );
                 yield* mcpSessions.set({
-                  ...credential.config,
-                  tools,
+                  ...configured,
                   hasPendingWake: projectionStore
                     .getThreadRecords(threadId, ["runs", "subagents"])
                     .pipe(
@@ -786,8 +820,13 @@ export const layerWithOptions = (
         mcpCredentialId === undefined
           ? mcpSessionRegistry
               .revokeThread(threadId)
-              .pipe(Effect.tap(() => mcpSessions.clear(threadId)))
+              .pipe(
+                Effect.andThen(gateway?.forgetThread(threadId) ?? Effect.void),
+                Effect.andThen(mcpSessions.clear(threadId)),
+                Effect.uninterruptible,
+              )
           : mcpSessionRegistry.revokeProviderSession(mcpCredentialId).pipe(
+              Effect.andThen(gateway?.revokeCredential(mcpCredentialId) ?? Effect.void),
               Effect.tap(() =>
                 Effect.gen(function* () {
                   if ((yield* mcpSessions.read(threadId))?.providerSessionId === mcpCredentialId) {
@@ -795,6 +834,7 @@ export const layerWithOptions = (
                   }
                 }),
               ),
+              Effect.uninterruptible,
             );
 
       const subscriberReleaseCleanup = new WeakMap<
@@ -2065,16 +2105,19 @@ export const layerWithOptions = (
               preparedForCleanup = prepared;
               if (prepared.mcpCredentialId !== undefined) {
                 const mcpCredentialId = prepared.mcpCredentialId;
-                yield* Ref.update(sessions, (current) => {
+                const recorded = yield* Ref.modify(sessions, (current) => {
                   const key = sessionKey(input.providerSessionId);
                   const entry = current.get(key);
-                  if (entry === undefined) return current;
+                  if (entry === undefined || !entry.attachedThreadIds.has(input.threadId))
+                    return [false, current] as const;
                   const mcpCredentialIdByThread = new Map(entry.mcpCredentialIdByThread);
                   mcpCredentialIdByThread.set(input.threadId, mcpCredentialId);
                   const updated = new Map(current);
                   updated.set(key, { ...entry, mcpCredentialIdByThread });
-                  return updated;
+                  return [true, updated] as const;
                 });
+                if (!recorded)
+                  yield* gateway?.suspendCredential(input.threadId, mcpCredentialId) ?? Effect.void;
               }
               const entry = (yield* Ref.get(sessions)).get(sessionKey(input.providerSessionId));
               if (entry !== undefined) {
@@ -2098,8 +2141,8 @@ export const layerWithOptions = (
                       Effect.suspend(() => {
                         dropReservation();
                         // Other live processes hold reused MCP credentials; revocation would break their clients.
-                        if (preparedForCleanup?.issued !== true) return Effect.void;
-                        const mcpCredentialId = preparedForCleanup.mcpCredentialId;
+                        if (preparedForCleanup === undefined) return Effect.void;
+                        const { mcpCredentialId, issued } = preparedForCleanup;
                         const attachedRuntime = attachedTo;
                         return Ref.get(sessions).pipe(
                           Effect.flatMap((current) =>
@@ -2114,7 +2157,12 @@ export const layerWithOptions = (
                                       mcpCredentialId)),
                             )
                               ? Effect.void
-                              : clearMcpSession(input.threadId, mcpCredentialId),
+                              : issued
+                                ? clearMcpSession(input.threadId, mcpCredentialId)
+                                : mcpCredentialId === undefined
+                                  ? Effect.void
+                                  : (gateway?.suspendCredential(input.threadId, mcpCredentialId) ??
+                                    Effect.void),
                           ),
                         );
                       }),
@@ -3769,6 +3817,7 @@ export const layerWithOptions = (
                   Option.none<{
                     readonly entry: LiveSessionEntry;
                     readonly idleUnloadFibers: ReadonlyArray<Fiber.Fiber<void, never>>;
+                    readonly unusedCredential: string | undefined;
                   }>(),
                   current,
                 ] as const;
@@ -3806,14 +3855,33 @@ export const layerWithOptions = (
               };
               const updated = new Map(current);
               updated.set(key, updatedEntry);
+              const credential = entry.mcpCredentialIdByThread.get(input.threadId);
+              const heldElsewhere =
+                credential !== undefined &&
+                (isMcpCredentialReserved(input.threadId, credential) ||
+                  [...updated].some(
+                    ([otherKey, other]) =>
+                      otherKey !== key &&
+                      other.attachedThreadIds.has(input.threadId) &&
+                      other.mcpCredentialIdByThread.get(input.threadId) === credential,
+                  ));
               return [
                 Option.some({
                   entry: updatedEntry,
                   idleUnloadFibers,
+                  unusedCredential: heldElsewhere ? undefined : credential,
                 }),
                 updated,
               ] as const;
-            });
+            }).pipe(
+              Effect.tap((result) => {
+                const credential = Option.getOrUndefined(result)?.unusedCredential;
+                return credential === undefined
+                  ? Effect.void
+                  : (gateway?.suspendCredential(input.threadId, credential) ?? Effect.void);
+              }),
+              Effect.uninterruptible,
+            );
             if (Option.isSome(detachResult)) {
               yield* Effect.forEach(detachResult.value.idleUnloadFibers, cancelIdleFiber, {
                 discard: true,

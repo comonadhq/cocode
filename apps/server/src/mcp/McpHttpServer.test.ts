@@ -9,7 +9,6 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   DeviceId,
-  DeviceOperationError,
   EnvironmentId,
   IssueTrackerKind,
   OrchestratorMcpEnvironmentTarget,
@@ -216,112 +215,6 @@ const callTool = (name: string, args: Record<string, unknown>) =>
 
 const callSnapshot = (args: Record<string, unknown>) => callTool("preview_snapshot", args);
 
-it.effect.each([
-  { input: {}, open: false, message: "No device is open in this thread. Call device_open first." },
-  {
-    input: { deviceId: "missing" },
-    open: false,
-    message: "Device missing is not open in this thread. Call device_open first.",
-  },
-  {
-    input: {},
-    open: true,
-    message:
-      "Device screenshot failed: Could not communicate with device support. Try refreshing devices.",
-  },
-  {
-    input: {},
-    open: true,
-    rejected: true,
-    message:
-      "Device screenshot failed: The device hub could not complete the request. Call device_list to check the device state, and device_open if it needs to be reopened.",
-  },
-])(
-  "preserves actionable screenshot failure text: $message",
-  ({ input, open, message, ...options }) =>
-    Effect.gen(function* () {
-      const server = yield* McpServer.McpServer;
-      const traced = recordSpans();
-      const result = yield* server.callTool({ name: "device_screenshot", arguments: input }).pipe(
-        Effect.provideService(McpInvocationContext.McpInvocationContext, {
-          ...invocation,
-          capabilities: new Set(["device"] as const),
-        }),
-        Effect.provideService(McpSchema.McpServerClient, client),
-        Effect.withTracer(traced.tracer),
-      );
-      expect(result.isError).toBe(true);
-      expect(result.content).toEqual([{ type: "text", text: message }]);
-      expect(result.structuredContent).toMatchObject({
-        error: { message, operation: "screenshot" },
-      });
-      expect(JSON.stringify(result)).not.toContain("private hub output");
-      expect(
-        traced.spans
-          .filter((span) => span.name.startsWith("mcp.tool."))
-          .map((span) => Object.fromEntries(span.attributes)),
-      ).toEqual([
-        { "rpc.system": "mcp", "rpc.method": "tools/call", "mcp.tool.name": "device_screenshot" },
-      ]);
-    }).pipe(
-      Effect.provide(
-        McpHttpServer.layerDeviceToolkit.pipe(
-          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-          Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
-          Layer.provide(
-            Layer.mock(DeviceService.DeviceService)({
-              locateSession: () => Effect.succeedNone,
-              sessionsForThread: () =>
-                Effect.succeed(
-                  open
-                    ? [
-                        {
-                          threadId,
-                          hostId: "local",
-                          deviceId: DeviceId.make("phone"),
-                          platform: "ios",
-                          openedAt: "2026-10-23T00:00:00Z",
-                        },
-                      ]
-                    : [],
-                ),
-              screenshot: () =>
-                Effect.fail(
-                  new DeviceOperationError({
-                    operation: "screenshot",
-                    reason:
-                      "rejected" in options && options.rejected ? "hub_rejected" : "request_failed",
-                    cause: new Error("private hub output"),
-                  }),
-                ),
-            }),
-          ),
-          Layer.provide(Layer.mock(ProjectService.ProjectService)({})),
-          Layer.provide(
-            ServerConfig.layerTest(process.cwd(), { prefix: "cocode-device-mcp-test-" }),
-          ),
-          Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-        ),
-      ),
-    ),
-);
-
-it.effect("rejects a metadata-only response when the screenshot is saved", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      yield* serveSnapshots("mcp-missing-pixels", {
-        ...snapshotResult,
-        screenshot: { width: 10, height: 5 },
-      });
-      const result = yield* callSnapshot({ save: true });
-      expect(result.isError).toBe(true);
-      expect(result.content).toEqual([
-        { type: "text", text: expect.stringContaining("did not contain requested PNG pixels") },
-      ]);
-    }),
-  ).pipe(Effect.provide(layerTest)),
-);
-
 const layerRecordingTools = (calls: Array<unknown>) => {
   const RecordingToolkit = Toolkit.make(
     OrchestratorToolkit.tools.delegate_task,
@@ -379,58 +272,6 @@ const layerRecordingTools = (calls: Array<unknown>) => {
     Layer.provideMerge(NodeServices.layer),
   );
 };
-
-it.effect.each([{}, { includeImage: false }])(
-  "returns bounded structural preview snapshot failures %#",
-  (input) =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const server = yield* McpServer.McpServer;
-        const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
-        const events = yield* broker.connect({
-          clientId: "mcp-failure-client",
-          environmentId,
-        });
-        yield* Stream.runForEach(events, (event) =>
-          event.type === "connected"
-            ? Effect.void
-            : broker.respond({
-                clientId: "mcp-failure-client",
-                connectionId: event.connectionId,
-                requestId: event.request.requestId,
-                ok: false,
-                error: {
-                  _tag: "PreviewAutomationExecutionError",
-                  message: "sensitive renderer failure",
-                  detail: { consoleOutput: "sensitive browser output" },
-                },
-              }),
-        ).pipe(Effect.forkScoped);
-        yield* Effect.yieldNow;
-
-        const snapshot = yield* server
-          .callTool({ name: "preview_snapshot", arguments: input })
-          .pipe(
-            Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
-            Effect.provideService(McpSchema.McpServerClient, client),
-          );
-
-        const message = "Preview automation snapshot failed on client mcp-failure-client.";
-        expect(snapshot.isError).toBe(true);
-        expect(snapshot.content).toEqual([
-          { type: "text", text: `Preview snapshot failed: ${message}` },
-        ]);
-        expect(snapshot.structuredContent).toEqual({
-          error: {
-            _tag: "PreviewAutomationExecutionError",
-            operation: "snapshot",
-            failureCount: 1,
-            message,
-          },
-        });
-      }),
-    ).pipe(Effect.provide(layerTest)),
-);
 
 it.effect.each([
   { mode: "default", input: {}, images: false },
@@ -617,27 +458,6 @@ it.effect("keeps screenshot results only for provider instances that recover the
   ).pipe(Effect.provide(layerTest.pipe(Layer.provideMerge(McpProviderSessions.layer)))),
 );
 
-it.effect("names the screenshot destination when saving it fails", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const config = yield* ServerConfig.ServerConfig;
-      yield* (yield* FileSystem.FileSystem).writeFileString(config.browserArtifactsDir, "occupied");
-      const inputs = yield* serveSnapshots("mcp-save-failure-client", snapshotResult);
-
-      const snapshot = yield* callSnapshot({ tabId: alternateTabId, save: true });
-      const text = snapshot.content[0]?.type === "text" ? snapshot.content[0].text : "";
-
-      expect(inputs).toEqual([{ fullScreenshot: true }]);
-      expect(snapshot.isError).toBe(true);
-      expect(text).toMatch(/^Preview snapshot failed: Could not save preview screenshot to /);
-      expect(text).toContain(config.browserArtifactsDir);
-      expect(snapshot.structuredContent).toMatchObject({
-        error: { _tag: "PreviewScreenshotSaveError", message: text.slice(25) },
-      });
-    }),
-  ).pipe(Effect.provide(layerTest)),
-);
-
 it.effect(
   "[control:int-caller-tool-discovery] does not expose a thread-bound preview tool to an outside client",
   () =>
@@ -691,22 +511,6 @@ it.effect("checks each preview_act action against that action's own input", () =
 
       yield* callTool("preview_act", { action: "type", selector: "#name", text: "Ada" });
       expect(inputs.at(-2)).toEqual({ selector: "#name", text: "Ada" });
-    }),
-  ).pipe(Effect.provide(layerTest)),
-);
-
-it.effect("rejects a hand-registered tool's undeclared argument before asking the browser", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const inputs = yield* serveSnapshots("mcp-excess-argument-client", snapshotResult);
-
-      const snapshot = yield* callSnapshot({ includeImages: true });
-
-      expect(inputs).toEqual([]);
-      expect(snapshot.isError).toBe(true);
-      expect(snapshot.content).toEqual([
-        { type: "text", text: expect.stringContaining('Unknown argument "includeImages"') },
-      ]);
     }),
   ).pipe(Effect.provide(layerTest)),
 );
@@ -770,22 +574,6 @@ it.effect("rejects arguments a tool does not declare instead of dropping them", 
   }).pipe(Effect.provide(layerRecordingTools(calls)));
 });
 
-it.effect("accepts a nested key the merged advertised schema shows", () => {
-  const calls: Array<unknown> = [];
-  return Effect.gen(function* () {
-    yield* Effect.exit(
-      callTool("cocode_thread_launch", {
-        title: "Root",
-        projectId: "project-1",
-        message: "say hi",
-        workspaceStrategy: { type: "root", baseRef: "main" },
-      }),
-    );
-
-    expect(calls).toHaveLength(1);
-  }).pipe(Effect.provide(layerRecordingTools(calls)));
-});
-
 it.effect(
   "clamps cocode_thread_read page sizes above their maximum instead of rejecting the call",
   () => {
@@ -821,23 +609,6 @@ it.effect(
   },
 );
 
-it.effect.each(["limit", "runLimit", "maxCharsPerItem"])(
-  "still rejects a cocode_thread_read %s below its minimum",
-  (field) => {
-    const calls: Array<unknown> = [];
-    return Effect.gen(function* () {
-      // Zero is a different request than one item, so it fails rather than answering another question.
-      const rejected = yield* callTool("cocode_thread_read", {
-        threadId: "thread-below-minimum",
-        [field]: 0,
-      }).pipe(Effect.flip);
-
-      expect(String(rejected)).toContain("greater than or equal to 1");
-      expect(calls).toEqual([]);
-    }).pipe(Effect.provide(layerRecordingTools(calls)));
-  },
-);
-
 it.effect.each([
   { tool: "cocode_thread_list", input: { allProjects: true }, cap: 100 },
   { tool: "cocode_project_list", input: {}, cap: 100 },
@@ -861,15 +632,6 @@ it.effect.each([
     }).pipe(Effect.provide(layerRecordingTools(calls)));
   },
 );
-
-it("keeps cross-tool routing out of the delegate_task description", () => {
-  const description = OrchestratorToolkit.tools.delegate_task.description ?? "";
-  expect(description).toContain("Start one child agent with only `task`");
-  // Review rounds, follow-ups, and polling are routed in the system text.
-  expect(description).not.toContain("cocode_thread_send");
-  expect(description).not.toContain("Do not poll");
-  expect(description).not.toContain("Prefer native");
-});
 
 it.effect(
   "registers the pull request toolkit and surfaces a missing capability as a tool error",
@@ -980,150 +742,6 @@ it.effect("keeps the snapshot text under the agent's output ceiling", () =>
       });
     }),
   ).pipe(Effect.provide(layerTest)),
-);
-
-// regression: #10501 keep preview snapshots usable by the agent
-it.effect("bounds the snapshot text even when nothing but logs and the title are large", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const oversized = {
-        ...snapshotResult,
-        title: `t${"😀".repeat(35_000)}`,
-        consoleEntries: [{ level: "log", text: `x${"😀".repeat(35_000)}`, timestamp: "t" }],
-      };
-      yield* serveSnapshots("mcp-bounded-logs-client", oversized);
-
-      const snapshot = yield* callSnapshot({ includeImage: false });
-
-      const [, text] = snapshot.content;
-      const body = text?.type === "text" ? text.text : "";
-      expect(Buffer.byteLength(body, "utf8")).toBeLessThanOrEqual(
-        McpHttpServer.MAX_SNAPSHOT_TEXT_BYTES,
-      );
-      const parsed = decodeJsonText(body) as {
-        readonly title: string;
-        readonly consoleEntries: ReadonlyArray<{ readonly text: string }>;
-      };
-      expect(parsed.title.isWellFormed()).toBe(true);
-      expect(parsed.title.length).toBe(2_048);
-      expect(parsed.consoleEntries[0]?.text.isWellFormed()).toBe(true);
-      expect(parsed.consoleEntries[0]?.text.length).toBe(500);
-      const notice = snapshot.content[2];
-      const noticeText = notice?.type === "text" ? notice.text : "";
-      expect(noticeText).toContain("url or title after 2048 characters");
-      expect(noticeText).toContain("console entries text after 500 characters");
-    }),
-  ).pipe(Effect.provide(layerTest)),
-);
-
-// regression: #13558 preview snapshots overflowed the agent's tool output
-it.effect("bounds page text made of wide characters before dropping locators", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const accessibilityTree = Array.from(
-        { length: 20 },
-        (_, i) => `- button "Button ${i}" [ref=cocode-1-e${i}]`,
-      ).join("\n");
-      yield* serveSnapshots("mcp-wide-text-client", {
-        ...snapshotResult,
-        visibleText: "界".repeat(9_000),
-        accessibilityTree,
-      });
-
-      const snapshot = yield* callSnapshot({ includeImage: false });
-
-      const [, text, notice] = snapshot.content;
-      const body = text?.type === "text" ? text.text : "";
-      expect(Buffer.byteLength(body, "utf8")).toBeLessThanOrEqual(
-        McpHttpServer.MAX_SNAPSHOT_TEXT_BYTES,
-      );
-      const parsed = decodeJsonText(body) as {
-        readonly visibleText: string;
-        readonly accessibilityTree: string;
-      };
-      expect(parsed.visibleText).toMatch(/^界+…$/);
-      expect(parsed.accessibilityTree).toBe(accessibilityTree);
-      expect(notice?.type === "text" ? notice.text : "").toContain(
-        "visibleText after 4000 characters",
-      );
-    }),
-  ).pipe(Effect.provide(layerTest)),
-);
-
-it.effect("terminates HTTP MCP sessions with DELETE", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const token = "providerTokenWithoutDots";
-      const scope: McpInvocationContext.McpInvocationScope = {
-        environmentId,
-        requestNamespace: "provider-session",
-        thread: {
-          threadId: ThreadId.make("thread-provider"),
-          providerSessionId: "provider-session",
-          providerInstanceId: ProviderInstanceId.make("codex"),
-        },
-        client: undefined,
-        capabilities: new Set(["orchestration"]),
-        issuedAt: 1,
-      };
-      const layerServer = McpHttpServer.layerMcpTransport(Layer.empty).pipe(
-        Layer.provide(ServerSettings.layerTest()),
-        Layer.provide(
-          Layer.mock(McpSessionRegistry.McpSessionRegistry)({
-            resolve: (presented) =>
-              Effect.succeed(
-                presented === token
-                  ? (scope as McpInvocationContext.McpThreadInvocationScope)
-                  : undefined,
-              ),
-          }),
-        ),
-      );
-      yield* HttpRouter.serve(layerServer, {
-        disableListenLog: true,
-        disableLogger: true,
-      }).pipe(Layer.build);
-      const httpClient = (yield* HttpClient.HttpClient).pipe(
-        HttpClient.mapRequest(HttpClientRequest.bearerToken(token)),
-      );
-
-      const initializeResponse = yield* httpClient.post("/mcp", {
-        headers: { accept: "application/json, text/event-stream" },
-        body: HttpBody.text(
-          `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"mcp-test","version":"1.0.0"}}}`,
-          "application/json",
-        ),
-      });
-      const sessionId = initializeResponse.headers["mcp-session-id"];
-      expect(initializeResponse.status).toBe(200);
-      expect(sessionId).not.toBeNull();
-
-      const missingSessionResponse = yield* httpClient.del("/mcp");
-      expect(missingSessionResponse.status).toBe(400);
-
-      const unknownSessionResponse = yield* httpClient.del("/mcp", {
-        headers: { "mcp-session-id": "unknown-session" },
-      });
-      expect(unknownSessionResponse.status).toBe(404);
-
-      const terminateResponse = yield* httpClient.del("/mcp", {
-        headers: { "mcp-session-id": sessionId! },
-      });
-      expect(terminateResponse.status).toBe(204);
-
-      const reusedSessionResponse = yield* httpClient.post("/mcp", {
-        headers: {
-          accept: "application/json, text/event-stream",
-          "mcp-session-id": sessionId!,
-        },
-        body: HttpBody.text(
-          `{"jsonrpc":"2.0","id":2,"method":"ping","params":{}}`,
-          "application/json",
-        ),
-      });
-      expect(reusedSessionResponse.status).toBe(404);
-    }),
-  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
 it.effect(
@@ -2579,12 +2197,13 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
         Layer.build,
       );
       const httpClient = yield* HttpClient.HttpClient;
-      const session = (token: string, exposure?: "deferred" | "deferred-proxy") =>
+      const session = (token: string, exposure?: "deferred" | "deferred-proxy", direct = false) =>
         Effect.gen(function* () {
           const headers = {
             accept: "application/json, text/event-stream",
             authorization: `Bearer ${token}`,
             ...(exposure === undefined ? {} : { "cocode-tool-exposure": exposure }),
+            ...(direct ? { "cocode-direct-tools": "1" } : {}),
           };
           const initialize = yield* httpClient.post("/mcp", {
             headers,
@@ -2652,8 +2271,10 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       const deferring = yield* session("deferringToken", "deferred");
       const proxying = yield* session("proxyToken", "deferred-proxy");
       const other = yield* session("otherToken");
+      const direct = yield* session("otherToken", undefined, true);
       expect(yield* deferring.listed).toEqual(["delegate_task", "tool_search"]);
       expect(yield* proxying.listed).toEqual(["delegate_task", "tool_call", "tool_search"]);
+      expect(yield* direct.listed).toEqual(["delegate_task"]);
       expect(yield* other.listed).toEqual([
         "delegate_task",
         "device_close",

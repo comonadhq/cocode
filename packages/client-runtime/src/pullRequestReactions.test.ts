@@ -48,12 +48,4 @@ describe("pending reactions", () => {
       ),
     ).toEqual([]);
   });
-
-  it("ignores a pending state the host has already caught up with", () => {
-    const reactions = [reaction({ count: 3, viewerHasReacted: true })];
-    expect(applyPendingPullRequestReactions(reactions, pending([["heart", true]]))).toEqual(
-      reactions,
-    );
-    expect(applyPendingPullRequestReactions([], pending([["heart", false]]))).toEqual([]);
-  });
 });

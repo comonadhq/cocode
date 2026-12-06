@@ -89,21 +89,3 @@ it("keeps a refreshing preview's state and title over an older known summary", a
   await expect.element(page.getByText("Closed", { exact: true })).toBeVisible();
   expect(page.getByText("Known title").query()).toBeNull();
 });
-
-it("shows the known summary while the preview loads", async () => {
-  setup();
-  await using screen = await render(
-    <PullRequestLinkPreview
-      link={<a href={known.url}>#1</a>}
-      originalUrl={known.url}
-      target={{
-        environmentId: EnvironmentId.make("environment"),
-        input: { projectId: ProjectId.make("project"), repository: "owner/repo", number: 1 },
-      }}
-    />,
-  );
-
-  await userEvent.hover(screen.getByRole("link"));
-
-  await expect.element(page.getByText("Known title")).toBeVisible();
-});

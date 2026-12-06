@@ -52,7 +52,7 @@ const buildTimeSupabasePublishableKey = readBuildTimeValue(
     ? undefined
     : __COCODE_BUILD_SUPABASE_PUBLISHABLE_KEY__,
 );
-export function makeRelayUrlConfig(fallback = buildTimeRelayUrl) {
+function makeRelayUrlConfig(fallback = buildTimeRelayUrl) {
   const runtimeConfig = Config.NonEmptyString("COCODE_RELAY_URL");
   return (fallback ? runtimeConfig.pipe(Config.withDefault(fallback)) : runtimeConfig).pipe(
     Config.mapEffect(validateRelayUrl),

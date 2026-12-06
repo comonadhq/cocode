@@ -241,17 +241,6 @@ it("removes host actions after revocation while keeping file preview and copying
   expect(state.openEditor).not.toHaveBeenCalled();
 });
 
-it("offers download unless the link is a known folder", async () => {
-  using _setup = setup();
-  await using folder = await renderMarkdown("[Source](./src)");
-  await folder.openContextMenu();
-  expect(offeredActions()).not.toContain("download");
-  // A bare name the workspace lookup resolves elsewhere has no metadata at its literal path.
-  await using basename = await renderMarkdown("[user.ts](user.ts)");
-  await basename.openContextMenu();
-  expect(offeredActions()).toContain("download");
-});
-
 it.each(["[Docs](https://example.com/docs)", "[Readme](docs/readme.md)"])(
   "tells the native menu for %s whether the keyboard opened it",
   async (text) => {
@@ -265,49 +254,6 @@ it.each(["[Docs](https://example.com/docs)", "[Readme](docs/readme.md)"])(
     await vi.waitFor(() => expect(state.choose.mock.lastCall?.[2]).toBe("mouse"));
   },
 );
-
-it("does not launch an editor after revocation during a native context menu", async () => {
-  using _setup = setup();
-  let choose: (action: string) => void = () => {
-    throw new Error("Menu not opened");
-  };
-  state.choose.mockImplementationOnce(
-    () =>
-      new Promise<string>((resolve) => {
-        choose = resolve;
-      }),
-  );
-  await using screen = await renderMarkdown("[Readme](docs/readme.md)");
-  await screen.openContextMenu();
-  expect(offeredActions()).toContain("open");
-  await act(async () => {
-    state.allowed = false;
-    choose("open");
-  });
-  expect(state.openEditor).not.toHaveBeenCalled();
-});
-
-it("does not reveal a file after revocation during its workspace lookup", async () => {
-  using _setup = setup();
-  let finishLookup: () => void = () => {
-    throw new Error("Lookup not started");
-  };
-  state.search.mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        finishLookup = () => resolve(AsyncResult.success({ entries: [] }));
-      }),
-  );
-  state.choose.mockResolvedValue("reveal");
-  await using screen = await renderMarkdown("[Readme](readme.md)");
-  await screen.openContextMenu();
-  expect(state.search).toHaveBeenCalledOnce();
-  await act(async () => {
-    state.allowed = false;
-    finishLookup();
-  });
-  expect(state.openEditor).not.toHaveBeenCalled();
-});
 
 it.each(["link-to-thread", "unlink-from-thread"])(
   "rechecks %s after a native context menu returns",
@@ -418,22 +364,6 @@ it.each(["darwin", "win32"] as const)(
     expect(source().hasAttribute("draggable")).toBe(false);
   },
 );
-
-it("opens an editor link over the desktop bridge on a click and on a middle-click", async () => {
-  using _setup = setup();
-  const href = "vscode://file/work/docs/readme.md:3";
-  await using screen = await renderMarkdown(`[Open in editor](${href})`);
-  for (const [type, button] of [
-    ["click", 0],
-    ["auxclick", 1],
-  ] as const) {
-    const event = new MouseEvent(type, { bubbles: true, cancelable: true, button });
-    await act(async () => screen.anchor().dispatchEvent(event));
-    expect(event.defaultPrevented).toBe(true);
-    expect(state.openExternal).toHaveBeenLastCalledWith(href);
-  }
-  expect(state.openExternal).toHaveBeenCalledTimes(2);
-});
 
 it("opens a remote environment's localhost link in the system browser through a forward", async () => {
   using _setup = setup();

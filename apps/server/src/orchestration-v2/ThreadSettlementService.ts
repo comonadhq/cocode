@@ -304,9 +304,7 @@ function autoSettlementConfigured(settings: import("@cocode/contracts").ServerSe
 }
 
 /** @internal Exported for tests. */
-export function autoSettlementSettingsKey(
-  settings: import("@cocode/contracts").ServerSettings,
-): string {
+function autoSettlementSettingsKey(settings: import("@cocode/contracts").ServerSettings): string {
   return JSON.stringify([
     settings.sidebarAutoSettleOnMerge,
     settings.sidebarAutoSettleAfterDays,

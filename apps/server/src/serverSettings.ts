@@ -481,16 +481,11 @@ const LegacyProviderSettingsJson = fromLenientJson(
 );
 const decodeLegacyProviderSettingsJsonExit = Schema.decodeUnknownExit(LegacyProviderSettingsJson);
 
-/**
- * An MCP server written the way other agents' configs and server docs write one, as
- * `{command, args, env}` or `{url, headers}`, read as CoCode's shape. Its env and headers count
- * as secrets, so the load moves them to the secret store and rewrites the entry.
- */
 function readMcpServerSnippet(entry: unknown): unknown {
   if (!Predicate.isObject(entry) || "transport" in entry) return entry;
-  const variables = (values: unknown) =>
+  const variables = (values: unknown, sensitive = false) =>
     Predicate.isObject(values)
-      ? Object.entries(values).map(([name, value]) => ({ name, value }))
+      ? Object.entries(values).map(([name, value]) => ({ name, value, sensitive }))
       : values;
   const enabled = "enabled" in entry ? { enabled: entry.enabled } : {};
   if (typeof entry.command === "string") {
@@ -499,7 +494,16 @@ function readMcpServerSnippet(entry: unknown): unknown {
     return { ...enabled, transport: withoutUndefined(transport) };
   }
   if (typeof entry.url === "string") {
-    const transport = { type: "http", url: entry.url, headers: variables(entry.headers) };
+    const { url, oauth } = entry;
+    const transport = {
+      type: "http",
+      url,
+      headers: variables(entry.headers, true),
+      oauth:
+        Predicate.isObject(oauth) && typeof oauth.clientSecret === "string"
+          ? { ...oauth, clientSecret: { value: oauth.clientSecret, sensitive: true } }
+          : oauth,
+    };
     return { ...enabled, transport: withoutUndefined(transport) };
   }
   return entry;

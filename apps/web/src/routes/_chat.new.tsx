@@ -1,4 +1,4 @@
-import { parseNewThreadLink } from "@cocode/shared/promptLinks";
+import { parseNewThreadLink } from "@cocode/client-runtime/prompt-links";
 import { createFileRoute, useLocation } from "@tanstack/react-router";
 import { NewThreadLinkView } from "../components/promptLinks/NewThreadLinkView";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/ui/empty";

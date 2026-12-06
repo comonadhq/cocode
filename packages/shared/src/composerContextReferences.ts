@@ -421,7 +421,8 @@ function formatComposerContextProviderPayload(record: KnownComposerContextRecord
       return [
         `label: ${record.label}`,
         `environmentId: ${record.environmentId}`,
-        "The user means this machine. Not linked here yet: call cocode_environment_link with this environmentId. Linked: pass it as environmentId, or target.environmentId for delegate_task.",
+        "To ask the user to continue this thread there, call cocode_thread_transfer with action handoff and this ID as destinationEnvironmentId.",
+        "For other work, call cocode_environment_link with this environmentId if needed. Pass the ID as environmentId, or as target.environmentId for delegate_task.",
       ].join("\n");
   }
 }

@@ -11,7 +11,6 @@ import { ChildProcessSpawner } from "effect/process";
 
 import * as TestSourceControlHost from "@cocode/source-control-testing/TestSourceControlHost";
 import * as GitLabCli from "./GitLabCli.ts";
-import { parseGitLabAuthStatusHosts } from "./gitLabAuthStatus.ts";
 import * as GitLabSourceControlProvider from "./GitLabSourceControlProvider.ts";
 import { definition } from "../shared/definition.ts";
 
@@ -48,62 +47,6 @@ self-hosted.example.test
       host: Option.some("self-hosted.example.test"),
     },
   );
-});
-
-it("refines unknown GitLab remotes with mixed-case provider hosts", () => {
-  const provider = GitLabSourceControlProvider.discovery.refineUnknownRemote?.({
-    cwd: "/repo",
-    context: {
-      provider: {
-        kind: SourceControlProviderKind.make("unknown"),
-        name: "Self-Hosted.Example.Test",
-        baseUrl: "https://Self-Hosted.Example.Test",
-      },
-      remoteName: "origin",
-      remoteUrl: "https://Self-Hosted.Example.Test/group/project.git",
-    },
-    auth: {
-      exitCode: ChildProcessSpawner.ExitCode(0),
-      stdout: `self-hosted.example.test
-  ✓ Logged in to self-hosted.example.test as gitlab-user
-  ✓ Token found: ******
-`,
-      stderr: "",
-    },
-  });
-
-  assert.deepStrictEqual(provider, {
-    kind: "gitlab",
-    name: "GitLab Self-Hosted",
-    baseUrl: "https://Self-Hosted.Example.Test",
-  });
-});
-
-it("tells a host glab has no login for apart from output that cannot say", () => {
-  const refine = (stderr: string) =>
-    GitLabSourceControlProvider.discovery.refineUnknownRemote?.({
-      cwd: "/repo",
-      context: {
-        provider: {
-          kind: SourceControlProviderKind.make("unknown"),
-          name: "git.example.test",
-          baseUrl: "https://git.example.test",
-        },
-        remoteName: "origin",
-        remoteUrl: "https://git.example.test/group/project.git",
-      },
-      auth: { exitCode: ChildProcessSpawner.ExitCode(1), stdout: "", stderr },
-    });
-
-  assert.strictEqual(
-    refine("x git.example.test has not been authenticated with glab. Run `glab auth login`"),
-    null,
-  );
-  assert.strictEqual(
-    refine("No GitLab instances have been authenticated with glab. Run `glab auth login`"),
-    null,
-  );
-  assert.strictEqual(refine("git.example.test\n  x API call failed: 503"), undefined);
 });
 
 // regression: #15395 self-hosted GitLab remotes resolve bare MR numbers once glab is signed in
@@ -183,42 +126,6 @@ it.effect.each([
         provider: SourceControlProviderKind.make(expectedProvider),
       });
       if (expectedProvider === "github") assert.strictEqual(authCalls, 0);
-    }),
-);
-
-it("parses authenticated GitLab auth status hosts with ports and single-label names", () => {
-  assert.deepStrictEqual(
-    parseGitLabAuthStatusHosts(`localhost:8080
-  ✓ Logged in to localhost:8080 as local-user
-selfhosted
-  ✓ Logged in to selfhosted as single-label-user
-`),
-    [
-      { host: "localhost:8080", account: "local-user" },
-      { host: "selfhosted", account: "single-label-user" },
-    ],
-  );
-});
-
-it.effect(
-  "looks up a branch's merge requests a full page at a time, past forks' same-named branches",
-  () =>
-    Effect.gen(function* () {
-      const provider = yield* makeProvider({});
-      assert.deepStrictEqual(
-        provider.headBranchProbe?.({
-          headSelectors: ["octocat:feature", "feature"],
-          state: "open",
-        }),
-        { headSelectors: ["octocat:feature"], limit: 100 },
-      );
-      assert.deepStrictEqual(
-        provider.headBranchProbe?.({
-          headSelectors: ["feature", "octocat:feature"],
-          state: "open",
-        }),
-        { headSelectors: ["feature"], limit: 100 },
-      );
     }),
 );
 

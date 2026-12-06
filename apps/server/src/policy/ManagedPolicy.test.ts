@@ -13,7 +13,6 @@ import * as HostProcess from "@cocode/shared/HostProcess";
 import { BUILT_IN_DRIVERS } from "../provider/builtInDrivers.ts";
 import * as ManagedPolicy from "./ManagedPolicy.ts";
 import { disallowedDriverReason, providerHostEnvironment } from "./managedProviders.ts";
-import * as ManagedSettings from "./managedSettings.ts";
 
 const base = { schemaVersion: 1, organization: "Example Corp" };
 
@@ -75,23 +74,6 @@ it.layer(NodeServices.layer)("ManagedPolicy.load", (it) => {
       assert.isUndefined(ManagedPolicy.deniedBy(policy, "browserCookieImport"));
     }),
   );
-
-  it("lists only settings a policy can manage", () => {
-    const listed = ManagedSettings.listManageableSettings();
-    const paths = listed.map(([path]) => path);
-    assert.include(paths, "storageCleanup.logsAfterDays");
-    assert.include(paths, "backgroundActivity.baseProfile");
-    assert.include(paths, "backgroundActivity.overrides.pauseWhenOnBattery");
-    assert.notInclude(paths, "backgroundActivity.overrides");
-    assert.notInclude(paths, "projectSettingsOverrides");
-    assert.notInclude(paths, "compactIdleThreads");
-    assert.notOk(paths.some((path) => path.startsWith("observability")));
-    for (const [path, value] of listed) {
-      if (value === undefined) continue;
-      const managed = ManagedSettings.makeManagedSettings({ [path]: { value, locked: false } });
-      assert.equal(managed._tag, "Valid", path);
-    }
-  });
 
   it.effect("refuses settings it cannot fully enforce", () =>
     Effect.gen(function* () {

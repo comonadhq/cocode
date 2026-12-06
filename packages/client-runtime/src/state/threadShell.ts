@@ -12,6 +12,7 @@ import {
   OrchestrationV2ThreadShell,
 } from "@cocode/contracts";
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 import { Atom } from "effect/reactivity";
 
 import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
@@ -66,6 +67,36 @@ export function isShownUnderParent(
   delegatedUnderParent: ReadonlySet<string>,
 ): boolean {
   return !isListedThreadLineage(lineage) || delegatedUnderParent.has(threadKey(ref));
+}
+
+/**
+ * Keys of the copies that moved threads left behind, where this client also lists the thread
+ * they continue as. The two are one conversation, so lists show only where it continues. A copy
+ * whose continuation the client cannot list stays, and opening it follows the move.
+ */
+export function movedThreadCopyKeys(
+  threads: Iterable<
+    Pick<EnvironmentThreadShell, "environmentId" | "id"> & {
+      readonly handoff?: EnvironmentThreadShell["handoff"];
+    }
+  >,
+): ReadonlySet<string> {
+  const departed: Array<{ readonly key: string; readonly continuesAs: string }> = [];
+  const listed = new Set<string>();
+  for (const thread of threads) {
+    const key = threadKey({ environmentId: thread.environmentId, threadId: thread.id });
+    listed.add(key);
+    if (thread.handoff?.state === "departed") {
+      departed.push({
+        key,
+        continuesAs: threadKey({
+          environmentId: thread.handoff.environmentId,
+          threadId: thread.handoff.threadId,
+        }),
+      });
+    }
+  }
+  return new Set(departed.flatMap((copy) => (listed.has(copy.continuesAs) ? [copy.key] : [])));
 }
 
 export function resolveListedAncestorThreadRef(
@@ -208,30 +239,32 @@ export function childThreadInputsTitle(
     : `${children.length} ${noun}s need ${need}`;
 }
 
-const sameWireThreadShell = Schema.toEquivalence(OrchestrationV2ThreadShell);
+const sameShellApartFromOpens = Schema.toEquivalence(
+  OrchestrationV2ThreadShell.mapFields(Struct.omit(["opens"])),
+);
 
-// While a run streams, the server bumps the shell's timestamps, item counts and
-// latest message several times a second. Only the zero crossing of the counts
-// says anything (whether the thread has started). Once the run stops every
-// field counts again, so snooze wakes and failure times read the current value.
-function sameApartFromStreaming(
+function sameQuietThreadShell(
   previous: EnvironmentThreadShell,
   next: EnvironmentThreadShell,
+  holdStreaming: boolean,
 ): boolean {
   if (
+    previous.id !== next.id ||
     previous.environmentId !== next.environmentId ||
     previous.connectionPhase !== next.connectionPhase ||
-    previous.pendingSubagentRequest !== next.pendingSubagentRequest ||
-    !threadRuntimeIsActive(next.runtime)
+    previous.pendingSubagentRequest !== next.pendingSubagentRequest
   ) {
     return false;
   }
   const before = previous.source;
   const after = next.source;
+  if (!holdStreaming || !threadRuntimeIsActive(next.runtime)) {
+    return before.opens !== after.opens && sameShellApartFromOpens(before, after);
+  }
   return (
     before.itemCount > 0 === after.itemCount > 0 &&
     before.visibleItemCount > 0 === after.visibleItemCount > 0 &&
-    sameWireThreadShell(
+    sameShellApartFromOpens(
       {
         ...before,
         updatedAt: after.updatedAt,
@@ -469,14 +502,11 @@ export function createEnvironmentThreadShellAtoms(input: {
     }).pipe(Atom.withLabel(`environment-thread-shell:${key}`));
   });
 
-  // Keeps the previous shell while only streaming ticks changed. During a run,
-  // its timestamps, item counts and latest message are as of the last kept
-  // change; anything that needs them current reads threadShellAtom.
   const quietThreadShellAtomFamily = Atom.family((key: string) => {
     let previous: EnvironmentThreadShell | null = null;
     return Atom.make((get) => {
       const next = get(threadShellAtomFamily(key));
-      if (previous !== null && next !== null && sameApartFromStreaming(previous, next)) {
+      if (previous !== null && next !== null && sameQuietThreadShell(previous, next, true)) {
         return previous;
       }
       previous = next;
@@ -763,8 +793,8 @@ export function createEnvironmentThreadShellAtoms(input: {
     return next;
   }).pipe(Atom.withLabel("environment-delegated-under-parent"));
 
-  let previousNavigationShells: ReadonlyArray<EnvironmentThreadShell> = [];
-  const navigationThreadShellsAtom = Atom.make((get) => {
+  let previousLiveNavigationShells: ReadonlyArray<EnvironmentThreadShell> = [];
+  const liveNavigationThreadShellsAtom = Atom.make((get) => {
     const next: EnvironmentThreadShell[] = [];
     const underParent = get(delegatedUnderParentAtom);
     const hidden = get(hiddenThreadKeysAtom);
@@ -782,6 +812,26 @@ export function createEnvironmentThreadShellAtoms(input: {
         next.push(scopedThread(environmentId, thread, subagentRequests, connectionPhase));
       }
     }
+    const movedCopies = movedThreadCopyKeys(next);
+    if (movedCopies.size > 0) {
+      const listed = next.filter(
+        (thread) =>
+          !movedCopies.has(threadKey({ environmentId: thread.environmentId, threadId: thread.id })),
+      );
+      next.length = 0;
+      next.push(...listed);
+    }
+    if (arrayElementsEqual(previousLiveNavigationShells, next)) return previousLiveNavigationShells;
+    previousLiveNavigationShells = next;
+    return next;
+  }).pipe(Atom.withLabel("environment-live-navigation-thread-shells"));
+
+  let previousNavigationShells: ReadonlyArray<EnvironmentThreadShell> = [];
+  const navigationThreadShellsAtom = Atom.make((get) => {
+    const next = get(liveNavigationThreadShellsAtom).map((thread, index) => {
+      const held = previousNavigationShells[index];
+      return held !== undefined && sameQuietThreadShell(held, thread, false) ? held : thread;
+    });
     if (arrayElementsEqual(previousNavigationShells, next)) return previousNavigationShells;
     previousNavigationShells = next;
     return next;
@@ -798,6 +848,7 @@ export function createEnvironmentThreadShellAtoms(input: {
     hiddenThreadKeysAtom,
     anyEnvironmentHidingAtom,
     quietThreadShellsAtom,
+    liveNavigationThreadShellsAtom,
     navigationThreadShellsAtom,
     delegatedUnderParentAtom,
     pendingSubagentRequestsAtom,

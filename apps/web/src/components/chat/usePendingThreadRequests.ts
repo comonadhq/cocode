@@ -48,6 +48,8 @@ import {
 } from "../../pendingUserInput";
 import {
   questionAttachmentDraftId,
+  restoreQuestionAttachments,
+  setQuestionAttachmentsAside,
   usePendingUserInputAnswers,
   usePendingUserInputQuestionIndex,
   useQuestionAttachmentPreparation,
@@ -61,6 +63,7 @@ import { readEnvironmentScope } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
+import { useGT } from "gt-react";
 import { toastManager } from "../ui/toast";
 
 import type { ChatComposerHandle } from "./ChatComposer";
@@ -295,9 +298,15 @@ export function usePendingThreadRequests(input: {
   const dismissThreadUserInput = useAtomCommand(threadEnvironment.dismissUserInput, {
     reportFailure: false,
   });
+  const gt = useGT();
   const userInputResponsesInFlight = useRef(new Set<string>());
   const displacedAnswers = useRef<
-    Array<{ readonly draft: string; readonly key: string; readonly text: string }>
+    Array<{
+      readonly draft: string;
+      readonly key: string;
+      readonly text: string;
+      readonly attachmentIds: ReadonlyArray<string>;
+    }>
   >([]);
   const displacedDraftKey =
     typeof composerDraftTarget === "string"
@@ -559,40 +568,59 @@ export function usePendingThreadRequests(input: {
   };
 
   const onSelectActivePendingUserInputOption = (questionId: string, optionValue: string) => {
-    if (!activePendingUserInput) {
-      return;
+    const question = activePendingUserInput?.questions.find((entry) => entry.id === questionId);
+    if (!activePendingUserInput || !question) return false;
+
+    const thread = activeThreadId ? { environmentId, threadId: activeThreadId } : null;
+    const questionTarget = thread
+      ? questionAttachmentDraftId(
+          environmentId,
+          thread.threadId,
+          activePendingUserInput.requestId,
+          questionId,
+        )
+      : null;
+    const attachmentIds =
+      thread && questionTarget && question.allowCustomAnswer !== false
+        ? setQuestionAttachmentsAside(questionTarget, composerDraftTarget, thread)
+        : [];
+    if (attachmentIds === null) {
+      toastManager.add({
+        type: "error",
+        title: gt("The attachment limit has been reached."),
+        data: { threadRef: thread },
+      });
+      return false;
     }
-    // The option replaces the custom answer. Anything typed there is the
-    // user's text, so it goes back to the thread draft instead of vanishing.
+
     const answers = usePendingUserInputAnswers.getState()[activePendingRequestKey];
     const displacedAnswer = seedUserInputDraftAnswers(
       activePendingUserInput.questions,
       answers ?? EMPTY_PENDING_USER_INPUT_ANSWERS,
     )[questionId]?.customAnswer;
-    const currentPrompt =
-      useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.prompt ?? "";
+    const store = useComposerDraftStore.getState();
+    const currentPrompt = store.getComposerDraft(composerDraftTarget)?.prompt ?? "";
     const nextPrompt = carryDisplacedCustomAnswerIntoPrompt(currentPrompt, displacedAnswer);
-    if (nextPrompt !== currentPrompt) {
-      setComposerDraftPrompt(composerDraftTarget, nextPrompt);
+    if (nextPrompt !== currentPrompt || attachmentIds.length > 0) {
       displacedAnswers.current.push({
         draft: displacedDraftKey,
         key: `${activePendingRequestKey}:${questionId}`,
         text: displacedAnswer ?? "",
+        attachmentIds,
       });
       toastManager.add({
         type: "info",
-        title: "Your typed text was set aside",
-        description: "It will be back in the composer once the question is answered.",
-        data: { threadRef: activeThreadId ? { environmentId, threadId: activeThreadId } : null },
+        title:
+          attachmentIds.length > 0
+            ? gt("Your answer attachments were set aside")
+            : gt("Your typed text was set aside"),
+        description: gt("You can find them in the composer after you answer the question."),
+        data: { threadRef: thread },
       });
-      if (activeThreadId) {
-        const store = useComposerDraftStore.getState();
-        const questionTarget = questionAttachmentDraftId(
-          environmentId,
-          activeThreadId,
-          activePendingUserInput.requestId,
-          questionId,
-        );
+    }
+    if (nextPrompt !== currentPrompt) {
+      setComposerDraftPrompt(composerDraftTarget, nextPrompt);
+      if (questionTarget) {
         store.addThreadContexts(
           composerDraftTarget,
           threadContextsReferencedByAnswer(
@@ -603,26 +631,21 @@ export function usePendingThreadRequests(input: {
         );
       }
     }
-    setPendingUserInputAnswersByRequestId((existing) => {
-      const question = activePendingUserInput.questions.find((entry) => entry.id === questionId);
-      if (!question) {
-        return existing;
-      }
 
-      return {
-        ...existing,
-        [activePendingRequestKey]: {
-          ...existing[activePendingRequestKey],
-          [questionId]: togglePendingUserInputOptionSelection(
-            question,
-            existing[activePendingRequestKey]?.[questionId],
-            optionValue,
-          ),
-        },
-      };
-    });
+    setPendingUserInputAnswersByRequestId((existing) => ({
+      ...existing,
+      [activePendingRequestKey]: {
+        ...existing[activePendingRequestKey],
+        [questionId]: togglePendingUserInputOptionSelection(
+          question,
+          existing[activePendingRequestKey]?.[questionId],
+          optionValue,
+        ),
+      },
+    }));
     promptRef.current = "";
     composerRef.current?.resetCursorState({ cursor: 0 });
+    return true;
   };
   const onSelectActivePendingUserInputOptionStable = useStableCallback(
     onSelectActivePendingUserInputOption,
@@ -655,6 +678,19 @@ export function usePendingThreadRequests(input: {
       later,
     );
     if (nextPrompt !== currentPrompt) setComposerDraftPrompt(composerDraftTarget, nextPrompt);
+    if (activeThreadId && activePendingUserInput) {
+      restoreQuestionAttachments(
+        questionAttachmentDraftId(
+          environmentId,
+          activeThreadId,
+          activePendingUserInput.requestId,
+          questionId,
+        ),
+        composerDraftTarget,
+        { environmentId, threadId: activeThreadId },
+        displaced.attachmentIds,
+      );
+    }
   });
   const onChangeActivePendingUserInputCustomAnswer = makePendingCustomAnswerSetter({
     activePendingUserInput,

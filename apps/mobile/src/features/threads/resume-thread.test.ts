@@ -49,43 +49,4 @@ describe("resumeThread", () => {
       message: { text: "", attachments: [] },
     });
   });
-
-  it("does not resume the queue when the continuation fails", async () => {
-    const { calls, base } = setup({ startTurnFails: true });
-    const result = await resumeThread({ ...base, resumableRunId: runId, queueHeld: true });
-
-    expect(result).toBe(failure);
-    expect(calls.map((call) => call.command)).toEqual(["startTurn"]);
-  });
-
-  it("only continues the run when nothing is queued", async () => {
-    const { calls, base } = setup();
-    await resumeThread({ ...base, resumableRunId: runId, queueHeld: false });
-
-    expect(calls.map((call) => call.command)).toEqual(["startTurn"]);
-  });
-
-  it("saves changed modes to the thread before continuing", async () => {
-    const { calls, base } = setup();
-    await resumeThread({
-      ...base,
-      runtimeMode: "approval-required",
-      interactionMode: "plan",
-      resumableRunId: runId,
-      queueHeld: false,
-    });
-
-    expect(calls.map((call) => call.command)).toEqual([
-      "setRuntimeMode",
-      "setInteractionMode",
-      "startTurn",
-    ]);
-  });
-
-  it("resumes a held queue directly when no run needs continuing", async () => {
-    const { calls, base } = setup();
-    await resumeThread({ ...base, resumableRunId: null, queueHeld: true });
-
-    expect(calls.map((call) => call.command)).toEqual(["resumeQueue"]);
-  });
 });

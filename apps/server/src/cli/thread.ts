@@ -609,7 +609,7 @@ const runResultText = Effect.fn("cli.thread.runResultText")(function* (
 });
 
 /** The latest run's last error once it ended without completing, else null. */
-export const latestRunError = Effect.fn("cli.thread.latestRunError")(function* (
+const latestRunError = Effect.fn("cli.thread.latestRunError")(function* (
   tools: ThreadTools,
   thread: Pick<OrchestratorMcpThreadDetail, "threadId" | "status" | "latestRunId">,
 ) {
@@ -891,7 +891,7 @@ const outputSchemaFlag = Flag.String("output-schema").pipe(
 const decodeOutputSchema = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)),
 );
-export const readOutputSchema = Effect.fn("cli.thread.readOutputSchema")(function* (
+const readOutputSchema = Effect.fn("cli.thread.readOutputSchema")(function* (
   path: Option.Option<string>,
 ) {
   if (Option.isNone(path)) return {};

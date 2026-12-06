@@ -965,7 +965,7 @@ export const PullRequestReactionInput = Schema.Struct({
 });
 export type PullRequestReactionInput = typeof PullRequestReactionInput.Type;
 
-export const PULL_REQUEST_CHANGE_BATCH_LIMIT = 25;
+const PULL_REQUEST_CHANGE_BATCH_LIMIT = 25;
 
 export const PullRequestReviewerRequestInput = Schema.Struct({
   ...PullRequestRef.fields,

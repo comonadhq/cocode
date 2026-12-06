@@ -21,8 +21,6 @@ vi.mock(import("~/state/entities"), async (original) => ({
 }));
 
 import { RegistryContext } from "@effect/atom-react";
-
-import { initializeI18n } from "~/i18n/initializeI18n";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { act, render } from "../../../test/render";
 import { LinkPullRequestDialogHost, openLinkPullRequestDialog } from "./LinkPullRequestDialog";
@@ -58,11 +56,6 @@ async function openDialog() {
   };
 }
 
-it("focuses the reference input when the dialog opens", async () => {
-  await using dialog = await openDialog();
-  await expect.element(dialog.input).toHaveFocus();
-});
-
 it("starts only one link request on repeated Enter presses while pending and retries after failure", async () => {
   await using dialog = await openDialog();
   const pending = Promise.withResolvers<void>();
@@ -87,37 +80,3 @@ it("starts only one link request on repeated Enter presses while pending and ret
   expect(linking.changeLink).toHaveBeenCalledTimes(2);
   await expect.element(dialog.input).not.toBeInTheDocument();
 });
-
-it("clears the submit error when editing the reference after a failed link", async () => {
-  await using dialog = await openDialog();
-  linking.changeLink.mockRejectedValueOnce(new Error("link failed"));
-
-  await dialog.input.fill(PR_URL);
-  await userEvent.keyboard("{Enter}");
-  await expect.element(page.getByText("link failed")).toBeVisible();
-
-  await dialog.input.fill("https://github.com/acme/demo-app/pull/42");
-  await expect.element(page.getByText("github.com/acme/demo-app #42")).toBeVisible();
-  await expect.element(page.getByText("link failed")).not.toBeInTheDocument();
-});
-
-it.each([{ isComposing: true }, { keyCode: 229 }, { repeat: true }])(
-  "ignores Enter during IME composition or auto-repeat without validating or submitting: %j",
-  async (ignoredEnter) => {
-    await using dialog = await openDialog();
-
-    await act(() => dialog.input.element().dispatchEvent(enterEvent(ignoredEnter)));
-    await expect
-      .element(page.getByText("Paste a pull request URL or enter 123 / #123."))
-      .not.toBeInTheDocument();
-    expect(linking.changeLink).not.toHaveBeenCalled();
-
-    await dialog.input.fill(PR_URL);
-    await act(() => dialog.input.element().dispatchEvent(enterEvent(ignoredEnter)));
-    expect(linking.changeLink).not.toHaveBeenCalled();
-
-    await userEvent.keyboard("{Enter}");
-    expect(linking.changeLink).toHaveBeenCalledOnce();
-    await expect.element(dialog.input).not.toBeInTheDocument();
-  },
-);

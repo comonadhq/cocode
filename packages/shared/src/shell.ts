@@ -453,7 +453,7 @@ const execWindowsEnvironmentProbe = (
     });
   });
 
-export const readEnvironmentFromWindowsShell = Effect.fn("shell.readEnvironmentFromWindowsShell")(
+const readEnvironmentFromWindowsShell = Effect.fn("shell.readEnvironmentFromWindowsShell")(
   function* (
     names: ReadonlyArray<string>,
     options: WindowsEnvironmentProbeOptions = {},

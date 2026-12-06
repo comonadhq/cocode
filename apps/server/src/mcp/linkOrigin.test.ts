@@ -46,6 +46,7 @@ import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
+import * as ThreadHandoff from "../peer/handoff/ThreadHandoff.ts";
 import * as PeerLinkRequests from "../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 
@@ -116,7 +117,7 @@ const layerLaunches = Layer.effect(
 
 const layerTools = Layer.mergeAll(
   McpHttpServer.layerOrchestratorToolkit,
-  McpHttpServer.layerThreadToolkit,
+  McpHttpServer.layerThreadToolkit.pipe(Layer.provide(Layer.mock(ThreadHandoff.ThreadHandoff)({}))),
   McpHttpServer.layerProjectRegistration,
 ).pipe(
   Layer.provide(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),

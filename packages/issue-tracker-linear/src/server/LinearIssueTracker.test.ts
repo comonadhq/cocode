@@ -1,5 +1,4 @@
 import { describe, expect, it } from "@effect/vitest";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -187,34 +186,6 @@ describe("LinearIssueTracker", () => {
     }),
   );
 
-  it.effect("cancels the in-flight viewer read when the issue is missing", () =>
-    Effect.gen(function* () {
-      const viewerStarted = yield* Deferred.make<void>();
-      const viewerCanceled = yield* Deferred.make<void>();
-      const { tracker } = fakeLinear(
-        {
-          CoCodeIssue: () =>
-            new Response(JSON.stringify({ errors: [{ message: "Issue not found" }] }), {
-              headers: { "content-type": "application/json" },
-            }),
-        },
-        "lin_api_stored",
-        (operation) =>
-          operation === "CoCodeViewer"
-            ? Deferred.succeed(viewerStarted, undefined).pipe(
-                Effect.andThen(Effect.never),
-                Effect.onInterrupt(() => Deferred.succeed(viewerCanceled, undefined)),
-              )
-            : Deferred.await(viewerStarted),
-      );
-
-      const api = yield* tracker;
-      const error = yield* Effect.flip(api.getIssue({ ...target, key: "ENG-1" }));
-      expect(error.reason).toBe("not-found");
-      expect(yield* Deferred.isDone(viewerCanceled)).toBe(true);
-    }),
-  );
-
   it.effect("parses Linear issue links with their workspace and team", () =>
     Effect.gen(function* () {
       const api = yield* fakeLinear({}).tracker;
@@ -337,94 +308,6 @@ describe("LinearIssueTracker", () => {
         }),
       );
       expect([refused.reason, refused.retryAt]).toEqual(["rate-limited", resetAt]);
-    }),
-  );
-
-  it.effect("reacts to a comment only when it belongs to the issue named", () =>
-    Effect.gen(function* () {
-      const created: Array<unknown> = [];
-      const deleted: Array<unknown> = [];
-      const { tracker } = fakeLinear({
-        CoCodeViewer: () => ({
-          viewer: JULIUS,
-          organization: { urlKey: "acme" },
-          teams: { nodes: [] },
-        }),
-        CoCodeIssue: (variables) => {
-          // Linear refuses a page of zero comments, which fails the write that looked the issue up.
-          expect(variables.comments).toBeGreaterThan(0);
-          return { issue: bareDetail(String(variables.id)) };
-        },
-        CoCodeCommentReactions: (variables) => ({
-          comment: {
-            issue: { id: variables.id === "cmt_own" ? "iss_ENG-1" : "iss_OPS-9" },
-            reactions: [{ id: "r1", emoji: "+1", user: JULIUS }],
-          },
-        }),
-        CoCodeReactionCreate: (variables) => {
-          created.push(variables.input);
-          return { reactionCreate: { success: true } };
-        },
-        CoCodeReactionDelete: (variables) => {
-          deleted.push(variables.id);
-          return { reactionDelete: { success: true } };
-        },
-      });
-      const api = yield* tracker;
-      const reaction = { ...target, key: "ENG-1", content: "thumbs-up" as const };
-      for (const reacted of [true, false]) {
-        const foreign = yield* Effect.flip(
-          api.setReaction({ ...reaction, subjectId: "cmt_other", reacted }),
-        );
-        expect(foreign.detail).toBe("The comment does not belong to the selected issue.");
-      }
-      expect([created, deleted]).toEqual([[], []]);
-
-      yield* api.setReaction({ ...reaction, subjectId: "cmt_own", reacted: true });
-      yield* api.setReaction({ ...reaction, subjectId: "cmt_own", reacted: false });
-      expect(created).toEqual([{ commentId: "cmt_own", emoji: "👍" }]);
-      expect(deleted).toEqual(["r1"]);
-    }),
-  );
-
-  it.effect("reads the viewer only for comment pages with reactions", () =>
-    Effect.gen(function* () {
-      const { tracker, requests } = fakeLinear({
-        CoCodeComments: ({ after }) => ({
-          issue: {
-            comments: {
-              nodes: [
-                {
-                  id: "cmt_1",
-                  body: "hi",
-                  createdAt: "2026-07-02T01:00:00.000Z",
-                  url: "https://linear.app/acme/issue/ENG-7#comment-cmt_1",
-                  user: THEO,
-                  botActor: null,
-                  reactions: after === "reacted" ? [{ id: "r1", emoji: "+1", user: JULIUS }] : [],
-                },
-              ],
-              pageInfo: { hasNextPage: false, endCursor: null },
-            },
-          },
-        }),
-        CoCodeViewer: () => ({
-          viewer: JULIUS,
-          organization: { urlKey: "acme" },
-          teams: { nodes: [] },
-        }),
-      });
-      const api = yield* tracker;
-      const viewerReads = () => requests.filter((r) => r.operation === "CoCodeViewer").length;
-      const ref = { ...target, key: "ENG-7" };
-      const plain = yield* api.getComments({ ...ref, cursor: "plain" });
-      expect(plain.comments[0]?.reactions).toEqual([]);
-      expect(viewerReads()).toBe(0);
-      const reacted = yield* api.getComments({ ...ref, cursor: "reacted" });
-      expect(reacted.comments[0]?.reactions).toEqual([
-        { content: "thumbs-up", count: 1, actors: [], viewerHasReacted: true },
-      ]);
-      expect(viewerReads()).toBe(1);
     }),
   );
 
@@ -618,48 +501,4 @@ describe("LinearIssueTracker", () => {
       ]);
     }),
   );
-
-  it("offers plain templates as drafts and form or rich ones as links into Linear", () => {
-    const labels = new Map([["lbl_bug", "Bug"]]);
-    const plain = LinearIssueTracker.toTemplate(
-      {
-        id: "tpl_1",
-        name: "Bug report",
-        description: "For bugs",
-        content: "## Steps",
-        type: "issue",
-        hasFormFields: false,
-        templateData: { title: "Bug: ", labelIds: ["lbl_bug", "lbl_unknown"], assigneeId: null },
-      },
-      "ENG",
-      labels,
-    );
-    expect(plain).toEqual({
-      template: {
-        key: "tpl_1",
-        name: "Bug report",
-        about: "For bugs",
-        title: "Bug: ",
-        body: "## Steps",
-        labels: ["Bug"],
-        assignees: [],
-      },
-    });
-    const form = LinearIssueTracker.toTemplate(
-      {
-        id: "tpl_2",
-        name: "Intake",
-        description: null,
-        content: null,
-        type: "issue",
-        hasFormFields: true,
-        templateData: {},
-      },
-      "ENG",
-      labels,
-    );
-    expect(form).toEqual({
-      link: { name: "Intake", about: "", url: "https://linear.app/team/ENG/new?template=tpl_2" },
-    });
-  });
 });

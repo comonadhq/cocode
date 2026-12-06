@@ -554,7 +554,7 @@ export function formatConnectReachable(
  * Sections of docs/user/cocode-connect-troubleshooting.md. Each is the GitHub anchor of a
  * heading there; the test fails when a heading is renamed without updating this list.
  */
-export const COCODE_CONNECT_TROUBLESHOOTING_SECTIONS = [
+const COCODE_CONNECT_TROUBLESHOOTING_SECTIONS = [
   "the-hosts-tunnel-is-offline",
   "port-7844-is-blocked-on-the-host",
   "the-tunnel-works-but-cocode-does-not-answer",

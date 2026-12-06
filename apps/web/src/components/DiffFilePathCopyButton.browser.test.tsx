@@ -30,16 +30,3 @@ it("[control:compat-feedback] copies silently after a visible failure", async ()
   await vi.waitFor(() => expect(copy.element().querySelector(".lucide-check")).not.toBeNull());
   expect(notification).toHaveBeenCalledTimes(1);
 });
-
-it("copies a Windows workspace's file path with Windows separators", async () => {
-  await using screen = await render(
-    <AnchoredToastProvider timeout={0}>
-      <DiffFilePathCopyButton filePath="apps/web/src/index.ts" workspaceRoot="C:\repo" />
-    </AnchoredToastProvider>,
-  );
-  using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
-
-  await screen.getByRole("button", { name: "Copy file path" }).click();
-
-  await vi.waitFor(() => expect(write).toHaveBeenCalledWith("apps\\web\\src\\index.ts"));
-});

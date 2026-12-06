@@ -437,6 +437,10 @@ const COCODE_MCP_TOOLS: Readonly<Record<string, CoCodeMcpToolDefinition>> = {
     ["Read", "Reading", "Read", "environment preferences"],
     "environment-read",
   ),
+  cocode_thread_handoff: tool(
+    ["Ask", "Asking", "Asked", "to move this thread to another environment"],
+    "thread-update",
+  ),
   cocode_environment_links: tool(
     ["List", "Listing", "Listed", "linked environments"],
     "environment-links",
@@ -455,6 +459,10 @@ const COCODE_MCP_TOOLS: Readonly<Record<string, CoCodeMcpToolDefinition>> = {
   ),
   cocode_thread_launch: tool(
     ["Launch", "Launching", "Launched", "a project thread"],
+    "thread-create",
+  ),
+  cocode_thread_import: tool(
+    ["Import", "Importing", "Imported", "a thread from another environment"],
     "thread-create",
   ),
   cocode_project_list: tool(["List", "Listing", "Listed", "projects"], "project-list"),
@@ -573,6 +581,7 @@ const ACTION_TOOLS: Readonly<Record<string, (action: string) => string | undefin
       fork: "cocode_thread_fork",
       merge_back: "cocode_thread_merge_back",
       status: "cocode_thread_transfers",
+      handoff: "cocode_thread_handoff",
     })[action],
 };
 

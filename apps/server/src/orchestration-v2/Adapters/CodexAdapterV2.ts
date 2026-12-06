@@ -664,7 +664,7 @@ function codexMcpAppResourceUri(item: CodexDynamicToolItem): string | undefined 
 
 const CODEX_IMAGE_DATA_URL = /^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/i;
 
-export function codexDynamicToolOutput(
+function codexDynamicToolOutput(
   item: Extract<CodexDynamicToolItem, { readonly type: "dynamicToolCall" }>,
 ): unknown | undefined {
   if (item.contentItems !== null && item.contentItems !== undefined) {
@@ -1698,7 +1698,7 @@ const CODEX_COCODE_MCP_SERVERS: ReadonlySet<string> = new Set([
   CODEX_COCODE_MCP_SERVER,
   CODEX_COCODE_DIRECT_MCP_SERVER,
 ]);
-const CODEX_DIRECT_ONLY_COCODE_TOOLS = ["cocode_thread_wait", "delegate_task"];
+const CODEX_DIRECT_ONLY_COCODE_TOOLS = [...McpProviderSession.CODEX_DIRECT_ONLY_COCODE_TOOLS];
 
 /** Names of the stdio MCP servers in a `config/read` config, the ones Codex starts per thread. */
 function codexStdioMcpServerNames(mcpServers: unknown): ReadonlyArray<string> {
@@ -1768,6 +1768,10 @@ function codexThreadRuntimeParams(input: {
             // keeps polling it. A second, direct-only registration makes it a plain tool call.
             [`mcp_servers.${CODEX_COCODE_DIRECT_MCP_SERVER}`]: {
               ...cocodeServer,
+              http_headers: {
+                ...cocodeServer.http_headers,
+                [McpProviderSession.MCP_DIRECT_TOOLS_HEADER]: "1",
+              },
               enabled_tools: CODEX_DIRECT_ONLY_COCODE_TOOLS,
               omit_tools_from: ["code_mode", "deferred"],
             },
@@ -2781,6 +2785,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             for (const [name, failure] of failures) {
               if (shown.get(name) === failure.message) continue;
               shown.set(name, failure.message);
+              const gatewayNeedsSignIn = (yield* mcpSessions.read(context.projectionThreadId))
+                ?.gatewaySignInRequired;
+              const signIn =
+                failure.signIn || (yield* gatewayNeedsSignIn?.(name) ?? Effect.succeed(false));
               const nativeItemId = `mcp-startup-failed:${context.providerTurnId}:${name}`;
               const { ordinal, startedAt } = yield* resolveItemPosition(context, nativeItemId);
               yield* emitProviderEvent({
@@ -2803,7 +2811,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   status: "completed",
                   title: `MCP server ${name} failed to start`,
                   message: failure.message,
-                  ...(failure.signIn ? { mcpSignIn: { server: name } } : {}),
+                  ...(signIn ? { mcpSignIn: { server: name } } : {}),
                   startedAt,
                   completedAt: startedAt,
                   updatedAt: startedAt,
@@ -9577,6 +9585,18 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           ),
           mcpApps,
           mcpSignIn: {
+            reconnect: Effect.fn("CodexAdapterV2.mcpSignIn.reconnect")(function* ({ server }) {
+              yield* ensureInitialized.pipe(
+                Effect.andThen(client.request("config/mcpServer/reload", undefined)),
+                Effect.mapError(
+                  () =>
+                    new ProviderMcpSignInError({
+                      server,
+                      detail: `Signed in to ${server}. Restart the agent session to reconnect.`,
+                    }),
+                ),
+              );
+            }),
             start: Effect.fn("CodexAdapterV2.mcpSignIn.start")(
               function* ({ providerThread, server }) {
                 const threadId = yield* getNativeThreadId(providerThread);

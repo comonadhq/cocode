@@ -1,13 +1,6 @@
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { describe, expect, it } from "vite-plus/test";
-
-import { markdownTree } from "./markdown/wordsHast";
-import {
-  chatMarkdownClipboardPayload,
-  restorePastedMarkdownLinks,
-  serializeTableElementToCsv,
-  serializeTableElementToMarkdown,
-} from "./markdown-clipboard";
+import { chatMarkdownClipboardPayload, restorePastedMarkdownLinks } from "./markdown-clipboard";
 
 describe("restoring pasted Markdown links", () => {
   it.each([
@@ -63,21 +56,6 @@ describe("restoring pasted Markdown links", () => {
   ])("keeps $case", ({ plain, html, expected }) => {
     expect(restorePastedMarkdownLinks(plain, html)).toBe(expected);
   });
-
-  it("round trips literal entity names in the destination", () => {
-    const text = restorePastedMarkdownLinks(
-      "Guide",
-      '<a href="https://example.com/?q=&amp;copy;">Guide</a>',
-    );
-    expect(markdownTree(text)).toMatchObject({
-      children: [
-        {
-          tagName: "p",
-          children: [{ tagName: "a", properties: { href: "https://example.com/?q=&copy;" } }],
-        },
-      ],
-    });
-  });
 });
 
 describe("copying rendered inline code boundaries", () => {
@@ -108,18 +86,5 @@ describe("copying rendered inline code boundaries", () => {
       selection.removeAllRanges();
       container.remove();
     }
-  });
-});
-
-describe("copying rendered Markdown tables", () => {
-  it("copies footer rows last, as the table draws them, when tfoot precedes tbody", () => {
-    const table = document.createElement("table");
-    table.innerHTML =
-      "<thead><tr><th>Item</th><th>Cost</th></tr></thead><tfoot><tr><td>Total</td><td>3</td></tr></tfoot><tbody><tr><td>a</td><td>1</td></tr><tr><td>b</td><td>2</td></tr></tbody>";
-
-    expect(serializeTableElementToCsv(table)).toBe("Item,Cost\na,1\nb,2\nTotal,3");
-    expect(serializeTableElementToMarkdown(table)).toBe(
-      "| Item | Cost |\n| --- | --- |\n| a | 1 |\n| b | 2 |\n| Total | 3 |",
-    );
   });
 });

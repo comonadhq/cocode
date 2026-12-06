@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
 import { useEffect, useEffectEvent, useState } from "react";
+import { useGT } from "gt-react";
 import {
   AuthRelayWriteScope,
   type EnvironmentId,
@@ -152,6 +153,7 @@ export function SavedBackendListRow({
   onAddRoute,
   initialRoutesOpen = false,
 }: SavedBackendListRowProps) {
+  const gt = useGT();
   const [routesOpen, setRoutesOpen] = useState(initialRoutesOpen);
   const [permissionsOpen, setPermissionsOpen] = useState(false);
   const [diagnosisOpen, setDiagnosisOpen] = useState(false);
@@ -224,7 +226,7 @@ export function SavedBackendListRow({
   );
   const routeCount = connectionRoutes(environment.entry).length;
   const subtitleText = [
-    environmentTransportLabel(environment, connectedTarget),
+    environmentTransportLabel(environment, connectedTarget, gt("Tailscale HTTPS")),
     // The headline below names the failure in full.
     diagnosis ? null : resumingServerUpdate ? "Restarting" : status.text,
     enabled && versionMismatch ? serverVersion : null,

@@ -194,6 +194,9 @@ export class McpInvocationCancellation extends Context.Service<
   QuestionnaireCancellation
 >()("cocode/mcp/McpInvocationContext/McpInvocationCancellation") {}
 
+export const pendingUploadOwner = (scope: McpInvocationScope): string =>
+  scope.thread === undefined ? scope.requestNamespace : `thread:${scope.thread.threadId}`;
+
 /**
  * `McpSchema.EnabledWhen` for tools a delegated child must not see or call.
  * EnabledWhen only receives the MCP client profile, so read the CoCode caller from the request fiber.
@@ -224,6 +227,16 @@ export const hiddenFromThreads = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
   return scope?.thread === undefined;
+};
+
+/**
+ * `McpSchema.EnabledWhen` for tools one environment calls on another over a link, which no agent
+ * and no other outside client is offered. Discovery only: the handler refuses the call too.
+ */
+export const linkedCallersOnly = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return scope?.client?.linked === true;
 };
 
 /** `McpSchema.EnabledWhen` for tools that only serve links, hidden while the beta is off. */

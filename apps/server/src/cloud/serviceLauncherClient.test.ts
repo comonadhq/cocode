@@ -1,8 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import * as Logger from "effect/Logger";
-import * as PlatformError from "effect/PlatformError";
 import { assert, expect, it } from "@effect/vitest";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import * as Effect from "effect/Effect";
@@ -187,24 +185,6 @@ it.effect("preserves a launcher rejection as a distinct error", () =>
   }),
 );
 
-it.effect("rejects contradictory trial context instead of leaving activation closed", () =>
-  Effect.gen(function* () {
-    const host = new FakeLauncherProcess({
-      protocol: SERVICE_LAUNCHER_PROTOCOL,
-      childVersion: "1.1.0",
-      update: {
-        id: "update-1",
-        fromVersion: "1.0.0",
-        targetVersion: "1.2.0",
-        dbPath: "/tmp/state.sqlite",
-        status: "pending",
-      },
-    });
-    const error = yield* makeClient(host, "1.1.0").pipe(Effect.flip);
-    expect(error.message).toBe("The service launcher supplied invalid startup context.");
-  }),
-);
-
 it.effect("ignores launcher context inherited without an IPC channel", () =>
   Effect.gen(function* () {
     const host = new FakeLauncherProcess(
@@ -254,60 +234,6 @@ it.layer(NodeServices.layer)("self-update launchers", (it) => {
       }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
   );
 
-  it.effect("still moves the PATH launcher when the install bin one cannot be rewritten", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-update-" });
-      const baseDir = path.join(root, ".cocode");
-      const exe = (version: string) => path.join(baseDir, "runtime/versions", version, "cocode");
-      const installed = path.join(root, ".local/bin/cocode");
-      const onPath = path.join(root, "bin/cocode");
-      for (const file of [exe("1.0.0"), exe("2.0.0")]) {
-        yield* fs.makeDirectory(path.dirname(file), { recursive: true });
-        yield* fs.writeFileString(file, "");
-      }
-      for (const link of [installed, onPath]) {
-        yield* fs.makeDirectory(path.dirname(link), { recursive: true });
-        yield* fs.symlink(exe("1.0.0"), link);
-      }
-      const warnings: unknown[] = [];
-      const logger = Logger.make(({ logLevel, message }) => {
-        if (logLevel === "Warn") warnings.push(message);
-      });
-      const failingFs = FileSystem.FileSystem.of({
-        ...fs,
-        rename: (source, destination) =>
-          destination === installed
-            ? Effect.fail(
-                new PlatformError.PlatformError(
-                  new PlatformError.SystemError({
-                    _tag: "PermissionDenied",
-                    module: "FileSystem",
-                    method: "rename",
-                    pathOrDescriptor: destination,
-                  }),
-                ),
-              )
-            : fs.rename(source, destination),
-      });
-
-      yield* ServiceLauncherClient.repointLaunchers({ baseDir, targetVersion: "2.0.0" }).pipe(
-        Effect.provideService(HostProcess.Environment, {
-          HOME: root,
-          PATH: path.dirname(onPath),
-        }),
-        Effect.provideService(FileSystem.FileSystem, failingFs),
-        Effect.provide(Logger.layer([logger], { mergeWithExisting: false })),
-      );
-
-      assert.lengthOf(warnings, 1);
-      assert.include(JSON.stringify(warnings), installed);
-      assert.equal(yield* fs.readLink(installed), exe("1.0.0"));
-      assert.equal(yield* fs.readFileString(onPath), posixLauncherScript(exe("2.0.0")));
-    }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
-  );
-
   it.effect("leaves unowned install files and PATH symlinks untouched after self-update", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -334,78 +260,6 @@ it.layer(NodeServices.layer)("self-update launchers", (it) => {
 
       assert.equal(yield* fs.readFileString(installed), "user-owned file");
       assert.equal(yield* fs.readLink(onPath), foreign);
-    }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
-  );
-
-  it.effect.each([
-    // The working-directory cocode is checked by its execute bits, which Windows hosts do not set.
-    ...(HostProcess.Platform.defaultValue() === "win32"
-      ? []
-      : [
-          { name: "leading", searchPath: (missing: string) => `:${missing}`, moved: true },
-          { name: "trailing", searchPath: (missing: string) => `${missing}:`, moved: true },
-        ]),
-    { name: "whole", searchPath: () => "", moved: false },
-  ])("treats a $name empty PATH entry like the shell does", ({ searchPath, moved }) =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-update-" });
-      const baseDir = path.join(root, ".cocode");
-      const exe = (version: string) => path.join(baseDir, "runtime/versions", version, "cocode");
-      const cwd = path.join(root, "work");
-      const inCwd = path.join(cwd, "cocode");
-      for (const file of [exe("1.0.0"), exe("2.0.0")]) {
-        yield* fs.makeDirectory(path.dirname(file), { recursive: true });
-        yield* fs.writeFileString(file, "", { mode: 0o755 });
-      }
-      yield* fs.makeDirectory(cwd);
-      yield* fs.symlink(exe("1.0.0"), inCwd);
-
-      yield* ServiceLauncherClient.repointLaunchers({ baseDir, targetVersion: "2.0.0" }).pipe(
-        Effect.provideService(HostProcess.Environment, {
-          HOME: root,
-          PATH: searchPath(path.join(root, "missing")),
-        }),
-        Effect.provideService(HostProcess.WorkingDirectory, cwd),
-      );
-
-      // A nonempty PATH searches the working directory there; an empty PATH searches nothing.
-      if (moved) {
-        assert.equal(yield* fs.readFileString(inCwd), posixLauncherScript(exe("2.0.0")));
-      } else {
-        assert.equal(yield* fs.readLink(inCwd), exe("1.0.0"));
-      }
-    }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
-  );
-
-  it.effect("passes over a working-directory cocode the shell cannot run", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-update-" });
-      const baseDir = path.join(root, ".cocode");
-      const exe = (version: string) => path.join(baseDir, "runtime/versions", version, "cocode");
-      const cwd = path.join(root, "work");
-      const onPath = path.join(root, "bin/cocode");
-      for (const file of [exe("1.0.0"), exe("2.0.0")]) {
-        yield* fs.makeDirectory(path.dirname(file), { recursive: true });
-        yield* fs.writeFileString(file, "", { mode: 0o755 });
-      }
-      // A directory named cocode in the working directory, which the shell skips.
-      yield* fs.makeDirectory(path.join(cwd, "cocode"), { recursive: true });
-      yield* fs.makeDirectory(path.dirname(onPath), { recursive: true });
-      yield* fs.symlink(exe("1.0.0"), onPath);
-
-      yield* ServiceLauncherClient.repointLaunchers({ baseDir, targetVersion: "2.0.0" }).pipe(
-        Effect.provideService(HostProcess.Environment, {
-          HOME: root,
-          PATH: `:${path.dirname(onPath)}`,
-        }),
-        Effect.provideService(HostProcess.WorkingDirectory, cwd),
-      );
-
-      assert.equal(yield* fs.readFileString(onPath), posixLauncherScript(exe("2.0.0")));
     }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
   );
 });

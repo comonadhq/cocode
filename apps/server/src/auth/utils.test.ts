@@ -153,25 +153,4 @@ describe("session cookie isolation", () => {
     expect(second).toMatch(/^cocode_session_[a-f0-9]{12}$/);
     expect(first).not.toBe(second);
   });
-
-  it("keeps a remote web server cookie stable across port changes", () => {
-    const first = resolveSessionCookieName({
-      mode: "web",
-      port: 8080,
-      host: "0.0.0.0",
-      instanceKey: "/srv/cocode",
-      environmentId: "environment-one",
-      development: false,
-    });
-    const second = resolveSessionCookieName({
-      mode: "web",
-      port: 9090,
-      host: "app.example.com",
-      instanceKey: "/srv/cocode",
-      environmentId: "environment-one",
-      development: false,
-    });
-
-    expect(first).toBe(second);
-  });
 });

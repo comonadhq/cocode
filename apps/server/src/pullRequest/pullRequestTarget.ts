@@ -19,7 +19,7 @@ export class PullRequestUrlInvalidError extends Schema.TaggedError<PullRequestUr
   {},
 ) {
   override get message(): string {
-    return "This is not a recognised pull request URL. Pass repository and number instead.";
+    return "This is not a recognised pull request URL. For a custom HTTP(S) URL, pass repository and number.";
   }
 }
 
@@ -86,6 +86,17 @@ function projectHostAndProvider(project: OrchestrationProjectShell | undefined):
   };
 }
 
+function hasKnownForge(host: string, project: OrchestrationProjectShell | undefined): boolean {
+  const kind = sourceControlDefinitions.recognizeRemote(`https://${host}`)?.kind;
+  if (kind !== undefined && kind !== "unknown") return true;
+  const projectHost = projectHostAndProvider(project);
+  return (
+    projectHost.kind !== null &&
+    projectHost.kind !== "unknown" &&
+    projectHost.host?.toLowerCase() === host
+  );
+}
+
 export const resolveTarget = Effect.fn("PullRequestsToolkit.resolveTarget")(function* (
   input: PullRequestTarget,
   project: OrchestrationProjectShell | undefined,
@@ -93,7 +104,26 @@ export const resolveTarget = Effect.fn("PullRequestsToolkit.resolveTarget")(func
   if (input.url !== undefined) {
     const parsed = sourceControlDefinitions.parseChangeRequestUrl(input.url)?.link;
     if (parsed === undefined) {
-      return yield* new PullRequestUrlInvalidError({});
+      const url = URL.parse(input.url);
+      if (
+        url === null ||
+        (url.protocol !== "https:" && url.protocol !== "http:") ||
+        url.username !== "" ||
+        url.password !== "" ||
+        hasKnownForge(url.host.toLowerCase(), project) ||
+        input.repository === undefined ||
+        input.number === undefined
+      ) {
+        return yield* new PullRequestUrlInvalidError({});
+      }
+      return {
+        ...normalizeThreadPullRequestKey({
+          host: url.host,
+          repository: input.repository,
+          number: input.number,
+        }),
+        url: input.url,
+      } satisfies ResolvedTarget;
     }
     return {
       ...normalizeThreadPullRequestKey(parsed),

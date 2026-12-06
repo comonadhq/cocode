@@ -80,6 +80,14 @@ Link two CoCode machines so agents on one can launch, message, delegate to, and 
 
 Open a delegated task or thread link on a linked machine to follow it live (read-only) in the right panel without pairing your client directly. Click **Connect to interact** to pair and take action (one-click if the link has Full access and you can manage access). Files, images, and HTML renders stay on the remote machine until you connect directly.
 
+### Continue a thread on another machine
+
+Open the thread menu and choose **Continue on another machine**. Pick a linked machine with write access. Choose its project if prompted. Stop any running work before moving from the menu. An agent can also ask you to move its own thread after the current turn ends.
+
+The move requires a Git project with at least one commit. The destination receives the recent conversation and a checkout with the branch tip and uncommitted work. Ignored files stay on the source machine. The source thread remains available for reading. A thread that arrives over a limited link keeps that link's limits until someone with access to manage the destination adopts it.
+
+The destination follows its project setting for Git submodules. Commit and push changes inside a submodule before moving. Enable submodules on the destination if the move changes a submodule commit in the parent repository.
+
 ## Manage or revoke access
 
 Manage pairing links and active client sessions in **Settings → Sharing & access** (or **Settings → Outside agents** for MCP clients and access tokens), or via `cocode auth --help`.

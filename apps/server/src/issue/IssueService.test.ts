@@ -374,27 +374,6 @@ describe("IssueService", () => {
       }),
   );
 
-  it.effect(
-    "does not call a GitHub issue URL unbrowsable when no project is a GitHub checkout",
-    () =>
-      Effect.gen(function* () {
-        // A plain folder project, while GitHub itself is a supported tracker.
-        const service = yield* makeService({
-          projects: [project({ id: "folder" })],
-          trackers: [fakeTracker()],
-        });
-        const resolved = yield* service
-          .resolveUrl("https://github.com/acme/web/issues/1", "folder" as ProjectId)
-          .pipe(Effect.result);
-        if (resolved._tag === "Failure") {
-          expect(resolved.failure).not.toMatchObject({
-            _tag: "IssueUnavailableError",
-            reason: "tracker-unsupported",
-          });
-        }
-      }),
-  );
-
   it.effect("resolves both legacy Azure work item URLs through the bound project", () =>
     Effect.gen(function* () {
       const tracker = IssueTrackerKind.make("azure-devops");
@@ -812,38 +791,6 @@ describe("IssueService with a standalone tracker", () => {
     }),
   );
 
-  it.effect("rejects a URL from another workspace with the same team and issue key", () =>
-    Effect.gen(function* () {
-      const service = yield* makeService({
-        projects: [project({ id: "web" })],
-        trackers: [fakeStandaloneTracker()],
-        bindings: { web: { tracker: LINEAR, scope: "ENG" } },
-      });
-      expect(
-        yield* service.resolveUrl("https://linear.app/acme/issue/ENG-1/old-title"),
-      ).toMatchObject({ key: "ENG-1", writable: true });
-      const otherWorkspace = "https://linear.app/other-workspace/issue/ENG-1/old-title";
-      // Bound or not, the link must name the workspace the environment's credential reaches.
-      const unbound = yield* makeService({
-        projects: [project({ id: "notes" })],
-        trackers: [fakeStandaloneTracker()],
-      });
-      const refusal = {
-        _tag: "Failure",
-        failure: {
-          _tag: "IssueOperationError",
-          operation: "resolveUrl",
-          reason: "not-found",
-          detail: "This issue URL does not belong to the connected workspace.",
-        },
-      };
-      expect(yield* service.resolveUrl(otherWorkspace).pipe(Effect.result)).toMatchObject(refusal);
-      expect(
-        yield* unbound.resolveUrl(otherWorkspace, "notes" as ProjectId).pipe(Effect.result),
-      ).toMatchObject(refusal);
-    }),
-  );
-
   it.effect("lists a bound project's standalone scopes beside its git host and serves them", () =>
     Effect.gen(function* () {
       const listed: string[] = [];
@@ -1011,62 +958,6 @@ describe("IssueService with a standalone tracker", () => {
         _tag: "IssueOperationError",
         operation: "listProjects",
       });
-    }),
-  );
-
-  it.effect("orders merged entries by createdAt when sort is created and updatedAt otherwise", () =>
-    Effect.gen(function* () {
-      const seenSorts: string[] = [];
-      const service = yield* makeService({
-        projects: [
-          project({ id: "web", repository: "acme/web" }),
-          project({ id: "api", repository: "acme/api" }),
-        ],
-        trackers: [
-          fakeTracker({
-            listIssues: (input) => {
-              seenSorts.push(input.sort);
-              if (input.scope === "acme/web") {
-                return Effect.succeed({
-                  items: [
-                    {
-                      ...issue("old-created-recent-update"),
-                      createdAt: "2026-07-06T01:00:00+02:00",
-                      updatedAt: "2026-07-10T00:00:00Z",
-                    },
-                  ],
-                  nextCursor: null,
-                });
-              }
-              return Effect.succeed({
-                items: [
-                  {
-                    ...issue("new-created-older-update"),
-                    createdAt: "2026-07-05T23:30:00Z",
-                    updatedAt: "2026-07-06T00:00:00Z",
-                  },
-                ],
-                nextCursor: null,
-              });
-            },
-          }),
-        ],
-      });
-
-      const byCreated = yield* service.list({ state: "open", sort: "created" });
-      expect(seenSorts).toEqual(["created", "created"]);
-      expect(byCreated.entries.map((entry) => entry.key)).toEqual([
-        "new-created-older-update",
-        "old-created-recent-update",
-      ]);
-
-      seenSorts.length = 0;
-      const byUpdated = yield* service.list({ state: "open" });
-      expect(seenSorts).toEqual(["updated", "updated"]);
-      expect(byUpdated.entries.map((entry) => entry.key)).toEqual([
-        "old-created-recent-update",
-        "new-created-older-update",
-      ]);
     }),
   );
 

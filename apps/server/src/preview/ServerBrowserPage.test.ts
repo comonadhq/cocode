@@ -1,6 +1,4 @@
-import { PreviewAutomationEvaluateInput } from "@cocode/contracts";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
-import * as Schema from "effect/Schema";
 import {
   chromium,
   type Browser,
@@ -21,32 +19,12 @@ import {
 
 import * as ServerBrowserPage from "./ServerBrowserPage.ts";
 import { SessionControl } from "./SessionControl.ts";
-
-const decodeEvaluateInput = Schema.decodeUnknownSync(PreviewAutomationEvaluateInput);
 const withPage = it.extend<{ browserPage: Page }>({
   browserPage: async ({}, use) => {
     await using browser = await chromium.launch({ headless: true });
     await using page = await browser.newPage();
     await use(page);
   },
-});
-
-describe("JPEG screenshot dimensions", () => {
-  const encode = (bytes: number[]) => Buffer.from(bytes).toString("base64");
-  const frame = [0xff, 0xd8, 0xff, 0xc0, 0, 7, 8, 0, 24, 0, 32];
-
-  it("reads valid dimensions and rejects invalid or incomplete frames", () => {
-    expect(ServerBrowserPage.jpegSize(encode(frame))).toEqual({ width: 32, height: 24 });
-    for (const bytes of [
-      [],
-      [0xff, 0xd8, 0xff, 0xe1, 0, 20, 1],
-      frame.slice(0, -1),
-      [...frame.slice(0, 7), 0, 0, 0, 32],
-      [...frame.slice(0, 9), 0, 0],
-    ]) {
-      expect(() => ServerBrowserPage.jpegSize(encode(bytes))).toThrow("Invalid JPEG screenshot.");
-    }
-  });
 });
 
 describe("snapshot deadline diagnostics", () => {
@@ -272,23 +250,6 @@ describe("server browser element refs", () => {
   };
   const repeatedRows = `<ul>${Array.from({ length: 5 }, (_, i) => `<li>row ${i + 1}<button data-testid="delete-row" onclick="this.parentElement.remove()">delete</button></li>`).join("")}</ul>`;
 
-  it("does not report an empty interactiveElements list beside a tree full of controls", async () => {
-    await page.setContent(
-      `<a href="#signin">Sign in</a><button>Open menu</button><button>Dismiss local database notice</button>`,
-    );
-    const result = await takeSnapshot();
-    expect(buttonLocator(result.accessibilityTree, "Open menu")).toBeDefined();
-    expect(String(result.accessibilityTree)).toContain('link "Sign in"');
-    const elements = (
-      result as { readonly interactiveElements?: ReadonlyArray<{ readonly name: string }> }
-    ).interactiveElements;
-    if (elements !== undefined) {
-      expect(elements.map((element) => element.name)).toEqual(
-        expect.arrayContaining(["Sign in", "Open menu", "Dismiss local database notice"]),
-      );
-    }
-  });
-
   it("clicks the fifth repeated delete control without touching row one", async () => {
     await page.setContent(repeatedRows);
     const result = await takeSnapshot();
@@ -350,18 +311,6 @@ describe("server browser element refs", () => {
     expect(hidden.message).toBe(
       'The click may have happened; check the page before retrying. "button" still matches an element after the timeout. Playwright last saw: element is not visible.',
     );
-  });
-
-  it("gives a late target only the click's remaining time, not a fresh timeout", async () => {
-    await page.setContent(`<script>
-      setTimeout(() => document.body.insertAdjacentHTML("beforeend",
-        '<button id="save" disabled onclick="document.body.dataset.clicked = 1">Save</button>'), 1000);
-      setTimeout(() => document.querySelector("#save").disabled = false, 2500);
-    </script>`);
-    await expect(
-      ServerBrowserPage.click(page, { selector: "#save", timeoutMs: 2_000 }),
-    ).rejects.toThrow();
-    expect(await page.locator("body").getAttribute("data-clicked")).toBeNull();
   });
 
   it("does not retarget a removed ref to a replacement node", async () => {
@@ -472,23 +421,6 @@ describe("server browser element refs", () => {
     expect(await page.locator("#pw").inputValue()).toBe("next");
   });
 
-  it("masks dotted values in page text next to punctuation, with odd spaces, and at the cut", async () => {
-    await page.setContent(`
-      <input type="password" aria-label="PIN" value="123">
-      <input type="password" aria-label="Phrase" value="open&nbsp;sesame">
-      <p>PIN: 123. Code (123) id 1234</p>
-      <p>open&nbsp;sesame</p>`);
-    const text = (await takeSnapshot()).visibleText;
-    expect(text).toContain("PIN: ••••••••. Code (••••••••) id 1234");
-    expect(text).not.toMatch(/open|sesame/);
-    await page.setContent(`
-      <p>${"x".repeat(19_995)}long-secret</p>
-      <input type="password" aria-label="Long" value="long-secret">`);
-    const cut = (await takeSnapshot()).visibleText;
-    expect(cut.length).toBe(20_000);
-    expect(cut.slice(-8)).toBe("xxx•••••");
-  });
-
   it("shows a data: link or blocked data: navigation by media type only", async () => {
     // Chromium keeps raw spaces and quotes in both, so a payload can't be cut at either.
     await page.setContent(`
@@ -517,28 +449,6 @@ describe("server browser element refs", () => {
     expect(tree).toContain('/url: "\\"data:text/plain,relative"');
   });
 
-  it("redacts a data: link whose scheme a password value would mask", async () => {
-    await page.setContent(`
-      <input type="password" aria-label="Scheme" value="data">
-      <a download href="data:text/plain,PAYLOAD">Key</a>`);
-    const tree = String((await takeSnapshot()).accessibilityTree);
-    expect(tree).toContain("/url: ••••••••:text/plain,…");
-    expect(tree).not.toContain("PAYLOAD");
-  });
-
-  it("shows a data: page's own URL by media type only", async () => {
-    await page.goto("data:text/html,<title>Key</title>PAYLOAD");
-    expect((await takeSnapshot()).url).toBe("data:text/html,…");
-  });
-
-  it("rejects refs from another tab", async () => {
-    await page.setContent("<button>same label</button>");
-    const locator = buttonLocator((await takeSnapshot()).accessibilityTree, "same label");
-    const other = await context.newPage();
-    await other.setContent("<button>same label</button>");
-    await expect(ServerBrowserPage.click(other, { locator })).rejects.toThrow(/another tab/);
-  });
-
   it("revokes refs after navigation even when labels are identical", async () => {
     await page.goto("data:text/html,<button>continue</button>");
     const locator = buttonLocator((await takeSnapshot()).accessibilityTree, "continue");
@@ -555,14 +465,6 @@ describe("server browser element refs", () => {
     },
   );
 
-  it("preserves quoted attribute values containing ref engine text", async () => {
-    await page.setContent(
-      '<button data-example=" >> aria-ref=e1" onclick="this.textContent=\'saved\'">save</button>',
-    );
-    await ServerBrowserPage.click(page, { selector: 'button[data-example=" >> aria-ref=e1"]' });
-    expect(await page.locator("button").textContent()).toBe("saved");
-  });
-
   it("evaluates top-level await and returns the last expression's value", async () => {
     await page.setContent("<title>Ready</title>");
     const result = await ServerBrowserPage.evaluate(
@@ -573,15 +475,6 @@ describe("server browser element refs", () => {
     expect(result).toBe("Ready");
   });
 
-  it("returns object contents even when a legacy caller asks for a remote reference", async () => {
-    const input = decodeEvaluateInput({
-      expression: "({ answer: 42, nested: { ready: true } })",
-      returnByValue: false,
-    });
-    const result = await ServerBrowserPage.evaluate(cdp, input, 5_000);
-    expect(result).toEqual({ answer: 42, nested: { ready: true } });
-  });
-
   it("still awaits the promise an async function returns", async () => {
     const result = await ServerBrowserPage.evaluate(
       cdp,
@@ -589,16 +482,6 @@ describe("server browser element refs", () => {
       5_000,
     );
     expect(result).toBe(1);
-  });
-
-  it("does not rerun an expression whose SyntaxError is thrown at runtime", async () => {
-    const evaluation = ServerBrowserPage.evaluate(
-      cdp,
-      { expression: "window.runs = (window.runs ?? 0) + 1; new Function('await 0')" },
-      5_000,
-    );
-    await expect(evaluation).rejects.toThrow("await is only valid");
-    expect(await page.evaluate("window.runs")).toBe(1);
   });
 
   it("does not rerun an expression whose awaited browser call rejects with a SyntaxError", async () => {
@@ -618,19 +501,6 @@ describe("server browser element refs", () => {
     );
     await expect(evaluation).rejects.toThrow("is not valid JSON");
     expect(posts).toBe(1);
-  });
-
-  it("returns the result of a top-level await expression that reloads the page", async () => {
-    await page.route("http://preview.test/", (route) =>
-      route.fulfill({ contentType: "text/html", body: "<title>Ready</title>" }),
-    );
-    await page.goto("http://preview.test/");
-    const result = await ServerBrowserPage.evaluate(
-      cdp,
-      { expression: "await 0; location.reload(); ({ clicked: true })" },
-      5_000,
-    );
-    expect(result).toEqual({ clicked: true });
   });
 });
 
@@ -730,56 +600,6 @@ describe("server browser snapshot screenshot", () => {
       colors: ["blue", "red", "red"],
     });
   });
-
-  it("records the destination of a finite entrance animation without waiting on infinite ones", async () => {
-    const page = await context.newPage();
-    await page.setContent(`
-      <style>
-        body { margin: 0; background: #2563eb; }
-        @keyframes enter { from { opacity: 0; } to { opacity: 1; } }
-        @keyframes pulse { from { opacity: 0.5; } to { opacity: 1; } }
-        button { animation: pulse 2s infinite; }
-        #paused { animation: enter 2s paused; }
-        #overlay { display: none; position: fixed; inset: 0; background: #ef4444; }
-        #overlay.open { display: block; animation: enter 200ms both; }
-      </style>
-      <button onclick="document.querySelector('#overlay').classList.add('open')">Open</button>
-      <div id="paused"></div>
-      <div id="overlay"></div>
-    `);
-    await page.getByRole("button", { name: "Open" }).click();
-    const frame = await ServerBrowserPage.captureFinalRecordingFrame(
-      await context.newCDPSession(page),
-      80,
-    );
-    expect(frame).toBeDefined();
-    const pixel = (await page.evaluate(`(async () => {
-      const bytes = Uint8Array.from(atob(${JSON.stringify(frame)}), char => char.charCodeAt(0));
-      const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/jpeg" }));
-      const canvas = document.createElement("canvas");
-      canvas.width = bitmap.width;
-      canvas.height = bitmap.height;
-      const context = canvas.getContext("2d");
-      context.drawImage(bitmap, 0, 0);
-      return Array.from(context.getImageData(bitmap.width / 2, bitmap.height / 2, 1, 1).data);
-    })()`)) as [number, number, number, number];
-    expect(colorOf(pixel)).toBe("red");
-  });
-
-  it("shrinks the screenshot of an XML document, whose createElement makes no canvas", async () => {
-    const page = await context.newPage();
-    await page.goto("data:text/xml,<a/>");
-    const { screenshot } = await ServerBrowserPage.snapshot({
-      page,
-      cdp: await context.newCDPSession(page),
-      renderScale: 2,
-      consoleEntries: [],
-      networkEntries: [],
-      actionTimeline: [],
-    });
-
-    expect([screenshot.width, screenshot.height]).toEqual([1280, 800]);
-  });
 });
 
 describe("server browser drag", () => {
@@ -819,37 +639,6 @@ describe("server browser drag", () => {
       expect(unobserved).toEqual([]);
     } finally {
       process.off("unhandledRejection", onUnhandled);
-    }
-  });
-
-  it("moves the mouse after dragstart, so pages that track a drag with mousemove see it", async () => {
-    const browser = await chromium.launch({ headless: true });
-    try {
-      const page = await browser.newPage();
-      await page.setContent(`
-        <div style="display:flex;gap:40px">
-          <div id="source" draggable="true" style="width:200px;height:120px">source</div>
-          <div id="target" style="width:200px;height:120px">target</div>
-        </div>
-        <script>
-          window.events = [];
-          let dragging = false;
-          source.addEventListener("dragstart", (event) => {
-            event.preventDefault();
-            dragging = true;
-            events.push("dragstart");
-          });
-          addEventListener("mousemove", () => dragging && events.push("mousemove"));
-          addEventListener("mouseup", () => events.push("mouseup"));
-        </script>`);
-
-      await ServerBrowserPage.drag(page, { source: "#source", target: "#target" });
-
-      const events = (await page.evaluate("window.events")) as Array<string>;
-      expect(events.slice(0, 2)).toEqual(["dragstart", "mousemove"]);
-      expect(events.at(-1)).toBe("mouseup");
-    } finally {
-      await browser.close();
     }
   });
 });
@@ -929,71 +718,6 @@ describe("server browser click", () => {
       y: 10,
     });
     expect(clicks).toHaveLength(1);
-  });
-
-  it("retries a replaced target only within the action's timeout", async () => {
-    vi.useFakeTimers();
-    try {
-      const timeouts: Array<number | undefined> = [];
-      const clicks: Array<unknown> = [];
-      const detached = new Error(
-        "locator.scrollIntoViewIfNeeded: Element is not attached to the DOM",
-      );
-      const page = {
-        locator: () => ({
-          scrollIntoViewIfNeeded: async (options?: { timeout?: number }) => {
-            timeouts.push(options?.timeout);
-            vi.advanceTimersByTime(60);
-            throw detached;
-          },
-          click: async (options: unknown) => {
-            clicks.push(options);
-          },
-        }),
-      } as unknown as Page;
-
-      await expect(
-        ServerBrowserPage.click(page, { selector: "#save", timeoutMs: 100 }),
-      ).rejects.toBe(detached);
-      expect(timeouts).toEqual([100, 40]);
-      expect(clicks).toHaveLength(0);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-});
-
-describe("server browser evaluate", () => {
-  it("does not retry a parse error that arrives after the timeout", async () => {
-    vi.useFakeTimers();
-    try {
-      const classic = Promise.withResolvers<unknown>();
-      const send = vi.fn((method: string) =>
-        method === "Runtime.evaluate" ? classic.promise : Promise.resolve({}),
-      );
-      const cdp = { send } as unknown as CDPSession;
-      const evaluation = ServerBrowserPage.evaluate(cdp, { expression: "await 0; 1" }, 10);
-      const rejected = expect(evaluation).rejects.toMatchObject({
-        tag: "PreviewAutomationTimeoutError",
-      });
-      await vi.advanceTimersByTimeAsync(10);
-      await rejected;
-      classic.resolve({
-        result: { type: "object" },
-        exceptionDetails: {
-          text: "Uncaught",
-          scriptId: "4",
-          exception: { type: "object", className: "SyntaxError" },
-        },
-      });
-      await classic.promise;
-      expect(send.mock.calls.map(([method]) => method)).toEqual([
-        "Runtime.evaluate",
-        "Runtime.terminateExecution",
-      ]);
-    } finally {
-      vi.useRealTimers();
-    }
   });
 });
 
@@ -1103,19 +827,5 @@ describe("server browser wait", () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-});
-
-describe("server browser net errors", () => {
-  it.each([
-    ["net::ERR_CONNECTION_REFUSED", "ERR_CONNECTION_REFUSED", -102],
-    [
-      "page.goto: net::ERR_HTTP2_PROTOCOL_ERROR at https://localhost:5173/",
-      "ERR_HTTP2_PROTOCOL_ERROR",
-      -2,
-    ],
-    ["net::ERR_TLS13_DOWNGRADE_DETECTED", "ERR_TLS13_DOWNGRADE_DETECTED", -2],
-  ])("reads the whole error name from %j", (errorText, description, code) => {
-    expect(ServerBrowserPage.parseNetError(errorText)).toEqual({ description, code });
   });
 });

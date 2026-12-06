@@ -17,10 +17,20 @@ vi.mock(import("../ChatMarkdown"), async (importOriginal) => ({
 }));
 
 import { act, fakeTimers, render } from "../../../test/render";
-import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
+import { composerTargetKey, DraftId, useComposerDraftStore } from "../../composerDraftStore";
+import {
+  changeQuestionAttachmentPreparation,
+  clearQuestionAttachmentDraft,
+  questionAttachmentDraftId,
+} from "../../questionAttachments";
 import { makeThreadProjectionFixture } from "../../test-fixtures";
-import { toastManager } from "../ui/toast";
 import { usePendingThreadRequests, usePendingUserInputDraft } from "./usePendingThreadRequests";
+
+import {
+  addPreparingComposerImages,
+  cancelPreparingComposerImages,
+  getPreparingComposerImages,
+} from "./preparingComposerImages";
 
 const threadRef = { environmentId: EnvironmentId.make("env"), threadId: ThreadId.make("thread") };
 
@@ -80,17 +90,24 @@ interface ProbeProps {
   environmentId: EnvironmentId;
   projection: OrchestrationV2ThreadProjection;
   loading?: boolean;
+  supportsQuestionAttachments?: boolean;
   draftTarget?: DraftId;
 }
 
-function useProbeRequests({ environmentId, projection, loading = false, draftTarget }: ProbeProps) {
+function useProbeRequests({
+  environmentId,
+  projection,
+  loading = false,
+  draftTarget,
+  supportsQuestionAttachments = false,
+}: ProbeProps) {
   const promptRef = useRef("");
   const composerRef = useRef(null);
   const requests = usePendingThreadRequests({
     environmentId,
     activeThreadId: projection.thread.id,
     serverProjection: loading ? null : projection,
-    supportsQuestionAttachments: false,
+    supportsQuestionAttachments,
     composerDraftTarget: draftTarget ?? { environmentId, threadId: projection.thread.id },
     setComposerDraftPrompt: (target, prompt) =>
       useComposerDraftStore.getState().setPrompt(target, prompt),
@@ -102,7 +119,7 @@ function useProbeRequests({ environmentId, projection, loading = false, draftTar
     environmentId,
     activeThreadId: projection.thread.id,
     activePendingUserInput: requests.activePendingUserInput,
-    supportsQuestionAttachments: false,
+    supportsQuestionAttachments,
   });
   return { ...requests, ...draft };
 }
@@ -150,63 +167,6 @@ it("[control:answer-draft-owner] retains scoped answers across navigation and re
   expect(requests.activePendingUserInput).toBeNull();
   await screen.rerender(probe());
   expect(requests).toMatchObject(expected);
-});
-
-it("tells the user when an option click moves their typed answer into the hidden composer draft", async () => {
-  using _timers = fakeTimers();
-  const environmentId = EnvironmentId.make("displaced-environment");
-  const draftTarget = { environmentId, threadId: threadRef.threadId };
-  const draftPrompt = () => useComposerDraftStore.getState().getComposerDraft(draftTarget)?.prompt;
-  using toast = vi.spyOn(toastManager, "add");
-  const probe = (threadId: ThreadId) => (
-    <PendingRequestsProbe environmentId={environmentId} projection={questionProjection(threadId)} />
-  );
-  await using screen = await render(probe(threadRef.threadId));
-
-  await act(() => requests.onSelectActivePendingUserInputOption("question-0", "Incremental"));
-  expect(toast).not.toHaveBeenCalled();
-
-  await act(() => requests.onChangeActivePendingUserInputCustomAnswer("question-0", "first try"));
-  await act(() => requests.onSelectActivePendingUserInputOption("question-0", "Incremental"));
-  expect(draftPrompt()).toBe("first try");
-  expect(toast).toHaveBeenCalledTimes(1);
-  expect(toast).toHaveBeenCalledWith(
-    expect.objectContaining({
-      type: "info",
-      title: "Your typed text was set aside",
-      description: "It will be back in the composer once the question is answered.",
-      data: { threadRef: draftTarget },
-    }),
-  );
-
-  await act(() => requests.onChangeActivePendingUserInputCustomAnswer("question-0", "second try"));
-  expect(draftPrompt()).toBe("first try");
-  expect(requests.activePendingDraftAnswers["question-0"]).toMatchObject({
-    customAnswer: "second try",
-  });
-  expect(toast).toHaveBeenCalledTimes(1);
-
-  await screen.rerender(probe(ThreadId.make("other-thread")));
-  await act(() => requests.onChangeActivePendingUserInputCustomAnswer("question-0", "elsewhere"));
-  await act(() => requests.onSelectActivePendingUserInputOption("question-0", "Incremental"));
-  await screen.rerender(probe(threadRef.threadId));
-
-  await act(() => requests.onChangeActivePendingUserInputCustomAnswer("question-0", "first try"));
-  expect(draftPrompt() ?? "").toBe("");
-
-  await screen.rerender(
-    <PendingRequestsProbe
-      environmentId={environmentId}
-      projection={questionProjection(threadRef.threadId)}
-      draftTarget={DraftId.make("queued-edit")}
-    />,
-  );
-  await act(() => requests.onChangeActivePendingUserInputCustomAnswer("question-0", "foo"));
-  await act(() => requests.onSelectActivePendingUserInputOption("question-0", "Incremental"));
-  await screen.rerender(probe(threadRef.threadId));
-  useComposerDraftStore.getState().setPrompt(draftTarget, "foo");
-  await act(() => requests.onChangeActivePendingUserInputCustomAnswer("question-0", "foo"));
-  expect(draftPrompt()).toBe("foo");
 });
 
 function QuestionPositionProbe(props: ProbeProps) {
@@ -295,4 +255,68 @@ it("isolates drafts by environment, thread and request and discards only resolve
       index === 0 ? undefined : `Answer ${index}`,
     );
   }
+});
+
+it("[control:sync-answer-attachments] sets aside answer attachments on option selection and restores them with the answer", async () => {
+  const environmentId = EnvironmentId.make("attachment-environment");
+  const threadId = ThreadId.make("attachment-thread");
+  const thread = { environmentId, threadId };
+  const threadKey = composerTargetKey(thread);
+  const projection = questionProjection(threadId, ["attachments"]);
+  const question = "question-0";
+  const target = questionAttachmentDraftId(environmentId, threadId, "attachments", question);
+  const store = useComposerDraftStore.getState();
+  using _cleanup = {
+    [Symbol.dispose]: () => {
+      clearQuestionAttachmentDraft(target);
+      cancelPreparingComposerImages(threadKey);
+      store.clearComposerContent(thread);
+    },
+  };
+  await using _screen = await render(
+    <PendingRequestsProbe
+      environmentId={environmentId}
+      projection={projection}
+      supportsQuestionAttachments
+    />,
+  );
+  const file = new File(["notes"], "notes.txt", { type: "text/plain" });
+  const attachment = {
+    type: "file",
+    id: "notes",
+    name: file.name,
+    mimeType: file.type,
+    sizeBytes: file.size,
+    file,
+    uploadEnvironmentId: environmentId,
+    uploadedAttachmentId: "uploaded-notes",
+  } as const;
+  const image = {
+    id: "prepared",
+    name: "screenshot.png",
+    file: new File(["png"], "screenshot.png", { type: "image/png" }),
+    hidden: false,
+  };
+  await act(() => {
+    store.addFiles(target, [attachment]);
+    addPreparingComposerImages(target, [image]);
+    changeQuestionAttachmentPreparation(target, 1);
+    requests.onChangeActivePendingUserInputCustomAnswer(question, "Here is my answer");
+  });
+  await act(() => requests.onSelectActivePendingUserInputOption(question, "Incremental"));
+  expect(requests.activePendingDraftAnswers[question]?.selectedOptionValues).toEqual([
+    "Incremental",
+  ]);
+  expect(store.getComposerDraft(target)?.files ?? []).toEqual([]);
+  expect(getPreparingComposerImages(target)).toEqual([]);
+  expect(store.getComposerDraft(thread)?.files).toEqual([attachment]);
+  expect(getPreparingComposerImages(threadKey)).toEqual([image]);
+
+  await act(() =>
+    requests.onChangeActivePendingUserInputCustomAnswer(question, "Here is my answer"),
+  );
+  expect(store.getComposerDraft(target)?.files).toEqual([attachment]);
+  expect(getPreparingComposerImages(target)).toEqual([image]);
+  expect(store.getComposerDraft(thread)?.files ?? []).toEqual([]);
+  expect(getPreparingComposerImages(threadKey)).toEqual([]);
 });

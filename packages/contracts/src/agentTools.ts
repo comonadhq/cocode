@@ -8,6 +8,7 @@ import {
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
+import { SignInUrl } from "./providerSetup.ts";
 
 /**
  * MCP servers and skill switches that CoCode applies to every provider session.
@@ -65,10 +66,27 @@ export const McpStdioTransport = Schema.Struct({
 });
 export type McpStdioTransport = typeof McpStdioTransport.Type;
 
+export const McpServerOAuth = Schema.Struct({
+  clientId: TrimmedNonEmptyString,
+  issuer: Schema.optionalKey(TrimmedNonEmptyString),
+  tokenEndpoint: Schema.optionalKey(TrimmedNonEmptyString),
+  clientSecret: Schema.optionalKey(
+    Schema.Struct({
+      value: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+      sensitive: Schema.Literal(true).pipe(
+        Schema.withDecodingDefault(Effect.succeed(true as const)),
+      ),
+      valueRedacted: Schema.optionalKey(Schema.Boolean),
+    }),
+  ),
+});
+export type McpServerOAuth = typeof McpServerOAuth.Type;
+
 export const McpHttpTransport = Schema.Struct({
   type: Schema.Literal("http"),
   url: TrimmedNonEmptyString,
   headers: Schema.Array(McpServerVariable).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  oauth: Schema.optionalKey(McpServerOAuth),
 });
 export type McpHttpTransport = typeof McpHttpTransport.Type;
 
@@ -80,6 +98,32 @@ export const McpServerConfig = Schema.Struct({
   transport: McpServerTransport,
 });
 export type McpServerConfig = typeof McpServerConfig.Type;
+
+const McpServerSettingsTarget = { server: McpServerName, projectId: Schema.optionalKey(ProjectId) };
+export const McpServerSettingsInput = Schema.Union([
+  Schema.Struct({
+    ...McpServerSettingsTarget,
+    kind: Schema.Literal("save"),
+    config: Schema.NullOr(McpServerConfig),
+  }),
+  Schema.Struct({
+    ...McpServerSettingsTarget,
+    kind: Schema.Literals(["status", "start", "signOut"]),
+  }),
+  Schema.Struct({
+    ...McpServerSettingsTarget,
+    kind: Schema.Literal("complete"),
+    callbackUrl: TrimmedNonEmptyString.check(Schema.isMaxLength(16_384)),
+  }),
+]);
+export type McpServerSettingsInput = typeof McpServerSettingsInput.Type;
+
+export const McpServerSettingsResult = Schema.Union([
+  Schema.Struct({ kind: Schema.Literals(["saved", "signedIn", "signedOut"]) }),
+  Schema.Struct({ kind: Schema.Literal("started"), authorizationUrl: SignInUrl }),
+  Schema.Struct({ kind: Schema.Literal("status"), signedIn: Schema.Boolean }),
+]);
+export type McpServerSettingsResult = typeof McpServerSettingsResult.Type;
 
 /**
  * One server in a project's overrides. With a transport it adds a server to

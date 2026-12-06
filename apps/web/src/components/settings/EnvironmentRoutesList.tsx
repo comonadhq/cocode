@@ -27,6 +27,7 @@ import {
   pendingRouteOrder,
 } from "@cocode/client-runtime/connection";
 import { GripVerticalIcon, PlusIcon, XIcon } from "lucide-react";
+import { useGT } from "gt-react";
 import { useState } from "react";
 
 import { requestConfirmDialog } from "~/confirmDialog";
@@ -45,6 +46,8 @@ export function EnvironmentRoutesList({
   readonly environment: EnvironmentPresentation;
   readonly onAddRoute: () => void;
 }) {
+  const gt = useGT();
+  const tailscaleHttpsLabel = gt("Tailscale HTTPS");
   const saved = connectionRoutes(environment.entry);
   const savedIds = saved.map((route) => connectionRouteId(route.target));
   const [pending, setPending] = useState<ReadonlyArray<string> | null>(null);
@@ -67,10 +70,10 @@ export function EnvironmentRoutesList({
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
 
-  const confirmRemove = async (route: ConnectionRoute) => {
+  const confirmRemove = async (route: ConnectionRoute, label: string) => {
     const address = connectionRouteAddress(route);
     const confirmed = await requestConfirmDialog(
-      `Remove ${connectionRouteLabel(route)} route?${address === null ? "" : `\n${address}`}`,
+      `Remove ${label} route?${address === null ? "" : `\n${address}`}`,
       { variant: "destructive" },
     );
     if (confirmed !== true) return;
@@ -103,17 +106,21 @@ export function EnvironmentRoutesList({
       >
         <SortableContext items={order} strategy={verticalListSortingStrategy}>
           <ol aria-label={`Routes to ${environment.label}, preferred first`}>
-            {routes.map((route, index) => (
-              <SortableRouteRow
-                key={connectionRouteId(route.target)}
-                route={route}
-                position={index + 1}
-                inUse={connectionRouteId(route.target) === activeRouteId}
-                refused={environment.refusedRouteIds.includes(connectionRouteId(route.target))}
-                removable={canRemoveRoute(routes, route)}
-                onRemove={() => void confirmRemove(route)}
-              />
-            ))}
+            {routes.map((route, index) => {
+              const label = connectionRouteLabel(route, tailscaleHttpsLabel);
+              return (
+                <SortableRouteRow
+                  key={connectionRouteId(route.target)}
+                  route={route}
+                  label={label}
+                  position={index + 1}
+                  inUse={connectionRouteId(route.target) === activeRouteId}
+                  refused={environment.refusedRouteIds.includes(connectionRouteId(route.target))}
+                  removable={canRemoveRoute(routes, route)}
+                  onRemove={() => void confirmRemove(route, label)}
+                />
+              );
+            })}
           </ol>
         </SortableContext>
       </DndContext>
@@ -129,6 +136,7 @@ export function EnvironmentRoutesList({
 
 function SortableRouteRow({
   route,
+  label,
   position,
   inUse,
   refused,
@@ -136,6 +144,7 @@ function SortableRouteRow({
   onRemove,
 }: {
   readonly route: ConnectionRoute;
+  readonly label: string;
   readonly position: number;
   readonly inUse: boolean;
   readonly refused: boolean;
@@ -143,7 +152,6 @@ function SortableRouteRow({
   readonly onRemove: () => void;
 }) {
   const id = connectionRouteId(route.target);
-  const label = connectionRouteLabel(route);
   const address = connectionRouteAddress(route);
   const {
     attributes,

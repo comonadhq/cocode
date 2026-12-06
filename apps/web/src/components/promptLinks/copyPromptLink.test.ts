@@ -1,7 +1,7 @@
 import { scopeThreadRef } from "@cocode/client-runtime/environment";
 import { EnvironmentId, ThreadId, type ComposerContextId } from "@cocode/contracts";
 import { formatComposerContextReference } from "@cocode/shared/composerContextReferences";
-import { parseNewThreadLink } from "@cocode/shared/promptLinks";
+import { parseNewThreadLink } from "@cocode/client-runtime/prompt-links";
 import { describe, expect, it } from "vite-plus/test";
 
 import { useComposerDraftStore } from "~/composerDraftStore";

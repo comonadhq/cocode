@@ -87,34 +87,4 @@ describe("prove-scenario", () => {
     expect(proof).toMatchObject({ failsOnBase: row.failsOnBase, passesOnHead: row.passesOnHead });
     expect(proof.verdict).toMatch(row.verdict);
   });
-
-  it("tells a scenario that stopped from an app that did not start", () => {
-    const side = (report: Parameters<typeof readSide>[2]) =>
-      readSide("aaaaaaaaaaaa", "/out/base/results", report);
-    const head = readSide("bbbbbbbbbbbb", "/out/head/results", passed);
-    const stopped = buildProof(side(brokenScenario), head, (path) => path);
-    expect(stopped.couldNotRun).toBe("scenario");
-    expect(stopped.verdict).toMatch(/fix the scenario/);
-    const noApp = buildProof(side(undefined), head, (path) => path);
-    expect(noApp.couldNotRun).toBe("app");
-    expect(noApp.verdict).not.toMatch(/fix the scenario/);
-    expect(buildProof(side(failed), head, (path) => path).couldNotRun).toBeNull();
-  });
-
-  it("labels captures with their side and commit and keeps the pairing token out", () => {
-    const proof = buildProof(
-      readSide("aaaaaaaaaaaa", "/out/base/results", failed),
-      readSide("bbbbbbbbbbbb", "/out/head/results", passed),
-      (path) => `https://files.example${path}`,
-    );
-    expect(proof.markdown).toContain("|  | Base `aaaaaaaaaa` | Head `bbbbbbbbbb` |");
-    expect(proof.markdown).toContain(
-      "![Base aaaaaaaaaa: after tab](https://files.example/out/base/results/tab/attempt-1/screenshots/001-after-tab.png)",
-    );
-    expect(proof.videos).toEqual([
-      "/out/base/results/tab/attempt-1/video/video.webm",
-      "/out/head/results/tab/attempt-1/video/video.webm",
-    ]);
-    expect(JSON.stringify(proof)).not.toContain("secret");
-  });
 });

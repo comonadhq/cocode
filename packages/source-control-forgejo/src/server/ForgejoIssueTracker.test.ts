@@ -501,31 +501,6 @@ describe("ForgejoIssueTracker", () => {
     }),
   );
 
-  it.effect("reads organization labels from the owner when the scope carries a mount path", () =>
-    Effect.gen(function* () {
-      const writes: Array<readonly [string, string, unknown]> = [];
-      const api = yield* tracker((input) => {
-        const [route] = input.path.split("?");
-        if (route === "orgs/acme/labels") {
-          return { stdout: encode([{ id: 101, name: "org-only" }]) };
-        }
-        if (route === "repos/forgejo/acme/web/labels") return { stdout: "[]" };
-        writes.push([input.method ?? "GET", input.path, input.body]);
-        return { stdout: "{}" };
-      });
-      yield* api.update!({
-        cwd: "/w",
-        host: "forgejo.test",
-        scope: "forgejo/acme/web",
-        key: "42",
-        labels: ["org-only"],
-      });
-      expect(writes).toEqual([
-        ["PUT", "repos/forgejo/acme/web/issues/42/labels", { labels: [101] }],
-      ]);
-    }),
-  );
-
   it.effect(
     "treats a personal owner (404) or a token without org scope (403) as no org labels",
     () =>

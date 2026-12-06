@@ -9,6 +9,7 @@ import {
   AuthAccessWriteScope,
   type AuthMcpClientAccess,
   type EnvironmentId,
+  PeerLinkError,
   type PeerLinkSummary,
 } from "@cocode/contracts";
 import {
@@ -19,6 +20,7 @@ import { peerLinkHealth, type PeerLinkHealth } from "@cocode/client-runtime/stat
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import { PlusIcon } from "lucide-react";
 import { type ReactNode, useId, useRef, useState } from "react";
 
@@ -61,8 +63,12 @@ import { useLiveRefresh } from "../../hooks/useLiveRefresh";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { searchableSetting } from "./settingsSearch";
 
-const failureToast = (title: string, description: string) =>
-  toastManager.add(stackedThreadToast({ type: "error", title, description }));
+const isPeerLinkError = Schema.is(PeerLinkError);
+
+const failureToast = (title: string, description: string, fullDescription = false) =>
+  toastManager.add(
+    stackedThreadToast({ type: "error", title, description, data: { fullDescription } }),
+  );
 
 export function LinkedEnvironmentsSettings({
   environmentId,
@@ -444,7 +450,8 @@ export function LinkEnvironmentDialog({
       }
       handleOpenChange(false);
     } else if (!isAtomCommandInterrupted(result)) {
-      failureToast("Could not link the environment", String(squashAtomCommandFailure(result)));
+      const failure = squashAtomCommandFailure(result);
+      failureToast("Could not link the environment", String(failure), isPeerLinkError(failure));
     }
   };
   return (

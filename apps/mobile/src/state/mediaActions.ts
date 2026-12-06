@@ -28,7 +28,12 @@ import {
 } from "../lib/attachmentDownload";
 import { copyTextWithHaptic } from "../lib/copyTextWithHaptic";
 import { loadLocalAttachmentPreview } from "../lib/localAttachmentPreview";
-import { canSaveImageToLibrary, saveImageToLibrary } from "../lib/saveImageToLibrary";
+import {
+  canSaveImageToLibrary,
+  canSaveVideoToLibrary,
+  saveImageToLibrary,
+  saveVideoToLibrary,
+} from "../lib/saveMediaToLibrary";
 
 function allowsHostMedia(session: SessionGrantInput | null) {
   return session === null || sessionGrantsScope(session, AuthFilesystemReadScope);
@@ -63,12 +68,14 @@ export function useMediaActions(
     source && "resource" in source ? source.resource : null,
   );
   const controller = useRef<AbortController | null>(null);
-  const [busy, setBusy] = useState<"share" | "save-image" | null>(null);
+  const saveImageEnabled = source ? canSaveImageToLibrary(source.mimeType) : false;
+  const saveVideoEnabled = source ? canSaveVideoToLibrary(source.mimeType) : false;
+  const [busy, setBusy] = useState<"share" | "save-image" | "save-video" | null>(null);
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- cancels page-owned work and stops updating busy state on unmount
   useEffect(() => () => controller.current?.abort(), []);
 
   const run = (
-    kind: "share" | "save-image",
+    kind: "share" | "save-image" | "save-video",
     task: (source: MediaActionsSource, signal: AbortSignal) => Promise<void>,
   ) => {
     if (!source || controller.current || !canReadHostMedia(hostEnvironmentId)) return;
@@ -80,7 +87,11 @@ export function useMediaActions(
       .catch((error: unknown) => {
         if (!signal.aborted) {
           Dialog.alert(
-            kind === "share" ? "Could not share file" : "Could not save image",
+            kind === "share"
+              ? "Could not share file"
+              : kind === "save-image"
+                ? "Could not save image"
+                : "Could not save video",
             error instanceof Error ? error.message : "Try again.",
           );
         }
@@ -121,7 +132,7 @@ export function useMediaActions(
       else await downloadAndShareAttachment({ ...input, url: uri });
     });
 
-  const localImageFile = async (source: MediaActionsSource, signal: AbortSignal) => {
+  const localMediaFile = async (source: MediaActionsSource, signal: AbortSignal) => {
     if ("attachment" in source) return loadLocalAttachmentPreview(source.attachment, signal);
     const uri = await hostUri(source, signal);
     if (uri === null) return null;
@@ -133,16 +144,19 @@ export function useMediaActions(
     });
   };
 
-  const saveImage = () =>
-    run("save-image", async (source, signal) => {
-      const file = await localImageFile(source, signal);
+  const saveToPhotos = (kind: "save-image" | "save-video") =>
+    run(kind, async (source, signal) => {
+      const file = await localMediaFile(source, signal);
       if (!file) return;
-      const saved = signal.aborted
-        ? null
-        : await settlePromise(() => saveImageToLibrary(file.uri, source.mimeType, source.name));
+      const save = kind === "save-video" ? saveVideoToLibrary : saveImageToLibrary;
+      const saved =
+        signal.aborted || !canReadHostMedia(hostEnvironmentId)
+          ? null
+          : await settlePromise(() => save(file.uri, source.mimeType, source.name));
       file.dispose();
       if (saved === null) return;
       if (AsyncResult.isFailure(saved)) throw squashAtomCommandFailure(saved);
+      if (kind === "save-video" && !signal.aborted) Dialog.alert("Saved to Photos");
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     });
 
@@ -198,12 +212,22 @@ export function useMediaActions(
                 },
               ]
             : []),
-          ...(canSaveImageToLibrary(source.mimeType)
+          ...(saveImageEnabled
             ? [
                 {
                   id: "save-image" as const,
                   title: busy === "save-image" ? "Saving image…" : "Save image",
-                  run: saveImage,
+                  run: () => saveToPhotos("save-image"),
+                  disabled: busy !== null || !canReadMedia,
+                },
+              ]
+            : []),
+          ...(saveVideoEnabled
+            ? [
+                {
+                  id: "save-video" as const,
+                  title: busy === "save-video" ? "Saving video…" : "Save video to Photos",
+                  run: () => saveToPhotos("save-video"),
                   disabled: busy !== null || !canReadMedia,
                 },
               ]
@@ -213,7 +237,7 @@ export function useMediaActions(
             title:
               busy === "share"
                 ? "Opening share sheet…"
-                : canSaveImageToLibrary(source.mimeType)
+                : saveImageEnabled || saveVideoEnabled
                   ? "Share"
                   : "Save or share",
             run: share,
@@ -225,6 +249,7 @@ export function useMediaActions(
     title: reference?.kind === "file" ? reference.path : reference?.url,
     actions,
     sharing: busy === "share",
+    savingVideo: busy === "save-video",
     share,
   };
 }

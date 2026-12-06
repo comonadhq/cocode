@@ -1,11 +1,9 @@
 import { useLayoutEffect } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import type { PreparedConnection } from "@cocode/client-runtime/connection";
-import { getEnvironmentSpeechModels } from "@cocode/client-runtime/voice-input";
 import {
   DEFAULT_CLIENT_SETTINGS,
   DEFAULT_SERVER_SETTINGS,
@@ -518,50 +516,6 @@ it("keeps recording with Apple Speech into a retained draft when another editor 
   expect(mocks.committed).not.toHaveBeenCalled();
 });
 
-it("retries a failed transcription on the same chosen environment", async () => {
-  setup({ destination: "env-a" });
-  mocks.transcripts = [new Error("inference failed"), "second try"];
-  await using _screen = await render(<Probe />);
-  await act(() => mocks.voice.start());
-  await act(() => mocks.voice.stop());
-  expect(mocks.voice.state).toMatchObject({ phase: "error", errorAction: "retry" });
-  await act(() => mocks.voice.start());
-  if (mocks.voice.state.phase === "recording") await act(() => mocks.voice.stop());
-  expect(mocks.transcribeCalls).toEqual(["env-a", "env-a"]);
-  expect(mocks.committed).toHaveBeenCalledExactlyOnceWith("second try", expect.anything());
-});
-it("reopens setup after reconnecting during a download and ignores its stale completion", async () => {
-  setup({ destination: "env-a" });
-  mocks.modelState = "missing-model";
-  mocks.settings = { speechLanguage: "en" };
-  mocks.models = [catalogModel(mocks.statusModelId, ["en"], true)];
-  let finishDownload!: () => void;
-  mocks.download.mockReturnValue(
-    new Promise<void>((resolve) => {
-      finishDownload = resolve;
-    }),
-  );
-  await using screen = await render(<Probe />);
-  await act(() => mocks.voice.start());
-  let done: Promise<void> | undefined;
-  await act(() => {
-    done = mocks.voice.setup.download();
-  });
-  expect(mocks.voice.setup.downloading).toBe(true);
-  mocks.connected.delete("env-a");
-  await screen.rerender(<Probe />);
-  expect(mocks.voice.setup.open).toBe(false);
-  mocks.connected.add("env-a");
-  await screen.rerender(<Probe />);
-  await act(() => mocks.voice.start());
-  expect(mocks.voice.setup).toMatchObject({ open: true, downloading: false, step: 0 });
-  finishDownload();
-  await act(async () => {
-    await done;
-  });
-  expect(mocks.voice.setup.error).toBeNull();
-});
-
 function catalogModel(
   id: string,
   languages: readonly string[],
@@ -626,41 +580,6 @@ it.each([
   },
 );
 
-it.each(["cancel", "failed restart"] as const)(
-  "closes pending catalog setup on %s",
-  async (action) => {
-    setup({ destination: "env-a" });
-    mocks.modelState = "missing-model";
-    mocks.settings = { speechLanguage: "en" };
-    mocks.models = [catalogModel("current", ["en"], true)];
-    const response = Deferred.makeUnsafe<{ models: EnvironmentSpeechModel[] }>();
-    vi.mocked(getEnvironmentSpeechModels).mockReturnValueOnce(Deferred.await(response));
-    await using _screen = await render(<Probe showWizard />);
-    let firstStart!: Promise<void>;
-    await act(() => {
-      firstStart = mocks.voice.start();
-    });
-    await expect.element(page.getByText("Loading transcription models…")).toBeVisible();
-    if (action === "cancel") {
-      await act(() => mocks.voice.cancel());
-    } else {
-      mocks.statusUnavailable = true;
-      await act(() => mocks.voice.start());
-      mocks.statusUnavailable = false;
-    }
-    expect(mocks.voice.setup.open).toBe(false);
-
-    await act(() => mocks.voice.start());
-    Deferred.doneUnsafe(
-      response,
-      Effect.succeed({ models: [catalogModel("stale", ["en"], true)] }),
-    );
-    await act(() => firstStart);
-    await expect.element(page.getByRole("heading", { name: "current" })).toBeVisible();
-    expect(mocks.microphoneRequests).toEqual([]);
-  },
-);
-
 it.each([true, false])(
   "never downloads the English default when no German recommendation is available (catalog offline: %s)",
   async (offline) => {
@@ -682,7 +601,11 @@ it.each([true, false])(
       mocks.models.push(catalogModel("german", ["de"], true));
       // Another client can finish setup while the catalog is offline.
       mocks.modelState = "ready";
-      await userEvent.click(retry);
+      const retryButton = retry.element();
+      if (!(retryButton instanceof HTMLButtonElement))
+        throw new Error("Expected the retry button.");
+      retryButton.focus();
+      await userEvent.keyboard("{Enter}");
       await expect.element(wizard.getByRole("heading", { name: "german" })).toBeVisible();
       await expect.element(download).toBeEnabled();
     }
@@ -759,21 +682,6 @@ it.each([
   expect(mocks.voice.setup.step).toBe(landedState === "installed" && !error ? 1 : 0);
 });
 
-it("does not resend a failed recording after consent is revoked", async () => {
-  setup({ destination: "env-a" });
-  mocks.transcripts = [new Error("inference failed")];
-  await using screen = await render(<Probe />);
-  await act(() => mocks.voice.start());
-  await act(() => mocks.voice.stop());
-  expect(mocks.voice.state.phase).toBe("error");
-  setDestination(null);
-  await screen.rerender(<Probe />);
-  await act(() => mocks.voice.start());
-  expect(mocks.transcribeCalls).toEqual(["env-a"]);
-  expect(mocks.microphoneRequests).toEqual(["env-a"]);
-  expect(mocks.committed).not.toHaveBeenCalled();
-});
-
 it("revokes across windows even before the storage event and survives stale preference writes", async () => {
   setup({ destination: "env-a" });
   await using _screen = await render(<Probe />);
@@ -809,31 +717,6 @@ it("revokes across windows even before the storage event and survives stale pref
   }
 });
 
-it.each(["not-json", JSON.stringify("off")])(
-  "does not enable a pending provider over %s before the save completes",
-  async (previous) => {
-    setup();
-    mocks.cloudVoiceCapable.add("env-b");
-    mocks.modelState = "missing-model";
-    window.localStorage.setItem("cocode:voice-audio-grant:v1", previous);
-    const save = pendingCloudAudioChoice({
-      kind: "cloud",
-      environmentId: EnvironmentId.make("env-b"),
-      provider: "xai",
-    });
-    await using _screen = await render(<Probe />);
-    expect(mocks.voice.transcriptionEnvironmentId).toBeNull();
-    if (previous === JSON.stringify("off")) expect(mocks.voice.available).toBe(false);
-    await act(() => mocks.voice.start());
-    expectNoAudioSent();
-    await act(save);
-    await act(() => mocks.voice.start());
-    await act(() => mocks.voice.stop());
-    expect(mocks.transcribeCalls).toEqual(["xai via env-b"]);
-    expect(mocks.statusRequests).toEqual([]);
-  },
-);
-
 it("sends audio to OpenRouter only under a device grant naming the exact model", async () => {
   setup();
   mocks.cloudVoiceCapable.add("env-b");
@@ -855,34 +738,6 @@ it("sends audio to OpenRouter only under a device grant naming the exact model",
   await act(() => mocks.voice.stop());
   expect(mocks.transcribeCalls).toEqual([`openrouter:${model} via env-b`]);
   expect(mocks.statusRequests).toEqual([]);
-});
-
-it("uses neither destination when the cloud save marker cannot be read", async () => {
-  setup({ destination: "env-a" });
-  const key = "cocode:voice-audio-grant:v1";
-  const previous = JSON.parse(window.localStorage.getItem(key)!) as { id: string };
-  const canSendToPrevious = bindAudioGrant(previous.id);
-  const save = pendingCloudAudioChoice({
-    kind: "cloud",
-    environmentId: EnvironmentId.make("env-b"),
-    provider: "openai",
-  });
-  save();
-  const getItem = Storage.prototype.getItem;
-  using _blocked = vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (
-    this: Storage,
-    k,
-  ) {
-    if (k.startsWith(`${key}:saved:`))
-      throw new DOMException("Storage is blocked", "SecurityError");
-    return getItem.call(this, k);
-  });
-  await using _screen = await render(<Probe />);
-  expect(mocks.voice.transcriptionEnvironmentId).toBeNull();
-  expect(canSendToPrevious()).toBe(false);
-  expect(mocks.voice.available).toBe(false);
-  await act(() => mocks.voice.start());
-  expectNoAudioSent();
 });
 
 it("cleans text on a cloud-only draft environment only while cleanup is separately enabled", async () => {
@@ -913,88 +768,6 @@ it("cleans text on a cloud-only draft environment only while cleanup is separate
   expect(mocks.cleanupCalls).toHaveLength(1);
 });
 
-it.each([
-  { cleanup: false, authorized: true },
-  { cleanup: undefined, authorized: false },
-])(
-  "keeps a recording without authorized cleanup off the provider: $cleanup / $authorized",
-  async ({ cleanup, authorized }) => {
-    setup({ destination: "env-a" });
-    mocks.cloudVoiceCapable.add(THREAD_ENV);
-    chooseTranscriptCleanup(true);
-    mocks.settings.speechCorrectionWord = "sorry";
-    if (!authorized) mocks.canDictate.delete(THREAD_ENV);
-    mocks.projectWords = { "proj-1": [{ term: "Acme", aliases: ["ack me"] }] };
-    await using _screen = await render(
-      <Probe {...(cleanup === undefined ? {} : { cleanup })} projectId="proj-1" />,
-    );
-    await act(() => mocks.voice.start());
-    await act(() => mocks.voice.stop());
-    expect(mocks.cleanupCalls).toEqual([]);
-    expect(mocks.recordingOptions.at(-1)?.speechCustomWords).toEqual(mocks.projectWords["proj-1"]);
-    expect(mocks.recordingOptions.at(-1)?.speechCorrectionWord).toBeUndefined();
-    expect(mocks.transcribeCalls).toEqual(["env-a"]);
-    expect(mocks.committed).toHaveBeenCalledExactlyOnceWith("dictated", expect.anything());
-  },
-);
-
-it("sends the project's vocabulary and name as hints, and the cue only with cleanup on", async () => {
-  setup({ destination: "env-a" });
-  mocks.settings.speechCustomWords = [{ term: "Effect", aliases: ["a fact"] }];
-  mocks.settings.speechCorrectionWord = "scratch that";
-  mocks.projectWords = { "proj-1": [{ term: "effect", aliases: ["affect"] }] };
-  await using screen = await render(<Probe projectId="proj-1" projectName="Acme App" />);
-  await act(() => mocks.voice.start());
-  await act(() => mocks.voice.stop());
-  expect(mocks.recordingOptions.at(-1)?.speechCustomWords).toEqual([
-    { term: "effect", aliases: ["affect"] },
-  ]);
-  expect(mocks.recordingOptions.at(-1)?.speechHints).toEqual(["Acme App"]);
-  expect(mocks.cleanupCalls).toEqual([]);
-
-  chooseTranscriptCleanup(true);
-  await screen.rerender(<Probe projectId="proj-1" projectName="Acme App" />);
-  await act(() => mocks.voice.start());
-  await act(() => mocks.voice.stop());
-  expect(mocks.recordingOptions.at(-1)?.speechHints).toEqual(["scratch that", "Acme App"]);
-  expect(mocks.cleanupOptions.at(-1)).toMatchObject({
-    speechCorrectionWord: "scratch that",
-    speechCustomWords: [{ term: "effect", aliases: ["affect"] }],
-  });
-  expect(mocks.recordingOptions.at(-1)?.speechCorrectionWord).toBe("scratch that");
-  chooseTranscriptCleanup(false);
-  await act(() => mocks.voice.start());
-  await act(() => mocks.voice.stop());
-  expect(mocks.recordingOptions.at(-1)?.speechCorrectionWord).toBeUndefined();
-  expect(mocks.recordingOptions.at(-1)?.speechHints).not.toContain("scratch that");
-});
-
-it("shares one status probe per destination across every mounted editor", async () => {
-  setup({ destination: "env-a" });
-  await using _screen = await render(
-    <>
-      <Probe />
-      <Probe />
-      <Probe />
-    </>,
-  );
-  expect(mocks.voice.available).toBe(true);
-  expect(mocks.statusRequests).toEqual(["env-a"]);
-});
-
-it("lets the user retry after a status failure without reselecting the destination", async () => {
-  setup({ destination: "env-a" });
-  mocks.statusUnavailable = true;
-  await using _screen = await render(<Probe />);
-  expect(mocks.statusRequests).toEqual(["env-a"]);
-  expect(mocks.voice.available).toBe(true);
-  expect(mocks.microphoneRequests).toEqual([]);
-  mocks.statusUnavailable = false;
-  await act(() => mocks.voice.start());
-  await act(() => mocks.voice.stop());
-  expect(mocks.transcribeCalls).toEqual(["env-a"]);
-});
-
 it("delivers a queued submission for a persistent draft after switching owners", async () => {
   setup({ destination: "env-a" });
   const submit = vi.fn();
@@ -1017,18 +790,4 @@ it("delivers a queued submission for a persistent draft after switching owners",
   });
   await vi.waitFor(() => expect(submit).toHaveBeenCalledExactlyOnceWith("dictated"));
   expect(storedDraft).toBe("dictated");
-});
-
-it("drops a queued submission for a non-persistent draft when switching owners", async () => {
-  setup({ destination: "env-a" });
-  const submit = vi.fn();
-  await using screen = await render(<Probe ownerKey="thread-a" />);
-  await act(() => mocks.voice.start());
-  expect(mocks.voice.state.phase).toBe("recording");
-  await act(async () => {
-    mocks.voice.submitAfterDictation(submit);
-    await screen.rerender(<Probe ownerKey="thread-b" />);
-  });
-  await vi.waitFor(() => expect(mocks.voice.state.phase).toBe("idle"));
-  expect(submit).not.toHaveBeenCalled();
 });

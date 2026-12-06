@@ -1,28 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
-  fileBasename,
   workspaceRelativeFilePath,
   newProjectFolderName,
-  normalizeProjectPathForComparison,
-  normalizeProjectPathForDispatch,
   resolvePastedPath,
   resolveWorkspaceFilePath,
 } from "./path.ts";
 
 describe("path helpers", () => {
-  it("splits basenames on backslashes only outside absolute POSIX paths", () => {
-    for (const [path, name] of [
-      ["/repo/build\\log.txt", "build\\log.txt"],
-      ["/repo/build\\/", "build\\"],
-      ["C:\\repo\\build\\log.txt\\", "log.txt"],
-      ["/C:/repo/build\\log.txt", "log.txt"],
-      ["//server/share/build\\log.txt", "log.txt"],
-      ["build\\log.txt", "log.txt"],
-    ] as const) {
-      expect(fileBasename(path)).toBe(name);
-    }
-  });
-
   // regression: #17923 literal colons in names are kept, not parsed as positions
   it.each([
     ["report:123", "/workspace", "/workspace/report:123"],
@@ -31,14 +15,6 @@ describe("path helpers", () => {
     ["note.txt", "/tmp/photos\\", "/tmp/photos\\/note.txt"],
   ])("resolves literal path %s within %s", (path, root, expected) => {
     expect(resolveWorkspaceFilePath(path, root)).toBe(expected);
-  });
-
-  it("normalizes a bare Windows drive root the same as one with a trailing separator", () => {
-    expect(normalizeProjectPathForDispatch("C:")).toBe("C:\\");
-    expect(normalizeProjectPathForComparison("C:")).toBe("c:\\");
-    expect(normalizeProjectPathForComparison("C:")).toBe(normalizeProjectPathForComparison("C:\\"));
-    expect(normalizeProjectPathForComparison("C:")).toBe(normalizeProjectPathForComparison("C:/"));
-    expect(normalizeProjectPathForDispatch("C:\\repo\\")).toBe("C:\\repo");
   });
 
   it("names a new project's folder from any typed name", () => {

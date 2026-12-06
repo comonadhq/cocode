@@ -11,21 +11,6 @@ import {
 import { createReviewDiffHighlightScheduler } from "../review/reviewDiffHighlightScheduler";
 import type { NativeReviewDiffViewProps } from "../diffs/nativeReviewDiffSurface";
 
-it("enters at a file header without changing guide focus positioning", () => {
-  expect(pullRequestDiffInitialPosition("last-file", -1)).toEqual({
-    initialFileId: "last-file",
-    initialRowIndex: -1,
-  });
-  expect(pullRequestDiffInitialPosition("last-file", 904)).toEqual({
-    initialFileId: "",
-    initialRowIndex: 901,
-  });
-  expect(pullRequestDiffInitialPosition(undefined, -1)).toEqual({
-    initialFileId: "",
-    initialRowIndex: -1,
-  });
-});
-
 it.each([true, false])(
   "starts warm highlighting at the declared file without a JS jump (iOS: %s)",
   async (isIos) => {

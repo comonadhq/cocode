@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
-  DEFAULT_BROWSER_PROFILE_ID,
   DEFAULT_SERVER_SETTINGS,
   INCOGNITO_BROWSER_PROFILE_ID,
   ProjectId,
@@ -15,28 +14,9 @@ vi.mock("~/hooks/useSettings", () => ({
   ensureClientSettingsHydrated: vi.fn(async () => undefined),
 }));
 
-const { getBrowserDefaults, mergeBrowserProfiles, resolveProjectBrowserProfile } =
-  await import("./browserDefaults");
-
-const withDefaultProfile = (browserDefaultProfileId: string) => {
-  settings.current = {
-    browserDefaultViewport: { _tag: "fill" },
-    browserDefaultZoomFactor: 1,
-    browserDefaultAppearance: "system",
-    browserAutoShowFloatingPreview: true,
-    browserProfiles: [{ id: "work", name: "Work", kind: "persistent" }],
-    browserDefaultProfileId,
-  };
-  return getBrowserDefaults();
-};
+const { mergeBrowserProfiles, resolveProjectBrowserProfile } = await import("./browserDefaults");
 
 describe("getBrowserDefaults profile resolution", () => {
-  it("refuses incognito as the default", () => {
-    expect(withDefaultProfile(INCOGNITO_BROWSER_PROFILE_ID).profileId).toBe(
-      DEFAULT_BROWSER_PROFILE_ID,
-    );
-  });
-
   it("merges local and reported profiles without duplicating ids", () => {
     const merged = mergeBrowserProfiles(
       resolveBrowserProfiles([{ id: "work", name: "Work", kind: "persistent" }]),

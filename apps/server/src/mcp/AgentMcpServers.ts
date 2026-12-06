@@ -9,6 +9,7 @@ import {
   type ServerSettingsError,
 } from "@cocode/contracts";
 import { sha256Hex } from "@cocode/shared/auth";
+import { isMcpHttpUrl } from "@cocode/shared/agentTools";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { fromLenientJson } from "@cocode/shared/schemaJson";
 import * as Context from "effect/Context";
@@ -46,20 +47,6 @@ const encodeRevisionInputs = Schema.encodeSync(
 const references = /^(?:(?:Bearer|Basic|Token) )?\$\{(?:env:)?[A-Za-z_][A-Za-z0-9_]*\}$/;
 const variableName = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const maxConfigBytes = 1024 * 1024;
-
-function urlFrom(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  try {
-    const url = new URL(value);
-    return (url.protocol === "https:" || url.protocol === "http:") &&
-      url.username === "" &&
-      url.password === ""
-      ? value
-      : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 function transportFrom(source: AgentMcpSource, entry: Readonly<Record<string, unknown>>) {
   if (entry.type === "sse") return undefined;
@@ -103,7 +90,11 @@ function transportFrom(source: AgentMcpSource, entry: Readonly<Record<string, un
       enabled: entry.enabled !== false && entry.disabled !== true && omittedValues === 0,
       transport: stdio
         ? { type: "stdio", command: entry.command, args: entry.args ?? [], env: entries }
-        : { type: "http", url: urlFrom(entry.url), headers: entries },
+        : {
+            type: "http",
+            url: typeof entry.url === "string" && isMcpHttpUrl(entry.url) ? entry.url : undefined,
+            headers: entries,
+          },
     }),
   };
 }

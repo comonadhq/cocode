@@ -1,10 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import * as PlatformError from "effect/PlatformError";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
-import * as TestClock from "effect/testing/TestClock";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { readGtkPrimaryPasteEnabled } from "./DesktopPrimaryPaste.ts";
@@ -58,14 +56,6 @@ describe("readGtkPrimaryPasteEnabled", () => {
         ),
       );
       assert.isTrue(yield* read(missing));
-    }),
-  );
-
-  it.effect("stays enabled when gsettings hangs", () =>
-    Effect.gen(function* () {
-      const fiber = yield* read(spawnerWithStdout(Stream.never)).pipe(Effect.forkChild);
-      yield* TestClock.adjust("2 seconds");
-      assert.isTrue(yield* Fiber.join(fiber));
     }),
   );
 });

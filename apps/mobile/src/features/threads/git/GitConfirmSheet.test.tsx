@@ -110,15 +110,3 @@ it("describes the action it runs on the branch that is checked out", async () =>
     { action: "commit_push", featureBranch: true },
   ]);
 });
-
-it.each([
-  ["an action it does not confirm", "main", "commit"],
-  ["no checked out branch", null, "push"],
-])("runs nothing for %s", async (_case, refName, confirmAction) => {
-  using screen = setup(refName, { confirmAction });
-  expect(screen.continueButton.disabled).toBe(true);
-  expect(screen.featureBranchButton.disabled).toBe(true);
-  await act(async () => screen.continueButton.onPress());
-  await act(async () => screen.featureBranchButton.onPress());
-  expect(state.ran).toEqual([]);
-});

@@ -20,6 +20,7 @@ import {
 } from "@cocode/shared/authScopeOptions";
 import { AsyncResult } from "effect/reactivity";
 import * as Option from "effect/Option";
+import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 import Reanimated, { ReduceMotion, useAnimatedStyle, withTiming } from "react-native-reanimated";
@@ -59,6 +60,8 @@ export function EnvironmentRoutesSection({
   readonly connected: boolean;
   readonly onAddRoute: () => void;
 }) {
+  const gt = useGT();
+  const tailscaleHttpsLabel = gt("Tailscale HTTPS");
   const entry = useAtomValue(environmentCatalog.catalogValueAtom).entries.get(environmentId);
   const prepared = useAtomValue(environmentSession.preparedConnectionValueAtom(environmentId));
   const refusedRouteIds =
@@ -114,20 +117,16 @@ export function EnvironmentRoutesSection({
     }
     return to;
   };
-  const confirmRemove = (route: ConnectionRoute) =>
-    Dialog.alert(
-      `Remove ${connectionRouteLabel(route)}?`,
-      connectionRouteAddress(route) ?? undefined,
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Remove",
-          style: "destructive",
-          onPress: () =>
-            void removeRoute({ environmentId, routeId: connectionRouteId(route.target) }),
-        },
-      ],
-    );
+  const confirmRemove = (route: ConnectionRoute, label: string) =>
+    Dialog.alert(`Remove ${label}?`, connectionRouteAddress(route) ?? undefined, [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Remove",
+        style: "destructive",
+        onPress: () =>
+          void removeRoute({ environmentId, routeId: connectionRouteId(route.target) }),
+      },
+    ]);
 
   const dragFrom = drag === null ? -1 : order.indexOf(drag.id);
   const dragTo = drag === null ? -1 : dropIndex(dragFrom, drag.translation);
@@ -183,6 +182,7 @@ export function EnvironmentRoutesSection({
       ) : null}
       {routes.map((route, index) => {
         const id = connectionRouteId(route.target);
+        const label = connectionRouteLabel(route, tailscaleHttpsLabel);
         const lifted = drag === null ? 0 : (heights.get(drag.id) ?? 0);
         const shift =
           dragFrom === -1 || index === dragFrom
@@ -196,6 +196,7 @@ export function EnvironmentRoutesSection({
           <RouteRow
             key={`${id}:${drops}`}
             route={route}
+            label={label}
             position={index + 1}
             count={routes.length}
             inUse={id === activeRouteId}
@@ -216,7 +217,7 @@ export function EnvironmentRoutesSection({
               if (!cancelled) move(index, dropIndex(index, translation));
             }}
             onStep={(direction) => move(index, direction === "up" ? index - 1 : index + 1)}
-            onRemove={canRemoveRoute(routes, route) ? () => confirmRemove(route) : undefined}
+            onRemove={canRemoveRoute(routes, route) ? () => confirmRemove(route, label) : undefined}
           />
         );
       })}
@@ -227,6 +228,7 @@ export function EnvironmentRoutesSection({
 
 function RouteRow(props: {
   readonly route: ConnectionRoute;
+  readonly label: string;
   readonly position: number;
   readonly count: number;
   readonly inUse: boolean;
@@ -241,8 +243,7 @@ function RouteRow(props: {
   readonly onStep: (direction: "up" | "down") => void;
   readonly onRemove: (() => void) | undefined;
 }) {
-  const { route, lifted, offset } = props;
-  const label = connectionRouteLabel(route);
+  const { route, label, lifted, offset } = props;
   const address = connectionRouteAddress(route);
   const refusedHint =
     props.refused && address !== null

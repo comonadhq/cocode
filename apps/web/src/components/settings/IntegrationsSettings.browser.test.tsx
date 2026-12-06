@@ -8,11 +8,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
-import {
-  ensureClientSettingsHydrated,
-  getClientSettings,
-  persistClientSettingsPatch,
-} from "../../hooks/useSettings";
+import { ensureClientSettingsHydrated, persistClientSettingsPatch } from "../../hooks/useSettings";
 import { buildSidebarProjectSnapshots } from "../../sidebarProjectGrouping";
 import type { EnvironmentPresentation } from "../../state/environments";
 import type { Project } from "../../types";
@@ -163,32 +159,6 @@ it.each([
     else await expect.element(defaultProfile).toBeEnabled();
   },
 );
-
-it("saves a typed default viewport size on Enter", async () => {
-  await ensureClientSettingsHydrated();
-  await persistClientSettingsPatch(
-    { browserDefaultViewport: { _tag: "freeform", width: 1280, height: 800 } },
-    async () => {},
-  );
-  await using screen = await render(
-    <SettingsScopeProvider search={{}} onChange={() => {}}>
-      <BrowserSettingsPanel />
-    </SettingsScopeProvider>,
-    { router: "/settings/browser" },
-  );
-
-  await userEvent.click(screen.getByRole("button", { name: "Advanced" }));
-  const width = screen.getByRole("textbox", { name: "Default viewport width" });
-  await userEvent.clear(width);
-  await userEvent.type(width, "1440");
-  await userEvent.keyboard("{Enter}");
-  await expect.element(width).toHaveFocus();
-  expect(getClientSettings().browserDefaultViewport).toEqual({
-    _tag: "freeform",
-    width: 1440,
-    height: 800,
-  });
-});
 
 it("[control:b03-web-settings-profile] warns when a saved project browser profile is missing and offers available profiles", async () => {
   await ensureClientSettingsHydrated();

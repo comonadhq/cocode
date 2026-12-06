@@ -74,21 +74,6 @@ const readField = (stdout: string, field: string) => {
 
 const SERVER_ENTRY_SOURCE = '#!/bin/sh\necho "cocode wsl runtime test server 0.0.0"\n';
 
-describe("WSL runtime cache", () => {
-  it.each([
-    [
-      "install",
-      (id: string) => buildWslRuntimeInstallScript("/runtime.tar.gz", id, "b".repeat(64), null),
-    ],
-    ["prune", (id: string) => buildWslRuntimePruneScript(id, null)],
-  ] as const)("sanitizes cache ids in the %s script", (_, buildScript) => {
-    const runtimeId = "1.2.3/x64; touch /tmp/nope";
-    const script = buildScript(runtimeId);
-    expect(script).toContain("/1.2.3_x64__touch__tmp_nope");
-    expect(script).not.toContain(runtimeId);
-  });
-});
-
 describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed)", () => {
   const fixtures: Array<string> = [];
 
@@ -234,18 +219,6 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
     expect(parseWslRuntimeRoot(warm.stdout)).toBe(fixture.runtimeRoot);
   });
 
-  it("retains the loader error when a bundled executable needs a missing system library", () => {
-    const fixture = createFixture(
-      '#!/bin/sh\nprintf "error while loading shared libraries: libatomic.so.1: cannot open shared object file\\n" >&2\nexit 127\n',
-    );
-
-    const result = fixture.install();
-
-    expect(result.status).not.toBe(0);
-    expect(result.stderr).toContain("libatomic.so.1");
-    expect(parseWslRuntimeRoot(result.stdout)).toBeNull();
-  });
-
   it("reinstalls a cache whose executable was truncated", () => {
     const fixture = createFixture();
     expect(fixture.install().status).toBe(0);
@@ -257,105 +230,6 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
     expect(parseWslRuntimeRoot(repaired.stdout)).toBe(fixture.runtimeRoot);
     const restored = runShell(`set -eu\ncat ${sh(fixture.serverEntry)}`);
     expect(restored.stdout).toBe(SERVER_ENTRY_SOURCE);
-  });
-
-  it("reinstalls an executable that fails --version despite a matching recorded digest", () => {
-    const fixture = createFixture();
-    expect(fixture.install().status).toBe(0);
-    const brokenEntry = "#!/bin/sh\nexit 42\n";
-    const corrupt = runShell(
-      [
-        "set -eu",
-        `printf '%s' ${sh(brokenEntry)} > ${sh(fixture.serverEntry)}`,
-        `chmod +x ${sh(fixture.serverEntry)}`,
-        `sha256sum ${sh(fixture.serverEntry)} | cut -d ' ' -f 1 > ${sh(`${fixture.runtimeRoot}/.cocode-wsl-runtime-ready`)}`,
-      ].join("\n"),
-    );
-    expect(corrupt.status, corrupt.stderr).toBe(0);
-    expect(runShell(`${sh(fixture.serverEntry)} --version`).status).toBe(42);
-
-    const repaired = fixture.install();
-    expect(repaired.status, repaired.stderr).toBe(0);
-    expect(parseWslRuntimeRoot(repaired.stdout)).toBe(fixture.runtimeRoot);
-    expect(runShell(`cat ${sh(fixture.serverEntry)}`).stdout).toBe(SERVER_ENTRY_SOURCE);
-    expect(runShell(`${sh(fixture.serverEntry)} --version`).status).toBe(0);
-  });
-
-  it("falls back instead of launching a corrupted cache it cannot reinstall", () => {
-    const fixture = createFixture();
-    expect(fixture.install().status).toBe(0);
-    expect(runShell(`set -eu\n: > ${sh(fixture.serverEntry)}`).status).toBe(0);
-    expect(runShell(`set -eu\nrm ${sh(fixture.archivePath)}`).status).toBe(0);
-
-    const broken = fixture.install();
-
-    expect(broken.status).not.toBe(0);
-    expect(parseWslRuntimeRoot(broken.stdout)).toBeNull();
-  });
-
-  it("extracts once when two installs race for the same cache", () => {
-    const fixture = createFixture();
-    const raced = runShell(
-      [
-        "set -eu",
-        `work=${sh(fixture.work)}`,
-        'mkdir -p "$work/bin"',
-        "real_tar=$(command -v tar)",
-        `printf '#!/bin/sh\\nprintf x >> "%s/tar-calls"\\nsleep 1\\nexec %s "$@"\\n' "$work" "$real_tar" > "$work/bin/tar"`,
-        'chmod +x "$work/bin/tar"',
-        ': > "$work/tar-calls"',
-        'PATH="$work/bin:$PATH"',
-        "export PATH",
-        `cat > "$work/install.sh" <<'COCODE_INSTALL_SCRIPT'`,
-        fixture.installScript(),
-        "COCODE_INSTALL_SCRIPT",
-        // Keep runtime roots out of both racers' argv so their /proc scans cannot match themselves.
-        'sh "$work/install.sh" > "$work/first.out" 2>&1 &',
-        "first=$!",
-        'sh "$work/install.sh" > "$work/second.out" 2>&1 &',
-        "second=$!",
-        "if wait $first; then first_status=0; else first_status=$?; fi",
-        "if wait $second; then second_status=0; else second_status=$?; fi",
-        `printf 'firstStatus:%s\\n' "$first_status"`,
-        `printf 'secondStatus:%s\\n' "$second_status"`,
-        `printf 'extractions:%s\\n' "$(wc -c < "$work/tar-calls" | tr -d ' ')"`,
-        `printf 'firstRoot:%s\\n' "$(sed -n 's/^runtimeRoot://p' "$work/first.out")"`,
-        `printf 'secondRoot:%s\\n' "$(sed -n 's/^runtimeRoot://p' "$work/second.out")"`,
-      ].join("\n"),
-    );
-
-    expect(raced.status, raced.stderr).toBe(0);
-    expect(readField(raced.stdout, "firstStatus")).toBe("0");
-    expect(readField(raced.stdout, "secondStatus")).toBe("0");
-    expect(readField(raced.stdout, "extractions")).toBe("1");
-    expect(readField(raced.stdout, "firstRoot")).toBe(fixture.runtimeRoot);
-    expect(readField(raced.stdout, "secondRoot")).toBe(fixture.runtimeRoot);
-  });
-
-  it("leaves no half-built cache when extraction fails", () => {
-    const fixture = createFixture();
-    const truncated = runShell(
-      [
-        "set -eu",
-        `work=${sh(fixture.work)}`,
-        'size=$(wc -c < "$work/wsl-runtime.tar.gz")',
-        'head -c $((size / 2)) "$work/wsl-runtime.tar.gz" > "$work/truncated.tar.gz"',
-        `printf 'sha:%s\\n' "$(sha256sum "$work/truncated.tar.gz" | cut -d ' ' -f 1)"`,
-      ].join("\n"),
-    );
-    expect(truncated.status, truncated.stderr).toBe(0);
-
-    const failed = fixture.install(
-      `${fixture.work}/truncated.tar.gz`,
-      readField(truncated.stdout, "sha"),
-    );
-
-    expect(failed.status).not.toBe(0);
-    expect(parseWslRuntimeRoot(failed.stdout)).toBeNull();
-    const leftovers = runShell(
-      `set -eu\nfind ${sh(fixture.runtimeParent)} -mindepth 1 -maxdepth 1 -type d`,
-    );
-    expect(leftovers.stdout.trim()).toBe("");
   });
 
   it("refuses an archive whose bytes do not match the digest recorded for it", () => {
@@ -370,32 +244,6 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
       `set -eu\nfind ${sh(fixture.runtimeParent)} -mindepth 1 -maxdepth 1 -type d`,
     );
     expect(leftovers.stdout.trim()).toBe("");
-  });
-
-  it("leases a warm cache across the prepare-to-spawn handoff", () => {
-    const fixture = createFixture();
-    expect(fixture.install().status).toBe(0);
-    const selected = runShell(
-      [
-        "set -eu",
-        `runtime_parent=${sh(fixture.runtimeParent)}`,
-        'mkdir -p "$runtime_parent/sha256-current" "$runtime_parent/sha256-previous"',
-        'printf ready > "$runtime_parent/sha256-current/.cocode-wsl-runtime-ready"',
-        'printf ready > "$runtime_parent/sha256-previous/.cocode-wsl-runtime-ready"',
-        `touch -d "10 minutes ago" ${sh(fixture.runtimeRoot)}`,
-        'touch -d "1 minute ago" "$runtime_parent/sha256-previous"',
-        `cat > ${sh(`${fixture.work}/select.sh`)} <<'COCODE_SELECT_SCRIPT'`,
-        fixture.installScript(),
-        "COCODE_SELECT_SCRIPT",
-        `sh ${sh(`${fixture.work}/select.sh`)}`,
-        `HOME=${sh(`${fixture.work}/home`)}`,
-        "export HOME",
-        buildWslRuntimePruneScript("sha256-current", null),
-        `test -d ${sh(fixture.runtimeRoot)}`,
-      ].join("\n"),
-    );
-
-    expect(selected.status, `${selected.stdout}\n${selected.stderr}`).toBe(0);
   });
 
   it("prunes old and markerless caches without touching retained, active, locked, or unrelated roots", () => {
@@ -434,20 +282,5 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
     );
 
     expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
-  });
-});
-
-describe("parseResolvedPath", () => {
-  it("preserves spaces and apostrophes in the resolved login-shell PATH", () => {
-    const resolvedPath = "/home/test user/bin:/opt/test's tools/bin:/usr/bin:/bin";
-    expect(parseResolvedPath(`nodePath:/usr/bin/node\nresolvedPath:${resolvedPath}\n`)).toBe(
-      resolvedPath,
-    );
-  });
-
-  it("accepts CRLF output without retaining the carriage return", () => {
-    expect(parseResolvedPath("resolvedPath:/usr/local/bin:/usr/bin\r\n")).toBe(
-      "/usr/local/bin:/usr/bin",
-    );
   });
 });

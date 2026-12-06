@@ -1778,9 +1778,6 @@ importers:
         specifier: 4.1.6
         version: 4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1)
     devDependencies:
-      '@cocode/provider-testing':
-        specifier: workspace:*
-        version: link:../provider-testing
       '@effect/platform-node':
         specifier: 4.1.6
         version: 4.1.6(bufferutil@4.1.0)(effect@4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1))(redis@6.2.1(@opentelemetry/api@1.10.0))(utf-8-validate@6.0.6)

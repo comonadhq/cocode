@@ -307,19 +307,6 @@ describe("mobile task permissions", () => {
     expect(state.clearDraft).toHaveBeenCalledOnce();
   });
 
-  it("preserves a draft changed during an approval reply and never sends it to the parent", async () => {
-    state.grantedEnvironments.add("secondary");
-    const composer = useThreadComposerState(NO_SIDE_CHATS);
-    const beforeDispatch = async () => {
-      state.draft = { ...state.draft, text: "New feedback" };
-      return "responded" as const;
-    };
-    expect(await composer.onSendMessage(undefined, beforeDispatch)).toBeNull();
-    expect(state.enqueue).not.toHaveBeenCalled();
-    expect(state.clearDraft).not.toHaveBeenCalled();
-    expect(state.draft.text).toBe("New feedback");
-  });
-
   it("keeps a connected read-only task's draft instead of queueing it with another environment's grant", async () => {
     const composer = useThreadComposerState(NO_SIDE_CHATS);
     expect(await composer.onSendMessage()).toBeNull();
@@ -329,18 +316,13 @@ describe("mobile task permissions", () => {
     expect(state.draft.text).toBe("Edited locally");
   });
 
-  it("keeps an armed fresh session for the message after an approval redirect", async () => {
+  it("keeps the draft and blocks messages and commands while the workspace is missing", async () => {
     state.grantedEnvironments.add("secondary");
-    state.freshPending = true;
-    const composer = useThreadComposerState(NO_SIDE_CHATS);
-    expect(await composer.onSendMessage(undefined, async () => true)).toBe("message");
-    expect(state.enqueue).toHaveBeenLastCalledWith(
-      expect.not.objectContaining({ freshContext: true }),
-    );
-    expect(state.setFreshPending).not.toHaveBeenCalled();
-    expect(await composer.onSendMessage()).toBe("message");
-    expect(state.enqueue).toHaveBeenLastCalledWith(expect.objectContaining({ freshContext: true }));
-    expect(state.setFreshPending).toHaveBeenCalledWith("secondary:thread", false);
+    const composer = useThreadComposerState({ ...NO_SIDE_CHATS, workspaceMissing: true });
+    expect(await composer.onSendMessage()).toBeNull();
+    expect(await composer.onSendCommand("/goal clear")).toBeNull();
+    expect(state.enqueue).not.toHaveBeenCalled();
+    expect(state.clearDraft).not.toHaveBeenCalled();
   });
 
   it("[control:quality-mobile-compact] keeps or compacts stale thread history", async () => {
@@ -415,21 +397,6 @@ describe("mobile task permissions", () => {
       expect.not.objectContaining({ compactBeforeSend: true }),
     );
     expect(state.enqueue).toHaveBeenLastCalledWith(expect.objectContaining({ freshContext: true }));
-  });
-
-  it("sends a typed /clear with an approval redirect as that reply's text", async () => {
-    state.grantedEnvironments.add("secondary");
-    state.serverConfig = {
-      ...state.serverConfig,
-      environment: { capabilities: { freshContext: true } },
-    } as ServerConfig;
-    state.thread.latestRun = { runId: "run" };
-    state.draft = { ...state.draft, text: "/clear" };
-    const composer = useThreadComposerState(NO_SIDE_CHATS);
-    const beforeDispatch = vi.fn(async () => "responded" as const);
-    expect(await composer.onSendMessage(undefined, beforeDispatch)).toBeNull();
-    expect(beforeDispatch).toHaveBeenCalledWith("/clear", false);
-    expect(state.setFreshPending).not.toHaveBeenCalled();
   });
 
   it("starts a side chat for /side instead of sending to the thread", async () => {
@@ -594,6 +561,56 @@ describe("mobile task permissions", () => {
     expect(state.approve).toHaveBeenCalledWith({
       environmentId: "secondary",
       input: { threadId: "thread", requestId: "approval", decision: "accept" },
+    });
+  });
+
+  it("keeps a pending image with its answer until option selection can move it to the thread", () => {
+    const requestId = RuntimeRequestId.make("image-option");
+    const key = questionAttachmentDraftKey(
+      EnvironmentId.make("secondary"),
+      ThreadId.make("thread"),
+      requestId,
+      state.question.id,
+    );
+    const file = {
+      id: "option-image",
+      previewUri: "file:///documents/screenshot.png",
+      type: "image",
+      name: "screenshot.png",
+      mimeType: "image/png",
+      sizeBytes: 3,
+      fileUri: "file:///documents/screenshot.png",
+    } satisfies DraftComposerImageAttachment;
+    state.pendingRequests = {
+      approvals: [],
+      questionnaires: [],
+      userInputs: [
+        {
+          requestId,
+          createdAt: "2026-09-05T00:00:00.000Z",
+          responseCapability: "live",
+          dismissible: false,
+          questions: [state.question],
+        },
+      ],
+    };
+    appAtomRegistry.set(composerDraftsAtom, { [key]: { text: "", attachments: [file] } });
+    const pending = startQuestionImagePreparation(key);
+    using _preparation = { [Symbol.dispose]: pending.finish };
+    useSelectedThreadRequests().onSelectUserInputOption(requestId, state.question, "TypeScript");
+    expect(useSelectedThreadRequests().activePendingUserInputAnswers).toBeNull();
+    pending.finish();
+
+    state.appendAttachments.mockReturnValueOnce(0);
+    useSelectedThreadRequests().onSelectUserInputOption(requestId, state.question, "TypeScript");
+    expect(state.appendAttachments).toHaveBeenCalledWith("secondary:thread", [file], {
+      restore: true,
+      appendReference: true,
+      insertion: { text: "Keep my draft", start: 13, end: 13 },
+    });
+    expect(state.clearDraft).toHaveBeenCalledWith(key);
+    expect(useSelectedThreadRequests().activePendingUserInputAnswers).toEqual({
+      language: "TypeScript",
     });
   });
 

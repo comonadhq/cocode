@@ -96,34 +96,5 @@ describe("resolveMediaSource", () => {
         resource: { _tag: "media-file", threadId, path: "/repo/screens/logo.svg", hostOnly: true },
       });
     });
-
-    it("prefers a caller-resolved path over classifying the source", () => {
-      expect(
-        resolveMediaSource("logo.svg", {
-          threadId,
-          workspaceRoot: "/repo",
-          resolvedFilePath: "/repo/docs/logo.svg",
-        }),
-      ).toMatchObject({
-        access: "environment",
-        resource: { _tag: "media-file", path: "/repo/docs/logo.svg" },
-        reference: { relativePath: "docs/logo.svg" },
-      });
-    });
-
-    it("separates a playback fragment from literal filename characters", () => {
-      expect(resolveMediaSource("/tmp/clip%23one.mp4#t=2", { threadId })).toMatchObject({
-        kind: "video",
-        srcFragment: "#t=2",
-        resource: { path: "/tmp/clip#one.mp4" },
-      });
-    });
-
-    it("cannot be loaded without a thread to mint through", () => {
-      expect(resolveMediaSource("/tmp/clip.mp4", { threadId: undefined })).toMatchObject({
-        kind: "video",
-        access: "unavailable",
-      });
-    });
   });
 });

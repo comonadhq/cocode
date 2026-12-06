@@ -163,7 +163,10 @@ public final class CoCodeNativeControlsModule: Module {
 
     // Photos names the asset itself, so iOS ignores the Android display name.
     AsyncFunction("saveImageToLibrary") { (url: URL, mimeType: String, name: String, promise: Promise) in
-      Self.saveImageToLibrary(url: url, mimeType: mimeType, name: name, promise: promise)
+      Self.saveMediaToLibrary(url: url, mimeType: mimeType, name: name, type: .photo, promise: promise)
+    }
+    AsyncFunction("saveVideoToLibrary") { (url: URL, mimeType: String, name: String, promise: Promise) in
+      Self.saveMediaToLibrary(url: url, mimeType: mimeType, name: name, type: .video, promise: promise)
     }
   }
 
@@ -393,7 +396,9 @@ public final class CoCodeNativeControlsModule: Module {
     if imageViewer?.identifier == identifier { imageViewer?.dismiss() }
   }
 
-  private static func saveImageToLibrary(url: URL, mimeType: String, name: String, promise: Promise) {
+  private static func saveMediaToLibrary(
+    url: URL, mimeType: String, name: String, type: PHAssetResourceType, promise: Promise
+  ) {
     PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
       guard status == .authorized || status == .limited else {
         promise.reject(NSError(
@@ -407,7 +412,7 @@ public final class CoCodeNativeControlsModule: Module {
         let options = PHAssetResourceCreationOptions()
         options.uniformTypeIdentifier = UTType(mimeType: mimeType)?.identifier
         options.originalFilename = name
-        PHAssetCreationRequest.forAsset().addResource(with: .photo, fileURL: url, options: options)
+        PHAssetCreationRequest.forAsset().addResource(with: type, fileURL: url, options: options)
       }, completionHandler: { saved, error in
         if saved {
           promise.resolve(nil)
@@ -415,7 +420,7 @@ public final class CoCodeNativeControlsModule: Module {
           promise.reject(error ?? NSError(
             domain: "CoCodeNativePhotos",
             code: 2,
-            userInfo: [NSLocalizedDescriptionKey: "Photos could not save this image."]
+            userInfo: [NSLocalizedDescriptionKey: "Photos could not save this file."]
           ))
         }
       })

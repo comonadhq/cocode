@@ -566,6 +566,7 @@ export interface AcpAdapterV2Flavor {
     readonly readTextFile: (
       request: EffectAcpSchema.ReadTextFileRequest,
       cwd: string | null,
+      extraRoots: ReadonlyArray<string>,
     ) => Effect.Effect<EffectAcpSchema.ReadTextFileResponse, EffectAcpErrors.AcpError>;
     readonly writeTextFile?: (
       request: EffectAcpSchema.WriteTextFileRequest,
@@ -1124,7 +1125,35 @@ function acpMcpContext(
   const bridgeToolExposure = exposure === "deferred-proxy" ? exposure : undefined;
   // Both lists carry them: an agent that takes CoCode's server over ACP or HTTP
   // gets only that list, so the user's servers would otherwise be lost.
-  const userServers = acpUserMcpServers(session.tools?.servers ?? [], resolveCommand);
+  const configuredServers = session.tools?.servers ?? [];
+  const userServers = acpUserMcpServers(configuredServers, resolveCommand);
+  const stdioUserServers = configuredServers.flatMap(
+    (server): ReadonlyArray<EffectAcpSchema.McpServer> => {
+      const { transport } = server;
+      if (
+        transport.type !== "http" ||
+        transport.url !== `${session.endpoint}/up/${server.name}` ||
+        !transport.headers.some(
+          ({ name, value }) =>
+            name.toLowerCase() === "authorization" && value === session.authorizationHeader,
+        )
+      ) {
+        return acpUserMcpServers([server], resolveCommand);
+      }
+      return [
+        {
+          name: server.name,
+          command: self.command,
+          args: [...selfInvocationArgs(self, ["acp-mcp-bridge"])],
+          env: [
+            { name: "ELECTRON_RUN_AS_NODE", value: "1" },
+            { name: "COCODE_ACP_MCP_ENDPOINT", value: transport.url },
+            { name: "COCODE_ACP_MCP_AUTHORIZATION", value: session.authorizationHeader },
+          ],
+        },
+      ];
+    },
+  );
   // codex-acp 1.2.0 and pi-acp drop injected HTTP servers, so HTTP is opt-in per flavor.
   return {
     servers: [
@@ -1141,9 +1170,9 @@ function acpMcpContext(
             : [{ name: "COCODE_ACP_MCP_TOOL_EXPOSURE", value: bridgeToolExposure }]),
         ],
       },
-      ...userServers,
+      ...stdioUserServers,
     ],
-    acpServers: [{ type: "acp", name: "cocode", serverId: "cocode" }, ...userServers],
+    acpServers: [{ type: "acp", name: "cocode", serverId: "cocode" }, ...stdioUserServers],
     httpServers:
       mcpOverHttp === true
         ? [
@@ -1438,7 +1467,7 @@ const ACP_V1_DIFF_MAX_EDITS = 1_000;
  * A `snippet` patch has no known location. Keep its recorded text, so no view numbers it
  * from line 1.
  */
-export function acpToolCallSnippetEdit(content: unknown) {
+function acpToolCallSnippetEdit(content: unknown) {
   if (!Array.isArray(content)) return undefined;
   const diffs = content.flatMap((entry) => {
     const diff = unknownRecord(entry);
@@ -8534,7 +8563,13 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           if (clientFileSystem !== undefined) {
             yield* targetRuntime.handleReadTextFile((request) =>
               clientPolicyContext.pipe(
-                Effect.flatMap(({ policy }) => clientFileSystem.readTextFile(request, policy.cwd)),
+                Effect.flatMap(({ policy }) =>
+                  clientFileSystem.readTextFile(
+                    request,
+                    policy.cwd,
+                    policy.workspace?.extraRoots ?? [],
+                  ),
+                ),
               ),
             );
             const writeTextFile = clientFileSystem.writeTextFile;

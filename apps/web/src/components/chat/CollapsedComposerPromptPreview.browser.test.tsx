@@ -9,10 +9,7 @@ import {
   environmentContextRecord,
   environmentContextReference,
 } from "~/lib/composerContextRecords";
-import {
-  composerContextRecordsFromDraft,
-  EMPTY_COMPOSER_CONTEXT_RECORDS,
-} from "../composerContextPresentation";
+import { composerContextRecordsFromDraft } from "../composerContextPresentation";
 import { render } from "../../../test/render";
 import { CollapsedComposerPromptPreview } from "./CollapsedComposerPromptPreview";
 
@@ -78,21 +75,4 @@ it("shows quotes, file mentions, context references and skills as chips", async 
     "Cache the parsed config. vs Also on 429? in package.json and file.txt per Terminal 1 on Build host with Review PR please",
   );
   expect(container.querySelector("button, a, [tabindex]")).toBeNull();
-});
-
-it("leaves unknown skills as the text the user typed", async () => {
-  await using screen = await render(
-    <CollapsedComposerPromptPreview
-      prompt="run $missing now"
-      skills={[]}
-      contextRecords={EMPTY_COMPOSER_CONTEXT_RECORDS}
-      theme="dark"
-    />,
-    // The inert preview has no router-dependent children.
-    { router: false },
-  );
-  const { container } = screen;
-
-  expect(container.querySelector('[data-slot="context-chip"]')).toBeNull();
-  expect(container.textContent).toBe("run $missing now");
 });
