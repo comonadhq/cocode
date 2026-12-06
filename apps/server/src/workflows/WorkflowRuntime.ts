@@ -533,13 +533,18 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
       yield* Effect.logWarning("Workflow definitions have problems", { problems: standing });
     }
     const taking = [...pending.keys()].filter((name) => !held.has(name));
-    // An engine that did not start is tried again, as the runs it tripped on may have ended.
-    if (taking.length === 0 && !unstarted) {
+    const definitions = gathered(next).flatMap((file) => file.definitions);
+    const selectedEngineIsRunning =
+      engineScope !== undefined &&
+      running.length === definitions.length &&
+      running.every((definition, index) => definition === definitions[index]);
+    if (taking.length === 0 && (!unstarted || selectedEngineIsRunning)) {
+      unstarted = false;
       between = standing;
       yield* report;
       return true;
     }
-    const failed = yield* boot(gathered(next).flatMap((file) => file.definitions));
+    const failed = yield* boot(definitions);
     unstarted = failed !== null;
     // Kept pending until an engine runs them, so a retry still checks them against the runs of
     // the definitions that came back.

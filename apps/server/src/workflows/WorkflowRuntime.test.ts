@@ -348,17 +348,30 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const changed = yield* Queue.unbounded<FileSystem.WatchEvent>();
-      // While failing, each replacement engine fails and the restore after it starts.
-      let failing = false;
-      let failNext = true;
+      const runRecorded = yield* Deferred.make<void>();
+      const allowStart = yield* Deferred.make<void>();
+      const makeStore = Effect.map(WorkflowStore.make, (store) => ({
+        ...store,
+        runByKey: (workflow: string, key: string) =>
+          store
+            .runByKey(workflow, key)
+            .pipe(
+              Effect.tap((run) =>
+                run === undefined
+                  ? Effect.void
+                  : Deferred.succeed(runRecorded, undefined).pipe(
+                      Effect.andThen(Deferred.await(allowStart)),
+                    ),
+              ),
+            ),
+      }));
+      let failNext = false;
       const store = Layer.effect(
         WorkflowStore.WorkflowStore,
         Effect.suspend(() => {
-          if (!failing) return WorkflowStore.make;
-          failNext = !failNext;
-          return failNext
-            ? WorkflowStore.make
-            : Effect.die(new Error("database temporarily unavailable"));
+          if (!failNext) return makeStore;
+          failNext = false;
+          return Effect.die(new Error("database temporarily unavailable"));
         }),
       );
       const { fileSystem, at, runtime } = yield* setup(
@@ -375,43 +388,50 @@ it.effect(
             Stream.filter((snapshot) => matches(snapshot.definition?.problem)),
             Stream.runHead,
           );
-        failing = true;
+        failNext = true;
         yield* fileSystem.writeFileString(at("hold.ts"), greet("hello"));
         yield* Queue.offer(changed, { _tag: "Update", path: at("hold.ts") });
+        yield* TestClock.adjust("300 millis");
         yield* problem((text) => text?.includes("engine did not start") === true);
         assert.deepStrictEqual(
           (yield* definitions.read).files.map((file) => file.workflows),
           [["greet@1"]],
         );
-        // The version that came back takes a run before the failure clears.
-        const held = yield* workflows.start("hold", {}, { idempotencyKey: "h" });
-        yield* workflows.waitFor(held.runId, (run) => run.status === "waiting");
-        failing = false;
+        const starting = yield* Effect.forkChild(
+          workflows.start("hold", {}, { idempotencyKey: "h" }),
+        );
+        yield* Deferred.await(runRecorded);
+        yield* TestClock.adjust("15 seconds");
         yield* problem((text) => text?.includes("hold@1 is no longer defined") === true);
+        yield* Deferred.succeed(allowStart, undefined);
+        const held = yield* Fiber.join(starting);
+        yield* workflows.waitFor(held.runId, (run) => run.status === "waiting");
         yield* workflows.signal({ runId: held.runId, wait: "go" }, "go on", { id: "s1" });
-        yield* workflows.waitFor(held.runId, (run) => run.status === "completed");
+        assert.equal(
+          (yield* workflows.waitFor(held.runId, (run) => run.status === "completed")).result,
+          "go on",
+        );
+        yield* TestClock.adjust("15 seconds");
         yield* problem((text) => text == null);
         assert.deepStrictEqual(
           (yield* definitions.read).files.map((file) => file.workflows),
           [["greet@1"]],
         );
-      }).pipe(
-        Effect.provide(runtime),
-        Effect.scoped,
-        Effect.raceFirst(Effect.forever(TestClock.adjust("1 second"))),
-      );
+      }).pipe(Effect.provide(runtime), Effect.scoped);
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
 
 it.effect("with no engine up, a change still keeps a version a waiting run needs", () =>
   Effect.gen(function* () {
     const changed = yield* Queue.unbounded<FileSystem.WatchEvent>();
-    let failing = false;
+    let failedBuildsRemaining = 0;
     const store = Layer.effect(
       WorkflowStore.WorkflowStore,
-      Effect.suspend(() =>
-        failing ? Effect.die(new Error("database temporarily unavailable")) : WorkflowStore.make,
-      ),
+      Effect.suspend(() => {
+        if (failedBuildsRemaining === 0) return WorkflowStore.make;
+        failedBuildsRemaining -= 1;
+        return Effect.die(new Error("database temporarily unavailable"));
+      }),
     );
     const { fileSystem, at, runtime } = yield* setup(
       (fileSystem) => ({ ...fileSystem, watch: () => Stream.fromQueue(changed) }),
@@ -427,26 +447,39 @@ it.effect("with no engine up, a change still keeps a version a waiting run needs
           Stream.runHead,
         );
       const held = yield* workflows.start("hold", {}, { idempotencyKey: "h" });
+      yield* TestClock.adjust("1 second");
       yield* workflows.waitFor(held.runId, (run) => run.status === "waiting");
-      // The replacement and the restore both fail, so no engine is left to ask about runs.
-      failing = true;
-      yield* fileSystem.writeFileString(at("greet.ts"), greet("hello"));
-      yield* Queue.offer(changed, { _tag: "Create", path: at("greet.ts") });
-      yield* problem((text) => text?.includes("engine did not start") === true);
-      yield* fileSystem.writeFileString(at("hold.ts"), greet("bye").replace('"greet"', '"bye"'));
+      failedBuildsRemaining = 3;
+      yield* fileSystem.writeFileString(at("hold.ts"), hold + "\n");
       yield* Queue.offer(changed, { _tag: "Update", path: at("hold.ts") });
-      failing = false;
-      yield* problem((text) => text?.includes("hold@1 is no longer defined") === true);
+      yield* TestClock.adjust("300 millis");
+      yield* problem((text) => text?.includes("engine did not start") === true);
+      yield* fileSystem.writeFileString(at("hold.ts"), greet("hello"));
+      yield* Queue.offer(changed, { _tag: "Update", path: at("hold.ts") });
+      yield* TestClock.adjust("300 millis");
+      yield* problem(
+        (text) =>
+          text?.includes("hold@1 is no longer defined") === true &&
+          text.includes("engine did not start"),
+      );
+      assert.equal((yield* workflows.get(held.runId)).run.status, "waiting");
+
+      yield* TestClock.adjust("15 seconds");
+      const restored = yield* problem(
+        (text) =>
+          text?.includes("hold@1 is no longer defined") === true &&
+          !text.includes("engine did not start"),
+      );
+      assert.deepStrictEqual(
+        Option.map(restored, (snapshot) => snapshot.workflows.map((workflow) => workflow.name)),
+        Option.some(["hold"]),
+      );
       yield* workflows.signal({ runId: held.runId, wait: "go" }, "go on", { id: "s1" });
       assert.equal(
         (yield* workflows.waitFor(held.runId, (run) => run.status === "completed")).result,
         "go on",
       );
-    }).pipe(
-      Effect.provide(runtime),
-      Effect.scoped,
-      Effect.raceFirst(Effect.forever(TestClock.adjust("1 second"))),
-    );
+    }).pipe(Effect.provide(runtime), Effect.scoped);
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
 
