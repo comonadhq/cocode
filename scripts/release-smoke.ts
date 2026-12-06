@@ -16,8 +16,8 @@ const repoRoot = NodePath.resolve(NodePath.dirname(NodeURL.fileURLToPath(import.
 
 const workspaceFiles = [
   "package.json",
-  "pnpm-lock.yaml",
-  "pnpm-workspace.yaml",
+  "bun.lock",
+  "bunfig.toml",
   "apps/server/package.json",
   "apps/desktop/package.json",
   "apps/web/package.json",
@@ -26,6 +26,7 @@ const workspaceFiles = [
   "apps/mobile/modules/cocode-source-text/package.json",
   "apps/mobile/modules/cocode-review-diff/package.json",
   "apps/mobile/modules/cocode-terminal/package.json",
+  "evals/package.json",
   "infra/relay/package.json",
   "oxlint-plugin-cocode/package.json",
   "packages/client-runtime/package.json",
@@ -192,13 +193,23 @@ try {
     },
   );
 
-  NodeChildProcess.execFileSync("vp", ["install", "--lockfile-only", "--ignore-scripts"], {
-    cwd: tempRoot,
-    stdio: "inherit",
-  });
+  NodeChildProcess.execFileSync(
+    process.execPath,
+    [
+      NodeURL.fileURLToPath(import.meta.resolve("vite-plus/bin")),
+      "install",
+      "--lockfile-only",
+      "--ignore-scripts",
+    ],
+    { cwd: tempRoot, stdio: "inherit" },
+  );
 
-  const lockfile = NodeFS.readFileSync(NodePath.resolve(tempRoot, "pnpm-lock.yaml"), "utf8");
-  assertContains(lockfile, "lockfileVersion:", "Expected pnpm-lock.yaml to be regenerated.");
+  const lockfile = NodeFS.readFileSync(NodePath.resolve(tempRoot, "bun.lock"), "utf8");
+  assertContains(
+    lockfile,
+    '"version": "9.9.9-smoke.0"',
+    "Expected bun.lock to be rebuilt with the release versions.",
+  );
 
   for (const relativePath of [
     "apps/server/package.json",

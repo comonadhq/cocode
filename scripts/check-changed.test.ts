@@ -225,6 +225,15 @@ const env = {
   ),
 };
 
+const fixtureManifest = {
+  type: "module",
+  workspaces: ["packages/*"],
+  scripts: {
+    "knip:check:files": "knip --include files",
+    "knip:check:exports": "knip --exports",
+  },
+};
+
 function launcherFixture() {
   const root = NodeFS.realpathSync(
     NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cocode checks & (fixture) ")),
@@ -239,16 +248,7 @@ function launcherFixture() {
   }
   write(".gitignore", "node_modules/\nrecords/\n");
   write("pnpm-workspace.yaml", "packages:\n  - packages/*\n");
-  write(
-    "package.json",
-    JSON.stringify({
-      type: "module",
-      scripts: {
-        "knip:check:files": "knip --include files",
-        "knip:check:exports": "knip --exports",
-      },
-    }),
-  );
+  write("package.json", JSON.stringify(fixtureManifest));
   write("packages/example/package.json", JSON.stringify({ name: "example" }));
   const source = "packages/example/space & (draft) %PATH% ! 研究.ts";
   write(source, "export const value = 1;\n");
@@ -277,6 +277,7 @@ function launcherFixture() {
       fs.mkdirSync(path.dirname(dest), { recursive: true });
       fs.writeFileSync(dest, 'export declare const generated: number;\\n');
     }
+    if (args[0] === 'install' && process.env.INSTALL_OUTPUT) console.log(process.env.INSTALL_OUTPUT);
     if (process.env.NOISY_STEP === args[0]) {
       for (let i = 1; i <= 50; i += 1) console.log('✓ ok line ' + i);
       console.log('FAIL packages/example/foo.test.ts');
@@ -383,17 +384,102 @@ it.each(["install", "lint"])("reports a failing %s step with its output", (step)
   const install = project.calls().find(({ args }) => args[0] === "install");
   expect(install?.args, result.stdout + result.stderr).toEqual([
     "install",
-    "--lockfile-only",
     "--ignore-scripts",
+    "--",
+    "--verbose",
   ]);
   expect(install?.cwd).not.toBe(project.root);
   expect(result.stdout + result.stderr).toContain(`fixture stdout: ${step}`);
   expect(result.stdout + result.stderr).toContain(`fixture stderr: ${step}`);
-  expect(result.stdout).toContain(step === "install" ? "FAIL  unused patches" : "FAIL  lint");
-  if (step === "lint") expect(result.stdout).toContain("pass  unused patches");
+  expect(result.stdout).toContain(`FAIL  ${step}`);
+  if (step === "lint") expect(result.stdout).toContain("pass  install");
   expect(
     NodeFS.existsSync(NodePath.join(project.root, "node_modules/.cache/check-changed.json")),
   ).toBe(false);
+});
+
+it.each([
+  {
+    problem: "a patch that matches no installed package",
+    installOutput:
+      "warn: patches/left-pad@1.3.0.patch no longer applies (left-pad is no longer installed)",
+    status: 1,
+    report: [
+      "warn: patches/left-pad@1.3.0.patch no longer applies (left-pad is no longer installed)",
+      "Unused dependency patches:",
+    ],
+  },
+  {
+    problem: "an unmet peer in colored output",
+    installOutput:
+      '\u001b[33mwarn\u001b[0m\u001b[2m: \u001b[0m\u001b[1mincorrect peer dependency "react@17.0.2": "react-dom@18.3.1" requires "react@^18.3.1"\u001b[0m',
+    status: 1,
+    report: [
+      'warn: incorrect peer dependency "react@17.0.2": "react-dom@18.3.1" requires "react@^18.3.1"',
+      "Unmet peer dependencies:",
+    ],
+  },
+  {
+    problem: "a peer mismatch the workspace allows",
+    installOutput:
+      'warn: incorrect peer dependency "utf-8-validate@6.0.0": "ws@7.5.10" requires "utf-8-validate@^5.0.2"',
+    status: 0,
+    report: ["pass  install"],
+  },
+])("exits $status on $problem from the install", ({ installOutput, status, report }) => {
+  using project = launcherFixture();
+  project.write(
+    "packages/example/package.json",
+    JSON.stringify({ name: "example", version: "1.0.1" }),
+  );
+  const result = project.run("", [], { INSTALL_OUTPUT: installOutput });
+  expect(result.status, result.stdout + result.stderr).toBe(status);
+  for (const line of report) expect(result.stdout).toContain(line);
+});
+
+it("fails the install step on a patch for a fork that ships as a tarball", () => {
+  using project = launcherFixture();
+  project.write(
+    "package.json",
+    JSON.stringify({
+      ...fixtureManifest,
+      patchedDependencies: { "@pierre/words@0.2.2": "patches/@pierre__words@0.2.2.patch" },
+    }),
+  );
+  project.write(
+    "apps/web/package.json",
+    JSON.stringify({ dependencies: { "@pierre/words": "file:deps/pierre-words-0.2.2.tgz" } }),
+  );
+  const result = project.run();
+  expect(result.status, result.stdout + result.stderr).toBe(1);
+  expect(result.stdout).toContain("FAIL  install");
+  expect(result.stdout).toContain(
+    "patchedDependencies patches @pierre/words@0.2.2, which ships as a fork tarball.",
+  );
+});
+
+it("misses the cache when only the Bun install state changes", () => {
+  using project = launcherFixture();
+  project.write(
+    "package.json",
+    JSON.stringify({
+      ...fixtureManifest,
+      patchedDependencies: { "left-pad@1.3.0": "patches/left-pad@1.3.0.patch" },
+    }),
+  );
+  const tag = (hash: string) =>
+    NodePath.join(project.root, "node_modules/.bun/left-pad@1.3.0/node_modules/left-pad", hash);
+  project.write(NodePath.relative(project.root, tag(".bun-tag-1")), "");
+  expect(project.run().stdout).toContain("  cache: updated");
+  expect(project.run().stdout).toContain("  cache: hit");
+
+  NodeFS.renameSync(tag(".bun-tag-1"), tag(".bun-tag-2"));
+  const repatched = project.run();
+  expect(repatched.stdout, "a changed patch").toContain("  cache: updated");
+
+  project.write("node_modules/.bun/is-number@7.0.0/node_modules/is-number/package.json", "{}");
+  const reinstalled = project.run();
+  expect(reinstalled.stdout, "a new store entry").toContain("  cache: updated");
 });
 
 it("extracts the first diagnostic line in compactStepOutput and handles non-diagnostic walls", () => {

@@ -3,8 +3,7 @@
 // changed files, knip, generated GraphQL operations, typecheck of the affected
 // packages and their dependents, the test files beside the changed files, and
 // React Compiler coverage of the changed client files, which those miss.
-// A dependency change also gets the unused-patch install check below. CI still
-// runs the full test suites and the jobs listed in the summary.
+// CI still runs the full test suites and the jobs listed in the summary.
 //
 //   vp run check:changed                  compare against the closest merge base with any remote main
 //   vp run check:changed <ref>            compare against the merge base with <ref>
@@ -154,6 +153,7 @@ const CacheEntry = Schema.fromJsonString(
 );
 const decodeCacheEntry = Schema.decodeEffect(CacheEntry);
 const encodeCacheEntry = Schema.encodeEffect(CacheEntry);
+const Dependencies = Schema.Record(Schema.String, Schema.String);
 const decodeRootPackageJson = Schema.decodeEffect(
   Schema.fromJsonString(
     Schema.Struct({
@@ -161,9 +161,72 @@ const decodeRootPackageJson = Schema.decodeEffect(
         "knip:check:files": Schema.String,
         "knip:check:exports": Schema.String,
       }),
+      patchedDependencies: Schema.optionalKey(Dependencies),
     }),
   ),
 );
+const decodeAppPackageJson = Schema.decodeEffect(
+  Schema.fromJsonString(Schema.Struct({ dependencies: Schema.optionalKey(Dependencies) })),
+);
+
+interface PackageVersion {
+  readonly name: string;
+  readonly version: string;
+}
+
+const splitPackage = (spec: string): PackageVersion => {
+  const at = spec.lastIndexOf("@");
+  return at > 0
+    ? { name: spec.slice(0, at), version: spec.slice(at + 1) }
+    : { name: spec, version: "" };
+};
+
+const ALLOWED_PEER_MISMATCHES: ReadonlyArray<
+  (peer: PackageVersion, dependent: PackageVersion) => boolean
+> = [
+  (peer) => peer.name === "typescript" || peer.name === "vite",
+  // The react-native-screens fork is a 5.x prerelease, outside the ">= 4.0.0" peer range.
+  (peer, dependent) =>
+    peer.name === "react-native-screens" && dependent.name === "@react-navigation/native-stack",
+  // ws 7 uses only isValidUTF8 from utf-8-validate, and version 6 keeps it.
+  (peer, dependent) =>
+    peer.name === "utf-8-validate" &&
+    peer.version.startsWith("6.") &&
+    dependent.name === "ws" &&
+    dependent.version.startsWith("7."),
+];
+
+const UNUSED_PATCH = /^warn: \S+ no longer applies \(.+\)$/;
+const UNMET_PEER = /^warn: incorrect peer dependency "([^"]+)": "([^"]+)" requires "[^"]+"$/;
+
+const installProblems = (output: string) => {
+  const lines = output.split(/\r?\n/).map((line) => line.replace(ANSI_ESCAPE, "").trim());
+  return {
+    unusedPatches: lines.filter((line) => UNUSED_PATCH.test(line)),
+    unmetPeers: lines.filter((line) => {
+      const match = UNMET_PEER.exec(line);
+      if (match === null) return false;
+      const [, peer = "", dependent = ""] = match;
+      return !ALLOWED_PEER_MISMATCHES.some((allowed) =>
+        allowed(splitPackage(peer), splitPackage(dependent)),
+      );
+    }),
+  };
+};
+
+const forkTarballPatches = (
+  patchedDependencies: Readonly<Record<string, string>>,
+  appDependencies: ReadonlyArray<Readonly<Record<string, string>>>,
+) => {
+  const forks = new Set(
+    appDependencies.flatMap((dependencies) =>
+      Object.entries(dependencies).flatMap(([name, spec]) =>
+        spec.startsWith("file:deps/") ? [name] : [],
+      ),
+    ),
+  );
+  return Object.keys(patchedDependencies).filter((key) => forks.has(splitPackage(key).name));
+};
 
 const collectBytes = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>) =>
   Stream.runCollect(stream).pipe(Effect.map((chunks) => Buffer.concat(chunks)));
@@ -233,7 +296,7 @@ export const changedInputCategories = (
     before[category] === after[category] ? [] : [label],
   );
 
-// Pathspecs don't stop git from walking an ignored directory, and on Windows it follows pnpm's
+// Pathspecs do not stop git from walking an ignored directory, and on Windows it follows the
 // junctions in node_modules until MAX_PATH. `--directory` lists one without entering it.
 export const ignoredCheckInputs = Effect.fn("checkChanged.ignoredCheckInputs")(function* (
   root: string,
@@ -378,6 +441,36 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   }
   yield* Console.log(`check:changed: ${files.length} files since ${base.slice(0, 12)} (${ref})`);
 
+  const rootPackage = yield* fs
+    .readFileString(inRoot("package.json"))
+    .pipe(Effect.flatMap(decodeRootPackageJson), Effect.orDie);
+  const patchedDependencies = rootPackage.patchedDependencies ?? {};
+
+  // Bun keeps no install record: each store entry names a version, and a patched package
+  // holds a .bun-tag-<hash> file that changes with its patch.
+  const installState = Effect.gen(function* () {
+    const store = inRoot("node_modules/.bun");
+    if (!(yield* fs.exists(store))) return "";
+    const entries = (yield* fs.readDirectory(store)).sort();
+    const tags: Array<string> = [];
+    for (const { name, version } of Object.keys(patchedDependencies).map(splitPackage)) {
+      const entry = `${name.replace("/", "+")}@${version}`;
+      for (const variant of entries.filter(
+        (candidate) => candidate === entry || candidate.startsWith(`${entry}+`),
+      )) {
+        const packageFiles = yield* fs.readDirectory(
+          path.join(store, variant, "node_modules", name),
+        );
+        for (const file of packageFiles) {
+          if (file.startsWith(".bun-tag-")) tags.push(`${variant}/${file}`);
+        }
+      }
+    }
+    return NodeCrypto.createHash("sha256")
+      .update([...entries, ...tags.sort()].join("\0"))
+      .digest("hex");
+  });
+
   // Ignored generated sources, declarations, env files, and install state affect check results.
   // Hash each category separately so a post-run mismatch names which kind of input changed.
   const ci = Option.getOrElse(yield* Config.option(Config.String("CI")), () => "");
@@ -426,7 +519,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
       generated: yield* hashFiles(byCategory.generated),
       declarations: yield* hashFiles(byCategory.declarations),
       env: yield* hashFiles(byCategory.env),
-      install: yield* hashFiles(["node_modules/.modules.yaml", "node_modules/.pnpm/lock.yaml"]),
+      install: yield* installState,
     };
     const keyHash = NodeCrypto.createHash("sha256");
     // CI changes test behavior (vite.config.ts rejects .only under CI).
@@ -564,9 +657,6 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   const runKnip = files.some(
     (file) => CODE.test(file) || path.basename(file) === "package.json" || file === "knip.jsonc",
   );
-  const rootPackage = yield* fs
-    .readFileString(inRoot("package.json"))
-    .pipe(Effect.flatMap(decodeRootPackageJson), Effect.orDie);
   const knipPasses: Array<Array<string>> = [];
   for (const command of [
     rootPackage.scripts["knip:check:files"],
@@ -579,32 +669,44 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     knipPasses.push(["exec", "knip", ...args]);
   }
 
-  // A version bump can leave a patch unused, causing pnpm to reject the install
-  // with ERR_PNPM_UNUSED_PATCH. Check it here as Release Smoke does in CI.
-  const runPatchCheck = files.some(
+  const runInstallCheck = files.some(
     (file) =>
-      file === "pnpm-workspace.yaml" ||
-      file === "pnpm-lock.yaml" ||
-      file === ".pnpmfile.cjs" ||
+      file === "bun.lock" ||
+      file === "bunfig.toml" ||
       file.startsWith("patches/") ||
       file.startsWith("apps/mobile/deps/") ||
       file.startsWith("apps/web/deps/") ||
       path.basename(file) === "package.json",
   );
 
-  // Resolve without the lockfile in a temp copy to preserve the working tree and lockfile.
-  // Copy mobile modules too: they are file: dependencies, not workspace packages.
-  // Cached registry metadata limits this to patches stranded by local changes, not registry drift.
-  const checkPatches = Effect.scoped(
+  // Bun reports an unmet peer only while it links a fresh resolution, and only with --verbose.
+  const checkInstall = Effect.scoped(
     Effect.gen(function* () {
-      const temp = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-patch-check-" });
+      const appDependencies: Array<Readonly<Record<string, string>>> = [];
+      for (const app of ["apps/mobile", "apps/web"]) {
+        const manifest = inRoot(`${app}/package.json`);
+        if (!(yield* fs.exists(manifest))) continue;
+        const { dependencies = {} } = yield* fs
+          .readFileString(manifest)
+          .pipe(Effect.flatMap(decodeAppPackageJson));
+        appDependencies.push(dependencies);
+      }
+      const section = (found: ReadonlyArray<string>, advice: string) =>
+        found.length > 0 ? [...found, advice] : [];
+      const forkReport = section(
+        forkTarballPatches(patchedDependencies, appDependencies).map(
+          (key) => `patchedDependencies patches ${key}, which ships as a fork tarball.`,
+        ),
+        "Change the fork and replace its tarball instead (deps/README.md beside it).",
+      );
+
+      const temp = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-install-check-" });
       const copy = Effect.fnUntraced(function* (relative: string) {
         const dest = path.join(temp, relative);
         yield* fs.makeDirectory(path.dirname(dest), { recursive: true });
         yield* fs.copy(inRoot(relative), dest);
       });
       yield* copy("package.json");
-      yield* copy("pnpm-workspace.yaml");
       for (const pkg of packages) yield* copy(`${pkg.dir}/package.json`);
       const modulesDir = "apps/mobile/modules";
       if (yield* fs.exists(inRoot(modulesDir))) {
@@ -613,19 +715,29 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
           if (yield* fs.exists(inRoot(manifest))) yield* copy(manifest);
         }
       }
-      for (const extra of ["apps/mobile/deps", "apps/web/deps", "patches", ".pnpmfile.cjs"]) {
+      for (const extra of ["bunfig.toml", "apps/mobile/deps", "apps/web/deps", "patches"]) {
         if (yield* fs.exists(inRoot(extra))) yield* copy(extra);
       }
-      const result = yield* vp(["install", "--lockfile-only", "--ignore-scripts"], temp);
-      if (result.ok || !result.output.includes("ERR_PNPM_UNUSED_PATCH")) return result;
-      return {
-        ok: false,
-        output:
-          `${result.output}\nUnused dependency patches: remove each patch named above from ` +
-          "patchedDependencies in pnpm-workspace.yaml and from patches/, " +
-          "update it to the version the install resolves, " +
-          "or pin the dependency that pulls it in to the patched version.",
-      };
+      const result = yield* vp(["install", "--ignore-scripts", "--", "--verbose"], temp);
+      if (!result.ok) {
+        return { ok: false, output: [compactStepOutput(result.output), ...forkReport].join("\n") };
+      }
+      const { unusedPatches, unmetPeers } = installProblems(result.output);
+      const report = [
+        ...forkReport,
+        ...section(
+          unusedPatches,
+          "Unused dependency patches: remove each from patchedDependencies in package.json and " +
+            "from patches/, update it to the version the install resolves, " +
+            "or pin the dependency that pulls it in to the patched version.",
+        ),
+        ...section(
+          unmetPeers,
+          "Unmet peer dependencies: align the versions, " +
+            "or allow the pair in ALLOWED_PEER_MISMATCHES in scripts/check-changed.ts.",
+        ),
+      ];
+      return { ok: report.length === 0, output: report.join("\n") };
     }),
   ).pipe(Effect.catch((error) => Effect.succeed({ ok: false, output: error.message })));
 
@@ -640,7 +752,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   const compilerFiles = compilerApps.reduce((count, app) => count + app.names.length, 0);
 
   const steps: Array<Step<never>> = [
-    ...(runPatchCheck ? [{ name: "unused patches", run: checkPatches }] : []),
+    ...(runInstallCheck ? [{ name: "install", run: checkInstall }] : []),
     ...(preResults.length === 0 && present.length > 0
       ? [command("format", ["fmt", "--check", "--no-error-on-unmatched-pattern", ...present])]
       : []),
@@ -732,7 +844,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     "release smoke": outputs.release_smoke,
   }).flatMap(([job, runs]) => (runs ? [job] : []));
   if (ciOnly.length > 0) summary.push(`  CI also runs: ${ciOnly.join(", ")}`);
-  if (!runPatchCheck) summary.push("  unused patch check skipped: no dependency files changed");
+  if (!runInstallCheck) summary.push("  install check skipped: no dependency files changed");
   if (!runKnip) summary.push("  knip skipped: no code or manifest changed");
   yield* Console.log(`\n${summary.join("\n")}`);
 

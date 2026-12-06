@@ -509,10 +509,12 @@ const generateSchemas = Effect.fn("generateSchemas")(function* (skipDownload: bo
   );
 
   const { generatedDir } = yield* getGeneratedPaths();
+  const path = yield* Path.Path;
+  const vpBin = yield* path.fromFileUrl(new URL(import.meta.resolve("vite-plus/bin")));
   yield* Effect.service(ChildProcessSpawner.ChildProcessSpawner).pipe(
     Effect.flatMap((spawner) =>
       spawner.spawn(
-        ChildProcess.make("pnpm", ["exec", "vp", "fmt", generatedDir], {
+        ChildProcess.make(process.execPath, [vpBin, "fmt", generatedDir], {
           stdin: "ignore",
           stdout: "inherit",
           stderr: "inherit",

@@ -130,13 +130,8 @@ export function packageOf(source: string) {
 
 /** A sourcemapped path as a short, stable name: libraries as `nm:<path in the package>`. */
 export function normalizeSource(source: string) {
-  if (source.includes("node_modules/")) {
-    return `nm:${source
-      .split("node_modules/")
-      .pop()!
-      .replace(/^\.pnpm\/[^/]+\/node_modules\//, "")}`;
-  }
-  return source;
+  const library = source.lastIndexOf("node_modules/");
+  return library < 0 ? source : `nm:${source.slice(library + "node_modules/".length)}`;
 }
 
 interface Thread {

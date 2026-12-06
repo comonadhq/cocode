@@ -32,6 +32,7 @@ import {
 
 const REPO_ROOT = NodePath.resolve(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)), "..");
 const MOBILE_ROOT = NodePath.join(REPO_ROOT, "apps/mobile");
+const EXPO_BIN = NodePath.join(MOBILE_ROOT, "node_modules/.bin/expo");
 const ANDROID_PACKAGE = "uk.co.comonad.cocode";
 const APP_SCHEME = "cocode";
 // Manifest flags update expo-dev-launcher preferences before loading, hiding dev chrome in captures.
@@ -417,7 +418,7 @@ function printUsage(config: ShowcaseConfig): void {
   NodeProcess.stdout.write(`App screenshot showcase
 
 Usage:
-  pnpm --filter @cocode/mobile screenshots [options]
+  vp run --filter @cocode/mobile screenshots [options]
 
 Options:
   --platform ios|android|all  Capture one platform (repeatable)
@@ -675,17 +676,13 @@ export function encodeAndroidPairingUrls(pairingUrls: ReadonlyArray<string>): st
 }
 
 function startMetro(config: ShowcaseConfig): NodeChildProcess.ChildProcess {
-  return spawnProcess(
-    "pnpm",
-    ["exec", "expo", "start", "--dev-client", "--port", String(config.metroPort)],
-    {
-      cwd: MOBILE_ROOT,
-      env: {
-        ...MOBILE_BUILD_ENV,
-        EXPO_PUBLIC_SHOWCASE: "1",
-      },
+  return spawnProcess(EXPO_BIN, ["start", "--dev-client", "--port", String(config.metroPort)], {
+    cwd: MOBILE_ROOT,
+    env: {
+      ...MOBILE_BUILD_ENV,
+      EXPO_PUBLIC_SHOWCASE: "1",
     },
-  );
+  });
 }
 
 async function warmMetroBundle(
@@ -699,7 +696,7 @@ async function warmMetroBundle(
 
 async function buildIos(): Promise<string> {
   const derivedData = NodePath.join(MOBILE_ROOT, ".showcase/ios-derived-data");
-  await runCommand("pnpm", ["exec", "expo", "prebuild", "--clean", "--platform", "ios"], {
+  await runCommand(EXPO_BIN, ["prebuild", "--clean", "--platform", "ios"], {
     cwd: MOBILE_ROOT,
     env: MOBILE_BUILD_ENV,
   });
@@ -727,7 +724,7 @@ async function buildIos(): Promise<string> {
 }
 
 async function buildAndroid(abis: ReadonlyArray<string>): Promise<string> {
-  await runCommand("pnpm", ["exec", "expo", "prebuild", "--clean", "--platform", "android"], {
+  await runCommand(EXPO_BIN, ["prebuild", "--clean", "--platform", "android"], {
     cwd: MOBILE_ROOT,
     env: MOBILE_BUILD_ENV,
   });

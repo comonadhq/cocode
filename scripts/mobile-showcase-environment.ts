@@ -25,14 +25,14 @@ const PROJECT_SCRIPTS = JSON.stringify([
   {
     id: "dev",
     name: "Dev",
-    command: "pnpm dev",
+    command: "vp run dev",
     icon: "play",
     runOnWorktreeCreate: false,
   },
   {
     id: "test",
     name: "Tests",
-    command: "pnpm test",
+    command: "vp run test",
     icon: "test",
     runOnWorktreeCreate: false,
   },
