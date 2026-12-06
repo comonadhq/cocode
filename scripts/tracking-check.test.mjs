@@ -55,7 +55,7 @@ it.each([
 
 it("does not treat arbitrary Cursor patch text as unchanged vendor context", () => {
   NodeAssert.deepEqual(idsIn("apps/server/schema/expo.graphql", "type PostHogEvent"), []);
-  NodeAssert.deepEqual(idsIn("pnpm-lock.yaml", "/@distilled.cloud/axiom@1.0.0"), []);
+  NodeAssert.deepEqual(idsIn("bun.lock", "/@distilled.cloud/axiom@1.0.0"), []);
   const vendorContext = 'fetch("https://us.i.posthog.com/batch/")';
   NodeAssert.deepEqual(idsIn("patches/@cursor__sdk@1.2.0.patch", vendorContext), ["posthog"]);
   NodeAssert.deepEqual(idsIn("apps/server/src/x.ts", vendorContext), ["posthog"]);

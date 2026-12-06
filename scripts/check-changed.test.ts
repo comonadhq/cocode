@@ -227,7 +227,7 @@ const env = {
 
 const fixtureManifest = {
   type: "module",
-  workspaces: ["packages/*"],
+  workspaces: { packages: ["packages/*"] },
   scripts: {
     "knip:check:files": "knip --include files",
     "knip:check:exports": "knip --exports",
@@ -247,7 +247,6 @@ function launcherFixture() {
     write(file, NodeFS.readFileSync(NodePath.join(import.meta.dirname, "..", file), "utf8"));
   }
   write(".gitignore", "node_modules/\nrecords/\n");
-  write("pnpm-workspace.yaml", "packages:\n  - packages/*\n");
   write("package.json", JSON.stringify(fixtureManifest));
   write("packages/example/package.json", JSON.stringify({ name: "example" }));
   const source = "packages/example/space & (draft) %PATH% ! 研究.ts";
