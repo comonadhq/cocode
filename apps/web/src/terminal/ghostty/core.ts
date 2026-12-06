@@ -227,7 +227,7 @@ function ghosttyCellText(codepointView: DataView, graphemeLength: number, byteOf
   let text = "";
   for (let start = 0; start < graphemeLength; start += CHUNK_SIZE) {
     const count = Math.min(CHUNK_SIZE, graphemeLength - start);
-    const codes = new Array<number>(count);
+    const codes = new Uint32Array(count);
     for (let index = 0; index < count; index += 1) {
       codes[index] = codepointView.getUint32(byteOffset + (start + index) * 4, true);
     }
