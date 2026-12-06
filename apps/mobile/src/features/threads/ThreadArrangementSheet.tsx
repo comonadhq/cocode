@@ -329,13 +329,11 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
     };
     setPreview({ ...drag.current });
     update(0);
-    // oxlint-disable-next-line react/purity -- runs in an event handler (oxc#27309)
-    let last = performance.now();
-    const tick = () => {
+    let last: number | null = null;
+    const tick = (timestamp: number) => {
       const current = drag.current;
       if (!current) return;
-      const timestamp = performance.now();
-      const dt = Math.min(timestamp - last, 32);
+      const dt = last === null ? 0 : Math.min(timestamp - last, 32);
       last = timestamp;
       const bounds = geometry.current;
       const y = current.startY + current.translation;
