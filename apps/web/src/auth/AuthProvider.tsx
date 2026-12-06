@@ -4,13 +4,21 @@ import {
   type Session,
   type SupabaseClient,
 } from "@supabase/supabase-js";
-import { desktopAuthRedirect } from "@cocode/shared/auth";
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { completeAuthCallback } from "@cocode/client-runtime/google-sign-in";
+import { desktopAuthRedirect, readAuthCallback, type AuthCallback } from "@cocode/shared/auth";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useState,
+  type ReactNode,
+} from "react";
 
 import { resolveCloudPublicConfig } from "../cloud/publicConfig";
-import { SignInScreen, type SignInScreenProps } from "./SignInScreen";
-import { requiresSignInGate } from "./signInGate";
-import { normalizeSignInCode, signInResendRemainingMs } from "./signInForm";
+import { startGoogleSignIn, type GoogleSignInStatus } from "./googleSignIn";
+import { SignInScreen, type SignInMethod } from "./SignInScreen";
+import { canStartGoogleSignIn, requiresSignInGate } from "./signInGate";
 import { Dialog, DialogPopup } from "../components/ui/dialog";
 
 export interface AuthSessionTokens {
@@ -42,7 +50,7 @@ const signedOut: AuthState = {
 };
 
 const AuthContext = createContext<AuthState>(signedOut);
-const GateClientContext = createContext<SupabaseClient | null>(null);
+const SignInContext = createContext<SignInMethod | null>(null);
 const supabaseClients = new Map<string, SupabaseClient>();
 
 function supabaseClient(url: string, publishableKey: string): SupabaseClient {
@@ -53,7 +61,7 @@ function supabaseClient(url: string, publishableKey: string): SupabaseClient {
   const client = createClient(url, publishableKey, {
     auth: {
       flowType: "pkce",
-      detectSessionInUrl: !isDesktopShell(),
+      detectSessionInUrl: false,
       persistSession: true,
       autoRefreshToken: true,
     },
@@ -66,14 +74,6 @@ let openSignInDialog = () => {};
 
 export function requestSignInDialog(): void {
   openSignInDialog();
-}
-
-function authRedirectTo(): string {
-  if (typeof window === "undefined") return "";
-  if (window.location.protocol.startsWith("cocode")) {
-    return desktopAuthRedirect(window.location.protocol);
-  }
-  return window.location.origin;
 }
 
 function isDesktopShell(): boolean {
@@ -97,99 +97,26 @@ export function useAuth(_options?: { readonly treatPendingAsSignedOut?: boolean 
   return useContext(AuthContext);
 }
 
-function useSignInForm(client: SupabaseClient) {
-  const [email, setEmail] = useState("");
-  const [code, setCode] = useState("");
-  const [sent, setSent] = useState(false);
-  const [sentAt, setSentAt] = useState<number | null>(null);
-  const [now, setNow] = useState(() => Date.now());
-  const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- A timer ticks the resend countdown while the code is pending.
-  useEffect(() => {
-    if (sentAt === null) return;
-    const id = window.setInterval(() => setNow(Date.now()), 250);
-    return () => window.clearInterval(id);
-  }, [sentAt]);
-
-  const sendEmail = async () => {
-    setPending(true);
-    setError(null);
-    const result = await client.auth.signInWithOtp({
-      email: email.trim(),
-      options: { emailRedirectTo: authRedirectTo(), shouldCreateUser: false },
-    });
-    setPending(false);
-    if (result.error) {
-      setError(result.error.message);
-      return;
-    }
-    const sentNow = Date.now();
-    setSent(true);
-    setSentAt(sentNow);
-    setNow(sentNow);
-  };
-
-  const verify = async () => {
-    setPending(true);
-    setError(null);
-    const result = await client.auth.verifyOtp({
-      email: email.trim(),
-      token: code,
-      type: "email",
-    });
-    setPending(false);
-    if (result.error) setError(result.error.message);
-  };
-
-  const resendSeconds =
-    sentAt === null ? 0 : Math.ceil(signInResendRemainingMs(sentAt, now) / 1000);
-
-  return {
-    email,
-    code,
-    sent,
-    error,
-    pending,
-    resendSeconds,
-    onEmailChange: setEmail,
-    onCodeChange: (value: string) => setCode(normalizeSignInCode(value)),
-    onSubmit: () => void (sent ? verify() : sendEmail()),
-    onResend: () => {
-      if (resendSeconds > 0) return;
-      void sendEmail();
-    },
-  };
-}
-
 function SignInDialog({
-  client,
+  method,
   open,
   onOpenChange,
 }: {
-  readonly client: SupabaseClient;
+  readonly method: SignInMethod;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogPopup>
-        <SignInForm client={client} variant="card" />
+        <SignInScreen method={method} variant="card" />
       </DialogPopup>
     </Dialog>
   );
 }
 
-function SignInForm({
-  client,
-  variant,
-}: {
-  readonly client: SupabaseClient;
-  readonly variant: NonNullable<SignInScreenProps["variant"]>;
-}) {
-  const form = useSignInForm(client);
-  return <SignInScreen variant={variant} {...form} />;
+function isGatedOrigin(): boolean {
+  return requiresSignInGate(window.location.hostname, isDesktopShell());
 }
 
 /**
@@ -199,19 +126,20 @@ function SignInForm({
  */
 export function HostedSignInGate({ children }: { readonly children: ReactNode }) {
   const auth = useContext(AuthContext);
-  const client = useContext(GateClientContext);
-  if (
-    typeof window === "undefined" ||
-    !requiresSignInGate(window.location.hostname, isDesktopShell())
-  ) {
-    return children;
-  }
-  if (!client || !auth.isLoaded) return null;
-  if (!auth.isSignedIn) return <SignInForm client={client} variant="page" />;
+  const method = useContext(SignInContext);
+  if (typeof window === "undefined" || !isGatedOrigin()) return children;
+  if (!method || !auth.isLoaded) return null;
+  if (!auth.isSignedIn) return <SignInScreen method={method} variant="page" />;
   return children;
 }
 
-export function AuthProvider({ children }: { readonly children: ReactNode }) {
+export function AuthProvider({
+  children,
+  authReturn = null,
+}: {
+  readonly children: ReactNode;
+  readonly authReturn?: AuthCallback | null;
+}) {
   const config = resolveCloudPublicConfig();
   const client =
     config.supabaseUrl && config.supabasePublishableKey
@@ -221,6 +149,9 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
   const [loaded, setLoaded] = useState(client === null);
   const [authConfirmed, setAuthConfirmed] = useState(false);
   const [signInOpen, setSignInOpen] = useState(false);
+  const [signInStatus, setSignInStatus] = useState<GoogleSignInStatus>(
+    authReturn !== null && client !== null ? { kind: "completing" } : { kind: "idle" },
+  );
 
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Registers the module-level sign-in opener while the provider is mounted.
   useEffect(() => {
@@ -296,7 +227,10 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
   const [seenAccessToken, setSeenAccessToken] = useState(accessToken);
   if (accessToken !== seenAccessToken) {
     setSeenAccessToken(accessToken);
-    if (accessToken !== null) setSignInOpen(false);
+    if (accessToken !== null) {
+      setSignInOpen(false);
+      setSignInStatus({ kind: "idle" });
+    }
   }
 
   // Desktop update checks download from the signed-in-only release feed.
@@ -307,19 +241,35 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
     void window.desktopBridge?.setUpdateFeedToken?.(accessToken).catch(() => {});
   }, [accessToken, loaded]);
 
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Listens for desktop auth callbacks from the main process while mounted.
+  const isWaitingForBrowser = useEffectEvent(() => signInStatus.kind === "waiting-for-browser");
+
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Settles each return from Google while mounted: the web auth return, desktop auth callbacks, and a Back that restores this page from the back/forward cache.
   useEffect(() => {
-    const subscribe = (
-      window.desktopBridge as
-        | { onAuthCallback?: (listener: (url: string) => void) => () => void }
-        | undefined
-    )?.onAuthCallback;
-    if (!client || !subscribe) return;
-    return subscribe((url) => {
-      const code = new URL(url).searchParams.get("code");
-      if (code) void client.auth.exchangeCodeForSession(code);
+    if (!client) return;
+    let active = true;
+    const complete = (callback: AuthCallback) =>
+      void completeAuthCallback(client, callback).then((next) => {
+        if (active) setSignInStatus(next);
+      });
+    if (authReturn !== null) complete(authReturn);
+    const unsubscribe = window.desktopBridge?.onAuthCallback?.((url) => {
+      if (!isWaitingForBrowser()) return;
+      const callback = readAuthCallback(url, desktopAuthRedirect(window.location.protocol));
+      if (callback === null) return;
+      setSignInStatus({ kind: "completing" });
+      complete(callback);
     });
-  }, [client]);
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      setSignInStatus((status) => (status.kind === "redirecting" ? { kind: "idle" } : status));
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => {
+      active = false;
+      unsubscribe?.();
+      window.removeEventListener("pageshow", onPageShow);
+    };
+  }, [authReturn, client]);
 
   const value: AuthState = client
     ? {
@@ -336,11 +286,37 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
       }
     : signedOut;
 
+  const signInMethod: SignInMethod | null =
+    client === null
+      ? null
+      : canStartGoogleSignIn(window.location.hostname, isDesktopShell())
+        ? {
+            kind: "google",
+            status: signInStatus,
+            onContinue: () => {
+              setSignInStatus({ kind: "redirecting" });
+              void startGoogleSignIn(client).then(setSignInStatus);
+            },
+          }
+        : { kind: "elsewhere" };
+
+  const onSignInOpenChange = (open: boolean) => {
+    setSignInOpen(open);
+    if (open || signInStatus.kind === "completing" || signInStatus.kind === "waiting-for-browser") {
+      return;
+    }
+    setSignInStatus({ kind: "idle" });
+  };
+
   return (
     <AuthContext value={value}>
-      <GateClientContext value={client}>{children}</GateClientContext>
-      {client ? (
-        <SignInDialog client={client} open={signInOpen} onOpenChange={setSignInOpen} />
+      <SignInContext value={signInMethod}>{children}</SignInContext>
+      {signInMethod ? (
+        <SignInDialog
+          method={signInMethod}
+          open={signInOpen || (signInStatus.kind === "failed" && !isGatedOrigin())}
+          onOpenChange={onSignInOpenChange}
+        />
       ) : null}
     </AuthContext>
   );

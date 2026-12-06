@@ -1,3 +1,5 @@
+import { parseUrl } from "../url.ts";
+
 export const DEVICE_CODE_TTL_MS = 10 * 60 * 1000;
 export const DEVICE_POLL_INTERVAL_SECONDS = 5;
 const DEVICE_SLOW_DOWN_INCREMENT_SECONDS = 5;
@@ -272,16 +274,43 @@ export function desktopAuthRedirect(protocol: string): string {
   return `${scheme}//auth/callback`;
 }
 
-export function readAuthCallbackCode(value: string): string | null {
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
+export type AuthCallback =
+  | { readonly kind: "code"; readonly code: string }
+  | { readonly kind: "error"; readonly message: string };
+
+export const GOOGLE_SIGN_IN_DID_NOT_FINISH = "Google sign-in did not finish. Try again.";
+const GOOGLE_ACCOUNT_NOT_LINKED =
+  "This Google account is not linked to a CoCode account. Choose another account and try again.";
+
+const callbackPath = (url: URL) => url.pathname.replace(/\/+$/u, "");
+
+const readAuthError = (params: URLSearchParams): string | undefined => {
+  if (!params.has("error") && !params.has("error_description")) return undefined;
+  return params.get("error_code") === "signup_disabled"
+    ? GOOGLE_ACCOUNT_NOT_LINKED
+    : GOOGLE_SIGN_IN_DID_NOT_FINISH;
+};
+
+/**
+ * The Supabase OAuth result of a URL with the protocol, host and path of `redirectUri`, else null.
+ * GoTrue can put the error in the query or the hash, so it reads both.
+ * An error `message` is fixed text, never the URL's `error_description`.
+ */
+export function readAuthCallback(value: string, redirectUri: string): AuthCallback | null {
+  const url = parseUrl(value);
+  const redirect = parseUrl(redirectUri);
+  if (
+    url === null ||
+    redirect === null ||
+    url.protocol !== redirect.protocol ||
+    url.host !== redirect.host ||
+    callbackPath(url) !== callbackPath(redirect)
+  ) {
     return null;
   }
-  if (!url.protocol.startsWith("cocode")) return null;
-  if (url.hostname !== "auth") return null;
-  if (url.pathname.replace(/\/+$/u, "") !== "/callback") return null;
+  const message =
+    readAuthError(url.searchParams) ?? readAuthError(new URLSearchParams(url.hash.slice(1)));
+  if (message !== undefined) return { kind: "error", message };
   const code = url.searchParams.get("code")?.trim();
-  return code ? code : null;
+  return code ? { kind: "code", code } : null;
 }

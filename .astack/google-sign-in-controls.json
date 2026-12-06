@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "specs": [".astack/models/GoogleSignIn.tla"],
+  "tests": [".astack/models/GoogleSignIn.tla"],
+  "links": [
+    { "criterion": "GSI-ONE-EXCHANGE", "controls": ["gsi-model-one-exchange"] },
+    { "criterion": "GSI-STARTED-ONLY", "controls": ["gsi-model-started-only"] },
+    { "criterion": "GSI-DEVICE-CODE", "controls": ["gsi-model-device-code"] },
+    { "criterion": "GSI-RETURN-PATH", "controls": ["gsi-model-return-path"] },
+    { "criterion": "GSI-RETRY", "controls": ["gsi-model-retry"] },
+    { "criterion": "GSI-START", "controls": ["gsi-model-origin"] }
+  ]
+}

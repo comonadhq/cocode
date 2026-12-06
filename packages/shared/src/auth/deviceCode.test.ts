@@ -10,10 +10,11 @@ import {
   issueLoopbackCode,
   pkceS256Challenge,
   pollDeviceCode,
-  readAuthCallbackCode,
+  readAuthCallback,
   redeemLoopbackCode,
   sha256Hex,
   type ApprovedSession,
+  type AuthCallback,
 } from "./deviceCode.ts";
 
 const NOW = 1_700_000_000_000;
@@ -110,13 +111,88 @@ describe("device code flow", () => {
     expect(expired.record.refreshToken).toBeNull();
   });
 
-  it("builds the hosted device URL and reads desktop callbacks", () => {
+  it("builds the hosted device URL", () => {
     expect(deviceVerificationUrls("https://code.comonad.co.uk", "ABCD-EFGH")).toEqual({
       verificationUri: "https://code.comonad.co.uk/device",
       verificationUriComplete: "https://code.comonad.co.uk/device?code=ABCD-EFGH",
     });
-    expect(readAuthCallbackCode("cocode://auth/callback?code=abc")).toBe("abc");
-    expect(readAuthCallbackCode("cocode-dev://auth/callback?code=dev")).toBe("dev");
-    expect(readAuthCallbackCode("https://code.comonad.co.uk/auth/callback?code=no")).toBeNull();
+  });
+
+  const DESKTOP_CALLBACK = "cocode://auth/callback";
+  const WEB_CALLBACK = "https://code.comonad.co.uk/auth/callback";
+
+  it.each([
+    [
+      "returns the code on cocode://",
+      "cocode://auth/callback?code=abc",
+      DESKTOP_CALLBACK,
+      { kind: "code", code: "abc" },
+    ],
+    [
+      "returns the code on cocode-dev:// with a trailing slash",
+      "cocode-dev://auth/callback/?code=dev",
+      "cocode-dev://auth/callback",
+      { kind: "code", code: "dev" },
+    ],
+    [
+      "returns the code on the hosted web callback",
+      "https://code.comonad.co.uk/auth/callback?code=web",
+      WEB_CALLBACK,
+      { kind: "code", code: "web" },
+    ],
+    [
+      "names a refused account as not linked, with fixed text",
+      "cocode://auth/callback?error=access_denied&error_code=signup_disabled&error_description=Signups+not+allowed+for+this+instance",
+      DESKTOP_CALLBACK,
+      {
+        kind: "error",
+        message:
+          "This Google account is not linked to a CoCode account. Choose another account and try again.",
+      },
+    ],
+    [
+      "reads an error in the hash and never shows its error_description",
+      "https://code.comonad.co.uk/auth/callback#error=server_error&error_description=Your+session+expired.+Verify+at+evil.example",
+      WEB_CALLBACK,
+      { kind: "error", message: "Google sign-in did not finish. Try again." },
+    ],
+    [
+      "ignores a /device user code",
+      "https://code.comonad.co.uk/device?code=ABCD-EFGH",
+      WEB_CALLBACK,
+      null,
+    ],
+    [
+      "ignores a path that only starts with the callback path",
+      "cocode://auth/callbacks?code=abc",
+      DESKTOP_CALLBACK,
+      null,
+    ],
+    [
+      "ignores a provider auth return on another host",
+      "cocode-dev://app/auth/callback?code=clerk-code",
+      "cocode-dev://auth/callback",
+      null,
+    ],
+    ["ignores another scheme", "cocode-dev://auth/callback?code=dev", DESKTOP_CALLBACK, null],
+    ["ignores a launch argument that is not a URL", "--inspect", DESKTOP_CALLBACK, null],
+  ] satisfies ReadonlyArray<readonly [string, string, string, AuthCallback | null]>)(
+    "readAuthCallback %s",
+    (_, value, redirectUri, expected) => {
+      expect(readAuthCallback(value, redirectUri)).toEqual(expected);
+    },
+  );
+
+  it("reads the web callback on Safari 17, where URL.parse is missing", () => {
+    const parse = URL.parse;
+    Reflect.deleteProperty(URL, "parse");
+    try {
+      expect(readAuthCallback(`${WEB_CALLBACK}?code=web`, WEB_CALLBACK)).toEqual({
+        kind: "code",
+        code: "web",
+      });
+    } finally {
+      URL.parse = parse;
+    }
   });
 });

@@ -11,6 +11,7 @@ import { startAppServices } from "./appInit";
 import { AppRoot } from "./AppRoot";
 import { initErrorReporting, reactRootErrorHandlers } from "./errorReporting";
 import { chunkLoadState } from "./lib/chunkReloadGuard";
+import { takeWebAuthReturn } from "./auth/googleSignIn";
 import { requiresSignInGate } from "./auth/signInGate";
 import { AppAtomRegistryProvider } from "./rpc/atomRegistry";
 
@@ -18,6 +19,7 @@ const stopTrackingKeyboardLayout = trackKeyboardLayout();
 import.meta.hot?.dispose(stopTrackingKeyboardLayout);
 
 initErrorReporting();
+const authReturn = takeWebAuthReturn();
 const router = startAppServices();
 
 // Hosted origins without sign-in configuration render nothing (fail closed).
@@ -43,7 +45,7 @@ export const startup = Promise.all([
       <React.StrictMode>
         <AppAtomRegistryProvider>
           {ManagedAuthShell ? (
-            <ManagedAuthShell>{app}</ManagedAuthShell>
+            <ManagedAuthShell authReturn={authReturn}>{app}</ManagedAuthShell>
           ) : requiresSignInGate(window.location.hostname, isElectron) ? null : (
             app
           )}

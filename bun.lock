@@ -411,6 +411,7 @@
         "@cocode/source-control-core": "workspace:*",
         "@cocode/source-control-definitions": "workspace:*",
         "@pierre/diffs": "catalog:",
+        "@supabase/supabase-js": "2.81.1",
         "@zip.js/zip.js": "2.25.0",
         "effect": "catalog:",
         "jszip": "3.10.1",

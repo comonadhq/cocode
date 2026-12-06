@@ -3,21 +3,20 @@ import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 
 import { Button } from "../../components/ui/Button";
-import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
+import { AppText as Text } from "../../components/ui/AppText";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { CoCodeConnectProfilePage } from "../cloud/CoCodeConnectProfilePage";
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
 import {
-  sendEmailSignInCode,
+  signInWithGoogle,
   signOut,
   useAuth,
   useSupabaseAuthClient,
   useUser,
-  verifyEmailSignInCode,
 } from "../cloud/supabaseAuth";
 import { SettingsScreen } from "./components/SettingsScreen";
 
-type AuthAction = "email" | "verify" | "sign-out";
+type AuthAction = "google" | "sign-out";
 
 function errorMessage(error: unknown): string {
   return error instanceof Error && error.message ? error.message : "Something went wrong.";
@@ -33,9 +32,6 @@ function ConfiguredSettingsAuthRouteScreen() {
   const { user } = useUser();
   const client = useSupabaseAuthClient();
   const navigation = useNavigation();
-  const [email, setEmail] = useState("");
-  const [code, setCode] = useState("");
-  const [codeSent, setCodeSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<AuthAction | null>(null);
   const pendingRef = useRef<AuthAction | null>(null);
@@ -65,32 +61,6 @@ function ConfiguredSettingsAuthRouteScreen() {
     }
     pendingRef.current = null;
     setPending(null);
-  };
-
-  const handleSendCode = () => {
-    const trimmed = email.trim();
-    if (!trimmed.includes("@")) {
-      setError("Enter an email address.");
-      return;
-    }
-    void run("email", async () => {
-      if (!client) return;
-      await sendEmailSignInCode(client, trimmed);
-      setCodeSent(true);
-    });
-  };
-
-  const handleVerify = () => {
-    const trimmedEmail = email.trim();
-    const token = code.trim();
-    if (token.length < 6) {
-      setError("Enter the 6-digit code.");
-      return;
-    }
-    void run("verify", async () => {
-      if (!client) return;
-      await verifyEmailSignInCode(client, trimmedEmail, token);
-    });
   };
 
   const emailAddress = user?.primaryEmailAddress?.emailAddress ?? "Signed in";
@@ -127,52 +97,21 @@ function ConfiguredSettingsAuthRouteScreen() {
           keyboardShouldPersistTaps="handled"
         >
           <Text className="text-base text-foreground-muted">
-            Sign in with the email on this CoCode account.
+            Sign in with the Google account that uses your CoCode email.
           </Text>
-          <TextInput
-            accessibilityLabel="Email"
-            autoCapitalize="none"
-            autoComplete="email"
-            autoCorrect={false}
-            keyboardType="email-address"
-            onChangeText={setEmail}
-            onSubmitEditing={handleSendCode}
-            placeholder="Email"
-            returnKeyType="send"
-            textContentType="emailAddress"
-            value={email}
-          />
           <Button
-            disabled={busy || !email.trim().includes("@")}
+            disabled={busy}
             fullWidth
-            label="Send code"
-            loading={pending === "email"}
-            onPress={handleSendCode}
+            label="Continue with Google"
+            loading={pending === "google"}
+            onPress={() =>
+              void run("google", async () => {
+                if (!client) return;
+                await signInWithGoogle(client);
+              })
+            }
             tone="primary"
           />
-          {codeSent ? (
-            <>
-              <TextInput
-                accessibilityLabel="Sign-in code"
-                autoComplete="one-time-code"
-                keyboardType="number-pad"
-                maxLength={6}
-                onChangeText={setCode}
-                onSubmitEditing={handleVerify}
-                placeholder="6-digit code"
-                textContentType="oneTimeCode"
-                value={code}
-              />
-              <Button
-                disabled={busy || code.trim().length < 6}
-                fullWidth
-                label="Verify"
-                loading={pending === "verify"}
-                onPress={handleVerify}
-                tone="primary"
-              />
-            </>
-          ) : null}
           {error ? <Text className="text-sm text-danger-foreground">{error}</Text> : null}
         </ScrollView>
       ) : null}
