@@ -360,7 +360,7 @@ it("checks changed source paths through the native launcher", () => {
   expect(result.status, result.stdout + result.stderr).toBe(0);
   const calls = project.calls();
   expect(calls.find(({ args }) => args[0] === "lint")).toEqual({
-    args: ["lint", "--no-error-on-unmatched-pattern", project.source],
+    args: ["lint", "--deny-warnings", "--no-error-on-unmatched-pattern", project.source],
     cwd: project.root,
   });
   expect(calls.some(({ args }) => args[0] === "fmt" && args.includes(project.source))).toBe(true);

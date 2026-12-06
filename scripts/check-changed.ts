@@ -757,7 +757,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
       ? [command("format", ["fmt", "--check", "--no-error-on-unmatched-pattern", ...present])]
       : []),
     ...(code.length > 0
-      ? [command("lint", ["lint", "--no-error-on-unmatched-pattern", ...code])]
+      ? [command("lint", ["lint", "--deny-warnings", "--no-error-on-unmatched-pattern", ...code])]
       : []),
     ...(runKnip
       ? knipPasses.map((args, index) => command(`knip ${index + 1}/${knipPasses.length}`, args))
