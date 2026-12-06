@@ -163,8 +163,9 @@ export default defineConfig({
       "vp fmt --no-error-on-unmatched-pattern",
       "vp lint --deny-warnings --no-error-on-unmatched-pattern",
     ],
-    // React Doctor reads the staged files from the git index, so it takes no file list.
-    "apps/{web,mobile}/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}": () => "vp run doctor --staged",
+    // React Doctor --staged scans a temp copy without vite.config.ts, so it misses the React
+    // Compiler and reports the rules that the compiler turns off.
+    "apps/{web,mobile}/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}": "vp run doctor",
     // knip checks the whole repo, so it takes no file list. Any code or manifest change can leave
     // a file, export, or dependency unused.
     "{*.{js,jsx,ts,tsx,mjs,cjs,mts,cts},package.json,knip.jsonc}": () => "vp run knip:check",
