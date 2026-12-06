@@ -26,7 +26,8 @@ vi.mock("../connection/runtime", async () => {
 });
 
 function capture() {
-  let receive: ((event: { data: Float32Array | "stopped" }) => void) | undefined;
+  let listener: ((event: { data: Float32Array | "stopped" }) => void) | undefined;
+  let receive: typeof listener;
   const stopTrack = vi.fn();
   const resources = new DisposableStack();
   resources.use(
@@ -47,8 +48,11 @@ function capture() {
       "AudioWorkletNode",
       class {
         port = {
-          set onmessage(handler: typeof receive) {
-            receive = handler;
+          addEventListener(_type: "message", handler: typeof listener) {
+            listener = handler;
+          },
+          start() {
+            receive = listener;
           },
           postMessage(message: string) {
             if (message === "stop") receive?.({ data: "stopped" });
