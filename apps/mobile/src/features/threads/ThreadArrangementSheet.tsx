@@ -5,7 +5,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@cocode/client-runtime/state/shell";
 import { effectiveSnoozed } from "@cocode/client-runtime/state/thread-settled";
 import { sortInboxThreadsByReturn } from "@cocode/client-runtime/state/thread-inbox";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Animated, Modal, Pressable, useWindowDimensions, View } from "react-native";
 import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import Reanimated, { ReduceMotion, useAnimatedStyle, withTiming } from "react-native-reanimated";
@@ -64,6 +64,9 @@ type Drag = {
   destination: Destination | null;
 };
 
+const sameDestination = (a: Destination | null, b: Destination | null) =>
+  a?.targetId === b?.targetId && a?.section === b?.section && a?.placement === b?.placement;
+
 function ArrangementRow(props: {
   height: number;
   offset: number;
@@ -104,24 +107,15 @@ function DragHandle(props: {
   canMoveUp: boolean;
   canMoveDown: boolean;
 }) {
-  const latest = useRef(props);
-  /* oxlint-disable react/refs -- The pan gesture captures its callbacks once per `disabled` change; they read the latest handlers when native gesture events fire. */
-  latest.current = props;
-  const gesture = useMemo(
-    () =>
-      // oxlint-disable-next-line react/capitalized-calls -- Gesture.Pan is a gesture factory, not a React component.
-      Gesture.Pan()
-        .enabled(!props.disabled)
-        .minDistance(0)
-        .shouldCancelWhenOutside(false)
-        .runOnJS(true)
-        .onStart(() => latest.current.onStart())
-        .onUpdate((event) => latest.current.onMove(event.translationY))
-        .onEnd((event) => latest.current.onMove(event.translationY))
-        .onFinalize((_, success) => latest.current.onEnd(!success)),
-    [props.disabled, latest],
-  );
-  /* oxlint-enable react/refs */
+  const gesture = Gesture.Pan()
+    .enabled(!props.disabled)
+    .minDistance(0)
+    .shouldCancelWhenOutside(false)
+    .runOnJS(true)
+    .onStart(() => props.onStart())
+    .onUpdate((event) => props.onMove(event.translationY))
+    .onEnd((event) => props.onMove(event.translationY))
+    .onFinalize((_, success) => props.onEnd(!success));
   return (
     <GestureDetector gesture={gesture}>
       <View
@@ -259,8 +253,10 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
   const [preview, setPreview] = useState<Drag | null>(null);
   const [translateY] = useState(() => new Animated.Value(0));
   const latest = useRef({ rows, planners, moveThread });
-  // oxlint-disable-next-line react/refs -- The autoscroll rAF loop started at drag start reads the current rows and planners on every frame.
-  latest.current = { rows, planners, moveThread };
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- The autoscroll rAF loop started at drag start reads the current rows and planners on every frame.
+  useLayoutEffect(() => {
+    latest.current = { rows, planners, moveThread };
+  });
 
   function stop() {
     if (frame.current !== null) cancelAnimationFrame(frame.current);
@@ -316,11 +312,7 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
       } else if (latest.current.planners[target.section](keyOf(current.thread), candidate) !== null)
         destination = candidate;
     }
-    if (
-      current.destination?.targetId !== destination?.targetId ||
-      current.destination?.section !== destination?.section ||
-      current.destination?.placement !== destination?.placement
-    ) {
+    if (!sameDestination(current.destination, destination)) {
       current.destination = destination;
       setPreview({ ...current });
     }
