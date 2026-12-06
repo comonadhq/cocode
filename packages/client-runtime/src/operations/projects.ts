@@ -319,7 +319,7 @@ export function getNewProjectRepository(
   target: Pick<NewProjectPublishTarget, "owner">,
   workspaceRoot: string,
 ): string {
-  const folderName = workspaceRoot.split(/[\\/]/).filter(Boolean).at(-1) ?? "";
+  const folderName = workspaceRoot.split(/[\\/]/).findLast(Boolean) ?? "";
   return target.owner ? `${target.owner}/${folderName}` : folderName;
 }
 
