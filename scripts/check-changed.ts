@@ -174,6 +174,8 @@ const decodeDoctorReport = Schema.decodeEffect(
       projects: Schema.Array(
         Schema.Struct({
           directory: Schema.String,
+          complete: Schema.Boolean,
+          skippedCheckReasons: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
           diagnostics: Schema.Array(
             Schema.Struct({
               filePath: Schema.String,
@@ -786,7 +788,21 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
                 return `${file}:${line} ${plugin}/${rule} ${title}`;
               }),
           );
-          return { ok: result.ok, output: errors.join("\n") };
+          const incomplete = report.projects.flatMap(
+            ({ directory, complete, skippedCheckReasons = {} }) =>
+              complete
+                ? []
+                : [
+                    `${path.relative(root, directory)} scan is incomplete:`,
+                    ...Object.entries(skippedCheckReasons).map(
+                      ([check, reason]) => `  ${check}: ${reason}`,
+                    ),
+                  ],
+          );
+          return {
+            ok: result.ok && incomplete.length === 0,
+            output: [...errors, ...incomplete].join("\n"),
+          };
         }),
         Effect.catch((error) =>
           Effect.succeed({ ok: false, output: `${result.output}\n${error.message}` }),

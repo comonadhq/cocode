@@ -486,6 +486,23 @@ it.each([
     status: 0,
     report: ["pass  doctor"],
   },
+  {
+    problem: "a file it skipped",
+    failStep: "",
+    project: {
+      complete: false,
+      diagnostics: [],
+      skippedCheckReasons: {
+        "lint:partial":
+          "1 file(s) failed to lint and were skipped (src/App.tsx) — first failure: oxlint batch timed out: 60s budget exceeded",
+      },
+    },
+    status: 1,
+    report: [
+      "FAIL  doctor",
+      "apps/web scan is incomplete:\n  lint:partial: 1 file(s) failed to lint and were skipped (src/App.tsx)",
+    ],
+  },
 ])("exits $status on $problem from React Doctor", ({ failStep, project: scan, status, report }) => {
   using project = launcherFixture();
   project.write("apps/web/src/App.tsx", "export const App = () => null;\n");
