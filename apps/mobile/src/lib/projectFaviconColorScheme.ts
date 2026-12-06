@@ -92,15 +92,13 @@ function lastRootColor(css: string) {
   let priority = -1;
   const topLevel = replaceBlocks(css, AT_RULE_BLOCK_RE, () => "");
   for (const [, selectors = "", declarations = ""] of topLevel.matchAll(RULE_RE)) {
-    const rootSelectors = selectors
-      .replace(/<!\[CDATA\[|\]\]>/g, "")
-      .split(",")
-      .map((selector) => selector.trim().toLowerCase());
-    const specificity = rootSelectors.includes(":root")
-      ? 1
-      : rootSelectors.includes("svg")
-        ? 0
-        : -1;
+    const rootSelectors = new Set(
+      selectors
+        .replace(/<!\[CDATA\[|\]\]>/g, "")
+        .split(",")
+        .map((selector) => selector.trim().toLowerCase()),
+    );
+    const specificity = rootSelectors.has(":root") ? 1 : rootSelectors.has("svg") ? 0 : -1;
     if (specificity === -1) continue;
     for (const declaration of declarations.split(";")) {
       const separator = declaration.indexOf(":");
