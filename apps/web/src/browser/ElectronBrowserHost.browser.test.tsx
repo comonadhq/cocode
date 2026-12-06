@@ -82,6 +82,8 @@ const snapshot = (tabId: string, updatedAt: string): PreviewSessionSnapshot => (
   updatedAt,
 });
 
+const decodeServerConfig = Schema.decodeSync(ServerConfig);
+
 function setup(): Disposable {
   __resetClientSettingsPersistenceForTests();
   mocks.getClientSettings.mockReset().mockResolvedValue(DEFAULT_CLIENT_SETTINGS);
@@ -180,7 +182,7 @@ describe("ElectronBrowserHost", () => {
       browserDefaultProfileId: "default",
       browserProfiles: [{ id: "work", name: "Work", kind: "persistent" }],
     });
-    const baseConfig = Schema.decodeSync(ServerConfig)({
+    const baseConfig = decodeServerConfig({
       environment: {
         environmentId: envId,
         label: "Local",

@@ -13,8 +13,10 @@ const state = vi.hoisted(() => ({
   createPairingCredential: vi.fn(),
 }));
 
+const decodeServerConfig = Schema.decodeSync(ServerConfig);
+
 function managedConfig(environmentId: EnvironmentId) {
-  return Schema.decodeSync(ServerConfig)({
+  return decodeServerConfig({
     environment: {
       environmentId,
       label: "Managed",
