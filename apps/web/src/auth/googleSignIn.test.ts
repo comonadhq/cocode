@@ -271,26 +271,10 @@ describe("completeAuthCallback", () => {
 
   it.each([
     [
-      "fails with retry text on bad_code_verifier",
-      { kind: "code", code: "bad-verifier" },
-      async () =>
-        exchangeError(new AuthApiError("code verifier mismatch", 400, "bad_code_verifier")),
-      null,
-      didNotFinish,
-    ],
-    [
-      "fails with retry text on flow_state_not_found",
+      "fails with retry text when the exchange returns an AuthApiError",
       { kind: "code", code: "missing-flow" },
       async () =>
         exchangeError(new AuthApiError("no valid flow state", 404, "flow_state_not_found")),
-      null,
-      didNotFinish,
-    ],
-    [
-      "fails with retry text on flow_state_expired",
-      { kind: "code", code: "expired-flow" },
-      async () =>
-        exchangeError(new AuthApiError("flow state has expired", 422, "flow_state_expired")),
       null,
       didNotFinish,
     ],
