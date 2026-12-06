@@ -50,7 +50,7 @@ describe("shouldBundleCliDependency", () => {
 
 describe("isPlatformNodeUndiciImport", () => {
   const platformNode =
-    "/repo/node_modules/.pnpm/@effect+platform-node@4.1.2/node_modules/@effect/platform-node/dist";
+    "/repo/node_modules/.bun/@effect+platform-node@4.1.6+ae3e18beff2f06e3/node_modules/@effect/platform-node/dist";
   it("[control:cli-undici-from-disk] sends both imports of platform-node's Undici module to the disk loader", () => {
     assert.strictEqual(
       isPlatformNodeUndiciImport("@effect/platform-node/Undici", "/repo/a.ts"),
@@ -83,21 +83,21 @@ describe("isPlatformNodeUndiciImport", () => {
 });
 
 it.layer(NodeServices.layer)("external package dependency closure", (it) => {
-  // Read the pnpm store directly: isolation hides transitive names and exports maps can block package.json.
+  // Read the Bun store directly: isolation hides transitive names and exports maps can block package.json.
   const readInstalledPackages = Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const storeDir = path.resolve(
       path.dirname(NodeURL.fileURLToPath(import.meta.url)),
-      "../../node_modules/.pnpm",
+      "../../node_modules/.bun",
     );
 
-    // Paths under store files such as lock.yaml raise ENOTDIR, not absence.
-    const isPresent = (candidate: string) =>
-      fileSystem.exists(candidate).pipe(Effect.orElseSucceed(() => false));
+    const isPresent = fileSystem.exists;
 
+    if (!(yield* isPresent(storeDir))) {
+      return yield* Effect.die(`No package store at ${storeDir}. Run bun install first.`);
+    }
     const installed = new Map<string, PackageManifest>();
-    if (!(yield* isPresent(storeDir))) return installed;
 
     for (const entry of yield* fileSystem.readDirectory(storeDir)) {
       const modulesDir = path.join(storeDir, entry, "node_modules");
@@ -206,23 +206,29 @@ var x = 1;
 //#endregion
 `;
 
-  it("flags an external package that was inlined", () => {
+  it("flags an external package that was inlined and never reads the store directory as a package", () => {
     const source =
-      region("../../node_modules/.pnpm/node-addon-api@7.1.1/node_modules/node-addon-api/index.js") +
+      region("../../node_modules/.bun/node-addon-api@7.1.1/node_modules/node-addon-api/index.js") +
       region(
-        "../../node_modules/.pnpm/node-gyp-build-optional-packages@5.2.2/node_modules/node-gyp-build-optional-packages/index.js",
-      );
+        "../../node_modules/.bun/node-gyp-build-optional-packages@5.2.2/node_modules/node-gyp-build-optional-packages/index.js",
+      ) +
+      region("../../node_modules/.bun/effect@4.1.6/node_modules/effect/dist/Effect.js");
     const result = findInlinedExternalPackages(source);
 
     assert.deepStrictEqual(result.inlined, ["node-addon-api", "node-gyp-build-optional-packages"]);
-    assert.strictEqual(result.regionCount, 2);
+    assert.deepStrictEqual(result.inlinedPackages, [
+      "effect",
+      "node-addon-api",
+      "node-gyp-build-optional-packages",
+    ]);
+    assert.strictEqual(result.regionCount, 3);
   });
 
   it("reads the plain `// <path>` markers newer Rolldown emits", () => {
     const source = [
       "// \0rolldown/runtime.js",
       "var x = 1;",
-      "// ../../node_modules/.pnpm/node-addon-api@7.1.1/node_modules/node-addon-api/index.js",
+      "// ../../node_modules/.bun/node-addon-api@7.1.1/node_modules/node-addon-api/index.js",
       "var y = 2; // trailing comment",
       "// ../../src/server/main.ts",
       "",

@@ -77,7 +77,7 @@ export function findInlinedExternalPackages(source: string): {
   // Rolldown marks each inlined module with a `//#region <path>` line; newer
   // releases (vite-plus 1.4) emit a bare `// <path>` line instead.
   const regionPattern = /^\/\/(?:#region)?[ \t]+(\S+)[ \t]*$/gm;
-  const packagePattern = /node_modules\/((?:@[^/\s]+\/)?[^/\s]+)\//g;
+  const packagePattern = /node_modules\/((?:@[^/\s]+\/)?[^./\s][^/\s]*)\//g;
 
   let regionCount = 0;
   const inlined = new Set<string>();
@@ -87,7 +87,7 @@ export function findInlinedExternalPackages(source: string): {
     const regionPath = region[1] ?? "";
     for (const candidate of regionPath.matchAll(packagePattern)) {
       const name = candidate[1];
-      if (name === undefined || name === ".pnpm") continue;
+      if (name === undefined) continue;
       inlinedPackages.add(name);
       if (isExternalCliDependency(name)) inlined.add(name);
     }
