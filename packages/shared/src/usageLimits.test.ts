@@ -858,7 +858,7 @@ describe("pools", () => {
       { readings: [70, 87, 85.50000000000001, 1e-30, 1e-30], used: 49, left: 51 },
     ]) {
       const resetTimes = readings.map((_, index) => `2026-09-03T1${3 + index}:00:00.000Z`);
-      for (const order of [resetTimes, [...resetTimes].reverse()]) {
+      for (const order of [resetTimes, resetTimes.toReversed()]) {
         const [pooled] = collectLimitPools(
           readings.map((usedPercent, index) => ({
             key: `pooled-${index}`,
