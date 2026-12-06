@@ -9876,6 +9876,10 @@
       "obligation": "SYNC-5786-SELECTION"
     },
     {
+      "path": "scripts/agent-skills.test.ts",
+      "obligation": "SYNC-5786-SELECTION"
+    },
+    {
       "path": "scripts/apply-web-brand-assets.test.ts",
       "obligation": "SYNC-5786-SELECTION"
     },

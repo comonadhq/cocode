@@ -1,6 +1,6 @@
 # Upstream sync through nightly 5786
 
-Use the selected upstream changes from the private mirror. Preserve CoCode's accepted exclusion rules. [criterion:SYNC-5786-SELECTION]
+Use the selected upstream changes from the private mirror. Preserve CoCode's accepted exclusion rules. Agent skills and change proofs use one shared glossary. [criterion:SYNC-5786-SELECTION]
 
 Register the scheduled-run lookup index after migrations through 128. Keep the older entries and use the earliest run that matches the exact prompt. [criterion:SYNC-5786-SCHEDULED-RUN]
 

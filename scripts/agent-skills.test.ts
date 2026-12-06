@@ -2,7 +2,7 @@ import * as NodeAssert from "node:assert/strict";
 import * as NodeURL from "node:url";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
-import { Effect, FileSystem, Schema } from "effect";
+import { Effect, FileSystem, Path, Schema } from "effect";
 import { expect } from "vite-plus/test";
 
 const SetupContract = Schema.Struct({
@@ -109,6 +109,7 @@ it.layer(NodeServices.layer)("agent skills configuration", (it) => {
     () =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
+        const paths = yield* Path.Path;
         const { root, expected, documents, instructions } = yield* loadSetup();
         const configuration = resolveAgentSkills(instructions, documents, expected);
         expect(configuration).toEqual({
@@ -124,12 +125,17 @@ it.layer(NodeServices.layer)("agent skills configuration", (it) => {
           path.endsWith("/glossary.md"),
         );
         expect(sharedGlossaries).toHaveLength(1);
-        const proof = decodeProof(
-          yield* fileSystem.readFileString(
-            NodeURL.fileURLToPath(new URL(".astack/proof.json", root)),
-          ),
+        const proofDirectory = NodeURL.fileURLToPath(new URL(".astack/proof/", root));
+        const proofFiles = (yield* fileSystem.readDirectory(proofDirectory)).filter((file) =>
+          file.endsWith(".json"),
         );
-        expect(proof.domain.glossary).toBe(sharedGlossaries[0]);
+        expect(proofFiles.length).toBeGreaterThan(0);
+        for (const file of proofFiles) {
+          const proof = decodeProof(
+            yield* fileSystem.readFileString(paths.join(proofDirectory, file)),
+          );
+          expect(proof.domain.glossary, file).toBe(sharedGlossaries[0]);
+        }
         for (const path of configuration.domainPaths) {
           const target = yield* fileSystem.stat(NodeURL.fileURLToPath(new URL(path, root)));
           expect(target.type, path).toBe(path.endsWith("/") ? "Directory" : "File");

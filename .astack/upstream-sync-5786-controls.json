@@ -14,7 +14,8 @@
     "apps/mobile/src/lib/composerFiles.test.ts",
     "apps/mobile/src/lib/mediaActions.test.ts",
     "apps/server/src/mcp/McpToolAccess.test.ts",
-    "packages/client-runtime/src/state/threadShell.test.ts"
+    "packages/client-runtime/src/state/threadShell.test.ts",
+    "scripts/agent-skills.test.ts"
   ],
   "links": [
     {
@@ -24,7 +25,8 @@
         "int-selection-android-drag",
         "int-selection-deferred-r4",
         "int-selection-forbidden-vendors",
-        "int7-selection-excluded"
+        "int7-selection-excluded",
+        "AGENT-SKILLS-CONFIG"
       ]
     },
     {
