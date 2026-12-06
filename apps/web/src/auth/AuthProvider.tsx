@@ -4,10 +4,11 @@ import {
   type Session,
   type SupabaseClient,
 } from "@supabase/supabase-js";
-import { desktopAuthRedirect } from "@cocode/shared/auth";
+import { desktopAuthRedirect, readAuthCallback, type AuthCallback } from "@cocode/shared/auth";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
 import { resolveCloudPublicConfig } from "../cloud/publicConfig";
+import { completeAuthCallback, type GoogleSignInStatus } from "./googleSignIn";
 import { SignInScreen, type SignInScreenProps } from "./SignInScreen";
 import { requiresSignInGate } from "./signInGate";
 import { normalizeSignInCode, signInResendRemainingMs } from "./signInForm";
@@ -41,8 +42,13 @@ const signedOut: AuthState = {
   signOut: async () => {},
 };
 
+interface SignInContextValue {
+  readonly client: SupabaseClient;
+  readonly status: GoogleSignInStatus;
+}
+
 const AuthContext = createContext<AuthState>(signedOut);
-const GateClientContext = createContext<SupabaseClient | null>(null);
+const SignInContext = createContext<SignInContextValue | null>(null);
 const supabaseClients = new Map<string, SupabaseClient>();
 
 function supabaseClient(url: string, publishableKey: string): SupabaseClient {
@@ -53,7 +59,7 @@ function supabaseClient(url: string, publishableKey: string): SupabaseClient {
   const client = createClient(url, publishableKey, {
     auth: {
       flowType: "pkce",
-      detectSessionInUrl: !isDesktopShell(),
+      detectSessionInUrl: false,
       persistSession: true,
       autoRefreshToken: true,
     },
@@ -164,32 +170,43 @@ function useSignInForm(client: SupabaseClient) {
 }
 
 function SignInDialog({
-  client,
+  signIn,
   open,
   onOpenChange,
 }: {
-  readonly client: SupabaseClient;
+  readonly signIn: SignInContextValue;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogPopup>
-        <SignInForm client={client} variant="card" />
+        <SignInForm signIn={signIn} variant="card" />
       </DialogPopup>
     </Dialog>
   );
 }
 
 function SignInForm({
-  client,
+  signIn: { client, status },
   variant,
 }: {
-  readonly client: SupabaseClient;
+  readonly signIn: SignInContextValue;
   readonly variant: NonNullable<SignInScreenProps["variant"]>;
 }) {
   const form = useSignInForm(client);
-  return <SignInScreen variant={variant} {...form} />;
+  return (
+    <SignInScreen
+      variant={variant}
+      {...form}
+      error={form.error ?? (status.kind === "failed" ? status.message : null)}
+      pending={form.pending || status.kind === "completing"}
+    />
+  );
+}
+
+function isGatedOrigin(): boolean {
+  return requiresSignInGate(window.location.hostname, isDesktopShell());
 }
 
 /**
@@ -199,19 +216,20 @@ function SignInForm({
  */
 export function HostedSignInGate({ children }: { readonly children: ReactNode }) {
   const auth = useContext(AuthContext);
-  const client = useContext(GateClientContext);
-  if (
-    typeof window === "undefined" ||
-    !requiresSignInGate(window.location.hostname, isDesktopShell())
-  ) {
-    return children;
-  }
-  if (!client || !auth.isLoaded) return null;
-  if (!auth.isSignedIn) return <SignInForm client={client} variant="page" />;
+  const signIn = useContext(SignInContext);
+  if (typeof window === "undefined" || !isGatedOrigin()) return children;
+  if (!signIn || !auth.isLoaded) return null;
+  if (!auth.isSignedIn) return <SignInForm signIn={signIn} variant="page" />;
   return children;
 }
 
-export function AuthProvider({ children }: { readonly children: ReactNode }) {
+export function AuthProvider({
+  children,
+  authReturn = null,
+}: {
+  readonly children: ReactNode;
+  readonly authReturn?: AuthCallback | null;
+}) {
   const config = resolveCloudPublicConfig();
   const client =
     config.supabaseUrl && config.supabasePublishableKey
@@ -221,6 +239,9 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
   const [loaded, setLoaded] = useState(client === null);
   const [authConfirmed, setAuthConfirmed] = useState(false);
   const [signInOpen, setSignInOpen] = useState(false);
+  const [signInStatus, setSignInStatus] = useState<GoogleSignInStatus>(
+    authReturn !== null && client !== null ? { kind: "completing" } : { kind: "idle" },
+  );
 
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Registers the module-level sign-in opener while the provider is mounted.
   useEffect(() => {
@@ -296,7 +317,10 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
   const [seenAccessToken, setSeenAccessToken] = useState(accessToken);
   if (accessToken !== seenAccessToken) {
     setSeenAccessToken(accessToken);
-    if (accessToken !== null) setSignInOpen(false);
+    if (accessToken !== null) {
+      setSignInOpen(false);
+      setSignInStatus({ kind: "idle" });
+    }
   }
 
   // Desktop update checks download from the signed-in-only release feed.
@@ -307,19 +331,26 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
     void window.desktopBridge?.setUpdateFeedToken?.(accessToken).catch(() => {});
   }, [accessToken, loaded]);
 
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Listens for desktop auth callbacks from the main process while mounted.
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Completes the web auth return and listens for desktop auth callbacks while mounted.
   useEffect(() => {
-    const subscribe = (
-      window.desktopBridge as
-        | { onAuthCallback?: (listener: (url: string) => void) => () => void }
-        | undefined
-    )?.onAuthCallback;
-    if (!client || !subscribe) return;
-    return subscribe((url) => {
-      const code = new URL(url).searchParams.get("code");
-      if (code) void client.auth.exchangeCodeForSession(code);
+    if (!client) return;
+    let active = true;
+    const complete = (callback: AuthCallback) =>
+      void completeAuthCallback(client, callback).then((next) => {
+        if (active) setSignInStatus(next);
+      });
+    if (authReturn !== null) complete(authReturn);
+    const unsubscribe = window.desktopBridge?.onAuthCallback?.((url) => {
+      const callback = readAuthCallback(url, desktopAuthRedirect(window.location.protocol));
+      if (callback === null) return;
+      setSignInStatus({ kind: "completing" });
+      complete(callback);
     });
-  }, [client]);
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, [authReturn, client]);
 
   const value: AuthState = client
     ? {
@@ -336,11 +367,22 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
       }
     : signedOut;
 
+  const signIn: SignInContextValue | null = client ? { client, status: signInStatus } : null;
+
+  const onSignInOpenChange = (open: boolean) => {
+    setSignInOpen(open);
+    if (!open && signInStatus.kind !== "completing") setSignInStatus({ kind: "idle" });
+  };
+
   return (
     <AuthContext value={value}>
-      <GateClientContext value={client}>{children}</GateClientContext>
-      {client ? (
-        <SignInDialog client={client} open={signInOpen} onOpenChange={setSignInOpen} />
+      <SignInContext value={signIn}>{children}</SignInContext>
+      {signIn ? (
+        <SignInDialog
+          signIn={signIn}
+          open={signInOpen || (signInStatus.kind === "failed" && !isGatedOrigin())}
+          onOpenChange={onSignInOpenChange}
+        />
       ) : null}
     </AuthContext>
   );
