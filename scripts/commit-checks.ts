@@ -17,7 +17,7 @@ interface GateResult {
 }
 
 const ANSI_ESCAPE = /\u001b\[[0-9;]*m/g;
-const Dependencies = Schema.Record(Schema.String, Schema.String);
+export const Dependencies = Schema.Record(Schema.String, Schema.String);
 const decodeRootPackageJson = Schema.decodeEffect(
   Schema.fromJsonString(Schema.Struct({ patchedDependencies: Schema.optionalKey(Dependencies) })),
 );
@@ -54,7 +54,7 @@ interface PackageVersion {
   readonly version: string;
 }
 
-const splitPackage = (spec: string): PackageVersion => {
+export const splitPackage = (spec: string): PackageVersion => {
   const at = spec.lastIndexOf("@");
   return at > 0
     ? { name: spec.slice(0, at), version: spec.slice(at + 1) }

@@ -39,6 +39,7 @@ import { Argument, Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { decide, readWorkspace } from "../.github/scripts/ci-changes.cjs";
+import { Dependencies, splitPackage } from "./commit-checks.ts";
 
 const GiB = 1024 ** 3;
 
@@ -153,7 +154,6 @@ const CacheEntry = Schema.fromJsonString(
 );
 const decodeCacheEntry = Schema.decodeEffect(CacheEntry);
 const encodeCacheEntry = Schema.encodeEffect(CacheEntry);
-const Dependencies = Schema.Record(Schema.String, Schema.String);
 const decodeRootPackageJson = Schema.decodeEffect(
   Schema.fromJsonString(
     Schema.Struct({
@@ -165,18 +165,6 @@ const decodeRootPackageJson = Schema.decodeEffect(
     }),
   ),
 );
-interface PackageVersion {
-  readonly name: string;
-  readonly version: string;
-}
-
-const splitPackage = (spec: string): PackageVersion => {
-  const at = spec.lastIndexOf("@");
-  return at > 0
-    ? { name: spec.slice(0, at), version: spec.slice(at + 1) }
-    : { name: spec, version: "" };
-};
-
 const collectBytes = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>) =>
   Stream.runCollect(stream).pipe(Effect.map((chunks) => Buffer.concat(chunks)));
 
