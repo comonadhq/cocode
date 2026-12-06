@@ -17,7 +17,6 @@ import {
   BundleNotSelfContainedError,
   BuildCommandFailedError,
   parseWslRuntimeArchiveMembers,
-  readWorkspaceConfig,
   createBuildConfig,
   isTransientNotarizationTimeout,
   DESKTOP_FILE_EXCLUSIONS,
@@ -36,6 +35,7 @@ import {
   resolveMacPasskeySigningConfiguration,
   resolveMergedStageDependencies,
   resolveBuildOptions,
+  resolveStageInstallArgs,
   stageWslRuntimeArchive,
   validateMacPackagedPayload,
   validateWindowsPackagedPayload,
@@ -57,8 +57,6 @@ import {
 } from "./update-release-package-versions.ts";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { symlinksSupported } from "@cocode/shared/testing/symlinks";
-
-// Keeps pnpm from auto-installing TypeScript, a types-only peer, into the app.
 
 const makeLinuxCliArchiveFixture = Effect.fn("test.makeLinuxCliArchiveFixture")(function* (input: {
   readonly root: string;
@@ -424,24 +422,38 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }),
   );
 
-  // pnpm writes "set this to true or false" placeholders into allowBuilds when a
-  // tarball changes. pnpm ignores them, but the release build decode rejects them.
-  it.effect("decodes the repo allowBuilds and every file: tarball it names exists", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const { allowBuilds = {} } = yield* readWorkspaceConfig();
-      const repoRoot = path.join(import.meta.dirname, "..");
-      for (const key of Object.keys(allowBuilds)) {
-        const tarball = key.split("@file:")[1]?.replace(/\(patch_hash=[a-f0-9]+\)$/, "");
-        if (tarball === undefined) continue;
-        assert.isTrue(
-          yield* fs.exists(path.join(repoRoot, tarball)),
-          `allowBuilds names a missing tarball: ${key}`,
-        );
-      }
-    }),
-  );
+  it("installs each stage hoisted and production-only for the target platform", () => {
+    const targetFlags = (platform: "mac" | "linux" | "win", arch: "arm64" | "x64" | "universal") =>
+      resolveStageInstallArgs(platform, arch).slice(7);
+
+    assert.deepStrictEqual(resolveStageInstallArgs("mac", "arm64"), [
+      "install",
+      "--prod",
+      "--",
+      "--no-save",
+      "--linker",
+      "hoisted",
+      "--os",
+      "darwin",
+      "--cpu",
+      "arm64",
+    ]);
+    assert.deepStrictEqual(targetFlags("mac", "universal"), [
+      "darwin",
+      "--cpu",
+      "arm64",
+      "--cpu",
+      "x64",
+    ]);
+    assert.deepStrictEqual(targetFlags("linux", "x64"), [
+      "linux",
+      "--cpu",
+      "x64",
+      "--libc",
+      "glibc",
+    ]);
+    assert.deepStrictEqual(targetFlags("win", "arm64"), ["win32", "--cpu", "arm64"]);
+  });
 
   it("stages only the externals of both bundles in merged packages", () => {
     assert.deepStrictEqual(

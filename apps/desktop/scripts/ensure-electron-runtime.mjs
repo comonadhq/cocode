@@ -116,10 +116,8 @@ function runChecked(command, args) {
   );
 }
 
-// electron's own installer goes through @electron/get, which reuses its
-// download cache (~/.cache/electron, ~/Library/Caches/electron) and verifies
-// the bundled checksums. pnpm 11 never runs it because electron has no
-// install script, so a new worktree would otherwise download 130 MB again.
+// electron's install.js reuses the @electron/get download cache and compares its checksums.
+// Bun never runs it, because electron has no install script.
 function installFromElectronCache(electronDir) {
   const result = NodeChildProcess.spawnSync(
     process.execPath,
