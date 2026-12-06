@@ -45,7 +45,7 @@ jobs:
         with:
           fetch-depth: 2
           sparse-checkout: |
-            /pnpm-workspace.yaml
+            /package.json
             /.github/scripts/ci-changes.cjs
             /.github/actions/ci-changes/
             /*/package.json
@@ -108,13 +108,19 @@ jobs:
       - name: Check workflow secrets and vars scope
         run: node scripts/workflow-secrets-check.mjs
 
+      - name: Resolve Electron version
+        id: electron_version
+        run: |
+          version=$(node -p "require('./apps/desktop/node_modules/electron/package.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       # electron's install.js (run by ensure:electron) reads this cache before it
       # downloads from GitHub. The key changes only with the Electron version.
       - name: Cache Electron download
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/electron
-          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('node_modules/.pnpm/electron@*/node_modules/electron/package.json') }}
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ steps.electron_version.outputs.version }}
 
       - name: Ensure Electron runtime is installed
         run: vp run --filter @cocode/desktop ensure:electron
@@ -173,13 +179,19 @@ jobs:
       - name: Setup Vite+
         uses: ./.github/actions/setup-ci-deps
 
+      - name: Resolve Electron version
+        id: electron_version
+        run: |
+          version=$(node -p "require('./apps/desktop/node_modules/electron/package.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       # electron's install.js (run by ensure:electron) reads this cache before it
       # downloads from GitHub. The key changes only with the Electron version.
       - name: Cache Electron download
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/electron
-          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('node_modules/.pnpm/electron@*/node_modules/electron/package.json') }}
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ steps.electron_version.outputs.version }}
 
       - name: Ensure Electron runtime is installed
         id: electron
@@ -323,13 +335,19 @@ jobs:
       - name: Setup Vite+
         uses: ./.github/actions/setup-ci-deps
 
+      - name: Resolve Electron version
+        id: electron_version
+        run: |
+          version=$(node -p "require('./apps/desktop/node_modules/electron/package.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       # electron's install.js (run by ensure:electron) reads this cache before it
       # downloads from GitHub. The key changes only with the Electron version.
       - name: Cache Electron download
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/electron
-          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('node_modules/.pnpm/electron@*/node_modules/electron/package.json') }}
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ steps.electron_version.outputs.version }}
 
       - name: Ensure Electron runtime is installed
         run: vp run --filter @cocode/desktop ensure:electron
@@ -579,8 +597,10 @@ jobs:
         with:
           node-version-file: package.json
           cache: true
+          cache-dependency-path: bun.lock
           run-install: |
             args:
+              - --frozen-lockfile
               - --filter=@cocode/scripts...
 
       - name: Install mobile native static analysis tools

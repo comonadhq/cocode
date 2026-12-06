@@ -12,7 +12,7 @@ const steps = Array.from(release.matchAll(stepPattern), (match) => ["hosted web"
 assert.equal(steps.length, 1, "Expected the hosted web deploy step");
 
 const url = "https://cocode-fixture-pinglabs.vercel.app";
-const warning = 'Error while parsing config file: "/runner/cocode/pnpm-lock.yaml"';
+const warning = 'Error while parsing config file: "/runner/cocode/bun.lock"';
 
 function runStep(script, stdout, exitCode = 0) {
   const directory = mkdtempSync(join(tmpdir(), "cocode-vercel-output-"));
