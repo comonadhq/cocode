@@ -183,7 +183,7 @@ const decodeDoctorReport = Schema.decodeEffect(
               plugin: Schema.String,
               rule: Schema.String,
               severity: Schema.Literals(["error", "warning"]),
-              title: Schema.String,
+              message: Schema.String,
             }),
           ),
         }),
@@ -816,9 +816,9 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
           const errors = report.projects.flatMap(({ directory, diagnostics }) =>
             diagnostics
               .filter((diagnostic) => diagnostic.severity === "error")
-              .map(({ filePath, line, plugin, rule, title }) => {
+              .map(({ filePath, line, plugin, rule, message }) => {
                 const file = path.relative(root, path.resolve(directory, filePath));
-                return `${file}:${line} ${plugin}/${rule} ${title}`;
+                return `${file}:${line} ${plugin}/${rule} ${message}`;
               }),
           );
           const incomplete = report.projects.flatMap(

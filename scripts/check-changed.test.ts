@@ -482,7 +482,7 @@ const propCallbackInRender = {
   plugin: "react-doctor",
   rule: "no-prop-callback-in-render",
   severity: "error",
-  title: "Prop callback invoked during render",
+  message: "This prop callback runs during render.",
 };
 
 it.each([
@@ -493,7 +493,7 @@ it.each([
     status: 1,
     report: [
       "FAIL  doctor",
-      "apps/web/src/App.tsx:3 react-doctor/no-prop-callback-in-render Prop callback invoked during render",
+      "apps/web/src/App.tsx:3 react-doctor/no-prop-callback-in-render This prop callback runs during render.",
     ],
   },
   {
