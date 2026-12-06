@@ -199,7 +199,7 @@ const procAddresses = (ip: string, port: number) => {
     .split(".")
     .map(Number);
   const v4 = octets
-    .reverse()
+    .toReversed()
     .map((octet) => octet.toString(16).padStart(2, "0"))
     .join("")
     .toUpperCase();
