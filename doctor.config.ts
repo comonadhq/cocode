@@ -2,25 +2,6 @@ import type { ReactDoctorConfig } from "react-doctor/api";
 
 import { KNOWN_BAILOUTS } from "./apps/mobile/src/reactCompilerBailouts.ts";
 
-const REACT_COMPILER_RULES = [
-  "react-hooks-js/component-hook-factories",
-  "react-hooks-js/error-boundaries",
-  "react-hooks-js/globals",
-  "react-hooks-js/hooks",
-  "react-hooks-js/immutability",
-  "react-hooks-js/incompatible-library",
-  "react-hooks-js/preserve-manual-memoization",
-  "react-hooks-js/purity",
-  "react-hooks-js/refs",
-  "react-hooks-js/set-state-in-effect",
-  "react-hooks-js/set-state-in-render",
-  "react-hooks-js/static-components",
-  "react-hooks-js/todo",
-  "react-hooks-js/unsupported-syntax",
-  "react-hooks-js/use-memo",
-  "react-hooks-js/void-use-memo",
-];
-
 // Paths are relative to each project, apps/web or apps/mobile.
 export default {
   projects: ["apps/web", "apps/mobile"],
@@ -31,7 +12,7 @@ export default {
   ignore: {
     overrides: [
       // Known compiler bailouts: reactCompilerCoverage.test.ts fails when one compiles again.
-      { files: Object.keys(KNOWN_BAILOUTS), rules: REACT_COMPILER_RULES },
+      { files: Object.keys(KNOWN_BAILOUTS), rules: ["react-hooks-js/refs"] },
       // resetLocalDispatch is ChatView's own state setter, adjusted during render.
       {
         files: ["src/components/ChatView.tsx"],
