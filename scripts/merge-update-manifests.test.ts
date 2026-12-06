@@ -140,7 +140,7 @@ it.effect.each([
       files: [{ url, sha512, size: bytes.length }],
       extras: {},
     });
-    yield* fs.writeFile(path.join(assets, url), fixture.changeBytes ? bytes.reverse() : bytes);
+    yield* fs.writeFile(path.join(assets, url), fixture.changeBytes ? bytes.toReversed() : bytes);
     yield* fs.writeFileString(path.join(assets, "latest-mac.yml"), manifest);
     const child = yield* spawner.spawn(
       ChildProcess.make(node, ["--input-type=module", "-", assets, version], {

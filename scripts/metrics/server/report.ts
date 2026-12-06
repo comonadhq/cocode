@@ -864,7 +864,7 @@ export function heapRetainers(snapshot: HeapSnapshot, minBytes = 16_000, pathByt
       );
       if (nodeType(from) === "synthetic") break;
     }
-    const shown = steps.reverse();
+    const shown = steps.toReversed();
     return [...(shown.length > 6 ? ["…", ...shown.slice(-6)] : shown), label(node)].join(" → ");
   };
   const result = new Map<number, Retainer>();

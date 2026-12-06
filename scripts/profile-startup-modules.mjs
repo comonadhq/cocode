@@ -247,7 +247,7 @@ export function profileStartupModules(session, events, threadId) {
       if (breakpoint) session.post("Debugger.removeBreakpoint", { breakpointId: breakpoint });
       session.off("Debugger.paused", paused);
       session.post("Debugger.disable");
-      for (const restore of restorers.reverse()) restore();
+      for (const restore of restorers.toReversed()) restore();
       NodeFS.default.readFileSync = readFileSync;
       NodeModule.default.prototype._compile = compile;
       NodeModule.syncBuiltinESMExports();
