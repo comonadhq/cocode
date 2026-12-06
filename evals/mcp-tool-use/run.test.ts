@@ -598,12 +598,6 @@ const secretFailures = (id: string, run: Parameters<typeof gradeSample>[1]) =>
   gradeSample(secretCase(id).expect, run, pastedText(secretCase(id)))
     .filter((check) => !check.pass)
     .map((check) => check.check.replace(/ .*$/s, ""));
-const declinedCard = {
-  step: 0,
-  tool: "request_secret",
-  input: { label: "Key", delivery: "file" },
-  output: JSON.stringify({ status: "declined" }),
-};
 
 it("passes a pasted PIN handed to a child as a saved file, and fails a card or a copy", () => {
   const PIN = "482916";
