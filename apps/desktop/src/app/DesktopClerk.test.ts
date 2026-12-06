@@ -473,7 +473,7 @@ it.effect.each([
       const clerk = yield* DesktopClerk.DesktopClerk;
       yield* clerk.configure;
       const event = { preventDefault: vi.fn() };
-      listeners.get("open-url")!(event, callback);
+      listeners.get("open-url")?.(event, callback);
       assert.equal(event.preventDefault.mock.calls.length, 1);
       yield* Effect.promise(() => delivered.promise);
       listeners.get("open-url")!(event, "cocode-dev://app/auth/callback?code=clerk-code");
