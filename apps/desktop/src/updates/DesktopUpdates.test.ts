@@ -1,9 +1,6 @@
-import * as NodeModule from "node:module";
-
 import { assert, describe, it } from "@effect/vitest";
 import { DESKTOP_UPDATE_RESTART_MARKER_FILE } from "@cocode/contracts";
 import { ManagedPolicyFileError } from "@cocode/shared/managedPolicyFile";
-import { computeReleaseNotes } from "electron-updater/out/providers/GitHubProvider.js";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -22,18 +19,6 @@ import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import * as DesktopUpdates from "./DesktopUpdates.ts";
 import { flushCallbacks, makeHarness, type UpdatesHarnessOptions } from "./updatesTestHarness.ts";
-
-type ReleaseFeed = Parameters<typeof computeReleaseNotes>[2];
-type RunningVersion = Parameters<typeof computeReleaseNotes>[0];
-
-// electron-updater's own dependencies, which apps/desktop does not declare.
-const requireFromUpdater = NodeModule.createRequire(
-  NodeModule.createRequire(import.meta.url).resolve("electron-updater"),
-);
-const { parseXml } = requireFromUpdater("builder-util-runtime") as {
-  parseXml: (xml: string) => ReleaseFeed;
-};
-const semver = requireFromUpdater("semver") as { parse: (version: string) => RunningVersion };
 
 describe("DesktopUpdates", () => {
   it.effect("updates Linux .deb installs and leaves other non-AppImage installs off", () =>
