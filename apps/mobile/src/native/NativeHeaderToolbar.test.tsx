@@ -1,5 +1,5 @@
 import type { NativeStackHeaderItem } from "@react-navigation/native-stack";
-import { act, createContext } from "react";
+import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
@@ -50,14 +50,6 @@ vi.mock("@react-navigation/native", async () => {
 import { NativeHeaderToolbar } from "./NativeHeaderToolbar";
 
 let root: Root | null = null;
-
-// Like React Navigation's NavigationStateContext, whose default value throws when
-// read. React restores a context's default outside render, so layout effects see it.
-const ContainerStateContext = createContext<object>({
-  get getIsInitial(): never {
-    throw new Error("Couldn't find a navigation context.");
-  },
-});
 
 afterEach(() => {
   act(() => root?.unmount());

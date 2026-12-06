@@ -6,7 +6,7 @@ import {
 } from "@cocode/client-runtime/workflows";
 import type { EnvironmentId, WorkflowRunsAboutInput } from "@cocode/contracts";
 import { StackActions, useNavigation } from "@react-navigation/native";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT } from "gt-react-native";
 import { Pressable, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -24,7 +24,6 @@ export function WorkflowRunsAbout(props: {
   readonly item: WorkflowRunsAboutInput;
 }) {
   const gt = useGT();
-  const m = useMessages();
   const navigation = useNavigation();
   const enabled = useServerConfigs().get(props.environmentId)?.settings.workflowsEnabled === true;
   const about = useEnvironmentQuery(

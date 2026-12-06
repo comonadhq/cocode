@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { splitMarkdownDetails } from "./markdownDetails";
-import { parseMarkdown } from "react-native-enriched-markdown/src/web/parseMarkdown";
-
-type NativeNode = Awaited<ReturnType<typeof parseMarkdown>>;
 
 describe("splitMarkdownDetails", () => {
   it("splits a top-level fold into its summary and hidden body", () => {

@@ -1,20 +1,5 @@
-import * as NodeModule from "node:module";
 import type { NavigationState, PartialState } from "@react-navigation/native";
 import { expect, it, vi } from "vite-plus/test";
-
-const requireFromNative = NodeModule.createRequire(
-  NodeModule.createRequire(import.meta.url).resolve("@react-navigation/native/package.json"),
-);
-const requireFromCore = NodeModule.createRequire(
-  requireFromNative.resolve("@react-navigation/core/package.json"),
-);
-const { getActionFromState, getStateFromPath } = requireFromNative("@react-navigation/core") as {
-  readonly getActionFromState: typeof import("@react-navigation/native").getActionFromState;
-  readonly getStateFromPath: typeof import("@react-navigation/native").getStateFromPath;
-};
-const { StackRouter } = requireFromCore("@react-navigation/routers") as {
-  readonly StackRouter: typeof import("@react-navigation/native").StackRouter;
-};
 
 const harness = vi.hoisted(() => ({
   pair: vi.fn(),

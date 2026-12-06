@@ -57,7 +57,6 @@ const HOUR = 3_600_000;
  */
 function useSampleContent() {
   const gt = useGT();
-  const m = useMessages();
   const metrics = useThreadRowMetrics();
   // The working timer counts from the real clock, so it runs while the preview is open.
   const [workingSince] = useState(() => new Date(Date.now() - 4 * 60_000).toISOString());

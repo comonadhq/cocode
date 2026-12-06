@@ -47,8 +47,10 @@ function save() {
 }
 
 function withoutRouteKeys(saved: WorkspaceSelections | undefined): WorkspaceSelections {
-  const omitKey = <Selection extends { readonly key?: string }>({ key: _, ...rest }: Selection) =>
-    rest;
+  const omitKey = <Selection extends { readonly key?: string }>({
+    key: _key,
+    ...rest
+  }: Selection) => rest;
   const {
     threads,
     pullRequests,
