@@ -272,16 +272,34 @@ export function desktopAuthRedirect(protocol: string): string {
   return `${scheme}//auth/callback`;
 }
 
-export function readAuthCallbackCode(value: string): string | null {
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
+export type AuthCallback =
+  | { readonly kind: "code"; readonly code: string }
+  | { readonly kind: "error"; readonly message: string };
+
+const callbackPath = (url: URL) => url.pathname.replace(/\/+$/u, "");
+
+const readAuthError = (params: URLSearchParams): string | undefined =>
+  params.get("error_description")?.trim() || params.get("error")?.trim() || undefined;
+
+/**
+ * The Supabase OAuth result of a URL with the protocol, host and path of `redirectUri`, else null.
+ * GoTrue can put `error_description` or `error` in the query or the hash, so it reads both.
+ */
+export function readAuthCallback(value: string, redirectUri: string): AuthCallback | null {
+  const url = URL.parse(value);
+  const redirect = URL.parse(redirectUri);
+  if (
+    url === null ||
+    redirect === null ||
+    url.protocol !== redirect.protocol ||
+    url.host !== redirect.host ||
+    callbackPath(url) !== callbackPath(redirect)
+  ) {
     return null;
   }
-  if (!url.protocol.startsWith("cocode")) return null;
-  if (url.hostname !== "auth") return null;
-  if (url.pathname.replace(/\/+$/u, "") !== "/callback") return null;
+  const message =
+    readAuthError(url.searchParams) ?? readAuthError(new URLSearchParams(url.hash.slice(1)));
+  if (message !== undefined) return { kind: "error", message };
   const code = url.searchParams.get("code")?.trim();
-  return code ? code : null;
+  return code ? { kind: "code", code } : null;
 }

@@ -435,9 +435,16 @@ it.effect("hands web and app links to the renderer and leaves other links alone"
   }),
 );
 
-it.effect(
-  "forwards a desktop auth callback and leaves provider auth returns on their own path",
-  () => {
+it.effect.each([
+  { name: "a code", callback: "cocode-dev://auth/callback?code=abc" },
+  {
+    name: "a refused sign-in",
+    callback:
+      "cocode-dev://auth/callback?error=access_denied&error_description=Signups+not+allowed+for+this+instance",
+  },
+])(
+  "forwards $name desktop auth callback and leaves provider auth returns on their own path",
+  ({ callback }) => {
     const listeners = new Map<string, (...args: unknown[]) => void>();
     const sent: Array<readonly [string, string]> = [];
     const delivered = Promise.withResolvers<void>();
@@ -466,10 +473,11 @@ it.effect(
       const clerk = yield* DesktopClerk.DesktopClerk;
       yield* clerk.configure;
       const event = { preventDefault: vi.fn() };
-      listeners.get("open-url")!(event, "cocode-dev://auth/callback?code=abc");
+      listeners.get("open-url")!(event, callback);
+      assert.equal(event.preventDefault.mock.calls.length, 1);
       yield* Effect.promise(() => delivered.promise);
       listeners.get("open-url")!(event, "cocode-dev://app/auth/callback?code=clerk-code");
-      assert.deepEqual(sent, [[AUTH_CALLBACK_CHANNEL, "cocode-dev://auth/callback?code=abc"]]);
+      assert.deepEqual(sent, [[AUTH_CALLBACK_CHANNEL, callback]]);
       assert.equal(loadURL.mock.calls.length, 0);
       assert.equal(event.preventDefault.mock.calls.length, 1);
       listeners.get("second-instance")!({}, [
@@ -480,7 +488,7 @@ it.effect(
       assert.deepEqual(loadURL.mock.calls, [
         ["cocode-dev://app/settings/providers?instanceId=work"],
       ]);
-      assert.deepEqual(sent, [[AUTH_CALLBACK_CHANNEL, "cocode-dev://auth/callback?code=abc"]]);
+      assert.deepEqual(sent, [[AUTH_CALLBACK_CHANNEL, callback]]);
     }).pipe(
       Effect.scoped,
       Effect.provide(layerDesktopClerk(true, [], "darwin", undefined, undefined, listeners)),

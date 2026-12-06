@@ -10,10 +10,11 @@ import {
   issueLoopbackCode,
   pkceS256Challenge,
   pollDeviceCode,
-  readAuthCallbackCode,
+  readAuthCallback,
   redeemLoopbackCode,
   sha256Hex,
   type ApprovedSession,
+  type AuthCallback,
 } from "./deviceCode.ts";
 
 const NOW = 1_700_000_000_000;
@@ -110,13 +111,71 @@ describe("device code flow", () => {
     expect(expired.record.refreshToken).toBeNull();
   });
 
-  it("builds the hosted device URL and reads desktop callbacks", () => {
+  it("builds the hosted device URL", () => {
     expect(deviceVerificationUrls("https://code.comonad.co.uk", "ABCD-EFGH")).toEqual({
       verificationUri: "https://code.comonad.co.uk/device",
       verificationUriComplete: "https://code.comonad.co.uk/device?code=ABCD-EFGH",
     });
-    expect(readAuthCallbackCode("cocode://auth/callback?code=abc")).toBe("abc");
-    expect(readAuthCallbackCode("cocode-dev://auth/callback?code=dev")).toBe("dev");
-    expect(readAuthCallbackCode("https://code.comonad.co.uk/auth/callback?code=no")).toBeNull();
   });
+
+  const DESKTOP_CALLBACK = "cocode://auth/callback";
+  const WEB_CALLBACK = "https://code.comonad.co.uk/auth/callback";
+
+  it.each([
+    [
+      "returns the code on cocode://",
+      "cocode://auth/callback?code=abc",
+      DESKTOP_CALLBACK,
+      { kind: "code", code: "abc" },
+    ],
+    [
+      "returns the code on cocode-dev:// with a trailing slash",
+      "cocode-dev://auth/callback/?code=dev",
+      "cocode-dev://auth/callback",
+      { kind: "code", code: "dev" },
+    ],
+    [
+      "returns the code on the hosted web callback",
+      "https://code.comonad.co.uk/auth/callback?code=web",
+      WEB_CALLBACK,
+      { kind: "code", code: "web" },
+    ],
+    [
+      "prefers error_description in the query",
+      "cocode://auth/callback?error=access_denied&error_code=signup_disabled&error_description=Signups+not+allowed+for+this+instance",
+      DESKTOP_CALLBACK,
+      { kind: "error", message: "Signups not allowed for this instance" },
+    ],
+    [
+      "falls back to error in the hash",
+      "https://code.comonad.co.uk/auth/callback#error=server_error",
+      WEB_CALLBACK,
+      { kind: "error", message: "server_error" },
+    ],
+    [
+      "ignores a /device user code",
+      "https://code.comonad.co.uk/device?code=ABCD-EFGH",
+      WEB_CALLBACK,
+      null,
+    ],
+    [
+      "ignores a path that only starts with the callback path",
+      "cocode://auth/callbacks?code=abc",
+      DESKTOP_CALLBACK,
+      null,
+    ],
+    [
+      "ignores a provider auth return on another host",
+      "cocode-dev://app/auth/callback?code=clerk-code",
+      "cocode-dev://auth/callback",
+      null,
+    ],
+    ["ignores another scheme", "cocode-dev://auth/callback?code=dev", DESKTOP_CALLBACK, null],
+    ["ignores a launch argument that is not a URL", "--inspect", DESKTOP_CALLBACK, null],
+  ] satisfies ReadonlyArray<readonly [string, string, string, AuthCallback | null]>)(
+    "readAuthCallback %s",
+    (_, value, redirectUri, expected) => {
+      expect(readAuthCallback(value, redirectUri)).toEqual(expected);
+    },
+  );
 });
