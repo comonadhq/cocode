@@ -15,6 +15,7 @@
     "apps/server/src/orchestration-v2/SecretRequestRecord.test.ts",
     "apps/server/src/orchestration-v2/ShellChangeLog.test.ts",
     "apps/server/src/persistence/Migrations.test.ts",
+    "apps/server/src/persistence/Migrations/100_RepairLegacyModelSelectionOptions.test.ts",
     "apps/server/src/provider/AntigravityProvider.test.ts",
     "apps/server/src/provider/antigravityUsageLimits.test.ts",
     "apps/server/src/usage/UsageService.test.ts",
@@ -49,6 +50,7 @@
         "auth-connect-migration-id",
         "int8-migration-ids",
         "int9-migration-ids",
+        "int-legacy-options-array",
         "post-140-sqlite-upgrade"
       ]
     },

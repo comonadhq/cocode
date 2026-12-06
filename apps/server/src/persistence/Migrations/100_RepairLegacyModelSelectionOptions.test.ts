@@ -134,7 +134,8 @@ it.effect(
       yield* Effect.scoped(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          const installed = yield* runMigrations();
+          const throughHistoricalUpgrade = { toMigrationInclusive: 130 };
+          const installed = yield* runMigrations(throughHistoricalUpgrade);
           const rows = yield* sql<{
             event_id: string;
             stream_version: number;
@@ -195,7 +196,7 @@ it.effect(
             [129, "ScheduledRunPromptIndex"],
             [130, "RunRestartContinuationIndex"],
           ]);
-          assert.deepEqual(yield* runMigrations(), []);
+          assert.deepEqual(yield* runMigrations(throughHistoricalUpgrade), []);
         }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: copy }))),
       );
     }).pipe(Effect.provide(NodeServices.layer)),

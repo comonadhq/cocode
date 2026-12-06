@@ -612,6 +612,10 @@
       "obligation": "POST-140-SQLITE"
     },
     {
+      "path": "apps/server/src/persistence/Migrations/100_RepairLegacyModelSelectionOptions.test.ts",
+      "obligation": "POST-140-SQLITE"
+    },
+    {
       "path": "apps/server/src/persistence/Migrations/131_DropCommandReceiptSequenceIndex.ts",
       "obligation": "POST-140-SQLITE"
     },
