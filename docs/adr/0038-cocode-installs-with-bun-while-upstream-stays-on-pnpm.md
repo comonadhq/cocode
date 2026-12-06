@@ -39,9 +39,10 @@ Bun also ignores a `catalog:` value in `packageExtensions`, so the `@effect/vite
 The isolated linker installs 3 `vitest` peer copies.
 5526 tests pass with them, and no resolved version differs from the pnpm lockfile.
 
-### D3. `check:changed` replaces the strict peer mode
+### D3. An install check replaces the strict peer mode
 
-The install step of [`scripts/check-changed.ts`](../../scripts/check-changed.ts) resolves a temporary copy of the manifests with Bun.
+The install check in [`scripts/commit-checks.ts`](../../scripts/commit-checks.ts) resolves a temporary copy of the manifests with Bun.
+`check:changed` and CI run it.
 It fails on an unmet peer outside the pairs in `ALLOWED_PEER_MISMATCHES`.
 These are the peer rules that `pnpm-workspace.yaml` held.
 It also fails on a patch that matches no installed package and on a patch of a fork tarball.
@@ -59,7 +60,7 @@ Terms. none
 
 ```domain
 context Tooling
-cap  Install [spawn, fs-read, fs-write, network] @ scripts/check-changed.ts: install(write)
+cap  Install [spawn, fs-read, fs-write, network] @ scripts/commit-checks.ts: install(write)
 step checkInstall : void -> Eff<Install, never, (boolean, string)>
 rung R2
 ```

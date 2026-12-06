@@ -165,33 +165,6 @@ const decodeRootPackageJson = Schema.decodeEffect(
     }),
   ),
 );
-const decodeAppPackageJson = Schema.decodeEffect(
-  Schema.fromJsonString(Schema.Struct({ dependencies: Schema.optionalKey(Dependencies) })),
-);
-const decodeDoctorReport = Schema.decodeEffect(
-  Schema.fromJsonString(
-    Schema.Struct({
-      projects: Schema.Array(
-        Schema.Struct({
-          directory: Schema.String,
-          complete: Schema.Boolean,
-          skippedCheckReasons: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
-          diagnostics: Schema.Array(
-            Schema.Struct({
-              filePath: Schema.String,
-              line: Schema.Number,
-              plugin: Schema.String,
-              rule: Schema.String,
-              severity: Schema.Literals(["error", "warning"]),
-              message: Schema.String,
-            }),
-          ),
-        }),
-      ),
-    }),
-  ),
-);
-
 interface PackageVersion {
   readonly name: string;
   readonly version: string;
@@ -202,53 +175,6 @@ const splitPackage = (spec: string): PackageVersion => {
   return at > 0
     ? { name: spec.slice(0, at), version: spec.slice(at + 1) }
     : { name: spec, version: "" };
-};
-
-const ALLOWED_PEER_MISMATCHES: ReadonlyArray<
-  (peer: PackageVersion, dependent: PackageVersion) => boolean
-> = [
-  (peer) => peer.name === "typescript" || peer.name === "vite",
-  // The react-native-screens fork is a 5.x prerelease, outside the ">= 4.0.0" peer range.
-  (peer, dependent) =>
-    peer.name === "react-native-screens" && dependent.name === "@react-navigation/native-stack",
-  // ws 7 uses only isValidUTF8 from utf-8-validate, and version 6 keeps it.
-  (peer, dependent) =>
-    peer.name === "utf-8-validate" &&
-    peer.version.startsWith("6.") &&
-    dependent.name === "ws" &&
-    dependent.version.startsWith("7."),
-];
-
-const UNUSED_PATCH = /^warn: \S+ no longer applies \(.+\)$/;
-const UNMET_PEER = /^warn: incorrect peer dependency "([^"]+)": "([^"]+)" requires "[^"]+"$/;
-
-const installProblems = (output: string) => {
-  const lines = output.split(/\r?\n/).map((line) => line.replace(ANSI_ESCAPE, "").trim());
-  return {
-    unusedPatches: lines.filter((line) => UNUSED_PATCH.test(line)),
-    unmetPeers: lines.filter((line) => {
-      const match = UNMET_PEER.exec(line);
-      if (match === null) return false;
-      const [, peer = "", dependent = ""] = match;
-      return !ALLOWED_PEER_MISMATCHES.some((allowed) =>
-        allowed(splitPackage(peer), splitPackage(dependent)),
-      );
-    }),
-  };
-};
-
-const forkTarballPatches = (
-  patchedDependencies: Readonly<Record<string, string>>,
-  appDependencies: ReadonlyArray<Readonly<Record<string, string>>>,
-) => {
-  const forks = new Set(
-    appDependencies.flatMap((dependencies) =>
-      Object.entries(dependencies).flatMap(([name, spec]) =>
-        spec.startsWith("file:deps/") ? [name] : [],
-      ),
-    ),
-  );
-  return Object.keys(patchedDependencies).filter((key) => forks.has(splitPackage(key).name));
 };
 
 const collectBytes = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>) =>
@@ -702,147 +628,12 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
       path.basename(file) === "package.json",
   );
 
-  const stageInstallInputs = Effect.fnUntraced(function* (
-    prefix: string,
-    extras: ReadonlyArray<string>,
-  ) {
-    const temp = yield* fs.makeTempDirectoryScoped({ prefix });
-    const copy = Effect.fnUntraced(function* (relative: string) {
-      const dest = path.join(temp, relative);
-      yield* fs.makeDirectory(path.dirname(dest), { recursive: true });
-      yield* fs.copy(inRoot(relative), dest);
-    });
-    yield* copy("package.json");
-    for (const pkg of packages) yield* copy(`${pkg.dir}/package.json`);
-    const modulesDir = "apps/mobile/modules";
-    if (yield* fs.exists(inRoot(modulesDir))) {
-      for (const entry of yield* fs.readDirectory(inRoot(modulesDir))) {
-        const manifest = `${modulesDir}/${entry}/package.json`;
-        if (yield* fs.exists(inRoot(manifest))) yield* copy(manifest);
-      }
-    }
-    for (const extra of [
-      "bunfig.toml",
-      "apps/mobile/deps",
-      "apps/web/deps",
-      "patches",
-      ...extras,
-    ]) {
-      if (yield* fs.exists(inRoot(extra))) yield* copy(extra);
-    }
-    return temp;
-  });
-
-  // Bun reports an unmet peer only while it links a fresh resolution, and only with --verbose.
-  const checkInstall = Effect.scoped(
-    Effect.gen(function* () {
-      const appDependencies: Array<Readonly<Record<string, string>>> = [];
-      for (const app of ["apps/mobile", "apps/web"]) {
-        const manifest = inRoot(`${app}/package.json`);
-        if (!(yield* fs.exists(manifest))) continue;
-        const { dependencies = {} } = yield* fs
-          .readFileString(manifest)
-          .pipe(Effect.flatMap(decodeAppPackageJson));
-        appDependencies.push(dependencies);
-      }
-      const section = (found: ReadonlyArray<string>, advice: string) =>
-        found.length > 0 ? [...found, advice] : [];
-      const forkReport = section(
-        forkTarballPatches(patchedDependencies, appDependencies).map(
-          (key) => `patchedDependencies patches ${key}, which ships as a fork tarball.`,
-        ),
-        "Change the fork and replace its tarball instead (deps/README.md beside it).",
-      );
-
-      const temp = yield* stageInstallInputs("cocode-install-check-", []);
-      const result = yield* vp(["install", "--ignore-scripts", "--", "--verbose"], temp);
-      if (!result.ok) {
-        return { ok: false, output: [compactStepOutput(result.output), ...forkReport].join("\n") };
-      }
-      const { unusedPatches, unmetPeers } = installProblems(result.output);
-      const report = [
-        ...forkReport,
-        ...section(
-          unusedPatches,
-          "Unused dependency patches: remove each from patchedDependencies in package.json and " +
-            "from patches/, update it to the version the install resolves, " +
-            "or pin the dependency that pulls it in to the patched version.",
-        ),
-        ...section(
-          unmetPeers,
-          "Unmet peer dependencies: align the versions, " +
-            "or allow the pair in ALLOWED_PEER_MISMATCHES in scripts/check-changed.ts.",
-        ),
-      ];
-      return { ok: report.length === 0, output: report.join("\n") };
-    }),
-  ).pipe(Effect.catch((error) => Effect.succeed({ ok: false, output: error.message })));
-
-  // A frozen Bun install accepts a manifest edit that bun.lock already resolves.
-  const checkLockfile = Effect.scoped(
-    Effect.gen(function* () {
-      const temp = yield* stageInstallInputs("cocode-lockfile-check-", ["bun.lock"]);
-      const result = yield* vp(["install", "--lockfile-only", "--ignore-scripts"], temp);
-      if (!result.ok) return { ok: false, output: compactStepOutput(result.output) };
-      const [committed, resolved] = yield* Effect.all([
-        fs.readFile(inRoot("bun.lock")),
-        fs.readFile(path.join(temp, "bun.lock")),
-      ]);
-      return Buffer.compare(committed, resolved) === 0
-        ? { ok: true, output: "" }
-        : {
-            ok: false,
-            output: "bun.lock does not match the manifests. Run bun install and commit bun.lock.",
-          };
-    }),
-  ).pipe(Effect.catch((error) => Effect.succeed({ ok: false, output: error.message })));
-
   const runDoctor = files.some(
     (file) =>
       file.startsWith("apps/web/") ||
       file.startsWith("apps/mobile/") ||
       file === "doctor.config.ts",
   );
-
-  // With --json, React Doctor prints no text report, so this step lists the errors.
-  const checkDoctor = Effect.scoped(
-    Effect.gen(function* () {
-      const temp = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-doctor-" });
-      const reportPath = path.join(temp, "report.json");
-      const result = yield* vp(["run", "doctor", "--json", "--json-out", reportPath]);
-      return yield* fs.readFileString(reportPath).pipe(
-        Effect.flatMap(decodeDoctorReport),
-        Effect.map((report) => {
-          const errors = report.projects.flatMap(({ directory, diagnostics }) =>
-            diagnostics
-              .filter((diagnostic) => diagnostic.severity === "error")
-              .map(({ filePath, line, plugin, rule, message }) => {
-                const file = path.relative(root, path.resolve(directory, filePath));
-                return `${file}:${line} ${plugin}/${rule} ${message}`;
-              }),
-          );
-          const incomplete = report.projects.flatMap(
-            ({ directory, complete, skippedCheckReasons = {} }) =>
-              complete
-                ? []
-                : [
-                    `${path.relative(root, directory)} scan is incomplete:`,
-                    ...Object.entries(skippedCheckReasons).map(
-                      ([check, reason]) => `  ${check}: ${reason}`,
-                    ),
-                  ],
-          );
-          return {
-            ok: result.ok && incomplete.length === 0,
-            output: [...errors, ...incomplete].join("\n"),
-          };
-        }),
-        Effect.catch((error) =>
-          Effect.succeed({ ok: false, output: `${result.output}\n${error.message}` }),
-        ),
-      );
-    }),
-  ).pipe(Effect.catch((error) => Effect.succeed({ ok: false, output: error.message })));
 
   // CI's Lint job checks that generated GraphQL operations match their sources.
   const graphql = [
@@ -857,8 +648,8 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   const steps: Array<Step<never>> = [
     ...(runInstallCheck
       ? [
-          { name: "install", run: checkInstall },
-          { name: "lockfile", run: checkLockfile },
+          command("install", ["run", "check:install"]),
+          command("lockfile", ["run", "check:lockfile"]),
         ]
       : []),
     ...(preResults.length === 0 && present.length > 0
@@ -870,7 +661,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     ...(runKnip
       ? knipPasses.map((args, index) => command(`knip ${index + 1}/${knipPasses.length}`, args))
       : []),
-    ...(runDoctor ? [{ name: "doctor", run: checkDoctor }] : []),
+    ...(runDoctor ? [command("doctor", ["run", "doctor"])] : []),
     ...graphql.map((dir) =>
       command(`graphql (${dir})`, ["run", "--filter", `./${dir}`, "generate", "--check"]),
     ),

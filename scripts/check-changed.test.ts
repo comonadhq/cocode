@@ -231,6 +231,9 @@ const fixtureManifest = {
   scripts: {
     "knip:check:files": "knip --include files",
     "knip:check:exports": "knip --exports",
+    doctor: "node scripts/commit-checks.ts doctor",
+    "check:install": "node scripts/commit-checks.ts install",
+    "check:lockfile": "node scripts/commit-checks.ts lockfile",
   },
 };
 
@@ -243,7 +246,11 @@ function launcherFixture() {
     NodeFS.mkdirSync(NodePath.dirname(path), { recursive: true });
     NodeFS.writeFileSync(path, content);
   };
-  for (const file of ["scripts/check-changed.ts", ".github/scripts/ci-changes.cjs"]) {
+  for (const file of [
+    "scripts/check-changed.ts",
+    "scripts/commit-checks.ts",
+    ".github/scripts/ci-changes.cjs",
+  ]) {
     write(file, NodeFS.readFileSync(NodePath.join(import.meta.dirname, "..", file), "utf8"));
   }
   write(".gitignore", "node_modules/\nrecords/\n");
@@ -259,10 +266,16 @@ function launcherFixture() {
   write(
     "node_modules/vite-plus/cli.js",
     `
+    import { spawnSync } from 'node:child_process';
     import fs from 'node:fs';
     import path from 'node:path';
     const args = process.argv.slice(2);
     fs.writeFileSync(path.join(process.env.RECORDS, process.pid + '.json'), JSON.stringify({ args, cwd: process.cwd() }));
+    const script = args[0] === 'run' ? JSON.parse(fs.readFileSync('package.json', 'utf8')).scripts?.[args[1]] : undefined;
+    if (script?.startsWith('node ')) {
+      const [, ...words] = script.split(' ');
+      process.exit(spawnSync(process.execPath, [...words, ...args.slice(2)], { stdio: 'inherit' }).status ?? 1);
+    }
     if (process.env.FORMAT_ADD_FILE && args[0] === 'fmt' && !args.includes('--check')) {
       const dest = path.join(process.cwd(), process.env.FORMAT_ADD_FILE);
       fs.mkdirSync(path.dirname(dest), { recursive: true });
@@ -279,7 +292,7 @@ function launcherFixture() {
     }
     if (args[0] === 'install' && process.env.INSTALL_OUTPUT) console.log(process.env.INSTALL_OUTPUT);
     if (args.includes('--lockfile-only') && process.env.LOCKFILE_REWRITE) fs.appendFileSync('bun.lock', '\\n');
-    if (args[1] === 'doctor' && process.env.DOCTOR_REPORT) fs.writeFileSync(args[args.indexOf('--json-out') + 1], process.env.DOCTOR_REPORT);
+    if (args[1] === 'react-doctor' && process.env.DOCTOR_REPORT) fs.writeFileSync(args[args.indexOf('--json-out') + 1], process.env.DOCTOR_REPORT);
     if (process.env.NOISY_STEP === args[0]) {
       for (let i = 1; i <= 50; i += 1) console.log('✓ ok line ' + i);
       console.log('FAIL packages/example/foo.test.ts');
@@ -488,7 +501,7 @@ const propCallbackInRender = {
 it.each([
   {
     problem: "an error",
-    failStep: "doctor",
+    failStep: "react-doctor",
     project: { complete: true, diagnostics: [propCallbackInRender] },
     status: 1,
     report: [
@@ -525,11 +538,19 @@ it.each([
   project.write("apps/web/src/App.tsx", "export const App = () => null;\n");
   const doctorReport = {
     projects: [{ directory: NodePath.join(project.root, "apps/web"), ...scan }],
+    error: null,
   };
   const result = project.run(failStep, [], { DOCTOR_REPORT: JSON.stringify(doctorReport) });
   expect(result.status, result.stdout + result.stderr).toBe(status);
-  const doctor = project.calls().find(({ args }) => args[1] === "doctor");
-  expect(doctor?.args.slice(0, 4)).toEqual(["run", "doctor", "--json", "--json-out"]);
+  const doctor = project.calls().find(({ args }) => args[1] === "react-doctor");
+  expect(doctor?.args.slice(0, 6)).toEqual([
+    "exec",
+    "react-doctor",
+    "--no-score",
+    "--no-supply-chain",
+    "--json",
+    "--json-out",
+  ]);
   for (const line of report) expect(result.stdout).toContain(line);
 });
 

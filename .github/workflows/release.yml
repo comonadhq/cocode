@@ -166,6 +166,12 @@ jobs:
       - name: React Doctor
         run: vp run doctor
 
+      - name: Check install
+        run: vp run check:install
+
+      - name: Check lockfile
+        run: vp run check:lockfile
+
       - name: Typecheck
         run: vp run typecheck
 

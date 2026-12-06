@@ -43,6 +43,6 @@ Port each change by hand:
 | `allowBuilds`              | `trustedDependencies` in the root `package.json` for a `true` entry. A `false` entry needs no line |
 | `minimumReleaseAgeExclude` | `minimumReleaseAgeExcludes` in `bunfig.toml`, with exact versions                                  |
 | `publicHoistPattern`       | `publicHoistPattern` in `bunfig.toml`                                                              |
-| `peerDependencyRules`      | `ALLOWED_PEER_MISMATCHES` in [`scripts/check-changed.ts`](../../scripts/check-changed.ts)          |
+| `peerDependencyRules`      | `ALLOWED_PEER_MISMATCHES` in [`scripts/commit-checks.ts`](../../scripts/commit-checks.ts)          |
 
 Then run `vp i`, which runs `bun install` and updates `bun.lock`, and commit `bun.lock` with the port. `vp run check:changed` fails on a patch that matches no installed package and on an unmet peer outside the allowed pairs. JSON holds no comments, so add the reason of each new pin to [dependency pins](../internals/dependency-pins.md).
