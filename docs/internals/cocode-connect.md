@@ -89,6 +89,15 @@ requests must not follow redirects. These restrictions keep endpoint discovery
 from turning into arbitrary relay egress or exposing another service on the
 environment host.
 
+## Host requests
+
+A host without an account session signs each request with its environment key.
+The relay reads the current verified email in Supabase when someone decides a request or the host claims approval.
+The comparison code identifies the host key and request. It has no authority to link the host.
+
+The relay consumes the approval in a conditional database update before it calls the normal link operation.
+A failed link needs fresh approval, so an old request cannot restore a link after the user removes it.
+
 ## The relay copies each linked environment's agent list
 
 The hosted Outside agents page also lists the agents of linked environments

@@ -924,6 +924,29 @@ describe("environment shell cold start", () => {
     }),
   );
 
+  it.effect(
+    "[control:post-140-shell-cursor] resumes from the server's covered sequence after filtered replay",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeColdStart(RECENT_ORIGIN);
+        const first = yield* Queue.take(h.subscriptions);
+        expect(first.input).toMatchObject({ afterSequence: CACHED_SEQUENCE });
+        const throughSequence = CACHED_SEQUENCE + 3;
+        yield* Queue.offer(first.events, { kind: "synchronized", throughSequence });
+        const live = yield* SubscriptionRef.changes(h.shellState).pipe(
+          Stream.filter((state) => state.status === "live"),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+        );
+        expect(Option.getOrThrow(live.snapshot).snapshotSequence).toBe(throughSequence);
+
+        yield* h.reconnect;
+        expect((yield* Queue.take(h.subscriptions)).input).toMatchObject({
+          afterSequence: throughSequence,
+        });
+      }),
+  );
+
   it.effect("reloads over HTTP when the server answers a resume with snapshot-required", () =>
     Effect.gen(function* () {
       const h = yield* makeColdStart(RECENT_ORIGIN);

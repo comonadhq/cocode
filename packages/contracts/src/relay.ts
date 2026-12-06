@@ -32,6 +32,21 @@ export {
   RelayInternalError,
 } from "./relayAuth.ts";
 
+import {
+  RelayApproveHostRequestPayload,
+  RelayHostRequest,
+  RelayHostRequestConflictError,
+  RelayHostRequestHostView,
+  RelayHostRequestInvalidError,
+  RelayHostRequestNotFoundError,
+  RelayHostRequestParams,
+  RelayHostRequestProofRequest,
+  RelayHostRequestRateLimitedError,
+  RelayListHostRequestsResponse,
+} from "./relayHostRequests.ts";
+
+export * from "./relayHostRequests.ts";
+
 export const RelayAgentAwarenessPlatform = Schema.Literals(["ios", "android"]);
 export type RelayAgentAwarenessPlatform = typeof RelayAgentAwarenessPlatform.Type;
 
@@ -645,6 +660,10 @@ export const RelayProtectedError = Schema.Union([
   RelayEnvironmentLinkLimitExceededError,
   RelayAgentActivityPublishProofExpiredError,
   RelayAgentActivityPublishProofInvalidError,
+  RelayHostRequestConflictError,
+  RelayHostRequestInvalidError,
+  RelayHostRequestNotFoundError,
+  RelayHostRequestRateLimitedError,
   RelayInternalError,
 ]);
 export type RelayProtectedError = typeof RelayProtectedError.Type;
@@ -658,6 +677,15 @@ const RelayEnvironmentLinkErrors = [
   RelayEnvironmentLinkUnavailableError,
   RelayEnvironmentLinkLimitExceededError,
   RelayEnvironmentLinkFailedError,
+  RelayInternalError,
+] as const;
+
+const RelayHostRequestErrors = [
+  RelayAuthInvalidError,
+  RelayHostRequestInvalidError,
+  RelayHostRequestNotFoundError,
+  RelayHostRequestConflictError,
+  RelayHostRequestRateLimitedError,
   RelayInternalError,
 ] as const;
 
@@ -1254,6 +1282,66 @@ const RelayServerGroup = HttpApiGroup.make("server")
   .annotate(OpenApi.Description, "Environment-authenticated activity publication.")
   .middleware(RelayEnvironmentAuth);
 
+const RelayHostRequestClientGroup = HttpApiGroup.make("hostRequestClient")
+  .add(
+    HttpApiEndpoint.get("listHostRequests", "/v1/client/host-requests", {
+      headers: RelayBearerRequestHeaders,
+      success: RelayListHostRequestsResponse,
+      error: RelayHostRequestErrors,
+    }).annotate(
+      OpenApi.Summary,
+      "List live pending and approved machines asking to join this account",
+    ),
+    HttpApiEndpoint.post("approveHostRequest", "/v1/client/host-requests/:requestId/approve", {
+      headers: RelayBearerRequestHeaders,
+      params: RelayHostRequestParams,
+      payload: RelayApproveHostRequestPayload,
+      success: RelayHostRequest,
+      error: RelayHostRequestErrors,
+    }).annotate(OpenApi.Summary, "Approve a host request for this exact host key"),
+    HttpApiEndpoint.post("rejectHostRequest", "/v1/client/host-requests/:requestId/reject", {
+      headers: RelayBearerRequestHeaders,
+      params: RelayHostRequestParams,
+      success: RelayHostRequest,
+      error: RelayHostRequestErrors,
+    }).annotate(OpenApi.Summary, "Reject a host request"),
+  )
+  .middleware(RelayClientAuth);
+
+export const RelayHostRequestLinkRequest = Schema.Struct({ proof: RelayEnvironmentLinkProof });
+export type RelayHostRequestLinkRequest = typeof RelayHostRequestLinkRequest.Type;
+
+const RelayHostEnrollmentGroup = HttpApiGroup.make("hostEnrollment")
+  .add(
+    HttpApiEndpoint.post("createHostRequest", "/v1/host-requests", {
+      payload: RelayHostRequestProofRequest,
+      success: RelayHostRequestHostView,
+      error: RelayHostRequestErrors,
+    }).annotate(OpenApi.Summary, "Ask to add this machine to an account"),
+    HttpApiEndpoint.post("pollHostRequest", "/v1/host-requests/:requestId/poll", {
+      params: RelayHostRequestParams,
+      payload: RelayHostRequestProofRequest,
+      success: RelayHostRequestHostView,
+      error: RelayHostRequestErrors,
+    }).annotate(OpenApi.Summary, "Check a host request"),
+    HttpApiEndpoint.post("cancelHostRequest", "/v1/host-requests/:requestId/cancel", {
+      params: RelayHostRequestParams,
+      payload: RelayHostRequestProofRequest,
+      success: RelayHostRequestHostView,
+      error: RelayHostRequestErrors,
+    }).annotate(OpenApi.Summary, "Cancel a host request"),
+    HttpApiEndpoint.post("linkHostRequest", "/v1/host-requests/:requestId/link", {
+      params: RelayHostRequestParams,
+      payload: RelayHostRequestLinkRequest,
+      success: RelayEnvironmentLinkResponse,
+      error: [...RelayEnvironmentLinkErrors, ...RelayHostRequestErrors],
+    }).annotate(
+      OpenApi.Summary,
+      "Claim an approval once and link the machine to the approving account",
+    ),
+  )
+  .annotate(OpenApi.Description, "Host enrollment without an account credential on the host.");
+
 // Path token authenticates; forward raw bytes for signature verification.
 // endpointKey is the managed endpoint hash, not the account-linkable environment id.
 const RelayHookParams = Schema.Struct({
@@ -1278,6 +1366,8 @@ export const RelayApi = HttpApi.make("RelayApi")
     RelayMetadataGroup,
     RelayMobileGroup,
     RelayClientGroup,
+    RelayHostRequestClientGroup,
+    RelayHostEnrollmentGroup,
     RelayTokenGroup,
     RelayDpopClientGroup,
     RelayServerGroup,

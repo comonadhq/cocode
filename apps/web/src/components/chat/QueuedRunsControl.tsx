@@ -18,6 +18,7 @@ import {
   parseGoalCommand,
   type ChatAttachment as ContractChatAttachment,
   type EnvironmentId,
+  type KeybindingShortcut,
   type MessageId,
   type RunId,
   type ThreadId,
@@ -43,7 +44,10 @@ import { useEnvironment } from "../../state/environments";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { isImageAttachment, type ChatImageAttachment, type ChatMessage } from "../../types";
 import { cn } from "~/lib/utils";
+import { trimMessageText } from "@cocode/shared/model";
+import { formatShortcutKeyParts, formatShortcutLabel } from "../../keybindings";
 import { Button, InlineButton } from "../ui/button";
+import { Kbd, KbdGroup } from "../ui/kbd";
 import { toastManager } from "../ui/toast";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import type { TimestampFormat } from "@cocode/contracts/settings";
@@ -72,7 +76,7 @@ export function QueuedRunsControl({
   ...props
 }: {
   readonly ref?: Ref<QueuedRunsControlHandle>;
-  readonly steerShortcutLabel?: string | null;
+  readonly steerShortcut?: KeybindingShortcut | null;
   readonly editShortcutLabel?: string | null;
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
@@ -89,6 +93,10 @@ export function QueuedRunsControl({
   readonly onOpenThread: (threadId: ThreadId, environmentId?: EnvironmentId) => void;
   readonly onImageExpand: (preview: ExpandedImagePreview) => void;
 }) {
+  const steerShortcutLabel = props.steerShortcut ? formatShortcutLabel(props.steerShortcut) : null;
+  const steerShortcutKeyParts = props.steerShortcut
+    ? formatShortcutKeyParts(props.steerShortcut)
+    : null;
   const projection = useQuietThreadProjection(
     scopeThreadRef(props.environmentId, props.threadId),
   )?.projection;
@@ -203,9 +211,11 @@ export function QueuedRunsControl({
   useImperativeHandle(ref, () => ({
     steerNext(repeat) {
       const next = queued[0];
-      if (!next || !canSendRun(next.run.freshContext === true)) return false;
-      // Keep the chord while Stop settles, or the composer takes it as a line break.
-      if (!canSendRun(next.run.freshContext === true, next.stopBlocksPromotion)) return true;
+      if (!next) return optimisticQueued.length > 0;
+      const isBlocked =
+        next.run.id === props.editingRunId ||
+        !canSendRun(next.run.freshContext === true, next.stopBlocksPromotion);
+      if (isBlocked) return true;
       if (!repeat && busyRunId === null) void sendQueuedMessage(next.run.id);
       return true;
     },
@@ -262,11 +272,13 @@ export function QueuedRunsControl({
         {visibleItems.map((item, position) => {
           const previewText = isAttachmentOnlyBootstrapPrompt(item.text)
             ? ""
-            : assistantCitationsToPlainText(
-                composerFileLinksToPlainText(
-                  replaceComposerContextReferences(item.text, (reference) => reference.label),
+            : trimMessageText(
+                assistantCitationsToPlainText(
+                  composerFileLinksToPlainText(
+                    replaceComposerContextReferences(item.text, (reference) => reference.label),
+                  ),
                 ),
-              ).trim();
+              );
           const isEditing = item.runId !== null && item.runId === props.editingRunId;
           // The server decides on the agent's text, and a goal command can stop the turn.
           const sentText = { text: item.message?.text ?? item.text, attachments: item.attachments };
@@ -294,7 +306,7 @@ export function QueuedRunsControl({
                   <>
                     <SharedTooltipTrigger
                       render={<span className="flex shrink-0" />}
-                      label={`${workflow?.canSendNow ? "Start a turn with this message" : workflow?.promoteSkipsCompaction ? "Skip compaction and send this message" : movesCommandFirst ? "Move this command to the front of the queue" : "Send into the current turn"}${item.serverIndex === 0 && props.steerShortcutLabel ? ` (${props.steerShortcutLabel})` : ""}`}
+                      label={`${workflow?.canSendNow ? "Start a turn with this message" : workflow?.promoteSkipsCompaction ? "Skip compaction and send this message" : movesCommandFirst ? "Move this command to the front of the queue" : "Send into the current turn"}${item.serverIndex === 0 && steerShortcutLabel ? ` (${steerShortcutLabel})` : ""}`}
                     >
                       <Button
                         size="xs"
@@ -308,6 +320,19 @@ export function QueuedRunsControl({
                       >
                         <ArrowUpIcon />
                         Send now
+                        {item.serverIndex === 0 && steerShortcutKeyParts ? (
+                          <span aria-hidden className="inline-flex pointer-coarse:hidden">
+                            <KbdGroup>
+                              {steerShortcutKeyParts.map((part, index) => (
+                                <Kbd
+                                  key={index === steerShortcutKeyParts.length - 1 ? "key" : part}
+                                >
+                                  {part === "Enter" ? "\u21b5" : part}
+                                </Kbd>
+                              ))}
+                            </KbdGroup>
+                          </span>
+                        ) : null}
                       </Button>
                     </SharedTooltipTrigger>
                   </>

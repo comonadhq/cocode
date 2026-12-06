@@ -3,10 +3,13 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { ORCHESTRATION_PROTOCOL_VERSION } from "@cocode/contracts";
 import { expect, it } from "@effect/vitest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
+import { ChildProcessSpawner } from "effect/process";
 
 import { BRAND_NPM_PACKAGE } from "@cocode/shared/brand";
 import { DEFAULT_SIGNAL_EXPORT } from "@cocode/shared/observability";
@@ -20,11 +23,14 @@ import {
   RELAY_URL_SECRET,
 } from "../cloud/config.ts";
 import * as ServerConfig from "../config.ts";
+import * as ProcessRunner from "../processRunner.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as ServerEnvironment from "./ServerEnvironment.ts";
 
 const layerServerEnvironment = (baseDir: string) =>
   ServerEnvironment.layer.pipe(
     Layer.provide(ServerSecretStore.layer),
+    Layer.provide(ServerSettings.layerTest()),
     Layer.provide(ServerConfig.layerTest(process.cwd(), baseDir)),
   );
 
@@ -103,6 +109,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
           Effect.provide(
             ServerEnvironment.layer.pipe(
               Layer.provide(layerEmptySecretStore),
+              Layer.provide(ServerSettings.layerTest()),
               Layer.provide(ServerConfig.layer({ ...config, mode })),
             ),
           ),
@@ -146,6 +153,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
           Effect.provide(
             ServerEnvironment.layer.pipe(
               Layer.provide(layerEmptySecretStore),
+              Layer.provide(ServerSettings.layerTest()),
               Layer.provide(
                 ServerConfig.layer({
                   ...config,
@@ -297,6 +305,89 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
     }),
   );
 
+  it.effect("reports the current settings name and restores the machine name when cleared", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const baseDir = yield* fs.makeTempDirectoryScoped();
+      yield* Effect.gen(function* () {
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const environment = yield* ServerEnvironment.ServerEnvironment;
+        const initial = yield* environment.getDescriptor;
+        const name = initial.label === "Studio" ? "Workshop" : "Studio";
+
+        yield* settings.updateSettings({ environmentName: name });
+        expect(yield* environment.getDescriptor).toMatchObject({
+          environmentId: initial.environmentId,
+          label: name,
+        });
+
+        yield* settings.updateSettings({ environmentName: "" });
+        expect(yield* environment.getDescriptor).toMatchObject({
+          environmentId: initial.environmentId,
+          label: initial.label,
+        });
+      }).pipe(
+        Effect.provide(
+          ServerEnvironment.layer.pipe(
+            Layer.provideMerge(ServerSettings.layerTest()),
+            Layer.provide(ServerSecretStore.layer),
+            Layer.provide(ServerConfig.layerTest(process.cwd(), baseDir)),
+          ),
+        ),
+      );
+    }),
+  );
+
+  it.effect("starts both host probes without holding environment startup", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const baseDir = yield* fs.makeTempDirectoryScoped();
+      const probes = yield* Queue.unbounded<string>();
+      const release = yield* Deferred.make<void>();
+      const layerRunner = Layer.mock(ProcessRunner.ProcessRunner)({
+        run: ({ command }) =>
+          Effect.gen(function* () {
+            yield* Queue.offer(probes, command);
+            yield* Deferred.await(release);
+            return {
+              stdout: command === "scutil" ? "Fixture Mac" : '"product-name" = <"MacBook Air">',
+              stderr: "",
+              code: ChildProcessSpawner.ExitCode(0),
+              timedOut: false,
+              stdoutTruncated: false,
+              stderrTruncated: false,
+              stdoutInvalidUtf8: false,
+              stderrInvalidUtf8: false,
+            };
+          }),
+      });
+
+      yield* Effect.gen(function* () {
+        const environment = yield* ServerEnvironment.ServerEnvironment;
+        const started = [yield* Queue.take(probes), yield* Queue.take(probes)].sort();
+        expect(started).toEqual(["ioreg", "scutil"]);
+        yield* Deferred.succeed(release, undefined);
+        expect(yield* environment.getDescriptor).toMatchObject({
+          label: "Fixture Mac",
+          platform: { machine: "laptop" },
+        });
+      }).pipe(
+        Effect.provide(
+          Layer.effect(ServerEnvironment.ServerEnvironment, ServerEnvironment.make).pipe(
+            Layer.provide(ServerEnvironment.layerIdentity),
+            Layer.provide(layerRunner),
+            Layer.provide(layerEmptySecretStore),
+            Layer.provide(ServerSettings.layerTest()),
+            Layer.provide(ServerConfig.layerTest(process.cwd(), baseDir)),
+            Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
+          ),
+        ),
+        Effect.provideService(HostProcess.Platform, "darwin"),
+        Effect.provideService(HostProcess.Environment, {}),
+      );
+    }),
+  );
+
   it.effect("reports agent activity publishing from the current secret state", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -304,7 +395,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
         prefix: "cocode-server-environment-publish-test-",
       });
       const layerTest = Layer.mergeAll(
-        ServerEnvironment.layer.pipe(Layer.provide(ServerSecretStore.layer)),
+        ServerEnvironment.layer.pipe(
+          Layer.provide(ServerSecretStore.layer),
+          Layer.provide(ServerSettings.layerTest()),
+        ),
         ServerSecretStore.layer,
       ).pipe(Layer.provide(ServerConfig.layerTest(process.cwd(), baseDir)));
 

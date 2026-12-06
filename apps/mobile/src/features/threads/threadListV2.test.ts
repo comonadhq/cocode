@@ -1,3 +1,4 @@
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { threadSearchMatchKey } from "@cocode/client-runtime/state/thread-search";
 import { presentThreadShell } from "@cocode/client-runtime/state/models";
 import * as DateTime from "effect/DateTime";
@@ -300,6 +301,7 @@ describe("search lists ranked matches", () => {
       searchQuery: "deploy",
       matchedThreadKeys: new Set([matchKey("mentioned"), matchKey("notes")]),
       settledShelfExpanded: false,
+      projectFolders: { groups: [], collapsedKeys: new Set(), showAllKeys: new Set() },
       now: NOW,
     });
     // The exact title leads even from a collapsed Settled shelf, and keeps its look.
@@ -362,6 +364,93 @@ describe("getThreadListV2OrderedSection", () => {
 });
 
 describe("buildThreadListV2Items", () => {
+  it("[control:post-140-mobile-project-folders] keeps the open thread visible in a collapsed project folder", () => {
+    const projectId = ProjectId.make("folder-project");
+    const active = Array.from({ length: 8 }, (_, index) =>
+      makeThread({
+        id: ThreadId.make(`active-${index}`),
+        projectId,
+        title: `Active ${index}`,
+        hasPendingApprovals: index === 7,
+      }),
+    );
+    const threads = [
+      ...active,
+      makeThread({ id: ThreadId.make("pinned"), projectId, title: "Pinned", pinnedAt: NOW }),
+      makeThread({
+        id: ThreadId.make("project-not-yet-loaded"),
+        projectId: ProjectId.make("loading-project"),
+        title: "Cached chat",
+      }),
+      makeThread({
+        id: ThreadId.make("settled"),
+        projectId,
+        title: "Settled",
+        settledOverride: "settled",
+        settledAt: NOW,
+      }),
+    ];
+    const list = (collapsed: boolean, showAll: boolean) => {
+      const input = {
+        threads,
+        environmentId: null,
+        searchQuery: "",
+        now: NOW,
+        selectedThreadKey: `${environmentId}:active-6`,
+        workingShelfEnabled: true,
+        isWorking: () => true,
+        projectFolders: {
+          groups: [
+            { key: "folder", memberProjectRefs: [{ environmentId, projectId }], keepEmpty: false },
+          ],
+          collapsedKeys: new Set(collapsed ? ["folder"] : []),
+          showAllKeys: new Set(showAll ? ["folder"] : []),
+        },
+      };
+      const layout = buildThreadListV2Items(input);
+      return buildThreadListV2ListItems({ ...layout, pendingTasks: [] });
+    };
+    const collapsed = list(true, false);
+    expect(collapsed.map(({ key }) => key)).toEqual([
+      "v2-thread:environment-1:pinned",
+      "v2-thread:environment-1:project-not-yet-loaded",
+      "v2-project-folder:folder",
+      "v2-thread:environment-1:active-6",
+      "v2-settled-shelf",
+      "v2-thread:environment-1:settled",
+    ]);
+    expect(collapsed.find((row) => row.type === "v2-project-folder")).toMatchObject({
+      collapsed: true,
+      hiddenCount: 7,
+      dot: "attention",
+    });
+
+    const preview = list(false, false);
+    expect(
+      preview.flatMap((row) => (row.type === "v2-thread" ? [row.item.thread.id] : [])),
+    ).toEqual([
+      "pinned",
+      "project-not-yet-loaded",
+      "active-0",
+      "active-1",
+      "active-2",
+      "active-3",
+      "active-4",
+      "active-5",
+      "active-6",
+      "settled",
+    ]);
+    expect(preview.find((row) => row.type === "v2-project-folder-more")).toMatchObject({
+      hiddenCount: 1,
+    });
+
+    const expanded = list(false, true);
+    expect(expanded.find((row) => row.type === "v2-project-folder-more")).toMatchObject({
+      hiddenCount: 0,
+    });
+    expect(expanded.some(({ key }) => key === "v2-thread:environment-1:active-7")).toBe(true);
+  });
+
   it("hides snoozed threads and counts them — visibility parity with web", () => {
     const layout = buildThreadListV2Items({
       threads: [
@@ -1009,7 +1098,7 @@ describe("threadListV2ListItemsAreEqual", () => {
       snoozeLabelNow: NOW,
     });
 
-  it("treats rebuilt wrappers over identical rows as equal", () => {
+  it("treats rebuilt wrappers over identical rows as equal and detects reorderSupported changes", () => {
     const first = build();
     const second = build();
     expect(first.length).toBe(second.length);
@@ -1017,6 +1106,21 @@ describe("threadListV2ListItemsAreEqual", () => {
       expect(first[index]).not.toBe(second[index]);
       expect(threadListV2ListItemsAreEqual(first[index]!, second[index]!)).toBe(true);
     }
+    const reorderable = buildThreadListV2ListItems({
+      items: layout.items,
+      pendingTasks: [queued],
+      snoozeLabelNow: NOW,
+      activeReorderEnvironmentIds: new Set([thread.environmentId]),
+      workingShelfEnabled: false,
+    });
+    expect(
+      threadListV2ListItemsAreEqual(requirePresent(first[0]), requirePresent(reorderable[0])),
+    ).toBe(true);
+    expect(
+      threadListV2ListItemsAreEqual(requirePresent(first[1]), requirePresent(reorderable[1])),
+    ).toBe(false);
+    expect(first[1]).toMatchObject({ type: "v2-thread", reorderSupported: false });
+    expect(reorderable[1]).toMatchObject({ type: "v2-thread", reorderSupported: true });
   });
 });
 

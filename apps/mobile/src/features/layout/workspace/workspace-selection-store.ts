@@ -19,13 +19,12 @@ import { workspaceRoutesOf } from "../workspace-overlay-routes";
 import type { WorkspaceSelections } from "../../../persistence/mobile-preferences";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { environmentPresentations } from "../../../state/presentation";
-import {
-  environmentThreadShells,
-  startOpeningEnvironmentThread,
-  threadEnvironment,
-} from "../../../state/threads";
+import { environmentShell } from "../../../state/shell";
+import { environmentThreadShells, startOpeningEnvironmentThread } from "../../../state/threads";
 import {
   rememberedSettingsPage,
+  rememberedThreadReopens,
+  threadHasPageOpened,
   workspaceSelectionsIn,
   type WorkspaceSelectionCheck,
 } from "./workspace-tab-navigation";
@@ -35,6 +34,8 @@ const REMEMBERS = Platform.OS === "ios";
 let selections: WorkspaceSelections = {};
 let saved = selections;
 let hydration: Promise<void> | null = null;
+let reopened: WorkspaceSelections["threads"];
+let reopenings = 0;
 
 function save() {
   const writing = selections;
@@ -85,7 +86,39 @@ export function currentWorkspaceSelections() {
 
 export function recordWorkspaceSelections(state: NavigationState | undefined) {
   if (!REMEMBERS || !state) return;
-  selections = workspaceSelectionsIn(state.routes.slice(0, state.index + 1), selections);
+  const routes = state.routes.slice(0, state.index + 1);
+  selections = workspaceSelectionsIn(routes, selections);
+  if (
+    reopened &&
+    (!sameThread(reopened, selections.threads) || threadHasPageOpened(routes, reopened))
+  ) {
+    reopened = undefined;
+  }
+}
+
+function sameThread(
+  left: { readonly environmentId: string; readonly threadId: string },
+  right: { readonly environmentId: string; readonly threadId: string } | undefined,
+) {
+  return left.environmentId === right?.environmentId && left.threadId === right.threadId;
+}
+
+/** Marks the chat a tab switch reopened by itself; see `threadReopenedByTab`. */
+export function markWorkspaceThreadReopened(thread: WorkspaceSelections["threads"]) {
+  reopened = thread;
+  if (thread) reopenings += 1;
+}
+
+/**
+ * The number of the reopening that put this chat on screen, or null when somebody opened it.
+ * Nobody asked for a reopened chat, so its screen closes it when it turns out archived or
+ * deleted, where a chat somebody opened shows what it has. iOS keeps a screen mounted across tab
+ * switches, so what the screen learned counts for one reopening only.
+ */
+export function workspaceThreadReopening(environmentId: EnvironmentId, threadId: ThreadId) {
+  return reopened !== undefined && sameThread(reopened, { environmentId, threadId })
+    ? reopenings
+    : null;
 }
 
 function environmentRemoved(environmentId: string) {
@@ -102,15 +135,28 @@ export const workspaceSelectionCheck: WorkspaceSelectionCheck = {
   thread: (selection) => {
     if (environmentRemoved(selection.environmentId)) return false;
     const environmentId = selection.environmentId as EnvironmentId;
-    if (!appAtomRegistry.get(threadEnvironment.snapshotAtom(environmentId))) return true;
-    return appAtomRegistry
-      .get(environmentThreadShells.environmentThreadIndexAtom(environmentId))
-      .has(selection.threadId as ThreadId);
+    const threadId = selection.threadId as ThreadId;
+    return rememberedThreadReopens({
+      listed: appAtomRegistry
+        .get(environmentThreadShells.environmentThreadIndexAtom(environmentId))
+        .has(threadId),
+      removed: appAtomRegistry
+        .get(environmentShell.stateValueAtom(environmentId))
+        .removedAt.has(threadId),
+    });
   },
   pullRequest: (selection) => !environmentRemoved(selection.environmentId),
   issue: (selection) => !environmentRemoved(selection.environmentId),
 };
 
+/** Stops reopening a chat its own screen found archived or deleted. */
+export function forgetWorkspaceThread(environmentId: EnvironmentId, threadId: ThreadId) {
+  const { threads, ...rest } = selections;
+  if (threads && sameThread(threads, { environmentId, threadId })) selections = rest;
+  if (reopened && sameThread(reopened, { environmentId, threadId })) reopened = undefined;
+}
+
+/** Whether the window lays the workspace out in columns, by the rule the layout itself uses. */
 export function workspaceHasColumns() {
   const metrics = currentNativeLayoutMetrics();
   const { width, height } = metrics ?? Dimensions.get("window");
@@ -139,6 +185,7 @@ export async function launchWorkspaceURL(): Promise<string | null> {
   }
   await metrics;
   if (!thread || !workspaceHasColumns() || !workspaceSelectionCheck.thread(thread)) return null;
+  markWorkspaceThreadReopened(thread);
   // createURL runs encodeURI over its path, which would encode each segment a second time.
   return `${Linking.createURL("/")}threads/${encodeURIComponent(thread.environmentId)}/${encodeURIComponent(thread.threadId)}`;
 }

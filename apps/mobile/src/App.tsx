@@ -4,7 +4,7 @@ import { installThreadOutboxDelivery } from "./state/threadOutboxDelivery";
 import * as Linking from "expo-linking";
 import * as SplashScreen from "expo-splash-screen";
 import { useEffect, useRef, useState } from "react";
-import { StatusBar } from "react-native";
+import { AppState, Platform, StatusBar } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -50,7 +50,7 @@ import { RootStack, rootPathnameFromState, workspaceLocationFromState } from "./
 import { I18nProvider } from "./i18n/I18nProvider";
 import { appAtomRegistry } from "./state/atom-registry";
 import { subscribeComposerDraftModelReconciliation } from "./state/use-composer-drafts";
-import { environmentThreadShells, threadEnvironment } from "./state/threads";
+import { environmentThreadShells, foregroundReturnsAtom, threadEnvironment } from "./state/threads";
 import { environmentShell, shellCachesReadAtom } from "./state/shell";
 import { OverlayPortalHost } from "./components/ui/OverlayPortal";
 import { shouldHandleAppLink, restoreDraftLinkState } from "./lib/appLinking";
@@ -92,6 +92,7 @@ import {
 import {
   hydrateWorkspaceSelections,
   launchWorkspaceURL,
+  markWorkspaceThreadReopened,
   recordWorkspaceSelections,
   settingsLinkPage,
 } from "./features/layout/workspace/workspace-selection-store";
@@ -151,8 +152,11 @@ const appLinking = {
     options: Parameters<typeof getActionFromState>[1],
   ): ReturnType<typeof getActionFromState> => {
     const current = rootNavigationRef.isReady() ? rootNavigationRef.getRootState() : undefined;
+    const selection = workspaceDetailLinkAction(state, current);
+    if (selection !== undefined && state.routes.some((route) => route.name === "Thread"))
+      markWorkspaceThreadReopened(undefined);
     return (
-      workspaceDetailLinkAction(state, current) ??
+      selection ??
       pairingFormLinkAction(state, current) ??
       settingsLinkAction(state, current) ??
       getActionFromState(state, options)
@@ -194,8 +198,21 @@ function handleNavigationReady(): void {
 
 declare const module: { readonly hot?: FoundationHotModule } | undefined;
 
+/** Counts returns from the background, not Control Center or the app switcher. */
+function installForegroundReturns(): () => void {
+  let backgrounded = AppState.currentState === "background";
+  const subscription = AppState.addEventListener("change", (state) => {
+    if (state === "background") backgrounded = true;
+    if (state !== "active" || !backgrounded) return;
+    backgrounded = false;
+    appAtomRegistry.update(foregroundReturnsAtom, (count) => count + 1);
+  });
+  return () => subscription.remove();
+}
+
 const appServiceDisposers = [
   installUiRuntimeMemoryWarningGc(),
+  installForegroundReturns(),
   subscribeComposerDraftModelReconciliation({
     registry: appAtomRegistry,
     threadShellAtom: environmentThreadShells.threadShellAtom,

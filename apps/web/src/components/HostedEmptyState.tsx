@@ -8,7 +8,6 @@ import { APP_DISPLAY_NAME } from "~/branding";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { isElectron } from "../env";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
-import { useRelayEnvironmentDiscovery } from "../state/environments";
 import { useInstallCommand } from "../auth/installCommand";
 import { CommandBlock } from "./CommandBlock";
 import { CloudEnvironmentConnectRows } from "./cloud/CloudEnvironmentConnectList";
@@ -65,13 +64,7 @@ export function HostedEmptyState() {
 
 function CoCodeConnectSteps() {
   const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
-  // Adding the first computer unmounts this screen. Wait for all health checks
-  // so every compatible registration is queued before that happens.
-  const [autoAddedComputers] = useState(() => new Set<EnvironmentId>());
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<EnvironmentId>>(() => new Set());
-  const discovered = [...useRelayEnvironmentDiscovery().environments.values()];
-  const discoverySettled =
-    discovered.length > 0 && discovered.every(({ availability }) => availability !== "checking");
   return (
     <>
       <SetupStep number={1}>
@@ -95,7 +88,6 @@ function CoCodeConnectSteps() {
               savedEnvironments={[]}
               refreshWhileEmpty
               selection={{
-                ...(discoverySettled ? { autoSelectedComputers: autoAddedComputers } : {}),
                 selectedIds,
                 onChange: (environmentId, selected) =>
                   setSelectedIds((current) => {

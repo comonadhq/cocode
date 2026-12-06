@@ -20,6 +20,7 @@ import {
   coalesceShellApplicationEvents,
   composeShellStreamWithEnrichment,
   dedupeShellEnrichment,
+  guardShellChains,
   omitIdleSubagentShells,
   omitOlderSettledShells,
   shellStreamItemFromEnrichmentRefresh,
@@ -169,7 +170,7 @@ describe("omitIdleSubagentShells", () => {
       ...overrides,
     });
 
-  it("drops idle leaf children but keeps live ones and the middle of nested chains", () => {
+  it("drops idle children and dormant chains but keeps live ones and the chains above them", () => {
     const threads = [
       row("root", null),
       row("idle", "root"),
@@ -185,9 +186,10 @@ describe("omitIdleSubagentShells", () => {
       row("background", "root", {
         pendingBackgroundTasks: [{ kind: "subagent" } as never],
       }),
-      // Idle, but a woken grandchild walks through it to reach the root's badge.
       row("middle", "root"),
-      row("grandchild", "middle"),
+      row("grandchild", "middle", { activityRunStatus: "running" }),
+      row("dormant", "root"),
+      row("dormant-child", "dormant"),
     ];
     expect(omitIdleSubagentShells(threads).map((thread) => thread.id)).toEqual([
       "root",
@@ -196,8 +198,118 @@ describe("omitIdleSubagentShells", () => {
       "asking",
       "background",
       "middle",
+      "grandchild",
     ]);
   });
+});
+
+describe("guardShellChains", () => {
+  const thread = (id: string, parent: string | null, live = false) =>
+    shellFixture({
+      id: ThreadId.make(id),
+      lineage: {
+        parentThreadId: parent === null ? null : ThreadId.make(parent),
+        relationshipToParent: parent === null ? null : "subagent",
+        rootThreadId: ThreadId.make("root"),
+      },
+      status: "completed",
+      activityRunStatus: live ? "running" : null,
+      pendingRuntimeRequest: null,
+      pendingBackgroundTasks: [],
+    });
+  const root = thread("root", null);
+  const upper = thread("upper", "root");
+  const middle = thread("middle", "upper");
+  const child = thread("child", "middle", true);
+  const direct = thread("direct", "root", true);
+  const snapshotOf = (
+    snapshotSequence: number,
+    threads: ReadonlyArray<OrchestrationV2ThreadShell>,
+  ) =>
+    ({
+      kind: "snapshot",
+      snapshot: { ...emptyShellSnapshot, snapshotSequence, threads },
+    }) as const;
+  const updated = (row: OrchestrationV2ThreadShell, sequence: number) =>
+    ({ kind: "thread.updated", sequence, location: "active", thread: row }) as const;
+  const run = (
+    items: ReadonlyArray<OrchestrationV2ShellStreamItem>,
+    current: ReadonlyArray<OrchestrationV2ThreadShell> = [root, upper, middle, child, direct],
+  ) =>
+    Effect.gen(function* () {
+      let loads = 0;
+      const sent = yield* Stream.fromIterable(items).pipe(
+        guardShellChains(
+          Effect.sync(() => {
+            loads++;
+            return snapshotOf(120, current).snapshot;
+          }),
+        ),
+        Stream.runCollect,
+      );
+      return {
+        loads,
+        sent: Array.from(sent, (item) =>
+          item.kind === "snapshot"
+            ? `snapshot@${item.snapshot.snapshotSequence}`
+            : item.kind === "thread.updated"
+              ? `${item.thread.id}@${item.sequence}`
+              : item.kind,
+        ),
+      };
+    });
+
+  it.effect("sends a live child only after its chain, or a snapshot in its place", () =>
+    Effect.gen(function* () {
+      expect(yield* run([{ kind: "synchronized" }, updated(child, 111)])).toEqual({
+        loads: 1,
+        sent: ["synchronized", "snapshot@120"],
+      });
+      expect(yield* run([updated(upper, 3), updated(middle, 4), updated(child, 5)])).toEqual({
+        loads: 0,
+        sent: ["upper@3", "middle@4", "child@5"],
+      });
+      expect(yield* run([updated(direct, 5)])).toEqual({ loads: 0, sent: ["direct@5"] });
+      expect(yield* run([updated(upper, 3), updated(child, 5), updated(middle, 6)])).toEqual({
+        loads: 1,
+        sent: ["upper@3", "snapshot@120"],
+      });
+      expect(yield* run([snapshotOf(4, []), updated(direct, 5), updated(child, 121)])).toEqual({
+        loads: 1,
+        sent: ["snapshot@4", "snapshot@120", "child@121"],
+      });
+      const archived = [root, upper, child, direct];
+      expect(
+        yield* run(
+          [
+            snapshotOf(4, [root, upper, middle]),
+            { kind: "thread.removed", sequence: 5, location: "active", threadId: middle.id },
+            updated(child, 6),
+            updated(child, 121),
+          ],
+          archived,
+        ),
+      ).toEqual({
+        loads: 1,
+        sent: ["snapshot@4", "thread.removed", "snapshot@120", "child@121"],
+      });
+    }),
+  );
+
+  it.effect("fails before the child's batch goes out when the snapshot does not load", () =>
+    Effect.gen(function* () {
+      const sent: Array<string> = [];
+      const exit = yield* Stream.make(updated(direct, 3), updated(child, 4)).pipe(
+        guardShellChains(Effect.fail("snapshot failed")),
+        Stream.runForEach((item) =>
+          Effect.sync(() => sent.push(item.kind === "thread.updated" ? item.thread.id : item.kind)),
+        ),
+        Effect.exit,
+      );
+      expect(exit._tag).toBe("Failure");
+      expect(sent).toEqual([]);
+    }),
+  );
 });
 
 describe("omitOlderSettledShells", () => {
@@ -543,7 +655,10 @@ describe("skipUnchangedThreadShells", () => {
   });
   type Step =
     | { readonly advanceMs: number }
-    | Exclude<OrchestrationV2ShellStreamItem, { readonly kind: "snapshot" | "synchronized" }>;
+    | Exclude<
+        OrchestrationV2ShellStreamItem,
+        { readonly kind: "synchronized" | "snapshot-required" }
+      >;
   const updated = (sequence: number, thread: OrchestrationV2ThreadShell): Step => ({
     kind: "thread.updated",
     sequence,
@@ -563,14 +678,25 @@ describe("skipUnchangedThreadShells", () => {
       Effect.map((items) => Array.from(items, (item) => ("sequence" in item ? item.sequence : -1))),
     );
 
-  it.effect("sends the next update after a removal", () =>
+  it.effect("sends the next update after a removal or an authoritative snapshot", () =>
     Effect.gen(function* () {
       const sent = yield* run([
         updated(1, shell("a")),
         { kind: "thread.removed", sequence: 2, location: "active", threadId: ThreadId.make("a") },
         updated(3, shell("a")),
+        {
+          kind: "snapshot",
+          snapshot: {
+            schemaVersion: 1,
+            snapshotSequence: 3,
+            projects: [],
+            threads: [],
+            archivedThreads: [],
+          },
+        },
+        updated(4, shell("a")),
       ]);
-      expect(sent).toEqual([1, 2, 3]);
+      expect(sent).toEqual([1, 2, 3, -1, 4]);
     }),
   );
 

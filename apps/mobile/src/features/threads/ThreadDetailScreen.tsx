@@ -77,6 +77,7 @@ import {
   limitRecoveryOwnsSnooze,
   presentPendingBackgroundWork,
   presentProviderGoal,
+  providerGoalControls,
 } from "@cocode/client-runtime/state/thread-execution";
 import { resolveSubagentPillSegment } from "@cocode/client-runtime/state/thread-subagents";
 import {
@@ -909,9 +910,13 @@ function ThreadDetailBody(
     }
     if (props.selectedThread.goal !== null) {
       const goal = presentProviderGoal(props.selectedThread.goal, false);
-      const goalDriver = props.serverConfig?.providers.find(
-        (provider) => provider.instanceId === props.selectedThread.modelSelection.instanceId,
-      )?.driver;
+      const goalControls = providerGoalControls({
+        goal: props.selectedThread.goal,
+        driver: props.serverConfig?.providers.find(
+          (provider) => provider.instanceId === props.selectedThread.modelSelection.instanceId,
+        )?.driver,
+        busy: props.activeThreadBusy,
+      });
       const goalAction = (
         label: string,
         accessibilityLabel: string,
@@ -922,22 +927,14 @@ function ThreadDetailBody(
         disabled: !props.canOperateThread || goalCommandPending,
         onPress: () => void runGoalCommand(command),
       });
-      // The server rejects Antigravity goal controls and Claude resume. Resume would stop
-      // unrelated work, so it waits for the thread to go idle.
-      const goalActions =
-        goalDriver === "antigravity"
-          ? []
-          : [
-              ...(goal.canResume && goalDriver !== "claudeAgent" && !props.activeThreadBusy
-                ? [goalAction("Resume", "Resume goal", "/goal resume")]
-                : []),
-              goalAction("Clear", "Clear goal", "/goal clear"),
-            ];
       return {
         kind: "goal",
         label: goal.title,
         accessibilityLabel: `${goal.title}: ${goal.objective}`,
-        actions: goalActions,
+        actions: [
+          ...(goalControls.canResume ? [goalAction("Resume", "Resume goal", "/goal resume")] : []),
+          ...(goalControls.canClear ? [goalAction("Clear", "Clear goal", "/goal clear")] : []),
+        ],
       };
     }
     if (extensionStatus !== null) {

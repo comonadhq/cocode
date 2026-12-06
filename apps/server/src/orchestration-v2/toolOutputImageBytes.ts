@@ -1,4 +1,4 @@
-import type { OrchestrationV2TurnItem } from "@cocode/contracts";
+import { viewedImagePreviewPath } from "@cocode/shared/mediaPreview";
 import {
   MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH,
   readToolOutputImage,
@@ -103,12 +103,17 @@ function strip(
 
 /** Image bytes are stored twice; retain only size-limited toolOutputImageBlocks that are served.
  * Read-file previews use viewedImagePath, and context handoffs skip tools. */
-export function stripUnservedToolOutputImageBytes(
-  item: OrchestrationV2TurnItem,
-): OrchestrationV2TurnItem {
+export function stripUnservedToolOutputImageBytes<
+  Item extends {
+    readonly type: string;
+    readonly output?: unknown;
+    readonly viewedImagePath?: unknown;
+  },
+>(item: Item): Item {
   if (item.type !== "dynamic_tool" || typeof item.output !== "object" || item.output === null) {
     return item;
   }
-  const output = strip(item.output, undefined, { output: item.output, served: undefined }, 0);
+  const served = viewedImagePreviewPath(item.viewedImagePath) === undefined ? undefined : [];
+  const output = strip(item.output, undefined, { output: item.output, served }, 0);
   return output === item.output ? item : { ...item, output };
 }

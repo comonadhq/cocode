@@ -10,6 +10,7 @@ import {
   InputRule,
   Node,
   wrappingInputRule,
+  type Editor,
   type JSONContent,
   type TiptapEditorHTMLElement,
 } from "@tiptap/core";
@@ -1105,7 +1106,7 @@ function ComposerPromptEditorTiptapInner(
   });
   const selectionRangeRef = useRef({ start: initialExpandedCursor, end: initialExpandedCursor });
   const isApplyingControlledUpdateRef = useRef(false);
-  const hasAppliedControlledSelectionRef = useRef(false);
+  const controlledEditorRef = useRef<Editor | null>(null);
   const citationRequestRef = useRef<ComposerCitationCommentRequest | null>(null);
   const [openCitation, setOpenCitation] = useState<OpenCitationComment | null>(null);
   const citationDraftRef = useRef<{ key: string; comment: string } | null>(null);
@@ -1349,11 +1350,6 @@ function ComposerPromptEditorTiptapInner(
   const editor = useEditor(
     {
       extensions: richText ? RICH_TEXT_EXTENSIONS : PLAIN_TEXT_EXTENSIONS,
-      content: buildDocJson(value, (name) => composerSkillMeta(skills, name), {
-        styling: richText,
-        literalText,
-        isKnownModel: (instanceId, model) => modelKeys.has(modelMentionKey(instanceId, model)),
-      }),
       editable: !disabled,
       // The composer parses pasted and dropped text itself; paste rules would restyle literal `*`.
       enablePasteRules: false,
@@ -1814,8 +1810,8 @@ function ComposerPromptEditorTiptapInner(
     // it. A fresh state keeps undo from reaching back into the previous thread's draft.
     const draftChanged = appliedDraftKeyRef.current !== draftKey;
     appliedDraftKeyRef.current = draftKey;
-    const initialSelection = !hasAppliedControlledSelectionRef.current || draftChanged;
-    hasAppliedControlledSelectionRef.current = true;
+    const initialSelection = controlledEditorRef.current !== editor || draftChanged;
+    controlledEditorRef.current = editor;
     const normalizedCursor = clampEditorCursor(value, cursor);
     const previousSnapshot = snapshotRef.current;
     if (
@@ -1851,6 +1847,8 @@ function ComposerPromptEditorTiptapInner(
     if (draftChanged) {
       citationRequestRef.current = null;
       citationDraftRef.current = null;
+    }
+    if (draftChanged || (initialSelection && value.length > 0)) {
       editor.view.updateState(
         EditorState.create({
           doc: editor.schema.nodeFromJSON(

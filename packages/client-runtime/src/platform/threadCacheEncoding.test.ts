@@ -77,38 +77,40 @@ const stored = (projection: OrchestrationV2ThreadProjection) => ({
 });
 
 describe("cooperative thread cache encoding", () => {
-  it.effect("matches the plain encoding across chunks, cold and after rows change", () =>
-    Effect.gen(function* () {
-      const encode = makeStoredThreadSnapshotEncoder({ format: "full" });
-      const original = (projection: OrchestrationV2ThreadProjection) =>
-        encodeOriginal({
-          ...stored(projection),
-          schemaVersion: ORCHESTRATION_THREAD_CACHE_SCHEMA_VERSION,
-        });
-      const cold = projectionWith(70);
-      expect(yield* encode(stored(cold))).toEqual(Option.some(yield* original(cold)));
+  it.effect(
+    "[control:post-140-cache-encoding] matches the plain encoding across chunks, cold and after rows change",
+    () =>
+      Effect.gen(function* () {
+        const encode = makeStoredThreadSnapshotEncoder({ format: "full" });
+        const original = (projection: OrchestrationV2ThreadProjection) =>
+          encodeOriginal({
+            ...stored(projection),
+            schemaVersion: ORCHESTRATION_THREAD_CACHE_SCHEMA_VERSION,
+          });
+        const cold = projectionWith(70);
+        expect(yield* encode(stored(cold))).toEqual(Option.some(yield* original(cold)));
 
-      const [first, ...rest] = cold.turnItems;
-      const replaced = { ...first!, message: "Edited" };
-      const added = notice(70);
-      const warm: OrchestrationV2ThreadProjection = {
-        ...cold,
-        turnItems: [replaced, ...rest, added],
-        visibleTurnItems: [
-          ...cold.visibleTurnItems.map((row) =>
-            row.item === first ? { ...row, item: replaced } : row,
-          ),
-          {
-            position: cold.visibleTurnItems.length,
-            visibility: "local",
-            sourceThreadId: v2ThreadId,
-            sourceItemId: added.id,
-            item: added,
-          },
-        ],
-      };
-      expect(yield* encode(stored(warm))).toEqual(Option.some(yield* original(warm)));
-    }),
+        const [first, ...rest] = cold.turnItems;
+        const replaced = { ...first!, message: "Edited" };
+        const added = notice(70);
+        const warm: OrchestrationV2ThreadProjection = {
+          ...cold,
+          turnItems: [replaced, ...rest, added],
+          visibleTurnItems: [
+            ...cold.visibleTurnItems.map((row) =>
+              row.item === first ? { ...row, item: replaced } : row,
+            ),
+            {
+              position: cold.visibleTurnItems.length,
+              visibility: "local",
+              sourceThreadId: v2ThreadId,
+              sourceItemId: added.id,
+              item: added,
+            },
+          ],
+        };
+        expect(yield* encode(stored(warm))).toEqual(Option.some(yield* original(warm)));
+      }),
   );
 
   it.effect("round-trips the compact format", () =>

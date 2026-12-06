@@ -102,6 +102,7 @@ interface ShellSubscription {
   readonly session: RpcSession;
   /** What a snapshot from this subscription descends from; null when the server did not say. */
   readonly identity: ShellOriginIdentity | null;
+  readonly acceptsReplayCursor: boolean;
 }
 
 function shellIdentity(
@@ -301,6 +302,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
     items: ReadonlyArray<OrchestrationV2ShellStreamItem>,
     identity: ShellOriginIdentity | null,
     pendingLinkIds?: ReadonlySet<ThreadId>,
+    subscription?: ShellSubscription,
   ) {
     const initial = yield* SubscriptionRef.get(state);
     const fromHttp = pendingLinkIds !== undefined;
@@ -361,6 +363,22 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
       }
       flushDeltas();
       if (item.kind === "synchronized") {
+        if (
+          waiting &&
+          subscription?.acceptsReplayCursor &&
+          !receivedAuthoritativeSnapshot &&
+          item.throughSequence !== undefined &&
+          Option.isSome(next.snapshot) &&
+          item.throughSequence > next.snapshot.value.snapshotSequence
+        ) {
+          next = {
+            ...next,
+            snapshot: Option.some({
+              ...next.snapshot.value,
+              snapshotSequence: item.throughSequence,
+            }),
+          };
+        }
         waiting = false;
         if (Option.isSome(next.snapshot)) {
           next = {
@@ -392,6 +410,11 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
       };
     }
     flushDeltas();
+    if (receivedAuthoritativeSnapshot && subscription?.acceptsReplayCursor) {
+      yield* Ref.update(activeSubscription, (active) =>
+        active === subscription ? { ...active, acceptsReplayCursor: false } : active,
+      );
+    }
     yield* Ref.set(awaitingCompletion, waiting);
     let nextOrigin = yield* Ref.get(origin);
     if (snapshotRequired) {
@@ -432,6 +455,8 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
     yield* applyLocked(
       entries.flatMap(([session, item]) => (session === subscription?.session ? [item] : [])),
       subscription?.identity ?? null,
+      undefined,
+      subscription ?? undefined,
     );
   }, snapshotWriteLock.withPermit);
 
@@ -627,7 +652,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
           sameShellIdentity(early.identity, identity)
             ? earlyExit.value
             : null;
-        yield* Ref.set(activeSubscription, { session, identity });
+        yield* Ref.set(activeSubscription, { session, identity, acceptsReplayCursor: false });
         yield* Ref.set(awaitingCompletion, true);
         yield* setSynchronizing;
 
@@ -661,6 +686,9 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
         if (Option.isNone(current.snapshot) || !(resumingHeldRows || loaded?.kind === "snapshot")) {
           return { ...omission, requestCompletionMarker: true as const };
         }
+        yield* Ref.update(activeSubscription, (active) =>
+          active?.session === session ? { ...active, acceptsReplayCursor: true } : active,
+        );
         return {
           afterSequence: current.snapshot.value.snapshotSequence,
           // Only rows the client already held may be refused; a cursor from the snapshot just
@@ -760,6 +788,7 @@ function mapsEqual<K, V>(left: ReadonlyMap<K, V>, right: ReadonlyMap<K, V>): boo
 export function createEnvironmentShellSummaryAtom(input: {
   readonly catalogValueAtom: Atom.Atom<EnvironmentCatalogState>;
   readonly shellStateValueAtom: (environmentId: EnvironmentId) => Atom.Atom<EnvironmentShellState>;
+  readonly leftOutEnvironmentIdsAtom?: Atom.Atom<ReadonlySet<EnvironmentId>>;
 }) {
   let previousSummary = EMPTY_ENVIRONMENT_SHELL_SUMMARY;
   return Atom.make((get) => {
@@ -767,11 +796,14 @@ export function createEnvironmentShellSummaryAtom(input: {
     let hasSynchronizingShell = false;
     let firstError: string | null = null;
 
+    const leftOut = input.leftOutEnvironmentIdsAtom && get(input.leftOutEnvironmentIdsAtom);
     for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
       const state = get(input.shellStateValueAtom(environmentId));
-      hasSynchronizingShell ||= state.status === "synchronizing";
-      if (firstError === null) {
-        firstError = Option.getOrNull(state.error);
+      if (!leftOut?.has(environmentId)) {
+        hasSynchronizingShell ||= state.status === "synchronizing";
+        if (firstError === null) {
+          firstError = Option.getOrNull(state.error);
+        }
       }
       if (Option.isNone(state.snapshot)) {
         continue;

@@ -138,6 +138,8 @@ describe("mobile preferences state", () => {
             "cocode.preferences",
             JSON.stringify({
               baseFontSize: 18,
+              boringSidebarEnabled: true,
+              threadListCollapsedProjectFolders: ["project-a", "", 42, "project-a", "project-b"],
               threadSearchHistory: [
                 " recent ",
                 42,
@@ -164,6 +166,8 @@ describe("mobile preferences state", () => {
 
         expect(yield* store.load).toEqual({
           baseFontSize: 18,
+          boringSidebarEnabled: true,
+          threadListCollapsedProjectFolders: ["project-a", "project-b"],
           threadSearchHistory: [
             "recent",
             "older",
@@ -178,7 +182,12 @@ describe("mobile preferences state", () => {
           ],
         });
         yield* store.savePatch({ threadSearchHistory: [] });
-        expect(yield* store.load).toEqual({ baseFontSize: 18, threadSearchHistory: [] });
+        expect(yield* store.load).toEqual({
+          baseFontSize: 18,
+          boringSidebarEnabled: true,
+          threadListCollapsedProjectFolders: ["project-a", "project-b"],
+          threadSearchHistory: [],
+        });
       }).pipe(
         Effect.provide(
           MobilePreferences.layer.pipe(

@@ -10,6 +10,7 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Random from "effect/Random";
 import * as Ref from "effect/Ref";
+import * as Schedule from "effect/Schedule";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -37,6 +38,7 @@ import {
   connectionRouteKind,
   connectionRoutes,
   type ConnectionRouteKind,
+  entryWithLabel,
   entryWithRoutes,
   insertRoute,
   isCoCodeConnectRoute,
@@ -166,6 +168,9 @@ export interface EnvironmentSupervisorOptions {
     Option.Option<ConnectionCatalogEntry>,
     ConnectionAttemptError | ConnectionPersistenceError
   >;
+  readonly followLabel?: (
+    label: string,
+  ) => Effect.Effect<Option.Option<ConnectionCatalogEntry>, ConnectionPersistenceError>;
 }
 
 function retryDelayMs(failureCount: number, random: number): number {
@@ -414,6 +419,34 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     );
   });
 
+  const followServerLabel = (
+    follow: NonNullable<EnvironmentSupervisorOptions["followLabel"]>,
+    lease: ConnectedLease,
+  ) =>
+    lease.session.subscribeServerConfig().pipe(
+      Stream.filter((event) => event.type === "snapshot"),
+      Stream.map((event) => event.config.environment.label),
+      Stream.changes,
+      Stream.runForEach(
+        Effect.fnUntraced(function* (label) {
+          const updated = yield* follow(label).pipe(
+            Effect.retry({ schedule: Schedule.exponential("1 second"), times: 3 }),
+            Effect.catch((error) =>
+              Effect.logWarning("Could not save the environment's new name.", {
+                ...safeErrorLogAttributes(error),
+              }).pipe(Effect.as(Option.none<ConnectionCatalogEntry>())),
+            ),
+          );
+          if (Option.isNone(updated)) return;
+          const activeSession = yield* SubscriptionRef.get(session);
+          if (Option.getOrUndefined(activeSession) === lease.session) {
+            yield* Ref.update(currentEntry, (latest) => entryWithLabel(latest, label));
+          }
+        }),
+      ),
+      Effect.ignoreCause({ log: true }),
+    );
+
   const routeIndex = (lease: ConnectedLease) =>
     currentRoutes.pipe(
       Effect.map((routes) => {
@@ -493,11 +526,21 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     { discard: true },
   );
 
+  let confirmedResumes = 0;
   const setState = Effect.fn("EnvironmentSupervisor.setState")(function* (
     next: SupervisorConnectionState,
   ) {
-    yield* SubscriptionRef.set(state, next);
+    yield* SubscriptionRef.set(
+      state,
+      confirmedResumes === 0 ? next : { ...next, confirmedResumes },
+    );
   });
+
+  const confirmResume = Effect.sync(() => {
+    confirmedResumes += 1;
+  }).pipe(
+    Effect.andThen(SubscriptionRef.update(state, (current) => ({ ...current, confirmedResumes }))),
+  );
 
   const signal = Effect.fn("EnvironmentSupervisor.signal")(function* (next: SupervisorSignal) {
     yield* Queue.offer(signals, next);
@@ -739,6 +782,10 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   const isLongResume = (signal: ConnectedLeaseSignal) =>
     signal._tag === "Wakeup" && signal.reason === "application-active-long";
 
+  const isMobileResume = (signal: ConnectedLeaseSignal) =>
+    signal._tag === "Wakeup" &&
+    (signal.reason === "application-active-probe" || signal.reason === "application-active-long");
+
   const answersQuickly = (routeKind: ConnectionRouteKind | undefined) =>
     routeKind === "loopback" || routeKind === "lan";
 
@@ -881,6 +928,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       // the socket, needs a fresh check only if the running one sees a frame.
       let recheck = false;
       let longResume = isLongResume(next);
+      let mobileResume = isMobileResume(next);
       const startSilentSocketCheck = Effect.gen(function* () {
         silentSocket = yield* Effect.forkChild(awaitSilentSocket(lease, routeKind, longResume));
         recheck = false;
@@ -959,6 +1007,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           if (silentSocket) yield* Fiber.interrupt(silentSocket);
           if (Exit.isSuccess(probeEvent.exit)) {
             yield* Ref.set(probeUnanswered, false);
+            if (mobileResume) yield* confirmResume;
           }
           yield* probeEvent.exit;
           break;
@@ -968,6 +1017,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           yield* stopProbe;
           return endDuringProbe === "reset";
         }
+        mobileResume ||= isMobileResume(probeEvent.signal);
         const signalTimeout = probeTimeoutFor(probeEvent.signal, routeKind);
         if (signalTimeout !== undefined) {
           if (!isForegroundProbe(probeEvent.signal)) toleratesMiss = false;
@@ -1115,6 +1165,9 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     yield* SubscriptionRef.set(session, Option.some(connectedLease.session));
     if (options?.learnRoutes !== undefined) {
       yield* learnRoutesFrom(options.learnRoutes, connectedLease).pipe(Effect.forkScoped);
+    }
+    if (options?.followLabel !== undefined) {
+      yield* followServerLabel(options.followLabel, connectedLease).pipe(Effect.forkScoped);
     }
     yield* setState({
       desired: true,

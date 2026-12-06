@@ -68,6 +68,19 @@ const REMOTE_TOKEN = new TokenStore.RemoteDpopAccessToken({
 });
 
 describe("ConnectionCatalogDocument", () => {
+  it("remembers a removed environment after reload until it is added again", () => {
+    const registration = new RelayConnectionRegistration({ target: RELAY_TARGET });
+    const saved = registerConnectionInCatalog(EMPTY_CONNECTION_CATALOG_DOCUMENT, registration);
+    const removed = removeConnectionFromCatalog(saved, ENVIRONMENT_ID);
+    const reloaded = decodeCatalogDocument(JSON.parse(JSON.stringify(removed)));
+
+    expect(reloaded).toMatchObject({ targets: [], removedEnvironmentIds: [ENVIRONMENT_ID] });
+    expect(registerConnectionInCatalog(reloaded, registration)).toMatchObject({
+      targets: [RELAY_TARGET],
+      removedEnvironmentIds: [],
+    });
+  });
+
   it.effect("persists explicit GitHub trust and forgets it when a connection is removed", () =>
     Effect.gen(function* () {
       let document = EMPTY_CONNECTION_CATALOG_DOCUMENT;
@@ -199,21 +212,25 @@ describe("ConnectionCatalogDocument", () => {
   });
 
   it("removes every catalog record owned by an explicit disconnect", () => {
+    const registration = new BearerConnectionRegistration({
+      target: BEARER_TARGET,
+      profile: BEARER_PROFILE,
+      credential: BEARER_CREDENTIAL,
+    });
     const registered = registerConnectionInCatalog(
       {
         ...EMPTY_CONNECTION_CATALOG_DOCUMENT,
         remoteDpopTokens: [REMOTE_TOKEN],
       },
-      new BearerConnectionRegistration({
-        target: BEARER_TARGET,
-        profile: BEARER_PROFILE,
-        credential: BEARER_CREDENTIAL,
-      }),
+      registration,
     );
 
-    expect(removeConnectionFromCatalog(registered, ENVIRONMENT_ID)).toEqual(
-      EMPTY_CONNECTION_CATALOG_DOCUMENT,
-    );
+    const removed = removeConnectionFromCatalog(registered, ENVIRONMENT_ID);
+    expect(removed).toEqual({
+      ...EMPTY_CONNECTION_CATALOG_DOCUMENT,
+      removedEnvironmentIds: [ENVIRONMENT_ID],
+    });
+    expect(registerConnectionInCatalog(removed, registration).removedEnvironmentIds).toEqual([]);
   });
 
   it("stores a DPoP token for a registered relay environment", () => {

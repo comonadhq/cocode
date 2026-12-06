@@ -166,3 +166,24 @@ export function sortHomeProjectScopes(input: {
     ),
   );
 }
+
+export function resolveProjectFolderNewThreadProject(input: {
+  readonly scope: HomeProjectScope;
+  readonly preferredProjectKey: string | null;
+  readonly permittedEnvironmentIds: ReadonlySet<EnvironmentId>;
+}): EnvironmentProject | undefined {
+  if (input.scope.archived) return undefined;
+  const eligible = (project: EnvironmentProject) =>
+    !project.isScratch &&
+    project.archivedAt == null &&
+    input.permittedEnvironmentIds.has(project.environmentId);
+  const preferred = input.scope.projects.find(
+    (project) =>
+      scopedProjectKey(project.environmentId, project.id) === input.preferredProjectKey &&
+      eligible(project),
+  );
+  if (preferred !== undefined) return preferred;
+  return eligible(input.scope.representative)
+    ? input.scope.representative
+    : input.scope.projects.find(eligible);
+}

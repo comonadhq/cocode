@@ -7,6 +7,7 @@ import * as AgentActivityRows from "./agentActivity/AgentActivityRows.ts";
 import * as DeliveryAttempts from "./agentActivity/DeliveryAttempts.ts";
 import * as CliLogin from "./auth/CliLogin.ts";
 import * as DpopProofs from "./auth/DpopProofs.ts";
+import * as HostRequests from "./environments/HostRequests.ts";
 import * as ManagedEndpointReaper from "./environments/ManagedEndpointReaper.ts";
 import * as McpClientSnapshots from "./mcpClients/McpClientSnapshots.ts";
 
@@ -45,6 +46,14 @@ export const runRelayMaintenanceCron = Effect.fn("relay.cron.prune_expired_state
           Cause.hasInterrupts(cause)
             ? Effect.interrupt
             : Effect.logWarning("Failed to prune expired CLI login codes", { cause }),
+        ),
+      ),
+      HostRequests.HostRequests.pipe(
+        Effect.flatMap((requests) => requests.pruneExpired),
+        Effect.catchCause((cause) =>
+          Cause.hasInterrupts(cause)
+            ? Effect.interrupt
+            : Effect.logWarning("Failed to prune expired host requests", { cause }),
         ),
       ),
       ManagedEndpointReaper.ManagedEndpointReaper.pipe(
