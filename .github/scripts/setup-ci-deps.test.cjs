@@ -35,7 +35,7 @@ function resolve(packageJson) {
   }
 }
 
-test("the Vite+ home key names the Vite+, Node.js and Bun versions from package.json", () => {
+test("[control:ci-install-cache-key] the Vite+ home key names the Vite+, Node.js and Bun versions from package.json", () => {
   assert.deepEqual(resolve(manifest), {
     status: 0,
     output: "version=1.8.0\nnode=26.13.1\nbun=1.4.5\n",

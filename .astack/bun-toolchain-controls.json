@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "specs": [".astack/bun-toolchain-contract.md"],
+  "tests": ["scripts/check-changed.test.ts", ".github/scripts/setup-ci-deps.test.cjs"],
+  "links": [
+    {
+      "criterion": "BUN-INSTALL",
+      "controls": [
+        "install-check-output",
+        "lockfile-check",
+        "fork-tarball-patch",
+        "ci-install-cache-key"
+      ]
+    },
+    {
+      "criterion": "BUN-GATES",
+      "controls": ["doctor-gate-report", "lint-deny-warnings"]
+    }
+  ],
+  "exemptions": [
+    {
+      "control": "ci-desktop-launch-paths",
+      "kind": "regression",
+      "reason": "Keeps the desktop launch check limited to launch-path changes."
+    },
+    {
+      "control": "ci-launch-gate",
+      "kind": "regression",
+      "reason": "Keeps the Check job verdict when Build skips."
+    }
+  ]
+}

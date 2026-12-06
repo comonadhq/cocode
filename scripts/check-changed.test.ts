@@ -367,7 +367,7 @@ function launcherFixture() {
   };
 }
 
-it("checks changed source paths through the native launcher", () => {
+it("[control:lint-deny-warnings] checks changed source paths through the native launcher", () => {
   using project = launcherFixture();
   project.write(project.source, "export const value = 2;\n");
   project.write(".repos/reference/index.ts", "export const reference = 1;\n");
@@ -444,18 +444,21 @@ it.each([
     status: 0,
     report: ["pass  install"],
   },
-])("exits $status on $problem from the install", ({ installOutput, status, report }) => {
-  using project = launcherFixture();
-  project.write(
-    "packages/example/package.json",
-    JSON.stringify({ name: "example", version: "1.0.1" }),
-  );
-  const result = project.run("", [], { INSTALL_OUTPUT: installOutput });
-  expect(result.status, result.stdout + result.stderr).toBe(status);
-  for (const line of report) expect(result.stdout).toContain(line);
-});
+])(
+  "[control:install-check-output] exits $status on $problem from the install",
+  ({ installOutput, status, report }) => {
+    using project = launcherFixture();
+    project.write(
+      "packages/example/package.json",
+      JSON.stringify({ name: "example", version: "1.0.1" }),
+    );
+    const result = project.run("", [], { INSTALL_OUTPUT: installOutput });
+    expect(result.status, result.stdout + result.stderr).toBe(status);
+    for (const line of report) expect(result.stdout).toContain(line);
+  },
+);
 
-it("fails when a lockfile-only install rewrites bun.lock", () => {
+it("[control:lockfile-check] fails when a lockfile-only install rewrites bun.lock", () => {
   using project = launcherFixture();
   project.write(
     "packages/example/package.json",
@@ -468,7 +471,7 @@ it("fails when a lockfile-only install rewrites bun.lock", () => {
   expect(NodeFS.readFileSync(NodePath.join(project.root, "bun.lock"), "utf8")).toBe("{}\n");
 });
 
-it("fails the install step on a patch for a fork that ships as a tarball", () => {
+it("[control:fork-tarball-patch] fails the install step on a patch for a fork that ships as a tarball", () => {
   using project = launcherFixture();
   project.write(
     "package.json",
@@ -533,26 +536,29 @@ it.each([
       "apps/web scan is incomplete:\n  lint:partial: 1 file(s) failed to lint and were skipped (src/App.tsx)",
     ],
   },
-])("exits $status on $problem from React Doctor", ({ failStep, project: scan, status, report }) => {
-  using project = launcherFixture();
-  project.write("apps/web/src/App.tsx", "export const App = () => null;\n");
-  const doctorReport = {
-    projects: [{ directory: NodePath.join(project.root, "apps/web"), ...scan }],
-    error: null,
-  };
-  const result = project.run(failStep, [], { DOCTOR_REPORT: JSON.stringify(doctorReport) });
-  expect(result.status, result.stdout + result.stderr).toBe(status);
-  const doctor = project.calls().find(({ args }) => args[1] === "react-doctor");
-  expect(doctor?.args.slice(0, 6)).toEqual([
-    "exec",
-    "react-doctor",
-    "--no-score",
-    "--no-supply-chain",
-    "--json",
-    "--json-out",
-  ]);
-  for (const line of report) expect(result.stdout).toContain(line);
-});
+])(
+  "[control:doctor-gate-report] exits $status on $problem from React Doctor",
+  ({ failStep, project: scan, status, report }) => {
+    using project = launcherFixture();
+    project.write("apps/web/src/App.tsx", "export const App = () => null;\n");
+    const doctorReport = {
+      projects: [{ directory: NodePath.join(project.root, "apps/web"), ...scan }],
+      error: null,
+    };
+    const result = project.run(failStep, [], { DOCTOR_REPORT: JSON.stringify(doctorReport) });
+    expect(result.status, result.stdout + result.stderr).toBe(status);
+    const doctor = project.calls().find(({ args }) => args[1] === "react-doctor");
+    expect(doctor?.args.slice(0, 6)).toEqual([
+      "exec",
+      "react-doctor",
+      "--no-score",
+      "--no-supply-chain",
+      "--json",
+      "--json-out",
+    ]);
+    for (const line of report) expect(result.stdout).toContain(line);
+  },
+);
 
 it("misses the cache when only the Bun install state changes", () => {
   using project = launcherFixture();

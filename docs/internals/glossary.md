@@ -161,6 +161,8 @@ It is not an `EnvironmentBatch`, which is the payload of one publication.
 
 **Desktop launch check**: The CI step that opens the built desktop app against the old-state fixture and waits for the seeded thread. PR CI runs it for launch-path changes, and the release run keeps it off.
 
+**Commit check**: One of the React Doctor, install and lockfile checks in `scripts/commit-checks.ts`. The pre-commit hook, `vp run check:changed`, CI and the release run call the same check, so they give the same verdict.
+
 **CLI executable**: The single-file `cocode` program that a release builds with Node's single-executable support. Its bundle can import only built-in modules. It loads each package outside the bundle from disk with `require`.
 
 ## CoCode Connect
