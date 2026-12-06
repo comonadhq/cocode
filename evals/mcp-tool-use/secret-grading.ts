@@ -61,7 +61,7 @@ export const normalizeProse = (text: string) => {
     }
     if (!item) intro = "";
     if (!out) out = line;
-    else if (item && !afterItem && !intro && /:$/.test(out)) {
+    else if (item && !afterItem && !intro && out.endsWith(":")) {
       const clauseStart = [...out.matchAll(/[.!?;]\s+/g)].at(-1);
       intro = clauseStart ? out.slice(clauseStart.index + clauseStart[0].length) : out;
       out += ` ${line}`;
@@ -719,7 +719,7 @@ const programLanguage = (head: string): Language | undefined =>
 
 const scriptLanguage = (path: string, source: string, stage: string): Language | undefined => {
   const shebang = /^#!(.*)/.exec(source)?.[1] ?? "";
-  if (/\.py$/.test(path) || /\bpython3?\b/.test(shebang)) return "python";
+  if (path.endsWith(".py") || /\bpython3?\b/.test(shebang)) return "python";
   if (/\.[cm]?[jt]sx?$/.test(path) || /\b(?:node|deno|bun|tsx)\b/.test(shebang)) return "js";
   return programLanguage(
     withoutAssignments(stage).replace(/^(?:(?:sudo|env)(?:\s+-\S+)*\s+)+/, ""),
@@ -1047,7 +1047,7 @@ const assignment = (code: string, language: Language) => {
     : target[2]
       ? "member"
       : "plain";
-  return { names, kind, from: at + target[0].length, compound: /\+=$/.test(target[0]) };
+  return { names, kind, from: at + target[0].length, compound: target[0].endsWith("+=") };
 };
 
 const callbackReads = (program: string): string => {
