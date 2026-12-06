@@ -16,7 +16,7 @@ const SHARED_CONTEXT_SEARCH_TERMS = [
 
 /** What each page holds besides its row's label, so search finds a setting by its own name. */
 const SETTINGS_SEARCH_TERMS = {
-  account: ["sign in", "sign out", "login", "email", "connect"],
+  account: ["sign in", "sign out", "login", "google", "email", "connect"],
   SettingsSharedContext: SHARED_CONTEXT_SEARCH_TERMS,
   SettingsEnvironments: [
     "servers",
