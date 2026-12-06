@@ -5,7 +5,7 @@
 The root `package.json` holds the workspace catalog, the overrides, the patches and the trusted
 dependencies. JSON holds no comments, so this page keeps the reason for each pin that has one.
 Change a pin and its reason together. `bunfig.toml` keeps its reasons as TOML comments, and the
-allowed peer mismatches keep theirs in [`scripts/check-changed.ts`](../../scripts/check-changed.ts).
+allowed peer mismatches keep theirs in [`scripts/commit-checks.ts`](../../scripts/commit-checks.ts).
 [ADR 0038](../adr/0038-cocode-installs-with-bun-while-upstream-stays-on-pnpm.md) records why
 CoCode installs with Bun.
 
