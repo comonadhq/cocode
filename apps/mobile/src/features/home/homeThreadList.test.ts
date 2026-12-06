@@ -5,7 +5,8 @@ import type {
 import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@cocode/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildHomeProjectScopes } from "./homeThreadList";
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
+import { buildHomeProjectScopes, resolveProjectFolderNewThreadProject } from "./homeThreadList";
 import { makeThreadShellFixture } from "../../test-fixtures";
 import { buildThreadListV2Items } from "../threads/threadListV2";
 
@@ -45,6 +46,42 @@ function makeThread(
 }
 
 describe("home project scopes", () => {
+  it("starts a folder thread in the open checkout or another writable member", () => {
+    const local = EnvironmentId.make("local");
+    const remote = EnvironmentId.make("remote");
+    const project = (environmentId: EnvironmentId) =>
+      makeProject({
+        environmentId,
+        id: ProjectId.make("project"),
+        title: "App",
+        repositoryIdentity: {
+          canonicalKey: "github.com/example/app",
+          locator: {
+            source: "git-remote",
+            remoteName: "origin",
+            remoteUrl: "git@github.com:example/app.git",
+          },
+        },
+      });
+    const scope = requirePresent(
+      buildHomeProjectScopes({
+        projects: [project(local), project(remote)],
+        environmentId: null,
+        projectGroupingMode: "repository",
+      })[0],
+    );
+    const target = (...permitted: EnvironmentId[]) =>
+      resolveProjectFolderNewThreadProject({
+        scope,
+        preferredProjectKey: "remote:project",
+        permittedEnvironmentIds: new Set(permitted),
+      })?.environmentId;
+
+    expect(target(local, remote)).toBe(remote);
+    expect(target(local)).toBe(local);
+    expect(target()).toBeUndefined();
+  });
+
   it("filters threads across both scratch hosts while retaining the selected environment boundary", () => {
     const localEnvironmentId = EnvironmentId.make("local");
     const remoteEnvironmentId = EnvironmentId.make("remote");

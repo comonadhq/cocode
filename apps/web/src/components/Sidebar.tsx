@@ -133,6 +133,7 @@ import { useOrderWhileOpen } from "../hooks/useOrderWhileOpen";
 import { useProjectPin } from "../hooks/useProjectGroupUpdate";
 import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
+import { registerAdvanceToNextThread } from "../advanceToNextThread";
 import { registerSettleAndAdvance } from "../settleAndAdvance";
 import { startNewThreadFromContext } from "../lib/chatThreadActions";
 import { useClientSettings } from "../hooks/useSettings";
@@ -1534,6 +1535,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const planForwardNavigation = (
     threadKey: string,
     coParkingKeys?: ReadonlySet<string>,
+    wrap = true,
   ): (() => void) | null => {
     if (readRouteThreadKey(router) !== threadKey) return null;
     const shell = threadByKeyRef.current.get(threadKey);
@@ -1544,7 +1546,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const nextCardKey =
       currentIndex === -1
         ? null
-        : ([...orderedKeys.slice(currentIndex + 1), ...orderedKeys.slice(0, currentIndex)].find(
+        : ([
+            ...orderedKeys.slice(currentIndex + 1),
+            ...(wrap ? orderedKeys.slice(0, currentIndex) : []),
+          ].find(
             (key) => !settledKeys.has(key) && !snoozedKeys.has(key) && !coParkingKeys?.has(key),
           ) ?? null);
     const nextThread = nextCardKey ? threadByKeyRef.current.get(nextCardKey) : null;
@@ -1598,6 +1603,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   };
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- registers this sidebar's settle handler in the module-level settleAndAdvance registry
   useEffect(() => registerSettleAndAdvance(attemptSettle), [attemptSettle]);
+  const planNextThreadStable = useStableCallback(
+    (threadRef: ScopedThreadRef) =>
+      planForwardNavigation(scopedThreadKey(threadRef), undefined, false) ?? (() => {}),
+  );
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- registers this sidebar's list order in the module-level advanceToNextThread registry
+  useEffect(() => registerAdvanceToNextThread(planNextThreadStable), [planNextThreadStable]);
   const settleThreads = (threadKeys: readonly string[]) => {
     const coSettlingKeys = new Set(threadKeys);
     for (const threadKey of threadKeys) {

@@ -1,4 +1,6 @@
 import type { EnvironmentId } from "@cocode/contracts";
+import type { RelayHostRequest } from "@cocode/contracts/relay";
+import { hostKeyThumbprint, hostRequestCode } from "@cocode/shared/hostRequest";
 import { decodeRelayJwt } from "@cocode/shared/relayJwt";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -14,6 +16,8 @@ import { relayProtectedErrorMessage } from "./errorPresentation.ts";
 
 const DEFAULT_STALE_TIME_MS = 15_000;
 const DEFAULT_IDLE_TTL_MS = 5 * 60_000;
+const HOST_REQUESTS_POLL_MS = 10_000;
+const HOST_LINK_FOLLOW_UP_POLLS = 120_000 / HOST_REQUESTS_POLL_MS;
 const CLERK_TOKEN_EXPIRY_SKEW_MS = 5_000;
 const CLERK_TOKEN_READ_TIMEOUT_MS = 4_000;
 const CLERK_TOKEN_READ_ATTEMPTS = 3;
@@ -43,7 +47,7 @@ export interface ManagedRelaySnapshotState<A> {
 }
 
 export interface ManagedRelayQueryEvent {
-  readonly operation: "environments" | "devices";
+  readonly operation: "environments" | "devices" | "host-requests";
   readonly stage: "clerk-token" | "relay-request";
   readonly phase: "start" | "success" | "failure";
   readonly accountId: string;
@@ -237,6 +241,25 @@ export function requireClerkToken(
   return readSessionClerkToken(session);
 }
 
+export type HostRequestDecision = "approve" | "reject";
+
+/**
+ * The code to compare with the one the machine prints, computed here so the relay cannot pick
+ * it. `null` when the key does not hash to the thumbprint an approval would send.
+ */
+export function verifiedHostRequestCode(request: RelayHostRequest): string | null {
+  if (hostKeyThumbprint(request.environmentPublicKey) !== request.hostKeyThumbprint) return null;
+  return hostRequestCode(request);
+}
+
+/** Where the relay saw the request come from, e.g. `Berlin, DE · Hetzner`. */
+export function hostRequestObservedLabel(request: RelayHostRequest): string | null {
+  const observed = request.observed;
+  if (!observed) return null;
+  const place = [observed.city, observed.country].filter(Boolean).join(", ");
+  return [place, observed.asOrganization].filter(Boolean).join(" · ") || null;
+}
+
 function describeManagedRelayFailure(cause: Cause.Cause<unknown>): {
   readonly message: string;
   readonly traceId: string | null;
@@ -286,6 +309,7 @@ export function createManagedRelayQueryManager(
     readonly staleTimeMs?: number;
     readonly idleTtlMs?: number;
     readonly onQueryEvent?: (event: ManagedRelayQueryEvent) => void;
+    readonly onHostLinked?: (registry: AtomRegistry.AtomRegistry) => void;
   },
 ) {
   const staleTime = options?.staleTimeMs ?? DEFAULT_STALE_TIME_MS;
@@ -360,8 +384,98 @@ export function createManagedRelayQueryManager(
       ),
   );
 
+  const rejectedRequests = new WeakSet<RelayHostRequest>();
+  const hostRequestsAtom = Atom.family((accountId: string) => {
+    let lastListed: ReadonlyArray<RelayHostRequest> = [];
+    const pollsLeft = new Map<EnvironmentId, number>();
+
+    return runtime
+      .atom((get) =>
+        Effect.gen(function* () {
+          const base = { operation: "host-requests" as const, accountId };
+          const userAccessToken = yield* observe(
+            { ...base, stage: "clerk-token" },
+            requireClerkToken(get, accountId),
+          );
+          const relay = yield* ManagedRelay.ManagedRelayClient;
+          const requests = yield* observe(
+            { ...base, stage: "relay-request" },
+            relay.listHostRequests({ userAccessToken }),
+          );
+          const ids = new Set(requests.map((request) => request.requestId));
+          for (const request of lastListed) {
+            if (!ids.has(request.requestId) && !rejectedRequests.has(request)) {
+              pollsLeft.set(request.environmentId, HOST_LINK_FOLLOW_UP_POLLS + 1);
+            }
+          }
+          lastListed = requests;
+          if (pollsLeft.size > 0) {
+            const environments = environmentsAtom(accountId);
+            const listed = AsyncResult.getOrElse(get.registry.get(environments), () => []);
+            for (const [id, remaining] of pollsLeft) {
+              if (remaining <= 1 || listed.some((env) => env.environmentId === id)) {
+                pollsLeft.delete(id);
+              } else {
+                pollsLeft.set(id, remaining - 1);
+              }
+            }
+            get.registry.refresh(environments);
+            options?.onHostLinked?.(get.registry);
+          }
+          return requests;
+        }).pipe(logListingFailure("host request")),
+      )
+      .pipe(
+        Atom.swr({ staleTime, revalidateOnMount: true }),
+        Atom.setIdleTTL(0),
+        Atom.withRefresh(HOST_REQUESTS_POLL_MS),
+        Atom.withLabel(`managed-relay:host-requests:${accountId}`),
+      );
+  });
+
+  /** Approves for the exact key the user was shown, or rejects, then reloads the list. */
+  const decideHostRequest = Effect.fn("clientRuntime.managedRelaySession.decideHostRequest")(
+    function* (
+      registry: AtomRegistry.AtomRegistry,
+      input: {
+        readonly accountId: string;
+        readonly request: RelayHostRequest;
+        readonly decision: HostRequestDecision;
+      },
+    ) {
+      const userAccessToken = yield* requireSessionClerkToken(
+        registry,
+        input.accountId,
+        "adding or rejecting a machine",
+      );
+      const relay = yield* ManagedRelay.ManagedRelayClient;
+      const { requestId, hostKeyThumbprint } = input.request;
+      if (input.decision === "approve") {
+        if (verifiedHostRequestCode(input.request) === null) {
+          return yield* new ManagedRelaySessionError({
+            message: "The machine key does not match this request.",
+          });
+        }
+        yield* relay.approveHostRequest({ userAccessToken, requestId, hostKeyThumbprint });
+        return;
+      }
+      yield* relay.rejectHostRequest({ userAccessToken, requestId });
+      rejectedRequests.add(input.request);
+    },
+    (effect, registry, input) =>
+      Effect.ensuring(
+        effect,
+        Effect.sync(() => registry.refresh(hostRequestsAtom(input.accountId))),
+      ),
+  );
+
   return {
     environmentsAtom,
+    hostRequestsAtom,
+    decideHostRequest,
+    refreshHostRequests(registry: AtomRegistry.AtomRegistry, accountId: string): void {
+      registry.refresh(hostRequestsAtom(accountId));
+    },
     devicesAtom,
     refreshEnvironments(registry: AtomRegistry.AtomRegistry, accountId: string): void {
       registry.refresh(environmentsAtom(accountId));

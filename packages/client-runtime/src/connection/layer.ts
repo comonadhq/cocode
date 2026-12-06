@@ -1,10 +1,13 @@
 import type { RelayEnvironmentStatusResponse } from "@cocode/contracts/relay";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as Option from "effect/Option";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import { RelayConnectionRegistration } from "./catalog.ts";
 import { orchestrationProtocolCompatibilityError } from "./compatibility.ts";
+import { RelayConnectionTarget } from "./model.ts";
 
 import * as ConnectionResolver from "./resolver.ts";
 import * as ConnectionDriver from "./driver.ts";
@@ -71,6 +74,63 @@ const watchDiscoveredCompatibility = Effect.fn("connection.watchDiscoveredCompat
   },
 );
 
+export const adoptDiscoveredEnvironments = Effect.fn("connection.adoptDiscoveredEnvironments")(
+  function* () {
+    const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+    const discovery = yield* RelayEnvironmentDiscovery.RelayEnvironmentDiscovery;
+    let listingGeneration: number | undefined;
+    let seenInitialState = false;
+    const scope = yield* Effect.scope;
+    yield* SubscriptionRef.changes(discovery.state).pipe(
+      Stream.mapEffect(
+        Effect.fnUntraced(function* (current) {
+          if (!seenInitialState) {
+            seenInitialState = true;
+            yield* discovery.refresh.pipe(Effect.forkIn(scope));
+          } else if (!current.listed && current.refreshing) {
+            listingGeneration = yield* registry.relayGeneration;
+          }
+          return { current, generation: listingGeneration };
+        }),
+      ),
+      Stream.buffer({ capacity: "unbounded" }),
+      Stream.runForEach(
+        Effect.fnUntraced(function* ({ current, generation }) {
+          if (!current.listed || generation === undefined) return;
+          const saved = yield* SubscriptionRef.get(registry.entries);
+          for (const { environment, availability, status } of current.environments.values()) {
+            const environmentId = environment.environmentId;
+            const descriptor = Option.getOrUndefined(status)?.descriptor;
+            if (
+              saved.has(environmentId) ||
+              availability === "checking" ||
+              (descriptor !== undefined &&
+                orchestrationProtocolCompatibilityError(descriptor) !== null)
+            ) {
+              continue;
+            }
+            yield* registry
+              .register(
+                new RelayConnectionRegistration({
+                  target: new RelayConnectionTarget({ environmentId, label: environment.label }),
+                }),
+                { adopt: generation },
+              )
+              .pipe(
+                Effect.catch((error) =>
+                  Effect.logWarning("Could not save a discovered CoCode Connect environment.", {
+                    environmentId,
+                    error,
+                  }),
+                ),
+              );
+          }
+        }),
+      ),
+    );
+  },
+);
+
 export function layerWithOptions(options: RpcSession.RpcSessionOptions) {
   const layerDriver = ConnectionDriver.layer.pipe(
     Layer.provide(Layer.mergeAll(ConnectionResolver.layer, RpcSession.layer(options))),
@@ -89,8 +149,20 @@ export function layerWithOptions(options: RpcSession.RpcSessionOptions) {
       const platformSource = yield* PlatformConnectionSource.PlatformConnectionSource;
       yield* watchDiscoveredCompatibility().pipe(Effect.forkScoped);
       yield* registry.start;
+      const platformApplied = yield* Deferred.make<void>();
+      const markPlatformApplied = Deferred.succeed(platformApplied, undefined);
       yield* platformSource.registrations.pipe(
-        Stream.runForEach(registry.reconcilePlatform),
+        Stream.runForEach((registrations) =>
+          registry
+            .reconcilePlatform(registrations)
+            .pipe(Effect.andThen(registrations.length > 0 ? markPlatformApplied : Effect.void)),
+        ),
+        Effect.ensuring(markPlatformApplied),
+        Effect.forkScoped,
+      );
+      yield* Deferred.await(platformApplied).pipe(
+        Effect.timeoutOption("10 seconds"),
+        Effect.andThen(adoptDiscoveredEnvironments()),
         Effect.forkScoped,
       );
     }).pipe(Effect.withSpan("clientRuntime.connection.application.start")),

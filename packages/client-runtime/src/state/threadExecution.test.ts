@@ -25,6 +25,7 @@ import {
   deriveThreadRuntime,
   isBackgroundWorkStopPending,
   presentRunStop,
+  providerGoalControls,
   threadRuntimeHasInterruptibleRun,
 } from "./threadExecution.ts";
 
@@ -455,6 +456,65 @@ describe("presentRunStop", () => {
     },
   ])("presents $name", ({ runs, turnItems, state }) => {
     expect(presentRunStop({ runs, turnItems })?.state ?? null).toBe(state);
+  });
+});
+
+describe("providerGoalControls", () => {
+  const both = { canClear: true, canResume: true };
+  const clearOnly = { canClear: true, canResume: false };
+
+  it.each([
+    {
+      name: "offers Clear and Resume for a paused goal",
+      driver: "codex",
+      status: "paused",
+      expected: both,
+    },
+    {
+      name: "never offers Resume for Claude",
+      driver: "claudeAgent",
+      status: "paused",
+      expected: clearOnly,
+    },
+    {
+      name: "offers no control for Antigravity",
+      driver: "antigravity",
+      status: "paused",
+      expected: { canClear: false, canResume: false },
+    },
+    {
+      name: "waits for an idle thread before Resume",
+      driver: "codex",
+      status: "paused",
+      busy: true,
+      expected: clearOnly,
+    },
+    {
+      name: "hides Resume while the goal is active",
+      driver: "codex",
+      status: "active",
+      expected: clearOnly,
+    },
+    {
+      name: "hides Resume once the goal is complete",
+      driver: "codex",
+      status: "complete",
+      expected: clearOnly,
+    },
+    {
+      name: "offers Clear and Resume before the provider is known",
+      driver: null,
+      status: "paused",
+      expected: both,
+    },
+  ] as const)("$name", ({ driver, status, expected, ...rest }) => {
+    expect(
+      providerGoalControls({
+        goal: { objective: "Ship it", status },
+        driver: driver === null ? null : ProviderDriverKind.make(driver),
+        busy: "busy" in rest,
+      }),
+    ).toEqual(expected);
   });
 });
 

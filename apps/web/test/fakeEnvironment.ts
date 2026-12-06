@@ -226,6 +226,7 @@ export interface FakeThread {
   readonly providerSubagentOf?: ThreadId;
   /** Makes this an older settled thread the shell leaves out; only its family read returns it. */
   readonly olderSettled?: true;
+  readonly deleted?: true;
   readonly settled?: true;
   readonly id: ThreadId;
   readonly title: string;
@@ -341,7 +342,7 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
       settledOverride: shell.settledOverride,
       settledAt: shell.settledAt,
       lastVisitedAt: AT,
-      deletedAt: null,
+      deletedAt: thread.deleted ? AT : null,
     },
     runs: [...thread.runs],
     attempts: [],
@@ -437,7 +438,9 @@ const handlers: Record<string, (input: never) => unknown> = {
             schemaVersion: 1,
             snapshotSequence: sequence,
             projects,
-            threads: threads.filter((thread) => !thread.olderSettled).map(shellOf),
+            threads: threads
+              .filter((thread) => !thread.olderSettled && !thread.deleted)
+              .map(shellOf),
             archivedThreads: [],
           },
         },
@@ -473,7 +476,9 @@ const handlers: Record<string, (input: never) => unknown> = {
     return Effect.succeed({
       snapshotSequence: sequence,
       threads: requested
-        ? threads.filter((thread) => rootOf(thread) === rootOf(requested)).map(shellOf)
+        ? threads
+            .filter((thread) => !thread.deleted && rootOf(thread) === rootOf(requested))
+            .map(shellOf)
         : [],
     });
   },

@@ -18,6 +18,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
   type EnvironmentId,
+  type ProviderDriverKind,
   type ScopedThreadRef,
   type ThreadId,
   ProviderInteractionMode,
@@ -104,6 +105,7 @@ interface ThreadLifecycleInput {
   readonly threadDetailRef: ScopedThreadRef | null;
   readonly activeThreadKey: string | null;
   readonly activeThreadShell: EnvironmentThreadShell | null;
+  readonly threadDriver: ProviderDriverKind | null;
   readonly limitRecoveryHoldsSnooze: boolean;
   readonly activeLatestRun: EnvironmentThreadShell["latestRun"];
   readonly activeProjectCwd: string | null;
@@ -157,6 +159,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     threadDetailRef,
     activeThreadKey,
     activeThreadShell,
+    threadDriver,
     activeLatestRun,
     limitRecoveryHoldsSnooze,
     activeProjectCwd,
@@ -596,6 +599,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       ? goalNowItem({
           threadId: activeThread.id,
           goal: activeGoal,
+          driver: threadDriver,
           isWorking,
           onSendCommand: sendStandaloneCommandStable,
         })

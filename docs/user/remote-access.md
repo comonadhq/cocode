@@ -8,7 +8,15 @@ CoCode Connect links your host to your other devices without router port-forward
 
 - **Desktop host**: Open **Settings → Sharing & access**, sign in, and turn on **CoCode Connect** (note: closing the desktop app's last window stops its local server—use the [background service](./background-service.md) for unattended access).
 - **CLI / headless host**: Run `cocode up` (or `cocode connect` / `cocode up --connect --lan --yes` for non-interactive scripts) and complete the printed sign-in link on any device. Check status with `cocode status [--json]`.
-- **Other devices**: Sign in to the same CoCode Connect account and pick the environment.
+- **Other devices**: Sign in to the same CoCode Connect account. CoCode adds compatible machines to your device. If you remove a machine, you can add it again from **Settings → Environments**.
+
+### Add a host from a signed-in device
+
+1. On the host, run `cocode connect --for you@example.com` with your CoCode Connect account email.
+2. On a signed-in device, open your CoCode Connect profile. Find the host under **Machines waiting to join**.
+3. Compare the code with the one shown on the host. Select **Add machine** when the codes match.
+
+Use `cocode connect request status` to see the request status on the host. Use `cocode connect request cancel` to withdraw it.
 
 ### Require approval for new devices
 
@@ -25,6 +33,10 @@ By default, any device signed into your CoCode Connect account can connect. Turn
 
 A host can have multiple routes (LAN, Tailscale, VPN, public URL, SSH, CoCode Connect). CoCode automatically learns LAN and Tailscale routes when network access is enabled, connects over the fastest working route, and switches back to higher-priority routes when you return home. Reorder or add routes in **Settings → Environments** (**Add route**).
 
+### Rename a machine
+
+In **Settings → Environments**, open the machine's menu and select **Rename**. The server shares the new name with every connected device. On the host, use `cocode environment name "Build server"` or `cocode environment name --reset`.
+
 ### Tailscale HTTPS
 
 Join both devices to a tailnet with [MagicDNS and HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates) enabled (on Linux, grant [operator permission](https://tailscale.com/docs/reference/troubleshooting/linux/linux-operator-permission)).
@@ -35,6 +47,10 @@ Join both devices to a tailnet with [MagicDNS and HTTPS certificates](https://ta
 ### Balance new threads across machines
 
 On web and desktop with 2+ connected machines, enable **Settings → Environments → Load balancing** (per client) to auto-select a host for new threads in shared projects. Set each machine to **Prefer**, **Normal**, **Less often**, or **Manual only**.
+
+### Machines that are often offline
+
+CoCode learns which machines stay online. A machine that is online less than 22 hours on most days, such as a laptop, counts as often offline after two days of use. While another machine is connected or connecting, mobile loads without waiting for it and does not report it as failing to connect. Load balancing picks it only when no other machine can take the thread, also while it is online. There is no setting.
 
 ## Desktop-managed SSH
 

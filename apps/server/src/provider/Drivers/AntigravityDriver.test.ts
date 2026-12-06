@@ -19,6 +19,7 @@ import {
 import * as HostProcess from "@cocode/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
@@ -71,6 +72,7 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
   options: {
     readonly config?: Partial<AntigravitySettings>;
     readonly enabled?: boolean;
+    readonly usageAccess?: Effect.Effect<boolean>;
     /** Extra instance variables, such as ones a parent CoCode turn already exported. */
     readonly environment?: ReadonlyArray<{ readonly name: string; readonly value: string }>;
   } = {},
@@ -100,6 +102,7 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
       readonly newSessionErrorData?: unknown;
       readonly initialMode?: string;
       readonly agentVersion?: string;
+      readonly usageOutput?: string;
     } = {},
   ) {
     const directory = path.join(root, name);
@@ -111,6 +114,9 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
       executablePath,
       [
         "#!/bin/sh",
+        ...(options.usageOutput === undefined
+          ? []
+          : [`[ "$1" = usage ] && { printf '%s' ${shellQuote(options.usageOutput)}; exit 0; }`]),
         ...(options.loginRequired
           ? [`printf '%s\\n' ${shellQuote(ANTIGRAVITY_AUTH_STDOUT_PREFIX + authorizationUrl)}`]
           : []),
@@ -233,6 +239,7 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
     instanceId,
     displayName: "Google test account",
     enabled: options.enabled ?? true,
+    ...(options.usageAccess ? { usageAccess: options.usageAccess } : {}),
     config: { ...AntigravityDriver.defaultConfig(), ...options.config },
     environment: [
       { name: "PATH", value: instancePath },
@@ -464,6 +471,111 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
       }),
   );
 
+  const usageFixture = {
+    output: JSON.stringify({
+      status: "SUCCESS",
+      command: {
+        name: "usage",
+        data: {
+          groups: [
+            {
+              name: "Gemini Models",
+              buckets: [
+                {
+                  id: "gemini-5h",
+                  name: "Five Hour Limit Remaining",
+                  window: "5h",
+                  remaining_fraction: 0.75,
+                  reset_time: "2026-12-09T05:00:00Z",
+                },
+              ],
+            },
+          ],
+        },
+      },
+    }),
+    signIn: Effect.fn("usageFixtureSignIn")(function* (profileDirectory: string) {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const acpDirectory = path.join(profileDirectory, "antigravity-acp");
+      yield* fs.makeDirectory(acpDirectory, { recursive: true });
+      yield* fs.writeFileString(
+        path.join(acpDirectory, "antigravity-oauth-token"),
+        "fixture-token",
+      );
+      return path.join(profileDirectory, "usage-home");
+    }),
+  };
+
+  it.effect.skipIf(windowsHost)(
+    "reads limits with `agy usage` in a private home once usage access is allowed",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness({ usageAccess: Effect.succeed(true) });
+        const usageHome = yield* usageFixture.signIn(h.profileDirectory);
+        h.controls.selected = yield* h.makeExecutable("1.5.22", {
+          usageOutput: usageFixture.output,
+        });
+        const published = yield* h.instance.snapshot.streamChanges.pipe(
+          Stream.filter((snapshot) => (snapshot.usageLimits?.windows.length ?? 0) > 0),
+          Stream.take(1),
+          Stream.runCollect,
+          Effect.forkChild,
+        );
+        yield* h.refresh();
+        const [snapshot] = Array.from(yield* Fiber.join(published));
+        expect(snapshot?.usageLimits?.windows).toEqual([
+          {
+            id: "gemini-5h",
+            kind: "session",
+            label: "Gemini Models · 5-hour",
+            usedPercent: 25,
+            resetsAt: "2026-12-09T05:00:00.000Z",
+            windowDurationMins: 300,
+          },
+        ]);
+        const usageLaunches = h.launches.filter((launch) => launch.args[0] === "usage");
+        expect(usageLaunches.map((launch) => launch.args)).toEqual([["usage", "--json"]]);
+        const [launch] = usageLaunches;
+        expect(launch?.cwd).toBe(usageHome);
+        expect(launch?.environment.HOME).toBe(usageHome);
+        expect(launch?.credentialKeys).toEqual([]);
+        expect(launch?.extendEnv).toBe(false);
+        expect(
+          yield* h.fs.exists(
+            h.path.join(usageHome, ".gemini", "antigravity-cli", "antigravity-oauth-token"),
+          ),
+        ).toBe(false);
+      }),
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "asks for usage access instead of opening the sign-in for a limits read",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness();
+        const usageHome = yield* usageFixture.signIn(h.profileDirectory);
+        h.controls.selected = yield* h.makeExecutable("1.5.22", {
+          usageOutput: usageFixture.output,
+        });
+        const published = yield* h.instance.snapshot.streamChanges.pipe(
+          Stream.filter((snapshot) => snapshot.usageLimits !== undefined),
+          Stream.take(1),
+          Stream.runCollect,
+          Effect.forkChild,
+        );
+        yield* h.refresh();
+        const [snapshot] = Array.from(yield* Fiber.join(published));
+        expect(snapshot?.usageLimits).toEqual({
+          checkedAt: expect.any(String),
+          windows: [],
+          needsUsageAccess: true,
+        });
+        expect(h.launches.some((launch) => launch.args[0] === "usage")).toBe(false);
+        expect(yield* h.fs.exists(usageHome)).toBe(false);
+      }),
+  );
+
   it.effect.skipIf(windowsHost)(
     "gives a thread session its own CoCode thread and MCP fallback environment",
     () =>
@@ -574,7 +686,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
               yield* session.ensureThread({ threadId, modelSelection, runtimePolicy });
             }),
           ).pipe(Effect.flip);
-          const target = agentVersion === "1.4.5" ? ">=1.5.12 <2" : "1.5.1 or newer";
+          const target = agentVersion === "1.4.5" ? ">=1.5.22 <2" : "1.5.1 or newer";
           const message = `Antigravity ${agentVersion} ${expected}. Update the Antigravity executable at ${old.executablePath} to ${target}, then retry.`;
           expect(knownProviderFailureMessage(error)).toBe(message);
           expect((yield* h.refresh().pipe(Effect.flip)).detail).toBe(message);

@@ -1,0 +1,1614 @@
+{
+  "version": 1,
+  "change": "Port the audited upstream changes through 8623a6c9c6 after CoCode PR 140",
+  "base": "7cfcedd67f515007501848b386d108041b5b0353",
+  "scope": [
+    {
+      "path": ".astack/integration-migrations.test.ts",
+      "obligation": "POST-140-SQLITE"
+    },
+    {
+      "path": ".astack/models/Post140Sync.cfg",
+      "obligation": "POST-140-SELECTION"
+    },
+    {
+      "path": ".astack/models/Post140Sync.tla",
+      "obligation": "POST-140-SELECTION"
+    },
+    {
+      "path": ".astack/post-140-sync-contract.md",
+      "obligation": "POST-140-SELECTION"
+    },
+    {
+      "path": ".astack/post-140-sync-controls.json",
+      "obligation": "POST-140-SELECTION"
+    },
+    {
+      "path": ".astack/proof/post-140-sync.json",
+      "obligation": "POST-140-SELECTION"
+    },
+    {
+      "path": ".astack/proof/upstream-sync-5786.json",
+      "obligation": "POST-140-SELECTION"
+    },
+    {
+      "path": ".github/scripts/thread-transfer-report.cjs",
+      "obligation": "POST-140-WIRE"
+    },
+    {
+      "path": ".github/scripts/thread-transfer-report.test.cjs",
+      "obligation": "POST-140-WIRE"
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "obligation": "POST-140-WIRE"
+    },
+    {
+      "path": ".github/workflows/thread-transfer-report.yml",
+      "obligation": "POST-140-WIRE"
+    },
+    {
+      "path": "apps/desktop/src/app/DesktopApp.test.ts",
+      "obligation": "POST-140-PERFORMANCE"
+    },
+    {
+      "path": "apps/desktop/src/app/DesktopApp.ts",
+      "obligation": "POST-140-PERFORMANCE"
+    },
+    {
+      "path": "apps/desktop/src/backend/DesktopBackendPool.test.ts",
+      "obligation": "POST-140-PERFORMANCE"
+    },
+    {
+      "path": "apps/desktop/src/backend/DesktopBackendRecovery.test.ts",
+      "obligation": "POST-140-PERFORMANCE"
+    },
+    {
+      "path": "apps/desktop/src/backend/DesktopBackendRecovery.ts",
+      "obligation": "POST-140-PERFORMANCE"
+    },
+    {
+      "path": "apps/desktop/src/backend/DesktopBackendRecoveryDirectory.ts",
+      "obligation": "POST-140-PERFORMANCE"
+    },
+    {
+      "path": "apps/desktop/src/backend/DesktopBackendRecoveryProcess.ts",
+      "obligation": "POST-140-PERFORMANCE"
+    },
+    {
+      "path": "apps/desktop/src/electron/ElectronProtocol.ts",
+      "obligation": "POST-140-PERFORMANCE"
+    },
+    {
+      "path": "apps/desktop/src/snapShot/DesktopSnapShot.test.ts",
+      "obligation": "POST-140-PERFORMANCE"
+    },
+    {
+      "path": "apps/desktop/src/snapShot/DesktopSnapShot.ts",
+      "obligation": "POST-140-PERFORMANCE"
+    },
+    {
+      "path": "apps/mobile/src/App.tsx",
+      "obligation": "POST-140-MOBILE"
+    },
+    {
+      "path": "apps/mobile/src/connection/network-state.test.ts",
+      "obligation": "POST-140-ACCOUNT-CONNECTIONS"
+    },
+    {
+      "path": "apps/mobile/src/connection/network-state.ts",
+      "obligation": "POST-140-ACCOUNT-CONNECTIONS"
+    },
+    {
+      "path": "apps/mobile/src/connection/onboarding.ts",
+      "obligation": "POST-140-ACCOUNT-CONNECTIONS"
+    },
+    {
+      "path": "apps/mobile/src/connection/platform.ts",
+      "obligation": "POST-140-ACCOUNT-CONNECTIONS"
+    },
+    {
+      "path": "apps/mobile/src/connection/storage.ts",
+      "obligation": "POST-140-ACCOUNT-CONNECTIONS"
+    },
+    {
+      "path": "apps/mobile/src/features/agent-awareness/remoteRegistration.test.ts",
+      "obligation": "POST-140-PROJECT-FOLDERS"
+    },
+    {
+      "path": "apps/mobile/src/features/cloud/CoCodeConnectProfilePage.tsx",
+      "obligation": "POST-140-HOST-REQUEST"
+    },
+    {
+      "path": "apps/mobile/src/features/cloud/HostRequestsSection.tsx",
+      "obligation": "POST-140-HOST-REQUEST"
+    },
+    {
+      "path": "apps/mobile/src/features/cloud/managedRelayState.ts",
+      "obligation": "POST-140-HOST-REQUEST"
+    },
+    {
+      "path": "apps/mobile/src/features/connection/ConnectionEnvironmentRow.tsx",
+      "obligation": "POST-140-ENVIRONMENT-RENAME"
+    },
+    {
+      "path": "apps/mobile/src/features/connection/useConnectionController.ts",
+      "obligation": "POST-140-ACCOUNT-CONNECTIONS"
+    },
+    {
+      "path": "apps/mobile/src/features/home/HomeRouteScreen.tsx",
+      "obligation": "POST-140-PROJECT-FOLDERS"
+    },
+    {
+      "path": "apps/mobile/src/features/home/HomeScreen.tsx",
+      "obligation": "POST-140-PROJECT-FOLDERS"
+    },
+    {
+      "path": "apps/mobile/src/features/home/homeThreadList.test.ts",
+      "obligation": "POST-140-PROJECT-FOLDERS"
+    },
+    {
+      "path": "apps/mobile/src/features/home/homeThreadList.ts",
+      "obligation": "POST-140-PROJECT-FOLDERS"
+    },
+    {
+      "path": "apps/mobile/src/features/home/useThreadListActions.test.ts",
+      "obligation": "POST-140-PROJECT-FOLDERS"
+    },
+    {
+      "path": "apps/mobile/src/features/home/useThreadListActions.ts",
+      "obligation": "POST-140-PROJECT-FOLDERS"
+    },
+    {
+      "path": "apps/mobile/src/features/layout/AdaptiveWorkspaceLayout.tsx",
+      "obligation": "POST-140-MOBILE"
+    },
+    {
+      "path": "apps/mobile/src/features/layout/workspace/workspace-selection-store.test.ts",
+      "obligation": "POST-140-MOBILE"
+    },
+    {
+      "path": "apps/mobile/src/features/layout/workspace/workspace-selection-store.ts",
+      "obligation": "POST-140-MOBILE"
+    },
+    {
+      "path": "apps/mobile/src/features/layout/workspace/workspace-tab-navigation.ts",
+      "obligation": "POST-140-MOBILE"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsEnvironmentDetailRouteScreen.tsx",
+      "obligation": "POST-140-PROJECT-FOLDERS"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/SettingsEnvironmentsRouteScreen.tsx",
+      "obligation": "POST-140-ENVIRONMENT-RENAME"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/ThreadSettingsSections.tsx",
+      "obligation": "POST-140-PROJECT-FOLDERS"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/settings-search.ts",
+      "obligation": "POST-140-PROJECT-FOLDERS"
+    },
+    {
+      "path": "apps/mobile/src/features/settings/sharedContext/screenState.test.ts",
+      "obligation": "POST-140-PROJECT-FOLDERS"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadArrangementSheet.tsx",
+      "obligation": "POST-140-PROJECT-FOLDERS"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadDetailScreen.tsx",
+      "obligation": "POST-140-PROJECT-FOLDERS"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadNavigationSidebar.tsx",
+      "obligation": "POST-140-PROJECT-FOLDERS"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadRouteScreen.tsx",
+      "obligation": "POST-140-PROJECT-FOLDERS"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/thread-list-scroll-anchor.ts",
+      "obligation": "POST-140-PROJECT-FOLDERS"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/thread-list-v2-items.tsx",
+      "obligation": "POST-140-PROJECT-FOLDERS"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/thread-list-v2-row-appearance.android.ts",
+      "obligation": "POST-140-PROJECT-FOLDERS"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/thread-list-v2-row-appearance.ts",
+      "obligation": "POST-140-PROJECT-FOLDERS"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/thread-route-hydration.test.ts",
+      "obligation": "POST-140-PROJECT-FOLDERS"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/thread-route-hydration.ts",
+      "obligation": "POST-140-PROJECT-FOLDERS"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/threadListV2.test.ts",
+      "obligation": "POST-140-PROJECT-FOLDERS"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/threadListV2.ts",
+      "obligation": "POST-140-PROJECT-FOLDERS"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/use-thread-list-v2-shelf-preferences.ts",
+      "obligation": "POST-140-PROJECT-FOLDERS"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/use-visible-second-clock.ts",
+      "obligation": "POST-140-PROJECT-FOLDERS"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/useThreadListProjectFolders.ts",
+      "obligation": "POST-140-PROJECT-FOLDERS"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/useThreadListV2.test.tsx",
+      "obligation": "POST-140-PROJECT-FOLDERS"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/useThreadListV2.ts",
+      "obligation": "POST-140-PROJECT-FOLDERS"
+    },
+    {
+      "path": "apps/mobile/src/persistence/mobile-preferences.ts",
+      "obligation": "POST-140-PROJECT-FOLDERS"
+    },
+    {
+      "path": "apps/mobile/src/state/preferences.test.ts",
+      "obligation": "POST-140-PROJECT-FOLDERS"
+    },
+    {
+      "path": "apps/mobile/src/state/remote-environment-projections.test.ts",
+      "obligation": "POST-140-MOBILE"
+    },
+    {
+      "path": "apps/mobile/src/state/remote-environment-projections.ts",
+      "obligation": "POST-140-MOBILE"
+    },
+    {
+      "path": "apps/mobile/src/state/shell.ts",
+      "obligation": "POST-140-MOBILE"
+    },
+    {
+      "path": "apps/mobile/src/state/thread-list-environments.test.ts",
+      "obligation": "POST-140-MOBILE"
+    },
+    {
+      "path": "apps/mobile/src/state/thread-list-environments.ts",
+      "obligation": "POST-140-MOBILE"
+    },
+    {
+      "path": "apps/mobile/src/state/threads.ts",
+      "obligation": "POST-140-MOBILE"
+    },
+    {
+      "path": "apps/mobile/src/state/use-remote-environment-registry.ts",
+      "obligation": "POST-140-MOBILE"
+    },
+    {
+      "path": "apps/mobile/src/state/use-thread-composer-state.ts",
+      "obligation": "POST-140-THREAD-CONTENT"
+    },
+    {
+      "path": "apps/mobile/src/state/use-thread-selection.ts",
+      "obligation": "POST-140-MOBILE"
+    },
+    {
+      "path": "apps/mobile/src/state/workspace-connection-atoms.test.ts",
+      "obligation": "POST-140-MOBILE"
+    },
+    {
+      "path": "apps/mobile/src/state/workspace-connection-atoms.ts",
+      "obligation": "POST-140-MOBILE"
+    },
+    {
+      "path": "apps/mobile/src/state/workspace.ts",
+      "obligation": "POST-140-MOBILE"
+    },
+    {
+      "path": "apps/mobile/src/state/workspaceModel.ts",
+      "obligation": "POST-140-MOBILE"
+    },
+    {
+      "path": "apps/mobile/src/test-fixtures.ts",
+      "obligation": "POST-140-MOBILE"
+    },
+    {
+      "path": "apps/server/integration/NetworkTransferMeasurement.integration.ts",
+      "obligation": "POST-140-WIRE"
+    },
+    {
+      "path": "apps/server/integration/TransferBudgetReport.integration.ts",
+      "obligation": "POST-140-WIRE"
+    },
+    {
+      "path": "apps/server/integration/TransferBudgetV2Fixture.integration.ts",
+      "obligation": "POST-140-WIRE"
+    },
+    {
+      "path": "apps/server/integration/WireTransferBenchmarkReport.integration.ts",
+      "obligation": "POST-140-WIRE"
+    },
+    {
+      "path": "apps/server/integration/WireTransferBenchmarkReport.test.ts",
+      "obligation": "POST-140-WIRE"
+    },
+    {
+      "path": "apps/server/integration/transferBudgetV2.integration.test.ts",
+      "obligation": "POST-140-WIRE"
+    },
+    {
+      "path": "apps/server/integration/wireTransferBenchmark.integration.test.ts",
+      "obligation": "POST-140-WIRE"
+    },
+    {
+      "path": "apps/server/src/cli/connect.ts",
+      "obligation": "POST-140-HOST-REQUEST"
+    },
+    {
+      "path": "apps/server/src/cli/connectRequest.ts",
+      "obligation": "POST-140-HOST-REQUEST"
+    },
+    {
+      "path": "apps/server/src/cli/doctor.test.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/cli/doctor.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/cli/environment.test.ts",
+      "obligation": "POST-140-ENVIRONMENT-RENAME"
+    },
+    {
+      "path": "apps/server/src/cli/environment.ts",
+      "obligation": "POST-140-ENVIRONMENT-RENAME"
+    },
+    {
+      "path": "apps/server/src/cli/theme.ts",
+      "obligation": "POST-140-ENVIRONMENT-RENAME"
+    },
+    {
+      "path": "apps/server/src/cli/up.connect.test.ts",
+      "obligation": "POST-140-HOST-REQUEST"
+    },
+    {
+      "path": "apps/server/src/cli/up.ts",
+      "obligation": "POST-140-HOST-REQUEST"
+    },
+    {
+      "path": "apps/server/src/cloud/CloudLink.test.ts",
+      "obligation": "POST-140-HOST-REQUEST"
+    },
+    {
+      "path": "apps/server/src/cloud/CloudLink.ts",
+      "obligation": "POST-140-HOST-REQUEST"
+    },
+    {
+      "path": "apps/server/src/cloud/ConnectReachability.test.ts",
+      "obligation": "POST-140-ONLINE"
+    },
+    {
+      "path": "apps/server/src/cloud/ConnectReachability.ts",
+      "obligation": "POST-140-ONLINE"
+    },
+    {
+      "path": "apps/server/src/cloud/HostEnrollment.test.ts",
+      "obligation": "POST-140-HOST-REQUEST"
+    },
+    {
+      "path": "apps/server/src/cloud/HostEnrollment.ts",
+      "obligation": "POST-140-HOST-REQUEST"
+    },
+    {
+      "path": "apps/server/src/cloud/alwaysOn.test.ts",
+      "obligation": "POST-140-ONLINE"
+    },
+    {
+      "path": "apps/server/src/cloud/alwaysOn.ts",
+      "obligation": "POST-140-ONLINE"
+    },
+    {
+      "path": "apps/server/src/cloud/config.ts",
+      "obligation": "POST-140-HOST-REQUEST"
+    },
+    {
+      "path": "apps/server/src/environment/ServerEnvironment.test.ts",
+      "obligation": "POST-140-ENVIRONMENT-RENAME"
+    },
+    {
+      "path": "apps/server/src/environment/ServerEnvironment.ts",
+      "obligation": "POST-140-ENVIRONMENT-RENAME"
+    },
+    {
+      "path": "apps/server/src/keybindings.test.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/keybindings.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/mcp/OrchestratorMcpService.activity.test.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/mcp/OrchestratorMcpService.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/mcp/OrchestratorMcpToolkit.integration.test.ts",
+      "obligation": "POST-140-PERFORMANCE"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/attachment/handlers.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/mcp/toolkits/issues/handlers.test.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/mcpApps/McpSignIn.test.ts",
+      "obligation": "POST-140-MCP"
+    },
+    {
+      "path": "apps/server/src/mcpApps/McpSignIn.ts",
+      "obligation": "POST-140-MCP"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/AcpAdapterV2.test.ts",
+      "obligation": "POST-140-THREAD-CONTENT"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.test.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/OpenCode2AdapterV2.test.ts",
+      "obligation": "POST-140-THREAD-CONTENT"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/CheckpointRestoreSafety.test.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/CheckpointRestoreSafety.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ContextHandoffService.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/EffectOutbox.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Orchestrator.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProjectionStore.test.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProjectionStore.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProviderTurnControlService.test.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProviderTurnStartService.test.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProviderTurnStartService.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/RunExecutionService.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/RunFinalizationQueue.test.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/RunFinalizationService.test.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/RunFinalizationService.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/SecretRequestRecord.test.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ShellChangeLog.test.ts",
+      "obligation": "POST-140-SHELL"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ShellChangeLog.ts",
+      "obligation": "POST-140-SHELL"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ShellStream.test.ts",
+      "obligation": "POST-140-SHELL"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ShellStream.ts",
+      "obligation": "POST-140-SHELL"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadIssueService.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadManagementService.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadPullRequestService.test.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadPullRequestService.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/assistantStreaming.ts",
+      "obligation": "POST-140-PERFORMANCE"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/threadHistoryPaging.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/toolOutputImageBytes.ts",
+      "obligation": "POST-140-SQLITE"
+    },
+    {
+      "path": "apps/server/src/peer/RemoteDelegation.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/persistence/DatabaseMaintenance.test.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/persistence/DatabaseMaintenance.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations.test.ts",
+      "obligation": "POST-140-SQLITE"
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations.ts",
+      "obligation": "POST-140-SQLITE"
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations/100_RepairLegacyModelSelectionOptions.test.ts",
+      "obligation": "POST-140-SQLITE"
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations/131_DropCommandReceiptSequenceIndex.ts",
+      "obligation": "POST-140-SQLITE"
+    },
+    {
+      "path": "apps/server/src/persistence/Migrations/132_StripStoredToolOutputImageBytes.ts",
+      "obligation": "POST-140-SQLITE"
+    },
+    {
+      "path": "apps/server/src/persistence/OrchestrationEventStore.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/persistence/reconcileV2PreviewMigration.test.ts",
+      "obligation": "POST-140-SQLITE"
+    },
+    {
+      "path": "apps/server/src/project/AgentSessionScanner.test.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/project/AgentSessionScanner.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/provider/AntigravityProvider.test.ts",
+      "obligation": "POST-140-QUOTA"
+    },
+    {
+      "path": "apps/server/src/provider/AntigravityProvider.ts",
+      "obligation": "POST-140-QUOTA"
+    },
+    {
+      "path": "apps/server/src/provider/Drivers/AntigravityDriver.test.ts",
+      "obligation": "POST-140-QUOTA"
+    },
+    {
+      "path": "apps/server/src/provider/Drivers/AntigravityDriver.ts",
+      "obligation": "POST-140-QUOTA"
+    },
+    {
+      "path": "apps/server/src/provider/Drivers/AntigravityUsage.ts",
+      "obligation": "POST-140-QUOTA"
+    },
+    {
+      "path": "apps/server/src/provider/Drivers/ClaudeSkillDispatch.ts",
+      "obligation": "POST-140-PERFORMANCE"
+    },
+    {
+      "path": "apps/server/src/provider/Drivers/antigravityUsageReader.test.ts",
+      "obligation": "POST-140-QUOTA"
+    },
+    {
+      "path": "apps/server/src/provider/Drivers/antigravityUsageReader.ts",
+      "obligation": "POST-140-QUOTA"
+    },
+    {
+      "path": "apps/server/src/provider/antigravityAuthSupport.ts",
+      "obligation": "POST-140-QUOTA"
+    },
+    {
+      "path": "apps/server/src/provider/antigravityUsageLimits.test.ts",
+      "obligation": "POST-140-QUOTA"
+    },
+    {
+      "path": "apps/server/src/provider/antigravityUsageLimits.ts",
+      "obligation": "POST-140-QUOTA"
+    },
+    {
+      "path": "apps/server/src/provider/model-manifest.json",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/provider/providerCompatibility.test.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/pullRequest/linkedThreads.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/relay/AgentAwarenessRelay.test.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/relay/AgentAwarenessRelay.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/scheduledTasks/ScheduledTaskService.schedule.test.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/scheduledTasks/ScheduledTaskService.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/server.ts",
+      "obligation": "POST-140-ENVIRONMENT-RENAME"
+    },
+    {
+      "path": "apps/server/src/testUtils/shardWeights.json",
+      "obligation": "POST-140-WIRE"
+    },
+    {
+      "path": "apps/server/src/usage/UsageLimitSources.test.ts",
+      "obligation": "POST-140-QUOTA"
+    },
+    {
+      "path": "apps/server/src/usage/UsageLimitSources.ts",
+      "obligation": "POST-140-QUOTA"
+    },
+    {
+      "path": "apps/server/src/usage/UsageService.test.ts",
+      "obligation": "POST-140-QUOTA"
+    },
+    {
+      "path": "apps/server/src/vcs/GitVcsDriver.ts",
+      "obligation": "POST-140-PERFORMANCE"
+    },
+    {
+      "path": "apps/server/src/vcs/GitVcsDriverCore.ts",
+      "obligation": "POST-140-PERFORMANCE"
+    },
+    {
+      "path": "apps/server/src/vcs/VcsDriverRegistry.test.ts",
+      "obligation": "POST-140-PERFORMANCE"
+    },
+    {
+      "path": "apps/server/src/vcs/VcsDriverRegistry.ts",
+      "obligation": "POST-140-PERFORMANCE"
+    },
+    {
+      "path": "apps/server/src/workflows/WorkflowAgentLinks.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/workspace/WorkspaceEntries.test.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/workspace/WorkspaceSearchIndex.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/server/src/ws.test.ts",
+      "obligation": "POST-140-SHELL"
+    },
+    {
+      "path": "apps/server/src/ws.ts",
+      "obligation": "POST-140-SHELL"
+    },
+    {
+      "path": "apps/web/src/advanceToNextThread.ts",
+      "obligation": "POST-140-WEB"
+    },
+    {
+      "path": "apps/web/src/cloud/managedRelayState.ts",
+      "obligation": "POST-140-HOST-REQUEST"
+    },
+    {
+      "path": "apps/web/src/components/ChatView.localFilePaste.browser.test.tsx",
+      "obligation": "POST-140-WEB"
+    },
+    {
+      "path": "apps/web/src/components/ChatView.logic.test.ts",
+      "obligation": "POST-140-THREAD-CONTENT"
+    },
+    {
+      "path": "apps/web/src/components/ChatView.logic.ts",
+      "obligation": "POST-140-THREAD-CONTENT"
+    },
+    {
+      "path": "apps/web/src/components/ChatView.tsx",
+      "obligation": "POST-140-WEB"
+    },
+    {
+      "path": "apps/web/src/components/CommandPaletteProjectItems.tsx",
+      "obligation": "POST-140-WEB"
+    },
+    {
+      "path": "apps/web/src/components/ComposerPromptEditorTiptap.tsx",
+      "obligation": "POST-140-PERFORMANCE"
+    },
+    {
+      "path": "apps/web/src/components/HostedEmptyState.tsx",
+      "obligation": "POST-140-ACCOUNT-CONNECTIONS"
+    },
+    {
+      "path": "apps/web/src/components/Sidebar.tsx",
+      "obligation": "POST-140-WEB"
+    },
+    {
+      "path": "apps/web/src/components/ThreadRouteView.browser.test.tsx",
+      "obligation": "POST-140-THREAD-CONTENT"
+    },
+    {
+      "path": "apps/web/src/components/ThreadRouteView.tsx",
+      "obligation": "POST-140-THREAD-CONTENT"
+    },
+    {
+      "path": "apps/web/src/components/chat/ChatComposer.tsx",
+      "obligation": "POST-140-WEB"
+    },
+    {
+      "path": "apps/web/src/components/chat/ComposerPrimaryActions.tsx",
+      "obligation": "POST-140-WEB"
+    },
+    {
+      "path": "apps/web/src/components/chat/QueuedRunsControl.browser.test.tsx",
+      "obligation": "POST-140-THREAD-CONTENT"
+    },
+    {
+      "path": "apps/web/src/components/chat/QueuedRunsControl.tsx",
+      "obligation": "POST-140-THREAD-CONTENT"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadActivityBanners.tsx",
+      "obligation": "POST-140-WEB"
+    },
+    {
+      "path": "apps/web/src/components/chat/ThreadDetailsUsage.tsx",
+      "obligation": "POST-140-QUOTA"
+    },
+    {
+      "path": "apps/web/src/components/chat/composerAttachmentFiles.ts",
+      "obligation": "POST-140-WEB"
+    },
+    {
+      "path": "apps/web/src/components/chat/folderDrop.test.ts",
+      "obligation": "POST-140-WEB"
+    },
+    {
+      "path": "apps/web/src/components/chat/folderDrop.ts",
+      "obligation": "POST-140-WEB"
+    },
+    {
+      "path": "apps/web/src/components/chat/useChatTerminalActions.ts",
+      "obligation": "POST-140-WEB"
+    },
+    {
+      "path": "apps/web/src/components/chat/useComposerAttachmentIntake.browser.test.tsx",
+      "obligation": "POST-140-WEB"
+    },
+    {
+      "path": "apps/web/src/components/chat/useComposerAttachmentIntake.ts",
+      "obligation": "POST-140-WEB"
+    },
+    {
+      "path": "apps/web/src/components/chat/useComposerSend.ts",
+      "obligation": "POST-140-WEB"
+    },
+    {
+      "path": "apps/web/src/components/chat/useComposerStash.ts",
+      "obligation": "POST-140-PERFORMANCE"
+    },
+    {
+      "path": "apps/web/src/components/chat/useQueuedRunEdit.browser.test.tsx",
+      "obligation": "POST-140-THREAD-CONTENT"
+    },
+    {
+      "path": "apps/web/src/components/chat/useQueuedRunEdit.ts",
+      "obligation": "POST-140-THREAD-CONTENT"
+    },
+    {
+      "path": "apps/web/src/components/chat/useThreadLifecycle.browser.test.tsx",
+      "obligation": "POST-140-WEB"
+    },
+    {
+      "path": "apps/web/src/components/chat/useThreadLifecycle.tsx",
+      "obligation": "POST-140-WEB"
+    },
+    {
+      "path": "apps/web/src/components/clerk/CoCodeConnectUserProfilePage.tsx",
+      "obligation": "POST-140-HOST-REQUEST"
+    },
+    {
+      "path": "apps/web/src/components/cloud/CloudEnvironmentConnectList.tsx",
+      "obligation": "POST-140-ACCOUNT-CONNECTIONS"
+    },
+    {
+      "path": "apps/web/src/components/cloud/HostRequests.tsx",
+      "obligation": "POST-140-HOST-REQUEST"
+    },
+    {
+      "path": "apps/web/src/components/files/AttachmentFilePreview.browser.test.tsx",
+      "obligation": "POST-140-WEB"
+    },
+    {
+      "path": "apps/web/src/components/files/AttachmentFilePreview.tsx",
+      "obligation": "POST-140-WEB"
+    },
+    {
+      "path": "apps/web/src/components/settings/ConnectionsSettings.tsx",
+      "obligation": "POST-140-ENVIRONMENT-RENAME"
+    },
+    {
+      "path": "apps/web/src/components/settings/KeybindingsSettings.logic.ts",
+      "obligation": "POST-140-WEB"
+    },
+    {
+      "path": "apps/web/src/components/settings/McpServerSettings.browser.test.tsx",
+      "obligation": "POST-140-MCP"
+    },
+    {
+      "path": "apps/web/src/components/settings/McpServerSettings.tsx",
+      "obligation": "POST-140-MCP"
+    },
+    {
+      "path": "apps/web/src/components/settings/RenameEnvironmentDialog.tsx",
+      "obligation": "POST-140-ENVIRONMENT-RENAME"
+    },
+    {
+      "path": "apps/web/src/components/settings/SavedEnvironmentRows.tsx",
+      "obligation": "POST-140-ENVIRONMENT-RENAME"
+    },
+    {
+      "path": "apps/web/src/components/settings/sharedContext/SharedContextInContext.browser.test.tsx",
+      "obligation": "POST-140-ACCOUNT-CONNECTIONS"
+    },
+    {
+      "path": "apps/web/src/components/settings/sharedContext/SharedContextPerformance.browser.test.tsx",
+      "obligation": "POST-140-ACCOUNT-CONNECTIONS"
+    },
+    {
+      "path": "apps/web/src/components/sidebar/SidebarFolderDrop.tsx",
+      "obligation": "POST-140-WEB"
+    },
+    {
+      "path": "apps/web/src/components/sidebar/SidebarThreadRow.tsx",
+      "obligation": "POST-140-PERFORMANCE"
+    },
+    {
+      "path": "apps/web/src/components/sidebar/routeReveal.browser.test.tsx",
+      "obligation": "POST-140-PERFORMANCE"
+    },
+    {
+      "path": "apps/web/src/components/sidebar/routeReveal.ts",
+      "obligation": "POST-140-PERFORMANCE"
+    },
+    {
+      "path": "apps/web/src/components/usage/UsageAccessReads.tsx",
+      "obligation": "POST-140-QUOTA"
+    },
+    {
+      "path": "apps/web/src/composer-logic.test.ts",
+      "obligation": "POST-140-WEB"
+    },
+    {
+      "path": "apps/web/src/composer-logic.ts",
+      "obligation": "POST-140-WEB"
+    },
+    {
+      "path": "apps/web/src/composerDraftStore.ts",
+      "obligation": "POST-140-ACCOUNT-CONNECTIONS"
+    },
+    {
+      "path": "apps/web/src/connection/storage.test.ts",
+      "obligation": "POST-140-ACCOUNT-CONNECTIONS"
+    },
+    {
+      "path": "apps/web/src/connection/storage.ts",
+      "obligation": "POST-140-ACCOUNT-CONNECTIONS"
+    },
+    {
+      "path": "apps/web/src/hooks/useLoadBalancedEnvironment.ts",
+      "obligation": "POST-140-ONLINE"
+    },
+    {
+      "path": "apps/web/src/i18n/translations/en.json",
+      "obligation": "POST-140-WEB"
+    },
+    {
+      "path": "apps/web/src/keybindings.test.ts",
+      "obligation": "POST-140-WEB"
+    },
+    {
+      "path": "apps/web/src/keybindings.ts",
+      "obligation": "POST-140-WEB"
+    },
+    {
+      "path": "apps/web/src/lib/contextWindow.test.ts",
+      "obligation": "POST-140-WEB"
+    },
+    {
+      "path": "apps/web/src/lib/contextWindow.ts",
+      "obligation": "POST-140-WEB"
+    },
+    {
+      "path": "apps/web/src/lib/projectScriptTerminal.test.ts",
+      "obligation": "POST-140-WEB"
+    },
+    {
+      "path": "apps/web/src/lib/projectScriptTerminal.ts",
+      "obligation": "POST-140-WEB"
+    },
+    {
+      "path": "apps/web/src/speech/voiceInputSession.ts",
+      "obligation": "POST-140-WEB"
+    },
+    {
+      "path": "apps/web/src/state/primaryEnvironment.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "apps/web/test/fakeEnvironment.ts",
+      "obligation": "POST-140-THREAD-CONTENT"
+    },
+    {
+      "path": "docs/internals/cocode-connect.md",
+      "obligation": "POST-140-ACCOUNT-CONNECTIONS"
+    },
+    {
+      "path": "docs/internals/performance-regressions.md",
+      "obligation": "POST-140-WIRE"
+    },
+    {
+      "path": "docs/user/cli.md",
+      "obligation": "POST-140-ENVIRONMENT-RENAME"
+    },
+    {
+      "path": "docs/user/composer.md",
+      "obligation": "POST-140-WEB"
+    },
+    {
+      "path": "docs/user/keybindings.md",
+      "obligation": "POST-140-WEB"
+    },
+    {
+      "path": "docs/user/providers-antigravity.md",
+      "obligation": "POST-140-QUOTA"
+    },
+    {
+      "path": "docs/user/remote-access.md",
+      "obligation": "POST-140-ENVIRONMENT-RENAME"
+    },
+    {
+      "path": "docs/user/thread-sidebar.md",
+      "obligation": "POST-140-ONLINE"
+    },
+    {
+      "path": "docs/user/usage.md",
+      "obligation": "POST-140-QUOTA"
+    },
+    {
+      "path": "infra/relay/migrations/postgres/20261205225452_host_requests/migration.sql",
+      "obligation": "POST-140-HOST-REQUEST"
+    },
+    {
+      "path": "infra/relay/src/auth/CliLogin.test.ts",
+      "obligation": "POST-140-HOST-REQUEST"
+    },
+    {
+      "path": "infra/relay/src/cron.ts",
+      "obligation": "POST-140-HOST-REQUEST"
+    },
+    {
+      "path": "infra/relay/src/environments/HostRequests.test.ts",
+      "obligation": "POST-140-HOST-REQUEST"
+    },
+    {
+      "path": "infra/relay/src/environments/HostRequests.ts",
+      "obligation": "POST-140-HOST-REQUEST"
+    },
+    {
+      "path": "infra/relay/src/http/Api.test.ts",
+      "obligation": "POST-140-HOST-REQUEST"
+    },
+    {
+      "path": "infra/relay/src/http/Api.ts",
+      "obligation": "POST-140-HOST-REQUEST"
+    },
+    {
+      "path": "infra/relay/src/persistence/migrations.test.ts",
+      "obligation": "POST-140-HOST-REQUEST"
+    },
+    {
+      "path": "infra/relay/src/persistence/schema.ts",
+      "obligation": "POST-140-HOST-REQUEST"
+    },
+    {
+      "path": "infra/relay/src/worker.ts",
+      "obligation": "POST-140-HOST-REQUEST"
+    },
+    {
+      "path": "package.json",
+      "obligation": "POST-140-WIRE"
+    },
+    {
+      "path": "packages/client-runtime/src/authorization/layer.test.ts",
+      "obligation": "POST-140-ACCOUNT-CONNECTIONS"
+    },
+    {
+      "path": "packages/client-runtime/src/connection/errors.ts",
+      "obligation": "POST-140-ACCOUNT-CONNECTIONS"
+    },
+    {
+      "path": "packages/client-runtime/src/connection/layer.ts",
+      "obligation": "POST-140-ACCOUNT-CONNECTIONS"
+    },
+    {
+      "path": "packages/client-runtime/src/connection/model.ts",
+      "obligation": "POST-140-ACCOUNT-CONNECTIONS"
+    },
+    {
+      "path": "packages/client-runtime/src/connection/onboarding.test.ts",
+      "obligation": "POST-140-ACCOUNT-CONNECTIONS"
+    },
+    {
+      "path": "packages/client-runtime/src/connection/onboarding.ts",
+      "obligation": "POST-140-ACCOUNT-CONNECTIONS"
+    },
+    {
+      "path": "packages/client-runtime/src/connection/registry.test.ts",
+      "obligation": "POST-140-ACCOUNT-CONNECTIONS"
+    },
+    {
+      "path": "packages/client-runtime/src/connection/registry.ts",
+      "obligation": "POST-140-ACCOUNT-CONNECTIONS"
+    },
+    {
+      "path": "packages/client-runtime/src/connection/routes.ts",
+      "obligation": "POST-140-ACCOUNT-CONNECTIONS"
+    },
+    {
+      "path": "packages/client-runtime/src/connection/supervisor.test.ts",
+      "obligation": "POST-140-ACCOUNT-CONNECTIONS"
+    },
+    {
+      "path": "packages/client-runtime/src/connection/supervisor.ts",
+      "obligation": "POST-140-ACCOUNT-CONNECTIONS"
+    },
+    {
+      "path": "packages/client-runtime/src/load-balancing.ts",
+      "obligation": "POST-140-ONLINE"
+    },
+    {
+      "path": "packages/client-runtime/src/platform/persistence.ts",
+      "obligation": "POST-140-ACCOUNT-CONNECTIONS"
+    },
+    {
+      "path": "packages/client-runtime/src/platform/storageDocument.test.ts",
+      "obligation": "POST-140-ACCOUNT-CONNECTIONS"
+    },
+    {
+      "path": "packages/client-runtime/src/platform/storageDocument.ts",
+      "obligation": "POST-140-ACCOUNT-CONNECTIONS"
+    },
+    {
+      "path": "packages/client-runtime/src/platform/threadCacheEncoding.test.ts",
+      "obligation": "POST-140-PERFORMANCE"
+    },
+    {
+      "path": "packages/client-runtime/src/platform/threadCacheEncoding.ts",
+      "obligation": "POST-140-PERFORMANCE"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/discovery.test.ts",
+      "obligation": "POST-140-ACCOUNT-CONNECTIONS"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/discovery.ts",
+      "obligation": "POST-140-ACCOUNT-CONNECTIONS"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/errorPresentation.ts",
+      "obligation": "POST-140-ACCOUNT-CONNECTIONS"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/managedRelay.test.ts",
+      "obligation": "POST-140-HOST-REQUEST"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/managedRelay.ts",
+      "obligation": "POST-140-HOST-REQUEST"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/managedRelayState.test.ts",
+      "obligation": "POST-140-HOST-REQUEST"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/managedRelayState.ts",
+      "obligation": "POST-140-HOST-REQUEST"
+    },
+    {
+      "path": "packages/client-runtime/src/relay/sharedContextState.test.ts",
+      "obligation": "POST-140-ACCOUNT-CONNECTIONS"
+    },
+    {
+      "path": "packages/client-runtime/src/state/connections.ts",
+      "obligation": "POST-140-ACCOUNT-CONNECTIONS"
+    },
+    {
+      "path": "packages/client-runtime/src/state/models.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "packages/client-runtime/src/state/presentation.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "packages/client-runtime/src/state/sameData.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "packages/client-runtime/src/state/server.ts",
+      "obligation": "POST-140-MCP"
+    },
+    {
+      "path": "packages/client-runtime/src/state/shell-sync.test.ts",
+      "obligation": "POST-140-SHELL"
+    },
+    {
+      "path": "packages/client-runtime/src/state/shell.ts",
+      "obligation": "POST-140-SHELL"
+    },
+    {
+      "path": "packages/client-runtime/src/state/steadyShells.test.ts",
+      "obligation": "POST-140-SHELL"
+    },
+    {
+      "path": "packages/client-runtime/src/state/steadyShells.ts",
+      "obligation": "POST-140-SHELL"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadExecution.test.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadExecution.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadShell.ts",
+      "obligation": "POST-140-SHELL"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threads-atoms.test.ts",
+      "obligation": "POST-140-ACCOUNT-CONNECTIONS"
+    },
+    {
+      "path": "packages/client-runtime/src/state/wireEfficiency.test.ts",
+      "obligation": "POST-140-WIRE"
+    },
+    {
+      "path": "packages/contracts/src/agentTools.ts",
+      "obligation": "POST-140-MCP"
+    },
+    {
+      "path": "packages/contracts/src/environment.ts",
+      "obligation": "POST-140-ENVIRONMENT-RENAME"
+    },
+    {
+      "path": "packages/contracts/src/keybindings.ts",
+      "obligation": "POST-140-WEB"
+    },
+    {
+      "path": "packages/contracts/src/orchestrationV2.test.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "packages/contracts/src/orchestrationV2.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "packages/contracts/src/relay.ts",
+      "obligation": "POST-140-HOST-REQUEST"
+    },
+    {
+      "path": "packages/contracts/src/relayHostRequests.ts",
+      "obligation": "POST-140-HOST-REQUEST"
+    },
+    {
+      "path": "packages/contracts/src/settings.ts",
+      "obligation": "POST-140-ENVIRONMENT-RENAME"
+    },
+    {
+      "path": "packages/provider-acp/src/server/adapter.ts",
+      "obligation": "POST-140-THREAD-CONTENT"
+    },
+    {
+      "path": "packages/provider-core/src/server/handoffBudget.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "packages/provider-opencode/src/server/adapter.test.ts",
+      "obligation": "POST-140-THREAD-CONTENT"
+    },
+    {
+      "path": "packages/provider-opencode/src/server/adapter.ts",
+      "obligation": "POST-140-THREAD-CONTENT"
+    },
+    {
+      "path": "packages/provider-opencode/src/server/driver.test.ts",
+      "obligation": "POST-140-QUOTA"
+    },
+    {
+      "path": "packages/provider-opencode/src/server/driver.ts",
+      "obligation": "POST-140-QUOTA"
+    },
+    {
+      "path": "packages/provider-opencode/src/server/v2/adapter.ts",
+      "obligation": "POST-140-THREAD-CONTENT"
+    },
+    {
+      "path": "packages/shared/package.json",
+      "obligation": "POST-140-ACCOUNT-CONNECTIONS"
+    },
+    {
+      "path": "packages/shared/src/hostRequest.test.ts",
+      "obligation": "POST-140-HOST-REQUEST"
+    },
+    {
+      "path": "packages/shared/src/hostRequest.ts",
+      "obligation": "POST-140-HOST-REQUEST"
+    },
+    {
+      "path": "packages/shared/src/keybindings.ts",
+      "obligation": "POST-140-WEB"
+    },
+    {
+      "path": "packages/shared/src/legacyIdentity.ts",
+      "obligation": "POST-140-SERVER"
+    },
+    {
+      "path": "packages/shared/src/mediaPreview.ts",
+      "obligation": "POST-140-SQLITE"
+    },
+    {
+      "path": "packages/shared/src/model.test.ts",
+      "obligation": "POST-140-THREAD-CONTENT"
+    },
+    {
+      "path": "packages/shared/src/model.ts",
+      "obligation": "POST-140-THREAD-CONTENT"
+    },
+    {
+      "path": "packages/shared/src/relayJwt.ts",
+      "obligation": "POST-140-HOST-REQUEST"
+    },
+    {
+      "path": "packages/shared/src/terminalLabels.ts",
+      "obligation": "POST-140-WEB"
+    },
+    {
+      "path": "packages/shared/src/testing/providerEnv.ts",
+      "obligation": "POST-140-WIRE"
+    },
+    {
+      "path": "packages/shared/src/threadLinks.test.ts",
+      "obligation": "POST-140-THREAD-CONTENT"
+    },
+    {
+      "path": "packages/shared/src/threadLinks.ts",
+      "obligation": "POST-140-THREAD-CONTENT"
+    },
+    {
+      "path": "packages/shared/src/usageLimits.test.ts",
+      "obligation": "POST-140-QUOTA"
+    },
+    {
+      "path": "packages/shared/src/usageLimits.ts",
+      "obligation": "POST-140-QUOTA"
+    },
+    {
+      "path": "scripts/metrics/wire/report.ts",
+      "obligation": "POST-140-WIRE"
+    },
+    {
+      "path": "scripts/metrics/wire/wire-metrics.test.ts",
+      "obligation": "POST-140-WIRE"
+    },
+    {
+      "path": "scripts/metrics/wire/wire-metrics.ts",
+      "obligation": "POST-140-WIRE"
+    },
+    {
+      "path": "vite.config.ts",
+      "obligation": "POST-140-SELECTION"
+    }
+  ],
+  "domain": {
+    "context": "Upstream sync",
+    "glossary": "docs/internals/glossary.md",
+    "aggregate": {
+      "path": "apps/server/src/persistence/Migrations.ts",
+      "symbol": "migrationManifest"
+    },
+    "terms": ["Selected snapshot", "Upstream mirror repository"],
+    "invariants": [
+      {
+        "name": "Excluded upstream artifacts stay outside CoCode.",
+        "modelRef": "ExcludedArtifactsStayOut"
+      },
+      {
+        "name": "Every installed migration through 130 retains its identity.",
+        "modelRef": "InstalledIdentitiesStable"
+      },
+      {
+        "name": "Migration 132 keeps the receipt index drop registered at 131.",
+        "modelRef": "ReceiptIndexDropPrecedesImageCleanup"
+      }
+    ],
+    "adrs": [
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D1"
+      },
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D2"
+      },
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D3"
+      },
+      {
+        "file": "docs/adr/0004-upstream-integration-preserves-fork-contracts.md",
+        "decision": "D4"
+      },
+      {
+        "file": "docs/adr/0021-the-server-reads-one-managed-policy-and-enforces-it-for-every-client.md",
+        "decision": "D1"
+      }
+    ],
+    "controls": {
+      "matrix": ".astack/post-140-sync-controls.json",
+      "criteria": [
+        "POST-140-SELECTION",
+        "POST-140-SQLITE",
+        "POST-140-QUOTA",
+        "POST-140-SHELL",
+        "POST-140-MOBILE",
+        "POST-140-ONLINE",
+        "POST-140-SERVER",
+        "POST-140-WEB",
+        "POST-140-MCP",
+        "POST-140-WIRE",
+        "POST-140-HOST-REQUEST",
+        "POST-140-ACCOUNT-CONNECTIONS",
+        "POST-140-ENVIRONMENT-RENAME",
+        "POST-140-PROJECT-FOLDERS",
+        "POST-140-THREAD-CONTENT",
+        "POST-140-PERFORMANCE"
+      ]
+    }
+  },
+  "category": {
+    "carrier": {
+      "kind": "artifact",
+      "contract": "The selected artifact set keeps excluded integrations outside CoCode."
+    },
+    "objects": [
+      {
+        "name": "Selected repository files",
+        "link": {
+          "path": "scripts/tracking-check.mjs",
+          "symbol": "readRepoFiles"
+        }
+      },
+      {
+        "name": "Vendor findings",
+        "link": {
+          "path": "scripts/tracking-check.mjs",
+          "symbol": "TRACKING_PATTERNS"
+        }
+      }
+    ],
+    "arrows": [
+      {
+        "name": "findTrackingViolations",
+        "from": "Selected repository files",
+        "to": "Vendor findings",
+        "link": {
+          "path": "scripts/tracking-check.mjs",
+          "symbol": "findTrackingViolations"
+        },
+        "effects": []
+      }
+    ],
+    "composites": [],
+    "equality": "Repository paths and lists of tracking violations compare by value.",
+    "laws": [
+      {
+        "law": "id-left",
+        "status": "not_applicable",
+        "reason": "The artifact relation has one interpretation arrow."
+      },
+      {
+        "law": "id-right",
+        "status": "not_applicable",
+        "reason": "The artifact relation has one interpretation arrow."
+      },
+      {
+        "law": "assoc",
+        "status": "not_applicable",
+        "reason": "The artifact relation has one interpretation arrow."
+      },
+      {
+        "law": "functor-id",
+        "status": "not_applicable",
+        "reason": "The artifact relation has one interpretation arrow."
+      },
+      {
+        "law": "functor-comp",
+        "status": "not_applicable",
+        "reason": "The artifact relation has one interpretation arrow."
+      },
+      {
+        "law": "monad-left",
+        "status": "not_applicable",
+        "reason": "The artifact relation has one interpretation arrow."
+      },
+      {
+        "law": "monad-right",
+        "status": "not_applicable",
+        "reason": "The artifact relation has one interpretation arrow."
+      },
+      {
+        "law": "monad-assoc",
+        "status": "not_applicable",
+        "reason": "The artifact relation has one interpretation arrow."
+      }
+    ],
+    "typedWitness": ".astack/post-140-sync-contract.md"
+  },
+  "abstraction": {
+    "hides": "The selected import uses local migration identities and preserves the fork's excluded artifact set.",
+    "callersKnow": [
+      "The selected tree passes the fork selection controls.",
+      "The next migration run keeps existing identities and applies both registered operations."
+    ],
+    "deletionTest": "Reusing an installed migration identity violates InstalledIdentitiesStable.",
+    "alternatives": [
+      {
+        "name": "Import an upstream snapshot wholesale",
+        "rejectedBecause": "It contains excluded integrations and conflicts with the fork's migration sequence."
+      }
+    ],
+    "relation": [
+      {
+        "concrete": {
+          "path": "scripts/tracking-check.mjs",
+          "symbol": "findTrackingViolations"
+        },
+        "modelAction": "Next"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/persistence/Migrations.ts",
+          "symbol": "migrationManifest"
+        },
+        "modelAction": "DropReceiptIndex"
+      },
+      {
+        "concrete": {
+          "path": "apps/server/src/persistence/Migrations.ts",
+          "symbol": "makeMigrationLoader"
+        },
+        "modelAction": "StripStoredImageBytes"
+      }
+    ],
+    "omitted": [
+      "Executable fixtures verify payload contents, provider behavior, client rendering, and measured byte ceilings."
+    ]
+  },
+  "model": {
+    "module": ".astack/models/Post140Sync.tla",
+    "config": ".astack/models/Post140Sync.cfg",
+    "dependencies": [".astack/models/IntegrationSelection.tla"],
+    "bounds": ["The selected artifact states and installed migration identities through 132."],
+    "fairness": [],
+    "invariants": [
+      "InstalledIdentitiesStable",
+      "ExcludedArtifactsStayOut",
+      "ReceiptIndexDropPrecedesImageCleanup",
+      "TypeOK"
+    ],
+    "properties": []
+  },
+  "negative": {
+    "file": ".astack/models/Post140Sync.tla",
+    "action": "DropReceiptIndex",
+    "original": "  /\\ registry' = WithReceiptIndexDrop",
+    "replacement": "  /\\ registry' = [WithReceiptIndexDrop EXCEPT ![130] = 131]",
+    "defect": "Registering the index drop at an installed identity would replace the restart index.",
+    "expect": {
+      "kind": "invariant",
+      "name": "InstalledIdentitiesStable"
+    }
+  },
+  "limits": [
+    "The finite model checks artifact selection and SQLite migration identities.",
+    "Executable fixtures check the adapted behavior, including relay approval, local subscriptions, and client rendering.",
+    "Live relay deployment, account responses, and GitHub publication require their respective environments."
+  ]
+}

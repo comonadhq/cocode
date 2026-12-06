@@ -12,6 +12,7 @@ import { vi } from "vite-plus/test";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@cocode/shared/HostProcess";
+import { LEGACY_HOME_DIRECTORY_NAME } from "@cocode/shared/legacyIdentity";
 import { SpawnExecutableResolution } from "@cocode/shared/shell";
 import { mergeUsage } from "@cocode/shared/usageMerge";
 import {
@@ -184,6 +185,35 @@ const writeAntigravityStep = async (conversations: string) => {
     db.close();
   }
 };
+
+const antigravityProfileKeys = {
+  antigravity: "ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32",
+  "antigravity-2": "97f81140feefaccf1e7435718682af520bf6d1a03bfba6ea2eed5c2cabf8be73",
+  "antigravity-work": "c93bc5eee45b57efe3acd11d6636a48cc08c0c396ae92b331418d294d6d981e2",
+};
+
+const legacyAntigravityProfile = (home: string, instanceId: keyof typeof antigravityProfileKeys) =>
+  NodePath.join(
+    home,
+    LEGACY_HOME_DIRECTORY_NAME,
+    "userdata",
+    "providers",
+    "antigravity",
+    antigravityProfileKeys[instanceId],
+    "antigravity-acp",
+  );
+
+const readDirectoryBytes = async (directory: string) =>
+  Object.fromEntries(
+    await Promise.all(
+      (await NodeFSP.readdir(directory))
+        .toSorted()
+        .map(async (name) => [
+          name,
+          (await NodeFSP.readFile(NodePath.join(directory, name))).toString("hex"),
+        ]),
+    ),
+  );
 
 const layerCursorUsageAccounts = <E, R>(
   reader: Layer.Layer<CursorAccountReader.CursorAccountReader, E, R>,
@@ -1647,6 +1677,129 @@ describe("UsageService", () => {
           );
         }).pipe(Effect.provide(layerService({ prefix, home, settings: denied })));
       }),
+  );
+
+  it.effect("keeps Antigravity history from a removed instance's CoCode-managed profile", () =>
+    Effect.gen(function* () {
+      const { settings, home } = yield* setup;
+      const prefix = "usage-service-antigravity-removed-profile-test";
+      const conversations = NodePath.join(
+        home,
+        prefix,
+        "userdata",
+        "providers",
+        "antigravity",
+        antigravityProfileKeys["antigravity-2"],
+        "antigravity-acp",
+        "conversations",
+      );
+      yield* Effect.promise(() => writeAntigravityStep(conversations));
+      yield* Effect.gen(function* () {
+        assert.notProperty(settings.providerInstances, "antigravity-2");
+        const summary = yield* (yield* UsageService.make).readSummary(WINDOW);
+        const root = yield* Effect.promise(() => NodeFSP.realpath(conversations));
+        assert.strictEqual(
+          summary.buckets
+            .filter((bucket) => bucket.provider === "antigravity" && bucket.sourcePath === root)
+            .reduce((sum, bucket) => sum + bucket.totals.outputTokens, 0),
+          7,
+        );
+      }).pipe(
+        Effect.provide(
+          layerService({ prefix, home, settings: withDefaultInstances(settings, "antigravity") }),
+        ),
+      );
+    }),
+  );
+
+  it.effect(
+    "[control:post-140-legacy-history] also reads an allowed Antigravity instance's legacy history without changing it",
+    () =>
+      Effect.gen(function* () {
+        const { settings, home } = yield* setup;
+        const prefix = "usage-service-antigravity-legacy-profile-test";
+        const conversations = NodePath.join(
+          legacyAntigravityProfile(home, "antigravity"),
+          "conversations",
+        );
+        yield* Effect.promise(() => writeAntigravityStep(conversations));
+        const before = yield* Effect.promise(() => readDirectoryBytes(conversations));
+        yield* Effect.gen(function* () {
+          const summary = yield* (yield* UsageService.make).readSummary(WINDOW);
+          const root = yield* Effect.promise(() => NodeFSP.realpath(conversations));
+          assert.strictEqual(
+            summary.buckets
+              .filter((bucket) => bucket.provider === "antigravity" && bucket.sourcePath === root)
+              .reduce((sum, bucket) => sum + bucket.totals.outputTokens, 0),
+            7,
+          );
+        }).pipe(
+          Effect.provide(
+            layerService({ prefix, home, settings: withDefaultInstances(settings, "antigravity") }),
+          ),
+        );
+        assert.deepStrictEqual(
+          yield* Effect.promise(() => readDirectoryBytes(conversations)),
+          before,
+        );
+      }),
+  );
+
+  it.effect(
+    "[control:post-140-legacy-denial] skips legacy Antigravity history of denied, disabled, or removed instances",
+    () =>
+      Effect.gen(function* () {
+        const { settings, home } = yield* setup;
+        const prefix = "usage-service-antigravity-legacy-gating-test";
+        yield* Effect.promise(async () => {
+          for (const instanceId of ["antigravity", "antigravity-work", "antigravity-2"] as const) {
+            await writeAntigravityStep(
+              NodePath.join(legacyAntigravityProfile(home, instanceId), "conversations"),
+            );
+          }
+        });
+        const gated = {
+          ...settings,
+          providerInstances: {
+            ...settings.providerInstances,
+            [ProviderInstanceId.make("antigravity")]: {
+              driver: ProviderDriverKind.make("antigravity"),
+              usageAccess: "denied" as const,
+            },
+            [ProviderInstanceId.make("antigravity-work")]: {
+              driver: ProviderDriverKind.make("antigravity"),
+              enabled: false,
+            },
+            [ProviderInstanceId.make("antigravity-live")]: {
+              driver: ProviderDriverKind.make("antigravity"),
+            },
+          },
+        };
+        yield* Effect.gen(function* () {
+          const summary = yield* (yield* UsageService.make).readSummary(WINDOW);
+          assert.isFalse(summary.buckets.some((bucket) => bucket.provider === "antigravity"));
+        }).pipe(Effect.provide(layerService({ prefix, home, settings: gated })));
+      }),
+  );
+
+  it.effect("reads only conversation transcripts from a legacy Antigravity profile", () =>
+    Effect.gen(function* () {
+      const { settings, home } = yield* setup;
+      const prefix = "usage-service-antigravity-legacy-transcripts-test";
+      const profile = legacyAntigravityProfile(home, "antigravity");
+      yield* Effect.promise(async () => {
+        await writeAntigravityStep(profile);
+        await NodeFSP.writeFile(NodePath.join(profile, "antigravity-oauth-token"), "legacy-token");
+      });
+      yield* Effect.gen(function* () {
+        const summary = yield* (yield* UsageService.make).readSummary(WINDOW);
+        assert.isFalse(summary.buckets.some((bucket) => bucket.provider === "antigravity"));
+      }).pipe(
+        Effect.provide(
+          layerService({ prefix, home, settings: withDefaultInstances(settings, "antigravity") }),
+        ),
+      );
+    }),
   );
 
   it.effect("reads enabled accounts once across shared and aliased homes", () =>

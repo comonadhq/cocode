@@ -208,10 +208,6 @@ const bootstrap = Effect.gen(function* () {
   yield* logBootstrapInfo("bootstrap start");
 
   const settings = yield* desktopSettings.get;
-  const startAppActivation = appActivation.start.pipe(
-    Effect.tap(() => logBootstrapInfo("desktop app control socket ready")),
-    Effect.catch((error) => logStartupError("desktop app control socket unavailable", { error })),
-  );
   const electronProtocol = yield* ElectronProtocol.ElectronProtocol;
   yield* electronProtocol.registerDesktopProtocol({
     scheme: ElectronProtocol.getDesktopScheme(environment.isDevelopment),
@@ -227,6 +223,11 @@ const bootstrap = Effect.gen(function* () {
   );
 
   const snapShotSetup = yield* Effect.forkScoped(snapShot.initialize, { startImmediately: true });
+  const startAppActivation = Fiber.join(snapShotSetup).pipe(
+    Effect.andThen(appActivation.start),
+    Effect.tap(() => logBootstrapInfo("desktop app control socket ready")),
+    Effect.catch((error) => logStartupError("desktop app control socket unavailable", { error })),
+  );
   // Only the user's own login shell PATH shows every cocode a new terminal runs; a fresh install has
   // no cached one. Without it, the command is left to Settings.
   const installCli = (yield* DesktopCliCommand.DesktopCliCommand).installOnFirstLaunch;
@@ -241,7 +242,6 @@ const bootstrap = Effect.gen(function* () {
   );
 
   if (!settings.localEnvironmentEnabled) {
-    yield* Fiber.join(snapShotSetup);
     yield* logBootstrapInfo("bootstrap skipping local environment (disabled in settings)");
     if (!(yield* Ref.get(state.quitting))) {
       yield* DesktopCliShim.install;
@@ -313,7 +313,6 @@ const bootstrap = Effect.gen(function* () {
     );
   }
 
-  yield* Fiber.join(snapShotSetup);
   if (!(yield* Ref.get(state.quitting))) {
     if (settings.wslOnly === true && settings.wslBackendEnabled === true) {
       yield* desktopWindow.showConnectingSplash;

@@ -141,6 +141,15 @@ describe("applyClaudePromptEffortPrefix", () => {
     );
   });
 
+  it("[control:post-140-prompt-indentation] preserves the first line's indentation in multi-line prompts", () => {
+    const fragment = '    if ready:\n        print("go")';
+    expect(applyClaudePromptEffortPrefix(`\n${fragment}\n\n`, null)).toBe(fragment);
+    expect(applyClaudePromptEffortPrefix(fragment, "ultrathink")).toBe(`Ultrathink:\n${fragment}`);
+    expect(applyClaudePromptEffortPrefix("  /compact\n  keep errors", "ultrathink")).toBe(
+      "/compact\n  keep errors",
+    );
+  });
+
   it("still adds the ultrathink prefix to ordinary prompts", () => {
     expect(applyClaudePromptEffortPrefix("Investigate this failure", "ultrathink")).toBe(
       "Ultrathink:\nInvestigate this failure",

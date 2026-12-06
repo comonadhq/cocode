@@ -7,6 +7,7 @@ import type {
   ProviderUsageScan,
 } from "@cocode/provider-core/server/usage";
 import * as HostProcess from "@cocode/shared/HostProcess";
+import { LEGACY_HOME_DIRECTORY_NAME } from "@cocode/shared/legacyIdentity";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
@@ -64,8 +65,8 @@ const make = Effect.gen(function* () {
     return [...canonical];
   });
 
-  const profileDirectory = (instanceId: ProviderInstanceId) =>
-    resolveAntigravityInstanceDirectories(host.paths.stateDir, instanceId).pipe(
+  const profileDirectory = (stateDir: string, instanceId: ProviderInstanceId) =>
+    resolveAntigravityInstanceDirectories(stateDir, instanceId).pipe(
       Effect.map((directories) => directories.profile),
       Effect.provideService(Digest.Digest, digest),
       Effect.provideService(Path.Path, path),
@@ -89,11 +90,13 @@ const make = Effect.gen(function* () {
     const roots: Array<string> = [];
     for (const instance of instances) roots.push(...(yield* dataRoots(instance.environment)));
     for (const { instanceId } of instances) {
-      roots.push(path.join(yield* profileDirectory(instanceId), "antigravity-acp"));
+      roots.push(
+        path.join(yield* profileDirectory(host.paths.stateDir, instanceId), "antigravity-acp"),
+      );
     }
     const unreadProfiles = new Set<string>();
     for (const instanceId of unreadInstanceIds)
-      unreadProfiles.add(yield* profileDirectory(instanceId));
+      unreadProfiles.add(yield* profileDirectory(host.paths.stateDir, instanceId));
     // Profiles of removed or renamed instances keep their history on disk; keep counting it.
     const profilesDir = path.join(host.paths.stateDir, "providers", "antigravity");
     const profiles = yield* fileSystem
@@ -113,6 +116,25 @@ const make = Effect.gen(function* () {
         ? nested
         : resolvedRoot;
       conversationDirs.add(yield* fileSystem.realPath(dir).pipe(Effect.orElseSucceed(() => dir)));
+    }
+    const legacyStateDir = path.join(
+      yield* HostProcess.HomeDirectory,
+      LEGACY_HOME_DIRECTORY_NAME,
+      "userdata",
+    );
+    for (const { instanceId } of instances) {
+      const legacyConversations = path.join(
+        yield* profileDirectory(legacyStateDir, instanceId),
+        "antigravity-acp",
+        "conversations",
+      );
+      if (yield* fileSystem.exists(legacyConversations).pipe(Effect.orElseSucceed(() => false))) {
+        conversationDirs.add(
+          yield* fileSystem
+            .realPath(legacyConversations)
+            .pipe(Effect.orElseSucceed(() => legacyConversations)),
+        );
+      }
     }
     const result = yield* readAntigravityUsage([...conversationDirs], windowStartMs, cache).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),

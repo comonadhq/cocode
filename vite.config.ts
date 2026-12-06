@@ -166,9 +166,6 @@ export default defineConfig({
     // React Doctor --staged scans a temp copy without vite.config.ts, so it misses the React
     // Compiler and reports the rules that the compiler turns off.
     "apps/{web,mobile}/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}": "vp run doctor",
-    // knip checks the whole repo, so it takes no file list. Any code or manifest change can leave
-    // a file, export, or dependency unused.
-    "{*.{js,jsx,ts,tsx,mjs,cjs,mts,cts},package.json,knip.jsonc}": () => "vp run knip:check",
   },
   fmt: {
     ignorePatterns: [

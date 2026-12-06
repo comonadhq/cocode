@@ -27,6 +27,7 @@ import * as DeliveryAttempts from "../agentActivity/DeliveryAttempts.ts";
 import * as RelayConfiguration from "../Config.ts";
 import { runRelayMaintenanceCron } from "../cron.ts";
 import * as RelayDb from "../db.ts";
+import * as HostRequests from "../environments/HostRequests.ts";
 import * as ManagedEndpointReaper from "../environments/ManagedEndpointReaper.ts";
 import * as McpClientSnapshots from "../mcpClients/McpClientSnapshots.ts";
 import * as PgliteRelayDb from "../persistence/pgliteRelayDb.testkit.ts";
@@ -146,6 +147,9 @@ function makeCronSiblings(options?: { readonly failDpop?: boolean }) {
     }),
     Layer.mock(McpClientSnapshots.McpClientSnapshots, {
       prune: Effect.succeed(0),
+    }),
+    Layer.mock(HostRequests.HostRequests, {
+      pruneExpired: Effect.succeed(0),
     }),
     Layer.mock(ManagedEndpointReaper.ManagedEndpointReaper, {
       sweep: Effect.succeed(EMPTY_SWEEP_RESULT),

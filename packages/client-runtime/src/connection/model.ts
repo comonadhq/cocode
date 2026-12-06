@@ -192,6 +192,11 @@ export interface SupervisorConnectionState {
   readonly lastFailure: ConnectionAttemptError | null;
   readonly retryAt: number | null;
   readonly refusedRouteIds: ReadonlyArray<string>;
+  /**
+   * Counts returns of the app from the background after which the live socket answered its
+   * probe, so it had delivered every earlier update. Missing until the first.
+   */
+  readonly confirmedResumes?: number;
 }
 
 export const NO_REFUSED_ROUTES: ReadonlyArray<string> = Object.freeze([]);

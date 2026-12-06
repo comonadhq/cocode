@@ -25,6 +25,7 @@ If CoCode reports a missing workspace, choose **Choose folder** to select a fold
 ### Start in the background and multi-model runs
 
 - **Background start** (web/desktop): Press `Cmd+Enter` (macOS) or `Ctrl+Enter` (Linux) in a new thread to submit it and immediately open another draft with the same workspace mode and base branch.
+- **Next-thread send** (web/desktop): The same shortcut works in an idle thread. It sends the message and opens the next thread in the list. After the last thread, it opens a new thread. If your send shortcut already needs `Cmd/Ctrl+Enter`, add `Shift`.
 - **Same prompt, multiple models** (web/desktop, Git projects): `Shift`-click models in a new thread's model picker to select several. Sending starts a separate thread and worktree for each model.
 
 ## Sidebar layout and organization
@@ -40,6 +41,12 @@ If CoCode reports a missing workspace, choose **Choose folder** to select a fold
 Enabled by default (**Settings → General → Working section**, per device). Unpinned threads that are actively running—or waiting on subagents, watched PRs, or monitors—collapse into a **Working** section below Active, and return to the top of Active when they finish, fail, or need input.
 
 While enabled, Active is sorted by most recent return (manual reordering is paused until you turn it off).
+
+### Group threads by project on mobile
+
+Turn on **Settings → Labs → Boring sidebar (group by project)** to group active threads into collapsible project folders. Pinned threads stay above the folders. Snoozed and Settled stay below them.
+
+The folders replace the Working section and sort active threads by the last message you sent. You can still pin threads and move them between sections.
 
 ## Settle, snooze, and archive
 

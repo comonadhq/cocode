@@ -3,12 +3,14 @@ import type {
   OrchestrationV2PendingBackgroundTask,
   OrchestrationV2ProviderGoal,
   OrchestrationV2ProviderSession,
+  ProviderDriverKind,
   ThreadId,
 } from "@cocode/contracts";
 import type { EnvironmentThreadShell, ThreadStructure } from "@cocode/client-runtime/state/shell";
 import {
   presentPendingBackgroundWork,
   presentProviderGoal,
+  providerGoalControls,
   type RunStopPresentation,
 } from "@cocode/client-runtime/state/thread-execution";
 import { childThreadInputsTitle } from "@cocode/client-runtime/state/threads";
@@ -90,11 +92,17 @@ export function childInputNowItem(input: {
 export function goalNowItem(input: {
   readonly threadId: ThreadId;
   readonly goal: OrchestrationV2ProviderGoal;
+  readonly driver: ProviderDriverKind | null;
   readonly isWorking: boolean;
   readonly onSendCommand: (text: string, failureMessage: string) => Promise<void>;
 }): ThreadNowItem {
   const { isWorking, onSendCommand } = input;
   const presentation = presentProviderGoal(input.goal, isWorking);
+  const controls = providerGoalControls({
+    goal: input.goal,
+    driver: input.driver,
+    busy: isWorking,
+  });
   return {
     id: `goal:${input.threadId}`,
     icon: <TargetIcon />,
@@ -110,10 +118,9 @@ export function goalNowItem(input: {
       </Popover>
     ),
     description: presentation.objective,
-    // Clear stops goal work; Resume would stop unrelated work, so it waits.
-    actions: (
+    actions: controls.canClear ? (
       <>
-        {presentation.canResume && !isWorking ? (
+        {controls.canResume ? (
           <>
             <InlineButton
               onClick={() => void onSendCommand("/goal resume", "Failed to resume goal.")}
@@ -130,7 +137,7 @@ export function goalNowItem(input: {
           Clear
         </InlineButton>
       </>
-    ),
+    ) : undefined,
   };
 }
 

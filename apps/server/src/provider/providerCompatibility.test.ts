@@ -113,7 +113,7 @@ describe("provider compatibility", () => {
     );
   });
 
-  it("marks Antigravity below 1.5 broken and recommends 1.5.12 in the bundled manifest", () => {
+  it("marks Antigravity below 1.5 broken and recommends 1.5.22 in the bundled manifest", () => {
     const policies = decodeCompatibilityPolicies(bundledManifest.compatibility);
     const antigravity = ProviderDriverKind.make("antigravity");
     for (const version of [
@@ -130,7 +130,7 @@ describe("provider compatibility", () => {
     }
     const supported = resolveProviderCompatibility(policies, antigravity, "1.5.11", "0.1.19");
     assert.strictEqual(supported?.status, "supported");
-    assert.strictEqual(supported?.recommendedRange, ">=1.5.12 <2");
+    assert.strictEqual(supported?.recommendedRange, ">=1.5.22 <2");
     // Releases before 0.1.19 keep the policy they shipped with.
     for (const version of ["1.4.5", "1.5.1"]) {
       assert.strictEqual(

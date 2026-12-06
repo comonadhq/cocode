@@ -4,7 +4,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 
-const LEGACY_HOME_DIRECTORY_NAME = ".t3";
+export const LEGACY_HOME_DIRECTORY_NAME = ".t3";
 const HOME_DIRECTORY_NAME = ".cocode";
 const LEGACY_ENV_PREFIX = "T3CODE_";
 const ENV_PREFIX = "COCODE_";
