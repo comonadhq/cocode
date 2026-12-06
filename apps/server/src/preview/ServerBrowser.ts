@@ -4207,13 +4207,12 @@ const make = Effect.gen(function* () {
   ) {
     yield* Effect.tryPromise({
       try: () =>
-        contexts.clearProfile(profileId, {
-          ...(options?.removeExtensions === true
-            ? {
-                onBeforeReopen: () => runPromise(extensionStore.clearBindings([profileId])),
-              }
-            : {}),
-        }),
+        contexts.clearProfile(
+          profileId,
+          options?.removeExtensions === true
+            ? { onBeforeReopen: () => runPromise(extensionStore.clearBindings([profileId])) }
+            : {},
+        ),
       catch: (cause) => new PreviewClearProfileError({ profileId, cause }),
     });
   });
