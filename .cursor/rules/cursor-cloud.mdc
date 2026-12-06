@@ -11,7 +11,7 @@ developed in many places). They cover the pre-provisioned VM environment and non
 ## Toolchain
 
 Pre-installed and wired into login shells (`~/.bashrc`/`~/.profile`): Node 24 (via nvm), the global
-`vp` (Vite+) CLI, and its bundled pnpm. `vp` is the package manager + task runner for this repo
+`vp` (Vite+) CLI, and the Bun it drives. `vp` is the package manager + task runner for this repo
 (`vp i`, `vp check`, `vp run typecheck`, `vp test`, `vp run --filter <pkg> <script>`).
 
 - Node gotcha: the base image also ships an older Node on `/exec-daemon` that wins on `PATH` in

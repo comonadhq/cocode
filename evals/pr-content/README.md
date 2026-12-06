@@ -4,8 +4,8 @@ Checks the reported failure where a babysitting follow-up became a PR's title an
 
 ```sh
 cd evals
-pnpm pr-content --model gpt-6-luna --out runs/pr-before
-pnpm pr-content --model gpt-6-luna --out runs/pr-after --baseline runs/pr-before/results.json
+vp run pr-content --model gpt-6-luna --out runs/pr-before
+vp run pr-content --model gpt-6-luna --out runs/pr-after --baseline runs/pr-before/results.json
 ```
 
 Uses the local Codex login and the server's actual PR generator. Each case runs three times. `--case babysit-followup` limits the run; an unknown case fails before making model calls. Results include the generated text and whether it names the change without reporting a babysitting failure. A case fails when at least half its samples fail. Review the bodies for accuracy as well as the automated result.

@@ -16,7 +16,7 @@ Write or run an eval when a change affects what a model sees or does: agent inst
 
 1. Run `vp i` at the repo root.
 2. Put the API keys the eval needs in the repo root `.env`. It is gitignored, and the eval scripts load it. Never print or commit a key.
-3. From `evals/`, run `pnpm <eval> --out runs/<name>`. `runs/` is gitignored.
+3. From `evals/`, run `vp run <eval> --out runs/<name>`. `runs/` is gitignored.
 
 An eval runs on your own model accounts. `mcp-tool-use` reads `ANTHROPIC_API_KEY` for Claude models, and its Codex models use your local Codex setup. `thread-titles` uses your local Codex login. Each run costs model money, and your accounts pay for it.
 
