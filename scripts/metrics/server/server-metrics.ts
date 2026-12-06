@@ -1587,7 +1587,7 @@ const SCENARIOS = [
   "busy",
 ] as const;
 /** Scenarios that read the developer's real database, so they run only when named. */
-const OPT_IN_SCENARIOS: ReadonlyArray<string> = ["busy"];
+const OPT_IN_SCENARIOS: ReadonlySet<string> = new Set(["busy"]);
 
 interface RunOptions {
   readonly checkout: string;
@@ -1624,7 +1624,7 @@ const runOnce = Effect.fn("serverMetrics.runOnce")(function* (options: RunOption
   };
   const wanted = (scenario: string) =>
     options.only.includes(scenario) ||
-    (options.only.length === 0 && !OPT_IN_SCENARIOS.includes(scenario));
+    (options.only.length === 0 && !OPT_IN_SCENARIOS.has(scenario));
   const measured: { -readonly [K in keyof Measured]: Measured[K] } = {};
   const profiles: Record<string, ProfileSummary> = {};
   let soakHeapGrowth: ReturnType<typeof heapGrowth> | undefined;
