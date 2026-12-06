@@ -19,7 +19,12 @@ interface GateResult {
 const ANSI_ESCAPE = /\u001b\[[0-9;]*m/g;
 export const Dependencies = Schema.Record(Schema.String, Schema.String);
 const decodeRootPackageJson = Schema.decodeEffect(
-  Schema.fromJsonString(Schema.Struct({ patchedDependencies: Schema.optionalKey(Dependencies) })),
+  Schema.fromJsonString(
+    Schema.Struct({
+      overrides: Schema.optionalKey(Dependencies),
+      patchedDependencies: Schema.optionalKey(Dependencies),
+    }),
+  ),
 );
 const decodeAppPackageJson = Schema.decodeEffect(
   Schema.fromJsonString(Schema.Struct({ dependencies: Schema.optionalKey(Dependencies) })),
@@ -94,14 +99,16 @@ const installProblems = (output: string) => {
   };
 };
 
+const FORK_TARBALL = /^file:(\.\/apps\/[^/]+\/)?deps\//;
+
 const forkTarballPatches = (
   patchedDependencies: Readonly<Record<string, string>>,
-  appDependencies: ReadonlyArray<Readonly<Record<string, string>>>,
+  specs: ReadonlyArray<Readonly<Record<string, string>>>,
 ) => {
   const forks = new Set(
-    appDependencies.flatMap((dependencies) =>
+    specs.flatMap((dependencies) =>
       Object.entries(dependencies).flatMap(([name, spec]) =>
-        spec.startsWith("file:deps/") ? [name] : [],
+        FORK_TARBALL.test(spec) ? [name] : [],
       ),
     ),
   );
@@ -167,7 +174,7 @@ const stageInstallInputs = Effect.fnUntraced(function* (
 const checkInstall = Effect.fn("commitChecks.install")(function* (root: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const { patchedDependencies = {} } = yield* fs
+  const { overrides = {}, patchedDependencies = {} } = yield* fs
     .readFileString(path.join(root, "package.json"))
     .pipe(Effect.flatMap(decodeRootPackageJson));
   const appDependencies: Array<Readonly<Record<string, string>>> = [];
@@ -182,7 +189,7 @@ const checkInstall = Effect.fn("commitChecks.install")(function* (root: string) 
   const section = (found: ReadonlyArray<string>, advice: string) =>
     found.length > 0 ? [...found, advice] : [];
   const forkReport = section(
-    forkTarballPatches(patchedDependencies, appDependencies).map(
+    forkTarballPatches(patchedDependencies, [overrides, ...appDependencies]).map(
       (key) => `patchedDependencies patches ${key}, which ships as a fork tarball.`,
     ),
     "Change the fork and replace its tarball instead (deps/README.md beside it).",

@@ -72,6 +72,9 @@ CoCode installs with Bun.
   that runs in its main process.
 - `react-native-pdf-jsi`: 6.1.1 cannot build Android. It downloads PDFium from a release asset that
   its project never published.
+- `react-native-screens` (the fork tarball in `apps/mobile/deps`): a cold Bun install reads the
+  hoisted tarball path from the repo root, so a `file:deps/...` spec in `apps/mobile` fails with
+  ENOENT. The override names the root-relative path, and `apps/mobile` names the fork version.
 - `remark-math>micromark-extension-math`: resolves below `remark-math`, so Vite, Metro and Node use
   the same tokenizer.
 

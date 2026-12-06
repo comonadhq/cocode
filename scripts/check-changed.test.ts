@@ -471,26 +471,42 @@ it("[control:lockfile-check] fails when a lockfile-only install rewrites bun.loc
   expect(NodeFS.readFileSync(NodePath.join(project.root, "bun.lock"), "utf8")).toBe("{}\n");
 });
 
-it("[control:fork-tarball-patch] fails the install step on a patch for a fork that ships as a tarball", () => {
-  using project = launcherFixture();
-  project.write(
-    "package.json",
-    JSON.stringify({
-      ...fixtureManifest,
-      patchedDependencies: { "@pierre/words@0.2.2": "patches/@pierre__words@0.2.2.patch" },
-    }),
-  );
-  project.write(
-    "apps/web/package.json",
-    JSON.stringify({ dependencies: { "@pierre/words": "file:deps/pierre-words-0.2.2.tgz" } }),
-  );
-  const result = project.run();
-  expect(result.status, result.stdout + result.stderr).toBe(1);
-  expect(result.stdout).toContain("FAIL  install");
-  expect(result.stdout).toContain(
-    "patchedDependencies patches @pierre/words@0.2.2, which ships as a fork tarball.",
-  );
-});
+it.each([
+  {
+    source: "an app dependency",
+    root: { patchedDependencies: { "@pierre/words@0.2.2": "patches/@pierre__words@0.2.2.patch" } },
+    app: "apps/web",
+    dependencies: { "@pierre/words": "file:deps/pierre-words-0.2.2.tgz" },
+    key: "@pierre/words@0.2.2",
+  },
+  {
+    source: "a root override",
+    root: {
+      overrides: {
+        "react-native-screens": "file:./apps/mobile/deps/react-native-screens-5.0.0.tgz",
+      },
+      patchedDependencies: {
+        "react-native-screens@5.0.0": "patches/react-native-screens@5.0.0.patch",
+      },
+    },
+    app: "apps/mobile",
+    dependencies: { "react-native-screens": "5.0.0" },
+    key: "react-native-screens@5.0.0",
+  },
+])(
+  "[control:fork-tarball-patch] fails the install step on a patch for a fork tarball named in $source",
+  ({ root, app, dependencies, key }) => {
+    using project = launcherFixture();
+    project.write("package.json", JSON.stringify({ ...fixtureManifest, ...root }));
+    project.write(`${app}/package.json`, JSON.stringify({ dependencies }));
+    const result = project.run();
+    expect(result.status, result.stdout + result.stderr).toBe(1);
+    expect(result.stdout).toContain("FAIL  install");
+    expect(result.stdout).toContain(
+      `patchedDependencies patches ${key}, which ships as a fork tarball.`,
+    );
+  },
+);
 
 const propCallbackInRender = {
   filePath: "src/App.tsx",
