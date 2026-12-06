@@ -3,7 +3,7 @@ import { EnvironmentId, ThreadId, TurnItemId } from "@cocode/contracts";
 import type { EnvironmentThreadShell } from "@cocode/client-runtime/state/shell";
 import { turnItemDetailRevision } from "@cocode/client-runtime/work-log/item-detail";
 import { mcpAppFromToolItem } from "@cocode/shared/toolOutput";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -95,18 +95,13 @@ function McpAppFullscreen({
   const insets = useSafeAreaInsets();
   // Wait for focus before goBack; an exit under another screen must not pop that screen.
   const focused = useIsFocused();
-  const exitPending = useRef(false);
+  const [exitPending, setExitPending] = useState(false);
   const onClose = () => {
     if (navigation.isFocused()) {
       navigation.goBack();
       return;
     }
-    if (exitPending.current) return;
-    exitPending.current = true;
-    const unsubscribe = navigation.addListener("focus", () => {
-      unsubscribe();
-      navigation.goBack();
-    });
+    setExitPending(true);
   };
   const [size, setSize] = useState({ width: 0, height: 0 });
   const conversationThreadId = useConversationThreadId(
@@ -133,10 +128,10 @@ function McpAppFullscreen({
   const awaitingUser =
     conversation?.hasPendingApprovals === true || conversation?.hasPendingUserInput === true;
   // A request for the user is server state with no local handler to react in.
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- closes the focused screen through the navigator when the server asks the user for input or approval
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- closes the focused screen through the navigator when the server asks the user for input or approval, or when an exit waited for focus
   useEffect(() => {
-    if (awaitingUser && focused && !exitPending.current) navigation.goBack();
-  }, [awaitingUser, focused, navigation]);
+    if (focused && (awaitingUser || exitPending)) navigation.goBack();
+  }, [awaitingUser, exitPending, focused, navigation]);
 
   return (
     <View className="flex-1 bg-screen">
