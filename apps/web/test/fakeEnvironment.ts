@@ -608,5 +608,3 @@ export function answerRpc(method: string, handler: (input: never) => unknown): D
 export function dispatchedCommands(): ReadonlyArray<OrchestrationV2Command> {
   return dispatched;
 }
-
-type ThreadEvent = Extract<OrchestrationV2ThreadStreamItem, { readonly kind: "event" }>["event"];

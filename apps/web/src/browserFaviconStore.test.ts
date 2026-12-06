@@ -1,5 +1,4 @@
-import { scopeProjectRef } from "@cocode/client-runtime/environment";
-import { EnvironmentId, ProjectId, ThreadId } from "@cocode/contracts";
+import { EnvironmentId, ThreadId } from "@cocode/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const metadata = vi.hoisted(() => ({
@@ -25,7 +24,6 @@ import {
 } from "./browserFaviconStore";
 
 const environmentId = EnvironmentId.make("env-1");
-const projectRef = scopeProjectRef(environmentId, ProjectId.make("project-1"));
 const threadRef = { environmentId, threadId: ThreadId.make("thread-1") };
 const PNG = "data:image/png;base64,AAAA";
 const favicon = (pageUrl: string, capturedAt: number, dataUrl = PNG) => ({

@@ -4,7 +4,6 @@ import { isThreadWorking as isSidebarThreadWorking } from "@cocode/client-runtim
 import { pinOrderKeyBetween } from "@cocode/shared/pinOrderKey";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
-import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import {
   shouldCreateNewThreadInCurrentProject,
@@ -48,8 +47,6 @@ const localEnvironmentId = EnvironmentId.make("environment-local");
 describe("deleteSelectedThreadEntries", () => {
   const entries = [{ threadKey: "one" }, { threadKey: "two" }, { threadKey: "three" }] as const;
   const success = AsyncResult.success(undefined);
-  const failure = AsyncResult.failure(Cause.fail(new Error("Delete failed")));
-  const interrupted = AsyncResult.failure(Cause.interrupt());
 
   it("waits for each delete and excludes only earlier successes from worktree checks", async () => {
     let resolveDelete!: (result: typeof success) => void;
@@ -858,8 +855,6 @@ describe("Working shelf (beta)", () => {
       });
       const keyOf = (entry: ReturnType<typeof thread>) =>
         scopedThreadKey(scopeThreadRef(entry.environmentId, entry.id));
-      const online = thread("online");
-      const offline = thread("offline", offlineEnvironmentId);
       const planDrop = (input: {
         section: "active" | "pinned";
         rows: ReturnType<typeof thread>[];

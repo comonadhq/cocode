@@ -6,7 +6,7 @@ import {
   PlusIcon,
   RotateCcwIcon,
 } from "lucide-react";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 import {
   Select,
@@ -175,7 +175,6 @@ export default function EpubViewer(props: {
   readonly loadPage: (index: number) => void;
 }) {
   const gt = useGT();
-  const messages = useMessages();
   const [location, setLocation] = useState<EpubLocation>({ index: props.book.first });
   const [zoom, setZoom] = useState(1);
   const { index, anchor } = location;

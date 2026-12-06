@@ -1,6 +1,5 @@
 import { EnvironmentId, ThreadId } from "@cocode/contracts";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
-import * as Cause from "effect/Cause";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { useThreadActions } from "./useThreadActions";
@@ -288,8 +287,6 @@ describe("settle and snooze Undo", () => {
 });
 
 describe("archive and delete Undo expiry", () => {
-  const failure = { _tag: "Failure", cause: Cause.fail(new Error("Request failed")) };
-
   it.each([true, false])(
     "[control:sc-localdelete-web-result] discloses shared retention when deleting with shell loaded: %s",
     async (loaded) => {

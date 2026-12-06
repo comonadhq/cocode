@@ -662,7 +662,6 @@ function PreviewWidthHandle(props: {
 /** Sample threads drawn by the sidebar's own row, so the preview cannot drift from the sidebar. */
 function PreviewSidebar(props: { layout: SidebarRowLayout }) {
   const gt = useGT();
-  const m = useMessages();
   const environmentId = usePrimaryEnvironmentId();
   const environments = useEnvironmentIdentities();
   const machines = useEnvironmentMachines();

@@ -1,8 +1,4 @@
-import {
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ServerProviderModel,
-} from "@cocode/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { type ComponentProps } from "react";
 import { expect, it, vi } from "vite-plus/test";
@@ -97,10 +93,3 @@ it("keeps changes typed while an earlier save succeeds", async () => {
   await act(() => requirePresent(saves[1])(true));
   await expect.element(displayName).not.toBeInTheDocument();
 });
-
-const models: ServerProviderModel[] = ["a", "b", "c", "d", "e"].map((id) => ({
-  slug: `model-${id}`,
-  name: `Model ${id.toUpperCase()}`,
-  isCustom: false,
-  capabilities: null,
-}));
