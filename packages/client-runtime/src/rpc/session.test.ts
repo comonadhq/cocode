@@ -6,7 +6,6 @@ import {
   type ServerConfig as ServerConfigType,
   ServerConfigStreamEvent,
   type ServerConfigStreamEvent as ServerConfigStreamEventType,
-  ServerProvider,
   WS_METHODS,
   UsageLimitSourceId,
 } from "@cocode/contracts";
@@ -187,18 +186,6 @@ const SOURCE_SERVER_CONFIG: ServerConfigType = {
     capabilities: { ...THEME_SERVER_CONFIG.environment.capabilities, usageLimitSources: true },
   },
 };
-const PROVIDER = Schema.decodeSync(ServerProvider)({
-  instanceId: "codex",
-  driver: "codex",
-  enabled: true,
-  installed: true,
-  version: "1.0.0",
-  status: "ready",
-  auth: { status: "authenticated" },
-  checkedAt: "2026-04-10T00:00:00.000Z",
-  models: [{ slug: "gpt", name: "GPT", isCustom: false, capabilities: null }],
-  slashCommands: [{ name: "compact" }],
-});
 const SOURCE_EVENT: ServerConfigStreamEventType = {
   version: 1,
   type: "usageLimitSourcesUpdated",

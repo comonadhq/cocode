@@ -5,7 +5,6 @@ import * as Base64Url from "effect/encoding/Base64Url";
 import { mergeProjectDisabledSkills } from "./projectSettings.ts";
 
 type EffectiveTools = Pick<ServerSettings, "disabledSkills" | "mcpServers">;
-type OverrideKind = keyof ThreadToolOverrides;
 
 export const MCP_ENVIRONMENT_REFERENCE = /\$\{(?:env:)?([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g;
 

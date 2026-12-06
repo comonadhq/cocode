@@ -17,12 +17,14 @@ import {
   BundleNotSelfContainedError,
   BuildCommandFailedError,
   parseWslRuntimeArchiveMembers,
-  readWorkspaceConfig,
   createBuildConfig,
   isTransientNotarizationTimeout,
   DESKTOP_FILE_EXCLUSIONS,
+  InlinedNativePackageError,
   InvalidMacPasskeyRpDomainError,
   MissingMacPasskeyDomainConfigurationError,
+  PackageStoreMissingError,
+  rejectInlinedNativePackages,
   UnsupportedDesktopBuildArchitectureError,
   UnsupportedDesktopBuildPlatformError,
   MissingMacPasskeyProvisioningProfileError,
@@ -33,6 +35,7 @@ import {
   resolveMacPasskeySigningConfiguration,
   resolveMergedStageDependencies,
   resolveBuildOptions,
+  resolveStageInstallArgs,
   stageWslRuntimeArchive,
   validateMacPackagedPayload,
   validateWindowsPackagedPayload,
@@ -54,8 +57,6 @@ import {
 } from "./update-release-package-versions.ts";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { symlinksSupported } from "@cocode/shared/testing/symlinks";
-
-// Keeps pnpm from auto-installing TypeScript, a types-only peer, into the app.
 
 const makeLinuxCliArchiveFixture = Effect.fn("test.makeLinuxCliArchiveFixture")(function* (input: {
   readonly root: string;
@@ -421,24 +422,38 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }),
   );
 
-  // pnpm writes "set this to true or false" placeholders into allowBuilds when a
-  // tarball changes. pnpm ignores them, but the release build decode rejects them.
-  it.effect("decodes the repo allowBuilds and every file: tarball it names exists", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const { allowBuilds = {} } = yield* readWorkspaceConfig();
-      const repoRoot = path.join(import.meta.dirname, "..");
-      for (const key of Object.keys(allowBuilds)) {
-        const tarball = key.split("@file:")[1]?.replace(/\(patch_hash=[a-f0-9]+\)$/, "");
-        if (tarball === undefined) continue;
-        assert.isTrue(
-          yield* fs.exists(path.join(repoRoot, tarball)),
-          `allowBuilds names a missing tarball: ${key}`,
-        );
-      }
-    }),
-  );
+  it("installs each stage hoisted and production-only for the target platform", () => {
+    const targetFlags = (platform: "mac" | "linux" | "win", arch: "arm64" | "x64" | "universal") =>
+      resolveStageInstallArgs(platform, arch).slice(7);
+
+    assert.deepStrictEqual(resolveStageInstallArgs("mac", "arm64"), [
+      "install",
+      "--prod",
+      "--",
+      "--no-save",
+      "--linker",
+      "hoisted",
+      "--os",
+      "darwin",
+      "--cpu",
+      "arm64",
+    ]);
+    assert.deepStrictEqual(targetFlags("mac", "universal"), [
+      "darwin",
+      "--cpu",
+      "arm64",
+      "--cpu",
+      "x64",
+    ]);
+    assert.deepStrictEqual(targetFlags("linux", "x64"), [
+      "linux",
+      "--cpu",
+      "x64",
+      "--libc",
+      "glibc",
+    ]);
+    assert.deepStrictEqual(targetFlags("win", "arm64"), ["win32", "--cpu", "arm64"]);
+  });
 
   it("stages only the externals of both bundles in merged packages", () => {
     assert.deepStrictEqual(
@@ -823,6 +838,47 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
 
         assert.instanceOf(error, BundleNotSelfContainedError);
         assert.include(error.output, "cocode-deliberately-missing-package");
+      }),
+    ),
+  );
+
+  it.effect("rejects an inlined package whose Bun store copy loads a native binary", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-native-scan-" });
+        const store = path.join(root, "node_modules/.bun");
+        for (const [entry, name, file] of [
+          ["native-addon@1.0.0", "native-addon", "binding.gyp"],
+          ["@scope+pure-js@2.0.0+0123abcd", "@scope/pure-js", "index.js"],
+        ] as const) {
+          const packageDir = path.join(store, entry, "node_modules", name);
+          yield* fs.makeDirectory(packageDir, { recursive: true });
+          yield* fs.writeFileString(path.join(packageDir, "package.json"), `{"name":"${name}"}`);
+          yield* fs.writeFileString(path.join(packageDir, file), "");
+        }
+
+        const error = yield* rejectInlinedNativePackages(root, [
+          "@scope/pure-js",
+          "native-addon",
+        ]).pipe(Effect.flip);
+
+        assert.instanceOf(error, InlinedNativePackageError);
+        assert.deepStrictEqual(error.packages, ["native-addon"]);
+      }),
+    ),
+  );
+
+  it.effect("fails the native-package scan when the Bun store is missing", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-native-scan-" });
+
+        const error = yield* rejectInlinedNativePackages(root, ["native-addon"]).pipe(Effect.flip);
+
+        assert.instanceOf(error, PackageStoreMissingError);
       }),
     ),
   );

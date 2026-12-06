@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   DEFAULT_UNIFIED_SETTINGS,
   MAX_CODE_FONT_SIZE,
@@ -13,6 +13,7 @@ import {
 } from "@cocode/contracts/settings";
 import * as Schema from "effect/Schema";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
+import { useStableCallback } from "../../hooks/useStableCallback";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 import { isMacPlatform } from "../../lib/utils";
 import { Input } from "../ui/input";
@@ -407,7 +408,7 @@ function FontFamilySettingsRow({
     if (draft.trim() !== value) setDraft(value);
     setDraftSettled(true);
   }
-  const readAdoptedGeneration = useEffectEvent(() => adopted.generation);
+  const readAdoptedGeneration = useStableCallback(() => adopted.generation);
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- clears the pending commit timer on unmount
   useEffect(
     () => () => {

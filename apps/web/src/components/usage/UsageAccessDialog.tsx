@@ -12,7 +12,7 @@ import {
   squashAtomCommandFailure,
 } from "@cocode/client-runtime/state/runtime";
 import { useAtomValue } from "@effect/atom-react";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
 import { useState } from "react";
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -148,7 +148,6 @@ function UsageAccessRows({
   readonly disabled: boolean;
   readonly onToggle: (prompt: UsageAccessPrompt, checked: boolean) => void;
 }) {
-  const m = useMessages();
   const agents = usePromptLabels(prompts);
   const environments = [...new Set(prompts.map((prompt) => prompt.environmentId))];
   return (

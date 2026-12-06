@@ -1357,7 +1357,7 @@ const make = Effect.gen(function* () {
     try {
       return await setUpTab(snapshot, opened, crashedUrl, restoreUrl);
     } catch (cause) {
-      for (const close of opened.reverse()) await close().catch(constVoid);
+      for (const close of opened.toReversed()) await close().catch(constVoid);
       throw cause;
     }
   };
@@ -4207,13 +4207,12 @@ const make = Effect.gen(function* () {
   ) {
     yield* Effect.tryPromise({
       try: () =>
-        contexts.clearProfile(profileId, {
-          ...(options?.removeExtensions === true
-            ? {
-                onBeforeReopen: () => runPromise(extensionStore.clearBindings([profileId])),
-              }
-            : {}),
-        }),
+        contexts.clearProfile(
+          profileId,
+          options?.removeExtensions === true
+            ? { onBeforeReopen: () => runPromise(extensionStore.clearBindings([profileId])) }
+            : {},
+        ),
       catch: (cause) => new PreviewClearProfileError({ profileId, cause }),
     });
   });

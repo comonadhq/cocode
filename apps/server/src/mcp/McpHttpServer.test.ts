@@ -94,6 +94,11 @@ const threadId = ThreadId.make("thread-mcp-test");
 const alternateTabId = PreviewTabId.make("tab-mcp-alternate");
 const decodeJsonText = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
 const decodePublicationEnvelope = Schema.decodeUnknownSync(PublicationEnvelope);
+const decodeUploadUrlResult = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    result: Schema.Struct({ structuredContent: Schema.Struct({ uploadUrl: Schema.String }) }),
+  }),
+);
 const invocation = {
   environmentId,
   requestNamespace: "provider-session-mcp-test",
@@ -1558,13 +1563,7 @@ it.effect("gives outside clients an upload URL on the origin their request reach
               "application/json",
             ),
           });
-          const body = yield* Schema.decodeUnknownEffect(
-            Schema.Struct({
-              result: Schema.Struct({
-                structuredContent: Schema.Struct({ uploadUrl: Schema.String }),
-              }),
-            }),
-          )(yield* response.json);
+          const body = yield* decodeUploadUrlResult(yield* response.json);
           return body.result.structuredContent;
         });
 

@@ -4753,7 +4753,6 @@ describe("OrchestratorMcpService provider resolution", () => {
 
 describe("OrchestratorMcpService thread lookup", () => {
   const bareId = ThreadId.make("5d0b4a3e-8c1f-4a52-9d37-2f6c7e1b9a04");
-  const launched = liveThreadShell(ThreadId.make(`mcp:${bareId}`));
   const client: McpInvocationScope = {
     environmentId: EnvironmentId.make("environment:thread-lookup"),
     requestNamespace: "client:thread-lookup",

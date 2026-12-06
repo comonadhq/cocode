@@ -15,7 +15,6 @@ import {
   type DirectoryRecord,
 } from "@electron/asar";
 
-import { fromYaml } from "@cocode/shared/schemaYaml";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import {
   BRAND_DESKTOP_APP_ID,
@@ -77,40 +76,7 @@ const APPLE_TEAM_ID_PATTERN = /^[A-Z0-9]{10}$/u;
 const BuildPlatform = Schema.Literals(["mac", "linux", "win"]);
 const BuildArch = Schema.Literals(["arm64", "x64", "universal"]);
 
-const WorkspaceConfig = Schema.Struct({
-  catalog: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-  overrides: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-  patchedDependencies: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-  allowBuilds: Schema.optional(Schema.Record(Schema.String, Schema.Boolean)),
-});
-type WorkspaceConfig = typeof WorkspaceConfig.Type;
-
-const StageWorkspaceConfig = Schema.Struct({
-  supportedArchitectures: Schema.Struct({
-    os: Schema.Array(Schema.String),
-    cpu: Schema.Array(Schema.String),
-    libc: Schema.optional(Schema.Array(Schema.String)),
-  }),
-  // pnpm 11 reads build approvals only from pnpm-workspace.yaml; omission fails staged lifecycle installs.
-  allowBuilds: Schema.optional(Schema.Record(Schema.String, Schema.Boolean)),
-  patchedDependencies: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-  overrides: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-  packageExtensions: Schema.optional(
-    Schema.Record(
-      Schema.String,
-      Schema.Struct({
-        peerDependenciesMeta: Schema.Record(
-          Schema.String,
-          Schema.Struct({ optional: Schema.Boolean }),
-        ),
-      }),
-    ),
-  ),
-  nodeLinker: Schema.optional(Schema.Literals(["hoisted"])),
-});
-type StageWorkspaceConfig = typeof StageWorkspaceConfig.Type;
-
-// TypeScript is a typings-only peer; pnpm auto-installation would ship a compiler.
+// TypeScript is a typings-only peer. Bun installs required peers, which ships a compiler.
 const STAGE_PACKAGE_EXTENSIONS = {
   "electron-webauthn": { peerDependenciesMeta: { typescript: { optional: true } } },
   "@electron-webauthn/macos": { peerDependenciesMeta: { typescript: { optional: true } } },
@@ -123,16 +89,6 @@ const encodeJsonString = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknow
 const decodeReleasePackageManifest = Schema.decodeEffect(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
 );
-const decodeWorkspaceConfig = Schema.decodeEffect(fromYaml(WorkspaceConfig));
-const encodeStageWorkspaceConfig = Schema.encodeEffect(fromYaml(StageWorkspaceConfig));
-
-export const readWorkspaceConfig = Effect.fn("readWorkspaceConfig")(function* () {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const repoRoot = yield* RepoRoot;
-  const workspaceYaml = yield* fs.readFileString(path.join(repoRoot, "pnpm-workspace.yaml"));
-  return yield* decodeWorkspaceConfig(workspaceYaml);
-});
 
 interface DesktopBuildIconAssets {
   readonly macIconPng: string;
@@ -632,6 +588,15 @@ export class InlinedNativePackageError extends Schema.TaggedError<InlinedNativeP
   }
 }
 
+export class PackageStoreMissingError extends Schema.TaggedError<PackageStoreMissingError>()(
+  "PackageStoreMissingError",
+  { storeDir: Schema.String },
+) {
+  override get message(): string {
+    return `No package store at ${this.storeDir}, so the native-package scan cannot inspect the inlined packages. Run \`bun install\` at the repo root first.`;
+  }
+}
+
 export class InlinedExternalPackageError extends Schema.TaggedError<InlinedExternalPackageError>()(
   "InlinedExternalPackageError",
   { packages: Schema.Array(Schema.String) },
@@ -954,7 +919,7 @@ interface ResolvedBuildOptions {
   readonly wslRuntime: string | undefined;
 }
 
-interface StagePackageJson {
+interface StagePackageJson extends StageInstallFields {
   readonly name: string;
   readonly version: string;
   readonly buildVersion: string;
@@ -974,7 +939,6 @@ interface StagePackageJson {
   };
 }
 
-export const STAGE_INSTALL_ARGS = ["install", "--prod"] as const;
 export const DESKTOP_ELECTRON_LANGUAGES = ["en-US"] as const;
 export const DESKTOP_FILE_EXCLUSIONS = [
   // Cursor walks from argv[1] to platform assets; helpers and native addons need real paths outside ASAR.
@@ -1499,69 +1463,61 @@ const stageKeyringNativeBinaries = Effect.fn("stageKeyringNativeBinaries")(funct
   }
 });
 
-export function createStageWorkspaceConfig(input: {
-  readonly platform: typeof BuildPlatform.Type;
-  readonly arch: typeof BuildArch.Type;
-  readonly allowBuilds?: Record<string, boolean>;
-  readonly patchedDependencies?: Record<string, string>;
-  readonly overrides?: Record<string, string>;
-}): StageWorkspaceConfig {
-  const { platform, arch, allowBuilds, patchedDependencies, overrides } = input;
-  const hostOs = platform === "mac" ? "darwin" : platform === "win" ? "win32" : "linux";
-  const hostCpu = arch === "universal" ? ["arm64", "x64"] : [arch];
-  // Linux AppImages require glibc native optional dependencies; tell pnpm explicitly.
-  const supportedArchitectures =
-    platform === "linux"
-      ? {
-          os: [hostOs],
-          cpu: hostCpu,
-          libc: ["glibc"],
-        }
-      : {
-          os: [hostOs],
-          cpu: hostCpu,
-        };
+export function resolveStageInstallArgs(
+  platform: typeof BuildPlatform.Type,
+  arch: typeof BuildArch.Type,
+): ReadonlyArray<string> {
+  const os = platform === "mac" ? "darwin" : platform === "win" ? "win32" : "linux";
+  const cpus = arch === "universal" ? ["arm64", "x64"] : [arch];
+  return [
+    "install",
+    "--prod",
+    "--",
+    "--no-save",
+    "--linker",
+    "hoisted",
+    "--os",
+    os,
+    ...cpus.flatMap((cpu) => ["--cpu", cpu]),
+    // Linux AppImages require the glibc builds of native optional dependencies.
+    ...(platform === "linux" ? ["--libc", "glibc"] : []),
+  ];
+}
 
+export function createStageInstallFields(input: {
+  readonly dependencies: Record<string, unknown>;
+  readonly overrides: Record<string, string>;
+}) {
   return {
-    supportedArchitectures,
-    ...(allowBuilds && Object.keys(allowBuilds).length > 0 ? { allowBuilds } : {}),
-    ...(patchedDependencies && Object.keys(patchedDependencies).length > 0
-      ? { patchedDependencies }
-      : {}),
-    ...(overrides && Object.keys(overrides).length > 0 ? { overrides } : {}),
+    overrides: input.overrides,
+    patchedDependencies: Object.fromEntries(
+      Object.entries(rootPackageJson.patchedDependencies).filter(([patchKey]) =>
+        Object.hasOwn(input.dependencies, getPatchedDependencyPackageName(patchKey)),
+      ),
+    ),
     packageExtensions: STAGE_PACKAGE_EXTENSIONS,
+    trustedDependencies: rootPackageJson.trustedDependencies,
   };
 }
+type StageInstallFields = ReturnType<typeof createStageInstallFields>;
 
-export function createStagePatchedDependencies(
-  patchedDependencies: Record<string, string>,
-  dependencies: Record<string, unknown>,
-): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(patchedDependencies).filter(([patchKey]) =>
-      Object.hasOwn(dependencies, getPatchedDependencyPackageName(patchKey)),
-    ),
-  );
-}
+/** Bun leaves a .bun-tag-<hash> marker in each package it patched. */
+export const removeBunPatchMarkers = Effect.fn("removeBunPatchMarkers")(function* (
+  nodeModulesDir: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  for (const entry of yield* fs.readDirectory(nodeModulesDir, { recursive: true })) {
+    if (path.basename(entry).startsWith(".bun-tag")) {
+      yield* fs.remove(path.join(nodeModulesDir, entry));
+    }
+  }
+});
 
 function getPatchedDependencyPackageName(patchKey: string): string {
   const versionSeparator = patchKey.lastIndexOf("@");
   return versionSeparator > 0 ? patchKey.slice(0, versionSeparator) : patchKey;
 }
-
-const AzureTrustedSigningOptionsConfig = Config.all({
-  publisherName: Config.String("AZURE_TRUSTED_SIGNING_PUBLISHER_NAME"),
-  endpoint: Config.String("AZURE_TRUSTED_SIGNING_ENDPOINT"),
-  certificateProfileName: Config.String("AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE_NAME"),
-  codeSigningAccountName: Config.String("AZURE_TRUSTED_SIGNING_ACCOUNT_NAME"),
-  fileDigest: Config.String("AZURE_TRUSTED_SIGNING_FILE_DIGEST").pipe(Config.withDefault("SHA256")),
-  timestampDigest: Config.String("AZURE_TRUSTED_SIGNING_TIMESTAMP_DIGEST").pipe(
-    Config.withDefault("SHA256"),
-  ),
-  timestampRfc3161: Config.String("AZURE_TRUSTED_SIGNING_TIMESTAMP_RFC3161").pipe(
-    Config.withDefault("http://timestamp.acs.microsoft.com"),
-  ),
-});
 
 const BuildEnvConfig = Config.all({
   platform: Config.schema(BuildPlatform, "COCODE_DESKTOP_PLATFORM").pipe(Config.option),
@@ -2036,24 +1992,17 @@ const decodeNativeMarkerManifest = Schema.decodeUnknownOption(
 );
 
 const findStorePackageDirectory = Effect.fn("findStorePackageDirectory")(function* (
-  repoRoot: string,
+  storeDir: string,
+  storeEntries: ReadonlyArray<string>,
   packageName: string,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const storeDir = path.join(repoRoot, "node_modules/.pnpm");
-  const exists = (candidate: string) =>
-    fs.exists(candidate).pipe(Effect.orElseSucceed(() => false));
-  if (!(yield* exists(storeDir))) return null;
-
   const flattened = `${packageName.replace("/", "+")}@`;
-  const entries = yield* fs
-    .readDirectory(storeDir)
-    .pipe(Effect.orElseSucceed(() => [] as string[]));
-  for (const entry of entries) {
+  for (const entry of storeEntries) {
     if (!entry.startsWith(flattened)) continue;
     const candidate = path.join(storeDir, entry, "node_modules", packageName);
-    if (yield* exists(candidate)) return candidate;
+    if (yield* fs.exists(candidate)) return candidate;
   }
   return null;
 });
@@ -2077,6 +2026,28 @@ const hasNativeLoaderMarkers = Effect.fn("hasNativeLoaderMarkers")(function* (pa
     ...manifest.value.dependencies,
     ...manifest.value.optionalDependencies,
   }).some((dependency) => dependency.startsWith("node-gyp-build"));
+});
+
+export const rejectInlinedNativePackages = Effect.fn("rejectInlinedNativePackages")(function* (
+  repoRoot: string,
+  packageNames: ReadonlyArray<string>,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const storeDir = path.join(repoRoot, "node_modules/.bun");
+  if (!(yield* fs.exists(storeDir))) {
+    return yield* new PackageStoreMissingError({ storeDir });
+  }
+  const storeEntries = yield* fs.readDirectory(storeDir);
+  const nativeInlined: string[] = [];
+  for (const name of [...packageNames].sort()) {
+    const packageDir = yield* findStorePackageDirectory(storeDir, storeEntries, name);
+    if (packageDir === null) continue;
+    if (yield* hasNativeLoaderMarkers(packageDir)) nativeInlined.push(name);
+  }
+  if (nativeInlined.length > 0) {
+    return yield* new InlinedNativePackageError({ packages: nativeInlined });
+  }
 });
 
 export const copyDirectoryPreservingSymlinks = Effect.fn("copyDirectoryPreservingSymlinks")(
@@ -2686,7 +2657,7 @@ export function resolveMockUpdateServerUrl(mockUpdateServerPort: number | undefi
   return `http://localhost:${mockUpdateServerPort ?? 3000}`;
 }
 
-// electron-builder reads user-agent syntax (pnpm/version), not packageManager syntax (pnpm@version).
+// electron-builder reads user-agent syntax (bun/version), not packageManager syntax (bun@version).
 export function resolvePackageManagerUserAgent(packageManager: string): string {
   const trimmed = packageManager.trim();
   const versionSeparator = trimmed.lastIndexOf("@");
@@ -3045,8 +3016,6 @@ export const stageWindowsServerSidecar = Effect.fn("stageWindowsServerSidecar")(
   readonly appVersion: string;
   readonly runtimeExternalDependencies: Record<string, string>;
   readonly fffNodeVersion: string;
-  readonly allowBuilds: Record<string, boolean>;
-  readonly patchedDependencies: Record<string, string>;
   readonly overrides: Record<string, string>;
   readonly asarPath: string;
   readonly verbose: boolean;
@@ -3062,44 +3031,26 @@ export const stageWindowsServerSidecar = Effect.fn("stageWindowsServerSidecar")(
     ...input.runtimeExternalDependencies,
     ...resolveFffNativeDependencies("win", input.arch, input.fffNodeVersion),
   };
-  const sidecarPatchedDependencies = createStagePatchedDependencies(
-    input.patchedDependencies,
-    sidecarDependencies,
-  );
   const sidecarPackageJson = {
     name: "cocode-server",
     version: input.appVersion,
     private: true,
     packageManager: rootPackageJson.packageManager,
     dependencies: sidecarDependencies,
+    ...createStageInstallFields({ dependencies: sidecarDependencies, overrides: input.overrides }),
   };
   const sidecarPackageJsonString = yield* encodeJsonString(sidecarPackageJson);
   yield* fs.writeFileString(
     path.join(serverStageDir, "package.json"),
     `${sidecarPackageJsonString}\n`,
   );
-  const sidecarWorkspaceConfig = {
-    ...createStageWorkspaceConfig({
-      platform: "win",
-      arch: input.arch,
-      allowBuilds: input.allowBuilds,
-      patchedDependencies: sidecarPatchedDependencies,
-      overrides: input.overrides,
-    }),
-    // server.asar cannot carry pnpm symlinks or junctions; install physical hoisted dependencies.
-    nodeLinker: "hoisted" as const,
-  };
-  const sidecarWorkspaceConfigString = yield* encodeStageWorkspaceConfig(sidecarWorkspaceConfig);
-  yield* fs.writeFileString(
-    path.join(serverStageDir, "pnpm-workspace.yaml"),
-    sidecarWorkspaceConfigString,
-  );
-  if (Object.keys(sidecarPatchedDependencies).length > 0) {
-    yield* fs.copy(path.join(input.repoRoot, "patches"), path.join(serverStageDir, "patches"));
-  }
+  yield* fs.copy(path.join(input.repoRoot, "patches"), path.join(serverStageDir, "patches"));
 
   yield* Effect.log("[desktop-artifact] Installing server sidecar runtime externals...");
-  const installCommand = yield* resolveSpawnCommand("vp", [...STAGE_INSTALL_ARGS]);
+  const installCommand = yield* resolveSpawnCommand(
+    "vp",
+    resolveStageInstallArgs("win", input.arch),
+  );
   yield* runCommand(
     ChildProcess.make(installCommand.command, installCommand.args, {
       cwd: serverStageDir,
@@ -3107,6 +3058,7 @@ export const stageWindowsServerSidecar = Effect.fn("stageWindowsServerSidecar")(
     }),
     { label: "vp install --prod (server sidecar)", verbose: input.verbose },
   );
+  yield* removeBunPatchMarkers(path.join(serverStageDir, "node_modules"));
 
   yield* Effect.log("[desktop-artifact] Packing server.asar...");
   yield* fs.makeDirectory(path.dirname(input.asarPath), { recursive: true });
@@ -3577,11 +3529,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       }),
     });
   }
-  const workspaceConfig = yield* readWorkspaceConfig();
-  const workspaceCatalog = workspaceConfig.catalog ?? {};
-  const workspaceOverrides = workspaceConfig.overrides ?? {};
-  const workspacePatchedDependencies = workspaceConfig.patchedDependencies ?? {};
-  const workspaceAllowBuilds = workspaceConfig.allowBuilds ?? {};
+  const workspaceCatalog = rootPackageJson.workspaces.catalog;
 
   const platformConfig = PLATFORM_CONFIG[options.platform];
   if (!platformConfig) {
@@ -3600,11 +3548,12 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   }
 
   const resolvedOverrides = yield* Effect.try({
-    try: () => resolveCatalogDependencies(workspaceOverrides, workspaceCatalog, "apps/desktop"),
+    try: () =>
+      resolveCatalogDependencies(rootPackageJson.overrides, workspaceCatalog, "apps/desktop"),
     catch: (cause) =>
       new DesktopBuildDependencyResolutionError({
         kind: "workspace-overrides",
-        manifestPath: "pnpm-workspace.yaml",
+        manifestPath: "package.json",
         cause,
       }),
   });
@@ -3694,15 +3643,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
         packages: ["<no module regions found; the bundle scan needs updating>"],
       });
     }
-    const nativeInlined: string[] = [];
-    for (const name of [...inlinedPackages].sort()) {
-      const packageDir = yield* findStorePackageDirectory(repoRoot, name);
-      if (packageDir === null) continue;
-      if (yield* hasNativeLoaderMarkers(packageDir)) nativeInlined.push(name);
-    }
-    if (nativeInlined.length > 0) {
-      return yield* new InlinedNativePackageError({ packages: nativeInlined });
-    }
+    yield* rejectInlinedNativePackages(repoRoot, [...inlinedPackages]);
 
     if (!inlinedPackages.has(BUNDLE_SELF_CONTAINED_SENTINEL)) {
       return yield* new ExternalizedBundleError({
@@ -3852,10 +3793,6 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
           arch: options.arch,
           fffNodeVersion: serverPackageJson.dependencies["@ff-labs/fff-node"],
         });
-  const stagePatchedDependencies = createStagePatchedDependencies(
-    workspacePatchedDependencies,
-    stageDependencies,
-  );
   const windowsServerAsarPath =
     options.platform === "win"
       ? path.join(stageAppDir, WINDOWS_SERVER_RESOURCE_SOURCE_DIR, WINDOWS_SERVER_ASAR_RESOURCE)
@@ -3895,29 +3832,18 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     devDependencies: {
       electron: electronVersion,
     },
+    ...createStageInstallFields({ dependencies: stageDependencies, overrides: resolvedOverrides }),
   };
 
   const stagePackageJsonString = yield* encodeJsonString(stagePackageJson);
   yield* fs.writeFileString(path.join(stageAppDir, "package.json"), `${stagePackageJsonString}\n`);
-  const stageWorkspaceConfig = createStageWorkspaceConfig({
-    platform: options.platform,
-    arch: options.arch,
-    allowBuilds: workspaceAllowBuilds,
-    patchedDependencies: stagePatchedDependencies,
-    overrides: resolvedOverrides,
-  });
-  const stageWorkspaceConfigString = yield* encodeStageWorkspaceConfig(stageWorkspaceConfig);
-  yield* fs.writeFileString(
-    path.join(stageAppDir, "pnpm-workspace.yaml"),
-    stageWorkspaceConfigString,
-  );
-
-  if (Object.keys(stagePatchedDependencies).length > 0) {
-    yield* fs.copy(path.join(repoRoot, "patches"), path.join(stageAppDir, "patches"));
-  }
+  yield* fs.copy(path.join(repoRoot, "patches"), path.join(stageAppDir, "patches"));
 
   yield* Effect.log("[desktop-artifact] Installing staged production dependencies...");
-  const installCommand = yield* resolveSpawnCommand("vp", [...STAGE_INSTALL_ARGS]);
+  const installCommand = yield* resolveSpawnCommand(
+    "vp",
+    resolveStageInstallArgs(options.platform, options.arch),
+  );
   yield* runCommand(
     ChildProcess.make(installCommand.command, installCommand.args, {
       cwd: stageAppDir,
@@ -3925,6 +3851,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     }),
     { label: "vp install --prod", verbose: options.verbose },
   );
+  yield* removeBunPatchMarkers(path.join(stageAppDir, "node_modules"));
   yield* stageKeyringNativeBinaries(stageAppDir, options.platform, options.arch);
 
   if (options.platform === "win" && windowsServerAsarPath) {
@@ -3936,8 +3863,6 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       appVersion,
       runtimeExternalDependencies: resolvedServerRuntimeExternalDependencies,
       fffNodeVersion: serverPackageJson.dependencies["@ff-labs/fff-node"],
-      allowBuilds: workspaceAllowBuilds,
-      patchedDependencies: workspacePatchedDependencies,
       overrides: resolvedOverrides,
       asarPath: windowsServerAsarPath,
       verbose: options.verbose,

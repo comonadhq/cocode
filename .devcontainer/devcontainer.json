@@ -23,14 +23,12 @@
   "containerEnv": {
     // Keep all runtime state inside the (gitignored) workspace .cocode, matching
     // the worktree default. An explicit --home-dir still wins.
-    "COCODE_HOME": "${containerWorkspaceFolder}/.cocode"
+    "COCODE_HOME": "${containerWorkspaceFolder}/.cocode",
+    "BUN_INSTALL_CACHE_DIR": "/home/vscode/.cache/bun"
   },
   "mounts": [
-    // vp keeps the pnpm content-addressable store and metadata cache under
-    // ~/.cache/pnpm (verified: the v11 store dir lives there); mounting a
-    // volume there lets installs survive container rebuilds.
-    "source=cocode-pnpm-store,target=/home/vscode/.cache/pnpm,type=volume",
-    // Root node_modules holds the whole pnpm virtual store (.pnpm), so one
+    "source=cocode-bun-cache,target=/home/vscode/.cache/bun,type=volume",
+    // Root node_modules holds the whole Bun store (.bun), so one
     // volume keeps the heavy tree off the slow macOS/Windows bind mount.
     // Scoped by devcontainerId so parallel checkouts do not share it.
     // Codespaces note: prebuild snapshots exclude volumes; drop these mounts

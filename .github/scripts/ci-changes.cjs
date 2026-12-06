@@ -65,15 +65,8 @@ const DESKTOP_LAUNCH = [
 const OWN_TEST_JOB = new Set(["cocode", "@cocode/web", "@cocode/monorepo"]);
 
 function readWorkspace() {
-  const patterns = [];
-  let inPackages = false;
-  for (const line of fs.readFileSync(path.join(root, "pnpm-workspace.yaml"), "utf8").split("\n")) {
-    if (/^\S/.test(line)) inPackages = line.startsWith("packages:");
-    const entry = inPackages && line.match(/^\s+-\s+["']?([^"'\s]+)/);
-    if (entry) patterns.push(entry[1]);
-  }
-
-  const dirs = patterns.flatMap((pattern) => {
+  const { workspaces } = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+  const dirs = workspaces.packages.flatMap((pattern) => {
     if (!pattern.endsWith("/*")) return [pattern];
     const parent = pattern.slice(0, -2);
     return fs.readdirSync(path.join(root, parent)).map((name) => `${parent}/${name}`);

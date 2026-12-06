@@ -97,8 +97,6 @@ type RelayClientTestServices =
 const managedPathFor = (baseDir: string, version: string) =>
   `${baseDir}/tools/cloudflared/${version}/linux-x64/cloudflared`;
 
-type InstallRename = "staging" | "activation";
-
 const testBinary = new TextEncoder().encode("test-cloudflared-binary");
 const testReleaseAsset = {
   url: "https://example.test/cloudflared",

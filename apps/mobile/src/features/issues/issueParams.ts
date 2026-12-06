@@ -32,7 +32,7 @@ export function issueTarget(params: IssueParams) {
 }
 
 /** The params without the list row, for the screens an issue opens. */
-export function issueIdentity({ initialSummary: _, ...identity }: IssueParams) {
+export function issueIdentity({ initialSummary: _initialSummary, ...identity }: IssueParams) {
   return identity;
 }
 

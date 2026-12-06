@@ -35,8 +35,7 @@ export function WorkspaceConnectionStatusProvider(props: { readonly children: Re
   // When the current status run began; a gap in the status restarts the delay.
   const [statusSince, setStatusSince] = useState(() => (hasStatus ? Date.now() : null));
   if (hasStatus !== (statusSince !== null)) {
-    // oxlint-disable-next-line react/purity -- Reads the clock only in the render-phase adjustment that runs when the status appears.
-    setStatusSince(hasStatus ? Date.now() : null);
+    setStatusSince(() => (hasStatus ? Date.now() : null));
   }
   const since = hasStatus ? statusSince : null;
   const fadeStarted = useDeadlinePassed(since === null ? null : since + STATUS_SHOW_DELAY_MS);

@@ -1,0 +1,273 @@
+{
+  "version": 1,
+  "change": "Repo tooling installs with Bun, and commit checks block bad commits",
+  "base": "7cfcedd67f515007501848b386d108041b5b0353",
+  "scope": [
+    {
+      "path": ".astack/**",
+      "obligation": "BUN-GATES"
+    },
+    {
+      "path": ".cursor/**",
+      "obligation": "BUN-INSTALL"
+    },
+    {
+      "path": ".devcontainer/**",
+      "obligation": "BUN-INSTALL"
+    },
+    {
+      "path": ".github/**",
+      "obligation": "BUN-INSTALL"
+    },
+    {
+      "path": ".gitignore",
+      "obligation": "BUN-INSTALL"
+    },
+    {
+      "path": ".pnpmfile.cjs",
+      "obligation": "BUN-INSTALL"
+    },
+    {
+      "path": ".vercelignore",
+      "obligation": "BUN-INSTALL"
+    },
+    {
+      "path": "README.md",
+      "obligation": "BUN-INSTALL"
+    },
+    {
+      "path": "apps/**",
+      "obligation": "BUN-GATES"
+    },
+    {
+      "path": "bun.lock",
+      "obligation": "BUN-INSTALL"
+    },
+    {
+      "path": "bunfig.toml",
+      "obligation": "BUN-INSTALL"
+    },
+    {
+      "path": "docs/**",
+      "obligation": "BUN-INSTALL"
+    },
+    {
+      "path": "doctor.config.ts",
+      "obligation": "BUN-GATES"
+    },
+    {
+      "path": "evals/**",
+      "obligation": "BUN-GATES"
+    },
+    {
+      "path": "infra/**",
+      "obligation": "BUN-GATES"
+    },
+    {
+      "path": "knip.jsonc",
+      "obligation": "BUN-GATES"
+    },
+    {
+      "path": "package.json",
+      "obligation": "BUN-INSTALL"
+    },
+    {
+      "path": "packages/**",
+      "obligation": "BUN-GATES"
+    },
+    {
+      "path": "patches/**",
+      "obligation": "BUN-INSTALL"
+    },
+    {
+      "path": "pnpm-lock.yaml",
+      "obligation": "BUN-INSTALL"
+    },
+    {
+      "path": "pnpm-workspace.yaml",
+      "obligation": "BUN-INSTALL"
+    },
+    {
+      "path": "scripts/**",
+      "obligation": "BUN-GATES"
+    },
+    {
+      "path": "vite.config.ts",
+      "obligation": "BUN-GATES"
+    }
+  ],
+  "domain": {
+    "context": "Release delivery",
+    "glossary": "docs/internals/glossary.md",
+    "aggregate": {
+      "path": "scripts/commit-checks.ts",
+      "symbol": "commitChecksCommand"
+    },
+    "terms": ["Commit check", "Release upload"],
+    "invariants": [
+      {
+        "name": "The hook, CI and check:changed give the same verdict for one scan.",
+        "modelRef": "Agreement"
+      },
+      {
+        "name": "A verdict passes only a complete scan with no error.",
+        "modelRef": "PassOnlyClean"
+      }
+    ],
+    "adrs": [
+      {
+        "file": "docs/adr/0038-cocode-installs-with-bun-while-upstream-stays-on-pnpm.md",
+        "decision": "D1"
+      },
+      {
+        "file": "docs/adr/0038-cocode-installs-with-bun-while-upstream-stays-on-pnpm.md",
+        "decision": "D2"
+      },
+      {
+        "file": "docs/adr/0038-cocode-installs-with-bun-while-upstream-stays-on-pnpm.md",
+        "decision": "D3"
+      },
+      {
+        "file": "docs/adr/0038-cocode-installs-with-bun-while-upstream-stays-on-pnpm.md",
+        "decision": "D4"
+      }
+    ],
+    "controls": {
+      "matrix": ".astack/bun-toolchain-controls.json",
+      "criteria": ["BUN-INSTALL", "BUN-GATES"]
+    }
+  },
+  "category": {
+    "carrier": {
+      "kind": "artifact",
+      "contract": "A commit check turns the repo tree into one verdict that every surface reads."
+    },
+    "objects": [
+      {
+        "name": "Repo tree",
+        "link": {
+          "path": "scripts/commit-checks.ts",
+          "symbol": "repoRoot"
+        }
+      },
+      {
+        "name": "Gate result",
+        "link": {
+          "path": "scripts/commit-checks.ts",
+          "symbol": "GateResult"
+        }
+      }
+    ],
+    "arrows": [
+      {
+        "name": "checkDoctor",
+        "from": "Repo tree",
+        "to": "Gate result",
+        "link": {
+          "path": "scripts/commit-checks.ts",
+          "symbol": "checkDoctor"
+        },
+        "effects": []
+      }
+    ],
+    "composites": [],
+    "equality": "Gate results compare by their ok value and their output text.",
+    "laws": [
+      {
+        "law": "id-left",
+        "status": "not_applicable",
+        "reason": "Each commit check is one arrow, and the change composes none."
+      },
+      {
+        "law": "id-right",
+        "status": "not_applicable",
+        "reason": "Each commit check is one arrow, and the change composes none."
+      },
+      {
+        "law": "assoc",
+        "status": "not_applicable",
+        "reason": "Each commit check is one arrow, and the change composes none."
+      },
+      {
+        "law": "functor-id",
+        "status": "not_applicable",
+        "reason": "Each commit check is one arrow, and the change composes none."
+      },
+      {
+        "law": "functor-comp",
+        "status": "not_applicable",
+        "reason": "Each commit check is one arrow, and the change composes none."
+      },
+      {
+        "law": "monad-left",
+        "status": "not_applicable",
+        "reason": "Each commit check is one arrow, and the change composes none."
+      },
+      {
+        "law": "monad-right",
+        "status": "not_applicable",
+        "reason": "Each commit check is one arrow, and the change composes none."
+      },
+      {
+        "law": "monad-assoc",
+        "status": "not_applicable",
+        "reason": "Each commit check is one arrow, and the change composes none."
+      }
+    ],
+    "typedWitness": ".astack/bun-toolchain-contract.md"
+  },
+  "abstraction": {
+    "hides": "The React Doctor JSON report, the Bun install output and the staged copy of the manifests.",
+    "callersKnow": [
+      "Each command exits 1 and prints its findings, or exits 0.",
+      "The doctor command scans the given files, or each configured project when it gets none."
+    ],
+    "deletionTest": "Without the module, the hook and CI ran react-doctor directly and passed a scan that skipped 3660 files.",
+    "alternatives": [
+      {
+        "name": "Keep the report check inside check-changed.ts",
+        "rejectedBecause": "The hook and CI did not read the report, so they passed a scan that check:changed failed."
+      },
+      {
+        "name": "Scan with react-doctor --staged in the hook",
+        "rejectedBecause": "It scans a temp copy without vite.config.ts and gave 7 false errors on Sidebar.tsx."
+      }
+    ],
+    "relation": [
+      {
+        "concrete": {
+          "path": "scripts/commit-checks.ts",
+          "symbol": "checkDoctor"
+        },
+        "modelAction": "Run"
+      }
+    ],
+    "omitted": [
+      "Bun resolution, the React Doctor rules and the CI runners use executable checks and measured runs."
+    ]
+  },
+  "model": {
+    "module": ".astack/models/BunCommitChecks.tla",
+    "config": ".astack/models/BunCommitChecks.cfg",
+    "dependencies": [],
+    "bounds": ["Four scan outcomes and three surfaces."],
+    "fairness": [],
+    "invariants": ["TypeOK", "Agreement", "PassOnlyClean"],
+    "properties": []
+  },
+  "negative": {
+    "file": ".astack/models/BunCommitChecks.tla",
+    "action": "Run",
+    "original": "  /\\ verdict' = [verdict EXCEPT ![x] = Gate(scan)]",
+    "replacement": "  /\\ verdict' = [verdict EXCEPT ![x] = IF x = \"checkChanged\" \\/ scan # \"incomplete\" THEN Gate(scan) ELSE \"pass\"]",
+    "defect": "The hook and CI read only the exit code, so they pass an incomplete scan that check:changed fails.",
+    "expect": {
+      "kind": "invariant",
+      "name": "PassOnlyClean"
+    }
+  },
+  "limits": [
+    "The model covers the verdict agreement of the commit checks.",
+    "Install parity, lint counts and React Doctor counts come from measured runs on a fresh clone."
+  ]
+}

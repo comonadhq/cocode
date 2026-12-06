@@ -214,7 +214,7 @@ export function makeStoredThreadSnapshotEncoder(options: {
         encodeVisibleRowHeaders(reusedHeaders),
         encodeVisibleRowChunk(freshRows),
       ]);
-      const combined = new Array<unknown>(rows.length);
+      const combined = Array.from<unknown>({ length: rows.length });
       reusedIndices.forEach((targetIndex, i) => {
         combined[targetIndex] = encodedReused[i];
       });

@@ -2618,25 +2618,6 @@ it.effect("tracks environment viewed files by revision and refuses a baseline it
   }),
 );
 
-const AZURE_PAIR = [
-  project({
-    id: "p1",
-    title: "platform web",
-    workspaceRoot: "/a",
-    repository: "acme/platform/_git/web",
-    provider: SourceControlProviderKind.make("azure-devops"),
-    host: "dev.azure.com",
-  }),
-  project({
-    id: "p2",
-    title: "other web",
-    workspaceRoot: "/b",
-    repository: "acme/other/_git/web",
-    provider: SourceControlProviderKind.make("azure-devops"),
-    host: "dev.azure.com",
-  }),
-];
-
 it.effect("keeps environment marks apart from another change request's", () =>
   Effect.gen(function* () {
     const service = yield* environmentViewedService(new Map([["src/a.ts", "blob-a"]]), []);

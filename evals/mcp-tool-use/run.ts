@@ -2450,12 +2450,14 @@ export const gradeSample = (
   for (const call of expect.callsMustNot ?? [])
     add(`callsMustNot ${label(call)}`, !found(call, attempted));
   // A page check must not pass because the grader never saw the file a path call shows.
-  const pageTools = [...(expect.calls ?? []), ...(expect.callsMustNot ?? [])].flatMap((call) =>
-    call.args?.page === undefined ? [] : call.tool.split("|"),
+  const pageTools = new Set(
+    [...(expect.calls ?? []), ...(expect.callsMustNot ?? [])].flatMap((call) =>
+      call.args?.page === undefined ? [] : call.tool.split("|"),
+    ),
   );
   for (const call of calls)
     if (
-      pageTools.includes(call.tool) &&
+      pageTools.has(call.tool) &&
       isRecord(call.input) &&
       call.input.path !== undefined &&
       call.input.page === undefined

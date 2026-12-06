@@ -6,8 +6,8 @@ Generates thread titles for real thread shapes with the server's Codex title gen
 
 ```sh
 cd evals
-pnpm thread-titles --model <codex model> --out runs/titles
-pnpm thread-titles --model <codex model> --out runs/titles-new --baseline runs/titles/results.json
+vp run thread-titles --model <codex model> --out runs/titles
+vp run thread-titles --model <codex model> --out runs/titles-new --baseline runs/titles/results.json
 ```
 
 - It uses your local Codex login, like the server does.

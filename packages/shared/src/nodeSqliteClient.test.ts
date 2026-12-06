@@ -92,8 +92,6 @@ layer("NodeSqliteClient", (it) => {
   );
 });
 
-const largeText = "x".repeat(64 * 1024 + 1);
-
 const makeTempDatabase = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -121,9 +119,9 @@ it.effect.each([false, true])("batches worker results without losing rows (reade
       const route = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
         reader ? effect.pipe(SqliteClient.readOnly) : effect;
       yield* route(sql`SELECT 1`);
-      const worker = startedWorkers
-        .filter((candidate) => !checkpointWorkers.includes(candidate))
-        .at(-1)!;
+      const worker = requirePresent(
+        startedWorkers.findLast((candidate) => !checkpointWorkers.includes(candidate)),
+      );
       const batches: Array<ReadonlyArray<unknown>> = [];
       const record = (reply: { rows?: ReadonlyArray<unknown> }) => {
         if (Array.isArray(reply.rows) && reply.rows.length > 0) batches.push(reply.rows);
@@ -168,7 +166,9 @@ it.effect("coalesces savepoints with queries and preserves nested rollback", () 
     const { filename } = yield* makeTempDatabase;
     yield* Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const worker = startedWorkers.filter((entry) => !checkpointWorkers.includes(entry)).at(-1)!;
+      const worker = requirePresent(
+        startedWorkers.findLast((entry) => !checkpointWorkers.includes(entry)),
+      );
       using messages = vi.spyOn(worker, "postMessage");
       yield* sql.withTransaction(
         Effect.forEach(Array.from({ length: 53 }), () => sql.withTransaction(Effect.void)),

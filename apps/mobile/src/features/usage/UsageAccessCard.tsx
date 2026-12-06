@@ -12,7 +12,7 @@ import {
   type UsageAccessRequest,
 } from "@cocode/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -38,7 +38,6 @@ const promptKey = (prompt: UsageAccessPrompt) => `${prompt.environmentId}\0${pro
 /** Asks before CoCode reads an agent's usage files or sign-in. It stays until every agent is answered. */
 export function UsageAccessCard({ prompts }: { readonly prompts: readonly UsageAccessPrompt[] }) {
   const gt = useGT();
-  const messages = useMessages();
   const mutateProviderInstance = useAtomCommand(serverEnvironment.mutateProviderInstance, {
     reportFailure: false,
     reportDefect: false,

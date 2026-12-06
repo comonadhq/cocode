@@ -1,5 +1,5 @@
 import { StackActions, useNavigation } from "@react-navigation/native";
-import { useEffect, useEffectEvent, useRef } from "react";
+import { useEffect, useRef } from "react";
 
 /**
  * Leaves a terminal screen whose shell exited: to another live terminal of the
@@ -15,7 +15,7 @@ export function useTerminalExitNavigation(target: {
   const navigation = useNavigation();
   const pendingRef = useRef(false);
 
-  const navigateAway = useEffectEvent(() => {
+  const navigateAway = () => {
     const fallbackTerminalId = target.readFallbackTerminalId();
     if (fallbackTerminalId !== null) {
       navigation.dispatch(
@@ -37,7 +37,7 @@ export function useTerminalExitNavigation(target: {
         threadId: target.threadId,
       }),
     );
-  });
+  };
 
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- focus subscription for the screen's lifetime; an exit behind another screen navigates when the user returns
   useEffect(
@@ -47,7 +47,7 @@ export function useTerminalExitNavigation(target: {
         pendingRef.current = false;
         navigateAway();
       }),
-    [navigation],
+    [navigation, navigateAway],
   );
 
   return {

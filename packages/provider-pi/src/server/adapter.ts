@@ -3102,7 +3102,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           .filter((entry) => entry.type === "File" && entry.name.endsWith(".jsonl"))
           .map((entry) => path.join(dir, entry.name))
           .sort()
-          .reverse();
+          .toReversed();
       });
 
       const findHistoricalForkSession = Effect.fn("PiAdapterV2.findHistoricalForkSession")(
@@ -4332,7 +4332,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                         "Pi rollback could not verify the retained session head",
                       );
                     // A handoff can leave a prompt before the next recorded turn in this file.
-                    for (const id of [...walk.userEntryIds].reverse()) {
+                    for (const id of walk.userEntryIds.toReversed()) {
                       if (boundary.type === "entry" && id === boundary.entryId) {
                         forkEntryId = id;
                         break;
@@ -4691,7 +4691,7 @@ function piRetainedCheckpoint(
   if (listing.leafId === null || walk?.reachedStop !== true || !listing.entries.has(targetId))
     return undefined;
   // An extension can leave later prompts in the source. Keep steers within the retained turn.
-  for (const id of [...walk.userEntryIds].reverse()) {
+  for (const id of walk.userEntryIds.toReversed()) {
     const entry = listing.entries.get(id);
     if (entry?.timestamp == null || completedAt === undefined) return undefined;
     if (entry.timestamp >= completedAt)

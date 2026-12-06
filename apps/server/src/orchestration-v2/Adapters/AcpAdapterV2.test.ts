@@ -183,6 +183,9 @@ beforeAll(() => bundleAgents);
 
 const ACP_TEST_DRIVER = ProviderDriverKind.make("acp-test");
 const decodeUnknownJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
+const encodeEventsJson = Schema.encodeEffect(
+  Schema.fromJsonString(Schema.Array(ProviderAdapter.ProviderAdapterV2Event)),
+);
 
 it.effect(
   "captures available ACP output before its display projection is shortened [control:sc-acp-pretruncate]",
@@ -343,9 +346,7 @@ it.effect(
       assert.equal(retrieval.length, 1);
       assert.equal(retrieval[0]?.sourceClass, "echo");
       assert.isFalse(archived.some((entry) => entry.text.includes("user denied")));
-      const encodedDisplay = yield* Schema.encodeEffect(
-        Schema.fromJsonString(Schema.Array(ProviderAdapter.ProviderAdapterV2Event)),
-      )(events);
+      const encodedDisplay = yield* encodeEventsJson(events);
       assert.notInclude(encodedDisplay, output);
       assert.include(encodedDisplay, "archive-end");
     }).pipe(Effect.provide(layerTest), Effect.scoped),
@@ -2239,7 +2240,7 @@ describe("AcpAdapterV2", () => {
       scenario: "OpenCode required choice left unanswered is cancelled",
       settings: OPENCODE_SETTINGS,
       schema: { ...openCodeSchema, required: ["q0"] },
-      questions: openCodeQuestions.map(({ required: _, ...question }) => question),
+      questions: openCodeQuestions.map(({ required: _required, ...question }) => question),
       answers: {},
       result: { action: "cancel" },
     },
@@ -4882,7 +4883,7 @@ describe("AcpAdapterV2", () => {
       );
       assert.isTrue(items.some((item) => item.type === "user_message" && item.text.length === 0));
       assert.equal(
-        items.filter((item) => item.type === "assistant_message").at(-1)?.text,
+        items.findLast((item) => item.type === "assistant_message")?.text,
         "authoritative answer",
       );
       assert.isTrue(

@@ -2627,7 +2627,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         const currentStartupPhase = () => {
           const resuming = [...resumingThreads].at(-1);
           if (resuming !== undefined) return { phase: "resume", threadId: resuming };
-          for (const nativeThreadId of [...startingMcpServers.keys()].reverse()) {
+          for (const nativeThreadId of [...startingMcpServers.keys()].toReversed()) {
             const threadId = appThreadByNativeThread.get(nativeThreadId);
             if (threadId !== undefined) return { phase: "mcp", threadId };
           }

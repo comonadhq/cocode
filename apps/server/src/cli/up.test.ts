@@ -114,7 +114,7 @@ it.each([
     revoked: false,
     on: false,
   },
-] as const)("CoCode Connect is on for $label: $on", ({ label: _, on, ...link }) => {
+] as const)("CoCode Connect is on for $label: $on", ({ label: _label, on, ...link }) => {
   expect(connectEnabled(link)).toBe(on);
 });
 

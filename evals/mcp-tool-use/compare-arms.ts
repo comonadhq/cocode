@@ -1,10 +1,5 @@
 #!/usr/bin/env node
 // @effect-diagnostics nodeBuiltinImport:off globalConsole:off
-/**
- * `pnpm mcp-tool-use:compare <results.jsonl>... [--model <id>]`: per case and arm, pass rate and
- * forge spend. Rows are regraded with this checkout's cases. Cache writes are priced as reads, so
- * run order does not pick the cheaper arm; only Claude agents are priced.
- */
 import * as NodeFS from "node:fs";
 import * as NodeUtil from "node:util";
 

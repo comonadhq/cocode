@@ -5,17 +5,13 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
-import { Command } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import {
   mergePlatformUpdateManifests,
-  mergeUpdateManifestsCommand,
   parsePlatformUpdateManifest,
   serializePlatformUpdateManifest,
 } from "./merge-update-manifests.ts";
-
-const runCli = Command.runWith(mergeUpdateManifestsCommand, { version: "0.0.0" });
 
 describe("merge-update-manifests", () => {
   it("merges arm64 and x64 macOS update manifests into one multi-arch manifest", () => {
@@ -144,7 +140,7 @@ it.effect.each([
       files: [{ url, sha512, size: bytes.length }],
       extras: {},
     });
-    yield* fs.writeFile(path.join(assets, url), fixture.changeBytes ? bytes.reverse() : bytes);
+    yield* fs.writeFile(path.join(assets, url), fixture.changeBytes ? bytes.toReversed() : bytes);
     yield* fs.writeFileString(path.join(assets, "latest-mac.yml"), manifest);
     const child = yield* spawner.spawn(
       ChildProcess.make(node, ["--input-type=module", "-", assets, version], {

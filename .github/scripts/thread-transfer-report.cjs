@@ -12,7 +12,7 @@ const COMMENT_MARKER = "<!-- cocode-thread-transfer-report -->";
 const PROVIDERS = ["codex", "claudeAgent"];
 const WIRE_MODES = ["remote", "uncompressed"];
 const MAX_COMMENT_CHARS = 60_000;
-const WIRE_TRANSPORTS = ["http-get", "http-post", "http-sse", "ws"];
+const WIRE_TRANSPORTS = new Set(["http-get", "http-post", "http-sse", "ws"]);
 const WIRE_BYTE_TOTAL_KEYS = [
   "rxWireBytes",
   "txWireBytes",
@@ -328,7 +328,7 @@ function validateWireBenchmark(value) {
         if (typeof scenario.label !== "string" || !SCENARIO_LABEL.test(scenario.label)) {
           throw new Error(`${sLabel}.label must be a short plain label`);
         }
-        if (!WIRE_TRANSPORTS.includes(scenario.transport)) {
+        if (!WIRE_TRANSPORTS.has(scenario.transport)) {
           throw new Error(`${sLabel}.transport is not supported`);
         }
         for (const key of WIRE_BYTE_TOTAL_KEYS) {

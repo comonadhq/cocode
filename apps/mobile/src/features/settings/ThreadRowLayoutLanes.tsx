@@ -8,7 +8,7 @@ import {
 } from "@cocode/client-runtime/thread-row-layout";
 import * as Haptics from "expo-haptics";
 import { useGT, useMessages } from "gt-react-native";
-import { useEffectEvent, useRef, useState, type ComponentRef, type ReactNode } from "react";
+import { useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Reanimated, { useAnimatedStyle, useSharedValue } from "react-native-reanimated";
@@ -365,27 +365,21 @@ function LaneChip(props: {
   readonly children: ReactNode;
 }) {
   const { onView } = props;
-  const onTap = useEffectEvent(() => props.onPress?.());
-  const onStart = useEffectEvent(() => props.onDragStart());
-  const onMove = useEffectEvent((dx: number, dy: number) => props.onDragMove(dx, dy));
-  const onEnd = useEffectEvent((dx: number, dy: number, cancelled: boolean) =>
-    props.onDragEnd(dx, dy, cancelled),
-  );
   // The worklets plugin copies the values these callbacks close over when the gesture is built,
   // so the drop reads its translation from the final event rather than a tracked variable.
-  const [gesture] = useState(() =>
-    Gesture.Exclusive(
-      Gesture.Pan()
-        .activateAfterLongPress(300)
-        .shouldCancelWhenOutside(false)
-        .runOnJS(true)
-        .onStart(() => onStart())
-        .onUpdate((event) => onMove(event.translationX, event.translationY))
-        .onFinalize((event, success) => onEnd(event.translationX, event.translationY, !success)),
-      Gesture.Tap()
-        .runOnJS(true)
-        .onEnd(() => onTap()),
-    ),
+  const gesture = Gesture.Exclusive(
+    Gesture.Pan()
+      .activateAfterLongPress(300)
+      .shouldCancelWhenOutside(false)
+      .runOnJS(true)
+      .onStart(() => props.onDragStart())
+      .onUpdate((event) => props.onDragMove(event.translationX, event.translationY))
+      .onFinalize((event, success) =>
+        props.onDragEnd(event.translationX, event.translationY, !success),
+      ),
+    Gesture.Tap()
+      .runOnJS(true)
+      .onEnd(() => props.onPress?.()),
   );
   return (
     <GestureDetector gesture={gesture}>

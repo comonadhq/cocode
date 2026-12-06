@@ -145,9 +145,10 @@ export function MicrophoneTest({
         processorOptions: { meterOnly: true },
       });
       current.worklet = worklet;
-      worklet.port.onmessage = ({ data }: MessageEvent<number | "stopped">) => {
+      worklet.port.addEventListener("message", ({ data }: MessageEvent<number | "stopped">) => {
         if (capture.current === current && typeof data === "number") setLevel(data);
-      };
+      });
+      worklet.port.start();
       worklet.onprocessorerror = onRecordingError;
       context.createMediaStreamSource(stream).connect(worklet);
       worklet.connect(context.destination);

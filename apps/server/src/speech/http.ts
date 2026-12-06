@@ -72,7 +72,7 @@ const withoutHostPaths = Effect.fnUntraced(function* <Fields extends Environment
     ...fields,
     models: session.scopes.has(AuthFilesystemReadScope)
       ? models
-      : models.map(({ linkedFrom: _, ...model }) => model),
+      : models.map(({ linkedFrom: _linkedFrom, ...model }) => model),
   };
 });
 

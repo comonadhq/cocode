@@ -24,12 +24,6 @@ const reference: PullRequestRef = {
   number: 1,
 };
 
-const verboseFailure = [
-  "Codex CLI command failed: OpenAI Codex v0.164.0",
-  ...Array.from({ length: 200 }, (_, line) => `prompt line ${line}: read the change in order`),
-  "ERROR: provider auth command `sh` timed out after 5000 ms",
-].join("\n");
-
 const threeStopGuide: PullRequestReviewGuide = {
   headSha: "head",
   generatedAt: "2026-11-07T00:00:00.000Z",

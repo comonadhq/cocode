@@ -1,13 +1,5 @@
-import { EnvironmentId, ThreadId } from "@cocode/contracts";
-import { scopeThreadRef } from "@cocode/client-runtime/environment";
 import { describe, expect, it } from "vite-plus/test";
-import { threadContextRecord } from "@cocode/shared/composerContextReferences";
 import { multipleModelSendBlock } from "./composerSend.logic";
-
-const local = EnvironmentId.make("local");
-const remote = EnvironmentId.make("remote");
-const localThread = threadContextRecord(scopeThreadRef(local, ThreadId.make("a")), "Local");
-const remoteThread = threadContextRecord(scopeThreadRef(remote, ThreadId.make("b")), "Remote");
 
 describe("multipleModelSendBlock", () => {
   const ready = {

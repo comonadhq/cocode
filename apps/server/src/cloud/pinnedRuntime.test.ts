@@ -575,6 +575,3 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
       }),
   );
 });
-
-// NTFS reports no exec bits, and these lookups pass over files without them.
-const posixHost = HostProcess.Platform.defaultValue() !== "win32";

@@ -2,7 +2,6 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodeURL from "node:url";
 import type { SnapShotKeyChord } from "@cocode/contracts";
-import * as Schema from "effect/Schema";
 import { nativeImage } from "electron";
 
 // Keep dbus-next out of desktop detection and PNG reads in the main process.

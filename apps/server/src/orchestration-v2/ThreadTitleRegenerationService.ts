@@ -149,7 +149,7 @@ const make = Effect.gen(function* () {
       title ??= source.thread.title;
       current = source.thread;
     }
-    const context = formatThreadTitleContext(history.reverse().flat());
+    const context = formatThreadTitleContext(history.toReversed().flat());
     return title === undefined || context.message.length === 0
       ? undefined
       : { title, history: context.message };

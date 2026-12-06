@@ -104,7 +104,7 @@ export const machineLoad = Effect.gen(function* () {
 );
 
 /** Comm names of the processes that compete with a measured server on a developer's machine. */
-const COMPETING = /^(node|node-MainThread|cocode|claude|codex|vite|pnpm)/;
+const COMPETING = /^(node|node-MainThread|cocode|claude|codex|vite|bun)/;
 
 /**
  * CPU seconds of every node, CoCode, claude or codex process outside this script's own tree, keyed by

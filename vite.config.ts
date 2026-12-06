@@ -159,7 +159,13 @@ export default defineConfig({
   },
   staged: {
     // In order, so lint reads the formatted file. CI lint failures cost a full round trip.
-    "*": ["vp fmt --no-error-on-unmatched-pattern", "vp lint --no-error-on-unmatched-pattern"],
+    "*": [
+      "vp fmt --no-error-on-unmatched-pattern",
+      "vp lint --deny-warnings --no-error-on-unmatched-pattern",
+    ],
+    // React Doctor --staged scans a temp copy without vite.config.ts, so it misses the React
+    // Compiler and reports the rules that the compiler turns off.
+    "apps/{web,mobile}/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}": "vp run doctor",
   },
   fmt: {
     ignorePatterns: [
@@ -168,7 +174,7 @@ export default defineConfig({
       "dist",
       "dist-electron",
       "node_modules",
-      "pnpm-lock.yaml",
+      "bun.lock",
       "*.tsbuildinfo",
       "**/routeTree.gen.ts",
       "**/*.graphql.ts",
@@ -200,7 +206,7 @@ export default defineConfig({
       "dist",
       "dist-electron",
       "node_modules",
-      "pnpm-lock.yaml",
+      "bun.lock",
       "*.tsbuildinfo",
       "**/routeTree.gen.ts",
       "**/*.graphql.ts",
@@ -229,6 +235,12 @@ export default defineConfig({
       "eslint/no-shadow": "off",
       "eslint/no-await-in-loop": "off",
       "eslint/no-underscore-dangle": "off",
+      // Terminal, clipboard and markdown code matches control bytes on purpose.
+      "eslint/no-control-regex": "off",
+      // It misses loop-state writes from another closure or fiber.
+      "eslint/no-unmodified-loop-condition": "off",
+      // Effect.fn takes a generator even when its body has no yield.
+      "eslint/require-yield": "off",
       "typescript/consistent-return": "off",
       "typescript/no-base-to-string": "off",
       "typescript/no-duplicate-type-constituents": "off",
@@ -630,7 +642,8 @@ export default defineConfig({
           "packages/shared/src/**",
         ],
         excludeFiles: ["**/*.test.ts", "**/*.test.tsx"],
-        rules: { "cocode/no-hermes-unsupported-apis": "error" },
+        // Hermes has no Array#toReversed, so this code reverses a copy, which no-array-reverse flags.
+        rules: { "cocode/no-hermes-unsupported-apis": "error", "unicorn/no-array-reverse": "off" },
       },
       {
         // Directives hide bailouts from mobile's compiler-coverage check; retain hooks until its allowlist is empty.
@@ -675,6 +688,46 @@ export default defineConfig({
       {
         files: ["apps/web/src/**", "apps/mobile/src/**", "packages/*/src/**"],
         rules: { "cocode/no-unreasoned-state-sync": "error" },
+      },
+      {
+        // Vitest fixtures must destructure their first parameter.
+        files: ["**/*.test.{ts,tsx}"],
+        rules: { "eslint/no-empty-pattern": "off" },
+      },
+      {
+        // unified calls each plugin with `this` bound to the processor.
+        files: ["packages/shared/src/markdown*.ts"],
+        rules: { "oxc/no-this-in-exported-function": "off" },
+      },
+      {
+        // Each device socket has one owner that sets its handlers when it opens.
+        files: ["packages/client-runtime/src/device/stream.ts"],
+        rules: { "unicorn/prefer-add-event-listener": "off" },
+      },
+      {
+        // Escaped spacing marks start two ranges on purpose, and escapes cannot merge into one glyph.
+        files: ["apps/web/src/markdown-clipboard.ts"],
+        rules: { "eslint/no-misleading-character-class": "off" },
+      },
+      {
+        // The React Compiler caches context values, and reactCompilerCoverage.test.ts fails on a new bailout.
+        files: ["apps/mobile/src/**"],
+        rules: { "react/jsx-no-constructed-context-values": "off" },
+      },
+      {
+        // React Native Gesture Handler builders such as Gesture.Pan are functions, not components.
+        files: [
+          "apps/mobile/src/features/layout/workspace-pane-divider.tsx",
+          "apps/mobile/src/features/settings/ThreadRowLayoutLanes.tsx",
+          "apps/mobile/src/features/settings/components/SettingsDragHandle.tsx",
+          "apps/mobile/src/features/threads/ThreadArrangementSheet.tsx",
+        ],
+        rules: { "react/capitalized-calls": "off" },
+      },
+      {
+        // activeDraftKey runs the effect again after a submit clears the draft.
+        files: ["apps/mobile/src/features/threads/new-task-flow-provider.tsx"],
+        rules: { "react/exhaustive-effect-dependencies": "off" },
       },
     ],
     options: {

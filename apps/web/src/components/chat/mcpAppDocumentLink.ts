@@ -47,13 +47,14 @@ export function attachMcpAppDocumentLink(
           return;
         }
         current.link = port;
-        port.onmessage = (reply: MessageEvent) => {
+        port.addEventListener("message", (reply: MessageEvent) => {
           const probe: unknown = reply.data?.alive;
           if (typeof probe !== "number" || !current.unconfirmed.has(probe)) return;
           const data = current.unconfirmed.get(probe);
           current.unconfirmed.delete(probe);
           current.deliver(data);
-        };
+        });
+        port.start();
         return;
       }
       // Only the first document can answer, so a reply proves it sent this message.

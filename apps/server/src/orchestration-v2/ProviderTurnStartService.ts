@@ -20,7 +20,6 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
   getProviderAttachmentLimitError,
-  isCompactionCommandMessage,
   isDeliveredProviderTurn,
   parseGoalCommand,
   RunId,

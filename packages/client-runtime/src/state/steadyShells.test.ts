@@ -477,7 +477,7 @@ describe("createSteadyShellAtoms", () => {
     const snapshots = Atom.family((environmentId: EnvironmentId) =>
       Atom.make<OrchestrationV2ShellSnapshot | null>(cached.get(environmentId) ?? null),
     );
-    const shellStates = Atom.family((_: EnvironmentId) =>
+    const shellStates = Atom.family(() =>
       Atom.make<EnvironmentShellState>({ ...EMPTY_SHELL_STATE, status: "synchronizing" }),
     );
     const connections = Atom.family((environmentId: EnvironmentId) =>
@@ -493,9 +493,9 @@ describe("createSteadyShellAtoms", () => {
       catalogValueAtom: catalog,
       snapshotAtom: snapshots,
       shellStateAtom: shellStates,
-      rowActionsAtom: Atom.family((_: EnvironmentId) => Atom.make(0)),
+      rowActionsAtom: Atom.family(() => Atom.make(0)),
       connectionStateAtom: connections,
-      serverConfigValueAtom: Atom.family((_: EnvironmentId) => Atom.make(null)),
+      serverConfigValueAtom: Atom.family(() => Atom.make(null)),
     });
     const registry = AtomRegistry.make();
     const release = registry.mount(steady.snapshotAtom(A));
@@ -539,7 +539,7 @@ describe("createSteadyShellAtoms", () => {
     const snapshots = Atom.family((environmentId: EnvironmentId) =>
       Atom.make<OrchestrationV2ShellSnapshot | null>(environmentId === A ? oldA : oldB),
     );
-    const connections = Atom.family((_: EnvironmentId) => Atom.make(connected));
+    const connections = Atom.family(() => Atom.make(connected));
     const confirmed = AsyncResult.success<SupervisorConnectionState>({
       ...AVAILABLE_CONNECTION_STATE,
       desired: true,
@@ -550,12 +550,12 @@ describe("createSteadyShellAtoms", () => {
     const steady = createSteadyShellAtoms({
       catalogValueAtom: catalog,
       snapshotAtom: snapshots,
-      shellStateAtom: Atom.family((_: EnvironmentId) =>
+      shellStateAtom: Atom.family(() =>
         Atom.make<EnvironmentShellState>({ ...EMPTY_SHELL_STATE, status: "live" }),
       ),
-      rowActionsAtom: Atom.family((_: EnvironmentId) => Atom.make(0)),
+      rowActionsAtom: Atom.family(() => Atom.make(0)),
       connectionStateAtom: connections,
-      serverConfigValueAtom: Atom.family((_: EnvironmentId) => Atom.make(null)),
+      serverConfigValueAtom: Atom.family(() => Atom.make(null)),
       foregroundAtom: foreground,
     });
     const registry = AtomRegistry.make();

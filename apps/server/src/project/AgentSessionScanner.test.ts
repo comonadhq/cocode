@@ -25,7 +25,6 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -43,21 +42,6 @@ const upstreamCheckoutGit = () => {
   const repository = UPSTREAM_ORIGIN.slice("git@github.com:".length, -".git".length);
   return { remoteKey: `github.com/${repository}`, repository };
 };
-
-// Reftable needs Git 2.45+; older Git (Ubuntu 24.04 ships 2.43) rejects --ref-format.
-const reftableSupported = (() => {
-  const probe = NodeFS.mkdtempSync(NodeOS.tmpdir() + "/cocode-reftable-probe-");
-  try {
-    NodeChildProcess.execFileSync("git", ["init", "--ref-format=reftable", probe], {
-      stdio: "ignore",
-    });
-    return true;
-  } catch {
-    return false;
-  } finally {
-    NodeFS.rmSync(probe, { recursive: true, force: true });
-  }
-})();
 
 const makeProjectShell = (workspaceRoot: string): OrchestrationProjectShell => ({
   id: ProjectId.make("project-1"),

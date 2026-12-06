@@ -1118,32 +1118,6 @@ describe("EnvironmentThreads", () => {
       }),
     );
 
-    const expandedHarness = Effect.fn("expandedHarness")(function* (
-      scope: Scope.Closeable,
-      options?: Pick<NonNullable<Parameters<typeof makeHarness>[0]>, "getTurnItem">,
-    ) {
-      const harness = yield* makeHarness({
-        cached,
-        cachedHistory,
-        historyHttpClient: HttpClient.make((request) =>
-          Effect.succeed(
-            HttpClientResponse.fromWeb(
-              request,
-              Response.json({
-                snapshotSequence: CACHED_SNAPSHOT_SEQUENCE,
-                items: [localRow(command("even-older-command", "completed", 0, 0), 0)],
-                nextCursor: null,
-                hasMoreHistory: false,
-              }),
-            ),
-          ),
-        ),
-        ...serverItems({ "cached-command": command("cached-command", "completed", 0) }),
-        ...options,
-      }).pipe(Scope.provide(scope));
-      return harness;
-    });
-
     it.effect("keeps items the server still runs or does not return", () =>
       Effect.gen(function* () {
         const harness = yield* makeHarness({

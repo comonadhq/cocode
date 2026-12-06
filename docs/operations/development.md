@@ -36,6 +36,9 @@ vp run dev
 Open the pairing URL printed by the dev runner. The bare origin does not authenticate
 a new browser.
 
+`vp i` installs with the Bun version that `packageManager` in `package.json` pins. Before you
+change an override, a patch or a catalog pin there, read [dependency pins](../internals/dependency-pins.md).
+
 Prefer a container? See [Dev container](../internals/devcontainer.md) for VS Code and Codespaces setup.
 
 ## Remotes
@@ -140,8 +143,9 @@ when changing this setup:
   startup chain when the server starts. Renaming or moving a startup route or the app entry
   silently drops it from that list.
 - Bundled dev and `--built` hand Rolldown its own watcher, which skips Vite's default
-  `node_modules` ignore. Those files are pnpm-store hardlinks, so another worktree's install or
-  removal rebuilds every long-running server and leaks memory. Keep `node_modules` excluded.
+  `node_modules` ignore. On Linux and Windows, Bun hardlinks those files from its global cache, so
+  another worktree's install or removal rebuilds every long-running server and leaks memory. Keep
+  `node_modules` excluded.
 
 The workarounds live in the [web entry](../../apps/web/src/bootstrap.ts),
 [Tailwind plugin](../../apps/web/vite/tailwind.ts), and

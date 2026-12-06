@@ -97,7 +97,6 @@ function ExtendedOfficeViewer(props: {
   const filePositionKey = useContext(PreviewPositionKey);
   const workerRef = useRef<Worker | null>(null);
   const submitPassword = useRef<((password: string) => void) | null>(null);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Own the Office fetch, preparation worker, and timeout for this source and release them on cleanup.
   useEffect(() => {
     const controller = new AbortController();
@@ -114,16 +113,16 @@ function ExtendedOfficeViewer(props: {
       if (!controller.signal.aborted) setError(message);
       controller.abort();
       worker.terminate();
-      if (timerRef.current) clearTimeout(timerRef.current);
+      clearTimeout(timer);
     };
     const startTimeout = () =>
       setTimeout(
         () => fail("This document took too long to preview. Open it in another app."),
         30_000,
       );
-    timerRef.current = startTimeout();
+    let timer = startTimeout();
     submitPassword.current = (password) => {
-      timerRef.current = startTimeout();
+      timer = startTimeout();
       worker.postMessage({ type: "unlock", password }, []);
     };
     worker.addEventListener("error", () =>
@@ -133,23 +132,23 @@ function ExtendedOfficeViewer(props: {
       if (controller.signal.aborted) return;
       const result = event.data;
       if (result.type === "password") {
-        if (timerRef.current) clearTimeout(timerRef.current);
+        clearTimeout(timer);
         setIncorrectPassword(result.incorrect);
       } else if (result.type === "error") fail(previewFailureText(result));
       else if (result.type === "epub") {
-        if (timerRef.current) clearTimeout(timerRef.current);
+        clearTimeout(timer);
         setEpub(result);
       } else if (result.type === "epub-page") {
         setEpubPage(result);
       } else if (result.type === "document") {
-        if (timerRef.current) clearTimeout(timerRef.current);
+        clearTimeout(timer);
         setDocument(result);
         setCount(result.pages.length > 1 ? result.pages.length : 0);
       } else if (result.type === "notebook") {
-        if (timerRef.current) clearTimeout(timerRef.current);
+        clearTimeout(timer);
         setNotebook(result);
       } else if (result.type === "ods") {
-        if (timerRef.current) clearTimeout(timerRef.current);
+        clearTimeout(timer);
         setWorkbook(result);
         setCount(result.sheets.length);
       } else if (result.type === "sheet-page") {
@@ -178,7 +177,7 @@ function ExtendedOfficeViewer(props: {
       controller.abort();
       worker.terminate();
       workerRef.current = null;
-      if (timerRef.current) clearTimeout(timerRef.current);
+      clearTimeout(timer);
     };
   }, [props.src, props.kind, props.sizeBytes]);
   const selectPage = setPage;

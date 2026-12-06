@@ -2870,11 +2870,6 @@ it.effect.each([
   }),
 );
 
-const claudeSelection = {
-  instanceId: ProviderInstanceId.make("claudeAgent"),
-  model: "claude-test",
-};
-
 it.effect.each([false, true])(
   "refuses a steer after Stop (provider turn ready: %s)",
   (providerTurnReady) =>

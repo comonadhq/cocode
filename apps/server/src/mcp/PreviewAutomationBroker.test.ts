@@ -686,22 +686,6 @@ const connectTabHost = Effect.fn("connectTabHost")(function* (
   return { routed, openTabs };
 });
 
-const openTwoTabs = Effect.fn("openTwoTabs")(function* (
-  broker: PreviewAutomationBroker.PreviewAutomationBroker["Service"],
-) {
-  const first = yield* broker.invoke<{ tabId: PreviewTabId }>({
-    scope,
-    operation: "open",
-    input: {},
-  });
-  const second = yield* broker.invoke<{ tabId: PreviewTabId }>({
-    scope,
-    operation: "open",
-    input: { reuseExistingTab: false },
-  });
-  return [first.tabId, second.tabId] as const;
-});
-
 it.effect("forgets a current tab that closed elsewhere instead of naming it", () =>
   Effect.scoped(
     Effect.gen(function* () {

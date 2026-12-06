@@ -978,12 +978,15 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
             { matched: [] },
           );
         }
-        assert.deepInclude(items.filter((i) => i.type === "command_execution").at(-1), {
-          type: "command_execution",
-          status: stopped ? "interrupted" : stop === "failed" ? "failed" : "completed",
-          ...(stop === "failed" ? { exitCode: 7 } : {}),
-          output: stop === "burst" ? "x".repeat(262127) + "FINAL DIAGNOSTIC\n" : "retained\n",
-        });
+        assert.deepInclude(
+          items.findLast((i) => i.type === "command_execution"),
+          {
+            type: "command_execution",
+            status: stopped ? "interrupted" : stop === "failed" ? "failed" : "completed",
+            ...(stop === "failed" ? { exitCode: 7 } : {}),
+            output: stop === "burst" ? "x".repeat(262127) + "FINAL DIAGNOSTIC\n" : "retained\n",
+          },
+        );
         assert.isFalse(items.some((i) => i.type === "subagent"));
       }),
   );

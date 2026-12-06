@@ -320,14 +320,14 @@ function openHistoryDatabase() {
     request.onupgradeneeded = () => request.result.createObjectStore(HISTORY_OBJECT_STORE);
     request.onsuccess = () => {
       const db = request.result;
-      db.onclose = () => invalidateHistoryDatabase(opening);
+      db.addEventListener("close", () => invalidateHistoryDatabase(opening));
       db.onversionchange = () => {
         invalidateHistoryDatabase(opening);
         db.close();
       };
       resolve(db);
     };
-    request.onerror = () => reject(request.error);
+    request.addEventListener("error", () => reject(request.error));
   });
   historyDatabase = opening;
   void opening.catch(() => invalidateHistoryDatabase(opening));
@@ -370,7 +370,7 @@ async function transactIndexedHistory(update?: UpdateHistory, retry = true) {
       if (update) retireLegacyHistory();
       resolve({ history, changed });
     };
-    transaction.onabort = () => reject(transaction.error);
+    transaction.addEventListener("abort", () => reject(transaction.error));
   });
 }
 
@@ -498,12 +498,12 @@ if (typeof window !== "undefined") {
     // History still persists when the browser cannot send change notifications.
   }
   if (historyChannel) {
-    historyChannel.onmessage = () => {
+    historyChannel.addEventListener("message", () => {
       void transactIndexedHistory().then(
         ({ history }) => useBrowserHistoryStore.setState({ byProjectKey: history.byProjectKey }),
         () => undefined,
       );
-    };
+    });
   }
   const hydrate = (history: PersistedBrowserHistory) => {
     useBrowserHistoryStore.setState((state) => ({

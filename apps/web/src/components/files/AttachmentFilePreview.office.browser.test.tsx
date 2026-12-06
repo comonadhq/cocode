@@ -1,6 +1,6 @@
-import { act, render } from "../../../test/render";
+import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
 import { expect, it, vi } from "vite-plus/test";
-import { createRef } from "react";
+import { createRef, StrictMode } from "react";
 import "~/index.css";
 
 const { refresh, assetUrlState } = vi.hoisted(() => ({
@@ -37,9 +37,48 @@ vi.mock(import("./office/WordDocument"), async () => {
 });
 
 import { AttachmentFilePreview } from "./AttachmentFilePreview";
+import OfficeViewer from "./OfficeViewer";
 import { type OfficeWorkerResult } from "./officePreviewProtocol";
 import { WORD_LIMITS } from "./officeArchive";
 import { previewFailureText } from "./previewFailureMessages";
+
+it("times out a silent Office worker after the StrictMode effect replay", async () => {
+  const src = URL.createObjectURL(new Blob(["Office bytes"]));
+  const silent = URL.createObjectURL(new Blob([""], { type: "text/javascript" }));
+  const workers: Worker[] = [];
+  try {
+    using _worker = stubGlobal(
+      "Worker",
+      class extends Worker {
+        constructor(...[, options]: ConstructorParameters<typeof Worker>) {
+          super(silent, options);
+          workers.push(this);
+        }
+      },
+    );
+    using _timers = fakeTimers();
+    await using screen = await render(
+      <StrictMode>
+        <OfficeViewer src={src} name="notes.odt" kind="odt" />
+      </StrictMode>,
+      // React replays StrictMode effects only when no non-strict parent mounts in the same commit.
+      { router: false },
+    );
+    expect(workers).toHaveLength(2);
+    await act(() => vi.advanceTimersByTime(30_000));
+    await expect
+      .element(
+        screen.getByText(
+          "This document took too long to preview. Open it in another app. Save it or open it in another app.",
+        ),
+      )
+      .toBeVisible();
+  } finally {
+    for (const worker of workers) worker.terminate();
+    URL.revokeObjectURL(src);
+    URL.revokeObjectURL(silent);
+  }
+});
 
 it.each([false, true])(
   "rejects excessive archive entries before JSZip (directories: %s)",

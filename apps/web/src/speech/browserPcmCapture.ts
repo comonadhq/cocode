@@ -100,25 +100,27 @@ export function createBrowserPcmCapture(
         captureSignal.throwIfAborted();
         const node = new AudioWorkletNode(context, "cocode-pcm-capture", { channelCount: 1 });
         worklet = node;
-        node.port.onmessage = ({
-          data,
-        }: MessageEvent<Float32Array<ArrayBuffer> | number | "stopped" | "limit">) => {
-          if (captureSignal.aborted) return;
-          if (data === "stopped") {
-            stopped?.resolve();
-            return;
-          }
-          if (data === "limit") {
-            input.onDurationLimit();
-            return;
-          }
-          if (typeof data === "number") {
-            input.onLevel(data);
-            return;
-          }
-          if (feed) feed(data);
-          else chunks.push(data);
-        };
+        node.port.addEventListener(
+          "message",
+          ({ data }: MessageEvent<Float32Array<ArrayBuffer> | number | "stopped" | "limit">) => {
+            if (captureSignal.aborted) return;
+            if (data === "stopped") {
+              stopped?.resolve();
+              return;
+            }
+            if (data === "limit") {
+              input.onDurationLimit();
+              return;
+            }
+            if (typeof data === "number") {
+              input.onLevel(data);
+              return;
+            }
+            if (feed) feed(data);
+            else chunks.push(data);
+          },
+        );
+        node.port.start();
         node.onprocessorerror = () => {
           stopped?.reject(new Error("Microphone processing failed."));
           input.onError("Microphone processing failed.");

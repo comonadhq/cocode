@@ -4,6 +4,8 @@ import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 
+import { KNOWN_BAILOUTS } from "./reactCompilerBailouts";
+
 const mobileRoot = NodePath.resolve(__dirname, "..");
 const requireFromMobile = NodeModule.createRequire(NodePath.join(mobileRoot, "package.json"));
 const babel: {
@@ -11,17 +13,6 @@ const babel: {
 } = requireFromMobile("@babel/core");
 const metroConfig: Promise<{ transformer: { babelTransformerPath: string } }> =
   requireFromMobile("./metro.config.js");
-
-// Remove bailout entries and manual memoization when compilation starts; this check rejects stale entries.
-const KNOWN_BAILOUTS: Record<string, string> = {
-  "src/components/ui/Menu.tsx": "ref read during render",
-  "src/features/diffs/nativeReviewDiffSurface.ts": "ref read during render",
-  "src/features/home/thread-swipe-actions.tsx": "ref read during render",
-  "src/features/threads/ThreadArrangementSheet.tsx": "ref read during render",
-  "src/features/voice-input/useVoiceInputController.ts": "ref read during render",
-  "src/native/CoCodeComposerEditor.ios.tsx": "ref read during render",
-  "src/native/CoCodeComposerEditor.native.tsx": "ref read during render",
-};
 
 // Use Metro's iOS release flags; experiments.reactCompiler enables supportsReactCompiler.
 const metroCaller = {

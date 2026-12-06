@@ -24,8 +24,6 @@ import {
 } from "./check-changed.ts";
 import { decide, readWorkspace } from "../.github/scripts/ci-changes.cjs";
 
-const GiB = 1024 ** 3;
-
 describe("check:changed", () => {
   it.effect(
     "keeps weighted steps within the budget, in order, and serial steps one at a time",
@@ -227,6 +225,18 @@ const env = {
   ),
 };
 
+const fixtureManifest = {
+  type: "module",
+  workspaces: { packages: ["packages/*"] },
+  scripts: {
+    "knip:check:files": "knip --include files",
+    "knip:check:exports": "knip --exports",
+    doctor: "node scripts/commit-checks.ts doctor",
+    "check:install": "node scripts/commit-checks.ts install",
+    "check:lockfile": "node scripts/commit-checks.ts lockfile",
+  },
+};
+
 function launcherFixture() {
   const root = NodeFS.realpathSync(
     NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cocode checks & (fixture) ")),
@@ -236,21 +246,16 @@ function launcherFixture() {
     NodeFS.mkdirSync(NodePath.dirname(path), { recursive: true });
     NodeFS.writeFileSync(path, content);
   };
-  for (const file of ["scripts/check-changed.ts", ".github/scripts/ci-changes.cjs"]) {
+  for (const file of [
+    "scripts/check-changed.ts",
+    "scripts/commit-checks.ts",
+    ".github/scripts/ci-changes.cjs",
+  ]) {
     write(file, NodeFS.readFileSync(NodePath.join(import.meta.dirname, "..", file), "utf8"));
   }
   write(".gitignore", "node_modules/\nrecords/\n");
-  write("pnpm-workspace.yaml", "packages:\n  - packages/*\n");
-  write(
-    "package.json",
-    JSON.stringify({
-      type: "module",
-      scripts: {
-        "knip:check:files": "knip --include files",
-        "knip:check:exports": "knip --exports",
-      },
-    }),
-  );
+  write("package.json", JSON.stringify(fixtureManifest));
+  write("bun.lock", "{}\n");
   write("packages/example/package.json", JSON.stringify({ name: "example" }));
   const source = "packages/example/space & (draft) %PATH% ! 研究.ts";
   write(source, "export const value = 1;\n");
@@ -261,10 +266,16 @@ function launcherFixture() {
   write(
     "node_modules/vite-plus/cli.js",
     `
+    import { spawnSync } from 'node:child_process';
     import fs from 'node:fs';
     import path from 'node:path';
     const args = process.argv.slice(2);
     fs.writeFileSync(path.join(process.env.RECORDS, process.pid + '.json'), JSON.stringify({ args, cwd: process.cwd() }));
+    const script = args[0] === 'run' ? JSON.parse(fs.readFileSync('package.json', 'utf8')).scripts?.[args[1]] : undefined;
+    if (script?.startsWith('node ')) {
+      const [, ...words] = script.split(' ');
+      process.exit(spawnSync(process.execPath, [...words, ...args.slice(2)], { stdio: 'inherit' }).status ?? 1);
+    }
     if (process.env.FORMAT_ADD_FILE && args[0] === 'fmt' && !args.includes('--check')) {
       const dest = path.join(process.cwd(), process.env.FORMAT_ADD_FILE);
       fs.mkdirSync(path.dirname(dest), { recursive: true });
@@ -279,6 +290,9 @@ function launcherFixture() {
       fs.mkdirSync(path.dirname(dest), { recursive: true });
       fs.writeFileSync(dest, 'export declare const generated: number;\\n');
     }
+    if (args[0] === 'install' && process.env.INSTALL_OUTPUT) console.log(process.env.INSTALL_OUTPUT);
+    if (args.includes('--lockfile-only') && process.env.LOCKFILE_REWRITE) fs.appendFileSync('bun.lock', '\\n');
+    if (args[1] === 'react-doctor' && process.env.DOCTOR_REPORT) fs.writeFileSync(args[args.indexOf('--json-out') + 1], process.env.DOCTOR_REPORT);
     if (process.env.NOISY_STEP === args[0]) {
       for (let i = 1; i <= 50; i += 1) console.log('✓ ok line ' + i);
       console.log('FAIL packages/example/foo.test.ts');
@@ -287,7 +301,7 @@ function launcherFixture() {
       console.log('fixture stdout: ' + args[0]);
       console.error('fixture stderr: ' + args[0]);
     }
-    process.exit(args[0] === process.env.FAIL_STEP ? 23 : 0);
+    process.exit([args[0], args[1]].includes(process.env.FAIL_STEP) ? 23 : 0);
   `,
   );
   for (const name of ["effect", "@effect/platform-node", "@cocode/shared"]) {
@@ -353,7 +367,7 @@ function launcherFixture() {
   };
 }
 
-it("checks changed source paths through the native launcher", () => {
+it("[control:lint-deny-warnings] checks changed source paths through the native launcher", () => {
   using project = launcherFixture();
   project.write(project.source, "export const value = 2;\n");
   project.write(".repos/reference/index.ts", "export const reference = 1;\n");
@@ -362,12 +376,13 @@ it("checks changed source paths through the native launcher", () => {
   expect(result.status, result.stdout + result.stderr).toBe(0);
   const calls = project.calls();
   expect(calls.find(({ args }) => args[0] === "lint")).toEqual({
-    args: ["lint", "--no-error-on-unmatched-pattern", project.source],
+    args: ["lint", "--deny-warnings", "--no-error-on-unmatched-pattern", project.source],
     cwd: project.root,
   });
   expect(calls.some(({ args }) => args[0] === "fmt" && args.includes(project.source))).toBe(true);
   expect(calls.some(({ args }) => args[0] === "run" && args.includes("typecheck"))).toBe(true);
   expect(calls.some(({ args }) => args[0] === "install")).toBe(false);
+  expect(calls.some(({ args }) => args[1] === "doctor")).toBe(false);
   expect(calls.some(({ args }) => args.some((arg) => arg.startsWith(".repos/")))).toBe(false);
   expect(result.stdout).toContain("fixture stdout: lint");
   expect(result.stdout).toContain("fixture stderr: lint");
@@ -382,20 +397,207 @@ it.each(["install", "lint"])("reports a failing %s step with its output", (step)
   );
   const result = project.run(step);
   expect(result.status, result.stdout + result.stderr).toBe(1);
-  const install = project.calls().find(({ args }) => args[0] === "install");
+  const install = project
+    .calls()
+    .find(({ args }) => args[0] === "install" && !args.includes("--lockfile-only"));
   expect(install?.args, result.stdout + result.stderr).toEqual([
     "install",
-    "--lockfile-only",
     "--ignore-scripts",
+    "--",
+    "--verbose",
   ]);
   expect(install?.cwd).not.toBe(project.root);
   expect(result.stdout + result.stderr).toContain(`fixture stdout: ${step}`);
   expect(result.stdout + result.stderr).toContain(`fixture stderr: ${step}`);
-  expect(result.stdout).toContain(step === "install" ? "FAIL  unused patches" : "FAIL  lint");
-  if (step === "lint") expect(result.stdout).toContain("pass  unused patches");
+  expect(result.stdout).toContain(`FAIL  ${step}`);
+  if (step === "lint") expect(result.stdout).toContain("pass  install");
   expect(
     NodeFS.existsSync(NodePath.join(project.root, "node_modules/.cache/check-changed.json")),
   ).toBe(false);
+});
+
+it.each([
+  {
+    problem: "a patch that matches no installed package",
+    installOutput:
+      "warn: patches/left-pad@1.3.0.patch no longer applies (left-pad is no longer installed)",
+    status: 1,
+    report: [
+      "warn: patches/left-pad@1.3.0.patch no longer applies (left-pad is no longer installed)",
+      "Unused dependency patches:",
+    ],
+  },
+  {
+    problem: "an unmet peer in colored output",
+    installOutput:
+      '\u001b[33mwarn\u001b[0m\u001b[2m: \u001b[0m\u001b[1mincorrect peer dependency "react@17.0.2": "react-dom@18.3.1" requires "react@^18.3.1"\u001b[0m',
+    status: 1,
+    report: [
+      'warn: incorrect peer dependency "react@17.0.2": "react-dom@18.3.1" requires "react@^18.3.1"',
+      "Unmet peer dependencies:",
+    ],
+  },
+  {
+    problem: "a peer mismatch the workspace allows",
+    installOutput:
+      'warn: incorrect peer dependency "utf-8-validate@6.0.0": "ws@7.5.10" requires "utf-8-validate@^5.0.2"',
+    status: 0,
+    report: ["pass  install"],
+  },
+])(
+  "[control:install-check-output] exits $status on $problem from the install",
+  ({ installOutput, status, report }) => {
+    using project = launcherFixture();
+    project.write(
+      "packages/example/package.json",
+      JSON.stringify({ name: "example", version: "1.0.1" }),
+    );
+    const result = project.run("", [], { INSTALL_OUTPUT: installOutput });
+    expect(result.status, result.stdout + result.stderr).toBe(status);
+    for (const line of report) expect(result.stdout).toContain(line);
+  },
+);
+
+it("[control:lockfile-check] fails when a lockfile-only install rewrites bun.lock", () => {
+  using project = launcherFixture();
+  project.write(
+    "packages/example/package.json",
+    JSON.stringify({ name: "example", dependencies: { "left-pad": "^1.3.0" } }),
+  );
+  const result = project.run("", [], { LOCKFILE_REWRITE: "1" });
+  expect(result.status, result.stdout + result.stderr).toBe(1);
+  expect(result.stdout).toContain("FAIL  lockfile");
+  expect(result.stdout).toContain("bun.lock does not match the manifests.");
+  expect(NodeFS.readFileSync(NodePath.join(project.root, "bun.lock"), "utf8")).toBe("{}\n");
+});
+
+it.each([
+  {
+    source: "an app dependency",
+    root: { patchedDependencies: { "@pierre/words@0.2.2": "patches/@pierre__words@0.2.2.patch" } },
+    app: "apps/web",
+    dependencies: { "@pierre/words": "file:deps/pierre-words-0.2.2.tgz" },
+    key: "@pierre/words@0.2.2",
+  },
+  {
+    source: "a root override",
+    root: {
+      overrides: {
+        "react-native-screens": "file:./apps/mobile/deps/react-native-screens-5.0.0.tgz",
+      },
+      patchedDependencies: {
+        "react-native-screens@5.0.0": "patches/react-native-screens@5.0.0.patch",
+      },
+    },
+    app: "apps/mobile",
+    dependencies: { "react-native-screens": "5.0.0" },
+    key: "react-native-screens@5.0.0",
+  },
+])(
+  "[control:fork-tarball-patch] fails the install step on a patch for a fork tarball named in $source",
+  ({ root, app, dependencies, key }) => {
+    using project = launcherFixture();
+    project.write("package.json", JSON.stringify({ ...fixtureManifest, ...root }));
+    project.write(`${app}/package.json`, JSON.stringify({ dependencies }));
+    const result = project.run();
+    expect(result.status, result.stdout + result.stderr).toBe(1);
+    expect(result.stdout).toContain("FAIL  install");
+    expect(result.stdout).toContain(
+      `patchedDependencies patches ${key}, which ships as a fork tarball.`,
+    );
+  },
+);
+
+const propCallbackInRender = {
+  filePath: "src/App.tsx",
+  line: 3,
+  plugin: "react-doctor",
+  rule: "no-prop-callback-in-render",
+  severity: "error",
+  message: "This prop callback runs during render.",
+};
+
+it.each([
+  {
+    problem: "an error",
+    failStep: "react-doctor",
+    project: { complete: true, diagnostics: [propCallbackInRender] },
+    status: 1,
+    report: [
+      "FAIL  doctor",
+      "apps/web/src/App.tsx:3 react-doctor/no-prop-callback-in-render This prop callback runs during render.",
+    ],
+  },
+  {
+    problem: "a warning",
+    failStep: "",
+    project: { complete: true, diagnostics: [{ ...propCallbackInRender, severity: "warning" }] },
+    status: 0,
+    report: ["pass  doctor"],
+  },
+  {
+    problem: "a file it skipped",
+    failStep: "",
+    project: {
+      complete: false,
+      diagnostics: [],
+      skippedCheckReasons: {
+        "lint:partial":
+          "1 file(s) failed to lint and were skipped (src/App.tsx) — first failure: oxlint batch timed out: 60s budget exceeded",
+      },
+    },
+    status: 1,
+    report: [
+      "FAIL  doctor",
+      "apps/web scan is incomplete:\n  lint:partial: 1 file(s) failed to lint and were skipped (src/App.tsx)",
+    ],
+  },
+])(
+  "[control:doctor-gate-report] exits $status on $problem from React Doctor",
+  ({ failStep, project: scan, status, report }) => {
+    using project = launcherFixture();
+    project.write("apps/web/src/App.tsx", "export const App = () => null;\n");
+    const doctorReport = {
+      projects: [{ directory: NodePath.join(project.root, "apps/web"), ...scan }],
+      error: null,
+    };
+    const result = project.run(failStep, [], { DOCTOR_REPORT: JSON.stringify(doctorReport) });
+    expect(result.status, result.stdout + result.stderr).toBe(status);
+    const doctor = project.calls().find(({ args }) => args[1] === "react-doctor");
+    expect(doctor?.args.slice(0, 6)).toEqual([
+      "exec",
+      "react-doctor",
+      "--no-score",
+      "--no-supply-chain",
+      "--json",
+      "--json-out",
+    ]);
+    for (const line of report) expect(result.stdout).toContain(line);
+  },
+);
+
+it("misses the cache when only the Bun install state changes", () => {
+  using project = launcherFixture();
+  project.write(
+    "package.json",
+    JSON.stringify({
+      ...fixtureManifest,
+      patchedDependencies: { "left-pad@1.3.0": "patches/left-pad@1.3.0.patch" },
+    }),
+  );
+  const tag = (hash: string) =>
+    NodePath.join(project.root, "node_modules/.bun/left-pad@1.3.0/node_modules/left-pad", hash);
+  project.write(NodePath.relative(project.root, tag(".bun-tag-1")), "");
+  expect(project.run().stdout).toContain("  cache: updated");
+  expect(project.run().stdout).toContain("  cache: hit");
+
+  NodeFS.renameSync(tag(".bun-tag-1"), tag(".bun-tag-2"));
+  const repatched = project.run();
+  expect(repatched.stdout, "a changed patch").toContain("  cache: updated");
+
+  project.write("node_modules/.bun/is-number@7.0.0/node_modules/is-number/package.json", "{}");
+  const reinstalled = project.run();
+  expect(reinstalled.stdout, "a new store entry").toContain("  cache: updated");
 });
 
 it("extracts the first diagnostic line in compactStepOutput and handles non-diagnostic walls", () => {

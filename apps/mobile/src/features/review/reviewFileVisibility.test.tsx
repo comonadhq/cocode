@@ -40,20 +40,18 @@ function visibility(
   section: ReadonlyArray<ReviewRenderableFile> = current,
 ) {
   let result: ReturnType<typeof useReviewFileVisibility> | undefined;
-  function Probe({ report }: { report: (value: typeof result) => void }) {
-    report(
-      useReviewFileVisibility({
-        threadKey: "thread",
-        sectionId: "turn:3",
-        files: current,
-        sectionFiles: section,
-        cachedExpandedFileIds: stored.expanded,
-        cachedViewedFileIds: stored.viewed,
-      }),
-    );
+  function Probe() {
+    result = useReviewFileVisibility({
+      threadKey: "thread",
+      sectionId: "turn:3",
+      files: current,
+      sectionFiles: section,
+      cachedExpandedFileIds: stored.expanded,
+      cachedViewedFileIds: stored.viewed,
+    });
     return null;
   }
-  renderToStaticMarkup(<Probe report={(value) => (result = value)} />);
+  renderToStaticMarkup(<Probe />);
   return result!;
 }
 

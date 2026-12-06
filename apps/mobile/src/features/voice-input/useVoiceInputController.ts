@@ -1,5 +1,5 @@
 import { useFocusEffect } from "@react-navigation/native";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import {
   voiceInputBlocksSubmission,
   type VoiceInputState,
@@ -24,8 +24,10 @@ export function useVoiceInputController(input: {
   const global = useGlobalVoiceInput();
   const { session } = global;
   const latestInput = useRef(input);
-  // oxlint-disable-next-line react/refs -- Transcription finishes asynchronously and must reach the composer's current selection setter, not the one captured at start.
-  latestInput.current = input;
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Transcription finishes asynchronously and must reach the composer's current selection setter, not the one captured at start.
+  useLayoutEffect(() => {
+    latestInput.current = input;
+  });
   const mounted = useRef(true);
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- tracks mount so async transcription results skip a composer that has unmounted
   useEffect(() => {

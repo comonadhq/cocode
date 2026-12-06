@@ -485,6 +485,9 @@ function PullRequestLabelFilter({
   );
 }
 
+const EMPTY_AUTHOR_OPTIONS: ReadonlyArray<PullRequestAuthorFacet> = [];
+const EMPTY_LABEL_OPTIONS: ReadonlyArray<PullRequestLabelFacet> = [];
+
 export function PullRequestFiltersMenu({
   onOpenChange,
   state,
@@ -495,8 +498,8 @@ export function PullRequestFiltersMenu({
   onInvolvement,
   filters,
   onFilters,
-  authorOptions = [],
-  labelOptions = [],
+  authorOptions = EMPTY_AUTHOR_OPTIONS,
+  labelOptions = EMPTY_LABEL_OPTIONS,
   optionScope,
   host,
   hostOptions,

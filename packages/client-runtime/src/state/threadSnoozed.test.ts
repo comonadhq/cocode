@@ -9,7 +9,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   canSnooze,
   effectiveSnoozed,
-  hasQueuedTurnStart,
   resolveSnoozePresets,
   threadWokeAt,
   isThreadWokeUnseen,
@@ -66,8 +65,6 @@ function makeShell(input: {
           },
   };
 }
-
-type QueuedTurnShell = Parameters<typeof hasQueuedTurnStart>[0];
 
 describe("effectiveSnoozed", () => {
   it("defers an existing question until the timer, but wakes for a new question", () => {

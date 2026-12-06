@@ -12,7 +12,7 @@ import {
   sanitizeLinkedPrompt,
   withoutPromptLinkParams,
 } from "./promptLinks.ts";
-import { LEGACY_APP_SCHEME, UPSTREAM_REPOSITORY_NAME } from "./legacyNames.ts";
+import { LEGACY_APP_SCHEME } from "./legacyNames.ts";
 import { hostedThreadLink } from "./threadLinks.ts";
 
 describe("sanitizeLinkedPrompt", () => {

@@ -14,6 +14,8 @@ if (!majorVersion) {
 
 module.exports = {
   nativeModuleSourceType: "files",
+  // Bun adds .bun-tag files to installed packages, and their names change with the Bun version.
+  ignorePaths: ["**/node_modules/**/.bun-tag*"],
   extraSources: [
     { type: "contents", id: "appMajorVersion", contents: majorVersion },
     // Expo skips symlinks when hashing local modules.

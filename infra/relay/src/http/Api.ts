@@ -1682,6 +1682,7 @@ export const layerServerApi = HttpApiBuilder.group(
 
 const isHttpUnauthorized = Schema.is(HttpApiError.Unauthorized);
 const isDpopProofRejected = Schema.is(DpopProofs.DpopProofRejected);
+const isSupabaseTokenRejected = Schema.is(SupabaseTokenRejected);
 
 const currentTraceId = Effect.currentParentSpan.pipe(
   Effect.map((span) => span.traceId),
@@ -1897,7 +1898,7 @@ export function verifyRelayClientBearerToken(
         getKey,
       }),
     catch: (cause) =>
-      Schema.is(SupabaseTokenRejected)(cause)
+      isSupabaseTokenRejected(cause)
         ? cause
         : new SupabaseTokenRejected({ reason: "malformed", cause }),
   }).pipe(

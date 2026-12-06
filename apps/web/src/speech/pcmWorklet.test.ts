@@ -12,7 +12,14 @@ it("meters microphone-only capture like transcription without emitting PCM", asy
   };
   class Worklet {
     readonly port = {
-      onmessage: null as ((event: { data: string }) => void) | null,
+      started: false,
+      listener: null as ((event: { data: string }) => void) | null,
+      addEventListener(_type: "message", listener: (event: { data: string }) => void) {
+        this.listener = listener;
+      },
+      start() {
+        this.started = true;
+      },
       postMessage: vi.fn<(data: unknown) => void>(),
     };
     process(_inputs: Float32Array[][]): boolean {
@@ -28,8 +35,11 @@ it("meters microphone-only capture like transcription without emitting PCM", asy
   await import("./pcmWorklet");
   const transcription = new Processor();
   const microphone = new Processor({ processorOptions: { meterOnly: true } });
-  transcription.port.onmessage?.({ data: "start" });
-  microphone.port.onmessage?.({ data: "start" });
+  const send = (processor: Worklet, data: string) => {
+    if (processor.port.started) processor.port.listener?.({ data });
+  };
+  send(transcription, "start");
+  send(microphone, "start");
   const feed = (samples: Float32Array) => {
     transcription.process([[samples]]);
     microphone.process([[samples]]);
@@ -59,6 +69,6 @@ it("meters microphone-only capture like transcription without emitting PCM", asy
   expect(microphone.port.postMessage.mock.calls.every(([data]) => typeof data === "number")).toBe(
     true,
   );
-  microphone.port.onmessage?.({ data: "stop" });
+  send(microphone, "stop");
   expect(microphone.port.postMessage).toHaveBeenLastCalledWith("stopped");
 });

@@ -3,9 +3,9 @@
 Checks the shipped cleanup prompt and real text generation paths on synthetic transcripts. No microphone or audio service is used. Run from `evals/` with a configured provider login:
 
 ```sh
-pnpm voice-cleanup --model <model> --out runs/voice
-pnpm voice-cleanup --model <model> --out runs/voice-new --baseline runs/voice/results.json
-pnpm voice-cleanup --provider opencode --model opencode/deepseek-v4.1-flash-free --out runs/voice-opencode
+vp run voice-cleanup --model <model> --out runs/voice
+vp run voice-cleanup --model <model> --out runs/voice-new --baseline runs/voice/results.json
+vp run voice-cleanup --provider opencode --model opencode/deepseek-v4.1-flash-free --out runs/voice-opencode
 ```
 
 Codex is the default and enforces an output schema. `--provider opencode` runs the `opencode` on PATH, which must be OpenCode 2, through CoCode's text generation without schema enforcement, so it shows whether the prompt alone yields the JSON reply the server decodes. It starts its own server in a temporary workspace and uses the CLI's configured credentials; CoCode's server and database are not touched. Free OpenCode models cost nothing.

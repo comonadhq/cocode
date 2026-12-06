@@ -4488,7 +4488,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
               yield* git(updater, ["add", "remote.bin"]);
               yield* git(updater, ["commit", "-m", "remote commit"]);
               yield* git(updater, ["push", "origin", initialBranch]);
-              NodeFS.writeFileSync(path.join(updater, "pushed.bin"), incompressible.reverse());
+              NodeFS.writeFileSync(path.join(updater, "pushed.bin"), incompressible.toReversed());
               yield* git(updater, ["add", "pushed.bin"]);
               yield* git(updater, ["commit", "-m", "pushed between connections"]);
               yield* git(updater, ["push", "origin", "HEAD:refs/pending/push"]);

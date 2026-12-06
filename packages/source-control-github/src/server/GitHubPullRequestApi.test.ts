@@ -37,9 +37,6 @@ const unresolvedPullRef = {
   path: ["repository", "pullRequest", "baseRef", "compare"],
 };
 const pullRequestInput = { cwd: "/w", repository: "acme/web", host: "github.com", number: 7 };
-type PullRequestRead = (
-  input: typeof pullRequestInput,
-) => Effect.Effect<unknown, GitHubPullRequestApi.GitHubPullRequestApiError>;
 const refusedReviewerResponse = () =>
   Effect.succeed(output(encodeJson({ ...coreResponse(), errors: [refusedReviewer] })));
 

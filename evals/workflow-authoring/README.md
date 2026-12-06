@@ -13,8 +13,8 @@ engine, and checks how each run ends. Nothing is judged by reading the code.
 
 ```sh
 cd evals
-pnpm workflow-authoring --out runs/baseline
-pnpm workflow-authoring --out runs/shorter --skill /path/to/variant.md --baseline runs/baseline/results.ndjson
+vp run workflow-authoring --out runs/baseline
+vp run workflow-authoring --out runs/shorter --skill /path/to/variant.md --baseline runs/baseline/results.ndjson
 ```
 
 - Models go through the `vibeproxy` CLIProxyAPI provider in `~/.codex/config.toml`. Default models:

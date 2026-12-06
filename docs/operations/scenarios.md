@@ -92,7 +92,7 @@ COCODE_SCENARIO_INHERIT_ENV='SHELL,MY_FIXTURE_*' vp run scenarios:prove scripts/
 
 ```sh
 vp run scenarios                                                  # all of them
-cd scripts && pnpm exec e2e run scenarios/replay-turn-streams.e2e.ts --headed
+cd scripts && vp exec e2e run scenarios/replay-turn-streams.e2e.ts --headed
 ```
 
 e2e starts the dev stack through [`start-app.ts`](../../scripts/scenarios/start-app.ts) on a free

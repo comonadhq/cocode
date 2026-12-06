@@ -10,7 +10,6 @@ import {
   type OrchestrationV2ThreadShell,
   type SourceControlCloneRepositoryInput,
   ProjectId,
-  OrchestratorMcpFailure,
   ProviderInstanceId,
   RunId,
   ThreadId,
@@ -871,10 +870,4 @@ it.effect("refuses a launch there above the link's access, naming the link", () 
       expect(failureOf(yield* launchAboveLink).message).toContain("expired");
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
-);
-
-const refusedRead = (message: string) =>
-  new OrchestratorMcpFailure({ code: "invalid_request", message });
-const beforePositionRefusal = refusedRead(
-  `Invalid parameters for tool 'cocode_thread_read': Unknown argument "beforePosition". Accepted arguments: limit, view.`,
 );

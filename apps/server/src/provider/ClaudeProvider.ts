@@ -505,7 +505,6 @@ const probeClaudeCapabilities = (
     return yield* Effect.tryPromise({
       try: async () => {
         const q = claudeQuery({
-          // oxlint-disable-next-line require-yield -- never yields, so no prompt reaches the API
           prompt: (async function* (): AsyncGenerator<SDKUserMessage> {
             await waitForAbortSignal(abort.signal);
           })(),

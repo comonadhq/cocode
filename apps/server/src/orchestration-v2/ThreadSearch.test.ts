@@ -155,19 +155,6 @@ const message = (
   },
 });
 
-const quote = serializeAssistantCitation({
-  version: 1,
-  environmentId: EnvironmentId.make("environment:local"),
-  threadId: ThreadId.make("thread:quoted"),
-  messageId: MessageId.make("quoted-answer"),
-  text: "A lighthouse guides ships safely through the darkness.",
-  comment: "what are you talking about",
-  start: 0,
-  end: 54,
-  prefix: "beacon01",
-  suffix: "harbor",
-});
-
 it.layer(layerTest)("ThreadSearch", (it) => {
   it.effect("reads the newest hits without sorting all of them", () =>
     Effect.gen(function* () {

@@ -165,14 +165,6 @@ function makeSummary(
   };
 }
 
-const missingSummary = Effect.fail(
-  new PullRequestOperationError({
-    operation: "summary",
-    detail: "Pull request not found",
-    reason: "not-found",
-  }),
-);
-
 interface HarnessOptions {
   readonly invalidate?: PullRequestService.PullRequestService["Service"]["invalidate"];
   readonly batchesReads?: (input: PullRequestRef) => boolean;
@@ -430,24 +422,6 @@ function applySync(
   };
 }
 
-const applyRecordedSyncs = (fixture: Harness) =>
-  Ref.get(fixture.syncCommands).pipe(
-    Effect.flatMap((commands) =>
-      Ref.update(fixture.snapshots, (snapshot) => applySync(snapshot, commands)),
-    ),
-  );
-
-const requestAndApply = Effect.fn("requestPullRequestSyncHarness")(function* (
-  fixture: Harness,
-  reactor: PullRequestSyncReactor.PullRequestSyncReactor["Service"],
-  number: number,
-) {
-  yield* reactor.requestSync({ host: "github.com", repository: "owner/repository", number });
-  yield* Queue.take(fixture.snapshotReads);
-  yield* reactor.drain;
-  yield* applyRecordedSyncs(fixture);
-});
-
 /** A thread with an open pull request whose merge command marks the end of earlier events. */
 const MERGING_THREAD = ThreadId.make("merging");
 
@@ -492,7 +466,7 @@ describe("PullRequestSyncReactor", () => {
           },
         ]);
         assert.deepStrictEqual(
-          (yield* Ref.get(fixture.syncCommands)).map(({ commandId: _, ...rest }) => rest),
+          (yield* Ref.get(fixture.syncCommands)).map(({ commandId: _commandId, ...rest }) => rest),
           [
             {
               type: "thread.pull-request-link.sync",
@@ -914,7 +888,7 @@ describe("PullRequestSyncReactor", () => {
           ],
         );
         assert.deepStrictEqual(
-          (yield* Ref.get(fixture.linkCommands)).map(({ commandId: _, ...rest }) => rest),
+          (yield* Ref.get(fixture.linkCommands)).map(({ commandId: _commandId, ...rest }) => rest),
           [
             {
               type: "thread.pull-request.link",

@@ -47,10 +47,12 @@ export function threadRelationshipStatusLabel(status: string | null): string {
   }
 }
 
+const EMPTY_PROVIDER_ENTRIES: ReadonlyArray<ProviderInstanceEntry> = [];
+
 export function ThreadRelationshipIcon({
   driver,
   provider,
-  providerEntries = [],
+  providerEntries = EMPTY_PROVIDER_ENTRIES,
   anyInstanceBadge = hasInstanceBadge(providerEntries),
   status,
   fallbackIcon: FallbackIcon = BotIcon,

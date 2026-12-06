@@ -319,11 +319,11 @@ export const make = Effect.gen(function* () {
     }
     // An old link of ours is updated where it is, so a cocode that works now keeps working. It is
     // removed only once a new link exists elsewhere.
-    const onPath = pathEntries(env.PATH, ":").map((entry) => entry.replace(/\/+$/, ""));
+    const onPath = new Set(pathEntries(env.PATH, ":").map((entry) => entry.replace(/\/+$/, "")));
     for (const directory of new Set([
       ...(replaced === undefined ? [] : [path.dirname(replaced)]),
-      ...candidates.filter((candidate) => onPath.includes(candidate)),
-      ...candidates.filter((candidate) => !onPath.includes(candidate)),
+      ...candidates.filter((candidate) => onPath.has(candidate)),
+      ...candidates.filter((candidate) => !onPath.has(candidate)),
     ])) {
       const link = path.join(directory, "cocode");
       const created = (yield* exists(directory))

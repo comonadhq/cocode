@@ -17,7 +17,7 @@ function openHistoryFixture(disposables: DisposableStack) {
       disposables.defer(() => db.close());
       resolve(db);
     };
-    request.onerror = () => reject(request.error);
+    request.addEventListener("error", () => reject(request.error));
   });
 }
 
@@ -25,7 +25,7 @@ function readHistoryFixture(db: IDBDatabase): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const request = db.transaction("history").objectStore("history").get(storageKey);
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.addEventListener("error", () => reject(request.error));
   });
 }
 
@@ -34,7 +34,7 @@ function writeHistoryFixture(db: IDBDatabase, state: unknown): Promise<void> {
     const transaction = db.transaction("history", "readwrite");
     transaction.objectStore("history").put(state, storageKey);
     transaction.oncomplete = () => resolve();
-    transaction.onabort = () => reject(transaction.error);
+    transaction.addEventListener("abort", () => reject(transaction.error));
   });
 }
 
@@ -97,7 +97,7 @@ function deleteHistoryDatabase() {
   return new Promise<void>((resolve, reject) => {
     const request = indexedDB.deleteDatabase(storageKey);
     request.onsuccess = () => resolve();
-    request.onerror = () => reject(request.error);
+    request.addEventListener("error", () => reject(request.error));
   });
 }
 

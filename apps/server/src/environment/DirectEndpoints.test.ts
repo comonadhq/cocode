@@ -94,12 +94,12 @@ const vpnInterface = (address: string) => [
   },
 ];
 
-const virtualInterface = (address: string) => [
+const virtualInterface = (address: string, mac = "02:42:ac:11:00:01") => [
   {
     address,
     netmask: "255.255.0.0",
     family: "IPv4" as const,
-    mac: "02:42:ac:11:00:01",
+    mac,
     internal: false,
     cidr: `${address}/16`,
   },
@@ -137,6 +137,24 @@ describe("resolveBoundEndpoints", () => {
       { kind: "lan", httpBaseUrl: "http://192.168.1.10:3773/" },
       { kind: "tailnet", httpBaseUrl: "http://100.101.102.103:3773/" },
       { kind: "lan", httpBaseUrl: "http://192.168.1.20:3773/" },
+    ]);
+  });
+
+  it("skips Windows host-only adapters by MAC, but not a Linux bridge that inherits one", () => {
+    const interfaces = {
+      ...INTERFACES,
+      "Ethernet 2": virtualInterface("192.168.56.1", "0A:00:27:00:00:0C"),
+      "Renamed network": virtualInterface("192.168.150.1", "00:50:56:c0:00:08"),
+    };
+    expect(resolveBoundEndpoints({ ...bound, interfaces, platform: "win32" })).toEqual([
+      { kind: "lan", httpBaseUrl: "http://192.168.1.10:3773/" },
+      { kind: "tailnet", httpBaseUrl: "http://100.101.102.103:3773/" },
+    ]);
+    expect(resolveBoundEndpoints({ ...bound, interfaces })).toEqual([
+      { kind: "lan", httpBaseUrl: "http://192.168.1.10:3773/" },
+      { kind: "tailnet", httpBaseUrl: "http://100.101.102.103:3773/" },
+      { kind: "lan", httpBaseUrl: "http://192.168.56.1:3773/" },
+      { kind: "lan", httpBaseUrl: "http://192.168.150.1:3773/" },
     ]);
   });
 

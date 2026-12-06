@@ -60,6 +60,8 @@ const snapshot: PreviewSessionSnapshot = {
   updatedAt: "2026-06-11T23:00:00.000Z",
 };
 
+const decodeServerConfig = Schema.decodeSync(ServerConfig);
+
 beforeEach(() => {
   resetPreviewStateForTests();
   useRightPanelStore.setState({ byThreadKey: {}, threadPanelVisibilityByThreadKey: {} });
@@ -177,7 +179,7 @@ describe("openPreviewSession", () => {
         { id: "personal", name: "Personal", kind: "persistent" },
       ],
     });
-    const baseConfig = Schema.decodeSync(ServerConfig)({
+    const baseConfig = decodeServerConfig({
       environment: {
         environmentId: threadRef.environmentId,
         label: "Local",

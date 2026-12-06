@@ -899,12 +899,12 @@ const linkCards = (a: Laptop) =>
       ),
     );
 
+const decodeAskResult = Schema.decodeUnknownEffect(Schema.Struct({ turnItemId: TurnItemId }));
+
 const ask = (a: Laptop, args: Record<string, unknown>) =>
   Effect.gen(function* () {
     const asked = yield* a.call(args);
-    const { turnItemId } = yield* Schema.decodeUnknownEffect(
-      Schema.Struct({ turnItemId: TurnItemId }),
-    )(asked.structuredContent);
+    const { turnItemId } = yield* decodeAskResult(asked.structuredContent);
     const cards = yield* linkCards(a);
     return Option.getOrThrow(Option.fromUndefinedOr(cards.find((card) => card.id === turnItemId)));
   });

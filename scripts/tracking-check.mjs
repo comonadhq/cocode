@@ -49,7 +49,7 @@ export const TRACKING_PATTERNS = [
 const EXEMPT_PATHS = new Set([
   "scripts/tracking-check.mjs",
   "scripts/tracking-check.test.mjs",
-  "pnpm-lock.yaml",
+  "bun.lock",
   "apps/server/schema/expo.graphql",
 ]);
 const EXEMPT_PREFIXES = [".repos/"];

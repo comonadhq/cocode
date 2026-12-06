@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { createStore, type StoreApi, useStore } from "zustand";
 
@@ -28,11 +28,13 @@ function Probe(props: {
 }) {
   const queue = useSubmitAfterPreparingImages(props.targetKey, props.blocked);
   const draftImages = useStore(props.draftImagesStore, (state) => state.ids);
-  const { onCommit } = props;
+  const { onCommit, onReady } = props;
   useEffect(() => {
     onCommit?.(draftImages);
   }, [onCommit, draftImages]);
-  props.onReady(queue);
+  useLayoutEffect(() => {
+    onReady(queue);
+  }, [onReady, queue]);
   return null;
 }
 

@@ -8,13 +8,6 @@ import {
 } from "./composer-editor-mentions";
 import { formatTerminalContextReference } from "./lib/terminalContext";
 
-const terminalReference = formatTerminalContextReference({
-  id: "ctx-1",
-  terminalLabel: "Terminal 1",
-  lineStart: 3,
-  lineEnd: 4,
-});
-
 const citation: AssistantCitation = {
   version: 1,
   environmentId: EnvironmentId.make("remote/環境"),

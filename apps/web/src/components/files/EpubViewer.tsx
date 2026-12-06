@@ -6,7 +6,7 @@ import {
   PlusIcon,
   RotateCcwIcon,
 } from "lucide-react";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 import {
   Select,
@@ -140,7 +140,7 @@ function ReadingFrame(props: {
               if (!fixed)
                 doc.documentElement.style.setProperty("zoom", String(props.zoom), "important");
               goToAnchor(doc, props.location.anchor);
-              doc.onclick = (click) => {
+              doc.addEventListener("click", (click) => {
                 const target = click.target;
                 if (!(target instanceof doc.defaultView!.Element)) return;
                 const link = target.closest("a[href]");
@@ -158,7 +158,7 @@ function ReadingFrame(props: {
                 const anchor = link.getAttribute("data-epub-anchor") ?? undefined;
                 if (index === props.location.index) goToAnchor(doc, anchor);
                 props.navigate({ index, ...(anchor ? { anchor } : {}) });
-              };
+              });
             }}
           />
         </div>
@@ -175,7 +175,6 @@ export default function EpubViewer(props: {
   readonly loadPage: (index: number) => void;
 }) {
   const gt = useGT();
-  const messages = useMessages();
   const [location, setLocation] = useState<EpubLocation>({ index: props.book.first });
   const [zoom, setZoom] = useState(1);
   const { index, anchor } = location;

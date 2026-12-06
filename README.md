@@ -116,7 +116,7 @@ The server is event-sourced. Clients send typed commands. The orchestrator decid
 
 ### App Stack
 
-- TypeScript monorepo (`pnpm@12.14.0` via `vp`, from `packageManager` in [`package.json`](./package.json))
+- TypeScript monorepo (`bun@1.4.5` through `vp`, from `packageManager` in [`package.json`](./package.json))
 - Node.js `26.13.1`
 - React and Vite (`apps/web`)
 - Electron (`apps/desktop`)

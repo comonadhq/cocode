@@ -1031,7 +1031,7 @@ it.effect("sends a guest's files as the guest's message and keeps them the guest
     // Still theirs after their share's message list has trimmed it away.
     for (let index = 0; index < 21; index += 1) {
       yield* guestShares.submit(session, { shareId, text: `note ${index}` }, []);
-      const [waiting] = (yield* waitingMessages).filter((next) => next.status === "pending");
+      const waiting = (yield* waitingMessages).find((next) => next.status === "pending");
       yield* orchestrator.dispatch({
         type: "thread.guest-message.dismiss",
         commandId: CommandId.make(`dismiss-note-${index}`),
