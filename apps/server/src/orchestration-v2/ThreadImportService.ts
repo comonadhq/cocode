@@ -9,6 +9,7 @@ import {
   type OrchestratorMcpThreadImportInput,
   type OrchestratorMcpThreadImportResult,
   type ProviderInteractionMode,
+  ProviderInstanceId,
   ProjectId,
   type RunId,
   type RuntimeMode,
@@ -27,6 +28,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ImportedHistory from "./importedHistory.ts";
+import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 
 const IMPORT_EVENT_PREFIX = "thread-import:v1";
@@ -70,11 +72,21 @@ export class ThreadImportPolicyError extends Schema.TaggedError<ThreadImportPoli
   }
 }
 
+class ThreadImportProviderUnavailableError extends Schema.TaggedError<ThreadImportProviderUnavailableError>()(
+  "ThreadImportProviderUnavailableError",
+  { instanceId: ProviderInstanceId, cause: Schema.optional(Schema.Defect()) },
+) {
+  override get message(): string {
+    return `Provider ${this.instanceId} is unavailable on the destination.`;
+  }
+}
+
 export type ThreadImportError =
   | ThreadImportWriteError
   | ThreadImportOtherLinkError
   | ThreadImportPolicyError
-  | ThreadImportProjectMismatchError;
+  | ThreadImportProjectMismatchError
+  | ThreadImportProviderUnavailableError;
 
 /** A checkout an import prepared for its thread. */
 export interface ImportedWorkspace {
@@ -106,6 +118,7 @@ export class ThreadImportService extends Context.Service<
 const make = Effect.gen(function* () {
   const sink = yield* EventSink.EventSinkV2;
   const threads = yield* ThreadManagement.ThreadManagementService;
+  const adapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
   const { managedPolicy } = yield* ServerSettings.ServerSettingsService;
   const crypto = yield* Digest.Digest;
   const imports = yield* KeyedLock.make<ThreadId>();
@@ -159,6 +172,21 @@ const make = Effect.gen(function* () {
               organization: managedPolicy.organization,
               maximum,
             });
+          }
+          if (input.continuationPrompt !== undefined) {
+            const instanceId = input.modelSelection.instanceId;
+            const enabled = yield* threads.isProviderInstanceEnabledForProject({
+              projectId: input.projectId,
+              instanceId,
+            });
+            if (!enabled) return yield* new ThreadImportProviderUnavailableError({ instanceId });
+            yield* adapters
+              .get(instanceId)
+              .pipe(
+                Effect.mapError(
+                  (cause) => new ThreadImportProviderUnavailableError({ instanceId, cause }),
+                ),
+              );
           }
           const workspace = input.workspace === undefined ? undefined : yield* input.workspace;
           const now = yield* DateTime.now;

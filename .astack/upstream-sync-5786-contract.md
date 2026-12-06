@@ -12,7 +12,7 @@ The artifact relation uses `findTrackingViolations` to check selected files for 
 
 A move keeps an idle thread and its scheduled task in the same project. [criterion:SYNC-5786-WORKSPACE]
 
-A handoff retries to one destination thread and keeps the destination link fence until adoption. The move requires a Git commit and uses the destination's submodule setting. [criterion:SYNC-5786-HANDOFF]
+A handoff retries to one destination thread and keeps the destination link fence until adoption. The move requires a Git commit and uses the destination's submodule setting. A handoff with a continuation prompt requires an enabled provider adapter before it creates a thread or checkout. [criterion:SYNC-5786-HANDOFF]
 
 Provider sessions share an MCP account grant. Revocation removes access. [criterion:SYNC-5786-MCP-GATEWAY]
 

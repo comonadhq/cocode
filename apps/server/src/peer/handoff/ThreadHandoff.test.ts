@@ -174,6 +174,13 @@ const layerOrchestration = (
     EventStore.layer.pipe(Layer.provideMerge(layerDatabase)),
     ProjectionStore.layer.pipe(Layer.provideMerge(layerDatabase)),
   );
+  const layerAdapters = ProviderAdapterRegistry.layerSingle(
+    makeCapturingCodexAdapter(captured, {
+      response: `${name} replied.`,
+      modelSelection,
+      ...(holdTurn === undefined ? {} : { holdTurn }),
+    }),
+  );
   const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
     {
       name,
@@ -183,13 +190,7 @@ const layerOrchestration = (
         sandboxPolicy: { type: "readOnly", access: { type: "fullAccess" }, networkAccess: false },
       },
     },
-    ProviderAdapterRegistry.layerSingle(
-      makeCapturingCodexAdapter(captured, {
-        response: `${name} replied.`,
-        modelSelection,
-        ...(holdTurn === undefined ? {} : { holdTurn }),
-      }),
-    ),
+    layerAdapters,
     { databaseLayer: layerDatabase },
   );
   return ThreadManagement.layer.pipe(
@@ -197,6 +198,7 @@ const layerOrchestration = (
     Layer.provideMerge(Layer.merge(layerOrchestrator, ServerSettings.layerTest())),
     Layer.provideMerge(EventSink.layer.pipe(Layer.provide(layerStores))),
     Layer.provideMerge(layerStores),
+    Layer.provideMerge(layerAdapters),
   );
 };
 
@@ -394,6 +396,7 @@ const threadId = ThreadId.make("thread:laptop-login");
 const createThread = (
   laptopEnv: Effect.Success<ReturnType<typeof makeLaptop>>,
   worktreePath: string | null,
+  selection = modelSelection,
 ) =>
   laptopEnv.orchestrator.dispatch({
     type: "thread.create",
@@ -403,7 +406,7 @@ const createThread = (
     threadId,
     projectId: ProjectId.make("project:laptop"),
     title: "Flaky login test",
-    modelSelection,
+    modelSelection: selection,
     runtimeMode: "full-access",
     interactionMode: "default",
     branch: null,
@@ -602,6 +605,35 @@ it.live.each([0, 2])(
         expect(refused.message).toBe("This thread moved to Box. Continue it there.");
       }),
     ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("refuses to move a thread whose provider is missing on the destination", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const { root, laptopRepo, boxRepo } = yield* makeRepos;
+      const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns);
+      const a = yield* makeLaptop(laptopRepo, turns);
+      yield* linkTo(a.links, b, "full-access");
+      yield* createThread(a, laptopRepo, {
+        ...modelSelection,
+        instanceId: ProviderInstanceId.make("codex-work"),
+      });
+      const worktreesBefore = yield* git(boxRepo, ["worktree", "list", "--porcelain"]);
+
+      const failure = yield* a.handoff
+        .start({ threadId, environmentId: box.environmentId })
+        .pipe(Effect.flip);
+
+      expect(failure.message).toBe("Provider codex-work is unavailable on the destination.");
+      expect((yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff?.state).toBe(
+        "failed",
+      );
+      expect((yield* b.orchestrator.getShellSnapshot()).threads).toEqual([]);
+      expect(yield* git(boxRepo, ["worktree", "list", "--porcelain"])).toBe(worktreesBefore);
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
 );
 
 it.live("refuses to move a non-Git project and preserves its files and thread", () =>

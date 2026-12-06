@@ -17,6 +17,8 @@ import * as EventSink from "./EventSink.ts";
 import * as EventStore from "./EventStore.ts";
 import { OrchestratorDispatchError } from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import { makeCapturingCodexAdapter, type CapturedTurn } from "./testkit/CapturingCodexAdapter.ts";
 import * as ThreadImportService from "./ThreadImportService.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 
@@ -65,6 +67,7 @@ const layerFor = (
           const projections = yield* ProjectionStore.ProjectionStoreV2;
           return Layer.mock(ThreadManagement.ThreadManagementService)({
             getThreadShell: (threadId) => projections.getThreadShell(threadId).pipe(Effect.orDie),
+            isProviderInstanceEnabledForProject: () => Effect.succeed(true),
             dispatch: (command) =>
               Ref.update(dispatched, (seen) => [...seen, command.commandId]).pipe(
                 Effect.andThen(
@@ -79,6 +82,17 @@ const layerFor = (
               ),
           });
         }),
+      ),
+    ),
+    Layer.provide(
+      Layer.unwrap(
+        Ref.make<ReadonlyArray<CapturedTurn>>([]).pipe(
+          Effect.map((captured) =>
+            ProviderAdapterRegistry.layerSingle(
+              makeCapturingCodexAdapter(captured, { response: "", modelSelection }),
+            ),
+          ),
+        ),
       ),
     ),
     Layer.provide(EventSink.layer),
