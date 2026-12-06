@@ -434,9 +434,10 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       Effect.gen(function* () {
         const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
         const keybindings = yield* Keybindings.Keybindings;
+        const installedSendNowChord = "mod+shift+enter";
         const alongside = {
           command: "thread.steerQueuedMessage",
-          key: "mod+shift+enter",
+          key: installedSendNowChord,
           when: "!terminalFocus",
         } as const;
         const added = {
