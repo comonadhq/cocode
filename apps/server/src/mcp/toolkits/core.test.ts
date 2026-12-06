@@ -78,6 +78,7 @@ import { htmlRenderFromToolItem } from "@cocode/shared/toolOutput";
 
 const decodeMcpAttachmentInput = Schema.decodeUnknownEffect(McpAttachmentInput);
 const decodeThreadReadResult = Schema.decodeUnknownEffect(OrchestratorMcpThreadReadResult);
+const decodeScheduledTask = Schema.decodeSync(ScheduledTask);
 
 const layerThreadToolkit = McpHttpServer.layerThreadToolkit.pipe(
   Layer.provide(Layer.mock(ThreadHandoff.ThreadHandoff)({})),
@@ -911,7 +912,7 @@ it.effect("a caller cannot rewrite a scheduled task that runs above its own mode
 );
 
 function scheduledTask(id: string, runtimeMode: "auto" | "full-access"): ScheduledTask {
-  return Schema.decodeSync(ScheduledTask)({
+  return decodeScheduledTask({
     id,
     title: id,
     prompt: "Check the build",

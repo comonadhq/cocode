@@ -99,6 +99,7 @@ const makeLayerRoutes = (
   );
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+const decodeAuthorizationRequest = Schema.decodeEffect(AuthMcpAuthorizationRequest);
 const ORIGIN = "https://box.example.ts.net";
 const REDIRECT = "http://localhost/callback";
 const verifier = "a".repeat(43) + "-verifier-for-tests";
@@ -1180,7 +1181,7 @@ it.effect(
             ...(peerLink ? { software_id: MCP_PEER_LINK_SOFTWARE_ID } : {}),
           });
           const params = authorizeParams(client.clientId);
-          const request = yield* Schema.decodeEffect(AuthMcpAuthorizationRequest)(params);
+          const request = yield* decodeAuthorizationRequest(params);
           const location = yield* oauth.authorizationPage({
             urls: { issuer: ORIGIN, resource: `${ORIGIN}/mcp` },
             request,

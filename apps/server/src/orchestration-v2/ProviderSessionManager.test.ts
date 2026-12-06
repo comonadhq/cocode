@@ -248,6 +248,7 @@ const modelSelection = {
   model: "gpt-5.4",
 } satisfies ModelSelection;
 const CODEX_DRIVER = ProviderDriverKind.make("codex");
+const isEventStreamError = Schema.is(ProviderAdapter.ProviderAdapterEventStreamError);
 
 const runtimePolicy = {
   runtimeMode: "full-access",
@@ -3047,9 +3048,7 @@ it.effect.each(["detach", "stream failure", "provider stop", "early close"] as c
           release !== "provider stop" && release !== "early close",
         );
         const failure = Exit.isFailure(consumed) ? Cause.squash(consumed.cause) : undefined;
-        const streamError = Schema.is(ProviderAdapter.ProviderAdapterEventStreamError)(failure)
-          ? failure
-          : undefined;
+        const streamError = isEventStreamError(failure) ? failure : undefined;
         assert.equal(streamError?.detachedThreadId, release === "detach" ? threadId : undefined);
         assert.equal(streamError?.closedByServer, Exit.isFailure(consumed) ? true : undefined);
         yield* interrupts(2);
