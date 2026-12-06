@@ -1,0 +1,162 @@
+{
+  "version": 1,
+  "specs": [".astack/upstream-sync-5786-contract.md"],
+  "tests": [
+    ".astack/integration-selection.test.ts",
+    "apps/server/src/orchestration-v2/ProjectionStore.test.ts",
+    "apps/server/src/relay/AgentAwarenessRelay.test.ts",
+    "apps/server/src/orchestration-v2/runtimeLayer.test.ts",
+    "apps/server/src/peer/handoff/ThreadHandoff.test.ts",
+    "apps/server/src/mcp/McpGateway.test.ts",
+    "apps/web/src/components/chat/ComposerPendingUserInputPanel.navigation.browser.test.tsx",
+    "apps/server/src/peer/PeerLinks.test.ts",
+    "apps/server/src/vcs/GitVcsDriverCore.test.ts",
+    "apps/mobile/src/lib/composerFiles.test.ts",
+    "apps/mobile/src/lib/mediaActions.test.ts",
+    "apps/server/src/mcp/McpToolAccess.test.ts",
+    "packages/client-runtime/src/state/threadShell.test.ts",
+    "scripts/agent-skills.test.ts"
+  ],
+  "links": [
+    {
+      "criterion": "SYNC-5786-SELECTION",
+      "controls": [
+        "int-selection-android-voice",
+        "int-selection-android-drag",
+        "int-selection-deferred-r4",
+        "int-selection-forbidden-vendors",
+        "int7-selection-excluded",
+        "AGENT-SKILLS-CONFIG"
+      ]
+    },
+    {
+      "criterion": "SYNC-5786-SCHEDULED-RUN",
+      "controls": ["int-scheduled-run-lookup"]
+    },
+    {
+      "criterion": "SYNC-5786-RESTART-RUN",
+      "controls": ["int-bounded-restart-chain"]
+    },
+    {
+      "criterion": "SYNC-5786-AWARENESS",
+      "controls": ["int-agent-awareness-read", "int-agent-awareness-payload"]
+    },
+    {
+      "criterion": "SYNC-5786-WORKSPACE",
+      "controls": ["sync-thread-workspace"]
+    },
+    {
+      "criterion": "SYNC-5786-HANDOFF",
+      "controls": ["sync-thread-handoff-retry", "sync-thread-handoff-adopt"]
+    },
+    {
+      "criterion": "SYNC-5786-MCP-GATEWAY",
+      "controls": ["sync-mcp-gateway"]
+    },
+    {
+      "criterion": "SYNC-5786-QUESTION-ATTACHMENTS",
+      "controls": ["sync-answer-attachments"]
+    },
+    {
+      "criterion": "SYNC-5786-SUBAGENTS",
+      "controls": ["sync-subagent-badge"]
+    },
+    {
+      "criterion": "SYNC-5786-PEER-POLICY",
+      "controls": ["sync-peer-policy"]
+    },
+    {
+      "criterion": "SYNC-5786-GIT-PACKS",
+      "controls": ["sync-git-fetch-packs"]
+    },
+    {
+      "criterion": "SYNC-5786-MOBILE-MEDIA",
+      "controls": ["sync-picker-cache", "sync-save-video"]
+    },
+    {
+      "criterion": "SYNC-5786-MCP-HISTORY",
+      "controls": ["sync-mcp-history-admission"]
+    },
+    {
+      "criterion": "SYNC-5786-THREAD-OPENS",
+      "controls": ["sync-thread-open-rows"]
+    }
+  ],
+  "exemptions": [
+    {
+      "control": "int-active-shell-upgrade",
+      "kind": "shared",
+      "reason": "Checks the prior active-shell storage migration."
+    },
+    {
+      "control": "int-compact-earlier-conversation",
+      "kind": "shared",
+      "reason": "Checks the existing conversation projection read."
+    },
+    {
+      "control": "int-cold-timeline",
+      "kind": "shared",
+      "reason": "Checks retention of unsettled work outside the timeline window."
+    },
+    {
+      "control": "sco-s2-guest-expiry-shell",
+      "kind": "shared",
+      "reason": "Checks guest expiry in the existing shell projection."
+    },
+    {
+      "control": "int-attachment-admission-race",
+      "kind": "shared",
+      "reason": "Checks the existing attachment admission race behavior."
+    },
+    {
+      "control": "int-questionnaire-terminal-preserved",
+      "kind": "shared",
+      "reason": "Checks the existing questionnaire terminal preserved behavior."
+    },
+    {
+      "control": "int-questionnaire-answer-after-close",
+      "kind": "shared",
+      "reason": "Checks the existing questionnaire answer after close behavior."
+    },
+    {
+      "control": "int-attachment-last-owner",
+      "kind": "shared",
+      "reason": "Checks the existing attachment last owner behavior."
+    },
+    {
+      "control": "concurrent-top-pins",
+      "kind": "shared",
+      "reason": "Checks the existing concurrent top pins behavior."
+    },
+    {
+      "control": "answer-draft-owner",
+      "kind": "shared",
+      "reason": "Checks the existing answer draft owner behavior."
+    },
+    {
+      "control": "int-verified-peer-address",
+      "kind": "shared",
+      "reason": "Checks the existing verified peer address behavior."
+    },
+    {
+      "control": "current-review-root",
+      "kind": "shared",
+      "reason": "Checks the existing current review root behavior."
+    },
+    {
+      "control": "int-git-submodule-siblings",
+      "kind": "shared",
+      "reason": "Checks the existing git submodule siblings behavior."
+    },
+    {
+      "control": "int-sparse-hidden-submodule-manifest",
+      "kind": "shared",
+      "reason": "Checks the existing sparse hidden submodule manifest behavior."
+    },
+    {
+      "control": "int-git-clean-status",
+      "kind": "shared",
+      "reason": "Checks the existing git clean status behavior."
+    }
+  ]
+}

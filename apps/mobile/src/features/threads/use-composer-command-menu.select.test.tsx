@@ -1,10 +1,14 @@
+import { EnvironmentId, ProjectId } from "@cocode/contracts";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
 vi.mock("react-native", () => ({ Alert: { alert: vi.fn() } }));
 vi.mock("../../state/queries", () => ({
-  useComposerPathSearch: () => ({ entries: [], isPending: false }),
+  useComposerPathSearch: () => ({
+    entries: [{ path: "src/shared.ts", kind: "file" }],
+    isPending: false,
+  }),
   useComposerPullRequestSearch: () => ({ entries: [], isPending: false, error: null }),
   useThreadSearch: () => undefined,
 }));
@@ -54,45 +58,56 @@ it("/model clears only its trigger and opens the model picker", async () => {
   act(() => root.unmount());
 });
 
-it("/ ranks a skill whose name matches exactly above skills that only mention it", async () => {
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  const skill = (name: string, description: string) => ({
-    name,
-    description,
-    path: `/skills/${name}/SKILL.md`,
-    enabled: true,
-  });
-  const provider = {
-    instanceId: "codex",
-    driver: "codex",
-    slashCommands: [],
-    skills: [
-      skill("lint", "Run lint before review"),
-      skill("ship", "Open a pull request after review"),
-      skill("review", "Review the current diff"),
-    ],
-  } as unknown as NonNullable<
-    Parameters<typeof useComposerCommandMenu>[0]["selectedProviderStatus"]
-  >;
+it("inserts a same-environment project folder alongside workspace paths", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const environmentId = EnvironmentId.make("env-local");
+  const remoteEnvironmentId = EnvironmentId.make("env-linked");
+  const project = {
+    id: ProjectId.make("shared-project"),
+    environmentId,
+    title: "Shared library",
+    workspaceRoot: "/work/Common code",
+  };
+  const projects = [
+    project,
+    { ...project, environmentId: remoteEnvironmentId },
+    { ...project, id: ProjectId.make("archived"), archivedAt: "2026-10-01T00:00:00.000Z" },
+    { ...project, id: ProjectId.make("scratch"), isScratch: true as const },
+  ];
+  const onChangeDraftMessage = vi.fn();
   let menu: ReturnType<typeof useComposerCommandMenu> | undefined;
   function Probe() {
     menu = useComposerCommandMenu({
-      draftMessage: "/review",
+      draftMessage: "inspect @shared",
       ownerKey: "draft",
-      environmentId: null,
-      projectCwd: null,
-      selectedProviderStatus: provider,
+      environmentId,
+      projects,
+      linkedEnvironments: new Map([[remoteEnvironmentId, "Linked machine"]]),
+      projectCwd: "/work/current",
+      selectedProviderStatus: null,
       hasThread: true,
       hasCompactableConversation: false,
-      onChangeDraftMessage: vi.fn(),
+      onChangeDraftMessage,
       onOpenModelPicker: vi.fn(),
     });
     return null;
   }
 
   const root = createRoot(document.createElement("div"));
-  await act(async () => root.render(<Probe />));
-
-  expect(menu?.items[0]?.id).toBe("skill:review");
-  act(() => root.unmount());
+  try {
+    await act(async () => root.render(<Probe />));
+    expect(menu?.items.map((item) => item.id)).toEqual([
+      "project:env-local:shared-project",
+      "path:src/shared.ts",
+    ]);
+    const folder = menu?.items.find((item) => item.id === "project:env-local:shared-project");
+    if (!folder) throw new Error("Expected a project folder in the path menu");
+    await act(async () => menu?.onSelect(folder));
+    expect(onChangeDraftMessage).toHaveBeenCalledExactlyOnceWith(
+      "inspect [Common code](/work/Common%20code) ",
+    );
+  } finally {
+    act(() => root.unmount());
+    vi.unstubAllGlobals();
+  }
 });

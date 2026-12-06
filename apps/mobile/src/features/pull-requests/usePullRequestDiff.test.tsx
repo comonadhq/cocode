@@ -8,14 +8,17 @@ import { act, useLayoutEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
-const mocks = vi.hoisted(() => ({ diff: vi.fn(), diffFiles: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  diff: vi.fn(),
+  diffFiles: vi.fn(),
+  sessionGenerationAtom: vi.fn(),
+}));
 vi.mock("../../state/pull-requests", () => ({ composerPullRequests: mocks }));
+vi.mock("../../connection/catalog", () => ({
+  environmentCatalog: { sessionGenerationAtom: mocks.sessionGenerationAtom },
+}));
 
-import {
-  pullRequestParams,
-  usePullRequestDiff,
-  usePullRequestDiffEntry,
-} from "./usePullRequestDiff";
+import { usePullRequestDiff, usePullRequestDiffEntry } from "./usePullRequestDiff";
 import * as reviewModel from "../review/reviewModel";
 import { getCachedNativeReviewDiffData } from "../review/nativeReviewDiffAdapter";
 
@@ -57,18 +60,21 @@ function setup(initialHeadSha?: string) {
     resolve: (value: PullRequestDiffResult) => void;
     reject: (error: Error) => void;
   }[] = [];
+  const session = Atom.make(0);
+  mocks.sessionGenerationAtom.mockReturnValue(session);
   const queries = Atom.family((key: string) => {
     const { cursor, path, expectedHeadSha } = decodeDiffRequest(key);
-    return Atom.make(
-      Effect.tryPromise({
+    return Atom.make((get) => {
+      get(session);
+      return Effect.tryPromise({
         try: () =>
           new Promise<PullRequestDiffResult>((resolve, reject) => {
             requests.push({ cursor: cursor ?? null, path, expectedHeadSha, resolve, reject });
           }),
         catch: (cause) =>
           new PullRequestOperationError({ operation: "diff", detail: "Connection lost", cause }),
-      }),
-    ).pipe(Atom.keepAlive);
+      });
+    }).pipe(Atom.keepAlive);
   });
   const batches = Atom.family((key: string) => {
     const { input, paths } = decodeDiffBatch(key);
@@ -109,6 +115,9 @@ function setup(initialHeadSha?: string) {
   );
   return {
     requests,
+    reconnect() {
+      act(() => registry.set(session, registry.get(session) + 1));
+    },
     remount(headSha = initialHeadSha) {
       act(() =>
         root.render(
@@ -146,18 +155,6 @@ function setup(initialHeadSha?: string) {
     },
   };
 }
-
-it("reuses the parsed snapshot when a new route reads the same query result", async () => {
-  using parse = vi.spyOn(reviewModel, "buildReviewParsedDiff");
-  using screen = setup();
-  await screen.succeed(0, patch("first.ts"));
-  const parsed = screen.current.parsed;
-  const parses = parse.mock.calls.length;
-  screen.remount();
-  expect(screen.current.parsed).toBe(parsed);
-  expect(parse).toHaveBeenCalledTimes(parses);
-  expect(screen.requests).toHaveLength(1);
-});
 
 it("loads a withheld file on demand and drops its result when the review head changes", async () => {
   const originalHead = "a".repeat(40);
@@ -263,19 +260,6 @@ function setupEntry() {
   };
 }
 
-it("commits the loading shell and waits for the opening transition before building the diff", () => {
-  using screen = setupEntry();
-  expect(screen.events).toEqual(["shell-commit"]);
-  screen.event("transitionStart");
-  screen.frame();
-  screen.frame();
-  screen.event("transitionEnd", true);
-  expect(screen.prepare).not.toHaveBeenCalled();
-  screen.event("transitionEnd");
-  expect(screen.events).toEqual(["shell-commit", "prepare", "body-commit"]);
-  expect(screen.container.textContent).toBe("first.ts,neighbor.ts");
-});
-
 it.each(["unanimated", "missing-completion"] as const)(
   "opens the diff after a %s presentation without stranding the shell",
   (presentation) => {
@@ -345,33 +329,68 @@ it.each(["failed", "loaded"] as const)(
   },
 );
 
-it("holds further pages back until a pull to refresh has reread page one", async () => {
+it("keeps diff pages from mixing revisions when the connection returns", async () => {
   using screen = setup();
-  await screen.succeed(0, patch("first.ts", "second"));
-
-  // The pull's refetch starts a tick later, so page one still looks settled here.
-  act(() => void screen.current.onPullRefresh());
-  expect(screen.current.patch).toContain("first.ts");
-  expect(screen.current.canLoadMore).toBe(false);
+  await screen.succeed(0, patch("first.ts", "second", "before-reconnect"));
   act(() => screen.current.loadMore());
-  await act(async () => {});
-  expect(screen.requests.map((request) => request.cursor)).toEqual([null, null]);
+  await screen.succeed(1, patch("second.ts", null, "before-reconnect"));
 
-  await screen.succeed(1, patch("first.ts", "second", "pushed"));
-  expect(screen.current.patch).toContain("+pushed");
-  expect(screen.current.canLoadMore).toBe(true);
+  screen.reconnect();
+  expect(screen.requests.map((request) => request.cursor)).toEqual([
+    null,
+    "second",
+    null,
+    "second",
+  ]);
+  await screen.succeed(2, patch("first.ts", "second", "after-reconnect"));
+  await screen.succeed(3, patch("second.ts", null, "after-reconnect"));
+
+  expect(screen.current.patch).toContain("+after-reconnect");
+  expect(screen.current.patch).not.toContain("+before-reconnect");
+  expect(screen.current.parsed).toMatchObject({ kind: "files", files: [{ path: "first.ts" }] });
+
+  act(() => screen.current.loadMore());
+  expect(screen.requests.map((request) => request.cursor)).toEqual([
+    null,
+    "second",
+    null,
+    "second",
+    "second",
+  ]);
+  await screen.succeed(4, patch("second.ts", null, "reread-after-reconnect"));
+  expect(screen.current.parsed).toMatchObject({
+    kind: "files",
+    files: [{ path: "first.ts" }, { path: "second.ts" }],
+  });
+  expect(screen.current.patch).toContain("+reread-after-reconnect");
 });
 
-it("keeps only the pull request a route names", () => {
-  const pullRequest = {
-    environmentId: "environment",
-    projectId: "project",
-    repository: "owner/repo",
-    number: 1,
-    host: "git.example.com",
-    navigationUrl: "https://git.example.com/owner/repo/pull/1#discussion_r1",
-    navigationId: 2,
-  };
-  const routeParams = { ...pullRequest, commit: "abc1234", path: "src/index.ts" };
-  expect(pullRequestParams(routeParams)).toEqual(pullRequest);
+it("discards an intermediate diff page after a reconnect with unchanged edge pages", async () => {
+  using screen = setup();
+  const first = patch("first.ts", "second", "same-first");
+  const third = patch("third.ts", null, "same-third");
+  await screen.succeed(0, first);
+  act(() => screen.current.loadMore());
+  await screen.succeed(1, patch("second.ts", "third", "obsolete-middle"));
+  act(() => screen.current.loadMore());
+  await screen.succeed(2, third);
+  expect(screen.current.patch).toContain("+obsolete-middle");
+
+  screen.reconnect();
+  await screen.succeed(3, first);
+  const thirdRefetch = screen.requests.findIndex(
+    (request, index) => index >= 4 && request.cursor === "third",
+  );
+  if (thirdRefetch !== -1) await screen.succeed(thirdRefetch, third);
+
+  expect(screen.current.patch).not.toContain("+obsolete-middle");
+  expect(screen.current.parsed).toMatchObject({ kind: "files", files: [{ path: "first.ts" }] });
+
+  act(() => screen.current.loadMore());
+  const secondRefetch = screen.requests.findIndex(
+    (request, index) => index >= 4 && request.cursor === "second",
+  );
+  expect(secondRefetch).toBeGreaterThanOrEqual(4);
+  await screen.succeed(secondRefetch, patch("second.ts", "third", "current-middle"));
+  expect(screen.current.patch).toContain("+current-middle");
 });

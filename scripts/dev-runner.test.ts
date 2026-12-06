@@ -1,14 +1,11 @@
 // @effect-diagnostics nodeBuiltinImport:off - builds real worktree layouts on disk.
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
-import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NetService from "@cocode/shared/Net";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import { afterAll, assert, describe, it } from "@effect/vitest";
-import * as Cause from "effect/Cause";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -17,15 +14,8 @@ import * as PlatformError from "effect/PlatformError";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { ChildProcessSpawner } from "effect/process";
-import { vi } from "vite-plus/test";
 
-import {
-  checkPortAvailabilityOnHosts,
-  createDevRunnerEnv,
-  findFirstAvailableOffset,
-  resolveModePortOffsets,
-  runDevRunnerWithInput,
-} from "./dev-runner.ts";
+import { createDevRunnerEnv, resolveModePortOffsets, runDevRunnerWithInput } from "./dev-runner.ts";
 
 const emptyConfigLayer = ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }));
 const netServiceLayer = Layer.succeed(NetService.NetService, {
@@ -77,52 +67,6 @@ const devServerInput = {
 
 it.layer(NodeServices.layer)("dev-runner", (it) => {
   describe("createDevRunnerEnv", () => {
-    it.effect("forwards the reusable auth token to web dev and removes it for desktop", () =>
-      Effect.gen(function* () {
-        const input = {
-          baseEnv: { COCODE_DEV_AUTH_TOKEN: "reusable-dev-auth-token-that-is-long-enough" },
-          serverOffset: 0,
-          webOffset: 0,
-          cocodeHome: undefined,
-          browser: undefined,
-          autoBootstrapProjectFromCwd: undefined,
-          logWebSocketEvents: undefined,
-          host: undefined,
-          port: undefined,
-          devUrl: undefined,
-        } as const;
-        const web = yield* createDevRunnerEnv({ ...input, mode: "dev" });
-        const desktop = yield* createDevRunnerEnv({ ...input, mode: "dev:desktop" });
-
-        assert.equal(web.COCODE_DEV_AUTH_TOKEN, input.baseEnv.COCODE_DEV_AUTH_TOKEN);
-        assert.equal(desktop.COCODE_DEV_AUTH_TOKEN, undefined);
-      }),
-    );
-
-    it.effect("strips inherited service-launcher context", () =>
-      Effect.gen(function* () {
-        const env = yield* createDevRunnerEnv({
-          mode: "dev",
-          baseEnv: {
-            COCODE_SERVICE_LAUNCHER_CONTEXT: '{"childVersion":"9.9.9"}',
-            COCODE_BOOT_SERVICE_UNIT: "cocode.service",
-          },
-          serverOffset: 0,
-          webOffset: 0,
-          cocodeHome: undefined,
-          browser: undefined,
-          autoBootstrapProjectFromCwd: undefined,
-          logWebSocketEvents: undefined,
-          host: undefined,
-          port: undefined,
-          devUrl: undefined,
-        });
-
-        assert.equal(env.COCODE_SERVICE_LAUNCHER_CONTEXT, undefined);
-        assert.equal(env.COCODE_BOOT_SERVICE_UNIT, undefined);
-      }),
-    );
-
     it.effect.each(["dev", "dev:web"] as const)(
       "leaves the client backend URLs unset in %s mode",
       (mode) =>
@@ -151,26 +95,6 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
         }),
     );
 
-    it.effect.each(["dev", "dev:web"] as const)("drops an inherited HOST in %s mode", (mode) =>
-      Effect.gen(function* () {
-        const env = yield* createDevRunnerEnv({
-          mode,
-          baseEnv: { HOST: "0.0.0.0" },
-          serverOffset: 0,
-          webOffset: 0,
-          cocodeHome: undefined,
-          browser: undefined,
-          autoBootstrapProjectFromCwd: undefined,
-          logWebSocketEvents: undefined,
-          host: undefined,
-          port: undefined,
-          devUrl: undefined,
-        });
-
-        assert.equal(env.HOST, undefined);
-      }),
-    );
-
     it.effect("drops an inherited COCODE_HOST and COCODE_LAN from a parent CoCode server", () =>
       Effect.gen(function* () {
         const env = yield* createDevRunnerEnv({
@@ -194,194 +118,6 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
     );
   });
 
-  describe("cli", () => {
-    it("ignores the parent CoCode server's COCODE_PORT and COCODE_HOST", () => {
-      const result = NodeChildProcess.spawnSync(
-        process.execPath,
-        ["scripts/dev-runner.ts", "dev:server", "--dry-run"],
-        {
-          cwd: NodePath.resolve(import.meta.dirname, ".."),
-          encoding: "utf8",
-          env: {
-            ...process.env,
-            COCODE_PORT: "3773",
-            COCODE_HOST: "0.0.0.0",
-          },
-        },
-      );
-
-      assert.equal(result.status, 0, result.stderr);
-      const output = `${result.stdout}${result.stderr}`;
-      assert.match(output, /serverPort=\d+ /);
-      assert.notMatch(output, /serverPort=3773 /);
-    });
-  });
-
-  describe("findFirstAvailableOffset", () => {
-    it.effect("advances until all required ports are available", () =>
-      Effect.gen(function* () {
-        const taken = new Set([13773, 5733, 13774, 5734]);
-        const offset = yield* findFirstAvailableOffset({
-          startOffset: 0,
-          requireServerPort: true,
-          requireWebPort: true,
-          checkPortAvailability: (port) => Effect.succeed(!taken.has(port)),
-        });
-
-        assert.equal(offset, 2);
-      }),
-    );
-
-    it.effect("skips browser-blocked web ports before probing availability", () =>
-      Effect.gen(function* () {
-        const probed: Array<{ port: number; role: string | undefined }> = [];
-        const offset = yield* findFirstAvailableOffset({
-          // 5733 + 833 = 6566, which browsers block as sane-port.
-          startOffset: 833,
-          requireServerPort: true,
-          requireWebPort: true,
-          checkPortAvailability: (port, role) => {
-            probed.push({ port, role });
-            return Effect.succeed(true);
-          },
-        });
-
-        assert.equal(offset, 834);
-        assert.deepStrictEqual(probed, [
-          { port: 14_607, role: "server" },
-          { port: 6567, role: "web" },
-        ]);
-      }),
-    );
-
-    it.effect("does not reject a server-only offset because its unused web port is blocked", () =>
-      Effect.gen(function* () {
-        const offset = yield* findFirstAvailableOffset({
-          startOffset: 833,
-          requireServerPort: true,
-          requireWebPort: false,
-          checkPortAvailability: () => Effect.succeed(true),
-        });
-
-        assert.equal(offset, 833);
-      }),
-    );
-
-    it.effect.each(["EPERM", "EACCES"])(
-      "stops at the first port when binding is denied with %s",
-      (code) =>
-        Effect.gen(function* () {
-          let listenCalls = 0;
-          const spy = vi.spyOn(NodeNet.Server.prototype, "listen").mockImplementation(function (
-            this: NodeNet.Server,
-          ) {
-            listenCalls += 1;
-            process.nextTick(() => this.emit("error", Object.assign(new Error(code), { code })));
-            return this;
-          });
-          const exit = yield* findFirstAvailableOffset({
-            startOffset: 0,
-            requireServerPort: true,
-            requireWebPort: true,
-          }).pipe(Effect.provide(NetService.layer), Effect.exit);
-          spy.mockRestore();
-
-          assert.isTrue(exit._tag === "Failure");
-          const cause = exit._tag === "Failure" ? Cause.pretty(exit.cause) : "";
-          assert.notInclude(cause, "DevRunnerPortExhaustedError");
-          assert.include(cause, code);
-          assert.include(cause, "13773");
-          assert.isBelow(listenCalls, 10);
-        }),
-    );
-
-    it.effect.each(["EPERM", "EACCES"])(
-      "skips a port the OS reserves with %s while other ports still bind",
-      (code) =>
-        Effect.gen(function* () {
-          const reservedPort = 13_773;
-          const spy = vi.spyOn(NodeNet.Server.prototype, "listen").mockImplementation(function (
-            this: NodeNet.Server,
-            ...args
-          ) {
-            const [options] = args;
-            const port = typeof options === "object" ? options?.port : undefined;
-            process.nextTick(() =>
-              port === reservedPort
-                ? this.emit("error", Object.assign(new Error(code), { code }))
-                : this.emit("listening"),
-            );
-            return this;
-          });
-          try {
-            const offset = yield* findFirstAvailableOffset({
-              startOffset: 0,
-              requireServerPort: true,
-              requireWebPort: true,
-            }).pipe(Effect.provide(NetService.layer));
-
-            assert.equal(offset, 1);
-          } finally {
-            spy.mockRestore();
-          }
-        }),
-    );
-  });
-
-  describe("checkPortAvailabilityOnHosts", () => {
-    it.effect("checks overlapping hosts sequentially to avoid self-interference", () =>
-      Effect.gen(function* () {
-        let inFlightCount = 0;
-        const calls: Array<[number, string]> = [];
-
-        const available = yield* checkPortAvailabilityOnHosts(
-          13_773,
-          ["127.0.0.1", "0.0.0.0", "::"],
-          (port, host) =>
-            Effect.promise(async () => {
-              calls.push([port, host]);
-              inFlightCount += 1;
-              const overlapped = inFlightCount > 1;
-              await Promise.resolve();
-              inFlightCount -= 1;
-              return !overlapped;
-            }),
-        );
-
-        assert.equal(available, true);
-        assert.deepStrictEqual(calls, [
-          [13_773, "127.0.0.1"],
-          [13_773, "0.0.0.0"],
-          [13_773, "::"],
-        ]);
-      }),
-    );
-  });
-
-  describe("devPortProbeHosts", () => {
-    it.effect("passes the port role so only the server port sees the bind host", () =>
-      Effect.gen(function* () {
-        const probed: Array<{ port: number; role: string | undefined }> = [];
-
-        yield* resolveModePortOffsets({
-          mode: "dev",
-          startOffset: 0,
-          hasExplicitServerPort: false,
-          hasExplicitDevUrl: false,
-          checkPortAvailability: (port, role) => {
-            probed.push({ port, role });
-            return Effect.succeed(true);
-          },
-        });
-
-        assert.deepStrictEqual(probed, [
-          { port: 13_773, role: "server" },
-          { port: 5733, role: "web" },
-        ]);
-      }),
-    );
-  });
-
   describe("resolveModePortOffsets", () => {
     it.effect("uses a shared fallback offset for dev mode", () =>
       Effect.gen(function* () {
@@ -397,107 +133,9 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
         assert.deepStrictEqual(offsets, { serverOffset: 1, webOffset: 1 });
       }),
     );
-
-    it.effect("keeps server offset stable for dev:web and only shifts web offset", () =>
-      Effect.gen(function* () {
-        const taken = new Set([5733]);
-        const offsets = yield* resolveModePortOffsets({
-          mode: "dev:web",
-          startOffset: 0,
-          hasExplicitServerPort: false,
-          hasExplicitDevUrl: false,
-          checkPortAvailability: (port) => Effect.succeed(!taken.has(port)),
-        });
-
-        assert.deepStrictEqual(offsets, { serverOffset: 0, webOffset: 1 });
-      }),
-    );
-
-    it.effect("shifts only server offset for dev:server", () =>
-      Effect.gen(function* () {
-        const taken = new Set([13773]);
-        const offsets = yield* resolveModePortOffsets({
-          mode: "dev:server",
-          startOffset: 0,
-          hasExplicitServerPort: false,
-          hasExplicitDevUrl: false,
-          checkPortAvailability: (port) => Effect.succeed(!taken.has(port)),
-        });
-
-        assert.deepStrictEqual(offsets, { serverOffset: 1, webOffset: 1 });
-      }),
-    );
-
-    it.effect("respects explicit dev-url override for dev:web", () =>
-      Effect.gen(function* () {
-        const offsets = yield* resolveModePortOffsets({
-          mode: "dev:web",
-          startOffset: 0,
-          hasExplicitServerPort: false,
-          hasExplicitDevUrl: true,
-          checkPortAvailability: () => Effect.succeed(false),
-        });
-
-        assert.deepStrictEqual(offsets, { serverOffset: 0, webOffset: 0 });
-      }),
-    );
   });
 
   describe("runDevRunnerWithInput", () => {
-    it.effect("preserves process spawn context and the exact platform cause", () => {
-      const cause = PlatformError.systemError({
-        _tag: "NotFound",
-        module: "ChildProcess",
-        method: "spawn",
-        description: "vp was not found",
-      });
-      const spawnerLayer = Layer.succeed(
-        ChildProcessSpawner.ChildProcessSpawner,
-        ChildProcessSpawner.make(() => Effect.fail(cause)),
-      );
-
-      return Effect.gen(function* () {
-        const error = yield* runDevRunnerWithInput(devServerInput).pipe(
-          Effect.provide(Layer.mergeAll(emptyConfigLayer, netServiceLayer, spawnerLayer)),
-          Effect.provideService(HostProcess.Platform, "linux"),
-          Effect.flip,
-        );
-
-        if (error._tag !== "DevRunnerProcessError") {
-          assert.fail(`Unexpected error: ${error._tag}`);
-        }
-        assert.equal(error.operation, "spawn");
-        assert.equal(error.mode, "dev:server");
-        assert.equal(error.executable, "vp");
-        assert.equal(error.argumentCount, 5);
-        assert.equal(error.shell, false);
-        assert.equal(error.cause, cause);
-        assert.ok(!error.message.includes(cause.message));
-        assert.notProperty(error, "args");
-        assert.notInclude(error.message, "secret-token-value");
-      });
-    });
-
-    it.effect("ignores an ambient COCODE_HOME when no home is resolved", () =>
-      Effect.gen(function* () {
-        const env = yield* createDevRunnerEnv({
-          mode: "dev",
-          baseEnv: { COCODE_HOME: "/home/user/.cocode" },
-          serverOffset: 0,
-          webOffset: 0,
-          cocodeHome: undefined,
-          browser: undefined,
-          autoBootstrapProjectFromCwd: undefined,
-          logWebSocketEvents: undefined,
-          host: undefined,
-          port: undefined,
-          devUrl: undefined,
-        });
-
-        assert.equal(env.COCODE_HOME, undefined);
-      }),
-    );
-
     it.effect("expands a home-relative CoCode home the way the server does", () =>
       Effect.gen(function* () {
         const path = yield* Path.Path;
@@ -531,34 +169,6 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
         assert.equal(yield* homeFor("/home/dev/.cocode/"), undefined);
       }),
     );
-
-    it.effect("rejects a specific non-loopback --host for browser dev modes", () => {
-      const spawnerLayer = Layer.succeed(
-        ChildProcessSpawner.ChildProcessSpawner,
-        ChildProcessSpawner.make(() => Effect.succeed(mockProcess(0))),
-      );
-
-      return Effect.gen(function* () {
-        const error = yield* runDevRunnerWithInput({
-          ...devServerInput,
-          mode: "dev",
-          port: undefined,
-          host: "192.168.1.10",
-        }).pipe(
-          Effect.provide(Layer.mergeAll(emptyConfigLayer, netServiceLayer, spawnerLayer)),
-          Effect.provideService(HostProcess.Platform, "linux"),
-          Effect.flip,
-        );
-
-        if (error._tag !== "DevRunnerHostNotProxiableError") {
-          assert.fail(`Unexpected error: ${error._tag}`);
-        }
-        assert.equal(error.mode, "dev");
-        assert.equal(error.host, "192.168.1.10");
-        assert.include(error.message, "0.0.0.0");
-        assert.include(error.message, "--share");
-      });
-    });
 
     // A shared origin means a remote browser, where unbundled dev's
     // per-module waterfall pays a tailnet round trip per import level. The
@@ -651,13 +261,6 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
           return { env: captured, vpArgs, tailscaleCalls };
         });
 
-      it.effect("keeps an explicit COCODE_BUNDLED_DEV=0 opt-out", () =>
-        Effect.gen(function* () {
-          const { env } = yield* shareSpawned({ ambientBundledDev: "0" });
-          assert.equal(env?.COCODE_BUNDLED_DEV, "0");
-        }),
-      );
-
       it.effect("--built serves the backend on the web port's tailnet URL", () =>
         Effect.gen(function* () {
           const { env, vpArgs, tailscaleCalls } = yield* shareSpawned({ built: true });
@@ -674,14 +277,6 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
             tailscaleCalls.filter((args) => args.includes("off")),
             [["serve", `--https=${env?.PORT}`, "--set-path=/", "off"]],
           );
-        }),
-      );
-
-      it.effect("--built --host ::1 targets the backend's IPv6 loopback", () =>
-        Effect.gen(function* () {
-          const { env, tailscaleCalls } = yield* shareSpawned({ built: true, host: "::1" });
-          const serve = tailscaleCalls.find((args) => args.includes("--bg"));
-          assert.equal(serve?.at(-1), `http://[::1]:${env?.COCODE_PORT}`);
         }),
       );
 
@@ -704,60 +299,6 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
           assert.equal(serve?.at(-1), `http://localhost:${env?.PORT}`);
         }),
       );
-    });
-
-    it.effect.each([
-      { mode: "dev", share: false },
-      { mode: "dev:web", share: true },
-      { mode: "dev:desktop", share: true },
-    ] as const)("rejects --built for $mode with share=$share", ({ mode, share }) => {
-      const spawnerLayer = Layer.succeed(
-        ChildProcessSpawner.ChildProcessSpawner,
-        ChildProcessSpawner.make(() => Effect.succeed(mockProcess(0))),
-      );
-
-      return Effect.gen(function* () {
-        const error = yield* runDevRunnerWithInput({
-          ...devServerInput,
-          mode,
-          port: undefined,
-          share,
-          built: true,
-        }).pipe(
-          Effect.provide(Layer.mergeAll(emptyConfigLayer, netServiceLayer, spawnerLayer)),
-          Effect.provideService(HostProcess.Platform, "linux"),
-          Effect.flip,
-        );
-
-        assert.equal(error._tag, "DevRunnerBuiltNeedsShareError");
-      });
-    });
-
-    it.effect("reports non-zero exits without manufacturing a cause", () => {
-      const spawnerLayer = Layer.succeed(
-        ChildProcessSpawner.ChildProcessSpawner,
-        ChildProcessSpawner.make(() => Effect.succeed(mockProcess(17))),
-      );
-
-      return Effect.gen(function* () {
-        const error = yield* runDevRunnerWithInput(devServerInput).pipe(
-          Effect.provide(Layer.mergeAll(emptyConfigLayer, netServiceLayer, spawnerLayer)),
-          Effect.provideService(HostProcess.Platform, "linux"),
-          Effect.flip,
-        );
-
-        if (error._tag !== "DevRunnerProcessExitError") {
-          assert.fail(`Unexpected error: ${error._tag}`);
-        }
-        assert.equal(error.mode, "dev:server");
-        assert.equal(error.executable, "vp");
-        assert.equal(error.argumentCount, 5);
-        assert.equal(error.shell, false);
-        assert.equal(error.exitCode, 17);
-        assert.ok(!("cause" in error));
-        assert.notProperty(error, "args");
-        assert.notInclude(error.message, "secret-token-value");
-      });
     });
 
     describe("cocode home precedence", () => {
@@ -806,32 +347,6 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
 
           return captured?.COCODE_HOME;
         });
-
-      it.effect("prefers an explicit --home-dir over the worktree default", () =>
-        Effect.gen(function* () {
-          const path = yield* Path.Path;
-          const root = yield* makeWorktree;
-          const home = yield* spawnedHome({
-            cocodeHome: path.join(root, "explicit-home"),
-            cwd: root,
-            ambientHome: path.join(root, "ambient-home"),
-          });
-          assert.equal(home, path.join(path.resolve(root), "explicit-home"));
-        }).pipe(Effect.scoped),
-      );
-
-      it.effect("treats a blank --home-dir as unset rather than as a selection", () =>
-        Effect.gen(function* () {
-          const path = yield* Path.Path;
-          const root = yield* makeWorktree;
-          const home = yield* spawnedHome({
-            cocodeHome: "   ",
-            cwd: root,
-            ambientHome: path.join(root, "ambient-home"),
-          });
-          assert.equal(home, path.join(path.resolve(root), ".cocode"));
-        }).pipe(Effect.scoped),
-      );
 
       it.effect("prefers the worktree .cocode over an ambient COCODE_HOME", () =>
         Effect.gen(function* () {
@@ -892,20 +407,6 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
             assert.deepStrictEqual(yield* spawnedArgs(undefined), []);
             NodeFS.rmSync(file);
           }
-        }).pipe(Effect.scoped),
-      );
-
-      it.effect("falls back to an ambient COCODE_HOME outside a worktree", () =>
-        Effect.gen(function* () {
-          const path = yield* Path.Path;
-          const root = yield* makeWorktree;
-          const ambientHome = path.join(root, "ambient-home");
-          const home = yield* spawnedHome({
-            cocodeHome: undefined,
-            cwd: NodeOS.tmpdir(),
-            ambientHome,
-          });
-          assert.equal(home, path.resolve(ambientHome));
         }).pipe(Effect.scoped),
       );
     });

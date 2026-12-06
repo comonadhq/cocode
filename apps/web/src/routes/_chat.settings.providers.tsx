@@ -20,13 +20,13 @@ function SettingsProvidersRoute() {
     <ProviderSettingsPanel
       environmentId={environment.environmentId}
       {...(target.instanceId ? { instanceId: target.instanceId } : {})}
-      projectIds={
-        scope.kind === "project" || scope.kind === "checkout"
-          ? scope.members
+      {...(scope.kind === "project" || scope.kind === "checkout"
+        ? {
+            projectIds: scope.members
               .filter((member) => member.environmentId === environment.environmentId)
-              .map((member) => member.id)
-          : []
-      }
+              .map((member) => member.id),
+          }
+        : {})}
       scoped
     />
   );

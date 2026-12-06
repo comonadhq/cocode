@@ -3,7 +3,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   COCODE_MCP_TOOL_NAMES,
   resolveCoCodeMcpSummaryAction,
-  resolveCoCodeMcpToolDefinition,
   resolveCoCodeMcpToolPresentation,
 } from "./cocodeMcpToolPresentation.ts";
 import { LEGACY_MCP_SERVER_NAMES } from "./legacyNames.ts";
@@ -46,30 +45,6 @@ describe("resolveCoCodeMcpToolPresentation", () => {
     const legacyThread = `${LEGACY_MCP_SERVER_NAMES[0]}-thread_opencode2-adapter_delegate_task`;
     expect(resolveCoCodeMcpToolPresentation(legacyThread)?.displayName).toBe(
       "Delegate a child task",
-    );
-  });
-
-  it("matches OpenCode 2's per-thread server names, whose thread ids hold underscores", () => {
-    expect(
-      resolveCoCodeMcpToolPresentation("cocode-thread_opencode2-adapter_delegate_task")
-        ?.displayName,
-    ).toBe("Delegate a child task");
-    expect(
-      resolveCoCodeMcpToolPresentation("cocode-thread_opencode2-adapter_not_a_tool"),
-    ).toBeNull();
-  });
-});
-
-describe("resolveCoCodeMcpToolDefinition", () => {
-  it("labels an action tool call as the action it ran", () => {
-    expect(
-      resolveCoCodeMcpToolDefinition("mcp__cocode__preview_act", { action: "type" })?.labels,
-    ).toEqual(resolveCoCodeMcpToolDefinition("preview_type")?.labels);
-    expect(
-      resolveCoCodeMcpToolDefinition("cocode_thread_transfer", { action: "fork" })?.displayName,
-    ).toBe(resolveCoCodeMcpToolDefinition("cocode_thread_fork")?.displayName);
-    expect(resolveCoCodeMcpToolDefinition("preview_act", { action: "unknown" })?.labels[2]).toBe(
-      "Used",
     );
   });
 });

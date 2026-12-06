@@ -58,12 +58,15 @@ const steadyShells = createSteadyShellAtoms({
   connectionStateAtom: environmentCatalog.stateAtom,
 });
 export const steadyShellsHoldingAtom = steadyShells.holdingAtom;
-export const steadyNavigationThreadShellsAtom = createEnvironmentThreadShellAtoms({
+const steadyNavigationShells = createEnvironmentThreadShellAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
   snapshotAtom: steadyShells.snapshotAtom,
   hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
-}).navigationThreadShellsAtom;
+});
+export const steadyNavigationThreadShellsAtom = steadyNavigationShells.navigationThreadShellsAtom;
+export const steadyLiveNavigationThreadShellsAtom =
+  steadyNavigationShells.liveNavigationThreadShellsAtom;
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,
   pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,

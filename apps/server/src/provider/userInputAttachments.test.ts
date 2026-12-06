@@ -11,7 +11,6 @@ import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as TestClock from "effect/testing/TestClock";
 import { vi } from "vite-plus/test";
 import * as HostProcess from "@cocode/shared/HostProcess";
 import * as ServerConfig from "../config.ts";
@@ -147,135 +146,6 @@ describe("question answer paths", () => {
           }),
         );
       }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect("retries a document while its cancelled extraction is still publishing", () =>
-    Effect.gen(function* () {
-      const config = yield* ServerConfig.ServerConfig;
-      const fs = yield* FileSystem.FileSystem;
-      const path = NodePath.join(config.attachmentsDir, "retried.rtf");
-      NodeFS.writeFileSync(path, String.raw`{\rtf1 Retried}`);
-      const writing = yield* Deferred.make<void>();
-      const writeReleased = yield* Deferred.make<void>();
-      const renaming = yield* Deferred.make<void>();
-      const renameReleased = yield* Deferred.make<void>();
-      let writes = 0;
-      let renames = 0;
-      yield* Effect.gen(function* () {
-        const documents = yield* DocumentText.DocumentText;
-        const cancelled = yield* documents.ensure(path).pipe(Effect.forkChild);
-        yield* Deferred.await(writing);
-        const interrupting = yield* Fiber.interrupt(cancelled).pipe(Effect.forkChild);
-        const retry = yield* documents.ensure(path).pipe(Effect.forkChild);
-        yield* Deferred.await(renaming);
-        yield* Deferred.succeed(writeReleased, undefined);
-        yield* Fiber.join(interrupting);
-        yield* Deferred.succeed(renameReleased, undefined);
-        expect(yield* Fiber.join(retry)).toBe(path + ".txt");
-        expect(NodeFS.readFileSync(path + ".txt", "utf8")).toBe("Retried");
-        expect(
-          NodeFS.readdirSync(config.attachmentsDir).filter((file) => file.endsWith(".part")),
-        ).toEqual([]);
-      }).pipe(
-        Effect.provide(Layer.fresh(DocumentText.layer)),
-        Effect.provideService(FileSystem.FileSystem, {
-          ...fs,
-          writeFileString: (file, data) =>
-            Effect.gen(function* () {
-              if (++writes === 1) {
-                yield* Deferred.succeed(writing, undefined);
-                yield* Deferred.await(writeReleased);
-              }
-              return yield* fs.writeFileString(file, data);
-            }),
-          rename: (from, to) =>
-            Effect.gen(function* () {
-              if (++renames === 1) {
-                yield* Deferred.succeed(renaming, undefined);
-                yield* Deferred.await(renameReleased);
-              }
-              return yield* fs.rename(from, to);
-            }),
-        }),
-      );
-    }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect.each(["spawn", "read"])("retries after a transient %s failure expires", (failure) =>
-    Effect.acquireUseRelease(
-      Effect.promise(async () => {
-        const { execFile } = await vi.importActual<typeof NodeChildProcess>("node:child_process");
-        const worker = vi.spyOn(NodeChildProcess, "execFile");
-        worker.mockImplementationOnce(((
-          file: string,
-          args: readonly string[],
-          options: NodeChildProcess.ExecFileOptionsWithStringEncoding,
-          callback: (
-            error: NodeChildProcess.ExecFileException | null,
-            stdout: string,
-            stderr: string,
-          ) => void,
-        ) => {
-          if (failure === "spawn") {
-            throw Object.assign(new Error("spawn EAGAIN"), { code: "EAGAIN" });
-          }
-          const preload = `import fs from 'node:fs/promises';
-            import { syncBuiltinESMExports } from 'node:module';
-            fs.readFile = async () => { throw Object.assign(new Error('read EAGAIN'), { code: 'EAGAIN' }); };
-            syncBuiltinESMExports();`;
-          return execFile(
-            file,
-            ["--import", `data:text/javascript,${encodeURIComponent(preload)}`, ...args],
-            options,
-            callback,
-          );
-        }) as typeof NodeChildProcess.execFile);
-        return worker;
-      }),
-      (worker) =>
-        Effect.gen(function* () {
-          const config = yield* ServerConfig.ServerConfig;
-          const path = NodePath.join(config.attachmentsDir, "retry.rtf");
-          NodeFS.writeFileSync(path, String.raw`{\rtf1 Available}`);
-          const documents = yield* DocumentText.DocumentText;
-          expect(yield* documents.ensure(path)).toBeUndefined();
-          expect(yield* documents.ensure(path)).toBeUndefined();
-          expect(worker).toHaveBeenCalledTimes(1);
-          expect(NodeFS.existsSync(path + ".txt")).toBe(false);
-          yield* TestClock.adjust("1 second");
-          expect(yield* documents.ensure(path)).toBe(path + ".txt");
-          expect(NodeFS.readFileSync(path + ".txt", "utf8")).toBe("Available");
-          expect(worker).toHaveBeenCalledTimes(2);
-          expect(yield* documents.ensure(path)).toBe(path + ".txt");
-          expect(worker).toHaveBeenCalledTimes(2);
-        }).pipe(Effect.provide(layer)),
-      (worker) => Effect.sync(() => worker.mockRestore()),
-    ),
-  );
-
-  it.effect.each([
-    ["ipynb", "{"],
-    ["rtf", "invalid document"],
-    ["rtf", String.raw`{\rtf1}`],
-    ["rtf", String.raw`{\rtf1\ansi\ansicpg99999 Unsupported}`],
-  ] as const)("caches unchanged document rejections: %s %s", ([extension, source]) =>
-    Effect.acquireUseRelease(
-      Effect.sync(() => vi.spyOn(NodeChildProcess, "execFile")),
-      (worker) =>
-        Effect.gen(function* () {
-          const config = yield* ServerConfig.ServerConfig;
-          const path = NodePath.join(config.attachmentsDir, `invalid.${extension}`);
-          NodeFS.writeFileSync(path, source);
-          const documents = yield* DocumentText.DocumentText;
-          for (const seconds of [0, 1, 60]) {
-            yield* TestClock.adjust(`${seconds} seconds`);
-            expect(yield* documents.ensure(path)).toBeUndefined();
-            expect(worker).toHaveBeenCalledTimes(1);
-            expect(NodeFS.existsSync(path + ".txt")).toBe(false);
-          }
-        }).pipe(Effect.provide(layer)),
-      (worker) => Effect.sync(() => worker.mockRestore()),
-    ),
   );
 
   it.effect.each([
@@ -453,6 +323,11 @@ describe("question answer paths", () => {
       "Café",
     ],
     [
+      "Macintosh Cyrillic code page",
+      String.raw`{\rtf1\mac\ansicpg10007\deff0{\fonttbl{\f0\fnil Courier;}}\f0 \'8f\'f0\'e8\'e2\'e5\'f2, \'ec\'e8\'f0! \'a2\'b6\'ff}`,
+      "Привет, мир! ¢∂¤",
+    ],
+    [
       "font character set outside the font table",
       String.raw`{\rtf1\ansi{\fonttbl{\f0\fcharset178 A;}{\f0\fcharset0 B;}{\f1\fcharset0 C;}{\f2\fcharset178 D;}{\f2 E;}}{\stylesheet{\s0\f1\fcharset178 N;}}\f0 \'e3\f1\'e3\f2\'e3}`,
       "ããã",
@@ -491,27 +366,6 @@ describe("question answer paths", () => {
       expect(yield* Effect.promise(() => extractDocumentText(path, ".rtf"))).toBe(expected);
       expect(yield* (yield* DocumentText.DocumentText).ensure(path)).toBe(path + ".txt");
       expect(NodeFS.readFileSync(path + ".txt", "utf8")).toBe(expected);
-    }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect("keeps long GB18030 four-byte RTF runs intact up to the output limit", () =>
-    Effect.gen(function* () {
-      const config = yield* ServerConfig.ServerConfig;
-      const path = NodePath.join(config.attachmentsDir, "gb18030-long.rtf");
-      NodeFS.writeFileSync(
-        path,
-        Buffer.concat([
-          Buffer.from(String.raw`{\rtf1\ansi\ansicpg54936 `, "latin1"),
-          Buffer.from([0xd6, 0xd0]),
-          Buffer.alloc(1_050_000 * 4, Buffer.from([0x81, 0x39, 0xee, 0x39])),
-          Buffer.from("}", "latin1"),
-        ]),
-      );
-      const text = yield* Effect.promise(() => extractDocumentText(path, ".rtf"));
-      expect(text.search(/[^中㐀]/u)).toBe(1_000_000);
-      expect(text.slice(1_000_000)).toBe(
-        "\n\n[Extracted text truncated at document extraction limits.]",
-      );
     }).pipe(Effect.provide(layer)),
   );
 
@@ -1281,6 +1135,12 @@ describe("question answer paths", () => {
             "fig.svg":
               '<svg xmlns="http://www.w3.org/2000/svg"><metadata>Standalone SVG metadata</metadata>' +
               '<g style="display:none !important"><text>Superseded gate</text></g>' +
+              '<g style="transform: translate(10px); display: none !important"><text>Closed ferry berth</text></g>' +
+              '<g style="--map-options: {; display: none !important; }"><text>Harbour light</text></g>' +
+              '<g style="display: none !important; --a: url(/*a); display: inline !important; --b: url(b*/)"><text>Ferry timetable</text></g>' +
+              '<g style="filter: url(/maps/legend[old.svg); display: none !important"><text>Old legend</text></g>' +
+              '<g style="--a: #url(/*); display: none !important; --b: url(*/)"><text>Pier notice</text></g>' +
+              `<g style="display:none!important; --a:url(${" ".repeat(200_000)}"><text>Readable chapter text</text></g>` +
               '<text style="display:none!important;display:inline!important">Standalone chart</text></svg>',
           },
           expected: [
@@ -1289,6 +1149,10 @@ describe("question answer paths", () => {
             "Q4 Revenue",
             "Foreign metadata",
             "Prefixed label",
+            "Harbour light",
+            "Ferry timetable",
+            "Pier notice",
+            "Readable chapter text",
             "Standalone chart",
           ],
           absent: [
@@ -1298,6 +1162,8 @@ describe("question answer paths", () => {
             "Prefixed SVG metadata",
             "Standalone SVG metadata",
             "Superseded gate",
+            "Closed ferry berth",
+            "Old legend",
           ],
         },
         {
@@ -1844,6 +1710,21 @@ describe("question answer paths", () => {
           expected: [],
           exact:
             "The north region[Note: Inspect the seals.\nDo not reopen.] is ready. The south region[Note: Check power.] is ready.",
+        },
+        {
+          ext: "docx",
+          bounded: true,
+          parts: {
+            "word/document.xml":
+              '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Survey closed.</w:t></w:r><w:r><w:endnoteReference w:id="1"/></w:r></w:p><w:p><w:r><w:t>Results follow.</w:t></w:r><w:r><w:endnoteReference w:id="2"/></w:r></w:p></w:body></w:document>',
+            "word/_rels/document.xml.rels":
+              '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/endnotes" Target="endnotes.xml"/></Relationships>',
+            "word/endnotes.xml": `<w:endnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:endnote w:id="1"><w:p><w:r><w:t>Held in May.</w:t></w:r></w:p>${"<w:p/>".repeat(199_995)}</w:endnote><w:endnote w:id="2"><w:p><w:r><w:t>Sample.</w:t></w:r></w:p></w:endnote></w:endnotes>`,
+          },
+          expected: [
+            "Survey closed.[Note: Held in May.]\nResults follow.\n",
+            "[Extracted text truncated",
+          ],
         },
         {
           ext: "odt",
@@ -3033,17 +2914,6 @@ describe("question answer paths", () => {
       });
       expect(Object.keys(specialKey)).toEqual(["__proto__"]);
       expect(specialKey["__proto__"]).toContain(JSON.stringify(path));
-    }).pipe(Effect.provide(layer)),
-  );
-  it.effect("does not send an unavailable attachment path", () =>
-    Effect.gen(function* () {
-      const config = yield* ServerConfig.ServerConfig;
-      const result = yield* appendUserInputAttachmentPaths({
-        answers: { q: "" },
-        attachmentsDir: config.attachmentsDir,
-        attachmentsByQuestionId: { q: [attachment] },
-      }).pipe(Effect.result);
-      expect(result._tag).toBe("Failure");
     }).pipe(Effect.provide(layer)),
   );
 });

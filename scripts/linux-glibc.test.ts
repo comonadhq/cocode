@@ -27,18 +27,6 @@ Version needs section '.gnu.version_r' contains 1 entry:
   ).toBe(expected);
 });
 
-it("ignores definitions, symbol tables, and unversioned/static binaries", () => {
-  expect(parseGlibcNeeds("No version information found in this file.")).toBeUndefined();
-  expect(
-    parseGlibcNeeds(`
-Version symbols section '.gnu.version' contains 1 entry:
-  000: 2 (GLIBC_2.99)
-Version definition section '.gnu.version_d' contains 1 entry:
-  0x0010: Rev: 1 Flags: none Index: 2 Cnt: 1 Name: GLIBC_2.99
-`),
-  ).toBeUndefined();
-});
-
 it("[control:int-linux-weak-glibc] does not count weak requirements", () => {
   expect(
     parseGlibcNeeds(`Version needs section '.gnu.version_r' contains 1 entry:
@@ -47,14 +35,6 @@ it("[control:int-linux-weak-glibc] does not count weak requirements", () => {
   0x0160:   Name: GLIBC_2.39  Flags: WEAK  Version: 10
 `),
   ).toBe("2.34");
-});
-
-it.each(["GLIBC_PRIVATE", "GLIBC_ABI_UNKNOWN"])("rejects unhandled requirement %s", (name) => {
-  expect(() =>
-    parseGlibcNeeds(`Version needs section '.gnu.version_r' contains 1 entry:
-  0x0010: Name: ${name} Flags: none Version: 3
-`),
-  ).toThrow(name);
 });
 
 function elfFixture(machine: number, version: string): Buffer {

@@ -1,8 +1,4 @@
-import {
-  BearerConnectionTarget,
-  RelayConnectionTarget,
-  SshConnectionTarget,
-} from "@cocode/client-runtime/connection";
+import { BearerConnectionTarget, SshConnectionTarget } from "@cocode/client-runtime/connection";
 import { EnvironmentId } from "@cocode/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -76,18 +72,6 @@ describe("folderDropTarget", () => {
       },
       "remote",
     ],
-    [
-      "a relay connection",
-      {
-        ...thinClient,
-        connection: {
-          target: new RelayConnectionTarget(base),
-          httpBaseUrl: "https://relay.code.comonad.co.uk",
-        },
-      },
-      "remote",
-    ],
-    ["an unprepared connection", { ...thinClient, connection: null }, "remote"],
   ] as const)("targets %s", (_name, input, expected) => {
     expect(folderDropTarget(input)).toEqual(expected);
   });

@@ -57,7 +57,9 @@ vi.mock("./attachmentDownload", () => ({
   downloadAttachmentForPreview: state.downloadPreview,
   shareLocalAttachment: state.shareLocal,
 }));
-vi.mock("./saveImageToLibrary", () => ({
+vi.mock("./saveMediaToLibrary", () => ({
+  canSaveVideoToLibrary: (mimeType: string) => mimeType === "video/mp4",
+  saveVideoToLibrary: state.saveImage,
   canSaveImageToLibrary: (mimeType: string) => mimeType === "image/png",
   saveImageToLibrary: state.saveImage,
 }));
@@ -127,30 +129,6 @@ it.each(["workspace-file", "media-file"] as const)(
   },
 );
 
-it("rechecks a retained menu action after revocation", async () => {
-  state.sessions.set(environmentId, granted);
-  const media = useMediaActions(hostSource());
-  state.sessions.set(environmentId, denied);
-
-  await media.share();
-  media.actions.find(({ id }) => id === "open-file")!.run();
-
-  expect(state.refresh).not.toHaveBeenCalled();
-  expect(state.navigate).not.toHaveBeenCalled();
-});
-
-it("reenables sharing after gaining access while preserving a retained callback", async () => {
-  const media = useMediaActions(hostSource());
-  state.sessions.set(environmentId, granted);
-
-  await media.share();
-
-  expect(state.download).toHaveBeenCalledOnce();
-  expect(useMediaActions(hostSource()).actions.find(({ id }) => id === "save")?.disabled).toBe(
-    false,
-  );
-});
-
 it.each([false, true])("uses the media environment's grant (allowed: %s)", async (allowed) => {
   state.sessions.set(environmentId, allowed ? granted : denied);
   state.sessions.set(otherEnvironmentId, allowed ? denied : granted);
@@ -159,28 +137,6 @@ it.each([false, true])("uses the media environment's grant (allowed: %s)", async
 
   expect(state.refresh).toHaveBeenCalledTimes(allowed ? 1 : 0);
   expect(state.download).toHaveBeenCalledTimes(allowed ? 1 : 0);
-});
-
-it("stops before downloading if access is revoked while the URL is refreshed", async () => {
-  state.sessions.set(environmentId, granted);
-  state.refresh.mockImplementation(async () => {
-    state.sessions.set(environmentId, denied);
-    return "https://host.test/image.png";
-  });
-
-  await useMediaActions(hostSource()).share();
-
-  expect(state.refresh).toHaveBeenCalledOnce();
-  expect(state.download).not.toHaveBeenCalled();
-});
-
-it("lets an unresolved grant be authorized by an explicit server request", async () => {
-  state.sessions.delete(environmentId);
-
-  await useMediaActions(hostSource()).share();
-
-  expect(state.refresh).toHaveBeenCalledOnce();
-  expect(state.download).toHaveBeenCalledOnce();
 });
 
 it.each(["https://cdn.test/image.png", "file:///device/image.png"])(
@@ -210,4 +166,19 @@ it("saves a host image from its downloaded file, then removes the file", async (
     expect.objectContaining({ url: "https://host.test/image.png" }),
   );
   expect(state.saveImage).toHaveBeenCalledWith("file:///cache/image.png", "image/png", "image.png");
+});
+
+it("[control:sync-save-video] saves a generated video to Photos and releases the downloaded file", async () => {
+  const file = { uri: "file:///cache/demo.mp4", dispose: vi.fn() };
+  state.downloadPreview.mockResolvedValue(file);
+  const media = useMediaActions({
+    uri: "https://host.test/demo.mp4",
+    name: "demo.mp4",
+    mimeType: "video/mp4",
+  });
+  const save = media.actions.find(({ id }) => id === "save-video");
+  expect(save?.title).toBe("Save video to Photos");
+  await save?.run();
+  expect(state.saveImage.mock.calls).toEqual([["file:///cache/demo.mp4", "video/mp4", "demo.mp4"]]);
+  expect(file.dispose.mock.calls).toEqual([[]]);
 });

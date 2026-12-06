@@ -19,7 +19,7 @@ import * as AgentSessionScanner from "../project/AgentSessionScanner.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
-import * as ScratchThreadPromotion from "../project/ScratchThreadPromotion.ts";
+import * as ThreadWorkspaceService from "../project/ThreadWorkspaceService.ts";
 import * as AttachmentClaims from "./AttachmentClaims.ts";
 import * as CheckpointCaptureService from "./CheckpointCaptureService.ts";
 import * as CheckpointService from "./CheckpointService.ts";
@@ -61,6 +61,7 @@ import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as WorkflowRuntime from "../workflows/WorkflowRuntime.ts";
 import * as ThreadIssueService from "./ThreadIssueService.ts";
+import * as ThreadImportService from "./ThreadImportService.ts";
 import * as ThreadLaunchService from "./ThreadLaunchService.ts";
 import * as ThreadForkService from "./ThreadForkService.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
@@ -161,6 +162,7 @@ const layerProviderSessionManagerProvided = ProviderSessionManager.layer.pipe(
       layerProviderEventIngestorProvided,
       ProjectionStore.layer,
       ProviderInstallationGate.layer,
+      ThreadCommandExecutor.layer,
     ),
   ),
 );
@@ -320,6 +322,15 @@ const layerThreadLaunchProvided = ThreadLaunchService.layer.pipe(
     ).pipe(Layer.provideMerge(layerProjectService)),
   ),
 );
+const layerThreadImportProvided = ThreadImportService.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      layerEventSink,
+      layerThreadManagementProvided,
+      ProviderAdapterRegistry.layerFromProviderInstanceRegistry,
+    ),
+  ),
+);
 const layerWorkflowsProvided = WorkflowRuntime.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
@@ -344,7 +355,7 @@ const layerScheduledTaskProvided = ScheduledTaskService.layer.pipe(
     ),
   ),
 );
-const layerScratchThreadPromotionProvided = ScratchThreadPromotion.layer.pipe(
+const layerThreadWorkspaceServiceProvided = ThreadWorkspaceService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
       layerManagedProjectFoldersProvided,
@@ -414,7 +425,14 @@ const layerMcpAppRequestsProvided = McpAppRequests.layer.pipe(
 );
 
 const layerMcpSignInProvided = McpSignIn.layer.pipe(
-  Layer.provide(Layer.merge(layerThreadManagementProvided, layerProviderSessionManagerProvided)),
+  Layer.provide(
+    Layer.mergeAll(
+      layerThreadManagementProvided,
+      layerProviderSessionManagerProvided,
+      ProjectionStore.layer,
+      ProjectStore.layer,
+    ),
+  ),
 );
 
 export const layer = Layer.mergeAll(
@@ -449,9 +467,10 @@ export const layerProduction = Layer.mergeAll(
   layer,
   layerManagedProjectFoldersProvided,
   layerThreadLaunchProvided,
+  layerThreadImportProvided,
   layerScheduledTaskProvided,
   layerWorkflowsProvided,
-  layerScratchThreadPromotionProvided,
+  layerThreadWorkspaceServiceProvided,
   layerSecretRequestsProvided,
   GuestShareService.layer.pipe(
     Layer.provide(Layer.merge(layerOrchestratorProvided, layerCommandOutputHubProvided)),

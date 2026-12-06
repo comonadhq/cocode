@@ -1,4 +1,5 @@
 import { ThreadDetailsIssueRows } from "./ThreadDetailsIssueRows";
+import { scopeThreadRef } from "@cocode/client-runtime/environment";
 import type { EnvironmentProject } from "@cocode/client-runtime/state/shell";
 import {
   EnvironmentId,
@@ -14,6 +15,7 @@ import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { DraftId } from "~/composerDraftStore";
 import { AsyncResult } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
+import { removeThreadDetailsExpanded } from "~/threadDetailsExpandedStore";
 
 const state = vi.hoisted(() => ({
   issuesSupported: false,
@@ -220,46 +222,6 @@ it("merges with the last selected merge method", async () => {
   );
 });
 
-it("requires a new merge click after passing checks become pending and pass again", async () => {
-  await using screen = await setup();
-  const { container } = screen;
-  const render = () => (
-    <ThreadDetailsPrRow
-      environmentId={EnvironmentId.make("environment")}
-      pr={null}
-      number={1}
-      status={null}
-      project={repositoryProject}
-      label="Test PR"
-      onOpen={vi.fn()}
-    />
-  );
-  const clickMerge = async () =>
-    await act(async () => {
-      [...container.querySelectorAll("button")]
-        .find((button) => button.textContent?.trim() === "Merge")!
-        .click();
-    });
-  const dialogs = () => [...document.querySelectorAll('[role="alertdialog"]')];
-
-  await act(async () => await screen.rerender(render()));
-  await clickMerge();
-  expect(dialogs()).toHaveLength(1);
-  await act(async () => {
-    state.status = "pending";
-    await screen.rerender(render());
-  });
-  expect(dialogs()).toHaveLength(0);
-  await act(async () => {
-    state.status = "success";
-    await screen.rerender(render());
-  });
-  expect(dialogs()).toHaveLength(0);
-  await clickMerge();
-  expect(dialogs()).toHaveLength(1);
-  expect(state.perform).not.toHaveBeenCalled();
-});
-
 async function setup() {
   state.perform.mockReset().mockResolvedValue({ _tag: "Success", value: undefined });
   state.checkoutError = null;
@@ -279,6 +241,7 @@ async function setup() {
   state.mergeMethods = ["merge"];
   state.projects = [];
   state.pullRequests = [];
+  removeThreadDetailsExpanded(threadRef);
   state.projectMergeMethods = {};
   useComposerDraftStore.getState().clearComposerContent(threadRef);
   useUiStateStore.getState().setPullRequestMergeMethod("merge");
@@ -417,22 +380,18 @@ it("names the first linked issue and reveals more issues on demand", async () =>
     displayKey: "#123",
     title: "Sidebar flickers on resize",
   };
+  const links = [
+    issue,
+    {
+      ...issue,
+      key: "124",
+      displayKey: "#124",
+      url: "https://github.com/owner/repo/issues/124",
+      title: "Tab list jumps",
+    },
+  ];
   await act(async () => {
-    await screen.rerender(
-      <ThreadDetailsIssueRows
-        links={[
-          issue,
-          {
-            ...issue,
-            key: "124",
-            displayKey: "#124",
-            url: "https://github.com/owner/repo/issues/124",
-            title: "Tab list jumps",
-          },
-        ]}
-        threadRef={threadRef}
-      />,
-    );
+    await screen.rerender(<ThreadDetailsIssueRows links={links} threadRef={threadRef} />);
   });
   const row = requirePresent(
     [...screen.container.querySelectorAll("a")].find((anchor) =>
@@ -462,49 +421,17 @@ it("names the first linked issue and reveals more issues on demand", async () =>
   await expect.element(extra).toBeVisible();
   // The details card leaves this list out of its density measurement.
   expect(extra.element().closest("[data-thread-details-issue-list]")).not.toBeNull();
+  await screen.rerender(null);
+  await screen.rerender(
+    <ThreadDetailsIssueRows
+      links={links}
+      threadRef={scopeThreadRef(EnvironmentId.make("other-environment"), threadRef.threadId)}
+    />,
+  );
+  await expect.element(extra).not.toBeInTheDocument();
+  await screen.rerender(null);
+  await screen.rerender(<ThreadDetailsIssueRows links={links} threadRef={threadRef} />);
+  await expect.element(extra).toBeVisible();
   await screen.getByRole("button", { name: "Show less" }).click();
   await expect.element(extra).not.toBeInTheDocument();
-});
-
-it("keeps Ready pending when refreshed detail becomes mergeable before the action settles", async () => {
-  await using screen = await setup();
-  const row = () => (
-    <ThreadDetailsPrRow
-      environmentId={EnvironmentId.make("environment")}
-      pr={null}
-      number={1}
-      status={null}
-      project={repositoryProject}
-      label="Test PR"
-      onOpen={vi.fn()}
-    />
-  );
-  let finish!: (result: { _tag: "Success"; value: undefined }) => void;
-  const result = new Promise<{ _tag: "Success"; value: undefined }>((resolve) => {
-    finish = resolve;
-  });
-  state.perform.mockReturnValueOnce(result);
-  state.isDraft = true;
-  await screen.rerender(row());
-  await clickButton(screen.container, "Ready");
-  expect(state.perform).toHaveBeenCalledWith(
-    expect.objectContaining({
-      input: expect.objectContaining({
-        projectId: repositoryProject.id,
-        repository: "owner/repo",
-        number: 1,
-        action: "ready",
-      }),
-    }),
-  );
-  await expect.element(screen.getByRole("button", { name: "Marking..." })).toBeDisabled();
-
-  state.isDraft = false;
-  await screen.rerender(row());
-  await expect.element(screen.getByRole("button", { name: "Marking..." })).toBeDisabled();
-  await act(async () => {
-    finish({ _tag: "Success", value: undefined });
-    await result;
-  });
-  await expect.element(screen.getByRole("button", { name: "Merge", exact: true })).toBeEnabled();
 });

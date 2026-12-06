@@ -1,3 +1,4 @@
+import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";
@@ -21,6 +22,18 @@ describe("collectThreadFindRanges", () => {
       [1, "const"],
       [2, "const"],
     ]);
+  });
+
+  it("highlights the matched text after a CRLF line break in a text node", () => {
+    const container = row('<span class="whitespace-pre-wrap"></span>');
+    // React sets text directly, so the CRLF reaches the DOM as two code units.
+    requirePresent(container.querySelector("span")).textContent = "first\r\nneedle";
+    expect(
+      collectThreadFindRanges(container, "needle").map((match) => match.range.toString()),
+    ).toEqual(["needle"]);
+    expect(
+      collectThreadFindRanges(container, "first needle").map((match) => match.range.toString()),
+    ).toEqual(["first\r\nneedle"]);
   });
 });
 

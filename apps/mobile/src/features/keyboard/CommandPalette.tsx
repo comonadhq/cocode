@@ -59,6 +59,10 @@ import {
 import { useThreadSearch } from "../../state/queries";
 import { requestThreadMessageJump } from "../threads/threadMessageJump";
 import { useCanShareWithGuest } from "../threads/useCanShareWithGuest";
+import { useCanMoveThreadWorkspace } from "../threads/useThreadWorkspace";
+import { useCanMoveThreads } from "../../state/threadHandoff";
+import { threadCanStartHandoff } from "@cocode/client-runtime/state/peerLinks";
+import { threadRuntimeCanArchive } from "@cocode/client-runtime/state/models";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { serverEnvironment } from "../../state/server";
@@ -330,10 +334,12 @@ export function CommandPalette(props: {
     triageEnvironmentId !== null &&
     serverConfigs.get(triageEnvironmentId)?.environment.capabilities.triage === true;
   const canShareWithGuest = useCanShareWithGuest(activeThreadRef?.environmentId ?? null);
+  const canMoveWorkspace = useCanMoveThreadWorkspace(activeThread);
   const cloudConfigured = hasCloudPublicConfig();
   const sharedContextOverview = useAtomValue(
     cloudConfigured ? sharedContextAccount.accountAtom : SIGNED_OUT_SHARED_CONTEXT_ATOM,
   );
+  const canMoveThreads = useCanMoveThreads(activeThreadRef?.environmentId ?? null);
   const contentMatchByKey = new Map(
     search.matches
       .filter((match) => match.source === "user" || match.source === "assistant")
@@ -497,6 +503,30 @@ export function CommandPalette(props: {
           run: () => navigation.navigate("ThreadGuestShare", activeThreadRef),
         });
       }
+      if (canMoveWorkspace && threadRuntimeCanArchive(activeThread?.runtime)) {
+        actions.push({
+          key: "moveWorkspace",
+          kind: "action",
+          title: "Move to project…",
+          searchTerms: ["move", "project", "folder", "workspace"],
+          run: () =>
+            navigation.navigate("ThreadWorkspace", { ...activeThreadRef, mode: "project" }),
+        });
+      }
+      if (
+        canMoveThreads &&
+        activeThread != null &&
+        threadCanStartHandoff(activeThread.handoff) &&
+        threadRuntimeCanArchive(activeThread.runtime)
+      ) {
+        actions.push({
+          key: "continueElsewhere",
+          kind: "action",
+          title: "Continue on another machine",
+          searchTerms: ["continue", "move", "hand off", "handoff", "machine", "environment"],
+          run: () => navigation.navigate("ThreadHandoff", activeThreadRef),
+        });
+      }
     }
     const projectItems: CommandPaletteItem[] = sidebarOrderedProjects
       .filter((project) => project.archivedAt == null)
@@ -571,6 +601,8 @@ export function CommandPalette(props: {
     environments.length,
     canTriage,
     canShareWithGuest,
+    canMoveWorkspace,
+    canMoveThreads,
     navigation,
     projects,
     sidebarOrderedProjects,

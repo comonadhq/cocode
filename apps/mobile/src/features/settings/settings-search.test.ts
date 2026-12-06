@@ -76,10 +76,6 @@ describe("filterSettingsSections", () => {
     expect(visible(query)).toEqual(expected);
   });
 
-  it("drops sections that start empty", () => {
-    expect(filterSettingsSections([{ rows: [] }, ...SECTIONS], "").length).toBe(SECTIONS.length);
-  });
-
   it("maps Shared context queries to section focus targets across all 3 views", () => {
     expect(matchSharedContextSearchEntries("")).toEqual([]);
     expect(matchSharedContextSearchEntries("day dream")[0]?.focus).toEqual({

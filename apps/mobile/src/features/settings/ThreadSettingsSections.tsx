@@ -2,6 +2,7 @@ import { Button } from "../../components/ui/Button";
 import {
   AuthSettingsWriteScope,
   isManagedSettingPath,
+  managedCapabilityDenial,
   type ServerSettingsPatch,
 } from "@cocode/contracts";
 import { useEnvironmentsWithScope } from "../../state/session";
@@ -43,6 +44,13 @@ export function SettingsLabsRouteScreen() {
         contentContainerClassName="gap-6 px-5 pt-4"
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
+        <MachineBetaSection
+          title="Shared MCP sign-in"
+          icon="link"
+          capability="agentMcpSettings"
+          setting="mcpGatewayEnabled"
+          description="Use one sign-in for an HTTP MCP server across agents. Link the environment to your CoCode account first."
+        />
         <MachineBetaSection
           title="Linked environments"
           icon="link"
@@ -252,7 +260,10 @@ export function NewThreadSettingsSection() {
   );
 }
 
-type MachineBetaSetting = "linkedEnvironmentsEnabled" | "fastWorktreeCheckout";
+type MachineBetaSetting =
+  | "linkedEnvironmentsEnabled"
+  | "fastWorktreeCheckout"
+  | "mcpGatewayEnabled";
 
 /** One switch per connected machine that offers the beta, since each machine's own setting decides. */
 function MachineBetaSection({
@@ -264,7 +275,7 @@ function MachineBetaSection({
 }: {
   readonly title: string;
   readonly icon: ComponentProps<typeof SettingsSwitchRow>["icon"];
-  readonly capability: "peerLinks" | "fastWorktreeCheckout";
+  readonly capability: "peerLinks" | "fastWorktreeCheckout" | "agentMcpSettings";
   readonly setting: MachineBetaSetting;
   readonly description: string;
 }) {
@@ -285,23 +296,25 @@ function MachineBetaSection({
       <SettingsSection title={`${title} (experimental)`}>
         {supported.map((environment) => {
           const policy = environment.serverConfig?.managedPolicy;
-          const managed = policy !== undefined && isManagedSettingPath(policy, setting);
+          const managed =
+            policy !== undefined && isManagedSettingPath(policy, setting)
+              ? `Managed by ${policy.organization}.`
+              : setting === "mcpGatewayEnabled"
+                ? managedCapabilityDenial(policy, "connect")
+                : undefined;
           return (
             <SettingsSwitchRow
               key={environment.environmentId}
               icon={icon}
               label={environment.label}
-              {...(managed ? { subtitle: `Managed by ${policy.organization}.` } : {})}
+              {...(managed === undefined ? {} : { subtitle: managed })}
               value={environment.serverConfig?.settings[setting] === true}
-              disabled={managed || !writable.has(environment.environmentId)}
+              disabled={managed !== undefined || !writable.has(environment.environmentId)}
               onValueChange={(value) =>
                 void updateSettings({
                   environmentId: environment.environmentId,
                   input: {
-                    patch:
-                      setting === "linkedEnvironmentsEnabled"
-                        ? { linkedEnvironmentsEnabled: value }
-                        : { fastWorktreeCheckout: value },
+                    patch: { [setting]: value },
                   },
                 })
               }

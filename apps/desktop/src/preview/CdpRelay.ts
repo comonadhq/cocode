@@ -66,6 +66,15 @@ const fitsPayloadBudget = (message: unknown) => {
 const BROWSER_CONTEXT_ID = "cocode-preview";
 const ANNOUNCE = Symbol("announce");
 const PAGE_SESSION_ID = "cocode-preview-page";
+const EXTRA_PAGE_NETWORK_EVENTS: ReadonlySet<string> = new Set([
+  "Network.requestWillBeSent",
+  "Network.responseReceived",
+  "Network.requestWillBeSentExtraInfo",
+  "Network.responseReceivedExtraInfo",
+  "Network.dataReceived",
+  "Network.loadingFinished",
+  "Network.loadingFailed",
+]);
 
 const ACKNOWLEDGED = new Set([
   "Target.setDiscoverTargets",
@@ -105,6 +114,8 @@ export function createCdpRelayConnection(
   let downloadEventsEnabled = false;
   /** Relay-created page sessions share one real debugger; child frame sessions retain their own ids. */
   const sessions = new Map<string, "browser" | "page">([[PAGE_SESSION_ID, "page"]]);
+  const extraNetworkEnabled = new Set<string>();
+  const extraRuntimeEnabled = new Set<string>();
   // Each page session holds one unacknowledged frame and keeps the newest one skipped meanwhile.
   const unackedFrames = new Map<string, number>();
   const skippedFrames = new Map<string, Record<string, unknown>>();
@@ -188,6 +199,8 @@ export function createCdpRelayConnection(
         const sessionId = command.params?.["sessionId"];
         if (typeof sessionId === "string" && sessionId !== PAGE_SESSION_ID) {
           sessions.delete(sessionId);
+          extraNetworkEnabled.delete(sessionId);
+          extraRuntimeEnabled.delete(sessionId);
           unackedFrames.delete(sessionId);
           skippedFrames.delete(sessionId);
           releaseHeldFramesWithoutHolders();
@@ -216,6 +229,12 @@ export function createCdpRelayConnection(
   const pageCommand = (command: CdpCommand, sessionId: string): Promise<unknown> => {
     const child = sessions.get(sessionId) === "page" ? undefined : sessionId;
     const owner = child === undefined && sessionId !== PAGE_SESSION_ID ? sessionId : undefined;
+    if (owner !== undefined) {
+      if (command.method === "Network.enable") extraNetworkEnabled.add(owner);
+      if (command.method === "Network.disable") extraNetworkEnabled.delete(owner);
+      if (command.method === "Runtime.enable") extraRuntimeEnabled.add(owner);
+      if (command.method === "Runtime.disable") extraRuntimeEnabled.delete(owner);
+    }
     // Child frames/workers pause on auto-attach until resumed; only the main page can skip this command.
     if (command.method === "Runtime.runIfWaitingForDebugger" && child === undefined) {
       return Promise.resolve({});
@@ -324,8 +343,14 @@ export function createCdpRelayConnection(
         else target.ackScreencastFrame(frameId);
         return;
       }
-      for (const [id, kind] of sessions)
-        if (kind === "page") send({ method, params, sessionId: id });
+      for (const [id, kind] of sessions) {
+        if (kind !== "page") continue;
+        if (id !== PAGE_SESSION_ID) {
+          if (EXTRA_PAGE_NETWORK_EVENTS.has(method) && !extraNetworkEnabled.has(id)) continue;
+          if (method === "Runtime.consoleAPICalled" && !extraRuntimeEnabled.has(id)) continue;
+        }
+        send({ method, params, sessionId: id });
+      }
     },
   };
 }

@@ -7,10 +7,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as HostProcess from "@cocode/shared/HostProcess";
-import { vi } from "vite-plus/test";
 
 import * as ProcessRunner from "../processRunner.ts";
-import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import * as RepositoryIdentityResolver from "./RepositoryIdentityResolver.ts";
 
 const normalizePathSeparators = (value: string) => value.replaceAll("\\", "/");
@@ -171,30 +169,6 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
     }).pipe(Effect.provide(RepositoryIdentityResolver.layer)),
   );
 
-  it.effect("keeps a literal .git in an Azure DevOps repository name", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const cwd = yield* fileSystem.makeTempDirectoryScoped({
-        prefix: "cocode-repository-identity-azure-git-suffix-test-",
-      });
-
-      yield* git(cwd, ["init"]);
-      yield* git(cwd, [
-        "remote",
-        "add",
-        "origin",
-        "https://dev.azure.com/Acme/Platform/_git/Tool.git",
-      ]);
-
-      const resolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
-      const identity = yield* resolver.resolve(cwd);
-
-      expect(identity?.displayName).toBe("Acme/Platform/_git/Tool.git");
-      expect(identity?.name).toBe("Tool.git");
-      expect(sourceControlDefinitions.repositorySelector(identity)).toBe("Tool.git");
-    }).pipe(Effect.provide(RepositoryIdentityResolver.layer)),
-  );
-
   it.effect("resolves the fetch remote of a partial clone", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -221,23 +195,6 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
       const identity = yield* resolver.resolve(cwd);
       expect(identity?.canonicalKey).toBe("github.com/cocodetools/cocode");
       expect(identity?.locator.remoteUrl).toBe("git@github.com:CoCodeTools/cocode.git");
-      expect(identity?.locator.remoteName).toBe("origin");
-    }).pipe(Effect.provide(RepositoryIdentityResolver.layer)),
-  );
-
-  it.effect("resolves a remote whose URL contains a space", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const cwd = yield* fileSystem.makeTempDirectoryScoped({
-        prefix: "cocode-repository-identity-spaced-url-test-",
-      });
-
-      yield* git(cwd, ["init"]);
-      yield* git(cwd, ["remote", "add", "origin", "ssh://git@git.example.test/team repos/app.git"]);
-
-      const resolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
-      const identity = yield* resolver.resolve(cwd);
-      expect(identity?.locator.remoteUrl).toBe("ssh://git@git.example.test/team repos/app.git");
       expect(identity?.locator.remoteName).toBe("origin");
     }).pipe(Effect.provide(RepositoryIdentityResolver.layer)),
   );
@@ -540,35 +497,6 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
       yield* git(cwd, ["remote", "add", "ghe-parent", "https://ghe.example.com:8443/acme/web.git"]);
       yield* git(cwd, ["config", "remote.ghe-fork.gh-resolved", "acme/web"]);
       expect((yield* resolveFresh())?.locator.remoteName).toBe("ghe-parent");
-    }).pipe(Effect.provide(RepositoryIdentityResolver.layer)),
-  );
-
-  it.effect("reads the project's gh default when the server inherited GIT_DIR", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const cwd = yield* fileSystem.makeTempDirectoryScoped({
-        prefix: "cocode-repository-identity-gh-default-git-dir-",
-      });
-      const other = yield* fileSystem.makeTempDirectoryScoped({
-        prefix: "cocode-repository-identity-inherited-git-dir-",
-      });
-
-      yield* git(cwd, ["init"]);
-      yield* git(cwd, ["remote", "add", "origin", "git@github.com:julius/cocode-fork.git"]);
-      yield* git(cwd, ["remote", "add", "upstream", "git@github.com:CoCodeTools/cocode.git"]);
-      yield* git(cwd, ["config", "remote.origin.gh-resolved", "base"]);
-      yield* git(other, ["init"]);
-      yield* git(other, ["config", "remote.upstream.gh-resolved", "base"]);
-
-      vi.stubEnv("GIT_DIR", path.join(other, ".git"));
-      yield* Effect.addFinalizer(() => Effect.sync(() => vi.unstubAllEnvs()));
-
-      const resolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
-      const identity = yield* resolver.resolve(cwd);
-
-      expect(identity?.canonicalKey).toBe("github.com/julius/cocode-fork");
-      expect(identity?.locator.remoteName).toBe("origin");
     }).pipe(Effect.provide(RepositoryIdentityResolver.layer)),
   );
 

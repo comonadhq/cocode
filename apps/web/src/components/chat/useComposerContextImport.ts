@@ -41,10 +41,9 @@ import {
 import { assetEnvironment } from "~/state/assets";
 import { copiedComposerAttachmentFile } from "~/lib/copiedComposerAttachments";
 import {
-  changeQuestionAttachmentPreparation,
   countQuestionAttachments,
   questionAttachmentDraftId,
-  useQuestionAttachmentPreparation,
+  reserveQuestionAttachmentDownload,
 } from "../../questionAttachments";
 import { collectInlineContextIds } from "../../lib/composerContextReferences";
 import { elementContextToPreviewAnnotation } from "../../lib/elementContext";
@@ -74,9 +73,15 @@ const isUnreachable = Schema.is(
   Schema.Union([ConnectionTransientError, ConnectionBlockedError, EnvironmentRpcUnavailableError]),
 );
 
-async function downloadAttachmentBlob(url: string): Promise<Blob | null> {
+async function downloadAttachmentBlob(
+  url: string,
+  ownerSignal?: AbortSignal,
+): Promise<Blob | null> {
+  const timeout = AbortSignal.timeout(60_000);
   try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(60_000) });
+    const response = await fetch(url, {
+      signal: ownerSignal ? AbortSignal.any([ownerSignal, timeout]) : timeout,
+    });
     return response.ok ? await response.blob() : null;
   } catch {
     return null;
@@ -175,7 +180,7 @@ export function useComposerContextImport(input: {
     localId: string,
     sourceEnvironmentId: EnvironmentId,
     importTargetKey: string,
-    releaseQuestionPreparation: () => void,
+    reservation: ReturnType<typeof reserveQuestionAttachmentDownload> | null,
   ) => {
     const fail = (reason: string) => {
       toastManager.add({
@@ -200,6 +205,7 @@ export function useComposerContextImport(input: {
         result._tag === "Success"
           ? resolveAssetUrl(sourceConnection.httpBaseUrl, result.value.relativeUrl)
           : null;
+      if (reservation?.signal.aborted) return;
       if (!url) {
         const cause = result._tag === "Failure" ? Cause.squash(result.cause) : null;
         fail(
@@ -209,7 +215,8 @@ export function useComposerContextImport(input: {
         );
         return;
       }
-      const blob = await downloadAttachmentBlob(url);
+      const blob = await downloadAttachmentBlob(url, reservation?.signal);
+      if (reservation?.signal.aborted) return;
       if (!blob) {
         fail("Downloading it from the source failed.");
         return;
@@ -231,10 +238,7 @@ export function useComposerContextImport(input: {
           }
         : null;
     const ownsAttachment = () => {
-      // Resolving the question clears its preparation slot along with its draft.
-      if (questionAttachmentTarget) {
-        return questionAttachmentTarget in useQuestionAttachmentPreparation.getState().counts;
-      }
+      if (reservation) return !reservation.signal.aborted;
       // An annotation can own a screenshot without a separate image chip.
       const draft = getComposerDraft(composerDraftTarget);
       const references = new Set(collectInlineContextIds(draft?.prompt ?? ""));
@@ -269,7 +273,7 @@ export function useComposerContextImport(input: {
       fail("The attachment limit has been reached.");
       return;
     }
-    releaseQuestionPreparation();
+    reservation?.release();
     if (stagedImage) {
       const image = { ...stagedImage, previewUrl: URL.createObjectURL(file) };
       const accepted = addComposerDraftImages(attachmentDraftTarget, [image], {
@@ -311,22 +315,17 @@ export function useComposerContextImport(input: {
     const importTargetKey = attachmentTargetKey;
     pendingDraftWork.begin(importTargetKey);
     const releaseRequests = questionRequests ? appAtomRegistry.mount(questionRequests) : undefined;
-    let preparingQuestion = questionAttachmentTarget !== null;
-    if (questionAttachmentTarget) changeQuestionAttachmentPreparation(questionAttachmentTarget, 1);
-    const releaseQuestionPreparation = () => {
-      if (questionAttachmentTarget && preparingQuestion) {
-        preparingQuestion = false;
-        changeQuestionAttachmentPreparation(questionAttachmentTarget, -1);
-      }
-    };
+    const reservation = questionAttachmentTarget
+      ? reserveQuestionAttachmentDownload(questionAttachmentTarget)
+      : null;
     await runAttachmentImport(
       record,
       localId,
       sourceEnvironmentId,
       importTargetKey,
-      releaseQuestionPreparation,
+      reservation,
     ).finally(() => {
-      releaseQuestionPreparation();
+      reservation?.release();
       releaseRequests?.();
       pendingDraftWork.end(importTargetKey);
     });

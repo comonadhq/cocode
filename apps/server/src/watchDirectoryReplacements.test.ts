@@ -1,5 +1,4 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { symlinksSupported } from "@cocode/shared/testing/symlinks";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -50,100 +49,56 @@ vi.mock("node:fs", async (importOriginal) => {
   return { ...actual, watch, realpath: Object.assign(actual.realpath.bind(undefined), { native }) };
 });
 
-it.live.each(["linked", "plain"] as const)(
-  "backs off stopped watches for an unchanged %s directory",
-  (kind) =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const base = yield* fs.makeTempDirectoryScoped();
-      const entry = path.join(base, "linked");
-      const first = path.join(base, "first", "themes");
-      const second = path.join(base, "second", "themes");
-      yield* fs.makeDirectory(first, { recursive: true });
-      yield* fs.makeDirectory(second, { recursive: true });
-      if (kind === "linked" && !symlinksSupported) return;
-      yield* kind === "linked" ? fs.symlink(first, entry) : fs.makeDirectory(entry);
-      const firstIdentity = yield* fs.stat(first);
-      const secondIdentity = yield* fs.stat(second);
-      let identity = firstIdentity;
-      const events = yield* Queue.unbounded<"probe" | "refresh">();
+it.effect("rearms a directory watch on replacement, while writes inside it keep the watch", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const parent = yield* fs.makeTempDirectoryScoped();
+    const directory = path.join(parent, "home");
+    const acquisitions = yield* Queue.unbounded<void>();
+    silent.root = parent;
+    yield* fs.makeDirectory(directory);
+    let entry = yield* fs.stat(directory);
+    const noLink = PlatformError.systemError({
+      _tag: "InvalidData",
+      module: "FileSystem",
+      method: "readLink",
+      pathOrDescriptor: directory,
+    });
+    yield* watchDirectoryPath(
+      directory,
+      Stream.fromEffect(Queue.offer(acquisitions, undefined)).pipe(
+        Stream.as(undefined),
+        Stream.concat(Stream.never),
+      ),
+      Effect.succeed(false),
+    ).pipe(
+      Stream.runDrain,
+      Effect.provideService(FileSystem.FileSystem, {
+        ...fs,
+        readLink: (file) => (file === directory ? Effect.fail(noLink) : fs.readLink(file)),
+        stat: (file) => (file === directory ? Effect.sync(() => entry) : fs.stat(file)),
+      }),
+      Effect.forkScoped,
+    );
+    yield* Queue.take(acquisitions);
+    const onParentChange = silent.listeners.get(parent);
+    assert.isDefined(onParentChange);
 
-      // An ended child emits a final refresh, as it does when registration fails.
-      yield* watchDirectoryPath(entry, Stream.succeed(undefined), Effect.succeed(false)).pipe(
-        Stream.runForEach(() => Queue.offer(events, "refresh")),
-        Effect.provideService(
-          FileSystem.FileSystem,
-          FileSystem.FileSystem.of({
-            ...fs,
-            stat: (file) =>
-              file === entry
-                ? Queue.offer(events, "probe").pipe(Effect.map(() => identity))
-                : fs.stat(file),
-          }),
-        ),
-        Effect.forkScoped,
-      );
-      assert.deepEqual(
-        yield* Queue.takeN(events, 10),
-        // Each acquire stats too: the first, a retry after 1 tick, then after 2 more.
-        [
-          "probe",
-          "probe",
-          "refresh",
-          "probe",
-          "probe",
-          "refresh",
-          "probe",
-          "probe",
-          "probe",
-          "refresh",
-        ],
-      );
+    yield* fs.writeFileString(path.join(directory, "log"), "one");
+    yield* Effect.sync(() => onParentChange("change", "home")).pipe(
+      Effect.delay("1 millis"),
+      Effect.forkScoped,
+    );
+    yield* TestClock.adjust("2 seconds");
+    assert.equal(yield* Queue.size(acquisitions), 0);
 
-      identity = secondIdentity;
-      assert.deepEqual(yield* Queue.takeN(events, 3), ["probe", "probe", "refresh"]);
-    }).pipe(Effect.provide(NodeServices.layer)),
-);
-
-it.live.skipIf(!symlinksSupported)(
-  "rebuilds when a probe sees a tree other than the one the watches were acquired on",
-  () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const base = yield* fs.makeTempDirectoryScoped();
-      const entry = path.join(base, "linked");
-      const first = path.join(base, "first");
-      const second = path.join(base, "second");
-      yield* fs.makeDirectory(first);
-      yield* fs.makeDirectory(second);
-      yield* fs.symlink(first, entry);
-      const a = yield* fs.stat(first);
-      const b = yield* fs.stat(second);
-      // Probe A, acquire A, probe B, swap back and acquire A, then B returns for the next probe.
-      const identities = [a, a, b, a, b, b];
-      const refreshes = yield* Queue.unbounded<void>();
-
-      yield* watchDirectoryPath(
-        entry,
-        Stream.concat(Stream.succeed(undefined), Stream.never),
-        Effect.succeed(false),
-      ).pipe(
-        Stream.runForEach(() => Queue.offer(refreshes, undefined)),
-        Effect.provideService(
-          FileSystem.FileSystem,
-          FileSystem.FileSystem.of({
-            ...fs,
-            stat: (file) =>
-              file === entry ? Effect.sync(() => identities.shift() ?? b) : fs.stat(file),
-          }),
-        ),
-        Effect.forkScoped,
-      );
-      yield* Queue.takeN(refreshes, 3);
-      assert.deepEqual(identities, []);
-    }).pipe(Effect.provide(NodeServices.layer)),
+    yield* fs.rename(directory, path.join(parent, "old-home"));
+    yield* fs.makeDirectory(directory);
+    entry = yield* fs.stat(directory);
+    onParentChange("change", "home");
+    yield* Queue.take(acquisitions);
+  }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect.each([

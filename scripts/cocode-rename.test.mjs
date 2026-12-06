@@ -106,6 +106,9 @@ it("renames files and is idempotent on a fixture tree", () => {
   const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cocode-rename-"));
   try {
     writeValidReadme(root);
+    const gitPointer = NodePath.join(root, ".git");
+    const gitPointerContents = "gitdir: /repos/cocode/.git/worktrees/t3-snapshot\n";
+    NodeFS.writeFileSync(gitPointer, gitPointerContents);
     NodeFS.writeFileSync(
       NodePath.join(root, "LICENSE"),
       "Copyright (c) 2026 T3 Tools Inc.\nT3 Code\n",
@@ -130,6 +133,7 @@ it("renames files and is idempotent on a fixture tree", () => {
     }
 
     const first = rewriteTree(root, rules);
+    NodeAssert.equal(NodeFS.readFileSync(gitPointer, "utf8"), gitPointerContents);
     NodeAssert.equal(
       NodeFS.readFileSync(cursorPatch, "utf8"),
       "-const t3=false;\n+const t3=options.enabled;\n",

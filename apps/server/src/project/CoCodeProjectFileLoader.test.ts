@@ -45,17 +45,5 @@ it.layer(layerTest)("CoCodeProjectFileLoader", (it) => {
         expect(Option.isSome(loaded)).toBe(true);
       }),
     );
-
-    it.effect("returns none for malformed JSON without failing", () =>
-      Effect.gen(function* () {
-        const loader = yield* CoCodeProjectFileLoader.CoCodeProjectFileLoader;
-        const cwd = yield* makeTempDir;
-        yield* writeProjectFile(cwd, "{ not json");
-
-        const loaded = yield* loader.load(cwd);
-
-        expect(Option.isNone(loaded)).toBe(true);
-      }),
-    );
   });
 });

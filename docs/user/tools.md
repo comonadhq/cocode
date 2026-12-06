@@ -1,16 +1,21 @@
 # MCP servers and skills
 
 CoCode can add MCP servers to the agent sessions on an environment and hide skills from its
-agents. There's no settings page for this yet. Ask an agent to add a server: it asks you for any key
-in a private card, and CoCode keeps the key in its secret store, never in settings.json. You can also edit
-the environment's `<cocode-home>/userdata/settings.json` (`~/.cocode/userdata/settings.json` by default)
-yourself. CoCode reads the file as soon as it's saved. Agent sessions get the change when they
-next start.
+agents. Ask an agent to add a server. It asks you for a key in a private card, and CoCode keeps the
+key in its secret store. You can edit the environment's `<cocode-home>/userdata/settings.json`
+(`~/.cocode/userdata/settings.json` by default). CoCode reads the file after you save it. Agent sessions
+get the change when they next start.
 
 If the file isn't valid JSON or holds a value CoCode can't read, CoCode runs on default settings
 until the file is fixed. The server log says what it couldn't read.
 
 ## MCP servers
+
+In the web or desktop app, open **Settings**, then **Providers**. Under **MCP servers**, add a
+server or edit an existing one. Use **Find servers** to import settings from Claude Code or Codex
+on the selected machine. Select a checkout to limit the import to that project. CoCode copies
+environment references and disables imports with missing values. Enter the missing values before
+you enable the server.
 
 Servers go under `mcpServers`, keyed by name. A name starts with a lowercase letter and uses only
 lowercase letters, digits, `-` and `_`, up to 48 characters. Otherwise the JSON from a server's docs
@@ -34,10 +39,10 @@ macOS and Linux it also reads them from your login shell, so an `export` in your
 for the desktop app too. A server that names a variable that isn't set is left out of the session,
 and the server log says which variable.
 
-A key an agent saved shows in the file as an empty value with `"valueRedacted": true`. Leave that
-line as it is to keep the key. Keys are stored under the server's name, so after renaming a server,
-ask an agent to set its keys again. CoCode never changes a value you write: a key typed into the
-file stays there in plain text and reaches the server as written.
+A saved secret shows in the file as an empty value with `"valueRedacted": true`. Leave that line
+as it is to keep the secret. After you rename a server in the file, set its secrets again. CoCode
+redacts pasted HTTP headers and OAuth client secrets in Settings. A secret you type into the file
+stays there in plain text until you save that server through Settings.
 
 Set `"enabled": false` on a server to switch it off without removing it. The names `cocode` and
 `cocode-direct` are taken by CoCode's own servers.
@@ -47,6 +52,16 @@ edits. Claude, Codex, Cursor, OpenCode and the ACP agents (such as Grok and Anti
 them; an ACP agent that doesn't support URL servers gets only the command ones. OpenCode 1.x gets
 them only when CoCode starts the OpenCode server, not on one set by URL. Muse Code and Pi aren't
 supported yet.
+
+### Shared sign-in
+
+Link the environment to your CoCode account. In **Settings**, open **Labs** and turn on
+**Shared MCP sign-in** for the environment. In the web or desktop app, open **Providers** and
+select **Sign in** for the HTTP MCP server you want to share.
+
+Approve access in your browser. Copy the address that opens after approval. Paste it into the
+sign-in dialog. New provider sessions on that environment share the sign-in. Restart an existing
+agent session to use the shared sign-in. Use **Sign out** on the server to revoke access.
 
 ## Skills
 

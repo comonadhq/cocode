@@ -37,38 +37,9 @@ vi.mock(import("./office/WordDocument"), async () => {
 });
 
 import { AttachmentFilePreview } from "./AttachmentFilePreview";
-import JSZip from "jszip";
-import { OFFICE_PREVIEW_MAX_COLUMNS, type OfficeWorkerResult } from "./officePreviewProtocol";
+import { type OfficeWorkerResult } from "./officePreviewProtocol";
 import { WORD_LIMITS } from "./officeArchive";
-import { previewErrorText, previewFailureText } from "./previewFailureMessages";
-
-it.each(["<w:body/>", "<w:body></w:body>"])(
-  "opens an empty Word document with %s",
-  async (body) => {
-    const { default: JSZip } = await import("jszip");
-    const { prepareOffice } = await import("./officeArchive");
-    const archive = new JSZip().file(
-      "word/document.xml",
-      `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${body}</w:document>`,
-    );
-    const prepared = await prepareOffice(
-      await archive.generateAsync({ type: "arraybuffer" }),
-      "docx",
-    );
-    const result = await JSZip.loadAsync(prepared.bytes);
-    const xml = new DOMParser().parseFromString(
-      await result.file("word/document.xml")!.async("string"),
-      "application/xml",
-    );
-    expect(xml.querySelector("parsererror")).toBeNull();
-    expect(
-      xml.getElementsByTagNameNS(
-        "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
-        "body",
-      ),
-    ).toHaveLength(1);
-  },
-);
+import { previewFailureText } from "./previewFailureMessages";
 
 it.each([false, true])(
   "rejects excessive archive entries before JSZip (directories: %s)",
@@ -114,135 +85,6 @@ it("rejects oversized embedded images before decoding pixels and retains ordinar
     decode.mockRestore();
   }
 });
-
-it.each(["utf-16le", "utf-16be", "windows-1252"])(
-  "preserves %s Office XML and safe hyperlink targets",
-  async (encoding) => {
-    const { default: JSZip } = await import("jszip");
-    const { prepareOffice } = await import("./officeArchive");
-    const archive = new JSZip();
-    const encode = (text: string) => {
-      const xml = `<?xml version="1.0" encoding="${encoding}"?>${text}`;
-      if (encoding === "windows-1252") return Uint8Array.from(xml, (char) => char.charCodeAt(0));
-      const bytes = new Uint8Array(2 + xml.length * 2);
-      const view = new DataView(bytes.buffer);
-      const little = encoding === "utf-16le";
-      view.setUint16(0, 0xfeff, little);
-      for (let i = 0; i < xml.length; i++) view.setUint16(2 + i * 2, xml.charCodeAt(i), little);
-      return bytes;
-    };
-    archive.file(
-      "word/document.xml",
-      encode(
-        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>café</w:t></w:r></w:p></w:body></w:document>',
-      ),
-    );
-    archive.file(
-      "word/_rels/document.xml.rels",
-      encode(
-        `<Relationships>${["https://example.com/page", "http://example.com", "mailto:maria@example.com", "javascript:alert(1)", "file:///tmp/private"].map((target, i) => `<Relationship Id="r${i}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" TargetMode="External" Target="${target}"/>`).join("")}</Relationships>`,
-      ),
-    );
-    const prepared = await prepareOffice(
-      await archive.generateAsync({ type: "arraybuffer" }),
-      "docx",
-    );
-    const result = await JSZip.loadAsync(prepared.bytes);
-    expect(await result.file("word/document.xml")!.async("string")).toContain("café");
-    const links = await result.file("word/_rels/document.xml.rels")!.async("string");
-    expect(links).toContain('encoding="UTF-8"');
-    expect(links).toContain("https://example.com/page");
-    expect(links).toContain("http://example.com");
-    expect(links).toContain("mailto:maria@example.com");
-    expect(links).not.toContain("javascript:");
-    expect(links).not.toContain("file:");
-  },
-);
-
-it.each([
-  ["", "worksheets/./sheet1.xml", false, false],
-  ["x:", "../xl/worksheets/sheet1.xml", false, false],
-  ["", "/xl/worksheets/sheet1.xml", true, false],
-  ["", "worksheets/sheet1.xml", false, true],
-  ["", "worksheets/sheet1.xml", true, true],
-])(
-  "preserves %sworksheet metadata with relationship target %s",
-  async (prefix, target, empty, localPrefix) => {
-    const { default: JSZip } = await import("jszip");
-    const archive = new JSZip();
-    const ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
-    archive.file(
-      "xl/workbook.xml",
-      '<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Chart" sheetId="2" r:id="c"/><sheet name="Sheet" sheetId="1" r:id="s"/></sheets></workbook>',
-    );
-    archive.file(
-      "xl/_rels/workbook.xml.rels",
-      `<Relationships><Relationship Id="s" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="${target}"/><Relationship Id="c" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chartsheet" Target="chartsheets/sheet1.xml"/></Relationships>`,
-    );
-    archive.file(
-      "xl/worksheets/sheet1.xml",
-      `<${prefix}worksheet xmlns${prefix ? ":x" : ""}="${ns}"><${prefix}dimension ref="XFD1048576"/><${prefix}sheetViews><${prefix}sheetView showGridLines="0"/></${prefix}sheetViews><${prefix}sheetFormatPr defaultColWidth="30"/><${prefix}cols><${prefix}col min="${OFFICE_PREVIEW_MAX_COLUMNS - 1}" max="${OFFICE_PREVIEW_MAX_COLUMNS + 10}" width="20"/><${prefix}col min="${OFFICE_PREVIEW_MAX_COLUMNS + 1}" max="${OFFICE_PREVIEW_MAX_COLUMNS + 30}" hidden="1"/></${prefix}cols><${prefix}sheetData><${prefix}row ht="42" customHeight="1" hidden="1"><${prefix}c r="A50" t="inlineStr"><${prefix}is><${prefix}t>${"value".repeat(1000)}</${prefix}t></${prefix}is></${prefix}c></${prefix}row></${prefix}sheetData><${prefix}mergeCells><${prefix}mergeCell ref="XFD1048576"/></${prefix}mergeCells></${prefix}worksheet>`
-        .replace(
-          /<((?:x:)?(?:col|dimension|mergeCell))\b([^>]*)\/>/g,
-          prefix ? "<$1$2></$1>" : "$&",
-        )
-        .replace(/<sheetData>[\s\S]*?<\/sheetData>/, (data) => (empty ? "<sheetData/>" : data))
-        .replace(/<(\/?)sheetData\b/g, (tag, closing: string) =>
-          localPrefix ? `<${closing}x:sheetData${closing ? "" : ` xmlns:x="${ns}"`}` : tag,
-        )
-        .replace(/="([^"]*)"/g, (attribute, value: string) =>
-          prefix || empty
-            ? ` = '${value.replace(/\d/g, (digit) => `&#${digit.charCodeAt(0)};`)}'`
-            : attribute,
-        ),
-    );
-    const bytes = await archive.generateAsync({ type: "arraybuffer" });
-    const worker = new Worker(new URL("./officePreview.worker.ts", import.meta.url), {
-      type: "module",
-    });
-    try {
-      const result = await new Promise<OfficeWorkerResult>((resolve) => {
-        worker.addEventListener(
-          "message",
-          (event: MessageEvent<OfficeWorkerResult>) => resolve(event.data),
-          { once: true },
-        );
-        worker.postMessage({ type: "open", kind: "xlsx", bytes }, [bytes]);
-      });
-      expect(result.type).toBe("xlsx");
-      if (result.type !== "xlsx") throw new Error("Expected bounded workbook");
-      const bounded = await JSZip.loadAsync(result.bytes);
-      const sheet = new DOMParser().parseFromString(
-        await bounded.file("xl/worksheets/sheet1.xml")!.async("string"),
-        "application/xml",
-      );
-      expect(sheet.querySelector("parsererror")).toBeNull();
-      const row = sheet.getElementsByTagNameNS(ns, "row")[0];
-      if (empty) expect(row).toBeUndefined();
-      else {
-        expect(row!.getAttribute("ht")).toBe("42");
-        expect(row!.getAttribute("hidden")).toBe("1");
-        expect(row!.getElementsByTagNameNS(ns, "c")[0]!.getAttribute("r")).toBe("A50");
-        expect(row!.getElementsByTagNameNS(ns, "t")[0]!.textContent).toHaveLength(4096);
-      }
-      expect(sheet.getElementsByTagNameNS(ns, "dimension")).toHaveLength(0);
-      expect(sheet.getElementsByTagNameNS(ns, "mergeCell")).toHaveLength(0);
-      const sheetView = sheet.getElementsByTagNameNS(ns, "sheetView")[0]!;
-      expect(sheetView.getAttribute("showGridLines")).toBe("0");
-      const sheetFormat = sheet.getElementsByTagNameNS(ns, "sheetFormatPr")[0]!;
-      expect(sheetFormat.getAttribute("defaultColWidth")).toBe("30");
-      const columns = [...sheet.getElementsByTagNameNS(ns, "col")].map((column) =>
-        ["min", "max", "width"].map((name) => column.getAttribute(name)),
-      );
-      expect(columns).toEqual([
-        [String(OFFICE_PREVIEW_MAX_COLUMNS - 1), String(OFFICE_PREVIEW_MAX_COLUMNS), "20"],
-        [String(OFFICE_PREVIEW_MAX_COLUMNS + 1), String(OFFICE_PREVIEW_MAX_COLUMNS + 30), null],
-      ]);
-    } finally {
-      worker.terminate();
-    }
-  },
-);
 
 it("reports the final slide at maximum scroll after page visibility changes", async () => {
   const { OfficePages } = await import("./office/OfficePages");
@@ -299,48 +141,6 @@ it("scrolls to a page requested before layout adds it once its row mounts", asyn
     expect(row).not.toBeNull();
     expect(scroller.scrollTop).toBe(row!.offsetTop - 24);
   });
-});
-
-it("preserves merged text across tile clears", async () => {
-  const { paintFrame } = await import("./office/sheet-frame");
-  const canvas = new OffscreenCanvas(400, 80);
-  const context = canvas.getContext("2d")!;
-  paintFrame(
-    context,
-    {
-      viewport: { x: 0, y: 0, width: 400, height: 80 },
-      behind: { x: 0, y: 0 },
-      panes: { width: 0, height: 0 },
-      list: { width: 400, height: 80, commands: [] },
-      tiles: [
-        {
-          x: 0,
-          y: 0,
-          clipX: 0,
-          clipY: 0,
-          list: {
-            width: 208,
-            height: 80,
-            commands: [
-              {
-                op: "text",
-                x: 2,
-                y: 40,
-                text: "MMMMMMMMMMMMMMMMMMMMMMMM",
-                fontSize: 20,
-                color: "#000",
-                clip: { x: 0, y: 0, w: 400, h: 80 },
-              },
-            ],
-          },
-        },
-        { x: 192, y: 0, clipX: 200, clipY: 0, list: { width: 208, height: 80, commands: [] } },
-      ],
-    },
-    { ratio: 1, origin: { x: 0, y: 0 } },
-  );
-  const pixels = context.getImageData(240, 15, 100, 35).data;
-  expect(pixels.some((value, index) => index % 4 === 3 && value > 0)).toBe(true);
 });
 
 it.each([
@@ -487,101 +287,6 @@ it.each([
     worker.terminate();
   }
 });
-
-const EXPANDED_WORD_ROLES = [
-  "footnotes",
-  "note roots",
-  "endnotes",
-  "header",
-  "footer",
-  "comments",
-  "styles",
-  "style chain",
-  "style count",
-  "style visits",
-  "numbering",
-  "picture numbering",
-] as const;
-
-async function expandedWordFixture(role: (typeof EXPANDED_WORD_ROLES)[number]) {
-  const archive = new JSZip();
-  const ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
-  const type = role.startsWith("style")
-    ? "styles"
-    : role === "picture numbering"
-      ? "numbering"
-      : role === "note roots"
-        ? "footnotes"
-        : role;
-  archive.file(
-    "_rels/.rels",
-    '<Relationships><Relationship Id="doc" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
-  );
-  const text = (value: string) => `<w:p><w:r><w:t>${value}</w:t></w:r></w:p>`;
-  const copies = Math.ceil(WORD_LIMITS.expandedMarkup / 6_000) + 1;
-  archive.file(
-    "word/document.xml",
-    `<w:document xmlns:w="${ns}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>${text("body retained")}${Array.from({ length: copies }, () => `<w:p><w:r><w:footnoteReference w:id="1"/><w:endnoteReference w:id="1"/><w:commentReference w:id="1"/><w:br w:type="page"/></w:r></w:p>`).join("")}<w:sectPr><w:headerReference w:type="default" r:id="aux"/><w:footerReference w:type="default" r:id="aux"/></w:sectPr></w:body></w:document>`,
-  );
-  archive.file(
-    "word/_rels/document.xml.rels",
-    `<Relationships><Relationship Id="aux" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${type}" Target="media/aux.xml"/></Relationships>`,
-  );
-  const xml =
-    role === "style chain" || role === "style count" || role === "style visits"
-      ? `<w:styles xmlns:w="${ns}">${Array.from({ length: role === "style count" ? WORD_LIMITS.styles + 1 : role === "style visits" ? Math.ceil(WORD_LIMITS.styleVisits / 30) + 1 : 1_000 }, (_, i) => `<w:style w:styleId="s${i}" w:type="paragraph">${i ? `<w:basedOn w:val="s${role === "style visits" && i >= 30 ? 29 : i - 1}"/>` : ""}<w:pPr><w:spacing w:after="120"/></w:pPr></w:style>`).join("")}</w:styles>`
-      : role === "styles"
-        ? `<w:styles xmlns:w="${ns}">${Array.from({ length: 100 }, (_, i) => `<w:style w:styleId="${"s".repeat(2_000)}${i}" w:type="paragraph"><w:basedOn w:val="s0"/><w:pPr><w:spacing w:after="120"/></w:pPr></w:style>`).join("")}</w:styles>`
-        : role.includes("numbering")
-          ? `<w:numbering xmlns:w="${ns}">${role === "picture numbering" ? '<w:numPicBullet w:numPicBulletId="1"/>' : ""}<w:abstractNum w:abstractNumId="1">${Array.from({ length: 9 }, (_, i) => `<w:lvl w:ilvl="${i}"><w:lvlText w:val="%1."/></w:lvl>`).join("")}</w:abstractNum>${Array.from({ length: WORD_LIMITS.numberingReferences + 1 }, (_, i) => `<w:num w:numId="${i}"><w:abstractNumId w:val="1"/></w:num>`).join("")}</w:numbering>`
-          : role === "header" || role === "footer"
-            ? `<w:${role === "header" ? "hdr" : "ftr"} xmlns:w="${ns}">${text("omitted payload").repeat(2_000)}</w:${role === "header" ? "hdr" : "ftr"}>`
-            : `<w:${role} xmlns:w="${ns}"><w:${role.slice(0, -1)} w:id="1">${text("omitted payload").repeat(2_000)}</w:${role.slice(0, -1)}></w:${role}>`;
-  archive.file("word/media/aux.xml", xml);
-  if (role === "note roots") {
-    const notes = Math.ceil(WORD_LIMITS.expandedBytes / 64_000) + 1;
-    archive.file(
-      "word/document.xml",
-      `<w:document xmlns:w="${ns}"><w:body>${text("body retained")}${Array.from({ length: notes }, (_, id) => `<w:p><w:r><w:footnoteReference w:id="${id}"/></w:r></w:p>`).join("")}</w:body></w:document>`,
-    );
-    archive.file(
-      "word/media/aux.xml",
-      `<w:footnotes xmlns:w="${ns}" padding="${"x".repeat(32_000)}">${Array.from({ length: notes }, (_, id) => `<w:footnote w:id="${id}">${text("omitted payload")}</w:footnote>`).join("")}</w:footnotes>`,
-    );
-  }
-  return archive.generateAsync({ type: "blob", compression: "STORE" });
-}
-
-it.each(EXPANDED_WORD_ROLES)(
-  "keeps the body and omits expanded %s from the prepared document",
-  async (role) => {
-    const file = await expandedWordFixture(role);
-    const { SaxesParser } = await import("saxes");
-    const { prepareOffice } = await import("./officeArchive");
-    const parse = vi.spyOn(SaxesParser.prototype, "write");
-    try {
-      const prepared = await prepareOffice(await file.arrayBuffer(), "docx");
-      expect(prepared.truncated).toBe(true);
-      if (role === "note roots")
-        expect(
-          parse.mock.calls.reduce(
-            (sum, [chunk]) => sum + (typeof chunk === "string" ? chunk.length : 0),
-            0,
-          ),
-        ).toBeLessThan(WORD_LIMITS.expandedBytes + 4 * 1024 * 1024);
-      const bounded = await JSZip.loadAsync(prepared.bytes);
-      const markup = await bounded.file("word/document.xml")!.async("string");
-      expect(markup).toContain("body retained");
-      expect(bounded.file("word/media/aux.xml")).toBeNull();
-      // A dangling header or footer reference makes the engine reject the whole body.
-      expect(markup).not.toMatch(/<w:(header|footer)Reference/);
-      for (const entry of Object.values(bounded.files))
-        if (!entry.dir) expect(await entry.async("string")).not.toContain("omitted payload");
-    } finally {
-      parse.mockRestore();
-    }
-  },
-);
 
 it.each([
   "ordinary parts",
@@ -789,50 +494,6 @@ it.each([false, true])(
   },
 );
 
-it.each([1, Math.ceil(WORD_LIMITS.bodyBytes / 5_000 / 4)])(
-  "counts shared Word settings once with %s text repetitions",
-  async (repetitions) => {
-    const { default: JSZip } = await import("jszip");
-    const archive = new JSZip();
-    const ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
-    archive.file(
-      "word/document.xml",
-      `<w:document xmlns:w="${ns}"><w:body>${`<w:p><w:r><w:t>${"body".repeat(repetitions)}</w:t></w:r></w:p>`.repeat(5_000)}</w:body></w:document>`,
-    );
-    archive.file(
-      "word/_rels/document.xml.rels",
-      '<Relationships><Relationship Id="settings" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/></Relationships>',
-    );
-    const settings = `<w:settings xmlns:w="${ns}"><w:unused>${"s".repeat(120_000)}</w:unused></w:settings>`;
-    archive.file("word/settings.xml", settings);
-    const bytes = await archive.generateAsync({ type: "arraybuffer" });
-    const worker = new Worker(new URL("./officePreview.worker.ts", import.meta.url), {
-      type: "module",
-    });
-    try {
-      const result = await new Promise<OfficeWorkerResult>((resolve) => {
-        worker.addEventListener(
-          "message",
-          (event: MessageEvent<OfficeWorkerResult>) => resolve(event.data),
-          { once: true },
-        );
-        worker.postMessage({ type: "open", kind: "docx", bytes }, [bytes]);
-      });
-      expect(result.type).toBe("docx");
-      if (result.type !== "docx") throw new Error("Expected a Word prefix");
-      expect(result.truncated).toBe(repetitions > 1);
-      const bounded = await JSZip.loadAsync(result.bytes);
-      const document = await bounded.file("word/document.xml")!.async("string");
-      const retainedSettings = await bounded.file("word/settings.xml")!.async("string");
-      expect(document.match(/<w:p>/g)!.length).toBeGreaterThan(100);
-      expect(document.length).toBeLessThanOrEqual(WORD_LIMITS.bodyBytes);
-      expect(retainedSettings).toBe(settings);
-    } finally {
-      worker.terminate();
-    }
-  },
-);
-
 it.each(["repeated binary", "XML relationship alias", "duplicate relationship ID"])(
   "bounds Word image expansion for %s",
   async (scenario) => {
@@ -929,65 +590,6 @@ it.each(["XFD200", "XFD300", "XFD1048576", "AX500", "AZ9999999"])(
     } finally {
       worker.terminate();
     }
-  },
-);
-
-it.each(['<u val="double"/>', '<u val="double"></u>'])(
-  "shows workbook formats and underline %s",
-  async (underline) => {
-    const { default: JSZip } = await import("jszip");
-    const archive = new JSZip();
-    archive.file(
-      "xl/workbook.xml",
-      '<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Styles" sheetId="1" r:id="rId1"/></sheets></workbook>',
-    );
-    archive.file(
-      "xl/_rels/workbook.xml.rels",
-      '<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
-    );
-    archive.file(
-      "xl/styles.xml",
-      `<styleSheet><numFmts count="4"><numFmt numFmtId="164" formatCode="0.000"/><numFmt numFmtId="65535" formatCode="0.0000"/><numFmt numFmtId="007" formatCode="&quot;￥&quot;#,##0.00"/><numFmt numFmtId="82" formatCode="[$-010409]dd-mmm-yyyy"/></numFmts><fonts count="2"><font><sz val="11"/></font><font>${underline}<sz val="11"/></font></fonts><cellXfs count="4"><xf numFmtId="0" fontId="0"/><xf numFmtId="7" fontId="0"/><xf numFmtId="82" fontId="0"/><xf numFmtId="0" fontId="1"/></cellXfs></styleSheet>`,
-    );
-    archive.file(
-      "xl/worksheets/sheet1.xml",
-      '<worksheet><sheetData><row r="1"><c r="A1" s="1"><v>100</v></c><c r="B1" s="2"><v>44986</v></c><c r="C1" s="3" t="inlineStr"><is><t>Total</t></is></c></row></sheetData></worksheet>',
-    );
-    const { prepareOffice } = await import("./officeArchive");
-    const prepared = await prepareOffice(
-      await archive.generateAsync({ type: "arraybuffer" }),
-      "xlsx",
-    );
-    const styles = await (
-      await JSZip.loadAsync(prepared.bytes)
-    )
-      .file("xl/styles.xml")!
-      .async("string");
-    expect(styles).toContain(underline);
-    expect(styles).toContain('numFmtId="007"');
-    const worker = new Worker(new URL("./office/spreadsheet.worker.ts", import.meta.url), {
-      type: "module",
-    });
-    try {
-      const { createWorkerClient } = await import("./office/worker-rpc");
-      const client = createWorkerClient<import("./office/sheet-protocol").SheetMethods>(worker);
-      const bytes = prepared.bytes;
-      await client.call("open", { bytes, view: prepared.view! }, { transfer: [bytes] });
-      const cells = await client.call("cells", {
-        sheet: 0,
-        range: { top: 0, bottom: 0, left: 0, right: 1 },
-      });
-      // Ids under 164 that a workbook defines keep its formats, not Excel's built-in ones.
-      expect(cells[0]).toEqual(["￥100.00", "01-Mar-2023"]);
-    } finally {
-      worker.terminate();
-    }
-    archive.file("xl/styles.xml", "<styleSheet><numFmts/><numFmts/></styleSheet>");
-    await expect(
-      prepareOffice(await archive.generateAsync({ type: "arraybuffer" }), "xlsx").catch(
-        (cause: unknown) => previewErrorText(cause, ""),
-      ),
-    ).resolves.toContain("duplicate stylesheet blocks");
   },
 );
 

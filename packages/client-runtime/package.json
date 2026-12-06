@@ -31,6 +31,10 @@
       "types": "./src/threadRowLayout.ts",
       "default": "./src/threadRowLayout.ts"
     },
+    "./search-query-history": {
+      "types": "./src/searchQueryHistory.ts",
+      "default": "./src/searchQueryHistory.ts"
+    },
     "./saved-views": {
       "types": "./src/savedViews.ts",
       "default": "./src/savedViews.ts"

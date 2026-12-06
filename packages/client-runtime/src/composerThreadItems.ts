@@ -7,10 +7,42 @@ import {
 } from "@cocode/contracts";
 import { foldSearchQuery, rankSearchItems, scoreThreadSearch } from "@cocode/shared/paletteSearch";
 
-import type { EnvironmentThreadShell } from "./state/models.ts";
+import type { EnvironmentProject, EnvironmentThreadShell } from "./state/models.ts";
 import { threadSearchSubject, type ThreadSearchShell } from "./state/threadSearch.ts";
 
 const COMPOSER_THREAD_RESULT_LIMIT = 5;
+const COMPOSER_PROJECT_RESULT_LIMIT = 5;
+
+export type ComposerProjectCandidate = Pick<
+  EnvironmentProject,
+  "id" | "environmentId" | "title" | "workspaceRoot" | "archivedAt" | "isScratch"
+>;
+
+export function matchComposerProjectItems(input: {
+  readonly projects: ReadonlyArray<ComposerProjectCandidate>;
+  readonly environmentId: EnvironmentId;
+  readonly query: string;
+}) {
+  const query = foldSearchQuery(input.query);
+  if (query.length === 0) return [];
+  return input.projects
+    .filter(
+      (project) =>
+        project.environmentId === input.environmentId &&
+        project.archivedAt == null &&
+        project.isScratch !== true &&
+        (foldSearchQuery(project.title).includes(query) ||
+          foldSearchQuery(project.workspaceRoot).includes(query)),
+    )
+    .slice(0, COMPOSER_PROJECT_RESULT_LIMIT)
+    .map((project) => ({
+      id: `project:${project.environmentId}:${project.id}`,
+      type: "path" as const,
+      path: project.workspaceRoot,
+      label: project.title,
+      description: project.workspaceRoot,
+    }));
+}
 
 export type ComposerThreadCandidate = ThreadSearchShell &
   Pick<EnvironmentThreadShell, "archivedAt" | "lineage">;

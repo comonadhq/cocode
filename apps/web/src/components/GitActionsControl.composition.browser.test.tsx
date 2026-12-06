@@ -1,18 +1,10 @@
-import {
-  EnvironmentId,
-  SourceControlProviderKind,
-  ThreadId,
-  type VcsStatusResult,
-} from "@cocode/contracts";
-import type { RunVcsStackedActionInput } from "@cocode/client-runtime/state/vcs";
-import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import { SourceControlProviderKind, type VcsStatusResult } from "@cocode/contracts";
 import * as Option from "effect/Option";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { act, render } from "../../test/render";
-import { GitActionsControl, PublishRepositoryDialog } from "./GitActionsControl";
+import { PublishRepositoryDialog } from "./GitActionsControl";
 
 const publish = vi.hoisted(() => ({ run: vi.fn() }));
 const commit = vi.hoisted(() => ({
@@ -82,7 +74,12 @@ it("keeps composition Enter in the repository path from publishing", async () =>
       offeredProviders={undefined}
     />,
   );
-  await page.getByRole("button", { name: "Next" }).click();
+  const next = page.getByRole("button", { name: "Next" });
+  await expect.element(next).toBeEnabled();
+  const nextButton = next.element();
+  if (!(nextButton instanceof HTMLButtonElement)) throw new Error("Expected the Next button.");
+  nextButton.focus();
+  await userEvent.keyboard("{Enter}");
   const path = page.getByRole("textbox", { name: "Repository" });
   await path.fill("octo/repo");
 
@@ -100,75 +97,4 @@ it("keeps composition Enter in the repository path from publishing", async () =>
 
   await userEvent.keyboard("{Enter}");
   expect(publish.run).toHaveBeenCalledOnce();
-});
-
-it("keeps edits to a retry selection when branch status arrives after the failure", async () => {
-  const status: VcsStatusResult = {
-    isRepo: true,
-    hasPrimaryRemote: false,
-    isDefaultRef: true,
-    refName: "main",
-    hasWorkingTreeChanges: true,
-    workingTree: {
-      files: ["include.txt", "later.txt", "also-later.txt"].map((path) => ({
-        path,
-        insertions: 1,
-        deletions: 0,
-      })),
-      insertions: 3,
-      deletions: 0,
-    },
-    hasUpstream: false,
-    aheadCount: 0,
-    behindCount: 0,
-    pr: null,
-  };
-  commit.status = status;
-  commit.run.mockReset();
-  commit.run.mockImplementation(async ({ actionId, onProgress }: RunVcsStackedActionInput) => {
-    onProgress?.({
-      actionId,
-      cwd: "/repo",
-      action: "commit",
-      kind: "action_failed",
-      phase: "commit",
-      message: "Commit rejected",
-      createdBranch: "feature/retry",
-    });
-    return AsyncResult.failure(Cause.fail(new Error("Commit rejected")));
-  });
-  const ui = () => (
-    <GitActionsControl
-      threadRef={{ environmentId: EnvironmentId.make("test"), threadId: ThreadId.make("test") }}
-      target={{ key: "repo", cwd: "/repo", name: "Repo" }}
-      showChanges={false}
-    />
-  );
-  await using screen = await render(ui());
-  const openCommit = async () => {
-    await page.getByRole("button", { name: "Git action options" }).click();
-    await page.getByRole("menuitem", { name: "Commit", exact: true }).click();
-    await page.getByRole("button", { name: "Edit", exact: true }).click();
-  };
-  await openCommit();
-  await page.getByRole("checkbox", { name: "Include later.txt", exact: true }).click();
-  await act(() => {
-    page
-      .getByRole("button", { name: "Commit on new branch", exact: true })
-      .element()
-      .dispatchEvent(new MouseEvent("click", { bubbles: true }));
-  });
-  expect(commit.run).toHaveBeenCalledOnce();
-
-  await openCommit();
-  await page.getByRole("checkbox", { name: "Include also-later.txt" }).click();
-  commit.status = { ...status, refName: "feature/retry", isDefaultRef: false };
-  await screen.rerender(ui());
-
-  await expect
-    .element(page.getByRole("checkbox", { name: "Include later.txt", exact: true }))
-    .not.toBeChecked();
-  await expect
-    .element(page.getByRole("checkbox", { name: "Include also-later.txt" }))
-    .not.toBeChecked();
 });

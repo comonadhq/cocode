@@ -7,8 +7,9 @@ import {
 } from "@cocode/contracts";
 import { RegistryContext, useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import type { AsyncResult } from "effect/reactivity";
-import { useContext, useLayoutEffect, useState } from "react";
+import { useContext, useLayoutEffect, useMemo, useState } from "react";
 
+import { environmentCatalog } from "../../connection/catalog";
 import { composerPullRequests } from "../../state/pull-requests";
 import { useEnvironmentQuery } from "../../state/query";
 import { usePullToRefresh } from "../../state/use-pull-to-refresh";
@@ -114,6 +115,7 @@ export function usePullRequestDiff(
     input: { ...reference.input, ...(params.commit ? { commit: params.commit } : {}) },
   };
   const key = JSON.stringify(target);
+  const generation = useAtomValue(environmentCatalog.sessionGenerationAtom(target.environmentId));
   const firstPageAtom = composerPullRequests.diff(target);
   const firstPage = useAtomValue(firstPageAtom);
   const refreshFirstPage = useAtomRefresh(firstPageAtom);
@@ -121,22 +123,51 @@ export function usePullRequestDiff(
   const { refreshing, onRefresh } = usePullToRefresh(firstPageAtom);
   const [state, setState] = useState<{
     key: string;
+    generation: number;
     cursor: string | null;
     pages: readonly PullRequestDiffPage[];
     /** The first page as it stood when a reload was asked for; unset until one is. */
     reloadedFrom?: AsyncResult.AsyncResult<unknown, unknown>;
-  }>({ key, cursor: null, pages: NO_PAGES });
-  const cursor = state.key === key ? state.cursor : null;
-  const reloadedFrom = state.key === key ? state.reloadedFrom : undefined;
+    staleContinuations?: boolean;
+  }>({ key, generation, cursor: null, pages: NO_PAGES });
+  const reconnected = state.key === key && state.generation !== generation;
+  const sameSession = state.key === key && !reconnected;
+  const stored = sameSession ? state.pages : NO_PAGES;
+  const cursor = sameSession ? state.cursor : null;
+  const reloadedFrom = sameSession ? state.reloadedFrom : undefined;
+  const staleContinuations =
+    state.key === key && (reconnected || state.staleContinuations === true);
   const pageAtom = (pageCursor: string | null) =>
     composerPullRequests.diff({
       ...target,
       input: { ...target.input, ...(pageCursor ? { cursor: pageCursor } : {}) },
     });
   const query = useEnvironmentQuery(pageAtom(cursor));
-  const loaded = state.key === key ? state.pages : NO_PAGES;
-  const pages = query.data ? retainPullRequestDiffPage(loaded, cursor, query.data) : loaded;
-  if (state.key !== key || state.pages !== pages) setState({ key, cursor, pages, reloadedFrom });
+  const pageData =
+    cursor === null && (!staleContinuations || reloadedFrom !== undefined)
+      ? query.data
+      : (query.successResult?.value ?? null);
+  const restarted =
+    cursor !== null &&
+    ((firstPage._tag === "Success" &&
+      !firstPage.waiting &&
+      retainPullRequestDiffPage(stored, null, firstPage.value) !== stored) ||
+      (pageData !== null &&
+        stored.some((page) => page.cursor === cursor) &&
+        retainPullRequestDiffPage(stored, cursor, pageData) !== stored));
+  const pages = useMemo(() => {
+    if (restarted) return stored.slice(0, 1);
+    return pageData ? retainPullRequestDiffPage(stored, cursor, pageData) : stored;
+  }, [cursor, pageData, restarted, stored]);
+  if (!sameSession || state.pages !== pages)
+    setState({
+      key,
+      generation,
+      cursor: restarted ? null : cursor,
+      pages,
+      reloadedFrom,
+      staleContinuations: restarted || staleContinuations,
+    });
 
   const [withheldLoads, setWithheldLoads] = useState<{
     readonly key: string;
@@ -197,11 +228,18 @@ export function usePullRequestDiff(
   const loadMore = () => {
     if (!canLoadMore) return;
     // Cursors are page numbers, so a page cached before the reload may hold an older head's lines.
-    if (reloadedFrom !== undefined) registry.refresh(pageAtom(nextCursor));
-    setState({ key, cursor: nextCursor, pages, reloadedFrom });
+    if (staleContinuations) registry.refresh(pageAtom(nextCursor));
+    setState({ key, generation, cursor: nextCursor, pages, reloadedFrom, staleContinuations });
   };
   const reload = (refreshFirst: () => void) => {
-    setState({ key, cursor: null, pages: NO_PAGES, reloadedFrom: firstPage });
+    setState({
+      key,
+      generation,
+      cursor: null,
+      pages: NO_PAGES,
+      reloadedFrom: firstPage,
+      staleContinuations: true,
+    });
     refreshFirst();
     refreshWithheldFiles();
   };

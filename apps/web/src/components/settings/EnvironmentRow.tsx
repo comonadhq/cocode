@@ -6,6 +6,7 @@ import {
 } from "@cocode/client-runtime/connection";
 import type { DesktopSshEnvironmentTarget, EnvironmentMachineKind } from "@cocode/contracts";
 import * as Option from "effect/Option";
+import { useGT } from "gt-react";
 import type { ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
@@ -24,6 +25,7 @@ export function formatDesktopSshTarget(target: DesktopSshEnvironmentTarget): str
 export function environmentTransportLabel(
   environment: EnvironmentPresentation,
   activeTarget: ConnectionTarget | null = null,
+  tailscaleHttpsLabel?: string,
 ): string {
   const { entry } = environment;
   if (entry.target._tag === "PrimaryConnectionTarget") return "This machine";
@@ -36,8 +38,8 @@ export function environmentTransportLabel(
             (route) => connectionRouteId(route.target) === connectionRouteId(activeTarget),
           );
     return active === undefined
-      ? connectionRouteLabel(routes[0]!)
-      : `via ${connectionRouteLabel(active)}`;
+      ? connectionRouteLabel({ target: entry.target, profile: entry.profile }, tailscaleHttpsLabel)
+      : `via ${connectionRouteLabel(active, tailscaleHttpsLabel)}`;
   }
   if (environment.relayManaged) return "CoCode Connect";
   if (isDesktopLocalConnectionTarget(entry.target)) return "WSL";
@@ -52,12 +54,14 @@ export function environmentTransportLabel(
 }
 
 export function useEnvironmentTransportLabel(environment: EnvironmentPresentation): string {
+  const gt = useGT();
   const prepared = usePreparedConnection(environment.environmentId);
   return environmentTransportLabel(
     environment,
     environment.connection.phase === "connected" && prepared._tag === "Some"
       ? prepared.value.target
       : null,
+    gt("Tailscale HTTPS"),
   );
 }
 

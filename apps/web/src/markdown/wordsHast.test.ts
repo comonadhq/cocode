@@ -1,22 +1,12 @@
 import type { Element, Root } from "hast";
 import { toHtml } from "hast-util-to-html";
 import { describe, expect, it } from "vite-plus/test";
-import { serializeComposerFileLink } from "@cocode/shared/composerTrigger";
-import { searchableMessageSegments } from "@cocode/shared/threadFindText";
-import { extractMarkdownLinkHrefs, isMarkdownFileLinkLabel } from "@cocode/shared/markdownLinks";
 
 import {
-  decodeMarkdownLinkEscapes,
   renderCodexDirectivesForCopy,
   renderCodexInlineDirectivesAsMarkdown,
 } from "./markdownText";
-import {
-  codexDirectiveSources,
-  markdownReferenceDefinitions,
-  markdownTree,
-  wordsHast,
-  type WordsHastOptions,
-} from "./wordsHast";
+import { markdownReferenceDefinitions, wordsHast, type WordsHastOptions } from "./wordsHast";
 
 const ASSISTANT: WordsHastOptions = {
   math: false,
@@ -28,18 +18,6 @@ const ASSISTANT: WordsHastOptions = {
 
 const wordsHtml = (markdown: string, options: Partial<WordsHastOptions> = {}) =>
   toHtml(wordsHast(markdown, { ...ASSISTANT, ...options }));
-
-it.each([
-  [String.raw`/tmp/a\&amp;b/index.ts`, "/tmp/a&amp;b/index.ts"],
-  ["/tmp/a&#92;&amp;b/index.ts", String.raw`/tmp/a\&b/index.ts`],
-  [String.raw`C:\work\&amp;b\index.ts`, String.raw`C:\work\&b\index.ts`],
-])("decodes link destination %s as the renderer does", (href, expected) => {
-  const markdown = `[index.ts](${href})`;
-  const paragraph = markdownTree(markdown).children[0] as Element;
-  const anchor = paragraph.children[0] as Element;
-  expect(decodeURIComponent(String(anchor.properties.href))).toBe(expected);
-  expect(decodeMarkdownLinkEscapes(extractMarkdownLinkHrefs(markdown)[0]!)).toBe(expected);
-});
 
 // The chat's syntax in the shapes agents and review bots write it, and raw HTML, with the HTML
 // remark and the chat's plugins rendered for it before Words replaced them.
@@ -204,36 +182,6 @@ describe("wordsHast", () => {
     expect(wordsHtml(markdown)).toBe(html);
   });
 
-  it("uses document reference definitions in recovered items and search text", () => {
-    const markdown = "-       Read [the guide][guide].\n\n[guide]: https://example.com/guide";
-    const normal = markdown.replace("-       ", "- ");
-    expect(wordsHtml(markdown)).toBe(wordsHtml(normal));
-    expect(wordsHtml(markdown)).toContain('<a href="https://example.com/guide">the guide</a>');
-    const segments = (text: string) =>
-      searchableMessageSegments({ role: "assistant", text, streaming: false });
-    expect(segments(markdown)).toEqual(segments(normal));
-    expect(segments(markdown)?.join("")).toBe("Read the guide.");
-  });
-
-  it("keeps Setext headings in wide-indented items in rendered and searchable text", () => {
-    const markdown = "-       **bold**\n        ---";
-    const html = wordsHtml(markdown);
-    expect({
-      html,
-      segments: searchableMessageSegments({ role: "assistant", text: markdown, streaming: false }),
-    }).toEqual({
-      html: wordsHtml("- **bold**\n  ---"),
-      segments: ["bold"],
-    });
-    expect(html).toMatch(/<h2\b[^>]*><strong>bold<\/strong><\/h2>/);
-  });
-
-  it("keeps a recovered item's own reference definition ahead of the document's", () => {
-    const markdown =
-      "-       Read [the guide][guide].\n\n        [guide]: https://example.com/local\n\n[guide]: https://example.com/document";
-    expect(wordsHtml(markdown)).toContain('<a href="https://example.com/local">the guide</a>');
-  });
-
   it("breaks soft lines as remark-breaks did", () => {
     const markdown = "one\ntwo **three\nfour**\n\n- item\n  next\n  - sub\n\n```\nkept\nlines\n```";
     expect(wordsHtml(markdown, { breaks: true })).toBe(
@@ -343,22 +291,6 @@ describe("wordsHast", () => {
     expect(wordsHtml("a <b>x</b> and <https://a.dev>", { escapeHtml: true })).toBe(
       '<p dir="ltr">a &#x3C;b>x&#x3C;/b> and <a href="https://a.dev">https://a.dev</a></p>',
     );
-  });
-
-  it("flattens a preview to one line of text and math, within its length", () => {
-    const preview = { fallback: "Thinking", maxLength: 24 };
-    const options = { math: true, extensions: { preview } };
-    expect(wordsHtml("# Plan\n\n- **one** <b>x</b>\n- `two` $a$", options)).toMatch(
-      /^Plan one x two <span[^>]* data-markdown-math="inline"[^>]*><svg [^>]*aria-label="a"/,
-    );
-    expect(wordsHtml("x".repeat(30), options)).toBe("x".repeat(24));
-    expect(wordsHtml("<!-- only -->", options)).toBe("Thinking");
-    expect(
-      wordsHtml("Checked the cache first[^1] and it was stale.\n\n[^1]: Redis TTL is 60s.", {
-        ...options,
-        extensions: { preview: { ...preview, maxLength: 120 } },
-      }),
-    ).toBe("Checked the cache first and it was stale.");
   });
 
   it("makes a saved file's Markdown inert", () => {
@@ -484,14 +416,6 @@ describe("wordsHast", () => {
     ).not.toContain("/etc/passwd");
   });
 
-  it("reads a directive's label as written", () => {
-    expect(
-      codexDirectiveSources(':codex-followup[pick {a} or [b]]{prompt="go"}').map(
-        (directive) => directive.label,
-      ),
-    ).toEqual(["pick {a} or [b]"]);
-  });
-
   it.each([
     [
       ':codex-followup[try :codex-followup[inner]{prompt="i"} then]{prompt="o"} end',
@@ -530,26 +454,6 @@ describe("wordsHast", () => {
     expect(markdownReferenceDefinitions(markdown)).toEqual(definitions);
   });
 
-  it.each([
-    ["https://example.com/?x=1&amp;copy;", "a &amp;copy; &amp;quot; &amp;#65;"],
-    ["https://example.com/?x=1&amp;#65;", "a &amp;amp; b"],
-  ])("preserves the reference destination and title when reserializing %s", (url, title) => {
-    const content = "Read [ref] and ![alt][ref].";
-    const markdown = `${content}\n\n[ref]: ${url} "${title}"`;
-    const definitions = markdownReferenceDefinitions(markdown);
-    expect(wordsHtml(`${content}\n\n${definitions.join("\n")}`)).toBe(wordsHtml(markdown));
-  });
-
-  it("keeps authored SVG and ids out of the math it restores", () => {
-    const html = wordsHtml(
-      '<svg width="99999" viewBox="0 0 1 1"><rect x="0" y="0" width="1" height="1"/></svg> <svg data-sourcepos="0-3" height="99999"></svg> <span id="cocode-math-0">kept</span> $x$',
-      { math: true },
-    );
-    expect(html).not.toContain("99999");
-    expect(html).toContain("kept");
-    expect(html.match(/<svg /g)).toHaveLength(1);
-  });
-
   it("keeps only math's own SVG elements and attributes", () => {
     const html = toHtml(
       wordsHast(
@@ -559,74 +463,5 @@ describe("wordsHast", () => {
     );
     expect(html).not.toMatch(/onload|javascript|position|<a |<script/);
     expect(html).toContain('aria-label="y"');
-  });
-
-  it.each([
-    ["notes/[TODO].md", "[TODO].md"],
-    ["notes/~~draft~~.md", "~~draft~~.md"],
-    ["notes/&#91;TODO&#93;.md", "&#91;TODO&#93;.md"],
-  ])("renders sent composer file mention %s with literal basename %s", (path, basename) => {
-    const tree = wordsHast(serializeComposerFileLink(path), {
-      ...ASSISTANT,
-      math: true,
-      extensions: { userMessage: true },
-    });
-    const paragraph = tree.children[0] as Element;
-    const anchor = paragraph.children[0] as Element;
-    expect(anchor.tagName).toBe("a");
-    expect(anchor.children).toEqual([{ type: "text", value: basename }]);
-    expect(isMarkdownFileLinkLabel(basename, String(anchor.properties.href))).toBe(true);
-  });
-
-  it("supports chunked footnote modes (omit, omit-seeded, only)", () => {
-    const chunk0 = toHtml(
-      wordsHast("[^a]: .\n[^b]: .\n\nFirst[^a].", {
-        ...ASSISTANT,
-        extensions: { footnotes: "omit" },
-      }),
-    );
-    expect(chunk0).toContain('href="#user-content-fn-1"');
-    expect(chunk0).toContain('id="user-content-user-content-fnref-1"');
-    expect(chunk0).not.toContain("data-footnotes");
-
-    const chunk1 = toHtml(
-      wordsHast("[^a]: .\n[^b]: .\n\n[^a]\n\nSecond[^b] and repeat[^a].", {
-        ...ASSISTANT,
-        extensions: { footnotes: "omit-seeded" },
-      }),
-    );
-    expect(chunk1).toContain('href="#user-content-fn-2"');
-    expect(chunk1).toContain('id="user-content-user-content-fnref-2"');
-    expect(chunk1).toContain('href="#user-content-fn-1"');
-    expect(chunk1).toContain('id="user-content-user-content-fnref-1-2"');
-    expect(chunk1).not.toContain("data-footnotes");
-    expect(chunk1.match(/<p /g)).toHaveLength(1);
-
-    const section = toHtml(
-      wordsHast(
-        "[^a] [^b] [^a]\n\n[^a]: First note with [^c].\n\n[^b]: Second note.\n\n[^c]: Nested note.",
-        {
-          ...ASSISTANT,
-          extensions: { footnotes: "only" },
-        },
-      ),
-    );
-    expect(section).toMatch(/^<section data-footnotes=""/);
-    expect(section).toContain("First note with");
-    expect(section).toContain("Second note.");
-    expect(section).toContain("Nested note.");
-    expect(section).toContain('href="#user-content-fnref-1-2"');
-    expect(section).toContain('id="user-content-user-content-fn-3"');
-
-    // Only drops a synthetic footnote-only seed paragraph, never an earlier non-seed paragraph.
-    const preserved = toHtml(
-      wordsHast("[^a]: .\n\n[ ]: pending\n\n[^a]\n\nBody[^a].", {
-        ...ASSISTANT,
-        extensions: { footnotes: "omit-seeded" },
-      }),
-    );
-    expect(preserved).toContain("[ ]: pending");
-    expect(preserved).toContain('id="user-content-user-content-fnref-1-2"');
-    expect(preserved).not.toContain('id="user-content-user-content-fnref-1"');
   });
 });

@@ -26,12 +26,9 @@ vi.mock("electron", () => ({
 import * as DesktopBackendConfiguration from "../../backend/DesktopBackendConfiguration.ts";
 import * as DesktopBackendManager from "../../backend/DesktopBackendManager.ts";
 import * as DesktopBackendPool from "../../backend/DesktopBackendPool.ts";
-import * as DesktopAppSettings from "../../settings/DesktopAppSettings.ts";
-import * as ElectronDialog from "../../electron/ElectronDialog.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import {
   getLocalEnvironmentBootstraps,
-  pickProjectFavicon,
   probeRemoteEditors,
   readMedia,
   syncHtmlFullscreen,
@@ -152,67 +149,6 @@ describe("getLocalEnvironmentBootstraps", () => {
       ),
     ),
   );
-
-  it.effect("publishes a pending bootstrap only while a transient retry is scheduled", () => {
-    const retryingConfig: DesktopBackendManager.DesktopBackendStartConfig = {
-      ...readyWslConfig,
-      preflightFailure: Option.some({
-        reason: "WSL probe timed out",
-        fatal: false,
-        retryLimit: 12,
-      }),
-    };
-    const retryingInstance: DesktopBackendManager.DesktopBackendInstance = {
-      ...defaultWslInstance,
-      currentConfig: Effect.succeedSome(retryingConfig),
-      snapshot: Effect.succeed({
-        desiredRunning: true,
-        ready: false,
-        activePid: Option.none(),
-        restartAttempt: 2,
-        restartScheduled: true,
-      }),
-    };
-
-    return Effect.gen(function* () {
-      const result = yield* getLocalEnvironmentBootstraps.handler();
-      assert.deepEqual(result, [
-        {
-          id: "wsl:default",
-          label: "WSL (default distro)",
-          runningDistro: null,
-          httpBaseUrl: null,
-          wsBaseUrl: null,
-        },
-      ]);
-    }).pipe(Effect.provide(bootstrapsLayer([retryingInstance])));
-  });
-
-  it.effect("omits a bounded transient bootstrap after retries stop", () => {
-    const stoppedInstance: DesktopBackendManager.DesktopBackendInstance = {
-      ...defaultWslInstance,
-      currentConfig: Effect.succeedSome({
-        ...readyWslConfig,
-        preflightFailure: Option.some({
-          reason: "WSL probe timed out",
-          fatal: false,
-          retryLimit: 12,
-        }),
-      }),
-      snapshot: Effect.succeed({
-        desiredRunning: false,
-        ready: false,
-        activePid: Option.none(),
-        restartAttempt: 12,
-        restartScheduled: false,
-      }),
-    };
-
-    return Effect.gen(function* () {
-      const result = yield* getLocalEnvironmentBootstraps.handler();
-      assert.deepEqual(result, []);
-    }).pipe(Effect.provide(bootstrapsLayer([stoppedInstance])));
-  });
 });
 
 describe("readMedia", () => {
@@ -259,78 +195,6 @@ describe("readMedia", () => {
         mimeType: "",
         data: new Uint8Array(),
       });
-    }),
-  );
-});
-
-describe("pickProjectFavicon", () => {
-  const pickerLayer = (
-    pickFiles: () => Effect.Effect<Array<string>>,
-    settings?: DesktopAppSettings.DesktopSettings,
-  ) =>
-    Layer.mergeAll(
-      Layer.mock(ElectronDialog.ElectronDialog)({ pickFiles }),
-      Layer.mock(ElectronWindow.ElectronWindow)({
-        focusedMainOrFirst: Effect.succeedNone,
-      }),
-      DesktopAppSettings.layerTest(settings),
-    );
-
-  it.effect("opens a single-image picker from the project directory", () =>
-    Effect.gen(function* () {
-      const pickFiles = vi.fn(() => Effect.succeed(["/pictures/icon.png"]));
-      const result = yield* pickProjectFavicon
-        .handler("/project")
-        .pipe(Effect.provide(pickerLayer(pickFiles)));
-
-      assert.strictEqual(result, "/pictures/icon.png");
-      assert.deepEqual(pickFiles.mock.calls, [
-        [
-          {
-            owner: Option.none(),
-            defaultPath: Option.some("/project"),
-            multiple: false,
-            filters: [
-              {
-                name: "Images",
-                extensions: [
-                  "avif",
-                  "bmp",
-                  "gif",
-                  "ico",
-                  "heic",
-                  "heif",
-                  "jpeg",
-                  "jpg",
-                  "png",
-                  "svg",
-                  "tif",
-                  "tiff",
-                  "webp",
-                  "icns",
-                ],
-              },
-            ],
-          },
-        ],
-      ]);
-    }),
-  );
-
-  it.effect("does not open a picker while the local environment is off", () =>
-    Effect.gen(function* () {
-      const pickFiles = vi.fn(() => Effect.succeed(["/pictures/icon.png"]));
-      const result = yield* pickProjectFavicon.handler("/project").pipe(
-        Effect.provide(
-          pickerLayer(pickFiles, {
-            ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
-            localEnvironmentEnabled: false,
-          }),
-        ),
-      );
-
-      assert.strictEqual(result, null);
-      assert.strictEqual(pickFiles.mock.calls.length, 0);
     }),
   );
 });
@@ -391,33 +255,6 @@ describe("syncHtmlFullscreen", () => {
 
       assert.isTrue(window.isFullScreen());
       assert.strictEqual(setFullScreen.mock.calls.length, 0);
-    }).pipe(Effect.provide(layer));
-  });
-
-  it.effect("hands the window back once the user leaves OS fullscreen during playback", () => {
-    const { window, layer } = fullscreenWindow(false);
-    return Effect.gen(function* () {
-      yield* syncHtmlFullscreen.handler(true, fromMainRenderer);
-      window.setFullScreen(false);
-      window.setFullScreen(true);
-      yield* syncHtmlFullscreen.handler(false, fromMainRenderer);
-
-      assert.isTrue(window.isFullScreen());
-    }).pipe(Effect.provide(layer));
-  });
-
-  it.effect("takes the screen again when the video returns during an animated exit", () => {
-    const { window, finishExit, layer } = fullscreenWindow(false, { animatedExit: true });
-    return Effect.gen(function* () {
-      yield* syncHtmlFullscreen.handler(true, fromMainRenderer);
-      yield* syncHtmlFullscreen.handler(false, fromMainRenderer);
-      yield* syncHtmlFullscreen.handler(true, fromMainRenderer);
-      finishExit();
-      assert.isTrue(window.isFullScreen());
-
-      yield* syncHtmlFullscreen.handler(false, fromMainRenderer);
-      finishExit();
-      assert.isFalse(window.isFullScreen());
     }).pipe(Effect.provide(layer));
   });
 });

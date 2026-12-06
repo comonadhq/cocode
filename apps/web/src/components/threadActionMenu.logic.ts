@@ -21,6 +21,8 @@ export type ThreadActionMenuId =
   | "regenerate-title"
   | "mark-unread"
   | "share-guest"
+  | "move-workspace"
+  | "continue-elsewhere"
   | "copy"
   | "copy-path"
   | "copy-branch"
@@ -99,6 +101,8 @@ export interface ThreadActionMenuState {
   readonly snoozePresets: ReadonlyArray<SnoozePreset>;
   /** Guest links need their own grant, so the caller checks it instead of `canOperate`. */
   readonly canShareWithGuest?: boolean;
+  readonly canMoveWorkspace?: boolean;
+  readonly canContinueElsewhere?: boolean;
   /** A No project thread with its own folder, on a server that can promote it. */
   readonly canTurnIntoProject?: boolean;
 }
@@ -215,6 +219,26 @@ export function buildThreadActionMenuItems(
       : []),
     ...(state.canShareWithGuest
       ? [{ id: "share-guest" as const, label: "Share with guest", icon: "user-plus" }]
+      : []),
+    ...(state.canMoveWorkspace
+      ? [
+          {
+            id: "move-workspace" as const,
+            label: "Move to project…",
+            icon: "folder",
+            disabled: state.isRunning,
+          },
+        ]
+      : []),
+    ...(state.canContinueElsewhere
+      ? [
+          {
+            id: "continue-elsewhere" as const,
+            label: "Continue on another machine…",
+            icon: "monitor-up",
+            disabled: state.isRunning,
+          },
+        ]
       : []),
     ...(state.projectFilter
       ? [

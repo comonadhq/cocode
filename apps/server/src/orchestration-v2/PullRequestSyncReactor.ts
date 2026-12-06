@@ -175,6 +175,9 @@ function carriedText(script: string): ReadonlyArray<CarriedText> {
     else if (char === "#" && wordStart) {
       const lineEnd = script.indexOf("\n", index);
       carry(lineEnd === -1 ? script.length : lineEnd, "text");
+    } else if (script.startsWith("<<<", index)) {
+      index += 3;
+      wordStart = false;
     } else {
       const end = char === "<" ? heredocEnd(script, index) : undefined;
       if (end !== undefined) carry(end, "heredoc");

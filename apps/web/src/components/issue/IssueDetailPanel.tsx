@@ -903,7 +903,9 @@ export function IssueDetailPanel({
                 {loadingOlder ? "Loading…" : "Load older comments"}
               </Button>
             ) : null}
-            {timeline.length === 0 ? (
+            {detail.commentsUnavailable ? (
+              <p className="text-sm text-muted-foreground">Comments could not be loaded.</p>
+            ) : timeline.length === 0 ? (
               <p className="text-sm text-muted-foreground">Nothing has happened here yet.</p>
             ) : null}
             {timeline.map((item) =>

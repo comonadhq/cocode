@@ -280,24 +280,6 @@ export function omitIdleSubagentShells(
   return omitIdleSubagentShellsWith(threads, shellTrimFacts(threads));
 }
 
-/**
- * The active rows a shell subscriber gets, and the subagent ids whose transcript events its stream
- * drops. The ids come from every row, so an omitted child that wakes keeps that filter.
- */
-export function activeShellRowsForSubscriber(
-  threads: ReadonlyArray<OrchestrationV2ThreadShell>,
-  omitIdleSubagents: boolean,
-): {
-  readonly threads: ReadonlyArray<OrchestrationV2ThreadShell>;
-  readonly subagentThreadIds: Set<string>;
-} {
-  const facts = shellTrimFacts(threads);
-  return {
-    threads: omitIdleSubagents ? omitIdleSubagentShellsWith(threads, facts) : threads,
-    subagentThreadIds: facts.subagentThreadIds,
-  };
-}
-
 export function omitOlderSettledShells(input: {
   readonly threads: ReadonlyArray<OrchestrationV2ThreadShell>;
   readonly snapshotSequence: number;

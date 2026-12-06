@@ -1,3 +1,4 @@
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@cocode/contracts";
 import {
   pickComposerFiles,
   pickComposerMedia,
@@ -66,6 +67,7 @@ export function resolveQuestionImagePreparations(key: string, threadKey: string 
 export function appendUnsentQuestionAttachments(
   threadKey: string,
   attachments: Parameters<typeof appendComposerDraftAttachments>[1],
+  mode: "restore" | "move" = "restore",
 ): number {
   const { text, attachments: current } = getComposerDraftSnapshot(threadKey);
   const known = new Set(current.map((attachment) => attachment.id));
@@ -74,6 +76,9 @@ export function appendUnsentQuestionAttachments(
     known.add(id);
     return true;
   });
+  if (mode === "move" && current.length + toRestore.length > PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
+    return toRestore.length;
+  }
   // Chips go after the draft's text, never over a selection the user left in it.
   return appendComposerDraftAttachments(threadKey, toRestore, {
     restore: true,

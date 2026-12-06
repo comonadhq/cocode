@@ -566,6 +566,7 @@ export interface AcpAdapterV2Flavor {
     readonly readTextFile: (
       request: EffectAcpSchema.ReadTextFileRequest,
       cwd: string | null,
+      extraRoots: ReadonlyArray<string>,
     ) => Effect.Effect<EffectAcpSchema.ReadTextFileResponse, EffectAcpErrors.AcpError>;
     readonly writeTextFile?: (
       request: EffectAcpSchema.WriteTextFileRequest,
@@ -1124,7 +1125,35 @@ function acpMcpContext(
   const bridgeToolExposure = exposure === "deferred-proxy" ? exposure : undefined;
   // Both lists carry them: an agent that takes CoCode's server over ACP or HTTP
   // gets only that list, so the user's servers would otherwise be lost.
-  const userServers = acpUserMcpServers(session.tools?.servers ?? [], resolveCommand);
+  const configuredServers = session.tools?.servers ?? [];
+  const userServers = acpUserMcpServers(configuredServers, resolveCommand);
+  const stdioUserServers = configuredServers.flatMap(
+    (server): ReadonlyArray<EffectAcpSchema.McpServer> => {
+      const { transport } = server;
+      if (
+        transport.type !== "http" ||
+        transport.url !== `${session.endpoint}/up/${server.name}` ||
+        !transport.headers.some(
+          ({ name, value }) =>
+            name.toLowerCase() === "authorization" && value === session.authorizationHeader,
+        )
+      ) {
+        return acpUserMcpServers([server], resolveCommand);
+      }
+      return [
+        {
+          name: server.name,
+          command: self.command,
+          args: [...selfInvocationArgs(self, ["acp-mcp-bridge"])],
+          env: [
+            { name: "ELECTRON_RUN_AS_NODE", value: "1" },
+            { name: "COCODE_ACP_MCP_ENDPOINT", value: transport.url },
+            { name: "COCODE_ACP_MCP_AUTHORIZATION", value: session.authorizationHeader },
+          ],
+        },
+      ];
+    },
+  );
   // codex-acp 1.2.0 and pi-acp drop injected HTTP servers, so HTTP is opt-in per flavor.
   return {
     servers: [
@@ -1141,9 +1170,9 @@ function acpMcpContext(
             : [{ name: "COCODE_ACP_MCP_TOOL_EXPOSURE", value: bridgeToolExposure }]),
         ],
       },
-      ...userServers,
+      ...stdioUserServers,
     ],
-    acpServers: [{ type: "acp", name: "cocode", serverId: "cocode" }, ...userServers],
+    acpServers: [{ type: "acp", name: "cocode", serverId: "cocode" }, ...stdioUserServers],
     httpServers:
       mcpOverHttp === true
         ? [
@@ -1438,7 +1467,7 @@ const ACP_V1_DIFF_MAX_EDITS = 1_000;
  * A `snippet` patch has no known location. Keep its recorded text, so no view numbers it
  * from line 1.
  */
-export function acpToolCallSnippetEdit(content: unknown) {
+function acpToolCallSnippetEdit(content: unknown) {
   if (!Array.isArray(content)) return undefined;
   const diffs = content.flatMap((entry) => {
     const diff = unknownRecord(entry);
@@ -2346,8 +2375,8 @@ function acpSubagentHasPendingBackgroundWork(subagent: ActiveAcpSubagent): boole
 
 type AcpCarryoverSubagents = {
   readonly sessionId: string;
-  /** The root's subscriber keeps ingesting, so late child terminals can still project. */
-  readonly projectsLateTerminals: boolean;
+  /** The root's subscriber keeps ingesting, so late child output and terminals can still project. */
+  readonly projectsLateUpdates: boolean;
   readonly subagents: ReadonlyArray<ActiveAcpSubagent>;
 };
 
@@ -4273,7 +4302,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         const projectSubagentNotification = Effect.fnUntraced(function* (
           subagent: ActiveAcpSubagent,
           notification: EffectAcpSchema.SessionNotification,
-          owner: ActiveAcpTurn,
+          owner?: ActiveAcpTurn,
         ) {
           const update = notification.update;
           if (update.sessionUpdate === "agent_message_chunk") {
@@ -5140,6 +5169,40 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             subagent.terminalStatusProjected = true;
           } else {
             yield* startSubagentTranscriptFollower(subagent);
+          }
+        });
+
+        // Without an owner the parent turn has settled; only the subagent's own thread is written.
+        const projectSubagentSessionUpdate = Effect.fnUntraced(function* (
+          subagent: ActiveAcpSubagent,
+          notification: EffectAcpSchema.SessionNotification,
+          owner?: ActiveAcpTurn,
+        ) {
+          const update = notification.update;
+          if (update.sessionUpdate !== "tool_call" && update.sessionUpdate !== "tool_call_update") {
+            yield* projectSubagentNotification(subagent, notification, owner);
+            return;
+          }
+          const nativeTaskId = subagent.task.nativeTaskRef?.nativeId ?? String(subagent.task.id);
+          for (const event of parseSessionUpdateEvent(notification).events) {
+            if (event._tag !== "ToolCallUpdated") continue;
+            const toolCall = flavor.normalizeToolCall?.(event.toolCall) ?? event.toolCall;
+            const subagentUpdate = extractSubagentUpdate(toolCall);
+            if (subagentUpdate === undefined) {
+              yield* projectSubagentTool(
+                subagent,
+                notification.sessionId,
+                toolCall,
+                undefined,
+                owner,
+              );
+            } else if (
+              owner !== undefined &&
+              (subagentUpdate.nativeTaskId === nativeTaskId ||
+                subagentUpdate.childSessionId === notification.sessionId)
+            ) {
+              yield* emitSubagent(owner, subagentUpdate);
+            }
           }
         });
 
@@ -7160,7 +7223,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             const rootTerminalCanStillProject =
               carryover !== null &&
               carryover.sessionId === (yield* Ref.get(activeSessionId)) &&
-              carryover.projectsLateTerminals;
+              carryover.projectsLateUpdates;
             const projectCarryover = rootTerminalCanStillProject;
             let carryoverTerminalized = false;
             if (
@@ -7236,6 +7299,16 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             if (wakeOutcome.stopProcessing) {
               return;
             }
+            // A background subagent keeps working after its root's turn settled.
+            const lateSubagent = projectCarryover
+              ? carryover.subagents.find(
+                  (subagent) => subagent.childSessionId === notification.sessionId,
+                )
+              : undefined;
+            if (lateSubagent !== undefined) {
+              yield* projectSubagentSessionUpdate(lateSubagent, notification);
+              return;
+            }
             yield* recordLoadedHistory(notification, true);
             return;
           }
@@ -7245,45 +7318,8 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             if (context.finalized) return;
             if (flavor.extractSubagentUpdate === undefined) return;
             const subagent = context.subagentsBySessionId.get(notification.sessionId);
-            if (
-              update.sessionUpdate === "tool_call" ||
-              update.sessionUpdate === "tool_call_update"
-            ) {
-              if (subagent === undefined) return;
-              const nativeTaskId =
-                subagent.task.nativeTaskRef?.nativeId ?? String(subagent.task.id);
-              for (const event of parseSessionUpdateEvent(notification).events) {
-                if (event._tag !== "ToolCallUpdated") continue;
-                const toolCall = flavor.normalizeToolCall?.(event.toolCall) ?? event.toolCall;
-                const subagentUpdate = extractSubagentUpdate(toolCall);
-                if (subagentUpdate !== undefined) {
-                  if (
-                    subagentUpdate.nativeTaskId === nativeTaskId ||
-                    subagentUpdate.childSessionId === notification.sessionId
-                  ) {
-                    yield* emitSubagent(context, subagentUpdate);
-                  }
-                  continue;
-                }
-                yield* projectSubagentTool(
-                  subagent,
-                  notification.sessionId,
-                  toolCall,
-                  undefined,
-                  context,
-                );
-              }
-              return;
-            }
-            if (update.sessionUpdate === "tool_call_content_chunk") {
-              if (subagent !== undefined)
-                yield* projectSubagentTool(
-                  subagent,
-                  notification.sessionId,
-                  update,
-                  undefined,
-                  context,
-                );
+            if (subagent !== undefined) {
+              yield* projectSubagentSessionUpdate(subagent, notification, context);
               return;
             }
             const isDisplayableAssistantUpdate =
@@ -7291,10 +7327,6 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 acpContentBlockDisplayText(update.content) !== undefined) ||
               (update.sessionUpdate === "agent_message" && update.content !== undefined);
             if (!isDisplayableAssistantUpdate) {
-              return;
-            }
-            if (subagent !== undefined) {
-              yield* projectSubagentNotification(subagent, notification, context);
               return;
             }
             const buffered = context.pendingSubagentNotifications.get(notification.sessionId) ?? [];
@@ -7994,6 +8026,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             yield* stopSubagentTranscriptFollower(subagent);
             yield* drainSubagentTranscript(subagent, true);
             yield* startSubagentTrailingTranscriptDrain(subagent, status);
+            yield* terminalizeSubagentTools(subagent);
           }
           yield* flushSubagentAssistant(subagent);
           yield* mutateCarryoverSubagentStatus(subagent, status, resultOverride);
@@ -8169,7 +8202,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               project:
                 carryover !== null &&
                 carryover.sessionId === (yield* Ref.get(activeSessionId)) &&
-                carryover.projectsLateTerminals,
+                carryover.projectsLateUpdates,
             },
           );
         });
@@ -8530,7 +8563,13 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           if (clientFileSystem !== undefined) {
             yield* targetRuntime.handleReadTextFile((request) =>
               clientPolicyContext.pipe(
-                Effect.flatMap(({ policy }) => clientFileSystem.readTextFile(request, policy.cwd)),
+                Effect.flatMap(({ policy }) =>
+                  clientFileSystem.readTextFile(
+                    request,
+                    policy.cwd,
+                    policy.workspace?.extraRoots ?? [],
+                  ),
+                ),
               ),
             );
             const writeTextFile = clientFileSystem.writeTextFile;
@@ -10060,7 +10099,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             if (sessionId !== null) {
               yield* Ref.set(carryoverSubagents, {
                 sessionId,
-                projectsLateTerminals: settledStatus === "completed" || childTurnsContinue,
+                projectsLateUpdates: settledStatus === "completed" || childTurnsContinue,
                 subagents: subagentsRequiringCarryover,
               });
             }

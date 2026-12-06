@@ -57,6 +57,23 @@ export function movePreparingComposerImagesToThread(
   });
 }
 
+export function returnPreparingComposerImagesFromThread(
+  thread: ScopedThreadRef,
+  targetKey: string,
+  ids: ReadonlySet<string>,
+): number {
+  const threadKey = scopedThreadKey(thread);
+  const returning = getPreparingComposerImages(threadKey).filter(
+    (image) => ids.has(image.id) && movedImageThreads.has(image),
+  );
+  if (returning.length === 0) return 0;
+  removePreparingComposerImages(threadKey, new Set(returning.map(({ id }) => id)), {
+    cancelSubmission: true,
+  });
+  addPreparingComposerImages(targetKey, returning);
+  return returning.length;
+}
+
 export function usePreparingComposerImages(targetKey: string) {
   return usePreparingComposerImageStore(
     (state) => state.byTargetKey[targetKey] ?? NO_PREPARING_IMAGES,
@@ -108,6 +125,9 @@ export function removePreparingComposerImages(
     current.filter((image) => imageIds.has(image.id)).map((image) => image.id),
   );
   if (removed.size === 0) return removed;
+  for (const image of current) {
+    if (removed.has(image.id)) movedImageThreads.delete(image);
+  }
   if (options?.cancelSubmission) invalidatePendingSubmit(targetKey);
   usePreparingComposerImageStore.setState((state) => {
     const remaining = (state.byTargetKey[targetKey] ?? NO_PREPARING_IMAGES).filter(

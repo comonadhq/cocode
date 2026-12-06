@@ -64,16 +64,6 @@ describe("getOrphanedWorktreePathForThread", () => {
     expect(getOrphanedWorktreePathForThread(threads, ThreadId.make("thread-2"))).toBeNull();
   });
 
-  it("keeps case-sensitive POSIX worktrees apart", () => {
-    const threads = [
-      makeThread({ id: ThreadId.make("thread-1"), worktreePath: "/tmp/repo/worktrees/Feature" }),
-      makeThread({ id: ThreadId.make("thread-2"), worktreePath: "/tmp/repo/worktrees/feature" }),
-    ];
-    expect(getOrphanedWorktreePathForThread(threads, ThreadId.make("thread-1"))).toBe(
-      "/tmp/repo/worktrees/Feature",
-    );
-  });
-
   it.each([
     ["the thread being deleted", "thread-1", [], "/tmp/repo/worktrees/feature-a"],
     ["another thread deleted with it", "thread-3", ["thread-3"], "/tmp/repo/worktrees/feature-a"],

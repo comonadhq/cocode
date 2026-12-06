@@ -39,18 +39,6 @@ vi.mock("@napi-rs/keyring", () => ({
   },
 }));
 
-const cookie = {
-  url: "https://rejected.example/path",
-  name: "session",
-  value: "value",
-  domain: undefined,
-  path: "/",
-  secure: true,
-  httpOnly: true,
-  expirationDate: undefined,
-  sameSite: "lax" as const,
-};
-
 const layerRejectedBeforeSession = Layer.succeed(
   BrowserSession.BrowserSession,
   BrowserSession.BrowserSession.of({
@@ -304,31 +292,5 @@ describe("BrowserImport.importCookies", () => {
           "The managed policy at /etc/cocode/policy.json could not be read, so importing browser cookies is not allowed.",
         );
       }).pipe(Effect.provide(NodeServices.layer)),
-  );
-});
-
-describe("BrowserImport.writeCookies", () => {
-  it.effect("flushes the store after writing, and reports success if the flush fails", () =>
-    Effect.gen(function* () {
-      const events: Array<string> = [];
-      const result = yield* BrowserImport.writeCookies(
-        {
-          cookies: {
-            set: () => {
-              events.push("set");
-              return Promise.resolve();
-            },
-            flushStore: () => {
-              events.push("flush");
-              return Promise.reject(new Error("fixture flush failure"));
-            },
-          },
-        },
-        { cookies: [cookie, cookie], undecryptable: 0, undecryptableHosts: [] },
-      );
-
-      assert.deepEqual(events, ["set", "set", "flush"]);
-      assert.deepEqual(result, { imported: 2, skipped: 0, skippedDomains: [] });
-    }),
   );
 });

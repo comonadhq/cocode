@@ -198,7 +198,7 @@ export function workEntryIconName(workEntry: TimelineWorkEntry): WorkEntryIconNa
   return workToneIcon(workEntry.tone).iconName;
 }
 
-export const THOUGHT_PREVIEW_SOURCE_MAX_LENGTH = 8_192;
+const THOUGHT_PREVIEW_SOURCE_MAX_LENGTH = 8_192;
 export const THOUGHT_PREVIEW_MAX_LENGTH = 2_048;
 
 export function sliceThoughtPreviewSource(text: string): string {

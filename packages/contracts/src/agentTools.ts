@@ -8,6 +8,7 @@ import {
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
+import { SignInUrl } from "./providerSetup.ts";
 
 /**
  * MCP servers and skill switches that CoCode applies to every provider session.
@@ -65,10 +66,27 @@ export const McpStdioTransport = Schema.Struct({
 });
 export type McpStdioTransport = typeof McpStdioTransport.Type;
 
+export const McpServerOAuth = Schema.Struct({
+  clientId: TrimmedNonEmptyString,
+  issuer: Schema.optionalKey(TrimmedNonEmptyString),
+  tokenEndpoint: Schema.optionalKey(TrimmedNonEmptyString),
+  clientSecret: Schema.optionalKey(
+    Schema.Struct({
+      value: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+      sensitive: Schema.Literal(true).pipe(
+        Schema.withDecodingDefault(Effect.succeed(true as const)),
+      ),
+      valueRedacted: Schema.optionalKey(Schema.Boolean),
+    }),
+  ),
+});
+export type McpServerOAuth = typeof McpServerOAuth.Type;
+
 export const McpHttpTransport = Schema.Struct({
   type: Schema.Literal("http"),
   url: TrimmedNonEmptyString,
   headers: Schema.Array(McpServerVariable).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  oauth: Schema.optionalKey(McpServerOAuth),
 });
 export type McpHttpTransport = typeof McpHttpTransport.Type;
 
@@ -81,6 +99,32 @@ export const McpServerConfig = Schema.Struct({
 });
 export type McpServerConfig = typeof McpServerConfig.Type;
 
+const McpServerSettingsTarget = { server: McpServerName, projectId: Schema.optionalKey(ProjectId) };
+export const McpServerSettingsInput = Schema.Union([
+  Schema.Struct({
+    ...McpServerSettingsTarget,
+    kind: Schema.Literal("save"),
+    config: Schema.NullOr(McpServerConfig),
+  }),
+  Schema.Struct({
+    ...McpServerSettingsTarget,
+    kind: Schema.Literals(["status", "start", "signOut"]),
+  }),
+  Schema.Struct({
+    ...McpServerSettingsTarget,
+    kind: Schema.Literal("complete"),
+    callbackUrl: TrimmedNonEmptyString.check(Schema.isMaxLength(16_384)),
+  }),
+]);
+export type McpServerSettingsInput = typeof McpServerSettingsInput.Type;
+
+export const McpServerSettingsResult = Schema.Union([
+  Schema.Struct({ kind: Schema.Literals(["saved", "signedIn", "signedOut"]) }),
+  Schema.Struct({ kind: Schema.Literal("started"), authorizationUrl: SignInUrl }),
+  Schema.Struct({ kind: Schema.Literal("status"), signedIn: Schema.Boolean }),
+]);
+export type McpServerSettingsResult = typeof McpServerSettingsResult.Type;
+
 /**
  * One server in a project's overrides. With a transport it adds a server to
  * the project, or replaces the environment's server of the same name. Without
@@ -91,6 +135,48 @@ export const McpServerProjectOverride = Schema.Struct({
   transport: Schema.optionalKey(McpServerTransport),
 });
 export type McpServerProjectOverride = typeof McpServerProjectOverride.Type;
+
+export const AgentMcpSource = Schema.Literals(["claude", "codex"]);
+export type AgentMcpSource = typeof AgentMcpSource.Type;
+
+const AgentMcpSelection = Schema.Struct({
+  source: AgentMcpSource,
+  name: McpServerName,
+  revision: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/)),
+});
+export const AgentMcpCandidate = Schema.Struct({
+  ...AgentMcpSelection.fields,
+  transport: Schema.Literals(["stdio", "http"]),
+  enabled: Schema.Boolean,
+  omittedValues: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+});
+export type AgentMcpCandidate = typeof AgentMcpCandidate.Type;
+
+const AgentMcpImport = Schema.Struct({
+  ...AgentMcpSelection.fields,
+  projectId: Schema.optionalKey(ProjectId),
+});
+export type AgentMcpImport = typeof AgentMcpImport.Type;
+
+export const AgentMcpImportRequest = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("preview") }),
+  Schema.Struct({ kind: Schema.Literal("import"), selection: AgentMcpImport }),
+]);
+export const AgentMcpImportResult = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("preview"), candidates: Schema.Array(AgentMcpCandidate) }),
+  Schema.Struct({ kind: Schema.Literal("imported"), name: McpServerName }),
+]);
+
+export class AgentMcpImportError extends Schema.TaggedError<AgentMcpImportError>()(
+  "AgentMcpImportError",
+  { reason: Schema.Literals(["config-changed", "project-unavailable"]) },
+) {
+  override get message(): string {
+    return this.reason === "project-unavailable"
+      ? "The destination project is unavailable."
+      : "The provider configuration changed. Refresh the preview.";
+  }
+}
 
 export const McpServers = Schema.Record(McpServerName, McpServerConfig);
 export type McpServers = typeof McpServers.Type;

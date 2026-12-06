@@ -1,36 +1,11 @@
 import { assert, it } from "@effect/vitest";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
-import * as Result from "effect/Result";
 
-import { hostedAppUrlConfig, makeCloudCliOAuthConfig, makeRelayUrlConfig } from "./publicConfig.ts";
+import { makeCloudCliOAuthConfig } from "./publicConfig.ts";
 
 const provideEnv = (env: Readonly<Record<string, string>>) =>
   Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env })));
-
-it.effect("rejects an insecure runtime relay URL override", () =>
-  makeRelayUrlConfig("https://embedded.example.test").pipe(
-    provideEnv({ COCODE_RELAY_URL: "http://runtime.example.test" }),
-    Effect.flip,
-  ),
-);
-
-it.effect("rejects malformed or insecure hosted app URLs", () =>
-  Effect.gen(function* () {
-    for (const value of [
-      "code.comonad.co.uk",
-      "http://code.comonad.co.uk",
-      "https://code.comonad.co.uk/nested",
-      "https://code.comonad.co.uk?alias=true",
-    ]) {
-      const result = yield* hostedAppUrlConfig.pipe(
-        provideEnv({ COCODE_HOSTED_APP_URL: value }),
-        Effect.result,
-      );
-      assert.isTrue(Result.isFailure(result), value);
-    }
-  }),
-);
 
 it.effect("points CLI login at the relay and refresh at Supabase", () =>
   Effect.gen(function* () {

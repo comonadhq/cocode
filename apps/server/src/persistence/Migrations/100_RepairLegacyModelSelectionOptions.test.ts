@@ -192,6 +192,8 @@ it.effect(
             [126, "WorkflowRunTagIndex"],
             [127, "PullRequestThreadIndex"],
             [128, "ScheduledTaskPendingOutcome"],
+            [129, "ScheduledRunPromptIndex"],
+            [130, "RunRestartContinuationIndex"],
           ]);
           assert.deepEqual(yield* runMigrations(), []);
         }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: copy }))),

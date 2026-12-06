@@ -5,6 +5,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "re
 import { Pressable, View } from "react-native";
 
 import { AppActivityIndicator } from "./ui/AppActivityIndicator";
+import { Button } from "./ui/Button";
 import { AppText } from "./ui/AppText";
 import { SymbolView } from "./ui/AppSymbol";
 import { VideoThumbnailImage } from "./VideoThumbnailImage";
@@ -250,7 +251,22 @@ function MediaVideoPlayerContent(props: MediaVideoPlayerProps) {
       )}
     </View>
   );
-  if (!props.fitToVideo) return frame;
+  const saveAction = mediaActions.actions.find(({ id }) => id === "save-video");
+  const content =
+    saveAction === undefined ? (
+      frame
+    ) : (
+      <View className={props.expanded ? "flex-1 gap-2" : "w-full gap-2"}>
+        {frame}
+        <Button
+          label={saveAction.title}
+          onPress={saveAction.run}
+          disabled={saveAction.disabled === true}
+          loading={mediaActions.savingVideo}
+        />
+      </View>
+    );
+  if (!props.fitToVideo) return content;
   return (
     <View
       className="flex-1 items-center justify-center self-stretch"
@@ -259,7 +275,7 @@ function MediaVideoPlayerContent(props: MediaVideoPlayerProps) {
         setBounds({ width, height });
       }}
     >
-      {frame}
+      {content}
     </View>
   );
 }

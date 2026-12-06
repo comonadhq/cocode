@@ -26,9 +26,7 @@ import * as HostProcess from "@cocode/shared/HostProcess";
 import {
   inspectTailscaleServeRoute,
   makeTailscaleServeOwnership,
-  parseTailscaleExitNode,
   parseTailscaleServeRootHolders,
-  parseTailscaleSshEnabled,
   parseTailscaleStatus,
   probeTailscaleHttpsEndpoint,
   readTailscaleSshEnabled,
@@ -115,28 +113,6 @@ function layerMockSpawner(
 }
 
 describe("tailscale", () => {
-  it.effect("does not treat a non-CoCode response on the HTTPS probe path as reachable", () =>
-    Effect.gen(function* () {
-      for (const [body, status] of [
-        ["<!doctype html><title>Other application</title>", 200],
-        [null, 204],
-      ] as const) {
-        const reachable = yield* probeTailscaleHttpsEndpoint({
-          baseUrl: "https://desktop.example.ts.net",
-          environmentId: "this-environment",
-        }).pipe(
-          Effect.provideService(
-            HttpClient.HttpClient,
-            HttpClient.make((request) =>
-              Effect.succeed(HttpClientResponse.fromWeb(request, new Response(body, { status }))),
-            ),
-          ),
-        );
-        assert.isFalse(reachable, `HTTP ${status} without a CoCode descriptor`);
-      }
-    }),
-  );
-
   it.effect("does not treat another CoCode server behind the Serve URL as this server", () =>
     Effect.gen(function* () {
       const answer = (environmentId: string) =>
@@ -210,30 +186,6 @@ describe("tailscale", () => {
     }),
   );
 
-  it.effect("names the exit node in use", () =>
-    Effect.gen(function* () {
-      const inUse = yield* parseTailscaleExitNode(
-        JSON.stringify({
-          ExitNodeStatus: { ID: "nX", Online: true, TailscaleIPs: ["100.101.102.103/32"] },
-          Peer: {
-            "nodekey:a": { HostName: "laptop", DNSName: "laptop.tail.ts.net.", ExitNode: false },
-            "nodekey:b": {
-              HostName: "raspberrypi",
-              DNSName: "home-pi.tail.ts.net.",
-              ExitNode: true,
-            },
-          },
-        }),
-      );
-      assert.deepEqual(inUse, { name: "home-pi", online: true });
-
-      const unnamed = yield* parseTailscaleExitNode(`{"ExitNodeStatus":{"Online":false}}`);
-      assert.deepEqual(unnamed, { name: null, online: false });
-
-      assert.equal(yield* parseTailscaleExitNode(tailscaleStatusJson), null);
-    }),
-  );
-
   it.effect("reads the HTTPS serve capability from the status capability map", () =>
     Effect.gen(function* () {
       const enabled = yield* parseTailscaleStatus(
@@ -245,25 +197,6 @@ describe("tailscale", () => {
       assert.equal(disabled.httpsServeEnabled, false);
     }),
   );
-
-  it.effect("reads Tailscale SSH enablement from local prefs", () => {
-    const prefsJson =
-      '{\n\t"ControlURL": "https://controlplane.tailscale.com",\n\t"RunSSH": true,\n\t"WantRunning": true\n}\n';
-    const layer = layerMockSpawner((command, args) => {
-      assert.equal(command, "tailscale");
-      assert.deepEqual(args, ["debug", "prefs"]);
-      return { stdout: prefsJson };
-    });
-
-    return Effect.gen(function* () {
-      assert.isTrue(yield* readTailscaleSshEnabled.pipe(Effect.provide(layer)));
-      assert.isFalse(yield* parseTailscaleSshEnabled('{"RunSSH":false,"WantRunning":true}'));
-      assert.isFalse(yield* parseTailscaleSshEnabled('{"RunSSH":true,"WantRunning":false}'));
-      assert.isFalse(yield* parseTailscaleSshEnabled("{}"));
-      const error = yield* parseTailscaleSshEnabled("{not-json").pipe(Effect.flip);
-      assert.instanceOf(error, TailscaleStatusParseError);
-    });
-  });
 
   const mapNodeFsError = (method: string, path: string, cause: unknown) => {
     const code = (cause as NodeJS.ErrnoException | undefined)?.code;

@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { AgentMcpImportRequest, McpServerSettingsInput } from "./agentTools.ts";
 import { BrowserExtensionStageInput } from "./browserExtension.ts";
 import { GitPreparePullRequestThreadInput, GitRunStackedActionInput } from "./git.ts";
 import {
@@ -34,6 +35,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // An MCP sign-in stores a credential for the agent, as an account sign-in does.
   [WS_METHODS.providerMcpSignInStart]: AuthProvidersManageScope,
   [WS_METHODS.providerMcpSignInComplete]: AuthProvidersManageScope,
+  [WS_METHODS.toolsImportMcpServer]: AuthProvidersManageScope,
+  [WS_METHODS.toolsConfigureMcpServer]: AuthProvidersManageScope,
   [WS_METHODS.previewOpen]: AuthPreviewOperateScope,
   [WS_METHODS.previewClose]: AuthPreviewOperateScope,
   [WS_METHODS.previewClearProfile]: AuthPreviewOperateScope,
@@ -76,6 +79,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.pullRequestsGenerateReviewGuide]: AuthOrchestrationOperateScope,
   [WS_METHODS.issuesMemoryDrafts]: AuthOrchestrationOperateScope,
   [WS_METHODS.projectsCreateFromThread]: AuthOrchestrationOperateScope,
+  [WS_METHODS.threadsMoveWorkspace]: AuthOrchestrationOperateScope,
   [WS_METHODS.sourceControlCloneRepository]: AuthSourceControlWriteScope,
   [WS_METHODS.sourceControlPublishRepository]: AuthSourceControlWriteScope,
   [WS_METHODS.projectCloneStart]: AuthSourceControlWriteScope,
@@ -118,6 +122,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.peerLinksAnswerRequest]: AuthAccessWriteScope,
   [WS_METHODS.peerLinksPairClient]: AuthAccessWriteScope,
   [WS_METHODS.peerLinksPairLink]: AuthAccessWriteScope,
+  [WS_METHODS.threadHandoffStart]: AuthOrchestrationOperateScope,
+  [WS_METHODS.threadHandoffCancel]: AuthOrchestrationOperateScope,
+  [WS_METHODS.threadHandoffAdopt]: AuthOrchestrationOperateScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 
@@ -127,6 +134,8 @@ const decodeListTextGeneratorModels = Schema.decodeUnknownSync(ListTextGenerator
 const decodeLinkPairing = Schema.decodeUnknownSync(PeerLinkLinkPairingInput);
 const decodeStageExtension = Schema.decodeUnknownSync(BrowserExtensionStageInput);
 const decodeClearProfile = Schema.decodeUnknownSync(PreviewClearProfileInput);
+const decodeAgentMcpImport = Schema.decodeUnknownSync(AgentMcpImportRequest);
+const decodeMcpServerSettings = Schema.decodeUnknownSync(McpServerSettingsInput);
 
 export function clientRpcRequiredScopes(
   method: string,
@@ -142,6 +151,18 @@ export function clientRpcRequiredScopes(
     const payload = decodeClearProfile(input);
     if (payload.removeExtensions === true) {
       return [AuthPreviewOperateScope, AuthSettingsWriteScope];
+    }
+  }
+  if (method === WS_METHODS.toolsImportMcpServer && input !== undefined) {
+    const request = decodeAgentMcpImport(input);
+    if (request.kind === "import" && request.selection.projectId !== undefined) {
+      return [AuthProvidersManageScope, AuthSettingsWriteScope];
+    }
+  }
+  if (method === WS_METHODS.toolsConfigureMcpServer && input !== undefined) {
+    const request = decodeMcpServerSettings(input);
+    if (request.kind === "save" && request.projectId !== undefined) {
+      return [AuthProvidersManageScope, AuthSettingsWriteScope];
     }
   }
   if (method === WS_METHODS.gitPreparePullRequestThread && input !== undefined) {
@@ -169,6 +190,9 @@ export function clientRpcRequiredScopes(
   }
   if (method === WS_METHODS.guestShareCreate) {
     return [AuthAccessWriteScope, AuthOrchestrationReadScope];
+  }
+  if (method === WS_METHODS.threadHandoffAdopt) {
+    return [AuthAccessWriteScope, AuthOrchestrationOperateScope];
   }
   // Checking a secret source resolves a caller-named reference and applies it to providers.
   if (

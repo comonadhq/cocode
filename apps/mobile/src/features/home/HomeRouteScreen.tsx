@@ -10,7 +10,10 @@ import type { EnvironmentThreadShell } from "@cocode/client-runtime/state/shell"
 import { pickableProjectGroups } from "@cocode/client-runtime/state/project-grouping";
 
 import { useProjects } from "../../state/entities";
-import { steadyNavigationThreadShellsAtom } from "../../state/threads";
+import {
+  steadyLiveNavigationThreadShellsAtom,
+  steadyNavigationThreadShellsAtom,
+} from "../../state/threads";
 import { useLaunchingThreads, usePendingNewTasks } from "../../state/use-pending-new-tasks";
 import { useWorkspaceState } from "../../state/workspace";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
@@ -32,6 +35,7 @@ import {
   sortHomeProjectScopes,
 } from "./homeThreadList";
 import { usePendingTaskListActions } from "./usePendingTaskListActions";
+import { useRememberThreadSearch } from "./useThreadSearchHistory";
 import { useThreadListActions } from "./useThreadListActions";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { openSettings } from "../settings/settings-navigation";
@@ -49,9 +53,6 @@ export function HomeRouteScreen() {
   const projects = useProjects();
   // Stop rebuilding the streaming thread list while Thread covers Home.
   const visible = useHomeRouteVisible();
-  const threads = useLaunchingThreads(
-    useAtomValueWhileVisible(steadyNavigationThreadShellsAtom, visible),
-  );
   const { environments: workspaceEnvironments, state: catalogState } = useWorkspaceState();
   const { savedConnectionsById } = useSavedRemoteConnections();
   const navigation = useNavigation();
@@ -62,6 +63,14 @@ export function HomeRouteScreen() {
     Platform.OS === "android"
       ? primarySidebarSearchQuery
       : (workspace?.state.tabs.threads.query ?? localSearchQuery);
+  const threads = useLaunchingThreads(
+    useAtomValueWhileVisible(
+      searchQuery.trim().length > 0
+        ? steadyLiveNavigationThreadShellsAtom
+        : steadyNavigationThreadShellsAtom,
+      visible,
+    ),
+  );
   const setSearchQuery = (query: string) => {
     if (Platform.OS === "android") setPrimarySidebarSearchQuery(query);
     else if (workspace) workspace.dispatch({ type: "query", query, tab: "threads" });
@@ -75,8 +84,11 @@ export function HomeRouteScreen() {
       runWhenHomeCovered(() => workspace.cancelSearch("threads"));
     selectDetail({ name: "Thread", params });
   };
-  const handleSelectThread = (thread: EnvironmentThreadShell) =>
+  const rememberSearch = useRememberThreadSearch();
+  const handleSelectThread = (thread: EnvironmentThreadShell) => {
+    rememberSearch(searchQuery);
     selectThreadRoute({ environmentId: String(thread.environmentId), threadId: String(thread.id) });
+  };
   const handleNewThreadOnBranch = (thread: EnvironmentThreadShell) => {
     selectThreadRoute({
       draft: {

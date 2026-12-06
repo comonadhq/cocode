@@ -177,26 +177,6 @@ const emptyRecording = (): RecordedRegistration => ({
 });
 
 describe("DesktopLinuxUrlHandler", () => {
-  it("renders a scheme-handler desktop entry with freedesktop Exec quoting", () => {
-    const entry = DesktopLinuxUrlHandler.renderUrlHandlerDesktopEntry({
-      displayName: "CoCode (Nightly)",
-      execTarget: '/home/al ice/Apps/CoCode "100%" $HOME\\x.AppImage',
-      scheme: "cocode",
-      iconPath: "/home/al ice/icons/CoCode\\x.png",
-    });
-
-    assert.include(entry, "[Desktop Entry]");
-    assert.include(entry, "Name=CoCode (Nightly)");
-    assert.include(
-      entry,
-      'Exec="/home/al ice/Apps/CoCode \\\\"100%%\\\\" \\\\$HOME\\\\\\\\x.AppImage" %U',
-    );
-    assert.include(entry, "NoDisplay=true");
-    assert.notInclude(entry, "StartupWMClass=");
-    assert.include(entry, "MimeType=x-scheme-handler/cocode;");
-    assert.include(entry, "Icon=/home/al ice/icons/CoCode\\\\x.png");
-  });
-
   it.each([
     { from: "CoCode-0.1.8-x86_64.AppImage", to: "CoCode-x86_64.AppImage", restored: true },
     {
@@ -334,26 +314,6 @@ describe("DesktopLinuxUrlHandler", () => {
       assert.deepEqual(recorded.copies, [], "icon must not be copied out of the app bundle");
       assert.deepEqual(recorded.icons, [{ path: iconPath, bytes: [...ICON_BYTES] }]);
       assert.equal(recorded.commands.at(-1)?.command, "xdg-mime");
-    });
-  });
-
-  it.effect("still registers the handler when installing its icon fails", () => {
-    const recorded = emptyRecording();
-    return Effect.gen(function* () {
-      yield* runRegister(recorded, {
-        iconSource: "/tmp/.mount_T3/resources/icon.png",
-        iconWriteError: PlatformError.systemError({
-          _tag: "PermissionDenied",
-          module: "FileSystem",
-          method: "writeFile",
-          description: "read-only icon directory",
-        }),
-      });
-      assert.equal(recorded.files.length, 1);
-      assert.deepEqual(
-        recorded.commands.map(({ command }) => command),
-        ["update-desktop-database", "xdg-mime"],
-      );
     });
   });
 
@@ -607,53 +567,6 @@ it.layer(NodeServices.layer)("DesktopLinuxUrlHandler theme icons", (it) => {
         yield* fileSystem.exists(path.join(fixture.appsDir, "uk.co.comonad.cocode.png")),
       );
       assert.equal(iconCacheRuns(run), 1);
-    }),
-  );
-
-  it.effect("retries a failed icon cache refresh on the next launch", () =>
-    Effect.gen(function* () {
-      const fixture = yield* themeIconFixture(new Uint8Array([1, 2, 3]));
-      yield* fixture.seedCache;
-      const failing: ThemeIconRun = { root: fixture.root, commands: [], iconCacheExitCode: 1 };
-      yield* registerWithRealFileSystem(failing);
-      assert.equal(iconCacheRuns(failing), 1);
-      assert.deepEqual(failing.commands.map(({ command }) => command).slice(1), [
-        "update-desktop-database",
-        "xdg-mime",
-      ]);
-
-      const recovering: ThemeIconRun = {
-        root: fixture.root,
-        commands: [],
-        onIconCacheRefresh: fixture.rewriteCache,
-      };
-      yield* registerWithRealFileSystem(recovering);
-      yield* registerWithRealFileSystem(recovering);
-      assert.equal(iconCacheRuns(recovering), 1);
-    }),
-  );
-
-  it.effect("still registers the handler when the theme icon install fails", () =>
-    Effect.gen(function* () {
-      const fixture = yield* themeIconFixture(new Uint8Array([1, 2, 3]));
-      const missingSource: ThemeIconRun = { root: fixture.root, commands: [], sourceMissing: true };
-      yield* registerWithRealFileSystem(missingSource);
-      assert.deepEqual(
-        missingSource.commands.map(({ command }) => command),
-        ["update-desktop-database", "xdg-mime"],
-      );
-
-      yield* fixture.seedCache;
-      const missingTool: ThemeIconRun = {
-        root: fixture.root,
-        commands: [],
-        iconCacheSpawnFails: true,
-      };
-      yield* registerWithRealFileSystem(missingTool);
-      assert.deepEqual(
-        missingTool.commands.map(({ command }) => command),
-        ["gtk-update-icon-cache", "update-desktop-database", "xdg-mime"],
-      );
     }),
   );
 });

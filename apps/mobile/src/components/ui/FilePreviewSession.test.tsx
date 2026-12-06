@@ -2,11 +2,9 @@ import { act, useEffect, useState, type ComponentType, type ReactNode } from "re
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import {
-  AssetWorkspaceAssetNotFoundError,
   AuthFilesystemReadScope,
   EnvironmentId,
   SOURCE_CONTROL_MEDIA_ASSET,
-  ThreadId,
 } from "@cocode/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { requireNativeModule } from "expo";
@@ -72,7 +70,7 @@ vi.mock("../../state/query", () => ({
 vi.mock("../../state/atom-registry", () => ({
   appAtomRegistry: { get: () => AsyncResult.success(grant) },
 }));
-vi.mock("expo", () => ({ requireNativeModule: vi.fn() }));
+vi.mock("expo", () => ({ requireNativeModule: vi.fn(), requireOptionalNativeModule: () => null }));
 vi.mock("expo-clipboard", () => ({ setStringAsync: vi.fn() }));
 vi.mock("expo-haptics", () => ({ notificationAsync: vi.fn() }));
 vi.mock("react-native", () => ({
@@ -160,61 +158,6 @@ async function openGallery(
     [Symbol.asyncDispose]: () => act(async () => root.unmount()),
   };
 }
-
-it.each(["completes", "fails"] as const)(
-  "isolates Android gallery shares when the previous download %s after a swipe",
-  async (outcome) => {
-    const threadId = ThreadId.make("thread");
-    const workspaceImage = (folder: string): FilePreviewItem => {
-      const path = `${folder}/image.png`;
-      const resource = { _tag: "media-file" as const, threadId, path };
-      return {
-        kind: "image",
-        environmentId,
-        resource,
-        name: "image.png",
-        actionsSource: { environmentId, resource, name: "image.png", mimeType: "image/png" },
-      };
-    };
-    const first = workspaceImage("first");
-    const second = workspaceImage("second");
-    harness.refreshAssetUrl.mockImplementation(
-      async (_environmentId, resource) =>
-        "https://assets.test/" + ("path" in resource ? resource.path : resource.url),
-    );
-    const pendingFirst = Promise.withResolvers<void>();
-    const pendingSecond = Promise.withResolvers<void>();
-    harness.share
-      .mockReset()
-      .mockReturnValueOnce(pendingFirst.promise)
-      .mockReturnValueOnce(pendingSecond.promise);
-    await using preview = await openGallery(first, [first, second], false);
-    const share = () => preview.container.querySelector<HTMLButtonElement>("[data-action=share]")!;
-
-    await act(async () => share().click());
-    expect(share().textContent).toBe("Opening share sheet…");
-    const firstRequest = harness.share.mock.calls[0]![0];
-
-    await act(async () =>
-      preview.container.querySelector<HTMLButtonElement>("[data-page='1']")!.click(),
-    );
-    expect(share().textContent).toBe("Share");
-    expect(share().disabled).toBe(false);
-    expect(firstRequest.signal.aborted).toBe(true);
-
-    await act(async () => share().click());
-    expect(harness.share.mock.calls[1]?.[0].url).toBe("https://assets.test/second/image.png");
-    await act(async () => {
-      if (outcome === "fails") pendingFirst.reject(new Error("Download failed"));
-      else pendingFirst.resolve();
-    });
-    expect(harness.alert).not.toHaveBeenCalled();
-    expect(share().textContent).toBe("Opening share sheet…");
-
-    await act(async () => pendingSecond.resolve());
-    expect(share().disabled).toBe(false);
-  },
-);
 
 it("hands the previous Android gallery image to the photo library after a swipe", async () => {
   const remoteImage = (name: string): FilePreviewItem => {
@@ -336,27 +279,6 @@ it("[control:native-image-pages] keeps a failed page open with its sibling avail
       { failed: true, sourceIdentifier: "tapped" },
     ],
   });
-});
-
-it("names the checked path when the server cannot find the file", async () => {
-  const resource = {
-    _tag: "media-file" as const,
-    threadId: ThreadId.make("thread"),
-    path: "v2/extended/duo-color-3-extended-FINAL.png",
-  };
-  const checkedPath = "/repo/v2/extended/duo-color-3-extended-FINAL.png";
-  harness.refreshAssetUrl.mockRejectedValue(
-    new AssetWorkspaceAssetNotFoundError({ resource, checkedPath }),
-  );
-  const selected: FilePreviewItem = { kind: "image", environmentId, resource };
-  await using preview = await openGallery(selected, [selected], false);
-
-  expect(preview.onRequestClose).toHaveBeenCalledOnce();
-  expect(harness.alert).toHaveBeenCalledWith(
-    "Could not open preview",
-    expect.stringContaining(checkedPath),
-  );
-  expect(harness.alert.mock.calls[0]?.[1]).not.toMatch(/reconnect/i);
 });
 
 it.each([

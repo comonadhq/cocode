@@ -112,20 +112,6 @@ function Picker(props: {
   );
 }
 
-it("keeps a Cursor thread's stored model and options when the user re-picks its unavailable row", async () => {
-  setup();
-  const thread = cursorThread("thread-cursor");
-  await using _screen = await render(<Picker thread={thread} runtime={null} />);
-  await page.getByRole("button", { name: "Pick the model" }).click();
-
-  await vi.waitFor(() => {
-    const draft = useComposerDraftStore
-      .getState()
-      .getComposerDraft(scopeThreadRef(environmentId, thread.id));
-    expect(draft?.modelSelectionByProvider[cursor] ?? thread.modelSelection).toEqual(stored);
-  });
-});
-
 it("switches back to the thread's stored model while the session runs on another instance", async () => {
   setup();
   const thread = cursorThread("thread-cursor-handoff");

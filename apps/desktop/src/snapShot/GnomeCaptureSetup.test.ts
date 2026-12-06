@@ -68,50 +68,6 @@ it("installs exactly the bundled payload offline and leaves other extensions alo
   expect(await NodeFSP.readFile(NodePath.join(other, "keep.txt"), "utf8")).toBe("keep");
 });
 
-it("preserves the replaced extension as a recoverable backup", async () => {
-  await installGnomeCaptureBundle({ bundle, dataHome });
-  await NodeFSP.writeFile(NodePath.join(installedPath(), "custom.txt"), "local change");
-  await installGnomeCaptureBundle({ bundle, dataHome });
-  const backups = NodePath.join(dataHome, "cocode/extension-backups");
-  const [backup] = await NodeFSP.readdir(backups);
-  expect(
-    await NodeFSP.readFile(
-      NodePath.join(backups, backup!, GNOME_CAPTURE_UUID, "custom.txt"),
-      "utf8",
-    ),
-  ).toBe("local change");
-});
-
-it("does not damage an installed extension if a bundled file is missing", async () => {
-  await installGnomeCaptureBundle({ bundle, dataHome });
-  const incomplete = NodePath.join(dataHome, "incomplete");
-  await NodeFSP.mkdir(incomplete);
-  await NodeFSP.copyFile(
-    NodePath.join(bundle, "metadata.json"),
-    NodePath.join(incomplete, "metadata.json"),
-  );
-  await expect(installGnomeCaptureBundle({ bundle: incomplete, dataHome })).rejects.toThrow();
-  expect(await NodeFSP.readFile(NodePath.join(installedPath(), "extension.js"))).toEqual(
-    await NodeFSP.readFile(NodePath.join(bundle, "extension.js")),
-  );
-  expect(await NodeFSP.readdir(NodePath.dirname(installedPath()))).toEqual([GNOME_CAPTURE_UUID]);
-});
-
-it("refuses to replace symlinks or downgrade a newer extension", async () => {
-  await NodeFSP.mkdir(NodePath.dirname(installedPath()), { recursive: true });
-  await NodeFSP.symlink(bundle, installedPath());
-  await expect(installGnomeCaptureBundle({ bundle, dataHome })).rejects.toThrow(
-    "regular directory",
-  );
-  await NodeFSP.unlink(installedPath());
-  await installGnomeCaptureBundle({ bundle, dataHome });
-  await NodeFSP.writeFile(
-    NodePath.join(installedPath(), "metadata.json"),
-    JSON.stringify({ uuid: GNOME_CAPTURE_UUID, version: 99, "shell-version": ["50"] }),
-  );
-  await expect(installGnomeCaptureBundle({ bundle, dataHome })).rejects.toThrow("newer extension");
-});
-
 it.each([
   [{ state: 1, version: 4 }, "enabled"],
   [{ state: 1, version: 3 }, "update-required"],

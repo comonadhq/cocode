@@ -472,6 +472,7 @@ function itemIsProminent(item: OrchestrationV2TurnItem): boolean {
     item.type === "system_notice" ||
     item.type === "proposed_plan" ||
     item.type === "secret_request" ||
+    item.type === "handoff_request" ||
     item.type === "link_request"
   );
 }
@@ -594,6 +595,8 @@ function itemIcon(item: OrchestrationV2TurnItem): ThreadFeedActivity["icon"] {
       return "zap";
     case "secret_request":
       return "lock";
+    case "handoff_request":
+      return "computer";
     case "link_request":
       return "globe";
   }
@@ -655,6 +658,8 @@ function itemSummary(
       return "Thread created";
     case "secret_request":
       return item.label;
+    case "handoff_request":
+      return "Move this thread";
     case "link_request":
       return `Link ${linkRequestTargetName(item)}`;
     case "dynamic_tool": {
@@ -718,6 +723,8 @@ function itemPreview(item: OrchestrationV2TurnItem): string | null {
     case "secret_request":
     case "link_request":
       return item.reason || null;
+    case "handoff_request":
+      return item.acceptedLabel ?? item.label ?? null;
     case "subagent":
       return item.result ?? item.progress ?? item.prompt;
     case "dynamic_tool":

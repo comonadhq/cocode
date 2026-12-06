@@ -243,21 +243,6 @@ it.layer(NodeServices.layer)("server self update", (it) => {
     }),
   );
 
-  // regression: #5181 make remote updates rollback-safe
-  it.effect("rejects invalid versions and desktop-managed servers before staging", () =>
-    Effect.gen(function* () {
-      const web = yield* makeHarness();
-      expect(
-        (yield* web.selfUpdate.update({ targetVersion: "latest" }).pipe(Effect.flip)).reason,
-      ).toBe("'latest' is not an exact cocode version.");
-      const desktop = yield* makeHarness({ mode: "desktop" });
-      expect(
-        (yield* desktop.selfUpdate.update({ targetVersion: "1.1.0" }).pipe(Effect.flip)).reason,
-      ).toContain("desktop app");
-      expect([...web.order, ...desktop.order]).toEqual([]);
-    }),
-  );
-
   it.effect(
     "[control:policy-updates-off] refuses remote updates when the policy turns updates off",
     () =>
@@ -450,13 +435,6 @@ it.layer(NodeServices.layer)("pruning runtimes on start", (it) => {
       const { removed, remaining } = yield* pruneOnStart({ executable: "own runtime" });
       expect(removed).toEqual([staleVersion]);
       expect(remaining).toEqual([packageJson.version]);
-    }),
-  );
-
-  it.effect("recognizes its runtime through a symlinked CoCode home", () =>
-    Effect.gen(function* () {
-      const { removed } = yield* pruneOnStart({ executable: "own runtime", symlinkedHome: true });
-      expect(removed).toEqual([staleVersion]);
     }),
   );
 

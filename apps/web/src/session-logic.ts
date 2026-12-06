@@ -58,10 +58,7 @@ import * as Equal from "effect/Equal";
 import { shallow } from "zustand/vanilla/shallow";
 
 export { formatDuration } from "@cocode/shared/orchestrationTiming";
-export {
-  workEntryDisplayIndicatesToolFailure,
-  workEntryIndicatesToolFailure,
-} from "@cocode/client-runtime/work-log/presentation";
+export { workEntryDisplayIndicatesToolFailure } from "@cocode/client-runtime/work-log/presentation";
 
 export type WorkLogToolLifecycleStatus =
   | "idle"
@@ -269,6 +266,7 @@ const STANDALONE_V2_ITEM_TYPES = new Set<OrchestrationV2ProjectedTurnItem["item"
   "run_interrupt_request",
   "run_interrupt_result",
   "secret_request",
+  "handoff_request",
   "link_request",
   "subagent",
 ]);
@@ -278,6 +276,7 @@ const PERSISTENT_RESOURCE_V2_ITEM_TYPES = new Set<OrchestrationV2TurnItem["type"
   "thread_created",
   // Still answerable after a steer supersedes the attempt that asked.
   "secret_request",
+  "handoff_request",
   "link_request",
 ]);
 
@@ -330,7 +329,7 @@ function projectedWorkEntryTone(item: OrchestrationV2TurnItem): WorkLogEntry["to
   }
 }
 
-export function providerErrorPresentation(
+function providerErrorPresentation(
   item: Extract<OrchestrationV2TurnItem, { readonly type: "error" }>,
 ): { readonly label: string; readonly detail: string } {
   if (item.retry === undefined) {

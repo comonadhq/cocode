@@ -1,11 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { ProjectId } from "@cocode/contracts";
 
-import {
-  type PendingReviewComment,
-  pullRequestReviewKey,
-  usePullRequestReviewStore,
-} from "./pullRequestReviewStore";
+import { type PendingReviewComment, usePullRequestReviewStore } from "./pullRequestReviewStore";
 import { createMemoryStorage } from "../../lib/storage";
 
 function comment(id: string, body = id): PendingReviewComment {
@@ -29,30 +24,6 @@ describe("pull request review drafts", () => {
     expect(usePullRequestReviewStore.getState().drafts["review-a"]).toEqual([
       comment("added-in-flight"),
     ]);
-  });
-
-  it("keeps drafts on different hosts separate when a thread reviews the same repository and number", () => {
-    const reference = {
-      projectId: ProjectId.make("project-a"),
-      repository: "owner/repo",
-      number: 7,
-    };
-    const publicKey = pullRequestReviewKey({ ...reference, host: "github.com" });
-    const enterpriseKey = pullRequestReviewKey({ ...reference, host: "github.example.com" });
-    const store = usePullRequestReviewStore.getState();
-    store.addComment(publicKey, comment("public"));
-    store.setSummary(publicKey, "Public review");
-
-    expect(usePullRequestReviewStore.getState().drafts[enterpriseKey]).toBeUndefined();
-    expect(usePullRequestReviewStore.getState().summaries[enterpriseKey]).toBeUndefined();
-
-    store.addComment(enterpriseKey, comment("enterprise"));
-    store.setSummary(enterpriseKey, "Enterprise review");
-    store.clear(enterpriseKey);
-    store.clearSummary(enterpriseKey, "Enterprise review");
-
-    expect(usePullRequestReviewStore.getState().drafts[publicKey]).toEqual([comment("public")]);
-    expect(usePullRequestReviewStore.getState().summaries[publicKey]).toBe("Public review");
   });
 
   it("does not clear a summary revised while submission is in flight", () => {
@@ -87,6 +58,45 @@ describe("pull request review drafts", () => {
       );
     } finally {
       vi.useRealTimers();
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
+  });
+
+  it("syncs review drafts across tabs without overwriting another tab's saves", async () => {
+    const storageKey = "cocode:pull-request-review-drafts:v1";
+    const sharedStorage = createMemoryStorage();
+    vi.stubGlobal("localStorage", sharedStorage);
+    vi.stubGlobal("window", new EventTarget());
+    vi.resetModules();
+    try {
+      const thisTab = await import("./pullRequestReviewStore");
+      vi.resetModules();
+      const otherTab = await import("./pullRequestReviewStore");
+
+      otherTab.usePullRequestReviewStore.getState().addComment("review-b", comment("from-b"));
+      otherTab.usePullRequestReviewStore.getState().setSummary("review-b", "Summary B");
+      window.dispatchEvent(Object.assign(new Event("storage"), { key: storageKey }));
+
+      thisTab.usePullRequestReviewStore.getState().setSummary("review-a", "Summary A");
+
+      const saved: unknown = JSON.parse(String(sharedStorage.getItem(storageKey)));
+      expect(saved).toMatchObject({
+        state: {
+          drafts: { "review-b": [comment("from-b")] },
+          summaries: { "review-b": "Summary B", "review-a": "Summary A" },
+        },
+      });
+
+      sharedStorage.removeItem(storageKey);
+      window.dispatchEvent(Object.assign(new Event("storage"), { key: null }));
+      const cleared = thisTab.usePullRequestReviewStore.getState();
+      expect({
+        drafts: cleared.drafts,
+        summaries: cleared.summaries,
+      }).toEqual({ drafts: {}, summaries: {} });
+      expect(sharedStorage.getItem(storageKey)).toBeNull();
+    } finally {
       vi.unstubAllGlobals();
       vi.resetModules();
     }

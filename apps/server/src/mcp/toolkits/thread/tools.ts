@@ -14,6 +14,8 @@ import {
   ProviderUserInputAnswers,
   IsoDateTime,
   OrchestratorMcpFailure,
+  OrchestratorMcpThreadHandoffInput,
+  OrchestratorMcpThreadHandoffResult,
   OrchestrationV2DispatchCommandResult,
   ThreadId,
   RunId,
@@ -32,6 +34,7 @@ import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../../../scheduledTasks/ScheduledTaskService.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as ThreadHandoff from "../../../peer/handoff/ThreadHandoff.ts";
 import { LocalSharedHistoryOutcome } from "../localSharedHistory.ts";
 
 const ThreadOrganizeTool = Tool.make("cocode_thread_organize", {
@@ -175,17 +178,19 @@ const ThreadConfigureTool = Tool.make("cocode_thread_configure", {
 const ThreadTransferTool = Tool.make("cocode_thread_transfer", {
   ...commandTool,
   description:
-    "Move context between threads. Omit `threadId` for this thread. fork: copy it from `sourcePoint` (default latest stable run) into a new thread with the same setup; no turn runs yet. merge_back: merge it from `sourcePoint` into a related `targetThreadId` in the same project. status: its context transfers.",
+    "Transfer thread context. Omit `threadId` for this thread. `fork` copies context from `sourcePoint` to a new idle thread. `merge_back` merges it into a related `targetThreadId` in the same project. `status` lists transfers. `handoff` asks the user to continue this thread on another machine. Suggest one with `destinationEnvironmentId`. Only the user starts the move.",
   parameters: Schema.Struct({
-    action: Schema.Literals(["fork", "merge_back", "status"]),
+    action: Schema.Literals(["fork", "merge_back", "status", "handoff"]),
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
     sourcePoint: Schema.optional(OrchestrationV2ThreadForkSourcePoint),
     targetThreadId: Schema.optional(ThreadId),
     title: Schema.optional(TrimmedNonEmptyString),
+    ...OrchestratorMcpThreadHandoffInput.fields,
   }),
   success: Schema.Union([
     Schema.Struct({ sequence: NonNegativeInt, targetThreadId: ThreadId }),
+    OrchestratorMcpThreadHandoffResult,
     Schema.Struct({
       transfers: Schema.Array(
         Schema.Struct({
@@ -197,6 +202,7 @@ const ThreadTransferTool = Tool.make("cocode_thread_transfer", {
       ),
     }),
   ]),
+  dependencies: [...commandTool.dependencies, ThreadHandoff.ThreadHandoff],
 }).annotate(Tool.Destructive, true);
 
 const ThreadSearchTool = Tool.make("cocode_thread_search", {

@@ -256,7 +256,7 @@ const SHARED_CONTEXT_SECTION_SEARCH_ITEMS = SharedContextPage.searchEntries().ma
   searchTerms: entry.keywords,
 }));
 
-export const SETTINGS_SEARCH_ITEMS = [
+const SETTINGS_SEARCH_ITEMS = [
   {
     id: "shared-context",
     targetId: SharedContextPage.SECTION_IDS.summary,
@@ -584,6 +584,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/labs",
     scope: "environment",
     searchTerms: ["experiments beta tab autocomplete predict next message claude codex ghost text"],
+  },
+  {
+    id: "mcp-gateway-beta",
+    title: "Shared MCP sign-in",
+    to: "/settings/labs",
+    scope: "environment",
+    searchTerms: ["experiments beta MCP gateway OAuth sign in tools"],
   },
   {
     id: "simlock-hosts",

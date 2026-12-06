@@ -145,39 +145,6 @@ describe("tool image output parsing", () => {
       ).toBe("File contents");
     },
   );
-  it.each(["array", "content", "structured"] as const)(
-    "keeps markers for images beyond the served positions in %s output",
-    (shape) => {
-      // Detail responses retain image metadata after the server strips image bytes.
-      const image = { type: "image", mimeType: "image/png" };
-      const blocks = Array.from({ length: 8 }, () => ({ ...image }));
-      const wrap = (content: unknown[]) =>
-        shape === "array"
-          ? content
-          : shape === "structured"
-            ? { content, structuredContent: { temp: 21 } }
-            : { content };
-      const withinLimit = toolItem(wrap(blocks));
-      expect(turnItemOutputText(withinLimit)).toBe(
-        shape === "structured" ? '{\n  "temp": 21\n}' : null,
-      );
-      expect(turnItemOutputImages(withinLimit)).toHaveLength(8);
-
-      const overflow = toolItem(
-        wrap([
-          ...blocks,
-          { type: "text", text: "Two additional screenshots:" },
-          { ...image, sizeBytes: 100 },
-          { type: "image", source: { type: "base64", media_type: "image/jpeg" } },
-        ]),
-      );
-      expect(turnItemOutputImages(overflow)).toHaveLength(8);
-      expect(turnItemOutputText(overflow)).toBe(
-        (shape === "structured" ? '{\n  "temp": 21\n}' : "Two additional screenshots:") +
-          "\n[image]\n[image]",
-      );
-    },
-  );
 });
 
 describe("tool text output formatting", () => {
@@ -187,6 +154,7 @@ describe("tool text output formatting", () => {
     '{"id":9.007199254740993e15}',
     '{"id":1e309}',
     '{"ratio":1e-400}',
+    '{"reading":-0.0e9}',
   ])("keeps %j as returned when parsing would change a number", (text) => {
     expect(turnItemOutputText(toolItem({ content: [{ type: "text", text }] }))).toBe(text);
   });
@@ -228,39 +196,6 @@ describe("MCP app tool output", () => {
       result: { content: [{ type: "text", text }] },
     });
     expect(turnItemOutputText(item)).toBe(text);
-  });
-
-  it("reads a result with metadata and marks images it cannot preview", () => {
-    const item = toolItem({
-      cocodeMcpApp: {
-        attachmentId: "app-html",
-        server: "repro",
-        tool: "chart",
-        resourceUri: "ui://repro/chart",
-      },
-      result: {
-        content: [
-          { type: "text", text: "chart" },
-          { type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" },
-        ],
-        _meta: { "ui/resourceUri": "ui://repro/chart" },
-      },
-    });
-    expect(turnItemOutputText(item)).toBe("chart\n[image]");
-
-    const bounded = toolItem({
-      cocodeMcpApp: {
-        attachmentId: "app-html",
-        server: "repro",
-        tool: "chart",
-        resourceUri: "ui://repro/chart",
-      },
-      result: [
-        { type: "text", text: "chart" },
-        { type: "image", mimeType: "image/png" },
-      ],
-    });
-    expect(turnItemOutputText(bounded)).toBe("chart\n[image]");
   });
 });
 

@@ -199,7 +199,11 @@ export function AppBar(props: AppBarProps) {
                       placeholder: search.placeholder,
                       ref: searchBarRef,
                       onChangeText: (event) => reportSearchText(event.nativeEvent.text),
-                      onCancelButtonPress: () => reportSearchText(""),
+                      onCancelButtonPress: () => {
+                        search.onClear?.();
+                        reportSearchText("");
+                      },
+                      onSearchButtonPress: ({ nativeEvent }) => search.onSubmit?.(nativeEvent.text),
                     },
               }
             : undefined),

@@ -2,6 +2,7 @@
 import { observeResize } from "~/lib/observeResize";
 import {
   useEffect,
+  useLayoutEffect,
   useImperativeHandle,
   useRef,
   useState,
@@ -60,30 +61,35 @@ export function OfficePages(props: {
     const timer = setTimeout(() => setMounted((n) => Math.min(props.pages.length, n + 50)), 0);
     return () => clearTimeout(timer);
   }, [mounted, props.pages.length]);
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- A pending scroll cannot outlive the document containing its target.
-  useEffect(() => {
-    if ((pendingScroll.current?.index ?? 0) >= props.pages.length) {
-      pendingScroll.current = undefined;
-    }
-  }, [props.pages]);
   const cancelPendingScroll = () => {
     pendingScroll.current = undefined;
   };
-  const scrollToRow = (row: HTMLDivElement, page: PageSize, y: number) =>
-    scroller.current?.scrollTo({
+  const scrollToPage = (index: number, y: number) => {
+    const row = rows.current.get(index);
+    const page = props.pages[index];
+    const root = scroller.current;
+    if (!row || !page || !root || width === 0) return false;
+    root.scrollTo({
       top: row.offsetTop + y * Math.min(1, Math.max(0, width - 48) / page.width) - 24,
     });
+    return true;
+  };
   useImperativeHandle(
     props.scrollRef,
     () =>
       (index: number, y = 0) => {
-        const row = rows.current.get(index);
-        const page = props.pages[index];
-        pendingScroll.current = row && page ? undefined : { index, y };
-        if (row && page) scrollToRow(row, page, y);
+        pendingScroll.current = scrollToPage(index, y) ? undefined : { index, y };
       },
-    [props.pages, width],
+    [scrollToPage],
   );
+  const renderedPageCount = Math.min(mounted, props.pages.length);
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Apply the requested DOM scroll after its page mounts.
+  useLayoutEffect(() => {
+    const pending = pendingScroll.current;
+    if (pending && pending.index < renderedPageCount && scrollToPage(pending.index, pending.y)) {
+      pendingScroll.current = undefined;
+    }
+  }, [scrollToPage, renderedPageCount]);
   return (
     <div
       ref={scroller}
@@ -99,7 +105,7 @@ export function OfficePages(props: {
           root.scrollHeight > root.clientHeight &&
           root.scrollTop + root.clientHeight >= root.scrollHeight - 1
         ) {
-          props.onPageChange(Math.min(mounted, props.pages.length) - 1);
+          props.onPageChange(renderedPageCount - 1);
           return;
         }
         for (const [index, row] of [...rows.current].sort(([a], [b]) => a - b)) {
@@ -111,7 +117,7 @@ export function OfficePages(props: {
       }}
     >
       <div className="flex flex-col items-center gap-4 py-6">
-        {props.pages.slice(0, mounted).map((page, index) => (
+        {props.pages.slice(0, renderedPageCount).map((page, index) => (
           <OfficePage
             key={index}
             page={page}
@@ -123,9 +129,6 @@ export function OfficePages(props: {
                 return;
               }
               rows.current.set(index, el);
-              if (pendingScroll.current?.index !== index) return;
-              scrollToRow(el, page, pendingScroll.current.y);
-              pendingScroll.current = undefined;
             }}
             scale={Math.min(1, Math.max(0, width - 48) / page.width)}
             rasterScale={Math.min(1, Math.max(0, (settledWidth || width) - 48) / page.width)}

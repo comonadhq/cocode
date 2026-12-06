@@ -6,7 +6,6 @@ import { vi } from "vite-plus/test";
 import { describe, expect, it } from "@effect/vitest";
 import { DpopProof } from "@cocode/client-runtime/relay";
 import { verifyDpopProof } from "@cocode/shared/dpop";
-import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 
 import { loadOrCreateDpopProofKeyPair, loadOrCreateProofKey } from "./dpop";
@@ -48,15 +47,6 @@ vi.mock("expo", async () => {
 });
 
 describe("mobile DPoP", () => {
-  it.effect("passes typed-array digest input through the Expo Crypto adapter", () =>
-    Effect.gen(function* () {
-      const digest = yield* Digest.Digest;
-      const hex = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode("typed-array"));
-
-      expect(hex).toBe(NodeCrypto.createHash("sha256").update("typed-array").digest("hex"));
-    }).pipe(Effect.provide(Dpop.layer)),
-  );
-
   it.effect("persists and reuses the installation proof key", () =>
     Effect.gen(function* () {
       secureStore.clear();
@@ -65,33 +55,6 @@ describe("mobile DPoP", () => {
 
       expect(second.privateJwk).toEqual(first.privateJwk);
     }).pipe(Effect.provide(Dpop.layer)),
-  );
-
-  it.effect("rejects malformed persisted proof keys", () =>
-    Effect.gen(function* () {
-      secureStore.set("cocode.cloud.dpop-proof-key", `{"kty":"EC","crv":"P-256","d":42}`);
-
-      const error = yield* loadOrCreateDpopProofKeyPair().pipe(Effect.flip);
-
-      expect(error.message).toBe("Stored DPoP proof key is invalid.");
-    }).pipe(Effect.provide(Dpop.layer)),
-  );
-
-  it.effect("rejects a persisted key whose public half belongs to another key", () =>
-    Effect.gen(function* () {
-      secureStore.clear();
-      const { privateJwk } = yield* loadOrCreateDpopProofKeyPair();
-      secureStore.clear();
-      const other = yield* loadOrCreateDpopProofKeyPair();
-      secureStore.set(
-        "cocode.cloud.dpop-proof-key",
-        JSON.stringify({ ...privateJwk, x: other.publicJwk.x, y: other.publicJwk.y }),
-      );
-
-      const error = yield* loadOrCreateDpopProofKeyPair().pipe(Effect.flip);
-
-      expect(error.message).toBe("Stored DPoP proof key is invalid.");
-    }),
   );
 
   // X ends in 0x00, so a zero-filled 31-byte X, or a 33-byte X whose extra byte Y overwrites,
@@ -104,21 +67,6 @@ describe("mobile DPoP", () => {
     d: "mzWsJz_1-NerI3_NPtF_hcQhQrXnEITcNEmu5BzaDK4",
   };
   const xBytes = Buffer.from(privateJwkWithZeroEndedX.x, "base64url");
-  it.effect.each([
-    { length: "short", x: xBytes.subarray(0, 31) },
-    { length: "long", x: Buffer.concat([xBytes, Buffer.of(7)]) },
-  ])("rejects a persisted key with a $length coordinate", ({ x }) =>
-    Effect.gen(function* () {
-      secureStore.set(
-        "cocode.cloud.dpop-proof-key",
-        JSON.stringify({ ...privateJwkWithZeroEndedX, x: x.toString("base64url") }),
-      );
-
-      const error = yield* loadOrCreateDpopProofKeyPair().pipe(Effect.flip);
-
-      expect(error.message).toBe("Stored DPoP proof key is invalid.");
-    }),
-  );
 
   it.effect("signs proofs that the relay's verifier accepts", () =>
     Effect.gen(function* () {

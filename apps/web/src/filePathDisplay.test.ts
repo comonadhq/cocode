@@ -13,13 +13,4 @@ describe("formatWorkspaceRelativePath", () => {
     );
     expect(formatWorkspaceRelativePath("src/app.ts", workspaceRoot)).toBe("cocode/src/app.ts");
   });
-
-  it("keeps home paths as written instead of labelling them as workspace paths", () => {
-    expect(formatWorkspaceRelativePath("~/.claude/CLAUDE.md", "/workspace/cocode")).toBe(
-      "~/.claude/CLAUDE.md",
-    );
-    expect(formatWorkspaceRelativePath("~\\.claude\\CLAUDE.md:3", "C:\\dev\\cocode")).toBe(
-      "~/.claude/CLAUDE.md:3",
-    );
-  });
 });

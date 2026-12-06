@@ -13,6 +13,11 @@ import type * as Effect from "effect/Effect";
  * freeze their toolbox per turn).
  */
 export const MCP_TOOL_EXPOSURE_HEADER = "cocode-tool-exposure";
+export const MCP_DIRECT_TOOLS_HEADER = "cocode-direct-tools";
+export const CODEX_DIRECT_ONLY_COCODE_TOOLS = ["cocode_thread_wait", "delegate_task"] as const;
+export const CODEX_DIRECT_ONLY_COCODE_TOOL_SET: ReadonlySet<string> = new Set(
+  CODEX_DIRECT_ONLY_COCODE_TOOLS,
+);
 
 export type McpToolExposureMode = "deferred" | "deferred-proxy";
 
@@ -61,6 +66,7 @@ export interface McpProviderSessionConfig {
   readonly hasPendingWake?: Effect.Effect<boolean>;
   /** The user's servers and skill switches; absent means none. */
   readonly tools?: McpProviderSessionTools;
+  readonly gatewaySignInRequired?: (server: string) => Effect.Effect<boolean>;
 }
 
 export function withAgentDeviceEnvironment(

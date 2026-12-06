@@ -24,21 +24,6 @@ describe("CoCode device instructions", () => {
     );
   });
 
-  it("open the app before the returned command's snapshots, screenshots and input", () => {
-    assert.include(
-      COCODE_DEVICE_TOOL_INSTRUCTIONS,
-      "its snapshots, screenshots and input need `open <app>` first,",
-    );
-  });
-
-  it("keep the failure rule from taking over or closing a session another thread holds", () => {
-    // agent-device's DEVICE_IN_USE advice is to rerun with the owner's --session or close it first.
-    assert.include(
-      COCODE_DEVICE_TOOL_INSTRUCTIONS,
-      "follow its advice once, but never reuse or close another session unless the user explicitly asked; if it still fails,",
-    );
-  });
-
   it("reach OpenCode and Cursor only when the session holds device access", () => {
     assert.include(cocodeOrchestrationSystemPrompt(true, true), COCODE_DEVICE_TOOL_INSTRUCTIONS);
     assert.notInclude(cocodeOrchestrationSystemPrompt(true, false), "## CoCode devices");

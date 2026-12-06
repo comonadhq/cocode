@@ -90,7 +90,9 @@ import { ScrollArea } from "../ui/scroll-area";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { AddProviderInstanceDialog } from "./AddProviderInstanceDialog";
-import { useManagedPolicy } from "~/state/managedPolicy";
+import { AgentMcpImportSettings } from "./AgentMcpImportSettings";
+import { McpServerSettings } from "./McpServerSettings";
+import { managedSettingReason, useManagedPolicy } from "~/state/managedPolicy";
 import { ExpandableText } from "./ExpandableText";
 import { IntervalSecondsField } from "./IntervalSecondsField";
 import { ProviderInstanceCard } from "./ProviderInstanceCard";
@@ -457,7 +459,7 @@ function ProviderSettingsPanelContent(target: ProviderSettingsTarget) {
               ? target.instanceId
               : undefined
           }
-          projectIds={target.projectIds ?? []}
+          projectIds={target.projectIds}
         />
       ) : null}
     </>
@@ -473,7 +475,7 @@ function RemoteSessionGatedProviderSettings({
   readonly environment: EnvironmentPresentation;
   readonly deviceTabs?: ReactNode;
   readonly targetInstanceId?: ProviderInstanceId | undefined;
-  readonly projectIds: readonly ProjectId[];
+  readonly projectIds: readonly ProjectId[] | undefined;
 }) {
   const sessionState = useEnvironmentSessionState(environment.environmentId);
   const operateAccess = resolveRemoteOperateAccess({
@@ -503,7 +505,7 @@ function AccessGatedProviderSettings({
   readonly operateAccess: ProviderOperateAccess;
   readonly deviceTabs?: ReactNode;
   readonly targetInstanceId?: ProviderInstanceId | undefined;
-  readonly projectIds: readonly ProjectId[];
+  readonly projectIds: readonly ProjectId[] | undefined;
 }) {
   const access = classifyProviderEnvironmentAccess({
     connectionPhase: environment.connection.phase,
@@ -540,15 +542,16 @@ export function EnvironmentProviderSettings({
   readOnly = false,
   deviceTabs,
   targetInstanceId,
-  projectIds = NO_PROJECT_IDS,
+  projectIds: scopedProjectIds,
 }: {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
   readonly deviceTabs?: ReactNode;
   readonly targetInstanceId?: ProviderInstanceId | undefined;
-  readonly projectIds?: readonly ProjectId[];
+  readonly projectIds?: readonly ProjectId[] | undefined;
   readonly readOnly?: boolean;
 }) {
+  const projectIds = scopedProjectIds ?? NO_PROJECT_IDS;
   const settings = useEnvironmentSettings(environmentId);
   const managedPolicy = useManagedPolicy(environmentId);
   const canAddProvider =
@@ -564,6 +567,14 @@ export function EnvironmentProviderSettings({
   const supportsProjectProviderOverrides = useAtomValue(
     serverEnvironment.configValueAtom(environmentId),
     (config) => config?.environment.capabilities.projectProviderInstanceOverrides === true,
+  );
+  const supportsMcpImport = useAtomValue(
+    serverEnvironment.configValueAtom(environmentId),
+    (config) => config?.environment.capabilities.agentMcpImport === true,
+  );
+  const supportsMcpSettings = useAtomValue(
+    serverEnvironment.configValueAtom(environmentId),
+    (config) => config?.environment.capabilities.agentMcpSettings === true,
   );
   const refreshServerProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
@@ -1082,6 +1093,49 @@ export function EnvironmentProviderSettings({
           </div>
         </SettingsGroup>
       </SettingsSection>
+
+      {(supportsMcpImport || supportsMcpSettings) && !readOnly ? (
+        <SettingsSection title="MCP servers">
+          {scopedProjectIds === undefined || scopedProjectIds.length === 1 ? (
+            <>
+              {supportsMcpSettings ? (
+                <McpServerSettings
+                  key={JSON.stringify(["settings", environmentId, representativeProjectId ?? null])}
+                  environmentId={environmentId}
+                  projectId={representativeProjectId}
+                  settings={settings}
+                  editingDisabled={
+                    managedSettingReason(
+                      [managedPolicy],
+                      representativeProjectId === undefined
+                        ? ["mcpServers"]
+                        : [
+                            "mcpServers",
+                            `projectSettingsOverrides.${representativeProjectId}.mcpServers`,
+                          ],
+                    ) !== undefined ||
+                    (representativeProjectId !== undefined && !canWriteSettings)
+                  }
+                />
+              ) : null}
+              {supportsMcpImport ? (
+                <AgentMcpImportSettings
+                  key={JSON.stringify(["import", environmentId, representativeProjectId ?? null])}
+                  environmentId={environmentId}
+                  environmentLabel={environmentLabel}
+                  projectId={representativeProjectId}
+                  canWriteSettings={canWriteSettings}
+                />
+              ) : null}
+            </>
+          ) : (
+            <SettingsRow
+              title="MCP server settings"
+              description="Select one checkout to manage MCP servers."
+            />
+          )}
+        </SettingsSection>
+      ) : null}
 
       <UsageProviderSettings
         key={environmentId}

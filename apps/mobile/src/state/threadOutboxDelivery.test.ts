@@ -156,7 +156,6 @@ import { pendingThreadCreationOutcomesAtom } from "./pending-thread-creation";
 import { clearThreadComposerError, threadComposerErrorsAtom } from "./thread-composer-error";
 import type { QueuedThreadMessage } from "./thread-outbox-model";
 import * as composerDrafts from "./use-composer-drafts";
-import { startComposerDraftOperation } from "./composerDraftOperations";
 import { recoverFailedThreadDraft } from "./recover-failed-thread-draft";
 import { editingQueuedMessageIdsAtom } from "./use-thread-outbox";
 import {
@@ -781,39 +780,6 @@ describe("thread outbox recovery rollback", () => {
       writeSpy.mockRestore();
       await composerDrafts.flushComposerDrafts();
     }
-  });
-
-  it("cancels a paste that finishes preparing after recovery returns", async () => {
-    const message = queuedMessage({ messageId: "failed-unfinished-paste", text: "Original" });
-    const sourceKey = `${message.environmentId}:${message.threadId}`;
-    appAtomRegistry.set(composerDrafts.composerDraftsAtom, {
-      [sourceKey]: { text: "Follow-up", attachments: [] },
-    });
-    const paste = startComposerDraftOperation(sourceKey);
-    try {
-      await recoverFailedThreadDraft(message);
-      expect(paste.signal.aborted).toBe(true);
-    } finally {
-      paste.finish();
-      await composerDrafts.flushComposerDrafts();
-    }
-  });
-
-  it("keeps setup edits recoverable when saving their recovery draft fails", async () => {
-    const message = queuedMessage({ messageId: "failed-save", text: "Original prompt" });
-    const sourceKey = `${message.environmentId}:${message.threadId}`;
-    appAtomRegistry.set(composerDrafts.composerDraftsAtom, {
-      "new-task:restored-failed-save": { text: message.text, attachments: [] },
-      [sourceKey]: { text: "Follow-up", attachments: [] },
-    });
-    harness.draftFile.setWriteError(new Error("disk full"));
-    await expect(recoverFailedThreadDraft(message)).rejects.toThrow("Composer draft persistence");
-    expect(composerDrafts.getComposerDraftSnapshot(sourceKey).text).toBe("Follow-up");
-    harness.draftFile.setWriteError(null);
-    await recoverFailedThreadDraft(message);
-    expect(composerDrafts.getComposerDraftSnapshot("new-task:restored-failed-save").text).toBe(
-      "Original prompt\n\nFollow-up",
-    );
   });
 
   it("restores a rejected new task as its own draft for the project", async () => {

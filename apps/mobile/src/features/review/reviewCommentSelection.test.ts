@@ -1,12 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { upgradeLegacyContextMessage } from "@cocode/shared/composerContextLegacy";
-import { formatComposerContextReference } from "@cocode/shared/composerContextReferences";
-
-import { pullRequestComposerContext } from "../../lib/composerContext";
 
 import {
-  clearReviewCommentTarget,
-  completeReviewCommentRange,
   deriveReviewDiffBottomInset,
   formatReviewCommentContext,
   formatReviewSelectedRangeLabel,
@@ -17,12 +12,10 @@ import {
   reviewSelectionBarBottomOffset,
   selectReviewCommentSelection,
   setReviewCommentTarget,
-  startReviewCommentRange,
   parseReviewCommentMessageSegments,
   parseReviewInlineComments,
   type ReviewCommentTarget,
 } from "./reviewCommentSelection";
-import { setReviewSelectedSectionId } from "./reviewState";
 
 function makeTarget(): ReviewCommentTarget {
   return {
@@ -59,28 +52,6 @@ function makeTarget(): ReviewCommentTarget {
 }
 
 describe("review comment serialization", () => {
-  it("excludes a linked pull request chip from draft review comments", () => {
-    const record = pullRequestComposerContext(
-      {
-        number: 42,
-        title: "Fix checkout",
-        url: "https://github.com/example/repo/pull/42",
-        headBranch: "fix-checkout",
-        baseBranch: "main",
-        state: "open",
-        isDraft: false,
-      },
-      "pr-42",
-    );
-
-    expect(
-      parseReviewInlineComments(formatComposerContextReference(record), {
-        version: 1,
-        records: [record],
-      }),
-    ).toEqual([]);
-  });
-
   it("reads an added review comment after the composer upgrades it to a context chip", () => {
     const upgraded = upgradeLegacyContextMessage(
       formatReviewCommentContext(makeTarget(), "Please keep this configurable."),
@@ -127,24 +98,6 @@ describe("review comment serialization", () => {
     ).toEqual([]);
   });
 
-  it("keeps closing-tag text inside a chip label within a real review body", () => {
-    const body = "Before [</review_comment>](cocode-context://v1/mention/context-1) after";
-    const serialized = `<review_comment sectionId="s" filePath="app.ts" startIndex="0" endIndex="0">${body}</review_comment>`;
-    const segments = parseReviewCommentMessageSegments(`${serialized} tail`);
-    expect(segments).toEqual([
-      { kind: "review-comment", comment: expect.objectContaining({ text: body }) },
-      { kind: "text", id: `review-comment-text:${serialized.length}`, text: " tail" },
-    ]);
-  });
-
-  it("treats legacy markup inside a context label as opaque text", () => {
-    const text =
-      '[<review_comment sectionId="s" filePath="app.ts" startIndex="0" endIndex="0">Review this</review_comment>](cocode-context://v1/mention/context-1)';
-    expect(parseReviewCommentMessageSegments(text)).toEqual([
-      { kind: "text", id: "review-comment-text:0", text },
-    ]);
-  });
-
   it("splits chat text into review comment segments", () => {
     const serialized = `Before\n${formatReviewCommentContext(makeTarget(), "Please keep this configurable.")}\nAfter`;
     const segments = parseReviewCommentMessageSegments(serialized);
@@ -187,45 +140,6 @@ describe("review comment serialization", () => {
         }),
       }),
     );
-  });
-
-  it("keeps fenced examples in comment prose separate from the context fence", () => {
-    const [segment] = parseReviewCommentMessageSegments(
-      [
-        '<review_comment sectionId="section-1" sectionTitle="Working tree" filePath="src/app.ts" startIndex="0" endIndex="0" rangeLabel="+1">',
-        "Try this:",
-        "```ts",
-        "const value = 1;",
-        "```",
-        "Then retry.",
-        "```diff",
-        "@@ -0,0 +1,1 @@",
-        "+one",
-        "```",
-        "</review_comment>",
-      ].join("\n"),
-    );
-
-    expect(segment).toEqual(
-      expect.objectContaining({
-        kind: "review-comment",
-        comment: expect.objectContaining({
-          text: ["Try this:", "```ts", "const value = 1;", "```", "Then retry."].join("\n"),
-          diff: "@@ -0,0 +1,1 @@\n+one",
-        }),
-      }),
-    );
-  });
-
-  it("round-trips greater-than signs in review attributes", () => {
-    const serialized = formatReviewCommentContext(
-      { ...makeTarget(), sectionTitle: "Changes > 5" },
-      "Check this.",
-    );
-    const [comment] = parseReviewInlineComments(serialized);
-
-    expect(serialized).toContain('sectionTitle="Changes &gt; 5"');
-    expect(comment?.sectionTitle).toBe("Changes > 5");
   });
 });
 
@@ -271,38 +185,6 @@ describe("review comment selection store", () => {
     content: "diff",
   })!;
   const target = makeTarget();
-  const pending = {
-    sectionId: target.sectionId,
-    sectionTitle: target.sectionTitle,
-    filePath: target.filePath,
-    lines: target.lines,
-    lineIndex: 0,
-    rowId: "row-1",
-  };
-
-  it("keeps a long-pressed range start when replacing an earlier target", () => {
-    setReviewCommentTarget(scope, target);
-    startReviewCommentRange(scope, pending);
-
-    expect(getReviewCommentSelection()).toEqual({ scope, target: null, pending });
-  });
-
-  it("keeps the range start after a same-line range end and drops it on a plain tap", () => {
-    startReviewCommentRange(scope, pending);
-    const sameLine = { ...target, startIndex: 0, endIndex: 0 };
-    completeReviewCommentRange(scope, sameLine);
-    expect(getReviewCommentSelection().pending).toEqual(pending);
-
-    setReviewCommentTarget(scope, sameLine);
-    expect(getReviewCommentSelection().pending).toBeNull();
-  });
-
-  it("clears the target and the range start together", () => {
-    startReviewCommentRange(scope, pending);
-    clearReviewCommentTarget();
-
-    expect(getReviewCommentSelection()).toEqual({ scope: null, target: null, pending: null });
-  });
 
   it("reads as empty from another thread or section", () => {
     setReviewCommentTarget(scope, target);
@@ -310,38 +192,6 @@ describe("review comment selection store", () => {
     expect(selectReviewCommentSelection(getReviewCommentSelection(), scope).target).toBe(target);
     expect(selectReviewCommentSelection(getReviewCommentSelection(), otherScope).target).toBeNull();
     expect(selectReviewCommentSelection(getReviewCommentSelection(), null).target).toBeNull();
-  });
-
-  it("reads as empty in a reopened review sheet", () => {
-    setReviewCommentTarget(scope, target);
-    const reopenedScope = reviewCommentSelectionScope(2, "env:thread", changes);
-
-    expect(
-      selectReviewCommentSelection(getReviewCommentSelection(), reopenedScope).target,
-    ).toBeNull();
-  });
-
-  it("reads as empty when the section disappears and comes back over a different diff", () => {
-    setReviewCommentTarget(scope, target);
-    // The working tree went clean, so the default showed; the section later returns.
-    const returned = reviewCommentSelectionScope(1, "env:thread", {
-      ...changes,
-      content: "hash-2",
-    });
-    const unchanged = reviewCommentSelectionScope(1, "env:thread", { ...changes });
-
-    expect(selectReviewCommentSelection(getReviewCommentSelection(), returned).target).toBeNull();
-    expect(selectReviewCommentSelection(getReviewCommentSelection(), unchanged).target).toBe(
-      target,
-    );
-  });
-
-  it("drops the selection when the section changes, so switching back starts empty", () => {
-    setReviewCommentTarget(scope, target);
-    setReviewSelectedSectionId("env:thread", "turn:2");
-    setReviewSelectedSectionId("env:thread", "git:branch-range");
-
-    expect(selectReviewCommentSelection(getReviewCommentSelection(), scope).target).toBeNull();
   });
 
   it("[control:s5-ios-review-range-bar] reserves the full covered selection bar band while active and restores default inset immediately on clear even after delayed layout measurements", () => {

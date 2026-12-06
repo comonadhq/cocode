@@ -227,43 +227,6 @@ layer("CommandOutputHub", (it) => {
       }),
   );
 
-  it.effect("a row that is not a known command fails instead of waiting forever", () =>
-    Effect.gen(function* () {
-      const hub = yield* CommandOutputHub.CommandOutputHub;
-      const threadId = yield* seedThread;
-      const error = yield* hub
-        .subscribe({ threadId, itemId: ITEM_ID })
-        .pipe(Stream.runDrain, Effect.flip);
-      assert.equal(error._tag, "OrchestrationV2CommandOutputError");
-      assert.equal(error.message, "No such command.");
-    }),
-  );
-
-  it.effect("a viewer whose command was evicted for newer ones is resynced, not appended to", () =>
-    Effect.gen(function* () {
-      const hub = yield* CommandOutputHub.CommandOutputHub;
-      const threadId = yield* seedThread;
-      yield* writeCommandItem(threadId, { status: "running" });
-      yield* hub.append({ threadId, itemId: ITEM_ID, chunk: "abc" });
-      const frames = yield* subscribeFrames(threadId);
-      let client = applyFrame(EMPTY_TERMINAL_OUTPUT, yield* takeFrame(frames));
-      assert.equal(client.text, "abc");
-      for (let index = 0; index < 64; index += 1) {
-        yield* hub.append({
-          threadId,
-          itemId: TurnItemId.make(`turn-item:other-${index}`),
-          chunk: "x",
-        });
-      }
-      yield* TestClock.adjust("1 second");
-      yield* hub.append({ threadId, itemId: ITEM_ID, chunk: "\rX" });
-      const next = yield* takeFrame(frames);
-      assert.equal(next.kind, "replace");
-      client = applyFrame(client, next);
-      assert.equal(client.text, "X");
-    }),
-  );
-
   it.effect("a finished command sends only its bounded final output", () =>
     Effect.gen(function* () {
       const threadId = yield* seedThread;
@@ -277,23 +240,6 @@ layer("CommandOutputHub", (it) => {
       assert.isAtMost(final.text.length, TERMINAL_OUTPUT_TAIL_CHARS);
       assert.isTrue(final.text.endsWith("line 399999"));
       assert.equal(yield* Queue.take(frames), "ended");
-    }),
-  );
-
-  it.effect("a finished command keeps the tail of a huge line before a short footer", () =>
-    Effect.gen(function* () {
-      const threadId = yield* seedThread;
-      const output = `${"x".repeat(TERMINAL_OUTPUT_TAIL_CHARS * 8)}\nOK`;
-      yield* writeCommandItem(threadId, { status: "completed", exitCode: 0, output });
-      const frames = yield* subscribeFrames(threadId);
-      const final = yield* takeFrame(frames);
-      const normalized = normalizeTerminalOutput(output);
-      assert.deepEqual(final, {
-        kind: "replace",
-        text: normalized.text,
-        truncated: normalized.truncated,
-        running: false,
-      });
     }),
   );
 

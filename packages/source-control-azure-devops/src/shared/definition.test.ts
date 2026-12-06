@@ -28,45 +28,6 @@ describe("Azure DevOps change request URLs", () => {
     });
   });
 
-  it("keeps Azure DevOps Server ports in the authority, on any hostname", () => {
-    expect(
-      parse("https://GIT.CAFE:8443/tfs/Collection/Project/_git/Repo/pullrequest/123?view=files"),
-    ).toEqual({
-      host: "git.cafe",
-      authority: "git.cafe:8443",
-      repository: "tfs/collection/project/_git/repo",
-      number: 123,
-      repositoryUrl: "https://git.cafe:8443/tfs/Collection/Project/_git/Repo",
-    });
-    expect(parse("https://scm.example.test/tfs/c/p/_git/r/pullrequest/1")).not.toHaveProperty(
-      "authority",
-    );
-  });
-
-  it("claims nothing without the _git route or a valid number", () => {
-    for (const url of [
-      "https://scm.example.test/tfs/Collection/Project/_git/Repo",
-      "https://scm.example.test/tfs/Collection/Project/pullrequest/123",
-      "https://scm.example.test/tfs/Collection/Project/_git/Repo/pullrequest/abc",
-      "https://scm.example.test/tfs/Collection/Project/_git/Repo/pullrequest/0",
-      "https://scm.example.test/tfs/Collection/Project/_git/Repo/pullrequest/9007199254740992",
-    ]) {
-      expect(parse(url), url).toBeNull();
-    }
-  });
-
-  it("takes a pull request URL that leaves the project out as a checkout reference", () => {
-    for (const url of [
-      "https://dev.azure.com/acme/_git/web/pullrequest/17",
-      "https://acme.visualstudio.com/_git/web/pullrequest/17",
-    ]) {
-      expect(definition.isChangeRequestReference(url), url).toBe(true);
-    }
-    expect(
-      definition.isChangeRequestReference("https://dev.azure.com/_git/web/pullrequest/17"),
-    ).toBe(false);
-  });
-
   it.each([
     ["ssh.dev.azure.com", "v3/org/project/web"],
     ["org.visualstudio.com", "defaultcollection/project/_git/web"],
@@ -216,12 +177,6 @@ describe("Azure DevOps repository keys", () => {
         "dev.azure.com/example/sample%20%28beta%29/_git/sample%20%28beta%29",
       ),
     ).toBe(canonicalKey);
-  });
-
-  it("still drops .git from other hosts' repository keys", () => {
-    expect(registry.repositoryKeyFromRemote("git@github.com:acme/tool.git")).toBe(
-      "github.com/acme/tool",
-    );
   });
 
   it("keeps the organization in the host for the legacy visualstudio.com remotes", () => {

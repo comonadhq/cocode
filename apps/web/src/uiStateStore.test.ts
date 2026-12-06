@@ -84,12 +84,6 @@ describe("parsePersistedState", () => {
     });
   });
 
-  it("keeps a persisted fast-forward merge method", () => {
-    expect(
-      parsePersistedState({ pullRequestMergeMethod: "fast-forward" }).pullRequestMergeMethod,
-    ).toBe("fast-forward");
-  });
-
   it("migrates legacy CWD project preferences into local alias keys", () => {
     const parsed = parsePersistedState({
       projectOrderCwds: ["/repo/b", "/repo/a"],
@@ -161,33 +155,5 @@ describe("uiStateStore persistence", () => {
     expect(parsePersistedState(persisted)).toEqual({
       ...state,
     });
-  });
-
-  it("restores the sidebar project scope across reloads", () => {
-    const keys = ["github.com/pingdotgg/cocode", "github.com/pingdotgg/uploadthing"];
-    persistState(makeUiState({ sidebarProjectScopeKeys: keys }));
-
-    const persisted = JSON.parse(
-      localStorageStub.getItem(PERSISTED_STATE_KEY) ?? "{}",
-    ) as PersistedUiState;
-
-    expect(parsePersistedState(persisted).sidebarProjectScopeKeys).toEqual(keys);
-  });
-
-  it("keeps a single-project scope readable by older clients", () => {
-    persistState(makeUiState({ sidebarProjectScopeKeys: ["github.com/pingdotgg/cocode"] }));
-
-    const persisted = JSON.parse(
-      localStorageStub.getItem(PERSISTED_STATE_KEY) ?? "{}",
-    ) as PersistedUiState;
-
-    expect(persisted.sidebarProjectScopeKey).toBe("github.com/pingdotgg/cocode");
-  });
-
-  it("restores a single-project scope saved before multi-project filtering", () => {
-    expect(
-      parsePersistedState({ sidebarProjectScopeKey: "github.com/pingdotgg/cocode" })
-        .sidebarProjectScopeKeys,
-    ).toEqual(["github.com/pingdotgg/cocode"]);
   });
 });

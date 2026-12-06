@@ -5,10 +5,14 @@ import {
   type PartialState,
   type StackActionType,
 } from "@react-navigation/native";
-import { availableScratchWorkspaceRoot } from "@cocode/client-runtime/operations/projects";
+import {
+  availableScratchWorkspaceRoot,
+  getCloneDirectoryName,
+} from "@cocode/client-runtime/operations/projects";
 import {
   findPromptLinkProjects,
   findPromptLinkPullRequestThread,
+  parseNewThreadLink,
   resolvePromptLinkModelSelection,
 } from "@cocode/client-runtime/prompt-links";
 import {
@@ -20,10 +24,10 @@ import {
 import type { EnvironmentProject } from "@cocode/client-runtime/state/shell";
 import type { EnvironmentId, ThreadId } from "@cocode/contracts";
 import {
-  parseNewThreadLink,
   type LinkedPrompt,
   type PromptLinkPullRequest,
   type PromptLinkRepository,
+  promptLinkRepositoryName,
 } from "@cocode/shared/promptLinks";
 import { Atom, type AsyncResult } from "effect/reactivity";
 
@@ -46,7 +50,6 @@ import { applyLinkedPromptToThreadDraft, showPromptLinkNotice } from "./prompt-l
 import {
   latestThreadEnvironmentIds,
   promptLinkNotice,
-  promptLinkRepositoryName,
   promptLinkScratchEnvironmentId,
   promptLinkSearchFromParams,
   stepPendingPromptLink,
@@ -202,7 +205,7 @@ async function findServerPullRequestThread(
           environmentId: project.environmentId,
           input: {
             projectId: project.id,
-            repository: promptLinkRepositoryName(pullRequest),
+            repository: pullRequest.repository.path,
             number: pullRequest.number,
           },
         }),
@@ -239,7 +242,12 @@ async function openProjectDraft(project: EnvironmentProject, request: LinkedDraf
         environmentId: project.environmentId,
         input: {
           projectId: project.id,
-          repository: promptLinkRepositoryName(request.pullRequest),
+          // A GitHub link can match a checkout of its git.cafe mirror, on another host, so only
+          // other hosts name theirs; Azure needs it to match a repository by its full path.
+          ...(request.pullRequest.repository.host === "github.com"
+            ? {}
+            : { host: request.pullRequest.repository.host }),
+          repository: request.pullRequest.repository.path,
           number: request.pullRequest.number,
         },
       }),
@@ -336,13 +344,12 @@ function cloneRepository(repository: PromptLinkRepository, request: LinkedDraftR
     appAtomRegistry.get(environmentServerConfigsAtom).has(environmentId)
       ? request.prompt
       : null;
-  const name = promptLinkRepositoryName(repository);
   dispatchFromNewTask(
     StackActions.push("AddProjectDestination", {
       environmentId,
-      remoteUrl: `https://github.com/${name}.git`,
-      repositoryTitle: name,
-      repositoryName: repository.name,
+      remoteUrl: repository.url,
+      repositoryTitle: promptLinkRepositoryName(repository),
+      repositoryName: getCloneDirectoryName(repository.url),
       ...(prompt ? { prompt: prompt.text } : {}),
     }),
   );
@@ -381,7 +388,7 @@ function resolveLink(linkSearch: string) {
     }
   }
 
-  const repository = link.kind === "new" ? link.repository : link.pullRequest;
+  const repository = link.kind === "new" ? link.repository : link.pullRequest.repository;
   if (repository === null) {
     void openScratchDraft(request);
     return;

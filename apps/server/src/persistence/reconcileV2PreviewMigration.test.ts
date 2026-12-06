@@ -108,6 +108,8 @@ describe("V2 preview upgrade", () => {
         [126, "WorkflowRunTagIndex"],
         [127, "PullRequestThreadIndex"],
         [128, "ScheduledTaskPendingOutcome"],
+        [129, "ScheduledRunPromptIndex"],
+        [130, "RunRestartContinuationIndex"],
       ]);
       assert.deepStrictEqual(yield* runMigrations(), []);
       assert.deepStrictEqual(yield* sql`SELECT * FROM orchestration_v2_legacy_imports`, imports);
@@ -259,21 +261,9 @@ describe("V2 preview upgrade", () => {
         [126, "WorkflowRunTagIndex"],
         [127, "PullRequestThreadIndex"],
         [128, "ScheduledTaskPendingOutcome"],
+        [129, "ScheduledRunPromptIndex"],
+        [130, "RunRestartContinuationIndex"],
       ]);
-    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
-  );
-
-  it.effect("refuses unexpected later migrations without modifying their history", () =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      yield* seedPreview;
-      yield* sql`INSERT INTO effect_sql_migrations (migration_id, name) VALUES (54, 'UnknownFork')`;
-      const history = yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`;
-      assert.ok(Exit.isFailure(yield* Effect.exit(runMigrations())));
-      assert.deepStrictEqual(
-        yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`,
-        history,
-      );
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 });

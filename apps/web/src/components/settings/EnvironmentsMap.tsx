@@ -16,6 +16,7 @@ import type { PeerLinkHealth } from "@cocode/client-runtime/state/peerLinks";
 import { AuthAccessWriteScope, type EnvironmentId } from "@cocode/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
+import { useGT } from "gt-react";
 import {
   AppWindowIcon,
   ArrowUpDownIcon,
@@ -265,6 +266,8 @@ function useConnectMachines() {
 }
 
 function useFleetGraph() {
+  const gt = useGT();
+  const tailscaleHttpsLabel = gt("Tailscale HTTPS");
   const { environments } = useEnvironments();
   const hosts = usePeerLinkHosts();
   const nowMinute = useNowMinute();
@@ -314,7 +317,7 @@ function useFleetGraph() {
         kind: connectionRouteKind(route),
         ...(connectionRouteKind(route) === "tailnet" &&
         routeHttpBaseUrl(route)?.startsWith("https:") === true
-          ? { label: connectionRouteLabel(route) }
+          ? { label: connectionRouteLabel(route, tailscaleHttpsLabel) }
           : {}),
       })),
       activeRouteId: active === null ? null : connectionRouteId(active.target),
@@ -1411,6 +1414,7 @@ const FleetScene = memo(function FleetScene({
   });
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
     const direction = ARROW_ROVE[event.key];
     const from = (event.target as HTMLElement).closest<HTMLElement>("[data-fleet-node]");
     if (event.key === " " && from !== null && tickable(from.dataset.fleetNode ?? "")) {

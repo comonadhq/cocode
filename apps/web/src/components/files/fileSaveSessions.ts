@@ -38,12 +38,12 @@ export interface FileSaveSessionDeps {
     contents: string,
   ) => Promise<AtomCommandResult<unknown, unknown>>;
   readonly confirm: (target: FileSaveTarget, contents: string) => boolean;
-  /** Shows a failed write until the user or a timeout dismisses it, then calls `onDismissed`. */
+  /** Reports a failed write and returns a function that closes its toast. */
   readonly reportFailure: (
     target: FileSaveTarget,
     result: AtomCommandResult<unknown, unknown>,
     onDismissed: () => void,
-  ) => void;
+  ) => () => void;
   readonly readUnsaved: (target: FileSaveTarget) => string | null;
 }
 
@@ -55,7 +55,6 @@ interface FileSaveSession {
   leases: number;
   /** The last release flushed, and the session stays open until that settles. */
   flushingOnRelease: boolean;
-  failureVisible: boolean;
 }
 
 /**
@@ -66,6 +65,7 @@ interface FileSaveSession {
  */
 export function createFileSaveSessions(deps: FileSaveSessionDeps) {
   const sessions = new Map<string, FileSaveSession>();
+  const visibleFailures = new Map<string, () => void>();
 
   const recover = (target: FileSaveTarget, coordinator: FileSaveCoordinator) => {
     if (!deps.canPersist(target)) return;
@@ -84,14 +84,18 @@ export function createFileSaveSessions(deps: FileSaveSessionDeps) {
         for (const listener of listeners.keys()) listener(target.relativePath, pending);
       },
       persist: (contents) => deps.persist(target, contents),
-      onConfirmed: (contents) => deps.confirm(target, contents),
-      // One visible error per file: a draft that keeps failing while the user types does not stack errors.
+      onConfirmed: (contents) => {
+        const dismissFailure = visibleFailures.get(key);
+        visibleFailures.delete(key);
+        dismissFailure?.();
+        return deps.confirm(target, contents);
+      },
       onFailed: (result) => {
-        if (session.failureVisible) return;
-        session.failureVisible = true;
-        deps.reportFailure(target, result, () => {
-          session.failureVisible = false;
+        if (visibleFailures.has(key)) return;
+        const dismiss = deps.reportFailure(target, result, () => {
+          if (visibleFailures.get(key) === dismiss) visibleFailures.delete(key);
         });
+        visibleFailures.set(key, dismiss);
       },
       onSettled: () => {
         if (!session.flushingOnRelease) return;
@@ -112,7 +116,6 @@ export function createFileSaveSessions(deps: FileSaveSessionDeps) {
       unsubscribeWritable,
       leases: 0,
       flushingOnRelease: false,
-      failureVisible: false,
     };
     return session;
   };
@@ -186,12 +189,13 @@ const fileSaveSessions = createFileSaveSessions({
       result._tag === "Failure" && !isAtomCommandInterrupted(result)
         ? thrownErrorMessage(squashAtomCommandFailure(result))
         : null;
-    toastManager.add({
+    const toastId = toastManager.add({
       type: "error",
       title: "Could not save file",
       description: reason ?? "Please try again.",
       onRemove: onDismissed,
     });
+    return () => toastManager.close(toastId);
   },
   readUnsaved: ({ environmentId, cwd, relativePath }) =>
     getUnsavedProjectFileQueryData(environmentId, cwd, relativePath)?.contents ?? null,

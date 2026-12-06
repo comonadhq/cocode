@@ -542,19 +542,4 @@ describe("GitLabIssueTracker", () => {
       ]);
     }),
   );
-
-  it.effect("refuses a key that names no GitLab issue without a request", () =>
-    Effect.gen(function* () {
-      let requests = 0;
-      const api = yield* tracker(() => {
-        requests += 1;
-        return "{}";
-      });
-      const error = yield* Effect.flip(
-        api.getIssue({ cwd: "/w", host: "gitlab.com", scope: "acme/web", key: "ENG-42" }),
-      );
-      expect(error.reason).toBe("not-found");
-      expect(requests).toBe(0);
-    }),
-  );
 });

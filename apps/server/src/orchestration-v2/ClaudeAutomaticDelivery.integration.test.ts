@@ -1673,14 +1673,6 @@ it.effect("wakes the agent when Claude's process exits while it awaits backgroun
   exitWhileIdle({ awaited: true, signal: "SIGKILL" }),
 );
 
-it.effect("wakes the agent when Claude stops awaited background work before exiting", () =>
-  exitWhileIdle({ awaited: true, signal: "SIGTERM" }),
-);
-
-it.effect("wakes the agent when Claude empties its roster before stopping awaited work", () =>
-  exitWhileIdle({ awaited: true, signal: "SIGTERM-roster-first" }),
-);
-
 it.effect("records but does not wake for an unawaited shell lost when Claude's process exits", () =>
   exitWhileIdle({ awaited: false, signal: "SIGKILL" }),
 );

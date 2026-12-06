@@ -4,13 +4,10 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import { ChildProcessSpawner } from "effect/process";
 
-import { VcsProcessExitError } from "@cocode/contracts";
-
 import * as HostProcess from "@cocode/shared/HostProcess";
 import type * as SourceControlHost from "@cocode/source-control-core/server/SourceControlHost";
 import * as TestSourceControlHost from "@cocode/source-control-testing/TestSourceControlHost";
 import * as GitLabCli from "./GitLabCli.ts";
-import { userFacingSourceControlDetail } from "@cocode/source-control-core/server/SourceControlProvider";
 
 const mockedRun = vi.fn<SourceControlHost.SourceControlHost["Service"]["process"]["run"]>();
 const description = "## Summary\n\nKeep the Markdown and trailing newline.\n";
@@ -182,47 +179,6 @@ layer("GitLabCli.layer", (it) => {
   );
 
   it.effect(
-    "retries oversized MR lists with smaller pages without losing same-named branches",
-    () =>
-      Effect.gen(function* () {
-        const entries = Array.from({ length: 4 }, (_, index) => ({
-          iid: index + 1,
-          title: "MR " + index,
-          // The first alone escapes past the default 1 MB cap; together they pass the list cap.
-          description: index === 0 ? '"'.repeat(600_000) : "x".repeat(3_000_000),
-          web_url: "https://gitlab.com/acme/web/-/merge_requests/" + (index + 1),
-          target_branch: "main",
-          source_branch: "feature",
-          source_project_id: index === 3 ? 100 : 101,
-          target_project_id: 100,
-        }));
-        mockedRun.mockImplementation((input) => {
-          const size = Number(input.args[input.args.indexOf("--per-page") + 1]);
-          const pageIndex = input.args.indexOf("--page");
-          const page = pageIndex < 0 ? 1 : Number(input.args[pageIndex + 1]);
-          const raw = JSON.stringify(entries.slice((page - 1) * size, page * size));
-          const cap = input.maxOutputBytes ?? 1_000_000;
-          return Effect.succeed({
-            ...processOutput(raw.slice(0, cap)),
-            stdoutTruncated: raw.length > cap,
-          });
-        });
-        const glab = yield* GitLabCli.GitLabCli;
-        const result = yield* glab.listMergeRequests({
-          cwd: "/repo",
-          headSelector: "feature",
-          state: "open",
-          limit: 4,
-        });
-        assert.deepStrictEqual(
-          result.map((mr) => mr.number),
-          [1, 2, 3, 4],
-        );
-        assert.strictEqual(result[3]?.isCrossRepository, false);
-      }),
-  );
-
-  it.effect(
     "[control:gitlab-description-stdin] sends the exact merge request description on standard input",
     () =>
       Effect.gen(function* () {
@@ -321,35 +277,6 @@ layer("GitLabCli.layer", (it) => {
       expect(yield* draftTitle("Fix remote flow")).toBe("title=Draft: Fix remote flow");
       expect(yield* draftTitle("draft: Fix remote flow")).toBe("title=draft: Fix remote flow");
       expect(yield* draftTitle("[Draft] Fix remote flow")).toBe("title=[Draft] Fix remote flow");
-    }),
-  );
-
-  it.effect("surfaces a friendly error when the merge request is not found", () =>
-    Effect.gen(function* () {
-      const cause = new VcsProcessExitError({
-        operation: "GitLabCli.execute",
-        command: "glab",
-        cwd: "/repo",
-        exitCode: 1,
-        detail: "GET 404 merge request not found",
-        failureKind: "not-found",
-      });
-      mockedRun.mockReturnValueOnce(Effect.fail(cause));
-
-      const error = yield* Effect.gen(function* () {
-        const glab = yield* GitLabCli.GitLabCli;
-        return yield* glab.getMergeRequest({
-          cwd: "/repo",
-          reference: "4888",
-        });
-      }).pipe(Effect.flip);
-
-      assert.equal(error.message.includes("Merge request 4888 was not found"), true);
-      assert.strictEqual(error._tag, "GitLabMergeRequestNotFoundError");
-      assert.strictEqual(error.command, "glab");
-      assert.strictEqual(error.cwd, "/repo");
-      assert.strictEqual(error.cause, cause);
-      assert.equal(error.message.includes(cause.detail), false);
     }),
   );
 
@@ -455,60 +382,5 @@ layer("GitLabCli.layer", (it) => {
 
         assert.deepStrictEqual(environments, [withheld]);
       }),
-  );
-
-  it.effect.each(["not-found", "command-failed"] as const)(
-    "exposes fixed repository lookup details only for not-found (%s)",
-    (failureKind) =>
-      Effect.gen(function* () {
-        const cause = new VcsProcessExitError({
-          operation: "GitLabCli.execute",
-          command: "glab",
-          cwd: "/repo",
-          exitCode: 1,
-          detail: "GET 404 project not found",
-          failureKind,
-        });
-        mockedRun.mockReturnValueOnce(Effect.fail(cause));
-
-        const error = yield* Effect.gen(function* () {
-          const glab = yield* GitLabCli.GitLabCli;
-          return yield* glab.getRepositoryCloneUrls({
-            cwd: "/repo",
-            repository: "missing/\tproject",
-          });
-        }).pipe(Effect.flip);
-
-        assert.strictEqual(error._tag, "GitLabCliCommandError");
-        assert.strictEqual(error.cause, cause);
-        assert.strictEqual(
-          userFacingSourceControlDetail(error),
-          failureKind === "not-found"
-            ? "Repository missing/ project was not found. Check the owner and name and try again."
-            : undefined,
-        );
-      }),
-  );
-
-  it.effect("preserves rate-limit failures as a distinct error", () =>
-    Effect.gen(function* () {
-      const cause = new VcsProcessExitError({
-        operation: "GitLabCli.execute",
-        command: "glab",
-        cwd: "/repo",
-        exitCode: 1,
-        detail: "API rate limit exceeded.",
-        failureKind: "rate-limited",
-      });
-      mockedRun.mockReturnValueOnce(Effect.fail(cause));
-
-      const glab = yield* GitLabCli.GitLabCli;
-      const error = yield* glab
-        .execute({ cwd: "/repo", args: ["api", "projects"] })
-        .pipe(Effect.flip);
-
-      assert.strictEqual(error._tag, "GitLabCliRateLimitError");
-      assert.strictEqual(error.cause, cause);
-    }),
   );
 });

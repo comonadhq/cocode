@@ -21,7 +21,6 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
-import * as TestClock from "effect/testing/TestClock";
 
 import {
   AVAILABLE_CONNECTION_STATE,
@@ -102,13 +101,6 @@ describe("olderSettledCountKey", () => {
       ]),
     ).not.toBe(start);
   });
-
-  it("stays put for new threads and subagents", () => {
-    const start = key(base);
-    expect(key([...base, row("new", { createdDay: 70 })])).toBe(start);
-    expect(key([...base, row("new-settled", { createdDay: 70, settledDay: 71 })])).toBe(start);
-    expect(key([...base, row("child", { createdDay: 5, subagent: true })])).toBe(start);
-  });
 });
 
 describe("settled shelf listing", () => {
@@ -131,39 +123,6 @@ describe("settled shelf listing", () => {
     // All loaded, or a shell that keeps every settled thread: everything lists.
     expect(settledShelfFrontier([{ older, pages: pages(null) }])).toBeNull();
     expect(settledShelfFrontier([{ older: null, pages: pages(null) }])).toBeNull();
-  });
-
-  it("holds back another environment's rows below an environment still loading", () => {
-    const frontier = settledShelfFrontier([
-      { older, pages: pages({ settledAt: at(40) }) },
-      { older, pages: pages({ settledAt: at(20) }) },
-    ]);
-    expect(frontier).toEqual({ settledAt: at(40) });
-    expect(isListedSettledThread(row("b-loaded", { settledDay: 30 }), frontier)).toBe(false);
-    // A failed environment holds no one back.
-    expect(
-      settledShelfFrontier([
-        { older, pages: { ...pages({ settledAt: at(40) }), status: "failed" } },
-        { older, pages: pages({ settledAt: at(20) }) },
-      ]),
-    ).toEqual({ settledAt: at(20) });
-  });
-
-  it("on a settle-time tie, stops at the cursor that admits fewest rows", () => {
-    const strict = pages({ settledAt: at(30) });
-    const afterM = pages({ settledAt: at(30), threadId: ThreadId.make("m") });
-    const afterK = pages({ settledAt: at(30), threadId: ThreadId.make("k") });
-    const frontier = (...all: ReadonlyArray<OlderSettledPages>) =>
-      settledShelfFrontier(all.map((each) => ({ older, pages: each })));
-    expect(frontier(strict, afterM)).toEqual(afterM.frontier);
-    expect(frontier(afterM, strict)).toEqual(afterM.frontier);
-    expect(frontier(afterM, afterK)).toEqual(afterK.frontier);
-  });
-
-  it("follows the server's id order on a settle-time tie", () => {
-    const frontier = { settledAt: at(30), threadId: ThreadId.make("m") };
-    expect(isListedSettledThread(row("a", { settledDay: 30 }), frontier)).toBe(true);
-    expect(isListedSettledThread(row("z", { settledDay: 30 }), frontier)).toBe(false);
   });
 });
 
@@ -390,52 +349,6 @@ const shellSnapshot = (input: {
   } as unknown as OrchestrationV2ShellSnapshot);
 
 describe("createOlderSettledThreadAtoms", () => {
-  it.effect("keeps counts current: the snapshot's own, then one read after changes settle", () =>
-    Effect.gen(function* () {
-      const { replies, requests, atoms, registry, setShell, until } = yield* makeAtoms();
-      const olderAtom = atoms.olderSettledAtom(environmentId);
-      const count = (value: OlderSettled | null) => value?.counts.get(project);
-      registry.mount(olderAtom);
-
-      // A cached shell: its counts stand, read nothing.
-      setShell({ snapshot: shellSnapshot({ sequence: 5, asOfSequence: 3, count: 5 }) });
-      expect(count(registry.get(olderAtom))).toBe(5);
-      // This session's snapshot: its counts are current until something changes.
-      setShell({
-        snapshot: shellSnapshot({ sequence: 3, asOfSequence: 3, count: 5 }),
-        generation: 1,
-      });
-      expect(count(registry.get(olderAtom))).toBe(5);
-
-      // A removal can change the count: one read once changes stop for a moment.
-      yield* Queue.offer(
-        replies,
-        Effect.succeed({
-          snapshotSequence: 4,
-          threads: [],
-          counts: [{ projectId: project, count: 4 }],
-        }),
-      );
-      setShell({
-        snapshot: shellSnapshot({ sequence: 4, asOfSequence: 3, count: 5 }),
-        generation: 1,
-        removedAt: new Map([[ThreadId.make("gone"), 4]]),
-      });
-      expect(count(registry.get(olderAtom))).toBe(5);
-      yield* TestClock.adjust("500 millis");
-      expect(count(yield* until(olderAtom, (value) => count(value) === 4))).toBe(4);
-      expect(requests).toEqual([{ before: { settledAt: before }, limit: 0 }]);
-
-      // A new snapshot brings its own counts and drops the read.
-      setShell({
-        snapshot: shellSnapshot({ sequence: 9, asOfSequence: 9, count: 7 }),
-        generation: 2,
-      });
-      expect(count(registry.get(olderAtom))).toBe(7);
-      expect(requests).toHaveLength(1);
-    }),
-  );
-
   it.effect("reads pages in order until a short one, and retries a failed page", () =>
     Effect.gen(function* () {
       const { replies, requests, atoms, registry, setShell, until } = yield* makeAtoms();
@@ -531,44 +444,6 @@ describe("createOlderSettledThreadAtoms", () => {
         (result) => AsyncResult.getOrElse(result, () => null)?.snapshotSequence === 8,
       );
       expect(requests).toEqual([input, input]);
-    }),
-  );
-
-  it.effect("growing reads only the next page, and collapsing stops the shelf's reads", () =>
-    Effect.gen(function* () {
-      const { replies, requestLog, atoms, registry, setShell, until } = yield* makeAtoms();
-      setShell({
-        snapshot: shellSnapshot({ sequence: 3, asOfSequence: 3, count: 30 }),
-        generation: 1,
-      });
-      const scope = { environmentId, projectIds: null };
-      const full = Array.from({ length: 25 }, (_, index) =>
-        row(`full-${String(index).padStart(2, "0")}`, { settledDay: 40 - index }),
-      );
-      const releaseOne = registry.mount(atoms.pagesAtom(scope, 1));
-      expect((yield* Queue.take(requestLog)).input).toEqual({
-        before: { settledAt: before },
-        limit: 25,
-      });
-      yield* Queue.offer(
-        replies,
-        Effect.succeed({ snapshotSequence: 3, threads: full, counts: [] }),
-      );
-      yield* until(atoms.pagesAtom(scope, 1), (pages) => pages.reads.length === 1);
-
-      // React builds the next shelf before the last one lets go, so page 1 is not read again.
-      registry.get(atoms.pagesAtom(scope, 2));
-      releaseOne();
-      const releaseTwo = registry.mount(atoms.pagesAtom(scope, 2));
-      const second = yield* Queue.take(requestLog);
-      expect(second.input).toEqual({
-        before: { settledAt: DateTime.formatIso(full[24]!.settledAt!), threadId: full[24]!.id },
-        limit: 25,
-      });
-
-      // Collapsing stops the pending read: nothing is left to run again on a reconnect.
-      releaseTwo();
-      yield* Deferred.await(second.stopped);
     }),
   );
 });

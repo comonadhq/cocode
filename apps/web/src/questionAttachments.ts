@@ -7,19 +7,27 @@ import {
   resolvedQuestionDraftKeys,
   userInputDraftKey,
 } from "@cocode/client-runtime/state/thread-requests";
-import type {
-  EnvironmentId,
-  RuntimeRequestId,
-  ScopedThreadRef,
-  ThreadContextRecord,
-  ThreadId,
+import {
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+  type EnvironmentId,
+  type RuntimeRequestId,
+  type ScopedThreadRef,
+  type ThreadContextRecord,
+  type ThreadId,
 } from "@cocode/contracts";
 import { create } from "zustand";
-import { DraftId, useComposerDraftStore } from "./composerDraftStore";
+import {
+  composerTargetKey,
+  type ComposerThreadTarget,
+  DraftId,
+  useComposerDraftStore,
+} from "./composerDraftStore";
 import {
   cancelPreparingComposerImages,
   countPreparingComposerImages,
+  getPreparingComposerImages,
   movePreparingComposerImagesToThread,
+  returnPreparingComposerImagesFromThread,
 } from "./components/chat/preparingComposerImages";
 import { releaseDraftAttachments } from "./lib/attachmentUploadQueue";
 import {
@@ -32,10 +40,7 @@ export const usePendingUserInputAnswers = create<
 >(() => ({}));
 export const usePendingUserInputQuestionIndex = create<Record<string, number>>(() => ({}));
 
-export function questionAttachmentDraftPrefix(
-  environmentId: EnvironmentId,
-  threadId: ThreadId,
-): string {
+function questionAttachmentDraftPrefix(environmentId: EnvironmentId, threadId: ThreadId): string {
   return `${encodeURIComponent(JSON.stringify(environmentId))}:question-${encodeURIComponent(JSON.stringify(threadId))}-`;
 }
 
@@ -104,6 +109,84 @@ export function changeQuestionAttachmentPreparation(key: DraftId, delta: number)
   );
 }
 
+const questionDownloads = new Map<DraftId, Set<AbortController>>();
+
+export function reserveQuestionAttachmentDownload(key: DraftId) {
+  const controller = new AbortController();
+  const downloads = questionDownloads.get(key) ?? new Set();
+  downloads.add(controller);
+  questionDownloads.set(key, downloads);
+  changeQuestionAttachmentPreparation(key, 1);
+  return {
+    signal: controller.signal,
+    release: () => {
+      if (questionDownloads.get(key) !== downloads || !downloads.delete(controller)) return;
+      if (downloads.size === 0) questionDownloads.delete(key);
+      changeQuestionAttachmentPreparation(key, -1);
+    },
+  };
+}
+
+function clearQuestionAttachmentPreparation(key: DraftId): void {
+  const downloads = questionDownloads.get(key);
+  questionDownloads.delete(key);
+  for (const download of downloads ?? []) download.abort();
+  useQuestionAttachmentPreparation.setState((state) => {
+    if (!(key in state.counts)) return state;
+    const next = { ...state.counts };
+    delete next[key];
+    return { counts: next };
+  });
+}
+
+function countDraftAttachments(target: ComposerThreadTarget): number {
+  const draft = useComposerDraftStore.getState().getComposerDraft(target);
+  return (
+    (draft?.images.length ?? 0) +
+    (draft?.files.length ?? 0) +
+    countPreparingComposerImages(composerTargetKey(target))
+  );
+}
+
+export function setQuestionAttachmentsAside(
+  key: DraftId,
+  target: ComposerThreadTarget,
+  thread: ScopedThreadRef,
+): ReadonlyArray<string> | null {
+  const moving = countDraftAttachments(key);
+  if (
+    moving > 0 &&
+    [target, thread].some(
+      (draft) => countDraftAttachments(draft) + moving > PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+    )
+  ) {
+    return null;
+  }
+  const preparing = getPreparingComposerImages(key);
+  movePreparingComposerImagesToThread(key, thread);
+  clearQuestionAttachmentPreparation(key);
+  const moved = useComposerDraftStore.getState().moveAttachments(key, target);
+  return [...moved, ...preparing.map(({ id }) => id)];
+}
+
+export function restoreQuestionAttachments(
+  key: DraftId,
+  from: ComposerThreadTarget,
+  thread: ScopedThreadRef,
+  ids: ReadonlyArray<string>,
+): void {
+  if (ids.length === 0) return;
+  const wanted = new Set(ids);
+  const store = useComposerDraftStore.getState();
+  for (const id of store.moveAttachments(from, key, wanted)) wanted.delete(id);
+  if (wanted.size === 0) return;
+  if (composerTargetKey(from) !== scopedThreadKey(thread)) {
+    for (const id of store.moveAttachments(thread, key, wanted)) wanted.delete(id);
+  }
+  const preparing = returnPreparingComposerImagesFromThread(thread, key, wanted);
+  if (preparing > 0) changeQuestionAttachmentPreparation(key, preparing);
+}
+
 export function clearQuestionAttachmentDraft(
   key: DraftId,
   transferredIds?: ReadonlySet<string>,
@@ -122,11 +205,7 @@ export function clearQuestionAttachmentDraft(
   }
   store.clearComposerContent(key);
   if (countPreparingComposerImages(key) > 0) cancelPreparingComposerImages(key);
-  useQuestionAttachmentPreparation.setState(({ counts }) => {
-    const next = { ...counts };
-    delete next[key];
-    return { counts: next };
-  });
+  clearQuestionAttachmentPreparation(key);
 }
 
 /** Clears the thread's question attachment drafts for every request outside `pendingRequestIds`. */

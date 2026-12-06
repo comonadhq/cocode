@@ -691,6 +691,11 @@ interface ComposerDraftStoreState {
     options?: { allowDuplicates?: boolean; appendReference?: boolean; restore?: boolean },
   ) => string[];
   removeFile: (threadRef: ComposerThreadTarget, fileId: string) => void;
+  moveAttachments: (
+    from: ComposerThreadTarget,
+    to: ComposerThreadTarget,
+    ids?: ReadonlySet<string>,
+  ) => ReadonlyArray<string>;
   setFileUpload: (
     threadRef: ComposerThreadTarget,
     fileId: string,
@@ -3123,11 +3128,24 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             if (isUnchanged) {
               return state;
             }
+            const existingDraft = state.draftsByThreadKey[threadKey];
+            const nextDraft =
+              existing.environmentId !== nextProjectRef.environmentId && existingDraft !== undefined
+                ? clearStaleFileUploadMetadata(existingDraft, nextProjectRef.environmentId)
+                : undefined;
             return {
               draftThreadsByThreadKey: {
                 ...state.draftThreadsByThreadKey,
                 [threadKey]: nextDraftThread,
               },
+              ...(nextDraft !== undefined && nextDraft !== existingDraft
+                ? {
+                    draftsByThreadKey: {
+                      ...state.draftsByThreadKey,
+                      [threadKey]: nextDraft,
+                    },
+                  }
+                : {}),
             };
           });
         },
@@ -3816,6 +3834,55 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             }
             return { draftsByThreadKey: nextDraftsByThreadKey };
           });
+        },
+        moveAttachments: (from, to, ids) => {
+          const fromKey = resolveComposerDraftKey(get(), from);
+          const toKey = resolveComposerDraftKey(get(), to);
+          if (!fromKey || !toKey || fromKey === toKey) return [];
+          let moved: ReadonlyArray<string> = [];
+          set((state) => {
+            const source = state.draftsByThreadKey[fromKey];
+            if (!source) return state;
+            const destination = state.draftsByThreadKey[toKey] ?? createEmptyThreadDraft();
+            const existing = new Set(
+              [...destination.images, ...destination.files].map(({ id }) => id),
+            );
+            const canMove = ({ id }: { readonly id: string }) =>
+              (ids === undefined || ids.has(id)) && !existing.has(id);
+            const images = source.images.filter(canMove);
+            const files = source.files.filter(canMove);
+            moved = [...images, ...files].map(({ id }) => id);
+            if (moved.length === 0) return state;
+            const movedIds = new Set(moved);
+            const remains = ({ id }: { readonly id: string }) => !movedIds.has(id);
+            const nextSource = {
+              ...source,
+              images: source.images.filter(remains),
+              files: source.files.filter(remains),
+              nonPersistedImageIds: source.nonPersistedImageIds.filter((id) => !movedIds.has(id)),
+              persistedAttachments: source.persistedAttachments.filter(remains),
+            };
+            const nextDraftsByThreadKey = {
+              ...state.draftsByThreadKey,
+              [toKey]: {
+                ...destination,
+                images: [...destination.images, ...images],
+                files: [...destination.files, ...files],
+                nonPersistedImageIds: [
+                  ...destination.nonPersistedImageIds,
+                  ...source.nonPersistedImageIds.filter((id) => movedIds.has(id)),
+                ],
+                persistedAttachments: [
+                  ...destination.persistedAttachments,
+                  ...source.persistedAttachments.filter(({ id }) => movedIds.has(id)),
+                ],
+              },
+            };
+            if (shouldRemoveDraft(nextSource)) delete nextDraftsByThreadKey[fromKey];
+            else nextDraftsByThreadKey[fromKey] = nextSource;
+            return { draftsByThreadKey: nextDraftsByThreadKey };
+          });
+          return moved;
         },
         setFileUpload: (threadRef, fileId, environmentId, attachmentId) => {
           const threadKey = resolveComposerDraftKey(get(), threadRef) ?? "";

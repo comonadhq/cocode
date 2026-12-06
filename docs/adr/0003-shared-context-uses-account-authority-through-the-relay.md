@@ -104,7 +104,7 @@ Actual function-to-action mappings and unsupported model claims belong to the fe
 
 #### Verification
 
-The feature [ChangeProof](../../.astack/proof.json) links this contract to models, typed witnesses, and implementation controls.
+The feature [ChangeProof](https://github.com/comonadhq/cocode/blob/d8cb4545c8/.astack/proof.json) links this contract to models, typed witnesses, and implementation controls.
 The model is [SharedContext](../../.astack/models/SharedContext.tla), with its [configuration](../../.astack/models/SharedContext.cfg).
 The [control matrix](../../.astack/shared-context-controls.json) links the accepted criteria to source-specific tests.
 Passing bounded models does not establish code correspondence or model truthfulness.

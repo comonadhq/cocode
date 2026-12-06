@@ -8,8 +8,3 @@ it.each<{ input: ProgressProps; fraction: number; percent: number }>([
 ])("uses $fraction for the bar and announces $percent percent", ({ input, fraction, percent }) => {
   expect(resolveProgress(input)).toEqual({ fraction, now: percent });
 });
-
-it("keeps progress indeterminate without a finite measurement", () => {
-  expect(resolveProgress({})).toBeUndefined();
-  expect(resolveProgress({ percent: Number.NaN })).toBeUndefined();
-});

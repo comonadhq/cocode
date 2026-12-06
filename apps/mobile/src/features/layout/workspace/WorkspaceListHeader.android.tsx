@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigation, useNavigationState } from "@react-navigation/native";
-import { BackHandler, Keyboard } from "react-native";
+import { BackHandler, Keyboard, type TextInputInstance } from "react-native";
 
 import { AppBar } from "../../../components/ui/AppBar";
 import { useWorkspaceConnectionState } from "../../../state/workspace";
 import { useHardwareKeyboardCommand } from "../../keyboard/hardwareKeyboardCommands";
+import { useThreadSearchHistory } from "../../home/useThreadSearchHistory";
 import { WorkspaceBrandTitle } from "./WorkspaceBrandTitle";
 import { useWorkspaceTabs } from "./WorkspaceTabsContext";
 import {
@@ -22,6 +23,14 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
   const connectionState = useWorkspaceConnectionState();
   const { search, sidebar } = props;
   const onSearchQueryChange = search.onChangeText;
+  const searchInputRef = useRef<TextInputInstance>(null);
+  const history = useThreadSearchHistory(
+    (query) => {
+      onSearchQueryChange(query);
+      searchInputRef.current?.focus();
+    },
+    () => onSearchQueryChange(""),
+  );
   const [searchOpen, setSearchOpen] = useState(false);
   const searching = searchOpen || search.value.length > 0;
   const openSearch = () => {
@@ -32,6 +41,7 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
   useHardwareKeyboardCommand("focusSearch", openSearch);
 
   const closeSearch = () => {
+    history.remember(search.value);
     onSearchQueryChange("");
     setSearchOpen(false);
     Keyboard.dismiss();
@@ -66,6 +76,7 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
         />
       }
       search={{
+        inputRef: searchInputRef,
         value: search.value,
         onChangeText: onSearchQueryChange,
         placeholder: search.placeholder,
@@ -73,6 +84,8 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
         active: searching,
         onOpen: openSearch,
         onClose: closeSearch,
+        onSubmit: history.remember,
+        onClear: () => history.remember(search.value),
       }}
       menus={
         connectionState.hasConnections
@@ -80,7 +93,16 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
               {
                 title: "Filter threads",
                 icon: workspaceListFilterIcon(props.filter.customized),
-                items: props.filter.items,
+                items: history.menu
+                  ? [
+                      ...props.filter.items,
+                      {
+                        id: "search-history",
+                        title: history.menu.title,
+                        items: history.menu.items,
+                      },
+                    ]
+                  : props.filter.items,
               },
             ]
           : undefined

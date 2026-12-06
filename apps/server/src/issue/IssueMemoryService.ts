@@ -242,7 +242,7 @@ const make = Effect.gen(function* () {
     const seenRawIds = new Set<string>();
     const seenCursors = new Set<string>();
     const collected: Array<IssueComment> = [];
-    let older = false;
+    let older = detail.commentsUnavailable === true;
     let includedInternalNotes = false;
 
     const ingest = (pageComments: ReadonlyArray<IssueComment>): void => {

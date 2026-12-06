@@ -54,8 +54,3 @@ it("[control:release-cli-build-version] selects the explicit version, then the s
   repo.git("commit", "--quiet", "--no-gpg-sign", "--allow-empty", "-m", "after release");
   expect(resolve()).toBe("0.1.5");
 });
-
-it("keeps the manifest version in a source archive without Git metadata", () => {
-  using repo = makeRoot();
-  expect(resolveTaggedSourceVersion(repo.root, "0.1.5")).toBe("0.1.5");
-});

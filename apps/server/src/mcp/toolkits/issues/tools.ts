@@ -166,7 +166,7 @@ export const ReadIssueResult = Schema.Struct({
       internal: Schema.optional(Schema.Boolean),
     }),
   ),
-  /** Older comments exist beyond the page returned. */
+  /** The result omits some or all comments. */
   commentsTruncated: Schema.Boolean,
   linkedPullRequests: Schema.Array(
     Schema.Struct({

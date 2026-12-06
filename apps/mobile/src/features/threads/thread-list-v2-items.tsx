@@ -78,6 +78,9 @@ import { buildThreadTitleRegenerationMenuItems } from "./thread-title-regenerati
 import { canTurnThreadIntoProject, turnThreadIntoProject } from "./turnThreadIntoProject";
 import { threadCanArchive } from "../home/threadArchive";
 import { useCanShareWithGuest } from "./useCanShareWithGuest";
+import { useCanMoveThreadWorkspace } from "./useThreadWorkspace";
+import { threadCanStartHandoff } from "@cocode/client-runtime/state/peerLinks";
+import { useCanMoveThreads } from "../../state/threadHandoff";
 import {
   threadListV2ShowMoreAccessibilityLabel,
   resolveThreadListV2SnoozeGateExpiryMs,
@@ -929,6 +932,8 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     !useEnvironmentScopeDenied(thread.environmentId, AuthOrchestrationOperateScope) &&
     !canOperateThread;
   const canShareWithGuest = useCanShareWithGuest(thread.environmentId);
+  const canContinueElsewhere =
+    useCanMoveThreads(thread.environmentId) && threadCanStartHandoff(thread.handoff);
   const navigation = useNavigation();
   const handleRegenerateTitle = useCallback(
     () => onRegenerateThreadTitle(thread),
@@ -1050,6 +1055,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     [props.autoSettleOptOutSupported, thread.autoSettleDisabledAt],
   );
   const canTurnIntoProject = canTurnThreadIntoProject(thread);
+  const canMoveWorkspace = useCanMoveThreadWorkspace(thread);
   const titleMenuItems = useMemo<MenuAction[]>(
     () => [
       { id: "rename", title: "Rename", image: "square.and.pencil" },
@@ -1095,6 +1101,26 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       { id: "copy-thread-id", title: "Copy thread ID", image: "doc.on.doc" },
       ...(canShareWithGuest
         ? [{ id: "share-guest", title: "Share with guest", image: "person.badge.plus" }]
+        : []),
+      ...(canMoveWorkspace
+        ? [
+            {
+              id: "move-workspace",
+              title: "Move to project…",
+              image: "folder",
+              attributes: { disabled: !threadCanArchive(thread.runtime) },
+            },
+          ]
+        : []),
+      ...(canContinueElsewhere
+        ? [
+            {
+              id: "continue-elsewhere",
+              title: "Continue on another machine",
+              image: "arrow.up.right",
+              attributes: { disabled: !threadCanArchive(thread.runtime) },
+            } satisfies MenuAction,
+          ]
         : []),
     ];
     if (snoozedRow) {
@@ -1156,7 +1182,10 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     });
   }, [
     autoSettleMenuItems,
+    canMoveWorkspace,
     canShareWithGuest,
+    canContinueElsewhere,
+    thread.runtime,
     canUnsettle,
     pinMenuItems,
     props.settlementSupported,
@@ -1165,6 +1194,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     snoozedRow,
     swipeActions.secondary,
     thread.branch,
+    thread.runtime,
     titleMenuItems,
   ]);
   const handleMenuAction = useCallback(
@@ -1208,6 +1238,19 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           threadId: thread.id,
         });
       }
+      if (nativeEvent.event === "move-workspace" && canMoveWorkspace) {
+        navigation.navigate("ThreadWorkspace", {
+          environmentId: thread.environmentId,
+          threadId: thread.id,
+          mode: "project",
+        });
+      }
+      if (nativeEvent.event === "continue-elsewhere" && canContinueElsewhere) {
+        navigation.navigate("ThreadHandoff", {
+          environmentId: thread.environmentId,
+          threadId: thread.id,
+        });
+      }
       if (nativeEvent.event === "delete") handleDelete();
       if (nativeEvent.event === "snooze:custom") {
         setCustomSnoozeOpen(true);
@@ -1229,6 +1272,8 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       }
     },
     [
+      canMoveWorkspace,
+      canContinueElsewhere,
       onNewThreadOnBranch,
       thread,
       navigation,
@@ -1339,7 +1384,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           nameLabel: providerNameLabel,
         }
       : null,
-    subagents: thread.pendingBackgroundTasks.filter((task) => task.kind === "subagent").length,
+    subagents: thread.runningSubagentCount ?? 0,
     timeLabel,
     metrics,
     tone: {

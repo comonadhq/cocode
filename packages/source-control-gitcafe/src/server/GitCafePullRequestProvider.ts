@@ -88,7 +88,6 @@ const mergeStrategyOpen = (status: typeof Status.Type, strategy: string) =>
 const Id = TrimmedNonEmptyString.check(Schema.isPattern(/^[A-Za-z0-9_-]+$/u));
 const isId = Schema.is(Id);
 const isApiError = Schema.is(GitCafeApi.GitCafeApiError);
-const Principal = Schema.Struct({ actorId: TrimmedNonEmptyString, handle: TrimmedNonEmptyString });
 const User = Schema.Struct({ actorId: TrimmedNonEmptyString });
 const Written = Schema.Struct({ id: Id });
 const Versioned = Schema.Struct({ version: NonNegativeInt });
@@ -809,7 +808,7 @@ export const make = Effect.gen(function* () {
         "getViewer",
         { host: input.host ?? "git.cafe" },
         { path: "/auth/principal" },
-        Principal,
+        Json.Principal,
       ).pipe(Effect.map((principal) => principal.handle)),
     listChangeRequests: Effect.fn("GitCafePullRequestProvider.listChangeRequests")(
       function* (input) {
@@ -839,7 +838,7 @@ export const make = Effect.gen(function* () {
             "listChangeRequests",
             input,
             { path: "/auth/principal" },
-            Principal,
+            Json.Principal,
           ).pipe(
             Effect.asSome,
             Effect.catchTags({

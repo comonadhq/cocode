@@ -40,6 +40,7 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import { useGT } from "gt-react";
 import { CheckIcon, CopyIcon, TriangleAlertIcon } from "lucide-react";
 import { type ReactNode, useEffect, useEffectEvent, useId, useState } from "react";
 
@@ -160,6 +161,8 @@ function ConnectAgentGuide({
   readonly environment: EnvironmentPresentation;
   readonly supportsMcpClients: boolean;
 }) {
+  const gt = useGT();
+  const tailscaleHttpsLabel = gt("Tailscale HTTPS");
   const relayHttpBaseUrl = useLastSeenRelayHttpBaseUrl(environment.environmentId);
   const prepared = usePreparedConnection(environment.environmentId);
   const mcpUrl = environmentMcpUrl({
@@ -169,7 +172,7 @@ function ConnectAgentGuide({
   });
   const routes = connectionRoutes(environment.entry).map((route) => ({
     id: connectionRouteId(route.target),
-    label: connectionRouteLabel(route),
+    label: connectionRouteLabel(route, tailscaleHttpsLabel),
     access: mcpRouteAccess(environment.entry, route, relayHttpBaseUrl),
   }));
   const internetMcpUrl =

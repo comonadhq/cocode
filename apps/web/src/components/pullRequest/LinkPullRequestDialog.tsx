@@ -142,6 +142,7 @@ function LinkPullRequestDialog({
             onChange={(event) => {
               setDirty(true);
               setReference(event.target.value);
+              setSubmitError(null);
             }}
             onKeyDown={(event) => {
               if (

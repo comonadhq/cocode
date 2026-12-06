@@ -42,6 +42,7 @@ import {
 import { encodeOAuthScope } from "@cocode/shared/oauthScope";
 
 import packageJson from "../../package.json" with { type: "json" };
+import * as PendingUploadOwners from "../assets/PendingUploadOwners.ts";
 import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -71,6 +72,8 @@ import {
 import { resolveCoCodeMcpToolId } from "@cocode/shared/cocodeMcpToolPresentation";
 import * as McpProviderSessions from "@cocode/provider-core/server/McpProviderSessions";
 import {
+  CODEX_DIRECT_ONLY_COCODE_TOOL_SET,
+  MCP_DIRECT_TOOLS_HEADER,
   MCP_TOOL_EXPOSURE_HEADER,
   parseMcpToolExposureMode,
 } from "@cocode/provider-core/server/mcpSession";
@@ -79,7 +82,7 @@ import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
 import * as PreviewControlsHandlers from "./toolkits/previewControls/handlers.ts";
 import { EnvironmentToolkit } from "./toolkits/environment/tools.ts";
 import * as EnvironmentHandlers from "./toolkits/environment/handlers.ts";
-import { ProjectToolkit } from "./toolkits/project/tools.ts";
+import { PeerThreadImportToolkit, ProjectToolkit } from "./toolkits/project/tools.ts";
 import * as ProjectHandlers from "./toolkits/project/handlers.ts";
 import { AttachmentToolkit } from "./toolkits/attachment/tools.ts";
 import * as AttachmentHandlers from "./toolkits/attachment/handlers.ts";
@@ -1410,10 +1413,15 @@ export const layerProjectRegistration = toolkitRegistration(
   ProjectHandlers.layer,
 ).pipe(Layer.provide(CoCodeProjectFileLoader.layer));
 
+export const layerPeerThreadImport = toolkitRegistration(
+  PeerThreadImportToolkit,
+  ProjectHandlers.layerThreadImport,
+);
+
 export const layerAttachmentToolkit = toolkitRegistration(
   AttachmentToolkit,
   AttachmentHandlers.layer,
-);
+).pipe(Layer.provide(PendingUploadOwners.layer));
 
 export const layerPullRequestsToolkit = toolkitRegistration(
   PullRequestsToolkit,
@@ -1505,6 +1513,7 @@ const layerTools = Layer.mergeAll(
   layerWorkflowToolkit,
   layerAttachmentToolkit,
   layerProjectRegistration,
+  layerPeerThreadImport,
   layerEnvironmentToolkit,
   layerPreviewControlsRegistration,
   layerWorktreeToolkitRegistration,
@@ -1698,6 +1707,9 @@ const layerDeferredListing = McpServer.visibility(
       if (method !== "tools/list") return true;
       const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
       const providerSessionId = Option.getOrUndefined(scope)?.thread?.providerSessionId;
+      if (providerSessionId !== undefined && headers[MCP_DIRECT_TOOLS_HEADER]?.trim() === "1") {
+        return CODEX_DIRECT_ONLY_COCODE_TOOL_SET.has(target);
+      }
       const mode = parseMcpToolExposureMode(headers[MCP_TOOL_EXPOSURE_HEADER]);
       if (mode === undefined || providerSessionId === undefined) {
         return target !== McpToolExposure.TOOL_SEARCH && target !== McpToolExposure.TOOL_CALL;

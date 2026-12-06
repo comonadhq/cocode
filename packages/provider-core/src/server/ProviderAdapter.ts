@@ -746,6 +746,10 @@ export interface ProviderAdapterV2McpApps {
  * usually a localhost page that may sit on another machine, and finishes here.
  */
 export interface ProviderAdapterV2McpSignIn {
+  readonly reconnect?: (input: {
+    readonly providerThread: OrchestrationV2ProviderThread;
+    readonly server: string;
+  }) => Effect.Effect<void, ProviderMcpSignInError | ProviderAdapterV2Error>;
   readonly start: (input: {
     readonly providerThread: OrchestrationV2ProviderThread;
     readonly server: string;

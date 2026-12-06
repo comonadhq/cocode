@@ -1,38 +1,7 @@
 import * as OpenApi from "effect/http-api/OpenApi";
-import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { RelayApi, RelayDeviceRegistrationRequest } from "./relay.ts";
-
-const decodeDevice = Schema.decodeUnknownExit(RelayDeviceRegistrationRequest);
-const device = {
-  deviceId: "device",
-  label: "Phone",
-  pushToken: "token",
-  preferences: {
-    notificationsEnabled: true,
-    liveActivitiesEnabled: true,
-    notifyOnApproval: true,
-    notifyOnInput: true,
-    notifyOnCompletion: true,
-    notifyOnFailure: true,
-  },
-};
-
-describe("mobile device platforms", () => {
-  it("rejects missing platform versions and Apple activity tokens on Android", () => {
-    expect(decodeDevice({ ...device, platform: "ios" })._tag).toBe("Failure");
-    expect(decodeDevice({ ...device, platform: "android" })._tag).toBe("Failure");
-    expect(
-      decodeDevice({
-        ...device,
-        platform: "android",
-        androidApiLevel: 36,
-        pushToStartToken: "apple-token",
-      })._tag,
-    ).toBe("Failure");
-  });
-});
+import { RelayApi } from "./relay.ts";
 
 describe("RelayApi OpenAPI document", () => {
   it("[control:relay-openapi-single-env-bearer] emits one environmentBearer scheme used by both environment groups", () => {

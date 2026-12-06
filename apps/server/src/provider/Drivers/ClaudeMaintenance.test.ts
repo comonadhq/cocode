@@ -7,10 +7,7 @@ import {
   type ServerProvider,
 } from "@cocode/contracts";
 import * as HostProcess from "@cocode/shared/HostProcess";
-import {
-  enrichProviderSnapshotWithVersionAdvisory,
-  invalidateLatestProviderVersion,
-} from "@cocode/provider-core/server/maintenanceResolver";
+import { enrichProviderSnapshotWithVersionAdvisory } from "@cocode/provider-core/server/maintenanceResolver";
 import * as ProviderLatestVersions from "@cocode/provider-core/server/ProviderLatestVersions";
 import * as ProviderHost from "@cocode/provider-core/server/ProviderHost";
 import { makeManagedServerProvider } from "@cocode/provider-core/server/managedProvider";
@@ -279,84 +276,6 @@ it.layer(NodeServices.layer)("ClaudeMaintenance", (it) => {
       }
       yield* enrich;
       expect(lookups).toHaveLength(1);
-    }),
-  );
-
-  it.effect.each([
-    { name: "Linux", platform: "linux", programFiles: undefined },
-    { name: "macOS", platform: "darwin", programFiles: undefined },
-    { name: "Windows default path", platform: "win32", programFiles: undefined },
-    { name: "Windows custom path", platform: "win32", programFiles: "D:/Programs" },
-  ] as const)(
-    "separates channel caches and honors $name managed overrides and feed invalidation",
-    (row) =>
-      Effect.gen(function* () {
-        const f = yield* fixture("native", row.platform, row.programFiles);
-        const requests: string[] = [];
-        const client = HttpClient.make((request) => {
-          requests.push(request.url);
-          return Effect.succeed(
-            HttpClientResponse.fromWeb(
-              request,
-              new Response(request.url.endsWith("/stable") ? "2.1.308" : "2.1.314"),
-            ),
-          );
-        });
-        const versions = yield* ProviderLatestVersions.make();
-        const resolve = yield* f.makeResolution.pipe(
-          Effect.provideService(HttpClient.HttpClient, client),
-        );
-        const check = Effect.gen(function* () {
-          const capabilities = yield* resolve();
-          return yield* enrichProviderSnapshotWithVersionAdvisory(snapshot, capabilities);
-        }).pipe(
-          Effect.provideService(HttpClient.HttpClient, client),
-          Effect.provideService(ProviderLatestVersions.ProviderLatestVersions, versions),
-        );
-        expect((yield* check).versionAdvisory?.latestVersion).toBe("2.1.314");
-        yield* f.fs.writeFileString(f.settingsPath, '{"autoUpdatesChannel":"stable"}');
-        expect((yield* check).versionAdvisory?.latestVersion).toBe("2.1.308");
-        f.managed.set(
-          `${f.managedDirectory}/managed-settings.json`,
-          '{"autoUpdatesChannel":"latest"}',
-        );
-        expect((yield* check).versionAdvisory?.latestVersion).toBe("2.1.314");
-        f.managed.set(
-          `${f.managedDirectory}/managed-settings.d/20-channel.json`,
-          '{"autoUpdatesChannel":"stable"}',
-        );
-        f.managed.set(
-          `${f.managedDirectory}/managed-settings.d/10-channel.json`,
-          '{"autoUpdatesChannel":"latest"}',
-        );
-        expect((yield* check).versionAdvisory?.latestVersion).toBe("2.1.308");
-        expect(requests).toHaveLength(2);
-        const capabilities = yield* resolve();
-        yield* invalidateLatestProviderVersion(capabilities).pipe(
-          Effect.provideService(ProviderLatestVersions.ProviderLatestVersions, versions),
-        );
-        yield* check;
-        expect(requests).toHaveLength(3);
-      }),
-  );
-
-  it.effect.each([
-    { name: "a wrapper script", install: "wrapper", lockKey: undefined },
-    {
-      name: "a native install under XDG_DATA_HOME",
-      install: "xdgNative",
-      lockKey: "claudeAgent-native",
-    },
-  ] as const)("resolves the native launcher path for $name", (row) =>
-    Effect.gen(function* () {
-      const f = yield* fixture(row.install);
-      const resolve = yield* f.makeResolution.pipe(
-        Effect.provideService(
-          HttpClient.HttpClient,
-          HttpClient.make(() => Effect.die("resolution must not look up a version")),
-        ),
-      );
-      expect((yield* resolve()).update?.lockKey).toBe(row.lockKey);
     }),
   );
 

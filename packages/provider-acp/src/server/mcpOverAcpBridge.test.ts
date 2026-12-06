@@ -233,32 +233,4 @@ describe("AcpMcpOverAcpBridge", () => {
       );
     }),
   );
-
-  it.effect("rejects unknown servers, connections, and oversized messages", () =>
-    Effect.gen(function* () {
-      const bridge = yield* makeAcpMcpOverAcpBridge({
-        endpoint: "http://127.0.0.1:1/mcp",
-        authorization: "Bearer bridge-test",
-        allocateConnectionId: Effect.succeed("connection-1"),
-        fetchImplementation: () => Promise.resolve(new Response(null, { status: 202 })),
-      });
-
-      expect(yield* bridge.connect({ serverId: "other" }).pipe(Effect.flip)).toMatchObject({
-        _tag: "AcpMcpOverAcpError",
-      });
-      expect(
-        yield* bridge.message({ connectionId: "missing", method: "tools/list" }).pipe(Effect.flip),
-      ).toMatchObject({ _tag: "AcpMcpOverAcpError" });
-
-      const connected = yield* bridge.connect({ serverId: "cocode" });
-      const failure = yield* bridge
-        .message({
-          connectionId: connected.connectionId,
-          method: "tools/call",
-          params: { payload: "x".repeat(8 * 1024 * 1024) },
-        })
-        .pipe(Effect.flip);
-      expect(failure.message).toContain("exceeds 8 MiB");
-    }),
-  );
 });

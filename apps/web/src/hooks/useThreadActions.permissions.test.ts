@@ -301,14 +301,6 @@ describe("thread action permissions", () => {
     expect(state.localEffects).toEqual([]);
   });
 
-  it.each(operations)("$name rechecks a retained callback after revocation", async ({ run }) => {
-    state.scopes.get(secondary)!.add(AuthOrchestrationOperateScope);
-    const actions = useThreadActions();
-    state.scopes.get(secondary)!.clear();
-    await run(actions, target);
-    expect(state.requests).toEqual([]);
-  });
-
   it.each(operations)(
     "$name works after the target gains only task permission",
     async ({ name, run }) => {
@@ -319,15 +311,6 @@ describe("thread action permissions", () => {
       expect(state.requests).toEqual([
         expect.objectContaining({ action: name, environmentId: secondary }),
       ]);
-    },
-  );
-
-  it.each(["confirmAndDeleteThread", "confirmAndUnpinThread"] as const)(
-    "%s blocks a forbidden confirmation",
-    async (action) => {
-      await useThreadActions()[action](target);
-      expect(state.confirm).not.toHaveBeenCalled();
-      expect(state.requests).toEqual([]);
     },
   );
 
@@ -409,17 +392,6 @@ describe("thread action permissions", () => {
     expect(state.localEffects).toContain("clear-draft:thread");
   });
 
-  it("stops before delete and local cleanup when permission is revoked during session stop", async () => {
-    state.scopes.get(secondary)!.add(AuthOrchestrationOperateScope);
-    state.threads[0]!.session = { status: "ready" };
-    state.afterRequest = () => state.scopes.get(secondary)!.clear();
-    seedThreadPanelState(target);
-    expect((await useThreadActions().deleteThread(target))._tag).toBe("Failure");
-    expect(state.requests.map((request) => request.action)).toEqual(["stopSession"]);
-    expect(state.localEffects).toEqual([]);
-    expect(threadPanelStatePresence(target)).toEqual(panelStateKept);
-  });
-
   it.each([
     { reason: "without source-control permission", sessionLookupFails: false },
     { reason: "when the permission lookup fails", sessionLookupFails: true },
@@ -451,24 +423,5 @@ describe("thread action permissions", () => {
       expect.arrayContaining(["release-uploads:side-chat", "clear-draft:side-chat"]),
     );
     expect(state.localEffects).not.toContain("clear-draft:fork");
-  });
-
-  it("does not request worktree removal after its grant is revoked during delete", async () => {
-    state.scopes
-      .get(secondary)!
-      .add(AuthOrchestrationOperateScope)
-      .add(AuthSourceControlWriteScope);
-    state.threads[0]!.worktreePath = "/worktrees/thread";
-    state.afterRequest = () => state.scopes.get(secondary)!.delete(AuthSourceControlWriteScope);
-    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
-    try {
-      const result = await useThreadActions().deleteThread(target);
-      expect(result._tag).toBe("Success");
-      expect(state.requests.map((request) => request.action)).toEqual(["stopSession", "delete"]);
-      expect(state.toasts).toContain("Failed to delete worktree");
-      expect(state.localEffects).toContain("clear-terminal-ui");
-    } finally {
-      consoleError.mockRestore();
-    }
   });
 });

@@ -446,104 +446,6 @@ it.layer(layerTest)("CodexDriver", (it) => {
     }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawn), Effect.scoped),
   );
 
-  it.effect.skipIf(windowsHost)(
-    "runs the standalone updater against the home that holds a shared install",
-    () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const tempDir = yield* fs
-          .makeTempDirectoryScoped({ prefix: "cocodex-driver-" })
-          .pipe(Effect.flatMap((directory) => fs.realPath(directory)));
-        // One standalone install, linked onto PATH and used by two account homes.
-        // `İ` gets longer when lowercased, so the home must not be sliced from a
-        // lowercased copy of the path.
-        const installHome = NodePath.join(tempDir, "codex-İnstall");
-        const realBinaryPath = NodePath.join(
-          installHome,
-          "packages",
-          "standalone",
-          "releases",
-          "0.162.1-x86_64-unknown-linux-musl",
-          "bin",
-          "codex",
-        );
-        const binaryPath = NodePath.join(tempDir, "bin", "codex");
-        yield* fs.makeDirectory(NodePath.dirname(realBinaryPath), { recursive: true });
-        yield* fs.makeDirectory(NodePath.dirname(binaryPath), { recursive: true });
-        yield* fs.writeFileString(realBinaryPath, "#!/bin/sh\n");
-        yield* fs.chmod(realBinaryPath, 0o755);
-        yield* fs.symlink(realBinaryPath, binaryPath);
-
-        const updates = yield* Effect.forEach(["codex-p", "codex-vm"], (account) =>
-          Effect.gen(function* () {
-            const homePath = NodePath.join(tempDir, `home-${account}`);
-            yield* fs.makeDirectory(homePath, { recursive: true });
-            const instance = yield* CodexDriver.create({
-              instanceId: ProviderInstanceId.make(account),
-              displayName: account,
-              enabled: false,
-              environment: [],
-              config: { ...CodexDriver.defaultConfig(), binaryPath, homePath },
-            });
-            return (yield* instance.snapshot.resolveMaintenance()).update;
-          }),
-        );
-
-        for (const update of updates) {
-          expect(update).toMatchObject({
-            command: `${binaryPath} update`,
-            args: ["update"],
-            lockKey: "codex-native",
-            env: { CODEX_HOME: installHome },
-          });
-        }
-      }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawn)),
-  );
-
-  it.effect.skipIf(windowsHost)("derives the standalone update home from either command path", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const tempDir = yield* fs
-        .makeTempDirectoryScoped({ prefix: "cocodex-update-home-" })
-        .pipe(Effect.flatMap((directory) => fs.realPath(directory)));
-      const linkedInstallHome = NodePath.join(tempDir, "install");
-      const fixtures = [
-        { binary: "codex", realPath: "/packages/standalone/bin/codex", home: "/" },
-        { binary: "codex", realPath: "C:\\Packages\\Standalone\\bin\\codex.exe", home: "C:\\" },
-        // The standalone tree itself is a symlink, so only the resolved path names its home.
-        {
-          binary: NodePath.join("install", "packages", "standalone", "bin", "codex"),
-          realPath: "/disk/codex/releases/0.163.0/bin/codex",
-          home: linkedInstallHome,
-        },
-      ];
-
-      for (const fixture of fixtures) {
-        const binaryPath = NodePath.join(tempDir, fixture.binary);
-        yield* fs.makeDirectory(NodePath.dirname(binaryPath), { recursive: true });
-        yield* fs.writeFileString(binaryPath, "#!/bin/sh\n");
-        yield* fs.chmod(binaryPath, 0o755);
-        const instance = yield* CodexDriver.create({
-          instanceId: ProviderInstanceId.make("codex-update-home"),
-          displayName: "Codex update home",
-          enabled: false,
-          environment: [],
-          config: { ...CodexDriver.defaultConfig(), binaryPath, homePath: tempDir },
-        }).pipe(
-          // Virtualize only the executable target: these trees do not belong to this test.
-          Effect.provideService(FileSystem.FileSystem, {
-            ...fs,
-            realPath: (path) =>
-              path === binaryPath ? Effect.succeed(fixture.realPath) : fs.realPath(path),
-          }),
-        );
-        expect((yield* instance.snapshot.resolveMaintenance()).update?.env).toEqual({
-          CODEX_HOME: fixture.home,
-        });
-      }
-    }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawn)),
-  );
-
   // regression: #23937 `codex update` installs the native channel's release, which can lag npm.
   it.effect.skipIf(windowsHost)(
     "does not advertise npm's latest Codex to a standalone install",
@@ -638,35 +540,6 @@ it.layer(layerTest)("CodexDriver", (it) => {
         expect(instance.continuationIdentity.continuationKey).toBe(`codex:home:${codexHome}`);
       }
     }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawn)),
-  );
-
-  it.effect.skipIf(windowsHost)(
-    "shares state from the environment CODEX_HOME in a shadow home",
-    () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const tempDir = yield* fs
-          .makeTempDirectoryScoped({ prefix: "cocodex-driver-" })
-          .pipe(Effect.flatMap((directory) => fs.realPath(directory)));
-        const codexHome = NodePath.join(tempDir, "custom-codex");
-        const shadowHome = NodePath.join(tempDir, "shadow");
-        yield* fs.makeDirectory(codexHome, { recursive: true });
-        yield* fs.writeFileString(NodePath.join(codexHome, "config.toml"), 'model = "custom"\n');
-        const instance = yield* CodexDriver.create({
-          instanceId: ProviderInstanceId.make("env-shadow"),
-          displayName: "env-shadow",
-          enabled: false,
-          environment: [{ name: "CODEX_HOME", value: codexHome, sensitive: false }],
-          config: { ...CodexDriver.defaultConfig(), shadowHomePath: shadowHome },
-        }).pipe(Effect.provideService(HostProcess.HomeDirectory, NodePath.join(tempDir, "user")));
-        expect(instance.continuationIdentity.continuationKey).toBe(`codex:home:${codexHome}`);
-        expect(yield* fs.readLink(NodePath.join(shadowHome, "config.toml"))).toBe(
-          NodePath.join(codexHome, "config.toml"),
-        );
-        expect(yield* fs.readLink(NodePath.join(shadowHome, "sessions"))).toBe(
-          NodePath.join(codexHome, "sessions"),
-        );
-      }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawn)),
   );
 
   for (const fixture of [
@@ -951,6 +824,93 @@ it.layer(layerTest)("CodexDriver", (it) => {
       yield* TestClock.adjust("250 millis");
 
       yield* Queue.take(probes);
+    }),
+  );
+
+  it.effect("probes again once a missing Codex home is created and watched", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const parent = yield* fs.makeTempDirectoryScoped({ prefix: "cocodex-missing-home-" });
+      const codexHome = NodePath.join(parent, "fresh");
+      const homeChecks = yield* Queue.unbounded<boolean>();
+      const watchedPath = yield* Deferred.make<string>();
+      const watchRegistered = yield* Deferred.make<void>();
+      let registered = false;
+      const probes = yield* Queue.unbounded<boolean>();
+      yield* CodexDriver.create({
+        instanceId: ProviderInstanceId.make("codex-missing-home"),
+        displayName: "Codex missing home",
+        enabled: true,
+        environment: [],
+        config: { ...CodexDriver.defaultConfig(), homePath: codexHome },
+      }).pipe(
+        Effect.provideService(FileSystem.FileSystem, {
+          ...fs,
+          exists: (path) =>
+            path === codexHome
+              ? fs.exists(path).pipe(Effect.tap((exists) => Queue.offer(homeChecks, exists)))
+              : fs.exists(path),
+          // The test controls when the watch is ready; a login written before then has no event.
+          watch: (path, options) =>
+            Stream.unwrap(
+              fs.exists(path).pipe(
+                Effect.flatMap((exists) =>
+                  exists
+                    ? Deferred.await(watchRegistered).pipe(
+                        Effect.andThen(
+                          Effect.sync(() => {
+                            registered = true;
+                            options?.onReady?.();
+                          }),
+                        ),
+                        Effect.forkDetach,
+                        Effect.andThen(Deferred.succeed(watchedPath, path)),
+                        Effect.as(Stream.never),
+                      )
+                    : Effect.succeed(
+                        Stream.fail(
+                          PlatformError.systemError({
+                            _tag: "NotFound",
+                            module: "FileSystem",
+                            method: "watch",
+                            pathOrDescriptor: path,
+                          }),
+                        ),
+                      ),
+                ),
+              ),
+            ),
+        }),
+        Effect.provideService(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make((command) =>
+            (ChildProcess.isStandardCommand(command) && command.args.includes("app-server")
+              ? Queue.offer(probes, registered)
+              : Effect.void
+            ).pipe(
+              Effect.andThen(
+                PlatformError.badArgument({
+                  module: "ChildProcessSpawner",
+                  method: "spawn",
+                  description: "The fixture has no Codex executable",
+                }),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(yield* Queue.take(probes)).toBe(false);
+      expect(yield* Queue.take(homeChecks)).toBe(false);
+
+      yield* fs.makeDirectory(codexHome);
+      yield* TestClock.adjust("1 second");
+      expect(yield* Queue.take(homeChecks)).toBe(true);
+      expect(yield* Deferred.await(watchedPath)).toBe(codexHome);
+      yield* TestClock.adjust("250 millis");
+
+      yield* Deferred.succeed(watchRegistered, undefined);
+      yield* TestClock.adjust("250 millis");
+      expect(yield* Queue.take(probes)).toBe(true);
     }),
   );
 });

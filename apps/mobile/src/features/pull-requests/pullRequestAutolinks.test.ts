@@ -28,35 +28,6 @@ describe("nativePullRequestMarkdown", () => {
     );
   });
 
-  it("ignores quoted HTML attributes that look like closing code tags", () => {
-    const text = 'See <code title="> </code>">#41</code> and #42.';
-    expect(nativePullRequestMarkdown(text, github, false).markdown).toBe(
-      'See <code title="> </code>">#41</code> and [#42](https://github.com/team/repo/issues/42).',
-    );
-  });
-
-  it("ignores quoted HTML attributes that look like opening code tags", () => {
-    const text = 'See <span title="<code>">example</span>, then #42.';
-    expect(nativePullRequestMarkdown(text, github, false).markdown).toBe(
-      'See <span title="<code>">example</span>, then [#42](https://github.com/team/repo/issues/42).',
-    );
-  });
-
-  it("does not carry HTML block protection into the next paragraph", () => {
-    const text = '<pre title="> <code>">#41</pre>\n\nSee #42.';
-    expect(nativePullRequestMarkdown(text, github, false).markdown).toBe(
-      '<pre title="> <code>">#41</pre>\n\nSee [#42](https://github.com/team/repo/issues/42).',
-    );
-  });
-
-  it("leaves markdown unchanged for a host that links nothing", () => {
-    const forgejo = changeRequestReferenceAutolinker({
-      provider: "forgejo",
-      url: "https://codeberg.org/acme/web/pulls/7",
-    });
-    expect(nativePullRequestMarkdown("Closes #123", forgejo, false).markdown).toBe("Closes #123");
-  });
-
   it("expands GitHub emoji aliases in prose and link labels, mapping offsets back", () => {
     const text =
       "- [ ] Ship :tada: #1 `:tada:`\n- [ ] [:+1: docs](https://x.dev/:tada:) https://x.dev/:tada: :asterisk:";

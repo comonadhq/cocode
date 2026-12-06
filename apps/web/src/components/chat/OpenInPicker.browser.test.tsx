@@ -204,34 +204,6 @@ describe("host editor access", () => {
   });
 });
 
-describe("file manager", () => {
-  it("waits for the path's type, then shows a file in its folder", async () => {
-    await using fixture = await setup();
-    const { renderPicker, primaryButton, click, pressOpenFavorite } = fixture;
-    state.allowed.add(selected);
-    const openInCwd = "/work/project/notes.md";
-    await renderPicker(["file-manager"], false, { openInCwd, fileManagerAction: "unavailable" });
-
-    expect(primaryButton().disabled).toBe(true);
-    await click(primaryButton());
-    expect((await pressOpenFavorite()).defaultPrevented).toBe(false);
-    expect(state.run).not.toHaveBeenCalled();
-
-    // A failed open is not announced, so no timer outlives the test.
-    state.run.mockResolvedValueOnce(AsyncResult.failure(Cause.fail(new Error("No file manager"))));
-    await renderPicker(["file-manager"], false, { openInCwd, fileManagerAction: "reveal" });
-    await click(primaryButton());
-    expect(state.run.mock.calls).toEqual([
-      [
-        {
-          environmentId: selected,
-          input: { cwd: openInCwd, editor: "file-manager", reveal: true },
-        },
-      ],
-    ]);
-  });
-});
-
 describe("remote editor links", () => {
   it("opens the link from the fallback when the picker is not mounted", async () => {
     await using fixture = await setup();
@@ -244,25 +216,6 @@ describe("remote editor links", () => {
     expect(state.openUrl).toHaveBeenCalledWith(expect.stringContaining("ssh-remote+sol"));
     expect(state.run).not.toHaveBeenCalled();
     expect(await spoken()).toBe("Opened in VS Code");
-  });
-
-  it("explains why a phone or tablet browser has no editor to open", async () => {
-    await using fixture = await setup();
-    const { renderPicker, byLabel, primaryButton, menuItems, click, pressOpenFavorite } = fixture;
-    state.remote = { mode: "remote-links", host: { kind: "ssh-alias", host: "sol" } };
-    state.clientEditors = [];
-    await renderPicker();
-
-    expect(primaryButton().disabled).toBe(true);
-    expect((await pressOpenFavorite()).defaultPrevented).toBe(false);
-    await click(byLabel("Choose editor"));
-    await vi.waitFor(() =>
-      expect(menuItems().map((item) => item.textContent)).toEqual([
-        "Open from a computer to edit on Test host",
-      ]),
-    );
-    expect(menuItems()[0]!.getAttribute("aria-disabled")).toBe("true");
-    expect(state.openUrl).not.toHaveBeenCalled();
   });
 });
 

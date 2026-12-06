@@ -261,7 +261,7 @@ export function walkFiles(root, rules) {
         visit(NodePath.join(directory, entry.name));
         continue;
       }
-      if (!entry.isFile()) continue;
+      if (!entry.isFile() || entry.name === ".git") continue;
       files.push(NodePath.join(directory, entry.name));
     }
   };

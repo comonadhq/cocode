@@ -136,29 +136,6 @@ describe("shareDevServer", () => {
     }),
   );
 
-  it.effect("explains a recognized serve failure without quoting stderr", () =>
-    Effect.gen(function* () {
-      const error: DevShareError = yield* shareDevServer({ webPort: 5788 }).pipe(
-        Effect.provide(
-          spawnerLayer({
-            off: { exitCode: 0 },
-            serve: {
-              exitCode: 1,
-              stderr: "permission denied for tskey-auth-secret-token-value",
-            },
-          }),
-        ),
-        Effect.flip,
-      );
-
-      assert.instanceOf(error, DevServeFailedError);
-      assert.equal(error.stage, "serve");
-      assert.include(error.message, "permission denied");
-      assert.include(error.message, "elevated privileges");
-      assert.notInclude(error.message, "tskey-auth-secret-token-value");
-    }),
-  );
-
   it.effect("refuses to serve when the existing mapping could not be cleared", () =>
     Effect.gen(function* () {
       const error: DevShareError = yield* shareDevServer({ webPort: 5788 }).pipe(

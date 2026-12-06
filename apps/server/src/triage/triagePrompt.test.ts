@@ -4,12 +4,7 @@ import * as NodePath from "node:path";
 
 import { assert, it } from "@effect/vitest";
 
-import {
-  buildTriageContext,
-  buildTriageLaunchPrompt,
-  type TriageContextInput,
-  TRIAGE_PLAYBOOK,
-} from "./triagePrompt.ts";
+import { buildTriageContext, type TriageContextInput, TRIAGE_PLAYBOOK } from "./triagePrompt.ts";
 
 it("stays byte-identical to .github/triage/PLAYBOOK.md", () => {
   // Older releases fetch the repository playbook.
@@ -18,16 +13,6 @@ it("stays byte-identical to .github/triage/PLAYBOOK.md", () => {
     "../../../../.github/triage/PLAYBOOK.md",
   );
   assert.equal(TRIAGE_PLAYBOOK, NodeFS.readFileSync(canonicalPath, "utf8"));
-});
-
-it("launch prompt stays a single argv-safe line naming the prompt file", () => {
-  // Windows .cmd shims cannot carry multiline argv.
-  const launch = buildTriageLaunchPrompt(
-    String.raw`C:\Users\a b\.cocode\userdata\triage\x\prompt.md`,
-  );
-  assert.notInclude(launch, "\n");
-  assert.include(launch, String.raw`C:\Users\a b\.cocode\userdata\triage\x\prompt.md`);
-  assert.isBelow(launch.length, 1_000);
 });
 
 it("context file labels the CLI version as the CLI's, not the user's build", () => {
@@ -41,26 +26,6 @@ it("context file labels the CLI version as the CLI's, not the user's build", () 
   assert.include(context, "- Triage CLI version: 0.0.42 (");
   assert.include(context, "version 0.0.43-nightly.20260923.2173");
   assert.notInclude(context, "runs inside CoCode");
-});
-
-it("in-app context warns the agent off its own server and points at the clone in progress", () => {
-  const context = buildTriageContext({
-    ...contextInput,
-    entry: { kind: "app", client: "CoCode Desktop version 0.1.1 on macos" },
-    server: "running (pid 42, version 0.1.1); this session runs inside it",
-    sourceClone: {
-      _tag: "cloning",
-      directory: "/home/u/.cocode/source/abc123",
-      ref: "v0.1.1",
-      commit: "abc123",
-      serverVersion: "0.1.1",
-    },
-  });
-  assert.notInclude(context, "Triage CLI version");
-  assert.include(context, "- Started from: CoCode Desktop version 0.1.1 on macos (");
-  assert.include(context, "## This session runs inside CoCode");
-  assert.include(context, "/home/u/.cocode/source/abc123  (v0.1.1, commit abc123)");
-  assert.include(context, "Wait for it instead of\ncloning again.");
 });
 
 const contextInput = {

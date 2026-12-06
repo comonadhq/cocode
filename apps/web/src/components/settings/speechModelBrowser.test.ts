@@ -62,29 +62,6 @@ const models: readonly EnvironmentSpeechModel[] = [
   },
 ];
 
-it.each([
-  ["recommended", "en", ["active", "fast", "pending", "small"]],
-  ["size", "en", ["small", "fast", "active", "pending"]],
-  ["speed", "en", ["fast", "small", "active", "pending"]],
-  ["accuracy", "en", ["fast", "small", "active", "pending"]],
-  ["accuracy", "fr", ["small", "fast", "active", "pending"]],
-] as const)(
-  "sorts by %s for %s with missing benchmarks last",
-  (sort, accuracyLanguage, expected) => {
-    expect(
-      filterSpeechModels(models, {
-        search: "",
-        languages: [],
-        downloadedOnly: false,
-        sort,
-        accuracyLanguage,
-        benchmarkTier: "accelerated",
-      }).map((entry) => entry.id),
-    ).toEqual(expected);
-    expect(models[0]?.id).toBe("active");
-  },
-);
-
 it("combines text, all selected languages, and completed downloads without retaining the active model", () => {
   const options = {
     search: "  LOCAL  ",

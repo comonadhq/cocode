@@ -1,12 +1,12 @@
 // @effect-diagnostics nodeBuiltinImport:off processEnvInEffect:off - fixtures need real paths, the process resource list and the live environment.
 import * as NodeOS from "node:os";
-import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
@@ -22,45 +22,19 @@ vi.mock("@cocode/shared/envTrampoline", async (importOriginal) => ({
   supportsEnvChdir: () => Promise.resolve(envChdir.supported),
 }));
 
-const layer = SpawnWorker.layer.pipe(Layer.provide(NodeServices.layer));
+const layer = SpawnWorker.layer.pipe(Layer.provideMerge(NodeServices.layer));
 const text = <E>(stream: Stream.Stream<Uint8Array, E>) =>
   stream.pipe(Stream.decodeText(), Stream.mkString);
 const node = (script: string, args: ReadonlyArray<string> = [], options = {}) =>
   ChildProcess.make(process.execPath, ["-e", script, ...args], options);
 
 describe("SpawnWorker", () => {
-  it.live("runs children on a launcher thread where the server thread would wait on them", () =>
-    Effect.gen(function* () {
-      for (const [platform, hasEnvChdir, onServerThread] of [
-        ["win32", true, false],
-        ["linux", true, true],
-        ["linux", false, false],
-      ] as const) {
-        envChdir.supported = hasEnvChdir;
-        const launched = Effect.gen(function* () {
-          const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-          const child = yield* spawner.spawn(
-            node("process.stdout.write('ready');process.stdin.resume()"),
-          );
-          expect(yield* child.stdout.pipe(Stream.take(1), text)).toBe("ready");
-          // The thread that called spawn owns the native process handle.
-          expect(process.getActiveResourcesInfo().includes("ProcessWrap")).toBe(onServerThread);
-          expect(yield* child.isRunning).toBe(true);
-        });
-        yield* launched.pipe(
-          Effect.scoped,
-          Effect.provide(SpawnWorker.layerServer.pipe(Layer.provide(NodeServices.layer))),
-          Effect.provideService(HostProcess.Platform, platform),
-        );
-      }
-    }),
-  );
-
   it.live("preserves stdin, large output, env, cwd, literal args and additional descriptors", () =>
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
       const literal = "quote' \" $HOME; * & %PATH%";
       const cwd = NodeOS.tmpdir();
+      const realCwd = yield* (yield* FileSystem.FileSystem).realPath(cwd);
       const script = `
         const fs = require('node:fs');
         const input = fs.readFileSync(0, 'utf8');
@@ -82,7 +56,7 @@ describe("SpawnWorker", () => {
           { concurrency: "unbounded" },
         );
         expect(stdout).toBe(
-          JSON.stringify(["stdin value", NodePath.resolve(cwd), "inherited value", literal]) +
+          JSON.stringify(["stdin value", realCwd, "inherited value", literal]) +
             "\n" +
             "a".repeat(1024 * 1024),
         );

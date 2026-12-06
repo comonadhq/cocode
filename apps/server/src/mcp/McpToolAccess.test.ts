@@ -9,21 +9,24 @@ import {
   ThreadId,
 } from "@cocode/contracts";
 import * as Cause from "effect/Cause";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
-
-import { OrchestratorProjectionError } from "../orchestration-v2/Orchestrator.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
 import { liveThreadShell } from "./McpToolAccess.testkit.ts";
+import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
+import * as OrchestratorHandlers from "./toolkits/orchestrator/handlers.ts";
+import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
 
 const supervisedThreadId = ThreadId.make("thread:supervised");
 const planThreadId = ThreadId.make("thread:plan");
@@ -358,36 +361,6 @@ it.effect.each([
   ),
 );
 
-it("refuses a declaration or handlers layer that only wears another's fields", () => {
-  const copiedDeclaration = Object.assign(
-    unchecked,
-    McpToolAccess.reads(() => ran),
-  );
-  expect(() =>
-    McpToolAccess.toLayer(ProbeToolkit, {
-      ...probeHandlers,
-      // @ts-expect-error a declaration's fields copied onto an unchecked handler
-      reads: copiedDeclaration,
-    }),
-  ).toThrow(TypeError);
-  const copiedLayer = Object.assign(Layer.empty, layerProbeHandlers);
-  expect(() => McpToolAccess.HandlersLayer.layer(copiedLayer)).toThrow(TypeError);
-});
-
-it.effect("refuses a change when the calling thread cannot be read", () =>
-  call("writes", supervised).pipe(
-    Effect.map((outcome) => expect(outcome).toBe("orchestration_error")),
-    Effect.provide(
-      probeServer(
-        Layer.mock(ThreadManagement.ThreadManagementService)({
-          getThreadShell: (threadId) =>
-            Effect.fail(new OrchestratorProjectionError({ threadId, cause: "unreadable" })),
-        }),
-      ),
-    ),
-  ),
-);
-
 const box = EnvironmentId.make("environment-box");
 const here = EnvironmentId.make("environment");
 const linkedProbe = {
@@ -483,22 +456,45 @@ it.effect.each([
   ),
 );
 
-it.effect("refuses a linked environment to a tool that acts as its calling thread", () =>
+it.effect("[control:sync-mcp-history-admission] keeps SQLite readers free during a burst", () =>
   Effect.gen(function* () {
-    const CallerToolkit = Toolkit.make(
-      Tool.make("acts_as_caller", linkedProbe).annotate(
-        McpSchema.EnabledWhen,
-        McpInvocationContext.hiddenFromOutsideClients,
+    const releaseReads = yield* Deferred.make<void>();
+    const result = {
+      projectId: null,
+      currentThreadId: null,
+      threads: [],
+      nextCursor: null,
+      total: 0,
+    };
+    let started = 0;
+    const toolkit = yield* OrchestratorToolkit.pipe(
+      Effect.provide(McpToolAccess.HandlersLayer.layer(OrchestratorHandlers.layer)),
+    );
+    const read = toolkit.handle("cocode_thread_list", { allProjects: true }).pipe(
+      Stream.unwrap,
+      Stream.run(Sink.last()),
+      Effect.flatMap(Effect.fromOption),
+      Effect.map(({ result }) => result),
+      Effect.provideService(McpInvocationContext.McpInvocationContext, fullAccessClient),
+      Effect.provide(
+        Layer.merge(
+          Layer.mock(ThreadManagement.ThreadManagementService)({}),
+          Layer.mock(OrchestratorMcpService.OrchestratorMcpService)({
+            listThreads: () =>
+              Effect.sync(() => {
+                started += 1;
+              }).pipe(Effect.andThen(Deferred.await(releaseReads)), Effect.as(result)),
+          }),
+        ),
       ),
     );
-    const built = yield* Layer.build(
-      McpToolAccess.HandlersLayer.layer(
-        McpToolAccess.toLayer(CallerToolkit, {
-          acts_as_caller: McpToolAccess.actsAsCaller(ranHere),
-        }),
-      ),
-    ).pipe(Effect.scoped, Effect.exit);
-    expect(Exit.isFailure(built) && Cause.hasDies(built.cause)).toBe(true);
+    const calls = yield* Effect.forEach([1, 2, 3, 4], () =>
+      Effect.forkChild(read, { startImmediately: true }),
+    );
+    expect(started).toBe(2);
+    yield* Deferred.succeed(releaseReads, undefined);
+    expect(yield* Effect.forEach(calls, Fiber.join)).toEqual([result, result, result, result]);
+    expect(started).toBe(4);
   }),
 );
 

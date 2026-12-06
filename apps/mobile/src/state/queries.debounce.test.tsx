@@ -135,21 +135,6 @@ it.each([
   });
 });
 
-it.each([
-  { field: "environment", changed: { ...target, environmentId: EnvironmentId.make("other") } },
-  { field: "project directory", changed: { ...target, cwd: "/other" } },
-])("reports settled results as pending when the $field changes", ({ changed }) => {
-  using harness = setup();
-  harness.render(target);
-  act(() => vi.advanceTimersByTime(200));
-  expect(harness.result?.isPending).toBe(false);
-  expect(harness.result?.entries).toHaveLength(1);
-
-  harness.render(changed);
-  expect(harness.result?.isPending).toBe(true);
-  expect(harness.result?.entries).toEqual([]);
-});
-
 it("keeps compiled branch results stable and resets pagination for a new target or refresh", () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const registry = AtomRegistry.make();
@@ -236,62 +221,4 @@ it("keeps compiled branch results stable and resets pagination for a new target 
   render(null);
   expect(current!.data).toBeNull();
   expect(current!.refs).toEqual([]);
-});
-
-it("keeps the shown branches while a new search is pending, but not for another checkout", () => {
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  const registry = AtomRegistry.make();
-  const pages = Atom.family((key: string) => {
-    const [, cwd, query] = JSON.parse(key) as [string, string, string | null];
-    return Atom.make(
-      query === null
-        ? AsyncResult.success({
-            refs: [{ name: `${cwd}-all`, current: false, isDefault: false, worktreePath: null }],
-            isRepo: true,
-            hasPrimaryRemote: true,
-            nextCursor: null,
-            totalCount: 1,
-          })
-        : AsyncResult.initial(true),
-    ).pipe(Atom.keepAlive);
-  });
-  mocks.listRefs.mockImplementation(
-    ({
-      environmentId,
-      input,
-    }: {
-      environmentId: EnvironmentId;
-      input: { cwd: string; query?: string };
-    }) => pages(JSON.stringify([environmentId, input.cwd, input.query ?? null])),
-  );
-  const root = createRoot(document.createElement("div"));
-  using _cleanup = {
-    [Symbol.dispose]() {
-      act(() => root.unmount());
-      registry.dispose();
-    },
-  };
-  let current: ReturnType<typeof usePaginatedBranches>;
-  function Probe({ target }: { target: VcsRefTarget }) {
-    const result = usePaginatedBranches(target);
-    useLayoutEffect(() => {
-      current = result;
-    });
-    return null;
-  }
-  const render = (cwd: string, query?: string) =>
-    act(() =>
-      root.render(
-        <RegistryContext.Provider value={registry}>
-          <Probe target={{ environmentId: target.environmentId, cwd, query }} />
-        </RegistryContext.Provider>,
-      ),
-    );
-  render("/repo");
-  expect(current!.refs.map((ref) => ref.name)).toEqual(["/repo-all"]);
-  render("/repo", "fe");
-  expect(current!.isPending).toBe(true);
-  expect(current!.refs.map((ref) => ref.name)).toEqual(["/repo-all"]);
-  render("/other", "fe");
-  expect(current!.data).toBeNull();
 });

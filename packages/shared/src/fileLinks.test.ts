@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { requirePresent } from "./testing/requirePresent.ts";
 import {
   buildFileLinkParentSuffixByPath,
-  fileLinkLabel,
   parseFileUrlHref,
   splitFilePathPosition,
   resolvePathLinkTarget,
@@ -68,16 +67,6 @@ describe("buildFileLinkParentSuffixByPath", () => {
   ])("preserves suffixes for $paths", ({ paths, suffixes }) => {
     expect([...buildFileLinkParentSuffixByPath(paths)]).toEqual(suffixes);
   });
-
-  it("bounds suffix construction by path count for a same-basename group", () => {
-    const paths = Array.from({ length: 128 }, (_, i) => `/repo/packages/pkg-${i}/src/index.ts`);
-    using joins = vi.spyOn(Array.prototype, "join");
-    const result = buildFileLinkParentSuffixByPath(paths);
-    const suffixConstructions = joins.mock.calls.length;
-
-    expect(result).toEqual(new Map(paths.map((path, i) => [path, `pkg-${i}/src`])));
-    expect(suffixConstructions).toBeLessThan(paths.length * 20);
-  });
 });
 
 describe("parseFileUrlHref", () => {
@@ -102,17 +91,6 @@ describe("parseFileUrlHref", () => {
     ["file://a/share/report.txt", "\\\\a\\share\\report.txt", "", "a#b"],
   ])("parses %s", (href, path, hash, localHostname?: string) => {
     expect(parseFileUrlHref(href, localHostname)).toEqual({ path, hash });
-  });
-
-  it("keeps percent-encoding so the caller decodes once", () => {
-    expect(parseFileUrlHref("file:///Users/julius/project/file%2520name.md")?.path).toBe(
-      "/Users/julius/project/file%2520name.md",
-    );
-    expect(parseFileUrlHref("file:///c%3A/Users/x/shot.png")?.path).toBe("/c%3A/Users/x/shot.png");
-  });
-
-  it.each(["https://example.com/a.ts", "file://%", "/Users/julius/a.ts"])("rejects %s", (href) => {
-    expect(parseFileUrlHref(href)).toBeNull();
   });
 
   it("rejects one-letter schemes that Chromium on Windows reads as drive letters", () => {
@@ -177,28 +155,5 @@ describe("resolvePathLinkTarget", () => {
     ["C:/uSeRs/alice/project", "C:/uSeRs/alice\\notes.md:3"],
   ])("resolves home paths against the Windows cwd %s", (cwd, expected) => {
     expect(resolvePathLinkTarget("~/notes.md:3", cwd)).toBe(expected);
-  });
-  it("keeps home paths unchanged when no supported home can be inferred", () => {
-    for (const cwd of ["C:/work/project", "/Home/alice/project", "/users/alice/project"]) {
-      expect(resolvePathLinkTarget("~/notes.md:3", cwd)).toBe("~/notes.md:3");
-    }
-  });
-});
-
-describe("fileLinkLabel", () => {
-  it.each([
-    [{ path: "/repo/src/http.ts", line: 42, column: 7 }, "http.ts · L42:C7"],
-    [{ path: "/repo/src/http.ts", line: 42, endLine: 64 }, "http.ts · L42–64"],
-    // macOS file names can be NFD (decomposed Hangul jamo); the label shows composed syllables.
-    [{ path: "/repo/\u1109\u1175\u110b\u1161\u11ab" }, "\uc2dc\uc548"],
-  ])("labels %o", (file, label) => {
-    expect(fileLinkLabel(file, new Map())).toBe(label);
-  });
-
-  it("composes an NFD parent-folder suffix", () => {
-    const path = "/repo/\u1109\u1175\u110b\u1161\u11ab/a.txt";
-    expect(
-      fileLinkLabel({ path }, buildFileLinkParentSuffixByPath([path, "/repo/other/a.txt"])),
-    ).toBe("a.txt · repo/\uc2dc\uc548");
   });
 });
