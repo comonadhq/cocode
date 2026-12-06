@@ -248,6 +248,7 @@ function launcherFixture() {
   }
   write(".gitignore", "node_modules/\nrecords/\n");
   write("package.json", JSON.stringify(fixtureManifest));
+  write("bun.lock", "{}\n");
   write("packages/example/package.json", JSON.stringify({ name: "example" }));
   const source = "packages/example/space & (draft) %PATH% ! 研究.ts";
   write(source, "export const value = 1;\n");
@@ -277,6 +278,7 @@ function launcherFixture() {
       fs.writeFileSync(dest, 'export declare const generated: number;\\n');
     }
     if (args[0] === 'install' && process.env.INSTALL_OUTPUT) console.log(process.env.INSTALL_OUTPUT);
+    if (args.includes('--lockfile-only') && process.env.LOCKFILE_REWRITE) fs.appendFileSync('bun.lock', '\\n');
     if (args[1] === 'doctor' && process.env.DOCTOR_REPORT) fs.writeFileSync(args[args.indexOf('--json-out') + 1], process.env.DOCTOR_REPORT);
     if (process.env.NOISY_STEP === args[0]) {
       for (let i = 1; i <= 50; i += 1) console.log('✓ ok line ' + i);
@@ -382,7 +384,9 @@ it.each(["install", "lint"])("reports a failing %s step with its output", (step)
   );
   const result = project.run(step);
   expect(result.status, result.stdout + result.stderr).toBe(1);
-  const install = project.calls().find(({ args }) => args[0] === "install");
+  const install = project
+    .calls()
+    .find(({ args }) => args[0] === "install" && !args.includes("--lockfile-only"));
   expect(install?.args, result.stdout + result.stderr).toEqual([
     "install",
     "--ignore-scripts",
@@ -436,6 +440,19 @@ it.each([
   const result = project.run("", [], { INSTALL_OUTPUT: installOutput });
   expect(result.status, result.stdout + result.stderr).toBe(status);
   for (const line of report) expect(result.stdout).toContain(line);
+});
+
+it("fails when a lockfile-only install rewrites bun.lock", () => {
+  using project = launcherFixture();
+  project.write(
+    "packages/example/package.json",
+    JSON.stringify({ name: "example", dependencies: { "left-pad": "^1.3.0" } }),
+  );
+  const result = project.run("", [], { LOCKFILE_REWRITE: "1" });
+  expect(result.status, result.stdout + result.stderr).toBe(1);
+  expect(result.stdout).toContain("FAIL  lockfile");
+  expect(result.stdout).toContain("bun.lock does not match the manifests.");
+  expect(NodeFS.readFileSync(NodePath.join(project.root, "bun.lock"), "utf8")).toBe("{}\n");
 });
 
 it("fails the install step on a patch for a fork that ships as a tarball", () => {

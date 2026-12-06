@@ -702,6 +702,37 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
       path.basename(file) === "package.json",
   );
 
+  const stageInstallInputs = Effect.fnUntraced(function* (
+    prefix: string,
+    extras: ReadonlyArray<string>,
+  ) {
+    const temp = yield* fs.makeTempDirectoryScoped({ prefix });
+    const copy = Effect.fnUntraced(function* (relative: string) {
+      const dest = path.join(temp, relative);
+      yield* fs.makeDirectory(path.dirname(dest), { recursive: true });
+      yield* fs.copy(inRoot(relative), dest);
+    });
+    yield* copy("package.json");
+    for (const pkg of packages) yield* copy(`${pkg.dir}/package.json`);
+    const modulesDir = "apps/mobile/modules";
+    if (yield* fs.exists(inRoot(modulesDir))) {
+      for (const entry of yield* fs.readDirectory(inRoot(modulesDir))) {
+        const manifest = `${modulesDir}/${entry}/package.json`;
+        if (yield* fs.exists(inRoot(manifest))) yield* copy(manifest);
+      }
+    }
+    for (const extra of [
+      "bunfig.toml",
+      "apps/mobile/deps",
+      "apps/web/deps",
+      "patches",
+      ...extras,
+    ]) {
+      if (yield* fs.exists(inRoot(extra))) yield* copy(extra);
+    }
+    return temp;
+  });
+
   // Bun reports an unmet peer only while it links a fresh resolution, and only with --verbose.
   const checkInstall = Effect.scoped(
     Effect.gen(function* () {
@@ -723,24 +754,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
         "Change the fork and replace its tarball instead (deps/README.md beside it).",
       );
 
-      const temp = yield* fs.makeTempDirectoryScoped({ prefix: "cocode-install-check-" });
-      const copy = Effect.fnUntraced(function* (relative: string) {
-        const dest = path.join(temp, relative);
-        yield* fs.makeDirectory(path.dirname(dest), { recursive: true });
-        yield* fs.copy(inRoot(relative), dest);
-      });
-      yield* copy("package.json");
-      for (const pkg of packages) yield* copy(`${pkg.dir}/package.json`);
-      const modulesDir = "apps/mobile/modules";
-      if (yield* fs.exists(inRoot(modulesDir))) {
-        for (const entry of yield* fs.readDirectory(inRoot(modulesDir))) {
-          const manifest = `${modulesDir}/${entry}/package.json`;
-          if (yield* fs.exists(inRoot(manifest))) yield* copy(manifest);
-        }
-      }
-      for (const extra of ["bunfig.toml", "apps/mobile/deps", "apps/web/deps", "patches"]) {
-        if (yield* fs.exists(inRoot(extra))) yield* copy(extra);
-      }
+      const temp = yield* stageInstallInputs("cocode-install-check-", []);
       const result = yield* vp(["install", "--ignore-scripts", "--", "--verbose"], temp);
       if (!result.ok) {
         return { ok: false, output: [compactStepOutput(result.output), ...forkReport].join("\n") };
@@ -761,6 +775,25 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
         ),
       ];
       return { ok: report.length === 0, output: report.join("\n") };
+    }),
+  ).pipe(Effect.catch((error) => Effect.succeed({ ok: false, output: error.message })));
+
+  // A frozen Bun install accepts a manifest edit that bun.lock already resolves.
+  const checkLockfile = Effect.scoped(
+    Effect.gen(function* () {
+      const temp = yield* stageInstallInputs("cocode-lockfile-check-", ["bun.lock"]);
+      const result = yield* vp(["install", "--lockfile-only", "--ignore-scripts"], temp);
+      if (!result.ok) return { ok: false, output: compactStepOutput(result.output) };
+      const [committed, resolved] = yield* Effect.all([
+        fs.readFile(inRoot("bun.lock")),
+        fs.readFile(path.join(temp, "bun.lock")),
+      ]);
+      return Buffer.compare(committed, resolved) === 0
+        ? { ok: true, output: "" }
+        : {
+            ok: false,
+            output: "bun.lock does not match the manifests. Run bun install and commit bun.lock.",
+          };
     }),
   ).pipe(Effect.catch((error) => Effect.succeed({ ok: false, output: error.message })));
 
@@ -822,7 +855,12 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   const compilerFiles = compilerApps.reduce((count, app) => count + app.names.length, 0);
 
   const steps: Array<Step<never>> = [
-    ...(runInstallCheck ? [{ name: "install", run: checkInstall }] : []),
+    ...(runInstallCheck
+      ? [
+          { name: "install", run: checkInstall },
+          { name: "lockfile", run: checkLockfile },
+        ]
+      : []),
     ...(preResults.length === 0 && present.length > 0
       ? [command("format", ["fmt", "--check", "--no-error-on-unmatched-pattern", ...present])]
       : []),
