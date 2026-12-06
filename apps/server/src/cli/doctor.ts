@@ -151,7 +151,7 @@ export const runDoctor = Effect.fn("runDoctor")(function* (
     const shortfall = yield* DatabaseMaintenance.reclaimSpaceShortfall(
       databasePath,
       Math.max(0, status.databaseBytes - status.reclaimableBytes),
-    ).pipe(Effect.orElseSucceed(() => null));
+    );
     if (shortfall !== null) {
       return yield* new DatabaseMaintenance.DatabaseInsufficientSpaceError({
         path: databasePath,
