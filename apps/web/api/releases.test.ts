@@ -93,7 +93,7 @@ describe("release feed", () => {
     expect(await response.text()).toBe("1.2.3\n");
     const [url, init] = github.mock.calls[0]!;
     expect(url).toBe("https://api.github.com/repos/comonadhq/cocode/releases/latest");
-    expect((init?.headers as Record<string, string>).Authorization).toBe("Bearer feed-token");
+    expect(init).toMatchObject({ headers: { Authorization: "Bearer feed-token" } });
   });
 
   it("keeps every entry of an index page so clients can keep paging", async () => {
