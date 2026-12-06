@@ -4,11 +4,13 @@ import {
   type AuthChangeEvent,
   type AuthError,
   type Session,
+  type SignInWithOAuthCredentials,
 } from "@supabase/supabase-js";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { act, render } from "../../test/render";
+import "~/index.css";
 
 type AuthListener = (event: AuthChangeEvent, session: Session | null) => void;
 
@@ -22,6 +24,7 @@ interface FakeSupabaseAuth {
       }>)
     | null;
   listener: AuthListener | null;
+  oauthRequests: Array<SignInWithOAuthCredentials>;
   relayEnvironmentRemovals: number;
   removalRegistries: Array<unknown>;
 }
@@ -31,6 +34,7 @@ const fakeAuth = vi.hoisted((): FakeSupabaseAuth => ({
   sessionError: null,
   getSessionOverride: null,
   listener: null,
+  oauthRequests: [],
   relayEnvironmentRemovals: 0,
   removalRegistries: [],
 }));
@@ -46,7 +50,13 @@ vi.mock("@supabase/supabase-js", async (importOriginal) => ({
               data: { session: fakeAuth.storedSession },
               error: fakeAuth.sessionError,
             }),
-      signInWithOtp: async () => ({ data: { user: null, session: null }, error: null }),
+      signInWithOAuth: async (credentials: SignInWithOAuthCredentials) => {
+        fakeAuth.oauthRequests.push(credentials);
+        return {
+          data: { provider: credentials.provider, url: "https://supabase.test/authorize" },
+          error: null,
+        };
+      },
       onAuthStateChange: (listener: AuthListener) => {
         fakeAuth.listener = listener;
         return { data: { subscription: { unsubscribe: () => {} } } };
@@ -90,6 +100,7 @@ function setup(storedSession: Session | null, sessionError: AuthError | null = n
   fakeAuth.sessionError = sessionError;
   fakeAuth.getSessionOverride = null;
   fakeAuth.listener = null;
+  fakeAuth.oauthRequests = [];
   fakeAuth.relayEnvironmentRemovals = 0;
   fakeAuth.removalRegistries = [];
 }
@@ -123,6 +134,17 @@ function SignedInEmail() {
 }
 
 const signInDialog = () => page.getByRole("dialog");
+
+function sessionStorageScope(): Disposable {
+  const before = new Set(Object.keys(window.sessionStorage));
+  return {
+    [Symbol.dispose]: () => {
+      for (const key of Object.keys(window.sessionStorage)) {
+        if (!before.has(key)) window.sessionStorage.removeItem(key);
+      }
+    },
+  };
+}
 
 describe("AuthProvider sign-in dialog", () => {
   it("closes when a session arrives from another tab and stays closed after a later sign-out", async () => {
@@ -160,25 +182,59 @@ describe("AuthProvider sign-in dialog", () => {
     await expect.element(signInDialog()).not.toBeInTheDocument();
   });
 
-  it("reopens on an empty email step after a close on the code step", async () => {
+  it("starts Google sign-in with the account chooser and holds the button while redirecting", async () => {
     setup(null);
     await using _screen = await render(
       <AuthProvider>
         <SignedInEmail />
       </AuthProvider>,
     );
+    using _storage = sessionStorageScope();
     await act(() => requestSignInDialog());
-    await userEvent.type(
-      signInDialog().getByRole("textbox", { name: "Email" }),
-      "reopen@example.com{Enter}",
+    await userEvent.click(signInDialog().getByRole("button", { name: "Continue with Google" }));
+
+    await expect
+      .element(signInDialog().getByRole("button", { name: "Opening Google…" }))
+      .toBeDisabled();
+    expect(fakeAuth.oauthRequests).toEqual([
+      {
+        provider: "google",
+        options: {
+          redirectTo: `${window.location.origin}/auth/callback`,
+          queryParams: { prompt: "select_account" },
+        },
+      },
+    ]);
+  });
+
+  it("shows a refused Google account with an enabled retry, and clears it after a close", async () => {
+    setup(null);
+    await using _screen = await render(
+      <AuthProvider
+        authReturn={{ kind: "error", message: "Signups not allowed for this instance" }}
+      >
+        <SignedInEmail />
+      </AuthProvider>,
     );
-    await expect.element(signInDialog().getByRole("textbox", { name: "Code" })).toBeVisible();
+
+    await expect
+      .element(
+        signInDialog().getByText(
+          "Google sign-in failed: Signups not allowed for this instance. Try again.",
+        ),
+      )
+      .toBeVisible();
+    await expect
+      .element(signInDialog().getByRole("button", { name: "Continue with Google" }))
+      .toBeEnabled();
 
     await userEvent.keyboard("{Escape}");
     await expect.element(signInDialog()).not.toBeInTheDocument();
-
     await act(() => requestSignInDialog());
-    await expect.element(signInDialog().getByRole("textbox", { name: "Email" })).toHaveValue("");
+    await expect
+      .element(signInDialog().getByRole("button", { name: "Continue with Google" }))
+      .toBeEnabled();
+    await expect.element(signInDialog().getByText(/Google sign-in failed/)).not.toBeInTheDocument();
   });
 });
 

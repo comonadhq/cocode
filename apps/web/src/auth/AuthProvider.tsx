@@ -8,10 +8,9 @@ import { desktopAuthRedirect, readAuthCallback, type AuthCallback } from "@cocod
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
 import { resolveCloudPublicConfig } from "../cloud/publicConfig";
-import { completeAuthCallback, type GoogleSignInStatus } from "./googleSignIn";
-import { SignInScreen, type SignInScreenProps } from "./SignInScreen";
-import { requiresSignInGate } from "./signInGate";
-import { normalizeSignInCode, signInResendRemainingMs } from "./signInForm";
+import { completeAuthCallback, startGoogleSignIn, type GoogleSignInStatus } from "./googleSignIn";
+import { SignInScreen, type SignInMethod } from "./SignInScreen";
+import { canStartGoogleSignIn, requiresSignInGate } from "./signInGate";
 import { Dialog, DialogPopup } from "../components/ui/dialog";
 
 export interface AuthSessionTokens {
@@ -42,13 +41,8 @@ const signedOut: AuthState = {
   signOut: async () => {},
 };
 
-interface SignInContextValue {
-  readonly client: SupabaseClient;
-  readonly status: GoogleSignInStatus;
-}
-
 const AuthContext = createContext<AuthState>(signedOut);
-const SignInContext = createContext<SignInContextValue | null>(null);
+const SignInContext = createContext<SignInMethod | null>(null);
 const supabaseClients = new Map<string, SupabaseClient>();
 
 function supabaseClient(url: string, publishableKey: string): SupabaseClient {
@@ -74,14 +68,6 @@ export function requestSignInDialog(): void {
   openSignInDialog();
 }
 
-function authRedirectTo(): string {
-  if (typeof window === "undefined") return "";
-  if (window.location.protocol.startsWith("cocode")) {
-    return desktopAuthRedirect(window.location.protocol);
-  }
-  return window.location.origin;
-}
-
 function isDesktopShell(): boolean {
   return typeof window !== "undefined" && window.desktopBridge !== undefined;
 }
@@ -103,105 +89,21 @@ export function useAuth(_options?: { readonly treatPendingAsSignedOut?: boolean 
   return useContext(AuthContext);
 }
 
-function useSignInForm(client: SupabaseClient) {
-  const [email, setEmail] = useState("");
-  const [code, setCode] = useState("");
-  const [sent, setSent] = useState(false);
-  const [sentAt, setSentAt] = useState<number | null>(null);
-  const [now, setNow] = useState(() => Date.now());
-  const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-
-  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- A timer ticks the resend countdown while the code is pending.
-  useEffect(() => {
-    if (sentAt === null) return;
-    const id = window.setInterval(() => setNow(Date.now()), 250);
-    return () => window.clearInterval(id);
-  }, [sentAt]);
-
-  const sendEmail = async () => {
-    setPending(true);
-    setError(null);
-    const result = await client.auth.signInWithOtp({
-      email: email.trim(),
-      options: { emailRedirectTo: authRedirectTo(), shouldCreateUser: false },
-    });
-    setPending(false);
-    if (result.error) {
-      setError(result.error.message);
-      return;
-    }
-    const sentNow = Date.now();
-    setSent(true);
-    setSentAt(sentNow);
-    setNow(sentNow);
-  };
-
-  const verify = async () => {
-    setPending(true);
-    setError(null);
-    const result = await client.auth.verifyOtp({
-      email: email.trim(),
-      token: code,
-      type: "email",
-    });
-    setPending(false);
-    if (result.error) setError(result.error.message);
-  };
-
-  const resendSeconds =
-    sentAt === null ? 0 : Math.ceil(signInResendRemainingMs(sentAt, now) / 1000);
-
-  return {
-    email,
-    code,
-    sent,
-    error,
-    pending,
-    resendSeconds,
-    onEmailChange: setEmail,
-    onCodeChange: (value: string) => setCode(normalizeSignInCode(value)),
-    onSubmit: () => void (sent ? verify() : sendEmail()),
-    onResend: () => {
-      if (resendSeconds > 0) return;
-      void sendEmail();
-    },
-  };
-}
-
 function SignInDialog({
-  signIn,
+  method,
   open,
   onOpenChange,
 }: {
-  readonly signIn: SignInContextValue;
+  readonly method: SignInMethod;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogPopup>
-        <SignInForm signIn={signIn} variant="card" />
+        <SignInScreen method={method} variant="card" />
       </DialogPopup>
     </Dialog>
-  );
-}
-
-function SignInForm({
-  signIn: { client, status },
-  variant,
-}: {
-  readonly signIn: SignInContextValue;
-  readonly variant: NonNullable<SignInScreenProps["variant"]>;
-}) {
-  const form = useSignInForm(client);
-  return (
-    <SignInScreen
-      variant={variant}
-      {...form}
-      error={form.error ?? (status.kind === "failed" ? status.message : null)}
-      pending={form.pending || status.kind === "completing"}
-    />
   );
 }
 
@@ -216,10 +118,10 @@ function isGatedOrigin(): boolean {
  */
 export function HostedSignInGate({ children }: { readonly children: ReactNode }) {
   const auth = useContext(AuthContext);
-  const signIn = useContext(SignInContext);
+  const method = useContext(SignInContext);
   if (typeof window === "undefined" || !isGatedOrigin()) return children;
-  if (!signIn || !auth.isLoaded) return null;
-  if (!auth.isSignedIn) return <SignInForm signIn={signIn} variant="page" />;
+  if (!method || !auth.isLoaded) return null;
+  if (!auth.isSignedIn) return <SignInScreen method={method} variant="page" />;
   return children;
 }
 
@@ -367,7 +269,19 @@ export function AuthProvider({
       }
     : signedOut;
 
-  const signIn: SignInContextValue | null = client ? { client, status: signInStatus } : null;
+  const signInMethod: SignInMethod | null =
+    client === null
+      ? null
+      : canStartGoogleSignIn(window.location.hostname, isDesktopShell())
+        ? {
+            kind: "google",
+            status: signInStatus,
+            onContinue: () => {
+              setSignInStatus({ kind: "redirecting" });
+              void startGoogleSignIn(client).then(setSignInStatus);
+            },
+          }
+        : { kind: "elsewhere" };
 
   const onSignInOpenChange = (open: boolean) => {
     setSignInOpen(open);
@@ -376,10 +290,10 @@ export function AuthProvider({
 
   return (
     <AuthContext value={value}>
-      <SignInContext value={signIn}>{children}</SignInContext>
-      {signIn ? (
+      <SignInContext value={signInMethod}>{children}</SignInContext>
+      {signInMethod ? (
         <SignInDialog
-          signIn={signIn}
+          method={signInMethod}
           open={signInOpen || (signInStatus.kind === "failed" && !isGatedOrigin())}
           onOpenChange={onSignInOpenChange}
         />
