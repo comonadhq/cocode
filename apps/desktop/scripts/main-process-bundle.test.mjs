@@ -119,11 +119,11 @@ void import("./linux.ts").then(({ result }) => process.emit("ready", result));`,
 it("loads the emitted packaged boot entry and backend cache preload", async () => {
   const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "cocode-desktop-boot-"));
   try {
-    const entries = ["src/boot.ts", "src/compileCache.ts"];
+    const entries = new Set(["src/boot.ts", "src/compileCache.ts"]);
     assert.ok(Array.isArray(desktopConfig.pack));
     for (const packConfig of desktopConfig.pack) {
       if (!Array.isArray(packConfig.entry)) continue;
-      if (!packConfig.entry.some((entry) => entries.includes(entry))) continue;
+      if (!packConfig.entry.some((entry) => entries.has(entry))) continue;
       await build({
         ...packConfig,
         entry: packConfig.entry.map((entry) =>
