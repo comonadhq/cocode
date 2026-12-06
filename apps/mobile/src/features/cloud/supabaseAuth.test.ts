@@ -38,7 +38,10 @@ const session: Session = {
 
 const signedIn: AuthTokenResponse = { data: { user: session.user, session }, error: null };
 
-function setup(browser: WebBrowser.WebBrowserAuthSessionResult, exchange = signedIn) {
+function setup(
+  browser: WebBrowser.WebBrowserAuthSessionResult,
+  exchange: AuthTokenResponse | Error = signedIn,
+) {
   vi.mocked(WebBrowser.openAuthSessionAsync).mockReset().mockResolvedValue(browser);
   const signInWithOAuth = vi.fn(
     async (_credentials: SignInWithOAuthCredentials): Promise<OAuthResponse> => ({
@@ -46,7 +49,10 @@ function setup(browser: WebBrowser.WebBrowserAuthSessionResult, exchange = signe
       error: null,
     }),
   );
-  const exchangeCodeForSession = vi.fn(async (_code: string) => exchange);
+  const exchangeCodeForSession = vi.fn(async (_code: string) => {
+    if (exchange instanceof Error) throw exchange;
+    return exchange;
+  });
   return { auth: { signInWithOAuth, exchangeCodeForSession } };
 }
 
@@ -114,10 +120,16 @@ describe("signInWithGoogle", () => {
       },
       message: "Google sign-in did not finish. Try again.",
     },
+    {
+      name: "a code exchange that throws asks for a retry, not the library text",
+      url: `${REDIRECT_URI}?code=pkce-code`,
+      exchange: new Error("User interaction is not allowed."),
+      message: "Google sign-in did not finish. Try again.",
+    },
   ] satisfies ReadonlyArray<{
     readonly name: string;
     readonly url: string;
-    readonly exchange: AuthTokenResponse;
+    readonly exchange: AuthTokenResponse | Error;
     readonly message: string;
   }>)("$name", async ({ url, exchange, message }) => {
     const client = setup({ type: "success", url }, exchange);

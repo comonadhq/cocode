@@ -54,9 +54,16 @@ function createSupabaseAuthClient(url: string, publishableKey: string) {
   });
 }
 
-export async function signInWithGoogle(client: {
+interface GoogleSignInClient {
   readonly auth: Pick<SupabaseClient["auth"], "signInWithOAuth" | "exchangeCodeForSession">;
-}): Promise<void> {
+}
+
+export async function signInWithGoogle(client: GoogleSignInClient): Promise<void> {
+  const failure = await googleSignInFailure(client).catch(() => GOOGLE_SIGN_IN_DID_NOT_FINISH);
+  if (failure !== undefined) throw new Error(failure);
+}
+
+async function googleSignInFailure(client: GoogleSignInClient): Promise<string | undefined> {
   const redirectUri = Linking.createURL("auth/callback");
   const authorize = await client.auth.signInWithOAuth({
     provider: "google",
@@ -66,14 +73,14 @@ export async function signInWithGoogle(client: {
       queryParams: { prompt: "select_account" },
     },
   });
-  if (authorize.error) throw new Error(GOOGLE_SIGN_IN_DID_NOT_FINISH);
+  if (authorize.error) return GOOGLE_SIGN_IN_DID_NOT_FINISH;
   const result = await WebBrowser.openAuthSessionAsync(authorize.data.url, redirectUri);
-  if (result.type !== "success") return;
+  if (result.type !== "success") return undefined;
   const callback = readAuthCallback(result.url, redirectUri);
-  if (callback === null) throw new Error(GOOGLE_SIGN_IN_DID_NOT_FINISH);
-  if (callback.kind === "error") throw new Error(callback.message);
+  if (callback === null) return GOOGLE_SIGN_IN_DID_NOT_FINISH;
+  if (callback.kind === "error") return callback.message;
   const exchange = await client.auth.exchangeCodeForSession(callback.code);
-  if (exchange.error) throw new Error(GOOGLE_SIGN_IN_DID_NOT_FINISH);
+  return exchange.error ? GOOGLE_SIGN_IN_DID_NOT_FINISH : undefined;
 }
 
 export async function signOut(client: SupabaseClient): Promise<void> {
