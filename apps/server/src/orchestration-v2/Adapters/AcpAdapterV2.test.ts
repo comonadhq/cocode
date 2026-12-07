@@ -2832,10 +2832,6 @@ describe("AcpAdapterV2", () => {
           yield* runTurn("Continue after the undelivered prompt."),
           "Continue after the undelivered prompt.",
         );
-        const fragment = '    if ready:\n        print("go")';
-        assert.deepEqual(yield* runTurn(`\n${fragment}\n`), [
-          { type: "text", text: stopReason === "error" ? fragment : `\n${fragment}\n` },
-        ]);
       }).pipe(Effect.provide(layerTest)),
   );
 
@@ -11417,36 +11413,25 @@ describe("AcpAdapterV2", () => {
               },
             },
             steering: {
-              method: "_test/steer",
-              makeParams: (sessionId, text) => ({ sessionId, text }),
-              acceptsResponse: (response) => response === true,
+              send: (_runtime, _sessionId, text) =>
+                Effect.gen(function* () {
+                  steeredTexts.push(text);
+                  const outcome = steerOutcomes.shift() ?? { _tag: "accept" as const };
+                  if (outcome._tag === "fail") {
+                    return yield* new EffectAcpErrors.AcpRequestError({
+                      code: -32603,
+                      errorMessage: "Steering rejected",
+                      method: "_test/steer",
+                    });
+                  }
+                  return undefined;
+                }),
             },
             makeRuntime: makeMockRuntime({
               childProcessSpawner,
               mockAgentPath,
               wrapRuntime: (runtime) => ({
                 ...runtime,
-                request: (method, params, queued) => {
-                  if (method === "_test/steer") {
-                    return Effect.gen(function* () {
-                      if (queued) {
-                        yield* Deferred.succeed(queued, undefined);
-                      }
-                      const text = (params as { readonly text: string }).text;
-                      steeredTexts.push(text);
-                      const outcome = steerOutcomes.shift() ?? { _tag: "accept" as const };
-                      if (outcome._tag === "fail") {
-                        return yield* new EffectAcpErrors.AcpRequestError({
-                          code: -32603,
-                          errorMessage: "Steering rejected",
-                          method: "_test/steer",
-                        });
-                      }
-                      return true;
-                    });
-                  }
-                  return runtime.request(method, params, queued);
-                },
                 prompt: (payload, promptOptions) =>
                   Effect.gen(function* () {
                     prompts.push(

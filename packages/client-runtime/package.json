@@ -704,6 +704,7 @@
     "@cocode/provider-cursor": "workspace:*",
     "@cocode/provider-fx": "workspace:*",
     "@cocode/provider-grok": "workspace:*",
+    "@cocode/provider-kiro": "workspace:*",
     "@cocode/provider-muse": "workspace:*",
     "@cocode/provider-opencode": "workspace:*",
     "@cocode/provider-pi": "workspace:*",

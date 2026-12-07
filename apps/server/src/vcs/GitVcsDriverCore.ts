@@ -6750,15 +6750,15 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       ["show", `HEAD:${COCODE_PROJECT_FILE_NAME}`],
       { allowNonZeroExit: true },
     ).pipe(
-      Effect.flatMap((result) =>
-        result.exitCode === 0
-          ? Effect.succeed(result)
-          : executeGit(
-              "GitVcsDriver.createWorktree.readProjectFile",
-              worktreePath,
-              ["show", `HEAD:${LEGACY_PROJECT_FILE_NAME}`],
-              { allowNonZeroExit: true },
-            ),
+      Effect.filterOrElse(
+        (result) => result.exitCode === 0,
+        () =>
+          executeGit(
+            "GitVcsDriver.createWorktree.readProjectFile",
+            worktreePath,
+            ["show", `HEAD:${LEGACY_PROJECT_FILE_NAME}`],
+            { allowNonZeroExit: true },
+          ),
       ),
       Effect.flatMap((result) => {
         if (result.exitCode !== 0) return Effect.succeed(null);

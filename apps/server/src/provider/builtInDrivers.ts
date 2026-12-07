@@ -5,6 +5,7 @@ import { CodexDriver, type CodexDriverEnv } from "./Drivers/CodexDriver.ts";
 import { CursorDriver, type CursorDriverEnv } from "@cocode/provider-cursor/server";
 import { FxDriver, type FxDriverEnv } from "@cocode/provider-fx/server";
 import { GrokDriver, type GrokDriverEnv } from "@cocode/provider-grok/server";
+import { KiroDriver, type KiroDriverEnv } from "@cocode/provider-kiro/server";
 import { OpenCodeDriver, type OpenCodeDriverEnv } from "@cocode/provider-opencode/server";
 import { MuseDriver, type MuseDriverEnv } from "@cocode/provider-muse/server";
 import { PiDriver, type PiDriverEnv } from "@cocode/provider-pi/server";
@@ -21,6 +22,7 @@ export type BuiltInDriversEnv =
   | CursorDriverEnv
   | FxDriverEnv
   | GrokDriverEnv
+  | KiroDriverEnv
   | OpenCodeDriverEnv
   | PiDriverEnv
   | MuseDriverEnv;
@@ -33,6 +35,7 @@ export const BUILT_IN_DRIVERS: ReadonlyArray<AnyProviderDriver<BuiltInDriversEnv
   FxDriver,
   OpenCodeDriver,
   AntigravityDriver,
+  KiroDriver,
   PiDriver,
   MuseDriver,
   AcpRegistryDriver,

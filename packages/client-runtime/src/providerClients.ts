@@ -11,6 +11,7 @@ import { modelShortName } from "@cocode/provider-core/modelShortName";
 import { cursorClient } from "@cocode/provider-cursor/client";
 import { fxClient } from "@cocode/provider-fx/client";
 import { grokClient } from "@cocode/provider-grok/client";
+import { kiroClient } from "@cocode/provider-kiro/client";
 import { museClient } from "@cocode/provider-muse/client";
 import { openCodeClient } from "@cocode/provider-opencode/client";
 import { piClient } from "@cocode/provider-pi/client";
@@ -52,6 +53,7 @@ export const providerClients = makeProviderClientRegistry([
     acpRegistryAgentIds: ["antigravity-acp"],
     settingsSchema: AntigravitySettings,
   },
+  kiroClient,
   museClient,
   piClient,
   acpRegistryClient,

@@ -19,6 +19,7 @@ import * as Predicate from "effect/Predicate";
 import { acpRegistryClient } from "@cocode/provider-acp-registry/client";
 import { cursorClient } from "@cocode/provider-cursor/client";
 import { grokClient } from "@cocode/provider-grok/client";
+import { kiroClient } from "@cocode/provider-kiro/client";
 import { museClient } from "@cocode/provider-muse/client";
 import { openCodeClient } from "@cocode/provider-opencode/client";
 import { piClient } from "@cocode/provider-pi/client";
@@ -35,7 +36,15 @@ const providerSecretFields = new Map([
   ["codex", secretSettingsFields(CodexSettings)],
   ["claudeAgent", secretSettingsFields(ClaudeSettings)],
   ["antigravity", secretSettingsFields(AntigravitySettings)],
-  ...[cursorClient, grokClient, museClient, openCodeClient, piClient, acpRegistryClient].map(
+  ...[
+    cursorClient,
+    grokClient,
+    kiroClient,
+    museClient,
+    openCodeClient,
+    piClient,
+    acpRegistryClient,
+  ].map(
     (definition) =>
       [definition.driverKind, secretSettingsFields(definition.settingsSchema)] as const,
   ),

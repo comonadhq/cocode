@@ -3036,6 +3036,8 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
 
     request: (method, payload) =>
       ensureConnected.pipe(
+        Effect.andThen(Ref.get(activePromptRef)),
+        Effect.tap(Option.match({ onNone: () => Effect.void, onSome: awaitPromptQueued })),
         Effect.andThen(runLoggedRequest(method, payload, acp.raw.request(method, payload))),
       ),
     notify: (method, payload) =>

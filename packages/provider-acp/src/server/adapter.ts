@@ -2214,7 +2214,7 @@ export function acpPostSettleWakeEvidence(
 }
 
 /** Still-running tool updates can outlast the quiet window; they must not offer completion wakes. */
-function acpPostSettleContinuationOfferEvidence(
+export function acpPostSettleContinuationOfferEvidence(
   notification: EffectAcpSchema.SessionNotification,
   flavor: Pick<AcpAdapterV2Flavor, "extractBackgroundToolMutation" | "normalizeToolCall"> = {},
 ): boolean {
@@ -2293,7 +2293,7 @@ function acpPostSettleMonitorPromptShouldSuppress(
   return mutation?.status === "running";
 }
 
-function acpCompletedTurnShouldTerminalizeTool(
+export function acpCompletedTurnShouldTerminalizeTool(
   tool: AcpToolCallState & { readonly backgroundCommandTaskId?: string },
   flavor: Pick<AcpAdapterV2Flavor, "extractBackgroundTaskId" | "extractSubagentUpdate">,
 ): boolean {
@@ -12688,7 +12688,21 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 yield* Deferred.await(context.promptStarted).pipe(
                   Effect.timeoutOption(startHold.bound),
                 );
+              } else {
+                yield* Effect.raceFirst(
+                  Deferred.await(context.promptDispatched),
+                  Deferred.await(context.completed),
+                );
               }
+              const target = {
+                driver,
+                providerThreadId: turnInput.providerThread.id,
+                providerTurnId: turnInput.providerTurnId,
+              };
+              if (!providerSession.capabilities.turns.supportsActiveSteering) {
+                return yield* new ProviderAdapter.ProviderAdapterSteerDeclinedError(target);
+              }
+              const generation = yield* Ref.get(runtimeCallbackGeneration);
               const text = yield* providerMessageTextWithAttachmentPaths({
                 text: turnInput.message.text,
                 attachments: turnInput.message.attachments,
@@ -12716,12 +12730,44 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     : appContextEntries.map(formatAcpAppContextEntry).join("\n");
               const appContextSequence =
                 appContextEntries.length === 0 ? 0 : ++context.appContextSequence;
-              const steerId = yield* steering.send(
-                runtime,
-                context.nativeThreadId,
-                steerText,
-                images,
-              );
+              const steerId = yield* steering
+                .send(runtime, context.nativeThreadId, steerText, images)
+                .pipe(
+                  Effect.catch((cause) =>
+                    Effect.gen(function* () {
+                      if (cause._tag === "AcpRequestError" && cause.code === -32601) {
+                        yield* runRuntimeCallbackAtGeneration(
+                          generation,
+                          Effect.gen(function* () {
+                            const updatedAt = yield* DateTime.now;
+                            providerSession = {
+                              ...providerSession,
+                              updatedAt,
+                              capabilities: {
+                                ...providerSession.capabilities,
+                                turns: {
+                                  ...providerSession.capabilities.turns,
+                                  supportsActiveSteering: false,
+                                },
+                              },
+                            };
+                            yield* emitProviderEvent({
+                              type: "provider_session.updated",
+                              driver,
+                              providerSession,
+                            });
+                          }),
+                        );
+                        return yield* new ProviderAdapter.ProviderAdapterSteerDeclinedError(target);
+                      }
+                      return yield* new ProviderAdapter.ProviderAdapterSteerRunError({
+                        ...target,
+                        deliveryUnconfirmed: true,
+                        cause,
+                      });
+                    }),
+                  ),
+                );
               let steerConfirmed = true;
               if (steerId !== undefined) {
                 const injected = steerInjection(steerId);
@@ -12764,7 +12810,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             (effect, turnInput) =>
               effect.pipe(
                 Effect.mapError((cause) =>
-                  cause._tag === "ProviderAdapterSteerRunUnsupportedError"
+                  cause._tag === "ProviderAdapterSteerRunUnsupportedError" ||
+                  cause._tag === "ProviderAdapterSteerDeclinedError" ||
+                  cause._tag === "ProviderAdapterSteerRunError"
                     ? cause
                     : new ProviderAdapter.ProviderAdapterSteerRunError({
                         driver,

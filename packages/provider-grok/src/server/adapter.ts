@@ -339,13 +339,27 @@ export function makeGrokAcpAdapterFlavor(
     runtimeHarness: "Grok",
     capabilities: GrokProviderCapabilitiesV2,
     steering: {
-      method: "_x.ai/interject",
-      makeParams: (sessionId, text, images) => ({
-        sessionId,
-        text,
-        ...(images.length === 0 ? {} : { content: images }),
-      }),
-      acceptsResponse: isQueuedInterjection,
+      send: (runtime, sessionId, text, images) =>
+        runtime
+          .request("_x.ai/interject", {
+            sessionId,
+            text,
+            ...(images.length === 0 ? {} : { content: images }),
+          })
+          .pipe(
+            Effect.flatMap((response) =>
+              isQueuedInterjection(response)
+                ? Effect.undefined
+                : Effect.fail(
+                    new EffectAcpErrors.AcpRequestError({
+                      code: -32603,
+                      errorMessage: "Grok did not queue the steering message.",
+                      method: "_x.ai/interject",
+                      data: response,
+                    }),
+                  ),
+            ),
+          ),
     },
     interruptPromptOnCancel: false,
     restartRuntimeAfterInterrupt: true,
