@@ -281,7 +281,7 @@ it.layer(NodeServices.layer)("ManagedPolicy.load", (it) => {
     Effect.gen(function* () {
       const reasons = yield* Effect.forEach(
         [
-          { allowedDrivers: ["claudeAgent", "kiro"] },
+          { allowedDrivers: ["claudeAgent", "unknownProvider"] },
           { instances: { notAProvider: { locked: true, binaryPath: "/x" } } },
           { instances: { cursor: { locked: true, launchArgs: "--x" } } },
           {
@@ -299,7 +299,7 @@ it.layer(NodeServices.layer)("ManagedPolicy.load", (it) => {
         (providers) => refusal({ ...base, limits: { providers } }),
       );
       assert.deepEqual(reasons, [
-        '"kiro" in allowedDrivers is not a known provider',
+        '"unknownProvider" in allowedDrivers is not a known provider',
         '"notAProvider" in instances is not a known provider',
         "the Cursor provider has no launchArgs setting",
         "instances.codex.environment repeats a variable",

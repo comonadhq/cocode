@@ -11565,6 +11565,115 @@ describe("AcpAdapterV2", () => {
         );
       }).pipe(Effect.provide(layerTest)),
   );
+
+  it.effect(
+    "bounds unanswered flavor.steering.send requests and marks deliveryUnconfirmed on timeout",
+    () =>
+      Effect.gen(function* () {
+        const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const selfInvocation = yield* resolveSelfInvocation();
+        const mockAgentPath = yield* bundledMockAgentPath;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const promptStarted = yield* Deferred.make<void>();
+        const promptGate = yield* Deferred.make<EffectAcpSchema.PromptResponse>();
+        const steerStarted = yield* Deferred.make<void>();
+        const instanceId = ProviderInstanceId.make("acp-test-steer-timeout");
+        const threadId = ThreadId.make("thread-acp-steer-timeout");
+        const adapter = yield* makeAcpAdapterV2({
+          instanceId,
+          selfInvocation,
+          flavor: {
+            driver: ACP_TEST_DRIVER,
+            capabilities: {
+              ...AcpProviderCapabilitiesV2,
+              turns: {
+                ...AcpProviderCapabilitiesV2.turns,
+                supportsActiveSteering: true,
+              },
+            },
+            steering: {
+              send: () =>
+                Deferred.succeed(steerStarted, undefined).pipe(Effect.andThen(Effect.never)),
+            },
+            makeRuntime: makeMockRuntime({
+              childProcessSpawner,
+              mockAgentPath,
+              wrapRuntime: (runtime) => ({
+                ...runtime,
+                prompt: (_payload, promptOptions) =>
+                  Effect.gen(function* () {
+                    if (promptOptions?.dispatched) {
+                      yield* Deferred.succeed(promptOptions.dispatched, undefined);
+                    }
+                    yield* Deferred.succeed(promptStarted, undefined);
+                    return yield* Deferred.await(promptGate);
+                  }),
+              }),
+            }),
+          },
+        });
+        const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          cwd: process.cwd(),
+        });
+        const modelSelection = { instanceId, model: "default" } as const;
+        const runtime = yield* adapter.openSession({
+          threadId,
+          providerSessionId: ProviderSessionId.make("provider-session-acp-steer-timeout"),
+          modelSelection,
+          runtimePolicy,
+        });
+        const providerThread = yield* runtime.ensureThread({
+          threadId,
+          modelSelection,
+          runtimePolicy,
+        });
+        const sessionId = providerThread.nativeThreadRef?.nativeId;
+        if (sessionId == null) return assert.fail("expected native session id");
+        const turnInput = makeTurnInput({
+          threadId,
+          providerThread,
+          instanceId,
+          runtimePolicy,
+          now: yield* DateTime.now,
+          ordinal: 1,
+          messageText: "Start turn",
+        });
+        yield* runtime.startTurn(turnInput);
+        yield* Deferred.await(promptStarted);
+
+        const steerFiber = yield* runtime
+          .steerTurn({
+            threadId,
+            runId: turnInput.runId,
+            providerThread,
+            providerTurnId: idAllocator.derive.providerTurn({
+              driver: ACP_TEST_DRIVER,
+              nativeTurnId: acpScopedNativeId(instanceId, `${sessionId}:turn:1`),
+            }),
+            message: {
+              messageId: MessageId.make("message-acp-steer-timeout"),
+              createdBy: "user",
+              creationSource: "web",
+              text: "Are you there?",
+              attachments: [],
+            },
+          })
+          .pipe(Effect.flip, Effect.forkChild);
+        yield* Deferred.await(steerStarted);
+        yield* TestClock.adjust("10 seconds");
+        const error = yield* Fiber.join(steerFiber);
+        assert.equal(error._tag, "ProviderAdapterSteerRunError");
+        assert.propertyVal(error, "deliveryUnconfirmed", true);
+
+        yield* Deferred.succeed(promptGate, { stopReason: "end_turn" });
+        yield* runtime.events.pipe(
+          Stream.takeUntil((event) => event.type === "turn.terminal"),
+          Stream.runDrain,
+        );
+      }).pipe(Effect.provide(layerTest)),
+  );
 });
 
 describe("acpPostSettleContinuationOfferEvidence", () => {

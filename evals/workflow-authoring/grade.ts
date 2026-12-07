@@ -12,10 +12,16 @@ import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 
 import WorkflowsMigration from "../../apps/server/src/persistence/Migrations/113_Workflows.ts";
+import WorkflowSkippedRunsMigration from "../../apps/server/src/persistence/Migrations/116_WorkflowSkippedRuns.ts";
+import WorkflowRunIndexesMigration from "../../apps/server/src/persistence/Migrations/117_WorkflowRunIndexes.ts";
 import WorkflowRunTagsMigration from "../../apps/server/src/persistence/Migrations/118_WorkflowRunTags.ts";
 import WorkflowMailSenderMigration from "../../apps/server/src/persistence/Migrations/120_WorkflowMailSender.ts";
 import WorkflowPoolsMigration from "../../apps/server/src/persistence/Migrations/121_WorkflowPools.ts";
 import WorkflowRunSubjectMigration from "../../apps/server/src/persistence/Migrations/122_WorkflowRunSubject.ts";
+import WorkflowRunTagIndexMigration from "../../apps/server/src/persistence/Migrations/126_WorkflowRunTagIndex.ts";
+import WorkflowOpenedRunReceiptsMigration from "../../apps/server/src/persistence/Migrations/135_WorkflowOpenedRunReceipts.ts";
+import WorkflowRunReferenceLookupMigration from "../../apps/server/src/persistence/Migrations/136_WorkflowRunReferenceLookup.ts";
+import WorkflowRunResultPreviewsMigration from "../../apps/server/src/persistence/Migrations/137_WorkflowRunResultPreviews.ts";
 import type { WorkflowDefinition } from "../../apps/server/src/workflows/workflow.ts";
 import {
   type AgentResult,
@@ -80,10 +86,16 @@ const world = Effect.fn("gradeWorkflow.world")(function* (
   const database = NodeSqliteClient.layer({ filename: path.join(directory, "state.sqlite") });
   yield* Effect.provide(
     WorkflowsMigration.pipe(
+      Effect.andThen(WorkflowSkippedRunsMigration),
+      Effect.andThen(WorkflowRunIndexesMigration),
       Effect.andThen(WorkflowRunTagsMigration),
       Effect.andThen(WorkflowMailSenderMigration),
       Effect.andThen(WorkflowPoolsMigration),
       Effect.andThen(WorkflowRunSubjectMigration),
+      Effect.andThen(WorkflowRunTagIndexMigration),
+      Effect.andThen(WorkflowOpenedRunReceiptsMigration),
+      Effect.andThen(WorkflowRunReferenceLookupMigration),
+      Effect.andThen(WorkflowRunResultPreviewsMigration),
     ),
     database,
   );

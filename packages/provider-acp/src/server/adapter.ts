@@ -1098,6 +1098,7 @@ function canSwitchModelInSession(
 }
 
 const STEER_DELIVERY_BOUND = "2 seconds";
+const STEER_REQUEST_TIMEOUT = "10 seconds";
 
 /**
  * `session/fork` `_meta` for a fork from `providerTurnId`: none for the session head,
@@ -1880,17 +1881,24 @@ function isAcpPlanModeId(id: string): boolean {
   return name === "plan" || name === "architect";
 }
 
+function selectPermissionOption(
+  request: EffectAcpSchema.RequestPermissionRequest,
+  decision: Exclude<ProviderApprovalDecision, "cancel">,
+): EffectAcpSchema.PermissionOption | undefined {
+  const optionOfKind = (kind: EffectAcpSchema.PermissionOption["kind"]) =>
+    request.options.find((option) => option.kind === kind);
+  if (decision === "acceptForSession") {
+    // Agents may offer only allow_once, and answering "cancelled" would stop the turn the user approved.
+    return optionOfKind("allow_always") ?? optionOfKind("allow_once");
+  }
+  return optionOfKind(decision === "accept" ? "allow_once" : "reject_once");
+}
+
 function selectPermissionOptionId(
   request: EffectAcpSchema.RequestPermissionRequest,
   decision: Exclude<ProviderApprovalDecision, "cancel">,
 ): string | undefined {
-  const optionIdOfKind = (kind: EffectAcpSchema.PermissionOption["kind"]) =>
-    request.options.find((option) => option.kind === kind)?.optionId;
-  if (decision === "acceptForSession") {
-    // Agents may offer only allow_once, and answering "cancelled" would stop the turn the user approved.
-    return optionIdOfKind("allow_always") ?? optionIdOfKind("allow_once");
-  }
-  return optionIdOfKind(decision === "accept" ? "allow_once" : "reject_once");
+  return selectPermissionOption(request, decision)?.optionId;
 }
 
 // Prefer allow-once; allow-always can persist beyond the session.
@@ -8313,7 +8321,23 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         ) {
           yield* closeTextStreams(context);
           const parsed = parsePermissionRequest(params);
-          const approvalOptions = flavor.approvalOptions?.(params);
+          const approvalOptions =
+            flavor.approvalOptions?.(params) ??
+            (flavor.answerablePermissionOptions === undefined
+              ? undefined
+              : [
+                  { decision: "cancel", label: "Cancel" } as const,
+                  ...(["decline", "acceptForSession", "accept"] as const).flatMap((decision) => {
+                    const option = selectPermissionOption(params, decision);
+                    if (
+                      option === undefined ||
+                      (decision === "acceptForSession" && option.kind !== "allow_always")
+                    ) {
+                      return [];
+                    }
+                    return [{ decision, label: option.name.trim() || decision }];
+                  }),
+                ]);
           const nativeRequestId = params.toolCall.toolCallId;
           const requestId = yield* idAllocator.allocate.runtimeRequest({
             driver,
@@ -9416,7 +9440,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     _tag: "Pending" as const,
                     pending: yield* beginApprovalRequest(
                       approvalContext,
-                      params,
+                      answerableParams,
                       handlerGeneration,
                       transportRequestId,
                     ),
@@ -12730,9 +12754,10 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     : appContextEntries.map(formatAcpAppContextEntry).join("\n");
               const appContextSequence =
                 appContextEntries.length === 0 ? 0 : ++context.appContextSequence;
-              const steerId = yield* steering
+              const steerResult = yield* steering
                 .send(runtime, context.nativeThreadId, steerText, images)
                 .pipe(
+                  Effect.timeoutOption(STEER_REQUEST_TIMEOUT),
                   Effect.catch((cause) =>
                     Effect.gen(function* () {
                       if (cause._tag === "AcpRequestError" && cause.code === -32601) {
@@ -12768,6 +12793,14 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     }),
                   ),
                 );
+              if (Option.isNone(steerResult)) {
+                return yield* new ProviderAdapter.ProviderAdapterSteerRunError({
+                  ...target,
+                  deliveryUnconfirmed: true,
+                  cause: new Error("Timed out waiting for steering response."),
+                });
+              }
+              const steerId = steerResult.value;
               let steerConfirmed = true;
               if (steerId !== undefined) {
                 const injected = steerInjection(steerId);

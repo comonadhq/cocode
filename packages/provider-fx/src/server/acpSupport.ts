@@ -29,7 +29,7 @@ export const FX_DRIVER_KIND = ProviderDriverKind.make("fx");
 export const FX_DEFAULT_MODEL_SLUG = "default";
 const FX_PROVIDER_CONFIG_ID = "provider";
 const FX_MODEL_CONFIG_ID = "model";
-const FX_MODE_CONFIG_ID = "mode";
+export const FX_MODE_CONFIG_ID = "mode";
 const FX_EFFORT_CONFIG_ID = "effort";
 const FX_DEFAULT_EFFORT = "medium";
 

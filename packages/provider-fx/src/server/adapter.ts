@@ -11,6 +11,7 @@ import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import type * as EffectAcpErrors from "effect-acp/errors";
+import type * as EffectAcpSchema from "effect-acp/compat";
 
 import type * as McpProviderSessions from "@cocode/provider-core/server/McpProviderSessions";
 import type * as ProviderHost from "@cocode/provider-core/server/ProviderHost";
@@ -22,6 +23,7 @@ import {
   FX_SESSION_META,
   fxPermissionDisposition,
   type FxModelChoice,
+  FX_MODE_CONFIG_ID,
   fxToolCallWasCancelled,
   fxSessionModeForPolicy,
   makeFxAcpRuntime,
@@ -63,6 +65,11 @@ const FxProviderCapabilitiesV2 = {
     ...AcpProviderCapabilitiesV2.tools,
     supportsMcpTools: true,
   },
+  turns: {
+    ...AcpProviderCapabilitiesV2.turns,
+    // fx steers with text only; a steer with attachments restarts the turn.
+    activeSteeringAcceptsAttachments: false,
+  },
   checkpointing: {
     ...AcpProviderCapabilitiesV2.checkpointing,
     providerCanReadConversationSnapshot: true,
@@ -73,6 +80,13 @@ const FxProviderCapabilitiesV2 = {
     emitsSubagentLifecycle: true,
   },
 } satisfies OrchestrationV2ProviderCapabilities;
+
+const decodeFxSteeringCapability = Schema.decodeUnknownOption(
+  Schema.Struct({ fx: Schema.Struct({ steering: Schema.Literal(true) }) }),
+);
+/** fx 0.0.18+ advertises steering; a `session/prompt` marked `fx.steer` then joins the running turn. */
+const fxSteersWithPrompt = (initializeResult: EffectAcpSchema.InitializeResponse) =>
+  Option.isSome(decodeFxSteeringCapability(initializeResult.agentCapabilities?._meta));
 
 const FxSubagentRequest = Schema.Union([
   Schema.Struct({
@@ -221,11 +235,14 @@ function makeFxAcpAdapterFlavor(options: FxAdapterV2Options): AcpAdapterV2Flavor
         cwd === undefined ? undefined : options.defaultChoice?.(cwd),
       ).pipe(Effect.tap(() => applyFxEffortDefault(runtime, modelSelection)));
     },
-    sessionModeForPolicy: fxSessionModeForPolicy,
+    ownedModelOptionIds: [FX_MODE_CONFIG_ID],
     lockSessionModeToPolicy: true,
+    sessionModeForPolicy: fxSessionModeForPolicy,
     permissionDisposition: fxPermissionDisposition,
     extractSubagentUpdate: extractFxSubagentUpdate,
     isCancelledToolCall: fxToolCallWasCancelled,
+    steersWithPrompt: fxSteersWithPrompt,
+    steerPromptMeta: { fx: { steer: true } },
     ...(options.assertComplete === undefined ? {} : { assertComplete: options.assertComplete }),
   };
 }
