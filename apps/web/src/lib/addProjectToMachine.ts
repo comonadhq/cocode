@@ -16,6 +16,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentProjectClonesAtom } from "../state/projectClones";
 import { projectEnvironment } from "../state/projects";
 import { sourceControlEnvironment } from "../state/sourceControl";
+import { suggestAppAccessForRemote } from "../components/sourceControlAppAccessToast";
 
 /** Matches the server's read cap: a larger file would arrive truncated. */
 export const COPYABLE_FILE_MAX_BYTES = 1024 * 1024;
@@ -150,6 +151,7 @@ export async function addProjectToMachine(
     setFileCopy(requestedKey, null);
     throw new Error(failureMessage(started));
   }
+  void suggestAppAccessForRemote(input.target.environmentId, input.remoteUrl);
   const { projectId } = started.value;
   const targetRef = { environmentId: input.target.environmentId, projectId };
   const copyKey = scopedProjectKey(targetRef);

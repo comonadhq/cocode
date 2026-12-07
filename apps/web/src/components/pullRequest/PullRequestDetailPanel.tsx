@@ -118,6 +118,7 @@ import { PullRequestBaseBranch } from "./PullRequestBaseBranch";
 import { PullRequestDetailCrumbs } from "./PullRequestDetailCrumbs";
 import { PullRequestTitleEditor } from "./PullRequestTitleEditor";
 import { PullRequestActivityUnavailableState } from "./PullRequestActivityUnavailableState";
+import { SourceControlAppAccessNotice } from "../SourceControlAppAccessNotice";
 import { DiffPanelLoadingState } from "../DiffPanelShell";
 import { PullRequestsUnavailableState } from "./PullRequestsUnavailableState";
 import type { PullRequestAgentSelectionInput } from "./PullRequestCodeTab";
@@ -1918,6 +1919,14 @@ export function PullRequestDetailPanel({
           </PullRequestDetailTabBar>
         ) : null}
       </div>
+
+      <SourceControlAppAccessNotice
+        environmentId={environmentId}
+        provider={handoffSummary?.provider ?? listEntry?.provider ?? repositoryIdentity?.provider}
+        host={reference.host}
+        repository={reference.repository}
+        className="border-b border-border/60"
+      />
 
       <div
         className="relative flex min-h-0 flex-1 flex-col overflow-hidden"

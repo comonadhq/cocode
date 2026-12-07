@@ -7,6 +7,7 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { IssueTemplateList } from "@cocode/contracts";
+import * as GitHubAppSignIn from "./GitHubAppSignIn.ts";
 import * as GitHubCredentials from "./GitHubCredentials.ts";
 import * as GitHubRest from "./GitHubRest.ts";
 import * as GitHubQuota from "./GitHubQuota.ts";
@@ -156,6 +157,7 @@ function transport(httpClient: HttpClient.HttpClient) {
         GitHubQuota.layer,
         SourceControlRateLimit.layer,
         Layer.mock(GitHubCredentials.GitHubCredentials)({
+          saved: () => Effect.succeedNone,
           get: (host) =>
             Effect.succeed({
               host,
@@ -163,6 +165,11 @@ function transport(httpClient: HttpClient.HttpClient) {
               source: "gh" as const,
               fingerprint: "test",
             }),
+        }),
+        Layer.mock(GitHubAppSignIn.GitHubAppSignIn)({
+          enabled: false,
+          token: () => Effect.succeedNone,
+          invalidate: () => Effect.void,
         }),
         Layer.succeed(HttpClient.HttpClient, httpClient),
       ),

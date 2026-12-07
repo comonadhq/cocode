@@ -100,6 +100,9 @@ export class GitHubGraphQlAuth extends GraphQLMiddleware.Service<
                     headers: responseHeaders,
                     ...(answer.errors === undefined ? {} : { graphqlErrors: answer.errors }),
                   });
+                  const withheld = (answer.errors ?? []).some(
+                    (error) => error["type"] === "NOT_FOUND" || error["type"] === "FORBIDDEN",
+                  );
                   return rateLimited
                     ? { _tag: "RateLimited" as const, status, headers: responseHeaders }
                     : {
@@ -112,6 +115,7 @@ export class GitHubGraphQlAuth extends GraphQLMiddleware.Service<
                               ? Headers.remove(responseHeaders, CREDENTIAL_SOURCE_HEADER)
                               : Headers.set(responseHeaders, CREDENTIAL_SOURCE_HEADER, source),
                         },
+                        withheld,
                         status,
                         headers: responseHeaders,
                       };
