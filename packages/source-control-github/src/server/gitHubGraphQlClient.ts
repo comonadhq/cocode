@@ -56,7 +56,7 @@ export const isNotFoundOnly = (error: unknown): boolean =>
         path.slice(1).every((segment) => typeof segment === "number") ||
         (path.length === 2 &&
           path[0] === "repository" &&
-          (path[1] === "pullRequest" || path[1] === "issueOrPullRequest"))),
+          (path[1] === "issue" || path[1] === "pullRequest" || path[1] === "issueOrPullRequest"))),
   );
 
 export const describeErrors = (error: GraphQLClientError.GraphQLClientError) =>

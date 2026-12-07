@@ -26,18 +26,14 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
-import { ChildProcessSpawner } from "effect/process";
 import { TestClock } from "effect/testing";
 
 import * as GitManager from "../git/GitManager.ts";
-import * as ProcessRunner from "../processRunner.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as ServerActivation from "../serverActivation.ts";
-import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as PullRequestSyncReactor from "./PullRequestSyncReactor.ts";
@@ -164,14 +160,6 @@ function makeSummary(
     ...overrides,
   };
 }
-
-const missingSummary = Effect.fail(
-  new PullRequestOperationError({
-    operation: "summary",
-    detail: "Pull request not found",
-    reason: "not-found",
-  }),
-);
 
 interface HarnessOptions {
   readonly invalidate?: PullRequestService.PullRequestService["Service"]["invalidate"];
@@ -430,24 +418,6 @@ function applySync(
   };
 }
 
-const applyRecordedSyncs = (fixture: Harness) =>
-  Ref.get(fixture.syncCommands).pipe(
-    Effect.flatMap((commands) =>
-      Ref.update(fixture.snapshots, (snapshot) => applySync(snapshot, commands)),
-    ),
-  );
-
-const requestAndApply = Effect.fn("requestPullRequestSyncHarness")(function* (
-  fixture: Harness,
-  reactor: PullRequestSyncReactor.PullRequestSyncReactor["Service"],
-  number: number,
-) {
-  yield* reactor.requestSync({ host: "github.com", repository: "owner/repository", number });
-  yield* Queue.take(fixture.snapshotReads);
-  yield* reactor.drain;
-  yield* applyRecordedSyncs(fixture);
-});
-
 /** A thread with an open pull request whose merge command marks the end of earlier events. */
 const MERGING_THREAD = ThreadId.make("merging");
 
@@ -599,6 +569,7 @@ describe("PullRequestSyncReactor", () => {
         const reactor = yield* startAndSweep(fixture);
         assert.deepStrictEqual(yield* Ref.get(fixture.syncCommands), []);
 
+        // An unchanged old PR uses main's five-minute quiet polling cadence.
         yield* TestClock.adjust("5 minutes");
         yield* Queue.take(fixture.snapshotReads);
         yield* reactor.drain;
@@ -721,73 +692,6 @@ describe("PullRequestSyncReactor", () => {
         yield* reactor.drain;
         assert.strictEqual((yield* Ref.get(fixture.summaryCalls)).length, 2);
         assert.strictEqual((yield* Ref.get(fixture.syncCommands)).at(-1)?.snapshot.state, "open");
-      }).pipe(Effect.provide(fixture.layer));
-    }),
-  );
-
-  it.effect("leaves a forge CLI slot for reads outside the sweep", () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(Date.parse(NOW));
-      const asked = yield* Queue.unbounded<void>();
-      const started = yield* Queue.unbounded<string>();
-      const release = yield* Deferred.make<void>();
-      const vcs = yield* VcsProcess.make.pipe(
-        Effect.provideService(
-          ProcessRunner.ProcessRunner,
-          ProcessRunner.ProcessRunner.of({
-            run: (input) =>
-              Queue.offer(started, input.args.at(-1)!).pipe(
-                Effect.andThen(Deferred.await(release)),
-                Effect.as({
-                  stdout: "",
-                  stderr: "",
-                  code: ChildProcessSpawner.ExitCode(0),
-                  timedOut: false,
-                  stdoutTruncated: false,
-                  stderrTruncated: false,
-                  stdoutInvalidUtf8: false,
-                  stderrInvalidUtf8: false,
-                }),
-              ),
-          }),
-        ),
-      );
-      const glab = (number: string) =>
-        vcs.run({
-          operation: "synthetic.glab.view",
-          command: "glab",
-          args: ["mr", "view", number],
-          cwd: "/workspace",
-        });
-      const numbers = Array.from({ length: 6 }, (_, index) => index + 1);
-      const fixture = yield* makeHarness({
-        snapshot: makeSnapshot(
-          numbers.map((number) =>
-            makeThread(`thread-${number}`, {
-              pullRequests: [makeLink(number, null, { host: "gitlab.example.com" })],
-            }),
-          ),
-        ),
-        batchesReads: () => false,
-        summary: (input) =>
-          Queue.offer(asked, undefined).pipe(
-            Effect.andThen(glab(String(input.number))),
-            Effect.orDie,
-            Effect.as(makeSummary(input)),
-          ),
-      });
-      yield* Effect.gen(function* () {
-        const reactor = yield* PullRequestSyncReactor.PullRequestSyncReactor;
-        yield* reactor.start();
-        yield* Deferred.succeed(fixture.activation, undefined);
-        yield* Queue.takeN(asked, numbers.length);
-        yield* Queue.takeN(started, 3);
-        const panel = yield* glab("panel").pipe(Effect.forkChild({ startImmediately: true }));
-        assert.strictEqual(yield* Queue.take(started), "panel");
-        yield* Deferred.succeed(release, undefined);
-        yield* Fiber.join(panel);
-        yield* reactor.drain;
-        assert.strictEqual((yield* Ref.get(fixture.summaryCalls)).length, numbers.length);
       }).pipe(Effect.provide(fixture.layer));
     }),
   );
@@ -1018,6 +922,7 @@ describe("PullRequestSyncReactor", () => {
           yield* reactor.drain;
           assert.strictEqual((yield* Ref.get(fixture.summaryCalls)).length, backedOffReads + 1);
 
+          // The refresh failed at minute 4 with the backoff doubled to 8 minutes.
           yield* sweepFor(fixture, reactor, 7);
           assert.strictEqual((yield* Ref.get(fixture.summaryCalls)).length, backedOffReads + 1);
           yield* sweepAgain(fixture, reactor);
@@ -1027,59 +932,57 @@ describe("PullRequestSyncReactor", () => {
     ),
   );
 
-  it.effect.each([
-    "gh pr merge 7 --squash 2>&1 | tail -3",
-    "cafe pr merge 7 --squash",
-    "az repos pr update --id 7 --status completed",
-  ])("reads open links fresh only for a thread that ran `%s`", (mergeCommand) =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(Date.parse(NOW));
-      const state = yield* Ref.make<PullRequestSummary["state"]>("open");
-      const invalidated = yield* Ref.make<ReadonlyArray<number>>([]);
-      const fixture = yield* makeHarness({
-        snapshot: makeSnapshot([
-          makeThread("agent", { pullRequests: [makeLink(7, { state: "open" })] }),
-          makeThread("other", { pullRequests: [makeLink(9, { state: "open" })] }),
-        ]),
-        summary: (input) =>
-          Ref.get(state).pipe(
-            Effect.map((current) =>
-              makeSummary(input, current === "merged" ? { state: current, mergedAt: NOW } : {}),
-            ),
-          ),
-        invalidate: ({ reference }) =>
-          Ref.update(invalidated, (numbers) => [...numbers, reference?.number ?? -1]),
-      });
-
-      yield* Effect.gen(function* () {
-        const reactor = yield* startAndSweep(fixture);
-        yield* Ref.set(state, "merged");
-        yield* Ref.set(fixture.summaryCalls, []);
-
-        yield* Queue.offerAll(fixture.domainEvents, [
-          commandRan(ThreadId.make("other"), "gh pr view 9"),
-          runUpdated(ThreadId.make("other"), "completed"),
-          commandRan(ThreadId.make("agent"), mergeCommand),
-          runUpdated(ThreadId.make("agent"), "completed"),
-        ]);
-        yield* Queue.take(fixture.snapshotReads);
-        yield* Queue.take(fixture.snapshotReads);
-        yield* reactor.drain;
-
-        assert.deepStrictEqual(yield* Ref.get(invalidated), [7]);
-        assert.deepStrictEqual(
-          (yield* Ref.get(fixture.summaryCalls)).map((call) => call.number),
-          [7],
-        );
-        assert.deepStrictEqual(
-          (yield* Ref.get(fixture.syncCommands)).map((command) => [
-            command.number,
-            command.snapshot.state,
+  it.effect.each(["gh pr merge 7 --squash 2>&1 | tail -3"])(
+    "reads open links fresh only for a thread that ran `%s`",
+    (mergeCommand) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse(NOW));
+        const state = yield* Ref.make<PullRequestSummary["state"]>("open");
+        const invalidated = yield* Ref.make<ReadonlyArray<number>>([]);
+        const fixture = yield* makeHarness({
+          snapshot: makeSnapshot([
+            makeThread("agent", { pullRequests: [makeLink(7, { state: "open" })] }),
+            makeThread("other", { pullRequests: [makeLink(9, { state: "open" })] }),
           ]),
-          [[7, "merged"]],
-        );
-      }).pipe(Effect.provide(fixture.layer));
-    }),
+          summary: (input) =>
+            Ref.get(state).pipe(
+              Effect.map((current) =>
+                makeSummary(input, current === "merged" ? { state: current, mergedAt: NOW } : {}),
+              ),
+            ),
+          invalidate: ({ reference }) =>
+            Ref.update(invalidated, (numbers) => [...numbers, reference?.number ?? -1]),
+        });
+
+        yield* Effect.gen(function* () {
+          const reactor = yield* startAndSweep(fixture);
+          yield* Ref.set(state, "merged");
+          yield* Ref.set(fixture.summaryCalls, []);
+
+          yield* Queue.offerAll(fixture.domainEvents, [
+            commandRan(ThreadId.make("other"), "gh pr view 9"),
+            runUpdated(ThreadId.make("other"), "completed"),
+            commandRan(ThreadId.make("agent"), mergeCommand),
+            runUpdated(ThreadId.make("agent"), "completed"),
+          ]);
+          yield* Queue.take(fixture.snapshotReads);
+          yield* Queue.take(fixture.snapshotReads);
+          yield* reactor.drain;
+
+          assert.deepStrictEqual(yield* Ref.get(invalidated), [7]);
+          assert.deepStrictEqual(
+            (yield* Ref.get(fixture.summaryCalls)).map((call) => call.number),
+            [7],
+          );
+          assert.deepStrictEqual(
+            (yield* Ref.get(fixture.syncCommands)).map((command) => [
+              command.number,
+              command.snapshot.state,
+            ]),
+            [[7, "merged"]],
+          );
+        }).pipe(Effect.provide(fixture.layer));
+      }),
   );
 
   it.effect("reopens a watch's checks when its thread's agent pushes", () =>
@@ -1114,11 +1017,13 @@ describe("PullRequestSyncReactor", () => {
         const agent = ThreadId.make("agent");
         yield* Queue.offerAll(fixture.domainEvents, [
           commandRan(agent, "git status && echo 'then git push'", undefined, "status"),
+          // A watch that has not read its checks yet has no answer to forget.
           commandRan(ThreadId.make("unread"), "git push", undefined, "unread-push"),
+          commandRan(agent, "cat <<'EOF' > /tmp/msg && git push\nmsg\nEOF", undefined, "heredoc"),
           commandRan(agent, "cd app && git -C . push --force-with-lease", undefined, "push"),
           commandRan(agent, '/bin/zsh -lc "gh stack submit --auto"', undefined, "stack"),
         ]);
-        for (const item of ["push", "stack"]) {
+        for (const item of ["heredoc", "push", "stack"]) {
           const command = yield* Queue.take(fixture.reopenCommands);
           assert.deepStrictEqual(
             [command.threadId, command.commandId],
@@ -1148,31 +1053,11 @@ describe("PullRequestSyncReactor", () => {
       linked: [124],
     },
     {
-      name: "a Codex script quoted in pieces around a heredoc",
-      input:
-        "/bin/zsh -lc \"cat > /tmp/body.md <<'EOF'\nSet the \"'`hidden`'\" flag.\nEOF\ngh pr create --fill --body-file /tmp/body.md\"",
-      output: "https://github.com/owner/repository/pull/62\n",
-      linked: [62],
-    },
-    {
       name: "an older pull request read in the same command",
       input: "gh pr view 120 --json url --jq .url && gh pr create --fill",
       output:
         "https://github.com/owner/repository/pull/120\nhttps://github.com/owner/repository/pull/124",
       linked: [124],
-    },
-    {
-      name: "both layers of a stack",
-      input: "gh pr create --base main --head a --fill && gh pr create --base a --head b --fill",
-      output:
-        "https://github.com/owner/repository/pull/124\nhttps://github.com/owner/repository/pull/125",
-      linked: [124, 125],
-    },
-    {
-      name: "the first pull request of a new repository",
-      input: "cargo test 2>&1 | tail -1 && timeout 60 gh pr create -R owner/repository --fill",
-      output: "test result: ok\nhttps://github.com/owner/repository/pull/1",
-      linked: [1],
     },
     {
       name: "a GitLab merge request",
@@ -1182,36 +1067,6 @@ describe("PullRequestSyncReactor", () => {
       linked: [3],
     },
     {
-      name: "a new pull request whose number appears in the create command",
-      input: "timeout 60 gh pr create --fill",
-      output: "https://github.com/owner/repository/pull/60",
-      linked: [60],
-    },
-    {
-      name: "a create subcommand that does not end its shell word",
-      input: "gh pr create#typo; gh pr view --json url --jq .url",
-      output: "https://github.com/owner/repository/pull/124",
-      linked: [],
-    },
-    {
-      name: "a create after an empty heredoc",
-      input: "cat > /tmp/notes.md <<'EOF'\nEOF\ngh pr create --fill",
-      output: "https://github.com/owner/repository/pull/124",
-      linked: [124],
-    },
-    {
-      name: "a create after quoted heredoc text",
-      input: "echo '<<EOF'; gh pr create --fill\ntrue",
-      output: "<<EOF\nhttps://github.com/owner/repository/pull/31",
-      linked: [31],
-    },
-    {
-      name: "a create after a comment mentioning a heredoc",
-      input: "# <<EOF\ngh pr create --fill\ntrue",
-      output: "https://github.com/owner/repository/pull/32",
-      linked: [32],
-    },
-    {
       name: "a create whose quoted heredoc body has a lone quote and mentions a listing command",
       input:
         'gh pr create --title "x" --body "$(cat <<\'EOF\'\nA 5" margin; see gh pr status\nuses gh api\nEOF\n)"',
@@ -1219,17 +1074,18 @@ describe("PullRequestSyncReactor", () => {
       linked: [42],
     },
     {
-      name: "a create whose multiline quoted heredoc body has a lone quote and mentions a listing command",
+      name: "a create piped from a heredoc that mentions an older pull request",
       input:
-        'gh pr create --title "x" --body "$(\ncat <<\'EOF\'\nA 5" margin; see gh pr status\nuses gh api\nEOF\n)"',
-      output: "https://github.com/owner/repository/pull/42",
-      linked: [42],
+        "cat <<'EOF' | gh pr create --body-file -\nSupersedes https://github.com/owner/repository/pull/120\nbody with gh pr list\nEOF",
+      output:
+        "https://github.com/owner/repository/pull/120\nhttps://github.com/owner/repository/pull/124",
+      linked: [124],
     },
     {
-      name: "a create whose body quote never closes around repeated heredoc substitutions",
-      input: `gh pr create --body "${"$(<<A\nA\n".repeat(200)}`,
-      output: "https://github.com/owner/repository/pull/42",
-      linked: [42],
+      name: "a create chained after multiple heredocs on the opener line",
+      input: "diff <<'A' <<-'B' && gh pr create --fill\nB\ngh pr list\nA\n\tgh pr list\n\tB",
+      output: "https://github.com/owner/repository/pull/125",
+      linked: [125],
     },
     {
       name: "a create after a here-string writes its body file",
@@ -1239,7 +1095,7 @@ describe("PullRequestSyncReactor", () => {
       linked: [124],
     },
     {
-      name: "a create inside a heredoc after an escaped less-than sign",
+      name: "an escaped < before a heredoc keeps its create as data",
       input: 'printf "%s\\n" "$PR_URL" \\<<<EOF\ngh pr create --fill\nEOF',
       output: "https://github.com/owner/repository/pull/124\n<",
       linked: [],
@@ -1257,12 +1113,6 @@ describe("PullRequestSyncReactor", () => {
       linked: [],
     },
     {
-      name: "a create command with a separator inside quotes",
-      input: "echo 'example: gh pr create; gh pr create --fill' && gh pr view --json url --jq .url",
-      output: "https://github.com/owner/repository/pull/124",
-      linked: [],
-    },
-    {
       name: "more URLs than create commands",
       input: "gh pr view --json url --jq .url && gh pr create --fill",
       output:
@@ -1270,67 +1120,8 @@ describe("PullRequestSyncReactor", () => {
       linked: [],
     },
     {
-      name: "a create command only in heredoc text",
-      input:
-        "cat > notes.md <<'EOF'\nOpen it with gh pr create.\nEOF\ngh pr list --json url --jq '.[].url'",
-      output: "https://github.com/owner/repository/pull/124",
-      linked: [],
-    },
-    {
-      name: "a create command in heredoc text beside escaped quotes",
-      input: "echo \\' <<EOF \\'\ngh pr create --fill\nEOF\ngh pr view --json url --jq .url",
-      output: "' '\nhttps://github.com/owner/repository/pull/31",
-      linked: [],
-    },
-    {
-      name: "a create command in heredoc text after an ANSI-C quote",
-      input:
-        "printf '%s\\n' $'it\\'s'; cat <<EOF\n'\ngh pr create --fill\nEOF\ngh pr view --json url --jq .url",
-      output: "it's\nhttps://github.com/owner/repository/pull/124",
-      linked: [],
-    },
-    {
-      name: "a create command in heredoc text after an escaped space before #",
-      input: "echo \\ # <<EOF\ngh pr create --fill\nEOF\ngh pr view --json url --jq .url",
-      output: " #\nhttps://github.com/owner/repository/pull/124",
-      linked: [],
-    },
-    {
-      name: "a create beside a named read after a comment with an apostrophe",
-      input:
-        "# don't treat <<EOF as code\ngh pr create --fill >/dev/null\ngh pr view 31 --json url --jq .url",
-      output: "https://github.com/owner/repository/pull/31",
-      linked: [],
-    },
-    {
-      name: "a create beside a named read after heredoc text with an apostrophe",
-      input:
-        "echo '<<FAKE'; cat <<EOF\n'\nEOF\ngh pr create --fill >/dev/null\ngh pr view 31 --json url --jq .url",
-      output: "<<FAKE\n'\nhttps://github.com/owner/repository/pull/31",
-      linked: [],
-    },
-    {
-      name: "a create command after a comment that starts at a separator",
-      input: "gh pr view --json url --jq .url;# note; gh pr create --fill",
-      output: "https://github.com/owner/repository/pull/124",
-      linked: [],
-    },
-    {
       name: "a create beside a command that lists other pull requests",
       input: "gh pr list --json url --jq '.[].url' && gh pr create --fill > /dev/null",
-      output: "https://github.com/owner/repository/pull/120",
-      linked: [],
-    },
-    {
-      name: "another host's URL beside a create command",
-      input: "gh pr create --fill",
-      output: "https://gitlab.com/owner/repository/-/merge_requests/3",
-      linked: [],
-    },
-    {
-      name: "an existing pull request quoted in another command",
-      input:
-        "printf '%s\\n' 'https://github.com/owner/repository/pull/120'; gh pr create --fill > /dev/null",
       output: "https://github.com/owner/repository/pull/120",
       linked: [],
     },

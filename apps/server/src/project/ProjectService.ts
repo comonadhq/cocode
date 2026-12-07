@@ -10,8 +10,10 @@ import {
   type ProjectSnapshot,
   type ThreadId,
 } from "@cocode/contracts";
+import * as HostProcess from "@cocode/shared/HostProcess";
 import * as KeyedLock from "@cocode/shared/KeyedLock";
 import * as Clock from "effect/Clock";
+import { isWslSharePath, normalizeProjectPathForComparison } from "@cocode/shared/path";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -108,6 +110,7 @@ export class ProjectNotEmptyError extends Schema.TaggedError<ProjectNotEmptyErro
   }
 }
 
+/** A change the project's rules refuse, such as an invalid script ID: the caller's input is wrong, nothing failed. */
 export class ProjectInvalidError extends Schema.TaggedError<ProjectInvalidError>()(
   "ProjectInvalidError",
   { projectId: ProjectId, detail: Schema.String },
@@ -165,6 +168,10 @@ export class ProjectService extends Context.Service<
       workspaceRoot: string,
       options?: { readonly includeDeleted?: boolean },
     ) => Effect.Effect<Option.Option<Project>, ProjectOperationError>;
+    /**
+     * Where to scan `cwd`'s workspace inventory. A thread's removed managed worktree scans its
+     * project, which turn start recreates the worktree from; anything else, or a failure, is `cwd`.
+     */
     readonly workspaceScanDirectory: (cwd: string) => Effect.Effect<string>;
     readonly snapshot: Effect.Effect<ProjectSnapshot, ProjectOperationError>;
     /**
@@ -236,15 +243,20 @@ export const make = Effect.gen(function* () {
   // Clients read `trackedFolders` off the project, so the stored list is brought back in step
   // with the disk when a project is read, at most this often. Server work reads the disk itself.
   const folderSyncDue = new Map<ProjectId, number>();
+  const scanningRoots = new Set<string>();
   const syncFolders = Effect.fn("ProjectService.syncFolders")(function* (
     row: ProjectStore.ProjectRow,
   ) {
     const now = yield* Clock.currentTimeMillis;
-    if ((folderSyncDue.get(row.projectId) ?? 0) > now) return;
+    // A pending filesystem read can outlive the refresh interval and still hold a libuv worker.
+    if ((folderSyncDue.get(row.projectId) ?? 0) > now || scanningRoots.has(row.workspaceRoot))
+      return;
+    scanningRoots.add(row.workspaceRoot);
     folderSyncDue.set(row.projectId, now + FOLDER_SYNC_INTERVAL_MS);
     const discovered = yield* discoverFolders(row.workspaceRoot).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(Path.Path, path),
+      Effect.ensuring(Effect.sync(() => scanningRoots.delete(row.workspaceRoot))),
     );
     if (sameProjectFolders(mergeProjectFolders(discovered, row.trackedFolders), row.trackedFolders))
       return;
@@ -377,6 +389,19 @@ export const make = Effect.gen(function* () {
     ).pipe(Effect.andThen(withDiscovered(workspaceRoot, normalized)));
   });
 
+  // Git for Windows can't trust an index written inside the distro and rereads every file across the
+  // share, so git status can hit its timeout. Checked before normalizing, which already stats the share.
+  const rejectWslSharePath = Effect.fn("ProjectService.rejectWslSharePath")(function* (
+    projectId: ProjectId,
+    workspaceRoot: string,
+  ) {
+    if (!isWslSharePath(workspaceRoot) || !(yield* HostProcess.isWindows)) return;
+    return yield* new ProjectInvalidError({
+      projectId,
+      detail: `${workspaceRoot.trim()} is inside WSL. Add it to the WSL backend instead of the Windows one.`,
+    });
+  });
+
   const commit = Effect.fn("ProjectService.commit")(function* (
     initial: ProjectCommand,
     // Decides the command from the row as it is under the project's lock; null commits nothing.
@@ -384,9 +409,9 @@ export const make = Effect.gen(function* () {
     refine?: (
       current: ProjectStore.ProjectRow | undefined,
     ) => Effect.Effect<ProjectCommand | null, ProjectServiceError>,
-    // Runs under the same lock only when this call commits, so retries skip it and writes keep
-    // the commit order.
-    onCommitted?: Effect.Effect<void, ProjectOperationError>,
+    // Runs under the same lock just before the command first commits; a failure commits nothing,
+    // so a retry runs it again, while a retry of a committed command skips it.
+    beforeCommit?: Effect.Effect<void, ProjectOperationError>,
   ) {
     const { projectId } = initial;
     const dispatchError = (cause: unknown) =>
@@ -420,14 +445,14 @@ export const make = Effect.gen(function* () {
         now,
       });
       if (Result.isSuccess(planned)) {
-        const { receipt, committed } = yield* eventSink.commitProjectCommand({
+        const { receipt } = yield* eventSink.commitProjectCommand({
           commandId: command.commandId,
           projectId,
           commandType: command.type,
           acceptedAt: now,
           event: planned.success,
+          ...(beforeCommit === undefined ? {} : { beforeCommit }),
         });
-        if (committed && onCommitted !== undefined) yield* onCommitted;
         return { receipt };
       }
       const receipt = yield* eventSink.commitRejectedProjectCommand({
@@ -444,7 +469,10 @@ export const make = Effect.gen(function* () {
         projectId,
         workspaceRoot === undefined
           ? planAndCommit
-          : workspaceLocks.withLock(workspaceRoot, planAndCommit),
+          : workspaceLocks.withLock(
+              normalizeProjectPathForComparison(workspaceRoot),
+              planAndCommit,
+            ),
       )
       .pipe(Effect.mapError(dispatchError));
     if (outcome === null) return;
@@ -521,7 +549,14 @@ export const make = Effect.gen(function* () {
             .list({ includeDeleted: true })
             .pipe(
               Effect.map((rows) =>
-                Option.fromUndefinedOr(rows.find((row) => row.workspaceRoot === normalized)),
+                Option.fromUndefinedOr(
+                  rows.find((row) => row.workspaceRoot === normalized) ??
+                    rows.find(
+                      (row) =>
+                        normalizeProjectPathForComparison(row.workspaceRoot) ===
+                        normalizeProjectPathForComparison(normalized),
+                    ),
+                ),
               ),
             )
         : projects.findActiveByWorkspaceRoot(normalized)
@@ -578,6 +613,7 @@ export const make = Effect.gen(function* () {
 
   const create: ProjectService["Service"]["create"] = Effect.fn("ProjectService.create")(
     function* (input) {
+      yield* rejectWslSharePath(input.projectId, input.workspaceRoot);
       const workspaceRoot = yield* normalizeWorkspaceRoot({
         projectId: input.projectId,
         workspaceRoot: input.workspaceRoot,
@@ -596,11 +632,17 @@ export const make = Effect.gen(function* () {
           projectId: input.projectId,
           title: input.title,
           workspaceRoot,
+          ...(input.defaultModelSelection === undefined
+            ? {}
+            : { defaultModelSelection: input.defaultModelSelection }),
           ...(input.scripts === undefined ? {} : { scripts: input.scripts }),
           trackedFolders,
         },
         undefined,
-        saveProjectSettings(input.projectId, { scripts: input.scripts }),
+        saveProjectSettings(input.projectId, {
+          scripts: input.scripts,
+          defaultModelSelection: input.defaultModelSelection,
+        }),
       );
       yield* projectEnrichment.invalidate([workspaceRoot]);
       return yield* readCommitted(input.projectId);
@@ -614,6 +656,9 @@ export const make = Effect.gen(function* () {
         return yield* new ProjectNotFoundError({ projectId: input.projectId });
       }
       const previousRoot = existing.value.workspaceRoot;
+      if (input.workspaceRoot !== undefined && input.workspaceRoot !== previousRoot) {
+        yield* rejectWslSharePath(input.projectId, input.workspaceRoot);
+      }
       const workspaceRoot =
         input.workspaceRoot === undefined
           ? previousRoot
@@ -789,6 +834,7 @@ export const make = Effect.gen(function* () {
           (cause) => new ProjectOperationError({ operation: "list-threads", projectId, cause }),
         ),
       );
+    // Newest first: a source deleted while its fork lives keeps the pages that fork shows.
     const projectThreads = [...snapshot.threads, ...snapshot.archivedThreads].sort(
       (a, b) => DateTime.toEpochMillis(b.createdAt) - DateTime.toEpochMillis(a.createdAt),
     );

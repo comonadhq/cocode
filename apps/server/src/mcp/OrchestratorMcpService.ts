@@ -145,7 +145,12 @@ import {
   runtimeModeRank,
   taskPrompt,
 } from "./delegatedTaskModes.ts";
-import { assertTargetWithinLimits, isLiveCallerShell, threadNotFound } from "./threadAccess.ts";
+import {
+  assertTargetWithinLimits,
+  isLiveCallerShell,
+  readableDelegatedTaskId,
+  threadNotFound,
+} from "./threadAccess.ts";
 import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlToken.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
@@ -1619,9 +1624,12 @@ const make = Effect.gen(function* () {
         "This thread link names another environment. Pass its environmentId to read it there.",
       );
     }
+    const delegated = link === null ? readableDelegatedTaskId(threadId) : null;
     const candidates =
       link === null
-        ? [threadId]
+        ? delegated === null
+          ? [threadId]
+          : [threadId, delegated]
         : threadLinkCandidates(link, scope.environmentId).map((candidate) => candidate.threadId);
     let shell: OrchestrationV2ThreadShell | null = null;
     for (const candidate of candidates) {
