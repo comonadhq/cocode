@@ -21,6 +21,7 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as EffectAcpClient from "effect-acp/client";
@@ -161,6 +162,8 @@ export interface AcpSessionRuntimeOptions {
   ) => Effect.Effect<void, never>;
   readonly acpMcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
   readonly httpMcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
+  /** Only for dedicated first-party flavors whose agent takes HTTP MCP servers without advertising them. */
+  readonly acceptsUnadvertisedHttpMcp?: boolean;
   readonly requestLogger?: (event: AcpSessionRequestLogEvent) => Effect.Effect<void, never>;
   readonly protocolLogging?: {
     readonly logIncoming?: boolean;
@@ -1152,6 +1155,8 @@ export class AcpSessionRuntime extends Context.Service<
     readonly drainEvents: Effect.Effect<void>;
     readonly getModeState: Effect.Effect<AcpSessionModeState | undefined>;
     readonly getConfigOptions: Effect.Effect<ReadonlyArray<EffectAcpSchema.SessionConfigOption>>;
+    /** The current configuration options, then each later change. */
+    readonly configOptionChanges: Stream.Stream<ReadonlyArray<EffectAcpSchema.SessionConfigOption>>;
     readonly loadSession: (
       sessionId: string,
       options?: AcpSessionActivationOptions,
@@ -1163,6 +1168,7 @@ export class AcpSessionRuntime extends Context.Service<
     readonly forkSession: (
       sessionId: string,
       options?: AcpSessionActivationOptions,
+      meta?: NonNullable<EffectAcpSchema.ForkSessionRequest["_meta"]>,
     ) => Effect.Effect<AcpSessionRuntimeStartResult, EffectAcpErrors.AcpError>;
     readonly listSessions: (
       cursor?: string,
@@ -1223,7 +1229,6 @@ export class AcpSessionRuntime extends Context.Service<
     readonly request: (
       method: string,
       payload: unknown,
-      queued?: Deferred.Deferred<void>,
     ) => Effect.Effect<unknown, EffectAcpErrors.AcpError>;
     readonly notify: (
       method: string,
@@ -1299,7 +1304,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
     ),
   );
   const assistantSegmentRef = yield* Ref.make<AcpAssistantSegmentState>({ nextSegmentIndex: 0 });
-  const configOptionsRef = yield* Ref.make(sessionConfigOptionsFromSetup(undefined));
+  const configOptionsRef = yield* SubscriptionRef.make(sessionConfigOptionsFromSetup(undefined));
   const initializeStateRef = yield* Ref.make<AcpInitializeState>({ _tag: "NotStarted" });
   const startStateRef = yield* Ref.make<AcpStartState>({ _tag: "NotStarted" });
   const startupMetadataRef = yield* Ref.make<ReadonlyArray<EffectAcpSchema.SessionNotification>>(
@@ -1437,6 +1442,15 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
     logRequest({ method, payload, status: "started" }).pipe(
       Effect.flatMap(() =>
         (options.onStderr ? Effect.raceFirst(effect, Deferred.await(stderrFailure)) : effect).pipe(
+          // Termination closes the runtime scope, and the RPC client interrupts pending requests
+          // when that close beats its delivery of the termination error.
+          Effect.catchCauseIf(Cause.hasInterruptsOnly, (cause) =>
+            Ref.get(terminationErrorRef).pipe(
+              Effect.flatMap(
+                Option.match({ onNone: () => Effect.failCause(cause), onSome: Effect.fail }),
+              ),
+            ),
+          ),
           Effect.catch((error) =>
             enrichProcessExitWithStderr(error).pipe(Effect.flatMap(Effect.fail)),
           ),
@@ -1551,6 +1565,8 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
           ? {}
           : { detached: options.ownDetachedProcessGroup && hostPlatform !== "win32" }),
         shell: containedSpawnCommand.shell,
+        // Without it, closing the runtime waits forever on an agent that ignores SIGTERM.
+        forceKillAfter: "5 seconds",
       }),
     )
     .pipe(
@@ -1781,11 +1797,16 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
 
   const acp = yield* Effect.service(EffectAcpClient.AcpClient).pipe(Effect.provide(acpContext));
 
+  // Counts applied `config_option_update`s; see setConfigOption.
+  const configOptionUpdates = yield* Ref.make(0);
   const processSessionUpdate = (notification: EffectAcpSchema.SessionNotification) =>
-    (notification.update.sessionUpdate === "config_option_update" ||
-    notification.update.sessionUpdate === "current_mode_update"
-      ? Ref.update(sessionChangeCountRef, (count) => count + 1)
-      : Effect.void
+    (notification.update.sessionUpdate === "config_option_update"
+      ? Ref.update(configOptionUpdates, (count) => count + 1).pipe(
+          Effect.andThen(Ref.update(sessionChangeCountRef, (count) => count + 1)),
+        )
+      : notification.update.sessionUpdate === "current_mode_update"
+        ? Ref.update(sessionChangeCountRef, (count) => count + 1)
+        : Effect.void
     ).pipe(
       Effect.andThen(
         handleSessionUpdate({
@@ -1915,7 +1936,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
       value: string | boolean,
       allowUnlistedValue: boolean,
     ): Effect.fn.Return<void, EffectAcpErrors.AcpError> {
-      const configOptions = yield* Ref.get(configOptionsRef);
+      const configOptions = yield* SubscriptionRef.get(configOptionsRef);
       const configOption = findSessionConfigOption(configOptions, configId);
       if (!configOption) {
         return;
@@ -1976,7 +1997,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
       | EffectAcpSchema.ResumeSessionResponse,
   ) {
     const configOptions = sessionConfigOptionsFromSetup(response);
-    yield* Ref.set(configOptionsRef, configOptions);
+    yield* SubscriptionRef.set(configOptionsRef, configOptions);
     yield* Queue.offer(eventQueue, {
       _tag: "ConfigOptionsUpdated",
       configOptions,
@@ -2020,9 +2041,15 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
       sessionSetupResult.configOptions !== undefined &&
       sessionSetupResult.configOptions !== null
     ) {
-      yield* Ref.set(configOptionsRef, sessionConfigOptionsFromSetup(sessionSetupResult));
+      yield* SubscriptionRef.set(
+        configOptionsRef,
+        sessionConfigOptionsFromSetup(sessionSetupResult),
+      );
     } else if (!syntheticReplayIdle) {
-      yield* Ref.set(configOptionsRef, sessionConfigOptionsFromSetup(sessionSetupResult));
+      yield* SubscriptionRef.set(
+        configOptionsRef,
+        sessionConfigOptionsFromSetup(sessionSetupResult),
+      );
     }
     const nextState = {
       sessionId,
@@ -2059,7 +2086,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
       return;
     }
     const { payload, response: lateFiber } = late.value;
-    const provisionalConfigOptions = yield* Ref.get(configOptionsRef);
+    const provisionalConfigOptions = yield* SubscriptionRef.get(configOptionsRef);
     const provisionalModeState = yield* Ref.get(modeStateRef);
     const baselineChangeCount = provisionalChangeCount ?? (yield* Ref.get(sessionChangeCountRef));
     const adoptLateResponse = Effect.fn("AcpSessionRuntime.adoptLateSessionLoad")(function* (
@@ -2073,7 +2100,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
         startState._tag !== "Started" ||
         startState.result !== started ||
         (yield* Ref.get(stoppingRef)) ||
-        (yield* Ref.get(configOptionsRef)) !== provisionalConfigOptions ||
+        (yield* SubscriptionRef.get(configOptionsRef)) !== provisionalConfigOptions ||
         (yield* Ref.get(modeStateRef)) !== provisionalModeState ||
         (yield* Ref.get(sessionChangeCountRef)) !== baselineChangeCount
       ) {
@@ -2261,7 +2288,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
     validateConfigOptionValue(configId, value, options?.allowUnlistedValue === true).pipe(
       Effect.andThen(getStartedState),
       Effect.flatMap((started) =>
-        Ref.get(configOptionsRef).pipe(
+        SubscriptionRef.get(configOptionsRef).pipe(
           Effect.flatMap((configOptions) => {
             const existing = findSessionConfigOption(configOptions, configId);
             if (
@@ -2286,11 +2313,27 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
                     configId,
                     value: String(value),
                   } satisfies EffectAcpSchema.SetSessionConfigOptionRequest);
-            return runLoggedSessionWrite(
-              "session/set_config_option",
-              requestPayload,
-              acp.agent.setSessionConfigOption(requestPayload),
-            ).pipe(Effect.tap((response) => updateConfigOptions(response)));
+            // An update the agent pushed while the write was in flight is
+            // newer than its result: Kiro 2.32 answers a `model` write
+            // without `model`, then advertises it, and that update can be
+            // handled before this fiber resumes. The result then stays out.
+            return Ref.get(configOptionUpdates).pipe(
+              Effect.flatMap((updatesBefore) =>
+                runLoggedSessionWrite(
+                  "session/set_config_option",
+                  requestPayload,
+                  acp.agent.setSessionConfigOption(requestPayload),
+                ).pipe(
+                  Effect.tap((response) =>
+                    Ref.get(configOptionUpdates).pipe(
+                      Effect.flatMap((updatesNow) =>
+                        updatesNow === updatesBefore ? updateConfigOptions(response) : Effect.void,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
           }),
         ),
       ),
@@ -2361,7 +2404,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
           : (activationOptions?.mcpServers ?? options.mcpServers ?? []);
     // Stdio is the only transport every agent must accept; an agent that
     // does not advertise http rejects the whole session over one entry.
-    return mcpCapabilities?.http === true
+    return mcpCapabilities?.http === true || options.acceptsUnadvertisedHttpMcp === true
       ? selected
       : selected.filter((server) => !("type" in server) || server.type !== "http");
   };
@@ -2506,7 +2549,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
     );
 
     yield* Ref.set(modeStateRef, parseSessionModeState(sessionSetupResult));
-    yield* Ref.set(configOptionsRef, sessionConfigOptionsFromSetup(sessionSetupResult));
+    yield* SubscriptionRef.set(configOptionsRef, sessionConfigOptionsFromSetup(sessionSetupResult));
 
     const nextState = {
       sessionId,
@@ -2685,7 +2728,8 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
     getEvents: () => Stream.fromQueue(eventQueue),
     drainEvents,
     getModeState: Ref.get(modeStateRef),
-    getConfigOptions: Ref.get(configOptionsRef),
+    getConfigOptions: SubscriptionRef.get(configOptionsRef),
+    configOptionChanges: SubscriptionRef.changes(configOptionsRef),
     loadSession: (sessionId, activationOptions) =>
       start.pipe(
         Effect.flatMap((started) => {
@@ -2718,7 +2762,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
         }),
         Effect.flatMap((response) => adoptSession(sessionId, response)),
       ),
-    forkSession: (sessionId, activationOptions) =>
+    forkSession: (sessionId, activationOptions, meta) =>
       start.pipe(
         Effect.tap(() => cancelLateSessionLoad),
         Effect.flatMap((started) => {
@@ -2727,6 +2771,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
             cwd: options.cwd,
             ...sessionSetupFields(started.initializeResult),
             mcpServers: sessionMcpServers(started.initializeResult, activationOptions),
+            ...(meta === undefined ? {} : { _meta: meta }),
           } satisfies EffectAcpSchema.ForkSessionRequest;
           return runLoggedRequest(
             "session/fork",
@@ -2861,7 +2906,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
                   ...payload,
                 } satisfies EffectAcpSchema.PromptRequest;
                 const completed = yield* Deferred.make<void>();
-                const queued = promptOptions?.dispatched ?? (yield* Deferred.make<void>());
+                const queued = yield* Deferred.make<void>();
                 const fiber = yield* runLoggedRequest(
                   "session/prompt",
                   requestPayload,
@@ -2874,6 +2919,9 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
                 ).pipe(Effect.forkIn(runtimeScope));
                 const active = { fiber, completed, queued } satisfies AcpActivePrompt;
                 yield* Ref.set(activePromptRef, Option.some(active));
+                if (promptOptions?.dispatched) {
+                  yield* Deferred.succeed(promptOptions.dispatched, undefined);
+                }
                 return active;
               }).pipe(notificationSemaphore.withPermit),
             ),
@@ -2941,7 +2989,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
       if (modeState?.currentModeId === modeId) {
         return {} satisfies EffectAcpSchema.SetSessionModeResponse;
       }
-      const modeConfigOption = (yield* Ref.get(configOptionsRef))?.find(
+      const modeConfigOption = (yield* SubscriptionRef.get(configOptionsRef))?.find(
         (option) => option.category === "mode" && option.type === "select",
       );
       if (modeConfigOption === undefined && modeState !== undefined) {
@@ -2986,20 +3034,10 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
         Effect.asVoid,
       ),
 
-    request: (method, payload, queued) => {
-      const request = acp.raw.request(method, payload);
-      return ensureConnected.pipe(
-        Effect.andThen(
-          runLoggedRequest(
-            method,
-            payload,
-            queued === undefined
-              ? request
-              : request.pipe(Effect.provideService(EffectAcpProtocol.AcpOutgoingQueued, queued)),
-          ),
-        ),
-      );
-    },
+    request: (method, payload) =>
+      ensureConnected.pipe(
+        Effect.andThen(runLoggedRequest(method, payload, acp.raw.request(method, payload))),
+      ),
     notify: (method, payload) =>
       ensureConnected.pipe(Effect.andThen(acp.raw.notify(method, payload))),
   } satisfies AcpSessionRuntime["Service"];
@@ -3062,7 +3100,9 @@ const handleSessionUpdate =
   }: {
     readonly queue: Queue.Queue<AcpSessionRuntimeEvent>;
     readonly modeStateRef: Ref.Ref<AcpSessionModeState | undefined>;
-    readonly configOptionsRef: Ref.Ref<ReadonlyArray<EffectAcpSchema.SessionConfigOption>>;
+    readonly configOptionsRef: SubscriptionRef.SubscriptionRef<
+      ReadonlyArray<EffectAcpSchema.SessionConfigOption>
+    >;
     readonly toolCallsRef: Ref.Ref<Map<string, AcpToolCallTrackedState>>;
     readonly shownToolCallIds: Set<string>;
     readonly assistantSegmentRef: Ref.Ref<AcpAssistantSegmentState>;
@@ -3071,7 +3111,7 @@ const handleSessionUpdate =
   }): Effect.fn.Return<void> {
     if (params.update.sessionUpdate === "config_option_update") {
       const configOptions = params.update.configOptions;
-      yield* Ref.set(configOptionsRef, configOptions);
+      yield* SubscriptionRef.set(configOptionsRef, configOptions);
       yield* Ref.update(
         modeStateRef,
         (current) => parseSessionModeState({ configOptions }) ?? current,
@@ -3079,19 +3119,22 @@ const handleSessionUpdate =
     }
     const parsed = parseSessionUpdateEvent(params);
     const modeId = parsed.modeId;
-    if (modeId) {
+    if (modeId !== undefined) {
       yield* Ref.update(modeStateRef, (current) =>
         current === undefined ? current : updateModeState(current, modeId),
       );
       // A mode-only update would otherwise leave the mode option showing the old mode.
-      const configOptions = yield* Ref.get(configOptionsRef);
+      const configOptions = yield* SubscriptionRef.get(configOptionsRef);
       const isStaleMode = (option: (typeof configOptions)[number]) =>
-        option.category === "mode" && option.type === "select" && option.currentValue !== modeId;
+        option.category === "mode" &&
+        option.type === "select" &&
+        option.currentValue !== modeId &&
+        (modeId !== "" || collectSessionConfigOptionValues(option).includes(""));
       if (configOptions.some(isStaleMode)) {
-        yield* Ref.set(
+        yield* SubscriptionRef.set(
           configOptionsRef,
           configOptions.map((option) =>
-            option.category === "mode" && option.type === "select"
+            option.type === "select" && isStaleMode(option)
               ? { ...option, currentValue: modeId }
               : option,
           ),

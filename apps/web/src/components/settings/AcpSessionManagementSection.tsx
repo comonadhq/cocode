@@ -205,7 +205,7 @@ function InstanceSessionManagement(
       setSessions((current) =>
         cursor === undefined ? listedSessions : [...current, ...listedSessions],
       );
-      setNextCursor(result.value.nextCursor);
+      setNextCursor(result.value.nextCursor ?? result.value.longNextCursor ?? null);
       return;
     }
     reportFailure("Could not list ACP sessions", result);

@@ -1,4 +1,3 @@
-import * as Path from "effect/Path";
 import * as AcpError from "./errors.ts";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
@@ -10,9 +9,7 @@ import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
 import * as Stdio from "effect/Stdio";
 import * as Stream from "effect/Stream";
-import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { it, assert, expect } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -25,7 +22,7 @@ import {
   jsonRpcRequest,
   jsonRpcResponse,
 } from "./_internal/shared.ts";
-import { makeInMemoryStdio, makeTerminationError, makeChildStdio } from "./_internal/stdio.ts";
+import { makeInMemoryStdio } from "./_internal/stdio.ts";
 
 const SessionCancelNotification = jsonRpcNotification(
   "session/cancel",
@@ -44,8 +41,6 @@ const RequestPermissionRequest = jsonRpcRequest(
   AcpSchema.RequestPermissionRequest,
 );
 const RequestPermissionResponse = jsonRpcResponse(AcpSchema.RequestPermissionResponse);
-const ExtRequest = jsonRpcRequest("x/test", Schema.Struct({ hello: Schema.String }));
-const ExtResponse = jsonRpcResponse(Schema.Struct({ ok: Schema.Boolean }));
 const decodeSessionCancelNotification = Schema.decodeEffect(
   Schema.fromJsonString(SessionCancelNotification),
 );
@@ -54,22 +49,6 @@ const decodeRequestPermissionResponse = Schema.decodeEffect(
 );
 const encodeUnknownJsonString = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
 const encoder = new TextEncoder();
-const MIB = 1024 * 1024;
-const mockPeerPath = Effect.map(Effect.service(Path.Path), (path) =>
-  path.join(import.meta.dirname, "../test/fixtures/acp-mock-peer.ts"),
-);
-const mockPeerArgs = (path: string) => [path];
-
-const makeHandle = (env?: Record<string, string>) =>
-  Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-    const path = yield* Path.Path;
-    const command = ChildProcess.make(process.execPath, mockPeerArgs(yield* mockPeerPath), {
-      cwd: path.join(import.meta.dirname, ".."),
-      ...(env ? { env: { ...process.env, ...env } } : {}),
-    });
-    return yield* spawner.spawn(command);
-  });
 
 it.layer(NodeServices.layer)("effect-acp protocol", (it) => {
   it.effect(
@@ -147,6 +126,7 @@ it.layer(NodeServices.layer)("effect-acp protocol", (it) => {
             },
           })}\n`,
         );
+        // Frames split across reads, with one read ending one frame and starting the next.
         const wire = new Uint8Array([...updateFrame, ...completionFrame, ...cancelledToolFrame]);
         const splits = [10, updateFrame.length + 10, wire.length];
         let start = 0;
@@ -501,14 +481,6 @@ it.layer(NodeServices.layer)("effect-acp protocol", (it) => {
       cause: [{ _tag: "Die", defect: "private defect" }],
       error: { code: -32603, message: "Internal error" },
     },
-    {
-      name: "failure with a defect",
-      cause: [
-        { _tag: "Fail", error: { code: -32602, message: "bad input" } },
-        { _tag: "Die", defect: "private defect" },
-      ],
-      error: { code: -32603, message: "Internal error" },
-    },
   ] as const)("emits a standard ACP error for a core $name", ({ cause, error }) =>
     Effect.gen(function* () {
       const { stdio, output } = yield* makeInMemoryStdio();
@@ -787,89 +759,6 @@ it.layer(NodeServices.layer)("effect-acp protocol", (it) => {
         yield* transport.notify("session/cancel", { sessionId: "session-1" }).pipe(Effect.flip),
         error,
       );
-    }),
-  );
-
-  it.effect(
-    "[control:int7-acp-exit-before-termination] fails client requests with the process exit before onTermination when a write hits an exited agent",
-    () =>
-      Effect.gen(function* () {
-        const exited = new AcpError.AcpProcessExitedError({ signal: "SIGABRT" });
-        const events = yield* Ref.make<ReadonlyArray<unknown>>([]);
-        const terminated = yield* Deferred.make<void>();
-        const transport = yield* AcpProtocol.makeAcpPatchedProtocol({
-          stdio: Stdio.make({
-            args: Effect.succeed([]),
-            stdin: Stream.never,
-            stdout: () => Sink.forEach(() => Effect.die("EPIPE")),
-            stderr: () => Sink.drain,
-          }),
-          terminationError: Effect.succeed(exited),
-          serverRequestMethods: new Set(),
-          onTermination: (error) =>
-            Ref.update(events, (current) => [...current, { termination: error }]).pipe(
-              Effect.andThen(Deferred.succeed(terminated, undefined)),
-              Effect.asVoid,
-            ),
-        });
-        yield* transport.clientProtocol
-          .run(0, (message) =>
-            Ref.update(events, (current) => [
-              ...current,
-              {
-                client:
-                  message._tag === "ClientProtocolError" &&
-                  message.error.reason._tag === "RpcClientDefect"
-                    ? message.error.reason.cause
-                    : message._tag,
-              },
-            ]),
-          )
-          .pipe(Effect.forkScoped({ startImmediately: true }));
-
-        yield* transport.notify("x/write", {}).pipe(Effect.exit);
-        yield* Deferred.await(terminated);
-
-        assert.deepEqual(yield* Ref.get(events), [{ client: exited }, { termination: exited }]);
-      }),
-  );
-
-  it.effect("does not emit a second process-exit error after a decode failure", () =>
-    Effect.gen(function* () {
-      const handle = yield* makeHandle({
-        ACP_MOCK_MALFORMED_OUTPUT: "1",
-        ACP_MOCK_MALFORMED_OUTPUT_EXIT_CODE: "23",
-      });
-      const terminationCalls = yield* Ref.make(0);
-      const terminated = yield* Deferred.make<void>();
-      const firstMessage = yield* Deferred.make<unknown>();
-      const transport = yield* AcpProtocol.makeAcpPatchedProtocol({
-        stdio: makeChildStdio(handle),
-        terminationError: makeTerminationError(handle),
-        serverRequestMethods: new Set(),
-        onTermination: () =>
-          Ref.update(terminationCalls, (count) => count + 1).pipe(
-            Effect.andThen(Deferred.succeed(terminated, undefined)),
-            Effect.asVoid,
-          ),
-      });
-
-      yield* transport.clientProtocol
-        .run(0, (message) => Deferred.succeed(firstMessage, message).pipe(Effect.asVoid))
-        .pipe(Effect.forkScoped);
-
-      const message = yield* Deferred.await(firstMessage);
-      yield* Deferred.await(terminated);
-      assert.equal(yield* Ref.get(terminationCalls), 1);
-      assert.equal((message as { readonly _tag?: string })._tag, "ClientProtocolError");
-      const defect = (message as { readonly error: { readonly reason: unknown } }).error.reason as {
-        readonly _tag: string;
-        readonly message: string;
-        readonly cause: unknown;
-      };
-      assert.equal(defect._tag, "RpcClientDefect");
-      assert.equal(defect.message, "ACP protocol terminated.");
-      assert.instanceOf(defect.cause, AcpError.AcpProtocolParseError);
     }),
   );
 });

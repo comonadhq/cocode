@@ -130,8 +130,7 @@ function reportsSummary(
       ),
     );
   }
-  const group = first.outcome === "unknown" ? "completed" : first.outcome;
-  return `${joinNames(reports.map((report, index) => namedReport(report, index === 0)))} ${groupVerb(group, reports.length)}`;
+  return `${joinNames(reports.map((report, index) => namedReport(report, index === 0)))} ${groupVerb(groups[0]!.group, reports.length)}`;
 }
 
 function reportsSource(
@@ -163,10 +162,12 @@ export function backgroundWorkNotification(
   const [first, ...rest] = reports;
   if (first === undefined) return null;
   const outcome = combinedOutcome(reports.map((report) => report.outcome));
+  const command = rest.length === 0 && first.kind === "command" ? first.label?.trim() : undefined;
   return {
     source: reportsSource([first, ...rest]),
     outcome,
     summary: reportsSummary([first, ...rest]),
+    ...(command && command !== reportLabel(command) ? { detail: command } : {}),
   };
 }
 

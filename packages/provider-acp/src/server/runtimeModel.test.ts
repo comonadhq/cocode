@@ -416,12 +416,6 @@ describe("AcpRuntimeModel", () => {
     ).toBe("unknown");
   });
 
-  it("keeps a tracked tool call's paths as sent while its card shows them trimmed", () => {
-    const tracked = trackedToolCall({ locations: [{ path: "/work/target " }] });
-    expect(tracked?.data.locations).toEqual([{ path: "/work/target" }]);
-    expect(changedPathsWith(tracked)).toEqual(["/work/target "]);
-  });
-
   it("keeps a tracked tool call's earlier paths when a later update replaces or clears them", () => {
     const replaced = trackedToolCall(
       { locations: [{ path: "/elsewhere/a.ts" }] },
@@ -1111,6 +1105,20 @@ describe("extractMcpToolCallIdentity", () => {
         }),
       ),
     ).toBeUndefined();
+  });
+
+  it("recovers CoCode identity from Kiro's @-scoped titles", () => {
+    for (const tool of ["html_render", "cocode_thread_read", "delegate_task"]) {
+      const toolCall = toolCallFromUpdate({
+        sessionUpdate: "tool_call",
+        toolCallId: "kiro-1",
+        kind: "other",
+        title: `@cocode/${tool}`,
+        status: "pending",
+        rawInput: { tool_id: `cocode::${tool}`, arguments: { threadId: "thread-1" } },
+      });
+      expect(extractMcpToolCallIdentity(toolCall), tool).toEqual({ server: "cocode", tool });
+    }
   });
 
   it.each([

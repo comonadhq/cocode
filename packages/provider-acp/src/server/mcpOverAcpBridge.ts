@@ -1,4 +1,4 @@
-// @effect-diagnostics globalJsonInEffect:off -- Serializes decoded JSON-RPC frames inside the bridge error boundary.
+// @effect-diagnostics globalJsonInEffect:off
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -89,6 +89,7 @@ export interface AcpMcpOverAcpBridge {
   readonly disconnect: (
     request: AcpSchema.DisconnectMcpRequest,
   ) => Effect.Effect<AcpSchema.DisconnectMcpResponse, AcpMcpOverAcpError>;
+  /** Fails every call in flight, so Stop releases their HTTP responses. */
   readonly stopCalls: Effect.Effect<void>;
   readonly dispose: Effect.Effect<void>;
 }
@@ -98,12 +99,7 @@ export const makeAcpMcpOverAcpBridge = Effect.fn("AcpMcpOverAcpBridge.make")(fun
 ): Effect.fn.Return<AcpMcpOverAcpBridge> {
   const fetchImplementation = options.fetchImplementation ?? fetch;
   const connections = yield* Effect.sync(() => new Map<string, Connection>());
-  let callGroup = yield* Deferred.make<void>();
-  const stopCalls = Effect.sync(() => {
-    const interrupted = callGroup;
-    callGroup = Deferred.makeUnsafe();
-    Deferred.doneUnsafe(interrupted, Effect.void);
-  });
+  let callsStopped = yield* Deferred.make<void>();
 
   const connectionFor = (connectionId: string): Effect.Effect<Connection, AcpMcpOverAcpError> =>
     Effect.suspend(() => {
@@ -174,11 +170,14 @@ export const makeAcpMcpOverAcpBridge = Effect.fn("AcpMcpOverAcpBridge.make")(fun
       }).pipe(Effect.mapError(bridgeError)),
     );
 
-  const send = (connection: Connection, message: unknown) =>
+  const send = (
+    connection: Connection,
+    message: unknown,
+  ): Effect.Effect<ReadonlyArray<unknown>, AcpMcpOverAcpError> =>
     Effect.suspend(() =>
       Effect.raceFirst(
         sendNow(connection, message),
-        Deferred.await(callGroup).pipe(
+        Deferred.await(callsStopped).pipe(
           Effect.andThen(
             Effect.fail(new AcpMcpOverAcpError({ message: "The MCP call was stopped." })),
           ),
@@ -191,46 +190,47 @@ export const makeAcpMcpOverAcpBridge = Effect.fn("AcpMcpOverAcpBridge.make")(fun
   ): Effect.fn.Return<AcpSchema.DisconnectMcpResponse, AcpMcpOverAcpError> {
     const connection = yield* connectionFor(request.connectionId);
     connections.delete(request.connectionId);
-    const sessionId = connection.sessionId;
-    if (sessionId !== null) {
-      yield* Effect.gen(function* () {
-        const response = yield* Effect.tryPromise({
-          try: (signal) =>
-            fetchImplementation(options.endpoint, {
-              method: "DELETE",
-              signal,
-              headers: {
-                authorization: options.authorization,
-                "mcp-session-id": sessionId,
-                ...(connection.protocolVersion === null
-                  ? {}
-                  : { "mcp-protocol-version": connection.protocolVersion }),
-              },
-            }),
-          catch: bridgeError,
+    yield* Effect.gen(function* () {
+      // An in-flight initialize may still issue the session ID, so read it after negotiation.
+      const sessionId = connection.sessionId;
+      if (sessionId === null) return;
+      const response = yield* Effect.tryPromise({
+        try: (signal) =>
+          fetchImplementation(options.endpoint, {
+            method: "DELETE",
+            signal,
+            headers: {
+              authorization: options.authorization,
+              "mcp-session-id": sessionId,
+              ...(connection.protocolVersion === null
+                ? {}
+                : { "mcp-protocol-version": connection.protocolVersion }),
+            },
+          }),
+        catch: bridgeError,
+      });
+      if (!response.ok && response.status !== 404) {
+        return yield* new AcpMcpOverAcpError({
+          message: `CoCode MCP endpoint rejected disconnect with HTTP ${response.status}.`,
         });
-        if (!response.ok && response.status !== 404) {
-          return yield* new AcpMcpOverAcpError({
-            message: `CoCode MCP endpoint rejected disconnect with HTTP ${response.status}.`,
-          });
-        }
-        yield* Effect.promise(
-          () => response.body?.cancel().catch(() => undefined) ?? Promise.resolve(),
-        );
-      }).pipe(
-        Effect.timeoutOrElse({
-          duration: DISCONNECT_TIMEOUT,
-          orElse: () =>
-            Effect.fail(
-              new AcpMcpOverAcpError({
-                message: "CoCode MCP endpoint did not answer disconnect.",
-              }),
-            ),
-        }),
-        // Restore a session that failed to close, so a retry or dispose can close it.
-        Effect.onError(() => Effect.sync(() => connections.set(request.connectionId, connection))),
+      }
+      yield* Effect.promise(
+        () => response.body?.cancel().catch(() => undefined) ?? Promise.resolve(),
       );
-    }
+    }).pipe(
+      (close) => untilNegotiated(connection, close),
+      Effect.timeoutOrElse({
+        duration: DISCONNECT_TIMEOUT,
+        orElse: () =>
+          Effect.fail(
+            new AcpMcpOverAcpError({
+              message: "CoCode MCP endpoint did not answer disconnect.",
+            }),
+          ),
+      }),
+      // Restore a session that failed to close, so a retry or dispose can close it.
+      Effect.onError(() => Effect.sync(() => connections.set(request.connectionId, connection))),
+    );
     return {};
   });
 
@@ -283,16 +283,16 @@ export const makeAcpMcpOverAcpBridge = Effect.fn("AcpMcpOverAcpBridge.make")(fun
       });
     }),
     disconnect,
-    stopCalls,
-    dispose: stopCalls.pipe(
-      Effect.andThen(
-        Effect.suspend(() =>
-          Effect.forEach(
-            [...connections.keys()],
-            (connectionId) => disconnect({ connectionId }).pipe(Effect.ignore),
-            { concurrency: "unbounded", discard: true },
-          ),
-        ),
+    stopCalls: Effect.suspend(() => {
+      const stopped = callsStopped;
+      callsStopped = Deferred.makeUnsafe();
+      return Deferred.succeed(stopped, undefined);
+    }).pipe(Effect.asVoid),
+    dispose: Effect.suspend(() =>
+      Effect.forEach(
+        [...connections.keys()],
+        (connectionId) => disconnect({ connectionId }).pipe(Effect.ignore),
+        { concurrency: "unbounded", discard: true },
       ),
     ),
   };

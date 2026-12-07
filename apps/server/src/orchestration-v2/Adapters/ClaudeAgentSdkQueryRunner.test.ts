@@ -17,6 +17,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { vi } from "vite-plus/test";
 
 import * as HostProcess from "@cocode/shared/HostProcess";
@@ -26,6 +27,7 @@ import { ProviderEventLoggers } from "@cocode/provider-core/server/ProviderEvent
 import { makeProviderFailure } from "@cocode/provider-core/server/failure";
 import { signalProcessGroup } from "@cocode/provider-core/server/processGroup";
 import * as PortScanner from "../../preview/PortScanner.ts";
+import * as LaunchedChild from "../../process/launchedChild.ts";
 import {
   ClaudeAgentSdkQueryRunner,
   type ClaudeAgentSdkQueryOpenInput,
@@ -701,13 +703,15 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
           NodeFS.writeFileSync(NodePath.join(dir, "record"), String(pid));
           return () => Deferred.doneUnsafe(forgotten, Effect.void);
         },
+        // Linux servers launch it, so its pid and record come only once it has started.
+        LaunchedChild.makeLaunch(yield* ChildProcessSpawner.ChildProcessSpawner),
       );
       const seen = yield* Effect.promise(() =>
         NodeFS.promises.readFile(NodePath.join(dir, "seen"), "utf8"),
       );
       assert.equal(seen, `${registered} ${registered} ${NodeFS.realpathSync(dir)}`);
       yield* Deferred.await(forgotten);
-    }),
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.live("lets the owned child handle a missing working directory", () =>

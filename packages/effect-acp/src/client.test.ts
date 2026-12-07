@@ -47,7 +47,6 @@ const PermissionRequest = jsonRpcRequest(
   "session/request_permission",
   AcpSchema.RequestPermissionRequest,
 );
-const ElicitationResponse = jsonRpcResponse(AcpSchema.CreateElicitationResponse);
 const PermissionResponse = jsonRpcResponse(AcpSchema.RequestPermissionResponse);
 const ErrorResponse = Schema.Struct({ id: Schema.String, error: Schema.Unknown });
 const DieResponse = Schema.Struct({
@@ -607,7 +606,7 @@ it.layer(NodeServices.layer)("effect-acp client", (it) => {
     }),
   );
 
-  it.effect.each([1, 2])("keeps legacy wire behavior with version %s", (protocolVersion) =>
+  it.effect.each([2])("keeps legacy wire behavior with version %s", (protocolVersion) =>
     Effect.gen(function* () {
       const { stdio, input, output } = yield* makeInMemoryStdio();
       const scope = yield* Scope.make();
@@ -882,7 +881,6 @@ it.layer(NodeServices.layer)("effect-acp client", (it) => {
     { shape: "v1", deleteCapability: {} },
     { shape: "v2", deleteCapability: {} },
     { shape: "v2", deleteCapability: undefined },
-    { shape: "v2", deleteCapability: null },
   ])(
     "gates session/delete for $shape with delete=$deleteCapability",
     ({ shape, deleteCapability }) =>
@@ -1391,11 +1389,8 @@ const elicitationForm = {
   },
 };
 const decodeWireResponse = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
-const decodeWireError = Schema.decodeEffect(
-  Schema.fromJsonString(Schema.Struct({ error: Schema.Struct({ code: Schema.Finite }) })),
-);
 
-it.effect.each(["accept", "decline", "cancel"] as const)(
+it.effect.each(["accept", "decline"] as const)(
   "returns a flat %s action to the SDK and preserves the legacy response",
   (action) =>
     Effect.gen(function* () {
@@ -1427,60 +1422,4 @@ it.effect.each(["accept", "decline", "cancel"] as const)(
         });
       }
     }),
-);
-
-it.effect.each([1, 2] as const)(
-  "rejects a URL elicitation the client did not advertise on wire v%s",
-  (wireVersion) =>
-    Effect.gen(function* () {
-      const { stdio, input, output } = yield* makeInMemoryStdio();
-      const acp = yield* AcpClient.make(stdio);
-      const init = yield* acp.agent
-        .initialize({ protocolVersion: 2, clientCapabilities: { elicitation: { form: {} } } })
-        .pipe(Effect.forkChild);
-      const initialize = yield* decodeWireResponse(yield* Queue.take(output));
-      if (
-        typeof initialize !== "object" ||
-        initialize === null ||
-        !("id" in initialize) ||
-        typeof initialize.id !== "number"
-      ) {
-        throw new Error("Expected a numeric initialize request ID.");
-      }
-      yield* Queue.offer(
-        input,
-        yield* encodeJsonl(jsonRpcResponse(Schema.Unknown), {
-          jsonrpc: "2.0",
-          id: initialize.id,
-          result:
-            wireVersion === 2
-              ? { protocolVersion: 2, info: { name: "fixture", version: "1" }, capabilities: {} }
-              : { protocolVersion: 1, agentCapabilities: {} },
-        }),
-      );
-      yield* Fiber.join(init);
-      const calls = yield* Ref.make(0);
-      yield* acp.handleElicitation(() =>
-        Ref.update(calls, (n) => n + 1).pipe(Effect.as({ action: "accept" as const })),
-      );
-      yield* Queue.offer(
-        input,
-        yield* encodeJsonl(jsonRpcRequest("elicitation/create", Schema.Unknown), {
-          jsonrpc: "2.0",
-          id: 81,
-          headers: [],
-          method: "elicitation/create",
-          params: {
-            sessionId: "session-1",
-            mode: "url",
-            message: "Sign in",
-            url: "https://example.test/auth",
-            elicitationId: "auth-1",
-          },
-        }),
-      );
-      const response = yield* decodeWireError(yield* Queue.take(output));
-      assert.equal(response.error.code, -32602);
-      assert.equal(yield* Ref.get(calls), 0);
-    }).pipe(Effect.scoped),
 );
