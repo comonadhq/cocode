@@ -37,6 +37,7 @@ const projectId = ProjectId.make("project:preferences");
 
 const layerEnvironment = (overrides: {
   readonly getThreadShell: ThreadManagement.ThreadManagementService["Service"]["getThreadShell"];
+  readonly getSettings?: Settings.ServerSettingsService["Service"]["getSettings"];
   readonly updateSettings?: Settings.ServerSettingsService["Service"]["updateSettings"];
   readonly updateProjectMcpServer?: Settings.ServerSettingsService["Service"]["updateProjectMcpServer"];
   readonly consumeSecret?: SecretRequests.SecretRequests["Service"]["consume"];
@@ -69,7 +70,8 @@ const layerEnvironment = (overrides: {
       }),
     }),
     Layer.mock(Settings.ServerSettingsService)({
-      getSettings: Effect.succeed(overrides.settings ?? DEFAULT_SERVER_SETTINGS),
+      getSettings:
+        overrides.getSettings ?? Effect.succeed(overrides.settings ?? DEFAULT_SERVER_SETTINGS),
       ...(overrides.updateSettings === undefined
         ? {}
         : { updateSettings: overrides.updateSettings }),
@@ -376,6 +378,97 @@ it.effect("cocode_mcp_server_update with projectId switches the environment's se
                     [id]: { mcpServers: { linear, [name]: server! } },
                   },
                 };
+              }),
+          }),
+        ),
+      ),
+    ),
+  );
+});
+
+it.effect("cocode_mcp_server_update round-trips OAuth issuer and tokenEndpoint pins", () => {
+  const ref = SecretRef.make("secret-ref:google-oauth");
+  let saved: ServerSettingsPatch | undefined;
+  let current = DEFAULT_SERVER_SETTINGS;
+  return Effect.gen(function* () {
+    const toolkit = yield* EnvironmentToolkit;
+    const rejected = yield* toolkit
+      .handle("cocode_mcp_server_update", {
+        name: "google",
+        server: {
+          url: "https://mcp.example.com/mcp",
+          oauth: { clientId: "google-client", issuer: "not-a-url" },
+        },
+      })
+      .pipe(Stream.unwrap, Stream.runCollect);
+    expect(rejected.at(-1)?.result).toMatchObject({ code: "invalid_request" });
+
+    const updated = yield* toolkit
+      .handle("cocode_mcp_server_update", {
+        name: "google",
+        server: {
+          url: "https://mcp.example.com/mcp",
+          oauth: {
+            clientId: "google-client",
+            clientSecret: { secretRef: ref },
+            issuer: "https://accounts.google.com",
+            tokenEndpoint: "https://oauth2.googleapis.com/token",
+          },
+        },
+      })
+      .pipe(Stream.unwrap, Stream.runCollect);
+
+    expect(saved?.mcpServers?.google?.transport).toEqual({
+      type: "http",
+      url: "https://mcp.example.com/mcp",
+      headers: [],
+      oauth: {
+        clientId: "google-client",
+        issuer: "https://accounts.google.com",
+        tokenEndpoint: "https://oauth2.googleapis.com/token",
+        clientSecret: { value: "google-secret", sensitive: true },
+      },
+    });
+    const expected = {
+      servers: {
+        google: {
+          enabled: true,
+          url: "https://mcp.example.com/mcp",
+          headers: {},
+          oauth: {
+            clientId: "google-client",
+            issuer: "https://accounts.google.com",
+            tokenEndpoint: "https://oauth2.googleapis.com/token",
+            clientSecret: { stored: true },
+          },
+        },
+      },
+    };
+    expect(updated.at(-1)?.result).toEqual(expected);
+
+    const read = yield* toolkit
+      .handle("cocode_mcp_servers_read", {})
+      .pipe(Stream.unwrap, Stream.runCollect);
+    expect(read.at(-1)?.result).toEqual(expected);
+  }).pipe(
+    Effect.provide(
+      McpToolAccess.HandlersLayer.layer(EnvironmentHandlers.layer).pipe(
+        Layer.provideMerge(
+          layerEnvironment({
+            getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
+            getSettings: Effect.sync(() => current),
+            consumeSecret: (input) =>
+              input.ref === ref
+                ? Effect.succeed("google-secret")
+                : Effect.die("unexpected secretRef"),
+            updateSettings: (patch) =>
+              Effect.sync(() => {
+                saved = patch;
+                current = {
+                  ...current,
+                  mcpServers: { google: patch.mcpServers!.google! },
+                };
+                return current;
               }),
           }),
         ),

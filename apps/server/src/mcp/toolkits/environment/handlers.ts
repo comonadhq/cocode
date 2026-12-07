@@ -75,6 +75,12 @@ function mcpServersView(servers: { readonly [name: string]: McpServerEntry }) {
                   : {
                       oauth: {
                         clientId: transport.oauth.clientId,
+                        ...(transport.oauth.issuer === undefined
+                          ? {}
+                          : { issuer: transport.oauth.issuer }),
+                        ...(transport.oauth.tokenEndpoint === undefined
+                          ? {}
+                          : { tokenEndpoint: transport.oauth.tokenEndpoint }),
                         ...(transport.oauth.clientSecret === undefined
                           ? {}
                           : {
@@ -101,7 +107,12 @@ interface McpServerInput {
   readonly env?: { readonly [name: string]: McpValue };
   readonly url?: string;
   readonly headers?: { readonly [name: string]: McpValue };
-  readonly oauth?: { readonly clientId: string; readonly clientSecret?: McpValue };
+  readonly oauth?: {
+    readonly clientId: string;
+    readonly clientSecret?: McpValue;
+    readonly issuer?: string;
+    readonly tokenEndpoint?: string;
+  };
 }
 const invalid = (message: string) =>
   new OrchestratorMcpFailure({ code: "invalid_request", message });
@@ -122,6 +133,17 @@ const mcpServerConfig = Effect.fn("EnvironmentToolkit.mcpServerConfig")(function
   }
   if (server.command !== undefined && server.oauth !== undefined) {
     return yield* invalid("`oauth` goes with `url`.");
+  }
+  for (const [field, value] of [
+    ["oauth.issuer", server.oauth?.issuer],
+    ["oauth.tokenEndpoint", server.oauth?.tokenEndpoint],
+  ] as const) {
+    if (
+      value !== undefined &&
+      (!URL.canParse(value) || !/^https?:$/.test(new URL(value).protocol))
+    ) {
+      return yield* invalid(`\`${field}\` must be an http:// or https:// URL.`);
+    }
   }
   const entries = Object.entries(
     (server.command === undefined ? server.headers : server.env) ?? {},
@@ -204,6 +226,10 @@ const mcpServerConfig = Effect.fn("EnvironmentToolkit.mcpServerConfig")(function
               : {
                   oauth: {
                     clientId: server.oauth.clientId,
+                    ...(server.oauth.issuer === undefined ? {} : { issuer: server.oauth.issuer }),
+                    ...(server.oauth.tokenEndpoint === undefined
+                      ? {}
+                      : { tokenEndpoint: server.oauth.tokenEndpoint }),
                     ...(clientSecret === undefined ? {} : { clientSecret }),
                   },
                 }),
