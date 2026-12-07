@@ -8,9 +8,9 @@ import * as McpServerIcons from "./McpServerIcons.ts";
 import { faviconCandidates, redirectAllowed } from "./McpServerIcons.ts";
 
 it("looks for a favicon at the server's own address, then its registrable domain", () => {
-  assert.deepStrictEqual(faviconCandidates(new URL("https://mcp.axiom.co/mcp")), [
-    "https://mcp.axiom.co/favicon.ico",
-    "https://axiom.co/favicon.ico",
+  assert.deepStrictEqual(faviconCandidates(new URL("https://mcp.example.com/mcp")), [
+    "https://mcp.example.com/favicon.ico",
+    "https://example.com/favicon.ico",
   ]);
   // Never a public suffix such as co.uk.
   assert.deepStrictEqual(faviconCandidates(new URL("https://mcp.example.co.uk/mcp")), [
