@@ -77,7 +77,7 @@ const cursorSdkMock = vi.hoisted(() => {
   const resume = vi.fn(async () => ({
     agentId: "agent-cursor-agent-sdk-test",
     send,
-    resume: resumeRun,
+    resumeTurn: resumeRun,
     close: agentClose,
   }));
   const listRuns = vi.fn(async (_agentId: string, options?: ListRunsOptions) => {
@@ -106,6 +106,7 @@ const cursorSdkMock = vi.hoisted(() => {
     create,
     listRuns,
     resume,
+    resumeRun,
     runOperations,
     runCancel,
     runSteer,
@@ -199,6 +200,7 @@ describe("CursorAgentSdkRunner", () => {
       const readCheckpoint = requirePresent(session.runCheckpointed);
       assert.strictEqual(yield* readCheckpoint("missing-run"), undefined);
       assert.isFalse(yield* readCheckpoint(run.runId));
+      yield* Effect.promise(() => platform.store.markRunStarting(agent.agentId, run.runId));
       yield* Effect.promise(() =>
         platform.store.patchCheckpoint(agent.agentId, run.runId, {
           blobId: "checkpoint-1",
@@ -209,6 +211,9 @@ describe("CursorAgentSdkRunner", () => {
       yield* Effect.promise(() =>
         platform.store.markRunTerminal(agent.agentId, run.runId, { status: "CANCELLED" }),
       );
+      // This run predates resume metadata. Reaching model validation needs no Cursor account.
+      const resumeFailure = yield* session.send({ message: "", resume: true }).pipe(Effect.flip);
+      assert.match(String(resumeFailure.cause), /local SDK agents require an explicit `model`/i);
       const followUp = yield* Effect.promise(() =>
         platform.store.createFollowUpRun(agent.agentId, {}),
       );
@@ -299,7 +304,7 @@ describe("CursorAgentSdkRunner", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
-  it.effect("retries a resumed send after cancelling its abandoned local run", () =>
+  it.effect("recovers abandoned sends and leaves native resume conflicts to the SDK", () =>
     Effect.gen(function* () {
       cursorSdkMock.runOperations.length = 0;
       cursorSdkMock.listRuns.mockClear();
@@ -323,6 +328,12 @@ describe("CursorAgentSdkRunner", () => {
         ),
       });
       assert.deepStrictEqual(cursorSdkMock.runOperations, []);
+      const busy = new Error("Agent agent-cursor-agent-sdk-test already has active run");
+      cursorSdkMock.resumeRun.mockRejectedValueOnce(busy);
+      const failure = yield* session.send({ message: "", resume: true }).pipe(Effect.flip);
+      assert.strictEqual(failure.cause, busy);
+      assert.deepStrictEqual(cursorSdkMock.runOperations, []);
+
       const run = yield* session.send({ message: "continue" });
       yield* run.wait;
 

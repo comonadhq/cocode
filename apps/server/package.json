@@ -58,7 +58,7 @@
     "@cocode/source-control-github": "workspace:*",
     "@cocode/source-control-gitlab": "workspace:*",
     "@cocode/source-control-tanstack-source": "workspace:*",
-    "@cursor/sdk": "1.5.2",
+    "@cursor/sdk": "1.5.5",
     "@effect/platform-node": "catalog:",
     "@effect/platform-node-shared": "catalog:",
     "@ff-labs/fff-node": "0.11.0",

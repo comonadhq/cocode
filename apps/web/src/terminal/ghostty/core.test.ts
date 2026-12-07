@@ -182,7 +182,7 @@ describe("GhosttyTerminalCore snapshots", () => {
       metaKey: false,
       isComposing: false,
       getModifierState: () => false,
-    };
+    } as unknown as KeyboardEvent;
 
     expect(core.encodeKey(option)).toBe("@");
     expect(core.encodeKey({ ...option, code: "KeyA", key: "Å", shiftKey: true })).toBe("Å");
