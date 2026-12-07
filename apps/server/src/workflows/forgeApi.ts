@@ -45,14 +45,7 @@ export const issues = {
   setState: (issue: IssueAddress, state: string) =>
     forge((all) => all.issues.setState(issue, state)),
   create: (input: Parameters<WorkflowForge["Service"]["issues"]["create"]>[0]) => {
-    checkOptions("issues.create", input, [
-      "project",
-      "scope",
-      "title",
-      "body",
-      "labels",
-      "assignees",
-    ]);
+    checkOptions("issues.create", input, ["project", "title", "body", "labels", "assignees"]);
     return forge((all) => all.issues.create(input));
   },
 };

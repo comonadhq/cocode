@@ -5,6 +5,7 @@ import {
 } from "@cocode/client-runtime/workflows";
 import type { EnvironmentId, WorkflowRunReference, WorkflowRunSubject } from "@cocode/contracts";
 import { useNavigate } from "@tanstack/react-router";
+import { T } from "gt-react";
 import { CircleCheckIcon, CircleDotIcon, ExternalLinkIcon, LinkIcon } from "lucide-react";
 
 import { isElectron } from "~/env";
@@ -46,7 +47,7 @@ function referenceGlyph(reference: Shown) {
   return { Icon: LinkIcon, toneClassName: "text-muted-foreground" };
 }
 
-export function WorkflowReferenceMark({ reference }: { readonly reference: Shown }) {
+function WorkflowReferenceMark({ reference }: { readonly reference: Shown }) {
   const glyph = referenceGlyph(reference);
   return <glyph.Icon aria-hidden className={cn("size-3 shrink-0", glyph.toneClassName)} />;
 }
@@ -63,7 +64,7 @@ export function WorkflowReferenceChip({
   readonly open: boolean;
   /** On a step, where the label is enough. */
   readonly small?: boolean;
-  readonly onOpen: () => void;
+  readonly onOpen: (opener: HTMLButtonElement) => void;
 }) {
   const label = workflowReferenceLabel(reference);
   const title = reference.title === label ? "" : reference.title;
@@ -78,7 +79,7 @@ export function WorkflowReferenceChip({
         small ? "py-px ps-1.5 pe-2 text-2xs" : "py-0.5 ps-2 pe-2.5 text-xs",
         open ? "border-primary ring-1 ring-primary" : "border-border",
       )}
-      onClick={onOpen}
+      onClick={(event) => onOpen(event.currentTarget)}
     >
       <WorkflowReferenceMark reference={reference} />
       <span className="shrink-0 text-muted-foreground">{label}</span>
@@ -194,7 +195,7 @@ export function WorkflowReferencePanel({
           variant="outline"
           render={<a href={reference.url} target="_blank" rel="noreferrer" />}
         >
-          Open
+          <T>Open</T>
           <ExternalLinkIcon aria-hidden />
         </Button>
       )}
