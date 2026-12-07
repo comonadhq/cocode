@@ -426,6 +426,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       invalidateUsageCache: Cache.invalidateAll(capabilitiesProbeCache).pipe(
         Effect.andThen(modelRoutes.record([], undefined)),
       ),
+      awaitEnrichmentOnRefresh: true,
       enrichSnapshot: ({ settings, snapshot, publishSnapshot }) =>
         resolveMaintenance().pipe(
           Effect.flatMap((maintenanceCapabilities) =>
