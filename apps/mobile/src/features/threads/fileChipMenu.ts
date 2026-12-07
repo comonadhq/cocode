@@ -67,18 +67,31 @@ export function fileChipShareSource(target: FileChipTarget, threadId: ThreadId) 
     : null;
 }
 
-export function fileChipMenu(target: FileChipTarget): MarkdownFileContextMenu {
+export function fileChipMenu(
+  target: FileChipTarget,
+  resolveLibraryKind?: (mimeType: string) => "image" | "video" | null,
+): MarkdownFileContextMenu {
+  const metadata = fileChipMetadata(target);
+  const libraryKind = metadata ? (resolveLibraryKind?.(metadata.mimeType) ?? null) : null;
   return {
     title: target.fullPath ?? target.relativePath ?? "",
     actions: [
       ...(target.fullPath ? [{ id: "copy-full-path", title: "Copy full path" }] : []),
       ...(target.relativePath ? [{ id: "copy-relative-path", title: "Copy relative path" }] : []),
       { id: "open-file", title: "Open in file viewer" },
-      ...(fileChipMetadata(target)
+      ...(libraryKind !== null
+        ? [
+            {
+              id: "save-to-library",
+              title: libraryKind === "video" ? "Save video" : "Save image",
+            },
+          ]
+        : []),
+      ...(metadata
         ? [
             {
               id: "save",
-              title: "Save or share",
+              title: libraryKind !== null ? "Share" : "Save or share",
             },
           ]
         : []),
