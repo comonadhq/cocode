@@ -254,6 +254,24 @@
   "fa7abddc6635a0c7": "Preview",
   "25432b92f63341de": "Randomize",
   "819b8358f449c6c2": "Row height",
+  "8d2963553e73d0cd": "Custom CSS",
+  "3e68afca37fbe234": "Tab indents. Shift+Tab unindents. Press Escape, then Tab to leave.",
+  "d598fbc869d6c293": "Tab moves to the next control.",
+  "3a4e3ff836d14019": [
+    "Ln ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ", Col ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    }
+  ],
+  "5f5669d347691db4": "Clear CSS",
   "724baefb1716842b": "MCP servers",
   "4a368c9cae526ccd": "This connection lacks permission to change MCP servers on the selected environment.",
   "4bee98607ddf1de9": "MCP servers apply to the whole environment. Select All projects to change them.",

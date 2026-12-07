@@ -39,11 +39,11 @@ import { queueWallpaperUploadCleanup } from "../../themeWallpaperStorage";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
-import { Textarea } from "../ui/textarea";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { getThemeRoleLabel, ThemeColorField } from "./ThemeColorPicker";
+import { ThemeCssEditor } from "./ThemeCssEditor";
 import { ThemeWallpaperField, type ThemeWallpaperDraft } from "./ThemeWallpaperField";
 import {
   clearThemeInspectorHover,
@@ -275,6 +275,10 @@ function isThemeEditorColor(value: string): boolean {
   return isThemeColor(value.trim());
 }
 
+function hasValidSimpleEditorColors(colors: ThemeEditorColors): boolean {
+  return isThemeEditorColor(colors.canvas) && isThemeEditorColor(colors.accent);
+}
+
 function getManagedEditorColors(
   appearance: ThemeAppearance,
   colors: ThemeEditorColors,
@@ -479,7 +483,9 @@ export function ThemeEditorPanel({
     setColorsByAppearance((current) => {
       const nextColors = { ...current[activeAppearance], [role]: value };
       const shouldManageColors =
-        !isAdvanced && THEME_EDITOR_SIMPLE_ROLES.includes(role) && isThemeEditorColor(value);
+        !isAdvanced &&
+        THEME_EDITOR_SIMPLE_ROLES.includes(role) &&
+        hasValidSimpleEditorColors(nextColors);
 
       return {
         ...current,
@@ -839,12 +845,16 @@ export function ThemeEditorPanel({
 
       const colorsForSave = !isAdvanced
         ? {
-            light: simpleColorsDirtyByAppearance.light
-              ? getManagedEditorColors("light", colorsByAppearance.light)
-              : colorsByAppearance.light,
-            dark: simpleColorsDirtyByAppearance.dark
-              ? getManagedEditorColors("dark", colorsByAppearance.dark)
-              : colorsByAppearance.dark,
+            light:
+              simpleColorsDirtyByAppearance.light &&
+              hasValidSimpleEditorColors(colorsByAppearance.light)
+                ? getManagedEditorColors("light", colorsByAppearance.light)
+                : colorsByAppearance.light,
+            dark:
+              simpleColorsDirtyByAppearance.dark &&
+              hasValidSimpleEditorColors(colorsByAppearance.dark)
+                ? getManagedEditorColors("dark", colorsByAppearance.dark)
+                : colorsByAppearance.dark,
           }
         : colorsByAppearance;
 
@@ -1302,32 +1312,32 @@ export function ThemeEditorPanel({
             </div>
             <details className="space-y-2">
               <summary className="cursor-pointer text-sm font-medium">Custom CSS</summary>
-              <label className="grid gap-1 text-xs">
-                Shared CSS
-                <Textarea
-                  rows={3}
-                  spellCheck={false}
+              <div className="space-y-1">
+                <p className="text-xs font-medium text-muted-foreground">Shared CSS</p>
+                <ThemeCssEditor
+                  ariaLabel="Shared CSS"
                   value={cssDraft.css ?? ""}
-                  onChange={(event) => setCssDraft({ ...cssDraft, css: event.target.value })}
+                  onChange={(value) => setCssDraft({ ...cssDraft, css: value })}
                 />
-              </label>
-              <label className="grid gap-1 text-xs">
-                {activeAppearance === "light" ? "Light CSS" : "Dark CSS"}
-                <Textarea
-                  rows={3}
-                  spellCheck={false}
+              </div>
+              <div className="space-y-1">
+                <p className="text-xs font-medium text-muted-foreground">
+                  {activeAppearance === "light" ? "Light CSS" : "Dark CSS"}
+                </p>
+                <ThemeCssEditor
+                  ariaLabel={activeAppearance === "light" ? "Light CSS" : "Dark CSS"}
                   value={cssDraft.cssVariants?.[activeAppearance] ?? ""}
-                  onChange={(event) =>
+                  onChange={(value) =>
                     setCssDraft({
                       ...cssDraft,
                       cssVariants: {
                         ...cssDraft.cssVariants,
-                        [activeAppearance]: event.target.value,
+                        [activeAppearance]: value,
                       },
                     })
                   }
                 />
-              </label>
+              </div>
               {validCss === null ? <p role="alert">{INVALID_CSS_MESSAGE}</p> : null}
             </details>
             <ThemeWallpaperField

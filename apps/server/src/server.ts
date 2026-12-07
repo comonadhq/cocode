@@ -819,6 +819,8 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     ),
     Layer.provideMerge(SecretCheck.layer),
     Layer.provideMerge(SecretResolver.layer),
+    // Above the settings it writes when a theme is applied.
+    Layer.provideMerge(EnvironmentTheme.layer),
     Layer.provideMerge(layerServerSettings),
     Layer.provideMerge(layerSourceControlProviderRegistry),
     Layer.provideMerge(layerGit),
@@ -828,12 +830,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   )
   .pipe(
     Layer.provideMerge(
-      Layer.mergeAll(
-        Keybindings.layer,
-        EnvironmentTheme.layer,
-        ThemeWallpaperStore.layer,
-        UsageLimitSources.layer,
-      ),
+      Layer.mergeAll(Keybindings.layer, ThemeWallpaperStore.layer, UsageLimitSources.layer),
     ),
     Layer.provideMerge(ProviderRegistry.layer),
     Layer.provideMerge(
