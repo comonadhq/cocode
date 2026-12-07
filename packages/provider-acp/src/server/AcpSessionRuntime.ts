@@ -1229,6 +1229,10 @@ export class AcpSessionRuntime extends Context.Service<
     readonly request: (
       method: string,
       payload: unknown,
+      options?: {
+        /** Wait until any active prompt is queued to the agent before sending. */
+        readonly afterPromptQueued?: boolean;
+      },
     ) => Effect.Effect<unknown, EffectAcpErrors.AcpError>;
     readonly notify: (
       method: string,
@@ -3034,10 +3038,17 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
         Effect.asVoid,
       ),
 
-    request: (method, payload) =>
+    request: (method, payload, requestOptions) =>
       ensureConnected.pipe(
-        Effect.andThen(Ref.get(activePromptRef)),
-        Effect.tap(Option.match({ onNone: () => Effect.void, onSome: awaitPromptQueued })),
+        Effect.andThen(
+          requestOptions?.afterPromptQueued === true
+            ? Ref.get(activePromptRef).pipe(
+                Effect.flatMap(
+                  Option.match({ onNone: () => Effect.void, onSome: awaitPromptQueued }),
+                ),
+              )
+            : Effect.void,
+        ),
         Effect.andThen(runLoggedRequest(method, payload, acp.raw.request(method, payload))),
       ),
     notify: (method, payload) =>

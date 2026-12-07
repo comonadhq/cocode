@@ -139,22 +139,24 @@ const kiroSteering = {
     sessionId: string,
     text: string,
   ) =>
-    runtime.request(KIRO_STEER_METHOD, { sessionId, message: text }).pipe(
-      Effect.flatMap((result) =>
-        Option.match(decodeKiroSteerResult(result), {
-          onSome: (decoded) => Effect.succeed(decoded.messageId),
-          onNone: () =>
-            Effect.fail(
-              new EffectAcpErrors.AcpRequestError({
-                code: -32603,
-                errorMessage: "Kiro did not queue the steering message.",
-                method: KIRO_STEER_METHOD,
-                data: result,
-              }),
-            ),
-        }),
+    runtime
+      .request(KIRO_STEER_METHOD, { sessionId, message: text }, { afterPromptQueued: true })
+      .pipe(
+        Effect.flatMap((result) =>
+          Option.match(decodeKiroSteerResult(result), {
+            onSome: (decoded) => Effect.succeed(decoded.messageId),
+            onNone: () =>
+              Effect.fail(
+                new EffectAcpErrors.AcpRequestError({
+                  code: -32603,
+                  errorMessage: "Kiro did not queue the steering message.",
+                  method: KIRO_STEER_METHOD,
+                  data: result,
+                }),
+              ),
+          }),
+        ),
       ),
-    ),
   injectedSteerId: (notification: EffectAcpSchema.SessionNotification) =>
     notification.update.sessionUpdate === "session_info_update"
       ? Option.getOrUndefined(decodeKiroSteeringInjected(notification.update._meta))?.kiro.messageId

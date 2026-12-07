@@ -341,11 +341,15 @@ export function makeGrokAcpAdapterFlavor(
     steering: {
       send: (runtime, sessionId, text, images) =>
         runtime
-          .request("_x.ai/interject", {
-            sessionId,
-            text,
-            ...(images.length === 0 ? {} : { content: images }),
-          })
+          .request(
+            "_x.ai/interject",
+            {
+              sessionId,
+              text,
+              ...(images.length === 0 ? {} : { content: images }),
+            },
+            { afterPromptQueued: true },
+          )
           .pipe(
             Effect.flatMap((response) =>
               isQueuedInterjection(response)
