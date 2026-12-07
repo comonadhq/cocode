@@ -5,6 +5,7 @@ import type {
   ScopedThreadRef,
 } from "@cocode/contracts";
 import {
+  fileReadExcerpt,
   isJsonToolText,
   toolCallLines,
   turnItemDetailRevision,
@@ -31,13 +32,18 @@ import { Button } from "../ui/button";
 import ChatMarkdown from "../ChatMarkdown";
 import { ChatMarkdownAssetImage } from "./ChatMarkdownMedia";
 import { RenderErrorBoundary } from "../RenderErrorBoundary";
+import { FileReadResult } from "./FileReadResult";
 import { FileSearchResults } from "./FileSearchResults";
 import { CommandOutputPanel, useCommandOutputStreaming } from "./CommandOutputPanel";
 import { resolveExternalWebLinkHref } from "./externalLinkContextMenu";
 import type { ExpandedImagePreview } from "./ExpandedImagePreview";
 import { ShellCommandBlock } from "./ShellCommandBlock";
 import { useInitialOutputReady, type TurnItemSource } from "./timelineRowContext";
-import { fileSearchInspectorShowsPattern, formatFileChangeLine } from "./V2ItemInspector.logic";
+import {
+  fileReadNotFoundText,
+  fileSearchInspectorShowsPattern,
+  formatFileChangeLine,
+} from "./V2ItemInspector.logic";
 
 interface V2ItemInspectorProps {
   readonly onInitialOutputReady?: (() => void) | undefined;
@@ -181,16 +187,44 @@ export function FetchedToolOutput(props: {
   readonly onInitialOutputReady?: (() => void) | undefined;
   readonly projectedItem: OrchestrationV2ProjectedTurnItem;
   readonly environmentId: EnvironmentId;
+  readonly fileRead: boolean;
+  readonly cwd: string | undefined;
+  readonly workspaceRoot: string | undefined;
+  readonly fallbackBody: ReactNode;
   readonly onImageExpand?: ((preview: ExpandedImagePreview) => void) | undefined;
   readonly source?: TurnItemSource | undefined;
+  readonly showsViewedImage?: boolean;
 }) {
-  const { output } = useFetchedTurnItem(props.projectedItem, props.environmentId, props.source);
+  const { item, output } = useFetchedTurnItem(
+    props.projectedItem,
+    props.environmentId,
+    props.source,
+  );
   useInitialOutputReady(output.pending, props.onInitialOutputReady);
+  const excerpt =
+    props.fileRead && !props.showsViewedImage && output.images.length === 0
+      ? fileReadExcerpt(item)
+      : null;
+  if (excerpt) return <FileReadResult excerpt={excerpt} workspaceRoot={props.workspaceRoot} />;
+
+  const missingFile = props.fileRead ? fileReadNotFoundText(item, output.output, props.cwd) : null;
+  if (missingFile && output.images.length === 0) {
+    return <p className={cn(monoClassName, "wrap-anywhere text-destructive")}>{missingFile}</p>;
+  }
+
+  const showFallback = !(props.fileRead && item.status === "failed" && output.pending);
   return (
-    <div className={cn("mt-1.5 space-y-1.5", monoClassName)}>
-      <ToolOutputImages {...output} onImageExpand={props.onImageExpand} />
-      <ToolOutput {...output} onImageExpand={props.onImageExpand} />
-    </div>
+    <>
+      {showFallback ? props.fallbackBody : null}
+      <div className={cn("mt-1.5 space-y-1.5", monoClassName)}>
+        <ToolOutputImages {...output} onImageExpand={props.onImageExpand} />
+        <ToolOutput
+          {...output}
+          empty={output.empty && !props.showsViewedImage}
+          onImageExpand={props.onImageExpand}
+        />
+      </div>
+    </>
   );
 }
 

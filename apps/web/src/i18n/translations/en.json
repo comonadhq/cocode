@@ -24,6 +24,8 @@
   "035aab5e99159bd8": "{count, plural, one {… {hidden} character in the middle is not shown.} other {… {hidden} characters in the middle are not shown.}} The text ends with:",
   "011b1ef726fa9928": "Scroll each part to read all of it.",
   "6c6e16b9488f8b91": "Scroll to read all of it.",
+  "000e3bef072f07c8": "Lines {lineStart}–{lineEnd}",
+  "bd52a233f685b517": "File contents",
   "76cf478e5674fd12": "{count, plural, one {{count} match} other {{count} matches}}",
   "b06ef4b2859a190c": "Move this thread",
   "d390f18edf064da1": "The thread could not be moved.",

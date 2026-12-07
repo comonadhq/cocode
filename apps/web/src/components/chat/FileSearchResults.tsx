@@ -4,6 +4,14 @@ import { splitSearchText, type SearchRange } from "@cocode/shared/paletteSearch"
 import { useGT } from "gt-react";
 
 import { formatWorkspaceRelativePath } from "../../filePathDisplay";
+import { cn } from "../../lib/utils";
+import {
+  FileToolResultPath,
+  fileToolResultFrameClassName,
+  fileToolResultGridClassName,
+  fileToolResultLineNumberClassName,
+  fileToolResultTextClassName,
+} from "./FileToolResult";
 
 const MAX_HIGHLIGHTS_PER_LINE = 20;
 const MAX_HIGHLIGHTED_LINE_CHARS = 1_000;
@@ -60,17 +68,7 @@ function MatchedLine(props: { readonly text: string; readonly matchers: Readonly
   );
 }
 
-function FilePath(props: { readonly path: string }) {
-  const slash = props.path.lastIndexOf("/");
-  return (
-    <span className="min-w-0 truncate">
-      {slash >= 0 ? (
-        <span className="text-muted-foreground/70">{props.path.slice(0, slash + 1)}</span>
-      ) : null}
-      <span className="text-foreground/90">{props.path.slice(slash + 1)}</span>
-    </span>
-  );
-}
+const resultsClassName = cn("max-h-96 overflow-y-auto", fileToolResultTextClassName);
 
 export function FileSearchResults(props: {
   readonly pattern: string | undefined;
@@ -80,7 +78,9 @@ export function FileSearchResults(props: {
   const gt = useGT();
   const matchers = patternMatchers(props.pattern);
   return (
-    <div className="max-h-96 divide-y divide-border/60 overflow-y-auto rounded-md border border-border/70 bg-muted/45 font-mono text-(length:--font-size-code,var(--text-2xs)) leading-relaxed select-text">
+    <div
+      className={cn("divide-y divide-border/60", fileToolResultFrameClassName, resultsClassName)}
+    >
       {groupFileSearchResults(props.results).map((group) => {
         const lines = group.results.filter((result) => result.line !== undefined);
         const notes = group.results.flatMap((result) =>
@@ -95,7 +95,10 @@ export function FileSearchResults(props: {
         return (
           <section key={group.fileName} className="min-w-0 px-2.5 py-1.5">
             <div className="flex min-w-0 items-baseline gap-2">
-              <FilePath path={formatWorkspaceRelativePath(group.fileName, props.workspaceRoot)} />
+              <FileToolResultPath
+                path={formatWorkspaceRelativePath(group.fileName, props.workspaceRoot)}
+                className="min-w-0 truncate"
+              />
               {lines.length > 1 ? (
                 <span className="shrink-0 text-muted-foreground/60 tabular-nums">
                   {gt("{count, plural, one {{count} match} other {{count} matches}}", {
@@ -108,10 +111,12 @@ export function FileSearchResults(props: {
               ) : null}
             </div>
             {lines.length > 0 ? (
-              <div className="mt-0.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3">
+              <div className={cn("mt-0.5", fileToolResultGridClassName)}>
                 {lines.map((result) => (
                   <div key={`${result.line}:${result.column ?? ""}`} className="contents">
-                    <span className="text-right text-muted-foreground/45 tabular-nums select-none">
+                    <span
+                      className={cn(fileToolResultLineNumberClassName, "text-muted-foreground/45")}
+                    >
                       {result.line}
                     </span>
                     <span className="line-clamp-3 break-words whitespace-pre-wrap text-muted-foreground">
