@@ -417,6 +417,15 @@ describe("stored theme preferences", () => {
       invalidateCustomThemes();
     }
   });
+
+  it("does not read environment themes when resolving reserved stock preferences", () => {
+    using registryGet = vi.spyOn(appAtomRegistry, "get").mockReturnValue([]);
+    expect(getThemeDefinition("system")).toBeNull();
+    expect(getThemeDefinition("light")).toBeNull();
+    expect(getThemeDefinition("dark")).toBeNull();
+    expect(getThemeDefinition("cocode-chat-dark")?.id).toBe("cocode-chat");
+    expect(registryGet).not.toHaveBeenCalled();
+  });
 });
 
 describe("focus halo contrast", () => {
