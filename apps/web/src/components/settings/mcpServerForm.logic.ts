@@ -18,6 +18,7 @@ export interface McpVariableDraft {
 
 export interface McpServerDraft {
   readonly name: string;
+  readonly enabled: boolean;
   readonly kind: "stdio" | "http";
   readonly command: string;
   /** One argument per line, so an argument can hold spaces. */
@@ -50,7 +51,11 @@ export const newVariableDraft = (): McpVariableDraft => ({
   sensitive: true,
 });
 
-export function draftOf(name: string, transport?: McpServerTransport): McpServerDraft {
+export function draftOf(
+  name: string,
+  transport?: McpServerTransport,
+  enabled = true,
+): McpServerDraft {
   const variables = (
     transport === undefined ? [] : transport.type === "stdio" ? transport.env : transport.headers
   ).map((variable) => ({
@@ -62,6 +67,7 @@ export function draftOf(name: string, transport?: McpServerTransport): McpServer
   }));
   return {
     name,
+    enabled,
     kind: transport?.type ?? "stdio",
     command: transport?.type === "stdio" ? transport.command : "",
     args: transport?.type === "stdio" ? transport.args.join("\n") : "",
@@ -197,8 +203,8 @@ function oauthOf(oauth: McpOAuthDraft): Extract<McpServerTransport, { type: "htt
   };
 }
 
-/** The config to save. `previous` is the server being edited: its on/off switch carries over. */
-export function configOf(draft: McpServerDraft, previous?: McpServerConfig): McpServerConfig {
+/** The config to save from `draft`. */
+export function configOf(draft: McpServerDraft): McpServerConfig {
   const savedUnder = draft.name.trim();
   const variables = draft.variables.map((variable) => variableOf(savedUnder, variable));
   const transport: McpServerTransport =
@@ -222,5 +228,5 @@ export function configOf(draft: McpServerDraft, previous?: McpServerConfig): Mcp
             return oauth === undefined ? {} : { oauth };
           })(),
         };
-  return { enabled: previous?.enabled ?? true, transport };
+  return { enabled: draft.enabled, transport };
 }

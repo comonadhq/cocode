@@ -24,6 +24,7 @@ import {
 } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
+import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
 import { toastManager } from "../ui/toast";
@@ -90,7 +91,7 @@ function initialDraft(mode: Mode): McpServerDraft {
     case "add":
       return draftOf("");
     case "edit":
-      return draftOf(mode.name, mode.config.transport);
+      return draftOf(mode.name, mode.config.transport, mode.config.enabled);
     case "import":
       return draftOf(mode.name, mode.server.transport);
   }
@@ -134,7 +135,7 @@ function McpServerForm({
     setAttempted(true);
     if (draftProblem(draft, taken) !== undefined) return;
     const name = draft.name.trim();
-    const config = configOf(draft, mode.kind === "edit" ? mode.config : undefined);
+    const config = configOf(draft);
     setSaving(true);
     setFailure(null);
     const result = await saveServer({
@@ -196,6 +197,21 @@ function McpServerForm({
               onChange={(event) => update({ name: event.target.value })}
             />
           </Field>
+          <div className="flex items-center justify-between gap-3">
+            <div className="grid gap-0.5">
+              <Label htmlFor={`${formId}-enabled`}>
+                <T>Enabled</T>
+              </Label>
+              <p className="text-xs text-muted-foreground">
+                <T>Turn off to keep its settings without giving it to agents.</T>
+              </p>
+            </div>
+            <Switch
+              id={`${formId}-enabled`}
+              checked={draft.enabled}
+              onCheckedChange={(checked) => update({ enabled: Boolean(checked) })}
+            />
+          </div>
           {mode.kind === "add" ? (
             <ToggleGroup
               aria-label={gt("How CoCode reaches it")}

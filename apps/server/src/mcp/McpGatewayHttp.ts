@@ -2,7 +2,11 @@
 // Only the bytes pass through, never CoCode's schemas, so foreign payloads and SSE reach the agent
 // as the upstream sent them. The session's CoCode bearer stops here; the upstream's own token is
 // added here and goes nowhere else.
-import { mcpServerVariableRecord, type ThreadId } from "@cocode/contracts";
+import {
+  mcpServerVariableRecord,
+  type ServerSettings as ServerSettingsValue,
+  type ThreadId,
+} from "@cocode/contracts";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -302,13 +306,81 @@ const makeHandler = Effect.gen(function* () {
   );
 });
 
-/** Settings changes end open relays; their next request is checked against the new settings. */
+const deepEqual = (left: unknown, right: unknown): boolean => {
+  if (Object.is(left, right)) return true;
+  if (typeof left !== "object" || typeof right !== "object" || left === null || right === null) {
+    return false;
+  }
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return (
+      Array.isArray(left) &&
+      Array.isArray(right) &&
+      left.length === right.length &&
+      left.every((item, index) => deepEqual(item, right[index]))
+    );
+  }
+  const leftObj = left as Record<string, unknown>;
+  const rightObj = right as Record<string, unknown>;
+  const leftKeys = Object.keys(leftObj).filter((key) => leftObj[key] !== undefined);
+  const rightKeys = Object.keys(rightObj).filter((key) => rightObj[key] !== undefined);
+  return (
+    leftKeys.length === rightKeys.length &&
+    leftKeys.every((key) => deepEqual(leftObj[key], rightObj[key]))
+  );
+};
+
+/** Server names whose environment or project MCP configuration changed between snapshots. */
+function changedMcpServerNames(
+  prior: ServerSettingsValue,
+  next: ServerSettingsValue,
+): ReadonlySet<string> {
+  const changed = new Set<string>();
+  const diffRecord = (
+    left: Readonly<Record<string, unknown>> | undefined,
+    right: Readonly<Record<string, unknown>> | undefined,
+  ) => {
+    const names = new Set([...Object.keys(left ?? {}), ...Object.keys(right ?? {})]);
+    for (const name of names) {
+      if (!deepEqual(left?.[name], right?.[name])) changed.add(name);
+    }
+  };
+  diffRecord(prior.mcpServers, next.mcpServers);
+  const projectIds = new Set([
+    ...Object.keys(prior.projectSettingsOverrides),
+    ...Object.keys(next.projectSettingsOverrides),
+  ]);
+  for (const projectId of projectIds) {
+    diffRecord(
+      prior.projectSettingsOverrides[projectId as keyof typeof prior.projectSettingsOverrides]
+        ?.mcpServers,
+      next.projectSettingsOverrides[projectId as keyof typeof next.projectSettingsOverrides]
+        ?.mcpServers,
+    );
+  }
+  return changed;
+}
+
+/** Settings changes end only the relays whose MCP configuration or gateway switch changed. */
 const layerPolicyWatch = Layer.effectDiscard(
   Effect.gen(function* () {
     const settings = yield* ServerSettings.ServerSettingsService;
     const gateway = yield* McpGateway.McpGateway;
-    yield* settings.streamChanges.pipe(
-      Stream.runForEach(() => gateway.policyChanged),
+    const changes = yield* settings.subscribeChanges;
+    let previous = yield* settings.getSettings.pipe(Effect.option);
+    yield* changes.pipe(
+      Stream.runForEach((next) =>
+        Effect.gen(function* () {
+          const prior = Option.getOrUndefined(previous);
+          previous = Option.some(next);
+          if (prior === undefined || prior.mcpGatewayEnabled !== next.mcpGatewayEnabled) {
+            yield* gateway.policyChanged;
+            return;
+          }
+          for (const name of changedMcpServerNames(prior, next)) {
+            yield* gateway.serverChanged(name);
+          }
+        }),
+      ),
       Effect.forkScoped,
     );
   }),

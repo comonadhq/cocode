@@ -5,21 +5,28 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   EventId,
+  McpServerName,
   type OrchestrationV2DomainEvent,
   ProviderInstanceId,
   ProviderThreadId,
   type ResolvedMcpServer,
   RunId,
+  type ServerSettings as ServerSettingsValue,
   ThreadId,
   TurnItemId,
 } from "@cocode/contracts";
 import * as IdAllocator from "@cocode/provider-core/server/IdAllocator";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as PubSub from "effect/PubSub";
+import * as Ref from "effect/Ref";
+import * as Stream from "effect/Stream";
 import { HttpRouter } from "effect/http";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -642,6 +649,125 @@ it.live("ends open streams when the credential is revoked or settings change", (
     yield* gateway.serverChanged("logs");
     assert.isFalse(yield* relay!.active);
     assert.isTrue((yield* Effect.promise(() => kept.reader.read())).done);
+  }).pipe(Effect.scoped),
+);
+
+it.live("keeps active relays open on unrelated settings saves and ends only affected servers", () =>
+  Effect.gen(function* () {
+    const { route, services, gateway, servers } = yield* setup;
+    yield* route();
+    const initial: ServerSettingsValue = {
+      ...DEFAULT_SERVER_SETTINGS,
+      mcpGatewayEnabled: true,
+      mcpServers: Object.fromEntries(
+        servers.map((server) => [
+          McpServerName.make(server.name),
+          { enabled: true, transport: server.transport },
+        ]),
+      ),
+    };
+    const currentRef = yield* Ref.make(initial);
+    const changes = yield* PubSub.unbounded<ServerSettingsValue>();
+    const subscribed = yield* Deferred.make<void>();
+    const docsChanged = yield* Deferred.make<void>();
+    let policyChanges = 0;
+    const observedGateway = Layer.succeed(
+      McpGateway.McpGateway,
+      McpGateway.McpGateway.of({
+        ...gateway,
+        policyChanged: Effect.sync(() => {
+          policyChanges += 1;
+        }).pipe(Effect.andThen(gateway.policyChanged)),
+        serverChanged: (name) =>
+          gateway
+            .serverChanged(name)
+            .pipe(
+              Effect.tap(() =>
+                name === "docs" ? Deferred.succeed(docsChanged, undefined) : Effect.void,
+              ),
+            ),
+      }),
+    );
+    const liveSettingsLayer = Layer.succeed(
+      ServerSettings.ServerSettingsService,
+      ServerSettings.ServerSettingsService.of({
+        managedPolicy: undefined,
+        start: Effect.void,
+        ready: Effect.void,
+        getSettings: Ref.get(currentRef),
+        updateSettings: () => Effect.die("unused"),
+        updateProviderInstance: () => Effect.die("unused"),
+        updateProjectMcpServer: () => Effect.die("unused"),
+        withSettingsSnapshot: (use) => Ref.get(currentRef).pipe(Effect.flatMap(use)),
+        streamChanges: Stream.fromPubSub(changes),
+        subscribeChanges: PubSub.subscribe(changes).pipe(
+          Effect.tap(() => Deferred.succeed(subscribed, undefined)),
+          Effect.map((sub) => Stream.fromSubscription(sub)),
+        ),
+      }),
+    );
+    const { handler } = yield* Effect.acquireRelease(
+      Effect.sync(() =>
+        HttpRouter.toWebHandler(
+          McpGatewayHttp.layer.pipe(
+            Layer.provide(observedGateway),
+            Layer.provide(Layer.succeedContext(services)),
+            Layer.provide(registry),
+            Layer.provide(projections),
+            Layer.provide(
+              McpSignInNotices.layer.pipe(
+                Layer.provide(Layer.mergeAll(projections, eventSink, ids)),
+              ),
+            ),
+            Layer.provide(liveSettingsLayer),
+          ),
+          { disableLogger: true },
+        ),
+      ),
+      ({ dispose }) => Effect.promise(dispose),
+    );
+    const publish = (next: ServerSettingsValue) =>
+      Ref.set(currentRef, next).pipe(Effect.andThen(PubSub.publish(changes, next)));
+
+    yield* call(handler, "/mcp/up/logs", { bearer: "session-a" });
+    yield* Deferred.await(subscribed);
+    const held = yield* openHeldStream(handler);
+    const relay = yield* gateway.upstream(scopeOf(threadA, "credential-a"), "logs");
+
+    const unrelated: ServerSettingsValue = {
+      ...initial,
+      defaultAutoPull: !initial.defaultAutoPull,
+    };
+    yield* publish(unrelated);
+    const otherServer: ServerSettingsValue = {
+      ...unrelated,
+      mcpServers: {
+        ...unrelated.mcpServers,
+        [McpServerName.make("docs")]: {
+          ...unrelated.mcpServers[McpServerName.make("docs")]!,
+          enabled: false,
+        },
+      },
+    };
+    yield* publish(otherServer);
+    // Synchronize on docs being processed so both prior settings snapshots have run through the watcher.
+    yield* Deferred.await(docsChanged);
+    assert.strictEqual(policyChanges, 0);
+    assert.isTrue(yield* relay!.active);
+
+    const logsDisabled: ServerSettingsValue = {
+      ...otherServer,
+      mcpServers: {
+        ...otherServer.mcpServers,
+        [McpServerName.make("logs")]: {
+          ...otherServer.mcpServers[McpServerName.make("logs")]!,
+          enabled: false,
+        },
+      },
+    };
+    yield* publish(logsDisabled);
+    assert.isTrue((yield* Effect.promise(() => held.reader.read())).done);
+    assert.isFalse(yield* relay!.active);
   }).pipe(Effect.scoped),
 );
 

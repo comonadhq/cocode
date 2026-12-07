@@ -453,6 +453,26 @@ function McpGatewayServerRow({
         : { type: "success", title: gt("Signed out of {server}", { server: server.name }) },
     );
   };
+  const toggleEnabled = async () => {
+    if (config === undefined) return;
+    const nextEnabled = !config.enabled;
+    const result = await saveServer({
+      environmentId,
+      input: {
+        name: McpServerName.make(server.name),
+        config: { ...config, enabled: nextEnabled },
+      },
+    });
+    if (result._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: nextEnabled
+          ? gt("Couldn't turn on {server}", { server: server.name })
+          : gt("Couldn't turn off {server}", { server: server.name }),
+        description: formatEnvironmentQueryError(result.cause),
+      });
+    }
+  };
   const remove = async () => {
     setRemoving("busy");
     const result = await saveServer({
@@ -540,6 +560,9 @@ function McpGatewayServerRow({
             </MenuTrigger>
           </EditControl>
           <MenuPopup align="end">
+            <MenuItem onClick={() => void toggleEnabled()}>
+              {config.enabled ? <T>Turn off</T> : <T>Turn on</T>}
+            </MenuItem>
             <MenuItem onClick={() => onEdit(server.name, config)}>
               <T>Edit</T>
             </MenuItem>
