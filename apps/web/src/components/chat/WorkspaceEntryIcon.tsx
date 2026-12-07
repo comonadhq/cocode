@@ -2,6 +2,7 @@ import type { EnvironmentId } from "@cocode/contracts";
 import { formatAttachmentSize } from "@cocode/client-runtime/state/attachments";
 
 import { useFileMetadata } from "../../hooks/useFileMetadata";
+import { TooltipPath } from "../ui/tooltip";
 import { PierreEntryIcon } from "./PierreEntryIcon";
 
 export function WorkspaceEntryIcon(props: {
@@ -30,7 +31,7 @@ export function WorkspaceEntryTooltip(props: {
   const metadata = useFileMetadata(props.environmentId, props.path, props.cwd);
   return (
     <>
-      {props.label ?? props.path}
+      <TooltipPath>{props.label ?? props.path}</TooltipPath>
       {metadata?.byteLength === undefined
         ? null
         : ` · ${formatAttachmentSize(metadata.byteLength)}`}

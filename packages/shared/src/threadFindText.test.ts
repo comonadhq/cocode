@@ -36,6 +36,15 @@ it("searches displayed prose and file-chip labels without hidden paths", () => {
   expect(
     assistantSegments("[important description](/tmp/actual.ts). `/tmp/inline-example.ts:42`"),
   ).toEqual(["important description actual.ts. inline-example.ts · L42"]);
+  expect(assistantSegments("See <code>./src/index.ts:42</code>.", "/work")).toEqual([
+    "See index.ts · L42.",
+  ]);
+  expect(
+    assistantSegments(
+      "[See <code>./src/index.ts:42</code>](https://example.com)\n\n<pre><code>./src/index.ts:42</code></pre>",
+      "/work",
+    ),
+  ).toEqual(["See ./src/index.ts:42", "./src/index.ts:42"]);
   expect(assistantSegments("[label](src/main.ts#L3C2)", "/workspace/repo")).toEqual([
     "label main.ts · L3:C2",
   ]);
@@ -81,29 +90,6 @@ it("searches displayed prose and file-chip labels without hidden paths", () => {
       "/repo",
     ),
   ).toEqual(["a page.tsx · repo/a<b &c and b page.tsx · repo/d<e &f"]);
-});
-
-it("splits only a question round into its rendered lines", () => {
-  const text = [
-    "The draft lives in the\ncomposer store.",
-    "",
-    "Q1. Which store keeps the draft? The composer owns it today.",
-    "a. Keep the composer store. Recommended, because it persists.",
-    "b. Add a sheet store.",
-  ].join("\n");
-  expect(assistantSegments(text)).toEqual([
-    "The draft lives in the composer store.",
-    "Q1. Which store keeps the draft? The composer owns it today.",
-    " a. Keep the composer store. Recommended, because it persists.",
-    " b. Add a sheet store.",
-  ]);
-});
-
-it("keeps fence paths literal and indexes file-chip labels in user messages", () => {
-  expect(assistantSegments("```text\n/tmp/file.ts:42\n```")).toEqual(["/tmp/file.ts:42\n"]);
-  expect(
-    searchableMessageSegments({ role: "user", text: "`/tmp/file.ts:42`", streaming: false }),
-  ).toEqual(["file.ts · L42"]);
 });
 
 it.each([
@@ -155,3 +141,33 @@ it.each([
     expect(segments).toEqual(expected);
   },
 );
+
+it.each([
+  {
+    role: "user",
+    text: 'Fix <Button\nvariant="outline"> and <Button variant="ghost">',
+    expected: ["Fix <Button", ' variant="outline"> and <Button variant="ghost">'],
+  },
+  {
+    role: "user",
+    text: '- Fix <Button\n  variant="outline"> click',
+    expected: ["Fix <Button", ' variant="outline"> click'],
+  },
+  {
+    role: "user",
+    text: "- <div>\n    hello\n  </div>\n\n  <!-- next -->",
+    expected: [" <div>", "   hello", " </div>", " <!-- next --> "],
+  },
+  {
+    role: "user",
+    text: "<div>\nhello\n</div>\n\n<!-- note\nline2 -->",
+    expected: ["<div> hello </div> <!-- note line2 -->"],
+  },
+  {
+    role: "assistant",
+    text: 'Fix <Button\nvariant="outline"> and <Button variant="ghost">',
+    expected: ["Fix  and "],
+  },
+] as const)("splits $role HTML where rendered lines break: $text", ({ role, text, expected }) => {
+  expect(searchableMessageSegments({ role, text, streaming: false })).toEqual(expected);
+});

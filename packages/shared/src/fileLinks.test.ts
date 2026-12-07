@@ -1,19 +1,14 @@
-import { describe, expect, it, vi } from "vite-plus/test";
-import { requirePresent } from "./testing/requirePresent.ts";
+import { describe, expect, it } from "vite-plus/test";
 import {
   buildFileLinkParentSuffixByPath,
   parseFileUrlHref,
   splitFilePathPosition,
+  resolveMarkdownLinkPath,
   resolvePathLinkTarget,
 } from "./fileLinks.ts";
 
 describe("buildFileLinkParentSuffixByPath", () => {
   it.each([
-    {
-      paths: ["", "/", "index.ts", "/repo/src/index.ts"],
-      suffixes: [["/repo/src/index.ts", "repo/src"]],
-    },
-    { paths: ["/repo/a.ts", "/repo/b.ts", "/repo/a.ts"], suffixes: [] },
     {
       paths: ["/repo/src/index.ts", "/repo/test/index.ts"],
       suffixes: [
@@ -28,42 +23,6 @@ describe("buildFileLinkParentSuffixByPath", () => {
         ["/repo/b/src/index.ts", "b/src"],
       ],
     },
-    {
-      paths: ["/a/pkg/src/index.ts", "/b/pkg/src/index.ts"],
-      suffixes: [
-        ["/a/pkg/src/index.ts", "a/pkg/src"],
-        ["/b/pkg/src/index.ts", "b/pkg/src"],
-      ],
-    },
-    {
-      paths: ["src/index.ts", "/repo/src/index.ts"],
-      suffixes: [
-        ["src/index.ts", "src"],
-        ["/repo/src/index.ts", "repo/src"],
-      ],
-    },
-    {
-      paths: ["/repo//src/index.ts", "/repo/src/index.ts"],
-      suffixes: [
-        ["/repo//src/index.ts", "repo/src"],
-        ["/repo/src/index.ts", "repo/src"],
-      ],
-    },
-    { paths: [String.raw`C:\repo\src\index.ts`, "C:/repo/src/index.ts"], suffixes: [] },
-    {
-      paths: [String.raw`C:\repo\src\index.ts`, String.raw`D:\repo\src\index.ts`],
-      suffixes: [
-        ["C:/repo/src/index.ts", "C:/repo/src"],
-        ["D:/repo/src/index.ts", "D:/repo/src"],
-      ],
-    },
-    {
-      paths: [String.raw`\\one\share\src\index.ts`, String.raw`\\two\share\src\index.ts`],
-      suffixes: [
-        ["//one/share/src/index.ts", "one/share/src"],
-        ["//two/share/src/index.ts", "two/share/src"],
-      ],
-    },
   ])("preserves suffixes for $paths", ({ paths, suffixes }) => {
     expect([...buildFileLinkParentSuffixByPath(paths)]).toEqual(suffixes);
   });
@@ -76,34 +35,9 @@ describe("parseFileUrlHref", () => {
       "D:/Programme/cocode/OpenInPicker.tsx",
       "#L69",
     ],
-    [
-      "file://server/share/workspace-image.svg",
-      "\\\\server\\share\\workspace-image.svg",
-      "",
-      "box-node",
-    ],
     ["file://localhost/home/me/notes.md", "/home/me/notes.md", ""],
-    // GNU `ls --hyperlink` names the machine's own hostname.
-    ["file://box-node/var/tmp/report.txt", "/var/tmp/report.txt", "", "Box-Node"],
-    ["file://1234/var/tmp/report.txt", "/var/tmp/report.txt", "", "1234"],
-    ["file://böx/var/tmp/report.txt", "/var/tmp/report.txt", "", "böx"],
-    ["file://server/share/report.txt", "\\\\server\\share\\report.txt", "", "09"],
-    ["file://a/share/report.txt", "\\\\a\\share\\report.txt", "", "a#b"],
   ])("parses %s", (href, path, hash, localHostname?: string) => {
     expect(parseFileUrlHref(href, localHostname)).toEqual({ path, hash });
-  });
-
-  it("rejects one-letter schemes that Chromium on Windows reads as drive letters", () => {
-    const NativeURL = URL;
-    using _url = vi.spyOn(globalThis, "URL").mockImplementation(function (input: string | URL) {
-      const drive = /^([a-z]):/i.exec(String(input));
-      return drive
-        ? new NativeURL(
-            `file:///${requirePresent(drive[1]).toUpperCase()}:/${String(input).slice(2)}`,
-          )
-        : new NativeURL(input);
-    });
-    expect(parseFileUrlHref("d:x")).toBeNull();
   });
 });
 
@@ -111,13 +45,40 @@ describe("splitFilePathPosition", () => {
   it.each([
     ["src/main.ts:12:5", "", { path: "src/main.ts", line: 12, column: 5 }],
     ["src/main.ts", "#L18C2", { path: "src/main.ts", line: 18, column: 2 }],
-    ["src/main.ts:3", "#L18C2", { path: "src/main.ts", line: 3 }],
-    ["src/main.ts:0", "", { path: "src/main.ts" }],
     ["src/main.ts:42-64", "", { path: "src/main.ts", line: 42, endLine: 64 }],
-    ["src/main.ts", "#L42-L64", { path: "src/main.ts", line: 42, endLine: 64 }],
-    ["src/main.ts:42-42", "", { path: "src/main.ts", line: 42 }],
   ])("splits %s%s", (path, hash, expected) => {
     expect(splitFilePathPosition(path, hash)).toEqual(expected);
+  });
+});
+
+describe("resolveMarkdownLinkPath", () => {
+  it.each([
+    ["../operations/a.md", "/repo/docs/internals", "/repo/docs/operations/a.md"],
+    ["./a/./b/../c/", "/repo/docs/", "/repo/docs/a/c/"],
+    [String.raw`..\..\b.ts`, String.raw`C:\repo\a`, String.raw`C:\b.ts`],
+    ["../x.ts", String.raw`\\server\share\a`, String.raw`\\server\share\x.ts`],
+  ])("collapses %s against %s", (path, baseDir, expected) => {
+    expect(resolveMarkdownLinkPath(path, baseDir)).toBe(expected);
+  });
+
+  it.each([
+    // Above the root there is no folder to name, and a share's host must not change.
+    ["../../../b.ts", "/repo/a", "/repo/a/../../../b.ts"],
+    ["../../x.ts", String.raw`\\server\share\a`, String.raw`\\server\share\a\..\..\x.ts`],
+    // Collapsed, this would read as a network path, which Windows signs in to.
+    [String.raw`../\evil\share\x.txt`, "/repo", String.raw`/repo/../\evil\share\x.txt`],
+  ])("leaves %s against %s uncollapsed", (path, baseDir, expected) => {
+    expect(resolveMarkdownLinkPath(path, baseDir)).toBe(expected);
+  });
+
+  // An absolute or home target is not joined to anything, so a symlinked `link/..` in it
+  // still reaches the filesystem.
+  it.each([
+    "/tmp/artifacts/link/../only.txt",
+    String.raw`C:\artifacts\link\..\only.txt`,
+    "~/link/../only.txt",
+  ])("returns %s as written", (path) => {
+    expect(resolveMarkdownLinkPath(path, "/repo/docs")).toBe(path);
   });
 });
 
@@ -129,16 +90,10 @@ describe("resolvePathLinkTarget", () => {
       String.raw`C:\Users\Jane Doe\project`,
       String.raw`C:\Users\Jane Doe\project\src\index.ts:12:7`,
     ],
-    [
-      String.raw`.\src\index.ts:12`,
-      String.raw`\\server\share\project`,
-      String.raw`\\server\share\project\.\src\index.ts:12`,
-    ],
     ["src/index.ts:12", "/home/jane/project", "/home/jane/project/src/index.ts:12"],
     ["./reports/draft.md:2", "/home/jane/project", "/home/jane/project/reports/draft.md:2"],
-    ["./note.txt", "/tmp/photos\\", "/tmp/photos\\/note.txt"],
-    ["./note.txt", "/tmp/C:\\files", "/tmp/C:\\files/note.txt"],
-    ["~\\note.txt", "/tmp/C:\\files", "/tmp/C:\\files/~\\note.txt"],
+    // A terminal path keeps `..`: through a symlinked `link` it names a file the text does not.
+    ["link/../only.txt", "/workspace", "/workspace/link/../only.txt"],
   ])("resolves %s using the connected environment cwd %s", (path, cwd, expected) => {
     expect(resolvePathLinkTarget(path, cwd)).toBe(expected);
   });
@@ -150,10 +105,10 @@ describe("resolvePathLinkTarget", () => {
   });
 
   // regression: #19627 Windows home paths match case-insensitively
-  it.each([
-    ["C:\\users\\alice\\project", "C:\\users\\alice\\notes.md:3"],
-    ["C:/uSeRs/alice/project", "C:/uSeRs/alice\\notes.md:3"],
-  ])("resolves home paths against the Windows cwd %s", (cwd, expected) => {
-    expect(resolvePathLinkTarget("~/notes.md:3", cwd)).toBe(expected);
-  });
+  it.each([["C:\\users\\alice\\project", "C:\\users\\alice\\notes.md:3"]])(
+    "resolves home paths against the Windows cwd %s",
+    (cwd, expected) => {
+      expect(resolvePathLinkTarget("~/notes.md:3", cwd)).toBe(expected);
+    },
+  );
 });

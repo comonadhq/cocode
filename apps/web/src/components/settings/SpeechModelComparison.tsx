@@ -1,5 +1,6 @@
 import type { EnvironmentSpeechModel, SpeechBenchmarkTier } from "@cocode/contracts";
 
+import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { compareLanguageLabels, languageLabel } from "./SpeechLanguageSelect";
 
 const commonLanguages = [
@@ -54,6 +55,7 @@ export function ModelBenchmarks({
   tier: SpeechBenchmarkTier;
   facts: readonly string[];
 }) {
+  const decimal = new Intl.NumberFormat(useFormattingLocale(), { maximumFractionDigits: 2 });
   const data = model.benchmark;
   const seconds = data?.secondsPer30s[tier];
   const visible = !data
@@ -73,7 +75,7 @@ export function ModelBenchmarks({
             {score ? (
               <>
                 <strong className="font-medium text-foreground">{score.grade}</strong> (
-                {score.errorPercent}% error)
+                {decimal.format(score.errorPercent)}% error)
               </>
             ) : (
               "not benchmarked"
@@ -89,8 +91,8 @@ export function ModelBenchmarks({
           "not benchmarked"
         ) : (
           <>
-            <strong className="font-medium text-foreground">{Number(seconds.toFixed(2))} s</strong>{" "}
-            / 30 s
+            <strong className="font-medium text-foreground">{decimal.format(seconds)} s</strong> /
+            30 s
           </>
         )}
       </span>

@@ -196,7 +196,7 @@ function machinesTitle(gt: GT, strained: ReadonlyArray<Strained>): string {
   if (groups.size > 1) return gt("{count} machines need attention", { count });
   switch ([...groups][0]!) {
     case "memory":
-      return gt("Memory is slowing agents on {count} machines", { count });
+      return gt("{count} machines are low on memory", { count });
     case "disk":
       return gt("{count} machines are almost out of disk space", { count });
     default:
@@ -207,9 +207,7 @@ function machinesTitle(gt: GT, strained: ReadonlyArray<Strained>): string {
 function kindTitle(gt: GT, kind: HostPressureKind, name: string | null): string {
   switch (kind) {
     case "memory":
-      return name === null
-        ? gt("Memory is slowing agents down")
-        : gt("Memory is slowing agents on {name}", { name });
+      return name === null ? gt("Low on memory") : gt("{name} is low on memory", { name });
     case "disk":
       return name === null
         ? gt("Almost out of disk space")

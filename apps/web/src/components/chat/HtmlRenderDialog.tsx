@@ -21,7 +21,7 @@ export function HtmlRenderDialog(props: {
 }) {
   const { title } = props.htmlRender;
   const [zoom, setZoom] = useState(1);
-  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const previewRef = useRef<HTMLIFrameElement>(null);
   const [width, setWidth] = useState(HTML_RENDER_COLUMN_WIDTH);
   const measureBox = (box: HTMLDivElement) => {
     setWidth(box.clientWidth);
@@ -39,12 +39,11 @@ export function HtmlRenderDialog(props: {
         showCloseButton={false}
         bottomStickOnMobile={false}
         className="row-start-1"
-        initialFocus={closeButtonRef}
+        initialFocus={previewRef}
       >
         <DialogTitle className="sr-only">Expanded {title} preview</DialogTitle>
         <div className="relative w-[min(92vw,1176px)]">
           <Button
-            ref={closeButtonRef}
             aria-label="Close"
             size="icon-xs"
             variant="media-close"
@@ -57,11 +56,13 @@ export function HtmlRenderDialog(props: {
             <div ref={measureBox}>
               <div style={{ zoom, height }}>
                 <HtmlRenderDocument
+                  frameRef={previewRef}
                   src={props.src}
                   title={title}
                   threadRef={props.threadRef}
-                  className="block size-full"
+                  className="block size-full outline-none"
                   onContentHeight={setContentHeight}
+                  onUnhandledEscape={props.onClose}
                 />
               </div>
             </div>

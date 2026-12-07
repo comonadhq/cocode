@@ -1,6 +1,6 @@
 import type { FilesystemEntryMetadata } from "@cocode/contracts";
 import { filePreviewDelimiter } from "@cocode/shared/delimitedPreview";
-import { joinPath, resolvePathLinkTarget } from "@cocode/shared/fileLinks";
+import { joinPath, resolveMarkdownLinkPath, resolvePathLinkTarget } from "@cocode/shared/fileLinks";
 import {
   isWorkspaceAudioPreviewPath,
   isWorkspaceVideoPreviewPath,
@@ -75,7 +75,7 @@ export function resolveMarkdownFileLinkPath(
   if (targetPath.startsWith("~/") || targetPath.startsWith("~\\")) {
     return resolveFileLinkPath(workspaceRoot, targetPath);
   }
-  return resolveWorkspaceFilePath(markdownDirectory, targetPath);
+  return resolveMarkdownLinkPath(targetPath, markdownDirectory);
 }
 
 export function resolveWorkspaceRelativeFilePath(
