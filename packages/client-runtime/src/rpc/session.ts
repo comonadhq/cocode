@@ -44,6 +44,7 @@ import {
 } from "../connection/model.ts";
 import {
   applyServerConfigProjection,
+  expandServerConfigStreamEvent,
   type ServerConfigProjection,
   withoutEnvironmentThemes,
 } from "../state/serverConfigProjection.ts";
@@ -68,6 +69,7 @@ export interface RpcSession {
 }
 
 export interface RpcSessionOptions {
+  readonly omitKeybindings?: boolean;
   readonly environmentThemes?: boolean;
   readonly usageLimitSources?: boolean;
   readonly hostPressure?: boolean;
@@ -75,6 +77,7 @@ export interface RpcSessionOptions {
   readonly providerCatalogsOnDemand?: boolean;
   readonly providerCatalogDigests?: boolean;
   readonly providerStatusDeltas?: boolean;
+  readonly modelCapabilityProfiles?: boolean;
   readonly pingInterval?: Duration.Input;
 }
 
@@ -193,6 +196,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
 ) {
   const webSocketConstructor = yield* Socket.WebSocketConstructor;
   const serverConfigInput: ServerConfigSubscriptionInput = {
+    ...(options.omitKeybindings === true ? { omitKeybindings: true } : {}),
     ...(options.environmentThemes === true ? { environmentThemes: true } : {}),
     ...(options.usageLimitSources === true ? { usageLimitSources: true } : {}),
     ...(options.hostPressure === true ? { hostPressure: true } : {}),
@@ -200,6 +204,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
     ...(options.providerCatalogsOnDemand === true ? { providerCatalogsOnDemand: true } : {}),
     ...(options.providerCatalogDigests === true ? { providerCatalogDigests: true } : {}),
     ...(options.providerStatusDeltas === true ? { providerStatusDeltas: true } : {}),
+    ...(options.modelCapabilityProfiles === true ? { modelCapabilityProfiles: true } : {}),
   };
   // Config state merges the snapshots it fetches back in, so no subscriber needs them broadcast.
   const onDemandSnapshots = (input: ServerConfigSubscriptionInput) => ({
@@ -337,8 +342,9 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
     const serverConfigSource = protocolClient[WS_METHODS.subscribeServerConfig](
       onDemandSnapshots(serverConfigInput),
     ).pipe(
-      Stream.runForEach((event) =>
+      Stream.runForEach((wireEvent) =>
         Effect.gen(function* () {
+          const event = expandServerConfigStreamEvent(wireEvent);
           const buffered = yield* Ref.modify(serverConfigState, (current) => {
             const projection = applyServerConfigProjection(
               Option.map(current, (state) => state.projection),

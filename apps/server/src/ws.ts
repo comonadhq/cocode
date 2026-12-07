@@ -101,6 +101,7 @@ import {
   type ServerConfigStreamEvent,
   type ServerLifecycleStreamEvent,
   type ServerProvider,
+  compactProviderModelCapabilities,
   serverProviderDeltas,
   type FilesystemBrowseFailure,
   FilesystemBrowseError,
@@ -536,6 +537,39 @@ function withoutWorkspaceSnapshots(
       : { ...provider, ...machineCatalogNames(provider) };
   });
 }
+
+// Runs after provider deltas so those compare lists as the provider registry reports them.
+const withModelCapabilityProfiles = (event: ServerConfigStreamEvent): ServerConfigStreamEvent => {
+  if (event.type === "snapshot") {
+    const { providers, modelCapabilityProfiles } = compactProviderModelCapabilities(
+      event.config.providers,
+    );
+    return modelCapabilityProfiles === undefined
+      ? event
+      : {
+          version: 1,
+          type: "compactSnapshot",
+          config: { ...event.config, providers, modelCapabilityProfiles },
+        };
+  }
+  if (event.type === "providerStatuses") {
+    const { providers, modelCapabilityProfiles } = compactProviderModelCapabilities(
+      event.payload.providers,
+    );
+    return modelCapabilityProfiles === undefined
+      ? event
+      : { ...event, payload: { providers, modelCapabilityProfiles } };
+  }
+  if (event.type === "providerStatusDeltas") {
+    const { providers, modelCapabilityProfiles } = compactProviderModelCapabilities(
+      event.payload.providers,
+    );
+    return modelCapabilityProfiles === undefined
+      ? event
+      : { ...event, payload: { providers, modelCapabilityProfiles } };
+  }
+  return event;
+};
 
 const withProviderStatusDeltas = (sent: ReadonlyArray<ServerProvider>) =>
   Stream.mapAccum(
@@ -1858,8 +1892,11 @@ export const layerWsRpc = (
         readonly deferNetworkDiscovery: boolean;
         readonly catalogsPerCwd?: ReadonlySet<string>;
         readonly catalogDigests?: boolean;
+        readonly omitKeybindings?: boolean;
       }) {
-        const keybindingsConfig = yield* keybindings.loadConfigState;
+        const keybindingsConfig = options.omitKeybindings
+          ? { keybindings: [], issues: [] }
+          : yield* keybindings.loadConfigState;
         const currentProviders = yield* providerRegistry.getProviders;
         const commandProviders = options.usageLimitsCommand
           ? withUsageLimitsCommands(currentProviders, yield* usageLimitSources.current)
@@ -3656,7 +3693,8 @@ export const layerWsRpc = (
                     )
                   : Effect.succeed(new Set<string>());
               const catalogDigests = input.providerCatalogDigests === true;
-              const keybindingsChanges = yield* keybindings.subscribeChanges;
+              const keybindingsChanges =
+                input.omitKeybindings === true ? Stream.empty : yield* keybindings.subscribeChanges;
               const settingsChanges = yield* serverSettings.subscribeChanges;
               const remoteTargets = yield* Effect.forkScoped(remoteOpenTargets.resolveTargets(), {
                 startImmediately: true,
@@ -3673,6 +3711,7 @@ export const layerWsRpc = (
                 deferNetworkDiscovery: true,
                 catalogsPerCwd: yield* currentCatalogsPerCwd,
                 catalogDigests,
+                omitKeybindings: input.omitKeybindings === true,
               });
               const keybindingsUpdates = keybindingsChanges.pipe(
                 Stream.map((event) => ({
@@ -3795,7 +3834,7 @@ export const layerWsRpc = (
                 { resolve: () => Fiber.join(directResult) },
                 serverEnvironment.getDescriptor.pipe(Effect.map((descriptor) => descriptor.label)),
               );
-              return Stream.concat(
+              const events = Stream.concat(
                 rpcInitialItems([
                   { version: 1 as const, type: "snapshot" as const, config: initialConfig },
                 ]),
@@ -3803,6 +3842,9 @@ export const layerWsRpc = (
                   ? updates.pipe(withProviderStatusDeltas(initialConfig.providers))
                   : updates,
               );
+              return input.modelCapabilityProfiles === true
+                ? events.pipe(Stream.map(withModelCapabilityProfiles))
+                : events;
             }),
           ),
         [WS_METHODS.subscribeServerLifecycle]: (_input) =>

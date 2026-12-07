@@ -282,6 +282,7 @@ const CLIENT_SHELL_SUBSCRIPTION = {
 const FixtureTextGeneration = Context.Service<ProviderTextGeneration>("wire-benchmark/text");
 
 const CLIENT_SERVER_CONFIG_OPT_INS = {
+  omitKeybindings: false,
   environmentThemes: true,
   usageLimitSources: true,
   hostPressure: true,
@@ -290,6 +291,7 @@ const CLIENT_SERVER_CONFIG_OPT_INS = {
   providerCatalogsOnDemand: true,
   providerCatalogDigests: true,
   providerStatusDeltas: true,
+  modelCapabilityProfiles: true,
 } satisfies Required<typeof WsSubscribeServerConfigRpc.payloadSchema.Type>;
 
 const query = (optIns: Readonly<Record<string, string>>) => new URLSearchParams(optIns).toString();
@@ -1706,10 +1708,15 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Scope.provide(wsConfig.scope),
         Effect.forkIn(wsConfig.scope),
       );
+      const isConfigSnapshotEvent = (
+        event: ServerConfigStreamEvent,
+      ): event is Extract<ServerConfigStreamEvent, { type: "snapshot" | "compactSnapshot" }> =>
+        event.type === "snapshot" || event.type === "compactSnapshot";
+
       let sawConfigSnapshot = false;
       let sawUsageSources = false;
       yield* collectUntil(configQueue, (event) => {
-        if (event.type === "snapshot") sawConfigSnapshot = true;
+        if (isConfigSnapshotEvent(event)) sawConfigSnapshot = true;
         if (event.type === "usageLimitSourcesUpdated") sawUsageSources = true;
         return sawConfigSnapshot && sawUsageSources;
       });
@@ -1727,17 +1734,18 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
       yield* Deferred.succeed(lateEditorsGate, undefined);
       yield* collectUntil(
         configQueue,
-        (event) => event.type === "snapshot" && event.config.availableEditors.includes("cursor"),
+        (event) => isConfigSnapshotEvent(event) && event.config.availableEditors.includes("cursor"),
       );
       yield* Deferred.succeed(lateRemoteTargetsGate, undefined);
       yield* collectUntil(
         configQueue,
-        (event) => event.type === "snapshot" && (event.config.remoteOpenTargets?.length ?? 0) > 0,
+        (event) =>
+          isConfigSnapshotEvent(event) && (event.config.remoteOpenTargets?.length ?? 0) > 0,
       );
       yield* Deferred.succeed(lateDirectEndpointsGate, undefined);
       yield* collectUntil(
         configQueue,
-        (event) => event.type === "snapshot" && (event.config.directEndpoints?.length ?? 0) >= 2,
+        (event) => isConfigSnapshotEvent(event) && (event.config.directEndpoints?.length ?? 0) >= 2,
       );
       yield* wsConfig.recorder.awaitFlushed;
       const afterLateDiscovery = wsConfig.recorder.totals();
