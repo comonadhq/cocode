@@ -22,6 +22,10 @@ const reply = (result: BinaryWorkerResult) => self.postMessage(result, { transfe
 const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
 async function gunzip(bytes: ArrayBuffer) {
+  const limit = Math.min(
+    Math.max(BINARY_PREVIEW_MAX_BYTES, bytes.byteLength),
+    bytes.byteLength * ARCHIVE_MAX_RATIO,
+  );
   const reader = new Blob([bytes])
     .stream()
     .pipeThrough(new DecompressionStream("gzip"))
@@ -33,8 +37,7 @@ async function gunzip(bytes: ArrayBuffer) {
       const { value, done } = await reader.read();
       if (done) break;
       length += value.length;
-      if (length > BINARY_PREVIEW_MAX_BYTES || length > bytes.byteLength * ARCHIVE_MAX_RATIO)
-        throw new PreviewError({ code: "archive-expanded-too-large" });
+      if (length > limit) throw new PreviewError({ code: "archive-expanded-too-large" });
       chunks.push(value);
     }
   } finally {
@@ -111,7 +114,6 @@ function tarEntries(bytes: Uint8Array<ArrayBuffer>) {
       path.length > 1024 ||
       !Number.isSafeInteger(size) ||
       size < 0 ||
-      size > BINARY_PREVIEW_MAX_BYTES ||
       offset + 512 + size > bytes.length
     )
       throw new PreviewError({ code: "archive-entry-damaged" });
@@ -221,8 +223,6 @@ async function handle(input: Exclude<BinaryWorkerRequest, { type: "unlock" }>, p
     });
     return;
   }
-  if (input.bytes.byteLength > BINARY_PREVIEW_MAX_BYTES)
-    throw new PreviewError({ code: "file-too-large" });
   if (input.kind === "sqlite") {
     const [{ default: initSqlJs }, { default: wasmUrl }] = await Promise.all([
       import("sql.js"),
@@ -255,7 +255,11 @@ async function handle(input: Exclude<BinaryWorkerRequest, { type: "unlock" }>, p
       (input.bytes.byteLength >= 4 &&
         [0x04034b50, 0x06054b50].includes(new DataView(input.bytes).getUint32(0, true)))
     ) {
-      const archive = await boundedZip(input.bytes, BINARY_PREVIEW_MAX_BYTES, { password });
+      const archive = await boundedZip(input.bytes, BINARY_PREVIEW_MAX_BYTES, {
+        password,
+        maxFileBytes: Infinity,
+        totalLimit: Math.max(BINARY_PREVIEW_MAX_BYTES, input.bytes.byteLength),
+      });
       entries = [...archive].map(([path, file]) => {
         files.set(path, file.bytes);
         return {

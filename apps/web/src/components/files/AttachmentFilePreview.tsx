@@ -1,3 +1,5 @@
+import { useAtomValue } from "@effect/atom-react";
+import { clientHostEnvironmentAtom } from "~/state/clientHostEnvironment";
 import { filePreviewDelimiter } from "@cocode/shared/delimitedPreview";
 import type { AssetResource, EnvironmentId, ScopedThreadRef } from "@cocode/contracts";
 import { formatAttachmentSize } from "@cocode/client-runtime/state/attachments";
@@ -110,6 +112,8 @@ export function AttachmentFilePreview(props: {
   onRemove?: () => void;
   onClose?: () => void;
 }) {
+  const isClientHost = useAtomValue(clientHostEnvironmentAtom(props.asset?.environmentId ?? null));
+  const isLocalFile = !!props.file || isClientHost;
   const kind = filePreviewKind(props);
   const officeKind = officePreviewKind(props);
   const delimiter = filePreviewDelimiter(props);
@@ -302,6 +306,7 @@ export function AttachmentFilePreview(props: {
         name={props.name}
         src={url}
         sizeBytes={props.sizeBytes}
+        isLocalFile={isLocalFile}
         onRetry={() => setRevision((value) => value + 1)}
         delimiter={rendered ? delimiter : null}
         copyContents={copyContents}
@@ -339,6 +344,7 @@ export function AttachmentFilePreview(props: {
       src={url}
       name={props.name}
       kind={kind}
+      isLocalFile={isLocalFile}
       onRetry={() => setRevision((value) => value + 1)}
     />
   ) : kind === "font" ? (
@@ -352,6 +358,7 @@ export function AttachmentFilePreview(props: {
         name={props.name}
         kind={officeKind}
         sizeBytes={props.sizeBytes}
+        isLocalFile={isLocalFile}
       />
     </Suspense>
   ) : kind === "pdf" || kind === "html" ? (
@@ -359,6 +366,7 @@ export function AttachmentFilePreview(props: {
       src={url}
       title={props.name}
       pdf={kind === "pdf"}
+      isLocalFile={isLocalFile}
       htmlRender={props.htmlRender === true}
       threadRef={props.threadRef}
       documentKey={
@@ -390,7 +398,8 @@ export function AttachmentFilePreview(props: {
       src={url}
       name={props.name}
       mimeType={props.mimeType}
-      onError={() => setError("Unable to load image.")}
+      isLocalFile={isLocalFile}
+      onError={setError}
     />
   ) : (
     <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 px-6 text-center">
