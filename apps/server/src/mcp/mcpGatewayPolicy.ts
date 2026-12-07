@@ -122,6 +122,27 @@ const expandsTo = (configured: unknown, routed: unknown): boolean => {
   return configured === routed;
 };
 
+const sameConfig = (configured: unknown, routed: unknown): boolean => {
+  if (Array.isArray(configured)) {
+    return (
+      Array.isArray(routed) &&
+      configured.length === routed.length &&
+      configured.every((entry, index) => sameConfig(entry, routed[index]))
+    );
+  }
+  if (configured !== null && typeof configured === "object") {
+    if (routed === null || typeof routed !== "object" || Array.isArray(routed)) return false;
+    const left = configured as Record<string, unknown>;
+    const right = routed as Record<string, unknown>;
+    const keys = Object.keys(left).filter((key) => left[key] !== undefined);
+    return (
+      keys.length === Object.keys(right).filter((key) => right[key] !== undefined).length &&
+      keys.every((key) => sameConfig(left[key], right[key]))
+    );
+  }
+  return configured === routed;
+};
+
 /**
  * Whether current settings still give a thread this server, configured exactly as it was routed with. Routes and sign-ins are recorded when a session is
  * prepared; settings and the thread's switches may have changed since.
@@ -141,7 +162,11 @@ export const gatewayStillAllows = (
   if (server?.transport.type !== "http") return false;
   // The whole effective configuration, secrets included: a rotated or removed header or client
   // secret ends the route just as a new address does, so a route never outlives its credentials.
-  // Routes hold the expanded config sessions use; settings keep the `${NAME}` references.
+  // Compare the unexpanded template when recorded so fallback edits like `${TOKEN:-old}` -> `${TOKEN:-new}`
+  // invalidate stale routes immediately.
+  if (upstream.configuredTransport !== undefined) {
+    return sameConfig(server.transport, upstream.configuredTransport);
+  }
   return expandsTo(server.transport, upstream.transport);
 };
 
@@ -160,6 +185,6 @@ export const gatewayCandidate = (
     (candidate) => candidate.name === name,
   );
   return server?.transport.type === "http"
-    ? { name: server.name, transport: server.transport }
+    ? { name: server.name, transport: server.transport, configuredTransport: server.transport }
     : undefined;
 };

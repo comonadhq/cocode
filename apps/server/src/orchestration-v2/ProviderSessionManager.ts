@@ -720,6 +720,7 @@ export const layerWithOptions = (
                   browser: browserToolsAvailable,
                   device: deviceToolsAvailable,
                   tools,
+                  configuredTools,
                   gatewayEnabled,
                 } = yield* agentAccessSettings(threadId);
                 const configure = (credential: McpProviderSessionConfig) =>
@@ -733,6 +734,7 @@ export const layerWithOptions = (
                         endpoint: credential.endpoint,
                         authorizationHeader: credential.authorizationHeader,
                         tools,
+                        configuredTools,
                       })
                   ).pipe(
                     Effect.map((tools) => ({

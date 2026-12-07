@@ -84,7 +84,7 @@ export const McpServerOAuth = Schema.Struct({
   clientSecret: Schema.optionalKey(
     Schema.Struct({
       value: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-      sensitive: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+      sensitive: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
       valueRedacted: Schema.optionalKey(Schema.Boolean),
       /** The server it was saved under, after a rename. */
       storedAs: Schema.optionalKey(Schema.Struct({ server: TrimmedNonEmptyString })),

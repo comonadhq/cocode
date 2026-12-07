@@ -24,6 +24,8 @@ export const MCP_GATEWAY_PATH_PREFIX = "/mcp/up/";
 export interface McpGatewayUpstream {
   readonly name: ResolvedMcpServer["name"];
   readonly transport: McpHttpTransport;
+  /** Unexpanded transport from settings when routed, so template edits invalidate cached routes. */
+  readonly configuredTransport?: McpHttpTransport | undefined;
 }
 
 interface ThreadBinding {
@@ -51,6 +53,7 @@ export interface McpGatewayRouteInput {
   readonly endpoint: string;
   readonly authorizationHeader: string;
   readonly tools: McpProviderSessionTools;
+  readonly configuredTools?: McpProviderSessionTools | undefined;
 }
 
 export interface McpGatewayRoute {
@@ -100,9 +103,16 @@ export class McpGateway extends Context.Service<
   }
 >()("cocode/mcp/McpGateway") {}
 
-const asUpstream = (server: ResolvedMcpServer): McpGatewayUpstream | undefined =>
+const asUpstream = (
+  server: ResolvedMcpServer,
+  configuredTransport?: McpHttpTransport,
+): McpGatewayUpstream | undefined =>
   server.transport.type === "http" && parseCredentialDestination(server.transport.url) !== undefined
-    ? { name: server.name, transport: server.transport }
+    ? {
+        name: server.name,
+        transport: server.transport,
+        ...(configuredTransport === undefined ? {} : { configuredTransport }),
+      }
     : undefined;
 
 /**
@@ -156,11 +166,16 @@ const make = Effect.gen(function* () {
       yield* removeWhere((threadId) => threadId === input.threadId);
       return input.tools;
     }
+    const configured = new Map(
+      (input.configuredTools?.servers ?? []).flatMap((server) =>
+        server.transport.type === "http" ? [[server.name, server.transport] as const] : [],
+      ),
+    );
     const candidates = new Map<string, McpGatewayUpstream>();
     const routed = new Set<string>();
     const servers: Array<ResolvedMcpServer> = [];
     for (const server of input.tools.servers) {
-      const upstream = asUpstream(server);
+      const upstream = asUpstream(server, configured.get(server.name));
       if (upstream === undefined) {
         servers.push(withoutConfiguredSecret(server));
         continue;

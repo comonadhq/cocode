@@ -1,5 +1,4 @@
 import {
-  AuthSettingsWriteScope,
   isManagedSettingPath,
   McpServerName,
   mcpServerTransportSummary,
@@ -22,7 +21,6 @@ import { useProjects } from "../../state/entities";
 import { useManagedPolicy } from "../../state/managedPolicy";
 import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
-import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useMcpSignInDialog } from "../chat/McpSignInDialog";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -127,14 +125,16 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
       if (config.transport.type === "http") setSignInNext(name);
     },
   });
-  const canWriteSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const canSave = useAtomValue(
+    serverEnvironment.mcpGatewaySaveServer.permissionAtom(environmentId),
+  );
   const projectScoped = scope.kind === "project" || scope.kind === "checkout";
   // Servers are environment-wide, like the other settings a project scope can't change.
-  const canEdit = canManage && canWriteSettings && settings !== null && !projectScoped;
+  const canEdit = canManage && canSave && settings !== null && !projectScoped;
   const editDisabledReason = !canManage
     ? undefined
-    : !canWriteSettings
-      ? gt("This connection lacks permission to change settings on the selected environment.")
+    : !canSave
+      ? gt("This connection lacks permission to change MCP servers on the selected environment.")
       : projectScoped
         ? gt("MCP servers apply to the whole environment. Select All projects to change them.")
         : undefined;

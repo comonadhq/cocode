@@ -68,4 +68,31 @@ it("allows a route whose config is the configured one with its references expand
   assert.isFalse(
     gatewayStillAllows(settingsWith(multiDefault, "Bearer ${TOKEN}"), thread, routedMismatched),
   );
+  // Changing a fallback template invalidates a routed server whose configured template was recorded.
+  const routedFromTemplate = {
+    ...routed,
+    transport: {
+      ...routed.transport,
+      headers: [{ name: "Authorization", value: "Bearer old-secret", sensitive: true }],
+    },
+    configuredTransport: {
+      type: "http" as const,
+      url: "https://notes.example/mcp",
+      headers: [{ name: "Authorization", value: "Bearer ${TOKEN:-old-secret}", sensitive: true }],
+    },
+  };
+  assert.isTrue(
+    gatewayStillAllows(
+      settingsWith("https://notes.example/mcp", "Bearer ${TOKEN:-old-secret}"),
+      thread,
+      routedFromTemplate,
+    ),
+  );
+  assert.isFalse(
+    gatewayStillAllows(
+      settingsWith("https://notes.example/mcp", "Bearer ${TOKEN:-new-secret}"),
+      thread,
+      routedFromTemplate,
+    ),
+  );
 });

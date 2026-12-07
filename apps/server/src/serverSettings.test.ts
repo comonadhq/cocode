@@ -1632,6 +1632,72 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
   );
 
+  it.effect("defaults OAuth client secrets without a sensitive flag to sensitive", () =>
+    Effect.gen(function* () {
+      const serverConfig = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      yield* fileSystem.writeFileString(
+        serverConfig.settingsPath,
+        JSON.stringify({
+          mcpServers: {
+            legacy: {
+              enabled: true,
+              transport: {
+                type: "http",
+                url: "https://legacy.example.com/mcp",
+                headers: [],
+                oauth: {
+                  clientId: "client-id",
+                  clientSecret: { value: "existing-secret" },
+                },
+              },
+            },
+            env_ref: {
+              enabled: true,
+              transport: {
+                type: "http",
+                url: "https://env.example.com/mcp",
+                headers: [],
+                oauth: {
+                  clientId: "client-id",
+                  clientSecret: { value: "${OAUTH_SECRET}", sensitive: false },
+                },
+              },
+            },
+          },
+        }),
+      );
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      const loaded = yield* serverSettings.getSettings;
+      const legacyTransport = loaded.mcpServers.legacy?.transport;
+      assert.equal(legacyTransport?.type, "http");
+      if (legacyTransport?.type === "http") {
+        assert.deepEqual(legacyTransport.oauth?.clientSecret, {
+          value: "existing-secret",
+          sensitive: true,
+        });
+      }
+      const forClient = ServerSettingsModule.redactServerSettingsForClient(loaded, {
+        secretReferences: true,
+      });
+      const legacyClient = forClient.mcpServers.legacy?.transport;
+      if (legacyClient?.type === "http") {
+        assert.deepEqual(legacyClient.oauth?.clientSecret, {
+          value: "",
+          sensitive: true,
+          valueRedacted: true,
+        });
+      }
+      const envClient = forClient.mcpServers.env_ref?.transport;
+      if (envClient?.type === "http") {
+        assert.deepEqual(envClient.oauth?.clientSecret, {
+          value: "${OAUTH_SECRET}",
+          sensitive: false,
+        });
+      }
+    }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
+  );
+
   it.effect(
     "migrates pre-rename MCP OAuth client secrets on load for environment and project servers",
     () =>

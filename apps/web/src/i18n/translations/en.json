@@ -253,7 +253,7 @@
   "25432b92f63341de": "Randomize",
   "819b8358f449c6c2": "Row height",
   "724baefb1716842b": "MCP servers",
-  "f2cb3cf1101b20e1": "This connection lacks permission to change settings on the selected environment.",
+  "4a368c9cae526ccd": "This connection lacks permission to change MCP servers on the selected environment.",
   "4bee98607ddf1de9": "MCP servers apply to the whole environment. Select All projects to change them.",
   "d85822b18e9475df": "Managed by {organization}.",
   "0e1e373578df3734": "Project MCP servers: {project}",
