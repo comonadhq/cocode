@@ -495,6 +495,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["combine matching repositories environments sidebar"],
   },
   {
+    id: "navigation-entries",
+    title: "Navigation entries",
+    to: "/settings/general",
+    searchTerms: ["hide show sidebar tabs pull requests issues usage"],
+  },
+  {
     id: "project-order",
     title: "Project order",
     to: "/settings/general",
