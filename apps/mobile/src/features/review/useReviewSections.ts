@@ -1,5 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { resolveFilesystemReadAccess } from "@cocode/client-runtime/state/filesystem";
+import {
+  revisionedQuery,
+  workingTreeStatusRevision,
+} from "@cocode/client-runtime/state/revisionedQuery";
 import { Atom } from "effect/reactivity";
 import { useMemo } from "react";
 
@@ -12,6 +16,7 @@ import { useEnvironmentPresentation } from "../../state/presentation";
 import { lastReviewGitSectionsAtom, reviewEnvironment } from "../../state/review";
 import { lastReviewTurnDiffsAtom, reviewTurnDiffText } from "../../state/reviewTurnDiffs";
 import { environmentSession } from "../../state/session";
+import { vcsEnvironment } from "../../state/vcs";
 import { useSelectedThreadProjection } from "../../state/use-thread-detail";
 import { useSelectedThreadWorktree } from "../../state/use-selected-thread-worktree";
 import { useThreadSelection } from "../../state/use-thread-selection";
@@ -64,7 +69,21 @@ export function useReviewSections(input: {
           input: { cwd: selectedThreadCwd, sourceKind },
         })
       : null;
-  const workingTreePreview = useEnvironmentQuery(diffPreviewQuery("working-tree"));
+  const gitStatus = useEnvironmentQuery(
+    enabled && environmentId !== undefined && selectedThreadCwd !== null
+      ? vcsEnvironment.status({ environmentId, input: { cwd: selectedThreadCwd } })
+      : null,
+  );
+  const workingTreeQuery = diffPreviewQuery("working-tree");
+  const statusRevision = workingTreeStatusRevision(gitStatus.data);
+  const workingTreePreview = useEnvironmentQuery(
+    workingTreeQuery &&
+      revisionedQuery(
+        workingTreeQuery,
+        null,
+        statusRevision === undefined ? {} : { detail: statusRevision },
+      ),
+  );
   const branchPreview = useEnvironmentQuery(diffPreviewQuery("branch-range"));
   const lastGitSections = useAtomValue(
     environmentId !== undefined && selectedThreadCwd !== null

@@ -138,7 +138,7 @@ import {
 } from "./filePreviewMode";
 import { setMarkdownTaskChecked } from "@cocode/shared/markdownTaskEdits";
 import { changeFileSaveSession, useFileSaveSession } from "./fileSaveSessions";
-import { revisionedQuery } from "~/state/revisionedQuery";
+import { revisionedQuery } from "@cocode/client-runtime/state/revisionedQuery";
 import {
   getOptimisticProjectFileQueryData,
   getProjectFileContents,
