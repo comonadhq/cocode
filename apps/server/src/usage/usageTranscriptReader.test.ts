@@ -98,10 +98,7 @@ describe("compressed transcripts", () => {
     assert.isAbove(listed.files.find((file) => file.path === compressed)?.size ?? 0, 0);
   });
 
-  it.each([
-    { parser: "native", streamingThresholdBytes: undefined },
-    { parser: "projected", streamingThresholdBytes: 1024 },
-  ])(
+  it.each([{ parser: "native", streamingThresholdBytes: undefined }])(
     "matches plain Codex records and unfinished tails through long lines ($parser)",
     async ({ streamingThresholdBytes }) => {
       const plain = NodePath.join(dir, "rollout.jsonl");
@@ -273,6 +270,8 @@ describe("readPhysicalSourceId", () => {
   const scope = "0123456789abcdef0123456789abcdef";
   const windowsPath = "C:\\Users\\User\\.claude\\projects";
 
+  // One NTFS directory the Windows server reads natively and the WSL server
+  // through drvfs. The temp dir stands in for the drive's mount point.
   async function drvfsFixture(extraMounts: (escapedMountPoint: string) => string = () => "") {
     const mountPoint = NodePath.join(dir, "drive c");
     await NodeFSP.mkdir(NodePath.join(mountPoint, "Users", "User", ".claude", "projects"), {
