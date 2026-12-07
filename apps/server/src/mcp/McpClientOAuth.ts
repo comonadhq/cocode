@@ -17,6 +17,12 @@ import * as Stream from "effect/Stream";
 import * as KeyedLock from "@cocode/shared/KeyedLock";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import {
+  CLOUD_LINK_REVOKED,
+  CLOUD_LINKED_USER_ID,
+  RELAY_ENVIRONMENT_CREDENTIAL_SECRET,
+} from "../cloud/config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { parseCredentialDestination } from "./mcpUpstreamDestination.ts";
 
 /** Safe to show: never carries a URL with a code, a token or a secret. */
@@ -60,6 +66,9 @@ const JsonObject = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unk
 const decodeJsonObject = Schema.decodeUnknownOption(JsonObject);
 const encodeRegistration = Schema.encodeEffect(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
+const encodeLegacyKeyTuple = Schema.encodeSync(
+  Schema.fromJsonString(Schema.Array(Schema.NullOr(Schema.String))),
 );
 
 interface Discovery {
@@ -267,6 +276,7 @@ export class McpClientOAuth extends Context.Service<
 
 const make = Effect.gen(function* () {
   const store = yield* ServerSecretStore.ServerSecretStore;
+  const serverEnvironment = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironment);
   const http = yield* HttpClient.HttpClient;
   const digest = yield* Digest.Digest;
   const random = yield* SecureRandom.SecureRandom;
@@ -302,6 +312,51 @@ const make = Effect.gen(function* () {
       .pipe(Effect.map((hex) => `mcp-client-oauth-${hex.slice(0, 32)}`));
   const urlOf = (server: ResolvedMcpServer) =>
     server.transport.type === "http" ? server.transport.url : undefined;
+  /**
+   * Earlier CoCode releases keyed MCP OAuth grants by `(environmentId, linkedAccountId, name,
+   * clientHash)`. Resolve that key only while the same cloud link is active and unrevoked.
+   */
+  const legacyKeyOf = Effect.fn("McpClientOAuth.legacyKeyOf")(function* (
+    server: ResolvedMcpServer,
+  ) {
+    if (server.transport.type !== "http" || Option.isNone(serverEnvironment)) return undefined;
+    const [accountBytes, linkBytes, revokedBytes] = yield* Effect.all(
+      [
+        store.get(CLOUD_LINKED_USER_ID).pipe(Effect.orElseSucceed(() => Option.none<Uint8Array>())),
+        store
+          .get(RELAY_ENVIRONMENT_CREDENTIAL_SECRET)
+          .pipe(Effect.orElseSucceed(() => Option.none<Uint8Array>())),
+        store.get(CLOUD_LINK_REVOKED).pipe(Effect.orElseSucceed(() => Option.none<Uint8Array>())),
+      ],
+      { concurrency: "unbounded" },
+    );
+    if (Option.isNone(accountBytes) || Option.isNone(linkBytes) || Option.isSome(revokedBytes)) {
+      return undefined;
+    }
+    const accountId = new TextDecoder().decode(accountBytes.value).trim();
+    if (accountId.length === 0 || linkBytes.value.length === 0) return undefined;
+    const environmentId = yield* serverEnvironment.value.getEnvironmentId;
+    const { url, oauth } = server.transport;
+    const clientHash = yield* digest.digest(
+      Digest.sha256,
+      new TextEncoder().encode(
+        encodeLegacyKeyTuple([
+          url,
+          oauth?.clientId ?? null,
+          oauth?.issuer ?? null,
+          oauth?.tokenEndpoint ?? null,
+        ]),
+      ),
+    );
+    const identity = encodeLegacyKeyTuple([
+      environmentId,
+      accountId,
+      server.name,
+      Base64Url.encode(clientHash),
+    ]);
+    const hex = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(identity));
+    return `mcp-client-oauth-${hex}`;
+  });
   const fail = (server: ResolvedMcpServer, detail: string) =>
     new McpClientOAuthError({ server: server.name, detail });
   const refuseTrust = (server: ResolvedMcpServer) =>
@@ -393,19 +448,42 @@ const make = Effect.gen(function* () {
     return value;
   });
 
-  const readStored = Effect.fn("McpClientOAuth.readStored")(function* (server: ResolvedMcpServer) {
+  const readStored = Effect.fn("McpClientOAuth.readStored")(function* (
+    server: ResolvedMcpServer,
+    migrate = false,
+  ) {
     const key = yield* keyOf(server);
     const held = unsaved.get(key);
-    const stored =
-      held !== undefined
-        ? Option.some(held)
-        : Option.flatMap(
-            yield* store.get(key).pipe(Effect.orElseSucceed(() => Option.none<Uint8Array>())),
-            (value) => decodeStored(new TextDecoder().decode(value)),
-          );
-    return stored.pipe(
+    if (held !== undefined) {
+      return Option.some(held).pipe(
+        Option.filter((token) => token.url === urlOf(server) && grantMatches(server, token)),
+      );
+    }
+    const currentRaw = yield* store
+      .get(key)
+      .pipe(Effect.orElseSucceed(() => Option.none<Uint8Array>()));
+    if (Option.isSome(currentRaw)) {
+      return decodeStored(new TextDecoder().decode(currentRaw.value)).pipe(
+        Option.filter((token) => token.url === urlOf(server) && grantMatches(server, token)),
+      );
+    }
+    const legacyKey = yield* legacyKeyOf(server);
+    if (legacyKey === undefined) return Option.none<StoredToken>();
+    const legacyRaw = yield* store
+      .get(legacyKey)
+      .pipe(Effect.orElseSucceed(() => Option.none<Uint8Array>()));
+    if (Option.isNone(legacyRaw)) return Option.none<StoredToken>();
+    const decoded = decodeStored(new TextDecoder().decode(legacyRaw.value)).pipe(
       Option.filter((token) => token.url === urlOf(server) && grantMatches(server, token)),
     );
+    if (migrate && Option.isSome(decoded)) {
+      const copied = yield* store.set(key, legacyRaw.value).pipe(
+        Effect.as(true),
+        Effect.orElseSucceed(() => false),
+      );
+      if (copied) yield* store.remove(legacyKey).pipe(Effect.ignore);
+    }
+    return decoded;
   });
   const writeStored = Effect.fn("McpClientOAuth.writeStored")(function* (
     server: ResolvedMcpServer,
@@ -413,13 +491,16 @@ const make = Effect.gen(function* () {
   ) {
     const text = yield* encodeStored(token);
     yield* store.set(yield* keyOf(server), new TextEncoder().encode(text));
+    const legacyKey = yield* legacyKeyOf(server);
+    if (legacyKey !== undefined) yield* store.remove(legacyKey).pipe(Effect.ignore);
   });
-  const forget = (server: ResolvedMcpServer) =>
-    keyOf(server).pipe(
-      Effect.tap((key) => Effect.sync(() => unsaved.delete(key))),
-      Effect.flatMap(store.remove),
-      Effect.ignore,
-    );
+  const forget = Effect.fn("McpClientOAuth.forget")(function* (server: ResolvedMcpServer) {
+    const key = yield* keyOf(server);
+    unsaved.delete(key);
+    yield* store.remove(key).pipe(Effect.ignore);
+    const legacyKey = yield* legacyKeyOf(server);
+    if (legacyKey !== undefined) yield* store.remove(legacyKey).pipe(Effect.ignore);
+  });
 
   /** Only for a grant `readStored` matched to the current client. */
   const clientSecretOf = (server: ResolvedMcpServer, token: StoredToken) =>
@@ -674,7 +755,7 @@ const make = Effect.gen(function* () {
         refreshLock.withLock(
           key,
           Effect.gen(function* () {
-            const stored = yield* readStored(server);
+            const stored = yield* readStored(server, true);
             if (Option.isNone(stored)) return undefined;
             const token = stored.value;
             if (unsaved.has(key)) {
@@ -802,6 +883,12 @@ const make = Effect.gen(function* () {
         yield* store
           .remove(key)
           .pipe(Effect.mapError(() => fail(server, `Couldn't sign out of ${server.name}.`)));
+        const legacyKey = yield* legacyKeyOf(server);
+        if (legacyKey !== undefined) {
+          yield* store
+            .remove(legacyKey)
+            .pipe(Effect.mapError(() => fail(server, `Couldn't sign out of ${server.name}.`)));
+        }
         // Only now: if the removal failed, a rotated grant held here is still the current one.
         unsaved.delete(key);
       }),

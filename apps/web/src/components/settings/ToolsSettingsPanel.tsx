@@ -3,6 +3,7 @@ import {
   isManagedSettingPath,
   McpServerName,
   mcpServerTransportSummary,
+  ProjectId,
   suggestMcpServerName,
   type AgentMcpServer,
   type AgentMcpServerSource,
@@ -17,6 +18,7 @@ import { BuildingIcon, CheckIcon, EllipsisIcon, PlusIcon } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
 import { cn } from "../../lib/utils";
+import { useProjects } from "../../state/entities";
 import { useManagedPolicy } from "../../state/managedPolicy";
 import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
@@ -107,7 +109,8 @@ export function ToolsSettingsPanel() {
 
 function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
-  const { scope } = useSettingsScope();
+  const { scope, target } = useSettingsScope();
+  const projects = useProjects();
   const settings = useAtomValue(serverEnvironment.settingsValueAtom(environmentId));
   // Changing servers and reading other agents' configs both need the providers permission.
   const canManage = useAtomValue(
@@ -141,6 +144,40 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
   const lockedReason = (name: string) =>
     isManagedSettingPath(policy, `mcpServers.${name}`) ? managed : undefined;
   const addLockedReason = policy?.lockedSettings.includes("mcpServers") ? managed : undefined;
+  const scopedProjectId =
+    projectScoped && target?.projectId !== undefined ? target.projectId : undefined;
+  const projectTitles = new Map(
+    projects
+      .filter((project) => project.environmentId === environmentId)
+      .map((project) => [project.id, project.title] as const),
+  );
+  const projectServerEntries = Object.entries(settings?.projectSettingsOverrides ?? {})
+    .flatMap(([id, overrides]) => {
+      const projectId = ProjectId.make(id);
+      if (scopedProjectId !== undefined && projectId !== scopedProjectId) return [];
+      const entries = Object.entries(overrides.mcpServers ?? {}).flatMap(([name, override]) =>
+        override.transport === undefined
+          ? []
+          : [
+              [
+                name,
+                {
+                  enabled: override.enabled ?? configs[name]?.enabled ?? true,
+                  transport: override.transport,
+                } satisfies McpServerConfig,
+              ] as const,
+            ],
+      );
+      if (entries.length === 0) return [];
+      return [
+        {
+          projectId,
+          title: projectTitles.get(projectId) ?? id,
+          configs: Object.fromEntries(entries) as Readonly<Record<string, McpServerConfig>>,
+        },
+      ];
+    })
+    .toSorted((left, right) => left.title.localeCompare(right.title));
 
   return (
     <SettingsPageContainer>
@@ -170,6 +207,26 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
           onSignInNextHandled={() => setSignInNext(null)}
         />
       </SettingsSection>
+      {projectServerEntries.map((project) => (
+        <SettingsSection
+          key={`project:${project.projectId}`}
+          id={`project-mcp-servers-${project.projectId}`}
+          title={gt("Project MCP servers: {project}", { project: project.title })}
+        >
+          <McpServerRows
+            environmentId={environmentId}
+            projectId={project.projectId}
+            configs={project.configs}
+            canManage={canManage}
+            canEdit={false}
+            editDisabledReason={undefined}
+            lockedReason={() => undefined}
+            onEdit={servers.edit}
+            signInNext={null}
+            onSignInNextHandled={() => {}}
+          />
+        </SettingsSection>
+      ))}
       {canManage ? (
         <AgentMcpServerRows
           environmentId={environmentId}
@@ -187,6 +244,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
 
 function McpServerRows({
   environmentId,
+  projectId,
   configs,
   canManage,
   canEdit,
@@ -197,6 +255,7 @@ function McpServerRows({
   onSignInNextHandled,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly projectId?: ProjectId | undefined;
   readonly configs: Readonly<Record<string, McpServerConfig>>;
   readonly canManage: boolean;
   readonly canEdit: boolean;
@@ -208,7 +267,10 @@ function McpServerRows({
   readonly onSignInNextHandled: () => void;
 }) {
   const query = useEnvironmentQuery(
-    serverEnvironment.mcpGatewayServers({ environmentId, input: {} }),
+    serverEnvironment.mcpGatewayServers({
+      environmentId,
+      input: projectId === undefined ? {} : { projectId },
+    }),
   );
   const notice =
     editDisabledReason === undefined ? null : (
@@ -312,6 +374,7 @@ function McpServerRows({
               <McpGatewayServerRow
                 key={`server:${server.name}`}
                 environmentId={environmentId}
+                projectId={projectId}
                 server={server}
                 config={configOf(configs, server.name)}
                 canManage={canManage}
@@ -380,6 +443,7 @@ function ServerGroupLabel({ group }: { readonly group: McpServerGroup }) {
 
 function McpGatewayServerRow({
   environmentId,
+  projectId,
   server,
   config,
   canManage,
@@ -395,6 +459,7 @@ function McpGatewayServerRow({
   onRecheck,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly projectId?: ProjectId | undefined;
   readonly server: McpGatewayServer;
   readonly config: McpServerConfig | undefined;
   readonly canManage: boolean;
@@ -423,7 +488,8 @@ function McpGatewayServerRow({
   });
   const [signingOut, setSigningOut] = useState(false);
   const [removing, setRemoving] = useState<"confirm" | "busy" | null>(null);
-  const input = { server: server.name };
+  const input =
+    projectId === undefined ? { server: server.name } : { server: server.name, projectId };
   const { begin, dialog } = useMcpSignInDialog({
     server: server.name,
     start: async () => {
@@ -541,7 +607,7 @@ function McpGatewayServerRow({
   const actions = !canManage ? null : (
     <div className="flex items-center justify-end gap-1.5">
       {signInControl}
-      {config === undefined ? (
+      {projectId !== undefined || config === undefined ? (
         <span aria-hidden className="inline-block size-8 shrink-0 sm:size-7" />
       ) : (
         <Menu>

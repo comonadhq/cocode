@@ -1,12 +1,14 @@
 import {
   type McpGatewayServerInput,
   type McpGatewayServers,
+  type McpGatewayServersInput,
   type McpServerIcons as McpServerIconsResult,
   type McpGatewaySignInCompleteInput,
   type McpGatewaySignInStartResult,
   type McpServerConfig,
   type McpServerTransport,
   type McpServerName,
+  type ProjectId,
   type ServerSettings as ServerSettingsValue,
   mcpServerTransportSummary,
   mcpServerVariableRecord,
@@ -61,8 +63,10 @@ export class McpSignIn extends Context.Service<
     readonly complete: (
       input: ProviderMcpSignInCompleteInput,
     ) => Effect.Effect<ProviderMcpSignInCompleteResult, ProviderMcpSignInError>;
-    /** The environment's servers as the gateway sees them, for Settings → Tools. No secrets. */
-    readonly gatewayServers: Effect.Effect<McpGatewayServers, ServerSettingsError>;
+    /** The environment's or project's servers as the gateway sees them, for Settings → Tools. */
+    readonly gatewayServers: (
+      input?: McpGatewayServersInput,
+    ) => Effect.Effect<McpGatewayServers, ServerSettingsError>;
     /** Each server's icon, without the status checks `gatewayServers` makes. */
     readonly serverIcons: Effect.Effect<McpServerIconsResult, ServerSettingsError>;
     /** CoCode's own sign-in to one of the environment's servers, outside any thread. */
@@ -414,8 +418,8 @@ const make = Effect.gen(function* () {
       ),
   );
 
-  /** The environment's own servers, from current settings with secrets materialized. */
-  const environmentServers = Effect.gen(function* () {
+  /** Environment or project-specific servers, from current settings with secrets materialized. */
+  const scopedServers = Effect.fn("McpSignIn.scopedServers")(function* (projectId?: ProjectId) {
     const none = {
       enabled: false,
       servers: [] as const,
@@ -427,11 +431,18 @@ const make = Effect.gen(function* () {
     const current = yield* settings.value.getSettings;
     // Every configured server, switched off ones included, so a sign-in they hold can go.
     const switchedOn = new Set(
-      resolveAgentTools(current, null).servers.map((server) => server.name),
+      resolveAgentTools(current, projectId ?? null).servers.map((server) => server.name),
     );
-    const saved = Object.entries(current.mcpServers)
-      .map(([name, config]) => ({ name, transport: config.transport }))
-      .toSorted((left, right) => left.name.localeCompare(right.name));
+    const saved =
+      projectId === undefined
+        ? Object.entries(current.mcpServers)
+            .map(([name, config]) => ({ name, transport: config.transport }))
+            .toSorted((left, right) => left.name.localeCompare(right.name))
+        : Object.entries(current.projectSettingsOverrides[projectId]?.mcpServers ?? {})
+            .flatMap(([name, override]) =>
+              override.transport === undefined ? [] : [{ name, transport: override.transport }],
+            )
+            .toSorted((left, right) => left.name.localeCompare(right.name));
     const servers = yield* expanded(saved);
     // Summaries come from the saved config: an expanded one can hold a variable's secret value.
     const summaries = new Map(
@@ -439,8 +450,8 @@ const make = Effect.gen(function* () {
     );
     return { enabled: current.mcpGatewayEnabled, servers, switchedOn, summaries };
   });
-  const serversFor = (server: string) =>
-    environmentServers.pipe(
+  const serversFor = (server: string, projectId?: ProjectId) =>
+    scopedServers(projectId).pipe(
       Effect.mapError(() => fail(server, "Couldn't read this environment's settings.")),
     );
 
@@ -485,7 +496,7 @@ const make = Effect.gen(function* () {
   });
 
   const serverIcons = Effect.gen(function* () {
-    const { servers } = yield* environmentServers;
+    const { servers } = yield* scopedServers();
     const found = yield* Effect.forEach(
       servers,
       (server) =>
@@ -502,8 +513,10 @@ const make = Effect.gen(function* () {
     return { icons: Object.fromEntries(found.flat()) };
   }).pipe(Effect.withSpan("McpSignIn.serverIcons"));
 
-  const gatewayServers = Effect.gen(function* () {
-    const { enabled, servers, switchedOn, summaries } = yield* environmentServers;
+  const gatewayServers = Effect.fn("McpSignIn.gatewayServers")(function* (
+    input?: McpGatewayServersInput,
+  ) {
+    const { enabled, servers, switchedOn, summaries } = yield* scopedServers(input?.projectId);
     const listed = yield* Effect.forEach(
       servers,
       (server) =>
@@ -551,14 +564,20 @@ const make = Effect.gen(function* () {
       { concurrency: 4 },
     );
     return { enabled, servers: listed };
-  }).pipe(Effect.withSpan("McpSignIn.gatewayServers"));
+  });
 
   /** A server CoCode may sign in to for the gateway right now. */
-  const gatewayServer = Effect.fn("McpSignIn.gatewayServer")(function* (name: string) {
-    const { enabled, servers, switchedOn } = yield* serversFor(name);
+  const gatewayServer = Effect.fn("McpSignIn.gatewayServer")(function* (
+    name: string,
+    projectId?: ProjectId,
+  ) {
+    const { enabled, servers, switchedOn } = yield* serversFor(name, projectId);
     const server = servers.find((candidate) => candidate.name === name);
     if (server === undefined)
-      return yield* fail(name, `${name} isn't one of this environment's servers.`);
+      return yield* fail(
+        name,
+        `${name} isn't one of this ${projectId === undefined ? "environment" : "project"}'s servers.`,
+      );
     const unavailable = unavailableReason(enabled, switchedOn, server);
     if (unavailable === "labs-off") {
       return yield* fail(name, "Turn on Labs → MCP gateway to sign servers in here.");
@@ -572,7 +591,7 @@ const make = Effect.gen(function* () {
   const gatewaySignInStart = Effect.fn("McpSignIn.gatewaySignInStart")(function* (
     input: McpGatewayServerInput,
   ) {
-    const { server, oauth: client } = yield* gatewayServer(input.server);
+    const { server, oauth: client } = yield* gatewayServer(input.server, input.projectId);
     const { authorizationUrl } = yield* client
       .start(server)
       .pipe(Effect.mapError((error) => fail(input.server, error.detail)));
@@ -582,7 +601,7 @@ const make = Effect.gen(function* () {
   const gatewaySignInComplete = Effect.fn("McpSignIn.gatewaySignInComplete")(function* (
     input: McpGatewaySignInCompleteInput,
   ) {
-    const { server, oauth: client } = yield* gatewayServer(input.server);
+    const { server, oauth: client } = yield* gatewayServer(input.server, input.projectId);
     yield* client
       .complete(server, input.callbackUrl)
       .pipe(Effect.mapError((error) => fail(input.server, error.detail)));
@@ -629,10 +648,13 @@ const make = Effect.gen(function* () {
   const gatewaySignOut = Effect.fn("McpSignIn.gatewaySignOut")(function* (
     input: McpGatewayServerInput,
   ) {
-    const { servers } = yield* serversFor(input.server);
+    const { servers } = yield* serversFor(input.server, input.projectId);
     const server = servers.find((candidate) => candidate.name === input.server);
     if (server === undefined || Option.isNone(oauth)) {
-      return yield* fail(input.server, `${input.server} isn't one of this environment's servers.`);
+      return yield* fail(
+        input.server,
+        `${input.server} isn't one of this ${input.projectId === undefined ? "environment" : "project"}'s servers.`,
+      );
     }
     yield* oauth.value
       .signOut(server)

@@ -4,12 +4,22 @@ import * as NodeHttp from "node:http";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import type { ResolvedMcpServer } from "@cocode/contracts";
+import { EnvironmentId, type ResolvedMcpServer } from "@cocode/contracts";
+import * as Clock from "effect/Clock";
+import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
+import * as Base64Url from "effect/encoding/Base64Url";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import {
+  CLOUD_LINK_REVOKED,
+  CLOUD_LINKED_USER_ID,
+  RELAY_ENVIRONMENT_CREDENTIAL_SECRET,
+} from "../cloud/config.ts";
 import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as McpClientOAuth from "./McpClientOAuth.ts";
 
 interface TokenRequest {
@@ -462,4 +472,79 @@ it.effect("authenticates a confidential client with Basic when the server lists 
       { grant: "authorization_code", basic: true, secretInBody: false },
     ]);
   }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("migrates pre-PR account-scoped OAuth grants on read when the cloud link is active", () =>
+  Effect.gen(function* () {
+    const mock = yield* oauthServer();
+    const environmentId = EnvironmentId.make("environment:legacy-oauth");
+    const server: ResolvedMcpServer = {
+      name: "legacy",
+      transport: {
+        type: "http",
+        url: mock.url,
+        headers: [],
+        oauth: { clientId: "registered-client" },
+      },
+    };
+    const legacyLayer = McpClientOAuth.layer.pipe(
+      Layer.provideMerge(ServerSecretStore.layer),
+      Layer.provide(
+        Layer.mock(ServerEnvironment.ServerEnvironment)({
+          getEnvironmentId: Effect.succeed(environmentId),
+        }),
+      ),
+      Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "cocode-mcp-oauth-legacy-" })),
+      Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+    );
+    yield* Effect.gen(function* () {
+      const store = yield* ServerSecretStore.ServerSecretStore;
+      const digest = yield* Digest.Digest;
+      const oauth = yield* McpClientOAuth.McpClientOAuth;
+      const encode = (text: string) => new TextEncoder().encode(text);
+      const clientHash = yield* digest.digest(
+        Digest.sha256,
+        encode(JSON.stringify([mock.url, "registered-client", undefined, undefined])),
+      );
+      const legacyHex = yield* digest.digestHex(
+        Digest.sha256,
+        encode(
+          JSON.stringify([environmentId, "account-1", server.name, Base64Url.encode(clientHash)]),
+        ),
+      );
+      const legacyKey = `mcp-client-oauth-${legacyHex}`;
+      const storedToken = JSON.stringify({
+        accessToken: "legacy-access-token",
+        refreshToken: "legacy-refresh-token",
+        expiresAt: (yield* Clock.currentTimeMillis) + 3_600_000,
+        tokenEndpoint: `${mock.base}/token`,
+        clientId: "registered-client",
+        configuredClient: true,
+        issuer: mock.base,
+        resource: mock.url,
+        url: mock.url,
+      });
+      yield* store.set(CLOUD_LINKED_USER_ID, encode("account-1"));
+      yield* store.set(RELAY_ENVIRONMENT_CREDENTIAL_SECRET, encode("relay-credential"));
+      yield* store.set(legacyKey, encode(storedToken));
+
+      // Revoked links never adopt legacy grants.
+      yield* store.set(CLOUD_LINK_REVOKED, encode("1"));
+      assert.isFalse(yield* oauth.holdsToken(server));
+      yield* store.remove(CLOUD_LINK_REVOKED);
+
+      // Active link recognizes the grant on holdsToken and migrates it on accessToken.
+      assert.isTrue(yield* oauth.holdsToken(server));
+      assert.strictEqual(yield* oauth.accessToken(server), "legacy-access-token");
+      assert.isTrue(Option.isNone(yield* store.get(legacyKey)));
+
+      // Signing out also clears an unmigrated legacy key directly.
+      yield* oauth.signOut(server);
+      yield* store.set(legacyKey, encode(storedToken));
+      assert.isTrue(yield* oauth.holdsToken(server));
+      yield* oauth.signOut(server);
+      assert.isFalse(yield* oauth.holdsToken(server));
+      assert.isTrue(Option.isNone(yield* store.get(legacyKey)));
+    }).pipe(Effect.provide(legacyLayer));
+  }).pipe(Effect.scoped),
 );

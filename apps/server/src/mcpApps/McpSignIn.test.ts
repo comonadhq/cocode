@@ -370,7 +370,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const service = yield* toolsHarness(true).signIn;
-      const listed = yield* service.gatewayServers;
+      const listed = yield* service.gatewayServers();
       assert.deepStrictEqual(listed, {
         enabled: true,
         servers: [
@@ -409,12 +409,12 @@ it.effect("signs a server in and out from Settings, and only while CoCode can se
     const logs = { server: McpServerName.make("logs") };
     yield* service.gatewaySignInStart(logs);
     yield* service.gatewaySignInComplete({ ...logs, callbackUrl });
-    const signedIn = (yield* service.gatewayServers).servers.find((s) => s.name === "logs");
+    const signedIn = (yield* service.gatewayServers()).servers.find((s) => s.name === "logs");
     assert.strictEqual(signedIn?.signIn, "signed-in");
 
     // Signing out ends open relays, so routed agents ask for a sign-in again.
     yield* service.gatewaySignOut(logs);
-    const signedOut = (yield* service.gatewayServers).servers.find((s) => s.name === "logs");
+    const signedOut = (yield* service.gatewayServers()).servers.find((s) => s.name === "logs");
     assert.strictEqual(signedOut?.signIn, "signed-out");
     // Only that server's relays end.
     assert.deepStrictEqual(calls.serverChanged, ["logs"]);
@@ -429,7 +429,7 @@ it.effect("signs a server in and out from Settings, and only while CoCode can se
     const off = yield* toolsHarness(false).signIn;
     assert.include((yield* Effect.flip(off.gatewaySignInStart(logs))).detail, "Turn on Labs");
     assert.strictEqual(
-      (yield* off.gatewayServers).servers.find((s) => s.name === "logs")?.unavailable,
+      (yield* off.gatewayServers()).servers.find((s) => s.name === "logs")?.unavailable,
       "labs-off",
     );
   }),
@@ -441,7 +441,7 @@ it.effect("signs a switched-off server out, and says when signing out fails", ()
     const old = { server: McpServerName.make("old") };
     assert.include((yield* Effect.flip(service.gatewaySignInStart(old))).detail, "can't sign");
     yield* service.gatewaySignOut(old);
-    const listed = (yield* service.gatewayServers).servers.find((s) => s.name === "old");
+    const listed = (yield* service.gatewayServers()).servers.find((s) => s.name === "old");
     assert.notStrictEqual(listed?.signIn, "signed-in");
 
     const failing = yield* toolsHarness(true, { signOutFails: true }).signIn;
@@ -477,7 +477,7 @@ it.effect("asks an agent's thread to sign in to a server it adds, and forgets on
     assert.deepStrictEqual(calls.serverChanged, ["added"]);
     // Added back, it starts signed out: no grant outlives its server.
     yield* service.saveServer({ threadId: undefined, name, config: added });
-    const readded = (yield* service.gatewayServers).servers.find((s) => s.name === "added");
+    const readded = (yield* service.gatewayServers()).servers.find((s) => s.name === "added");
     assert.strictEqual(readded?.signIn, "signed-out");
   }),
 );
@@ -496,9 +496,9 @@ it.effect("lists a server's saved address, never one its variables expanded", ()
         },
       },
     }).signIn;
-    const listed = yield* service.gatewayServers.pipe(
-      Effect.provideService(HostProcess.Environment, { COCODE_TEST_MCP_KEY: "key-secret" }),
-    );
+    const listed = yield* service
+      .gatewayServers()
+      .pipe(Effect.provideService(HostProcess.Environment, { COCODE_TEST_MCP_KEY: "key-secret" }));
     const keyed = listed.servers.find((server) => server.name === "keyed");
     assert.strictEqual(keyed?.summary, "https://keyed.example/mcp?key=${COCODE_TEST_MCP_KEY}");
     assert.notInclude(JSON.stringify(listed), "key-secret");
@@ -521,7 +521,7 @@ it.effect("keeps a sign-in a project's own server at the same address still uses
     yield* service.saveServer({ threadId: undefined, name, config: null });
     // Added back, the environment's server finds the project's grant still there.
     yield* service.saveServer({ threadId: undefined, name, config: shared });
-    const listed = (yield* service.gatewayServers).servers.find((s) => s.name === "shared");
+    const listed = (yield* service.gatewayServers()).servers.find((s) => s.name === "shared");
     assert.strictEqual(listed?.signIn, "signed-in");
   }),
 );
@@ -551,7 +551,7 @@ it.effect(
         yield* service.gatewaySignInComplete({ server: name, callbackUrl });
         yield* service.saveServer({ threadId: undefined, name, config: null });
         yield* service.saveServer({ threadId: undefined, name, config: shared });
-        const listed = (yield* service.gatewayServers).servers.find((s) => s.name === "shared");
+        const listed = (yield* service.gatewayServers()).servers.find((s) => s.name === "shared");
         assert.strictEqual(listed?.signIn, "signed-in");
       }).pipe(Effect.provideService(HostProcess.Environment, { COCODE_TEST_SHARED_URL: url }));
     }),
@@ -574,7 +574,7 @@ it.effect("keeps the sign-in when a server's address is saved as the variable na
           transport: { type: "http", url: "${COCODE_TEST_NAMED_URL}", headers: [] },
         },
       });
-      const listed = (yield* service.gatewayServers).servers.find((s) => s.name === "named");
+      const listed = (yield* service.gatewayServers()).servers.find((s) => s.name === "named");
       assert.strictEqual(listed?.signIn, "signed-in");
     }).pipe(Effect.provideService(HostProcess.Environment, { COCODE_TEST_NAMED_URL: url }));
   }),
@@ -607,7 +607,75 @@ it.effect("signs out a grant a project's server at the same address can't use", 
     yield* service.saveServer({ threadId: undefined, name, config: null });
     assert.isTrue(harness.signedIn.has("shared\nproject-client"));
     yield* service.saveServer({ threadId: undefined, name, config: shared });
-    const listed = (yield* service.gatewayServers).servers.find((s) => s.name === "shared");
+    const listed = (yield* service.gatewayServers()).servers.find((s) => s.name === "shared");
     assert.strictEqual(listed?.signIn, "signed-out");
   }),
+);
+
+it.effect(
+  "lists, signs in, and signs out project-specific MCP servers without affecting environment grants",
+  () =>
+    Effect.gen(function* () {
+      const projectId = ProjectId.make("project-custom");
+      const harness = toolsHarness(true, {
+        projectSettingsOverrides: {
+          [projectId]: {
+            mcpServers: {
+              project_only: {
+                enabled: true,
+                transport: {
+                  type: "http",
+                  url: "https://project-only.example/mcp",
+                  headers: [],
+                },
+              },
+              logs: {
+                enabled: true,
+                transport: {
+                  type: "http",
+                  url: "https://logs.example/mcp",
+                  headers: [],
+                  oauth: { clientId: "project-client" },
+                },
+              },
+            },
+          },
+        },
+      });
+      const service = yield* harness.signIn;
+      const envLogs = { server: McpServerName.make("logs") };
+      const projectLogs = { server: McpServerName.make("logs"), projectId };
+      const projectOnly = { server: McpServerName.make("project_only"), projectId };
+
+      // Sign in both the environment server and both project-specific servers.
+      yield* service.gatewaySignInStart(envLogs);
+      yield* service.gatewaySignInComplete({ ...envLogs, callbackUrl });
+      yield* service.gatewaySignInStart(projectLogs);
+      yield* service.gatewaySignInComplete({ ...projectLogs, callbackUrl });
+      yield* service.gatewaySignInStart(projectOnly);
+      yield* service.gatewaySignInComplete({ ...projectOnly, callbackUrl });
+
+      const listed = yield* service.gatewayServers({ projectId });
+      assert.deepStrictEqual(
+        listed.servers.map((s) => ({ name: s.name, signIn: s.signIn })),
+        [
+          { name: "logs", signIn: "signed-in" },
+          { name: "project_only", signIn: "signed-in" },
+        ],
+      );
+
+      // Signing out project servers leaves the environment's same-named grant untouched.
+      yield* service.gatewaySignOut(projectLogs);
+      yield* service.gatewaySignOut(projectOnly);
+      const afterProject = yield* service.gatewayServers({ projectId });
+      assert.deepStrictEqual(
+        afterProject.servers.map((s) => ({ name: s.name, signIn: s.signIn })),
+        [
+          { name: "logs", signIn: "signed-out" },
+          { name: "project_only", signIn: "signed-out" },
+        ],
+      );
+      const envAfter = (yield* service.gatewayServers()).servers.find((s) => s.name === "logs");
+      assert.strictEqual(envAfter?.signIn, "signed-in");
+    }),
 );

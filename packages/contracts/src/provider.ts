@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema";
-import { IsoDateTime, ProviderThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { IsoDateTime, ProjectId, ProviderThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ThreadId } from "./baseSchemas.ts";
 import {
   getProviderAttachmentLimitError,
@@ -128,7 +128,15 @@ export const McpServerIcons = Schema.Struct({
 });
 export type McpServerIcons = typeof McpServerIcons.Type;
 
-export const McpGatewayServerInput = Schema.Struct({ server: McpServerName });
+export const McpGatewayServersInput = Schema.Struct({
+  projectId: Schema.optionalKey(ProjectId),
+});
+export type McpGatewayServersInput = typeof McpGatewayServersInput.Type;
+
+export const McpGatewayServerInput = Schema.Struct({
+  server: McpServerName,
+  projectId: Schema.optionalKey(ProjectId),
+});
 export type McpGatewayServerInput = typeof McpGatewayServerInput.Type;
 
 export const McpGatewaySignInStartResult = Schema.Struct({ authorizationUrl: SignInUrl });
@@ -136,6 +144,7 @@ export type McpGatewaySignInStartResult = typeof McpGatewaySignInStartResult.Typ
 
 export const McpGatewaySignInCompleteInput = Schema.Struct({
   server: McpServerName,
+  projectId: Schema.optionalKey(ProjectId),
   /** The address the browser was sent to after approving, usually a localhost page. */
   callbackUrl: TrimmedNonEmptyString.check(Schema.isMaxLength(16_384)),
 });

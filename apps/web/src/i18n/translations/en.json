@@ -256,6 +256,7 @@
   "f2cb3cf1101b20e1": "This connection lacks permission to change settings on the selected environment.",
   "4bee98607ddf1de9": "MCP servers apply to the whole environment. Select All projects to change them.",
   "d85822b18e9475df": "Managed by {organization}.",
+  "0e1e373578df3734": "Project MCP servers: {project}",
   "f2f7769305160a3f": "Couldn't sign out of {server}",
   "b138bf1ef1077880": "Signed out of {server}",
   "8f6f8fe5d4720182": "Couldn't turn on {server}",

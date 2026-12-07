@@ -221,6 +221,7 @@ import { OrchestrationSearchThreadsError } from "./threadSearch.ts";
 import {
   McpGatewayServerInput,
   McpGatewayServers,
+  McpGatewayServersInput,
   McpGatewaySignInCompleteInput,
   McpGatewaySignInStartResult,
   McpServerIcons,
@@ -1982,7 +1983,7 @@ const WsProviderMcpSignInCompleteRpc = Rpc.make(WS_METHODS.providerMcpSignInComp
 });
 
 const WsMcpGatewayServersRpc = Rpc.make(WS_METHODS.mcpGatewayServers, {
-  payload: Schema.Struct({}),
+  payload: McpGatewayServersInput,
   success: McpGatewayServers,
   error: Schema.Union([ServerSettingsError, EnvironmentAuthorizationError]),
 });
