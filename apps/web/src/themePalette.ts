@@ -1323,8 +1323,11 @@ const BUILT_IN_THEME_DEFINITIONS: ReadonlyArray<ThemeDefinition> = BUILT_IN_THEM
 
 export function getThemeDefinition(theme: ThemePreference): ThemeDefinition | null {
   const themeId = themeIdFromPreference(theme);
+  const builtIn = BUILT_IN_THEME_DEFINITIONS.find((definition) => definition.id === themeId);
+  if (builtIn !== undefined) return builtIn;
+  // Reserved stock preferences never match custom or environment themes; avoid mounting the connection atom on boot.
+  if (RESERVED_THEME_IDS.has(themeId)) return null;
   return (
-    BUILT_IN_THEME_DEFINITIONS.find((definition) => definition.id === themeId) ??
     getCustomThemes().find((definition) => definition.id === themeId) ??
     getEnvironmentThemes().find((definition) => definition.id === themeId) ??
     null
