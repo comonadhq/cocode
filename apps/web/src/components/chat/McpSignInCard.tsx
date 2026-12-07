@@ -1,8 +1,16 @@
-import type { EnvironmentId, ProviderThreadId, ThreadId } from "@cocode/contracts";
+import {
+  mcpServerTransportSummary,
+  type EnvironmentId,
+  type ProviderThreadId,
+  type ThreadId,
+} from "@cocode/contracts";
+import { scopeThreadRef } from "@cocode/client-runtime/environment";
+import { environmentMcpGrantApplies } from "@cocode/shared/agentTools";
 import { useAtomValue } from "@effect/atom-react";
 import { T, useGT } from "gt-react";
 import { CheckIcon } from "lucide-react";
 
+import { useThreadShell } from "../../state/entities";
 import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { threadEnvironment } from "../../state/threads";
@@ -35,16 +43,31 @@ export function McpSignInCard({
   const signedInHere = useAtomValue(
     threadEnvironment.mcpSignedInAtom(environmentId, { threadId, server, noticeAt }),
   );
-  const supportsGateway =
-    useAtomValue(serverEnvironment.configValueAtom(environmentId))?.environment.capabilities
-      .mcpGatewayTools === true;
+  const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const threadShell = useThreadShell(scopeThreadRef(environmentId, threadId));
+  const supportsGateway = config?.environment.capabilities.mcpGatewayTools === true;
   // The icon and address Settings → Tools shows; absent for a server only the agent configures.
   const gateway = useEnvironmentQuery(
     supportsGateway ? serverEnvironment.mcpGatewayServers({ environmentId, input: {} }) : null,
   ).data;
   const listed = gateway?.servers.find((candidate) => candidate.name === server);
-  // Another client may have signed CoCode in. That grant serves this thread only through the gateway.
-  const signedIn = signedInHere || (gateway?.enabled === true && listed?.signIn === "signed-in");
+  const projectTransport =
+    threadShell !== null && threadShell.projectId !== null
+      ? config?.settings.projectSettingsOverrides[threadShell.projectId]?.mcpServers?.[server]
+          ?.transport
+      : undefined;
+  const environmentGrantApplies = environmentMcpGrantApplies(
+    config?.settings,
+    threadShell === null ? undefined : threadShell.projectId,
+    server,
+  );
+  // Another client may have signed CoCode in. That grant serves this thread only when the
+  // gateway is on and the thread uses the same URL and OAuth client as the environment server.
+  const signedIn =
+    signedInHere ||
+    (environmentGrantApplies && gateway?.enabled === true && listed?.signIn === "signed-in");
+  const summary =
+    projectTransport !== undefined ? mcpServerTransportSummary(projectTransport) : listed?.summary;
   const start = useAtomCommand(threadEnvironment.mcpSignInStart, { reportFailure: false });
   const complete = useAtomCommand(threadEnvironment.mcpSignInComplete, { reportFailure: false });
   const input = { threadId, providerThreadId, server };
@@ -101,9 +124,7 @@ export function McpSignInCard({
           <p className="truncate text-sm font-medium text-foreground">
             {gt("Sign in to {server}", { server })}
           </p>
-          {listed?.summary ? (
-            <p className="truncate text-xs text-muted-foreground">{listed.summary}</p>
-          ) : null}
+          {summary ? <p className="truncate text-xs text-muted-foreground">{summary}</p> : null}
         </div>
         <Button type="button" size="xs" className="shrink-0" onClick={() => void begin()}>
           <T>Sign in</T>

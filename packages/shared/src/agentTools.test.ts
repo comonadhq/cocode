@@ -10,7 +10,7 @@ import {
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { applyThreadToolOverrides } from "./agentTools.ts";
+import { applyThreadToolOverrides, environmentMcpGrantApplies } from "./agentTools.ts";
 import { resolveProjectSettings } from "./projectSettings.ts";
 import { applyServerSettingsPatch } from "./serverSettings.ts";
 
@@ -151,5 +151,61 @@ describe("mcpServers patches", () => {
     const decode = Schema.decodeUnknownExit(ServerSettings);
     expect(decode({ mcpServers: { cocode: linear } })._tag).toBe("Failure");
     expect(decode({ mcpServers: { linear } })._tag).toBe("Success");
+  });
+
+  it("matches an environment grant only when a project does not override its URL or OAuth client", () => {
+    const settings = {
+      mcpServers: {
+        linear: {
+          enabled: true,
+          transport: {
+            type: "http" as const,
+            url: "https://mcp.linear.app/mcp",
+            headers: [],
+            oauth: { clientId: "env-client", issuer: "https://auth.linear.app/" },
+          },
+        },
+      },
+      projectSettingsOverrides: {
+        [projectId]: {
+          mcpServers: {
+            linear: {
+              enabled: true,
+              transport: {
+                type: "http" as const,
+                url: "https://mcp.linear.app/mcp",
+                headers: [],
+                oauth: { clientId: "project-client" },
+              },
+            },
+          },
+        },
+        [ProjectId.make("project-same")]: {
+          mcpServers: {
+            linear: {
+              enabled: true,
+              transport: {
+                type: "http" as const,
+                url: "https://mcp.linear.app/mcp",
+                headers: [],
+                oauth: { clientId: "env-client", issuer: "https://auth.linear.app" },
+              },
+            },
+          },
+        },
+        [ProjectId.make("project-toggle")]: {
+          mcpServers: { linear: { enabled: true } },
+        },
+      },
+    };
+    expect(environmentMcpGrantApplies(settings, null, "linear")).toBe(true);
+    expect(environmentMcpGrantApplies(settings, ProjectId.make("project-toggle"), "linear")).toBe(
+      true,
+    );
+    expect(environmentMcpGrantApplies(settings, ProjectId.make("project-same"), "linear")).toBe(
+      true,
+    );
+    expect(environmentMcpGrantApplies(settings, projectId, "linear")).toBe(false);
+    expect(environmentMcpGrantApplies(settings, undefined, "linear")).toBe(false);
   });
 });

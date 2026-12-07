@@ -43,4 +43,29 @@ it("allows a route whose config is the configured one with its references expand
   assert.isFalse(
     gatewayStillAllows(settingsWith("${NOTES_URL}", "Token ${TOKEN}"), thread, routed),
   );
+  // Repeated references with different defaults can expand to each occurrence's fallback when unset.
+  const multiDefault = "https://notes.example/${PATH_SUFFIX:-mcp}?resource=${PATH_SUFFIX:-default}";
+  const routedWithDefaults = {
+    ...routed,
+    transport: { ...routed.transport, url: "https://notes.example/mcp?resource=default" },
+  };
+  assert.isTrue(
+    gatewayStillAllows(settingsWith(multiDefault, "Bearer ${TOKEN}"), thread, routedWithDefaults),
+  );
+  // When set to a non-empty value, every occurrence expands to that same value.
+  const routedWithValue = {
+    ...routed,
+    transport: { ...routed.transport, url: "https://notes.example/custom?resource=custom" },
+  };
+  assert.isTrue(
+    gatewayStillAllows(settingsWith(multiDefault, "Bearer ${TOKEN}"), thread, routedWithValue),
+  );
+  // Mismatched non-default values are still rejected.
+  const routedMismatched = {
+    ...routed,
+    transport: { ...routed.transport, url: "https://notes.example/mcp?resource=other" },
+  };
+  assert.isFalse(
+    gatewayStillAllows(settingsWith(multiDefault, "Bearer ${TOKEN}"), thread, routedMismatched),
+  );
 });

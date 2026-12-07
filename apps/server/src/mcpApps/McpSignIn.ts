@@ -20,6 +20,7 @@ import {
   type ThreadId,
 } from "@cocode/contracts";
 import * as HostProcess from "@cocode/shared/HostProcess";
+import { sameMcpOAuthClient } from "@cocode/shared/agentTools";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -645,22 +646,6 @@ const make = Effect.gen(function* () {
    * left over, such as from a removal whose sign-out failed. It goes first, so a failure stops the
    * save rather than letting the server come back already signed in.
    */
-  /** Whether two HTTP transports share the same OAuth client configuration. */
-  const sameOAuthClient = (
-    left: Extract<McpServerTransport, { type: "http" }>["oauth"],
-    right: Extract<McpServerTransport, { type: "http" }>["oauth"],
-  ): boolean => {
-    if (left === undefined || right === undefined) return left === right;
-    const normalizeIssuer = (value: string | undefined) => value?.replace(/\/$/, "");
-    const normalizeEndpoint = (value: string | undefined) =>
-      value !== undefined && URL.canParse(value) ? new URL(value).href : value;
-    return (
-      left.clientId === right.clientId &&
-      normalizeIssuer(left.issuer) === normalizeIssuer(right.issuer) &&
-      normalizeEndpoint(left.tokenEndpoint) === normalizeEndpoint(right.tokenEndpoint)
-    );
-  };
-
   /**
    * Whether a project's own server of this name sits at this address with the same OAuth client
    * and holds CoCode's grant there. Both sides are compared expanded.
@@ -682,7 +667,7 @@ const make = Effect.gen(function* () {
       if (
         server.transport.type !== "http" ||
         server.transport.url !== target.transport.url ||
-        !sameOAuthClient(server.transport.oauth, target.transport.oauth)
+        !sameMcpOAuthClient(server.transport.oauth, target.transport.oauth)
       ) {
         continue;
       }
@@ -706,7 +691,7 @@ const make = Effect.gen(function* () {
       a?.transport.type === "http" &&
       b?.transport.type === "http" &&
       a.transport.url === b.transport.url &&
-      sameOAuthClient(a.transport.oauth, b.transport.oauth)
+      sameMcpOAuthClient(a.transport.oauth, b.transport.oauth)
     );
   });
 
@@ -781,7 +766,9 @@ const make = Effect.gen(function* () {
     if (Option.isNone(read)) return;
     const [current, thread] = read.value;
     const candidate = gatewayCandidate(current, thread, input.name);
-    if (candidate?.transport.type !== "http" || candidate.transport.url !== after.url) return;
+    if (candidate === undefined || !(yield* sameGrant(input.name, candidate.transport, after))) {
+      return;
+    }
     const [server] = yield* expanded([candidate]);
     if (
       server?.transport.type !== "http" ||

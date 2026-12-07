@@ -1,4 +1,9 @@
-import type { ServerSettings, ThreadToolOverrides } from "@cocode/contracts";
+import type {
+  McpServerOAuth,
+  ProjectId,
+  ServerSettings,
+  ThreadToolOverrides,
+} from "@cocode/contracts";
 
 import { mergeProjectDisabledSkills } from "./projectSettings.ts";
 
@@ -53,4 +58,50 @@ export function applyThreadToolOverrides<Tools extends EffectiveTools>(
     Object.fromEntries(Object.entries(skills).map(([name, on]) => [name, !on])),
   );
   return { ...effective, mcpServers, disabledSkills };
+}
+
+/** Whether two HTTP MCP transports share the same OAuth client configuration. */
+export function sameMcpOAuthClient(
+  left: McpServerOAuth | undefined,
+  right: McpServerOAuth | undefined,
+): boolean {
+  if (left === undefined || right === undefined) return left === right;
+  const normalizeIssuer = (value: string | undefined) => value?.replace(/\/$/, "");
+  const normalizeEndpoint = (value: string | undefined) =>
+    value !== undefined && URL.canParse(value) ? new URL(value).href : value;
+  return (
+    left.clientId === right.clientId &&
+    normalizeIssuer(left.issuer) === normalizeIssuer(right.issuer) &&
+    normalizeEndpoint(left.tokenEndpoint) === normalizeEndpoint(right.tokenEndpoint)
+  );
+}
+
+/**
+ * Whether the environment's gateway grant for `server` applies to a thread in `projectId`.
+ * False when the project overrides `server` with a different URL or OAuth client (or while
+ * `projectId` is unknown and some project overrides `server`'s transport).
+ */
+export function environmentMcpGrantApplies(
+  settings: Pick<ServerSettings, "mcpServers" | "projectSettingsOverrides"> | undefined,
+  projectId: ProjectId | null | undefined,
+  server: string,
+): boolean {
+  if (settings === undefined) return true;
+  if (projectId === undefined) {
+    return !Object.values(settings.projectSettingsOverrides).some(
+      (override) => override.mcpServers?.[server]?.transport !== undefined,
+    );
+  }
+  const projectTransport =
+    projectId === null
+      ? undefined
+      : settings.projectSettingsOverrides[projectId]?.mcpServers?.[server]?.transport;
+  if (projectTransport === undefined) return true;
+  const envTransport = settings.mcpServers[server]?.transport;
+  return (
+    envTransport?.type === "http" &&
+    projectTransport.type === "http" &&
+    envTransport.url === projectTransport.url &&
+    sameMcpOAuthClient(envTransport.oauth, projectTransport.oauth)
+  );
 }
