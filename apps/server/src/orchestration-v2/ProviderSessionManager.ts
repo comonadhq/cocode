@@ -35,6 +35,7 @@ import * as FiberSet from "effect/FiberSet";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
@@ -60,8 +61,13 @@ import {
   type McpProviderSessionConfig,
   type McpProviderSessionTools,
 } from "@cocode/provider-core/server/mcpSession";
+import * as HostProcess from "@cocode/shared/HostProcess";
 import { agentTools, resolveAgentTools } from "../mcp/resolveAgentTools.ts";
-import { resolveMcpEnvironmentReferences } from "../mcp/mcpEnvironmentReferences.ts";
+import {
+  environmentReferenceNames,
+  expandEnvironmentReferences,
+} from "../mcp/mcpEnvironmentReferences.ts";
+import { readLoginShellVariables } from "../os-jank.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as McpGateway from "../mcp/McpGateway.ts";
@@ -502,19 +508,32 @@ export const layerWithOptions = (
       /** Unreadable settings must preserve explicit browser-access opt-outs. */
       const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
       const projectService = yield* Effect.serviceOption(ProjectService.ProjectService);
+      const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner);
       const withEnvironmentReferences = Effect.fn(
         "ProviderSessionManagerV2.withEnvironmentReferences",
       )(function* (threadId: ThreadId, tools: McpProviderSessionTools) {
-        const expanded = yield* resolveMcpEnvironmentReferences(tools.servers);
+        const names = environmentReferenceNames(tools.servers);
+        if (names.length === 0) return tools;
+        const environment = yield* HostProcess.Environment;
+        const unset = names.filter((name) => environment[name] === undefined);
+        const shell: Partial<Record<string, string>> =
+          unset.length === 0 || Option.isNone(spawner)
+            ? {}
+            : yield* readLoginShellVariables(unset).pipe(
+                Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner.value),
+                Effect.orElseSucceed(() => ({})),
+              );
+        const expanded = expandEnvironmentReferences(
+          tools.servers,
+          (name) => environment[name] ?? shell[name],
+        );
         if (expanded.missing.length > 0) {
           yield* Effect.logWarning("Left out MCP servers whose environment variables aren't set.", {
             threadId,
             missing: expanded.missing,
           });
         }
-        return expanded.servers === tools.servers
-          ? tools
-          : agentTools(expanded.servers, tools.disabledSkills);
+        return agentTools(expanded.servers, tools.disabledSkills);
       });
       const eventSink = yield* EventSink.EventSinkV2;
       const commandOutput = yield* CommandOutputHub.CommandOutputHub;
@@ -707,7 +726,16 @@ export const layerWithOptions = (
                 const configure = (credential: McpProviderSessionConfig) =>
                   (gateway === undefined
                     ? Effect.succeed(tools)
-                    : gateway.route({ enabled: gatewayEnabled, credential, tools, configuredTools })
+                    : gateway.route({
+                        enabled: gatewayEnabled,
+                        providerInstanceId,
+                        threadId,
+                        credentialId: credential.providerSessionId,
+                        endpoint: credential.endpoint,
+                        authorizationHeader: credential.authorizationHeader,
+                        tools,
+                        configuredTools,
+                      })
                   ).pipe(
                     Effect.map((tools) => ({
                       ...credential,
@@ -716,7 +744,7 @@ export const layerWithOptions = (
                         ? {}
                         : {
                             gatewaySignInRequired: (name: string) =>
-                              gateway.signInRequired(credential, name),
+                              gateway.signInRequired(threadId, name),
                           }),
                     })),
                   );
@@ -2116,8 +2144,7 @@ export const layerWithOptions = (
                   updated.set(key, { ...entry, mcpCredentialIdByThread });
                   return [true, updated] as const;
                 });
-                if (!recorded)
-                  yield* gateway?.suspendCredential(input.threadId, mcpCredentialId) ?? Effect.void;
+                if (!recorded) yield* gateway?.revokeCredential(mcpCredentialId) ?? Effect.void;
               }
               const entry = (yield* Ref.get(sessions)).get(sessionKey(input.providerSessionId));
               if (entry !== undefined) {
@@ -2161,8 +2188,7 @@ export const layerWithOptions = (
                                 ? clearMcpSession(input.threadId, mcpCredentialId)
                                 : mcpCredentialId === undefined
                                   ? Effect.void
-                                  : (gateway?.suspendCredential(input.threadId, mcpCredentialId) ??
-                                    Effect.void),
+                                  : (gateway?.revokeCredential(mcpCredentialId) ?? Effect.void),
                           ),
                         );
                       }),
@@ -3878,7 +3904,7 @@ export const layerWithOptions = (
                 const credential = Option.getOrUndefined(result)?.unusedCredential;
                 return credential === undefined
                   ? Effect.void
-                  : (gateway?.suspendCredential(input.threadId, credential) ?? Effect.void);
+                  : (gateway?.revokeCredential(credential) ?? Effect.void);
               }),
               Effect.uninterruptible,
             );

@@ -96,6 +96,7 @@ import * as ProviderHostPathWatcher from "./provider/ProviderHostPathWatcher.ts"
 import * as ProjectSettingsOverrideSweep from "./provider/ProjectSettingsOverrideSweep.ts";
 import * as TerminalManager from "./terminal/Manager.ts";
 import * as AgentMcpServers from "./mcp/AgentMcpServers.ts";
+import * as McpServerIcons from "./mcp/McpServerIcons.ts";
 import * as McpHttpServer from "./mcp/McpHttpServer.ts";
 import * as McpClientOAuth from "./mcp/McpClientOAuth.ts";
 import * as McpGateway from "./mcp/McpGateway.ts";
@@ -798,69 +799,69 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ReplayMarkers.layer,
   AgentMcpServers.layer,
   Layer.effectDiscard(ProjectSettingsOverrideSweep.sweep),
-).pipe(
-  Layer.provideMerge(
-    layerOrchestrationApplication.pipe(
-      Layer.provideMerge(
-        McpGateway.layer.pipe(
-          Layer.provideMerge(McpClientOAuth.layer),
-          Layer.provide(ProjectionStoreV2.layer),
+)
+  .pipe(
+    Layer.provideMerge(layerOrchestrationApplication),
+    Layer.provideMerge(
+      Layer.merge(
+        McpGateway.layer.pipe(Layer.provideMerge(McpClientOAuth.layer)),
+        McpServerIcons.layer,
+      ),
+    ),
+    // One hub, which the feeders above and the workflow store inside the runtime publish to.
+    Layer.provideMerge(MilestoneHub.layer),
+    Layer.provideMerge(Layer.merge(layerTaskFolders, LayoutCommandApprovalWrites.layer)),
+    Layer.provideMerge(RuntimeLayer.layerEventInfrastructure),
+    Layer.provideMerge(SharedContextRuntime.layer.pipe(Layer.provide(layerPersistence))),
+    // Settlement registers queued settle scripts in PendingSettleScripts; storage cleanup reads them.
+    Layer.provideMerge(
+      Layer.mergeAll(ProjectStore.layer, ThreadSearch.layer, PendingSettleScripts.layer),
+    ),
+    Layer.provideMerge(SecretCheck.layer),
+    Layer.provideMerge(SecretResolver.layer),
+    Layer.provideMerge(layerServerSettings),
+    Layer.provideMerge(layerSourceControlProviderRegistry),
+    Layer.provideMerge(layerGit),
+    Layer.provideMerge(layerVcs),
+    Layer.provideMerge(Layer.mergeAll(layerTerminal, layerPreview, layerDevice)),
+    Layer.provideMerge(layerPersistence),
+  )
+  .pipe(
+    Layer.provideMerge(
+      Layer.mergeAll(
+        Keybindings.layer,
+        EnvironmentTheme.layer,
+        ThemeWallpaperStore.layer,
+        UsageLimitSources.layer,
+      ),
+    ),
+    Layer.provideMerge(ProviderRegistry.layer),
+    Layer.provideMerge(
+      ProviderInstanceRegistryHydration.layer.pipe(
+        Layer.provide(SqlitePersistence.layerConfig),
+        Layer.provide(layerNativeTelemetry),
+      ),
+    ),
+    // Below provider hydration so adapters resolve SourceCapture and Claude sees the install gate;
+    // SharedContextRuntime.layer reuses layerCapture so Layer memoization shares one store instance.
+    Layer.provideMerge(
+      Layer.merge(
+        SharedContextRuntime.layerCapture.pipe(Layer.provide(layerPersistence)),
+        ProviderInstallationGate.layer,
+      ),
+    ),
+    // Provider hydration builds the Claude runner, which reports agents to the same scanner the
+    // terminal and preview layers share.
+    Layer.provideMerge(layerPortScanner),
+    Layer.provideMerge(
+      Layer.mergeAll(
+        AntigravityInstallation.AntigravityInstallation.layer.pipe(
+          Layer.provide(layerServerSettings),
         ),
+        CodexInstallation.CodexInstallation.layer,
       ),
     ),
-  ),
-  // One hub, which the feeders above and the workflow store inside the runtime publish to.
-  Layer.provideMerge(MilestoneHub.layer),
-  Layer.provideMerge(Layer.merge(layerTaskFolders, LayoutCommandApprovalWrites.layer)),
-  Layer.provideMerge(RuntimeLayer.layerEventInfrastructure),
-  Layer.provideMerge(SharedContextRuntime.layer.pipe(Layer.provide(layerPersistence))),
-  // Settlement registers queued settle scripts in PendingSettleScripts; storage cleanup reads them.
-  Layer.provideMerge(
-    Layer.mergeAll(ProjectStore.layer, ThreadSearch.layer, PendingSettleScripts.layer),
-  ),
-  Layer.provideMerge(SecretCheck.layer),
-  Layer.provideMerge(SecretResolver.layer),
-  Layer.provideMerge(layerServerSettings),
-  Layer.provideMerge(layerSourceControlProviderRegistry),
-  Layer.provideMerge(layerGit),
-  Layer.provideMerge(layerVcs),
-  Layer.provideMerge(Layer.mergeAll(layerTerminal, layerPreview, layerDevice)),
-  Layer.provideMerge(layerPersistence),
-  Layer.provideMerge(
-    Layer.mergeAll(
-      Keybindings.layer,
-      EnvironmentTheme.layer,
-      ThemeWallpaperStore.layer,
-      UsageLimitSources.layer,
-    ),
-  ),
-  Layer.provideMerge(ProviderRegistry.layer),
-  Layer.provideMerge(
-    ProviderInstanceRegistryHydration.layer.pipe(
-      Layer.provide(SqlitePersistence.layerConfig),
-      Layer.provide(layerNativeTelemetry),
-    ),
-  ),
-  // Below provider hydration so adapters resolve SourceCapture and Claude sees the install gate;
-  // SharedContextRuntime.layer reuses layerCapture so Layer memoization shares one store instance.
-  Layer.provideMerge(
-    Layer.merge(
-      SharedContextRuntime.layerCapture.pipe(Layer.provide(layerPersistence)),
-      ProviderInstallationGate.layer,
-    ),
-  ),
-  // Provider hydration builds the Claude runner, which reports agents to the same scanner the
-  // terminal and preview layers share.
-  Layer.provideMerge(layerPortScanner),
-  Layer.provideMerge(
-    Layer.mergeAll(
-      AntigravityInstallation.AntigravityInstallation.layer.pipe(
-        Layer.provide(layerServerSettings),
-      ),
-      CodexInstallation.CodexInstallation.layer,
-    ),
-  ),
-);
+  );
 
 const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   Layer.provideMerge(layerPtyAdapter),
@@ -971,9 +972,12 @@ const layerMakeRoutes = Layer.mergeAll(
   ),
   McpGatewayHttp.layer.pipe(
     Layer.provide(
-      McpSignInNotices.layer.pipe(
-        Layer.provide(
-          Layer.mergeAll(ProjectionStoreV2.layer, RuntimeLayer.layerEventSink, IdAllocator.layer),
+      Layer.mergeAll(
+        ProjectionStoreV2.layer,
+        McpSignInNotices.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(ProjectionStoreV2.layer, RuntimeLayer.layerEventSink, IdAllocator.layer),
+          ),
         ),
       ),
     ),

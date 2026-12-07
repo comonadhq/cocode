@@ -1,3 +1,4 @@
+import { T, useGT } from "gt-react";
 import { CheckIcon, CopyIcon, ExternalLinkIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
@@ -16,42 +17,48 @@ import {
 import { Input } from "../ui/input";
 import { toastManager } from "../ui/toast";
 
+/** A step's outcome: the page to approve on (null: already signed in), or why it failed. */
+export type McpSignInStep<A> =
+  | { readonly ok: true; readonly value: A }
+  | { readonly ok: false; readonly message: string };
+
 type SignIn =
   | { readonly phase: "starting" }
   | { readonly phase: "ready" | "finishing"; readonly url: string }
   | { readonly phase: "failed"; readonly url: string | null; readonly message: string };
 
-type SignInResult<A> =
-  | { readonly ok: true; readonly value: A }
-  | { readonly ok: false; readonly message: string };
-
-export function useMcpSignInDialog({
-  server,
-  start,
-  complete,
-}: {
+/**
+ * The paste-back sign-in for an MCP server: the user approves in a browser, then pastes the
+ * address it lands on, which is often a localhost page on another machine. Callers decide who
+ * signs in, the agent or CoCode.
+ */
+export function useMcpSignInDialog(options: {
   readonly server: string;
-  readonly start: () => Promise<SignInResult<string | null>>;
-  readonly complete: (callbackUrl: string) => Promise<SignInResult<void>>;
+  readonly start: () => Promise<McpSignInStep<string | null>>;
+  readonly complete: (callbackUrl: string) => Promise<McpSignInStep<unknown>>;
 }) {
+  const { server } = options;
+  const gt = useGT();
   const formId = useId();
   const { copyToClipboard, isCopied } = useCopyToClipboard();
   const [signIn, setSignIn] = useState<SignIn | null>(null);
   const [callbackUrl, setCallbackUrl] = useState("");
+  // Counts attempts, so a result that lands after a close or a restart changes nothing.
   const attempt = useRef(0);
+
   const close = () => {
     attempt.current += 1;
     setSignIn(null);
   };
   const done = () => {
     close();
-    toastManager.add({ type: "success", title: `Signed in to ${server}` });
+    toastManager.add({ type: "success", title: gt("Signed in to {server}", { server }) });
   };
   const begin = async () => {
     const current = ++attempt.current;
     setSignIn({ phase: "starting" });
     setCallbackUrl("");
-    const result = await start();
+    const result = await options.start();
     if (current !== attempt.current) return;
     if (!result.ok) {
       setSignIn({ phase: "failed", url: null, message: result.message });
@@ -65,7 +72,7 @@ export function useMcpSignInDialog({
     if (callbackUrl.trim().length === 0) return;
     const current = attempt.current;
     setSignIn({ phase: "finishing", url });
-    const result = await complete(callbackUrl.trim());
+    const result = await options.complete(callbackUrl.trim());
     if (current !== attempt.current) return;
     if (!result.ok) {
       setSignIn({ phase: "failed", url, message: result.message });
@@ -84,15 +91,19 @@ export function useMcpSignInDialog({
     >
       <DialogPopup className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>Sign in to {server}</DialogTitle>
+          <DialogTitle>{gt("Sign in to {server}", { server })}</DialogTitle>
           <DialogDescription>
-            Approve access in your browser. Copy the address your browser opens after approval and
-            paste it here.
+            <T>
+              Approve access in your browser. It then opens a page that may not load: copy that
+              page's address and paste it here.
+            </T>
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           {signIn?.phase === "starting" ? (
-            <p className="text-sm text-muted-foreground">Starting the sign-in…</p>
+            <p className="text-sm text-muted-foreground">
+              <T>Starting the sign-in…</T>
+            </p>
           ) : null}
           {url !== null ? (
             <form
@@ -110,16 +121,17 @@ export function useMcpSignInDialog({
                   onClick={() => void ensureLocalApi().shell.openExternal(url)}
                 >
                   <ExternalLinkIcon aria-hidden />
-                  Open sign-in page
+                  <T>Open sign-in page</T>
                 </Button>
                 <Button variant="ghost" size="sm" onClick={() => copyToClipboard(url)}>
                   {isCopied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
-                  Copy link
+                  <T>Copy link</T>
                 </Button>
               </div>
               <label className="grid gap-1.5 text-sm">
-                Address of the page your browser opened
+                <T>Address of the page your browser opened</T>
                 <Input
+                  // Browsers can hide `http://`, which the environment adds back.
                   inputMode="url"
                   autoComplete="off"
                   spellCheck={false}
@@ -139,10 +151,12 @@ export function useMcpSignInDialog({
         </DialogPanel>
         <DialogFooter variant="bare">
           <Button variant="outline" onClick={close}>
-            Cancel
+            <T>Cancel</T>
           </Button>
           {url === null && signIn?.phase === "failed" ? (
-            <Button onClick={() => void begin()}>Try again</Button>
+            <Button onClick={() => void begin()}>
+              <T>Try again</T>
+            </Button>
           ) : (
             <Button
               type="submit"
@@ -151,12 +165,13 @@ export function useMcpSignInDialog({
                 url === null || signIn?.phase === "finishing" || callbackUrl.trim().length === 0
               }
             >
-              Finish sign-in
+              <T>Finish sign-in</T>
             </Button>
           )}
         </DialogFooter>
       </DialogPopup>
     </Dialog>
   );
+
   return { begin, dialog };
 }

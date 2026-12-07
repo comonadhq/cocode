@@ -1,7 +1,6 @@
 import {
   type DesktopUpdateChannel,
   type EnvironmentId,
-  type ProjectId,
   type ProviderInstanceId,
   type ServerConfig,
   type ServerConfigStreamEvent,
@@ -69,6 +68,7 @@ import {
   type ServerConfigProjection,
   withoutEnvironmentThemes,
 } from "./serverConfigProjection.ts";
+import { bumpMcpGatewayRevision, mcpGatewayRevision } from "./mcpGatewayRevision.ts";
 
 export type { ServerConfigProjection } from "./serverConfigProjection.ts";
 
@@ -1339,6 +1339,27 @@ export function createServerEnvironmentAtoms<R, E>(
       get(providersValueAtom(environmentId)),
     ]),
   );
+  const mcpGatewayInputs = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => [
+      get(settingsValueAtom(environmentId)),
+      get(mcpGatewayRevision(environmentId)),
+    ]),
+  );
+  // Only which servers sit at which addresses, and sign-ins, change an icon; other settings don't.
+  const mcpServerIconInputs = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => {
+      const servers = get(settingsValueAtom(environmentId))?.mcpServers ?? {};
+      const addresses = Object.entries(servers)
+        .map(([name, config]) =>
+          config.transport.type === "http" ? `${name} ${config.transport.url}` : name,
+        )
+        .sort()
+        .join("\n");
+      return `${get(mcpGatewayRevision(environmentId))}\n${addresses}`;
+    }),
+  );
+  const bumpMcpGateway = (registry: AtomRegistry.AtomRegistry, environmentId: EnvironmentId) =>
+    Effect.sync(() => bumpMcpGatewayRevision(registry, environmentId));
   const welcomeStateFamily = Atom.family((environmentId: EnvironmentId) =>
     runtime
       .atom(serverWelcomeStateChanges(environmentId), { initialValue: null })
@@ -1434,36 +1455,6 @@ export function createServerEnvironmentAtoms<R, E>(
     scheduler: configScheduler,
     concurrency: configConcurrency,
   });
-  const configureMcpServer = createEnvironmentRpcCommand(runtime, {
-    label: "environment-data:tools:configure-mcp-server",
-    tag: WS_METHODS.toolsConfigureMcpServer,
-  });
-  const mcpServerSignInStatuses = createEnvironmentQueryAtomFamily(runtime, {
-    label: "environment-data:tools:mcp-server-sign-in-statuses",
-    idleTtlMs: 0,
-    refreshTrigger: ({ environmentId, input }) =>
-      configValueAtom(environmentId).pipe(
-        Atom.map((config) =>
-          JSON.stringify([
-            config?.settings.mcpGatewayEnabled,
-            config?.settings.mcpServers,
-            input.projectId === undefined
-              ? null
-              : config?.settings.projectSettingsOverrides[input.projectId]?.mcpServers,
-          ]),
-        ),
-      ),
-    execute: (input: { readonly environmentId: EnvironmentId; readonly projectId?: ProjectId }) =>
-      Effect.flatMap(AtomRegistry.AtomRegistry, (registry) =>
-        configureMcpServer.run(registry, {
-          environmentId: input.environmentId,
-          input: {
-            kind: "statuses",
-            ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
-          },
-        }),
-      ),
-  });
 
   return {
     configValueAtom,
@@ -1500,12 +1491,47 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.toolsList,
       refreshTrigger: ({ environmentId }) => toolsListInputs(environmentId),
     }),
-    importMcpServer: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:tools:import-mcp-server",
-      tag: WS_METHODS.toolsImportMcpServer,
+    /** The environment's MCP servers as the Labs gateway sees them, sign-in state included. */
+    mcpGatewayServers: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:mcp-gateway-servers",
+      tag: WS_METHODS.mcpGatewayServers,
+      refreshTrigger: ({ environmentId }) => mcpGatewayInputs(environmentId),
     }),
-    configureMcpServer,
-    mcpServerSignInStatuses,
+    /**
+     * Each server's icon by name, fetched once per environment and shared by every transcript row
+     * that names the server, so no tool row carries one.
+     */
+    mcpServerIcons: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:mcp-server-icons",
+      tag: WS_METHODS.mcpServerIcons,
+      refreshTrigger: ({ environmentId }) => mcpServerIconInputs(environmentId),
+    }),
+    /** Servers the environment's agents load from their own configs. */
+    agentMcpServers: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:agent-mcp-servers",
+      tag: WS_METHODS.toolsAgentMcpServers,
+    }),
+    mcpGatewaySignInStart: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:mcp-gateway-sign-in-start",
+      tag: WS_METHODS.mcpGatewaySignInStart,
+    }),
+    mcpGatewaySignInComplete: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:mcp-gateway-sign-in-complete",
+      tag: WS_METHODS.mcpGatewaySignInComplete,
+      onSuccess: ({ environmentId }, registry) => bumpMcpGateway(registry, environmentId),
+    }),
+    mcpGatewaySignOut: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:mcp-gateway-sign-out",
+      tag: WS_METHODS.mcpGatewaySignOut,
+      onSuccess: ({ environmentId }, registry) => bumpMcpGateway(registry, environmentId),
+    }),
+    mcpGatewaySaveServer: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:mcp-gateway-save-server",
+      tag: WS_METHODS.mcpGatewaySaveServer,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+      onSuccess: ({ environmentId }, registry) => bumpMcpGateway(registry, environmentId),
+    }),
     providerAuthState: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:provider:auth-state",
       tag: WS_METHODS.providerAuthSubscribe,

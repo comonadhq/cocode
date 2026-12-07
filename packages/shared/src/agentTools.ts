@@ -1,33 +1,13 @@
-import type { McpHttpTransport, ServerSettings, ThreadToolOverrides } from "@cocode/contracts";
-import { sha256 } from "@noble/hashes/sha2";
-import * as Base64Url from "effect/encoding/Base64Url";
+import type {
+  McpServerOAuth,
+  ProjectId,
+  ServerSettings,
+  ThreadToolOverrides,
+} from "@cocode/contracts";
 
 import { mergeProjectDisabledSkills } from "./projectSettings.ts";
 
 type EffectiveTools = Pick<ServerSettings, "disabledSkills" | "mcpServers">;
-type OverrideKind = keyof ThreadToolOverrides;
-
-export const MCP_ENVIRONMENT_REFERENCE = /\$\{(?:env:)?([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g;
-
-export function isMcpHttpUrl(value: string): boolean {
-  const [leading] = value.matchAll(MCP_ENVIRONMENT_REFERENCE);
-  if (leading?.index === 0 && !leading[2]) return true;
-  const filled = value.replace(
-    MCP_ENVIRONMENT_REFERENCE,
-    (_match, _name, fallback: string | undefined, offset: number) =>
-      fallback || (/:\d*$/.test(value.slice(0, offset)) ? "0" : "x"),
-  );
-  if (!URL.canParse(filled)) return false;
-  const url = new URL(filled);
-  return (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password;
-}
-
-export function mcpOAuthClientKey(transport: McpHttpTransport): string {
-  const { url, oauth } = transport;
-  return Base64Url.encode(
-    sha256(JSON.stringify([url, oauth?.clientId, oauth?.issuer, oauth?.tokenEndpoint])),
-  );
-}
 
 export function isSkillDisabled(disabledSkills: ReadonlyArray<string>, name: string): boolean {
   const lowered = name.toLowerCase();
@@ -78,4 +58,50 @@ export function applyThreadToolOverrides<Tools extends EffectiveTools>(
     Object.fromEntries(Object.entries(skills).map(([name, on]) => [name, !on])),
   );
   return { ...effective, mcpServers, disabledSkills };
+}
+
+/** Whether two HTTP MCP transports share the same OAuth client configuration. */
+export function sameMcpOAuthClient(
+  left: McpServerOAuth | undefined,
+  right: McpServerOAuth | undefined,
+): boolean {
+  if (left === undefined || right === undefined) return left === right;
+  const normalizeIssuer = (value: string | undefined) => value?.replace(/\/$/, "");
+  const normalizeEndpoint = (value: string | undefined) =>
+    value !== undefined && URL.canParse(value) ? new URL(value).href : value;
+  return (
+    left.clientId === right.clientId &&
+    normalizeIssuer(left.issuer) === normalizeIssuer(right.issuer) &&
+    normalizeEndpoint(left.tokenEndpoint) === normalizeEndpoint(right.tokenEndpoint)
+  );
+}
+
+/**
+ * Whether the environment's gateway grant for `server` applies to a thread in `projectId`.
+ * False when the project overrides `server` with a different URL or OAuth client (or while
+ * `projectId` is unknown and some project overrides `server`'s transport).
+ */
+export function environmentMcpGrantApplies(
+  settings: Pick<ServerSettings, "mcpServers" | "projectSettingsOverrides"> | undefined,
+  projectId: ProjectId | null | undefined,
+  server: string,
+): boolean {
+  if (settings === undefined) return true;
+  if (projectId === undefined) {
+    return !Object.values(settings.projectSettingsOverrides).some(
+      (override) => override.mcpServers?.[server]?.transport !== undefined,
+    );
+  }
+  const projectTransport =
+    projectId === null
+      ? undefined
+      : settings.projectSettingsOverrides[projectId]?.mcpServers?.[server]?.transport;
+  if (projectTransport === undefined) return true;
+  const envTransport = settings.mcpServers[server]?.transport;
+  return (
+    envTransport?.type === "http" &&
+    projectTransport.type === "http" &&
+    envTransport.url === projectTransport.url &&
+    sameMcpOAuthClient(envTransport.oauth, projectTransport.oauth)
+  );
 }

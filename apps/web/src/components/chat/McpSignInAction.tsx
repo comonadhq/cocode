@@ -1,6 +1,8 @@
 import type { EnvironmentId, ProviderThreadId, ThreadId } from "@cocode/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import type { KeyboardEvent } from "react";
+import { T, useGT } from "gt-react";
+import { type KeyboardEvent } from "react";
+
 import { formatEnvironmentQueryError } from "../../state/query";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -9,6 +11,10 @@ import { useMcpSignInDialog } from "./McpSignInDialog";
 
 const stopRowToggle = (event: KeyboardEvent<HTMLElement>) => event.stopPropagation();
 
+/**
+ * Signs an MCP server in from the notice that says it needs one. The agent keeps the
+ * credential, or CoCode does when the Labs MCP gateway serves the server.
+ */
 export function McpSignInAction({
   environmentId,
   threadId,
@@ -23,6 +29,7 @@ export function McpSignInAction({
   /** When the environment raised the notice, in epoch milliseconds. */
   readonly noticeAt: number;
 }) {
+  const gt = useGT();
   const allowed = useAtomValue(threadEnvironment.mcpSignInStart.permissionAtom(environmentId));
   const signedIn = useAtomValue(
     threadEnvironment.mcpSignedInAtom(environmentId, { threadId, server, noticeAt }),
@@ -42,7 +49,7 @@ export function McpSignInAction({
       const result = await complete({ environmentId, input: { ...input, callbackUrl } });
       return result._tag === "Failure"
         ? { ok: false, message: formatEnvironmentQueryError(result.cause) }
-        : { ok: true, value: undefined };
+        : { ok: true, value: result.value };
     },
   });
   if (!allowed) return null;
@@ -50,17 +57,19 @@ export function McpSignInAction({
   return (
     <>
       {signedIn ? (
-        <span className="shrink-0 text-sm text-success-foreground">Signed in</span>
+        <span className="shrink-0 text-sm text-success-foreground">
+          <T>Signed in</T>
+        </span>
       ) : (
         <InlineButton
-          aria-label={`Sign in to ${server}`}
+          aria-label={gt("Sign in to {server}", { server })}
           onClick={(event) => {
             event.stopPropagation();
             void begin();
           }}
           onKeyDown={stopRowToggle}
         >
-          Sign in
+          <T>Sign in</T>
         </InlineButton>
       )}
       {dialog}

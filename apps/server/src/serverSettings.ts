@@ -1,6 +1,5 @@
 import {
   DEFAULT_SERVER_SETTINGS,
-  type McpServerConfig,
   type McpServerName,
   type McpServerProjectOverride,
   ModelSelection,
@@ -68,6 +67,7 @@ import {
 } from "./sourceControl/sourceControlHostSecrets.ts";
 import {
   forgetMissingMcpServerSecrets,
+  legacyMcpOAuthSecrets,
   materializeMcpServerSecrets,
   mcpServerSecretNames,
   planMcpServerSecrets,
@@ -246,32 +246,6 @@ function setProjectMcpServer(
   };
 }
 
-interface McpServerImport {
-  readonly name: McpServerName;
-  readonly config: McpServerConfig;
-  readonly projectId?: ProjectId;
-}
-
-const addMcpServerFromImport = Effect.fn("serverSettings.addMcpServerFromImport")(function* (
-  current: ServerSettings,
-  { name, config, projectId }: McpServerImport,
-  settingsPath: string,
-) {
-  if (
-    Object.hasOwn(current.mcpServers, name) ||
-    (projectId !== undefined &&
-      Object.hasOwn(current.projectSettingsOverrides[projectId]?.mcpServers ?? {}, name))
-  ) {
-    return yield* new ServerSettingsError({
-      settingsPath,
-      operation: "import-mcp-server-name-in-use",
-    });
-  }
-  return projectId === undefined
-    ? applyServerSettingsPatch(current, { mcpServers: { [name]: config } })
-    : setProjectMcpServer(current, projectId, name, config);
-});
-
 const secretProviderConfigGuards = new Map(
   secretProviderDefinitions.definitions.map((definition) => [
     definition.kind as string,
@@ -354,8 +328,6 @@ export class ServerSettingsService extends Context.Service<
       server: McpServerProjectOverride | null,
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
 
-    readonly importMcpServer: (input: McpServerImport) => Effect.Effect<void, ServerSettingsError>;
-
     readonly withSettingsSnapshot: <A, E, R>(
       use: (settings: ServerSettings) => Effect.Effect<A, E, R>,
     ) => Effect.Effect<A, E | ServerSettingsError, R>;
@@ -425,10 +397,6 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
       updateTestSettings((currentSettings) =>
         Effect.succeed(setProjectMcpServer(currentSettings, projectId, name, server)),
       ),
-    importMcpServer: (input) =>
-      updateTestSettings((current) => addMcpServerFromImport(current, input, "test settings")).pipe(
-        Effect.asVoid,
-      ),
     withSettingsSnapshot: (use) =>
       writeSemaphore.withPermits(1)(getSettings.pipe(Effect.flatMap(use))),
     streamChanges: Stream.empty,
@@ -493,8 +461,10 @@ function readMcpServerSnippet(entry: unknown): unknown {
     const transport = { type: "stdio", command: entry.command, args, env: variables(env) };
     return { ...enabled, transport: withoutUndefined(transport) };
   }
-  if (typeof entry.url === "string") {
-    const { url, oauth } = entry;
+  // Google's docs and some editors write `serverUrl`.
+  const url = typeof entry.url === "string" ? entry.url : entry.serverUrl;
+  if (typeof url === "string") {
+    const { oauth } = entry;
     const transport = {
       type: "http",
       url,
@@ -915,13 +885,48 @@ const make = Effect.gen(function* () {
           : mapSettingsSecrets(settings, (secret) =>
               moved.has(secret.secretName) ? { value: "", redacted: true } : secret,
             );
+      // Earlier CoCode releases stored OAuth client secrets under a destination hash instead of
+      // `clientSecret`. Copy each legacy entry to the canonical key before checking for missing ones.
+      const legacyOAuthNames = new Map(
+        legacyMcpOAuthSecrets(withMoved).map(({ secretName, legacyName }) => [
+          secretName,
+          legacyName,
+        ]),
+      );
+      for (const [secretName, legacyName] of legacyOAuthNames) {
+        const currentValue = yield* secretStore.get(secretName).pipe(Effect.option);
+        if (Option.isNone(currentValue) || Option.isSome(currentValue.value)) continue;
+        const legacyValue = yield* secretStore.get(legacyName).pipe(Effect.option);
+        if (Option.isNone(legacyValue) || Option.isNone(legacyValue.value)) continue;
+        const copied = yield* secretStore.set(secretName, legacyValue.value.value).pipe(
+          Effect.as(true),
+          Effect.catch(() =>
+            Effect.logWarning("failed to migrate legacy MCP OAuth client secret").pipe(
+              Effect.as(false),
+            ),
+          ),
+        );
+        if (copied) {
+          yield* secretStore.remove(legacyName).pipe(Effect.ignore);
+        }
+      }
       // MCP values written into the file stay as written: CoCode never rewrites a value it was given.
       // A redacted value with nothing stored (a server renamed by hand) shows as empty, so the
       // file stops claiming a secret the server can't send. A failed read counts as stored.
       const stored = new Set<string>();
       for (const secretName of mcpServerSecretNames(withMoved)) {
         const value = yield* secretStore.get(secretName).pipe(Effect.option);
-        if (Option.isNone(value) || Option.isSome(value.value)) stored.add(secretName);
+        if (Option.isNone(value) || Option.isSome(value.value)) {
+          stored.add(secretName);
+          continue;
+        }
+        const legacyName = legacyOAuthNames.get(secretName);
+        if (legacyName !== undefined) {
+          const legacyValue = yield* secretStore.get(legacyName).pipe(Effect.option);
+          if (Option.isNone(legacyValue) || Option.isSome(legacyValue.value)) {
+            stored.add(secretName);
+          }
+        }
       }
       const checked = forgetMissingMcpServerSecrets(withMoved, stored);
       if (checked.missing.length > 0) {
@@ -1123,15 +1128,34 @@ const make = Effect.gen(function* () {
           Option.isSome(value) ? textDecoder.decode(value.value) : "",
         );
       }
+      const legacyOAuthNames = new Map(
+        legacyMcpOAuthSecrets(settings).map(({ secretName, legacyName }) => [
+          secretName,
+          legacyName,
+        ]),
+      );
       const mcpSecrets = new Map<string, string>();
       for (const secretName of mcpServerSecretNames(settings)) {
-        const value = yield* secretStore
+        let value = yield* secretStore
           .get(secretName)
           .pipe(
             Effect.mapError(
               (cause) => new ServerSettingsError({ settingsPath, operation: "read-secret", cause }),
             ),
           );
+        if (Option.isNone(value)) {
+          const legacyName = legacyOAuthNames.get(secretName);
+          if (legacyName !== undefined) {
+            value = yield* secretStore
+              .get(legacyName)
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ServerSettingsError({ settingsPath, operation: "read-secret", cause }),
+                ),
+              );
+          }
+        }
         if (Option.isSome(value)) mcpSecrets.set(secretName, textDecoder.decode(value.value));
       }
       return materializeMcpServerSecrets(
@@ -1640,10 +1664,6 @@ const make = Effect.gen(function* () {
       updateAndPersistSettings({}, (current) =>
         Effect.succeed(setProjectMcpServer(current, projectId, name, server)),
       ),
-    importMcpServer: (input) =>
-      updateAndPersistSettings({}, (current) =>
-        addMcpServerFromImport(current, input, settingsPath),
-      ).pipe(Effect.asVoid),
     withSettingsSnapshot,
     get streamChanges() {
       return Stream.fromPubSub(changesPubSub);

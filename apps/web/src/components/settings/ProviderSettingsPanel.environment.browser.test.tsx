@@ -3,7 +3,6 @@ import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import {
   DEFAULT_UNIFIED_SETTINGS,
   EnvironmentId,
-  ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   type ProviderAuthState,
@@ -31,7 +30,6 @@ const state = vi.hoisted(() => ({
   mutationEnvironmentIds: [] as string[],
   refresh: vi.fn(),
   updateProvider: vi.fn(),
-  importMcpServer: vi.fn(),
   uninstall: vi.fn(),
   acceptUrlAuth: vi.fn(),
   updateSettings: vi.fn(),
@@ -46,8 +44,7 @@ vi.mock(import("../../state/server"), async (original) => {
   const { Atom } = await import("effect/reactivity");
   const providers = Atom.make<ReadonlyArray<ServerProvider>>([]).pipe(Atom.keepAlive);
   state.providers = providers;
-  const config = Atom.make({ environment: { capabilities: { agentMcpImport: true } } });
-  const permissions = { allowed: Atom.make(true), denied: Atom.make(false) };
+  const config = Atom.make({ environment: { capabilities: {} } });
   const providerAuth = Atom.make(null);
   state.providerAuthQuery = providerAuth;
   const commandLabels = {
@@ -68,11 +65,6 @@ vi.mock(import("../../state/server"), async (original) => {
     serverEnvironment: {
       ...actual.serverEnvironment,
       ...labelled,
-      importMcpServer: {
-        ...actual.serverEnvironment.importMcpServer,
-        label: "import-mcp-server",
-        permissionAtom: () => (state.canManageProviders ? permissions.allowed : permissions.denied),
-      },
       configValueAtom: (() => config) as never,
       providerAuthState: (() => providerAuth) as never,
       providersValueAtom: (() => providers) as never,
@@ -85,7 +77,6 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
     ({
       refresh: state.refresh,
       update: state.updateProvider,
-      "import-mcp-server": state.importMcpServer,
       uninstall: state.uninstall,
       "accept-url-auth": state.acceptUrlAuth,
     })[command.label ?? ""] ?? vi.fn()) as never,
@@ -216,7 +207,6 @@ const setProviders = (providers: ReadonlyArray<ServerProvider>) =>
 function panel(options?: {
   readonly readOnly?: boolean;
   readonly targetInstanceId?: ProviderInstanceId;
-  readonly projectIds?: readonly ProjectId[];
 }) {
   return (
     <RegistryContext.Provider value={appAtomRegistry}>
@@ -228,7 +218,6 @@ function panel(options?: {
           {...(options?.targetInstanceId === undefined
             ? {}
             : { targetInstanceId: options.targetInstanceId })}
-          projectIds={options?.projectIds}
         />
       </div>
     </RegistryContext.Provider>
@@ -254,72 +243,12 @@ async function setup() {
   state.confirm.mockReset().mockResolvedValue(false);
   state.refresh.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.updateProvider.mockReset().mockResolvedValue(AsyncResult.success(undefined));
-  state.importMcpServer.mockReset();
   state.uninstall.mockReset().mockResolvedValue(AsyncResult.success({}));
   state.acceptUrlAuth.mockReset().mockResolvedValue(AsyncResult.success({ accepted: true }));
   await setProviders([]);
 }
 
 describe("EnvironmentProviderSettings routing", () => {
-  it("requires a new MCP import preview when the selected checkout changes", async () => {
-    await setup();
-    const first = ProjectId.make("first-checkout");
-    const second = ProjectId.make("second-checkout");
-    const revision = "0".repeat(64);
-    state.importMcpServer
-      .mockResolvedValueOnce(
-        AsyncResult.success({
-          kind: "preview",
-          candidates: [
-            {
-              name: "notes",
-              source: "codex",
-              revision,
-              transport: "stdio",
-              enabled: true,
-              omittedValues: 0,
-            },
-          ],
-        }),
-      )
-      .mockResolvedValueOnce(
-        AsyncResult.success({
-          kind: "preview",
-          candidates: [
-            {
-              name: "tracker",
-              source: "claude",
-              revision,
-              transport: "http",
-              enabled: false,
-              omittedValues: 1,
-            },
-          ],
-        }),
-      )
-      .mockResolvedValueOnce(AsyncResult.success({ kind: "imported", name: "tracker" }));
-    await using screen = await render(panel({ projectIds: [first] }));
-    await userEvent.click(page.getByRole("button", { name: "Find servers" }));
-    await expect
-      .element(page.getByRole("button", { name: "Import notes from Codex" }))
-      .toBeVisible();
-    await screen.rerender(panel({ projectIds: [second] }));
-    await expect
-      .element(page.getByRole("button", { name: "Import notes from Codex" }))
-      .not.toBeInTheDocument();
-    await userEvent.click(page.getByRole("button", { name: "Find servers" }));
-    await userEvent.click(page.getByRole("button", { name: "Import tracker from Claude Code" }));
-    await expect.element(page.getByText("Imported tracker.")).toBeVisible();
-    expect(state.importMcpServer).toHaveBeenCalledTimes(3);
-    expect(state.importMcpServer).toHaveBeenLastCalledWith({
-      environmentId,
-      input: {
-        kind: "import",
-        selection: { name: "tracker", source: "claude", revision, projectId: second },
-      },
-    });
-  });
-
   it("does not substitute another account when the requested instance was removed", async () => {
     await setup();
     await setProviders([provider()]);

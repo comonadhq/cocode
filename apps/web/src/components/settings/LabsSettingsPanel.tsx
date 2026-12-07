@@ -232,30 +232,37 @@ function McpGatewayRow() {
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
   const { connectedEnvironments } = useSettingsScope();
-  const managed = firstManagedDenial(
-    connectedEnvironments.map((environment) => environment.serverConfig?.managedPolicy),
-    (policy) => managedCapabilityDenial(policy, "connect"),
-  );
   if (
+    connectedEnvironments.length > 0 &&
     !connectedEnvironments.some(
-      (environment) => environment.serverConfig?.environment.capabilities.agentMcpSettings,
+      (environment) =>
+        environment.serverConfig?.environment.capabilities.mcpGatewayTools === true ||
+        environment.serverConfig?.environment.capabilities.agentMcpSettings === true,
     )
-  )
+  ) {
     return null;
+  }
   return (
     <SettingsRow
       serverScoped
       {...searchableSetting("mcp-gateway-beta")}
       settingKeys={["mcpGatewayEnabled"]}
-      managed={managed}
-      description="Use one sign-in for an HTTP MCP server across agents on this environment. Link the environment to your CoCode account first."
+      description={
+        <>
+          Agents reach HTTP MCP servers through CoCode, which signs them in and keeps the sign-in
+          out of the agent&apos;s config. Manage servers in{" "}
+          <Link to="/settings/tools" className="underline underline-offset-2">
+            Tools
+          </Link>
+          . Open threads switch over when their agent restarts.
+        </>
+      }
       control={
         <ScopedSwitch
           settingKeys={["mcpGatewayEnabled"]}
           checked={settings.mcpGatewayEnabled}
-          disabled={managed !== undefined}
           onCheckedChange={(checked) => updateSettings({ mcpGatewayEnabled: Boolean(checked) })}
-          aria-label="Shared MCP sign-in"
+          aria-label="MCP gateway"
         />
       }
     />
