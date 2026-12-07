@@ -67,6 +67,7 @@ import {
 } from "./sourceControl/sourceControlHostSecrets.ts";
 import {
   forgetMissingMcpServerSecrets,
+  legacyMcpOAuthSecrets,
   materializeMcpServerSecrets,
   mcpServerSecretNames,
   planMcpServerSecrets,
@@ -884,13 +885,48 @@ const make = Effect.gen(function* () {
           : mapSettingsSecrets(settings, (secret) =>
               moved.has(secret.secretName) ? { value: "", redacted: true } : secret,
             );
+      // Earlier CoCode releases stored OAuth client secrets under a destination hash instead of
+      // `clientSecret`. Copy each legacy entry to the canonical key before checking for missing ones.
+      const legacyOAuthNames = new Map(
+        legacyMcpOAuthSecrets(withMoved).map(({ secretName, legacyName }) => [
+          secretName,
+          legacyName,
+        ]),
+      );
+      for (const [secretName, legacyName] of legacyOAuthNames) {
+        const currentValue = yield* secretStore.get(secretName).pipe(Effect.option);
+        if (Option.isNone(currentValue) || Option.isSome(currentValue.value)) continue;
+        const legacyValue = yield* secretStore.get(legacyName).pipe(Effect.option);
+        if (Option.isNone(legacyValue) || Option.isNone(legacyValue.value)) continue;
+        const copied = yield* secretStore.set(secretName, legacyValue.value.value).pipe(
+          Effect.as(true),
+          Effect.catch(() =>
+            Effect.logWarning("failed to migrate legacy MCP OAuth client secret").pipe(
+              Effect.as(false),
+            ),
+          ),
+        );
+        if (copied) {
+          yield* secretStore.remove(legacyName).pipe(Effect.ignore);
+        }
+      }
       // MCP values written into the file stay as written: CoCode never rewrites a value it was given.
       // A redacted value with nothing stored (a server renamed by hand) shows as empty, so the
       // file stops claiming a secret the server can't send. A failed read counts as stored.
       const stored = new Set<string>();
       for (const secretName of mcpServerSecretNames(withMoved)) {
         const value = yield* secretStore.get(secretName).pipe(Effect.option);
-        if (Option.isNone(value) || Option.isSome(value.value)) stored.add(secretName);
+        if (Option.isNone(value) || Option.isSome(value.value)) {
+          stored.add(secretName);
+          continue;
+        }
+        const legacyName = legacyOAuthNames.get(secretName);
+        if (legacyName !== undefined) {
+          const legacyValue = yield* secretStore.get(legacyName).pipe(Effect.option);
+          if (Option.isNone(legacyValue) || Option.isSome(legacyValue.value)) {
+            stored.add(secretName);
+          }
+        }
       }
       const checked = forgetMissingMcpServerSecrets(withMoved, stored);
       if (checked.missing.length > 0) {
@@ -1092,15 +1128,34 @@ const make = Effect.gen(function* () {
           Option.isSome(value) ? textDecoder.decode(value.value) : "",
         );
       }
+      const legacyOAuthNames = new Map(
+        legacyMcpOAuthSecrets(settings).map(({ secretName, legacyName }) => [
+          secretName,
+          legacyName,
+        ]),
+      );
       const mcpSecrets = new Map<string, string>();
       for (const secretName of mcpServerSecretNames(settings)) {
-        const value = yield* secretStore
+        let value = yield* secretStore
           .get(secretName)
           .pipe(
             Effect.mapError(
               (cause) => new ServerSettingsError({ settingsPath, operation: "read-secret", cause }),
             ),
           );
+        if (Option.isNone(value)) {
+          const legacyName = legacyOAuthNames.get(secretName);
+          if (legacyName !== undefined) {
+            value = yield* secretStore
+              .get(legacyName)
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ServerSettingsError({ settingsPath, operation: "read-secret", cause }),
+                ),
+              );
+          }
+        }
         if (Option.isSome(value)) mcpSecrets.set(secretName, textDecoder.decode(value.value));
       }
       return materializeMcpServerSecrets(

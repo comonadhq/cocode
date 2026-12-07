@@ -279,12 +279,25 @@ const make = Effect.gen(function* () {
   /** Sign-outs per server, so a start that began before one never publishes its attempt. */
   const signOuts = new Map<string, number>();
 
-  // Name and URL: two projects can give one name different servers, each with its own grant.
+  // Name, URL and OAuth client config: environment and project overrides can share a name/URL
+  // with different registered clients without overwriting each other's grants or pending attempts.
+  const oauthIdentityOf = (server: ResolvedMcpServer) => {
+    const oauth = configuredOAuth(server);
+    if (oauth === undefined) return "";
+    const issuer = oauth.issuer === undefined ? "" : oauth.issuer.replace(/\/$/, "");
+    const tokenEndpoint =
+      oauth.tokenEndpoint !== undefined && URL.canParse(oauth.tokenEndpoint)
+        ? new URL(oauth.tokenEndpoint).href
+        : (oauth.tokenEndpoint ?? "");
+    return `\u0000configured\u0000${oauth.clientId}\u0000${issuer}\u0000${tokenEndpoint}`;
+  };
   const keyOf = (server: ResolvedMcpServer) =>
     digest
       .digestHex(
         Digest.sha256,
-        new TextEncoder().encode(`${server.name}\u0000${urlOf(server) ?? ""}`),
+        new TextEncoder().encode(
+          `${server.name}\u0000${urlOf(server) ?? ""}${oauthIdentityOf(server)}`,
+        ),
       )
       .pipe(Effect.map((hex) => `mcp-client-oauth-${hex.slice(0, 32)}`));
   const urlOf = (server: ResolvedMcpServer) =>

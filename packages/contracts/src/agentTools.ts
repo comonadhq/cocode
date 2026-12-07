@@ -268,6 +268,12 @@ export type AgentMcpServer = typeof AgentMcpServer.Type;
 export const AgentMcpServers = Schema.Struct({ servers: Schema.Array(AgentMcpServer) });
 export type AgentMcpServers = typeof AgentMcpServers.Type;
 
+export const McpGatewaySaveServerInput = Schema.Struct({
+  name: McpServerName,
+  config: Schema.NullOr(McpServerConfig),
+});
+export type McpGatewaySaveServerInput = typeof McpGatewaySaveServerInput.Type;
+
 /** A name CoCode accepts for a server an agent named `name`, unused among `taken`. */
 export function suggestMcpServerName(name: string, taken: ReadonlySet<string>): string {
   const base =

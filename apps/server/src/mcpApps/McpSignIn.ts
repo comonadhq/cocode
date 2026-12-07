@@ -645,9 +645,25 @@ const make = Effect.gen(function* () {
    * left over, such as from a removal whose sign-out failed. It goes first, so a failure stops the
    * save rather than letting the server come back already signed in.
    */
+  /** Whether two HTTP transports share the same OAuth client configuration. */
+  const sameOAuthClient = (
+    left: Extract<McpServerTransport, { type: "http" }>["oauth"],
+    right: Extract<McpServerTransport, { type: "http" }>["oauth"],
+  ): boolean => {
+    if (left === undefined || right === undefined) return left === right;
+    const normalizeIssuer = (value: string | undefined) => value?.replace(/\/$/, "");
+    const normalizeEndpoint = (value: string | undefined) =>
+      value !== undefined && URL.canParse(value) ? new URL(value).href : value;
+    return (
+      left.clientId === right.clientId &&
+      normalizeIssuer(left.issuer) === normalizeIssuer(right.issuer) &&
+      normalizeEndpoint(left.tokenEndpoint) === normalizeEndpoint(right.tokenEndpoint)
+    );
+  };
+
   /**
-   * Whether a project's own server of this name sits at this address and can use CoCode's grant
-   * there. Both sides are compared expanded: `${MCP_URL}` and the address it names are one server.
+   * Whether a project's own server of this name sits at this address with the same OAuth client
+   * and holds CoCode's grant there. Both sides are compared expanded.
    */
   const projectUses = Effect.fn("McpSignIn.projectUses")(function* (
     current: ServerSettingsValue,
@@ -660,23 +676,28 @@ const make = Effect.gen(function* () {
     });
     if (projects.length === 0 || transport.type !== "http") return false;
     const [target, ...theirs] = yield* expanded([{ name, transport }, ...projects]);
-    const url = target?.transport.type === "http" ? target.transport.url : undefined;
-    // Only one that can use the grant: the same client and registration mode, not just the address.
+    if (target?.transport.type !== "http") return false;
+    // Only one that shares this exact grant slot: same URL and OAuth client config.
     for (const server of theirs) {
-      if (server.transport.type !== "http" || server.transport.url !== url) continue;
+      if (
+        server.transport.type !== "http" ||
+        server.transport.url !== target.transport.url ||
+        !sameOAuthClient(server.transport.oauth, target.transport.oauth)
+      ) {
+        continue;
+      }
       if (Option.isSome(oauth) && (yield* oauth.value.holdsToken(server))) return true;
     }
     return false;
   });
 
-  /** Whether two configs of a server reach the same address once `${NAME}` references expand. */
-  const sameAddress = Effect.fn("McpSignIn.sameAddress")(function* (
+  /** Whether two configs of a server share the same OAuth grant slot once `${NAME}` expands. */
+  const sameGrant = Effect.fn("McpSignIn.sameGrant")(function* (
     name: string,
     left: McpServerTransport,
     right: McpServerTransport,
   ) {
     if (left.type !== "http" || right.type !== "http") return false;
-    if (left.url === right.url) return true;
     const [a, b] = yield* expanded([
       { name, transport: left },
       { name, transport: right },
@@ -684,7 +705,8 @@ const make = Effect.gen(function* () {
     return (
       a?.transport.type === "http" &&
       b?.transport.type === "http" &&
-      a.transport.url === b.transport.url
+      a.transport.url === b.transport.url &&
+      sameOAuthClient(a.transport.oauth, b.transport.oauth)
     );
   });
 
@@ -707,7 +729,7 @@ const make = Effect.gen(function* () {
     const before = input.previous?.transport;
     const after = input.next?.transport;
     if (Option.isNone(oauth) || after?.type !== "http") return;
-    if (before !== undefined && (yield* sameAddress(input.name, before, after))) return;
+    if (before !== undefined && (yield* sameGrant(input.name, before, after))) return;
     // A project's own server there shares the grant, which is then in use, not left over.
     if (yield* projectUses(input.current, input.name, after)) return;
     const [added] = yield* expanded([{ name: input.name, transport: after }]);
@@ -732,7 +754,7 @@ const make = Effect.gen(function* () {
     const after = input.next?.transport;
     if (
       before?.type === "http" &&
-      (after === undefined || !(yield* sameAddress(input.name, before, after)))
+      (after === undefined || !(yield* sameGrant(input.name, before, after)))
     ) {
       const [previous] = yield* expanded([{ name: input.name, transport: before }]);
       // A project's own server at the old address still uses the grant.

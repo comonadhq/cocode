@@ -247,6 +247,7 @@ const toolsHarness = (
   options: {
     readonly signOutFails?: boolean;
     readonly extraServers?: Readonly<Record<string, McpServerConfig>>;
+    readonly initialSignedIn?: ReadonlyArray<string>;
     readonly projectSettingsOverrides?: NonNullable<
       Parameters<typeof ServerSettings.ServerSettingsService.layerTest>[0]
     >["projectSettingsOverrides"];
@@ -256,7 +257,7 @@ const toolsHarness = (
   // Grants by server name and configured client, as the real store matches them.
   const grantOf = (server: ResolvedMcpServer) =>
     `${server.name}\n${server.transport.type === "http" ? (server.transport.oauth?.clientId ?? "") : ""}`;
-  const signedIn = new Set<string>(["old\n"]);
+  const signedIn = new Set<string>(["old\n", ...(options.initialSignedIn ?? [])]);
   const calls = { serverChanged: [] as Array<string>, notices: [] as Array<string> };
   const layer = McpSignIn.layer.pipe(
     Layer.provide(
@@ -361,7 +362,7 @@ const toolsHarness = (
     Layer.provide(Layer.mock(ThreadManagementService.ThreadManagementService)({})),
     Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
   );
-  return { calls, signIn: McpSignIn.McpSignIn.pipe(Effect.provide(layer)) };
+  return { calls, signedIn, signIn: McpSignIn.McpSignIn.pipe(Effect.provide(layer)) };
 };
 
 it.effect(
@@ -583,8 +584,10 @@ it.effect("signs out a grant a project's server at the same address can't use", 
   Effect.gen(function* () {
     const url = "https://shared.example/mcp";
     const shared = { enabled: true, transport: { type: "http" as const, url, headers: [] } };
-    const service = yield* toolsHarness(true, {
+    const harness = toolsHarness(true, {
       extraServers: { shared },
+      // Even when the project's own client is already signed in, its grant is separate.
+      initialSignedIn: ["shared\nproject-client"],
       projectSettingsOverrides: {
         [ProjectId.make("project-a")]: {
           mcpServers: {
@@ -596,11 +599,13 @@ it.effect("signs out a grant a project's server at the same address can't use", 
           },
         },
       },
-    }).signIn;
+    });
+    const service = yield* harness.signIn;
     const name = McpServerName.make("shared");
     yield* service.gatewaySignInStart({ server: name });
     yield* service.gatewaySignInComplete({ server: name, callbackUrl });
     yield* service.saveServer({ threadId: undefined, name, config: null });
+    assert.isTrue(harness.signedIn.has("shared\nproject-client"));
     yield* service.saveServer({ threadId: undefined, name, config: shared });
     const listed = (yield* service.gatewayServers).servers.find((s) => s.name === "shared");
     assert.strictEqual(listed?.signIn, "signed-out");

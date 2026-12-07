@@ -1,4 +1,9 @@
-import type { AgentMcpServer, EnvironmentId, McpServerConfig } from "@cocode/contracts";
+import {
+  McpServerName,
+  type AgentMcpServer,
+  type EnvironmentId,
+  type McpServerConfig,
+} from "@cocode/contracts";
 import { T, useGT } from "gt-react";
 import { PlusIcon, XIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
@@ -106,8 +111,9 @@ function McpServerForm({
 }) {
   const gt = useGT();
   const formId = useId();
-  const save = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
-  const signOut = useAtomCommand(serverEnvironment.mcpGatewaySignOut, { reportFailure: false });
+  const saveServer = useAtomCommand(serverEnvironment.mcpGatewaySaveServer, {
+    reportFailure: false,
+  });
   const [draft, setDraft] = useState(() => initialDraft(mode));
   const [attempted, setAttempted] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -131,20 +137,10 @@ function McpServerForm({
     const config = configOf(draft, mode.kind === "edit" ? mode.config : undefined);
     setSaving(true);
     setFailure(null);
-    // CoCode's sign-in belongs to the server's address: a new one would strand the old grant, out of
-    // reach of Sign out and Remove, and moving back would revive it. So it goes first.
-    const previous = mode.kind === "edit" ? mode.config.transport : undefined;
-    const moved =
-      previous?.type === "http" &&
-      (config.transport.type !== "http" || config.transport.url !== previous.url);
-    const signedOut = moved ? await signOut({ environmentId, input: { server: name } }) : undefined;
-    const result =
-      signedOut?._tag === "Failure"
-        ? signedOut
-        : await save({
-            environmentId,
-            input: { patch: { mcpServers: { [name]: config } } },
-          });
+    const result = await saveServer({
+      environmentId,
+      input: { name: McpServerName.make(name), config },
+    });
     setSaving(false);
     if (result._tag === "Failure") {
       setFailure(formatEnvironmentQueryError(result.cause));

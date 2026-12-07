@@ -148,6 +148,7 @@ describe("command permissions", () => {
     { method: WS_METHODS.mcpGatewaySignInStart, scope: AuthProvidersManageScope },
     { method: WS_METHODS.mcpGatewaySignInComplete, scope: AuthProvidersManageScope },
     { method: WS_METHODS.mcpGatewaySignOut, scope: AuthProvidersManageScope },
+    { method: WS_METHODS.mcpGatewaySaveServer, scope: AuthProvidersManageScope },
     { method: WS_METHODS.previewStageExtension, scope: AuthSettingsWriteScope },
     { method: WS_METHODS.previewInstallExtension, scope: AuthSettingsWriteScope },
     { method: WS_METHODS.previewSetExtensionEnabled, scope: AuthSettingsWriteScope },

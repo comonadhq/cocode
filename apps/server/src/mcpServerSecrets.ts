@@ -3,7 +3,10 @@
  * the wire, as `{value: "", valueRedacted: true}`; sending that back keeps the secret.
  * Servers sit in the environment's `mcpServers` and each project's entry; helpers walk both.
  */
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's Digest is effectful; legacy key derivation stays a plain function.
+import * as NodeCrypto from "node:crypto";
 import type {
+  McpHttpTransport,
   McpServerConfig,
   McpServerOAuth,
   McpServerProjectOverride,
@@ -287,6 +290,61 @@ export function mcpServerSecretNames(settings: ServerSettings): ReadonlyArray<st
     }
   }
   return names;
+}
+
+export interface LegacyMcpOAuthSecret {
+  readonly secretName: string;
+  readonly legacyName: string;
+}
+
+function legacyOAuthVariableName(transport: McpHttpTransport): string {
+  const { url, oauth } = transport;
+  return NodeCrypto.createHash("sha256")
+    .update(JSON.stringify([url, oauth?.clientId, oauth?.issuer, oauth?.tokenEndpoint]))
+    .digest("base64url");
+}
+
+/** Redacted OAuth client secrets paired with their pre-rename secret-store key. */
+export function legacyMcpOAuthSecrets(
+  settings: ServerSettings,
+): ReadonlyArray<LegacyMcpOAuthSecret> {
+  const entries: Array<LegacyMcpOAuthSecret> = [];
+  const collect = (owner: McpServerOwner, servers: Readonly<Record<string, ServerEntry>>) => {
+    for (const [server, entry] of Object.entries(servers)) {
+      const transport = entry.transport;
+      if (transport?.type !== "http") continue;
+      const secret = transport.oauth?.clientSecret;
+      if (
+        secret === undefined ||
+        !secret.sensitive ||
+        !secret.valueRedacted ||
+        secret.value.length > 0
+      ) {
+        continue;
+      }
+      entries.push({
+        secretName: mcpServerSecretName({
+          owner,
+          server,
+          variableKind: "oauth",
+          variable: "clientSecret",
+        }),
+        legacyName: mcpServerSecretName({
+          owner,
+          server,
+          variableKind: "oauth",
+          variable: legacyOAuthVariableName(transport),
+        }),
+      });
+    }
+  };
+  collect({ kind: "environment" }, settings.mcpServers);
+  for (const [id, overrides] of Object.entries(settings.projectSettingsOverrides)) {
+    if (overrides.mcpServers !== undefined) {
+      collect({ kind: "project", id }, overrides.mcpServers);
+    }
+  }
+  return entries;
 }
 
 /** Settings with stored secret values filled back in, for server-side consumers. */

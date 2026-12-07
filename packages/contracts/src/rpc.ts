@@ -24,6 +24,7 @@ import {
   AgentToolsList,
   AgentToolsListError,
   AgentToolsListInput,
+  McpGatewaySaveServerInput,
 } from "./agentTools.ts";
 import {
   McpAppCallToolInput,
@@ -562,6 +563,7 @@ export const WS_METHODS = {
   mcpGatewaySignInStart: "mcpGateway.signIn.start",
   mcpGatewaySignInComplete: "mcpGateway.signIn.complete",
   mcpGatewaySignOut: "mcpGateway.signOut",
+  mcpGatewaySaveServer: "mcpGateway.saveServer",
   providerMcpSignInComplete: "provider.mcpSignIn.complete",
   providerAuthStart: "provider.auth.start",
   providerConsumeResetCredit: "provider.consumeResetCredit",
@@ -2009,6 +2011,12 @@ const WsMcpGatewaySignOutRpc = Rpc.make(WS_METHODS.mcpGatewaySignOut, {
   error: Schema.Union([ProviderMcpSignInError, EnvironmentAuthorizationError]),
 });
 
+const WsMcpGatewaySaveServerRpc = Rpc.make(WS_METHODS.mcpGatewaySaveServer, {
+  payload: McpGatewaySaveServerInput,
+  success: ServerSettings,
+  error: Schema.Union([ProviderMcpSignInError, ServerSettingsError, EnvironmentAuthorizationError]),
+});
+
 const WsSubscribeVcsBranchRpc = Rpc.make(WS_METHODS.subscribeVcsBranch, {
   payload: VcsStatusInput,
   success: VcsBranchStatus,
@@ -2900,6 +2908,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsMcpGatewaySignInStartRpc,
   WsMcpGatewaySignInCompleteRpc,
   WsMcpGatewaySignOutRpc,
+  WsMcpGatewaySaveServerRpc,
   WsSubscribeVcsStatusRpc,
   WsSubscribeVcsBranchRpc,
   WsVcsRefreshBranchRpc,

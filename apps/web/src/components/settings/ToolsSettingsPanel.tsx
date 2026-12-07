@@ -1,6 +1,7 @@
 import {
   AuthSettingsWriteScope,
   isManagedSettingPath,
+  McpServerName,
   mcpServerTransportSummary,
   suggestMcpServerName,
   type AgentMcpServer,
@@ -417,7 +418,9 @@ function McpGatewayServerRow({
     reportFailure: false,
   });
   const signOut = useAtomCommand(serverEnvironment.mcpGatewaySignOut, { reportFailure: false });
-  const save = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
+  const saveServer = useAtomCommand(serverEnvironment.mcpGatewaySaveServer, {
+    reportFailure: false,
+  });
   const [signingOut, setSigningOut] = useState(false);
   const [removing, setRemoving] = useState<"confirm" | "busy" | null>(null);
   const input = { server: server.name };
@@ -452,17 +455,10 @@ function McpGatewayServerRow({
   };
   const remove = async () => {
     setRemoving("busy");
-    // The sign-in goes first: a removed server's grant would outlive it, unreachable. Any HTTP
-    // server, since another client may have signed it in after this list was read.
-    const signedOut =
-      config?.transport.type === "http" ? await signOut({ environmentId, input }) : undefined;
-    const result =
-      signedOut?._tag === "Failure"
-        ? signedOut
-        : await save({
-            environmentId,
-            input: { patch: { mcpServers: { [server.name]: null } } },
-          });
+    const result = await saveServer({
+      environmentId,
+      input: { name: McpServerName.make(server.name), config: null },
+    });
     setRemoving(null);
     toastManager.add(
       result._tag === "Failure"

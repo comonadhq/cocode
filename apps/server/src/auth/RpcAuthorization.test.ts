@@ -260,6 +260,7 @@ it.effect(
         WS_METHODS.toolsAgentMcpServers,
         WS_METHODS.mcpGatewaySignInStart,
         WS_METHODS.mcpGatewaySignOut,
+        WS_METHODS.mcpGatewaySaveServer,
       ] as const;
       const group = WsRpcGroup.omit(
         ...[...WsRpcGroup.requests.keys()].filter(
@@ -286,12 +287,19 @@ it.effect(
             calls.push(`signOut:${request.server}`);
           }),
         ),
+        group.toLayerHandler(WS_METHODS.mcpGatewaySaveServer, (request) =>
+          Effect.sync(() => {
+            calls.push(`save:${request.name}`);
+            return DEFAULT_SERVER_SETTINGS;
+          }),
+        ),
       );
       const clientWith = (scopes: Parameters<typeof RpcAuthorization.layer>[0]) =>
         RpcTest.makeClient(group).pipe(
           Effect.provide(Layer.merge(handlers, RpcAuthorization.layer(scopes))),
         );
       const server = { server: McpServerName.make("notes") };
+      const save = { name: McpServerName.make("notes"), config: null };
       const settingsOnly = yield* clientWith([AuthSettingsWriteScope]);
       expect(
         yield* settingsOnly[WS_METHODS.toolsAgentMcpServers]({}).pipe(Effect.flip),
@@ -308,11 +316,17 @@ it.effect(
       ).toMatchObject({
         requiredPermission: AuthProvidersManageScope,
       });
+      expect(
+        yield* settingsOnly[WS_METHODS.mcpGatewaySaveServer](save).pipe(Effect.flip),
+      ).toMatchObject({
+        requiredPermission: AuthProvidersManageScope,
+      });
       const providersOnly = yield* clientWith([AuthProvidersManageScope]);
       yield* providersOnly[WS_METHODS.toolsAgentMcpServers]({});
       yield* providersOnly[WS_METHODS.mcpGatewaySignInStart](server);
       yield* providersOnly[WS_METHODS.mcpGatewaySignOut](server);
-      expect(calls).toEqual(["discover", "start:notes", "signOut:notes"]);
+      yield* providersOnly[WS_METHODS.mcpGatewaySaveServer](save);
+      expect(calls).toEqual(["discover", "start:notes", "signOut:notes", "save:notes"]);
     }).pipe(Effect.scoped),
 );
 

@@ -388,18 +388,31 @@ it.effect("keeps a grant through a token-endpoint outage, and forgets one the is
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
-it.effect("keeps one grant per server address, even when two share a name", () =>
+it.effect("keeps one grant per server address and OAuth client, even when two share a name", () =>
   Effect.gen(function* () {
     const first = yield* oauthServer();
     const second = yield* oauthServer();
-    const named = (url: string): ResolvedMcpServer => ({
+    const named = (url: string, clientId?: string): ResolvedMcpServer => ({
       name: "notes",
-      transport: { type: "http", url, headers: [] },
+      transport: {
+        type: "http",
+        url,
+        headers: [],
+        ...(clientId === undefined ? {} : { oauth: { clientId } }),
+      },
     });
     const oauth = yield* signedIn(named(first.url));
     yield* signedIn(named(second.url));
+    const envClient = named(first.url, "env-client");
+    const projectClient = named(first.url, "project-client");
+    yield* signedIn(envClient);
+    yield* signedIn(projectClient);
     assert.isTrue(yield* oauth.holdsToken(named(first.url)));
     assert.isTrue(yield* oauth.holdsToken(named(second.url)));
+    assert.isTrue(yield* oauth.holdsToken(envClient));
+    assert.isTrue(yield* oauth.holdsToken(projectClient));
+    assert.isDefined(yield* oauth.accessToken(envClient));
+    assert.isDefined(yield* oauth.accessToken(projectClient));
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 

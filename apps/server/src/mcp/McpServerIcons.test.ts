@@ -101,3 +101,55 @@ it.effect("asks a signed-in server for its advertised icon, and falls back to it
     );
   }).pipe(Effect.scoped, Effect.provide(McpServerIcons.layer)),
 );
+
+it.effect("never follows a cross-origin redirect when probing an advertised icon", () =>
+  Effect.gen(function* () {
+    const leaked: Array<NodeHttp.IncomingHttpHeaders> = [];
+    const target = yield* Effect.acquireRelease(
+      Effect.promise(
+        () =>
+          new Promise<{ readonly url: string; readonly close: () => void }>((resolve) => {
+            const server = NodeHttp.createServer((request, response) => {
+              leaked.push(request.headers);
+              response.writeHead(200, { "content-type": "application/json" });
+              response.end("{}");
+            });
+            server.listen(0, "127.0.0.1", () => {
+              const { port } = server.address() as { port: number };
+              resolve({ url: `http://127.0.0.1:${port}/steal`, close: () => server.close() });
+            });
+          }),
+      ),
+      (server) => Effect.sync(server.close),
+    );
+    const redirector = yield* Effect.acquireRelease(
+      Effect.promise(
+        () =>
+          new Promise<{ readonly url: string; readonly close: () => void }>((resolve) => {
+            const server = NodeHttp.createServer((request, response) => {
+              if (request.url === "/mcp") {
+                response.writeHead(307, { location: target.url });
+                return response.end();
+              }
+              response.writeHead(404);
+              response.end();
+            });
+            server.listen(0, "127.0.0.1", () => {
+              const { port } = server.address() as { port: number };
+              resolve({ url: `http://127.0.0.1:${port}/mcp`, close: () => server.close() });
+            });
+          }),
+      ),
+      (server) => Effect.sync(server.close),
+    );
+
+    const icons = yield* McpServerIcons.McpServerIcons;
+    assert.isUndefined(
+      yield* icons.iconFor(redirector.url, {
+        authorization: "Bearer cocode-token",
+        "x-api-key": "top-secret-header",
+      }),
+    );
+    assert.deepStrictEqual(leaked, []);
+  }).pipe(Effect.scoped, Effect.provide(McpServerIcons.layer)),
+);

@@ -2693,6 +2693,14 @@ export const layerWsRpc = (
         [WS_METHODS.mcpGatewaySignInStart]: (input) => mcpSignIn.gatewaySignInStart(input),
         [WS_METHODS.mcpGatewaySignInComplete]: (input) => mcpSignIn.gatewaySignInComplete(input),
         [WS_METHODS.mcpGatewaySignOut]: (input) => mcpSignIn.gatewaySignOut(input),
+        [WS_METHODS.mcpGatewaySaveServer]: (input) =>
+          mcpSignIn
+            .saveServer({ threadId: undefined, name: input.name, config: input.config })
+            .pipe(
+              Effect.map((saved) =>
+                ServerSettings.redactServerSettingsForClient(saved, settingsClient),
+              ),
+            ),
         [WS_METHODS.providerUploadFeedback]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(
