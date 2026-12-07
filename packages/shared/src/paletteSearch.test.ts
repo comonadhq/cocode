@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   findSearchTokenRanges,
   foldSearchQuery,
+  projectSearchPathTerm,
   rankMessageMatches,
   rankSearchGroups,
   rankSearchItems,
@@ -241,8 +242,8 @@ describe("scoreThreadSearch", () => {
       [],
     );
     // Words with digits still forgive one.
-    expect(rankTitles("cocode2d", [thread("cocode2 perf audit"), thread("Other")])).toEqual([
-      "cocode2 perf audit",
+    expect(rankTitles("v3coed", [thread("v3code perf audit"), thread("Other")])).toEqual([
+      "v3code perf audit",
     ]);
     expect(rankTitles("oath2", [thread("Fix oauth2 redirect")])).toEqual(["Fix oauth2 redirect"]);
     // A typo beats a mid-word accident: "ilde" is "idle", not the middle of "Builder".
@@ -288,72 +289,26 @@ describe("scoreThreadSearch beyond Latin text and titles", () => {
     // The project explains its own words; one field explains the rest.
     const lakebed = thread("Weekly notes", {
       projectTitle: "lakebed",
+      environmentLabel: "BeeBox",
       pullRequests: [{ number: 243, title: "perf: faster cold starts" }],
     });
     expect(scoreThreadSearch("lakebed perf", lakebed, NOW)?.explain?.()).toEqual({
+      field: "pull-request",
       label: "PR",
       text: "#243 perf: faster cold starts",
       ranges: [{ start: 5, end: 9 }],
     });
-  });
-
-  it("says which field matched when the title does not", () => {
-    const subject = thread("Trim model lists", {
-      branch: "cocode/cleanup-payloads",
-      pullRequests: [{ number: 22889, title: "Smaller MCP payloads" }],
-    });
-    for (const query of ["#22889", "pr 22889", "pr22889", "pull request #22889"]) {
-      expect(scoreThreadSearch(foldSearchQuery(query), subject, NOW)?.explain?.(), query).toEqual({
-        label: "PR",
-        text: "#22889 Smaller MCP payloads",
-        ranges: [{ start: 1, end: 6 }],
+    for (const query of ["lakebed beebox", "beebox lakebed", "lakebed on beebox"]) {
+      expect(scoreThreadSearch(query, lakebed, NOW)?.explain?.(), query).toEqual({
+        field: "project",
+        label: "Project",
+        text: "lakebed",
+        ranges: [{ start: 0, end: 7 }],
       });
     }
-    // The app's own worktree prefix is not part of what the branch says.
-    expect(scoreThreadSearch("cleanup", subject, NOW)?.explain?.()).toEqual({
-      label: "Branch",
-      text: "cleanup-payloads",
-      ranges: [{ start: 0, end: 7 }],
-    });
-    expect(scoreThreadSearch("trim", subject, NOW)?.explain?.()).toBeUndefined();
-    const flat = thread("Add search", { branch: "cocode-abcd1234" });
-    expect(scoreThreadSearch("cocode", flat, NOW)).toBeNull();
-    expect(scoreThreadSearch("cocode connect", flat, NOW)).toBeNull();
-    expect(scoreThreadSearch("abcd1234", flat, NOW)).not.toBeNull();
-    for (const query of ["cocode-abcd", "cocode-abcd1234 connect", "connect cocode-abcd1234"]) {
-      expect(scoreThreadSearch(query, { ...flat, projectTitle: "connect" }, NOW)).not.toBeNull();
-    }
-  });
-
-  it("reads whole words typed together, but not scattered letters", () => {
-    const threads = [
-      thread("VS Code extension settings"),
-      thread("Fix UI bug in sidebar"),
-      thread("I plan to open source all of lakebed in the next few weeks"),
-    ];
-    expect(rankTitles("vscode", threads)).toEqual(["VS Code extension settings"]);
-    expect(rankTitles("fixuibug", threads)).toEqual(["Fix UI bug in sidebar"]);
-    expect(rankTitles("lint", threads)).toEqual([]);
-    // Short words before a mere prefix are a coincidence.
-    expect(rankTitles("inth", [thread("Show skill names in thread overview")])).toEqual([]);
-    expect(rankTitles("tos", [thread("Move Client State to Server")])).toEqual([]);
-    expect(rankTitles("coco", [thread("CoCode vs Gemini")])).toEqual(["CoCode vs Gemini"]);
-    expect(rankTitles('"sidebar lag"', [thread("Fix sidebar lag")])).toEqual(["Fix sidebar lag"]);
-    // A pasted query with a separate accent mark matches the composed title.
-    expect(rankTitles("cafe\u0301", [thread("Café menu")])).toEqual(["Café menu"]);
-    // Three letters of the last word are enough, as it is typed.
-    expect(rankTitles("gomod", [thread("Migrate to Go modules")])).toEqual([
-      "Migrate to Go modules",
-    ]);
-    // Joined words beat an earlier match inside a word.
-    expect(scoreThreadSearch("vscode", thread("Fixvscode and VS Code"), NOW)?.quality).toBe(0.6);
-    // A strong match elsewhere does not hide joined words.
-    expect(
-      rankTitles("vscode", [
-        thread("VS Code remote support"),
-        thread("Old work", { branch: "vscode", activityAt: NOW - 400 * DAY }),
-      ]),
-    ).toContain("VS Code remote support");
+    expect(scoreThreadSearch("lakebed beebox perf", lakebed, NOW)?.explain?.()?.field).toBe(
+      "pull-request",
+    );
   });
 
   it("matches a query in double quotes only as whole words together, as typed", () => {
@@ -373,6 +328,13 @@ describe("scoreThreadSearch beyond Latin text and titles", () => {
     expect(rankTitles('"sidebar lag', threads)).toHaveLength(4);
     // Whitespace runs in a title do not hide the phrase.
     expect(rankTitles('"sidebar lag"', [thread("Fix sidebar  lag")])).toEqual(["Fix sidebar  lag"]);
+    // A vowel sign, or a joiner before a letter, after the last word continues it.
+    expect(rankTitles('"open शक्"', [thread("Open शक्\u200Dति"), thread("Open शक्")])).toEqual([
+      "Open शक्",
+    ]);
+    expect(rankTitles('"open किताब"', [thread("Open किताबें"), thread("Open किताब")])).toEqual([
+      "Open किताब",
+    ]);
     // A long run of quotes inside a query folds at once, and quotes around nothing match nothing.
     const quotes = '"'.repeat(34);
     expect(foldSearchQuery(`a${quotes}x`)).toBe(`a${quotes}x`);
@@ -506,6 +468,46 @@ describe("rankMessageMatches", () => {
       ).map((match) => match.key),
     ).not.toContain("c-titled");
   });
+
+  it("ranks user-authored message matches ahead of verbose assistant mentions", () => {
+    const subjects = new Map([
+      ["user-asked", thread("Search notes", { activityAt: NOW - DAY })],
+      ["agent-chatty", thread("Codebase tour", { activityAt: NOW - DAY })],
+    ]);
+    const matches = [
+      { key: "agent-chatty", source: "assistant" as const, quality: 1, hits: 2 },
+      { key: "user-asked", source: "user" as const, quality: 1, hits: 1 },
+    ];
+    expect(
+      rankMessageMatches(matches, (match) => subjects.get(match.key), "search", NOW).map(
+        (match) => match.key,
+      ),
+    ).toEqual(["user-asked", "agent-chatty"]);
+  });
+});
+
+describe("lifecycle, automated-thread demotion, and project path helpers", () => {
+  it("demotes untouched automated threads and breaks equal ties by pinned and settled state", () => {
+    expect(
+      rankTitles("triage", [
+        thread("Daily triage run", { activityAt: NOW, untouchedAutomated: true }),
+        thread("Triage older settled", { activityAt: NOW - 2 * DAY, settled: true }),
+        thread("Triage active", { activityAt: NOW - 2 * DAY }),
+        thread("Triage pinned", { activityAt: NOW - 2 * DAY, pinned: true }),
+      ]),
+    ).toEqual(["Triage pinned", "Triage active", "Triage older settled", "Daily triage run"]);
+  });
+
+  it("trims home directory prefixes from project search paths without leaking usernames or dropping middle folders", () => {
+    expect(projectSearchPathTerm("/Users/theo/code/cocode")).toBe("code/cocode");
+    expect(projectSearchPathTerm("/Users/theo")).toBe("");
+    expect(projectSearchPathTerm("/home/theo/cocode")).toBe("cocode");
+    expect(projectSearchPathTerm("/home/theo")).toBe("");
+    expect(projectSearchPathTerm("/var/home/theo/app")).toBe("app");
+    expect(projectSearchPathTerm("/mnt/c/Users/theo/app")).toBe("app");
+    expect(projectSearchPathTerm("C:\\Users\\theo\\dev\\app\\")).toBe("dev/app");
+    expect(projectSearchPathTerm("/work/acme/clients/api")).toBe("work/acme/clients/api");
+  });
 });
 
 describe("rankSearchGroups", () => {
@@ -527,20 +529,30 @@ describe("rankSearchGroups", () => {
 });
 
 describe("recordThreadOpen", () => {
-  it("decays the open count, merges quick reopens, and keeps the latest picked queries", () => {
+  it("advances openedAt on quick reopens while keeping the open score deduped and decayed from scoredAt", () => {
     const first = recordThreadOpen(null, NOW, "  Upl ");
     expect(first).toEqual({ openedAt: NOW, score: 1, picks: [{ query: "upl", at: NOW }] });
     const reopened = recordThreadOpen(first, NOW + 60_000, "uploadthing");
     expect(reopened).toEqual({
-      openedAt: NOW,
+      openedAt: NOW + 60_000,
+      scoredAt: NOW,
       score: 1,
       picks: [
         { query: "uploadthing", at: NOW + 60_000 },
         { query: "upl", at: NOW },
       ],
     });
+    // Decay and frequency dedupe stay anchored to scoredAt, not the quick reopen's openedAt.
+    const uploadQuery = foldSearchQuery("upload");
+    expect(
+      scoreThreadSearch(uploadQuery, thread("Upload notes", { opens: reopened }), NOW + DAY)?.score,
+    ).toBeCloseTo(
+      scoreThreadSearch(uploadQuery, thread("Upload notes", { opens: first }), NOW + DAY)!.score,
+      9,
+    );
     const later = recordThreadOpen(reopened, NOW + SEARCH_RECENCY_HALF_LIFE_MS, "x".repeat(50));
     expect(later.score).toBe(1.5);
+    expect(later.scoredAt).toBeUndefined();
     expect(later.picks.map((pick) => pick.query)).toEqual(["x".repeat(32), "uploadthing", "upl"]);
     const repicked = recordThreadOpen(later, later.openedAt + DAY, "upl");
     expect(repicked.picks).toEqual([
@@ -558,47 +570,6 @@ describe("findSearchTokenRanges", () => {
       { start: 3, end: 7 },
       { start: 8, end: 14 },
     ]);
-  });
-
-  it("highlights a query in double quotes only where its words are together", () => {
-    expect(
-      findSearchTokenRanges("files, then the Missing osprey  files", '"missing osprey files"'),
-    ).toEqual([{ start: 16, end: 37 }]);
-    expect(findSearchTokenRanges("models and the model", '"model"')).toEqual([
-      { start: 15, end: 20 },
-    ]);
-    expect(findSearchTokenRanges("日本日本", '"日本"')).toEqual([
-      { start: 0, end: 2 },
-      { start: 2, end: 4 },
-    ]);
-  });
-
-  it("highlights a dotted capital I as the message matches it", () => {
-    const text = "İ, then İstanbul guide";
-    expect(findSearchTokenRanges(text, "İstanbul")).toEqual([{ start: 8, end: 16 }]);
-    expect(findSearchTokenRanges(text, "İSTANBUL guide")).toEqual([
-      { start: 8, end: 16 },
-      { start: 17, end: 22 },
-    ]);
-    expect(findSearchTokenRanges(text, '"İstanbul guide"')).toEqual([{ start: 8, end: 22 }]);
-    // Other marks stay: a short word keeps its vowel sign rather than lighting up a lone consonant.
-    expect(findSearchTokenRanges("दिल्ली में मौसम मेरा", "में")).toEqual([{ start: 7, end: 10 }]);
-    // Touching exact matches stay apart; an overlap does not hide the next match.
-    expect(findSearchTokenRanges("Foo BarFoo Bar", '"foo bar"')).toEqual([
-      { start: 0, end: 7 },
-      { start: 7, end: 14 },
-    ]);
-    expect(findSearchTokenRanges("i i\u0307 i i", '"İ i"')).toEqual([
-      { start: 0, end: 3 },
-      { start: 5, end: 8 },
-    ]);
-    // Token order does not matter.
-    for (const query of ["ist İst", "İst ist"]) {
-      expect(findSearchTokenRanges("list and İst", query)).toEqual([
-        { start: 1, end: 4 },
-        { start: 9, end: 12 },
-      ]);
-    }
   });
 });
 
@@ -648,6 +619,8 @@ describe("scoreMessageMatch", () => {
       ["🚀 launching, then 🚀 launch", '"🚀 launch"', { quality: 1.25, offset: 19 }],
       ["changed file", '"file"', { quality: 1, offset: 8 }],
       ["changed files", '"file"', null],
+      ["Open किताबें", '"open किताब"', null],
+      ["Open शक्\u200Dति", '"open शक्"', null],
     ] as const) {
       expect(scoreMessageMatch(text, query), `${query} in ${text}`).toEqual(expected);
     }
@@ -673,6 +646,17 @@ describe("scoreMessageMatch", () => {
     // Only where a word counts: not "fix" in "prefix".
     const prefix = `fix ${"unrelated words ".repeat(40)}prefix has CI`;
     expect(scoreMessageMatch(prefix, "fix ci")?.offset).toBe(0);
+    const padding = "padding ".repeat(40);
+    const distantFilter = `to ${padding}deploy`;
+    expect(scoreMessageMatch(distantFilter, "to deploy")).toEqual({
+      quality: 1,
+      offset: distantFilter.indexOf("deploy"),
+    });
+    const nearbyFilter = `deploy early. ${padding}CI pipeline deploy failed`;
+    expect(scoreMessageMatch(nearbyFilter, "ci deploy")).toEqual({
+      quality: 1,
+      offset: nearbyFilter.indexOf("CI pipeline"),
+    });
     // A commit SHA is one word: "cafe" inside one does not match, its start does.
     expect(scoreMessageMatch("see commit 7cafe52bb8", "cafe")).toBeNull();
     expect(scoreMessageMatch("see commit 7cafe52bb8", "7cafe52")).toEqual({

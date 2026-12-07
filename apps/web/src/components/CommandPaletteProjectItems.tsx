@@ -1,5 +1,6 @@
 import type { EnvironmentId, EnvironmentMachineKind } from "@cocode/contracts";
 import { groupIconFallbacks } from "@cocode/client-runtime/state/project-grouping";
+import { projectSearchPathTerm } from "@cocode/shared/paletteSearch";
 
 import type { SidebarProjectSnapshot } from "../sidebarProjectGrouping";
 import {
@@ -93,7 +94,10 @@ export function buildNewThreadInProjectItems(
       const group = input.projectGroupByTargetKey.get(`${project.environmentId}:${project.id}`);
       const location = input.locationByEnvironmentId.get(project.environmentId);
       return [
-        ...(group?.memberProjects.flatMap((member) => [member.title, member.workspaceRoot]) ?? []),
+        ...(group?.memberProjects.flatMap((member) => {
+          const pathTerm = projectSearchPathTerm(member.workspaceRoot);
+          return pathTerm ? [member.title, pathTerm] : [member.title];
+        }) ?? []),
         ...(location ? [location.label] : []),
       ];
     },
