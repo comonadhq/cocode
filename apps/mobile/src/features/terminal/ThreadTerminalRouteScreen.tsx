@@ -960,7 +960,9 @@ function ThreadTerminal(props: {
                     onPress={handleShowKeyboard}
                   />
                 </View>
-              ) : Platform.OS !== "android" && hasNativeTerminalSurface() ? (
+              ) : Platform.OS !== "android" && !isKeyboardVisible && hasNativeTerminalSurface() ? (
+                // Under the keyboard this row is unreachable, and the surface's keyboard inset
+                // already reserves that space, so keeping it would leave a gap above the toolbar.
                 <Pressable
                   accessibilityRole="button"
                   onPress={() => {
@@ -969,11 +971,7 @@ function ThreadTerminal(props: {
                   }}
                   className="min-h-[44px] justify-center px-4 pt-2"
                   style={{
-                    paddingBottom:
-                      8 +
-                      (isKeyboardVisible
-                        ? 0
-                        : (nativeColumnMetrics?.safeArea.bottom ?? insets.bottom)),
+                    paddingBottom: 8 + (nativeColumnMetrics?.safeArea.bottom ?? insets.bottom),
                   }}
                 >
                   <Text style={{ color: terminalTheme.foreground }}>Attach visible output</Text>
