@@ -9,6 +9,7 @@ import {
   isBareGitConfig,
   isTemporaryWorktreeBranch,
   normalizeGitRemoteUrl,
+  parseGitRemoteRepository,
   parseOriginUrlFromGitConfig,
   resolveAutoFeatureBranchName,
   sanitizeFeatureBranchName,
@@ -51,6 +52,18 @@ describe("normalizeGitRemoteUrl", () => {
     expect(normalizeGitRemoteUrl("ssh://git@gitlab.company.com:2222/team/project.git")).toBe(
       "gitlab.company.com/team/project",
     );
+  });
+
+  it("keys a remote helper's address without its login", () => {
+    expect(
+      normalizeGitRemoteUrl("helper::https://deploy:s3cr3ttok@git.example.com/team/repo.git"),
+    ).toBe("helper::git.example.com/team/repo");
+    expect(normalizeGitRemoteUrl("Helper::ftp://deploy:s3cr3ttok@git.example.com/repo.git")).toBe(
+      "helper::ftp://git.example.com/repo",
+    );
+    expect(
+      parseGitRemoteRepository("helper::https://deploy:s3cr3ttok@git.example.com/team/repo"),
+    ).toBe(null);
   });
 
   it("keys a one-segment URL remote by what names the repository", () => {

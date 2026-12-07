@@ -357,13 +357,17 @@ function visit(
  * quote's marker, in spans the stylesheet keeps whitespace in. `source` is the text the node's
  * offsets point into; `indent` is how far its lines are already indented.
  */
-export function keepLeadingWhitespace(node: MarkdownNode, source: string, indent = 0): void {
+export function keepLeadingWhitespace(
+  node: { readonly type: string; readonly children?: readonly object[] | undefined },
+  source: string,
+  indent = 0,
+): void {
   if (!MAY_KEEP_WHITESPACE.test(source)) return;
   const lineStarts = [0];
   for (const ending of source.matchAll(LINE_ENDING))
     lineStarts.push(ending.index + ending[0].length);
   const chain: Container[] = indent > 0 ? [{ kind: "indent", indent }] : [];
-  visit({ text: source, lineStarts }, node, chain, false);
+  visit({ text: source, lineStarts }, node as MarkdownNode, chain, false);
 }
 
 const enabledProcessors = new WeakSet<object>();

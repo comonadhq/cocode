@@ -18,14 +18,20 @@ import * as Schema from "effect/Schema";
 
 import { createTranscriptJsonReader } from "../project/AgentSessionJson.ts";
 
+export function hashCacheDiscriminator(value: string): string {
+  return NodeCrypto.createHash("sha256").update(value).digest("hex");
+}
+
 export interface TranscriptFile {
   readonly path: string;
   readonly size: number;
   readonly mtimeMs: number;
 }
 
-/** Resume only if bytes before resumeOffset match the guard hash; rewritten files would corrupt totals. */
+/** Resume only if the same file's bytes before resumeOffset match the guard hash; rewritten files would corrupt totals. */
 export interface TranscriptParsePosition {
+  /** Device and inode, so a file renamed over the path never resumes on a matching guard. */
+  readonly fileId?: string;
   readonly resumeOffset: number;
   readonly guardLength: number;
   readonly guardHash: number;
@@ -87,6 +93,7 @@ export async function listTranscriptFiles(
   let failedPaths = 0;
   let reading = 0;
   const waiting: Array<() => void> = [];
+  // Sibling directories read together; each returns its own list so the result keeps readdir order.
   const walk = async (dir: string): Promise<readonly string[]> => {
     if (reading < WALK_CONCURRENCY) reading += 1;
     else await new Promise<void>((resume) => waiting.push(resume));
@@ -97,6 +104,7 @@ export async function listTranscriptFiles(
       failedPaths += 1;
       return [];
     } finally {
+      // A waiting directory takes over this slot, so the count only drops when none waits.
       const next = waiting.shift();
       if (next === undefined) reading -= 1;
       else next();
@@ -124,7 +132,8 @@ export async function listTranscriptFiles(
     for (const [index, path] of queue) {
       try {
         const stats = await statFile(path);
-        if (stats.mtimeMs >= sinceMs) {
+        // Opening a FIFO or device for reading can block forever; stat still follows symlinks.
+        if (stats.isFile() && stats.mtimeMs >= sinceMs) {
           found[index] = { path, size: stats.size, mtimeMs: stats.mtimeMs };
         }
       } catch (error) {
@@ -149,6 +158,11 @@ export async function readDirectoryVolumeId(path: string): Promise<string> {
   }
 }
 
+/**
+ * Set by the desktop app, from a value it persists, on its Windows server and
+ * the WSL server it manages, so both can name one Windows directory alike
+ * without merging separate machines that share a hostname and path.
+ */
 export const DESKTOP_HOST_SCOPE_ENV = "COCODE_DESKTOP_HOST_SCOPE";
 
 const MOUNT_FIELD_ESCAPE = /\\([0-7]{3})/g;
@@ -160,8 +174,13 @@ const unescapeMountField = (field: string) =>
   );
 
 const normalizeWindowsPath = (path: string) =>
-  path.replace(/^[a-z](?=:)/, (drive) => drive.toUpperCase()).replace(/\\$/, "");
+  (/^[a-z]:/.test(path) ? path[0]!.toUpperCase() + path.slice(1) : path).replace(/\\$/, "");
 
+/**
+ * The Windows directory behind the deepest mount holding `dir`, read from
+ * `/proc/self/mountinfo` so a custom automount root resolves and an ext4
+ * mount under `/mnt` never passes for a drive.
+ */
 function windowsMountFor(
   mountInfo: string,
   dir: string,
@@ -202,6 +221,11 @@ function windowsMountFor(
     : { mountPoint: deepest.mountPoint, windowsRoot: deepest.windowsRoot };
 }
 
+/**
+ * drvfs keeps the casing a path was typed with, while Windows reports the
+ * on-disk names. Read those names rather than folding case, which would join
+ * distinct entries of a case-sensitive directory.
+ */
 async function onDiskNames(
   mountPoint: string,
   parts: readonly string[],
@@ -233,6 +257,11 @@ export function physicalSourceIdOf(scope: string, windowsPath: string): string {
     .slice(0, 32);
 }
 
+/**
+ * Identifies a Windows directory the same way from the Windows server and from
+ * a WSL server reading it through drvfs. Directories that are not Windows
+ * backed, and servers the desktop app did not start, get none.
+ */
 export async function readPhysicalSourceId(
   dir: string,
   scope: string | undefined,
@@ -279,6 +308,7 @@ async function guardMatches(
   }
 }
 
+/** Plain files reuse one buffer, so a chunk is only valid until the next one is requested. */
 async function* readChunks(
   handle: NodeFSP.FileHandle,
   start: number,
@@ -307,6 +337,32 @@ function transcriptLineGate(markers: readonly [string, ...string[]]) {
   return (line: Buffer) => needles.some((needle) => line.includes(needle));
 }
 
+interface CompiledFormatHelpers<State = unknown> {
+  readonly decodeState: ((input: unknown) => Option.Option<State>) | undefined;
+  readonly encodeState: ((input: State) => unknown) | undefined;
+  readonly mightCarryUsage: (line: Buffer) => boolean;
+  readonly selectPath: (path: ReadonlyArray<string | number | null>) => boolean;
+}
+
+const formatHelpersCache = new WeakMap<object, CompiledFormatHelpers<never>>();
+
+function formatHelpersFor<State>(
+  format: TranscriptUsageFormat<State>,
+): CompiledFormatHelpers<State> {
+  const cached = formatHelpersCache.get(format) as CompiledFormatHelpers<State> | undefined;
+  if (cached !== undefined) return cached;
+  const codec = format.state;
+  const encodeState = codec === undefined ? undefined : Schema.encodeSync(codec.schema);
+  const created: CompiledFormatHelpers<State> = {
+    decodeState: codec === undefined ? undefined : Schema.decodeUnknownOption(codec.schema),
+    encodeState: encodeState === undefined ? undefined : (value) => encodeState(value),
+    mightCarryUsage: transcriptLineGate(format.usageMarkers),
+    selectPath: selectUsageFields(format.selectFields),
+  };
+  formatHelpersCache.set(format, created as unknown as CompiledFormatHelpers<never>);
+  return created;
+}
+
 /** Returns null on read failure; caching it as empty would hide usage until size/mtime changes. */
 export async function readTranscriptRecords<State>(
   filePath: string,
@@ -325,18 +381,20 @@ export async function readTranscriptRecords<State>(
 
   try {
     const codec = format.state;
-    const decodeState = codec === undefined ? undefined : Schema.decodeUnknownOption(codec.schema);
-    const encodeState = codec === undefined ? undefined : Schema.encodeSync(codec.schema);
+    const { decodeState, encodeState, mightCarryUsage, selectPath } = formatHelpersFor(format);
     let state = codec === undefined ? (undefined as State) : codec.initial();
+    const stats = await handle.stat({ bigint: true });
+    const fileId = `${stats.dev}:${stats.ino}`;
     let resumed = false;
     let start = 0;
     const savedState =
       resumeFrom === undefined || decodeState === undefined || resumeFrom.state === null
         ? Option.none()
-        : decodeState(resumeFrom.state);
+        : (decodeState(resumeFrom.state) as Option.Option<State>);
     if (
       !compressed &&
       resumeFrom !== undefined &&
+      resumeFrom.fileId === fileId &&
       resumeFrom.resumeOffset > 0 &&
       (codec === undefined || Option.isSome(savedState)) &&
       (await guardMatches(handle, resumeFrom))
@@ -354,7 +412,6 @@ export async function readTranscriptRecords<State>(
       return content.toString("utf8");
     };
 
-    const mightCarryUsage = transcriptLineGate(format.usageMarkers);
     const parseLine = (lineBuffer: Buffer, lineState: State, out: UsageRecord[]): void => {
       if (!mightCarryUsage(lineBuffer)) return;
       for (const record of format.parseLine(toLineString(lineBuffer), lineState)) out.push(record);
@@ -367,10 +424,10 @@ export async function readTranscriptRecords<State>(
     let pendingBytes = 0;
     let streaming: ReturnType<typeof createTranscriptJsonReader> | undefined;
     let decoder: NodeStringDecoder.StringDecoder | undefined;
-    const selectPath = selectUsageFields(format.selectFields);
 
     const append = (segment: Buffer) => {
       if (!streaming && pendingBytes + segment.length <= streamingThresholdBytes) {
+        // Copy: the next read overwrites the chunk this segment points into.
         if (segment.length > 0) pendingChunks.push(Buffer.from(segment));
         pendingBytes += segment.length;
         return;
@@ -426,7 +483,7 @@ export async function readTranscriptRecords<State>(
     const encodedState = encodeState === undefined ? null : encodeState(state);
     const tailRecords: UsageRecord[] = [];
     const tailState =
-      decodeState === undefined ? state : Option.getOrThrow(decodeState(encodedState));
+      decodeState === undefined ? state : (Option.getOrThrow(decodeState(encodedState)) as State);
     finish(tailState, tailRecords);
 
     const guardLength = compressed ? 0 : Math.min(GUARD_LENGTH, resumeOffset);
@@ -442,6 +499,7 @@ export async function readTranscriptRecords<State>(
       tailRecords,
       malformedRecords: format.readMalformedRecords?.(tailState) ?? [],
       position: {
+        fileId,
         resumeOffset: compressed ? 0 : resumeOffset,
         guardLength,
         guardHash,

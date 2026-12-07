@@ -36,3 +36,15 @@ export function saveVideoToLibrary(uri: string, mimeType: string, name: string):
   }
   return nativeControls.saveVideoToLibrary(uri, baseMimeType(mimeType), name);
 }
+
+export function mediaLibraryKind(mimeType: string): "image" | "video" | null {
+  if (canSaveVideoToLibrary(mimeType)) return "video";
+  if (canSaveImageToLibrary(mimeType)) return "image";
+  return null;
+}
+
+export function saveToMediaLibrary(uri: string, mimeType: string, name: string): Promise<void> {
+  return mediaLibraryKind(mimeType) === "video"
+    ? saveVideoToLibrary(uri, mimeType, name)
+    : saveImageToLibrary(uri, mimeType, name);
+}

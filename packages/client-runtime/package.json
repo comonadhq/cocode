@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./navigation-entries": {
+      "types": "./src/navigationEntries.ts",
+      "default": "./src/navigationEntries.ts"
+    },
     "./assembly-highlighting": {
       "types": "./src/assemblyHighlighting.ts",
       "default": "./src/assemblyHighlighting.ts"
@@ -254,6 +258,10 @@
     "./state/connections": {
       "types": "./src/state/connections.ts",
       "default": "./src/state/connections.ts"
+    },
+    "./state/revisionedQuery": {
+      "types": "./src/state/revisionedQuery.ts",
+      "default": "./src/state/revisionedQuery.ts"
     },
     "./state/entities": {
       "types": "./src/state/entities.ts",
@@ -696,6 +704,7 @@
     "@cocode/provider-cursor": "workspace:*",
     "@cocode/provider-fx": "workspace:*",
     "@cocode/provider-grok": "workspace:*",
+    "@cocode/provider-kiro": "workspace:*",
     "@cocode/provider-muse": "workspace:*",
     "@cocode/provider-opencode": "workspace:*",
     "@cocode/provider-pi": "workspace:*",

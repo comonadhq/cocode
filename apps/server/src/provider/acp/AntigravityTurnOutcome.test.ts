@@ -23,6 +23,7 @@ const errorPayload = (error: string) =>
       `Agent execution terminated due to error.\u0012agent executor error: ${error}: ${error}\n(1) attached stack trace\n  -- stack trace:`,
     ),
   ]);
+// An unparsable reset timestamp must not hide the reset delay, nor a retry delay outrank it.
 const QUOTA_ERROR = errorPayload(
   "Error 429, Message: Quota exhausted for test model., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:42s] map[@type:type.googleapis.com/google.rpc.ErrorInfo domain:googleapis.com metadata:map[quotaResetDelay:3600s quotaResetTimeStamp:soon] reason:QUOTA_EXHAUSTED]]",
 );
@@ -159,6 +160,7 @@ describe("watchAntigravityPromptOutcome", () => {
       const input = Buffer.from("Run the fixture.");
       const reply = Buffer.from("FIXTURE_OK");
 
+      // The first prompt creates the session log.
       assert.isUndefined(
         yield* turn([
           [USER_INPUT, input],
@@ -321,6 +323,65 @@ describe("watchAntigravityPromptOutcome", () => {
         ]))?.failure.retryable,
         false,
       );
+      // A prompt-steer reads its own final step, but the model answering earlier in the turn counts.
+      const steered = (
+        beforeSteer: ReadonlyArray<readonly [number, Uint8Array]>,
+        afterSteer: ReadonlyArray<readonly [number, Uint8Array]>,
+      ) =>
+        Effect.gen(function* () {
+          const turnStart = yield* watchAntigravityPromptOutcome(profileDirectory, sessionId);
+          appendSteps(beforeSteer);
+          const check = yield* watchAntigravityPromptOutcome(
+            profileDirectory,
+            sessionId,
+            turnStart,
+          );
+          appendSteps(afterSteer);
+          return failureOf(yield* check({ stopReason: "end_turn" }));
+        });
+      assert.deepEqual(
+        yield* steered(
+          [
+            [USER_INPUT, input],
+            [PLANNER_RESPONSE, reply],
+          ],
+          [
+            [USER_INPUT, input],
+            [ERROR_MESSAGE, NOT_FOUND_ERROR],
+          ],
+        ),
+        {
+          ...reusable({
+            class: "provider_error",
+            message: "Requested entity was not found.",
+            code: "NOT_FOUND",
+            retryable: true,
+          }),
+          resumeWith: "continue",
+        },
+      );
+      assert.equal(
+        (yield* steered(
+          [[USER_INPUT, input]],
+          [
+            [USER_INPUT, input],
+            [ERROR_MESSAGE, NOT_FOUND_ERROR],
+          ],
+        ))?.failure.retryable,
+        false,
+      );
+      const errorBeforeSteer = [
+        [USER_INPUT, input],
+        [PLANNER_RESPONSE, reply],
+        [ERROR_MESSAGE, NOT_FOUND_ERROR],
+      ] as const;
+      assert.isUndefined(
+        yield* steered(errorBeforeSteer, [
+          [USER_INPUT, input],
+          [PLANNER_RESPONSE, reply],
+        ]),
+      );
+      assert.isUndefined(yield* steered(errorBeforeSteer, []));
       // Google account verification errors surface the verified continuation link on both
       // pretty-printed and compact HTTP bodies, while rejecting untrusted or malformed URLs.
       for (const [url, compact, accepted] of [
@@ -358,6 +419,7 @@ describe("watchAntigravityPromptOutcome", () => {
         assert.equal(outcome?.failure.code, "INVALID_THINKING_SIGNATURE");
         assert.equal(outcome?.threadDisposition, "broken");
       }
+      // A completed tool keeps its usage, and the turn still fails.
       assert.equal(
         (yield* turn(
           [

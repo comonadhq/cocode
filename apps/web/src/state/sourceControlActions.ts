@@ -28,6 +28,7 @@ import { gitEnvironment } from "./git";
 import { useEnvironmentQuery } from "./query";
 import { readEnvironmentScope, useEnvironmentScope } from "./session";
 import { sourceControlEnvironment } from "./sourceControl";
+import { suggestAppAccessForRemote } from "../components/sourceControlAppAccessToast";
 import { useAtomCommand } from "./use-atom-command";
 import { vcsActionManager, vcsEnvironment } from "./vcs";
 
@@ -285,13 +286,17 @@ export function useSourceControlPublishRepositoryAction(scope: SourceControlActi
         ),
       );
     }
-    return publishRepository({
+    const result = await publishRepository({
       environmentId: target.environmentId,
       input: {
         cwd: target.cwd,
         ...input,
       },
     });
+    if (result._tag === "Success") {
+      void suggestAppAccessForRemote(target.environmentId, result.value.remoteUrl);
+    }
+    return result;
   };
   return useAction({
     kind: "publishRepository",

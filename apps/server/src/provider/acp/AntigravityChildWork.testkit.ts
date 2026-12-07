@@ -70,6 +70,7 @@ export const transcriptLines = [
 ];
 
 export const makeProfile = Effect.fn("makeProfile")(function* (input: {
+  /** Defaults to a scoped temp directory. */
   readonly profile?: string;
   readonly steps: (logUri: string) => ReadonlyArray<readonly [number, number, Uint8Array]>;
   readonly transcript?: string;

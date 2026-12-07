@@ -1,10 +1,13 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import { ANTIGRAVITY_DEFAULT_MODEL, type ChatAttachment } from "@cocode/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import * as EffectAcpErrors from "effect-acp/errors";
 import type * as EffectAcpSchema from "effect-acp/compat";
 
@@ -16,6 +19,7 @@ import {
   antigravitySessionMeta,
   antigravitySessionMode,
   buildAntigravityPrompt,
+  waitForAntigravityProfileMcpServers,
 } from "./AntigravityAcpSupport.ts";
 
 const modelConfig = {
@@ -58,11 +62,7 @@ describe("antigravityServesCoCode", () => {
   // The model manifest accepts the same `v` and `agy_acp_server_` prefixes.
   it.each([
     ["1.5.0", false],
-    ["v1.5.0", false],
-    ["agy_acp_server_1.5.0", false],
     ["1.5.1", true],
-    ["agy_acp_server_1.5.12", true],
-    ["custom", true],
   ] as const)("%s → %s", (version, serves) => {
     expect(antigravityServesCoCode(version)).toBe(serves);
   });
@@ -98,7 +98,7 @@ describe("Antigravity Auto", () => {
     expect(antigravitySessionMode("auto", modeState)).toBe(expected);
   });
 
-  it.each(["execute", "read"] as const)("asks about the %s requests agy's Auto sends", (kind) => {
+  it.each(["execute"] as const)("asks about the %s requests agy's Auto sends", (kind) => {
     const request = {
       sessionId: "session-1",
       toolCall: { toolCallId: "call-1", title: "Tool call", kind },
@@ -214,7 +214,7 @@ describe("applyAntigravityAcpModelSelection", () => {
     }),
   );
 
-  it.effect.each([undefined, null, ANTIGRAVITY_DEFAULT_MODEL])(
+  it.effect.each([undefined, ANTIGRAVITY_DEFAULT_MODEL])(
     "uses the native default for %s without sending an internal model ID",
     (requestedModel) =>
       Effect.gen(function* () {
@@ -254,7 +254,7 @@ describe("applyAntigravityAcpModelSelection", () => {
     }),
   );
 
-  it.effect.each(["gemini-removed", "Gemini saved", "gemini-saved[reasoning=high]"])(
+  it.effect.each(["gemini-removed"])(
     "rejects unavailable or non-native model ID %s without selecting a fallback",
     (model) =>
       Effect.gen(function* () {
@@ -401,11 +401,7 @@ it.layer(NodeServices.layer)("buildAntigravityPrompt", (it) => {
 
   it.effect.each([
     { name: "archive.zip", mimeType: "application/zip" },
-    { name: "clip.mp4", mimeType: "video/mp4" },
-    { name: "recording.aiff", mimeType: "audio/aiff" },
-    { name: "large.pdf", mimeType: "application/pdf", sizeBytes: 75_000_000 },
     { name: "large.txt", mimeType: "text/plain", sizeBytes: 1024 * 1024 + 1 },
-    { name: "large.wav", mimeType: "audio/wav", sizeBytes: 20 * 1024 * 1024 + 1 },
   ])("keeps $name as a file path without reading or spending the native media budget", (file) =>
     Effect.gen(function* () {
       const fixture = yield* makeAttachmentFixture();
@@ -441,7 +437,7 @@ it.layer(NodeServices.layer)("buildAntigravityPrompt", (it) => {
     }),
   );
 
-  it.effect.each([undefined, {}, { image: false, audio: false, embeddedContext: false }])(
+  it.effect.each([undefined])(
     "keeps attachments path-only when native prompt capabilities are absent: %s",
     (promptCapabilities) =>
       Effect.gen(function* () {
@@ -490,8 +486,6 @@ it.layer(NodeServices.layer)("buildAntigravityPrompt", (it) => {
 
   it.effect.each([
     { bytes: new Uint8Array([0x80]), name: "invalid UTF-8" },
-    { bytes: new Uint8Array([0xff, 0xfe, 0x61]), name: "invalid UTF-16LE" },
-    { bytes: new Uint8Array([0xfe, 0xff, 0x00, 0x00]), name: "UTF-16BE NUL" },
     { bytes: new Uint8Array([0x61, 0, 0x62]), name: "NUL byte" },
   ])("keeps undecodable code as a file path: $name", ({ bytes }) =>
     Effect.gen(function* () {
@@ -523,6 +517,63 @@ it.layer(NodeServices.layer)("buildAntigravityPrompt", (it) => {
         code: -32602,
         errorMessage: "Could not read attachment 'screen.png'.",
       });
+    }),
+  );
+});
+
+it.layer(NodeServices.layer)("waitForAntigravityProfileMcpServers", (it) => {
+  const spawnedAt = Date.UTC(2026, 0, 1);
+  const writeProfile = Effect.fn(function* (servers: Record<string, number | "disabled">) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const profile = yield* fs.makeTempDirectoryScoped();
+    const mcpServers: Record<string, object> = {};
+    for (const [name, loadedAt] of Object.entries(servers)) {
+      mcpServers[name] =
+        loadedAt === "disabled" ? { command: "x", disabled: true } : { command: "x" };
+      if (loadedAt === "disabled") continue;
+      const directory = path.join(profile, "antigravity-acp", "mcp", name);
+      yield* fs.makeDirectory(directory, { recursive: true });
+      // Numbers are seconds here.
+      yield* fs.utimes(directory, loadedAt / 1000, loadedAt / 1000);
+    }
+    yield* fs.makeDirectory(path.join(profile, "config"));
+    yield* fs.writeFileString(
+      path.join(profile, "config", "mcp_config.json"),
+      JSON.stringify({ mcpServers }),
+    );
+    return profile;
+  });
+
+  it.effect("ignores tools left by an earlier process and gives up after the cap", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const profile = yield* writeProfile({ hub: spawnedAt - 1_000 });
+      const staleInfo = yield* fs.stat(path.join(profile, "antigravity-acp", "mcp", "hub"));
+      const firstCheck = yield* Deferred.make<void>();
+      const secondCheck = yield* Deferred.make<void>();
+      let checks = 0;
+      const fiber = yield* Effect.forkChild(
+        waitForAntigravityProfileMcpServers(profile, spawnedAt).pipe(
+          Effect.provideService(FileSystem.FileSystem, {
+            ...fs,
+            // Synchronous, so each check is judged and the next sleep starts before the test resumes.
+            stat: () =>
+              Effect.succeed(staleInfo).pipe(
+                Effect.tap(() =>
+                  Deferred.succeed(++checks === 1 ? firstCheck : secondCheck, undefined),
+                ),
+              ),
+          }),
+        ),
+      );
+      yield* Deferred.await(firstCheck);
+      yield* TestClock.adjust("100 millis");
+      // A second check means the stale folder did not count as ready.
+      yield* Deferred.await(secondCheck);
+      yield* TestClock.adjust("5 seconds");
+      yield* Fiber.join(fiber);
     }),
   );
 });

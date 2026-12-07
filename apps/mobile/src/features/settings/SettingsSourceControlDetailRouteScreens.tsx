@@ -34,6 +34,7 @@ import {
   SourceControlTokenForm,
   sourceControlProviderSummary,
 } from "./components/SourceControlProvidersSection";
+import { AppSignInRow } from "./components/SourceControlSignInSection";
 import type { SettingsTarget } from "./settings-environment-filter";
 
 /** The environment a detail page edits, once it is connected, and whether this session may. */
@@ -91,6 +92,7 @@ export function SettingsSourceControlProviderRouteScreen({
   const canUpdate = useAtomValue(serverEnvironment.updateSettings.permissionAtom(environmentId));
   const item = discovery.data?.sourceControlProviders.find((entry) => entry.kind === kind);
   const credentials = definition?.credentials;
+  const appSignIn = item?.appSignIn === true ? credentials?.appSignIn : undefined;
   const disabled = !canWrite || !canUpdate;
   return (
     <DetailPage title={definition?.label ?? "Provider"}>
@@ -104,6 +106,20 @@ export function SettingsSourceControlProviderRouteScreen({
                 .filter(Boolean)
                 .join(" · ")}
             </Text>
+          ) : null}
+          {appSignIn ? (
+            <SettingsSection
+              title="Sign in"
+              footer="A far higher API rate limit than a personal token or CLI login."
+            >
+              <AppSignInRow
+                environment={environment}
+                label={appSignIn.appName}
+                definition={definition}
+                appSignIn={appSignIn}
+                disabled={disabled}
+              />
+            </SettingsSection>
           ) : null}
           {!credentials && definition.settings ? (
             <SettingsSection title="Credentials">

@@ -38,11 +38,13 @@ import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 import { TestClock } from "effect/testing";
 
 import * as GitManager from "../git/GitManager.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as ServerActivation from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -165,42 +167,39 @@ describe("isAutoSettlementCandidate", () => {
     ).toBe(false);
   });
 
-  it("keeps snoozed threads parked until a fresh failure or timer wake", () => {
+  it("keeps snoozed threads snoozed until a fresh failure or timer wake", () => {
     const snoozed = shell({
       snoozedUntil: at(60 * 60 * 1_000),
       snoozedAt: at(-60 * 60 * 1_000),
     });
-    expect(ThreadSettlementService.isAutoSettlementCandidate(snoozed, NOW_MS)).toBe(false);
+    expect(ThreadSettlementService.isSnoozed(snoozed, NOW_MS)).toBe(true);
     expect(
-      ThreadSettlementService.isAutoSettlementCandidate(
+      ThreadSettlementService.isSnoozed(
         shell({ ...snoozed, status: "failed", latestRunCompletedAt: at(-30 * 60 * 1_000) }),
         NOW_MS,
       ),
-    ).toBe(true);
+    ).toBe(false);
     expect(
-      ThreadSettlementService.isAutoSettlementCandidate(
+      ThreadSettlementService.isSnoozed(
         shell({ ...snoozed, status: "failed", latestRunCompletedAt: at(-2 * 60 * 60 * 1_000) }),
         NOW_MS,
       ),
-    ).toBe(false);
+    ).toBe(true);
     expect(
-      ThreadSettlementService.isAutoSettlementCandidate(
+      ThreadSettlementService.isSnoozed(
         shell({ ...snoozed, status: "failed", latestRunCompletedAt: snoozed.snoozedAt }),
         NOW_MS,
       ),
-    ).toBe(false);
+    ).toBe(true);
     expect(
-      ThreadSettlementService.isAutoSettlementCandidate(
+      ThreadSettlementService.isSnoozed(
         shell({ ...snoozed, status: "failed", latestRunCompletedAt: null }),
         NOW_MS,
       ),
-    ).toBe(false);
-    expect(
-      ThreadSettlementService.isAutoSettlementCandidate(
-        shell({ ...snoozed, snoozedUntil: at(-1) }),
-        NOW_MS,
-      ),
     ).toBe(true);
+    expect(
+      ThreadSettlementService.isSnoozed(shell({ ...snoozed, snoozedUntil: at(-1) }), NOW_MS),
+    ).toBe(false);
   });
 });
 
@@ -482,6 +481,7 @@ interface HarnessOptions {
   readonly settings?: ContractServerSettings;
   readonly branchPullRequest?: GitManager.GitManager["Service"]["branchPullRequest"];
   readonly pullRequestSummary?: PullRequestService.PullRequestService["Service"]["summary"];
+  readonly resolveRepositoryIdentity?: RepositoryIdentityResolver.RepositoryIdentityResolver["Service"]["resolve"];
   readonly existingWorktreePaths?: ReadonlyArray<string>;
   readonly unreadablePaths?: ReadonlyArray<string>;
   readonly onExists?: (path: string) => Effect.Effect<void>;
@@ -660,6 +660,18 @@ const makeHarness = Effect.fn("makeThreadSettlementHarness")(function* (options:
         Effect.map((subscription) => Stream.fromSubscription(subscription)),
       ),
     }),
+    Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({
+      resolve:
+        options.resolveRepositoryIdentity ??
+        ((cwd) =>
+          Ref.get(snapshots).pipe(
+            Effect.map(
+              (snapshot) =>
+                snapshot.projects.find((project) => project.workspaceRoot === cwd)
+                  ?.repositoryIdentity ?? null,
+            ),
+          )),
+    }),
     Layer.succeed(ServerSettings.ServerSettingsService, serverSettings),
     Layer.succeed(ServerActivation.ServerActivation, Deferred.await(activation)),
     Layer.succeed(SecureRandom.SecureRandom, testCrypto),
@@ -679,6 +691,20 @@ const makeHarness = Effect.fn("makeThreadSettlementHarness")(function* (options:
             ),
     }),
     Path.layer,
+  ).pipe(
+    // Reuse the test's database, so what a harness stores outlives it as across a restart.
+    Layer.provideMerge(
+      Layer.unwrap(
+        Effect.serviceOption(SqlClient.SqlClient).pipe(
+          Effect.map(
+            Option.match({
+              onNone: () => SqlitePersistence.layerMemory,
+              onSome: (sql) => Layer.succeed(SqlClient.SqlClient, sql),
+            }),
+          ),
+        ),
+      ),
+    ),
   );
 
   return {
@@ -1797,7 +1823,7 @@ describe("isSnoozed", () => {
       ),
     ).toBe(false);
   });
-  it("keeps a run requested and completed after snoozing parked until the timer", () => {
+  it("keeps a run completed after snoozing parked until the timer or a merge", () => {
     const thread = shell({
       ...snoozed,
       status: "completed",
@@ -1806,16 +1832,17 @@ describe("isSnoozed", () => {
       latestRunCompletedAt: at(-DAY_MS),
     });
 
+    const input = {
+      thread,
+      pullRequest: { state: "merged" as const, mergedAt: DateTime.formatIso(at(-1)) },
+      nowMs: NOW_MS,
+      autoSettleAfterDays: 0,
+      autoSettleOnMerge: true,
+    };
     expect(ThreadSettlementService.isSnoozed(thread, NOW_MS)).toBe(true);
-    expect(ThreadSettlementService.isAutoSettlementCandidate(thread, NOW_MS)).toBe(false);
+    expect(ThreadSettlementService.resolveAutoSettlementAt(input)).toEqual(at(-DAY_MS));
     expect(
-      ThreadSettlementService.resolveAutoSettlementAt({
-        thread,
-        pullRequest: { state: "merged", mergedAt: DateTime.formatIso(at(-1)) },
-        nowMs: NOW_MS,
-        autoSettleAfterDays: null,
-        autoSettleOnMerge: true,
-      }),
+      ThreadSettlementService.resolveAutoSettlementAt({ ...input, pullRequest: null }),
     ).toBeNull();
   });
 });

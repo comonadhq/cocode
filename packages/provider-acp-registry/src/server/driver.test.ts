@@ -1,5 +1,4 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   AcpRegistryOperationError,
@@ -252,6 +251,7 @@ describe("acpRegistrySnapshotReadiness", () => {
     expect(
       twoModels.find((model) => model.slug === "opus")?.capabilities?.optionDescriptors ?? [],
     ).toEqual([sharedMode]);
+    // A later session on another model keeps the options learned for this one.
     const afterOpus = applyAcpRegistryLiveConfiguration(
       afterGlm,
       {
@@ -295,10 +295,10 @@ describe("acpRegistrySnapshotReadiness", () => {
       [],
     ).models.map((model) => model.capabilities?.optionDescriptors ?? []);
     expect(advertised).toEqual([
-      [{ ...requirePresent(liveOptions[0]), role: "reasoning" }],
+      [{ ...liveOptions[0]!, role: "reasoning" }],
       [
         {
-          ...requirePresent(liveOptions[0]),
+          ...liveOptions[0]!,
           role: "reasoning",
           options: [{ id: "low", label: "Low" }],
           currentValue: "low",

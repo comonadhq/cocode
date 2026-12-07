@@ -25,6 +25,7 @@ const state = vi.hoisted(() => ({
   browserAssetMints: 0,
   openedBrowserUrls: [] as string[],
   diffWorkersReady: true,
+  isLocalFile: false,
 }));
 
 vi.mock(import("@cocode/client-runtime/state/runtime"), async (original) => ({
@@ -87,6 +88,14 @@ vi.mock(import("~/state/environments"), async (original) => ({
   ...(await original()),
   useEnvironmentHttpBaseUrl: () => "http://environment.test",
 }));
+vi.mock(import("~/state/clientHostEnvironment"), async (original) => {
+  const actual = await original();
+  const { Atom } = await import("effect/reactivity");
+  return {
+    ...actual,
+    clientHostEnvironmentAtom: (() => Atom.make(state.isLocalFile)) as never,
+  };
+});
 vi.mock(import("~/state/assets"), async (original) => {
   const actual = await original();
   const { Atom } = await import("effect/reactivity");
@@ -193,6 +202,7 @@ function setup() {
   localStorage.setItem(keys[0]!, "false");
   localStorage.setItem(keys[1]!, "true");
   state.file = null;
+  state.isLocalFile = false;
   state.fileRefresh.mockReset();
   state.optimistic = null;
   state.assetUrl = { _tag: "Loading" };
@@ -705,6 +715,7 @@ describe("workspace browser preview refresh", () => {
     },
   ])("$label", async ({ relativePath, workspaceMutationId, withFileRevision }) => {
     using _settings = setup();
+    state.isLocalFile = true;
     using _native = vi.spyOn(navigator, "pdfViewerEnabled", "get").mockReturnValue(true);
     localStorage.setItem("cocode.fileExplorerOpen", "true");
     const isPdf = relativePath.endsWith(".pdf");

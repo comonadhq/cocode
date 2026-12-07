@@ -43,7 +43,7 @@
     "scripts/cocode-rename-check.mjs",
     "scripts/cocode-rename.test.mjs",
     "scripts/legacy-env.mjs",
-    "patches/@cursor__sdk@1.5.2.patch",
+    "patches/@cursor__sdk@1.5.5.patch",
     "packages/issue-tracker-linear/schema/linear.graphql",
     "packages/shared/src/legacyIdentity.ts",
     "packages/shared/src/legacyIdentity.test.ts",

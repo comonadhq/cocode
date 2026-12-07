@@ -7,12 +7,16 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 const PRE_EDIT_FILE_LIMIT = 1024 * 1024;
+// The live preview runs synchronously. One budget covers every chunk in a call: the generic
+// ACP formatter's edit-distance limit, plus a size limit that skips diffing entirely.
 const EDIT_DIFF_BUDGET = 1_000;
 const EDIT_TEXT_BUDGET = 256 * 1024;
 
+/** The edit is too large to preview cheaply; the turn's checkpoint diff still shows it. */
 export const ANTIGRAVITY_EDIT_DIFF_OMITTED = Symbol("AntigravityEditDiffOmitted");
 const SNIPPET_LABEL = " snippet, line unknown";
 
+/** True when no chunk could be placed; a patch never mixes placed and unplaced chunks. */
 export function isAntigravitySnippetPatch(patch: string): boolean {
   return /^@@ .* @@.*$/m.exec(patch)?.[0].endsWith(SNIPPET_LABEL) === true;
 }
@@ -57,6 +61,7 @@ const pascalKeys = (value: unknown): unknown => {
   return result;
 };
 
+/** Reads a small file for snippet matching; edits to large or unreadable files stay unlocated. */
 export function readAntigravityPreEditFile(path: string): string | undefined {
   try {
     const stat = NodeFS.statSync(path);
@@ -68,6 +73,7 @@ export function readAntigravityPreEditFile(path: string): string | undefined {
   }
 }
 
+/** The line of the snippet's only match starting within `from`..`to`, if it spans whole lines. */
 function uniqueStartLine(
   text: string | undefined,
   snippet: string,
@@ -127,6 +133,7 @@ export function antigravityEditPatch(input: {
   readonly path: string;
   readonly rawInput: unknown;
   readonly locations?: unknown;
+  /** Pass only while the edit is pending, when the file still holds the old text. */
   readonly readPreEditFile?: ((path: string) => string | undefined) | undefined;
 }): string | typeof ANTIGRAVITY_EDIT_DIFF_OMITTED | undefined {
   const edit = Option.getOrUndefined(decodeEditInput(pascalKeys(input.rawInput)));
@@ -149,6 +156,8 @@ export function antigravityEditPatch(input: {
   const placed: Array<{ readonly start: number; readonly hunks: StructuredPatchHunk[] }> = [];
   const snippets: StructuredPatchHunk[] = [];
   for (const chunk of chunks) {
+    // Whether a changed final line break, or a cleared line, splits, joins or removes lines
+    // depends on what follows the match. Only a whole-line delete is certain.
     const targetEndsLine = chunk.TargetContent.endsWith("\n");
     if (
       chunk.ReplacementContent === ""
@@ -167,6 +176,7 @@ export function antigravityEditPatch(input: {
     if (budget < 0) return ANTIGRAVITY_EDIT_DIFF_OMITTED;
     let start: number | undefined;
     if (input.readPreEditFile !== undefined) {
+      // Line numbers do not depend on CRLF, so search with LF on both sides.
       if (!fileRead) file = input.readPreEditFile(input.path)?.replaceAll("\r\n", "\n");
       fileRead = true;
       start = uniqueStartLine(

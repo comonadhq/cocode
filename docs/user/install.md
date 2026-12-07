@@ -123,6 +123,7 @@ Open **Settings → Providers** (web or desktop), select the environment, and en
 | **Grok Build**   | Install [Grok Build CLI](https://x.ai/cli) and run `grok login`.                                                         | [Grok](./providers-grok.md)               |
 | **Antigravity**  | Install managed runtime and sign in with Google in Settings.                                                             | [Antigravity](./providers-antigravity.md) |
 | **OpenCode**     | Install [OpenCode](https://opencode.ai) and run `opencode auth login`.                                                   | [OpenCode](./providers-opencode.md)       |
+| **Kiro**         | Install [Kiro CLI](https://kiro.dev/docs/cli/) and run `kiro-cli login`.                                                 | [Kiro](./providers-kiro.md)               |
 | **Pi**           | Install [Pi](./providers-pi.md) (Node.js 22.19+) and run `pi` → `/login`.                                                | [Pi](./providers-pi.md)                   |
 | **Muse Code**    | Install [Muse Code](https://dev.meta.ai/docs/muse-code) and run `muse login`.                                            | [Muse Code](./providers-muse.md)          |
 | **fx**           | Install [fx](https://fx.sh) and run `fx login`.                                                                          | [fx](./providers-fx.md)                   |
@@ -147,6 +148,7 @@ COCODE_CODEX_PROBE_TIMEOUT_MS=60000 COCODE_CLAUDE_PROBE_TIMEOUT_MS=60000 cocode 
 | Cursor       | `COCODE_CURSOR_PROBE_TIMEOUT_MS`       |
 | Antigravity  | `COCODE_ANTIGRAVITY_PROBE_TIMEOUT_MS`  |
 | Grok         | `COCODE_GROK_PROBE_TIMEOUT_MS`         |
+| Kiro         | `COCODE_KIRO_PROBE_TIMEOUT_MS`         |
 | fx           | `COCODE_FX_PROBE_TIMEOUT_MS`           |
 | Pi           | `COCODE_PI_PROBE_TIMEOUT_MS`           |
 | Muse Code    | `COCODE_MUSE_PROBE_TIMEOUT_MS`         |

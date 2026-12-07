@@ -603,8 +603,7 @@ function filePathFromToolValue(value: unknown): string | undefined {
   if (typeof value !== "string") {
     return undefined;
   }
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
+  return value.trim().length > 0 ? value : undefined;
 }
 
 function locationsFromToolCallInput(input: {
@@ -1140,9 +1139,11 @@ const COCODE_HERMES_MCP_SERVER_NAME = new RegExp(
 );
 
 const COCODE_MCP_TITLE_CALL = new RegExp(
-  `^(?:mcp[-_]{1,2})?(?:${LEGACY_MCP_PREFIX_PATTERN})[-_.:/ ]{1,3}(?<tool>[A-Za-z0-9][A-Za-z0-9_.-]*)(?::.*)?$`,
+  `^(?:@|mcp[-_]{1,2})?(?:${LEGACY_MCP_PREFIX_PATTERN})[-_.:/ ]{1,3}(?<tool>[A-Za-z0-9][A-Za-z0-9_.-]*)(?::.*)?$`,
   "i",
 );
+
+const COCODE_MCP_COMMAND_CALL = /^\s*(?<program>mcp__[A-Za-z0-9_.-]+)(?<args>(?:\s[\s\S]*)?)$/;
 
 const COCODE_MCP_TITLE_SUFFIX_CALL = new RegExp(
   `^(?<tool>[A-Za-z0-9][A-Za-z0-9_.-]*?)(?: \\((?:${LEGACY_MCP_PREFIX_PATTERN}) MCP Server\\)(?::|$)|[-_.](?:${LEGACY_MCP_PREFIX_PATTERN})$)`,
@@ -1219,6 +1220,18 @@ export function extractMcpToolCallIdentity(
       input,
     );
   }
+  // Kiro names the server in `_meta.kiro.serverName` and the call in `rawInput.tool_id`
+  // ("<server>::<tool>"), with the tool's own input under `rawInput.arguments`.
+  const kiroServer = isRecord(meta?.kiro) ? meta.kiro.serverName : undefined;
+  const kiroToolId = typeof rawInput?.tool_id === "string" ? rawInput.tool_id.trim() : "";
+  if (
+    typeof kiroServer === "string" &&
+    kiroServer.length > 0 &&
+    kiroToolId.startsWith(`${kiroServer}::`) &&
+    kiroToolId.length > kiroServer.length + 2
+  ) {
+    return { server: kiroServer, tool: kiroToolId.slice(kiroServer.length + 2) };
+  }
   const claudeCode = isRecord(meta?.claudeCode) ? meta.claudeCode : undefined;
   const gooseToolCall = isRecord(meta?.goose)
     ? isRecord(meta.goose.toolCall)
@@ -1272,6 +1285,15 @@ export function extractMcpToolCallIdentity(
     if (deviceTool !== undefined && COCODE_MCP_TOOL_NAMES.has(deviceTool)) {
       const input = acpMcpFallbackInput(rawInput.content);
       return { server: "cocode", tool: deviceTool, ...(input === undefined ? {} : { input }) };
+    }
+  }
+  // Agents may expose MCP tools as shell commands named after the tool (`mcp__cocode_<tool> args`);
+  // checked before titles so a `__` inside an argument cannot pass for a foreign server name.
+  const commandCall = COCODE_MCP_COMMAND_CALL.exec(toolCall.command ?? "")?.groups;
+  if (commandCall?.program !== undefined && !/^\s*(?:--help|-h)\s*$/.test(commandCall.args ?? "")) {
+    const commandTool = COCODE_MCP_TITLE_CALL.exec(commandCall.program)?.groups?.tool;
+    if (commandTool !== undefined && COCODE_MCP_TOOL_NAMES.has(commandTool)) {
+      return { server: "cocode", tool: commandTool };
     }
   }
   const candidates = [
@@ -1647,7 +1669,8 @@ export function parseSessionUpdateEvent(params: EffectAcpSchema.SessionNotificat
       break;
     }
     case "current_mode_update": {
-      modeId = upd.currentModeId.trim();
+      // An empty ID is a mode an agent can advertise; a whitespace-only ID is not.
+      modeId = upd.currentModeId === "" ? "" : upd.currentModeId.trim() || undefined;
       if (modeId) {
         events.push({
           _tag: "ModeChanged",

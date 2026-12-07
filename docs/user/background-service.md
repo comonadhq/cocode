@@ -54,7 +54,7 @@ cocode service protect
 It previews system changes, asks for confirmation and `sudo`, and optionally protects Tailscale and SSH too. Run `cocode service restart` for OOM-killer protection to take effect, or `cocode service protect --undo` to remove it.
 
 When the host is in trouble, the sidebar (or a pill at the bottom of the thread
-list on mobile) says so: **Memory is slowing agents down** (this can happen before
+list on mobile) says so: **Low on memory** (this can happen before
 memory runs out), **Almost out of disk space** (where CoCode keeps its data and
 worktrees), or **Machine overloaded** (work waiting for a CPU or for the disk).
 A machine that is merely busy shows nothing. With several machines in trouble,

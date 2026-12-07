@@ -32,6 +32,13 @@ import * as GitHubHttpClient from "./GitHubHttpClient.ts";
 import * as GitHubGraphQlClient from "./gitHubGraphQlClient.ts";
 import { PullRequestBatchesGraphQLGroup } from "./pullRequestBatches.graphql.ts";
 import { driver } from "./driver.ts";
+import * as GitHubAppSignIn from "./GitHubAppSignIn.ts";
+
+const appSignedOut = Layer.mock(GitHubAppSignIn.GitHubAppSignIn)({
+  enabled: false,
+  token: () => Effect.succeedNone,
+  invalidate: () => Effect.void,
+});
 
 const NOW = Date.parse("2026-10-05T12:00:00.000Z");
 
@@ -53,6 +60,8 @@ function harness(respond: (request: HttpClientRequest.HttpClientRequest) => Resp
             fingerprint: `${host}:${tokens[0]}`,
           };
         }),
+      saved: () => Effect.succeedNone,
+      fingerprint: (host, token) => Effect.succeed(`${host}:${token}`),
       invalidate: () =>
         Effect.sync(() => {
           invalidations++;
@@ -68,7 +77,7 @@ function harness(respond: (request: HttpClientRequest.HttpClientRequest) => Resp
     }),
   );
   const layer = GitHubRest.layer.pipe(
-    Layer.provide(Layer.mergeAll(credentials, http)),
+    Layer.provide(Layer.mergeAll(credentials, http, appSignedOut)),
     Layer.provideMerge(GitHubQuota.layer),
     Layer.provideMerge(SourceControlRateLimit.layer),
   );
@@ -234,6 +243,7 @@ describe("GitHubRest", () => {
             NodeServices.layer,
             NodeCrypto.layer,
             SourceControlRateLimit.layer,
+            FeatureFlags.layer,
           ),
         ),
       );
@@ -546,11 +556,15 @@ describe("GitHubRest", () => {
 });
 
 describe("GitHubCredentials", () => {
+  const unexpectedHttp = HttpClient.make((request) =>
+    Effect.die(`Unexpected request to ${request.url}`),
+  );
   const credentialsWith = (run: SourceControlHost.SourceControlHost["Service"]["process"]["run"]) =>
     GitHubCredentials.layer.pipe(
       Layer.provide(TestSourceControlHost.layer({ process: { run } })),
       Layer.provide(NodeCrypto.layer),
       Layer.provide(FileSystem.layerNoop({})),
+      Layer.provide(Layer.succeed(HttpClient.HttpClient, unexpectedHttp)),
     );
 
   it.effect("fails with GitHubNotSignedInError when gh prints no token", () =>

@@ -51,6 +51,7 @@ import { fixPath } from "./os-jank.ts";
 import * as Ws from "./ws.ts";
 import * as AgentScopeLive from "./process/agentScope.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
+import * as AsarSafeFileSystem from "./AsarSafeFileSystem.ts";
 import * as ProcessLauncher from "./process/ProcessLauncher.ts";
 import * as SpawnWorker from "./process/SpawnWorker.ts";
 import * as NodePtyAdapter from "./terminal/NodePtyAdapter.ts";
@@ -177,6 +178,7 @@ import * as SourceControlProviderRegistry from "./sourceControl/SourceControlPro
 import * as PullRequestReadCache from "./pullRequest/PullRequestReadCache.ts";
 import * as SourceControlRateLimit from "@cocode/source-control-core/server/SourceControlRateLimit";
 import * as SourceControlRepositoryService from "./sourceControl/SourceControlRepositoryService.ts";
+import * as SourceControlSignIn from "./sourceControl/SourceControlSignIn.ts";
 import * as WorktreeSetupTracker from "./project/WorktreeSetupTracker.ts";
 import * as Observability from "./observability/Observability.ts";
 import * as HeapSnapshot from "./observability/HeapSnapshot.ts";
@@ -387,8 +389,10 @@ const layerRelayClient = Layer.unwrap(
   }),
 ).pipe(Layer.provide(ManagedPolicy.layer));
 
-// NodeServices and NodeHttpServer each output Node's own spawner, so each is followed by this one.
+// NodeServices and NodeHttpServer each output Node's own spawner and file system, so each is
+// followed by these.
 const layerSpawner = SpawnWorker.layerServer.pipe(Layer.provide(NodeServices.layer));
+const layerFileSystem = AsarSafeFileSystem.layer.pipe(Layer.provide(NodeServices.layer));
 
 // NodeHttpServer.layer also outputs NodeServices, whose spawner would shadow the wrapped one.
 const makeLayerHttpServer = (bindHost: string) =>
@@ -420,7 +424,7 @@ const makeLayerHttpServer = (bindHost: string) =>
               // `threshold` when context takeover is disabled).
               websocket: { perMessageDeflate: true },
             },
-          ).pipe(Layer.merge(layerSpawner));
+          ).pipe(Layer.merge(layerSpawner), Layer.merge(layerFileSystem));
         }),
       ),
     ),
@@ -428,7 +432,9 @@ const makeLayerHttpServer = (bindHost: string) =>
 
 const layerPlatformServices = DocumentText.layer.pipe(
   Layer.provideMerge(ProcessLauncher.layerServer),
-  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, layerSpawner)),
+  Layer.provideMerge(
+    Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, layerSpawner, layerFileSystem),
+  ),
 );
 
 const layerPersistence = Layer.empty.pipe(Layer.provideMerge(SqlitePersistence.layerConfig));
@@ -527,6 +533,9 @@ const layerVcs = Layer.empty.pipe(
   Layer.provideMerge(layerGitWorkflow),
   Layer.provideMerge(layerReview),
   Layer.provideMerge(layerSourceControlRepositoryService),
+  Layer.provideMerge(
+    SourceControlSignIn.layer.pipe(Layer.provide(layerSourceControlProviderRegistry)),
+  ),
   Layer.provideMerge(layerProjectCloneTracker),
   Layer.provideMerge(
     VcsStatusBroadcaster.layer.pipe(
@@ -819,6 +828,8 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     ),
     Layer.provideMerge(SecretCheck.layer),
     Layer.provideMerge(SecretResolver.layer),
+    // Above the settings it writes when a theme is applied.
+    Layer.provideMerge(EnvironmentTheme.layer),
     Layer.provideMerge(layerServerSettings),
     Layer.provideMerge(layerSourceControlProviderRegistry),
     Layer.provideMerge(layerGit),
@@ -828,12 +839,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   )
   .pipe(
     Layer.provideMerge(
-      Layer.mergeAll(
-        Keybindings.layer,
-        EnvironmentTheme.layer,
-        ThemeWallpaperStore.layer,
-        UsageLimitSources.layer,
-      ),
+      Layer.mergeAll(Keybindings.layer, ThemeWallpaperStore.layer, UsageLimitSources.layer),
     ),
     Layer.provideMerge(ProviderRegistry.layer),
     Layer.provideMerge(

@@ -290,8 +290,16 @@ function SidebarUpdateControl() {
 
     if (runsEverything) {
       setIsConfirmingEverything(true);
+      // Machines that still cache an older latest version add their rows while the dialog is open.
       setProviderCheck("dialog");
-      void checkProviderUpdates({ quiet: true }).finally(() => setProviderCheck(null));
+      // With no app update on offer, a newer build found now adds this app's row too.
+      const appCheck =
+        bridge && action === "none" && canCheckForUpdate(state)
+          ? syncDesktopUpdateFeedToken(bridge, auth.getToken).then(() => bridge.checkForUpdate())
+          : undefined;
+      void Promise.allSettled([appCheck, checkProviderUpdates({ quiet: true })]).then(() =>
+        setProviderCheck(null),
+      );
       return;
     }
 

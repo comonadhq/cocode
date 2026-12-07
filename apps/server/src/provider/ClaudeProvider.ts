@@ -1,6 +1,3 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- the Claude SDK requires a native process callback.
-import * as NodeChildProcess from "node:child_process";
-
 import { resolveProviderProbeTimeoutMs } from "@cocode/provider-core/server/snapshotProbe";
 import {
   type ClaudeSettings,
@@ -21,8 +18,8 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { createModelCapabilities } from "@cocode/shared/model";
-import { envTrampoline, supportsEnvChdir } from "@cocode/shared/envTrampoline";
 import * as HostProcess from "@cocode/shared/HostProcess";
+import * as LaunchedChild from "../process/launchedChild.ts";
 import { resolveSpawnCommand } from "@cocode/shared/shell";
 import {
   query as claudeQuery,
@@ -238,14 +235,17 @@ const CLAUDE_CAPABILITIES_PROBE_SETTING_SOURCES = [
   "local",
 ] as const satisfies ReadonlyArray<SettingSource>;
 
-function spawnClaudeProbe({ command, args, cwd, env, signal }: ClaudeSpawnOptions) {
-  const launch = envTrampoline(command, args, cwd);
-  return NodeChildProcess.spawn(launch?.command ?? command, launch?.args ?? args, {
-    ...(launch === undefined ? { cwd } : {}),
-    env,
-    signal,
-    stdio: ["pipe", "pipe", "ignore"],
-  });
+/**
+ * The SDK's own spawn forks the whole server on Linux and hands libuv the workspace as cwd, so a
+ * mount that stops answering freezes the server. The server's spawner launches the CLI from the
+ * process launcher and enters the cwd in the child.
+ */
+export function spawnClaudeProbeThroughLauncher(launch: LaunchedChild.Spawn) {
+  return ({ command, args, cwd, env, signal }: ClaudeSpawnOptions) =>
+    // The probe ignores stderr.
+    launch(command, args, { cwd, env, signal, stdio: ["pipe", "pipe", "ignore"] }) as ReturnType<
+      NonNullable<ClaudeQueryOptions["spawnClaudeCodeProcess"]>
+    >;
 }
 
 function spawnWindowsClaudeProbe({ command, args, cwd, env, signal }: ClaudeSpawnOptions) {
@@ -499,8 +499,10 @@ const probeClaudeCapabilities = (
     const spawnProcess =
       platform === "win32"
         ? spawnWindowsClaudeProbe
-        : platform === "linux" && (yield* Effect.promise(supportsEnvChdir))
-          ? spawnClaudeProbe
+        : platform === "linux"
+          ? spawnClaudeProbeThroughLauncher(
+              LaunchedChild.makeLaunch(yield* ChildProcessSpawner.ChildProcessSpawner),
+            )
           : undefined;
     return yield* Effect.tryPromise({
       try: async () => {
@@ -623,7 +625,11 @@ export const probeClaudeWorkspaceSnapshot = Effect.fn("probeClaudeWorkspaceSnaps
   machineSnapshot: ServerProvider,
   cwd: string,
   environment?: NodeJS.ProcessEnv,
-): Effect.fn.Return<ProviderWorkspaceSnapshot, never, FileSystem.FileSystem | Path.Path> {
+): Effect.fn.Return<
+  ProviderWorkspaceSnapshot,
+  never,
+  ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path
+> {
   if (!claudeSettings.enabled) return machineSnapshot;
   const skills = yield* discoverClaudeSkills(claudeSettings, cwd, environment);
   const fileSystem = yield* FileSystem.FileSystem;

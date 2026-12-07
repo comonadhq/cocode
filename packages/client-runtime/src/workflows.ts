@@ -6,6 +6,7 @@ import {
   WorkflowReferenceKind,
   type WorkflowQuestion,
   type WorkflowRun,
+  type WorkflowRunDetail,
   type WorkflowRunReference,
   type WorkflowRunsSnapshot,
   type WorkflowRunSubject,
@@ -97,6 +98,34 @@ export function workflowRunRefreshKey(
 ): unknown {
   const run = snapshot?.runs.find((candidate) => candidate.runId === runId);
   return run === undefined || run.endedAt === null ? snapshot : run.updatedAt;
+}
+
+/**
+ * The list with a run it leaves out, as read on its own, so a link to an old run still opens on
+ * it and its questions can be answered.
+ */
+export function withWorkflowRun(
+  snapshot: WorkflowRunsSnapshot,
+  detail: WorkflowRunDetail | null,
+): WorkflowRunsSnapshot {
+  if (detail === null || snapshot.runs.some((run) => run.runId === detail.run.runId)) {
+    return snapshot;
+  }
+  return {
+    ...snapshot,
+    runs: [...snapshot.runs, detail.run],
+    questions: [...snapshot.questions, ...(detail.questions ?? [])],
+  };
+}
+
+/** The runs `node` invoked: the detail reaches past the list's window, and the list's copies are live. */
+export function workflowRunChildren(
+  node: WorkflowRunNode,
+  detail: Pick<WorkflowRunDetail, "children"> | null | undefined,
+): ReadonlyArray<WorkflowRun> {
+  const children = new Map((detail?.children ?? []).map((child) => [child.runId, child]));
+  for (const { run } of node.children) children.set(run.runId, run);
+  return [...children.values()];
 }
 
 export interface WorkflowRunNode {
@@ -315,7 +344,7 @@ function workflowListedKind(
 }
 
 /** The first run among these, or the runs they invoked, that itself asks a question listed under this kind. */
-export function workflowRunAskingKind(
+function workflowRunAskingKind(
   workflows: ReadonlyArray<WorkflowSummary>,
   nodes: ReadonlyArray<WorkflowRunNode>,
   kind: string,
@@ -928,10 +957,22 @@ export function workflowStepReferences(
   return references.filter((reference) => reference.steps.includes(step));
 }
 
+const tenthFormats = new Map<string | undefined, Intl.NumberFormat>();
+
 /** A step's time in one shape down a column: 0.3s, 9.7s, 12s, then minutes. */
-export function workflowStepTime(ms: number): string {
+export function workflowStepTime(ms: number, locale?: string | undefined): string {
   if (ms < 9_950 && ms % 1000 !== 0) {
-    return `${(Math.max(ms, 100) / 1000).toFixed(1)}s`;
+    let format = tenthFormats.get(locale);
+    if (!format) {
+      format = new Intl.NumberFormat(locale, {
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1,
+      });
+      tenthFormats.set(locale, format);
+    }
+    // Round with toFixed first: Intl rounds 1.45 up to 1.5, where the column has always read 1.4.
+    const seconds = format.format(Number((Math.max(ms, 100) / 1000).toFixed(1)));
+    return `${seconds}s`;
   }
   const seconds = Math.round(ms / 1000);
   if (seconds < 60) return `${seconds}s`;
@@ -1041,7 +1082,12 @@ export function workflowOneLine(text: string): string {
     .replace(/(`+)(.+?)\1(?!`)/g, (_, _ticks, inner: string) => `\0${code.push(inner) - 1}\0`);
   const plain = stripMarkdownLinks(stripped)
     .replace(/(?<![\p{L}\p{M}\p{N}_/])(__|_)(\S(?:.*?\S)?)\1(?![\p{L}\p{M}\p{N}_/])/gu, "$2")
-    .replace(/(\*\*|\*)(\S(?:.*?\S)?)\1/g, "$2")
+    // A glob star is not an emphasis delimiter: none opens beside a path separator or as `*.ext`,
+    // and none closes after a separator, so `src/**/*.ts` and `*.ts,*.tsx` stay as written.
+    .replace(
+      /(?<![/\\*])(?!\*\.[\p{L}\p{N}_{*])(\*{1,3})(?![*/])(\S(?:.*?\S)??)(?<![/\\*])\1(?!\*)/gu,
+      "$2",
+    )
     .replace(/\0(\d+)\0/g, (match, index: string) => code[Number(index)] ?? match);
   const end = plain.search(/[.!?](\s|$)/);
   return end === -1 ? plain : plain.slice(0, end + 1);

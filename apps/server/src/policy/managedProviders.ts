@@ -21,6 +21,7 @@ import { acpRegistryClient } from "@cocode/provider-acp-registry/client";
 import { cursorClient } from "@cocode/provider-cursor/client";
 import { fxClient } from "@cocode/provider-fx/client";
 import { grokClient } from "@cocode/provider-grok/client";
+import { kiroClient } from "@cocode/provider-kiro/client";
 import { museClient } from "@cocode/provider-muse/client";
 import { openCodeClient } from "@cocode/provider-opencode/client";
 import { piClient } from "@cocode/provider-pi/client";
@@ -47,6 +48,7 @@ const PACKAGED_CLIENTS: ReadonlyArray<ProviderClientDefinition> = [
   cursorClient,
   grokClient,
   fxClient,
+  kiroClient,
   museClient,
   openCodeClient,
   piClient,

@@ -1,5 +1,4 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Layer from "effect/Layer";
 import { assert, it } from "@effect/vitest";
@@ -412,9 +411,9 @@ it.effect(
       const h = yield* makeHarness(browserMethod, true);
       const flow = yield* h.controller.start("owner", Effect.void, "browser");
       yield* h.phase("waiting");
-      yield* requirePresent(h.controller.respond)("owner", {
+      yield* h.controller.respond!("owner", {
         instanceId,
-        flowId: requirePresent(flow.flowId),
+        flowId: flow.flowId!,
         interactionId: "consent",
         response: { type: "browser", action: "accept" },
       });

@@ -1,3 +1,5 @@
+import { useAtomValue } from "@effect/atom-react";
+import { clientHostEnvironmentAtom } from "~/state/clientHostEnvironment";
 import { filePreviewDelimiter } from "@cocode/shared/delimitedPreview";
 import type { AssetResource, EnvironmentId, ScopedThreadRef } from "@cocode/contracts";
 import { formatAttachmentSize } from "@cocode/client-runtime/state/attachments";
@@ -110,6 +112,8 @@ export function AttachmentFilePreview(props: {
   onRemove?: () => void;
   onClose?: () => void;
 }) {
+  const isClientHost = useAtomValue(clientHostEnvironmentAtom(props.asset?.environmentId ?? null));
+  const isLocalFile = !!props.file || isClientHost;
   const kind = filePreviewKind(props);
   const officeKind = officePreviewKind(props);
   const delimiter = filePreviewDelimiter(props);
@@ -242,6 +246,7 @@ export function AttachmentFilePreview(props: {
   const defaultWordWrap = useClientSettings((settings) => settings.wordWrap);
   const [wordWrapOverride, setWordWrapOverride] = useState<boolean | null>(null);
   const wordWrap = wordWrapOverride ?? defaultWordWrap;
+  const visibleContent = needsText ? content : null;
   const showsRawText =
     failure === null &&
     needsText &&
@@ -301,6 +306,7 @@ export function AttachmentFilePreview(props: {
         name={props.name}
         src={url}
         sizeBytes={props.sizeBytes}
+        isLocalFile={isLocalFile}
         onRetry={() => setRevision((value) => value + 1)}
         delimiter={rendered ? delimiter : null}
         copyContents={copyContents}
@@ -338,6 +344,7 @@ export function AttachmentFilePreview(props: {
       src={url}
       name={props.name}
       kind={kind}
+      isLocalFile={isLocalFile}
       onRetry={() => setRevision((value) => value + 1)}
     />
   ) : kind === "font" ? (
@@ -351,6 +358,7 @@ export function AttachmentFilePreview(props: {
         name={props.name}
         kind={officeKind}
         sizeBytes={props.sizeBytes}
+        isLocalFile={isLocalFile}
       />
     </Suspense>
   ) : kind === "pdf" || kind === "html" ? (
@@ -358,6 +366,7 @@ export function AttachmentFilePreview(props: {
       src={url}
       title={props.name}
       pdf={kind === "pdf"}
+      isLocalFile={isLocalFile}
       htmlRender={props.htmlRender === true}
       threadRef={props.threadRef}
       documentKey={
@@ -389,7 +398,8 @@ export function AttachmentFilePreview(props: {
       src={url}
       name={props.name}
       mimeType={props.mimeType}
-      onError={() => setError("Unable to load image.")}
+      isLocalFile={isLocalFile}
+      onError={setError}
     />
   ) : (
     <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 px-6 text-center">
@@ -443,12 +453,14 @@ export function AttachmentFilePreview(props: {
             <WrapTextIcon className="size-3.5" />
           </FileSurfaceAction>
         ) : null}
-        {failure === null && (content || streamsText) ? (
+        {failure === null && (visibleContent || streamsText) ? (
           <FileSurfaceAction
-            label={isCopied ? "Copied" : content?.truncated ? "Copy preview" : "Copy contents"}
+            label={
+              isCopied ? "Copied" : visibleContent?.truncated ? "Copy preview" : "Copy contents"
+            }
             onPress={() => {
-              if (content) {
-                void copyToClipboard(content.text, undefined);
+              if (visibleContent) {
+                void copyToClipboard(visibleContent.text, undefined);
                 return;
               }
               const copy = copyContents.current;
@@ -494,7 +506,7 @@ export function AttachmentFilePreview(props: {
           </FileSurfaceAction>
         ) : null}
       </div>
-      {content?.truncated ? (
+      {visibleContent?.truncated ? (
         <FileSurfaceNotice>
           Preview limited to the first 1 MB
           {props.sizeBytes > 0 ? ` of a ${sizeFormat.format(props.sizeBytes)} byte file` : ""}. Save

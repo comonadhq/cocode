@@ -16,6 +16,7 @@ import { normalizeNativeMarkdownUrl } from "../lib/markdownLinks";
 import { AsyncResult } from "effect/reactivity";
 import * as Haptics from "expo-haptics";
 import { useEffect, useRef, useState } from "react";
+import { AccessibilityInfo, Platform } from "react-native";
 
 import { useRefreshAssetUrl } from "./assets";
 import { appAtomRegistry } from "./atom-registry";
@@ -34,6 +35,8 @@ import {
   saveImageToLibrary,
   saveVideoToLibrary,
 } from "../lib/saveMediaToLibrary";
+
+const SAVED_CONFIRMATION_MS = 2_000;
 
 function allowsHostMedia(session: SessionGrantInput | null) {
   return session === null || sessionGrantsScope(session, AuthFilesystemReadScope);
@@ -68,11 +71,19 @@ export function useMediaActions(
     source && "resource" in source ? source.resource : null,
   );
   const controller = useRef<AbortController | null>(null);
+  const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const saveImageEnabled = source ? canSaveImageToLibrary(source.mimeType) : false;
   const saveVideoEnabled = source ? canSaveVideoToLibrary(source.mimeType) : false;
   const [busy, setBusy] = useState<"share" | "save-image" | "save-video" | null>(null);
+  const [saved, setSaved] = useState(false);
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- cancels page-owned work and stops updating busy state on unmount
-  useEffect(() => () => controller.current?.abort(), []);
+  useEffect(
+    () => () => {
+      controller.current?.abort();
+      if (savedTimer.current !== null) clearTimeout(savedTimer.current);
+    },
+    [],
+  );
 
   const run = (
     kind: "share" | "save-image" | "save-video",
@@ -146,18 +157,32 @@ export function useMediaActions(
 
   const saveToPhotos = (kind: "save-image" | "save-video") =>
     run(kind, async (source, signal) => {
+      if (savedTimer.current !== null) {
+        clearTimeout(savedTimer.current);
+        savedTimer.current = null;
+      }
+      setSaved(false);
       const file = await localMediaFile(source, signal);
       if (!file) return;
       const save = kind === "save-video" ? saveVideoToLibrary : saveImageToLibrary;
-      const saved =
+      const result =
         signal.aborted || !canReadHostMedia(hostEnvironmentId)
           ? null
           : await settlePromise(() => save(file.uri, source.mimeType, source.name));
       file.dispose();
-      if (saved === null) return;
-      if (AsyncResult.isFailure(saved)) throw squashAtomCommandFailure(saved);
-      if (kind === "save-video" && !signal.aborted) Dialog.alert("Saved to Photos");
+      if (result === null) return;
+      if (AsyncResult.isFailure(result)) throw squashAtomCommandFailure(result);
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      if (!signal.aborted) {
+        setSaved(true);
+        savedTimer.current = setTimeout(() => {
+          savedTimer.current = null;
+          setSaved(false);
+        }, SAVED_CONFIRMATION_MS);
+        if (Platform.OS === "ios") {
+          AccessibilityInfo.announceForAccessibility("Saved to Photos");
+        }
+      }
     });
 
   const reference = source?.reference;
@@ -249,7 +274,8 @@ export function useMediaActions(
     title: reference?.kind === "file" ? reference.path : reference?.url,
     actions,
     sharing: busy === "share",
-    savingVideo: busy === "save-video",
+    saving: busy === "save-image" || busy === "save-video",
+    saved,
     share,
   };
 }

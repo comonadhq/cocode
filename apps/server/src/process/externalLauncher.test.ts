@@ -40,6 +40,9 @@ function makeMockDetachedHandle(input: MockSpawnResult & { readonly onUnref?: ()
     exitCode: input.stall
       ? Effect.never
       : Effect.succeed(ChildProcessSpawner.ExitCode(input.exitCode ?? 0)),
+    exitStatus: input.stall
+      ? Effect.never
+      : Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(input.exitCode ?? 0) }),
     isRunning: Effect.succeed(true),
     kill: () => Effect.void,
     unref: Effect.sync(() => {
@@ -251,6 +254,49 @@ it.effect.skipIf(windowsHost)(
           extendEnv: false,
         })),
       );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+// xdg-mime falls back to `xprop -root` on desktops it does not recognize, which makes a
+// compositor with on-demand Xwayland start an X server whenever a client connects.
+it.effect.skipIf(windowsHost)(
+  "the Linux file-manager probe gives xdg-mime no X display to connect to",
+  () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const binDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cocode-editors-" });
+      for (const name of ["xdg-open", "xdg-mime"]) {
+        const filePath = path.join(binDir, name);
+        yield* fileSystem.writeFileString(filePath, "#!/bin/sh\n");
+        yield* fileSystem.chmod(filePath, 0o755);
+      }
+      const env = { PATH: binDir, DISPLAY: ":0", XDG_CURRENT_DESKTOP: "umbriel" };
+
+      const spawned: ChildProcess.StandardCommand[] = [];
+      yield* Effect.gen(function* () {
+        const launcher = yield* ExternalLauncher.ExternalLauncher;
+        yield* launcher.resolveAvailableEditors();
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            platform: "linux",
+            env,
+            onSpawn: (command) => spawned.push(command),
+            spawnResult: (command) =>
+              command.command === "xdg-mime"
+                ? { stdout: "org.gnome.Nautilus.desktop\n" }
+                : undefined,
+          }),
+        ),
+        Effect.provideService(HostProcess.Environment, env),
+      );
+
+      for (const command of spawned.filter(({ command }) => command === "xdg-mime")) {
+        const inheritsHostEnv = command.options.extendEnv !== false;
+        const display = inheritsHostEnv ? env.DISPLAY : command.options.env?.DISPLAY;
+        assert.isUndefined(display, "xdg-mime would reach the X server through DISPLAY");
+      }
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 

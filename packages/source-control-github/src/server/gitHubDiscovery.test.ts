@@ -11,6 +11,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as TestSourceControlHost from "@cocode/source-control-testing/TestSourceControlHost";
 import * as SourceControlHost from "@cocode/source-control-core/server/SourceControlHost";
 
+import * as GitHubAppSignIn from "./GitHubAppSignIn.ts";
 import * as GitHubCredentials from "./GitHubCredentials.ts";
 import * as GitHubRest from "./GitHubRest.ts";
 import * as GitHubSourceControlProvider from "./GitHubSourceControlProvider.ts";
@@ -27,6 +28,7 @@ const makeDiscovery = (credential: GitHubRest.GitHubRest["Service"]["credential"
     Effect.provide(
       Layer.mergeAll(
         Layer.mock(GitHubRest.GitHubRest)({ credential }),
+        Layer.mock(GitHubAppSignIn.GitHubAppSignIn)({ enabled: false }),
         TestSourceControlHost.layer(),
         FileSystem.layerNoop({}),
       ),
@@ -137,6 +139,7 @@ it.effect.each([
               });
             },
           }),
+          Layer.mock(GitHubAppSignIn.GitHubAppSignIn)({ enabled: false }),
           FileSystem.layerNoop({}),
           Layer.effect(
             SourceControlHost.SourceControlHost,

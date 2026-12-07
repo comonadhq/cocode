@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { FilePasswordPrompt } from "./FilePasswordPrompt";
 import {
   useEffect,
@@ -11,8 +12,12 @@ import {
   type RefObject,
 } from "react";
 import { PasswordResponses, TextLayer, type PDFDocumentProxy } from "pdfjs-dist";
-import { ChevronDownIcon, ChevronUpIcon, MinusIcon, PlusIcon, ScanIcon } from "lucide-react";
-import { Input } from "~/components/ui/input";
+import { ChevronDownIcon, ChevronUpIcon, MinusIcon, PlusIcon, XIcon } from "lucide-react";
+import { Button } from "~/components/ui/button";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/input-group";
+import { cn } from "~/lib/utils";
+import { resolveShortcutCommand } from "~/keybindings";
+import { primaryServerKeybindingsAtom } from "~/state/server";
 import { observeResize } from "~/lib/observeResize";
 import {
   FileSurfaceAction,
@@ -21,6 +26,7 @@ import {
   selectRenderedContentOnSelectAll,
 } from "./fileSurfaceChrome";
 import { readBoundedDocument } from "./readBoundedDocument";
+import { previewDownloadFailure, type PreviewFailure } from "./previewFailure";
 import { previewErrorText } from "./previewFailureMessages";
 import { openPdf, type SharedPdfWorker } from "./pdfDocument";
 import {
@@ -242,6 +248,7 @@ function PdfPage(props: {
 export default function PdfViewer(props: {
   src: string;
   title: string;
+  isLocalFile?: boolean | undefined;
   positionKey?: string;
   initialView?: PdfViewState;
   onViewChange?: (view: PdfViewState) => void;
@@ -249,6 +256,7 @@ export default function PdfViewer(props: {
   onOpenLink?: (url: string, event: MouseEvent) => void;
   actions?: ReactNode;
 }) {
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const [savedPosition] = useState(() =>
     props.positionKey === undefined ? undefined : positions.get(props.positionKey),
   );
@@ -257,6 +265,9 @@ export default function PdfViewer(props: {
   );
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [downloadTooLarge, setDownloadTooLarge] = useState<PreviewFailure | null>(null);
+  const [loadAnyway, setLoadAnyway] = useState(false);
+  const allowLargeFile = props.isLocalFile === true || loadAnyway;
   const [incorrectPassword, setIncorrectPassword] = useState<boolean | null>(null);
   const submitPassword = useRef<((password: string) => void) | null>(null);
   const [revision, setRevision] = useState(0);
@@ -265,6 +276,7 @@ export default function PdfViewer(props: {
   const [pageWidth, setPageWidth] = useState(612);
   const [viewport, setViewport] = useState({ width: 600, height: 800 });
   const [scrolled, setScrolled] = useState({ top: 0, width: 0, pdf });
+  const [findOpen, setFindOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [matches, setMatches] = useState<number[]>([]);
   const [finding, setFinding] = useState(false);
@@ -274,6 +286,19 @@ export default function PdfViewer(props: {
   const find = useRef<HTMLInputElement>(null);
   const zoomAnchor = useRef<{ page: number; offset: number; width: number } | null>(null);
   const initialPage = initialView.page;
+  const ready = pdf !== null && error === null;
+  // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Focus the Find input once it mounts.
+  useLayoutEffect(() => {
+    if (ready && findOpen) find.current?.focus({ preventScroll: true });
+  }, [ready, findOpen]);
+  const closeFind = () => {
+    scroll.current?.focus({ preventScroll: true });
+    setFindOpen(false);
+    setQuery("");
+    setMatches([]);
+    setFindError(null);
+    setFinding(false);
+  };
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Own the PDF fetch, load timeout, and pdf.js document task across source changes, retries, and unmounts.
   useEffect(() => {
     const controller = new AbortController();
@@ -286,15 +311,16 @@ export default function PdfViewer(props: {
         void task?.destroy();
         props.sharedWorker?.current?.worker.destroy();
       }, 30_000);
-    let timeout = startTimeout();
+    let timeout = allowLargeFile ? undefined : startTimeout();
     void readBoundedDocument(
       props.src,
       controller.signal,
-      50 * 1024 * 1024,
-      revision > 0 ? "reload" : "default",
+      allowLargeFile ? Infinity : 50 * 1024 * 1024,
+      { cache: revision > 0 ? "reload" : "default" },
     )
       .then(async (bytes) => {
         controller.signal.throwIfAborted();
+        if (timeout === undefined) timeout = startTimeout();
         task = openPdf(bytes, props.sharedWorker);
         task.onPassword = (updatePassword: (password: string) => void, reason: number) => {
           if (controller.signal.aborted) return;
@@ -329,8 +355,10 @@ export default function PdfViewer(props: {
         setPdf(document);
       })
       .catch((cause: unknown) => {
-        if (!disposed && !controller.signal.aborted)
+        if (!disposed && !controller.signal.aborted) {
+          setDownloadTooLarge(previewDownloadFailure(cause));
           setError(previewErrorText(cause, "Unable to open PDF."));
+        }
       })
       .finally(() => clearTimeout(timeout));
     return () => {
@@ -340,7 +368,19 @@ export default function PdfViewer(props: {
       clearTimeout(timeout);
       void task?.destroy();
     };
-  }, [props.src, props.sharedWorker, revision, initialPage, savedPosition]);
+  }, [props.src, props.sharedWorker, revision, initialPage, savedPosition, allowLargeFile]);
+  const retry = () => {
+    closeFind();
+    setError(null);
+    setDownloadTooLarge(null);
+    setPdf(null);
+    setRevision((value) => value + 1);
+  };
+  const showLoadAnyway = downloadTooLarge !== null && !allowLargeFile;
+  const loadLargePdf = () => {
+    setLoadAnyway(true);
+    retry();
+  };
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- Measure the PDF viewport before paint and observe resizes for fit-width sizing and visible-page selection.
   useLayoutEffect(() => {
     const node = scroll.current;
@@ -478,173 +518,225 @@ export default function PdfViewer(props: {
       clearTimeout(timer);
     };
   }, [pdf, query]);
+  const nextMatch = () => {
+    if (!matches.length) return;
+    const next = (match + 1) % matches.length;
+    setMatch(next);
+    showPage(matches[next]!);
+  };
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-1 border-b border-border/60 px-2 py-1 text-xs">
-        <span className="mr-auto px-1 tabular-nums" aria-live="polite">
-          {pdf ? `${current + 1} / ${pdf.numPages} page${pdf.numPages === 1 ? "" : "s"}` : "PDF"}
-        </span>
-        <FileSurfaceAction
-          label="Previous page"
-          disabled={!pdf || current === 0}
-          onPress={() => showPage(current - 1)}
-        >
-          <ChevronUpIcon className="size-3.5" />
-        </FileSurfaceAction>
-        <FileSurfaceAction
-          label="Next page"
-          disabled={!pdf || current + 1 >= pdf.numPages}
-          onPress={() => showPage(current + 1)}
-        >
-          <ChevronDownIcon className="size-3.5" />
-        </FileSurfaceAction>
-        <FileSurfaceAction
-          label="Zoom out"
-          disabled={scale <= PDF_MIN_ZOOM}
-          onPress={() => changeZoom(stepPdfZoom(scale, -1))}
-        >
-          <MinusIcon className="size-3.5" />
-        </FileSurfaceAction>
-        <span className="min-w-14 text-center tabular-nums">
-          {zoom === null ? "Fit width" : `${Math.round(scale * 100)}%`}
-        </span>
-        <FileSurfaceAction
-          label="Zoom in"
-          disabled={scale >= PDF_MAX_ZOOM}
-          onPress={() => changeZoom(stepPdfZoom(scale, 1))}
-        >
-          <PlusIcon className="size-3.5" />
-        </FileSurfaceAction>
-        <FileSurfaceAction
-          label="Fit width"
-          onPress={() => {
-            changeZoom(null);
-            scroll.current?.scrollTo({ left: 0 });
-          }}
-        >
-          <ScanIcon className="size-3.5" />
-        </FileSurfaceAction>
-        <div className="w-28">
-          {/* Native search inputs clear on Escape even during IME composition. */}
-          <Input
-            ref={find}
-            size="compact"
-            type="text"
-            role="searchbox"
-            aria-label="Find in PDF"
-            placeholder="Find in PDF"
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setMatches([]);
-              setFindError(null);
-            }}
-            onKeyDown={(event) => {
-              if (event.key !== "Escape" || event.nativeEvent.isComposing || event.keyCode === 229)
-                return;
-              if (!query && !event.repeat) return;
-              event.stopPropagation();
-              setQuery("");
-            }}
-          />
-        </div>
-        {query ? (
-          <>
-            <span role="status">
-              {finding
-                ? "Searching…"
-                : (findError ?? `${matches.length ? match + 1 : 0}/${matches.length}`)}
-            </span>
-            <FileSurfaceAction
-              label="Next matching page"
-              disabled={!matches.length}
-              onPress={() => {
-                const next = (match + 1) % matches.length;
-                setMatch(next);
-                showPage(matches[next]!);
+    <div
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+      onKeyDown={(event) => {
+        if (
+          !ready ||
+          event.defaultPrevented ||
+          event.nativeEvent.isComposing ||
+          event.keyCode === 229
+        )
+          return;
+        if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
+        if (findOpen && event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          closeFind();
+          return;
+        }
+        const command = resolveShortcutCommand(event, keybindings, {
+          context: { previewFocus: true, previewOpen: true, rightPanelOpen: true },
+        });
+        if (command !== "preview.find") return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (findOpen) {
+          find.current?.focus({ preventScroll: true });
+          find.current?.select();
+        } else {
+          setFindOpen(true);
+        }
+      }}
+    >
+      {ready ? (
+        <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-y-1 border-b border-border/60 px-1 py-1 text-xs">
+          <span className="mr-auto px-1 whitespace-nowrap tabular-nums" aria-live="polite">
+            {`${current + 1} / ${pdf.numPages} page${pdf.numPages === 1 ? "" : "s"}`}
+          </span>
+          <FileSurfaceAction
+            label="Previous page"
+            disabled={current === 0}
+            onPress={() => showPage(current - 1)}
+          >
+            <ChevronUpIcon className="size-3.5" />
+          </FileSurfaceAction>
+          <FileSurfaceAction
+            label="Next page"
+            disabled={current + 1 >= pdf.numPages}
+            onPress={() => showPage(current + 1)}
+          >
+            <ChevronDownIcon className="size-3.5" />
+          </FileSurfaceAction>
+          <FileSurfaceAction
+            label="Zoom out"
+            disabled={scale <= PDF_MIN_ZOOM}
+            onPress={() => changeZoom(stepPdfZoom(scale, -1))}
+          >
+            <MinusIcon className="size-3.5" />
+          </FileSurfaceAction>
+          <div className="shrink-0">
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              aria-label="Fit width"
+              onClick={() => {
+                changeZoom(null);
+                scroll.current?.scrollTo({ left: 0 });
               }}
             >
-              <ChevronDownIcon className="size-3.5" />
-            </FileSurfaceAction>
-          </>
-        ) : null}
-        {props.actions}
-      </div>
-      <div
-        ref={scroll}
-        role="region"
-        aria-label={props.title}
-        tabIndex={0}
-        className="relative min-h-0 min-w-0 w-full flex-1 overflow-auto scrollbar-gutter-stable bg-muted/40"
-        onScroll={(event) => {
-          setScrolled({ top: event.currentTarget.scrollTop, width, pdf });
-          saveView(event.currentTarget);
-        }}
-        onKeyDown={(event) => {
-          if ((event.ctrlKey || event.metaKey) && event.key === "f") {
-            event.preventDefault();
-            event.stopPropagation();
-            find.current?.focus();
-            return;
-          }
-          selectRenderedContentOnSelectAll(event);
-        }}
-      >
-        {error ? (
-          <FileSurfaceFailure
-            message={error}
-            onRetry={() => {
-              setError(null);
-              setPdf(null);
-              setRevision((value) => value + 1);
-            }}
-          />
-        ) : incorrectPassword !== null ? (
-          <FilePasswordPrompt
-            incorrect={incorrectPassword}
-            onSubmit={(password) => {
-              setIncorrectPassword(null);
-              submitPassword.current?.(password);
-            }}
-          />
-        ) : !pdf ? (
-          <FileSurfaceLoading />
-        ) : (
-          <div
-            className="relative"
-            style={{
-              height: `max(${offsets.at(-1) ?? 0}px, calc(100% + ${(offsets.at(-2) ?? 16) - 16}px))`,
-              minWidth: width + 32,
-            }}
-          >
-            {visible.map(({ index, ratio }) => (
-              <div
-                key={index}
-                className="absolute bg-white shadow-sm"
-                style={
-                  {
-                    top: offsets[index],
-                    left: Math.max(16, (viewport.width - width) / 2),
-                    width,
-                    height: width * ratio,
-                    "--total-scale-factor": 1,
-                  } as CSSProperties
-                }
-              >
-                <PdfPage
-                  document={pdf}
-                  index={index}
-                  width={width}
-                  query={query}
-                  onSize={onSize}
-                  onError={setError}
-                  onPageLink={showPage}
-                  onOpenLink={props.onOpenLink}
-                />
-              </div>
-            ))}
+              {zoom === null ? "Fit width" : `${Math.round(scale * 100)}%`}
+            </Button>
           </div>
-        )}
+          <FileSurfaceAction
+            label="Zoom in"
+            disabled={scale >= PDF_MAX_ZOOM}
+            onPress={() => changeZoom(stepPdfZoom(scale, 1))}
+          >
+            <PlusIcon className="size-3.5" />
+          </FileSurfaceAction>
+          {props.actions}
+        </div>
+      ) : null}
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+        {ready && findOpen ? (
+          <div className="absolute top-2 right-3 z-10 w-[min(18rem,calc(100%-1.5rem))]">
+            <InputGroup variant="popover" size="lg" role="search" aria-label="Find in PDF">
+              <InputGroupInput
+                ref={find}
+                size="sm"
+                type="text"
+                role="searchbox"
+                aria-label="Find in PDF"
+                placeholder="Find in PDF"
+                spellCheck={false}
+                autoComplete="off"
+                value={query}
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  setMatches([]);
+                  setFindError(null);
+                }}
+                onKeyDown={(event) => {
+                  if (
+                    event.key !== "Enter" ||
+                    event.nativeEvent.isComposing ||
+                    event.keyCode === 229
+                  )
+                    return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  nextMatch();
+                }}
+              />
+              <InputGroupAddon align="inline-end" inset="pill">
+                {query && !findError ? (
+                  <span role="status" className="pr-1 text-xs tabular-nums text-muted-foreground">
+                    {finding ? "Searching…" : `${matches.length ? match + 1 : 0}/${matches.length}`}
+                  </span>
+                ) : null}
+                {query ? (
+                  <Button
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label="Next matching page"
+                    disabled={!matches.length}
+                    onClick={nextMatch}
+                  >
+                    <ChevronDownIcon />
+                  </Button>
+                ) : null}
+                <Button size="icon-xs" variant="ghost" aria-label="Close find" onClick={closeFind}>
+                  <XIcon />
+                </Button>
+              </InputGroupAddon>
+            </InputGroup>
+            {findError ? (
+              <p role="status" className="mt-1 rounded-md bg-popover p-2 text-xs text-destructive">
+                {findError}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+        <div
+          ref={scroll}
+          role="region"
+          aria-label={props.title}
+          tabIndex={0}
+          data-workspace-focus-default
+          className={cn(
+            "relative min-h-0 min-w-0 w-full flex-1 overflow-auto scrollbar-gutter-stable bg-muted/40",
+            !ready && "flex flex-col",
+          )}
+          onScroll={(event) => {
+            setScrolled({ top: event.currentTarget.scrollTop, width, pdf });
+            saveView(event.currentTarget);
+          }}
+          onKeyDown={ready ? selectRenderedContentOnSelectAll : undefined}
+        >
+          {error ? (
+            <FileSurfaceFailure
+              message={error}
+              actions={showLoadAnyway ? undefined : props.actions}
+              onRetry={downloadTooLarge ? undefined : retry}
+              downloadSize={{ src: props.src, sizeBytes: downloadTooLarge?.sizeBytes }}
+              onLoadAnyway={showLoadAnyway ? loadLargePdf : undefined}
+            />
+          ) : incorrectPassword !== null ? (
+            <FilePasswordPrompt
+              incorrect={incorrectPassword}
+              onSubmit={(password) => {
+                setIncorrectPassword(null);
+                submitPassword.current?.(password);
+              }}
+            />
+          ) : !pdf ? (
+            <FileSurfaceLoading />
+          ) : (
+            <div
+              className="relative"
+              style={{
+                height: `max(${offsets.at(-1) ?? 0}px, calc(100% + ${(offsets.at(-2) ?? 16) - 16}px))`,
+                minWidth: width + 32,
+              }}
+            >
+              {visible.map(({ index, ratio }) => (
+                <div
+                  key={index}
+                  className="absolute bg-white shadow-sm"
+                  style={
+                    {
+                      top: offsets[index],
+                      left: Math.max(16, (viewport.width - width) / 2),
+                      width,
+                      height: width * ratio,
+                      "--total-scale-factor": 1,
+                    } as CSSProperties
+                  }
+                >
+                  <PdfPage
+                    document={pdf}
+                    index={index}
+                    width={width}
+                    query={query}
+                    onSize={onSize}
+                    onError={setError}
+                    onPageLink={showPage}
+                    onOpenLink={props.onOpenLink}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

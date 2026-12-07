@@ -48,6 +48,11 @@ export const PROVIDER_CHIP_ICONS: Readonly<
     source: require("../../assets/context-chip-icons/provider-grok.png"),
     tintsIcon: true,
   },
+  kiro: {
+    source: require("../../assets/context-chip-icons/provider-kiro.png"),
+    tintsIcon: false,
+    accent: "#9046FF",
+  },
   muse: {
     source: require("../../assets/context-chip-icons/provider-muse.png"),
     tintsIcon: false,

@@ -64,7 +64,7 @@ const cursorBackendUrl = await vi.hoisted(async () => {
   return url;
 });
 
-const { Agent, ConfigurationError } = loadCursorSdk();
+const { Agent, AgentBusyError, ConfigurationError } = loadCursorSdk();
 
 describe("CursorAdapterV2", () => {
   it.effect.each([
@@ -2815,20 +2815,85 @@ describe("CursorAdapterV2", () => {
         );
         yield* Effect.promise(() => agent.send("Commit hello.txt."));
 
-        assert.deepEqual(yield* Deferred.await(backend.requestContext), {
-          commitAttributionMessage: undefined,
-          prAttributionMessage: undefined,
-        });
-        const resume = requirePresent(agent.resume).bind(agent);
+        const context = yield* Deferred.await(backend.requestContext);
+        assert.deepEqual(
+          {
+            commitAttributionMessage: context.commitAttributionMessage,
+            prAttributionMessage: context.prAttributionMessage,
+          },
+          {
+            commitAttributionMessage: undefined,
+            prAttributionMessage: undefined,
+          },
+        );
+        const resume = requirePresent(agent.resumeTurn).bind(agent);
         const resumeWithoutCheckpoint = yield* Effect.tryPromise({
           try: () => resume(),
           catch: (cause) =>
             new CursorAgentSdk.CursorAgentSdkRunnerError({ method: "run.resume", cause }),
         }).pipe(Effect.flip);
-        assert.instanceOf(resumeWithoutCheckpoint.cause, ConfigurationError);
+        assert.instanceOf(resumeWithoutCheckpoint.cause, AgentBusyError);
         yield* Effect.promise(() => agent[Symbol.asyncDispose]());
         assert.deepEqual(backend.analyticsRequests, []);
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("loads ancestor Cursor rules and excludes symlinks to unrelated files", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "cursor-ancestor-rules-" });
+      const workspace = path.join(home, "repo");
+      const rules = path.join(home, ".cursor", "rules");
+      yield* fileSystem.makeDirectory(workspace);
+      yield* fileSystem.makeDirectory(rules, { recursive: true });
+      yield* fileSystem.writeFileString(path.join(home, "AGENTS.md"), "Ancestor markdown fixture.");
+      yield* fileSystem.writeFileString(
+        path.join(rules, "always.mdc"),
+        "---\nalwaysApply: true\n---\nAncestor Cursor fixture.",
+      );
+      if (symlinksSupported) {
+        const outside = path.join(home, "unrelated.mdc");
+        yield* fileSystem.writeFileString(
+          outside,
+          "---\nalwaysApply: true\n---\nUnrelated fixture.",
+        );
+        yield* fileSystem.symlink(outside, path.join(rules, "external.mdc"));
+      }
+      const backend = yield* fakeCursorBackend;
+      yield* scopedProcessEnv({
+        HOME: home,
+        USERPROFILE: home,
+        CURSOR_CONFIG_DIR: path.join(home, ".cursor"),
+      });
+      const agent = yield* Effect.acquireRelease(
+        Effect.promise(() =>
+          Agent.create(
+            makeCursorAgentOptions({
+              apiKey: "synthetic-cursor-api-key",
+              modelSelection: {
+                instanceId: ProviderInstanceId.make("cursor"),
+                model: "composer-2",
+              },
+              runtimePolicy: {
+                runtimeMode: "full-access",
+                interactionMode: "default",
+                cwd: workspace,
+              },
+              threadId: ThreadId.make("cursor-ancestor-rules-thread"),
+              platform: "linux",
+            }),
+          ),
+        ),
+        (agent) => Effect.sync(() => agent.close()),
+      );
+      yield* Effect.promise(() => agent.send("What is 17 + 25?"));
+
+      const context = yield* Deferred.await(backend.requestContext);
+      assert.isTrue(context.raw.includes("Ancestor markdown fixture."));
+      assert.isTrue(context.raw.includes("Ancestor Cursor fixture."));
+      assert.isFalse(context.raw.includes("Unrelated fixture."));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.live("opens a model added to the account after its workspace already ran an agent", () =>
@@ -3872,6 +3937,7 @@ const fakeCursorBackend = Effect.gen(function* () {
   const requestContext = yield* Deferred.make<{
     readonly commitAttributionMessage: string | undefined;
     readonly prAttributionMessage: string | undefined;
+    readonly raw: Buffer;
   }>();
   const requestContextExec = protoField(
     2,
@@ -3917,6 +3983,7 @@ const fakeCursorBackend = Effect.gen(function* () {
                 : Effect.succeed({
                     commitAttributionMessage: protoGet(context, 26)?.toString(),
                     prAttributionMessage: protoGet(context, 27)?.toString(),
+                    raw: context,
                   }),
             );
           }

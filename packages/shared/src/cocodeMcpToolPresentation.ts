@@ -63,6 +63,8 @@ export type CoCodeMcpToolSummaryAction =
   | "environment-link"
   | "environment-unlink"
   | "environment-update"
+  | "theme-read"
+  | "theme-set"
   | "mcp-server-list"
   | "mcp-server-update"
   | "mcp-server-remove"
@@ -466,6 +468,8 @@ const COCODE_MCP_TOOLS: Readonly<Record<string, CoCodeMcpToolDefinition>> = {
     ["Update", "Updating", "Updated", "environment preferences"],
     "environment-update",
   ),
+  cocode_theme_read: tool(["Read", "Reading", "Read", "themes"], "theme-read"),
+  cocode_theme_set: tool(["Set", "Setting", "Set", "the theme"], "theme-set"),
   cocode_mcp_servers_read: tool(["List", "Listing", "Listed", "MCP servers"], "mcp-server-list"),
   cocode_mcp_server_update: tool(
     ["Set up", "Setting up", "Set up", "an MCP server"],

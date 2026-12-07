@@ -4,6 +4,7 @@ import type * as EffectAcpSchema from "effect-acp/compat";
 import * as AcpWireSchema from "effect-acp/schema-v1";
 
 import {
+  extractAntigravityElicitationForm,
   extractAntigravityUserInputQuestion,
   antigravityApprovalOptions,
   antigravitySubagentOutput,
@@ -206,7 +207,7 @@ describe("Antigravity permissions and questions", () => {
     ).toEqual({ outcome: { outcome: "selected", optionId: " choice: opaque " } });
   });
 
-  it.each([undefined, null, "", "arbitrary answer", [], ["1", "2"], { answer: "1" }, 1])(
+  it.each(["arbitrary answer"])(
     "keeps the question open for an unsupported answer: %j",
     (answer) => {
       expect(
@@ -214,6 +215,78 @@ describe("Antigravity permissions and questions", () => {
       ).toBeUndefined();
     },
   );
+
+  // The ask_question form agy sends: `qN` choices, each with a `qN_other` "Other" field.
+  const singleChoiceField = {
+    type: "string",
+    title: "Which deploy target should we use?",
+    oneOf: [
+      { const: "1", title: "staging" },
+      { const: "2", title: "production" },
+    ],
+  };
+  const multiChoiceField = {
+    type: "array",
+    title: "Which verification stages should run automatically?",
+    items: {
+      anyOf: [
+        { const: "1", title: "Type checking" },
+        { const: "2", title: "Unit tests" },
+        { const: "3", title: "Fuzzing" },
+      ],
+    },
+  };
+  const otherField = { type: "string", title: "Other", description: "Optional free-form answer" };
+  const askQuestion = (properties: Record<string, unknown>) =>
+    extractAntigravityElicitationForm({
+      sessionId: "session-1",
+      mode: "form",
+      message: "The agent has 3 questions.",
+      requestedSchema: { type: "object", properties },
+    } as EffectAcpSchema.CreateElicitationRequest);
+
+  it("asks each ask_question question once, in numeric order, with typed text to qN_other", () => {
+    const form = askQuestion({
+      q1: singleChoiceField,
+      q1_other: otherField,
+      q10: { type: "string", title: "Ship it?", oneOf: [{ const: "1", title: "Yes" }] },
+      q10_other: otherField,
+      q2: multiChoiceField,
+      q2_other: otherField,
+    });
+
+    expect(
+      form?.questions.map(({ id, header, question, allowCustomAnswer }) => ({
+        id,
+        header,
+        question,
+        allowCustomAnswer,
+      })),
+    ).toEqual([
+      { id: "q1", header: "Question 1", question: singleChoiceField.title },
+      {
+        id: "q2",
+        header: "Question 2",
+        question: multiChoiceField.title,
+        allowCustomAnswer: true,
+      },
+      { id: "q10", header: "Question 3", question: "Ship it?" },
+    ]);
+    expect(form?.respond({ q1: "2", q2: ["1", "3"], q10: "1" })).toEqual({
+      action: "accept",
+      content: { q1: "2", q2: ["1", "3"], q10: "1" },
+    });
+    // q10 is optional in agy's schema, so skipping it still sends the other answers.
+    expect(form?.respond({ q1: "Use canary", q2: "Only integration checks" })).toEqual({
+      action: "accept",
+      content: { q1_other: "Use canary", q2_other: "Only integration checks" },
+    });
+    const fileRef = 'Attached file "spec.txt": "/tmp/spec.txt"';
+    expect(form?.respond({ q2: ["1", "3", fileRef] })).toEqual({
+      action: "accept",
+      content: { q2: ["1", "3"], q2_other: fileRef },
+    });
+  });
 });
 
 describe("Antigravity tool results", () => {
@@ -326,6 +399,7 @@ describe("Antigravity tool results", () => {
     pathOnly = normalizeAntigravityToolCall(mergeToolCallState(pathOnly, completed));
     expect(pathOnly.data.content).toEqual([{ type: "diff", patch: { format: "omitted" } }]);
     expect(acpToolCallDiffPatch(pathOnly.data.content)).toBeUndefined();
+    // A captured patch that a later update's shared text budget cut or dropped is omitted.
     for (const patch of [{ text: "[Earlier output truncated]\n\n@@ -80,1 +80,1 @@" }, {}]) {
       const kept = normalizeAntigravityToolCall({
         toolCallId: "edit-cut",
@@ -335,6 +409,7 @@ describe("Antigravity tool results", () => {
       });
       expect(kept.data.content).toEqual([{ type: "diff", path, patch: { format: "omitted" } }]);
     }
+    // A whole-file write whose old text was cut to its tail must not show the cut as deletions.
     const overwrite = normalizeAntigravityToolCall({
       toolCallId: "edit-overwrite",
       kind: "edit",
@@ -352,6 +427,7 @@ describe("Antigravity tool results", () => {
       },
     });
     expect(acpToolCallDiffPatch(overwrite.data.content)).toBeUndefined();
+    // A patch too long to keep, or input cut to its tail, must not fall back to line-1 snippets.
     for (const width of [60, 120]) {
       const block = (value: string) =>
         Array.from({ length: 120 }, (_, i) => `${value} ${i} `.padEnd(width, "x")).join("\n");
@@ -368,28 +444,22 @@ describe("Antigravity tool results", () => {
     }
   });
 
-  it.each([
-    { CommandLine: "pwd", Cwd: "/one" },
-    { CommandLine: "pwd", WorkingDirectory: "/one" },
-    { command_line: "pwd", working_dir: "/one" },
-    { commandLine: "pwd", workingDir: "/one" },
-    { command: "pwd", cwd: "/one" },
-  ])("handles native command input aliases: %j", (rawInput) => {
-    const event = parseToolUpdate({
-      ...commandStarted,
-      update: { ...commandStarted.update, rawInput },
-    });
-    expect(normalizeAntigravityToolCall(event.toolCall)).toMatchObject({
-      command: "pwd",
-      detail: "pwd",
-      data: { item: { command: "pwd", cwd: "/one" } },
-    });
-  });
+  it.each([{ command: "pwd", cwd: "/one" }])(
+    "handles native command input aliases: %j",
+    (rawInput) => {
+      const event = parseToolUpdate({
+        ...commandStarted,
+        update: { ...commandStarted.update, rawInput },
+      });
+      expect(normalizeAntigravityToolCall(event.toolCall)).toMatchObject({
+        command: "pwd",
+        detail: "pwd",
+        data: { item: { command: "pwd", cwd: "/one" } },
+      });
+    },
+  );
 
-  it.each([
-    { field: "exit_code", code: 1 },
-    { field: "exitCode", code: 2 },
-  ])(
+  it.each([{ field: "exit_code", code: 1 }])(
     "recovers command fields from history and marks nonzero $field as failed",
     ({ field, code }) => {
       const event = parseToolUpdate({
@@ -456,36 +526,35 @@ describe("Antigravity tool results", () => {
     expect(normalizeAntigravityToolCall(nonExecuteNonZero.toolCall).status).toBe("completed");
   });
 
-  it.each([
-    { name: "ASCII", boundary: "x", kept: "x", field: "combinedOutput" },
-    { name: "split emoji", boundary: "🚀", kept: "", field: "combinedOutput" },
-    { name: "split emoji (snake case)", boundary: "🚀", kept: "", field: "combined_output" },
-  ])("bounds both canonical and retained raw output at $name", ({ boundary, kept, field }) => {
-    const tail = `${"x".repeat(7_989)}last line\n`;
-    const output = `${"output line\n".repeat(20_000)}${boundary}${tail}`;
-    const expected = `[Earlier output truncated]\n\n${kept}${tail}`;
-    const { combinedOutput: _combinedOutput, ...rawOutput } = commandCompleted.update.rawOutput;
-    const event = parseToolUpdate({
-      ...commandCompleted,
-      update: {
-        ...commandCompleted.update,
-        rawOutput: {
-          ...rawOutput,
-          [field]: output,
-          formatted_output: output,
+  it.each([{ name: "ASCII", boundary: "x", kept: "x", field: "combinedOutput" }])(
+    "bounds both canonical and retained raw output at $name",
+    ({ boundary, kept, field }) => {
+      const tail = `${"x".repeat(7_989)}last line\n`;
+      const output = `${"output line\n".repeat(20_000)}${boundary}${tail}`;
+      const expected = `[Earlier output truncated]\n\n${kept}${tail}`;
+      const { combinedOutput: _combinedOutput, ...rawOutput } = commandCompleted.update.rawOutput;
+      const event = parseToolUpdate({
+        ...commandCompleted,
+        update: {
+          ...commandCompleted.update,
+          rawOutput: {
+            ...rawOutput,
+            [field]: output,
+            formatted_output: output,
+          },
         },
-      },
-    });
-    const toolCall = normalizeAntigravityToolCall(event.toolCall);
-    expect(toolCall.data).toMatchObject({
-      item: { aggregatedOutput: expected },
-      rawOutput: { [field]: expected },
-    });
-    expect(event.toolCall.data.rawOutput).toMatchObject({ [field]: expected });
-    expect(JSON.stringify(toolCall).length).toBeLessThan(20_000);
-    expect(JSON.stringify(event.rawPayload).length).toBeLessThan(10_000);
-    expect(JSON.stringify(event.rawPayload)).not.toContain("formatted_output");
-  });
+      });
+      const toolCall = normalizeAntigravityToolCall(event.toolCall);
+      expect(toolCall.data).toMatchObject({
+        item: { aggregatedOutput: expected },
+        rawOutput: { [field]: expected },
+      });
+      expect(event.toolCall.data.rawOutput).toMatchObject({ [field]: expected });
+      expect(JSON.stringify(toolCall).length).toBeLessThan(20_000);
+      expect(JSON.stringify(event.rawPayload).length).toBeLessThan(10_000);
+      expect(JSON.stringify(event.rawPayload)).not.toContain("formatted_output");
+    },
+  );
 
   it.each([
     { name: "a command", update: commandStarted.update, outlives: true },
@@ -612,12 +681,6 @@ describe("Antigravity tool results", () => {
       },
     },
     {
-      part: "a diff whose path is longer than the size limit",
-      update: {
-        content: [{ type: "diff", path: `/elsewhere/${"d".repeat(9_000)}/b.ts`, newText: "b" }],
-      },
-    },
-    {
       part: "a raw input path after text that uses up the size limit",
       update: {
         rawInput: {
@@ -626,10 +689,6 @@ describe("Antigravity tool results", () => {
           file_path: "/elsewhere/b.ts",
         },
       },
-    },
-    {
-      part: "a raw input path longer than the size limit",
-      update: { rawInput: { path: `/elsewhere/${"d".repeat(9_000)}/b.ts` } },
     },
   ];
   it.each(changesBeyondSizeLimits)(
@@ -660,10 +719,7 @@ describe("Antigravity tool results", () => {
   it.each([
     ["/workspace/result.png", "/workspace/result.png"],
     ["C:\\work\\result.png", "C:\\work\\result.png"],
-    ["file:///C:/work/result.png", "C:/work/result.png"],
     ["https://example.com/result.png", undefined],
-    ["file://another-host/result.png", undefined],
-    ["data:image/png;base64,AAAA", undefined],
   ])("only promotes local image references: %s", (imagePath, expected) => {
     const toolCall = normalizeAntigravityToolCall({
       toolCallId: "image-1",

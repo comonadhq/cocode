@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
+import { HttpClient } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 
 import { DEFAULT_SERVER_SETTINGS, SecretProviderId, SecretProviderKind } from "@cocode/contracts";
@@ -82,6 +83,12 @@ function harness(
     ),
     Layer.provide(NodeCrypto.layer),
     Layer.provide(FileSystem.layerNoop({})),
+    Layer.provide(
+      Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make((request) => Effect.die(`Unexpected request to ${request.url}`)),
+      ),
+    ),
   );
   return { layer, calls };
 }

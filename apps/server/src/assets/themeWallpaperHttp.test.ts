@@ -21,6 +21,7 @@ import { expect } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
 import * as EnvironmentTheme from "../environmentTheme.ts";
+import { ServerSettingsService } from "../serverSettings.ts";
 import * as ThemeWallpaperStore from "./ThemeWallpaperStore.ts";
 import * as ThemeWallpaperHttp from "./themeWallpaperHttp.ts";
 
@@ -61,6 +62,7 @@ it.effect(
           Layer.provide(ThemeWallpaperHttp.layer),
           Layer.provide(fixtureAuth),
           Layer.provide(Layer.mergeAll(ThemeWallpaperStore.layer, EnvironmentTheme.layer)),
+          Layer.provide(Layer.mock(ServerSettingsService)({})),
           Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "wallpaper-http-" })),
           Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
           Layer.provide(HttpServer.layerServices),

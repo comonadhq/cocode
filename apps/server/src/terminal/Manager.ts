@@ -243,6 +243,12 @@ export class TerminalManager extends Context.Service<
       viewerId?: string,
     ) => Effect.Effect<void, TerminalError>;
 
+    /** Checks permission after any wait. Returns true only when input reaches the PTY. */
+    readonly writeAuthorized: (
+      input: Pick<TerminalWriteInput, "threadId" | "terminalId" | "data" | "expectedPid">,
+      canWrite: Effect.Effect<boolean>,
+    ) => Effect.Effect<boolean, TerminalError>;
+
     readonly resize: (
       input: TerminalResizeInput,
       viewerId?: string,
@@ -4045,83 +4051,87 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       }),
     );
 
-  const write: TerminalManager["Service"]["write"] = Effect.fn("terminal.write")(
-    function* (input, viewerId) {
-      const terminalId = input.terminalId;
-      const phase = input.bracketedPaste ?? input.plainWrite;
-      const bracketed = input.bracketedPaste !== undefined;
-      const found = yield* getSession(input.threadId, terminalId);
-      if (Option.isNone(found)) {
-        if (input.expectedPid !== undefined) return yield* new TerminalProcessChangedError();
-        return yield* new TerminalSessionLookupError({ threadId: input.threadId, terminalId });
+  const performWrite = Effect.fn("terminal.write")(function* (
+    input: TerminalWriteInput,
+    viewerId?: string,
+    canWrite?: Effect.Effect<boolean>,
+  ) {
+    const terminalId = input.terminalId;
+    const phase = input.bracketedPaste ?? input.plainWrite;
+    const bracketed = input.bracketedPaste !== undefined;
+    const found = yield* getSession(input.threadId, terminalId);
+    if (Option.isNone(found)) {
+      if (input.expectedPid !== undefined) return yield* new TerminalProcessChangedError();
+      return yield* new TerminalSessionLookupError({ threadId: input.threadId, terminalId });
+    }
+    const session = found.value;
+    const process = session.process;
+    if (
+      input.expectedPid !== undefined &&
+      (process?.pid !== input.expectedPid || session.status !== "running")
+    ) {
+      return yield* new TerminalProcessChangedError();
+    }
+    if (!process || session.status !== "running") {
+      if (session.status === "exited") return;
+      return yield* new TerminalNotRunningError({
+        threadId: input.threadId,
+        terminalId,
+      });
+    }
+    if (input.reply && !acceptsQueryReply(toSessionKey(input.threadId, terminalId), viewerId)) {
+      return;
+    }
+    const writeError = (cause: unknown) =>
+      new TerminalWriteError({
+        threadId: input.threadId,
+        terminalId,
+        terminalPid: process.pid,
+        cause,
+      });
+    const writeData = (data: string, binary?: boolean) =>
+      Effect.try({
+        try: () => {
+          session.inputCount += 1;
+          process.write(PtyAdapter.ptyInput(data, binary));
+        },
+        catch: writeError,
+      });
+    if (
+      phase &&
+      (viewerId === undefined || input.binary || input.reply || (bracketed && input.plainWrite))
+    ) {
+      return yield* writeError("Invalid split terminal write");
+    }
+    if (phase === "continue" || phase === "end" || phase === "abort") {
+      const paste = activePastes.get(process);
+      if (!paste || paste.owner !== viewerId || paste.bracketed !== bracketed) {
+        if (phase === "abort") return;
+        return yield* writeError("Split terminal write is no longer active");
       }
-      const session = found.value;
-      const process = session.process;
       if (
-        input.expectedPid !== undefined &&
-        (process?.pid !== input.expectedPid || session.status !== "running")
+        bracketed &&
+        phase === "end" &&
+        !(paste.trailingData + input.data).endsWith(TERMINAL_BRACKETED_PASTE_END)
       ) {
-        return yield* new TerminalProcessChangedError();
+        return yield* writeError("Missing end of bracketed paste");
       }
-      if (!process || session.status !== "running") {
-        if (session.status === "exited") return;
-        return yield* new TerminalNotRunningError({
-          threadId: input.threadId,
-          terminalId,
-        });
-      }
-      if (input.reply && !acceptsQueryReply(toSessionKey(input.threadId, terminalId), viewerId)) {
+      paste.lastWrite = clock.currentTimeMillisUnsafe();
+      if (phase === "continue") {
+        yield* writeData(input.data);
+        paste.trailingData = (paste.trailingData + input.data).slice(-pasteEndOverlap);
         return;
       }
-      const writeError = (cause: unknown) =>
-        new TerminalWriteError({
-          threadId: input.threadId,
-          terminalId,
-          terminalPid: process.pid,
-          cause,
-        });
-      const writeData = (data: string, binary?: boolean) =>
-        Effect.try({
-          try: () => {
-            session.inputCount += 1;
-            process.write(PtyAdapter.ptyInput(data, binary));
-          },
-          catch: writeError,
-        });
-      if (
-        phase &&
-        (viewerId === undefined || input.binary || input.reply || (bracketed && input.plainWrite))
-      ) {
-        return yield* writeError("Invalid split terminal write");
+      if (phase !== "abort" || bracketed) {
+        yield* writeData(phase === "abort" ? TERMINAL_BRACKETED_PASTE_END : input.data);
       }
-      if (phase === "continue" || phase === "end" || phase === "abort") {
-        const paste = activePastes.get(process);
-        if (!paste || paste.owner !== viewerId || paste.bracketed !== bracketed) {
-          if (phase === "abort") return;
-          return yield* writeError("Split terminal write is no longer active");
-        }
-        if (
-          bracketed &&
-          phase === "end" &&
-          !(paste.trailingData + input.data).endsWith(TERMINAL_BRACKETED_PASTE_END)
-        ) {
-          return yield* writeError("Missing end of bracketed paste");
-        }
-        paste.lastWrite = clock.currentTimeMillisUnsafe();
-        if (phase === "continue") {
-          yield* writeData(input.data);
-          paste.trailingData = (paste.trailingData + input.data).slice(-pasteEndOverlap);
-          return;
-        }
-        if (phase !== "abort" || bracketed) {
-          yield* writeData(phase === "abort" ? TERMINAL_BRACKETED_PASTE_END : input.data);
-        }
-        return releasePaste(process);
-      }
+      return releasePaste(process);
+    }
 
-      // A write that waits for a paste belongs to the same PTY even if its session restarts.
-      let active = activePastes.get(process);
-      while (active) {
+    // A write that waits for a paste belongs to the same PTY even if its session restarts.
+    while (true) {
+      const active = activePastes.get(process);
+      if (active) {
         if (phase === "start" && active.owner === viewerId) {
           return yield* writeError("Split terminal write already active");
         }
@@ -4129,50 +4139,62 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         if (session.process !== process || session.status !== "running") {
           return yield* new TerminalNotRunningError({ threadId: input.threadId, terminalId });
         }
-        active = activePastes.get(process);
+        continue;
       }
-      if (phase !== "start" || viewerId === undefined) {
-        return yield* writeData(input.data, input.binary);
+      if (canWrite === undefined) break;
+      if (!(yield* canWrite)) return false;
+      if (session.process !== process || session.status !== "running") {
+        return yield* new TerminalProcessChangedError();
       }
-      if (bracketed && !input.data.startsWith(TERMINAL_BRACKETED_PASTE_START)) {
-        return yield* writeError("Missing start of bracketed paste");
-      }
+      if (!activePastes.has(process)) break;
+    }
+    if (phase !== "start" || viewerId === undefined) {
+      yield* writeData(input.data, input.binary);
+      return true;
+    }
+    if (bracketed && !input.data.startsWith(TERMINAL_BRACKETED_PASTE_START)) {
+      return yield* writeError("Missing start of bracketed paste");
+    }
 
-      const paste = {
-        owner: viewerId,
-        bracketed,
-        finished: Deferred.makeUnsafe<void>(),
-        lastWrite: clock.currentTimeMillisUnsafe(),
-        trailingData: input.data.slice(-pasteEndOverlap),
-      };
-      // A disconnected sender cannot close its bracket. Close it on the original PTY
-      // before releasing queued input, even when the rest of the paste never arrives.
-      yield* Effect.uninterruptible(
-        Effect.gen(function* () {
-          yield* writeData(input.data);
-          activePastes.set(process, paste);
-          yield* Effect.gen(function* () {
-            while (activePastes.get(process) === paste && session.process === process) {
-              const remaining = paste.lastWrite + pasteIdleMillis - clock.currentTimeMillisUnsafe();
-              if (remaining <= 0) {
-                if (bracketed) {
-                  yield* writeData(TERMINAL_BRACKETED_PASTE_END).pipe(
-                    Effect.ignoreCause({ log: true }),
-                  );
-                }
-                break;
+    const paste = {
+      owner: viewerId,
+      bracketed,
+      finished: Deferred.makeUnsafe<void>(),
+      lastWrite: clock.currentTimeMillisUnsafe(),
+      trailingData: input.data.slice(-pasteEndOverlap),
+    };
+    // A disconnected sender cannot close its bracket. Close it on the original PTY
+    // before releasing queued input, even when the rest of the paste never arrives.
+    yield* Effect.uninterruptible(
+      Effect.gen(function* () {
+        yield* writeData(input.data);
+        activePastes.set(process, paste);
+        yield* Effect.gen(function* () {
+          while (activePastes.get(process) === paste && session.process === process) {
+            const remaining = paste.lastWrite + pasteIdleMillis - clock.currentTimeMillisUnsafe();
+            if (remaining <= 0) {
+              if (bracketed) {
+                yield* writeData(TERMINAL_BRACKETED_PASTE_END).pipe(
+                  Effect.ignoreCause({ log: true }),
+                );
               }
-              const finished = yield* Deferred.await(paste.finished).pipe(
-                Effect.timeoutOption(Duration.millis(remaining)),
-              );
-              if (Option.isSome(finished)) return;
+              break;
             }
-            if (activePastes.get(process) === paste) releasePaste(process);
-          }).pipe(Effect.interruptible, Effect.forkIn(workerScope));
-        }),
-      );
-    },
-  );
+            const finished = yield* Deferred.await(paste.finished).pipe(
+              Effect.timeoutOption(Duration.millis(remaining)),
+            );
+            if (Option.isSome(finished)) return;
+          }
+          if (activePastes.get(process) === paste) releasePaste(process);
+        }).pipe(Effect.interruptible, Effect.forkIn(workerScope));
+      }),
+    );
+  });
+
+  const write: TerminalManager["Service"]["write"] = (input, viewerId) =>
+    performWrite(input, viewerId).pipe(Effect.asVoid);
+  const writeAuthorized: TerminalManager["Service"]["writeAuthorized"] = (input, canWrite) =>
+    performWrite(input, undefined, canWrite).pipe(Effect.map((result) => result === true));
 
   const resizeLocked = Effect.fn("terminal.resize")(function* (
     input: TerminalResizeInput,
@@ -4381,6 +4403,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     observeStream,
     resyncStream,
     write,
+    writeAuthorized,
     resize,
     clear,
     close,

@@ -1,18 +1,13 @@
 import type {
   EnvironmentId,
   OrchestrationV2ShellSnapshot,
+  OrchestrationV2ThreadShell,
   ProjectId,
   ScopedProjectRef,
   ScopedThreadRef,
   ThreadId,
 } from "@cocode/contracts";
-import {
-  isListedThreadLineage,
-  isProviderNativeSubagentThread,
-  OrchestrationV2ThreadShell,
-} from "@cocode/contracts";
-import * as Schema from "effect/Schema";
-import * as Struct from "effect/Struct";
+import { isListedThreadLineage, isProviderNativeSubagentThread } from "@cocode/contracts";
 import { Atom } from "effect/reactivity";
 
 import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
@@ -240,9 +235,12 @@ export function childThreadInputsTitle(
     : `${children.length} ${noun}s need ${need}`;
 }
 
-const sameShellApartFromOpens = Schema.toEquivalence(
-  OrchestrationV2ThreadShell.mapFields(Struct.omit(["opens"])),
-);
+function sameShellApartFromOpens(
+  before: OrchestrationV2ThreadShell,
+  after: OrchestrationV2ThreadShell,
+): boolean {
+  return sameData({ ...before, opens: after.opens }, after);
+}
 
 function sameQuietThreadShell(
   previous: EnvironmentThreadShell,

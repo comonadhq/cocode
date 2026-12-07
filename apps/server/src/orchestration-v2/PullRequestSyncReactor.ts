@@ -9,6 +9,7 @@ import {
   type ThreadPullRequestSnapshot,
   type ThreadPullRequestStack,
 } from "@cocode/contracts";
+import { canonicalizeGitCafePullRequestUrl } from "@cocode/source-control-definitions/registry";
 import { makeDrainableWorker } from "@cocode/shared/DrainableWorker";
 import * as KeyedLock from "@cocode/shared/KeyedLock";
 import {
@@ -49,7 +50,10 @@ const SLOW_SYNC_INTERVAL_MS = 15 * 60 * 1_000;
 // requested refreshes, watches and a host CLI's merge command still read it at once.
 export const QUIET_AFTER_MS = 30 * 60 * 1_000;
 export const QUIET_SYNC_INTERVAL_MS = 5 * 60 * 1_000;
+// A pull request closed this long ago is rarely reopened, so the sweep stops reading it, as it
+// does merged ones. A reader that sees it open, or a requested refresh, still reads it at once.
 const CLOSED_FINAL_AFTER_MS = 24 * 60 * 60 * 1_000;
+// A link whose host read failed waits a sweep, then twice as long after each further failure.
 const FAILED_READ_BACKOFF_MS = 60 * 1_000;
 
 // Where a shell starts a command, past `NAME=value` assignments and wrappers like `timeout 60`.
@@ -71,6 +75,7 @@ const CREATE_COMMANDS = sourceControlDefinitions.definitions.flatMap(
 );
 const createCommandCount = (code: string) =>
   CREATE_COMMANDS.reduce((count, { run }) => count + [...code.matchAll(run)].length, 0);
+// A push, directly or through a stack tool, that can start checks on a linked pull request.
 const PUSH_COMMAND = new RegExp(
   `${COMMAND_START}(?:git(?:\\s+-[cC]\\s+\\S+)*\\s+push|gh\\s+stack\\s+(?:push|submit)|cafe\\s+stack\\s+submit|jj\\s+git\\s+push)(?=$|[\\s;&|)])`,
   "u",
@@ -100,13 +105,14 @@ function shellScript(input: string): string {
       ).join("");
 }
 
-/** Where a heredoc opened at `at` ends: after its terminator line, or at the end of the script. */
-function heredocEnd(script: string, at: number): number | undefined {
+function heredocOpener(script: string, at: number) {
   HEREDOC_OPENER.lastIndex = at;
-  const [opener, , tag] = HEREDOC_OPENER.exec(script) ?? [];
-  if (opener === undefined || tag === undefined) return undefined;
-  let lineStart = script.indexOf("\n", at + opener.length);
-  if (lineStart === -1) return undefined;
+  const [, , tag] = HEREDOC_OPENER.exec(script) ?? [];
+  return tag === undefined ? undefined : { end: HEREDOC_OPENER.lastIndex, tag };
+}
+
+/** Where a heredoc body starting after the newline at `lineStart` ends, or at EOF. */
+function heredocBodyEnd(script: string, lineStart: number, tag: string): number {
   while (lineStart !== -1) {
     const lineEnd = script.indexOf("\n", lineStart + 1);
     const end = lineEnd === -1 ? script.length : lineEnd;
@@ -114,6 +120,14 @@ function heredocEnd(script: string, at: number): number | undefined {
     lineStart = lineEnd;
   }
   return script.length;
+}
+
+/** Where a heredoc opened at `at` ends: after its terminator line, or at the end of the script. */
+function heredocEnd(script: string, at: number): number | undefined {
+  const heredoc = heredocOpener(script, at);
+  if (heredoc === undefined) return undefined;
+  const lineStart = script.indexOf("\n", heredoc.end);
+  return lineStart === -1 ? undefined : heredocBodyEnd(script, lineStart, heredoc.tag);
 }
 
 /** Where a double-quoted string opened at `at` ends. A heredoc that `$(` opens inside it is read first. */
@@ -145,6 +159,7 @@ type CarriedText = {
   readonly start: number;
   readonly end: number;
   readonly kind: "escape" | "text" | "heredoc";
+  readonly opener?: number;
 };
 
 /**
@@ -154,6 +169,7 @@ type CarriedText = {
  */
 function carriedText(script: string): ReadonlyArray<CarriedText> {
   const pieces: Array<CarriedText> = [];
+  const pending: Array<{ readonly opener: number; readonly tag: string }> = [];
   let wordStart = true;
   let index = 0;
   const carry = (end: number, kind: CarriedText["kind"]) => {
@@ -163,7 +179,15 @@ function carriedText(script: string): ReadonlyArray<CarriedText> {
   };
   while (index < script.length) {
     const char = script[index] ?? "";
-    if (char === "\\") carry(index + 2, "escape");
+    if (char === "\n" && pending.length > 0) {
+      for (const { opener, tag } of pending) {
+        if (index >= script.length) break;
+        const end = heredocBodyEnd(script, index, tag);
+        pieces.push({ start: index, end, kind: "heredoc", opener });
+        index = end;
+      }
+      pending.length = 0;
+    } else if (char === "\\") carry(index + 2, "escape");
     else if (script.startsWith("$'", index)) {
       let end = index + 2;
       while (end < script.length && script[end] !== "'") end += script[end] === "\\" ? 2 : 1;
@@ -176,12 +200,16 @@ function carriedText(script: string): ReadonlyArray<CarriedText> {
       const lineEnd = script.indexOf("\n", index);
       carry(lineEnd === -1 ? script.length : lineEnd, "text");
     } else if (script.startsWith("<<<", index)) {
+      // A here-string, not a heredoc whose tag starts after its second `<`.
       index += 3;
       wordStart = false;
     } else {
-      const end = char === "<" ? heredocEnd(script, index) : undefined;
-      if (end !== undefined) carry(end, "heredoc");
-      else {
+      const heredoc = char === "<" ? heredocOpener(script, index) : undefined;
+      if (heredoc !== undefined) {
+        pending.push({ opener: index, tag: heredoc.tag });
+        index = heredoc.end;
+        wordStart = false;
+      } else {
         wordStart = /[\s;&|(]/u.test(char);
         index++;
       }
@@ -191,10 +219,14 @@ function carriedText(script: string): ReadonlyArray<CarriedText> {
 }
 
 /** The script with each piece of text it carries replaced. */
-function replaceCarriedText(script: string, replace: (piece: CarriedText) => string): string {
+function replaceCarriedText(
+  script: string,
+  replace: (piece: CarriedText) => string,
+  pieces = carriedText(script),
+): string {
   let result = "";
   let index = 0;
-  for (const piece of carriedText(script)) {
+  for (const piece of pieces) {
     result += script.slice(index, piece.start) + replace(piece);
     index = piece.end;
   }
@@ -204,19 +236,39 @@ function replaceCarriedText(script: string, replace: (piece: CarriedText) => str
 /** The commands a script runs, without the text it carries. */
 const shellCode = (script: string) =>
   replaceCarriedText(script, ({ start, end, kind }) =>
-    kind === "escape" ? script.slice(start, end) : kind === "heredoc" ? "<<" : "''",
+    kind === "escape" ? script.slice(start, end) : kind === "heredoc" ? "" : "''",
   );
 
-/** A script split at the command separators in its code, leaving carried text intact. */
+/**
+ * A script split at the command separators in its code, leaving carried text intact and keeping
+ * each heredoc body with the segment that opened it.
+ */
 function shellSegments(script: string): ReadonlyArray<string> {
-  const masked = replaceCarriedText(script, ({ start, end }) => "_".repeat(end - start));
+  const pieces = carriedText(script);
+  const masked = replaceCarriedText(script, ({ start, end }) => "_".repeat(end - start), pieces);
+  const heredocs = pieces.filter((piece) => piece.kind === "heredoc");
+  let body = 0;
+  let owner = 0;
+  const slice = (from: number, to: number) => {
+    let text = "";
+    let pos = from;
+    for (let h = heredocs[body]; h !== undefined && h.start < to; h = heredocs[++body]) {
+      text += script.slice(pos, h.start);
+      pos = h.end;
+    }
+    text += script.slice(pos, to);
+    for (let h = heredocs[owner]; h?.opener !== undefined && h.opener < to; h = heredocs[++owner]) {
+      text += script.slice(h.start, h.end);
+    }
+    return text;
+  };
   const segments: Array<string> = [];
   let start = 0;
   for (const separator of masked.matchAll(COMMAND_SEPARATORS)) {
-    segments.push(script.slice(start, separator.index));
+    segments.push(slice(start, separator.index));
     start = separator.index + separator[0].length;
   }
-  segments.push(script.slice(start));
+  segments.push(slice(start, script.length));
   return segments;
 }
 
@@ -278,6 +330,7 @@ const referenceOf = ({ thread, link }: LinkEntry) => ({
   number: link.number,
 });
 
+/** Pauses and batching both belong to a project's host. */
 const pauseKeyOf = (entry: LinkEntry) => {
   const { projectId, host } = referenceOf(entry);
   return `${projectId}\0${host}`;
@@ -295,6 +348,15 @@ function siblingChangeRequestUrl(url: string, number: number): string | null {
     number,
     webUrl: link.repositoryUrl,
   });
+}
+
+/** The host's address for the pull request, when it differs from the one the link was given. */
+function hostUrlFor(link: ThreadPullRequestLink, summary: PullRequestSummary): string | null {
+  const url = canonicalizeGitCafePullRequestUrl(summary.url);
+  if (url === link.url) return null;
+  return sourceControlDefinitions.parseChangeRequestUrl(url)?.link.number === link.number
+    ? url
+    : null;
 }
 
 function snapshotFieldsOf(summary: PullRequestSummary): SnapshotFields {
@@ -449,6 +511,8 @@ export const make = Effect.gen(function* () {
   let requestedSweepQueued = false;
   const retryStacks = new Set<string>();
   const failedReads = new Map<string, { readonly retryAtMs: number; readonly backoffMs: number }>();
+  // Group keys the host answered not-found for, or this server cannot read (no CLI, signed out,
+  // unsupported host); they are read on the slow cadence until a read succeeds.
   const missing = new Set<string>();
   // Pause per project and host because credentials are project-specific; leave paused PRs due until reset.
   const pausedUntil = new Map<string, number>();
@@ -506,6 +570,7 @@ export const make = Effect.gen(function* () {
     for (const [key, entries] of groups) {
       if (!pendingRequests.has(threadPullRequestKeyOf(entries[0]!.link))) continue;
       requested.add(key);
+      // A new request reads at once; a failure after it backs off further, not from the start.
       const failed = failedReads.get(key);
       if (failed !== undefined) failedReads.set(key, { ...failed, retryAtMs: nowMs });
     }
@@ -529,12 +594,14 @@ export const make = Effect.gen(function* () {
       entry: LinkEntry,
       hostFields: SnapshotFields,
       fetchedStack: { readonly stack: ThreadPullRequestStack | null } | null,
-      provider: PullRequestSummary["provider"],
+      summary: PullRequestSummary,
     ) {
       const { thread, link } = entry;
-      const fields = withKnownMergeability(link.snapshot, hostFields, provider);
+      const fields = withKnownMergeability(link.snapshot, hostFields, summary.provider);
       const nextStack = fetchedStack === null ? link.stack : fetchedStack.stack;
+      const url = hostUrlFor(link, summary);
       const changed =
+        url !== null ||
         link.snapshot === null ||
         !snapshotFieldsEqual(link.snapshot, fields) ||
         !stacksEqual(link.stack, nextStack);
@@ -555,15 +622,15 @@ export const make = Effect.gen(function* () {
         ) {
           continue;
         }
-        const url = siblingChangeRequestUrl(link.url, layer.number);
-        if (url === null) continue;
+        const layerUrl = siblingChangeRequestUrl(url ?? link.url, layer.number);
+        if (layerUrl === null) continue;
         const uuid = yield* random.uuidV4();
         yield* engine.dispatch({
           type: "thread.pull-request.link",
           commandId: CommandId.make(`server:pr-stack-link:${thread.id}:${uuid}`),
           threadId: thread.id,
           ...layerKey,
-          url,
+          url: layerUrl,
           source: "stack",
         });
         linkedThisSweep.add(dedupeKey);
@@ -577,6 +644,7 @@ export const make = Effect.gen(function* () {
           host: normalizeThreadPullRequestKey(link).host,
           repository: link.repository,
           number: link.number,
+          ...(url !== null && { url }),
           snapshot: { ...fields, syncedAt: nowIso },
           stack: nextStack,
         });
@@ -599,6 +667,8 @@ export const make = Effect.gen(function* () {
         Effect.tapError((error) =>
           error.reason === "not-found" || error._tag === "PullRequestUnavailableError"
             ? Effect.sync(() => {
+                // Not-found, or a host this server cannot read, won't change by asking again
+                // next sweep: it consumes the refresh and starts the backoff.
                 missing.add(key);
                 lastSyncedAt.set(key, nowMs);
                 requested.delete(key);
@@ -685,7 +755,7 @@ export const make = Effect.gen(function* () {
       yield* Effect.forEach(
         entries,
         (entry) =>
-          syncEntry(entry, fields, fetchedStack, summary.provider).pipe(
+          syncEntry(entry, fields, fetchedStack, summary).pipe(
             persistence.withPermits(1),
             Effect.catchCause((cause) => {
               if (!Cause.hasInterruptsOnly(cause)) retryStacks.add(key);
@@ -722,10 +792,15 @@ export const make = Effect.gen(function* () {
         }),
       );
     const pools = {
+      // Wider than one summary batch, so reads that finish their cache checks at different
+      // times still share batches.
       batched: { width: 100, reads: yield* Semaphore.make(100) },
+      // One read per pull request, often a CLI process, so these keep the narrower width.
       unbatched: { width: 25, reads: yield* Semaphore.make(25) },
     };
     const isPaused = (pauseKey: string, atMs: number) => (pausedUntil.get(pauseKey) ?? 0) > atMs;
+    // Judged once a slot is free, so a stack retry a sibling flags meanwhile still counts, and
+    // pauses set during the sweep apply at once.
     const readIfDue = (
       key: string,
       entries: ReadonlyArray<LinkEntry>,
@@ -750,6 +825,8 @@ export const make = Effect.gen(function* () {
     yield* Effect.forEach(
       groupsByHost,
       ([pauseKey, hostGroups]) => {
+        // A host paused or with nothing due skips the lookup. Stack retries only flag groups on
+        // the flagging group's own host, so nothing on it becomes due this sweep.
         if (
           isPaused(pauseKey, nowMs) ||
           !hostGroups.some(([key, entries]) => isDue(key, entries, nowMs))
@@ -805,6 +882,8 @@ export const make = Effect.gen(function* () {
       Effect.catchCause(logSkipped("pull request refresh after run skipped", { threadId })),
     );
 
+  // A thread's sibling syncs and relinks must not re-read a pull request its project's host
+  // could not find; the slow cadence and explicit refreshes still do.
   const requestUnsyncedLinks = Effect.fnUntraced(
     function* (threadId: ThreadId, links: ReadonlyArray<ThreadPullRequestLink>) {
       const unsynced = links.filter((link) => link.snapshot === null);
@@ -852,6 +931,9 @@ export const make = Effect.gen(function* () {
     },
   );
 
+  // A push can start new checks, so the thread's watches forget whether checks were running and
+  // hold the thread until they read the pull request again. The run is still going, so the
+  // thread never shows as done in between.
   const reopenWatchedChecks = Effect.fn("PullRequestSyncReactor.reopenWatchedChecks")(
     function* (threadId: ThreadId, item: CommandExecution) {
       if (isOrchestrationV2WorkActive(item.status) || !isPushCommand(item.input)) return;
@@ -862,6 +944,7 @@ export const make = Effect.gen(function* () {
       if (!answered) return;
       yield* engine.dispatch({
         type: "thread.pull-request-watch.checks-reopen",
+        // Stable per command, so a repeated settlement clears an answer read since only once.
         commandId: CommandId.make(`server:pr-push-checks:${threadId}:${item.id}`),
         threadId,
       });
@@ -878,16 +961,17 @@ export const make = Effect.gen(function* () {
     "PullRequestSyncReactor.start",
   )(function* () {
     const events = engine.streamDomainEvents;
-    const reactions = yield* KeyedLock.makeRunner<ThreadId>();
-    const runReaction = <E>(threadId: ThreadId, reaction: Effect.Effect<void, E>) =>
-      reactions.run(
+    // Linking and reopening dispatch under the thread's lock, so a busy thread delays only its
+    // own reactions. Refreshes queue with them, so each thread's reactions keep event order.
+    const threadReactions = yield* KeyedLock.makeRunner<ThreadId>();
+    const inThreadOrder = <E>(threadId: ThreadId, reaction: Effect.Effect<void, E>) =>
+      threadReactions.run(
         threadId,
-        reaction.pipe(
-          Effect.catchCause((cause) =>
-            Cause.hasInterruptsOnly(cause)
-              ? Effect.interrupt
-              : Effect.logWarning("pull request sync reaction failed", { threadId, cause }),
-          ),
+        // The reactions log their own failures, so this sees only defects and shutdown.
+        Effect.catchCause(reaction, (cause) =>
+          Cause.hasInterruptsOnly(cause)
+            ? Effect.interrupt
+            : Effect.logWarning("pull request sync reaction failed", { threadId, cause }),
         ),
       );
     const stateChanges = Stream.merge(
@@ -916,11 +1000,11 @@ export const make = Effect.gen(function* () {
           case "turn-item.updated": {
             const item = event.payload;
             if (item.type !== "command_execution") return Effect.void;
-            const active = isOrchestrationV2WorkActive(item.status);
             let reaction = Effect.andThen(
               linkCreatedChangeRequests(event.threadId, item),
               reopenWatchedChecks(event.threadId, item),
             );
+            const active = isOrchestrationV2WorkActive(item.status);
             if (isChangeRequestCloseCommand(item.input)) {
               const ended = closeCommands.get(event.threadId) ?? new Set<string>();
               closeCommands.set(event.threadId, ended);
@@ -929,13 +1013,15 @@ export const make = Effect.gen(function* () {
                 reaction = Effect.andThen(reaction, refreshUnmergedLinks(event.threadId));
               }
             }
-            return active ? Effect.void : runReaction(event.threadId, reaction);
+            // Every reaction skips a running command, so only an ended one forks.
+            return active ? Effect.void : inThreadOrder(event.threadId, reaction);
           }
+          // Settled threads are not swept, so read their links once to settle with fresh status.
           case "thread.settled":
-            return runReaction(event.threadId, refreshUnmergedLinks(event.threadId));
+            return inThreadOrder(event.threadId, refreshUnmergedLinks(event.threadId));
           case "run.updated":
             return isTerminalRunStatus(event.payload.status) && closeCommands.delete(event.threadId)
-              ? runReaction(event.threadId, refreshUnmergedLinks(event.threadId))
+              ? inThreadOrder(event.threadId, refreshUnmergedLinks(event.threadId))
               : Effect.void;
           default:
             return Effect.void;

@@ -5,9 +5,10 @@ import { vi } from "vite-plus/test";
 import * as ClaudeSdk from "@anthropic-ai/claude-agent-sdk";
 import { assert, it } from "@effect/vitest";
 import * as HostProcess from "@cocode/shared/HostProcess";
-import * as EnvTrampoline from "@cocode/shared/envTrampoline";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -15,10 +16,12 @@ import {
   buildClaudeCapabilitiesProbeQueryOptions,
   probeClaudeCapabilities,
   probeClaudeWorkspaceSnapshot,
+  spawnClaudeProbeThroughLauncher,
 } from "./ClaudeProvider.ts";
+import * as LaunchedChild from "../process/launchedChild.ts";
+import * as NonBlockingSpawner from "../process/NonBlockingSpawner.ts";
 
 vi.mock("@anthropic-ai/claude-agent-sdk", { spy: true });
-vi.mock("@cocode/shared/envTrampoline", { spy: true });
 
 const decodeClaudeSettings = Schema.decodeEffect(ClaudeSettings);
 
@@ -55,7 +58,6 @@ it.effect.each(["linux", "win32"] as const)(
     Effect.gen(function* () {
       let abortSignal: AbortSignal | undefined;
       let spawnProbe: ClaudeSdk.Options["spawnClaudeCodeProcess"];
-      using _env = vi.spyOn(EnvTrampoline, "supportsEnvChdir").mockResolvedValue(true);
       const query = vi.spyOn(ClaudeSdk, "query").mockImplementation(({ options }) => {
         abortSignal = options?.abortController?.signal;
         spawnProbe = options?.spawnClaudeCodeProcess;
@@ -98,5 +100,33 @@ it.effect.each(["linux", "win32"] as const)(
       Effect.scoped,
       Effect.provide(NodeServices.layer),
       Effect.provideService(HostProcess.Platform, platform),
+    ),
+);
+
+it.live.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
+  "launches the Linux probe through the non-blocking spawner and preserves exported bash functions",
+  () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const workspace = yield* fileSystem.realPath(yield* fileSystem.makeTempDirectoryScoped());
+      yield* fileSystem.writeFileString(`${workspace}/claude`, '#!/bin/bash\ncocode_launch "$@"\n');
+      yield* fileSystem.chmod(`${workspace}/claude`, 0o755);
+      const launch = LaunchedChild.makeLaunch(yield* ChildProcessSpawner.ChildProcessSpawner);
+      const child = spawnClaudeProbeThroughLauncher(launch)({
+        command: "claude",
+        args: ["--probe"],
+        cwd: workspace,
+        env: {
+          PATH: `${workspace}:${(yield* HostProcess.Environment).PATH ?? ""}`,
+          "BASH_FUNC_cocode_launch%%": '() { printf "%s %s\\n" "$PWD" "$*"; }',
+        },
+        // @effect-diagnostics-next-line abortControllerInEffect:off - The launcher exits on its own.
+        signal: new AbortController().signal,
+      });
+      const output = yield* Effect.promise(() => child.stdout.setEncoding("utf8").toArray());
+      assert.equal(output.join(""), `${workspace} --probe\n`);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(NonBlockingSpawner.layer.pipe(Layer.provideMerge(NodeServices.layer))),
     ),
 );

@@ -19,6 +19,8 @@ import WorkflowMailSenderMigration from "../persistence/Migrations/120_WorkflowM
 import WorkflowPoolsMigration from "../persistence/Migrations/121_WorkflowPools.ts";
 import WorkflowRunSubjectMigration from "../persistence/Migrations/122_WorkflowRunSubject.ts";
 import WorkflowRunTagIndexMigration from "../persistence/Migrations/126_WorkflowRunTagIndex.ts";
+import WorkflowOpenedRunReceiptsMigration from "../persistence/Migrations/135_WorkflowOpenedRunReceipts.ts";
+import WorkflowRunResultPreviewsMigration from "../persistence/Migrations/137_WorkflowRunResultPreviews.ts";
 import * as MilestoneHub from "../milestones/MilestoneHub.ts";
 import * as WorkflowStore from "./WorkflowStore.ts";
 
@@ -45,7 +47,9 @@ const withStore = <A, E>(
         Effect.andThen(WorkflowMailSenderMigration),
         Effect.andThen(WorkflowPoolsMigration),
         Effect.andThen(WorkflowRunSubjectMigration),
+        Effect.andThen(WorkflowOpenedRunReceiptsMigration),
         Effect.andThen(WorkflowRunTagIndexMigration),
+        Effect.andThen(WorkflowRunResultPreviewsMigration),
       ),
     );
     return yield* Effect.provide(
@@ -217,15 +221,42 @@ it.effect("counts what waits on a person, and finds the run's latest agent threa
       });
       assert.deepStrictEqual(yield* store.counts, { needsYou: 2, active: 2, total: 3 });
 
-      assert.isNull(yield* store.latestThread("r2"));
+      assert.deepStrictEqual(yield* store.latestThreads(["r1", "r2"]), new Map());
       yield* store.stepStarted("r2", "write", "agent");
       yield* store.stepThread("r2", "write", "thread-1", null, "turn-1");
       yield* store.stepStarted("r2", "review", "agent");
       yield* store.stepThread("r2", "review", "thread-2", "env-b", "turn-2");
-      assert.deepStrictEqual(yield* store.latestThread("r2"), {
-        threadId: "thread-2",
-        environmentId: "env-b",
-      });
+      yield* store.stepStarted("r3", "write", "agent");
+      yield* store.stepThread("r3", "write", "thread-3", null, "turn-3");
+      yield* store.stepStarted("r3", "check", "step");
+      assert.deepStrictEqual(
+        yield* store.latestThreads(["r1", "r2", "r3", "r2", "missing"]),
+        new Map([
+          ["r2", { threadId: "thread-2", environmentId: "env-b" }],
+          ["r3", { threadId: "thread-3", environmentId: null }],
+        ]),
+      );
+
+      // A list's progress: steps done and failed, and the one started last, for every run asked.
+      yield* store.stepEnded("r2", "write", "completed", null);
+      yield* store.stepStarted("r1", "@pool:release", "queue");
+      const progress = yield* store.progress(["r1", "r2"]);
+      assert.deepStrictEqual(
+        { ...progress.get("r2"), step: { ...progress.get("r2")?.step, startedAt: "" } },
+        {
+          done: 1,
+          failed: 0,
+          step: { name: "review", kind: "agent", status: "running", startedAt: "" },
+        },
+      );
+      assert.isFalse(progress.has("r1"));
+
+      // A parallel step that started later and already finished is not the current one.
+      yield* store.stepStarted("r2", "tags/verify", "step");
+      yield* store.stepEnded("r2", "tags/verify", "completed", null);
+      const parallel = (yield* store.progress(["r2"])).get("r2");
+      assert.strictEqual(parallel?.step?.name, "review");
+      assert.strictEqual(parallel?.done, 2);
     }),
   ),
 );
@@ -650,6 +681,7 @@ it.effect("reads that run on every change or sweep do not read every run", () =>
           .every((detail) => detail.includes("workflow_runs_skipped")),
         JSON.stringify(plans.pruneSkipped),
       );
+      // Tags are read from the index, not from each run of the status behind its large input.
       assert.isTrue(
         plans.listOfStatusTag!.some((detail) => detail.includes("workflow_runs_status_tags")),
         JSON.stringify(plans.listOfStatusTag),
@@ -751,7 +783,7 @@ const pools = Effect.fnUntraced(function* (runIds: ReadonlyArray<string>) {
     held: Effect.map(
       sql<{ readonly place: string }>`
         SELECT run_id || '/' || name AS place FROM workflow_pool_places
-        WHERE state = 'held' ORDER BY seq
+        WHERE state IN ('held', 'back') ORDER BY seq
       `,
       (rows) => rows.map((row) => row.place),
     ),

@@ -1,28 +1,40 @@
-import {
-  keepLeadingWhitespace,
-  keepsLeadingWhitespace,
-  type MarkdownNode,
-} from "./markdownLeadingWhitespace.ts";
+import { keepLeadingWhitespace, keepsLeadingWhitespace } from "./markdownLeadingWhitespace.ts";
 import { keepOrderedListNumbers, keepsOrderedListNumbers } from "./markdownOrderedListNumbers.ts";
+
+interface MarkdownPosition {
+  readonly start?: {
+    readonly line?: number;
+    readonly offset?: number;
+  };
+}
+
+interface MarkdownAstNode {
+  readonly type: string;
+  readonly identifier?: unknown;
+  readonly value?: unknown;
+  readonly position?: MarkdownPosition;
+  children?: MarkdownAstNode[];
+}
 
 interface MarkdownFile {
   readonly value?: unknown;
 }
 
 interface MarkdownParser {
-  parse(markdown: string): MarkdownNode;
+  parse(markdown: string): unknown;
 }
 
 interface RecoveredMarkdown {
-  readonly blocks: MarkdownNode[];
+  readonly blocks: MarkdownAstNode[];
   readonly source: string;
 }
 
 const INLINE_PARSE_PREFIX = "cocode-markdown-inline-prefix ";
+export const recoveredListItemBlocks = new WeakMap<object, ReadonlySet<object>>();
 
 function isSameLineOverIndentedCode(
-  node: MarkdownNode,
-  parent: MarkdownNode | undefined,
+  node: MarkdownAstNode,
+  parent: MarkdownAstNode | undefined,
   markdown: string,
 ): boolean {
   if (
@@ -53,7 +65,7 @@ function isSameLineOverIndentedCode(
 function parseRecoveredMarkdown(value: string, parser: MarkdownParser, refs: string) {
   // Prefix block-looking input to parse inline extensions; retain later block children after blank lines.
   const source = `${refs}${INLINE_PARSE_PREFIX}${value}`;
-  const document = parser.parse(source);
+  const document = parser.parse(source) as MarkdownAstNode;
   const blocks = document.children?.filter((n) => (n.position?.start?.offset ?? 0) >= refs.length);
   const block = blocks?.[0];
   const children = block?.children;
@@ -91,7 +103,8 @@ export function expandIndentedCodeTabs(value: string, source: string, start: num
   if (!value.includes("\t")) return value;
   const columns = (text: string, from = 0) =>
     [...text].reduce((col, c) => col + (c === "\t" ? 4 - (col % 4) : 1), from);
-  const marker = /^([-*+]|\d{1,9}[.)])/.exec(source.slice(start))![0];
+  const marker = /^([-*+]|\d{1,9}[.)])/.exec(source.slice(start))?.[0];
+  if (marker === undefined) return value;
   const before = source.slice(0, start);
   const prefix = before.slice(Math.max(before.lastIndexOf("\n"), before.lastIndexOf("\r")) + 1);
   const base = columns(prefix + marker) + 5;
@@ -106,7 +119,7 @@ export function expandIndentedCodeTabs(value: string, source: string, start: num
 }
 
 function blocksFromIndentedCode(
-  node: MarkdownNode,
+  node: MarkdownAstNode,
   parser: MarkdownParser,
   refs: string,
 ): RecoveredMarkdown {
@@ -117,7 +130,7 @@ function blocksFromIndentedCode(
   }
   if (keepsLeadingWhitespace(parser)) {
     // The trimmed first line sets where the item's content starts.
-    const indent = /^[\t ]*/.exec(String(node.value))?.[0] ?? "";
+    const indent = /^[\t ]*/.exec(String(node.value))![0];
     const columns = [...indent].reduce(
       (column, character) => (character === "\t" ? (Math.floor(column / 4) + 1) * 4 : column + 1),
       0,
@@ -136,13 +149,14 @@ function blocksFromIndentedCode(
 
 // CommonMark treats four or more spaces after a list marker as code.
 function attachListItemIndentationNormalizer(this: MarkdownParser) {
-  return (tree: MarkdownNode, file: MarkdownFile) => {
+  return (tree: MarkdownAstNode, file: MarkdownFile) => {
     if (typeof file.value !== "string") {
       return;
     }
-    const markdown = file.value;
+    // Remark omits the leading BOM from its offsets.
+    const markdown = file.value.replace(/^\uFEFF/, "");
     const identifiers: string[] = [];
-    const collect = (node: MarkdownNode) => {
+    const collect = (node: MarkdownAstNode) => {
       if (node.type === "definition" && typeof node.identifier === "string") {
         identifiers.push(node.identifier);
       }
@@ -165,7 +179,7 @@ function attachListItemIndentationNormalizer(this: MarkdownParser) {
         .join("");
     };
 
-    const visit = (node: MarkdownNode, source: string) => {
+    const visit = (node: MarkdownAstNode, source: string) => {
       if (!node.children) {
         return;
       }
@@ -182,6 +196,8 @@ function attachListItemIndentationNormalizer(this: MarkdownParser) {
             this,
             definitionsFor(value),
           );
+          if (recovered.blocks[0]?.type === "paragraph" || recovered.blocks[0]?.type === "heading")
+            recoveredListItemBlocks.set(node, new Set(recovered.blocks));
           for (const block of recovered.blocks) {
             visit(block, recovered.source);
           }

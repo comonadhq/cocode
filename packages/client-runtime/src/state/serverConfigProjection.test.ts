@@ -2,7 +2,11 @@ import { type ServerConfig, type ServerConfigStreamEvent } from "@cocode/contrac
 import * as Option from "effect/Option";
 import { describe, expect, it } from "vite-plus/test";
 
-import { applyServerConfigProjection, reuseUnchanged } from "./serverConfigProjection.ts";
+import {
+  applyServerConfigProjection,
+  expandServerConfigStreamEvent,
+  reuseUnchanged,
+} from "./serverConfigProjection.ts";
 
 describe("reuseUnchanged", () => {
   const provider = (checkedAt: string, skills: ReadonlyArray<string>) => ({
@@ -74,5 +78,48 @@ describe("applyServerConfigProjection provider catalogs", () => {
     });
     expect(legacy.slashCommands).toBe(slashCommands);
     expect(legacy.loadedCatalogDigest).toBeUndefined();
+  });
+});
+
+describe("expandServerConfigStreamEvent", () => {
+  it("puts profiled option descriptors back on a compact snapshot and a provider delta", () => {
+    const effort = [{ id: "effort", label: "Effort", type: "boolean" }];
+    const providers = [
+      {
+        instanceId: "claude",
+        models: ["opus", "sonnet"].map((slug) => ({
+          slug,
+          capabilities: { optionProfileId: "p0" },
+        })),
+      },
+    ];
+    const modelCapabilityProfiles = { p0: effort };
+    const expected = [
+      {
+        instanceId: "claude",
+        models: ["opus", "sonnet"].map((slug) => ({
+          slug,
+          capabilities: { optionDescriptors: effort },
+        })),
+      },
+    ];
+
+    const snapshot = expandServerConfigStreamEvent({
+      version: 1,
+      type: "compactSnapshot",
+      config: { providers, modelCapabilityProfiles },
+    } as unknown as ServerConfigStreamEvent);
+    expect(snapshot).toEqual({ version: 1, type: "snapshot", config: { providers: expected } });
+
+    const delta = expandServerConfigStreamEvent({
+      version: 1,
+      type: "providerStatusDeltas",
+      payload: { providers, modelCapabilityProfiles },
+    } as unknown as ServerConfigStreamEvent);
+    expect(delta).toEqual({
+      version: 1,
+      type: "providerStatusDeltas",
+      payload: { providers: expected },
+    });
   });
 });

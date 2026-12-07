@@ -20,6 +20,7 @@ import { THREAD_JUMP_KEYBINDING_COMMANDS } from "@cocode/contracts";
 import {
   foldSearchQuery,
   PALETTE_MESSAGE_LIMIT,
+  projectSearchPathTerm,
   rankMessageMatches,
   splitSearchText,
   pickedQuery,
@@ -530,26 +531,29 @@ export function CommandPalette(props: {
     }
     const projectItems: CommandPaletteItem[] = sidebarOrderedProjects
       .filter((project) => project.archivedAt == null)
-      .map((project) => ({
-        key: `project:${scopedProjectKey(project.environmentId, project.id)}`,
-        kind: "project",
-        project,
-        title: project.title,
-        detail: `New thread · ${savedConnectionsById[project.environmentId]?.environmentLabel ?? project.environmentId}`,
-        searchTerms: [project.workspaceRoot, "new thread", "project"],
-        run: () =>
-          selectDetail({
-            name: "Thread",
-            params: {
-              draft: {
-                requestId: uuidv4(),
-                environmentId: project.environmentId,
-                projectId: project.id,
-                title: project.title,
+      .map((project) => {
+        const pathTerm = projectSearchPathTerm(project.workspaceRoot);
+        return {
+          key: `project:${scopedProjectKey(project.environmentId, project.id)}`,
+          kind: "project",
+          project,
+          title: project.title,
+          detail: `New thread · ${savedConnectionsById[project.environmentId]?.environmentLabel ?? project.environmentId}`,
+          searchTerms: [...(pathTerm ? [pathTerm] : []), "new thread", "project"],
+          run: () =>
+            selectDetail({
+              name: "Thread",
+              params: {
+                draft: {
+                  requestId: uuidv4(),
+                  environmentId: project.environmentId,
+                  projectId: project.id,
+                  title: project.title,
+                },
               },
-            },
-          }),
-      }));
+            }),
+        };
+      });
     const threadItems: CommandPaletteItem[] = threads
       .filter(
         (thread) =>

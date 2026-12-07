@@ -639,6 +639,7 @@ function summaryActionPriority(action: ToolGroupAction | CoCodeMcpToolSummaryAct
     case "project-delete":
     case "project-clone":
     case "environment-update":
+    case "theme-set":
     case "mcp-server-update":
     case "mcp-server-remove":
     case "attachment-prepare":

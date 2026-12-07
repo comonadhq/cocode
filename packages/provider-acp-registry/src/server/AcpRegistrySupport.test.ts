@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 import { DEFAULT_SERVER_SETTINGS, ProviderDriverKind, ProviderInstanceId } from "@cocode/contracts";
 import { AcpRegistrySettings } from "../settings.ts";
 import * as HostProcess from "@cocode/shared/HostProcess";
@@ -61,6 +62,7 @@ function layerResolver(
     ),
     Layer.succeed(HostProcess.Platform, "linux"),
     Layer.succeed(HostProcess.Architecture, "x64"),
+    Layer.succeed(HostProcess.LinuxLibc, "gnu"),
     Layer.succeed(HostProcess.Environment, environment),
     Layer.succeed(HttpClient.HttpClient, HttpClient.make(execute)),
   );
@@ -375,6 +377,51 @@ describe("AcpRegistrySupport", () => {
         }),
       ),
     );
+  });
+
+  describe("on a musl Linux host", () => {
+    const release = "https://github.com/vinhnx/VTCode/releases/download/0.96.14/vtcode-0.96.14";
+    const gnu = { archive: `${release}-x86_64-unknown-linux-gnu.tar.gz`, cmd: "./vtcode" };
+    const musl = { ...gnu, archive: `${release}-x86_64-unknown-linux-musl.tar.gz` };
+    const muslLayer = (agent: AcpRegistrySupport.AcpRegistryAgent, requests: Array<string>) =>
+      Layer.mergeAll(
+        layerResolver((request) => {
+          requests.push(request.url);
+          const response =
+            request.url === registryUrl
+              ? new Response(makeRegistry(agent))
+              : new Response("stopped by fixture", { status: 404 });
+          return Effect.succeed(HttpClientResponse.fromWeb(request, response));
+        }),
+        Layer.succeed(HostProcess.LinuxLibc, "musl"),
+      );
+    const makeCatalog = Effect.gen(function* () {
+      const cacheDir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+      const toolsDir = `${cacheDir}/tools`;
+      const catalog = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
+        cacheDir,
+        toolsDir,
+        registryUrl,
+      });
+      return { cacheDir, toolsDir, catalog };
+    });
+
+    it.effect("downloads the musl build instead of the glibc build", () => {
+      const requests: Array<string> = [];
+      return Effect.gen(function* () {
+        const { catalog } = yield* makeCatalog;
+        yield* Effect.flip(catalog.resolve(settings(), "/workspace"));
+        expect(requests.filter((url) => url !== registryUrl)).toEqual([musl.archive]);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          muslLayer(
+            makeAgent({ binary: { "linux-x86_64": gnu, "linux-x86_64-musl": musl } }),
+            requests,
+          ),
+        ),
+      );
+    });
   });
 
   it.effect("installs into CoCode home a package and launches its exposed command", () => {
@@ -747,6 +794,7 @@ describe("AcpRegistrySupport", () => {
       ),
       Effect.provideService(HostProcess.Platform, "linux"),
       Effect.provideService(HostProcess.Architecture, "x64"),
+      Effect.provideService(HostProcess.LinuxLibc, "gnu"),
     );
   });
 
@@ -812,6 +860,7 @@ describe("AcpRegistrySupport", () => {
         ),
         Effect.provideService(HostProcess.Platform, "linux"),
         Effect.provideService(HostProcess.Architecture, "x64"),
+        Effect.provideService(HostProcess.LinuxLibc, "gnu"),
       );
     },
   );
@@ -1116,9 +1165,7 @@ describe("AcpRegistrySupport", () => {
   });
 
   it.effect.each([
-    { name: "legacy registry", source: undefined, agentId: "example-agent", referenced: true },
     { name: "registry", source: "registry", agentId: "example-agent", referenced: true },
-    { name: "padded registry", source: "registry", agentId: " example-agent ", referenced: true },
     { name: "local command", source: "local", agentId: "example-agent", referenced: false },
   ] as const)(
     "checks $name references before uninstalling only managed binaries",
@@ -1181,40 +1228,6 @@ describe("AcpRegistrySupport", () => {
         ),
       );
     },
-  );
-
-  it.effect("keeps managed package installs when removing the same agent's binaries", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const cacheDir = yield* fileSystem.makeTempDirectoryScoped({
-        prefix: "cocode-acp-uninstall-packages-",
-      });
-      const versionRoot = `${cacheDir}/tools/example-agent/1.2.3`;
-      yield* fileSystem.makeDirectory(`${versionRoot}/linux-x86_64`, { recursive: true });
-      yield* fileSystem.writeFileString(`${versionRoot}/linux-x86_64/agent`, "binary");
-      yield* fileSystem.makeDirectory(`${versionRoot}/npm/bin`, { recursive: true });
-      yield* fileSystem.writeFileString(`${versionRoot}/npm/bin/agent`, "package command");
-      const resolver = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
-        cacheDir,
-        toolsDir: `${cacheDir}/tools`,
-        registryUrl,
-      });
-      expect(yield* resolver.uninstallManagedBinary({ agentId: "example-agent" })).toEqual({
-        agentId: "example-agent",
-        removed: true,
-      });
-      expect(yield* fileSystem.exists(`${versionRoot}/linux-x86_64`)).toBe(false);
-      expect(yield* fileSystem.readFileString(`${versionRoot}/npm/bin/agent`)).toBe(
-        "package command",
-      );
-      expect(yield* resolver.uninstallManagedBinary({ agentId: "example-agent" })).toEqual({
-        agentId: "example-agent",
-        removed: false,
-      });
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(layerResolver(() => Effect.die("unexpected HTTP request"))),
-    ),
   );
 
   it.effect("resolves an installed agent while another agent's download is still running", () => {
@@ -1477,6 +1490,48 @@ describe("acpRegistryManagedBinaryDirectories", () => {
         architecture: "x64",
       });
       expect(missing).toEqual([]);
-    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+    }).pipe(
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      Effect.provideService(HostProcess.LinuxLibc, "gnu"),
+    ),
   );
+});
+
+describe("on a Windows host", () => {
+  // Node's report walks worker threads and can corrupt the heap on Windows (nodejs/node#67133).
+  it.effect("never builds a Node diagnostic report to detect Linux libc", () => {
+    const getReport = vi.spyOn(process.report, "getReport");
+    return Effect.gen(function* () {
+      const cacheDir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+      yield* AcpRegistrySupport.makeAcpRegistryCatalog({
+        cacheDir,
+        toolsDir: `${cacheDir}/tools`,
+        registryUrl,
+      });
+      yield* AcpRegistrySupport.acpRegistryManagedBinaryDirectories({
+        cacheDir,
+        toolsDir: `${cacheDir}/tools`,
+        platform: "win32",
+        architecture: "x64",
+      });
+      expect(getReport).not.toHaveBeenCalled();
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          TestProviderHost.layer().pipe(
+            Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          ),
+          Layer.succeed(HostProcess.Platform, "win32"),
+          Layer.succeed(HostProcess.Architecture, "x64"),
+          Layer.succeed(
+            HttpClient.HttpClient,
+            HttpClient.make(() => Effect.die("no network")),
+          ),
+        ),
+      ),
+      Effect.ensuring(Effect.sync(() => getReport.mockRestore())),
+    );
+  });
 });

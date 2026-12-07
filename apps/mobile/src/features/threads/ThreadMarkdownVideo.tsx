@@ -1,4 +1,5 @@
 import { MISSING_FILE_ACCESS_MESSAGE } from "@cocode/client-runtime/state/assets";
+import { videoMimeType } from "@cocode/shared/video";
 import { createContext, useContext, useState } from "react";
 import { MediaVideoPlayer } from "../../components/MediaVideoPlayer";
 import { useAssetUrlState, useRefreshAssetUrl } from "../../state/assets";
@@ -61,6 +62,12 @@ export function ThreadMarkdownVideo(
   const preview = useLocalAttachmentPreview(local ?? (assetUri === null ? retainedLocal : null));
   const usingLocal = preview.uri !== null;
   const uri = preview.uri ?? assetUri;
+  const localMimeType = local !== null ? (videoMimeType(local) ?? local.mimeType) : null;
+  const actionsSource =
+    source?.actionsSource ??
+    (local !== null && localMimeType !== null
+      ? { name: local.name, mimeType: localMimeType, attachment: local }
+      : undefined);
   return (
     <MediaVideoPlayer
       key={thumbnailKey}
@@ -83,7 +90,7 @@ export function ThreadMarkdownVideo(
           ? MISSING_FILE_ACCESS_MESSAGE
           : preview.error?.message
       }
-      actionsSource={source?.actionsSource}
+      actionsSource={actionsSource}
       borderRadius={props.borderRadius}
     />
   );

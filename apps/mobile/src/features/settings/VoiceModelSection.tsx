@@ -15,6 +15,7 @@ import { speechModelDownloadPercent } from "@cocode/shared/speech";
 import { AsyncResult } from "effect/reactivity";
 import { type ReactNode, useEffect, useState } from "react";
 import { Platform, Text as NativeText, View } from "react-native";
+import { useFormattingLocale } from "../../i18n/formattingLocale";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -124,6 +125,7 @@ function ModelStats(props: {
   readonly tier: SpeechBenchmarkTier | undefined;
 }) {
   const { model, language } = props;
+  const decimal = new Intl.NumberFormat(useFormattingLocale(), { maximumFractionDigits: 2 });
   const data = model.benchmark;
   const speed = props.tier ? data?.secondsPer30s[props.tier] : undefined;
   const code = !data
@@ -140,7 +142,7 @@ function ModelStats(props: {
             <>
               {languageLabel(code)}{" "}
               <Text className="font-cocode-medium text-foreground">{score.grade}</Text> (
-              {score.errorPercent}% error)
+              {decimal.format(score.errorPercent)}% error)
             </>,
           ],
         ] as const)
@@ -150,9 +152,7 @@ function ModelStats(props: {
           [
             "speed",
             <>
-              <Text className="font-cocode-medium text-foreground">
-                {Number(speed.toFixed(2))} s
-              </Text>{" "}
+              <Text className="font-cocode-medium text-foreground">{decimal.format(speed)} s</Text>{" "}
               / 30 s
             </>,
           ],
