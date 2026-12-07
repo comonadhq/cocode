@@ -4,20 +4,18 @@
  * Servers sit in the environment's `mcpServers` and each project's entry; helpers walk both.
  */
 import type {
-  McpHttpTransport,
   McpServerConfig,
+  McpServerOAuth,
   McpServerProjectOverride,
   McpServerVariable,
   ProjectSettingsOverrides,
   ServerSettings,
 } from "@cocode/contracts";
-import { mcpOAuthClientKey } from "@cocode/shared/agentTools";
 
 /** Where a server lives: the environment, or one project's overrides. */
 type McpServerOwner = { readonly kind: "environment" } | { readonly kind: "project"; id: string };
 
 type ServerEntry = McpServerConfig | McpServerProjectOverride;
-type VariableKind = "env" | "header" | "oauth";
 
 const encode = (value: string) => Buffer.from(value, "utf8").toString("base64url");
 
@@ -32,6 +30,8 @@ function mcpServerSecretName(input: {
   return `mcp-${owner}-${encode(input.server)}-${input.variableKind}-${encode(input.variable)}`;
 }
 
+type VariableKind = "env" | "header" | "oauth";
+
 interface VariableSite {
   readonly owner: McpServerOwner;
   readonly server: string;
@@ -39,46 +39,54 @@ interface VariableSite {
   readonly variable: McpServerVariable;
 }
 
-function oauthSecretVariable(transport: McpHttpTransport): McpServerVariable | undefined {
-  const oauth = transport.oauth;
-  if (oauth?.clientSecret === undefined) return undefined;
-  return {
-    ...oauth.clientSecret,
-    name: mcpOAuthClientKey(transport),
-  };
-}
+type OAuthClientSecret = NonNullable<McpServerOAuth["clientSecret"]>;
 
-function* variablesOf(
-  owner: McpServerOwner,
-  server: string,
+/** As a variable, an OAuth client secret shares a header's handling. */
+const oauthSecretVariable = (secret: OAuthClientSecret): McpServerVariable => ({
+  name: "clientSecret",
+  value: secret.value,
+  sensitive: secret.sensitive,
+  ...(secret.valueRedacted === undefined ? {} : { valueRedacted: secret.valueRedacted }),
+  ...(secret.storedAs === undefined
+    ? {}
+    : { storedAs: { server: secret.storedAs.server, variable: "clientSecret" } }),
+});
+
+const oauthSecretOf = (variable: McpServerVariable): OAuthClientSecret => ({
+  value: variable.value,
+  sensitive: variable.sensitive,
+  ...(variable.valueRedacted === undefined ? {} : { valueRedacted: variable.valueRedacted }),
+  ...(variable.storedAs === undefined ? {} : { storedAs: { server: variable.storedAs.server } }),
+});
+
+function variablesOf(
   entry: ServerEntry,
-): Generator<VariableSite> {
+): ReadonlyArray<{ readonly kind: VariableKind; readonly variable: McpServerVariable }> {
   const transport = entry.transport;
-  if (transport === undefined) return;
+  if (transport === undefined) return [];
   if (transport.type === "stdio") {
-    for (const variable of transport.env) yield { owner, server, variableKind: "env", variable };
-    return;
+    return transport.env.map((variable) => ({ kind: "env", variable }));
   }
-  for (const variable of transport.headers)
-    yield { owner, server, variableKind: "header", variable };
-  const variable = oauthSecretVariable(transport);
-  if (variable !== undefined) {
-    yield {
-      owner,
-      server,
-      variableKind: "oauth",
-      variable,
-    };
-  }
+  const secret = transport.oauth?.clientSecret;
+  return [
+    ...transport.headers.map((variable) => ({ kind: "header" as const, variable })),
+    ...(secret === undefined
+      ? []
+      : [{ kind: "oauth" as const, variable: oauthSecretVariable(secret) }]),
+  ];
 }
 
 function* variableSites(settings: ServerSettings): Generator<VariableSite> {
   for (const [server, entry] of Object.entries(settings.mcpServers)) {
-    yield* variablesOf({ kind: "environment" }, server, entry);
+    for (const { kind, variable } of variablesOf(entry)) {
+      yield { owner: { kind: "environment" }, server, variableKind: kind, variable };
+    }
   }
   for (const [id, overrides] of Object.entries(settings.projectSettingsOverrides)) {
     for (const [server, entry] of Object.entries(overrides.mcpServers ?? {})) {
-      yield* variablesOf({ kind: "project", id }, server, entry);
+      for (const { kind, variable } of variablesOf(entry)) {
+        yield { owner: { kind: "project", id }, server, variableKind: kind, variable };
+      }
     }
   }
 }
@@ -118,18 +126,8 @@ function mapVariables(
         },
       };
     }
-    const variable = oauthSecretVariable(transport);
-    if (transport.headers.length === 0 && variable === undefined) return entry;
-    const oauth = transport.oauth;
-    const clientSecret =
-      variable === undefined
-        ? undefined
-        : map({
-            owner,
-            server,
-            variableKind: "oauth",
-            variable,
-          });
+    const secret = transport.oauth?.clientSecret;
+    if (transport.headers.length === 0 && secret === undefined) return entry;
     return {
       ...entry,
       transport: {
@@ -137,18 +135,21 @@ function mapVariables(
         headers: transport.headers.map((variable) =>
           map({ owner, server, variableKind: "header", variable }),
         ),
-        ...(oauth !== undefined && clientSecret !== undefined
-          ? {
+        ...(transport.oauth === undefined || secret === undefined
+          ? {}
+          : {
               oauth: {
-                ...oauth,
-                clientSecret: {
-                  value: clientSecret.value,
-                  sensitive: true,
-                  ...(clientSecret.valueRedacted === true ? { valueRedacted: true } : {}),
-                },
+                ...transport.oauth,
+                clientSecret: oauthSecretOf(
+                  map({
+                    owner,
+                    server,
+                    variableKind: "oauth",
+                    variable: oauthSecretVariable(secret),
+                  }),
+                ),
               },
-            }
-          : {}),
+            }),
       },
     };
   };

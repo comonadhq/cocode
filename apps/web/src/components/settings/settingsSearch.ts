@@ -27,6 +27,7 @@ export type SettingsPath =
   | "/settings/keybindings"
   | "/settings/snap-shot"
   | "/settings/providers"
+  | "/settings/tools"
   | "/settings/threads"
   | "/settings/browser"
   | "/settings/devices"
@@ -104,6 +105,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/keybindings": "Keybindings",
   "/settings/snap-shot": "SnapShots",
   "/settings/providers": "Providers",
+  "/settings/tools": "Tools",
   "/settings/threads": "Threads",
   "/settings/browser": "Browser",
   "/settings/devices": "Devices",
@@ -147,6 +149,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
     heading: "Agents",
     paths: [
       "/settings/providers",
+      "/settings/tools",
       "/settings/threads",
       "/settings/browser",
       "/settings/devices",
@@ -587,10 +590,10 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "mcp-gateway-beta",
-    title: "Shared MCP sign-in",
+    title: "MCP gateway",
     to: "/settings/labs",
     scope: "environment",
-    searchTerms: ["experiments beta MCP gateway OAuth sign in tools"],
+    searchTerms: ["experiments beta MCP gateway shared MCP sign in OAuth sign in tools servers"],
   },
   {
     id: "simlock-hosts",
@@ -1054,6 +1057,24 @@ const SETTINGS_SEARCH_ITEMS = [
       "ChatGPT account",
       "agents cli codex claude cursor grok fx opencode antigravity google sign in sign out install subscription instances authentication api key models configuration binary path config directory codex_home shadow home endpoint arguments environment variables display name accent color custom favorite hidden auto compact native sessions import resume",
     ],
+  },
+  {
+    id: "mcp-servers",
+    title: "MCP servers",
+    to: "/settings/tools",
+    scope: "environment",
+    environmentOnly: true,
+    searchTerms: [
+      "tools mcp server add edit remove sign in sign out oauth http stdio command url headers",
+    ],
+  },
+  {
+    id: "agent-mcp-servers",
+    title: "Found in your agents",
+    to: "/settings/tools",
+    scope: "environment",
+    environmentOnly: true,
+    searchTerms: ["tools mcp import discover claude codex cursor kiro antigravity fx config"],
   },
   {
     id: "usage-providers",
@@ -1522,6 +1543,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/snap-shot": null,
   "/settings/keybindings": null,
   "/settings/providers": null,
+  "/settings/tools": null,
   "/settings/threads": null,
   "/settings/browser": null,
   "/settings/devices": null,

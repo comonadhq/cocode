@@ -1590,8 +1590,48 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
   );
 
+  it.effect("keeps an MCP server's OAuth client secret in the secret store", () =>
+    Effect.gen(function* () {
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      const serverConfig = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const gmail = (clientSecret: {
+        value: string;
+        sensitive: boolean;
+        valueRedacted?: boolean;
+      }) => ({
+        enabled: true,
+        transport: {
+          type: "http" as const,
+          url: "https://gmailmcp.googleapis.com/mcp/v1",
+          headers: [],
+          oauth: { clientId: "client-id", clientSecret },
+        },
+      });
+      const secretOf = (settings: { mcpServers: Record<string, unknown> }) =>
+        (settings.mcpServers.gmail as ReturnType<typeof gmail>).transport.oauth.clientSecret;
+
+      const saved = yield* serverSettings.updateSettings({
+        mcpServers: { gmail: gmail({ value: "oauth-secret", sensitive: true }) },
+      });
+      assert.equal(secretOf(saved).value, "oauth-secret");
+      assert.notInclude(
+        yield* fileSystem.readFileString(serverConfig.settingsPath),
+        "oauth-secret",
+      );
+      const forClient = ServerSettingsModule.redactServerSettingsForClient(saved, {
+        secretReferences: true,
+      });
+      assert.deepEqual(secretOf(forClient), { value: "", sensitive: true, valueRedacted: true });
+
+      // Sending the redacted server back keeps the secret.
+      yield* serverSettings.updateSettings({ mcpServers: { gmail: gmail(secretOf(forClient)) } });
+      assert.equal(secretOf(yield* serverSettings.getSettings).value, "oauth-secret");
+    }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
+  );
+
   it.effect(
-    "redacts pasted MCP credentials and keeps an OAuth secret at its saved destination",
+    "reads MCP servers pasted into settings.json as written, showing their secrets redacted",
     () =>
       Effect.gen(function* () {
         const serverConfig = yield* ServerConfig.ServerConfig;
@@ -1604,7 +1644,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
             linear: {
               url: "https://mcp.linear.app/mcp",
               headers: { Authorization: "Bearer hand-edited" },
-              oauth: { clientId: "fixture-client", clientSecret: "fixture-client-secret" },
+            },
+            gmail: {
+              serverUrl: "https://gmailmcp.googleapis.com/mcp/v1",
+              oauth: { clientId: "client-id", clientSecret: "hand-edited-secret" },
             },
             docs: {
               command: "npx",
@@ -1629,9 +1672,17 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
               type: "http",
               url: "https://mcp.linear.app/mcp",
               headers: [{ name: "Authorization", value: "Bearer hand-edited", sensitive: true }],
+            },
+          },
+          gmail: {
+            enabled: true,
+            transport: {
+              type: "http",
+              url: "https://gmailmcp.googleapis.com/mcp/v1",
+              headers: [],
               oauth: {
-                clientId: "fixture-client",
-                clientSecret: { value: "fixture-client-secret", sensitive: true },
+                clientId: "client-id",
+                clientSecret: { value: "hand-edited-secret", sensitive: true },
               },
             },
           },
@@ -1655,43 +1706,32 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         );
         // Even a key typed into the file is left where it is.
         assert.equal(yield* fileSystem.readFileString(serverConfig.settingsPath), file);
-        const client = ServerSettingsModule.redactServerSettingsForClient(settings, {
+
+        // A client sees the header and client secret redacted; saving that view keeps their values.
+        const forClient = ServerSettingsModule.redactServerSettingsForClient(settings, {
           secretReferences: true,
         });
-        assert.deepEqual(client.mcpServers.linear?.transport, {
-          type: "http",
-          url: "https://mcp.linear.app/mcp",
-          headers: [{ name: "Authorization", value: "", sensitive: true, valueRedacted: true }],
-          oauth: {
-            clientId: "fixture-client",
-            clientSecret: { value: "", sensitive: true, valueRedacted: true },
-          },
+        const headers = (server: (typeof settings.mcpServers)[string] | undefined) =>
+          server?.transport.type === "http" ? server.transport.headers : [];
+        const clientSecret = (server: (typeof settings.mcpServers)[string] | undefined) =>
+          server?.transport.type === "http" ? server.transport.oauth?.clientSecret : undefined;
+        assert.deepEqual(headers(forClient.mcpServers.linear), [
+          { name: "Authorization", value: "", sensitive: true, valueRedacted: true },
+        ]);
+        assert.deepEqual(clientSecret(forClient.mcpServers.gmail), {
+          value: "",
+          sensitive: true,
+          valueRedacted: true,
         });
-        const linear = client.mcpServers.linear;
-        if (linear?.transport.type !== "http") throw new Error("Expected the pasted HTTP server");
-        const saved = yield* serverSettings.updateSettings({ mcpServers: { linear } });
-        const savedTransport = saved.mcpServers.linear?.transport;
-        assert.equal(
-          savedTransport?.type === "http" ? savedTransport.oauth?.clientSecret?.value : undefined,
-          "fixture-client-secret",
-        );
-        assert.notInclude(
-          yield* fileSystem.readFileString(serverConfig.settingsPath),
-          "fixture-client-secret",
-        );
-        const moved = yield* serverSettings.updateSettings({
-          mcpServers: {
-            linear: {
-              ...linear,
-              transport: { ...linear.transport, url: "https://new.example/mcp" },
-            },
-          },
+        yield* serverSettings.updateSettings({
+          mcpServers: { linear: forClient.mcpServers.linear!, gmail: forClient.mcpServers.gmail! },
         });
-        const movedTransport = moved.mcpServers.linear?.transport;
-        assert.deepEqual(
-          movedTransport?.type === "http" ? movedTransport.oauth?.clientSecret : undefined,
-          { sensitive: true, value: "" },
-        );
+        const saved = yield* serverSettings.getSettings;
+        assert.equal(headers(saved.mcpServers.linear)[0]?.value, "Bearer hand-edited");
+        assert.equal(clientSecret(saved.mcpServers.gmail)?.value, "hand-edited-secret");
+        const savedFile = yield* fileSystem.readFileString(serverConfig.settingsPath);
+        assert.notInclude(savedFile, "Bearer hand-edited");
+        assert.notInclude(savedFile, "hand-edited-secret");
       }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
   );
 

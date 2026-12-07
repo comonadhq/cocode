@@ -21,7 +21,6 @@ import {
   ThreadId,
   EnvironmentId,
   ORCHESTRATION_V2_WS_METHODS,
-  ProjectId,
   ScheduledTaskId,
   WS_METHODS,
   type AuthSessionState,
@@ -146,6 +145,9 @@ describe("command permissions", () => {
     { method: WS_METHODS.workspaceAddTaskFolderRepository, scope: AuthSourceControlWriteScope },
     { method: WS_METHODS.providerMcpSignInStart, scope: AuthProvidersManageScope },
     { method: WS_METHODS.providerMcpSignInComplete, scope: AuthProvidersManageScope },
+    { method: WS_METHODS.mcpGatewaySignInStart, scope: AuthProvidersManageScope },
+    { method: WS_METHODS.mcpGatewaySignInComplete, scope: AuthProvidersManageScope },
+    { method: WS_METHODS.mcpGatewaySignOut, scope: AuthProvidersManageScope },
     { method: WS_METHODS.previewStageExtension, scope: AuthSettingsWriteScope },
     { method: WS_METHODS.previewInstallExtension, scope: AuthSettingsWriteScope },
     { method: WS_METHODS.previewSetExtensionEnabled, scope: AuthSettingsWriteScope },
@@ -195,49 +197,6 @@ describe("command permissions", () => {
       hold(scopes);
       expect(registry.get(check.permissionAtom(env))).toBe(true);
       yield* check.authorize(registry, env);
-    }),
-  );
-
-  it.effect("requires settings authority on the destination for a project MCP import", () =>
-    Effect.gen(function* () {
-      const registry = yield* setup;
-      const command = createCommandPermissions(runtime, WS_METHODS.toolsImportMcpServer);
-      const configure = createCommandPermissions(runtime, WS_METHODS.toolsConfigureMcpServer);
-      const importIntoProject = {
-        kind: "import",
-        selection: {
-          source: "codex",
-          name: "notes",
-          revision: "0".repeat(64),
-          projectId: ProjectId.make("checkout"),
-        },
-      };
-      const grantScopes = (scopes: NonNullable<AuthSessionState["scopes"]>) =>
-        registry.set(
-          sessions(env),
-          AsyncResult.success({ ...grant(false), scopes, permissions: scopes }),
-        );
-      grantScopes([AuthProvidersManageScope]);
-      expect(registry.get(command.permissionAtom(env, { kind: "preview" }))).toBe(true);
-      expect(registry.get(command.permissionAtom(env, importIntoProject))).toBe(false);
-      const removeProjectServer = {
-        kind: "save",
-        server: "notes",
-        projectId: importIntoProject.selection.projectId,
-        config: null,
-      };
-      expect(
-        yield* configure.authorize(registry, env, removeProjectServer).pipe(Effect.flip),
-      ).toMatchObject({ requiredPermission: AuthSettingsWriteScope });
-      expect(
-        yield* command.authorize(registry, env, importIntoProject).pipe(Effect.flip),
-      ).toMatchObject({
-        requiredPermission: AuthSettingsWriteScope,
-      });
-      grantScopes([AuthProvidersManageScope, AuthSettingsWriteScope]);
-      yield* command.authorize(registry, env, importIntoProject);
-      yield* configure.authorize(registry, env, removeProjectServer);
-      expect(registry.get(command.permissionAtom(env, importIntoProject))).toBe(true);
     }),
   );
 

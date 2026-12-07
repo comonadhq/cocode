@@ -2,7 +2,6 @@ import { Button } from "../../components/ui/Button";
 import {
   AuthSettingsWriteScope,
   isManagedSettingPath,
-  managedCapabilityDenial,
   type ServerSettingsPatch,
 } from "@cocode/contracts";
 import { useEnvironmentsWithScope } from "../../state/session";
@@ -66,11 +65,11 @@ export function SettingsLabsRouteScreen() {
           </Text>
         </View>
         <MachineBetaSection
-          title="Shared MCP sign-in"
+          title="MCP gateway"
           icon="link"
           capability="agentMcpSettings"
           setting="mcpGatewayEnabled"
-          description="Use one sign-in for an HTTP MCP server across agents. Link the environment to your CoCode account first."
+          description="Agents reach HTTP MCP servers through CoCode, which signs them in and keeps the sign-in out of the agent's config. Open threads switch over when their agent restarts."
         />
         <MachineBetaSection
           title="Linked environments"
@@ -320,9 +319,7 @@ function MachineBetaSection({
           const managed =
             policy !== undefined && isManagedSettingPath(policy, setting)
               ? `Managed by ${policy.organization}.`
-              : setting === "mcpGatewayEnabled"
-                ? managedCapabilityDenial(policy, "connect")
-                : undefined;
+              : undefined;
           return (
             <SettingsSwitchRow
               key={environment.environmentId}

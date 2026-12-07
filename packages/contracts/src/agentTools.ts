@@ -7,8 +7,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
-import { ProviderInstanceId } from "./providerInstance.ts";
-import { SignInUrl } from "./providerSetup.ts";
+import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 
 /**
  * MCP servers and skill switches that CoCode applies to every provider session.
@@ -66,17 +65,29 @@ export const McpStdioTransport = Schema.Struct({
 });
 export type McpStdioTransport = typeof McpStdioTransport.Type;
 
+/**
+ * A client the user registered with the server's OAuth provider, for servers such as Google's
+ * that don't let a client register itself. Its secret is kept like a variable's value.
+ */
 export const McpServerOAuth = Schema.Struct({
   clientId: TrimmedNonEmptyString,
+  /**
+   * The authorization server this client belongs to. Without it, a client with a secret signs in
+   * only at the MCP server's own origin, so a discovery document can't send the secret elsewhere.
+   */
   issuer: Schema.optionalKey(TrimmedNonEmptyString),
+  /**
+   * The token endpoint, when it isn't on the issuer's origin. A client secret set here goes only
+   * to the issuer's origin or to this exact address.
+   */
   tokenEndpoint: Schema.optionalKey(TrimmedNonEmptyString),
   clientSecret: Schema.optionalKey(
     Schema.Struct({
       value: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-      sensitive: Schema.Literal(true).pipe(
-        Schema.withDecodingDefault(Effect.succeed(true as const)),
-      ),
+      sensitive: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
       valueRedacted: Schema.optionalKey(Schema.Boolean),
+      /** The server it was saved under, after a rename. */
+      storedAs: Schema.optionalKey(Schema.Struct({ server: TrimmedNonEmptyString })),
     }),
   ),
 });
@@ -99,40 +110,6 @@ export const McpServerConfig = Schema.Struct({
 });
 export type McpServerConfig = typeof McpServerConfig.Type;
 
-const McpServerSettingsTarget = { server: McpServerName, projectId: Schema.optionalKey(ProjectId) };
-export const McpServerSettingsInput = Schema.Union([
-  Schema.Struct({
-    kind: Schema.Literal("statuses"),
-    projectId: Schema.optionalKey(ProjectId),
-  }),
-  Schema.Struct({
-    ...McpServerSettingsTarget,
-    kind: Schema.Literal("save"),
-    config: Schema.NullOr(McpServerConfig),
-  }),
-  Schema.Struct({
-    ...McpServerSettingsTarget,
-    kind: Schema.Literals(["status", "start", "signOut"]),
-  }),
-  Schema.Struct({
-    ...McpServerSettingsTarget,
-    kind: Schema.Literal("complete"),
-    callbackUrl: TrimmedNonEmptyString.check(Schema.isMaxLength(16_384)),
-  }),
-]);
-export type McpServerSettingsInput = typeof McpServerSettingsInput.Type;
-
-export const McpServerSettingsResult = Schema.Union([
-  Schema.Struct({ kind: Schema.Literals(["saved", "signedIn", "signedOut"]) }),
-  Schema.Struct({ kind: Schema.Literal("started"), authorizationUrl: SignInUrl }),
-  Schema.Struct({ kind: Schema.Literal("status"), signedIn: Schema.Boolean }),
-  Schema.Struct({
-    kind: Schema.Literal("statuses"),
-    servers: Schema.Array(Schema.Struct({ server: McpServerName, signedIn: Schema.Boolean })),
-  }),
-]);
-export type McpServerSettingsResult = typeof McpServerSettingsResult.Type;
-
 /**
  * One server in a project's overrides. With a transport it adds a server to
  * the project, or replaces the environment's server of the same name. Without
@@ -143,48 +120,6 @@ export const McpServerProjectOverride = Schema.Struct({
   transport: Schema.optionalKey(McpServerTransport),
 });
 export type McpServerProjectOverride = typeof McpServerProjectOverride.Type;
-
-export const AgentMcpSource = Schema.Literals(["claude", "codex"]);
-export type AgentMcpSource = typeof AgentMcpSource.Type;
-
-const AgentMcpSelection = Schema.Struct({
-  source: AgentMcpSource,
-  name: McpServerName,
-  revision: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/)),
-});
-export const AgentMcpCandidate = Schema.Struct({
-  ...AgentMcpSelection.fields,
-  transport: Schema.Literals(["stdio", "http"]),
-  enabled: Schema.Boolean,
-  omittedValues: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-});
-export type AgentMcpCandidate = typeof AgentMcpCandidate.Type;
-
-const AgentMcpImport = Schema.Struct({
-  ...AgentMcpSelection.fields,
-  projectId: Schema.optionalKey(ProjectId),
-});
-export type AgentMcpImport = typeof AgentMcpImport.Type;
-
-export const AgentMcpImportRequest = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("preview") }),
-  Schema.Struct({ kind: Schema.Literal("import"), selection: AgentMcpImport }),
-]);
-export const AgentMcpImportResult = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("preview"), candidates: Schema.Array(AgentMcpCandidate) }),
-  Schema.Struct({ kind: Schema.Literal("imported"), name: McpServerName }),
-]);
-
-export class AgentMcpImportError extends Schema.TaggedError<AgentMcpImportError>()(
-  "AgentMcpImportError",
-  { reason: Schema.Literals(["config-changed", "project-unavailable"]) },
-) {
-  override get message(): string {
-    return this.reason === "project-unavailable"
-      ? "The destination project is unavailable."
-      : "The provider configuration changed. Refresh the preview.";
-  }
-}
 
 export const McpServers = Schema.Record(McpServerName, McpServerConfig);
 export type McpServers = typeof McpServers.Type;
@@ -291,3 +226,62 @@ export class AgentToolsListError extends Schema.TaggedError<AgentToolsListError>
     cause: Schema.optional(Schema.Defect()),
   },
 ) {}
+
+// ── Servers agents configure themselves ─────────────────────────────
+
+/** Where an agent's own config names a server. */
+export const AgentMcpServerSource = Schema.Struct({
+  /** The agent, as the user knows it: "Claude", "Codex", "Grok Build". */
+  agent: Schema.String,
+  /** The provider driver that runs that agent, for its icon. */
+  driver: ProviderDriverKind,
+  /** The config file, with the home folder written as `~`. */
+  file: Schema.String,
+  /** The folder of the one project the agent loads it in. */
+  project: Schema.optionalKey(Schema.String),
+  /** Switched off in that agent's config. */
+  disabled: Schema.optionalKey(Schema.Boolean),
+});
+export type AgentMcpServerSource = typeof AgentMcpServerSource.Type;
+
+/**
+ * A server an agent loads from its own config, as CoCode would save it. Written environment and
+ * header values stay behind: they are left empty and sensitive for the user to enter, while
+ * `${NAME}` references come along as they are.
+ */
+export const AgentMcpServer = Schema.Struct({
+  /** The agent's name for it, which CoCode may not accept as is. */
+  name: Schema.String,
+  /** Absent when CoCode can't run it: `sse` servers predate the HTTP transport CoCode speaks. */
+  transport: Schema.optionalKey(McpServerTransport),
+  unsupported: Schema.optionalKey(Schema.Literal("sse")),
+  /** Variables and headers whose written values the user enters again. */
+  valuesToEnter: Schema.Array(Schema.String),
+  /** Settings CoCode keeps no place for, such as a working folder or timeouts. */
+  dropped: Schema.Array(Schema.String),
+  sources: Schema.Array(AgentMcpServerSource),
+  /** Its icon as a small data URL: the one it advertises, else its site's favicon. */
+  icon: Schema.optionalKey(Schema.String),
+});
+export type AgentMcpServer = typeof AgentMcpServer.Type;
+
+export const AgentMcpServers = Schema.Struct({ servers: Schema.Array(AgentMcpServer) });
+export type AgentMcpServers = typeof AgentMcpServers.Type;
+
+/** A name CoCode accepts for a server an agent named `name`, unused among `taken`. */
+export function suggestMcpServerName(name: string, taken: ReadonlySet<string>): string {
+  const base =
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, "-")
+      .replace(/^[^a-z]+/, "")
+      .replace(/-+$/, "")
+      .slice(0, MCP_SERVER_NAME_MAX_CHARS) || "server";
+  const free = (candidate: string) =>
+    !taken.has(candidate) && !RESERVED_MCP_SERVER_NAMES.has(candidate);
+  if (free(base)) return base;
+  for (let suffix = 2; ; suffix += 1) {
+    const candidate = `${base.slice(0, MCP_SERVER_NAME_MAX_CHARS - String(suffix).length - 1)}-${suffix}`;
+    if (free(candidate)) return candidate;
+  }
+}

@@ -1,33 +1,8 @@
-import type { McpHttpTransport, ServerSettings, ThreadToolOverrides } from "@cocode/contracts";
-import { sha256 } from "@noble/hashes/sha2";
-import * as Base64Url from "effect/encoding/Base64Url";
+import type { ServerSettings, ThreadToolOverrides } from "@cocode/contracts";
 
 import { mergeProjectDisabledSkills } from "./projectSettings.ts";
 
 type EffectiveTools = Pick<ServerSettings, "disabledSkills" | "mcpServers">;
-type OverrideKind = keyof ThreadToolOverrides;
-
-export const MCP_ENVIRONMENT_REFERENCE = /\$\{(?:env:)?([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g;
-
-export function isMcpHttpUrl(value: string): boolean {
-  const [leading] = value.matchAll(MCP_ENVIRONMENT_REFERENCE);
-  if (leading?.index === 0 && !leading[2]) return true;
-  const filled = value.replace(
-    MCP_ENVIRONMENT_REFERENCE,
-    (_match, _name, fallback: string | undefined, offset: number) =>
-      fallback || (/:\d*$/.test(value.slice(0, offset)) ? "0" : "x"),
-  );
-  if (!URL.canParse(filled)) return false;
-  const url = new URL(filled);
-  return (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password;
-}
-
-export function mcpOAuthClientKey(transport: McpHttpTransport): string {
-  const { url, oauth } = transport;
-  return Base64Url.encode(
-    sha256(JSON.stringify([url, oauth?.clientId, oauth?.issuer, oauth?.tokenEndpoint])),
-  );
-}
 
 export function isSkillDisabled(disabledSkills: ReadonlyArray<string>, name: string): boolean {
   const lowered = name.toLowerCase();

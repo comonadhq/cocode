@@ -74,7 +74,7 @@ describe("searchSettings", () => {
       hasThreadAutoSettlement: false,
     };
     for (const enabled of [false, true]) {
-      const navPaths = settingsNavGroups(enabled).flatMap((group) => group.paths);
+      const navPaths = new Set(settingsNavGroups(enabled).flatMap((group) => group.paths));
       const searchPaths = searchSettings(
         "1password",
         filterAvailableSettingsSearchItems({
@@ -82,9 +82,18 @@ describe("searchSettings", () => {
           hasSecretProvidersEnvironment: enabled,
         }),
       ).map((item) => item.to);
-      expect(navPaths.includes("/settings/secrets")).toBe(enabled);
+      expect(navPaths.has("/settings/secrets")).toBe(enabled);
       expect(searchPaths.includes("/settings/secrets")).toBe(enabled);
+      expect(navPaths.has("/settings/tools")).toBe(true);
+      expect(navPaths.has("/settings/mcp")).toBe(true);
     }
+    const mcpResults = searchSettings(
+      "mcp servers",
+      filterAvailableSettingsSearchItems(availability),
+    );
+    expect(
+      mcpResults.some((item) => item.id === "mcp-servers" && item.to === "/settings/tools"),
+    ).toBe(true);
   });
 
   it("matches query words across fields and ranks the strongest result first", () => {

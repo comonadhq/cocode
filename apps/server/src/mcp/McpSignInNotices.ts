@@ -1,4 +1,4 @@
-import { CommandId } from "@cocode/contracts";
+import { CommandId, type ThreadId } from "@cocode/contracts";
 import * as IdAllocator from "@cocode/provider-core/server/IdAllocator";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -8,11 +8,21 @@ import * as Predicate from "effect/Predicate";
 
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
-import type { McpThreadCaller } from "./McpInvocationContext.ts";
 
 export class McpSignInNotices extends Context.Service<
   McpSignInNotices,
-  { readonly announce: (caller: McpThreadCaller, server: string) => Effect.Effect<void> }
+  {
+    /**
+     * Shows the thread a Sign in notice for a server CoCode holds no usable grant for. The agent's
+     * own client never sees the upstream, so only CoCode can ask; once per run. `requested` marks
+     * the sign-in that finishes a server an agent just added for the user.
+     */
+    readonly announce: (
+      threadId: ThreadId,
+      server: string,
+      requested?: boolean,
+    ) => Effect.Effect<void>;
+  }
 >()("cocode/mcp/McpSignInNotices") {}
 
 const make = Effect.gen(function* () {
@@ -20,17 +30,17 @@ const make = Effect.gen(function* () {
   const eventSink = yield* EventSink.EventSinkV2;
   const ids = yield* IdAllocator.IdAllocatorV2;
   const announce = Effect.fn("McpSignInNotices.announce")(
-    function* ({ threadId, providerInstanceId }: McpThreadCaller, server: string) {
+    function* (threadId: ThreadId, server: string, requested?: boolean) {
       const records = yield* projections.getThreadRecords(threadId, ["runs"]);
       const run = records.runs.findLast(
         (candidate) =>
           (candidate.status === "running" || candidate.status === "waiting") &&
-          candidate.providerInstanceId === providerInstanceId &&
           candidate.providerThreadId !== null,
       );
       if (run === undefined) return;
       const now = yield* DateTime.now;
-      const commandId = CommandId.make(`command:mcp-gateway:sign-in:${run.id}:${server}`);
+      const kind = requested ? "requested-sign-in" : "sign-in";
+      const commandId = CommandId.make(`command:mcp-gateway:${kind}:${run.id}:${server}`);
       yield* eventSink.write({
         events: [
           {
@@ -39,12 +49,12 @@ const make = Effect.gen(function* () {
             threadId,
             runId: run.id,
             ...(run.rootNodeId === null ? {} : { nodeId: run.rootNodeId }),
-            providerInstanceId,
+            providerInstanceId: run.providerInstanceId,
             occurredAt: now,
             payload: {
               id: ids.derive.runSignalTurnItem({
                 runId: run.id,
-                signal: `mcp-gateway-sign-in:${server}`,
+                signal: `mcp-gateway-${kind}:${server}`,
               }),
               threadId,
               runId: run.id,
@@ -53,21 +63,24 @@ const make = Effect.gen(function* () {
               providerTurnId: null,
               nativeItemRef: null,
               parentItemId: null,
+              // EventSink allocates the real position.
               ordinal: 0,
               status: "completed",
-              title: `MCP server ${server} needs a sign-in`,
+              title: requested ? `Sign in to ${server}` : `MCP server ${server} needs a sign-in`,
               startedAt: now,
               completedAt: now,
               updatedAt: now,
               type: "system_notice",
-              message: `Sign in to ${server} in CoCode to restore access for the agent.`,
-              mcpSignIn: { server },
+              message: requested
+                ? `Sign in to ${server} to finish setting it up.`
+                : `Sign in to ${server} in CoCode for the agent to use it.`,
+              mcpSignIn: requested ? { server, requested: true } : { server },
             },
           },
         ],
       });
     },
-    (effect, { threadId }, server) =>
+    (effect, threadId: ThreadId, server: string, _requested?: boolean) =>
       effect.pipe(
         Effect.catch((cause) =>
           Effect.logWarning("mcp-gateway.sign-in-notice-failed", {

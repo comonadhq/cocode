@@ -9,7 +9,7 @@ const saved: McpServerConfig = {
     type: "http",
     url: "https://tracker.example/mcp",
     headers: [{ name: "Authorization", value: "", sensitive: true, valueRedacted: true }],
-    oauth: { clientId: "tracker-client" },
+    oauth: { clientId: "cocode" },
   },
 };
 
@@ -56,20 +56,6 @@ describe("MCP server form", () => {
       },
     };
     expect(configOf(draftOf("gmail", withClient.transport), withClient)).toEqual(withClient);
-    expect(
-      configOf(
-        { ...draftOf("gmail", withClient.transport), url: "https://new.example/mcp" },
-        withClient,
-      ).transport,
-    ).toMatchObject({
-      oauth: { clientId: "1234.apps.googleusercontent.com" },
-    });
-    expect(
-      configOf(
-        { ...draftOf("gmail", withClient.transport), url: "https://new.example/mcp" },
-        withClient,
-      ).transport,
-    ).not.toHaveProperty("oauth.clientSecret");
     const cleared = draftOf("gmail", withClient.transport);
     expect(
       configOf({ ...cleared, oauth: { ...cleared.oauth, manual: false } }).transport,

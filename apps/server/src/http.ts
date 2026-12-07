@@ -60,12 +60,12 @@ import {
   failEnvironmentInternal,
 } from "./auth/http.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
-import { MCP_GATEWAY_PATH_PREFIX } from "./mcp/McpGateway.ts";
 import {
   browserApiCorsAllowedHeaders,
   browserApiCorsAllowedMethods,
   DESKTOP_RENDERER_ORIGINS,
   isMcpHttpPath,
+  MCP_HTTP_PATH,
 } from "./httpCors.ts";
 import { requestUrl } from "./requestUrl.ts";
 
@@ -335,7 +335,8 @@ export const layerBrowserApiCors = Layer.unwrap(
         const withWildcardCors = wildcardCors(httpEffect);
         const withDevCors = devCors ? devCors(httpEffect) : undefined;
         return Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) => {
-          if (isMcpHttpPath(request.url) || request.url.startsWith(MCP_GATEWAY_PATH_PREFIX))
+          const path = request.url.split("?", 1)[0];
+          if (isMcpHttpPath(request.url) || path?.startsWith(`${MCP_HTTP_PATH}/up/`))
             return httpEffect;
           if (!withDevCors) return withWildcardCors;
           if (request.headers.origin !== undefined) return withDevCors;

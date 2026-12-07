@@ -7,6 +7,10 @@ const isLoopbackHost = (hostname: string): boolean => {
   return host === "::1";
 };
 
+/**
+ * Where CoCode may send an upstream credential: HTTPS anywhere, plain HTTP only to this machine.
+ * A URL with userinfo is refused, since fetch would turn it into another credential.
+ */
 export const parseCredentialDestination = (text: string): URL | undefined => {
   if (!URL.canParse(text)) return undefined;
   const url = new URL(text);

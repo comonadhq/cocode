@@ -1,6 +1,5 @@
 import {
   DEFAULT_SERVER_SETTINGS,
-  type McpServerConfig,
   type McpServerName,
   type McpServerProjectOverride,
   ModelSelection,
@@ -246,32 +245,6 @@ function setProjectMcpServer(
   };
 }
 
-interface McpServerImport {
-  readonly name: McpServerName;
-  readonly config: McpServerConfig;
-  readonly projectId?: ProjectId;
-}
-
-const addMcpServerFromImport = Effect.fn("serverSettings.addMcpServerFromImport")(function* (
-  current: ServerSettings,
-  { name, config, projectId }: McpServerImport,
-  settingsPath: string,
-) {
-  if (
-    Object.hasOwn(current.mcpServers, name) ||
-    (projectId !== undefined &&
-      Object.hasOwn(current.projectSettingsOverrides[projectId]?.mcpServers ?? {}, name))
-  ) {
-    return yield* new ServerSettingsError({
-      settingsPath,
-      operation: "import-mcp-server-name-in-use",
-    });
-  }
-  return projectId === undefined
-    ? applyServerSettingsPatch(current, { mcpServers: { [name]: config } })
-    : setProjectMcpServer(current, projectId, name, config);
-});
-
 const secretProviderConfigGuards = new Map(
   secretProviderDefinitions.definitions.map((definition) => [
     definition.kind as string,
@@ -354,8 +327,6 @@ export class ServerSettingsService extends Context.Service<
       server: McpServerProjectOverride | null,
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
 
-    readonly importMcpServer: (input: McpServerImport) => Effect.Effect<void, ServerSettingsError>;
-
     readonly withSettingsSnapshot: <A, E, R>(
       use: (settings: ServerSettings) => Effect.Effect<A, E, R>,
     ) => Effect.Effect<A, E | ServerSettingsError, R>;
@@ -425,10 +396,6 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
       updateTestSettings((currentSettings) =>
         Effect.succeed(setProjectMcpServer(currentSettings, projectId, name, server)),
       ),
-    importMcpServer: (input) =>
-      updateTestSettings((current) => addMcpServerFromImport(current, input, "test settings")).pipe(
-        Effect.asVoid,
-      ),
     withSettingsSnapshot: (use) =>
       writeSemaphore.withPermits(1)(getSettings.pipe(Effect.flatMap(use))),
     streamChanges: Stream.empty,
@@ -493,8 +460,10 @@ function readMcpServerSnippet(entry: unknown): unknown {
     const transport = { type: "stdio", command: entry.command, args, env: variables(env) };
     return { ...enabled, transport: withoutUndefined(transport) };
   }
-  if (typeof entry.url === "string") {
-    const { url, oauth } = entry;
+  // Google's docs and some editors write `serverUrl`.
+  const url = typeof entry.url === "string" ? entry.url : entry.serverUrl;
+  if (typeof url === "string") {
+    const { oauth } = entry;
     const transport = {
       type: "http",
       url,
@@ -1640,10 +1609,6 @@ const make = Effect.gen(function* () {
       updateAndPersistSettings({}, (current) =>
         Effect.succeed(setProjectMcpServer(current, projectId, name, server)),
       ),
-    importMcpServer: (input) =>
-      updateAndPersistSettings({}, (current) =>
-        addMcpServerFromImport(current, input, settingsPath),
-      ).pipe(Effect.asVoid),
     withSettingsSnapshot,
     get streamChanges() {
       return Stream.fromPubSub(changesPubSub);

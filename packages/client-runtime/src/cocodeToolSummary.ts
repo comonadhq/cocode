@@ -155,6 +155,13 @@ export function summarizeCoCodeToolCalls(
       id(asRecord(call.output?.thread)?.threadId) ??
       id(call.input?.threadId),
   );
+  // A name means one server per environment and project: the same name elsewhere is another.
+  const mcpServerIds = selected.map((call) => {
+    const name = id(call.input?.name);
+    return name === undefined
+      ? undefined
+      : `${id(call.input?.environmentId) ?? ""}\n${id(call.input?.projectId) ?? ""}\n${name}`;
+  });
   let label: string;
   switch (action) {
     case "thread-send": {
@@ -615,6 +622,15 @@ export function summarizeCoCodeToolCalls(
       break;
     case "shared-context-propose":
       label = phrase("Proposed", "propose", quantity(selected.length, "shared-context change"));
+      break;
+    case "mcp-server-list":
+      label = phrase("Checked", "check", `MCP servers ${times}`);
+      break;
+    case "mcp-server-update":
+      label = phrase("Set up", "set up", quantity(countEntities(mcpServerIds), "MCP server"));
+      break;
+    case "mcp-server-remove":
+      label = phrase("Removed", "remove", quantity(countEntities(mcpServerIds), "MCP server"));
       break;
   }
   return { label, failedCount };

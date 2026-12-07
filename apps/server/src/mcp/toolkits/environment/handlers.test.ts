@@ -19,6 +19,7 @@ import * as Stream from "effect/Stream";
 
 import * as Environment from "../../../environment/ServerEnvironment.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
+import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as Projects from "../../../project/ProjectService.ts";
@@ -75,6 +76,12 @@ const layerEnvironment = (overrides: {
       ...(overrides.updateProjectMcpServer === undefined
         ? {}
         : { updateProjectMcpServer: overrides.updateProjectMcpServer }),
+    }),
+    Layer.mock(McpSignIn.McpSignIn)({
+      saveServer: ({ name, config }) =>
+        overrides.updateSettings
+          ? overrides.updateSettings({ mcpServers: { [name]: config } })
+          : Effect.succeed(overrides.settings ?? DEFAULT_SERVER_SETTINGS),
     }),
     Layer.mock(Projects.ProjectService)({
       getById: (id) =>
@@ -137,6 +144,7 @@ it.effect(
             Ref.update(patches, (all) => [...all, patch]).pipe(Effect.as(DEFAULT_SERVER_SETTINGS)),
         }),
         Layer.mock(HostResources.HostResources)({}),
+        Layer.mock(McpSignIn.McpSignIn)({}),
       );
       const params = { newWorktreesStartFromOrigin: true, requireConnectDeviceApproval: false };
       yield* Effect.gen(function* () {
@@ -196,6 +204,7 @@ it.effect("tells the agent which managed setting refused its preferences update"
           ),
       }),
       Layer.mock(HostResources.HostResources)({}),
+      Layer.mock(McpSignIn.McpSignIn)({}),
     );
     const result = yield* Effect.gen(function* () {
       const toolkit = yield* EnvironmentToolkit;

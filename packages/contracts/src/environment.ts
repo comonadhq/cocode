@@ -133,6 +133,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   projectProviderInstanceOverrides: Schema.optionalKey(Schema.Boolean),
   agentMcpImport: Schema.optionalKey(Schema.Boolean),
   agentMcpSettings: Schema.optionalKey(Schema.Boolean),
+  /** Serves Settings → Tools gateway and agent MCP server discovery RPCs. */
+  mcpGatewayTools: Schema.optionalKey(Schema.Boolean),
   threadSnooze: Schema.optionalKey(Schema.Boolean),
   /** Serves `orchestration.forceStopThread`; hide Force stop where it is absent. */
   threadForceStop: Schema.optionalKey(Schema.Boolean),
