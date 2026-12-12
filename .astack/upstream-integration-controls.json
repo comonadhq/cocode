@@ -73,7 +73,8 @@
     "apps/web/src/components/chat/ThreadDetailsUsage.browser.test.tsx",
     "packages/client-runtime/src/state/threadHistoryMerge.test.ts",
     "apps/server/src/resourceTelemetry/HostResources.test.ts",
-    "apps/server/src/provider/AntigravityInstallation.test.ts"
+    "apps/server/src/provider/AntigravityInstallation.test.ts",
+    "apps/server/src/provider/CodexInstallation.test.ts"
   ],
   "links": [
     {
@@ -330,7 +331,7 @@
     },
     {
       "criterion": "SYNC-SETUP",
-      "controls": ["sync-setup-47244"]
+      "controls": ["sync-setup-47244", "sync-setup-49920"]
     }
   ]
 }

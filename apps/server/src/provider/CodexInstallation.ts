@@ -464,6 +464,7 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
     fs,
     path,
     fromPersisted: (version) => version,
+    shouldRetry: (version) => version === null,
   });
   const resolveLocal = Effect.fn("CodexInstallation.resolveLocal")(
     function* () {
