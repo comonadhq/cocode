@@ -546,6 +546,7 @@ const LONG_OPTIONS_FIRST = new Set(["bash", "dash", "sh"]);
 /** How many following words a shell option consumes as values. */
 function shellOptionValues(program: string, flag: string): number {
   if (flag.startsWith("--")) {
+    if (program === "zsh" && flag === "--emulate") return 1;
     return (program === "bash" || program === "sh") && SHELL.valueOptions?.has(flag) ? 1 : 0;
   }
   // zsh and ksh take an `-o` value attached (`-oextendedglob`); other shells read one word per o or O in a bundle (`-oe pipefail`).

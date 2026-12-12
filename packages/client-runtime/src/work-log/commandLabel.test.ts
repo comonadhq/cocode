@@ -13,6 +13,7 @@ describe("commandProgramName", () => {
     ['bash -euo pipefail -c "ls -la"', "ls"],
     ["zsh -ofunctionargzero -c 'echo hi'", "echo"],
     ["zsh -O -c 'git status'", "git"],
+    ["zsh --emulate sh -c 'git status'", "git"],
     ["bash -O extglob -c 'git status'", "git"],
     ['bash +x +o history -c "ls -la"', "ls"],
     // fish runs `--` itself as the script; "printf ok" is a positional argument
@@ -223,6 +224,7 @@ describe("commandProgramName", () => {
 describe("commandDisplayText with shell option terminators", () => {
   it.each([
     ['bash -lc -- "printf ok"', "printf ok"],
+    ["zsh --emulate sh -c 'printf ok'", "printf ok"],
     ['bash -eo pipefail -c "printf ok"', "printf ok"],
     ['fish -c -- "printf ok"', 'fish -c -- "printf ok"'],
     ["fish -C 'set -x CI 1' -c 'git status'", "git status"],

@@ -292,7 +292,11 @@ function shellCommandArgumentIndex(
       continue;
     }
     if (shell === "zsh" && option === "-O") continue;
-    if (SHELL_OPTIONS_WITH_VALUE.has(option) || takesValue) {
+    if (
+      SHELL_OPTIONS_WITH_VALUE.has(option) ||
+      takesValue ||
+      (shell === "zsh" && option === "--emulate")
+    ) {
       index += 1;
       continue;
     }
