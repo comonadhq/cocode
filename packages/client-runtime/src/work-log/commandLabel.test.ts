@@ -15,6 +15,9 @@ describe("commandProgramName", () => {
     ['bash +x +o history -c "ls -la"', "ls"],
     // fish runs `--` itself as the script; "printf ok" is a positional argument
     ['fish -c -- "printf ok"', "--"],
+    ["fish -C 'set -x CI 1' -c 'git status'", "git"],
+    ["fish -dcomplete -lc 'git status'", "git"],
+    ["fish --debug-output fish.log -c 'git status'", "git"],
     ["zsh -lc 'CI=1 env -u DEBUG sudo -u root vp test run'", "vp"],
     ['"C:\\Program Files\\Git\\bin\\bash.exe" -lc "git status"', "git"],
     // regression: #9371 a multiline script whose later line re-quotes must still label its first program
@@ -203,6 +206,7 @@ describe("commandDisplayText with shell option terminators", () => {
     ['bash -lc -- "printf ok"', "printf ok"],
     ['bash -eo pipefail -c "printf ok"', "printf ok"],
     ['fish -c -- "printf ok"', 'fish -c -- "printf ok"'],
+    ["fish -C 'set -x CI 1' -c 'git status'", "git status"],
     ['bash -c -- "printf ok" arg0', 'bash -c -- "printf ok" arg0'],
     ["ksh -onoclobber run.sh", "ksh -onoclobber run.sh"],
   ])("shows %j as %j", (input, expected) => {

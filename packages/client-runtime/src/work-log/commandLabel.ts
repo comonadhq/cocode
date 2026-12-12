@@ -13,6 +13,22 @@ const WINDOWS_SHELL_PROGRAMS = new Set([
   "pwsh.exe",
 ]);
 const SHELL_OPTIONS_WITH_VALUE = new Set(["-o", "-O", "--rcfile", "--init-file"]);
+export const FISH_SHORT_FLAGS = /^-(?!-)[hilnNPv]*/u;
+export const FISH_VALUE_OPTIONS: ReadonlySet<string> = new Set([
+  "-C",
+  "-d",
+  "-D",
+  "-o",
+  "-p",
+  "-f",
+  "--init-command",
+  "--debug",
+  "--debug-stack-frames",
+  "--debug-output",
+  "--profile",
+  "--profile-startup",
+  "--features",
+]);
 // `-euo pipefail` and `+o history`: a short-option bundle ending in o or O takes the next word.
 const SHELL_OPTION_BUNDLE_WITH_VALUE = /^[-+][a-zA-Z]*[oO]$/;
 const TIMEOUT_OPTION =
@@ -254,6 +270,14 @@ function shellCommandArgumentIndex(
     const option = tokens[index]!;
     if (option === "--") return commandMode ? index + 1 : null;
     if (!/^[-+]/.test(option)) return commandMode ? index : null;
+    if (shell === "fish") {
+      const offset = FISH_SHORT_FLAGS.exec(option)?.[0].length;
+      const flag = offset && offset < option.length ? `-${option[offset]}` : option;
+      const attached = offset && offset + 1 < option.length;
+      if (flag === "-c" || flag === "--command") return attached ? null : index + 1;
+      if (!attached && FISH_VALUE_OPTIONS.has(flag)) index += 1;
+      continue;
+    }
     // zsh and ksh attach `-o` names (`-onoclobber`), which end the bundle.
     const attachesName = shell === "zsh" || shell === "ksh";
     const takesValue = attachesName
@@ -267,7 +291,7 @@ function shellCommandArgumentIndex(
     if (shell === "zsh" && /^[-+][a-zA-Z]*b[a-zA-Z]*$/.test(flags)) {
       return commandMode || hasShortCommand ? index + 1 + Number(takesValue) : null;
     }
-    if (hasShortCommand && shell !== "fish") {
+    if (hasShortCommand) {
       index += attachesName ? Number(takesValue) : (flags.match(/[oO]/g)?.length ?? 0);
       commandMode = true;
       continue;
@@ -276,9 +300,8 @@ function shellCommandArgumentIndex(
       index += 1;
       continue;
     }
-    if (option === "--command" || hasShortCommand) {
-      // fish takes the next token as the script even when it is `--`.
-      return index + (shell !== "fish" && tokens[index + 1] === "--" ? 2 : 1);
+    if (option === "--command") {
+      return index + (tokens[index + 1] === "--" ? 2 : 1);
     }
   }
   return commandMode ? tokens.length : null;

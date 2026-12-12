@@ -244,6 +244,7 @@ describe("embeddedScripts", () => {
 describe("interpreter options before inline scripts", () => {
   it.each([
     ['pwsh -NoP -exec bypass -c "Get-Date"', "powershell", "Get-Date"],
+    ["fish -C 'set -x CI 1' --debug-output log -c 'git status'", "fish", "git status"],
     ['pwsh -SettingsFile s.json -c "Get-Date"', "powershell", "Get-Date"],
     ["bun --cwd dir -e 'console.log(1)'", "typescript", "console.log(1)"],
     ["bun -d FOO:3 -l .js:jsx -e 'console.log(FOO)'", "typescript", "console.log(FOO)"],

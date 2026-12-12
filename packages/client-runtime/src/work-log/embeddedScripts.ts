@@ -8,7 +8,7 @@ import {
   type WordPart,
 } from "unbash";
 
-import { isPowerShellValueOption } from "./commandLabel.ts";
+import { FISH_SHORT_FLAGS, FISH_VALUE_OPTIONS, isPowerShellValueOption } from "./commandLabel.ts";
 
 /** starts[i]..ends[i] spans the original spelling of text[i], including escapes. */
 export interface EmbeddedScript {
@@ -103,7 +103,8 @@ const INTERPRETERS: Record<string, Interpreter> = {
     language: "fish",
     inline: flagIn("-c", "--command"),
     // Bundles like -lc and -ic; a c after -C, -d, -o or -p is that option's value.
-    shortFlags: /^-(?!-)[hilnNPv]*/u,
+    shortFlags: FISH_SHORT_FLAGS,
+    valueOptions: FISH_VALUE_OPTIONS,
     stdin: "without-script-file",
   },
   node: {
