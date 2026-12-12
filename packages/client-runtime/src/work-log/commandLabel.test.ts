@@ -235,6 +235,20 @@ describe("commandDisplayText with shell option terminators", () => {
   });
 });
 
+describe("fish command arguments", () => {
+  it.each<[string, string | null, string?]>([
+    ["fish -c'git status'", "git", "git status"],
+    ["fish -dcomplete -lc'git status'", "git", "git status"],
+    ["fish --command='git status'", "git", "git status"],
+    ['fish -c"echo a\ngit status"', "echo", "echo a\ngit status"],
+    ["fish -c'git status' extra", "git"],
+    ["fish -c'echo a' -c'echo b'", "echo"],
+    ["fish --command=", null],
+  ])("labels and displays %j", (input, program, display = input) => {
+    expect([commandProgramName(input), commandDisplayText(input)]).toEqual([program, display]);
+  });
+});
+
 describe("commandDisplayText with redacted Codex commands", () => {
   // Codex replaces secrets in command text before sending it
   // (codex-rs/secrets/src/sanitizer.rs). Usually the quoting survives.

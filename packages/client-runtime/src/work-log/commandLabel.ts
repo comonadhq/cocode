@@ -254,22 +254,34 @@ const TERMINAL_SHELL_PROGRAMS = new Set([
   "while",
 ]);
 
-function shellCommandArgumentIndex(
+interface ShellScriptArgument {
+  readonly index: number;
+  readonly text: string | undefined;
+}
+
+function scriptAt(tokens: ReadonlyArray<string>, index: number, offset = 0): ShellScriptArgument {
+  return { index, text: tokens[index]?.slice(offset) };
+}
+
+function shellCommandArgument(
   shell: string,
   tokens: ReadonlyArray<string>,
   start: number,
-): number | null {
+): ShellScriptArgument | null {
   // Bash reads every option before taking the script, so `-c` only marks command mode.
   let commandMode = false;
   for (let index = start; index < tokens.length; index += 1) {
     const option = tokens[index]!;
-    if (option === "--") return commandMode ? index + 1 : null;
-    if (!/^[-+]/.test(option)) return commandMode ? index : null;
+    if (option === "--") return commandMode ? scriptAt(tokens, index + 1) : null;
+    if (!/^[-+]/.test(option)) return commandMode ? scriptAt(tokens, index) : null;
     if (shell === "fish") {
+      if (option.startsWith("--command=")) return scriptAt(tokens, index, "--command=".length);
       const offset = FISH_SHORT_FLAGS.exec(option)?.[0].length;
       const flag = offset && offset < option.length ? `-${option[offset]}` : option;
-      const attached = offset && offset + 1 < option.length;
-      if (flag === "-c" || flag === "--command") return attached ? null : index + 1;
+      const attached = offset !== undefined && offset + 1 < option.length;
+      if (flag === "-c" || flag === "--command") {
+        return attached ? scriptAt(tokens, index, offset + 1) : scriptAt(tokens, index + 1);
+      }
       if (!attached && FISH_VALUE_OPTIONS.has(flag)) index += 1;
       continue;
     }
@@ -284,7 +296,9 @@ function shellCommandArgumentIndex(
       shell === "zsh" ? /^[-+][a-zA-Z]*c[a-zA-Z]*$/ : /^-[a-zA-Z]*c[a-zA-Z]*$/
     ).test(flags);
     if (shell === "zsh" && /^[-+][a-zA-Z]*b[a-zA-Z]*$/.test(flags)) {
-      return commandMode || hasShortCommand ? index + 1 + Number(takesValue) : null;
+      return commandMode || hasShortCommand
+        ? scriptAt(tokens, index + 1 + Number(takesValue))
+        : null;
     }
     if (hasShortCommand) {
       index += attachesName ? Number(takesValue) : (flags.match(/[oO]/g)?.length ?? 0);
@@ -301,10 +315,10 @@ function shellCommandArgumentIndex(
       continue;
     }
     if (option === "--command") {
-      return index + (tokens[index + 1] === "--" ? 2 : 1);
+      return scriptAt(tokens, index + (tokens[index + 1] === "--" ? 2 : 1));
     }
   }
-  return commandMode ? tokens.length : null;
+  return commandMode ? scriptAt(tokens, tokens.length) : null;
 }
 
 const COMMAND_WRAPPER_OPTIONS_WITH_VALUE: Record<CommandWrapper, ReadonlySet<string>> = {
@@ -1601,9 +1615,9 @@ function parseCommandProgramName(
     }
     const shellProgram = tokenProgram?.replace(/\.exe$/i, "").toLowerCase();
     if (shellProgram && SHELL_PROGRAMS.has(shellProgram)) {
-      const scriptIndex = shellCommandArgumentIndex(shellProgram, tokens, index + 1);
-      if (scriptIndex !== null) {
-        const script = tokens[scriptIndex];
+      const argument = shellCommandArgument(shellProgram, tokens, index + 1);
+      if (argument !== null) {
+        const script = argument.text;
         return script
           ? commandProgramNameInternal(script, depth + 1, "shell", segmentsRemaining)
           : null;
@@ -1777,18 +1791,13 @@ function withoutShellWrapper(command: string): string {
     if (!tokens || tokens[0]?.split(/[\\/]/u).at(-1)?.toLowerCase() !== executable) return trimmed;
   }
   const argument = SHELL_PROGRAMS.has(program)
-    ? shellCommandArgumentIndex(program, tokens, 1)
+    ? shellCommandArgument(program, tokens, 1)
     : WINDOWS_SHELL_PROGRAMS.has(executable)
       ? windowsShellScriptArgument(program, tokens)
       : null;
   // Positional arguments can affect the script; keep those invocations intact.
-  if (argument === null) return trimmed;
-  const { index, offset } =
-    typeof argument === "number" ? { index: argument, offset: 0 } : argument;
-  return index === tokens.length - 1 ? tokens[index]?.slice(offset).trim() || trimmed : trimmed;
+  return argument?.index === tokens.length - 1 ? argument.text?.trim() || trimmed : trimmed;
 }
-
-type ShellScriptArgument = number | { readonly index: number; readonly offset: number };
 
 function windowsShellScriptArgument(
   shell: string,
@@ -1797,13 +1806,14 @@ function windowsShellScriptArgument(
   for (let index = 1; index < tokens.length; index += 1) {
     const option = tokens[index]!.toLowerCase();
     if (shell === "cmd") {
-      if (option === "/c") return index + 1;
-      if (option.startsWith("/c")) return { index, offset: 2 };
+      if (option === "/c") return scriptAt(tokens, index + 1);
+      if (option.startsWith("/c")) return scriptAt(tokens, index, 2);
       if (option.startsWith("/k") || !option.startsWith("/")) return null;
       continue;
     }
     const parameter = powerShellParameter(option);
-    if (parameter === "command") return tokens[index + 1] === "-" ? null : index + 1;
+    if (parameter === "command")
+      return tokens[index + 1] === "-" ? null : scriptAt(tokens, index + 1);
     if (isPwshVersion(shell, parameter)) return null;
     if (parameter && POWERSHELL_OPTIONS_WITH_VALUE.has(parameter)) {
       index += 1;
