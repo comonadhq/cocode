@@ -8,6 +8,7 @@ import {
   terminalOutputCollapseRedraws,
   terminalOutputPlainText,
   terminalOutputResumeText,
+  terminalOutputReplayLineEdits,
   terminalOutputSpans,
   type TerminalOutputState,
 } from "./terminalOutput.ts";
@@ -29,6 +30,11 @@ describe("terminalOutputCollapseRedraws", () => {
   });
 });
 
+it("[control:sync-tear-terminal] preserves the accent on the previous cell in saved output", () => {
+  expect(terminalOutputReplayLineEdits("e\u001b[K\u0301X\u001b[2GY")).toBe("e\u0301Y");
+  expect(terminalOutputReplayLineEdits("e\u001b[K\u0301X\rA")).toBe("AX");
+});
+
 describe("appendTerminalOutput", () => {
   it("keeps only the latest frame of a carriage-return progress bar", () => {
     expect(feed(["[1/3]", "\r[2/3]", "\r[3/3] done\nnext"]).text).toBe("[3/3] done\nnext");
@@ -42,6 +48,7 @@ describe("appendTerminalOutput", () => {
     ["base and combining mark kept together", "e\u0301a\u001b[2GZ", "e\u0301Z"],
     ["styled combining mark erased with its base", "e\u001b[31m\u0301a\rZ", "Za"],
     ["carriage return over a wide cell", "a界b\rXY", "XY b"],
+    ["combining mark after erasure to the right", "e\u001b[K\u0301X\u001b[2GY", "e\u0301Y"],
     ["erase through the right half", "界a\u001b[2G\u001b[K", " "],
     ["erase through the left half", "界a\u001b[1G\u001b[1K", "  a"],
   ])("uses terminal columns for a %s", (_description, input, expected) => {

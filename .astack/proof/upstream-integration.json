@@ -4918,6 +4918,14 @@
     {
       "path": "apps/server/src/provider/ClaudeModelCatalog.ts",
       "obligation": "SYNC-FIX-51120"
+    },
+    {
+      "path": "packages/shared/src/terminalOutput.test.ts",
+      "obligation": "SYNC-TEAR-TERMINAL"
+    },
+    {
+      "path": "packages/shared/src/terminalOutput.ts",
+      "obligation": "SYNC-TEAR-TERMINAL"
     }
   ],
   "domain": {
@@ -5127,7 +5135,8 @@
         "SYNC-FIX-52479",
         "SYNC-FIX-50839",
         "SYNC-FIX-51120",
-        "SYNC-FIX-50682"
+        "SYNC-FIX-50682",
+        "SYNC-TEAR-TERMINAL"
       ]
     }
   },
