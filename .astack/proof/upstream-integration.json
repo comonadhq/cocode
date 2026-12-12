@@ -4758,6 +4758,14 @@
     {
       "path": "apps/web/src/components/settings/ProviderSettingsPanel.environment.browser.test.tsx",
       "obligation": "SYNC-INSTANCE-SLOT"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProviderInstanceCard.environment.browser.test.tsx",
+      "obligation": "SYNC-VARIABLE-EDIT"
+    },
+    {
+      "path": "apps/web/src/components/settings/ProviderInstanceCard.tsx",
+      "obligation": "SYNC-VARIABLE-EDIT"
     }
   ],
   "domain": {
@@ -4938,7 +4946,8 @@
         "SYNC-GENERATION-REASON",
         "SYNC-PROJECT-ICON",
         "SYNC-SCRATCH-REMINDER",
-        "SYNC-INSTANCE-SLOT"
+        "SYNC-INSTANCE-SLOT",
+        "SYNC-VARIABLE-EDIT"
       ]
     }
   },

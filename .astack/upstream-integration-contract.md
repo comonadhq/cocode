@@ -268,3 +268,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-SCRATCH-REMINDER] Omit Claude scratch reminders from imported requests.
 
 [criterion:SYNC-INSTANCE-SLOT] List each custom provider under its own driver.
+
+[criterion:SYNC-VARIABLE-EDIT] Retain draft values when another tab removes a variable.

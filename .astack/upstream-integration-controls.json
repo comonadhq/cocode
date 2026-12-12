@@ -253,7 +253,8 @@
     "apps/server/src/textGeneration/OpenCode2TextGeneration.test.ts",
     "apps/server/src/project/ProjectFaviconResolver.test.ts",
     "apps/server/src/project/AgentSessionScanner.test.ts",
-    "apps/web/src/components/settings/ProviderSettingsPanel.environment.browser.test.tsx"
+    "apps/web/src/components/settings/ProviderSettingsPanel.environment.browser.test.tsx",
+    "apps/web/src/components/settings/ProviderInstanceCard.environment.browser.test.tsx"
   ],
   "links": [
     {
@@ -1189,6 +1190,10 @@
     {
       "criterion": "SYNC-INSTANCE-SLOT",
       "controls": ["sync-fix-51499"]
+    },
+    {
+      "criterion": "SYNC-VARIABLE-EDIT",
+      "controls": ["sync-fix-52378"]
     }
   ]
 }
