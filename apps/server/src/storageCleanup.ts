@@ -1486,11 +1486,9 @@ const make = Effect.gen(function* () {
           ),
         );
         const threadsElsewhereInFolder = (keys: ReadonlyArray<string>) =>
-          taskFolder === null
-            ? Effect.succeed(0)
-            : Effect.filter(keys, (key) =>
-                key === worktreeKey ? Effect.succeed(false) : occupies(guardedPaths, key),
-              ).pipe(Effect.map((nested) => nested.length));
+          Effect.filter(keys, (key) =>
+            key === worktreeKey ? Effect.succeed(false) : occupies(guardedPaths, key),
+          ).pipe(Effect.map((nested) => nested.length));
         if (!exists) return;
         if (deleted && !settings.worktreeOnDelete) return keep("no rules apply");
         const elsewhere = yield* threadsElsewhereInFolder(liveKeys);
