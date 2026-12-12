@@ -153,3 +153,37 @@ it.effect("skips a project command's pre-commit write when a thread command owns
     assert.isFalse(wrote);
   }).pipe(Effect.provide(layer)),
 );
+
+it.effect.each(["accepted", "unchanged", "rejected"])(
+  "[control:sync-receipt] preserves the project receipt when a thread command is %s",
+  (outcome) =>
+    Effect.gen(function* () {
+      const sink = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+      const commandId = CommandId.make("project-owned");
+      const project = {
+        commandId,
+        projectId: ProjectId.make("owner"),
+        commandType: "project.create",
+        rejectedAt: now,
+        error: "Project already exists",
+      };
+      const receipt = yield* sink.commitRejectedProjectCommand(project);
+      const thread = { commandId, threadId: ThreadId.make("other"), commandType: "thread.archive" };
+      const failure = yield* outcome === "accepted"
+        ? sink
+            .commitCommand({ ...thread, acceptedAt: now, events: [], effects: [] })
+            .pipe(Effect.flip)
+        : outcome === "unchanged"
+          ? sink.commitNoopCommand({ ...thread, acceptedAt: now }).pipe(Effect.flip)
+          : sink
+              .commitRejectedCommand({ ...thread, rejectedAt: now, error: "Missing thread" })
+              .pipe(Effect.flip);
+      assert.instanceOf(failure, EventSink.EventSinkWriteError);
+      assert.equal(failure.cause, "Command project-owned was already used by a project command.");
+      assert.deepEqual(
+        yield* sink.commitRejectedProjectCommand({ ...project, error: "new error" }),
+        receipt,
+      );
+    }).pipe(Effect.provide(layer)),
+);

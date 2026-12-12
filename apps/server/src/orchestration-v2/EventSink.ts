@@ -1024,20 +1024,26 @@ const layerBase: Layer.Layer<
       },
     );
 
-    const existingCommandResult =
-      /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
-      Effect.fnUntraced(function* (commandId: CommandId) {
-        const existing = yield* commandReceipts.getByCommandId(commandId);
-        if (Option.isNone(existing)) {
-          return yield* new EventSinkWriteError({
-            commandId,
-            eventCount: 0,
-            cause: "Conflicting receipt is not a thread command receipt.",
-          });
+    const existingThreadReceipt = Effect.fn("orchestrationV2.EventSink.existingThreadReceipt")(
+      function* (commandId: CommandId) {
+        const receipt = yield* commandReceipts.getByCommandId(commandId);
+        if (Option.isSome(receipt)) return receipt.value;
+        if (Option.isSome(yield* commandReceipts.getProjectByCommandId(commandId))) {
+          return yield* Effect.fail(`Command ${commandId} was already used by a project command.`);
         }
-        const storedEvents = yield* readBoundedCommandEvents(existing.value);
-        return { receipt: existing.value, storedEvents };
-      });
+        return yield* Effect.fail(
+          `Command receipt ${commandId} disappeared during its transaction.`,
+        );
+      },
+    );
+
+    const existingCommandResult = Effect.fn("orchestrationV2.EventSink.existingCommandResult")(
+      function* (commandId: CommandId) {
+        const receipt = yield* existingThreadReceipt(commandId);
+        const storedEvents = yield* readBoundedCommandEvents(receipt);
+        return { receipt, storedEvents };
+      },
+    );
 
     const commitCommandEffect = Effect.fn("orchestrationV2.EventSink.commitCommand")(function* (
       input: Parameters<EventSinkV2Shape["commitCommand"]>[0],
@@ -1223,8 +1229,7 @@ const layerBase: Layer.Layer<
           if (inserted) {
             return receipt;
           }
-          const existing = yield* commandReceipts.getByCommandId(input.commandId);
-          return Option.getOrElse(existing, () => receipt);
+          return yield* existingThreadReceipt(input.commandId);
         }),
       );
     });

@@ -24,3 +24,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-AUDIO] Send valid user WAV files to a capable Codex model within the combined 50 MiB limit. Keep paths and images on fallback.
 
 [criterion:SYNC-WORKFLOW] Page workflows by time and run ID. Include each matching run once while preserving the default list for older clients.
+
+[criterion:SYNC-OWNER] The first committed receipt owns its command ID. A different command cannot replace that receipt or publish effects.

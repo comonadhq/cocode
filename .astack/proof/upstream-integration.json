@@ -538,6 +538,14 @@
     {
       "path": "docs/user/cli.md",
       "obligation": "SYNC-PROVIDER"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/EventSink.test.ts",
+      "obligation": "SYNC-OWNER"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/EventSink.ts",
+      "obligation": "SYNC-OWNER"
     }
   ],
   "domain": {
@@ -596,7 +604,8 @@
         "SYNC-GIT",
         "SYNC-USAGE",
         "SYNC-AUDIO",
-        "SYNC-WORKFLOW"
+        "SYNC-WORKFLOW",
+        "SYNC-OWNER"
       ]
     }
   },
