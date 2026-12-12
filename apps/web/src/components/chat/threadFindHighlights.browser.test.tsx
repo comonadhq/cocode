@@ -231,3 +231,10 @@ it("[control:sync-find-52381-dom] omits the hidden footnote heading from thread 
     [1, "notes", "P"],
   ]);
 });
+
+it("[control:sync-find-51477-dom] preserves the full range of repeated spaces in a search snippet", () => {
+  const container = row('<span class="whitespace-pre-wrap">Please deploy  Café today</span>');
+  expect(
+    collectThreadFindRanges(container, "deploy Café").map(({ range }) => range.toString()),
+  ).toEqual(["deploy  Café"]);
+});

@@ -299,7 +299,7 @@ describe("GhosttyTerminalSurface visibility", () => {
     expect(surface.hasSelection()).toBe(false);
   });
 
-  it("[control:sync-terminal-53160] finds matches across scrollback and selects the right cells after wide characters", async () => {
+  it("[control:sync-find-51477-terminal] [control:sync-terminal-53160] finds matches across scrollback and selects the right cells after wide characters", async () => {
     const harness = createHarness();
     const surface = await harness.create();
     surface.write("  old hit\r\n" + "filler\r\n".repeat(12) + "日 HIT hit");
@@ -317,6 +317,10 @@ describe("GhosttyTerminalSurface visibility", () => {
       surface.revealMatch(match, "hit");
       expect(surface.getSelection()).toBe(match.row === 13 && match.index === 0 ? "HIT" : "hit");
     }
+    const [phrase] = surface.findMatches("日  hit");
+    if (!phrase) throw new Error("Expected the full phrase");
+    surface.revealMatch(phrase, "日  hit");
+    expect(surface.getSelection()).toBe("日 HIT");
     surface.clearSelection();
     expect(surface.findMatches("missing")).toEqual([]);
     expect(surface.hasSelection()).toBe(false);

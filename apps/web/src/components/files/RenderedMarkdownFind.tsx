@@ -35,14 +35,14 @@ const MAX_SCANNED_FOR_VIEW = 64;
 interface RowMatches {
   readonly runs: readonly FindRun[];
   readonly offsets: Int32Array;
+  readonly lengths: Int32Array;
   readonly runStarts: Int32Array;
   readonly painted: readonly Range[];
 }
 
 function matchRange(
-  matches: Pick<RowMatches, "runs" | "offsets" | "runStarts">,
+  matches: Pick<RowMatches, "runs" | "offsets" | "lengths" | "runStarts">,
   index: number,
-  length: number,
 ): Range | null {
   const { runStarts } = matches;
   let low = 0;
@@ -54,7 +54,10 @@ function matchRange(
   }
   const run = matches.runs[low];
   const offset = matches.offsets[index];
-  return run && offset !== undefined ? findRunRange(run, offset, length) : null;
+  const length = matches.lengths[index];
+  return run && offset !== undefined && length !== undefined
+    ? findRunRange(run, offset, length)
+    : null;
 }
 
 function indexRowMatches(row: Element, query: string): RowMatches {
@@ -62,34 +65,38 @@ function indexRowMatches(row: Element, query: string): RowMatches {
   const found = runs.map((run) => findThreadSearchOccurrences(run.text, query));
   const runStarts = new Int32Array(runs.length);
   let total = 0;
-  for (const [index, offsets] of found.entries()) {
+  for (const [index, { offsets }] of found.entries()) {
     runStarts[index] = total;
     total += offsets.length;
   }
   const offsets = new Int32Array(total);
-  for (const [index, runOffsets] of found.entries()) offsets.set(runOffsets, runStarts[index]);
+  const lengths = new Int32Array(total);
+  for (const [index, matches] of found.entries()) {
+    offsets.set(matches.offsets, runStarts[index]);
+    lengths.set(matches.lengths, runStarts[index]);
+  }
   const painted: Range[] = [];
   if (offsets.length <= MAX_PAINTED_PER_ROW) {
     for (let index = 0; index < offsets.length; index++) {
-      const range = matchRange({ runs, offsets, runStarts }, index, query.length);
+      const range = matchRange({ runs, offsets, lengths, runStarts }, index);
       if (range) painted.push(range);
     }
   }
-  return { runs, offsets, runStarts, painted };
+  return { runs, offsets, lengths, runStarts, painted };
 }
 
-function firstMatchBelow(matches: RowMatches, top: number, length: number): number {
+function firstMatchBelow(matches: RowMatches, top: number): number {
   const count = matches.offsets.length;
   const firstShown = (index: number, end: number): [number, DOMRect | null] => {
     for (; index < end; index++) {
-      const rect = matchRange(matches, index, length)?.getBoundingClientRect();
+      const rect = matchRange(matches, index)?.getBoundingClientRect();
       if (rect?.height) return [index, rect];
     }
     return [end, null];
   };
   if (count <= MAX_SCANNED_FOR_VIEW) {
     for (let index = 0; index < count; index++) {
-      const rect = matchRange(matches, index, length)?.getBoundingClientRect();
+      const rect = matchRange(matches, index)?.getBoundingClientRect();
       if (rect?.height && rect.bottom > top) return index;
     }
     return count;
@@ -200,7 +207,7 @@ function createFileSearch(
       if (!row || !matches || index < 0) clearActive();
       else if (active?.row !== row || active.index !== index) {
         clearActive();
-        const range = matchRange(matches, index, query.length);
+        const range = matchRange(matches, index);
         if (range) {
           active = { row, index, range };
           highlights?.active.add(range);
@@ -230,7 +237,7 @@ function createFileSearch(
         if (row.getBoundingClientRect().bottom <= top) continue;
         const matches = rows.get(row);
         if (!matches) continue;
-        const occurrence = firstMatchBelow(matches, top, query.length);
+        const occurrence = firstMatchBelow(matches, top);
         if (occurrence < matches.offsets.length) return { row: last, occurrence };
       }
       return { row: last + 1, occurrence: 0 };

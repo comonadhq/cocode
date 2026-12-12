@@ -1230,6 +1230,15 @@
     {
       "criterion": "SYNC-FIND-51740",
       "controls": ["sync-find-51740"]
+    },
+    {
+      "criterion": "SYNC-FIND-51477",
+      "controls": [
+        "sync-find-51477-dom",
+        "sync-find-51477-file",
+        "sync-find-51477-terminal",
+        "sync-find-51477"
+      ]
     }
   ]
 }

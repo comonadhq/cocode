@@ -632,7 +632,7 @@ it.each([
   expect(status()).toContain(label);
 });
 
-it("[control:sync-markdown-53815] returns focus to the header after stepping through a rendered Markdown attachment", async () => {
+it("[control:sync-find-51477-file] [control:sync-markdown-53815] returns focus to the header after stepping through a rendered Markdown attachment", async () => {
   const file = new Blob(
     ["# Notes\n\nThe **quarter**master signs.\n\nA second quartermaster waits.\n"],
     { type: "text/markdown" },
@@ -665,6 +665,8 @@ it("[control:sync-markdown-53815] returns focus to the header after stepping thr
   await userEvent.click(screen.getByRole("button", { name: "Next match" }));
   await userEvent.keyboard("{ControlOrMeta>}f{/ControlOrMeta}");
   await expect.element(find).toHaveFocus();
+  await userEvent.fill(find, "second  quartermaster");
+  await vi.waitFor(() => expect(active()).toEqual(["second quartermaster"]));
   await userEvent.keyboard("{Escape}");
   await expect.element(find).not.toBeInTheDocument();
   expect(active()).toEqual([]);

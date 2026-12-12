@@ -1140,11 +1140,12 @@ export class GhosttyTerminalSurface {
     this.snapshot = this.core.snapshot();
     const row = this.snapshot.rowData[point.y];
     if (!row) return;
-    const offsets = findThreadSearchOccurrences(terminalRowText(row, false), query);
+    const { offsets, lengths } = findThreadSearchOccurrences(terminalRowText(row, false), query);
     const offset = offsets[match.index];
-    if (offset === undefined) return;
+    const length = lengths[match.index];
+    if (offset === undefined || length === undefined) return;
     const start = terminalColumnAtOffset(row, offset);
-    const lastColumn = terminalColumnAtOffset(row, offset + query.length - 1);
+    const lastColumn = terminalColumnAtOffset(row, offset + length - 1);
     const end =
       row.cells[lastColumn + 1]?.wide === GHOSTTY_CELL_WIDE.spacerTail
         ? lastColumn + 1
