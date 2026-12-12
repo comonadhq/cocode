@@ -5136,7 +5136,8 @@
         "SYNC-FIX-50839",
         "SYNC-FIX-51120",
         "SYNC-FIX-50682",
-        "SYNC-TEAR-TERMINAL"
+        "SYNC-TEAR-TERMINAL",
+        "SYNC-TEAR-VOICE"
       ]
     }
   },

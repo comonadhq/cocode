@@ -261,6 +261,26 @@ describe("resolveTranscriptCommit", () => {
 describe("VoiceInputController", () => {
   beforeEach(() => resetVoiceInputGlobalsForTests());
 
+  it("[control:sync-tear-voice] releases the microphone when an error callback cancels startup", async () => {
+    const releaseRecording = vi.fn(async () => undefined);
+    const failed = createHarness({
+      releaseRecording,
+      onStateChange: (state) => {
+        if (state.phase === "error") failed.controller.cancel();
+      },
+    });
+    failed.recorder.prepareToRecordAsync.mockRejectedValueOnce(
+      new Error("Audio input unavailable"),
+    );
+    await failed.controller.start();
+    expect(failed.controller.currentState.phase).toBe("idle");
+    expect(releaseRecording).toHaveBeenCalledOnce();
+    const next = createHarness();
+    await next.controller.start();
+    expect(next.controller.currentState.phase).toBe("recording");
+    await next.controller.stop();
+  });
+
   it("checks support and permission before recording", async () => {
     const unsupported = createHarness({ getTranscriber: () => null });
     await unsupported.controller.start();

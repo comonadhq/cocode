@@ -328,3 +328,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50682] Stop activity updates for a revoked Connect link.
 
 [criterion:SYNC-TEAR-TERMINAL] Preserve accents after a terminal line erase.
+
+[criterion:SYNC-TEAR-VOICE] Release the recording session after a cancelled start.
