@@ -3550,6 +3550,10 @@
     {
       "path": "apps/server/src/orchestration-v2/RunExecutionService.ts",
       "obligation": "SYNC-RUN-STATE"
+    },
+    {
+      "path": "packages/client-runtime/src/state/wireEfficiency.test.ts",
+      "obligation": "SYNC-COST"
     }
   ],
   "domain": {
@@ -3642,7 +3646,8 @@
         "SYNC-CLIP",
         "SYNC-MCP-SWITCH",
         "SYNC-RECOVERY",
-        "SYNC-RUN-STATE"
+        "SYNC-RUN-STATE",
+        "SYNC-COST"
       ]
     }
   },
