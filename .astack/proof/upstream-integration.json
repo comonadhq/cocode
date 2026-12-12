@@ -3250,6 +3250,10 @@
     {
       "path": "apps/web/src/reviewCommentContext.ts",
       "obligation": "SYNC-QUOTE"
+    },
+    {
+      "path": "apps/web/src/components/chat/UserMessageContextChips.tsx",
+      "obligation": "SYNC-QUOTE"
     }
   ],
   "domain": {

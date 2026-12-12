@@ -403,7 +403,7 @@
     },
     {
       "criterion": "SYNC-QUOTE",
-      "controls": ["sync-quote-50381"]
+      "controls": ["sync-quote-50381", "sync-quote-50459"]
     }
   ]
 }
