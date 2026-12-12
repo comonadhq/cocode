@@ -865,6 +865,10 @@
     {
       "criterion": "SYNC-CSV",
       "controls": ["sync-csv-50472"]
+    },
+    {
+      "criterion": "SYNC-ENCODING",
+      "controls": ["sync-encoding-50555"]
     }
   ]
 }

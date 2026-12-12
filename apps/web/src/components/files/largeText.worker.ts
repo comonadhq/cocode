@@ -1,3 +1,7 @@
+import {
+  createLegacyTextEncodingDetector,
+  type LegacyTextEncoding,
+} from "@cocode/shared/filePreview";
 import { filePreviewResponseSize } from "@cocode/client-runtime/file-preview";
 import { createCsvPreviewDetector, parseDelimitedPreview } from "@cocode/shared/delimitedPreview";
 import {
@@ -17,6 +21,8 @@ let size = 0;
 let delimiter: "," | ";" | "\t" | null = null;
 let complete = false;
 let columns = 1;
+let encoding: "utf-8" | LegacyTextEncoding = "utf-8";
+const wantedPages = new Set<number>();
 const MAX_RECORD_BYTES = 1024 * 1024;
 function reply(value: TextPreviewResult) {
   self.postMessage(value, { transfer: [] });
@@ -52,14 +58,14 @@ async function read(start: number, end: number) {
     if (part.start >= end) break;
     parts.push(part.blob.slice(Math.max(0, start - part.start), end - part.start));
   }
-  return new TextDecoder("utf-8", { fatal: true, ignoreBOM: start > 0 }).decode(
-    await new Blob(parts).arrayBuffer(),
-  );
+  const bytes = await new Blob(parts).arrayBuffer();
+  return new TextDecoder(encoding, { fatal: true, ignoreBOM: start > 0 }).decode(bytes);
 }
 async function page(index: number) {
   const start = index * PREVIEW_PAGE_ROWS;
   const end = Math.min(entries - 1, start + PREVIEW_PAGE_ROWS);
   if (start >= end) return;
+  wantedPages.add(index);
   const text = await read(at(start), at(end));
   const rows = delimiter
     ? parseDelimitedPreview(text, delimiter, {
@@ -106,6 +112,26 @@ async function open(input: Extract<TextPreviewRequest, { type: "open" }>) {
   let cr = false;
   let rowColumns = 1;
   let first = false;
+  const utf8 = new TextDecoder("utf-8", { fatal: true });
+  let legacy: ReturnType<typeof createLegacyTextEncodingDetector> | undefined;
+  const checkEncoding = async (value?: Uint8Array) => {
+    if (legacy) {
+      if (value) legacy.push(value);
+    } else {
+      try {
+        utf8.decode(value, { stream: value !== undefined });
+        return;
+      } catch {
+        legacy = createLegacyTextEncodingDetector();
+        for (const chunk of chunks) legacy.push(new Uint8Array(await chunk.blob.arrayBuffer()));
+      }
+    }
+    const next = legacy.encoding();
+    if (next === encoding) return;
+    encoding = next;
+    for (const index of wantedPages) await page(index);
+  };
+
   try {
     let prefix: Uint8Array<ArrayBuffer> | undefined;
     if (delimiter === ",") {
@@ -133,6 +159,7 @@ async function open(input: Extract<TextPreviewRequest, { type: "open" }>) {
       if (done) break;
       if (size + value.length > limit) throw new PreviewError({ code: "document-too-large" });
       chunks.push({ start: size, blob: new Blob([value]) });
+      await checkEncoding(value);
       for (let i = 0; i < value.length; i++) {
         const byte = value[i]!;
         const pos = size + i;
@@ -191,6 +218,7 @@ async function open(input: Extract<TextPreviewRequest, { type: "open" }>) {
         first = true;
       }
     }
+    await checkEncoding();
     if (total !== undefined && size !== total)
       throw new PreviewError({ code: "text-download-incomplete" });
     if (size > at(entries - 1)) {

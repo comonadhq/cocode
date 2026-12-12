@@ -10,6 +10,8 @@ export {
   mediaMimeTypeFromExtension,
 } from "./mediaPreview.ts";
 import { GENERIC_MIME_TYPES } from "./image.ts";
+import { createLegacyTextEncodingDetector, type LegacyTextEncoding } from "./legacyTextEncoding.ts";
+export { createLegacyTextEncodingDetector, type LegacyTextEncoding } from "./legacyTextEncoding.ts";
 import { parseUrl } from "./url.ts";
 import { videoMimeType } from "./video.ts";
 
@@ -195,18 +197,20 @@ export function officePreviewKind(file: {
   return null;
 }
 
-// GB18030 (a superset of GBK) covers Chinese sources that are not UTF-8. Hermes lacks it, so mobile
-// installs a TextDecoder polyfill; any other runtime without it keeps the UTF-8-only error.
-const FILE_PREVIEW_ENCODINGS = ["utf-8", "gb18030"] as const;
-
 function decodeBoundedText(bounded: Uint8Array, truncated: boolean) {
-  for (const encoding of FILE_PREVIEW_ENCODINGS) {
+  const decode = (encoding: "utf-8" | LegacyTextEncoding) =>
+    new TextDecoder(encoding, { fatal: true }).decode(bounded, { stream: truncated });
+  try {
+    return decode("utf-8");
+  } catch {
     try {
-      // `stream` drops a multi-byte character the byte cap cut in half instead of failing on it.
-      return new TextDecoder(encoding, { fatal: true }).decode(bounded, { stream: truncated });
-    } catch {}
+      const detector = createLegacyTextEncodingDetector();
+      detector.push(bounded);
+      return decode(detector.encoding());
+    } catch {
+      return null;
+    }
   }
-  return null;
 }
 
 export function decodeFilePreviewText(bytes: Uint8Array, truncated = false) {

@@ -162,3 +162,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-ATTACHMENT-TYPE] Open text attachments with recognized names and media types. Respect explicit binary formats and preserve audio files.
 
 [criterion:SYNC-CSV] Show CSV as a table when Windows reports the Excel media type. Keep XLS binary.
+
+[criterion:SYNC-ENCODING] Decode UTF-8 first. Preserve Korean and Chinese text in attachments, streamed pages and Git records.

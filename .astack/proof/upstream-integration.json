@@ -4358,6 +4358,18 @@
     {
       "path": "packages/shared/src/delimitedPreview.ts",
       "obligation": "SYNC-CSV"
+    },
+    {
+      "path": "apps/web/src/components/files/largeText.worker.test.ts",
+      "obligation": "SYNC-ENCODING"
+    },
+    {
+      "path": "apps/web/src/components/files/largeText.worker.ts",
+      "obligation": "SYNC-ENCODING"
+    },
+    {
+      "path": "packages/shared/src/legacyTextEncoding.ts",
+      "obligation": "SYNC-ENCODING"
     }
   ],
   "domain": {
@@ -4485,7 +4497,8 @@
         "SYNC-EPUB",
         "SYNC-EPUB-READER",
         "SYNC-ATTACHMENT-TYPE",
-        "SYNC-CSV"
+        "SYNC-CSV",
+        "SYNC-ENCODING"
       ]
     }
   },
