@@ -247,3 +247,15 @@ export function buildSidebarProjectPickerEntries(input: {
   if (!preferred) return entries;
   return [preferred, ...entries.filter((entry) => entry !== preferred)];
 }
+
+export function threadMoveFolders(
+  groups: ReadonlyArray<SidebarProjectSnapshot>,
+  source: ScopedProjectRef,
+) {
+  return buildSidebarProjectPickerEntries({ groups, preferredProjectRef: source }).filter(
+    ({ isPreferred, targetProject }) =>
+      !isPreferred &&
+      targetProject.environmentId === source.environmentId &&
+      !targetProject.isScratch,
+  );
+}

@@ -88,7 +88,8 @@
     "apps/server/src/orchestration-v2/Orchestrator.control-reads.test.ts",
     "apps/web/src/components/settings/ScheduledTasksSettings.browser.test.tsx",
     "apps/web/src/components/chat/MessagesTimeline.browser.test.tsx",
-    "apps/web/src/components/threadActionMenu.logic.test.ts"
+    "apps/web/src/components/threadActionMenu.logic.test.ts",
+    "apps/web/src/components/Sidebar.drag.browser.test.tsx"
   ],
   "links": [
     {
@@ -370,6 +371,10 @@
     {
       "criterion": "SYNC-ANSWER",
       "controls": ["sync-answer-53737"]
+    },
+    {
+      "criterion": "SYNC-DROP",
+      "controls": ["sync-drop-53170"]
     }
   ]
 }

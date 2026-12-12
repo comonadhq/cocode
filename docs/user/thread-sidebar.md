@@ -20,6 +20,8 @@ Threads don't require a project. Pick **No project** (or press `mod+alt+n` on we
 
 Finish or stop the current work. Choose **Move to project…** from the thread menu, then pick a project on the same machine or **No project**. CoCode keeps the conversation and leaves the files in their current folder.
 
+On web and desktop, drag one thread over **Projects** in the sidebar. Drop it on a project folder on the same machine. Check the destination and select **Move thread** to confirm.
+
 If CoCode reports a missing workspace, choose **Choose folder** to select a folder for this thread. **Change project folder** changes the folder for all threads that use the project root. If you restore the original folder, select **Check again**.
 
 ### Start in the background and multi-model runs

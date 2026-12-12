@@ -1,15 +1,19 @@
 import { createMemoryHistory } from "@tanstack/react-router";
+import { ProjectId, WS_METHODS } from "@cocode/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@cocode/contracts/settings";
 import type * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
+import "~/index.css";
 import { AppRoot } from "~/AppRoot";
 import "~/components/ChatView";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { getRouter } from "~/router";
 import {
   ENVIRONMENT_ID,
+  answerRpc,
   installFakeEnvironment,
   threadWithHistory,
   type FakeDriver,
@@ -33,40 +37,89 @@ vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
   trackRpcRequestSent: () => {},
 }));
 
-it("keeps the title when dragging a search result from the collapsed Settled shelf", async () => {
+const pointer = (type: string, x: number, y: number) =>
+  new PointerEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    pointerId: 1,
+    isPrimary: true,
+    button: 0,
+    buttons: type === "pointerup" ? 0 : 1,
+    clientX: x,
+    clientY: y,
+  });
+
+it("[control:sync-drop-53170] confirms project drops and keeps the title when dragging a collapsed Settled search result", async () => {
   await page.viewport(1400, 900);
-  const first = threadWithHistory("visible", 1);
-  const second = { ...threadWithHistory("search-target", 1), settled: true } as const;
-  using _environment = installFakeEnvironment([first, second]);
+  const thread = threadWithHistory("folder-move", 1);
+  const settled = { ...threadWithHistory("search-target", 1), settled: true } as const;
+  const projectId = ProjectId.make("other");
+  using _environment = installFakeEnvironment([thread, settled], {
+    threadWorkspaceMoves: true,
+    extraProjects: [{ id: projectId, title: "Destination" }],
+  });
+  const move = vi.fn(() => Effect.succeed({ projectId, cwd: "/workspace/Destination" }));
+  using _rpc = answerRpc(WS_METHODS.threadsMoveWorkspace, move);
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
   const router = getRouter(
-    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${first.id}`] }),
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
   );
   await router.load();
   await using _app = await render(<AppRoot router={router} />, {
     router: false,
   });
+  const row = page.getByTestId("sidebar-row-card");
+  const projects = page.getByLabelText("Projects", { exact: true });
+  await expect.element(row).toBeVisible();
+  await expect.element(projects).toBeVisible();
+  using _release = {
+    [Symbol.dispose]: () => document.dispatchEvent(pointer("pointercancel", 0, 0)),
+  };
+  const drop = async () => {
+    const from = row.element().getBoundingClientRect();
+    const trigger = projects.element().getBoundingClientRect();
+    await act(() => {
+      row.element().dispatchEvent(pointer("pointerdown", from.x + 10, from.y + 10));
+      document.dispatchEvent(
+        pointer("pointermove", trigger.x + trigger.width / 2, trigger.y + trigger.height / 2),
+      );
+    });
+    const folder = page.getByText("Destination", { exact: true });
+    await expect.element(folder).toBeVisible();
+    await act(() => {
+      document.dispatchEvent(
+        pointer("pointermove", trigger.left - trigger.width, trigger.bottom - 5),
+      );
+    });
+    expect(folder.query()?.textContent).toBe("Destination");
+    const to = folder.element().getBoundingClientRect();
+    await act(() => {
+      document.dispatchEvent(pointer("pointermove", to.x + 5, to.y + 5));
+      document.dispatchEvent(pointer("pointerup", to.x + 5, to.y + 5));
+    });
+    await expect.element(page.getByRole("radio", { name: /Destination/ })).toBeChecked();
+  };
+  await drop();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  expect(move).not.toHaveBeenCalled();
+  await drop();
+  await page.getByRole("button", { name: "Move thread", exact: true }).click();
+  await vi.waitFor(() =>
+    expect(move).toHaveBeenCalledExactlyOnceWith({
+      threadId: thread.id,
+      target: { type: "project", projectId },
+    }),
+  );
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+
   await userEvent.fill(page.getByRole("combobox", { name: "Search threads" }), "search-target");
   const result = page.getByRole("option", { name: /Thread search-target/ });
   await expect.element(result).toBeVisible();
   const bounds = result.element().getBoundingClientRect();
-  const pointer = (type: string, x: number, y: number) =>
-    new PointerEvent(type, {
-      bubbles: true,
-      cancelable: true,
-      pointerId: 1,
-      isPrimary: true,
-      button: 0,
-      buttons: type === "pointerup" ? 0 : 1,
-      clientX: x,
-      clientY: y,
-    });
-  using _release = {
-    [Symbol.dispose]: () => document.dispatchEvent(pointer("pointerup", -100, 100)),
-  };
   await act(() => {
     result.element().dispatchEvent(pointer("pointerdown", bounds.x + 10, bounds.y + 10));
     document.dispatchEvent(pointer("pointermove", -100, 100));
@@ -74,7 +127,7 @@ it("keeps the title when dragging a search result from the collapsed Settled she
   await vi.waitFor(() => {
     expect(
       document.querySelector('body > div[aria-hidden="true"].pointer-events-none')?.textContent,
-    ).toBe(second.title);
+    ).toBe(settled.title);
   });
 });
 

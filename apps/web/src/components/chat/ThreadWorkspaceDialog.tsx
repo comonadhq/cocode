@@ -108,7 +108,9 @@ function ThreadWorkspaceDialog({ request }: { readonly request: ThreadWorkspaceD
   );
   const move = useAtomCommand(projectEnvironment.moveThreadWorkspace, { reportFailure: false });
   const permitted = useAtomValue(canMoveThreadWorkspaceAtom(thread.environmentId));
-  const [selection, setSelection] = useState("");
+  const [selection, setSelection] = useState(
+    request.projectId === undefined ? "" : `project:${request.projectId}`,
+  );
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const source = shell?.worktreePath ?? current?.workspaceRoot;

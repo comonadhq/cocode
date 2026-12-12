@@ -1,6 +1,12 @@
 import { scopedThreadKey } from "@cocode/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@cocode/client-runtime/state/shell";
-import type { EnvironmentId, ScopedThreadRef, ThreadWorkspaceDestination } from "@cocode/contracts";
+import { threadCanStartHandoff } from "@cocode/client-runtime/state/peerLinks";
+import type {
+  EnvironmentId,
+  ProjectId,
+  ScopedThreadRef,
+  ThreadWorkspaceDestination,
+} from "@cocode/contracts";
 import { Atom } from "effect/reactivity";
 
 import {
@@ -26,6 +32,7 @@ export interface ThreadWorkspaceDialogRequest {
   readonly id: number;
   readonly thread: ScopedThreadRef;
   readonly mode: "project" | "scratch";
+  readonly projectId?: ProjectId;
 }
 
 export const threadWorkspaceDialogAtom = Atom.make<ThreadWorkspaceDialogRequest | null>(null).pipe(
@@ -52,6 +59,7 @@ let nextRequestId = 0;
 export function openThreadWorkspaceDialog(
   thread: ScopedThreadRef,
   mode: ThreadWorkspaceDestination["type"],
+  projectId?: ProjectId,
 ) {
   if (mode === "directory" || mode === "project-directory") {
     if (isCommandPaletteMounted()) {
@@ -59,7 +67,12 @@ export function openThreadWorkspaceDialog(
     }
     return;
   }
-  appAtomRegistry.set(threadWorkspaceDialogAtom, { id: ++nextRequestId, thread, mode });
+  appAtomRegistry.set(threadWorkspaceDialogAtom, {
+    id: ++nextRequestId,
+    thread,
+    mode,
+    ...(mode === "project" && projectId !== undefined ? { projectId } : {}),
+  });
 }
 
 export function closeThreadWorkspaceDialog(request: ThreadWorkspaceDialogRequest) {
@@ -72,6 +85,7 @@ export function readCanMoveThreadWorkspace(thread: EnvironmentThreadShell): bool
   return (
     thread.archivedAt === null &&
     thread.lineage.relationshipToParent !== "subagent" &&
+    threadCanStartHandoff(thread.handoff) &&
     appAtomRegistry.get(canMoveThreadWorkspaceAtom(thread.environmentId))
   );
 }

@@ -72,3 +72,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-WELCOME] Welcome asks for approval before installing any missing CLI. A managed account retains its policy.
 
 [criterion:SYNC-ANSWER] Preserve the response and its known author when a provider resolves a live question. Do not invent a sender.
+
+[criterion:SYNC-DROP] Confirm dropped folders before adding projects. Preserve thread titles on a drag.

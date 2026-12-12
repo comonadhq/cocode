@@ -123,6 +123,7 @@ import {
 } from "@cocode/client-runtime/state/project-grouping";
 import {
   projectGroupsSpanEnvironments,
+  threadMoveFolders,
   resolveSidebarProjectScopeKeys,
   getSidebarProjectSettingsKey,
   type SidebarProjectSnapshot,
@@ -1097,6 +1098,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   } | null>(null);
   const dragSensorRef = useRef<SidebarPointerSensor | null>(null);
   const contextDragKeyRef = useRef<string | null>(null);
+  const [folderSource, setFolderSource] = useState<EnvironmentThreadShell | null>(null);
   const dragScrollRef = useRef<{
     readonly viewport: Element;
     readonly top: number;
@@ -1767,6 +1769,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const finishThreadDrag = (started: boolean) => {
     dragSensorRef.current = null;
     contextDragKeyRef.current = null;
+    setFolderSource(null);
     const scroll = dragScrollRef.current;
     dragScrollRef.current = null;
     endThreadContextDrag();
@@ -1808,6 +1811,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       return ref ? [ref] : [];
     });
   };
+  const readFolderSource = () => {
+    const threads = contextDragThreads();
+    const [ref] = threads;
+    if (threads.length !== 1 || !ref || scopedThreadKey(ref) !== contextDragKeyRef.current)
+      return null;
+    const thread = readThreadShell(ref);
+    return thread && threadRuntimeCanArchive(thread.runtime) && readCanMoveThreadWorkspace(thread)
+      ? thread
+      : null;
+  };
+  const moveFolders = folderSource ? threadMoveFolders(scopeGroups, folderSource) : [];
   const pointerOutsideThreadList = (point: { x: number; y: number }) => {
     // Search results replace the thread list, so only one of them is mounted.
     const bounds = (threadListRef.current ?? searchResultsListRef.current)?.getBoundingClientRect();
@@ -1822,7 +1836,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   };
   const moveThreadContextDrag = (point: { x: number; y: number }) => {
     // Search results cannot reorder, so their context preview starts inside the list.
-    const contextDrag = searchResultsListRef.current !== null || pointerOutsideThreadList(point);
+    const overProjects = document
+      .elementFromPoint(point.x, point.y)
+      ?.closest("[data-thread-projects]");
+    setFolderSource(overProjects ? readFolderSource() : null);
+    const contextDrag =
+      Boolean(overProjects) ||
+      searchResultsListRef.current !== null ||
+      pointerOutsideThreadList(point);
     setDragState((current) =>
       current === null || current.contextDrag === contextDrag
         ? current
@@ -1849,6 +1870,24 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     return true;
   };
   const dropThreadContextDrag = (point: { x: number; y: number }) => {
+    const element = document.elementFromPoint(point.x, point.y);
+    if (element?.closest("[data-thread-projects]")) {
+      const projectId =
+        element.closest<HTMLElement>("[data-project-folder]")?.dataset.projectFolder;
+      const thread = readFolderSource();
+      if (!thread || !projectId) return true;
+      const folder = threadMoveFolders(projectGroupsRef.current, thread).find(
+        ({ targetProject }) => targetProject.id === projectId,
+      );
+      if (folder) {
+        openThreadWorkspaceDialog(
+          scopeThreadRef(thread.environmentId, thread.id),
+          "project",
+          folder.targetProject.id,
+        );
+      }
+      return true;
+    }
     if (!pointerOutsideThreadList(point)) return false;
     restoreDragScroll();
     dropThreadContext(point, contextDragThreads());
@@ -3381,7 +3420,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         ref={sidebarContentRef}
         className="min-h-full"
         fixedHeader={
-          <SidebarGroup className="z-[1]">
+          <SidebarGroup
+            className="z-[1]"
+            data-thread-projects={moveFolders.length > 0 ? "" : undefined}
+          >
             <SidebarThreadHeader
               hasProjects={projectGroups.length > 0}
               projectScope={
@@ -3427,6 +3469,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   <ComboboxTrigger
                     render={
                       <SidebarHeaderIconButton
+                        data-thread-projects=""
                         label={
                           scopedProjectGroups.length > 0
                             ? `Projects: ${scopedProjectGroups.map((project) => project.displayName).join(", ")}`
@@ -3639,6 +3682,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
             />
+            {moveFolders.length > 0 ? (
+              <div className="absolute inset-x-(--sidebar-content-inset) top-full max-h-[min(60vh,23rem)] overflow-y-auto overscroll-contain rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-lg">
+                <div className="px-2 py-1 text-xs text-muted-foreground">Move to project…</div>
+                {moveFolders.map(({ group, targetProject }) => (
+                  <div
+                    key={group.projectKey}
+                    data-project-folder={targetProject.id}
+                    className="flex h-8 items-center gap-2 rounded-md px-2 text-sm hover:bg-sidebar-row-hover hover:ring-1 hover:ring-primary/70 hover:ring-inset"
+                  >
+                    <FolderIcon className="size-4 shrink-0 text-muted-foreground" />
+                    <span dir="auto" className="min-w-0 truncate">
+                      {group.displayName}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : null}
           </SidebarGroup>
         }
       >

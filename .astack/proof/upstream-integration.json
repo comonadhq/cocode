@@ -3122,6 +3122,18 @@
     {
       "path": "apps/web/src/components/chat/TimelinePendingApprovalRow.tsx",
       "obligation": "SYNC-INPUT"
+    },
+    {
+      "path": "apps/web/src/components/Sidebar.drag.browser.test.tsx",
+      "obligation": "SYNC-DROP"
+    },
+    {
+      "path": "apps/web/src/environmentGrouping.test.ts",
+      "obligation": "SYNC-DROP"
+    },
+    {
+      "path": "apps/web/src/sidebarProjectGrouping.ts",
+      "obligation": "SYNC-DROP"
     }
   ],
   "domain": {
@@ -3204,7 +3216,8 @@
         "SYNC-DISK",
         "SYNC-SETUP",
         "SYNC-WELCOME",
-        "SYNC-ANSWER"
+        "SYNC-ANSWER",
+        "SYNC-DROP"
       ]
     }
   },

@@ -2,6 +2,7 @@ import { EnvironmentId, ProjectId, ProviderInstanceId } from "@cocode/contracts"
 import { describe, expect, it } from "vite-plus/test";
 import {
   buildSidebarProjectPickerEntries,
+  threadMoveFolders,
   buildSidebarProjectSnapshots,
 } from "./sidebarProjectGrouping";
 import type { Project } from "./types";
@@ -143,19 +144,29 @@ describe("environment grouping", () => {
         destinationRemoteSubfolder,
         destinationRemote,
         fallbackPrimary,
+        makeProject({
+          id: ProjectId.make("scratch"),
+          workspaceRoot: "/remote/scratch",
+          environmentId: remoteEnvironmentId,
+          isScratch: true,
+        }),
+        makeProject({
+          id: ProjectId.make("archived"),
+          workspaceRoot: "/remote/archived",
+          environmentId: remoteEnvironmentId,
+          archivedAt: "2026-02-01T00:00:00.000Z",
+        }),
       ],
       settings: defaultGroupingSettings,
       primaryEnvironmentId,
       resolveEnvironmentLabel: () => null,
     });
 
-    const entries = buildSidebarProjectPickerEntries({
-      groups,
-      preferredProjectRef: {
-        environmentId: remoteEnvironmentId,
-        projectId: currentRemote.id,
-      },
-    });
+    const source = { environmentId: remoteEnvironmentId, projectId: currentRemote.id };
+    const entries = buildSidebarProjectPickerEntries({ groups, preferredProjectRef: source });
+    expect(threadMoveFolders(groups, source).map((entry) => entry.targetProject.id)).toEqual([
+      destinationRemote.id,
+    ]);
     const destination = entries.find(
       (entry) => entry.group.projectKey === destinationRepositoryIdentity.canonicalKey,
     );
