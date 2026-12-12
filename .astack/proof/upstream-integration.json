@@ -3510,6 +3510,14 @@
     {
       "path": "apps/server/src/orchestration-v2/CheckpointRollbackService.ts",
       "obligation": "SYNC-RECOVERY"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/CheckpointService.test.ts",
+      "obligation": "SYNC-RECOVERY"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/CheckpointService.ts",
+      "obligation": "SYNC-RECOVERY"
     }
   ],
   "domain": {

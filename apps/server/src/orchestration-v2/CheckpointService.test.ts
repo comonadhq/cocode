@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  CheckpointRef,
   CheckpointScopeId,
   NodeId,
   ProjectId,
@@ -579,4 +580,73 @@ it.effect("skips post-turn captures that waited out another capture's timeout in
       assert.strictEqual(yield* Ref.get(attempts), 6, "the waiter probed after a later timeout");
     }).pipe(Effect.provide(layerTest));
   }),
+);
+
+it.effect(
+  "[control:sync-recovery-53062-7fa3f2] keeps an unrecovered snapshot after a failed multi-folder rewind",
+  () =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      const snapshots = new Map<string, CheckpointRef>();
+      const target = CheckpointRef.make("refs/cocode/target");
+      const scopes = ["one", "two"].map((name) => ({
+        id: CheckpointScopeId.make(name),
+        cwd: `/repo/${name}`,
+      }));
+      const layerTest = CheckpointService.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            layerNoTrackedFolders,
+            Layer.mock(CheckpointStore.CheckpointStore)({
+              hasCheckpointRef: ({ cwd, checkpointRef }) =>
+                Effect.succeed(checkpointRef === target || snapshots.get(cwd) === checkpointRef),
+              captureCheckpoint: ({ cwd, checkpointRef }) =>
+                Effect.sync(() => {
+                  calls.push(`capture ${cwd}`);
+                  snapshots.set(cwd, checkpointRef);
+                  return null;
+                }),
+              restoreCheckpoint: ({ cwd, checkpointRef }) =>
+                Effect.sync(() => {
+                  const rewind = checkpointRef === target;
+                  calls.push(`${rewind ? "rewind" : "recover"} ${cwd}`);
+                  return rewind ? cwd === "/repo/one" : cwd === "/repo/two";
+                }),
+              deleteCheckpointRefs: ({ cwd, checkpointRefs }) =>
+                Effect.sync(() => {
+                  assert.equal(checkpointRefs.length, 1);
+                  assert.equal(checkpointRefs[0], snapshots.get(cwd));
+                  calls.push(`delete ${cwd}`);
+                  snapshots.delete(cwd);
+                }),
+            }),
+          ),
+        ),
+        Layer.provide(NodeCrypto.layer),
+      );
+      const service = yield* CheckpointService.CheckpointServiceV2.pipe(Effect.provide(layerTest));
+      const error = yield* service
+        .restore({
+          scopes,
+          targets: scopes.map((scope) => ({
+            scope,
+            checkpoint: { ref: target, status: "ready", ordinalWithinScope: 1 },
+          })),
+        })
+        .pipe(Effect.flip);
+
+      assert.equal(error._tag, "CheckpointRestoreError");
+      assert.equal(error.cause, "Checkpoint ref is unavailable.");
+      assert.deepEqual(calls, [
+        "capture /repo/one",
+        "rewind /repo/one",
+        "capture /repo/two",
+        "rewind /repo/two",
+        "recover /repo/two",
+        "recover /repo/one",
+        "delete /repo/two",
+      ]);
+      assert.deepEqual([...snapshots.keys()], ["/repo/one"]);
+    }),
 );

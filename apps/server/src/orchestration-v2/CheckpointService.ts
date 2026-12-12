@@ -927,6 +927,11 @@ export const layer: Layer.Layer<
               snapshots.toReversed(),
               (snapshot) =>
                 withWorkspaceLock(snapshot.cwd, checkpointStore.restoreCheckpoint(snapshot)).pipe(
+                  Effect.flatMap((restored) =>
+                    restored
+                      ? Effect.void
+                      : Effect.fail("Pre-rewind checkpoint ref is unavailable."),
+                  ),
                   Effect.catchCause((cause) => {
                     unrecovered.add(snapshot.checkpointRef);
                     return Effect.logWarning("A failed rewind left a folder partly restored", {
