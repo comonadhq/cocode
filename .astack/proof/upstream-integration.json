@@ -4062,6 +4062,18 @@
     {
       "path": "packages/client-runtime/src/workspaceBasenameLookup.ts",
       "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "apps/web/src/lib/assistantTextSelection.test.ts",
+      "obligation": "SYNC-CITE"
+    },
+    {
+      "path": "apps/web/src/lib/assistantTextSelection.ts",
+      "obligation": "SYNC-CITE"
+    },
+    {
+      "path": "apps/web/src/markdown-clipboard.ts",
+      "obligation": "SYNC-CITE"
     }
   ],
   "domain": {
