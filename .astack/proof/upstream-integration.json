@@ -4046,6 +4046,14 @@
     {
       "path": "packages/client-runtime/src/state/projectCommands.ts",
       "obligation": "SYNC-PREVIEW"
+    },
+    {
+      "path": "apps/web/src/composer-rich-text-doc.test.ts",
+      "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "apps/web/src/composer-rich-text-doc.ts",
+      "obligation": "SYNC-TEXT"
     }
   ],
   "domain": {

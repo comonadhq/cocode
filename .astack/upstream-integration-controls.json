@@ -172,7 +172,8 @@
     "packages/client-runtime/src/state/subagentRuntime.test.ts",
     "packages/shared/src/String.test.ts",
     "apps/web/src/components/chat/useThreadLifecycle.browser.test.tsx",
-    "apps/web/src/components/files/projectFilesQueryState.test.ts"
+    "apps/web/src/components/files/projectFilesQueryState.test.ts",
+    "apps/web/src/composer-rich-text-doc.test.ts"
   ],
   "links": [
     {
@@ -626,7 +627,10 @@
         "sync-text-50270",
         "sync-text-50879",
         "sync-text-53360",
-        "sync-text-50563"
+        "sync-text-50563",
+        "compat-composer-list",
+        "int-rule-blank-line",
+        "sync-text-53304"
       ]
     },
     {

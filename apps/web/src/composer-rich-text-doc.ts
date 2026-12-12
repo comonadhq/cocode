@@ -939,7 +939,12 @@ export function buildTiptapContent(
   const atomSources: string[] = [];
   const literal = value.slice(0, options?.literalLength ?? 0);
   const remainder = value.slice(literal.length);
-  const formulas = composerMathRanges(remainder, markdownMathRanges);
+  const formulas = composerMathRanges(remainder, markdownMathRanges).filter((formula) => {
+    const start = literal.length + formula.start;
+    if (!blockSyntax || (start > 0 && value[start - 1] !== "\n")) return true;
+    const lineEnd = remainder.indexOf("\n", formula.start);
+    return !parseOpeningFence(remainder.slice(formula.start, lineEnd < 0 ? undefined : lineEnd));
+  });
   let offset = 0;
   const chunks: Array<{ text: string } | { source: string }> = [];
   for (const formula of formulas) {
@@ -1720,6 +1725,18 @@ export function serializeSelection(doc: ProseMirrorNode, from: number, to: numbe
   const $from = doc.resolve(from);
   let depth = $from.sharedDepth(to);
   let content: Fragment | ProseMirrorNode = slice.content;
+  const block = $from.parent;
+  if (
+    block.type.name === "codeBlock" &&
+    typeof block.attrs.language === "string" &&
+    block.attrs.language.trim().toLowerCase() === "math" &&
+    from === $from.start() &&
+    to === $from.end() &&
+    from < to
+  ) {
+    const source = codeBlockSource(block, false);
+    return source.open + source.content + source.close;
+  }
   if (slice.content.firstChild?.isInline) {
     content = doc.type.schema.nodes.paragraph!.create(null, slice.content);
   } else {

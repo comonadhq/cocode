@@ -568,6 +568,15 @@ describe("composer rich text document model", () => {
     expect(roundTrip(value).value).toBe(value);
   });
 
+  it("[control:sync-text-53304] builds math fences as code blocks", () => {
+    const value = "before\n```math\nx + y\n```\n\n~~~math\na + b\n~~~";
+    const content = buildDocJson(value, () => ({ label: "", description: null })).content;
+    expect(content.filter((node) => node.type === "codeBlock").map((node) => node.content)).toEqual(
+      [[{ type: "text", text: "x + y" }], [{ type: "text", text: "a + b" }]],
+    );
+    expect(roundTrip(value).value).toBe(value);
+  });
+
   it("writes code holding a closing fence inside a longer fence", () => {
     const doc = ProseMirrorNode.fromJSON(schema, {
       type: "doc",
@@ -622,6 +631,12 @@ describe("serializeSelection", () => {
     return serializeSelection(doc, from, to);
   }
 
+  it("copies the fence only for a complete math block", () => {
+    const formula = "~~~math\nx + y\n~~~";
+    expect(copy(formula, "x", "y")).toBe(formula);
+    expect(copy(formula, "x", "+")).toBe("x +");
+    expect(copy("~~~ts\nx + y\n~~~", "x", "y")).toBe("x + y");
+  });
   it("keeps the markers of the list items it spans", () => {
     expect(copy("- one\n- two\n- three", "one", "two")).toBe("- one\n- two");
     expect(copy("3) one\n4) two", "one", "two")).toBe("3) one\n4) two");
