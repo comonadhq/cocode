@@ -4234,6 +4234,14 @@
     {
       "path": "apps/web/src/fileContextMenu.ts",
       "obligation": "SYNC-FILE-POSITION"
+    },
+    {
+      "path": "apps/web/src/components/preview/agentOpenedPreviews.test.ts",
+      "obligation": "SYNC-REVEAL"
+    },
+    {
+      "path": "apps/web/src/components/preview/agentOpenedPreviews.ts",
+      "obligation": "SYNC-REVEAL"
     }
   ],
   "domain": {
@@ -4352,7 +4360,8 @@
         "SYNC-PATCH",
         "SYNC-WEEKDAY",
         "SYNC-PROMPT",
-        "SYNC-FILE-POSITION"
+        "SYNC-FILE-POSITION",
+        "SYNC-REVEAL"
       ]
     }
   },

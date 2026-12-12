@@ -195,7 +195,8 @@
     "apps/server/src/persistence/OrchestrationEventStore.test.ts",
     "apps/web/src/components/chat/threadFindStore.test.ts",
     "packages/client-runtime/src/promptLinks.test.ts",
-    "apps/web/src/fileContextMenu.test.ts"
+    "apps/web/src/fileContextMenu.test.ts",
+    "apps/web/src/components/preview/agentOpenedPreviews.test.ts"
   ],
   "links": [
     {
@@ -785,6 +786,10 @@
     {
       "criterion": "SYNC-FILE-POSITION",
       "controls": ["sync-file-position-51955"]
+    },
+    {
+      "criterion": "SYNC-REVEAL",
+      "controls": ["sync-reveal-51465"]
     }
   ]
 }
