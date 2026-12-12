@@ -2186,6 +2186,14 @@
     {
       "path": "apps/mobile/src/state/thread-list-environments.ts",
       "obligation": "SYNC-IOS-BULK"
+    },
+    {
+      "path": "apps/mobile/src/lib/threadActivity.test.ts",
+      "obligation": "SYNC-PANEL"
+    },
+    {
+      "path": "apps/mobile/src/lib/threadActivity.ts",
+      "obligation": "SYNC-PANEL"
     }
   ],
   "domain": {
@@ -2257,7 +2265,8 @@
         "SYNC-PAIR",
         "SYNC-IOS-FILTER",
         "SYNC-IOS-CAMERA",
-        "SYNC-IOS-BULK"
+        "SYNC-IOS-BULK",
+        "SYNC-PANEL"
       ]
     }
   },

@@ -50,3 +50,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-IOS-CAMERA] The active composer owns the permission request, capture and draft copy. Cancellation releases the camera.
 
 [criterion:SYNC-IOS-BULK] Bulk actions use current permissions. Undo restores only successful changes, including the original position of a pinned thread.
+
+[criterion:SYNC-PANEL] The inspector keeps each agent with its own host and parent. A read-only child stays read-only. Partial waits remain visible.

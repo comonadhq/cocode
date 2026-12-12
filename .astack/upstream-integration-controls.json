@@ -53,7 +53,8 @@
     "apps/mobile/src/lib/composerFiles.test.ts",
     "packages/client-runtime/src/state/threadSnoozed.test.ts",
     "apps/mobile/src/features/home/useThreadListActions.test.ts",
-    "apps/mobile/src/features/threads/threadListV2.test.ts"
+    "apps/mobile/src/features/threads/threadListV2.test.ts",
+    "apps/mobile/src/lib/threadActivity.test.ts"
   ],
   "links": [
     {
@@ -252,6 +253,10 @@
         "post-140-mobile-project-folders",
         "sync-ios-bulk"
       ]
+    },
+    {
+      "criterion": "SYNC-PANEL",
+      "controls": ["sync-panel-wait"]
     }
   ]
 }

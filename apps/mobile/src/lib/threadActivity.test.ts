@@ -372,3 +372,56 @@ describe("subagent continued by a later turn", () => {
     ]);
   });
 });
+
+it("[control:sync-panel-wait] keeps the wait status unless the last visible group shows every active subagent", () => {
+  const startedAt = "2026-06-20T00:00:01.000Z";
+  const child = (id: string, ordinal: number): OrchestrationV2TurnItem => ({
+    ...base(id, startedAt, ordinal),
+    status: "running",
+    completedAt: null,
+    type: "subagent",
+    subagentId: NodeId.make(id),
+    origin: "provider_native",
+    driver: ProviderDriverKind.make("codex"),
+    providerInstanceId: ProviderInstanceId.make("codex"),
+    childThreadId: null,
+    prompt: "Check files",
+    result: null,
+  });
+  const present = (
+    split: boolean,
+    toolCallVisibility: "showAll" | "zen" = "showAll",
+    providerStartingLabel?: string,
+  ) =>
+    deriveThreadFeedPresentation(
+      buildThreadFeed([
+        projected(userMessage(), 0),
+        projected(child("a", 1), 1),
+        ...(split ? [projected(assistantMessage(), 2)] : []),
+        projected(child("b", 3), 3),
+      ]),
+      {
+        runId,
+        status: "running",
+        startedAt,
+        completedAt: null,
+        ...(providerStartingLabel ? { providerStartingLabel } : {}),
+      },
+      new Set(),
+      new Set(),
+      startedAt,
+      false,
+      undefined,
+      { toolCallVisibility, revealedMessageId: null },
+    );
+  expect(present(true).at(-1)).toMatchObject({ type: "thinking", label: "Waiting on 2 subagents" });
+  expect(present(false, "zen").at(-1)).toMatchObject({
+    type: "thinking",
+    label: "Waiting on 2 subagents",
+  });
+  expect(present(false, "showAll", "Starting Codex").at(-1)).toMatchObject({
+    type: "thinking",
+    providerStartingLabel: "Starting Codex",
+  });
+  expect(present(false).map((row) => row.type)).toEqual(["message", "activity-group", "run-fold"]);
+});
