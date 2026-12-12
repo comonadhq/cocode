@@ -38,6 +38,8 @@ vi.mock(import("../../state/entities"), async (importOriginal) => ({
 }));
 
 import { render } from "../../../test/render";
+import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
+import { selectActiveRightPanelSurface, useRightPanelStore } from "../../rightPanelStore";
 import { useThreadLifecycle } from "./useThreadLifecycle";
 
 const environmentId = EnvironmentId.make("environment:test");
@@ -64,39 +66,66 @@ function threadInput(threadId: string, branch: string) {
 type ThreadInput = ReturnType<typeof threadInput>;
 
 it.each([
-  { remote: false, approval: false, link: "Open question" },
-  { remote: true, approval: false, link: "Open question" },
-  { remote: true, approval: false, link: "Child" },
-  { remote: true, approval: true, link: "Open approval" },
-])("opens the child in its environment ($remote, $link)", async ({ remote, approval, link }) => {
-  setup();
-  const parent = threadInput("parent", "main");
-  const childEnvironmentId = remote ? EnvironmentId.make("remote") : environmentId;
-  state.childThreadInputs = [
-    {
-      id: ThreadId.make("child"),
-      environmentId: childEnvironmentId,
-      title: "Child",
-      hasPendingApprovals: approval,
-      lineage: { sideChat: false },
-    } as EnvironmentThreadShell,
-  ];
-  await using screen = await render(
-    <RestoreBranchHarness
-      thread={parent}
-      currentRouteThreadKeyRef={{ current: parent.routeThreadKey }}
-      refreshGitStatus={() => undefined}
-      focusComposer={() => undefined}
-    />,
-    { router: "/environment:test/parent" },
-  );
-  await screen.getByRole("button", { name: link, exact: true }).click();
-  await vi.waitFor(() =>
-    expect(screen.router?.state.location.pathname).toBe(
-      `/${encodeURIComponent(childEnvironmentId)}/child`,
-    ),
-  );
-});
+  { remote: false, approval: false, link: "Open question", main: false },
+  { remote: false, approval: false, link: "Open question", main: true },
+  { remote: true, approval: false, link: "Open question", main: false },
+  { remote: true, approval: false, link: "Child", main: false },
+  { remote: true, approval: true, link: "Open approval", main: false },
+])(
+  "[control:sync-panel-49751] opens the child in its environment ($remote, $link, main preference $main)",
+  async ({ remote, approval, link, main }) => {
+    setup();
+    const preferences = getClientSettings();
+    const panel = useRightPanelStore.getState();
+    using _restore = {
+      [Symbol.dispose]: () => {
+        __setClientSettingsForTests(preferences);
+        useRightPanelStore.setState(panel);
+      },
+    };
+    useRightPanelStore.setState(useRightPanelStore.getInitialState());
+    if (main) __setClientSettingsForTests({ ...preferences, sideThreadOpenTarget: "main" });
+    const parent = threadInput("parent", "main");
+    const activePanel = () =>
+      selectActiveRightPanelSurface(
+        useRightPanelStore.getState().byThreadKey,
+        parent.activeThreadRef,
+      );
+    const childEnvironmentId = remote ? EnvironmentId.make("remote") : environmentId;
+    state.childThreadInputs = [
+      {
+        id: ThreadId.make("child"),
+        environmentId: childEnvironmentId,
+        title: "Child",
+        hasPendingApprovals: approval,
+        lineage: { sideChat: false },
+      } as EnvironmentThreadShell,
+    ];
+    await using screen = await render(
+      <RestoreBranchHarness
+        thread={parent}
+        currentRouteThreadKeyRef={{ current: parent.routeThreadKey }}
+        refreshGitStatus={() => undefined}
+        focusComposer={() => undefined}
+      />,
+      { router: "/environment:test/parent" },
+    );
+    await screen.getByRole("button", { name: link, exact: true }).click();
+    if (!remote && !main) {
+      await vi.waitFor(() =>
+        expect(activePanel()).toEqual({ kind: "thread", id: "thread:child", threadId: "child" }),
+      );
+      expect(screen.router?.state.location.pathname).toBe("/environment:test/parent");
+      return;
+    }
+    await vi.waitFor(() =>
+      expect(screen.router?.state.location.pathname).toBe(
+        `/${encodeURIComponent(childEnvironmentId)}/child`,
+      ),
+    );
+    expect(activePanel()).toBeNull();
+  },
+);
 
 function RestoreBranchHarness(props: {
   readonly thread: ThreadInput;

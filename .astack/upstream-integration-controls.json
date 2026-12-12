@@ -170,7 +170,8 @@
     "packages/shared/src/composerContextReferences.test.ts",
     "apps/server/src/orchestration-v2/SubagentProjection.test.ts",
     "packages/client-runtime/src/state/subagentRuntime.test.ts",
-    "packages/shared/src/String.test.ts"
+    "packages/shared/src/String.test.ts",
+    "apps/web/src/components/chat/useThreadLifecycle.browser.test.tsx"
   ],
   "links": [
     {
@@ -405,7 +406,8 @@
         "sync-panel-ios",
         "sync-panel-markdown",
         "sync-panel-tree",
-        "sync-panel-identity"
+        "sync-panel-identity",
+        "sync-panel-49751"
       ]
     },
     {
