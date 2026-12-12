@@ -802,14 +802,22 @@ export async function openEpub(archive: JSZip) {
       const namespace = tag === "svg" ? "svg" : tag === "math" ? "math" : mode;
       const formTag = namespace === undefined && formTags.has(tag);
       if (tag === "object" && namespace === undefined) {
-        const target = localPath(archive, base, node.attrs.data ?? "");
+        const data = node.attrs.data?.trim() ?? "";
+        const embedded = /^data:/i.test(data);
+        const target = embedded ? null : localPath(archive, base, data);
         const type = imageMime(node.attrs.type?.trim().toLowerCase());
         const ext = target ? extension(target) : "";
+        const imageType = !type || imageTypes.has(type);
         const imageObject =
           target &&
-          (!type || imageTypes.has(type)) &&
+          imageType &&
           (ext === "svg" || Object.hasOwn(images, ext) || imageTypes.has(media.get(target) ?? ""));
-        const src = imageObject ? await resource(target) : "";
+        const src =
+          embedded && imageType
+            ? embeddedAsset(data, "raster")
+            : imageObject
+              ? await resource(target)
+              : "";
         if (src) {
           // Images use the sanitized image path. Other objects keep their authored fallback.
           const props = await attributes(node, htmlAttrs, base);

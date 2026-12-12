@@ -742,6 +742,21 @@ describe("document preview contents", () => {
     }
   });
 
+  it("[control:sync-epub-52797] uses image data for EPUB objects and keeps other fallbacks", async () => {
+    const archive = epubArchive(
+      `<object data="${jpegUrl}" type="image/jpeg">Map</object><object data="${jpegUrl}" type="text/html">Text</object><object data="data:image/jpeg;base64,Zm9v">Invalid</object>`,
+    );
+    const page = await (await openEpub(archive)).page(0);
+    try {
+      expect(page.assets).toHaveLength(1);
+      expect(page.html).toContain(
+        `<img type="image/jpeg" alt="Map" src="${page.assets[0]}">TextInvalid`,
+      );
+    } finally {
+      for (const url of page.assets) URL.revokeObjectURL(url);
+    }
+  });
+
   it("[control:sync-preview-50399] reads EPUB chapters in spine order and removes active and remote content", async () => {
     const reversedList = '<ol reversed="reversed"><li>First</li><li>Second</li><li>Third</li></ol>';
     const metadata = Buffer.alloc(65_537);

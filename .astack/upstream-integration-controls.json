@@ -830,7 +830,13 @@
     },
     {
       "criterion": "SYNC-EPUB",
-      "controls": ["sync-epub-50491", "sync-epub-52934", "sync-epub-51489", "sync-epub-52637"]
+      "controls": [
+        "sync-epub-50491",
+        "sync-epub-52934",
+        "sync-epub-51489",
+        "sync-epub-52637",
+        "sync-epub-52797"
+      ]
     }
   ]
 }
