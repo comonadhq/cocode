@@ -643,7 +643,12 @@ describe("mobile task permissions", () => {
     await requests.onSubmitUserInput();
     expect(state.answer).toHaveBeenCalledWith({
       environmentId: "secondary",
-      input: { threadId: "thread", requestId: "input", answers: { language: "TypeScript" } },
+      input: {
+        threadId: "thread",
+        requestId: "input",
+        creationSource: "mobile",
+        answers: { language: "TypeScript" },
+      },
     });
   });
 
@@ -726,6 +731,7 @@ describe("mobile task permissions", () => {
       input: {
         threadId,
         requestId,
+        creationSource: "mobile",
         answers: { language: expect.stringContaining(annotation.comment) },
         attachmentsByQuestionId: {
           language: [

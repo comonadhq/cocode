@@ -84,7 +84,8 @@
     "apps/web/src/localApi.test.ts",
     "apps/web/src/components/chat/ProviderModelPicker.logic.test.ts",
     "apps/web/src/onboarding/welcomePage.logic.test.ts",
-    "apps/web/src/components/onboarding/WelcomePage.import.browser.test.tsx"
+    "apps/web/src/components/onboarding/WelcomePage.import.browser.test.tsx",
+    "apps/server/src/orchestration-v2/Orchestrator.control-reads.test.ts"
   ],
   "links": [
     {
@@ -361,6 +362,10 @@
         "sync-welcome-51065",
         "sync-welcome-52364"
       ]
+    },
+    {
+      "criterion": "SYNC-ANSWER",
+      "controls": ["sync-answer-53737"]
     }
   ]
 }

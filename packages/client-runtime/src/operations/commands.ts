@@ -241,6 +241,7 @@ export type RespondToThreadUserInputInput = ThreadCommandInput & {
 } & (
     | {
         readonly answers: ProviderUserInputAnswers;
+        readonly creationSource?: "mobile" | "web";
         readonly attachmentsByQuestionId?: import("@cocode/contracts").UserInputAttachments;
         readonly questionnaireAnswer?: never;
       }
@@ -1072,6 +1073,7 @@ export const respondToThreadUserInput = Effect.fn("EnvironmentCommands.respondTo
         ? { questionnaireAnswer: input.questionnaireAnswer }
         : {
             answers: input.answers,
+            ...(input.creationSource === undefined ? {} : { creationSource: input.creationSource }),
             ...(input.attachmentsByQuestionId === undefined
               ? {}
               : { attachmentsByQuestionId: input.attachmentsByQuestionId }),

@@ -14,6 +14,7 @@ import {
   ProjectId,
   ProviderInstanceId,
   RunId,
+  RuntimeRequestId,
   ThreadId,
 } from "@cocode/contracts";
 import * as Deferred from "effect/Deferred";
@@ -101,6 +102,20 @@ it("stamps authoritative provenance on commands that create threads or messages"
   expect(stamped).not.toHaveProperty("delegatedFrom");
   expect(stamped).not.toHaveProperty("initialMessage");
   expect(stamped).not.toHaveProperty("workflowRun");
+  const answer = {
+    type: "runtime-request.respond",
+    threadId: command.threadId,
+    commandId: CommandId.make("answer"),
+    requestId: RuntimeRequestId.make("pending"),
+    answers: { color: "Green" },
+    createdBy: "agent",
+    creationSource: "mcp",
+  } as const;
+  const source = { createdBy: "user", creationSource: "mobile" } as const;
+  expect(ThreadManagementService.withCreationProvenance(answer, source)).toEqual({
+    ...answer,
+    ...source,
+  });
 });
 
 const layerReceiptsTest = CommandReceiptStore.layer.pipe(

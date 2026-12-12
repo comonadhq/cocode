@@ -70,3 +70,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-SETUP] Install only with permission on the selected environment. Keep explicit paths, user consent and the current account.
 
 [criterion:SYNC-WELCOME] Welcome asks for approval before installing any missing CLI. A managed account retains its policy.
+
+[criterion:SYNC-ANSWER] Preserve the response and its known author when a provider resolves a live question. Do not invent a sender.

@@ -3102,6 +3102,18 @@
     {
       "path": "apps/web/src/components/chat/ProviderModelPicker.tsx",
       "obligation": "SYNC-WELCOME"
+    },
+    {
+      "path": "apps/mobile/src/state/thread-task-permissions.test.ts",
+      "obligation": "SYNC-ANSWER"
+    },
+    {
+      "path": "apps/mobile/src/state/use-selected-thread-requests.ts",
+      "obligation": "SYNC-ANSWER"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Orchestrator.control-reads.test.ts",
+      "obligation": "SYNC-ANSWER"
     }
   ],
   "domain": {
@@ -3183,7 +3195,8 @@
         "SYNC-HISTORY",
         "SYNC-DISK",
         "SYNC-SETUP",
-        "SYNC-WELCOME"
+        "SYNC-WELCOME",
+        "SYNC-ANSWER"
       ]
     }
   },

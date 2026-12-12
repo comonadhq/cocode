@@ -160,6 +160,7 @@ describe("V2 environment commands", () => {
         commandId: CommandId.make("native-answer"),
         threadId: v2ThreadId,
         requestId,
+        creationSource: "mobile",
         answers: { Q1: "a" },
       }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
       yield* respondToThreadUserInput({
@@ -177,6 +178,7 @@ describe("V2 environment commands", () => {
           commandId: "native-answer",
           threadId: v2ThreadId,
           requestId,
+          creationSource: "mobile",
           answers: { Q1: "a" },
         },
         {

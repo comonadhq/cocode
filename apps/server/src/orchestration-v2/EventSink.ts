@@ -452,7 +452,8 @@ const layerBase: Layer.Layer<
         const requests = new Map<string, OrchestrationV2RuntimeRequest | undefined>();
         const staleRequests = new Set<string>();
         const staleNodes = new Set<string>();
-        for (const event of events) {
+        let restored: OrchestrationV2DomainEvent[] | undefined;
+        for (const [index, event] of events.entries()) {
           const requestId =
             event.type === "runtime-request.updated"
               ? event.payload.id
@@ -481,6 +482,48 @@ const layerBase: Layer.Layer<
             );
           }
           const current = requests.get(key);
+          if (
+            current?.kind === "user_input" &&
+            current.status === "resolved" &&
+            current.answers !== undefined &&
+            runtimeRequestDelivery(current) === "provider_callback"
+          ) {
+            if (
+              event.type === "runtime-request.updated" &&
+              event.payload.kind === "user_input" &&
+              event.payload.status === "resolved" &&
+              event.payload.nodeId === current.nodeId &&
+              event.payload.answers === undefined
+            ) {
+              restored ??= [...events];
+              restored[index] = {
+                ...event,
+                payload: { ...event.payload, answers: current.answers },
+              };
+            }
+            if (
+              event.type === "turn-item.updated" &&
+              event.payload.type === "user_input_request" &&
+              event.payload.status === "completed" &&
+              event.payload.questionAnswer === undefined
+            ) {
+              const stored = yield* projectionStore.getTurnItem({
+                threadId: event.threadId,
+                itemId: event.payload.id,
+              });
+              if (
+                stored?.type === "user_input_request" &&
+                stored.questionAnswer?.requestId === event.payload.requestId
+              ) {
+                restored ??= [...events];
+                restored[index] = {
+                  ...event,
+                  payload: { ...event.payload, questionAnswer: stored.questionAnswer },
+                };
+              }
+            }
+            continue;
+          }
           const questionnaire =
             current === undefined
               ? event.type === "runtime-request.updated" &&
@@ -501,7 +544,9 @@ const layerBase: Layer.Layer<
             return yield* new QuestionnaireResponseConflict({ requestId });
           }
         }
-        return events.filter((event) => {
+        const normalized = restored ?? events;
+        if (staleRequests.size === 0) return normalized;
+        return normalized.filter((event) => {
           switch (event.type) {
             case "runtime-request.updated":
               return !staleRequests.has(`${event.threadId}:${event.payload.id}`);

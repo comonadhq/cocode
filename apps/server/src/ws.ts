@@ -2110,7 +2110,13 @@ export const layerWsRpc = (
                         ThreadManagementService.withCreationProvenance(command, {
                           createdBy: "user",
                           creationSource:
-                            "creationSource" in command ? command.creationSource : "web",
+                            command.type === "runtime-request.respond"
+                              ? command.creationSource === "mobile"
+                                ? "mobile"
+                                : "web"
+                              : "creationSource" in command
+                                ? command.creationSource
+                                : "web",
                         }),
                         {
                           managesProviders:
