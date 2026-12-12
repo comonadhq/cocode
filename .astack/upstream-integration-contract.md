@@ -196,3 +196,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-MODEL-SEARCH] Treat canonically equivalent provider and model names alike when searching the capabilities catalog.
 
 [criterion:SYNC-SNAPSHOT] Copy the original messages from a read-only database with automatic vacuum enabled. Preserve the source and any existing destination.
+
+[criterion:SYNC-MIX-FOLDERS] Skip dependencies in Mix projects. Keep ordinary repositories in the project list.

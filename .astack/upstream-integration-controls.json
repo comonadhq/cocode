@@ -960,6 +960,10 @@
     {
       "criterion": "SYNC-SNAPSHOT",
       "controls": ["sync-snapshot-51601"]
+    },
+    {
+      "criterion": "SYNC-MIX-FOLDERS",
+      "controls": ["sync-mix-folders-53776"]
     }
   ]
 }

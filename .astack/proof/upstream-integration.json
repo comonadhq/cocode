@@ -4634,7 +4634,8 @@
         "SYNC-MERGE-ID",
         "SYNC-LOOPBACK",
         "SYNC-MODEL-SEARCH",
-        "SYNC-SNAPSHOT"
+        "SYNC-SNAPSHOT",
+        "SYNC-MIX-FOLDERS"
       ]
     }
   },
