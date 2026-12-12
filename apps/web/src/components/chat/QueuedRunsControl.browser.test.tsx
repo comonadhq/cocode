@@ -1,6 +1,6 @@
 import { RegistryContext } from "@effect/atom-react";
 import type { EnvironmentThreadState } from "@cocode/client-runtime/state/threads";
-import { EnvironmentId, MessageId, ThreadId } from "@cocode/contracts";
+import { EnvironmentId, MessageId, RunId, ThreadId } from "@cocode/contracts";
 import { serializeAssistantCitation } from "@cocode/shared/assistantCitations";
 import {
   formatComposerContextReference,
@@ -16,7 +16,7 @@ const state = vi.hoisted(() => ({
   threadState: null as unknown as Atom.Writable<AsyncResult.AsyncResult<EnvironmentThreadState>>,
   workflow: null as unknown,
   commandResult: undefined as unknown,
-  commandCalls: 0,
+  commandInputs: new Array<unknown>(),
 }));
 
 vi.mock(import("@cocode/client-runtime/state/thread-workflows"), async (importOriginal) => ({
@@ -65,8 +65,8 @@ vi.mock(import("../../state/threads"), async (importOriginal) => {
 
 vi.mock(import("../../state/use-atom-command"), async (importOriginal) => ({
   ...(await importOriginal()),
-  useAtomCommand: (() => async () => {
-    state.commandCalls += 1;
+  useAtomCommand: (() => async (input: unknown) => {
+    state.commandInputs.push(input);
     return state.commandResult;
   }) as never,
 }));
@@ -88,10 +88,11 @@ import { QueuedRunsControl } from "./QueuedRunsControl";
 function setup() {
   state.workflow = null;
   state.commandResult = undefined;
-  state.commandCalls = 0;
+  state.commandInputs = [];
 }
 
 const baseProps = {
+  canOperateThread: true,
   environmentId: "environment:test" as never,
   optimisticMessages: [],
   threadId: "thread:test" as never,
@@ -171,7 +172,6 @@ it("does not re-render while assistant text streams into the thread", async () =
   state.workflow = {
     activeRun: { id: "run:active" },
     canPromoteToSteer: true,
-    canReorder: true,
     queuedRuns: [
       {
         run: { id: "run:queued", userMessageId: "message:queued" },
@@ -291,4 +291,38 @@ it("shows a queued code fragment with its first line's indentation", async () =>
   const bubble = page.getByText("retries: 3", { exact: false });
   await expect.element(bubble).toBeVisible();
   expect(bubble.element().textContent).toBe(fragment);
+});
+
+it("[control:sync-queue-50351] moves a confirmed message into the collapsed queue without sending it or moving a draft", async () => {
+  setup();
+  state.workflow = {
+    isHeld: true,
+    queuedRuns: ["first", "second", "third"].map((text) => ({
+      run: { id: text, userMessageId: text },
+      text,
+      attachments: [],
+    })),
+  };
+  state.commandResult = { _tag: "Success" };
+  const props = {
+    ...baseProps,
+    optimisticMessages: [
+      { id: MessageId.make("pending"), inputIntent: "queued_turn", text: "Saving draft" },
+    ],
+    editingRunId: RunId.make("first"),
+  } satisfies ComponentProps<typeof QueuedRunsControl>;
+  await using screen = await renderQueue(props);
+  const down = screen.getByRole("button", { name: "Move down" });
+  await down.click();
+  expect(state.commandInputs).toEqual([
+    {
+      environmentId: "environment:test",
+      input: { threadId: "thread:test", runId: "second", beforeRunId: null },
+    },
+  ]);
+  await expect.element(screen.getByText("third")).toBeVisible();
+  await expect.element(down.last()).toBeDisabled();
+  expect(down.all()).toHaveLength(2);
+  await screen.rerender(<QueuedRunsControl {...props} canOperateThread={false} />);
+  await expect.element(down).not.toBeInTheDocument();
 });

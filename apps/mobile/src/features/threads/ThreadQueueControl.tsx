@@ -9,8 +9,15 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@cocode/client-runtime/state/runtime";
+import { queuedRunMoves } from "@cocode/client-runtime/state/thread-workflows";
 import { resolveUserMessagePresentation } from "@cocode/client-runtime/user-message";
-import type { ChatAttachment, EnvironmentId, RunId, ThreadId } from "@cocode/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  type ChatAttachment,
+  type EnvironmentId,
+  type RunId,
+  type ThreadId,
+} from "@cocode/contracts";
 import { Atom } from "effect/reactivity";
 import { Image } from "expo-image";
 import * as Haptics from "expo-haptics";
@@ -38,6 +45,7 @@ import { useThreadShell } from "../../state/entities";
 import { useQuietThreadShell } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
+import { useEnvironmentScope } from "../../state/session";
 import { assetImageSource } from "../../lib/assetImageSource";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { beginQueuedRunEdit, useQueuedRunEdit } from "../../state/queued-run-edit";
@@ -56,7 +64,6 @@ const EMPTY_QUEUED_COUNT_ATOM = Atom.make(0).pipe(
 );
 
 type QueueTarget = { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
-type QueueAction = "steer" | "edit" | "remove";
 
 function useThreadQueueWorkflow(target: QueueTarget) {
   return useAtomValue(environmentThreadDetails.queueWorkflowAtom(target));
@@ -140,6 +147,10 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
   });
   const promote = useAtomCommand(threadEnvironment.promoteQueuedRun, "promote queued message");
   const cancel = useAtomCommand(threadEnvironment.cancelQueuedRun, "remove queued message");
+  const reorder = useAtomCommand(threadEnvironment.reorderQueuedRun, {
+    label: "reorder queued message",
+    reportFailure: false,
+  });
   const resume = useAtomCommand(threadEnvironment.resumeThreadQueue, "resume queue");
   const resumeHeldQueue = useAtomCommand(threadEnvironment.resumeThreadQueue, {
     label: "resume queue",
@@ -150,6 +161,11 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
   const [previewFile, setPreviewFile] = useState<FilePreviewSource | null>(null);
   const busyRef = useRef(false);
   const queuedRuns = workflow?.queuedRuns ?? [];
+  const canOperate = useEnvironmentScope(target.environmentId, AuthOrchestrationOperateScope);
+  const movesFor = (index: number) =>
+    canOperate && queuedRuns[index]?.run.id !== editing?.runId
+      ? queuedRunMoves(queuedRuns, index)
+      : [];
 
   const hadQueuedRuns = useRef(queuedRuns.length > 0);
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- pops the navigator once the server-side queue empties after it had runs
@@ -161,13 +177,13 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
     if (hadQueuedRuns.current) navigation.goBack();
   }, [navigation, queuedRuns.length]);
 
-  const act = async (runId: RunId, action: QueueAction) => {
+  const act = async (runId: RunId, action: string) => {
     if (busyRef.current) return;
     const index = queuedRuns.findIndex(({ run }) => run.id === runId);
-    if (index < 0) return;
+    const entry = queuedRuns[index];
+    if (!entry) return;
     if (action === "edit") {
       if (editBlockedReason !== null) return;
-      const entry = queuedRuns[index]!;
       void Haptics.selectionAsync();
       beginQueuedRunEdit(
         threadKey,
@@ -195,32 +211,37 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
       navigation.goBack();
       return;
     }
-    if (action !== "steer" && action !== "remove") return;
+    const beforeRunId = movesFor(index).find(({ id }) => id === action)?.beforeRunId;
+    if (action !== "steer" && action !== "remove" && beforeRunId === undefined) return;
     if (action === "steer" && workspaceMissing) return;
     busyRef.current = true;
     setBusyRunId(runId);
     void Haptics.selectionAsync();
     const result =
-      action === "remove"
-        ? await cancel(buildCancelQueuedRunCommand({ ...target, runId }))
-        : workflow?.canSendNow
-          ? await resume({ ...target, input: { threadId: target.threadId, runId } })
-          : workflow?.activeRun && workflow.canPromoteToSteer
-            ? await promote({
-                ...target,
-                input: {
-                  threadId: target.threadId,
-                  queuedRunId: runId,
-                  targetRunId: workflow.activeRun.id,
-                },
-              })
-            : null;
+      beforeRunId !== undefined
+        ? await reorder({ ...target, input: { threadId: target.threadId, runId, beforeRunId } })
+        : action === "remove"
+          ? await cancel(buildCancelQueuedRunCommand({ ...target, runId }))
+          : workflow?.canSendNow
+            ? await resume({ ...target, input: { threadId: target.threadId, runId } })
+            : workflow?.activeRun && workflow.canPromoteToSteer
+              ? await promote({
+                  ...target,
+                  input: {
+                    threadId: target.threadId,
+                    queuedRunId: runId,
+                    targetRunId: workflow.activeRun.id,
+                  },
+                })
+              : null;
     busyRef.current = false;
     setBusyRunId(null);
-    if (action === "steer" && result?._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+    if (action !== "remove" && result?._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
       Dialog.alert(
-        "Could not send queued message",
+        beforeRunId === undefined
+          ? "Could not send queued message"
+          : "Could not move queued message",
         error instanceof Error ? error.message : "Try again.",
       );
     }
@@ -309,6 +330,14 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
                           },
                         ]
                       : []),
+                    ...movesFor(index).map(({ id, title, beforeRunId }) => ({
+                      id,
+                      title,
+                      image: id === "moveUp" ? "chevron.up" : "chevron.down",
+                      attributes: {
+                        disabled: resuming || busyRunId !== null || beforeRunId === undefined,
+                      },
+                    })),
                     {
                       id: "edit",
                       title: "Edit",
@@ -321,9 +350,7 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
                       attributes: { disabled: !controls.canDismiss, destructive: true },
                     },
                   ]}
-                  onPressAction={({ nativeEvent }) =>
-                    void act(run.id, nativeEvent.event as QueueAction)
-                  }
+                  onPressAction={({ nativeEvent }) => void act(run.id, nativeEvent.event)}
                 >
                   <Pressable
                     accessibilityRole="button"

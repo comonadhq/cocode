@@ -231,6 +231,21 @@ export function deriveThreadQueueWorkflowState(projection: Projection): ThreadQu
   };
 }
 
+export function queuedRunMoves(
+  queued: ReadonlyArray<{ readonly run: Pick<Run, "id"> }>,
+  index: number,
+) {
+  if (queued.length < 2 || !queued[index]) return [];
+  return [
+    { id: "moveUp", title: "Move up", beforeRunId: queued[index - 1]?.run.id },
+    {
+      id: "moveDown",
+      title: "Move down",
+      beforeRunId: queued[index + 1] ? (queued[index + 2]?.run.id ?? null) : undefined,
+    },
+  ] as const;
+}
+
 export function canForkProjectedAssistantItem(input: {
   readonly projectedItem: OrchestrationV2ProjectedTurnItem;
   readonly capabilities?: OrchestrationV2ProviderCapabilities | undefined;

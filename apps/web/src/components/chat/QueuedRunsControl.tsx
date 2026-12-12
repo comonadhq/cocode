@@ -5,6 +5,7 @@ import {
 } from "@cocode/client-runtime/state/runtime";
 import {
   deriveThreadQueueWorkflowState,
+  queuedRunMoves,
   type QueuedThreadRun,
 } from "@cocode/client-runtime/state/thread-workflows";
 import { assistantCitationsToPlainText } from "@cocode/shared/assistantCitations";
@@ -29,6 +30,7 @@ import {
   ArrowUpIcon,
   CalendarClockIcon,
   ChevronDownIcon,
+  ChevronUpIcon,
   Clock3Icon,
   MessagesSquareIcon,
   PencilIcon,
@@ -76,6 +78,7 @@ export function QueuedRunsControl({
   ...props
 }: {
   readonly ref?: Ref<QueuedRunsControlHandle>;
+  readonly canOperateThread: boolean;
   readonly steerShortcut?: KeybindingShortcut | null;
   readonly editShortcutLabel?: string | null;
   readonly environmentId: EnvironmentId;
@@ -103,6 +106,7 @@ export function QueuedRunsControl({
   const promote = useAtomCommand(threadEnvironment.promoteQueuedRun);
   const resume = useAtomCommand(threadEnvironment.resumeThreadQueue);
   const cancel = useAtomCommand(threadEnvironment.cancelQueuedRun);
+  const reorder = useAtomCommand(threadEnvironment.reorderQueuedRun);
   const [showAll, setShowAll] = useState(false);
   const queueListId = useId();
   const [busyRunId, setBusyRunId] = useState<RunId | null>(null);
@@ -255,6 +259,23 @@ export function QueuedRunsControl({
     setBusyRunId(null);
   };
 
+  const move = async (runId: RunId, beforeRunId: RunId | null) => {
+    setBusyRunId(runId);
+    const result = await reorder({
+      environmentId: props.environmentId,
+      input: { threadId: props.threadId, runId, beforeRunId },
+    });
+    setBusyRunId(null);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      const error = squashAtomCommandFailure(result);
+      toastManager.add({
+        type: "error",
+        title: "Could not move queued message",
+        description: error instanceof Error ? error.message : "An error occurred.",
+      });
+    }
+  };
+
   const collapsible = items.length > QUEUE_VISIBLE_ROWS;
   const visibleItems = collapsible && !showAll ? items.slice(0, QUEUE_VISIBLE_ROWS - 1) : items;
 
@@ -279,6 +300,7 @@ export function QueuedRunsControl({
                   ),
                 ),
               );
+          const lastCollapsedRow = collapsible && !showAll && position === visibleItems.length - 1;
           const isEditing = item.runId !== null && item.runId === props.editingRunId;
           // The server decides on the agent's text, and a goal command can stop the turn.
           const sentText = { text: item.message?.text ?? item.text, attachments: item.attachments };
@@ -302,6 +324,35 @@ export function QueuedRunsControl({
                 onOpenThread={props.onOpenThread}
                 onImageExpand={props.onImageExpand}
               >
+                {props.canOperateThread &&
+                item.serverIndex !== null &&
+                queued.length > 1 &&
+                !isEditing ? (
+                  <span className="flex opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/queued:opacity-100">
+                    {queuedRunMoves(queued, item.serverIndex).map(({ id, title, beforeRunId }) => (
+                      <SharedTooltipTrigger
+                        key={id}
+                        render={
+                          <Button
+                            size="icon-xs"
+                            variant="ghost-muted"
+                            aria-label={title}
+                            disabled={busyRunId !== null || beforeRunId === undefined}
+                            onPointerDown={(event) => event.preventDefault()}
+                            onClick={() => {
+                              if (item.runId === null || beforeRunId === undefined) return;
+                              if (id === "moveDown" && lastCollapsedRow) setShowAll(true);
+                              void move(item.runId, beforeRunId);
+                            }}
+                          />
+                        }
+                        label={title}
+                      >
+                        {id === "moveUp" ? <ChevronUpIcon /> : <ChevronDownIcon />}
+                      </SharedTooltipTrigger>
+                    ))}
+                  </span>
+                ) : null}
                 {canSendRun(item.freshContext, item.stopBlocksPromotion) && !isEditing ? (
                   <>
                     <SharedTooltipTrigger

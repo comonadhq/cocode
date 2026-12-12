@@ -47,6 +47,7 @@ import { v2Now, v2Projection, v2ThreadId } from "../state/orchestrationV2TestFix
 import {
   interruptThreadTurn,
   promoteQueuedRun,
+  reorderQueuedRun,
   revertThreadCheckpoint,
   resumeThreadQueue,
   respondToThreadUserInput,
@@ -192,11 +193,17 @@ describe("V2 environment commands", () => {
     }).pipe(Effect.provide(layerTestRandom)),
   );
 
-  it.effect("distinguishes sending a selected queued message from resuming queue order", () =>
+  it.effect("distinguishes moving a queued message, sending it and resuming the queue", () =>
     Effect.gen(function* () {
       const commands: OrchestrationV2Command[] = [];
       const supervisor = yield* makeSupervisor({ commands, projects: [] });
       const threadId = ThreadId.make("thread-1");
+      yield* reorderQueuedRun({
+        commandId: CommandId.make("move-selected"),
+        threadId,
+        runId: RunId.make("selected"),
+        beforeRunId: RunId.make("next"),
+      }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
       yield* resumeThreadQueue({
         commandId: CommandId.make("send-selected"),
         threadId,
@@ -208,6 +215,13 @@ describe("V2 environment commands", () => {
       }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
 
       expect(commands).toEqual([
+        {
+          type: "queued-run.reorder",
+          commandId: "move-selected",
+          threadId,
+          runId: "selected",
+          beforeRunId: "next",
+        },
         { type: "queued-run.start", commandId: "send-selected", threadId, runId: "selected" },
         { type: "queue.resume", commandId: "resume-queue", threadId },
       ]);

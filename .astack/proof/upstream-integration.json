@@ -2478,6 +2478,26 @@
     {
       "path": "packages/source-control-github/src/shared/definition.test.ts",
       "obligation": "SYNC-LINK"
+    },
+    {
+      "path": "apps/mobile/src/features/threads/ThreadQueueControl.tsx",
+      "obligation": "SYNC-QUEUE"
+    },
+    {
+      "path": "apps/web/src/components/chat/QueuedRunsControl.browser.test.tsx",
+      "obligation": "SYNC-QUEUE"
+    },
+    {
+      "path": "apps/web/src/components/chat/QueuedRunsControl.tsx",
+      "obligation": "SYNC-QUEUE"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadWorkflows.test.ts",
+      "obligation": "SYNC-QUEUE"
+    },
+    {
+      "path": "packages/client-runtime/src/state/threadWorkflows.ts",
+      "obligation": "SYNC-QUEUE"
     }
   ],
   "domain": {
@@ -2552,7 +2572,8 @@
         "SYNC-IOS-BULK",
         "SYNC-PANEL",
         "SYNC-SENDER",
-        "SYNC-LINK"
+        "SYNC-LINK",
+        "SYNC-QUEUE"
       ]
     }
   },
