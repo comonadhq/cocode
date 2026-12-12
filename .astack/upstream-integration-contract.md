@@ -110,3 +110,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-CLOUD-DEVICE] Start the selected cloud device with the bundled tool version.
 
 [criterion:SYNC-HANDOFF-GIT] Move a clean submodule with a stash and preserve uncommitted work and repository settings.
+
+[criterion:SYNC-RESULT] Retain a reported command failure at the end of long output.

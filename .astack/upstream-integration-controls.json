@@ -157,7 +157,8 @@
     "packages/shared/src/threadFindText.test.ts",
     "packages/shared/src/composerInlineTokens.test.ts",
     "apps/web/src/textDirection.test.ts",
-    "packages/shared/src/composerTrigger.test.ts"
+    "packages/shared/src/composerTrigger.test.ts",
+    "packages/shared/src/toolOutput.test.ts"
   ],
   "links": [
     {
@@ -617,6 +618,10 @@
     {
       "criterion": "SYNC-HANDOFF-GIT",
       "controls": ["sync-handoff-git-50614"]
+    },
+    {
+      "criterion": "SYNC-RESULT",
+      "controls": ["sync-result-50533"]
     }
   ]
 }

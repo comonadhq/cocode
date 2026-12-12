@@ -3922,6 +3922,14 @@
     {
       "path": "packages/shared/src/composerTrigger.ts",
       "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "packages/shared/src/toolOutput.test.ts",
+      "obligation": "SYNC-RESULT"
+    },
+    {
+      "path": "packages/shared/src/toolOutput.ts",
+      "obligation": "SYNC-RESULT"
     }
   ],
   "domain": {
@@ -4023,7 +4031,8 @@
         "SYNC-NAME-SEARCH",
         "SYNC-FIT-PREVIEW",
         "SYNC-CLOUD-DEVICE",
-        "SYNC-HANDOFF-GIT"
+        "SYNC-HANDOFF-GIT",
+        "SYNC-RESULT"
       ]
     }
   },
