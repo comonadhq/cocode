@@ -382,3 +382,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52368] Keep a delegate alive while its native subagent runs.
 
 [criterion:SYNC-FIX-52768] Report form answers that did not reach the provider.
+
+[criterion:SYNC-FIX-50321] Preserve literal stars in thread search results.

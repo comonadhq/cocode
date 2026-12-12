@@ -916,47 +916,71 @@ it.layer(layerTest)("ThreadSearch.searchThreads", (it) => {
   );
 });
 
-it.effect("starts snippets a few words before the match so one line shows it", () =>
-  Effect.sync(() => {
-    const snippet = (text: string, word: string) =>
-      ThreadSearch.buildSearchSnippet(text, text.indexOf(word));
-    const long = `${"lead ".repeat(60)}the NEEDLE sits here ${"tail ".repeat(60)}`;
-    const cut = snippet(long, "NEEDLE");
-    assert.isAtMost(cut.length, 240);
-    assert.match(cut, /^…(lead ){2,4}the NEEDLE sits here/);
-    assert.isTrue(cut.endsWith("…"));
-    // Whitespace collapses only in the shown part, so the offset still lands.
-    assert.match(snippet(`${"word\n\n  ".repeat(60)}un café`, "café"), /un café$/);
-    // A cut never splits an emoji's surrogate pair.
-    assert.notMatch(
-      snippet(`x${"🚀".repeat(200)}needle`, "needle"),
-      /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/,
-    );
-    assert.equal(snippet(`needle${" ".repeat(473)}🚀 tail`, "needle"), "needle 🚀…");
-    assert.equal(snippet(`match${" ".repeat(474)}🇺🇸 🇫🇷 rest`, "match"), "match 🇺🇸…");
-    assert.equal(snippet(`match${" ".repeat(470)}👨‍👩‍👧 rest`, "match"), "match 👨‍👩‍👧…");
-    assert.equal(snippet(`needle${" ".repeat(473)}\r\n`, "needle"), "needle");
-    // Nor before a mark or skin tone that would lose the character it belongs to.
-    const thai = "ภาษาไทยเขียนต่อกันไม่เว้นวรรคระหว่างคำนะค้นหาคำนี้";
-    assert.equal(snippet(thai, "ค้นหา"), "…นไม่เว้นวรรคระหว่างคำนะค้นหาคำนี้");
-    assert.equal(snippet(`${"👍🏽".repeat(10)}OKneedle`, "needle"), `…${"👍🏽".repeat(5)}OKneedle`);
-    assert.equal(snippet(`x${"👩‍💻".repeat(6)}--needle`, "needle"), `…${"👩‍💻".repeat(4)}--needle`);
-    assert.equal(snippet(`start${"🇨🇦".repeat(8)}--needle`, "needle"), `…${"🇨🇦".repeat(5)}--needle`);
-    assert.match(snippet(`${"\u0600".repeat(300)}needle`, "needle"), /needle/);
-    // Nor after half a flag or a joined emoji, which would draw as a different character.
-    const flagCut = snippet(`needle${"a".repeat(230)}🇧🇩 tail`, "needle");
-    assert.equal(flagCut, `needle${"a".repeat(230)}…`);
-    const familyCut = snippet(`needle${"a".repeat(228)}👨\u200d👩\u200d👧 tail`, "needle");
-    assert.equal(familyCut, `needle${"a".repeat(228)}…`);
-    // Emphasis and code marks go, as the thread shows the text.
-    assert.equal(
-      ThreadSearch.buildSearchSnippet("Use **bold** and `code` here", 0),
-      "Use bold and code here",
-    );
-    assert.equal(ThreadSearch.buildSearchSnippet("Call __init__ first", 0), "Call __init__ first");
-    // Short text still moves a late match into view.
-    assert.equal(snippet(`${"word ".repeat(20)}needle`, "needle"), "…word word word word needle");
-  }),
+it.effect(
+  "[control:sync-fix-50321] starts snippets a few words before the match so one line shows it",
+  () =>
+    Effect.sync(() => {
+      const snippet = (text: string, word: string) =>
+        ThreadSearch.buildSearchSnippet(text, text.indexOf(word));
+      const long = `${"lead ".repeat(60)}the NEEDLE sits here ${"tail ".repeat(60)}`;
+      const cut = snippet(long, "NEEDLE");
+      assert.isAtMost(cut.length, 240);
+      assert.match(cut, /^…(lead ){2,4}the NEEDLE sits here/);
+      assert.isTrue(cut.endsWith("…"));
+      assert.match(snippet(`${"word\n\n  ".repeat(60)}un café`, "café"), /un café$/);
+      assert.notMatch(
+        snippet(`x${"🚀".repeat(200)}needle`, "needle"),
+        /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/,
+      );
+      assert.equal(snippet(`needle${" ".repeat(473)}🚀 tail`, "needle"), "needle 🚀…");
+      assert.equal(snippet(`match${" ".repeat(474)}🇺🇸 🇫🇷 rest`, "match"), "match 🇺🇸…");
+      assert.equal(snippet(`match${" ".repeat(470)}👨‍👩‍👧 rest`, "match"), "match 👨‍👩‍👧…");
+      assert.equal(snippet(`needle${" ".repeat(473)}\r\n`, "needle"), "needle");
+      const thai = "ภาษาไทยเขียนต่อกันไม่เว้นวรรคระหว่างคำนะค้นหาคำนี้";
+      assert.equal(snippet(thai, "ค้นหา"), "…นไม่เว้นวรรคระหว่างคำนะค้นหาคำนี้");
+      assert.equal(snippet(`${"👍🏽".repeat(10)}OKneedle`, "needle"), `…${"👍🏽".repeat(5)}OKneedle`);
+      assert.equal(snippet(`x${"👩‍💻".repeat(6)}--needle`, "needle"), `…${"👩‍💻".repeat(4)}--needle`);
+      assert.equal(
+        snippet(`start${"🇨🇦".repeat(8)}--needle`, "needle"),
+        `…${"🇨🇦".repeat(5)}--needle`,
+      );
+      assert.match(snippet(`${"\u0600".repeat(300)}needle`, "needle"), /needle/);
+      const flagCut = snippet(`needle${"a".repeat(230)}🇧🇩 tail`, "needle");
+      assert.equal(flagCut, `needle${"a".repeat(230)}…`);
+      const familyCut = snippet(`needle${"a".repeat(228)}👨\u200d👩\u200d👧 tail`, "needle");
+      assert.equal(familyCut, `needle${"a".repeat(228)}…`);
+      assert.equal(
+        ThreadSearch.buildSearchSnippet("Use **bold** and `code` here", 0),
+        "Use bold and code here",
+      );
+      assert.equal(
+        ThreadSearch.buildSearchSnippet("Call __init__ first", 0),
+        "Call __init__ first",
+      );
+      assert.equal(
+        ThreadSearch.buildSearchSnippet("Lint `src/**/*.ts` and **/*.tsx files", 0),
+        "Lint src/**/*.ts and **/*.tsx files",
+      );
+      assert.equal(
+        ThreadSearch.buildSearchSnippet("Is `2**10` or 2 ** 10 slow, **really**?", 0),
+        "Is 2**10 or 2 ** 10 slow, really?",
+      );
+      assert.equal(
+        ThreadSearch.buildSearchSnippet("```py\nf(**kwargs)\n```\n\n**/a and **b**", 0),
+        "py f(**kwargs) **/a and b",
+      );
+      const longBold = `**needle ${"important text ".repeat(40)}end**`;
+      assert.match(snippet(longBold, "needle"), /^needle important text /);
+      assert.equal(
+        snippet(`Remember: **always run the formatter before the needle change** ok`, "needle"),
+        "…formatter before the needle change ok",
+      );
+      assert.equal(
+        snippet(`\`f(**a, ${"x".repeat(40)} needle **b)\` ok`, "needle"),
+        "…needle **b) ok",
+      );
+      assert.equal(snippet(`${"word ".repeat(20)}needle`, "needle"), "…word word word word needle");
+    }),
 );
 
 it.effect("searches on the reader worker while the writer is busy", () =>
