@@ -350,3 +350,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50882] Exclude code in link and image labels from file chips.
 
 [criterion:SYNC-FIX-52656] Remove terminal controls from Git hook progress.
+
+[criterion:SYNC-FIX-52685] Keep dismissed pull request panels closed on revisit.
