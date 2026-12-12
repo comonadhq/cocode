@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Ref from "effect/Ref";
+import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -320,7 +321,7 @@ it.effect.each([
       const checkout = yield* fs.makeTempDirectoryScoped();
       const checks = yield* Ref.make<Array<string | undefined>>([]);
       const sends = yield* Ref.make(0);
-      const started = yield* Deferred.make<void>();
+      const started = yield* Deferred.make<Fiber.Fiber<unknown, unknown>>();
       const finish = yield* Deferred.make<void>();
       const due = yield* Deferred.make<Effect.Effect<void>>();
       const bound = ["bound", "vanished", "move"].includes(outcome);
@@ -411,7 +412,7 @@ it.effect.each([
               run: ({ cwd }) =>
                 Effect.gen(function* () {
                   yield* Ref.update(checks, (previous) => [...previous, cwd]);
-                  yield* Deferred.succeed(started, undefined);
+                  yield* Deferred.succeed(started, yield* Effect.fiber);
                   if (suspended) yield* Deferred.await(finish);
                   if (outcome === "spawn")
                     return yield* new ProcessRunner.ProcessSpawnError({
@@ -470,9 +471,15 @@ it.effect.each([
           yield* fs.remove(checkout, { recursive: true });
         yield* TestClock.adjust("61 seconds");
         const work = yield* Deferred.await(due);
-        const running = yield* Effect.forkChild(work);
-        if (suspended) {
-          yield* Deferred.await(started);
+        yield* work;
+        const refused = ["vanished", "policy", "removed"].includes(outcome);
+        if (refused) {
+          yield* service.subscribeList().pipe(
+            Stream.filter((snapshot) => snapshot.tasks[0]?.lastRunStatus === "failed"),
+            Stream.runHead,
+          );
+        } else {
+          const running = yield* Deferred.await(started);
           if (outcome === "pause") yield* service.setEnabled({ id: task.id, enabled: false });
           if (outcome === "edit")
             yield* service.upsert(
@@ -480,13 +487,11 @@ it.effect.each([
             );
           if (outcome === "move") yield* Ref.set(owner, ProjectId.make("other"));
           if (outcome === "interrupt") yield* Fiber.interrupt(running);
-          yield* Deferred.succeed(finish, undefined);
+          if (suspended) yield* Deferred.succeed(finish, undefined);
+          if (outcome !== "interrupt") yield* Fiber.join(running);
         }
-        if (outcome !== "interrupt") yield* Fiber.join(running);
         yield* work;
-        expect(yield* Ref.get(checks)).toEqual(
-          ["vanished", "policy", "removed"].includes(outcome) ? [] : [checkout],
-        );
+        expect(yield* Ref.get(checks)).toEqual(refused ? [] : [checkout]);
         expect(yield* Ref.get(sends)).toBe(launches);
         const saved = (yield* service.list()).tasks[0];
         expect(saved?.lastRunStatus).toBe(status);
