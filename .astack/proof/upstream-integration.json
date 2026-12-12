@@ -3634,6 +3634,30 @@
     {
       "path": "apps/server/src/cliVersion.ts",
       "obligation": "SYNC-COST"
+    },
+    {
+      "path": "apps/server/src/terminal/OutputProtocol.test.ts",
+      "obligation": "SYNC-COST"
+    },
+    {
+      "path": "apps/server/src/terminal/OutputProtocol.ts",
+      "obligation": "SYNC-COST"
+    },
+    {
+      "path": "packages/client-runtime/src/rpc/session.test.ts",
+      "obligation": "SYNC-COST"
+    },
+    {
+      "path": "packages/client-runtime/src/rpc/session.ts",
+      "obligation": "SYNC-COST"
+    },
+    {
+      "path": "packages/shared/src/socketFrameParts.test.ts",
+      "obligation": "SYNC-COST"
+    },
+    {
+      "path": "packages/shared/src/socketFrameParts.ts",
+      "obligation": "SYNC-COST"
     }
   ],
   "domain": {

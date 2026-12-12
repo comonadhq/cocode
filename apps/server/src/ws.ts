@@ -304,6 +304,8 @@ import { isNetworkPath } from "@cocode/shared/path";
 import * as RelayClient from "@cocode/shared/relayClient";
 import {
   SOCKET_FRAME_PARTS_QUERY_PARAM,
+  SOCKET_ACK_WINDOW_QUERY_PARAM,
+  parseSocketAckWindow,
   splitLargeSocketFrames,
 } from "@cocode/shared/socketFrameParts";
 import { sameUsageLimitCommandCoverage, withUsageLimitsCommands } from "@cocode/shared/usageLimits";
@@ -1476,7 +1478,13 @@ export const layerWsRpc = (
   serverBrowser: ServerBrowser.ServerBrowser["Service"],
   reportProfiles: ServerBrowser.ProfileReporter,
   settingsClient: ServerSettings.SettingsClient,
-  directFileAttachments?: ExecutionEnvironmentCapabilities["fileAttachments"],
+  {
+    directFileAttachments,
+    ackWindow = 1,
+  }: {
+    readonly directFileAttachments?: ExecutionEnvironmentCapabilities["fileAttachments"];
+    readonly ackWindow?: number;
+  } = {},
 ) =>
   Layer.effectContext(
     Effect.gen(function* () {
@@ -1939,16 +1947,16 @@ export const layerWsRpc = (
         });
 
         return {
-          environment:
-            directFileAttachments && environment.capabilities.fileAttachments
-              ? {
-                  ...environment,
-                  capabilities: {
-                    ...environment.capabilities,
-                    fileAttachments: directFileAttachments,
-                  },
-                }
-              : environment,
+          environment: {
+            ...environment,
+            capabilities: {
+              ...environment.capabilities,
+              ...(directFileAttachments && environment.capabilities.fileAttachments
+                ? { fileAttachments: directFileAttachments }
+                : {}),
+              ...(ackWindow > 1 ? { wsAckWindow: ackWindow } : {}),
+            },
+          },
           auth,
           cwd: config.cwd,
           hostname: yield* HostProcess.Hostname,
@@ -4048,10 +4056,13 @@ export const layer = Layer.unwrap(
           }
         }
         const reportProfiles = yield* serverBrowser.profileReporter;
+        const ackWindow = parseSocketAckWindow(
+          url.value.searchParams.get(SOCKET_ACK_WINDOW_QUERY_PARAM),
+        );
         const rpcWebSocketHttpEffect = yield* Effect.gen(function* () {
           const { protocol, httpEffect } = yield* RpcServer.makeProtocolWithHttpEffectWebsocket;
           yield* RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
-            Effect.provideService(RpcServer.Protocol, withOutputWindow(protocol)),
+            Effect.provideService(RpcServer.Protocol, withOutputWindow(protocol, { ackWindow })),
             Effect.provide(
               Layer.merge(RpcAuthorization.layer(session.scopes), rpcInstrumentationLayer),
             ),
@@ -4060,13 +4071,10 @@ export const layer = Layer.unwrap(
           return httpEffect;
         }).pipe(
           Effect.provide(
-            layerWsRpc(
-              session,
-              serverBrowser,
-              reportProfiles,
-              readSettingsClient(url.value),
-              directUploadCapability(request),
-            ).pipe(
+            layerWsRpc(session, serverBrowser, reportProfiles, readSettingsClient(url.value), {
+              directFileAttachments: directUploadCapability(request),
+              ackWindow,
+            }).pipe(
               Layer.provideMerge(RpcSerialization.layerJson),
               // Handler-context reporters see only request defects, not server-wide defects.
               Layer.provide(DefectReporter.layer),

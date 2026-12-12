@@ -1885,6 +1885,7 @@ it.effect.each([
       const snapshot = yield* Queue.take(responses);
       assert.equal(snapshot.type, "snapshot");
       if (snapshot.type !== "snapshot") return yield* Effect.die("Missing initial snapshot");
+      assert.isUndefined(snapshot.config.environment.capabilities.wsAckWindow);
       assert.deepEqual(
         snapshot.config.remoteOpenTargets,
         discovery === "cached" || direct ? targets : [],
@@ -2370,7 +2371,10 @@ it.effect("on-demand clients get provider config without workspace snapshots", (
           label: "Config test",
           platform: { os: "linux", arch: "x64" },
           serverVersion: "0.0.0",
-          capabilities: { repositoryIdentity: false },
+          capabilities: {
+            repositoryIdentity: false,
+            fileAttachments: { maxUploadBytes: 50 * 1024 * 1024 },
+          },
         }),
       }),
       Layer.mock(EnvironmentAuth.EnvironmentAuth)({
@@ -2408,6 +2412,7 @@ it.effect("on-demand clients get provider config without workspace snapshots", (
           yield* ServerBrowser.ServerBrowser,
           () => Effect.void,
           { secretReferences: true },
+          { ackWindow: 4, directFileAttachments: { maxUploadBytes: 2 * 1024 ** 3 } },
         ).pipe(Layer.provide(configRpcServices)),
       ),
     );
@@ -2421,6 +2426,10 @@ it.effect("on-demand clients get provider config without workspace snapshots", (
     });
     const snapshot = (yield* Queue.take(responses)) as ServerConfigStreamEvent;
     if (snapshot.type !== "snapshot") return yield* Effect.die("Missing initial snapshot");
+    assert.equal(snapshot.config.environment.capabilities.wsAckWindow, 4);
+    assert.deepEqual(snapshot.config.environment.capabilities.fileAttachments, {
+      maxUploadBytes: 2 * 1024 ** 3,
+    });
     assert.isUndefined(snapshot.config.providers[0]?.workspaceSnapshots);
     assert.deepEqual(snapshot.config.providers[0]?.slashCommands, [{ name: "machine-command" }]);
     assert.deepEqual(snapshot.config.providers[0]?.skills, [

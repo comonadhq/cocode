@@ -38,6 +38,7 @@ import {
   type ServerConfig as ServerConfigType,
   type ServerLifecycleStreamEvent,
 } from "@cocode/contracts";
+import { MAX_SOCKET_ACK_WINDOW } from "@cocode/shared/socketFrameParts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -100,8 +101,8 @@ const CLIENT_WIRE_CEILINGS = {
   "lifecycle-subscriptions-on-connect": 1,
   "diff-patch-refetches-on-unchanged-preview": 5,
   "command-unbounded-projection-prefetches": 2,
-  "ws-client-acks-per-50-chunks": 50,
-  "ws-client-ack-payload-bytes-per-50-chunks": 1_550,
+  "ws-client-acks-per-50-chunks": 12,
+  "ws-client-ack-payload-bytes-per-50-chunks": 350,
   "thread-visit-dispatches-per-60s-stream": 7,
   "pr-unrelated-refresh-refetches": 3,
 } as const;
@@ -144,6 +145,7 @@ const BASE_SERVER_CONFIG: ServerConfigType = {
     capabilities: {
       repositoryIdentity: true,
       connectionProbe: true,
+      wsAckWindow: MAX_SOCKET_ACK_WINDOW,
     },
   },
   auth: {
