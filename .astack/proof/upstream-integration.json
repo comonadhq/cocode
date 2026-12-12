@@ -4726,6 +4726,14 @@
     {
       "path": "apps/server/src/project/ProjectCloneTracker.ts",
       "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "apps/web/src/state/server.test.ts",
+      "obligation": "SYNC-LOCAL-KEYS"
+    },
+    {
+      "path": "apps/web/src/state/server.ts",
+      "obligation": "SYNC-LOCAL-KEYS"
     }
   ],
   "domain": {
@@ -4899,7 +4907,8 @@
         "SYNC-COMMAND",
         "SYNC-MARKDOWN",
         "SYNC-ADDRESS-TEXT",
-        "SYNC-COMPACT-CATALOG"
+        "SYNC-COMPACT-CATALOG",
+        "SYNC-LOCAL-KEYS"
       ]
     }
   },

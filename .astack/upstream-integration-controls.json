@@ -248,7 +248,8 @@
     "apps/web/src/components/chat/threadFindHighlights.browser.test.tsx",
     "packages/shared/src/preview.test.ts",
     "apps/server/src/ws.test.ts",
-    "apps/server/src/project/ProjectCloneTracker.test.ts"
+    "apps/server/src/project/ProjectCloneTracker.test.ts",
+    "apps/web/src/state/server.test.ts"
   ],
   "links": [
     {
@@ -1155,6 +1156,10 @@
         "b03-ws-preview-profile",
         "b02-issue-draft-ws-auth"
       ]
+    },
+    {
+      "criterion": "SYNC-LOCAL-KEYS",
+      "controls": ["sync-fix-53884"]
     }
   ]
 }

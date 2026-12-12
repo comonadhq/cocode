@@ -254,3 +254,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-ADDRESS-TEXT] Search for address bar text with an unknown prefix.
 
 [criterion:SYNC-COMPACT-CATALOG] Keep the compact command available while the catalog loads.
+
+[criterion:SYNC-LOCAL-KEYS] Prefer local shortcuts when no primary host exists.
