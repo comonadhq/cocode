@@ -2498,6 +2498,22 @@
     {
       "path": "packages/client-runtime/src/state/threadWorkflows.ts",
       "obligation": "SYNC-QUEUE"
+    },
+    {
+      "path": "apps/web/src/components/chat/ComposerStashMenu.tsx",
+      "obligation": "SYNC-SHORTCUT"
+    },
+    {
+      "path": "apps/web/src/hooks/useThreadActions.permissions.test.ts",
+      "obligation": "SYNC-SHORTCUT"
+    },
+    {
+      "path": "apps/web/src/lib/editableFocus.ts",
+      "obligation": "SYNC-SHORTCUT"
+    },
+    {
+      "path": "packages/shared/src/keybindings.ts",
+      "obligation": "SYNC-SHORTCUT"
     }
   ],
   "domain": {
@@ -2573,7 +2589,8 @@
         "SYNC-PANEL",
         "SYNC-SENDER",
         "SYNC-LINK",
-        "SYNC-QUEUE"
+        "SYNC-QUEUE",
+        "SYNC-SHORTCUT"
       ]
     }
   },

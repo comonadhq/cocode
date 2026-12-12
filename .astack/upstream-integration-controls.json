@@ -67,7 +67,8 @@
     "packages/source-control-tanstack-source/src/shared/definition.test.ts",
     "packages/client-runtime/src/changeRequestLinks.test.ts",
     "apps/web/src/components/pullRequest/pullRequestDetail.logic.test.ts",
-    "apps/web/src/components/chat/QueuedRunsControl.browser.test.tsx"
+    "apps/web/src/components/chat/QueuedRunsControl.browser.test.tsx",
+    "apps/web/src/components/chat/useChatShortcuts.browser.test.tsx"
   ],
   "links": [
     {
@@ -300,6 +301,10 @@
     {
       "criterion": "SYNC-QUEUE",
       "controls": ["sync-queue-50351"]
+    },
+    {
+      "criterion": "SYNC-SHORTCUT",
+      "controls": ["sync-shortcut-50351"]
     }
   ]
 }

@@ -58,3 +58,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-LINK] A pasted pull request link keeps its host, repository, environment and anchor.
 
 [criterion:SYNC-QUEUE] Only authorized clients can move a confirmed queued run. A move preserves the held state and starts no turn.
+
+[criterion:SYNC-SHORTCUT] Shortcuts apply to the focused thread. Inner controls and input methods keep priority.

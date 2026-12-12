@@ -1,6 +1,6 @@
 import { isElementOfAnyWindow, useOwnerWindow } from "../../lib/ownerWindow";
 import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@cocode/contracts";
-import { useEffect, useEffectEvent } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { resolveChatShortcutCommand, type ShortcutMatchContext } from "../../keybindings";
 import { isTerminalCloseConfirmPending } from "../../lib/terminalCloseConfirm";
@@ -12,7 +12,10 @@ import { isInSideChatPane } from "../../lib/sideChatPane";
 import { getTerminalFocusOwner, type TerminalFocusOwner } from "../../lib/terminalFocus";
 import type { ComposerHandleRef } from "../../composerHandleContext";
 import type { BranchToolbarHandle } from "../BranchToolbar";
-import { shouldTypeToFocusComposer } from "./composerFocusRedirect";
+import {
+  shouldTypeToFocusComposer,
+  TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR,
+} from "./composerFocusRedirect";
 import { composerShortcutCommands } from "./composerShortcuts";
 
 /** Returning false lets the key through, except for cycling while a terminal owns focus. */
@@ -29,6 +32,8 @@ const SIDE_CHAT_PANE_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
   "rightPanel.close",
   "rightPanel.toggleMaximized",
 ]);
+
+const ESCAPE_LAYER = `${TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR},[data-composer-stash-drawer="true"],[data-mcp-app-fullscreen]`;
 
 interface ChatShortcutsInput {
   readonly enabled: boolean;
@@ -63,6 +68,7 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
   const view = useOwnerWindow();
   const embedded = input.embedded === true;
   const composerElement = embedded ? (input.composerElement ?? null) : null;
+  const pendingStops = useRef(new WeakSet<KeyboardEvent>());
   const handleShortcut = useEffectEvent((event: KeyboardEvent) => {
     if (isElementOfAnyWindow(event.target) && event.target.closest("[data-keybinding-capture]")) {
       return;
@@ -99,6 +105,20 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
       context: shortcutContext,
     });
     if (!command || (inSideChatPane && !SIDE_CHAT_PANE_COMMANDS.has(command))) return;
+    if (command === "thread.stop" && event.key === "Escape") {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.keyCode === 229 ||
+        shortcutContext.modelPickerOpen ||
+        view.document.querySelector(ESCAPE_LAYER)
+      )
+        return;
+      if (!event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+        pendingStops.current.add(event);
+        return;
+      }
+    }
     const run =
       input.commands[command] ??
       composerShortcutCommands(input.composerRef, input.branchToolbarRef)[command] ??
@@ -114,10 +134,10 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
     event.preventDefault();
     event.stopPropagation();
   });
-  const dismissFind = useEffectEvent((event: KeyboardEvent) => {
+  const handleEscape = useEffectEvent((event: KeyboardEvent) => {
     if (
       event.key !== "Escape" ||
-      !input.threadFindActive ||
+      (!embedded && !input.enabled) ||
       event.defaultPrevented ||
       event.isComposing ||
       event.keyCode === 229 ||
@@ -125,12 +145,21 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
       isInSideChatPane(event.target) !== embedded
     )
       return;
-    const context = input.getShortcutContext(event.target);
-    if (context.terminalFocus || context.previewFocus || context.modelPickerOpen) return;
-    // The narrow right panel sheet closes on Escape and ignores defaultPrevented.
+    if (input.threadFindActive) {
+      const context = input.getShortcutContext(event.target);
+      if (context.terminalFocus || context.previewFocus || context.modelPickerOpen) return;
+      input.closeThreadFind();
+    } else {
+      if (!pendingStops.current.delete(event) || view.document.querySelector(ESCAPE_LAYER)) return;
+      const stop = input.commands["thread.stop"];
+      if (
+        !stop ||
+        stop({ event, terminalFocusOwner: getTerminalFocusOwner(view.document) }) === false
+      )
+        return;
+    }
     event.preventDefault();
     event.stopPropagation();
-    input.closeThreadFind();
   });
   const handleSideChatShortcut = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || isCommandPaletteOpen(view)) return;
@@ -154,7 +183,7 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
     if (!target) return;
     const onKeyDownCapture = (event: KeyboardEvent) =>
       embedded ? handleSideChatShortcut(event) : handleShortcut(event);
-    const onKeyDown = (event: KeyboardEvent) => dismissFind(event);
+    const onKeyDown = (event: KeyboardEvent) => handleEscape(event);
     target.addEventListener("keydown", onKeyDownCapture, true);
     target.addEventListener("keydown", onKeyDown);
     return () => {

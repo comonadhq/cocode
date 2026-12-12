@@ -5,6 +5,7 @@ import { replaceComposerContextReferences } from "@cocode/shared/composerContext
 import { composerFileLinksToPlainText } from "@cocode/shared/composerInlineTokens";
 
 import { RelativeTime } from "../RelativeTime";
+import { isElementOfAnyWindow, useOwnerWindow } from "~/lib/ownerWindow";
 import { cn } from "~/lib/utils";
 import { type PromptStashEntry } from "../../promptStashStore";
 import { ComposerBanner } from "./ComposerBanner";
@@ -54,6 +55,7 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
   onClose: () => void;
 }) {
   const { entries, stashShortcutLabel, composerFormRef, onRestore, onDelete, onClose } = props;
+  const view = useOwnerWindow();
   const [highlightedId, setHighlightedId] = useState<string | null>(entries[0]?.id ?? null);
 
   const highlightedEntry = entries.find((entry) => entry.id === highlightedId) ?? entries[0];
@@ -65,7 +67,8 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
     const drawer = drawerRef.current;
     if (
       (drawer && event.composedPath().includes(drawer)) ||
-      (event.target instanceof Element && event.target.closest('[data-prompt-stash-badge="true"]'))
+      (isElementOfAnyWindow(event.target) &&
+        event.target.closest('[data-prompt-stash-badge="true"]'))
     ) {
       return;
     }
@@ -78,9 +81,9 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
     if (!drawer) return;
     const target = event.target;
     if (
-      !(target instanceof Node) ||
-      (target !== document.body &&
-        !(target instanceof Element && target.closest('[data-prompt-stash-badge="true"]')) &&
+      !isElementOfAnyWindow(target) ||
+      (target !== view.document.body &&
+        !target.closest('[data-prompt-stash-badge="true"]') &&
         !drawer.contains(target) &&
         !composerFormRef.current?.querySelector('textarea, [role="textbox"]')?.contains(target))
     ) {
@@ -104,18 +107,14 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
       const nextButton =
         drawer.querySelectorAll<HTMLButtonElement>("[data-stash-restore]")[nextIndex];
       nextButton?.scrollIntoView({ block: "nearest" });
-      if (drawer.contains(document.activeElement)) {
+      if (drawer.contains(view.document.activeElement)) {
         nextButton?.focus({ preventScroll: true });
       }
       return;
     }
     if (event.key === "Enter") {
       // Let buttons inside the drawer handle Enter natively instead of restoring.
-      if (
-        drawer.contains(target) &&
-        target instanceof Element &&
-        target.closest("button[aria-label]")
-      ) {
+      if (drawer.contains(target) && target.closest("button[aria-label]")) {
         return;
       }
       if (!highlightedEntry) return;
@@ -141,13 +140,13 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
   useEffect(() => {
     const onPointerDown = (event: PointerEvent) => closeOnOutsidePointer(event);
     const onKeyDown = (event: KeyboardEvent) => handleKeyDown(event);
-    document.addEventListener("pointerdown", onPointerDown, true);
-    window.addEventListener("keydown", onKeyDown, true);
+    view.document.addEventListener("pointerdown", onPointerDown, true);
+    view.addEventListener("keydown", onKeyDown, true);
     return () => {
-      document.removeEventListener("pointerdown", onPointerDown, true);
-      window.removeEventListener("keydown", onKeyDown, true);
+      view.document.removeEventListener("pointerdown", onPointerDown, true);
+      view.removeEventListener("keydown", onKeyDown, true);
     };
-  }, []);
+  }, [view]);
 
   return (
     <ComposerBanner.Root

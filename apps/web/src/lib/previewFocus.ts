@@ -1,7 +1,6 @@
 export function isPreviewFocused(doc: Document = document): boolean {
   const activeElement = doc.activeElement;
-  if (!(activeElement instanceof HTMLElement)) return false;
-  if (!activeElement.isConnected) return false;
+  if (!activeElement?.isConnected) return false;
   if (activeElement.tagName.toLowerCase() === "webview") return true;
   // Page overlays of a sheet-hosted browser render outside the panel, above its webview.
   if (activeElement.closest("[data-browser-surface-overlay]")) return true;

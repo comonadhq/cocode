@@ -4092,6 +4092,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       onPickFolder={canPickLocalFolder ? pickComposerFolderStable : undefined}
     />
   ) : null;
+  const stopShortcutLabel =
+    backgroundThread || !canInterrupt
+      ? null
+      : shortcutLabelForCommand(keybindings, "thread.stop", {
+          context: { composerEmpty: true, turnRunning: true },
+        });
   return (
     <form
       ref={composerFormRef}
@@ -4252,6 +4258,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   key={`${environmentId}:${activeThreadId ?? "new"}`}
                   canOperateThread={canOperateThread}
                   canInterrupt={canInterrupt}
+                  stopShortcutLabel={stopShortcutLabel}
                   runId={activeThread?.runtime?.activeRunId ?? null}
                   hasSendableContent={hasMessageToSend}
                   isEditingQueuedMessage={isEditingQueuedMessage}
@@ -4546,6 +4553,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     pendingAction={pendingPrimaryAction}
                     isRunning={runningProviderTurn}
                     canInterrupt={canInterrupt}
+                    stopShortcutLabel={stopShortcutLabel}
                     runId={activeThread?.runtime?.activeRunId ?? null}
                     followUpBehavior={followUpBehavior}
                     canSteer={canSteer}

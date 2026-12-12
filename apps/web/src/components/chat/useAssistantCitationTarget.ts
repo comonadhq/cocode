@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { useOwnerWindow } from "../../lib/ownerWindow";
+import { isElementOfAnyWindow, useOwnerWindow } from "../../lib/ownerWindow";
+import { isInSideChatPane } from "../../lib/sideChatPane";
 import type { AssistantCitationRequest, AssistantCitationTarget } from "./AssistantCitationSource";
 import type { CitationPhase } from "./citationProcedure";
 
@@ -92,10 +93,17 @@ export function useAssistantCitationTarget({
       const onKeyDown = (event: KeyboardEvent) => {
         if (event.isComposing || event.keyCode === 229) return;
         if (event.key === "Escape") {
+          const inSideChat = isInSideChatPane(citationViewport);
+          if (event.defaultPrevented || isInSideChatPane(event.target) !== inSideChat) return;
+          const findBars = doc.querySelectorAll("[data-thread-find-bar]");
+          if (Array.from(findBars).some((bar) => isInSideChatPane(bar) === inSideChat)) return;
+          if (!event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+            event.preventDefault();
+          }
           dismiss(false);
         } else if (
           CITATION_SCROLL_KEYS.has(event.key) &&
-          event.target instanceof Node &&
+          isElementOfAnyWindow(event.target) &&
           citationViewport?.contains(event.target)
         ) {
           dismiss(true);
@@ -130,12 +138,16 @@ export function useAssistantCitationTarget({
     activatedRef.current = current;
     current?.activate();
   }, [current]);
+  const settled = current !== null && settlement?.target === current.target ? settlement : null;
+  const canDismiss = phase?._tag !== "failed" && settled?.dismissed !== true;
   // Escape and pointerdown dismiss before the viewport mounts; the viewport
   // listeners join once it exists.
   // oxlint-disable-next-line cocode/no-unreasoned-state-sync -- subscribes document and viewport listeners that dismiss the pending citation scroll
-  useEffect(() => current?.attachDismissal(viewport, view.document), [current, viewport, view]);
+  useEffect(
+    () => (canDismiss ? current?.attachDismissal(viewport, view.document) : undefined),
+    [canDismiss, current, viewport, view],
+  );
 
-  const settled = current !== null && settlement?.target === current.target ? settlement : null;
   const target =
     current !== null && phase?._tag === "ready" && listLoaded && settled?.dismissed !== true
       ? current.target
