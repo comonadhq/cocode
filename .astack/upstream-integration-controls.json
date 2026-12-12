@@ -302,7 +302,8 @@
     "apps/web/src/hooks/useThreadActions.permissions.test.ts",
     "apps/web/src/worktreeCleanup.test.ts",
     "apps/server/src/workspace/TaskFolders.test.ts",
-    "apps/server/src/cli/project.test.ts"
+    "apps/server/src/cli/project.test.ts",
+    "apps/web/src/components/ComposerPromptEditorTiptap.input.browser.test.tsx"
   ],
   "links": [
     {
@@ -1453,7 +1454,7 @@
     },
     {
       "criterion": "SYNC-FIX-53566",
-      "controls": ["sync-fix-53566", "sync-fix-53566-cjk"]
+      "controls": ["sync-fix-53566", "sync-fix-53566-cjk", "sync-drop-literal"]
     },
     {
       "criterion": "SYNC-FIX-51730",

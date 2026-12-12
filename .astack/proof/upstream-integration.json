@@ -5142,6 +5142,10 @@
     {
       "path": "apps/server/src/project/http.ts",
       "obligation": "SYNC-FIX-52206"
+    },
+    {
+      "path": "apps/web/src/components/ComposerPromptEditorTiptap.input.browser.test.tsx",
+      "obligation": "SYNC-FIX-53566"
     }
   ],
   "domain": {
