@@ -372,3 +372,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51888] Match issue labels without accents on web and iOS.
 
 [criterion:SYNC-FIX-52529] Start other due tasks while a scheduled launch waits.
+
+[criterion:SYNC-FIX-50791] Return the cancelled run when a queued follow-up never started.

@@ -288,7 +288,8 @@
     "packages/client-runtime/src/projectFaviconCache.test.ts",
     "apps/server/src/mcp/WorktreeMcpService.test.ts",
     "packages/client-runtime/src/work-log/itemDetail.test.ts",
-    "apps/server/src/scheduledTasks/ScheduledTaskService.schedule.test.ts"
+    "apps/server/src/scheduledTasks/ScheduledTaskService.schedule.test.ts",
+    "apps/server/src/orchestration-v2/runtimeLayer.test.ts"
   ],
   "links": [
     {
@@ -1468,6 +1469,18 @@
     {
       "criterion": "SYNC-FIX-52529",
       "controls": ["sync-fix-52529"]
+    },
+    {
+      "criterion": "SYNC-FIX-50791",
+      "controls": [
+        "int-attachment-admission-race",
+        "int-questionnaire-terminal-preserved",
+        "int-questionnaire-answer-after-close",
+        "int-attachment-last-owner",
+        "concurrent-top-pins",
+        "sync-fix-50791",
+        "sync-thread-workspace"
+      ]
     }
   ]
 }
