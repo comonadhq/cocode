@@ -15,7 +15,8 @@
     "apps/server/src/pullRequest/PullRequestService.test.ts",
     "packages/source-control-github/src/server/GitHubPullRequestApi.test.ts",
     "apps/server/src/scheduledTasks/ScheduledTaskService.interval.test.ts",
-    "packages/shared/src/usageLimits.test.ts"
+    "packages/shared/src/usageLimits.test.ts",
+    "apps/mobile/src/features/usage/usageBreakdown.test.ts"
   ],
   "links": [
     {
@@ -70,7 +71,7 @@
     },
     {
       "criterion": "SYNC-USAGE",
-      "controls": ["sync-usage"]
+      "controls": ["sync-usage", "sync-usage-charts"]
     }
   ]
 }
