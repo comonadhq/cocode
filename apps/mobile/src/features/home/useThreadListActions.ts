@@ -177,8 +177,8 @@ function useThreadActionExecutor(
 
     const pending = { action };
     latestPendingActions.current.set(key, pending);
-    feedback.haptic();
-    try {
+    const execute = async () => {
+      feedback.haptic();
       if (
         (action === "settle" || action === "unsettle") &&
         !environmentConfigLoaded(thread.environmentId)
@@ -242,10 +242,11 @@ function useThreadActionExecutor(
       if (action === "delete") clearComposerDraft(key);
       onCompleted?.(action, thread);
       return true;
-    } finally {
+    };
+    return execute().finally(() => {
       if (latestPendingActions.current.get(key) === pending)
         latestPendingActions.current.delete(key);
-    }
+    });
   };
 
   return executeAction;
@@ -489,7 +490,7 @@ export function useThreadListActions(): {
       return false;
     }
     snoozeInFlightThreadKeys.current.add(key);
-    try {
+    const snooze = async () => {
       if (!environmentConfigLoaded(thread.environmentId)) {
         feedback.alert(
           "Could not snooze thread",
@@ -536,9 +537,10 @@ export function useThreadListActions(): {
       }
       offerUndo(thread, "Snoozed", claim, undoPlan("snooze", thread), feedback);
       return true;
-    } finally {
+    };
+    return snooze().finally(() => {
       snoozeInFlightThreadKeys.current.delete(key);
-    }
+    });
   };
   const unsnoozeThread = async (thread: EnvironmentThreadShell, feedback = singleAction()) => {
     if (!checkThreadOperationPermission(thread, "Could not wake thread", true)) {
@@ -549,7 +551,7 @@ export function useThreadListActions(): {
       return false;
     }
     snoozeInFlightThreadKeys.current.add(key);
-    try {
+    const wake = async () => {
       if (!environmentConfigLoaded(thread.environmentId)) {
         feedback.alert(
           "Could not wake thread",
@@ -580,9 +582,10 @@ export function useThreadListActions(): {
         return false;
       }
       return true;
-    } finally {
+    };
+    return wake().finally(() => {
       snoozeInFlightThreadKeys.current.delete(key);
-    }
+    });
   };
   const unsettleThread = async (
     thread: EnvironmentThreadShell,
@@ -707,8 +710,8 @@ export function useThreadListActions(): {
     }
 
     titleRegenerationInFlightThreadKeys.current.add(key);
-    feedback.haptic();
-    try {
+    const regenerate = async () => {
+      feedback.haptic();
       const result = await regenerateTitle({
         environmentId: thread.environmentId,
         input: { threadId: thread.id },
@@ -731,9 +734,10 @@ export function useThreadListActions(): {
         return false;
       }
       return true;
-    } finally {
+    };
+    return regenerate().finally(() => {
       titleRegenerationInFlightThreadKeys.current.delete(key);
-    }
+    });
   };
   const renameThread = (thread: EnvironmentThreadShell) => {
     const commit = (title: string) => {

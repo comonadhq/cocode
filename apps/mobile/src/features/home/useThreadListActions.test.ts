@@ -672,20 +672,21 @@ describe("thread action undo", () => {
     expect(state.dialogs[0]?.message).toContain(
       "This shared history stays in your account archive.",
     );
-    const completed = Promise.withResolvers<void>();
-    const onRefreshed = () => completed.resolve();
-    state.archiveActionCompleted.add(onRefreshed);
-    state.dialogs[0]!.onConfirm();
-    await completed.promise;
-    state.archiveActionCompleted.delete(onRefreshed);
-    await Promise.resolve();
-    await Promise.resolve();
+    const followUp = Promise.withResolvers<void>();
+    state.confirmation = followUp.resolve;
+    const confirm = state.dialogs[0]?.onConfirm;
+    if (!confirm) throw new Error("Delete confirmation is missing");
+    confirm();
+    await followUp.promise;
+    state.confirmation = undefined;
     expect(state.followUpPreviews).toEqual([]);
     expect(state.dialogs).toHaveLength(2);
     expect(state.dialogs[1]?.title).toBe("Shared history kept");
     state.dialogs[1]?.onCancel?.();
     expect(state.followUpPreviews).toEqual([]);
-    state.dialogs[1]!.onConfirm();
+    const preview = state.dialogs[1]?.onConfirm;
+    if (!preview) throw new Error("History confirmation is missing");
+    preview();
     expect(state.followUpPreviews).toEqual([
       {
         accountId: AccountId.make("account-a"),
@@ -771,7 +772,7 @@ describe("selected threads", () => {
     ]);
   });
 
-  it("restores a prior snooze and wakes a newly snoozed thread", async () => {
+  it("[control:sync-ios-bulk-49756-d7da05] restores a prior snooze and wakes a newly snoozed thread", async () => {
     const actions = useThreadListActions();
     const prior = "2099-01-01T09:00:00.000Z";
     await actions.applySelection({ snoozedUntil: "2099-01-03T09:00:00.000Z" }, [

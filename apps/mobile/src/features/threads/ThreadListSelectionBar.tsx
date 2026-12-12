@@ -100,18 +100,21 @@ export function useThreadListSelection(
     const applying = beginThreadSelectionAction(state);
     setState((current) => (current === state ? applying : current));
     let completed: ReadonlySet<string> = new Set();
-    try {
-      completed = await input.applySelection(action, targets);
-    } catch (error) {
-      Dialog.alert(
-        "Could not update threads",
-        error instanceof Error ? error.message : "Try again.",
-      );
-    } finally {
+    const update = async () => {
+      try {
+        completed = await input.applySelection(action, targets);
+      } catch (error) {
+        Dialog.alert(
+          "Could not update threads",
+          error instanceof Error ? error.message : "Try again.",
+        );
+      }
+    };
+    return update().finally(() => {
       setState((current) =>
         current === applying ? finishThreadSelectionAction(current, completed) : current,
       );
-    }
+    });
   };
   const selected = useMemo(
     () =>
