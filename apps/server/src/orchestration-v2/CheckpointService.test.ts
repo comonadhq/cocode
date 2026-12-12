@@ -650,3 +650,68 @@ it.effect(
       assert.deepEqual([...snapshots.keys()], ["/repo/one"]);
     }),
 );
+
+it.effect(
+  "[control:sync-recovery-53062-a35716] finishes rewind cleanup before a baseline reads the same workspace",
+  () =>
+    Effect.gen(function* () {
+      const deleting = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const calls: string[] = [];
+      const layerTest = CheckpointService.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            layerNoTrackedFolders,
+            Layer.mock(CheckpointStore.CheckpointStore)({
+              isGitRepository: (cwd) =>
+                Effect.sync(() => {
+                  calls.push(`probe ${cwd}`);
+                  return true;
+                }),
+              hasCheckpointRef: ({ checkpointRef }) =>
+                Effect.succeed(!checkpointRef.endsWith("/pre-rewind")),
+              captureCheckpoint: () => Effect.succeed(null),
+              restoreCheckpoint: () => Effect.succeed(true),
+              deleteCheckpointRefs: () =>
+                Effect.gen(function* () {
+                  yield* Deferred.succeed(deleting, undefined);
+                  yield* Deferred.await(release);
+                  calls.push("deleted");
+                }),
+            }),
+          ),
+        ),
+        Layer.provide(NodeCrypto.layer),
+      );
+      const service = yield* CheckpointService.CheckpointServiceV2.pipe(Effect.provide(layerTest));
+      const scope = yield* service.prepareRootRunScope({
+        threadId: ThreadId.make("rewind-cleanup"),
+        runId: RunId.make("run-cleanup"),
+        rootNodeId: NodeId.make("node-cleanup"),
+        providerThreadId: ProviderThreadId.make("provider-cleanup"),
+        cwd: "/repo/one",
+        createdAt: DateTime.makeUnsafe("2026-07-28T00:00:00.000Z"),
+      });
+      const checkpoint = {
+        ref: CheckpointRef.make("refs/cocode/target"),
+        status: "ready",
+        ordinalWithinScope: 1,
+      } as const;
+      const rewind = yield* service
+        .restore({ scopes: [scope], targets: [{ scope, checkpoint }] })
+        .pipe(Effect.forkChild);
+      yield* Deferred.await(deleting);
+      const baseline = yield* service
+        .captureBaseline({ scope, ordinalWithinScope: 2 })
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      yield* service.captureBaseline({
+        scope: { ...scope, cwd: "/repo/two" },
+        ordinalWithinScope: 2,
+      });
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(rewind);
+      yield* Fiber.join(baseline);
+      assert.deepEqual(calls, ["probe /repo/two", "deleted", "probe /repo/one"]);
+    }),
+);
