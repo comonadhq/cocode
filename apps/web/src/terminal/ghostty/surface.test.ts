@@ -322,6 +322,42 @@ describe("GhosttyTerminalSurface visibility", () => {
     expect(surface.hasSelection()).toBe(false);
   });
 
+  it.each([false, true])(
+    "[control:sync-terminal-54210] shows preedit at the terminal cursor and commits once with a search match active: %s",
+    async (searching) => {
+      const harness = createHarness();
+      const surface = await harness.create();
+      surface.write("ab");
+      harness.flushFrame();
+      if (searching) {
+        const [match] = surface.findMatches("a");
+        if (!match) throw new Error("Expected a terminal search result");
+        surface.revealMatch(match, "a");
+      }
+      surface.focus();
+      const input = surface.input;
+      input.dispatchEvent(new Event("compositionstart"));
+      input.value = "にほ";
+      input.dispatchEvent(new Event("input"));
+      harness.flushFrame();
+      expect(input.style.opacity).toBe("1");
+      expect(input.style.left).toBe("20px");
+      expect(input.style.width).toBe("17px");
+      expect(harness.onData.mock.calls).toEqual([]);
+      if (searching) {
+        input.dispatchEvent(new Event("blur"));
+        expect(input.style.opacity).toBe("0");
+      }
+      input.value = "日本";
+      input.dispatchEvent(Object.assign(new Event("compositionend"), { data: "日本" }));
+      input.dispatchEvent(
+        Object.assign(new Event("input"), { inputType: "insertFromComposition", data: "日本" }),
+      );
+      expect(input.style.opacity).toBe("0");
+      expect(harness.onData.mock.calls).toEqual([["日本"]]);
+    },
+  );
+
   it("copies on Ctrl+Shift+C when a non-Latin layout reports another letter on KeyC", async () => {
     vi.stubGlobal("navigator", { platform: "Linux x86_64" });
     const harness = createHarness();

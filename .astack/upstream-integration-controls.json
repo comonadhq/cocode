@@ -398,7 +398,7 @@
     },
     {
       "criterion": "SYNC-TERMINAL",
-      "controls": ["sync-terminal-53160"]
+      "controls": ["sync-terminal-53160", "sync-terminal-54210"]
     }
   ]
 }

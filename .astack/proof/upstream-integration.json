@@ -3238,6 +3238,10 @@
     {
       "path": "apps/web/src/keybindings.ts",
       "obligation": "SYNC-TERMINAL"
+    },
+    {
+      "path": "apps/web/src/terminal/ghostty/renderer.ts",
+      "obligation": "SYNC-TERMINAL"
     }
   ],
   "domain": {
