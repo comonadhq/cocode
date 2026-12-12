@@ -1,4 +1,3 @@
-import { pipe } from "effect/Function";
 import { IMAGE_DIMENSIONS_HEADER_BYTES } from "@cocode/shared/imageDimensions";
 import { notebookOutputGroups, notebookStreamText } from "@cocode/shared/notebookOutput";
 import { type RtfDecoder, rtfCodePageDecoder, rtfFontDecoder } from "@cocode/shared/rtfEncoding";
@@ -81,45 +80,36 @@ function odfListStart(node: XmlNode | undefined): number | undefined {
 // parent style, and a span whose styles set nothing inherits from the enclosing span.
 // ODF 1.3 Part 3 §19.510: parent-style-name names a common style, never an automatic one.
 // Paragraph styles hide their paragraph's text the same way, within the paragraph family.
-function odfStyleHidden(
-  styles: Map<string, XmlNode>,
-  family: "text" | "paragraph",
-  name = "",
-): boolean | undefined {
-  let style = styles.get(`auto\n${family}\n${name}`) ?? styles.get(`common\n${family}\n${name}`);
-  for (const seen = new Set<XmlNode>(); style && !seen.has(style);) {
-    seen.add(style);
-    const display = find(style, "style:text-properties")[0]?.attrs["text:display"]?.trim();
-    if (display) return display === "none";
-    style = styles.get(`common\n${family}\n${style.attrs["style:parent-style-name"] ?? ""}`);
-  }
-  return undefined;
-}
-// Writer saves bold, italic, underline and strikethrough as character or paragraph style properties, like RTF's \b, \i, \ul and \strike.
-function odfStyleMarks(styles: Map<string, XmlNode>, family: "text" | "paragraph", name = "") {
+function odfStyle(styles: Map<string, XmlNode>, family: "text" | "paragraph", name = "") {
+  if (!name) return undefined;
   const found: Partial<Record<string, string>> = {};
   let style = styles.get(`auto\n${family}\n${name}`) ?? styles.get(`common\n${family}\n${name}`);
   for (const seen = new Set<XmlNode>(); style && !seen.has(style);) {
     seen.add(style);
     const properties = find(style, "style:text-properties")[0]?.attrs ?? {};
     for (const key of [
+      "text:display",
       "fo:font-weight",
       "fo:font-style",
       "style:text-underline-style",
       "style:text-line-through-style",
-    ])
-      found[key] ??= properties[key]?.trim();
+    ]) {
+      const value = properties[key]?.trim();
+      if (value) found[key] ??= value;
+    }
     style = styles.get(`common\n${family}\n${style.attrs["style:parent-style-name"] ?? ""}`);
   }
-  const on = (key: string) => !!found[key] && found[key] !== "none" && found[key] !== "normal";
+  const on = (value: string | undefined) =>
+    value === undefined ? undefined : value !== "none" && value !== "normal";
   const marks = [
     ...(/^(?:bold|[6-9]00)$/.test(found["fo:font-weight"] ?? "") ? ["strong"] : []),
-    ...(on("fo:font-style") ? ["em"] : []),
-    ...(on("style:text-underline-style") ? ["u"] : []),
-    ...(on("style:text-line-through-style") ? ["s"] : []),
+    ...(on(found["fo:font-style"]) ? ["em"] : []),
   ];
   return {
     marks,
+    hidden: found["text:display"] === undefined ? undefined : found["text:display"] === "none",
+    underline: on(found["style:text-underline-style"]),
+    strike: on(found["style:text-line-through-style"]),
     normalWeight: /^(?:normal|400)$/.test(found["fo:font-weight"] ?? ""),
     normalStyle: found["fo:font-style"] === "normal",
   };
@@ -139,6 +129,11 @@ interface OdfStyles {
   readonly definitions: Map<string, XmlNode>;
   readonly hiddenLayers: ReadonlySet<string>;
 }
+interface OdfDecorations {
+  readonly underline: boolean;
+  readonly strike: boolean;
+}
+const noDecorations: OdfDecorations = { underline: false, strike: false };
 async function odfHtml(
   node: XmlNode,
   archive: JSZip,
@@ -149,6 +144,7 @@ async function odfHtml(
   inOrderedList = false,
   listEnds = new Map<string, number>(),
   hidden = false,
+  decorations = noDecorations,
 ): Promise<string> {
   if (styles.hiddenLayers.has(node.attrs["draw:layer"] ?? "")) return "";
   if (
@@ -158,9 +154,14 @@ async function odfHtml(
     )
   )
     return "";
-  if (node.name === "#text") return pipe(text(node), escape, boundedMarkup);
+  const decorate = (value: string) => {
+    if (!value) return "";
+    const content = decorations.strike ? `<s>${value}</s>` : value;
+    return boundedMarkup(decorations.underline ? `<u>${content}</u>` : content);
+  };
+  if (node.name === "#text") return decorate(escape(node.text));
   if (node.name === "text:s" || node.name === "text:tab")
-    return boundedMarkup(
+    return decorate(
       `<span data-odf-whitespace>${node.name === "text:tab" ? "&#9;" : " ".repeat(repeat(node.attrs["text:c"], 100))}</span>`,
     );
   if (node.name === "text:line-break") return boundedMarkup("<br>");
@@ -168,8 +169,7 @@ async function odfHtml(
     const value = node.attrs["text:string-value"];
     const fieldHidden = odfFieldHidden(node);
     if (fieldHidden) return "";
-    if (fieldHidden === false && value !== undefined)
-      return hidden ? "" : pipe(value, escape, boundedMarkup);
+    if (fieldHidden === false && value !== undefined) return hidden ? "" : decorate(escape(value));
   }
   if (node.name === "text:p" || node.name === "text:h") {
     // A frame or note anchored here holds its own paragraphs, whose fields do not hide this one.
@@ -194,7 +194,7 @@ async function odfHtml(
         ? `${open[0]}${boundedMarkup(mark)}${html.slice(open[0].length)}`
         : `${boundedMarkup(`<p>${mark}</p>`)}${html}`,
     );
-    return boundedMarkup(mark);
+    return decorate(mark);
   }
   if (node.name === "draw:image") {
     const src = await imageData(
@@ -237,14 +237,23 @@ async function odfHtml(
       : "";
   let children = "";
   const paragraph = node.name === "text:p" || node.name === "text:h";
-  const childHidden =
+  const resolvedStyle =
     node.name === "text:span" || paragraph
-      ? (odfStyleHidden(
+      ? odfStyle(
           styles.definitions,
           paragraph ? "paragraph" : "text",
           node.attrs["text:style-name"],
-        ) ?? hidden)
-      : hidden;
+        )
+      : undefined;
+  const childHidden = resolvedStyle?.hidden ?? hidden;
+  const style = node.name === "text:h" ? undefined : resolvedStyle;
+  const inherited = paragraph ? noDecorations : decorations;
+  const childDecorations = style
+    ? {
+        underline: style.underline ?? inherited.underline,
+        strike: style.strike ?? inherited.strike,
+      }
+    : inherited;
   const repeatedRow =
     node.name === "table:table-row"
       ? Number(node.attrs["table:number-rows-repeated"]) > 1
@@ -278,6 +287,7 @@ async function odfHtml(
       numberingLevel !== undefined,
       listEnds,
       childHidden,
+      childDecorations,
     );
   if (paragraph && childHidden && !children) return "";
   const tags: Record<string, string> = {
@@ -296,14 +306,7 @@ async function odfHtml(
   const tag =
     Number.isSafeInteger(level) && level >= 1 ? `h${Math.min(level, 6)}` : tags[node.name];
   if (!tag || (tag === "span" && childHidden)) return children;
-  const { marks, normalWeight, normalStyle } =
-    node.name === "text:span" || node.name === "text:p"
-      ? odfStyleMarks(
-          styles.definitions,
-          node.name === "text:p" ? "paragraph" : "text",
-          node.attrs["text:style-name"],
-        )
-      : { marks: [], normalWeight: false, normalStyle: false };
+  const marks = style?.marks ?? [];
   const content = marks.reduceRight((html, mark) => `<${mark}>${html}</${mark}>`, children);
   const count =
     tag === "tr"
@@ -329,8 +332,8 @@ async function odfHtml(
     if (node.attrs["xml:id"]) listEnds.set(node.attrs["xml:id"], last);
   }
   let attributes = start === undefined ? "" : ` ${tag === "ol" ? "start" : "value"}="${start}"`;
-  if (normalWeight) attributes += " data-odf-normal-weight";
-  if (normalStyle) attributes += " data-odf-normal-style";
+  if (style?.normalWeight) attributes += " data-odf-normal-weight";
+  if (style?.normalStyle) attributes += " data-odf-normal-style";
   const format = numberingLevel?.attrs["style:num-format"] ?? "";
   if (/^[aAiI]$/.test(format)) attributes += ` type="${format}"`;
   // Spans on repeated cells or rows would multiply past the preview's table limits.

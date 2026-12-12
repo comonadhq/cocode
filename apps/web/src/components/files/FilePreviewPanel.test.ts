@@ -562,6 +562,19 @@ describe("document preview contents", () => {
     );
   });
 
+  const decoratedParagraph =
+    '<style:style style:name="Marked" style:family="paragraph"><style:text-properties style:text-underline-style="solid" style:text-line-through-style="solid"/></style:style>';
+
+  it("[control:sync-odf-50536] stops and resumes ODT decorations around a plain span", async () => {
+    const html = await odfPage(
+      "odt",
+      '<text:p text:style-name="Marked">Before <text:span text:style-name="Plain">plain</text:span> after</text:p>',
+      decoratedParagraph +
+        '<style:style style:name="Plain" style:family="text"><style:text-properties style:text-line-through-style="none" style:text-underline-style="none"/></style:style>',
+    );
+    expect(html).toBe("<p><u><s>Before </s></u><span>plain</span><u><s> after</s></u></p>");
+  });
+
   it("bounds repeated OpenDocument spreadsheet cells and keeps sheet names and values", async () => {
     const archive = new JSZip().file(
       "content.xml",
