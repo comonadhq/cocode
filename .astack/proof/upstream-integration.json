@@ -3578,6 +3578,14 @@
     {
       "path": "packages/client-runtime/src/state/shellReducer.ts",
       "obligation": "SYNC-COST"
+    },
+    {
+      "path": "apps/server/src/socketHeartbeat.test.ts",
+      "obligation": "SYNC-COST"
+    },
+    {
+      "path": "apps/server/src/socketHeartbeat.ts",
+      "obligation": "SYNC-COST"
     }
   ],
   "domain": {

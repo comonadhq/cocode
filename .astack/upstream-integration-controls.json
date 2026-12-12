@@ -116,7 +116,8 @@
     "apps/server/src/orchestration-v2/RunExecutionService.test.ts",
     "packages/client-runtime/src/state/wireEfficiency.test.ts",
     "apps/web/src/rightPanelStore.test.ts",
-    "packages/client-runtime/src/state/shell-sync.test.ts"
+    "packages/client-runtime/src/state/shell-sync.test.ts",
+    "apps/server/src/socketHeartbeat.test.ts"
   ],
   "links": [
     {
@@ -485,7 +486,8 @@
         "sync-cost-50149-aef3d6",
         "sync-cost-52683-716c2a",
         "sync-cost-49808-e418d7",
-        "post-140-shell-cursor"
+        "post-140-shell-cursor",
+        "sync-cost-48440-070486"
       ]
     }
   ]
