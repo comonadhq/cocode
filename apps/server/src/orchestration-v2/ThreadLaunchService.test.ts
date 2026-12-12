@@ -140,6 +140,9 @@ const claudeAdapter = {
 } as ProviderAdapter.ProviderAdapterV2["Service"];
 
 interface HarnessOptions {
+  readonly databaseLayer?: NonNullable<
+    Parameters<typeof ProviderReplayHarness.layerWithRegistry>[2]
+  >["databaseLayer"];
   readonly closeTerminal?: TerminalManager.TerminalManager["Service"]["close"];
   readonly adapters?: ReadonlyArray<ProviderAdapter.ProviderAdapterV2["Service"]>;
   readonly managedFolders?: Layer.Layer<ManagedProjectFolders.ManagedProjectFolders>;
@@ -166,7 +169,7 @@ interface HarnessOptions {
 }
 
 function makeHarness(options: HarnessOptions = {}) {
-  const layerDatabase = SqlitePersistence.layerMemory;
+  const layerDatabase = options.databaseLayer ?? SqlitePersistence.layerMemory;
   const layerRegistry = ProviderAdapterRegistry.layerFromAdapters(options.adapters ?? [adapter]);
   const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
     { name: "thread-launch" },
@@ -1858,6 +1861,68 @@ it.effect("keeps the first message from starting during blocking worktree setup"
       assert.equal((yield* threads.getThreadProjection(threadId)).runs[0]?.status, "starting");
     }).pipe(Effect.provide(harness.layer));
   }),
+);
+
+it.effect(
+  "[control:sync-fix-50836] finishes an empty worktree launch retried after a server restart",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "empty-worktree-restart-" });
+      const databaseLayer = SqlitePersistence.layerFromPath(
+        path.join(directory, "statev2.sqlite"),
+      ).pipe(Layer.provide(NodeServices.layer));
+      const setupStarted = yield* Deferred.make<void>();
+      const beforeRestart = makeHarness({
+        databaseLayer,
+        runSetup: ({ worktreePath }) =>
+          Effect.succeed({
+            status: "started",
+            scriptId: "prepare",
+            scriptName: "Prepare",
+            scriptCommand: "node setup.cjs",
+            terminalId: "prepare-terminal",
+            cwd: worktreePath,
+            async: false,
+            completion: Deferred.succeed(setupStarted, undefined).pipe(
+              Effect.andThen(Effect.never),
+            ),
+          }),
+      });
+      const input = {
+        ...launchInput({
+          command: "command:launch:empty-worktree-restart",
+          thread: "thread:launch:empty-worktree-restart",
+          workspace: { type: "worktree", baseRef: "main", branch: "feature/restart" },
+        }),
+        createdBy: "agent",
+        creationSource: "mcp",
+      } satisfies ThreadLaunch.ThreadLaunchInput;
+      yield* Effect.gen(function* () {
+        const launches = yield* ThreadLaunch.ThreadLaunchService;
+        yield* launches.launch(input);
+        yield* Deferred.await(setupStarted);
+      }).pipe(Effect.provide(beforeRestart.layer));
+
+      const afterRestart = makeHarness({ databaseLayer });
+      yield* Effect.gen(function* () {
+        const launches = yield* ThreadLaunch.ThreadLaunchService;
+        const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const changed = yield* launches.launch({
+          ...input,
+          workspaceStrategy: { ...input.workspaceStrategy, branch: "feature/different" },
+        });
+        yield* tracker.awaitWorkspaceRelease(changed.threadId);
+        assert.isEmpty(afterRestart.createWorktree.mock.calls);
+        const retry = yield* launches.launch(input);
+        assert.equal(retry.threadId, input.threadId);
+        yield* tracker.awaitWorkspaceRelease(retry.threadId);
+        const { thread } = yield* threads.getThreadProjection(retry.threadId);
+        assert.equal(thread.worktreePath, "/repo-worktrees/feature");
+      }).pipe(Effect.provide(afterRestart.layer));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 it.effect("replays a server-allocated launch", () =>

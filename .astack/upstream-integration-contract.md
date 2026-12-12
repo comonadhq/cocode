@@ -402,3 +402,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-51328] Limit open thread cache writes to one per two minutes.
 
 [criterion:SYNC-FIX-50624] Refresh navigation after a page fails.
+
+[criterion:SYNC-FIX-50836] Resume empty worktree setup after a restart.

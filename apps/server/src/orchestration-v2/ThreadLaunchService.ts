@@ -1394,6 +1394,7 @@ const make = Effect.gen(function* () {
     input: PreparationInput,
     threadId: ThreadId,
     runId: RunId | null,
+    reservation: CommandId = input.commandId,
   ) {
     // Hold before forking, so a message sent once the launch returns sees the pending worktree.
     const releaseWorkspace =
@@ -1436,7 +1437,7 @@ const make = Effect.gen(function* () {
         ),
       ),
       Effect.ignoreCause,
-      Effect.ensuring(Effect.andThen(releaseWorkspace, releasePreparation(input.commandId))),
+      Effect.ensuring(Effect.andThen(releaseWorkspace, releasePreparation(reservation))),
       Effect.forkIn(preparationScope),
     );
   });
@@ -1665,9 +1666,34 @@ const make = Effect.gen(function* () {
         }
 
         // Fork preparation before the full projection read; it is only part of the reply.
-        const shouldSchedule = runId === null ? Option.isNone(launchReceipt) : true;
+        const resumesEmptyWorktree =
+          runId === null &&
+          Option.isSome(launchReceipt) &&
+          workspaceStrategy.type === "worktree" &&
+          committedThread.worktreePath === null &&
+          claimed.storedEvents.some(
+            ({ event }) =>
+              event.type === "thread.created" &&
+              event.threadId === threadId &&
+              event.payload.branch === initialBranch &&
+              event.payload.worktreePath === null,
+          );
+        const shouldSchedule =
+          runId !== null || Option.isNone(launchReceipt) || resumesEmptyWorktree;
         if (shouldSchedule && (yield* reservePreparation(input.commandId))) {
           yield* Effect.gen(function* () {
+            if (resumesEmptyWorktree) {
+              const latest = yield* threads
+                .getThreadShell(threadId)
+                .pipe(Effect.mapError(mapError(input, "update-thread", threadId)));
+              if (
+                latest?.worktreePath !== null ||
+                (latest.branch !== null && latest.branch !== initialBranch)
+              ) {
+                return yield* releasePreparation(input.commandId);
+              }
+              yield* validateReusableThread(input, threadId);
+            }
             const current =
               runId === null
                 ? null
@@ -1720,9 +1746,13 @@ const make = Effect.gen(function* () {
                     current.thread,
                     acceptedMessages.find((message) => message.id === acceptedRun.userMessageId),
                   );
+            const commandId = resumesEmptyWorktree
+              ? CommandId.make(`${input.commandId}:resume:${yield* randomUuidV4}`)
+              : input.commandId;
             yield* schedulePreparation(
               {
                 ...preparation,
+                commandId,
                 ...askedBy,
                 workspaceStrategy: preparationStrategy,
                 ...(committedThread.linkOrigin === undefined
@@ -1731,6 +1761,7 @@ const make = Effect.gen(function* () {
               },
               threadId,
               runId,
+              input.commandId,
             );
           }).pipe(Effect.onError(() => releasePreparation(input.commandId)));
         }

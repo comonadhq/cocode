@@ -5094,6 +5094,10 @@
     {
       "path": "packages/contracts/src/preview.ts",
       "obligation": "SYNC-FIX-50624"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ThreadLaunchService.test.ts",
+      "obligation": "SYNC-FIX-50836"
     }
   ],
   "domain": {
@@ -5341,7 +5345,8 @@
         "SYNC-FIX-52809",
         "SYNC-FIX-52840",
         "SYNC-FIX-51328",
-        "SYNC-FIX-50624"
+        "SYNC-FIX-50624",
+        "SYNC-FIX-50836"
       ]
     }
   },
