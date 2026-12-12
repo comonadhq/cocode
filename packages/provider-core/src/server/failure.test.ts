@@ -152,7 +152,7 @@ it("tells the user to sign in only when an ACP agent answers auth_required", () 
   assert.isUndefined(knownProviderFailureMessage(sessionOpenFailure(-32603)));
 });
 
-it("surfaces Codex managed requirements rejections for simple and compound policy variants", () => {
+it("[control:sync-policy-error-53854] surfaces Codex managed requirements rejections for simple and compound policy variants", () => {
   const codexRejection = (message: string) =>
     new ProviderAdapter.ProviderAdapterTurnStartError({
       driver: ProviderDriverKind.make("codex"),
@@ -200,6 +200,12 @@ it("surfaces Codex managed requirements rejections for simple and compound polic
     "Codex's managed requirements do not allow `sandbox_mode` `WorkspaceWrite`, which this thread's access mode uses. Switch the thread to an access mode the policy allows.",
   );
   assert.notInclude(sandboxFailure.message, "/private/secret");
+
+  const profileFailure = makeProviderFailure({
+    cause: Cause.fail(codexRejection("managed requirements do not allow `:danger-full-access`")),
+  });
+  assert.include(profileFailure.message, "managed requirements");
+  assert.include(profileFailure.message, "Switch the thread to an access mode the policy allows.");
 
   assert.isUndefined(
     knownProviderFailureMessage(codexRejection("unrelated internal codex error with secret=xyz")),

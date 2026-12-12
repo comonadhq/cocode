@@ -4102,6 +4102,14 @@
     {
       "path": "packages/shared/src/markdownLinks.ts",
       "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "packages/provider-core/src/server/failure.test.ts",
+      "obligation": "SYNC-POLICY-ERROR"
+    },
+    {
+      "path": "packages/provider-core/src/server/failure.ts",
+      "obligation": "SYNC-POLICY-ERROR"
     }
   ],
   "domain": {
@@ -4209,7 +4217,8 @@
         "SYNC-ORIGIN",
         "SYNC-WORKSPACE-SEARCH",
         "SYNC-CLEANUP",
-        "SYNC-WEB-LINK"
+        "SYNC-WEB-LINK",
+        "SYNC-POLICY-ERROR"
       ]
     }
   },
