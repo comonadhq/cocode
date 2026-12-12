@@ -163,7 +163,8 @@
     "packages/contracts/src/composerContext.test.ts",
     "packages/client-runtime/src/pullRequestReviewers.test.ts",
     "apps/web/src/threadSelectionStore.test.ts",
-    "apps/web/src/lib/toolCallDiff.test.ts"
+    "apps/web/src/lib/toolCallDiff.test.ts",
+    "packages/client-runtime/src/issueSelection.test.ts"
   ],
   "links": [
     {
@@ -614,7 +615,7 @@
     },
     {
       "criterion": "SYNC-NAME-SEARCH",
-      "controls": ["sync-name-search-51603", "sync-name-search-51686"]
+      "controls": ["sync-name-search-51603", "sync-name-search-51686", "sync-name-search-51688"]
     },
     {
       "criterion": "SYNC-FIT-PREVIEW",

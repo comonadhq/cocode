@@ -3974,6 +3974,14 @@
     {
       "path": "packages/provider-core/src/server/subagentProjection.ts",
       "obligation": "SYNC-ORIGIN"
+    },
+    {
+      "path": "packages/client-runtime/src/issueSelection.test.ts",
+      "obligation": "SYNC-NAME-SEARCH"
+    },
+    {
+      "path": "packages/client-runtime/src/issueSelection.ts",
+      "obligation": "SYNC-NAME-SEARCH"
     }
   ],
   "domain": {
