@@ -177,6 +177,7 @@ describe("embeddedScripts", () => {
 
   it.each([
     ["a script file", `python3 build.py <<EOF\ndata\nEOF`],
+    ["PowerShell input from stdin", "pwsh -c -"],
     ["a module", `python3 -m json.tool <<EOF\n{}\nEOF`],
     ["a SQL file", `psql -f migrate.sql <<EOF\ny\nEOF`],
     ["a SQL file given with =", `psql --file=migrate.sql <<EOF\ny\nEOF`],
@@ -232,7 +233,7 @@ describe("embeddedScripts", () => {
     ["a ksh -o option name containing c", `ksh -onoclobber run.sh`],
     ["a shell clearing -s with +s", `dash -s +s run.sh <<'EOF'\necho hi\nEOF`],
     ["a heredoc `cat` sends to stdout while stderr goes to a file", `cat 2>log.ts <<'EOF'\nx\nEOF`],
-  ])("finds nothing for %s", (_case, command) => {
+  ])("[control:sync-command-50338] finds nothing for %s", (_case, command) => {
     expect(scriptsOf(command)).toEqual([]);
   });
 });

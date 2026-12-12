@@ -240,7 +240,8 @@
     "apps/web/src/providerModels.test.ts",
     "apps/web/src/components/pullRequest/pullRequestList.logic.test.ts",
     "packages/client-runtime/src/state/archivedThreads.test.ts",
-    "apps/web/src/components/ThreadNotificationCoordinator.badge.browser.test.ts"
+    "apps/web/src/components/ThreadNotificationCoordinator.badge.browser.test.ts",
+    "packages/client-runtime/src/work-log/embeddedScripts.test.ts"
   ],
   "links": [
     {
@@ -1107,7 +1108,7 @@
     },
     {
       "criterion": "SYNC-COMMAND",
-      "controls": ["sync-command-50282"]
+      "controls": ["sync-command-50282", "sync-command-50338"]
     }
   ]
 }

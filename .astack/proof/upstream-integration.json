@@ -4638,6 +4638,14 @@
     {
       "path": "packages/shared/src/rtfEncoding.ts",
       "obligation": "SYNC-RTF"
+    },
+    {
+      "path": "packages/client-runtime/src/work-log/embeddedScripts.test.ts",
+      "obligation": "SYNC-COMMAND"
+    },
+    {
+      "path": "packages/client-runtime/src/work-log/embeddedScripts.ts",
+      "obligation": "SYNC-COMMAND"
     }
   ],
   "domain": {

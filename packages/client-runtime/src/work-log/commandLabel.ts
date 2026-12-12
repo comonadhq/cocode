@@ -1080,6 +1080,9 @@ function windowsShellPayloadProgramName(
   for (let index = start; index < tokens.length; index += 1) {
     const option = tokens[index]!;
     const parameter = powerShellParameter(option);
+    if ((parameter === "command" || parameter === "file") && tokens[index + 1] === "-") {
+      return { matched: true, program: null };
+    }
     if (parameter === "command") {
       return {
         matched: true,
@@ -1690,7 +1693,7 @@ function windowsShellScriptIndex(shell: string, tokens: ReadonlyArray<string>): 
       continue;
     }
     const parameter = powerShellParameter(option);
-    if (parameter === "command") return index + 1;
+    if (parameter === "command") return tokens[index + 1] === "-" ? null : index + 1;
     if (isPwshVersion(shell, parameter)) return null;
     if (parameter && POWERSHELL_OPTIONS_WITH_VALUE.has(parameter)) {
       index += 1;

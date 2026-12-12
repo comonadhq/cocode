@@ -453,6 +453,9 @@ function interpreterArgs(
       }
       if (interpreter.inline(name)) {
         const next = args[index + 1];
+        if (interpreter.language === "powershell" && next?.value === "-") {
+          return { scripts, scriptFromFile: false };
+        }
         if (value !== undefined) scripts.push({ word: arg, start: flag.length - value.length });
         else if (next) scripts.push(whole(next));
         else return { scripts, scriptFromFile: true };

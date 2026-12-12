@@ -133,6 +133,9 @@ describe("commandProgramName", () => {
 
   it.each([
     "command -v git",
+    "pwsh -NoProfile -Command -",
+    "powershell -c -",
+    "powershell.exe -File -",
     "exec > output.log",
     "env CI=1 cd /tmp && npm test",
     "$PY scripts/check.py",
@@ -205,6 +208,7 @@ describe("commandDisplayText with Windows shell wrappers", () => {
       'rg -n -F "new Date()" .',
     ],
     ['cmd.exe /c "npm test"', "npm test"],
+    ["pwsh -NoProfile -Command -", "pwsh -NoProfile -Command -"],
     ['Bash.exe -lc "git status"', "git status"],
     ['"C:\\Program Files\\Git\\bin\\Bash.exe" -lc "rg foo"', "rg foo"],
     [
