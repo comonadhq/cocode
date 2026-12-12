@@ -213,7 +213,8 @@
     "packages/shared/src/delimitedPreview.test.ts",
     "apps/server/src/provider/Drivers/ClaudeSkillDispatch.test.ts",
     "apps/web/src/terminal-links.test.ts",
-    "apps/server/src/workflows/WorkflowRuntime.test.ts"
+    "apps/server/src/workflows/WorkflowRuntime.test.ts",
+    "apps/server/src/device/sshDeviceScript.test.ts"
   ],
   "links": [
     {
@@ -902,6 +903,10 @@
     {
       "criterion": "SYNC-WORKFLOW-LINE",
       "controls": ["sync-workflow-import-path"]
+    },
+    {
+      "criterion": "SYNC-DEVICE-HUB",
+      "controls": ["sync-device-hub-42589"]
     }
   ]
 }

@@ -174,3 +174,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-TERMINAL-LINKS] Keep the full path and position under the pointer. Check longer file names before selecting a shorter path.
 
 [criterion:SYNC-WORKFLOW-LINE] Report the workflow line from its own stack frame even when a helper has the same suffix.
+
+[criterion:SYNC-DEVICE-HUB] Distinguish SSH destinations by connection settings. Start the correct device host when earlier log text contains multibyte characters.

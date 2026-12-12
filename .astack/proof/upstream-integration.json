@@ -4426,6 +4426,14 @@
     {
       "path": "apps/server/src/workflows/WorkflowRuntime.test.ts",
       "obligation": "SYNC-WORKFLOW-LINE"
+    },
+    {
+      "path": "apps/server/src/device/sshDeviceScript.test.ts",
+      "obligation": "SYNC-DEVICE-HUB"
+    },
+    {
+      "path": "apps/server/src/device/sshDeviceScript.ts",
+      "obligation": "SYNC-DEVICE-HUB"
     }
   ],
   "domain": {
@@ -4559,7 +4567,8 @@
         "SYNC-FILE-CHIPS",
         "SYNC-SKILL-NAMES",
         "SYNC-TERMINAL-LINKS",
-        "SYNC-WORKFLOW-LINE"
+        "SYNC-WORKFLOW-LINE",
+        "SYNC-DEVICE-HUB"
       ]
     }
   },
