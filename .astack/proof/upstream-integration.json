@@ -4338,6 +4338,10 @@
     {
       "path": "apps/web/src/components/files/EpubViewer.tsx",
       "obligation": "SYNC-EPUB-READER"
+    },
+    {
+      "path": "apps/web/src/components/files/EpubMediaDialog.tsx",
+      "obligation": "SYNC-EPUB-READER"
     }
   ],
   "domain": {

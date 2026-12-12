@@ -38,3 +38,35 @@ it("[control:sync-epub-reader-52763] selects a chapter with an anchor and reads 
   await page.getByRole("option", { name: "Another section" }).click();
   await expect.element(picker).toHaveTextContent("Another section");
 });
+
+it("[control:sync-epub-reader-46897] uses a readable playback label in the EPUB toolbar and dialog", async () => {
+  using _globals = { [Symbol.dispose]: () => vi.unstubAllGlobals() };
+  vi.stubGlobal("ReactNativeWebView", {});
+  vi.stubGlobal("webkit", {});
+  const src = URL.createObjectURL(new Blob([], { type: "audio/wav" }));
+  using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+  await using screen = await render(
+    <EpubViewer
+      name="Guide"
+      sizeBytes={undefined}
+      loadPage={vi.fn()}
+      book={{
+        type: "epub",
+        rtl: false,
+        first: 0,
+        chapters: [{ linear: true, title: "First" }],
+        contents: [],
+      }}
+      response={{
+        type: "epub-page",
+        index: 0,
+        result: {
+          html: `<audio src="${src}" title="  " aria-label=" Reading "></audio><audio src="${src}" title=" " aria-label=" "></audio>`,
+        },
+      }}
+    />,
+  );
+  await expect.element(screen.getByRole("button", { name: "Audio preview" })).toBeVisible();
+  await screen.getByRole("button", { name: "Reading" }).click();
+  await expect.element(page.getByRole("dialog", { name: "Reading" })).toBeVisible();
+});

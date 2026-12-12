@@ -78,6 +78,10 @@ function ReadingFrame(props: {
   }, [anchor]);
   const darkPage = resolvedTheme === "dark" && !props.page.styles?.length && !fixed;
   const srcDoc = epubSource(props.page, darkPage);
+  const mediaTitle = (item: HTMLMediaElement) =>
+    item.title.trim() ||
+    item.getAttribute("aria-label")?.trim() ||
+    (item.localName === "video" ? gt("Video preview") : gt("Audio preview"));
   return (
     <>
       {props.page.narration?.length && !openMedia ? (
@@ -96,14 +100,18 @@ function ReadingFrame(props: {
                 setOpenMedia(item);
               }}
             >
-              {item.title ||
-                item.getAttribute("aria-label") ||
-                (item.localName === "video" ? gt("Video preview") : gt("Audio preview"))}
+              {mediaTitle(item)}
             </Button>
           ))}
         </div>
       ) : null}
-      {openMedia ? <EpubMediaDialog media={openMedia} onClose={() => setOpenMedia(null)} /> : null}
+      {openMedia ? (
+        <EpubMediaDialog
+          title={mediaTitle(openMedia)}
+          media={openMedia}
+          onClose={() => setOpenMedia(null)}
+        />
+      ) : null}
       <div ref={container} className="min-h-0 flex-1 overflow-auto scrollbar-gutter-both">
         <div
           className={fixed ? "mx-auto" : "size-full"}
