@@ -5,6 +5,7 @@ import type * as Context from "effect/Context";
 import { expect, it, vi } from "vite-plus/test";
 
 import { AppRoot } from "~/AppRoot";
+import "~/components/ChatView";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { closeThreadPopout, openThreadPopout, threadPopoutWindow } from "~/threadPopoutStore";
