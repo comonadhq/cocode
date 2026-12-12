@@ -46,6 +46,8 @@ describe("commandProgramName", () => {
     ["sudo -u root pnpm test", "pnpm"],
     ['&"C:\\Program Files\\Git\\cmd\\git.exe" status', "git.exe"],
     ["&'C:\\tools\\run.exe' -Release", "run.exe"],
+    ["&'C:\\tools\\my`tool.exe'", "my`tool.exe"],
+    ['&"C:\\tools\\my` tool.exe"', "my tool.exe"],
     ["&>build.log npm test", "npm"],
     ["zsh script.sh -c 'git status'", "zsh"],
     ["zsh -onoclobber run.sh", "zsh"],
