@@ -1238,6 +1238,54 @@
     {
       "path": "apps/server/src/server.ts",
       "obligation": "SYNC-COMPACTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProjectionStore.test.ts",
+      "obligation": "SYNC-COMPACTION"
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProjectionStore.ts",
+      "obligation": "SYNC-COMPACTION"
+    },
+    {
+      "path": "docs/user/composer.md",
+      "obligation": "SYNC-COMPACTION"
+    },
+    {
+      "path": "packages/client-runtime/src/state/orchestrationV2Projection.ts",
+      "obligation": "SYNC-COMPACTION"
+    },
+    {
+      "path": "packages/provider-opencode/src/server/OpenCodeRuntime.ts",
+      "obligation": "SYNC-COMPACTION"
+    },
+    {
+      "path": "packages/provider-opencode/src/server/adapter.test.ts",
+      "obligation": "SYNC-COMPACTION"
+    },
+    {
+      "path": "packages/provider-opencode/src/server/adapter.ts",
+      "obligation": "SYNC-COMPACTION"
+    },
+    {
+      "path": "packages/provider-pi/src/server/adapter.test.ts",
+      "obligation": "SYNC-COMPACTION"
+    },
+    {
+      "path": "packages/provider-pi/src/server/adapter.ts",
+      "obligation": "SYNC-COMPACTION"
+    },
+    {
+      "path": "packages/provider-pi/src/server/mcpExtensionSource.test.ts",
+      "obligation": "SYNC-COMPACTION"
+    },
+    {
+      "path": "packages/provider-pi/src/server/mcpExtensionSource.ts",
+      "obligation": "SYNC-COMPACTION"
+    },
+    {
+      "path": "packages/shared/src/orchestrationV2Timeline.ts",
+      "obligation": "SYNC-COMPACTION"
     }
   ],
   "domain": {

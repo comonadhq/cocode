@@ -272,7 +272,7 @@ function BackgroundCompactionRow() {
       serverScoped
       {...searchableSetting("background-compaction-beta")}
       settingKeys={["backgroundCompactionEnabled"]}
-      description="Prepare a shorter context while Codex or Claude works. This can use extra tokens. Codex requires remote compaction v2 and applies changes on the next turn."
+      description="Prepare a shorter context while Codex, Claude, Pi, or OpenCode 1.x works. This can use extra tokens. Codex requires remote compaction v2 and applies changes on the next turn."
       control={
         <ScopedSwitch
           settingKeys={["backgroundCompactionEnabled"]}

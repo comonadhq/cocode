@@ -81,7 +81,13 @@ import {
   materializePiCoCodeMcpExtension,
   resolvePiLaunchArgs,
 } from "./mcpInjection.ts";
-import { PI_FILE_CHANGE_TOOLS, PI_COCODE_SERVICE_TIER_COMMAND } from "./mcpExtensionSource.ts";
+import {
+  PI_FILE_CHANGE_TOOLS,
+  PI_COCODE_COMPACTION_POINT_COMMAND,
+  PI_COCODE_COMPACTION_POINT_STATUS,
+  PI_COCODE_PREPARED_COMPACTION_COMMAND,
+  PI_COCODE_SERVICE_TIER_COMMAND,
+} from "./mcpExtensionSource.ts";
 import { PI_STANDARD_SERVICE_TIER } from "./modelCapabilities.ts";
 
 export const PI_PROVIDER = ProviderDriverKind.make("pi");
@@ -97,6 +103,8 @@ const PI_STOP_METADATA_TIMEOUT_MS = 2_000;
 const PI_SUBAGENT_ASYNC_PREFIX = "PI_SUBAGENT_ASYNC_JSON:";
 const decodePiJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 const PI_SESSION_TIMEOUT_MS = 60_000;
+const encodePiJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+const PI_BACKGROUND_COMPACTION_TIMEOUT_MS = 20 * 60_000;
 const MAX_EXTENSION_STATUSES = 32;
 const MAX_EXTENSION_STATUS_KEY_LENGTH = 256;
 const MAX_EXTENSION_STATUS_TEXT_LENGTH = 4096;
@@ -496,6 +504,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
       const scope = yield* Effect.scope;
       const cwd = input.runtimePolicy.cwd ?? host.paths.cwd;
       const mcpSession = yield* mcpSessions.read(input.threadId);
+      const backgroundCompactionEnabled = input.backgroundCompaction ?? Effect.succeed(false);
       const provideCacheFs = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem>) =>
         effect.pipe(
           Effect.provideService(FileSystem.FileSystem, fileSystem),
@@ -723,6 +732,8 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
       let baselineModel: { provider: string; modelId: string } | null = null;
       let baselineThinking: string | null = null;
       let contextWindow: number | null = null;
+      let compactionPoint: { readonly model: string; readonly tokens: number } | null = null;
+      const copyUnsupportedModels = new Set<string>();
       const modelContextWindows = new Map<string, number>();
       let discoveredModels: ReadonlyArray<unknown> | null = null;
       let nextPromptId = 0;
@@ -734,6 +745,10 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
       // Pi rejects every prompt while it compacts, including compaction an
       // extension starts after the turn settled. Hold prompts until it ends.
       let nativeCompacting = false;
+      let preparedMayBeInstalled = false;
+      let nativeCompactions = 0;
+      const preparedHandOffPermit = Semaphore.makeUnsafe(1);
+      let compactionPointReporting = false;
       const heldPrompts: Array<PiPromptSend> = [];
       // Prompts sent before the pump observed compaction_start are rejected
       // after it; they precede every prompt held since.
@@ -928,6 +943,10 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                 Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
               );
               connection = started.connection;
+              nativeCompacting = false;
+              preparedMayBeInstalled = false;
+              compactionPointReporting = false;
+              compactionPoint = null;
               if (closed || stopRequested) {
                 yield* connection.terminate;
                 return yield* error;
@@ -2340,6 +2359,19 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         }
         // A native wake may wait for a turn owner; status belongs to the live session immediately.
         if (event["type"] === "extension_ui_request" && event["method"] === "setStatus") {
+          if (recordString(event, "statusKey") === PI_COCODE_COMPACTION_POINT_STATUS) {
+            const point = Option.getOrUndefined(
+              decodePiJson(recordString(event, "statusText") ?? ""),
+            );
+            if (recordField(point, "cleared") === true) preparedMayBeInstalled = false;
+            const model = recordString(point, "model");
+            const tokens = nonNegativeInteger(point, "tokens");
+            compactionPoint =
+              model === undefined || tokens === undefined || tokens === 0
+                ? null
+                : { model, tokens };
+            return;
+          }
           yield* updateExtensionStatus(event);
           return;
         }
@@ -2482,6 +2514,9 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                 message: recordString(message, "errorMessage") ?? "Pi reported a model error.",
                 class: "provider_error",
               });
+            }
+            if (yield* backgroundCompactionEnabled) {
+              yield* reportLiveUsage(turn, recordField(message, "usage"));
             }
             return;
           }
@@ -2909,9 +2944,18 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           yield* sessionEventPermit.withPermits(1)(
             Effect.gen(function* () {
               if (activeConnection !== connection) return;
-              if (event["type"] === "compaction_start") nativeCompacting = true;
+              if (event["type"] === "compaction_start") {
+                nativeCompacting = true;
+                nativeCompactions += 1;
+              }
               if (event["type"] === "compaction_end") {
                 nativeCompacting = false;
+                if (preparedMayBeInstalled) {
+                  yield* handPreparedCompaction(undefined).pipe(
+                    Effect.ignore,
+                    Effect.forkIn(scope),
+                  );
+                }
                 rejectedHeldCount = 0;
                 for (const held of heldPrompts.splice(0)) {
                   const turn = threadState?.activeTurn;
@@ -3071,6 +3115,207 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           }),
         ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
       });
+
+      const handPreparedCompaction = (payload: unknown, compactionsAtCopy?: number) =>
+        preparedHandOffPermit.withPermit(
+          Effect.gen(function* () {
+            if (payload !== undefined) {
+              if (nativeCompacting || compactionsAtCopy !== nativeCompactions) {
+                return yield* protocolError("Pi compacted by itself since the copy was taken");
+              }
+              preparedMayBeInstalled = true;
+            }
+            const encoded =
+              payload === undefined
+                ? ""
+                : Buffer.from(yield* encodePiJson(payload)).toString("base64");
+            const result = yield* request({
+              type: "prompt",
+              message: `/${PI_COCODE_PREPARED_COMPACTION_COMMAND} ${encoded}`.trimEnd(),
+            });
+            const disposition = recordString(result, "disposition");
+            if (disposition !== undefined && disposition !== "handled") {
+              return yield* protocolError(
+                "CoCode's Pi extension did not take the prepared compaction",
+              );
+            }
+            if (payload === undefined) preparedMayBeInstalled = false;
+          }),
+        );
+
+      const clearPreparedCompaction = Effect.suspend(() =>
+        closed || nativeCompacting || !preparedMayBeInstalled
+          ? Effect.void
+          : handPreparedCompaction(undefined).pipe(Effect.ignore),
+      );
+
+      const prepareCompaction = Effect.fn("PiAdapter.prepareCompaction")(
+        function* (prepareInput: {
+          readonly providerThread: OrchestrationV2ProviderThread;
+          readonly modelSelection: ModelSelection;
+        }) {
+          const sessionFile = prepareInput.providerThread.nativeThreadRef?.nativeId;
+          const state = threadState;
+          if (!(yield* backgroundCompactionEnabled)) {
+            return yield* protocolError("Background compaction is off");
+          }
+          if (
+            closed ||
+            sessionFile == null ||
+            state?.providerThread.id !== prepareInput.providerThread.id ||
+            state.providerThread.nativeThreadRef?.nativeId !== sessionFile
+          ) {
+            return yield* protocolError(
+              "Pi is not running this session, so it cannot compact a copy of it",
+            );
+          }
+          const live = yield* request({ type: "get_state" });
+          const liveModel = recordField(live, "model");
+          const provider = recordString(liveModel, "provider");
+          const modelId = recordString(liveModel, "id");
+          const thinkingLevel = recordString(live, "thinkingLevel");
+          if (recordString(live, "sessionFile") !== sessionFile) {
+            return yield* protocolError("Pi moved to another session file");
+          }
+          if (provider === undefined || modelId === undefined) {
+            return yield* protocolError("Pi has no model to compact with");
+          }
+          const modelKey = `${provider}/${modelId}`;
+          if (copyUnsupportedModels.has(modelKey)) {
+            return yield* protocolError(`Pi cannot load ${modelKey} without extensions`);
+          }
+          let handed = false;
+          const compactionsAtCopy = nativeCompactions;
+          const helper = Effect.gen(function* () {
+            const dir = yield* fileSystem.makeTempDirectoryScoped({
+              prefix: "cocode-pi-compaction-",
+            });
+            const bytes = yield* fileSystem.readFile(sessionFile);
+            const end = bytes.lastIndexOf(10);
+            const lastLine = new TextDecoder().decode(
+              bytes.subarray(bytes.lastIndexOf(10, end - 1) + 1, Math.max(end, 0)),
+            );
+            const leafId = readPiSessionEntry(
+              Option.getOrUndefined(decodeSessionLine(lastLine)),
+            )?.[0];
+            if (end === -1 || leafId === undefined) {
+              return yield* protocolError("Pi's session has nothing to compact");
+            }
+            const snapshot = path.join(dir, "snapshot.jsonl");
+            yield* fileSystem.writeFile(snapshot, bytes.subarray(0, end + 1));
+            const launch = buildPiRpcLaunch({
+              launchArgs: resolvedLaunchArgs.args,
+              environment: options.environment,
+              mcpSession: undefined,
+              extensionPath: undefined,
+              shortLived: true,
+              disableExtensions: true,
+              disableTools: true,
+            });
+            const copy = yield* makePiRpcConnection({
+              command: options.settings.binaryPath || "pi",
+              args: [...launch.args, "--session-dir", dir, "--fork", snapshot],
+              cwd,
+              env: launch.env,
+            });
+            yield* Stream.fromQueue(copy.events).pipe(
+              Stream.runDrain,
+              Effect.ignore,
+              Effect.forkScoped,
+            );
+            yield* copy
+              .request({ type: "set_model", provider, modelId })
+              .pipe(
+                Effect.tapError((error) =>
+                  error._tag === "PiRpcError" && error.operation === "set_model"
+                    ? Effect.sync(() => copyUnsupportedModels.add(modelKey))
+                    : Effect.void,
+                ),
+              );
+            if (thinkingLevel !== undefined) {
+              yield* copy.request({ type: "set_thinking_level", level: thinkingLevel });
+            }
+            const result = yield* copy.request(
+              { type: "compact" },
+              PI_BACKGROUND_COMPACTION_TIMEOUT_MS,
+            );
+            const summary = recordString(result, "summary");
+            const firstKeptEntryId = recordString(result, "firstKeptEntryId");
+            const tokensBefore = nonNegativeInteger(result, "tokensBefore");
+            const estimatedTokensAfter = nonNegativeInteger(result, "estimatedTokensAfter");
+            if (
+              summary === undefined ||
+              firstKeptEntryId === undefined ||
+              tokensBefore === undefined ||
+              estimatedTokensAfter === undefined
+            ) {
+              return yield* protocolError("Pi did not compact the copy", result);
+            }
+            if (!(yield* backgroundCompactionEnabled)) {
+              return yield* protocolError("Background compaction turned off");
+            }
+            const now = yield* request({ type: "get_state" });
+            const nowModel = recordField(now, "model");
+            if (
+              recordString(now, "sessionFile") !== sessionFile ||
+              `${recordString(nowModel, "provider")}/${recordString(nowModel, "id")}` !== modelKey
+            ) {
+              return yield* protocolError("Pi changed session or model while the copy compacted");
+            }
+            handed = true;
+            yield* handPreparedCompaction(
+              {
+                sessionFile,
+                model: modelKey,
+                leafId,
+                summary,
+                firstKeptEntryId,
+                tokensBefore,
+                estimatedTokensAfter,
+                usage: recordField(result, "usage"),
+                details: recordField(result, "details"),
+              },
+              compactionsAtCopy,
+            );
+            return {
+              nativeThreadId: sessionFile,
+              sourceNativeThreadId: sessionFile,
+              cutPoint: leafId,
+              afterTokenCount: estimatedTokensAfter,
+              isInstalled: () => preparedMayBeInstalled,
+            } satisfies ProviderAdapter.ProviderAdapterV2PreparedCompaction;
+          }).pipe(
+            Effect.scoped,
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          );
+          const fiber = yield* helper.pipe(Effect.forkIn(scope));
+          return yield* Fiber.join(fiber).pipe(
+            Effect.onInterrupt(() => Fiber.interrupt(fiber)),
+            Effect.onExit((exit) =>
+              Exit.isSuccess(exit) || !handed ? Effect.void : clearPreparedCompaction,
+            ),
+          );
+        },
+        (effect) =>
+          effect.pipe(
+            Effect.mapError((cause) =>
+              Predicate.isTagged(cause, "ProviderAdapterProtocolError")
+                ? cause
+                : new ProviderAdapter.ProviderAdapterProtocolError({
+                    driver: PI_PROVIDER,
+                    detail: "Pi could not compact a copy of the session",
+                    cause,
+                  }),
+            ),
+          ),
+      );
+
+      const discardPreparedCompaction = Effect.fn("PiAdapter.discardPreparedCompaction")(
+        function* (_prepared: ProviderAdapter.ProviderAdapterV2PreparedCompaction) {
+          yield* clearPreparedCompaction;
+        },
+        (effect) => Effect.ignore(effect),
+      );
 
       const readSessionFile = Effect.fnUntraced(function* (file: string) {
         const entries = new Map<string, PiSessionEntry>();
@@ -3280,6 +3525,9 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             baselineModel = null;
             baselineThinking = null;
             contextWindow = null;
+            compactionPoint = null;
+            preparedMayBeInstalled = false;
+            compactionPointReporting = false;
             const result =
               resumeId != null && existing !== undefined
                 ? yield* reportingResume(
@@ -3490,6 +3738,29 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         }
       });
 
+      const syncBackgroundCompaction = Effect.fnUntraced(function* (continuation: boolean) {
+        if (yield* backgroundCompactionEnabled) {
+          if (continuation) return;
+          yield* request({
+            type: "prompt",
+            message: `/${PI_COCODE_COMPACTION_POINT_COMMAND}`,
+          }).pipe(
+            Effect.tap(() => Effect.sync(() => (compactionPointReporting = true))),
+            Effect.ignore,
+          );
+          return;
+        }
+        yield* clearPreparedCompaction;
+        if (!compactionPointReporting) return;
+        yield* request({
+          type: "prompt",
+          message: `/${PI_COCODE_COMPACTION_POINT_COMMAND} off`,
+        }).pipe(
+          Effect.tap(() => Effect.sync(() => (compactionPointReporting = false))),
+          Effect.ignore,
+        );
+      });
+
       const resolvePromptPayload = Effect.fnUntraced(function* (
         text: string,
         attachments: ReadonlyArray<ChatAttachment>,
@@ -3580,6 +3851,19 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             ...turnInput,
             message: { ...turnInput.message, text: "/compact" },
           }),
+        prepareCompaction,
+        discardPreparedCompaction,
+        compactionThreshold: (nativeThreadId: string) =>
+          backgroundCompactionEnabled.pipe(
+            Effect.map((enabled) =>
+              !enabled ||
+              threadState?.providerThread.nativeThreadRef?.nativeId !== nativeThreadId ||
+              compactionPoint === null ||
+              copyUnsupportedModels.has(compactionPoint.model)
+                ? undefined
+                : compactionPoint.tokens,
+            ),
+          ),
         startTurn: Effect.fn("PiAdapter.startTurn")(
           function* (turnInput) {
             if (registrationInProgress)
@@ -3611,6 +3895,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               turnInput.message.createdBy === "agent" &&
               turnInput.message.creationSource === "provider";
             if (!continuation) yield* applySelection(turnInput.modelSelection);
+            yield* syncBackgroundCompaction(continuation);
             if (turnInput.appThread.title !== appliedSessionName) {
               yield* request({
                 type: "set_session_name",

@@ -23,7 +23,9 @@
     "apps/server/src/orchestration-v2/ThreadStop.test.ts",
     "apps/web/src/threadPopoutStore.browser.test.ts",
     "apps/web/src/components/ChatView.popout.browser.test.tsx",
-    "apps/server/src/orchestration-v2/BackgroundCompaction.test.ts"
+    "apps/server/src/orchestration-v2/BackgroundCompaction.test.ts",
+    "packages/provider-pi/src/server/adapter.test.ts",
+    "packages/provider-opencode/src/server/adapter.test.ts"
   ],
   "links": [
     {
@@ -110,7 +112,14 @@
     },
     {
       "criterion": "SYNC-COMPACTION",
-      "controls": ["sync-codex-compact", "sync-compact-cancel"]
+      "controls": [
+        "sync-codex-compact",
+        "sync-compact-cancel",
+        "int-pi-confirmed-stop-session",
+        "quality-pi-history",
+        "sync-pi-compact",
+        "sync-opencode-compact"
+      ]
     }
   ]
 }

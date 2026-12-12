@@ -609,7 +609,9 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/labs",
     scope: "environment",
     backgroundCompactionOnly: true,
-    searchTerms: ["beta compact compaction context window summarize pause codex claude"],
+    searchTerms: [
+      "beta compact compaction context window summarize pause codex claude pi opencode",
+    ],
   },
   {
     id: "mcp-gateway-beta",
