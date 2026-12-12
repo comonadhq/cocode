@@ -14,11 +14,13 @@ export function ProviderWizardAuthenticationStep({
   environmentId,
   environmentLabel,
   instanceId,
+  readOnly,
   onFinish,
 }: {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
   readonly instanceId: ProviderInstanceId;
+  readonly readOnly: boolean;
   readonly onFinish: () => void;
 }) {
   const providers =
@@ -47,7 +49,7 @@ export function ProviderWizardAuthenticationStep({
               instanceId={instanceId}
               provider={provider}
               enabled={provider.enabled}
-              readOnly={false}
+              readOnly={readOnly}
               onEnable={() => undefined}
               displayName={provider.displayName ?? provider.driver}
             />
@@ -64,7 +66,7 @@ export function ProviderWizardAuthenticationStep({
                   canAuthenticate,
                 },
               }}
-              readOnly={false}
+              readOnly={readOnly}
             />
           ) : (
             <SettingsRow

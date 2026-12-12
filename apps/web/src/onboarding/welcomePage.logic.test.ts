@@ -33,11 +33,12 @@ const allowAll = () => true;
 const names = (entries: ReadonlyArray<ServerProvider>) => entries.map(nameOf);
 
 describe("groupWelcomeAgents", () => {
-  it("lists agents on the computer by state, then name, and everything else by name", () => {
+  it("[control:sync-setup-49783-access] lists agents on the computer by state, then name, and everything else by name", () => {
     const groups = groupWelcomeAgents(
       [
         provider("Zeta", { auth: { status: "unauthenticated" }, status: "error" }),
         provider("Kiro"),
+        provider("Blocked", { driver: ProviderDriverKind.make("codex") }),
         provider("Pi", { enabled: false, status: "disabled" }),
         provider("Grok", { installed: false, status: "error", auth: { status: "unknown" } }),
         provider("Claude"),
@@ -46,9 +47,10 @@ describe("groupWelcomeAgents", () => {
       ],
       undefined,
       nameOf,
-      allowAll,
+      (candidate) => candidate.driver !== "codex",
     );
 
+    expect(names(groups.firstClass)).toEqual([]);
     expect(names(groups.found)).toEqual(["Claude", "Kiro", "Zeta"]);
     // Cursor is still being checked; it stays listed instead of disappearing.
     expect(names(groups.available)).toEqual(["Cursor", "Grok", "Pi", "Replay"]);

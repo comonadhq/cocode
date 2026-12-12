@@ -142,7 +142,6 @@ interface AddProviderInstanceDialogProps {
   readonly onCreated?: (instanceId: ProviderInstanceId, driver: ProviderDriverKind) => void;
   /** Opens with "Show more" expanded, so the ACP Registry search is in view. */
   readonly showMoreProviders?: boolean;
-  readonly offerChatGptAccount?: boolean;
 }
 
 export function AddProviderInstanceDialog({
@@ -152,7 +151,6 @@ export function AddProviderInstanceDialog({
   onOpenChange,
   onCreated,
   showMoreProviders: initialShowMoreProviders = false,
-  offerChatGptAccount = true,
 }: AddProviderInstanceDialogProps) {
   const settings = useEnvironmentSettings(environmentId);
   const secretSources = useSecretSources(environmentId);
@@ -473,6 +471,7 @@ export function AddProviderInstanceDialog({
             environmentId={environmentId}
             environmentLabel={environmentLabel}
             instanceId={createdInstanceId}
+            readOnly={!canManageProviders || !isManagedDriverAllowed(managedPolicy, driver)}
             onFinish={() => onOpenChange(false)}
           />
         ) : (
@@ -490,7 +489,7 @@ export function AddProviderInstanceDialog({
                   aria-labelledby="add-instance-driver-label"
                 />
                 <MultipleAccountsNote environmentId={environmentId} driver={driver} />
-                {offerChatGptAccount &&
+                {canManageProviders &&
                 driver === "codex" &&
                 !driverLocks?.configKeys.has("setupMode") ? (
                   <Button

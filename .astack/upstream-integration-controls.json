@@ -82,7 +82,8 @@
     "apps/server/src/provider/ClaudeCapabilitiesProbe.test.ts",
     "apps/web/src/onboarding/firstRun.logic.test.ts",
     "apps/web/src/localApi.test.ts",
-    "apps/web/src/components/chat/ProviderModelPicker.logic.test.ts"
+    "apps/web/src/components/chat/ProviderModelPicker.logic.test.ts",
+    "apps/web/src/onboarding/welcomePage.logic.test.ts"
   ],
   "links": [
     {
@@ -346,7 +347,8 @@
         "sync-setup-51147",
         "sync-setup-54049",
         "sync-setup-49783",
-        "sync-setup-53015"
+        "sync-setup-53015",
+        "sync-setup-49783-access"
       ]
     },
     {
