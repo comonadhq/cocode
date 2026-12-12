@@ -359,7 +359,11 @@ type ShellQuote = '"' | "'" | "$'";
 
 const REDIRECTION_TOKEN_PREFIX = /^(?:(?:\d+|\*|\{[A-Za-z_][A-Za-z0-9_]*\})?[<>]*|&>?)$/u;
 
-function tokenizeShellCommand(command: string, omitRedirections = false): string[] | null {
+function tokenizeShellCommand(
+  command: string,
+  omitRedirections = false,
+  tokenEnds?: number[],
+): string[] | null {
   const input = command.trim();
   const tokens: string[] = [];
   let current = "";
@@ -371,8 +375,11 @@ function tokenizeShellCommand(command: string, omitRedirections = false): string
   let tokenStarted = false;
   let tokenHasQuotes = false;
   let readingTarget = false;
-  const finishWord = () => {
-    if (!readingTarget) tokens.push(current);
+  const finishWord = (end: number) => {
+    if (!readingTarget) {
+      tokens.push(current);
+      tokenEnds?.push(end);
+    }
     readingTarget = false;
     current = "";
     tokenStarted = false;
@@ -509,7 +516,7 @@ function tokenizeShellCommand(command: string, omitRedirections = false): string
         (tokenHasQuotes || !REDIRECTION_TOKEN_PREFIX.test(current))) ||
         (character === "&" && input[index + 1] === ">"))
     ) {
-      finishWord();
+      finishWord(index);
     }
     if (
       omitRedirections &&
@@ -536,7 +543,7 @@ function tokenizeShellCommand(command: string, omitRedirections = false): string
         tokenStarted = true;
         continue;
       }
-      if (tokenStarted) finishWord();
+      if (tokenStarted) finishWord(index);
       continue;
     }
     current += character;
@@ -552,7 +559,7 @@ function tokenizeShellCommand(command: string, omitRedirections = false): string
   ) {
     return null;
   }
-  if (tokenStarted) finishWord();
+  if (tokenStarted) finishWord(input.length);
   return readingTarget ? null : tokens;
 }
 
@@ -1066,14 +1073,14 @@ type WindowsShellPayload = {
 function windowsShellPayloadProgramName(
   shell: string,
   tokens: ReadonlyArray<string>,
+  textAfter: (index: number) => string,
   start: number,
   depth: number,
   remainingCommand: string | null,
   separator: string | null,
   segmentsRemaining: number,
 ): WindowsShellPayload {
-  const parsePayload = (startIndex: number): string | null => {
-    const firstToken = tokens[startIndex];
+  const parsePayload = (startIndex: number, firstToken = tokens[startIndex]): string | null => {
     if (!firstToken) return null;
     const payload =
       startIndex + 1 < tokens.length && !/\s/u.test(firstToken)
@@ -1088,6 +1095,12 @@ function windowsShellPayloadProgramName(
     for (let index = start; index < tokens.length; index += 1) {
       const option = tokens[index]!.toLowerCase();
       if (option !== "/c" && option !== "/k") continue;
+      const raw = textAfter(index);
+      const lastQuote = raw.lastIndexOf('"');
+      if (raw.startsWith('""') && lastQuote > 1) {
+        const payload = raw.slice(1, lastQuote) + raw.slice(lastQuote + 1);
+        return { matched: true, program: parsePayload(tokens.length, payload) };
+      }
       return {
         matched: true,
         program: parsePayload(index + 1),
@@ -1368,10 +1381,9 @@ function parseCommandProgramName(
       ? commandSplit.firstCommand.match(/^[\w.-]+(?:\\[\w.-]+)+(?=\s|[<>]|$)/u)?.[0]
       : undefined);
   if (windowsPath) return staticProgramName(windowsPath);
-  const tokens = tokenizeShellCommand(
-    withoutShellLineContinuations(commandSplit.firstCommand),
-    true,
-  );
+  const commandText = withoutShellLineContinuations(commandSplit.firstCommand).trim();
+  const tokenEnds: number[] | undefined = commandText.includes('""') ? [] : undefined;
+  const tokens = tokenizeShellCommand(commandText, true, tokenEnds);
   if (tokens === null) return null;
   if (
     tokens.length === 1 &&
@@ -1536,6 +1548,7 @@ function parseCommandProgramName(
       const payload = windowsShellPayloadProgramName(
         lowerTokenProgram,
         tokens,
+        (position) => commandText.slice(tokenEnds?.[position] ?? commandText.length).trimStart(),
         index + 1,
         depth,
         commandSplit.remainingCommand,

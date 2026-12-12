@@ -25,6 +25,8 @@ describe("commandProgramName", () => {
     ["cmd /c env FOO=1 git status", "git"],
     ['powershell -Command ".venv\\Scripts\\python.exe -m pytest"', "python.exe"],
     ['cmd /c "node_modules\\.bin\\vitest run"', "vitest"],
+    ['cmd /s /c ""C:\\Program Files\\Git\\cmd\\git.exe" status"', "git.exe"],
+    ['cmd /c "C:\\Python312\\python scripts\\build.bat"', "python"],
     ["my\\tool --version", "mytool"],
     ["cmd /c bash -lc 'git status'", "git"],
     ["pwsh -NoProfile -Command Start-Process -FilePath git", "git"],
