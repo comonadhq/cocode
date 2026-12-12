@@ -5070,6 +5070,30 @@
     {
       "path": "packages/client-runtime/src/state/cachePersistence.ts",
       "obligation": "SYNC-FIX-51328"
+    },
+    {
+      "path": "apps/mobile/src/state/preview.ts",
+      "obligation": "SYNC-FIX-50624"
+    },
+    {
+      "path": "apps/server/src/preview/Manager.test.ts",
+      "obligation": "SYNC-FIX-50624"
+    },
+    {
+      "path": "apps/server/src/preview/Manager.ts",
+      "obligation": "SYNC-FIX-50624"
+    },
+    {
+      "path": "apps/web/src/previewStateStore.test.ts",
+      "obligation": "SYNC-FIX-50624"
+    },
+    {
+      "path": "apps/web/src/previewStateStore.ts",
+      "obligation": "SYNC-FIX-50624"
+    },
+    {
+      "path": "packages/contracts/src/preview.ts",
+      "obligation": "SYNC-FIX-50624"
     }
   ],
   "domain": {
@@ -5316,7 +5340,8 @@
         "SYNC-FIX-52574",
         "SYNC-FIX-52809",
         "SYNC-FIX-52840",
-        "SYNC-FIX-51328"
+        "SYNC-FIX-51328",
+        "SYNC-FIX-50624"
       ]
     }
   },

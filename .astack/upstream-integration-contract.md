@@ -400,3 +400,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52840] Separate file links from prose after a dash.
 
 [criterion:SYNC-FIX-51328] Limit open thread cache writes to one per two minutes.
+
+[criterion:SYNC-FIX-50624] Refresh navigation after a page fails.
