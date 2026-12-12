@@ -4274,6 +4274,10 @@
     {
       "path": "packages/client-runtime/src/composerModelMentions.ts",
       "obligation": "SYNC-MENTION"
+    },
+    {
+      "path": "apps/server/src/workspace/WorkspaceEntries.test.ts",
+      "obligation": "SYNC-WORKSPACE-SEARCH"
     }
   ],
   "domain": {

@@ -200,7 +200,8 @@
     "packages/source-control-gitlab/src/server/gitLabMergeRequestJson.test.ts",
     "apps/server/src/workspace/WorkspaceFolders.test.ts",
     "packages/shared/src/schemaJson.test.ts",
-    "packages/client-runtime/src/composerModelMentions.test.ts"
+    "packages/client-runtime/src/composerModelMentions.test.ts",
+    "apps/server/src/workspace/WorkspaceEntries.test.ts"
   ],
   "links": [
     {
@@ -732,7 +733,8 @@
         "sync-workspace-search-51005",
         "sync-workspace-search-50631",
         "sync-workspace-search-52888",
-        "sync-workspace-search-53442"
+        "sync-workspace-search-53442",
+        "sync-workspace-search-52932"
       ]
     },
     {
