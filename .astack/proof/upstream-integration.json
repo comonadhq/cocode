@@ -4370,6 +4370,10 @@
     {
       "path": "packages/shared/src/legacyTextEncoding.ts",
       "obligation": "SYNC-ENCODING"
+    },
+    {
+      "path": "apps/web/src/composer-logic.test.ts",
+      "obligation": "SYNC-SUGGESTIONS"
     }
   ],
   "domain": {
@@ -4498,7 +4502,8 @@
         "SYNC-EPUB-READER",
         "SYNC-ATTACHMENT-TYPE",
         "SYNC-CSV",
-        "SYNC-ENCODING"
+        "SYNC-ENCODING",
+        "SYNC-SUGGESTIONS"
       ]
     }
   },

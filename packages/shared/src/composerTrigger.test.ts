@@ -126,9 +126,22 @@ describe("detectComposerTrigger", () => {
     "about €20",
     "raise $10k",
     "$1,000",
+    "*about $20/month*",
+    "**Total: $5**",
+    "~~was $10~~",
+    'it costs "around $5k"',
+    "it costs “around $5k”",
+    "budget $5k…",
+    "es kostet „rund €50“",
+    "es kostet »rund €50«",
+    "a £1.2bn",
+    "about $40mn",
+    "worth $3tn.",
+    "only $5+tax",
+    "£20+VAT/month",
     "£2e6",
     "raise $10k.",
-  ])("does not open the skill menu for the amount in %j", (text) =>
+  ])("[control:sync-suggestions-52703] does not open the skill menu for the amount in %j", (text) =>
     expect(detectComposerTrigger(text, text.length)).toBeNull(),
   );
 
