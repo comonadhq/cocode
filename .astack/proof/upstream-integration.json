@@ -3666,6 +3666,14 @@
     {
       "path": "apps/server/src/orchestration-v2/ShellStream.ts",
       "obligation": "SYNC-COST"
+    },
+    {
+      "path": "packages/source-control-azure-devops/src/server/AzureDevOpsIssueTracker.test.ts",
+      "obligation": "SYNC-COST"
+    },
+    {
+      "path": "packages/source-control-azure-devops/src/server/AzureDevOpsIssueTracker.ts",
+      "obligation": "SYNC-COST"
     }
   ],
   "domain": {

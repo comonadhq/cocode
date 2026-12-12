@@ -1,6 +1,9 @@
 import { describe, expect, it } from "@effect/vitest";
 import { requirePresent } from "@cocode/shared/testing/requirePresent";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
+import * as TestClock from "effect/testing/TestClock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as FileSystem from "effect/FileSystem";
@@ -135,14 +138,19 @@ function answer(args: ReadonlyArray<string>): string {
   throw new Error(`unexpected az invocation ${args.join(" ")}`);
 }
 
-function tracker(onExecute: (args: ReadonlyArray<string>, stdin: string | undefined) => string) {
+function tracker(
+  onExecute: (args: ReadonlyArray<string>, stdin: string | undefined) => string,
+  release: Effect.Effect<void> = Effect.void,
+) {
   return AzureDevOpsIssueTracker.make.pipe(
     Effect.provide(
       Layer.mergeAll(
         NodeFileSystem.layer,
         Layer.mock(AzureDevOpsCli.AzureDevOpsCli)({
           execute: ({ args, stdin }) =>
-            Effect.succeed(TestSourceControlHost.processOutput(onExecute(args, stdin))),
+            Effect.sync(() => TestSourceControlHost.processOutput(onExecute(args, stdin))).pipe(
+              Effect.tap(() => release),
+            ),
         }),
       ),
     ),
@@ -153,16 +161,24 @@ describe("AzureDevOpsIssueTracker", () => {
   it.effect("maps a work item, its conversation and revisions to the neutral issue shape", () =>
     Effect.gen(function* () {
       const seen: string[][] = [];
+      const release = yield* Deferred.make<void>();
       const api = yield* tracker((args) => {
         seen.push([...args]);
         return answer(args);
-      });
-      const issue = yield* api.getIssue({
-        cwd: "/w",
-        host: "dev.azure.com",
-        scope: "acme/Web App",
-        key: "7",
-      });
+      }, Deferred.await(release));
+      const reading = yield* Effect.forkChild(
+        api.getIssue({
+          cwd: "/w",
+          host: "dev.azure.com",
+          scope: "acme/Web App",
+          key: "7",
+        }),
+      );
+      yield* TestClock.adjust(0);
+      expect(seen).toHaveLength(4);
+      yield* Deferred.succeed(release, undefined);
+      const issue = yield* Fiber.join(reading);
+      expect(seen).toHaveLength(5);
       // Every command names the organization rather than detecting it from the checkout.
       for (const args of seen) {
         expect(args).toContain("https://dev.azure.com/acme");
@@ -220,6 +236,45 @@ describe("AzureDevOpsIssueTracker", () => {
         },
       ]);
     }),
+  );
+
+  it.effect(
+    "[control:sync-cost-51145-bf5215] fails a detail on its workflow, then its item, before its comments or history",
+    () =>
+      Effect.gen(function* () {
+        const broken = new Set<string>();
+        const api = yield* AzureDevOpsIssueTracker.make.pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              NodeFileSystem.layer,
+              Layer.mock(AzureDevOpsCli.AzureDevOpsCli)({
+                execute: ({ args }) => {
+                  const resource = args[args.indexOf("--resource") + 1] ?? "";
+                  return broken.has(resource)
+                    ? Effect.fail(
+                        new AzureDevOpsCli.AzureDevOpsCommandFailedError({
+                          operation: "execute",
+                          command: "az",
+                          cwd: "/w",
+                          argumentCount: args.length,
+                          cause: `${resource} unavailable`,
+                        }),
+                      )
+                    : Effect.succeed(TestSourceControlHost.processOutput(answer(args)));
+                },
+              }),
+            ),
+          ),
+        );
+        const target = { cwd: "/w", host: "dev.azure.com", key: "7" };
+        broken.add("comments").add("updates");
+        const elsewhere = yield* Effect.flip(api.getIssue({ ...target, scope: "acme/Other" }));
+        expect(elsewhere).toMatchObject({ operation: "getIssue", reason: "not-found" });
+        broken.add("workitemtypes");
+        const workflow = yield* Effect.flip(api.getIssue({ ...target, scope: "acme/Other" }));
+        expect(workflow).toMatchObject({ operation: "getIssue", reason: "failed" });
+        expect(workflow.cause).toMatchObject({ cause: "workitemtypes unavailable" });
+      }),
   );
 
   it.effect("reads a Bug's text from Repro Steps when it has no Description", () =>
