@@ -7,6 +7,7 @@ import {
 } from "./markdownLinks.ts";
 
 import {
+  absoluteFilePathMatches,
   inlineCodeFilePathCandidate,
   isMarkdownFileLinkLabel,
   parseMarkdownFileLink,
@@ -19,6 +20,23 @@ describe("isMarkdownFileLinkLabel", () => {
     ["example.ts:12", "/repo/src/example.ts:12", true],
   ])("classifies %s for %s", (label, href, expected) => {
     expect(isMarkdownFileLinkLabel(label, href)).toBe(expected);
+  });
+});
+
+describe("absoluteFilePathMatches", () => {
+  it.each(["“/tmp/file.ts”", "‘/tmp/file.ts’", "«/tmp/file.ts»", "„/tmp/file.ts”"])(
+    "[control:sync-fix-52561] excludes typographic quotes from %s",
+    (quoted) => {
+      expect(absoluteFilePathMatches(`see ${quoted} now`)).toEqual([
+        { index: 5, path: "/tmp/file.ts" },
+      ]);
+    },
+  );
+
+  it("leaves an ellipsis after a complete file name outside the link", () => {
+    expect(absoluteFilePathMatches("see /tmp/file.ts… and more")).toEqual([
+      { index: 4, path: "/tmp/file.ts" },
+    ]);
   });
 });
 
