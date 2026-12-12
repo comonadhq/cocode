@@ -361,7 +361,7 @@ const REDIRECTION_TOKEN_PREFIX = /^(?:(?:\d+|\*|\{[A-Za-z_][A-Za-z0-9_]*\})?[<>]
 
 function tokenizeShellCommand(
   command: string,
-  omitRedirections = false,
+  labelContext?: CommandProgramContext,
   tokenEnds?: number[],
 ): string[] | null {
   const input = command.trim();
@@ -375,8 +375,14 @@ function tokenizeShellCommand(
   let tokenStarted = false;
   let tokenHasQuotes = false;
   let readingTarget = false;
+  let windowsLauncher = false;
   const finishWord = (end: number) => {
     if (!readingTarget) {
+      if (tokens.length === 0) {
+        windowsLauncher = WINDOWS_SHELL_PROGRAMS.has(
+          current.split(/[\\/]/u).at(-1)?.toLowerCase() ?? "",
+        );
+      }
       tokens.push(current);
       tokenEnds?.push(end);
     }
@@ -412,7 +418,11 @@ function tokenizeShellCommand(
     }
     if (character === "\\" && quote !== "'") {
       const nextCharacter = input[index + 1];
-      const isWindowsPath = quote === null && /^(?:[A-Za-z]:|\.{1,2})(?:\\[^\s]*)?$/u.test(current);
+      const isWindowsPath =
+        quote === null &&
+        (labelContext === "windows" ||
+          (windowsLauncher && !/\s/u.test(nextCharacter ?? " ")) ||
+          /^(?:[A-Za-z]:|\.{1,2})(?:\\[^\s]*)?$/u.test(current));
       if (
         (quote === '"' || isWindowsPath) &&
         nextCharacter !== undefined &&
@@ -519,7 +529,7 @@ function tokenizeShellCommand(
       finishWord(index);
     }
     if (
-      omitRedirections &&
+      labelContext !== undefined &&
       substitutionDepth === 0 &&
       parameterExpansionDepth === 0 &&
       (character === "<" || character === ">" || character === "&") &&
@@ -1193,7 +1203,7 @@ function literalCommandAliasProgramName(command: string): string | null {
     const commandSplit = splitFirstShellCommand(commandWithoutComments);
     const tokens = tokenizeShellCommand(
       withoutShellLineContinuations(commandSplit.firstCommand),
-      true,
+      "shell",
     );
     if (tokens === null) return null;
 
@@ -1373,17 +1383,13 @@ function parseCommandProgramName(
     segmentsRemaining,
   );
   if (powerShellAssignment.matched) return powerShellAssignment.program;
-  const windowsPath =
-    commandSplit.firstCommand.match(
-      /^\s*((?:\.{1,2}|%[A-Za-z_][A-Za-z0-9_]*%|\$env:[A-Za-z_][A-Za-z0-9_]*)\\\S+)/iu,
-    )?.[1] ??
-    (context === "windows"
-      ? commandSplit.firstCommand.match(/^[\w.-]+(?:\\[\w.-]+)+(?=\s|[<>]|$)/u)?.[0]
-      : undefined);
+  const windowsPath = commandSplit.firstCommand.match(
+    /^\s*((?:\.{1,2}|%[A-Za-z_][A-Za-z0-9_]*%|\$env:[A-Za-z_][A-Za-z0-9_]*)\\\S+)/iu,
+  )?.[1];
   if (windowsPath) return staticProgramName(windowsPath);
   const commandText = withoutShellLineContinuations(commandSplit.firstCommand).trim();
   const tokenEnds: number[] | undefined = commandText.includes('""') ? [] : undefined;
-  const tokens = tokenizeShellCommand(commandText, true, tokenEnds);
+  const tokens = tokenizeShellCommand(commandText, context, tokenEnds);
   if (tokens === null) return null;
   if (
     tokens.length === 1 &&
