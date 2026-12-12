@@ -392,3 +392,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-52478] Separate file links joined by punctuation.
 
 [criterion:SYNC-FIX-52561] Match quoted paths before an ellipsis.
+
+[criterion:SYNC-FIX-52574] Open links to files with punctuation in their names.

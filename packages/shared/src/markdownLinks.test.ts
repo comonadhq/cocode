@@ -49,6 +49,11 @@ describe("inlineCodeFilePathCandidate", () => {
     ["origin/main", null],
     ["z-ai/glm-5.3", null],
     ["docker/Dockerfile", "docker/Dockerfile"],
+    ["!dist/index.js", null],
+    ["src/a.ts,src/b.ts", null],
+    ["make&&./run.sh", null],
+    ["docs/R&D/notes.md", null],
+    ["odd/C%23.md", null],
     // regression: #30757 an agent's shortened path is not a file
     ["/tmp/claude-1000/...", null],
     // regression: #37740 absolute paths with spaces are files, commands are not
@@ -60,6 +65,14 @@ describe("inlineCodeFilePathCandidate", () => {
   ])("[control:sync-fix-51867] distinguishes file paths from code in %s", (source, candidate) => {
     expect(inlineCodeFilePathCandidate(source)).toBe(candidate);
   });
+
+  it.each([
+    ["docs/My%20File.md", "/workspace/docs/My File.md"],
+    ["pages/posts/%5Bid%5D.tsx", "/workspace/pages/posts/[id].tsx"],
+  ])("resolves the encoded path %s in inline code", (code, target) => {
+    const candidate = inlineCodeFilePathCandidate(code);
+    expect(resolveMarkdownFileLinkTarget(candidate ?? undefined, "/workspace")).toBe(target);
+  });
 });
 
 describe("parseMarkdownFileLink", () => {
@@ -69,7 +82,12 @@ describe("parseMarkdownFileLink", () => {
     ["app/(marketing)/page.tsx:12", "app/(marketing)/page.tsx"],
     ["pages/posts/%5Bid%5D.tsx", "pages/posts/[id].tsx"],
     ["~\\@work\\notes.md", "~/@work/notes.md"],
-  ])("recognizes %s as a file", (href, path) => {
+    ["docs/R&D/notes.md", "docs/R&D/notes.md"],
+    ["it's.md", "it's.md"],
+    ["a,b.md", "a,b.md"],
+    ["hi!.md", "hi!.md"],
+    ["odd/C%23.md", "odd/C#.md"],
+  ])("[control:sync-fix-52574] recognizes %s as a file", (href, path) => {
     expect(parseMarkdownFileLink(href)?.path).toBe(path);
   });
 
@@ -81,7 +99,6 @@ describe("parseMarkdownFileLink", () => {
     },
   );
 
-  // regression: #41223 names the parser rejects bare; the composer adds `./` to them
   it.each(["C#/Program.cs"])("resolves the composer's link to %s", (path) => {
     const destination = /\]\((.*)\)$/.exec(serializeComposerFileLink(path))?.[1];
     expect(resolveMarkdownFileLinkTarget(destination ?? "", "/workspace/project")).toBe(
@@ -93,6 +110,9 @@ describe("parseMarkdownFileLink", () => {
     "https://example.com/docs",
     "TODO:12",
     "me@example.com",
+    "Q&A",
+    "foo&bar",
+    "?a=1&b=2",
     "sandbox://server/share/notes.txt",
     "sandbox:/%2Fserver/share/notes.txt",
     "sandbox:/%5Cserver/share/notes.txt",

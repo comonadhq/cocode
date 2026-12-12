@@ -5062,6 +5062,10 @@
     {
       "path": "packages/shared/src/threadLinks.ts",
       "obligation": "SYNC-FIX-52410"
+    },
+    {
+      "path": "packages/shared/src/codexFileCitations.test.ts",
+      "obligation": "SYNC-FIX-52574"
     }
   ],
   "domain": {
@@ -5304,7 +5308,8 @@
         "SYNC-FIX-51867",
         "SYNC-FIX-52410",
         "SYNC-FIX-52478",
-        "SYNC-FIX-52561"
+        "SYNC-FIX-52561",
+        "SYNC-FIX-52574"
       ]
     }
   },
