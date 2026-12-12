@@ -234,7 +234,8 @@
     "apps/web/src/components/media/MediaVideoPlayer.browser.test.tsx",
     "apps/web/src/components/settings/SettingsSidebarNav.composition.browser.test.tsx",
     "apps/web/src/browser/BrowserDeviceToolbar.browser.test.tsx",
-    "apps/web/src/components/desktop/DesktopWebLinkCoordinator.browser.test.tsx"
+    "apps/web/src/components/desktop/DesktopWebLinkCoordinator.browser.test.tsx",
+    "apps/web/src/components/settings/useProjectScriptSettings.browser.test.tsx"
   ],
   "links": [
     {
@@ -1033,6 +1034,10 @@
     {
       "criterion": "SYNC-SCRIPT-EDIT",
       "controls": ["sync-script-edit-52462"]
+    },
+    {
+      "criterion": "SYNC-SCRIPT-RESET",
+      "controls": ["sync-script-reset-52594"]
     }
   ]
 }

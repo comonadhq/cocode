@@ -4582,6 +4582,14 @@
     {
       "path": "apps/web/src/components/desktop/DesktopWebLinkCoordinator.tsx",
       "obligation": "SYNC-WEB-LINK-HOST"
+    },
+    {
+      "path": "apps/web/src/components/settings/useProjectScriptSettings.browser.test.tsx",
+      "obligation": "SYNC-SCRIPT-RESET"
+    },
+    {
+      "path": "apps/web/src/components/settings/useProjectScriptSettings.ts",
+      "obligation": "SYNC-SCRIPT-RESET"
     }
   ],
   "domain": {
@@ -4741,7 +4749,8 @@
         "SYNC-SETTINGS-SEARCH",
         "SYNC-VIEWPORT-EDIT",
         "SYNC-WEB-LINK-HOST",
-        "SYNC-SCRIPT-EDIT"
+        "SYNC-SCRIPT-EDIT",
+        "SYNC-SCRIPT-RESET"
       ]
     }
   },
