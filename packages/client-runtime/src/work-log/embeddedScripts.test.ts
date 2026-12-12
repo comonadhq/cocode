@@ -181,6 +181,9 @@ describe("embeddedScripts", () => {
     ["PowerShell script arguments", "pwsh ./build.ps1 -c Release"],
     ["a Bun option value", "bun --preload -e file.ts"],
     ["PowerShell input from stdin", "pwsh -c -"],
+    ["an abbreviated file parameter", "pwsh -Fi build.ps1 -c Release"],
+    ["an encoded command", "pwsh -ec encoded -c ignored"],
+    ["arguments after a version query", "pwsh -v ignored -c ignored"],
     ["a module", `python3 -m json.tool <<EOF\n{}\nEOF`],
     ["a SQL file", `psql -f migrate.sql <<EOF\ny\nEOF`],
     ["a SQL file given with =", `psql --file=migrate.sql <<EOF\ny\nEOF`],
@@ -244,6 +247,7 @@ describe("embeddedScripts", () => {
 describe("interpreter options before inline scripts", () => {
   it.each([
     ['pwsh -NoP -exec bypass -c "Get-Date"', "powershell", "Get-Date"],
+    ['powershell.exe -NoProfile -CoMm "Get-Date"', "powershell", "Get-Date"],
     ["fish -C 'set -x CI 1' --debug-output log -c 'git status'", "fish", "git status"],
     ['pwsh -SettingsFile s.json -c "Get-Date"', "powershell", "Get-Date"],
     ["bun --cwd dir -e 'console.log(1)'", "typescript", "console.log(1)"],

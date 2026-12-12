@@ -59,7 +59,7 @@ const POWERSHELL_PARAMETERS: ReadonlyArray<readonly [string, string, ...string[]
   ["workingdirectory", "wo", "wd"],
 ];
 const POWERSHELL_FLAGS = new Set(["mta", "nologo", "noninteractive", "noprofile", "sta"]);
-const POWERSHELL_OPTIONS_WITH_VALUE = new Set([
+export const POWERSHELL_OPTIONS_WITH_VALUE: ReadonlySet<string> = new Set([
   "configurationfile",
   "configurationname",
   "custompipename",
@@ -73,11 +73,11 @@ const POWERSHELL_OPTIONS_WITH_VALUE = new Set([
 ]);
 
 // pwsh prints its version and exits at -Version; Windows PowerShell reads a version value and runs.
-function isPwshVersion(shell: string, parameter: string | null): boolean {
+export function isPwshVersion(shell: string, parameter: string | null): boolean {
   return parameter === "version" && shell.startsWith("pwsh");
 }
 
-function powerShellParameter(token: string): string | null {
+export function powerShellParameter(token: string): string | null {
   if (!token.startsWith("-")) return null;
   const key = token.slice(1).toLowerCase();
   for (const [name, shortest, ...aliases] of POWERSHELL_PARAMETERS) {
@@ -85,11 +85,6 @@ function powerShellParameter(token: string): string | null {
     if (key.length >= shortest.length && name.startsWith(key)) return name;
   }
   return null;
-}
-
-export function isPowerShellValueOption(token: string): boolean {
-  const parameter = powerShellParameter(token);
-  return parameter !== null && POWERSHELL_OPTIONS_WITH_VALUE.has(parameter);
 }
 
 const START_PROCESS_FLAGS = new Set([

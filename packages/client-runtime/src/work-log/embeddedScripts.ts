@@ -8,7 +8,13 @@ import {
   type WordPart,
 } from "unbash";
 
-import { FISH_SHORT_FLAGS, FISH_VALUE_OPTIONS, isPowerShellValueOption } from "./commandLabel.ts";
+import {
+  FISH_SHORT_FLAGS,
+  FISH_VALUE_OPTIONS,
+  POWERSHELL_OPTIONS_WITH_VALUE,
+  isPwshVersion,
+  powerShellParameter,
+} from "./commandLabel.ts";
 
 /** starts[i]..ends[i] spans the original spelling of text[i], including escapes. */
 export interface EmbeddedScript {
@@ -37,7 +43,7 @@ interface Interpreter {
   readonly language: string;
   readonly inline: (flag: string) => boolean;
   readonly shortFlags?: RegExp;
-  readonly valueOptions?: Pick<ReadonlySet<string>, "has">;
+  readonly valueOptions?: ReadonlySet<string>;
   readonly scriptFileOptions?: ReadonlySet<string>;
   /** A script file named `-` is read from stdin. */
   readonly stdinScriptFile?: boolean;
@@ -45,8 +51,6 @@ interface Interpreter {
   readonly positionalScript?: number;
   readonly repeatable?: boolean;
   readonly subcommand?: string;
-  /** PowerShell matches parameters case-insensitively; the lists above are lowercase. */
-  readonly ignoreCase?: boolean;
 }
 
 const MAX_DEPTH = 4;
@@ -206,11 +210,10 @@ const INTERPRETERS: Record<string, Interpreter> = {
   },
   pwsh: {
     language: "powershell",
-    inline: flagIn("-c", "-command"),
-    valueOptions: { has: isPowerShellValueOption },
-    scriptFileOptions: new Set(["-f", "-file", "-encodedcommand"]),
+    inline: flagIn("command"),
+    valueOptions: POWERSHELL_OPTIONS_WITH_VALUE,
+    scriptFileOptions: new Set(["file", "encodedcommand"]),
     stdin: "never",
-    ignoreCase: true,
   },
   psql: {
     ...SQL_SHELL,
@@ -463,7 +466,7 @@ function interpreterArgs(
   let useStdin = false;
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index]!;
-    const flag = interpreter.ignoreCase ? arg.value.toLowerCase() : arg.value;
+    const flag = arg.value;
     if (!optionsEnded && (flag === "--" || (shellInline && flag === "-"))) {
       optionsEnded = true;
       continue;
@@ -474,6 +477,10 @@ function interpreterArgs(
       flag !== "-"
     ) {
       let [name = flag, value] = flag.startsWith("--") ? flag.split(/=(.*)/su) : [flag];
+      if (interpreter.language === "powershell") {
+        name = powerShellParameter(name) ?? name;
+        if (isPwshVersion(program, name)) return { scripts, scriptFromFile: false };
+      }
       const at = interpreter.shortFlags?.exec(flag)?.[0].length;
       if (at && at < flag.length) [name, value] = [`-${flag[at]}`, flag.slice(at + 1) || undefined];
       if (interpreter.scriptFileOptions?.has(name)) {
