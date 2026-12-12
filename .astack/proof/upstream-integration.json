@@ -3166,6 +3166,14 @@
     {
       "path": "packages/contracts/src/keybindings.test.ts",
       "obligation": "SYNC-CITE"
+    },
+    {
+      "path": "apps/web/src/components/chat/assistantCitationCommentDismissal.test.ts",
+      "obligation": "SYNC-CITE"
+    },
+    {
+      "path": "apps/web/src/components/chat/assistantCitationCommentDismissal.ts",
+      "obligation": "SYNC-CITE"
     }
   ],
   "domain": {

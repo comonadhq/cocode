@@ -29,7 +29,7 @@ import { ContextChip, ContextChipAction, ContextChipLabel } from "../ContextChip
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import {
   AssistantCitationCommentEditor,
-  type AssistantCitationCommentDictation,
+  type AssistantCitationCommentEditorHandle,
 } from "./AssistantCitationCommentEditor";
 import { resolveAssistantCitationCommentDismissal } from "./assistantCitationCommentDismissal";
 import { observeAssistantCitationCommentSource } from "./AssistantCitationSource";
@@ -190,7 +190,7 @@ export function AssistantCitationChip({
   const commentInputRef = useRef<HTMLTextAreaElement>(null);
   const commentPopupRef = useRef<HTMLDivElement>(null);
   const draftCommentRef = useRef<string | null>(null);
-  const dictationRef = useRef<AssistantCitationCommentDictation>(null);
+  const editorRef = useRef<AssistantCitationCommentEditorHandle>(null);
   const [unavailableSourceAnchor, setUnavailableSourceAnchor] =
     useState<AssistantCitationSourceAnchor | null>(null);
   const commentOpen = commentEditor?.open ?? false;
@@ -207,13 +207,14 @@ export function AssistantCitationChip({
       savedComment: citation.comment,
     });
     if (dismissal.kind === "commit") return commentEditor?.onSave(dismissal.comment) ?? true;
-    return dismissal.kind !== "keep-open";
+    if (dismissal.kind === "confirm-discard") editorRef.current?.confirmDiscard();
+    return dismissal.kind === "close";
   };
   // Closing unmounts the editor, which would discard its dictation, so it stays open until that lands.
   const settleDraftOnClose = (reason: string): boolean => {
     const finishing =
       reason !== "escape-key" &&
-      dictationRef.current?.finish((comment) => {
+      editorRef.current?.finish((comment) => {
         draftCommentRef.current = comment;
         if (settleDraft(reason)) commentEditor?.onOpenChange(false);
       });
@@ -329,7 +330,7 @@ export function AssistantCitationChip({
                 key={serializeAssistantCitation(citation)}
                 citation={citation}
                 inputRef={commentInputRef}
-                dictationRef={dictationRef}
+                editorRef={editorRef}
                 onDraftChange={(comment) => {
                   draftCommentRef.current = comment;
                   commentEditor.onDraftChange?.(comment);

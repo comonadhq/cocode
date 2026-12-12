@@ -1,6 +1,8 @@
 import { ASSISTANT_CITATION_MAX_COMMENT_LENGTH, type AssistantCitation } from "@cocode/contracts";
 import { use, useImperativeHandle, useRef, useState, type Ref, type RefObject } from "react";
 
+import { flushSync } from "react-dom";
+import { resolveAssistantCitationCommentDismissal } from "./assistantCitationCommentDismissal";
 import { ComposerDictationLevel } from "./ComposerSpeechButton";
 import {
   TextFieldDictationCover,
@@ -13,8 +15,9 @@ import { ComposerContextActionsContext } from "../composerContextActions";
 import { Button } from "../ui/button";
 
 /** Lets the popover finish a running dictation, instead of discarding it, when it is dismissed. */
-export type AssistantCitationCommentDictation = {
+export type AssistantCitationCommentEditorHandle = {
   /** False when nothing is being dictated; otherwise `settle` gets the comment once it is transcribed. */
+  confirmDiscard: () => void;
   finish: (settle: (comment: string) => void) => boolean;
 };
 
@@ -25,7 +28,7 @@ export function AssistantCitationCommentEditor({
   onSubmitAndSend,
   onCancel,
   onDraftChange,
-  dictationRef,
+  editorRef,
 }: {
   citation: AssistantCitation;
   inputRef?: RefObject<HTMLTextAreaElement | null>;
@@ -33,9 +36,11 @@ export function AssistantCitationCommentEditor({
   onSubmitAndSend?: (comment: string) => boolean;
   onCancel: () => void;
   onDraftChange?: (comment: string) => void;
-  dictationRef?: Ref<AssistantCitationCommentDictation>;
+  editorRef?: Ref<AssistantCitationCommentEditorHandle>;
 }) {
   const [comment, setComment] = useState(citation.comment ?? "");
+  const [confirmingDiscard, setConfirmingDiscard] = useState(false);
+  const keepEditingRef = useRef<HTMLButtonElement>(null);
   const localInputRef = useRef<HTMLTextAreaElement | null>(null);
   const textareaRef = inputRef ?? localInputRef;
   const { environmentId, projectId } = use(ComposerContextActionsContext);
@@ -58,7 +63,29 @@ export function AssistantCitationCommentEditor({
     textareaRef,
     onTextChange: updateComment,
   });
-  useImperativeHandle(dictationRef, () => ({
+  const confirmDiscard = () => {
+    flushSync(() => setConfirmingDiscard(true));
+    keepEditingRef.current?.focus();
+  };
+  const discard = () => {
+    speech.cancel();
+    onCancel();
+  };
+  const cancel = () => {
+    const dismissal = resolveAssistantCitationCommentDismissal({
+      draft: comment,
+      savedComment: citation.comment,
+      reason: "escape-key",
+    });
+    if (dismissal.kind === "confirm-discard") confirmDiscard();
+    else discard();
+  };
+  const keepEditing = () => {
+    flushSync(() => setConfirmingDiscard(false));
+    textareaRef.current?.focus();
+  };
+  useImperativeHandle(editorRef, () => ({
+    confirmDiscard,
     finish: (settle) => {
       if (!speech.blocksSubmission || speech.preparing) return false;
       speech.submitAfterDictation(settle);
@@ -85,8 +112,9 @@ export function AssistantCitationCommentEditor({
         if (event.nativeEvent.isComposing || event.keyCode === 229) return;
         if (event.key === "Escape") {
           event.preventDefault();
-          if (speech.state.phase !== "idle") speech.cancel();
-          else onCancel();
+          if (confirmingDiscard) keepEditing();
+          else if (speech.state.phase !== "idle") speech.cancel();
+          else cancel();
         }
       }}
     >
@@ -102,7 +130,14 @@ export function AssistantCitationCommentEditor({
           dir={textDirection(comment)}
           className="field-sizing-content block max-h-40 min-h-16 w-full resize-none bg-transparent px-1 py-1.5 text-base outline-none placeholder:text-muted-foreground sm:text-sm"
           value={comment}
-          onChange={(event) => updateComment(event.currentTarget.value)}
+          onChange={(event) => {
+            setConfirmingDiscard(false);
+            updateComment(event.currentTarget.value);
+          }}
+          onPointerDown={() => setConfirmingDiscard(false)}
+          onFocus={() => {
+            if (confirmingDiscard) keepEditingRef.current?.focus();
+          }}
           onKeyDown={(event) => {
             if (
               event.key === "Enter" &&
@@ -136,26 +171,39 @@ export function AssistantCitationCommentEditor({
           />
         ) : null}
         <TextFieldSpeechControls speech={speech} />
-        <div className="flex gap-2">
-          <Button
-            variant="outline"
-            size="xs"
-            // Escape cancels; keep Tab from the comment on Save so Enter cannot discard a new citation.
-            tabIndex={-1}
-            onPointerDown={(event) => event.preventDefault()}
-            onClick={onCancel}
-          >
-            Cancel
-          </Button>
-          <Button
-            size="xs"
-            disabled={speech.preparing || (commentTooLong && !speech.blocksSubmission)}
-            onPointerDown={(event) => event.preventDefault()}
-            onClick={submit}
-          >
-            {commentTooLong ? "Shorten comment" : "Save"}
-          </Button>
-        </div>
+        {confirmingDiscard ? (
+          <>
+            <p role="status" className="me-auto text-xs text-muted-foreground">
+              Discard your comment?
+            </p>
+            <Button variant="destructive-outline" size="xs" onClick={discard}>
+              Discard
+            </Button>
+            <Button ref={keepEditingRef} size="xs" onClick={keepEditing}>
+              Keep editing
+            </Button>
+          </>
+        ) : (
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              size="xs"
+              tabIndex={-1}
+              onPointerDown={(event) => event.preventDefault()}
+              onClick={cancel}
+            >
+              Cancel
+            </Button>
+            <Button
+              size="xs"
+              disabled={speech.preparing || (commentTooLong && !speech.blocksSubmission)}
+              onPointerDown={(event) => event.preventDefault()}
+              onClick={submit}
+            >
+              {commentTooLong ? "Shorten comment" : "Save"}
+            </Button>
+          </div>
+        )}
       </div>
     </div>
   );
