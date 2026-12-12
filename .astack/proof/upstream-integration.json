@@ -3242,6 +3242,14 @@
     {
       "path": "apps/web/src/terminal/ghostty/renderer.ts",
       "obligation": "SYNC-TERMINAL"
+    },
+    {
+      "path": "apps/web/src/reviewCommentContext.test.ts",
+      "obligation": "SYNC-QUOTE"
+    },
+    {
+      "path": "apps/web/src/reviewCommentContext.ts",
+      "obligation": "SYNC-QUOTE"
     }
   ],
   "domain": {
@@ -3329,7 +3337,8 @@
         "SYNC-WRITING",
         "SYNC-CITE",
         "SYNC-DIFF",
-        "SYNC-TERMINAL"
+        "SYNC-TERMINAL",
+        "SYNC-QUOTE"
       ]
     }
   },

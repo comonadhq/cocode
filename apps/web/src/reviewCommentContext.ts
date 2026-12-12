@@ -68,7 +68,7 @@ export function buildFileReviewComment(input: {
 }): ReviewCommentContext {
   const startLine = Math.max(1, Math.min(input.startLine, input.endLine));
   const endLine = Math.max(startLine, Math.max(input.startLine, input.endLine));
-  const selectedLines = input.contents.split("\n").slice(startLine - 1, endLine);
+  const selectedLines = input.contents.split(/\r\n|\r|\n/).slice(startLine - 1, endLine);
   return {
     id: input.id,
     sectionId: `file:${input.filePath}`,

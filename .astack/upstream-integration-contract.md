@@ -82,3 +82,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-DIFF] Use the last review scope when available. Open only matching changes from the current history.
 
 [criterion:SYNC-TERMINAL] Find text across terminal history and preserve the shell shortcut. Commit composed text once.
+
+[criterion:SYNC-QUOTE] Quote the selected source and preserve text, line endings and language without interpreting a patch as a diff.

@@ -97,7 +97,8 @@
     "apps/mobile/src/features/review/reviewModel.test.ts",
     "packages/client-runtime/src/state/threadCheckpoints.test.ts",
     "apps/web/src/diffPanelStore.test.ts",
-    "apps/web/src/terminal/ghostty/surface.test.ts"
+    "apps/web/src/terminal/ghostty/surface.test.ts",
+    "apps/web/src/reviewCommentContext.test.ts"
   ],
   "links": [
     {
@@ -399,6 +400,10 @@
     {
       "criterion": "SYNC-TERMINAL",
       "controls": ["sync-terminal-53160", "sync-terminal-54210"]
+    },
+    {
+      "criterion": "SYNC-QUOTE",
+      "controls": ["sync-quote-50381"]
     }
   ]
 }
