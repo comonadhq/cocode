@@ -92,7 +92,8 @@
     "apps/web/src/components/Sidebar.drag.browser.test.tsx",
     "apps/web/src/components/settings/scopedSettings.test.ts",
     "packages/contracts/src/keybindings.test.ts",
-    "apps/web/src/components/chat/assistantCitationCommentDismissal.test.ts"
+    "apps/web/src/components/chat/assistantCitationCommentDismissal.test.ts",
+    "apps/web/src/components/chat/assistantCitationCommentActions.test.ts"
   ],
   "links": [
     {
@@ -385,7 +386,7 @@
     },
     {
       "criterion": "SYNC-CITE",
-      "controls": ["sync-cite-52017", "sync-cite-51578"]
+      "controls": ["sync-cite-52017", "sync-cite-51578", "sync-cite-50206"]
     }
   ]
 }

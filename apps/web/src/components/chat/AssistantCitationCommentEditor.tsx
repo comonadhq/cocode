@@ -1,7 +1,9 @@
 import { ASSISTANT_CITATION_MAX_COMMENT_LENGTH, type AssistantCitation } from "@cocode/contracts";
 import { use, useImperativeHandle, useRef, useState, type Ref, type RefObject } from "react";
-
 import { flushSync } from "react-dom";
+import { isMacPlatform } from "~/lib/utils";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { citationCommentAction } from "./assistantCitationCommentActions";
 import { resolveAssistantCitationCommentDismissal } from "./assistantCitationCommentDismissal";
 import { ComposerDictationLevel } from "./ComposerSpeechButton";
 import {
@@ -14,9 +16,7 @@ import { textDirection } from "~/textDirection";
 import { ComposerContextActionsContext } from "../composerContextActions";
 import { Button } from "../ui/button";
 
-/** Lets the popover finish a running dictation, instead of discarding it, when it is dismissed. */
 export type AssistantCitationCommentEditorHandle = {
-  /** False when nothing is being dictated; otherwise `settle` gets the comment once it is transcribed. */
   confirmDiscard: () => void;
   finish: (settle: (comment: string) => void) => boolean;
 };
@@ -93,14 +93,13 @@ export function AssistantCitationCommentEditor({
     },
   }));
   const commentTooLong = comment.length > ASSISTANT_CITATION_MAX_COMMENT_LENGTH;
-  const submit = () => {
+  const canSend = onSubmitAndSend !== undefined && !commentTooLong;
+  const submitDisabled = speech.preparing || (commentTooLong && !speech.blocksSubmission);
+  const sendShortcut = isMacPlatform(navigator.platform) ? "⌘↵" : "Ctrl+↵";
+  const submit = (action: "save" | "send") => {
+    const save = action === "send" && onSubmitAndSend ? onSubmitAndSend : onSubmit;
     speech.submitAfterDictation((text) => {
-      if (text.length <= ASSISTANT_CITATION_MAX_COMMENT_LENGTH) onSubmit(text);
-    });
-  };
-  const submitAndSend = () => {
-    speech.submitAfterDictation((text) => {
-      if (text.length <= ASSISTANT_CITATION_MAX_COMMENT_LENGTH) (onSubmitAndSend ?? onSubmit)(text);
+      if (textareaRef.current && text.length <= ASSISTANT_CITATION_MAX_COMMENT_LENGTH) save(text);
     });
   };
 
@@ -123,7 +122,11 @@ export function AssistantCitationCommentEditor({
           ref={textareaRef}
           readOnly={speech.freezesEditor}
           aria-label="Comment on selected text"
-          aria-description="Enter to save the citation comment; Command/Ctrl+Enter to save and send; Shift+Enter for a new line."
+          aria-description={
+            canSend
+              ? "Enter to save. Command or Control with Enter to save and send. Shift with Enter for a new line."
+              : "Enter to save. Shift with Enter for a new line."
+          }
           aria-invalid={commentTooLong || undefined}
           placeholder="Add an optional comment..."
           rows={2}
@@ -139,19 +142,11 @@ export function AssistantCitationCommentEditor({
             if (confirmingDiscard) keepEditingRef.current?.focus();
           }}
           onKeyDown={(event) => {
-            if (
-              event.key === "Enter" &&
-              !event.shiftKey &&
-              !event.nativeEvent.isComposing &&
-              event.keyCode !== 229
-            ) {
-              event.preventDefault();
-              if (event.metaKey || event.ctrlKey) {
-                submitAndSend();
-              } else {
-                submit();
-              }
-            }
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+            const action = citationCommentAction(event, canSend);
+            if (action === null) return;
+            event.preventDefault();
+            if (!submitDisabled) submit(action);
           }}
         />
       </TextFieldDictationCover>
@@ -184,9 +179,9 @@ export function AssistantCitationCommentEditor({
             </Button>
           </>
         ) : (
-          <div className="flex gap-2">
+          <div className="flex items-center gap-1.5">
             <Button
-              variant="outline"
+              variant="ghost-muted"
               size="xs"
               tabIndex={-1}
               onPointerDown={(event) => event.preventDefault()}
@@ -194,14 +189,43 @@ export function AssistantCitationCommentEditor({
             >
               Cancel
             </Button>
-            <Button
-              size="xs"
-              disabled={speech.preparing || (commentTooLong && !speech.blocksSubmission)}
-              onPointerDown={(event) => event.preventDefault()}
-              onClick={submit}
+            <SharedTooltipTrigger
+              label="Save to composer (↵)"
+              render={
+                <Button
+                  size="xs"
+                  disabled={submitDisabled}
+                  onPointerDown={(event) => event.preventDefault()}
+                  onClick={() => submit("save")}
+                />
+              }
             >
               {commentTooLong ? "Shorten comment" : "Save"}
-            </Button>
+              {canSend ? (
+                <span aria-hidden="true" className="hidden text-primary-foreground/70 sm:inline">
+                  ↵
+                </span>
+              ) : null}
+            </SharedTooltipTrigger>
+            {canSend ? (
+              <SharedTooltipTrigger
+                label={`Save and send (${sendShortcut})`}
+                render={
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    disabled={submitDisabled}
+                    onPointerDown={(event) => event.preventDefault()}
+                    onClick={() => submit("send")}
+                  />
+                }
+              >
+                Send
+                <span aria-hidden="true" className="hidden text-muted-foreground sm:inline">
+                  {sendShortcut}
+                </span>
+              </SharedTooltipTrigger>
+            ) : null}
           </div>
         )}
       </div>

@@ -3174,6 +3174,14 @@
     {
       "path": "apps/web/src/components/chat/assistantCitationCommentDismissal.ts",
       "obligation": "SYNC-CITE"
+    },
+    {
+      "path": "apps/web/src/components/chat/assistantCitationCommentActions.test.ts",
+      "obligation": "SYNC-CITE"
+    },
+    {
+      "path": "apps/web/src/components/chat/assistantCitationCommentActions.ts",
+      "obligation": "SYNC-CITE"
     }
   ],
   "domain": {
