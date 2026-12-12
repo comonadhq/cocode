@@ -4624,7 +4624,8 @@
         "SYNC-GUEST-CLOSE",
         "SYNC-PACKAGE-VERSION",
         "SYNC-MERGE-ID",
-        "SYNC-LOOPBACK"
+        "SYNC-LOOPBACK",
+        "SYNC-MODEL-SEARCH"
       ]
     }
   },

@@ -220,7 +220,8 @@
     "packages/client-runtime/src/handoff.test.ts",
     "apps/server/src/milestones/OrchestrationMilestones.test.ts",
     "packages/provider-cursor/src/server/status.test.ts",
-    "apps/server/src/sourceControl/sourceControlDefinitions.test.ts"
+    "apps/server/src/sourceControl/sourceControlDefinitions.test.ts",
+    "apps/server/src/mcp/OrchestratorMcpService.test.ts"
   ],
   "links": [
     {
@@ -945,6 +946,15 @@
     {
       "criterion": "SYNC-LOOPBACK",
       "controls": ["sync-loopback-50342"]
+    },
+    {
+      "criterion": "SYNC-MODEL-SEARCH",
+      "controls": [
+        "sync-model-search-50415",
+        "mcp-atomic-first-run",
+        "nightly-bounded-delegation",
+        "int-task-update-credentials"
+      ]
     }
   ]
 }
