@@ -14,6 +14,7 @@ import type { Nodes } from "mdast";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 
+import { graphemePrefix, trimCutPrefix } from "./String.ts";
 import { expandAssistantCitationsForProvider } from "./assistantCitations.ts";
 import { replaceThreadLinks, threadLinkCandidates } from "./threadLinks.ts";
 
@@ -78,11 +79,9 @@ export function sanitizeComposerContextLabel(label: string, kind: ComposerContex
     .replace(/[[\]\\\r\n]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  let end = COMPOSER_CONTEXT_LABEL_MAX_CHARS;
-  const before = normalized.charCodeAt(end - 1);
-  const after = normalized.charCodeAt(end);
-  if (before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff) end--;
-  const cleaned = normalized.slice(0, end);
+  if (normalized.length <= COMPOSER_CONTEXT_LABEL_MAX_CHARS) return normalized || kind;
+  const prefix = graphemePrefix(normalized, COMPOSER_CONTEXT_LABEL_MAX_CHARS);
+  const cleaned = trimCutPrefix(prefix, normalized.slice(prefix.length));
   return cleaned.length > 0 ? cleaned : kind;
 }
 

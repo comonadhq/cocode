@@ -3994,6 +3994,18 @@
     {
       "path": "apps/server/src/workspace/WorkspaceSearchIndex.ts",
       "obligation": "SYNC-WORKSPACE-SEARCH"
+    },
+    {
+      "path": "packages/shared/src/String.ts",
+      "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "packages/shared/src/composerContextReferences.test.ts",
+      "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "packages/shared/src/composerContextReferences.ts",
+      "obligation": "SYNC-TEXT"
     }
   ],
   "domain": {
