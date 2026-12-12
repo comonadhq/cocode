@@ -4908,7 +4908,8 @@
         "SYNC-MARKDOWN",
         "SYNC-ADDRESS-TEXT",
         "SYNC-COMPACT-CATALOG",
-        "SYNC-LOCAL-KEYS"
+        "SYNC-LOCAL-KEYS",
+        "SYNC-SHEET-ROWS"
       ]
     }
   },

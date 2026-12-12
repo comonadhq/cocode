@@ -256,3 +256,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-COMPACT-CATALOG] Keep the compact command available while the catalog loads.
 
 [criterion:SYNC-LOCAL-KEYS] Prefer local shortcuts when no primary host exists.
+
+[criterion:SYNC-SHEET-ROWS] Distinguish drawing anchors from worksheet rows.

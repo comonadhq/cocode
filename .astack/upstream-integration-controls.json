@@ -1161,6 +1161,10 @@
     {
       "criterion": "SYNC-LOCAL-KEYS",
       "controls": ["sync-fix-53884"]
+    },
+    {
+      "criterion": "SYNC-SHEET-ROWS",
+      "controls": ["sync-fix-52814"]
     }
   ]
 }
