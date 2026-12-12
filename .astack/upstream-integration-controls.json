@@ -278,7 +278,8 @@
     "packages/client-runtime/src/voice-input/controller.test.ts",
     "apps/web/src/browserHistoryStore.test.ts",
     "apps/server/src/orchestration-v2/CommandOutputHub.test.ts",
-    "apps/server/src/orchestration-v2/GuestShare.test.ts"
+    "apps/server/src/orchestration-v2/GuestShare.test.ts",
+    "packages/client-runtime/src/state/filesystem.test.ts"
   ],
   "links": [
     {
@@ -1402,6 +1403,10 @@
     {
       "criterion": "SYNC-FIX-51985",
       "controls": ["sync-fix-51985"]
+    },
+    {
+      "criterion": "SYNC-FIX-50738",
+      "controls": ["sync-fix-50738"]
     }
   ]
 }

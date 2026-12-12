@@ -4954,6 +4954,14 @@
     {
       "path": "apps/server/src/orchestration-v2/GuestShareDecider.ts",
       "obligation": "SYNC-TEAR-GUESTS"
+    },
+    {
+      "path": "packages/client-runtime/src/state/filesystem.test.ts",
+      "obligation": "SYNC-FIX-50738"
+    },
+    {
+      "path": "packages/client-runtime/src/state/filesystem.ts",
+      "obligation": "SYNC-FIX-50738"
     }
   ],
   "domain": {
@@ -5172,7 +5180,8 @@
         "SYNC-TEAR-GUESTS",
         "SYNC-TEAR-CLOSE",
         "SYNC-FIX-53150",
-        "SYNC-FIX-51985"
+        "SYNC-FIX-51985",
+        "SYNC-FIX-50738"
       ]
     }
   },

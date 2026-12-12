@@ -76,7 +76,7 @@ export function graphemePrefix(text: string, maxUnits: number): string {
   return characters.slice(0, end).join("");
 }
 
-function graphemeCutIndex(characters: readonly string[], end: number): number {
+export function graphemeCutIndex(characters: readonly string[], end: number): number {
   // GB9: a joiner always belongs to the character before it.
   while (end > 0 && (EXTENDER.test(characters[end] ?? "") || characters[end] === ZWJ)) {
     end -= 1;
