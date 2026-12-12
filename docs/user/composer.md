@@ -23,7 +23,7 @@ Attach up to **100 files** per message:
 - **Images**: Up to 10 MiB each, 80 MiB total per message. HEIC/HEIF photos are converted to JPEG, and oversized photos are resized automatically.
 - **Other files (including videos)** have a limit of 50 MiB each on mobile and over the relay. On web and desktop, you can upload up to 2 GiB per file on this computer or directly over Tailscale. Older servers can set a lower limit.
 
-If a large upload stops after a switch to the relay, reconnect directly to restart it.
+If a large upload stops after a switch to the relay, reconnect directly to restart it. You can still send files that finished uploading to the same environment.
 
 Agents receive video attachments as file paths. Only [Antigravity](./providers-antigravity.md#skills-and-attachments) sends supported videos directly to Gemini models.
 

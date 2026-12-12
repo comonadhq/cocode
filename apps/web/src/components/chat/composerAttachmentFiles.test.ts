@@ -1,12 +1,39 @@
+import { EnvironmentId } from "@cocode/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import {
   classifyComposerAttachmentFile,
+  fileAttachmentCapabilityBlockReason,
   fileAttachmentStagingLimit,
   imagesToAttachBesidePastedText,
   shouldHandleComposerAttachmentPaste,
 } from "./composerAttachmentFiles";
 
 describe("composer attachment files", () => {
+  it("[control:sync-upload-reuse] allows a large draft file on a smaller route only on the environment storing it", () => {
+    const environmentId = EnvironmentId.make("env-1");
+    const file = { name: "big.zip", sizeBytes: 52_428_801 };
+    const stored = {
+      ...file,
+      uploadedAttachmentId: "attachment-1",
+      uploadEnvironmentId: environmentId,
+    };
+    const reason = (attachment: typeof stored | typeof file, limit: number | null = 52_428_800) =>
+      fileAttachmentCapabilityBlockReason({
+        files: [attachment],
+        environmentId,
+        attachmentUploadsCapabilityKnown: true,
+        supportsAttachmentUploads: true,
+        maxFileAttachmentBytes: limit,
+      });
+    expect(reason(stored)).toBeNull();
+    expect(reason(file)).toBe("'big.zip' exceeds the 50 MB attachment limit.");
+    expect(reason({ ...stored, uploadEnvironmentId: EnvironmentId.make("env-2") })).toBe(
+      "'big.zip' exceeds the 50 MB attachment limit.",
+    );
+    expect(reason(stored, null)).toBe(
+      "This server does not accept file attachments right now. Remove the files to send.",
+    );
+  });
   it("uses a negotiated direct limit and stages only ordinary files before connection", () => {
     const state = {
       supportsAttachmentUploads: true,

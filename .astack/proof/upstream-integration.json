@@ -1930,6 +1930,10 @@
     {
       "path": "packages/contracts/src/chatAttachment.ts",
       "obligation": "SYNC-UPLOAD"
+    },
+    {
+      "path": "apps/web/src/components/chat/ComposerAttachmentStrip.tsx",
+      "obligation": "SYNC-UPLOAD"
     }
   ],
   "domain": {

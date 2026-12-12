@@ -158,15 +158,17 @@ export function classifyComposerAttachmentFile(
   return isWorkspaceImagePreviewPath(file.name) ? "file" : "unsupported-image";
 }
 
+type FileUpload = Pick<ComposerFileAttachment, "uploadedAttachmentId" | "uploadEnvironmentId">;
+
+function isFileUploadedTo(file: FileUpload, environmentId: EnvironmentId): boolean {
+  return file.uploadedAttachmentId !== undefined && file.uploadEnvironmentId === environmentId;
+}
+
 export function isPreviewableComposerVideo(
   file: ComposerFileAttachment,
   environmentId: EnvironmentId,
 ): boolean {
-  return (
-    isVideoAttachment(file) &&
-    (file.file !== null ||
-      (file.uploadedAttachmentId !== undefined && file.uploadEnvironmentId === environmentId))
-  );
+  return isVideoAttachment(file) && (file.file !== null || isFileUploadedTo(file, environmentId));
 }
 
 export function composerOtherFilesForPresentation(
@@ -189,9 +191,21 @@ export function fileAttachmentStagingLimit(input: FileAttachmentCapabilityState)
   return input.maxFileAttachmentBytes;
 }
 
+export function fileFitsUploadLimit(
+  file: FileUpload & Pick<ComposerFileAttachment, "sizeBytes">,
+  maxFileAttachmentBytes: number | null,
+  environmentId: EnvironmentId,
+): boolean {
+  return (
+    maxFileAttachmentBytes !== null &&
+    (file.sizeBytes <= maxFileAttachmentBytes || isFileUploadedTo(file, environmentId))
+  );
+}
+
 export function fileAttachmentCapabilityBlockReason(
   input: FileAttachmentCapabilityState & {
-    readonly files: ReadonlyArray<{ readonly name: string; readonly sizeBytes: number }>;
+    readonly files: ReadonlyArray<FileUpload & Pick<ComposerFileAttachment, "name" | "sizeBytes">>;
+    readonly environmentId: EnvironmentId;
   },
 ): string | null {
   if (input.files.length === 0) {
@@ -204,7 +218,9 @@ export function fileAttachmentCapabilityBlockReason(
   if (maxFileAttachmentBytes === null) {
     return "This server does not accept file attachments right now. Remove the files to send.";
   }
-  const oversizedFile = input.files.find((file) => file.sizeBytes > maxFileAttachmentBytes);
+  const oversizedFile = input.files.find(
+    (file) => !fileFitsUploadLimit(file, maxFileAttachmentBytes, input.environmentId),
+  );
   if (oversizedFile) {
     return fileAttachmentTooLargeMessage(oversizedFile.name, maxFileAttachmentBytes);
   }
