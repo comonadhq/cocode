@@ -14,3 +14,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-TASK] A scheduled dispatch starts only while the saved task still matches the due occurrence.
 
 [criterion:SYNC-INPUT] A pending question has an explicit request and question identity. A normal send queues a message.
+
+[criterion:SYNC-PROVIDER] Respect saved models and policy. Offer only the supported choices of the current provider.

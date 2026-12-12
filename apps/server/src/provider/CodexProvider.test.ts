@@ -294,6 +294,19 @@ it("marks the most preferred available model as default", () => {
       { slug: "gpt-5.4", isDefault: undefined },
     ],
   );
+  const astra = { slug: "gpt-6-astra", name: "Astra", isCustom: false, capabilities: null };
+  const next = { ...astra, slug: "gpt-6.3-astra" };
+  for (const [candidate, expected] of [
+    [next, "gpt-6.3-astra"],
+    [{ ...next, slug: "openai.gpt-6.3-astra" }, "openai.gpt-6.3-astra"],
+    [{ ...next, isCustom: true }, "gpt-6-astra"],
+  ] as const) {
+    const preferred = applyPreferredCodexDefaultModel([...models, astra, candidate]);
+    assert.deepStrictEqual(
+      preferred.filter((model) => model.isDefault).map((model) => model.slug),
+      [expected],
+    );
+  }
 });
 
 it("reports native quota only for an OpenAI login on a native route", () => {

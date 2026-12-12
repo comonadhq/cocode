@@ -8,7 +8,8 @@
     "apps/server/src/persistence/Migrations/138_RefreshLinkLabelSearchText.test.ts",
     "apps/server/src/orchestration-v2/ThreadSearch.test.ts",
     "apps/server/src/scheduledTasks/ScheduledTaskService.test.ts",
-    "apps/server/src/cli/thread.test.ts"
+    "apps/server/src/cli/thread.test.ts",
+    "apps/server/src/provider/codexModelCatalog.test.ts"
   ],
   "links": [
     {
@@ -52,6 +53,10 @@
     {
       "criterion": "SYNC-INPUT",
       "controls": ["sync-cli-answer", "sync-cli-input"]
+    },
+    {
+      "criterion": "SYNC-PROVIDER",
+      "controls": ["sync-codex"]
     }
   ]
 }

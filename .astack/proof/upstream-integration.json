@@ -122,6 +122,26 @@
     {
       "path": "packages/contracts/src/orchestratorMcp.ts",
       "obligation": "SYNC-INPUT"
+    },
+    {
+      "path": "apps/server/src/provider/CodexProvider.test.ts",
+      "obligation": "SYNC-PROVIDER"
+    },
+    {
+      "path": "apps/server/src/provider/codexModelCatalog.test.ts",
+      "obligation": "SYNC-PROVIDER"
+    },
+    {
+      "path": "apps/server/src/provider/model-manifest.json",
+      "obligation": "SYNC-PROVIDER"
+    },
+    {
+      "path": "packages/contracts/src/model.ts",
+      "obligation": "SYNC-PROVIDER"
+    },
+    {
+      "path": "packages/provider-core/src/server/ModelCatalog.ts",
+      "obligation": "SYNC-PROVIDER"
     }
   ],
   "domain": {
@@ -170,7 +190,14 @@
     ],
     "controls": {
       "matrix": ".astack/upstream-integration-controls.json",
-      "criteria": ["SYNC-PARTS", "SYNC-RELEASE", "SYNC-INSTALLED", "SYNC-TASK", "SYNC-INPUT"]
+      "criteria": [
+        "SYNC-PARTS",
+        "SYNC-RELEASE",
+        "SYNC-INSTALLED",
+        "SYNC-TASK",
+        "SYNC-INPUT",
+        "SYNC-PROVIDER"
+      ]
     }
   },
   "category": {
