@@ -1,3 +1,5 @@
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { canMoveThreadWorkspaceAtom } from "~/state/threadWorkspace";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { ProjectId, WS_METHODS } from "@cocode/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@cocode/contracts/settings";
@@ -79,6 +81,19 @@ it("[control:sync-drop-53170] confirms project drops and keeps the title when dr
     [Symbol.dispose]: () => document.dispatchEvent(pointer("pointercancel", 0, 0)),
   };
   const drop = async () => {
+    await vi.waitFor(() => {
+      expect(appAtomRegistry.get(canMoveThreadWorkspaceAtom(ENVIRONMENT_ID))).toBe(true);
+      const from = row.element().getBoundingClientRect();
+      expect(row.element().contains(document.elementFromPoint(from.x + 10, from.y + 10))).toBe(
+        true,
+      );
+      const trigger = projects.element().getBoundingClientRect();
+      const hit = document.elementFromPoint(
+        trigger.x + trigger.width / 2,
+        trigger.y + trigger.height / 2,
+      );
+      expect(projects.element().contains(hit)).toBe(true);
+    });
     const from = row.element().getBoundingClientRect();
     const trigger = projects.element().getBoundingClientRect();
     await act(() => {
