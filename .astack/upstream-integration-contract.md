@@ -386,3 +386,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-FIX-50321] Preserve literal stars in thread search results.
 
 [criterion:SYNC-FIX-51867] Keep escaped prices as inline text.
+
+[criterion:SYNC-FIX-52410] Recognize thread links before a question mark.

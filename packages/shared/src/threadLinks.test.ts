@@ -234,13 +234,16 @@ describe("hosted thread links", () => {
     expect(parseThreadLinkHref("https://evil.test/threads/env-1/thread-1")).toBeNull();
   });
 
-  it("titles hosted links in every Markdown form and writes them as v2 links", () => {
+  it("[control:sync-fix-52410] titles hosted links and keeps sentence punctuation", () => {
     const title = titlesIn({ there: { t1: "There" }, local: { "task.foo": "Dotted" } });
     expect(
       relabelThreadLinks(
         [
           "See https://code.comonad.co.uk/threads/there/t1.",
           "See https://code.comonad.co.uk/threads/local/task.foo.",
+          "Did you check https://code.comonad.co.uk/threads/there/t1?",
+          "(https://code.comonad.co.uk/threads/there/t1?)",
+          "https://code.comonad.co.uk/threads/there/t1?.x",
           "[old](https://code.comonad.co.uk/threads/there/t1)",
           "<https://code.comonad.co.uk/threads/there/t1>",
           "`https://code.comonad.co.uk/threads/there/t1`",
@@ -255,6 +258,9 @@ describe("hosted thread links", () => {
       [
         "See [There](cocode-thread://v2/there/t1).",
         "See [Dotted](cocode-thread://v2/local/task.foo).",
+        "Did you check [There](cocode-thread://v2/there/t1)?",
+        "([There](cocode-thread://v2/there/t1)?)",
+        "https://code.comonad.co.uk/threads/there/t1?.x",
         "[There](cocode-thread://v2/there/t1)",
         "[There](cocode-thread://v2/there/t1)",
         "`https://code.comonad.co.uk/threads/there/t1`",

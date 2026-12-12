@@ -292,7 +292,8 @@
     "apps/server/src/orchestration-v2/runtimeLayer.test.ts",
     "apps/server/src/peer/handoff/ThreadHandoff.test.ts",
     "apps/server/src/orchestration-v2/DelegatedCompletionDelivery.test.ts",
-    "apps/server/src/orchestration-v2/Adapters/OpenCode2AdapterV2.test.ts"
+    "apps/server/src/orchestration-v2/Adapters/OpenCode2AdapterV2.test.ts",
+    "packages/shared/src/threadLinks.test.ts"
   ],
   "links": [
     {
@@ -1508,6 +1509,10 @@
     {
       "criterion": "SYNC-FIX-51867",
       "controls": ["sync-fix-51867"]
+    },
+    {
+      "criterion": "SYNC-FIX-52410",
+      "controls": ["post-140-thread-link-title", "sync-fix-52410"]
     }
   ]
 }
