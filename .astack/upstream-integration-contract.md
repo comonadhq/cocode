@@ -182,3 +182,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-KEYBINDINGS] Keep inherited sibling shortcuts when replacing an absent customization.
 
 [criterion:SYNC-SETUP-PASTE] Pass each setup script through the active shell editor intact. Preserve shells without bracketed paste.
+
+[criterion:SYNC-EFFORT] Use the model label when available. Display the default effort when the model catalog is absent.

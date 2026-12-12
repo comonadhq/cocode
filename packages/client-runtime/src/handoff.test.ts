@@ -93,4 +93,16 @@ describe("model switch change", () => {
       resolveModelSwitchChange({ from: selection("gpt"), to: selection("mini") }, providers),
     ).toEqual({ modelChanged: true, effort: null });
   });
+
+  it("[control:sync-effort-51278] labels the default variant sentinel when the catalog lacks the model", () => {
+    expect(
+      resolveModelSwitchChange(
+        {
+          from: selection("retired", { variant: "cocode:default" }),
+          to: selection("retired", { variant: "high" }),
+        },
+        providers,
+      ),
+    ).toEqual({ modelChanged: false, effort: { from: "Default", to: "high" } });
+  });
 });

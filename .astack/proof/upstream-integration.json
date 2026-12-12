@@ -4450,6 +4450,14 @@
     {
       "path": "apps/server/src/project/ProjectSetupScriptRunner.ts",
       "obligation": "SYNC-SETUP-PASTE"
+    },
+    {
+      "path": "packages/client-runtime/src/handoff.test.ts",
+      "obligation": "SYNC-EFFORT"
+    },
+    {
+      "path": "packages/client-runtime/src/handoff.ts",
+      "obligation": "SYNC-EFFORT"
     }
   ],
   "domain": {
@@ -4587,7 +4595,8 @@
         "SYNC-DEVICE-HUB",
         "SYNC-RESUME-PROMPT",
         "SYNC-KEYBINDINGS",
-        "SYNC-SETUP-PASTE"
+        "SYNC-SETUP-PASTE",
+        "SYNC-EFFORT"
       ]
     }
   },

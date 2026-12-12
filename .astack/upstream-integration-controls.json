@@ -216,7 +216,8 @@
     "apps/server/src/workflows/WorkflowRuntime.test.ts",
     "apps/server/src/device/sshDeviceScript.test.ts",
     "apps/server/src/keybindings.test.ts",
-    "apps/server/src/project/ProjectSetupScriptRunner.test.ts"
+    "apps/server/src/project/ProjectSetupScriptRunner.test.ts",
+    "packages/client-runtime/src/handoff.test.ts"
   ],
   "links": [
     {
@@ -921,6 +922,10 @@
     {
       "criterion": "SYNC-SETUP-PASTE",
       "controls": ["sync-setup-paste-53951"]
+    },
+    {
+      "criterion": "SYNC-EFFORT",
+      "controls": ["sync-effort-51278"]
     }
   ]
 }
