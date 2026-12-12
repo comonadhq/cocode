@@ -3906,6 +3906,14 @@
     {
       "path": "packages/shared/src/composerInlineTokens.ts",
       "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "apps/web/src/textDirection.test.ts",
+      "obligation": "SYNC-TEXT"
+    },
+    {
+      "path": "packages/shared/src/textDirection.ts",
+      "obligation": "SYNC-TEXT"
     }
   ],
   "domain": {
