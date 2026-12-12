@@ -1293,10 +1293,7 @@ export function firstValidTimestampMs(
 }
 
 export { sortActiveThreadsByOrderKey as sortThreadsForSidebar } from "@cocode/client-runtime/state/thread-sort";
-export {
-  sortInboxThreadsByReturn,
-  sortWorkingThreadsBySend,
-} from "@cocode/client-runtime/state/thread-inbox";
+export { sortWorkingThreadsBySend } from "@cocode/client-runtime/state/thread-inbox";
 
 export { sortPinnedThreadsByOrderKey as sortPinnedThreadsForSidebar } from "@cocode/client-runtime/state/thread-sort";
 
