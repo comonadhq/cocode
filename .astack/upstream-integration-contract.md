@@ -202,3 +202,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-RELAY-ERROR] Distinguish an expired relay request from a rejected reply without exposing request details.
 
 [criterion:SYNC-MATCH-COUNT] Count file matches outside the rendered page.
+
+[criterion:SYNC-THEME-JSONC] Keep quotes in theme comments out of color values.

@@ -4518,6 +4518,14 @@
     {
       "path": "apps/web/src/components/search/ProjectContentSearchDialog.tsx",
       "obligation": "SYNC-MATCH-COUNT"
+    },
+    {
+      "path": "apps/web/src/components/settings/ThemeImportDialog.browser.test.tsx",
+      "obligation": "SYNC-THEME-JSONC"
+    },
+    {
+      "path": "apps/web/src/components/settings/ThemeImportDialog.tsx",
+      "obligation": "SYNC-THEME-JSONC"
     }
   ],
   "domain": {
@@ -4665,7 +4673,8 @@
         "SYNC-SNAPSHOT",
         "SYNC-MIX-FOLDERS",
         "SYNC-RELAY-ERROR",
-        "SYNC-MATCH-COUNT"
+        "SYNC-MATCH-COUNT",
+        "SYNC-THEME-JSONC"
       ]
     }
   },
