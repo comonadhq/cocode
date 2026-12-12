@@ -282,7 +282,8 @@
     "packages/client-runtime/src/state/filesystem.test.ts",
     "apps/server/src/git/GitManager.test.ts",
     "packages/source-control-azure-devops/src/server/AzureDevOpsCli.test.ts",
-    "packages/client-runtime/src/pullRequestMarkdown.test.ts"
+    "packages/client-runtime/src/pullRequestMarkdown.test.ts",
+    "apps/web/src/lib/assistantCitationNavigation.test.ts"
   ],
   "links": [
     {
@@ -1434,6 +1435,10 @@
     {
       "criterion": "SYNC-FIX-53566",
       "controls": ["sync-fix-53566", "sync-fix-53566-cjk"]
+    },
+    {
+      "criterion": "SYNC-FIX-51730",
+      "controls": ["sync-fix-51730"]
     }
   ]
 }

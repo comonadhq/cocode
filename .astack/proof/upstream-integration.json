@@ -4990,6 +4990,14 @@
     {
       "path": "packages/shared/src/markdownChunks.ts",
       "obligation": "SYNC-FIX-52385"
+    },
+    {
+      "path": "apps/web/src/lib/assistantCitationNavigation.test.ts",
+      "obligation": "SYNC-FIX-51730"
+    },
+    {
+      "path": "packages/shared/src/assistantCitations.ts",
+      "obligation": "SYNC-FIX-51730"
     }
   ],
   "domain": {
@@ -5215,7 +5223,8 @@
         "SYNC-FIX-52685",
         "SYNC-FIX-50560",
         "SYNC-FIX-52385",
-        "SYNC-FIX-53566"
+        "SYNC-FIX-53566",
+        "SYNC-FIX-51730"
       ]
     }
   },
