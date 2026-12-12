@@ -128,7 +128,8 @@
     "packages/source-control-azure-devops/src/server/AzureDevOpsIssueTracker.test.ts",
     "apps/web/src/components/files/officeArchive.test.ts",
     "packages/shared/src/orchestrationV2Timeline.test.ts",
-    "apps/server/src/process/agentScope.test.ts"
+    "apps/server/src/process/agentScope.test.ts",
+    "apps/web/src/components/files/pdfLayout.test.ts"
   ],
   "links": [
     {
@@ -520,6 +521,10 @@
     {
       "criterion": "SYNC-RUNTIME",
       "controls": ["sync-runtime-45633"]
+    },
+    {
+      "criterion": "SYNC-PREVIEW",
+      "controls": ["sync-preview-51863"]
     }
   ]
 }

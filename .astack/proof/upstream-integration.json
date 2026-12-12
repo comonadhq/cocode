@@ -3702,6 +3702,14 @@
     {
       "path": "packages/shared/src/AgentScope.ts",
       "obligation": "SYNC-RUNTIME"
+    },
+    {
+      "path": "apps/web/src/components/files/pdfLayout.test.ts",
+      "obligation": "SYNC-PREVIEW"
+    },
+    {
+      "path": "apps/web/src/components/files/pdfLayout.ts",
+      "obligation": "SYNC-PREVIEW"
     }
   ],
   "domain": {
@@ -3797,7 +3805,8 @@
         "SYNC-RUN-STATE",
         "SYNC-COST",
         "SYNC-TEXT",
-        "SYNC-RUNTIME"
+        "SYNC-RUNTIME",
+        "SYNC-PREVIEW"
       ]
     }
   },
