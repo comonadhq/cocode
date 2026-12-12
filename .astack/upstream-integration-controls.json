@@ -202,7 +202,8 @@
     "packages/shared/src/schemaJson.test.ts",
     "packages/client-runtime/src/composerModelMentions.test.ts",
     "apps/server/src/workspace/WorkspaceEntries.test.ts",
-    "packages/provider-acp/src/server/elicitationForm.test.ts"
+    "packages/provider-acp/src/server/elicitationForm.test.ts",
+    "apps/web/src/components/settings/settingsScopeAxis.test.ts"
   ],
   "links": [
     {
@@ -811,6 +812,10 @@
     {
       "criterion": "SYNC-MENTION",
       "controls": ["sync-mention-51177"]
+    },
+    {
+      "criterion": "SYNC-ENV-NAMES",
+      "controls": ["sync-env-names-51897"]
     }
   ]
 }

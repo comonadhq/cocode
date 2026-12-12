@@ -152,3 +152,5 @@ Only a new operation can extend it. Keep existing installations readable.
 [criterion:SYNC-STRUCTURED] Find a complete decodable object after prose. Preserve the original error source when none decodes.
 
 [criterion:SYNC-MENTION] Stop a model mention at the surrounding punctuation. Keep balanced brackets within a model name.
+
+[criterion:SYNC-ENV-NAMES] Show the complete host label. Distinguish environments that share names and addresses.

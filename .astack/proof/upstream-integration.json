@@ -4286,6 +4286,14 @@
     {
       "path": "packages/provider-acp/src/server/elicitationForm.ts",
       "obligation": "SYNC-ANSWER"
+    },
+    {
+      "path": "apps/web/src/components/settings/settingsScopeAxis.test.ts",
+      "obligation": "SYNC-ENV-NAMES"
+    },
+    {
+      "path": "apps/web/src/components/settings/settingsScopeAxis.ts",
+      "obligation": "SYNC-ENV-NAMES"
     }
   ],
   "domain": {
@@ -4408,7 +4416,8 @@
         "SYNC-REVEAL",
         "SYNC-CHECK-STATUS",
         "SYNC-STRUCTURED",
-        "SYNC-MENTION"
+        "SYNC-MENTION",
+        "SYNC-ENV-NAMES"
       ]
     }
   },
