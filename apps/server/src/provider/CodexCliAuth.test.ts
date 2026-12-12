@@ -63,9 +63,14 @@ const makeHarness = Effect.fn("CodexCliAuth.test.makeHarness")(function* (
       Stream.runHead,
       Effect.map(Option.getOrThrow),
     );
-  const requests = fileSystem
-    .readFileString(log)
-    .pipe(Effect.map((text) => text.trim().split("\n").map(decodeRequest)));
+  const requests = fileSystem.readFileString(log).pipe(
+    Effect.map((text) =>
+      text
+        .trim()
+        .split("\n")
+        .map((line) => decodeRequest(line)),
+    ),
+  );
   const pid = fileSystem.readFileString(`${log}.pid`).pipe(Effect.map(Number));
   return { controller, phase, requests, pid, changed: () => changed };
 });
